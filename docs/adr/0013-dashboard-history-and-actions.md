@@ -1242,9 +1242,10 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
 
 **Phase 1: case history, and recording from day one.**
 
-- **1. `hist-lists`**: `webapi.Page`, `Cursor`, `Limit`, `ErrTooBroad`; `db.Read`; `make test-scale`
-  and its seeding helpers in `testdb`; `pg_trgm` in `testdb` and the `LC_CTYPE` check. *Done*: the
-  unit tests for these parts; a statement timeout through `db.Read` giving `ErrTooBroad`.
+- **1. `hist-lists`** (done 2026-12-12, branch `adr13-lists`; Amendments): `webapi.Page`, `Cursor`,
+  `Limit`, `ErrTooBroad`; `db.Read`; `make test-scale` and its seeding helpers in `testdb`; `pg_trgm`
+  in `testdb` and the `LC_CTYPE` check. *Done*: the unit tests for these parts; a statement timeout
+  through `db.Read` giving `ErrTooBroad`.
 - **2. `hist-people`**, after 1: `internal/people`; `GET /api/members` (ID and member cache; the
   `Departed` interface with a no-op until 9). *Done*: the `people` and member-search unit tests; a
   search over a 50,000-member fake cache returning at most 25 (a benchmark recorded, not asserted).
@@ -1393,3 +1394,35 @@ sections (§13) are amendments with their modules.
 - **A void hides a strike**: Admin-only, reversible, audited, and the post says who and why.
 - **The member cache** must be complete for member search and active timeouts; chunking at start
   fills it, and a member missing from it is still reachable by pasted ID.
+
+## Amendments
+
+- 2026-12-12, `hist-lists` (slice 1, where the code adds to the text above):
+  - **`db.ErrReadTimeout`**: `db` imports no `webapi`, so `db.Read` returns its own sentinel for a
+    statement Postgres cancels (SQLSTATE `57014` with the context still live: the timeout, or an
+    operator's `pg_cancel_backend`; the wrapped error, which the log carries, says which). When the
+    context has ended by then, the error wraps `ctx.Err()` and its cause instead, whatever Postgres
+    said: pgx's default deadline watcher answers a context ending mid-query by closing the
+    connection, not with a `57014`. The dashboard's error answer turns `ErrReadTimeout` into
+    `webapi.ErrTooBroad`, logged at info (`api request too broad`); a handler may also return
+    `webapi.ErrTooBroad` itself. `db.ReadTimeout` is the 2 s. `fn` gets the transaction as a
+    `db.DBTX`; `READ ONLY` guards against a query that writes by mistake, not against `fn`.
+  - **Cursors** are accepted only in `webapi.Cursor`'s own encoding: `DecodeCursor` decodes, then
+    re-encodes and compares, so a missing, unknown, reordered or null member, padding or spacing is
+    `bad_cursor`, as is a cursor over 512 characters. `Cursor` panics on a key that doesn't encode
+    (a string key that isn't valid UTF-8, a time outside years 0 to 9999) or encodes over 512
+    characters, and `DecodeCursor` on a key that isn't a non-nil pointer: bugs in the endpoint,
+    which the recover middleware answers `500`.
+  - **`Limit`**: `webapi.DefaultLimit` (50) and `webapi.MaxLimit` (100); plain digits, given once.
+  - **Scale helpers** in `testdb`: `Scale` (skips unless `KEIKUN_TEST_SCALE`), `Seed` (`COPY` from a
+    row function, then `ANALYZE`), `Explain` (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) and
+    `ExplainGeneric` (the generic plan: the query prepared, `plan_cache_mode =
+    force_generic_plan`, `EXECUTE` explained with the arguments as literals; inside a transaction).
+    A `Plan` has `UsesIndex`, `SeqScans`, `RowsRead` (returned rows plus those removed by filter and
+    index recheck, times loops), `Buffers` (shared hit and read blocks at the root) and the plan's
+    JSON. `RowsRead` doesn't see index entries a scan walks past without fetching their rows (an
+    index condition on a later column, checked inside the index); `Buffers` does, so a scale test
+    bounds both. `make test-scale`
+    runs the tests named `TestScale…`, one package at a time (`-p 1`: the server's tmpfs is RAM).
+  - **`LC_CTYPE` check**: `TestDatabaseLocale` in `db` (the database's `datctype` is a UTF-8 locale
+    and its encoding UTF8), not a check at start.

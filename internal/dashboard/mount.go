@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -158,10 +159,10 @@ func (d *Dashboard) withTimeout(ctx context.Context, w http.ResponseWriter, time
 	return context.WithTimeout(ctx, timeout)
 }
 
-// answer writes the envelope for an endpoint's error: a 4xx *webapi.Error as it is; a timeout
-// 503 timeout, logged at warn; a client that went away nothing (debug log); anything else 500
-// internal with the request ID, logged with its cause. Nothing is written when the endpoint
-// already wrote (its response failed half-way).
+// answer writes the envelope for an endpoint's error: a 4xx *webapi.Error as it is; a query past
+// db.ReadTimeout 422 too_broad, logged at info; a timeout 503 timeout, logged at warn; a client
+// that went away nothing (debug log); anything else 500 internal with the request ID, logged with
+// its cause. Nothing is written when the endpoint already wrote (its response failed half-way).
 func (d *Dashboard) answer(w http.ResponseWriter, r *http.Request, section string, err error) {
 	if err == nil {
 		return
@@ -177,6 +178,9 @@ func (d *Dashboard) answer(w http.ResponseWriter, r *http.Request, section strin
 		d.log.LogAttrs(r.Context(), slog.LevelDebug, "api request cancelled", attrs...)
 	case st.w != nil && st.w.status != 0:
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api response failed", attrs...)
+	case errors.Is(err, db.ErrReadTimeout):
+		d.log.LogAttrs(r.Context(), slog.LevelInfo, "api request too broad", attrs...)
+		writeAPIError(w, webapi.ErrTooBroad)
 	case errors.Is(err, context.DeadlineExceeded):
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api request timed out", attrs...)
 		webapi.WriteError(w, &webapi.Error{

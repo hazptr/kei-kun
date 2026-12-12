@@ -524,6 +524,17 @@ answer `HEAD` too. Request bodies
 are decoded refusing unknown fields; responses write empty lists as `[]`, never `null`. Providers
 are listed in `buildHost` (`cmd/kei-kun/main.go`), in navigation order.
 
+**Lists** ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3) answer a `webapi.Page[T]`
+(`{"items": [...], "next": "..."}`, newest first, `next` empty on the last page) and page by
+keyset, never by offset: `?before=` is a cursor `webapi.Cursor` made from the last row's sort key,
+read back with `webapi.DecodeCursor` (anything it didn't make is `400` `bad_cursor`); every filter
+is applied again on each page. `webapi.Limit` reads `?limit=`: 50 by default, 1 to 100, else `400`
+`bad_request`. Queries run inside `db.Read`: a `READ ONLY` transaction (a guard against a query
+that writes by mistake, not a sandbox) with a 2 s statement timeout. A statement Postgres cancels
+(SQLSTATE `57014`: the timeout, or an operator's `pg_cancel_backend`) makes the request `422`
+`too_broad` ("Too broad. Narrow the search."), logged at info with the real reason; the request
+deadline stays `503` `timeout`. Reads aren't audited.
+
 The wire types a section declares go in its package's `api.go`, listed in `tygo.yaml`; `make
 generate` writes their TypeScript declarations to `web/src/api/gen/`.
 

@@ -167,3 +167,9 @@ The Postgres image is pinned to an exact version in three places that change tog
 | Minor version (`17.x`) | new tag |
 | Debian suite in the tag (`-trixie`) | new tag, then `REINDEX DATABASE keikun`: a new glibc can change collation rules, which text indexes depend on |
 | Major version | dump, stop the stack, remove the `pgdata` volume, start the new version, restore the dump ([Restore](#restore)) |
+
+The database needs a UTF-8 `LC_CTYPE` (the compose image's `en_US.utf8`) and the `pg_trgm`
+extension available (the official image's contrib; the database owner may create it). The trigram
+indexes of the dashboard's searches take their word characters from `LC_CTYPE`, and `ILIKE` folds
+case by it: under `C` or `POSIX` text in other scripts can't be searched. The migration that first
+needs `pg_trgm` creates it.

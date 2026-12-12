@@ -79,6 +79,16 @@ export const CodeDiscordUnavailable = "discord_unavailable";
  */
 export const CodeRateLimited = "rate_limited";
 /**
+ * Error codes of the envelope. A section may add its own; these are the ones the dashboard
+ * and the decoding here use.
+ */
+export const CodeBadCursor = "bad_cursor";
+/**
+ * Error codes of the envelope. A section may add its own; these are the ones the dashboard
+ * and the decoding here use.
+ */
+export const CodeTooBroad = "too_broad";
+/**
  * CodeInvalidValue is the code of a field problem whose message has no ID (text from outside
  * the catalog). Any other field problem's code is its message ID ("core.above_zero"): IDs are
  * stable, so the app may branch on them (ADR 0007 §6).
@@ -114,4 +124,12 @@ export interface ErrorBody {
    * a conflict.
    */
   data?: unknown;
+}
+/**
+ * Page is one page of a list, newest first unless the endpoint says otherwise (ADR 0013 §3).
+ * Next is the cursor of the following page, "" on the last.
+ */
+export interface Page<T extends any> {
+  items: T[];
+  next: string;
 }

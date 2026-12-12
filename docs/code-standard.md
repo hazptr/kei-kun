@@ -133,6 +133,12 @@ return fmt.Errorf("failed to upsert message: %v", err)
   query each) are not reasons. Tests and test-only packages (depguard `test-only`) may use plain SQL
   to set up and read back rows, on tables their package owns.
 
+- Dashboard lists ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3, §15) page by keyset:
+  ordered by a unique indexed key and continued with `WHERE key < $cursor` from a `webapi.Cursor`,
+  never `OFFSET`, no `COUNT(*)` over a filtered history, at most `webapi.MaxLimit` rows a page. Every
+  history query runs inside `db.Read`. Each list's plans are checked by shape under `make test-scale`
+  (review).
+
 ## Context
 
 - `ctx context.Context` is the first parameter of anything that does I/O or may block (review; revive

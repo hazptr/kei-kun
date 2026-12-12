@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -295,5 +297,39 @@ func TestServerLimits(t *testing.T) {
 	base := srv.BaseContext(nil)
 	if base.Err() != nil || base.Value(key{}) != "job" {
 		t.Errorf("base context: err %v, value %v", base.Err(), base.Value(key{}))
+	}
+}
+
+// TestTooBroad: a statement timeout inside db.Read reaches the viewer as 422 too_broad, logged at
+// info, apart from the request deadline's 503 timeout.
+func TestTooBroad(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	d, logs := newDashboard(t, options{}, provider{name: "h", title: "H", api: func(r *webapi.Router) {
+		webapi.Get(r, "/history", func(r *http.Request) (webapi.Page[int64], error) {
+			ctx := r.Context()
+			err := db.Read(ctx, pool, func(q db.DBTX) error {
+				// Lowered from db.ReadTimeout so the test doesn't wait for it.
+				if _, err := q.Exec(ctx, `SET LOCAL statement_timeout = 1`); err != nil {
+					return err
+				}
+				_, err := q.Exec(ctx, `SELECT pg_sleep(30)`)
+				return err
+			})
+			return webapi.Page[int64]{}, fmt.Errorf("history: %w", err)
+		})
+	}})
+	dashboard.SetGate(d, allow(webapi.Viewer{Name: "ann"}))
+	rec := do(t, d, "GET", "/api/m/h/history", nil)
+	var env webapi.Envelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || rec.Code != http.StatusUnprocessableEntity ||
+		env.Error.Code != "too_broad" || env.Error.Message != "Too broad. Narrow the search." {
+		t.Errorf("%d %s (%v)", rec.Code, rec.Body, err)
+	}
+	if recs := logs.find("api request too broad"); len(recs) != 1 || recs[0].level != slog.LevelInfo {
+		t.Errorf("logged %+v", recs)
+	}
+	if recs := logs.find("api request failed"); len(recs) != 0 {
+		t.Errorf("logged as a failure: %+v", recs)
 	}
 }

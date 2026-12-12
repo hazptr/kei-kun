@@ -22,6 +22,8 @@ const (
 	CodeTimeout            = "timeout"
 	CodeDiscordUnavailable = "discord_unavailable"
 	CodeRateLimited        = "rate_limited"
+	CodeBadCursor          = "bad_cursor"
+	CodeTooBroad           = "too_broad"
 )
 
 // CodeInvalidValue is the code of a field problem whose message has no ID (text from outside
@@ -51,4 +53,11 @@ type ErrorBody struct {
 	// Data is what a section sends with a refusal, typed by the section: the current state on
 	// a conflict.
 	Data any `json:"data,omitzero" tstype:"unknown,optional"`
+}
+
+// Page is one page of a list, newest first unless the endpoint says otherwise (ADR 0013 §3).
+// Next is the cursor of the following page, "" on the last.
+type Page[T any] struct {
+	Items []T    `json:"items"`
+	Next  string `json:"next"`
 }

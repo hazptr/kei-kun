@@ -20,7 +20,7 @@ WEB_PNPM := scripts/web-pnpm
 IMAGE ?= kei-kun
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: all generate generate-check fmt fmt-check vet lint test test-db build docker clean hooks help \
+.PHONY: all generate generate-check fmt fmt-check vet lint test test-db test-scale build docker clean hooks help \
 	web-install web-lint web-fmt web-test web-build dev-web
 
 ## all: Go lint, test and build, then the same for web/ (needs Node and pnpm)
@@ -71,6 +71,10 @@ test:
 ## test-db: every test, including database integration tests, against a throwaway Postgres container (the version compose runs)
 test-db:
 	scripts/test-db.sh -race -count=1 ./...
+
+## test-scale: the scale tests (TestScale*: list plans on tables seeded to production size, ADR 0013 §15.4) against a throwaway Postgres container; slow
+test-scale:
+	KEIKUN_TEST_SCALE=1 scripts/test-db.sh -count=1 -p 1 -timeout=60m -run='^TestScale' -v ./...
 
 ## build: the binary at ./kei-kun
 build:

@@ -4,8 +4,9 @@
 // fresh schema on that server, points a new connection pool at it through search_path, and
 // drops the schema when the test ends, so tests can run in parallel and never see each
 // other's rows. The extensions migrations rely on (pg_trgm, ADR 0013 §5) are created in the
-// server's public schema before the first schema is made, as production's database has them. Without KEIKUN_TEST_DATABASE_URL the test is skipped, unless
-// KEIKUN_TEST_DB_REQUIRED is set (CI sets it), in which case it fails.
+// server's public schema before the first schema is made, as production's database has them.
+// Without KEIKUN_TEST_DATABASE_URL the test is skipped, unless KEIKUN_TEST_DB_REQUIRED is set (CI
+// sets it), in which case it fails.
 //
 // `make test-db` starts a throwaway server and sets both variables.
 package testdb
