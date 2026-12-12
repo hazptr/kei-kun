@@ -1,0 +1,9 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/i18n",
+  "quoted": "\"{text}\"",
+  "@quoted": {
+    "description": "Text from input, quoted, inside another message (a value that was refused).",
+    "placeholders": { "text": { "type": "String" } }
+  }
+}

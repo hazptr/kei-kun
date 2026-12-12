@@ -202,6 +202,14 @@ linters:
               desc: only cmd/kei-kun and tests import the dashboard; sections implement webapi.Provider
             - pkg: github.com/hazptr/kei-kun/internal/settingscli$
               desc: only cmd/kei-kun and tests import the settings CLI
+        # The message format renderer is a leaf (ADR 0007 §3): core calls it, so it imports the
+        # standard library and golang.org/x/text only.
+        msgfmt-leaf:
+          list-mode: strict
+          files: ["**/internal/msgfmt/**"]
+          allow:
+            - $gostd
+            - golang.org/x/text
         # Test helpers: fakes and throwaway databases never reach the binary.
         test-only:
           list-mode: lax

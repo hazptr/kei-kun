@@ -530,3 +530,41 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
 - **A server message in the wrong language** if the SPA sends no `Accept-Language`: the server locale
   then applies, which is the intended fallback.
 - **Stale translations after an English change**: a change of meaning is a new ID.
+
+## Amendments
+
+- 2026-12-12, `i18n-msgfmt`:
+  - **Quoting also starts before `<` and `>`** (§4). FormatJS's parser opens quoted text at an
+    apostrophe before `{`, `}`, `<` or `>` (and `#` directly in a plural), `ignoreTag` or not, so
+    `msgfmt` does too: `'<t:1:R>'` renders `<t:1:R>`. Where the subset allows a pattern, `msgfmt`
+    reads it as FormatJS does, checked against a corpus FormatJS rendered
+    (`internal/msgfmt/testdata/formatjs`); valid ICU outside the subset is an `Error` marked
+    `Unsupported`. The subset is narrowed to what translators and accessors need: argument names
+    `[A-Za-z_][A-Za-z0-9_]*`, select keys `[A-Za-z0-9_]+`, plural keys the CLDR categories, and
+    `=N` written without `+`, leading zeros or `-0`.
+  - **Numbers follow `x/text`'s CLDR 32** (§4, §7), which differs from the browser's `Intl` in
+    places: no minimum grouping digits (Polish and Spanish `1 234`, where `Intl` writes `1234`),
+    French grouping with U+00A0 (`Intl`: U+202F), Arabic-Indic digits for `ar` (current `Intl`:
+    Latin), and ties rounded half to even on the float's binary value (`Intl`: half away from
+    zero). Server text has only the Go renderer, so each surface is consistent with itself. A
+    number in a plain `{n}` prints in plain decimal, as in FormatJS; `{n, number}` and `#` are
+    localised.
+  - **Arguments that need a catalog reach `msgfmt` as strings** (§3). `msgfmt` is a leaf and holds no
+    catalog, so the `i18n` printer renders durations, `Quoted` (`common.quoted`), `Ref`s and nested
+    `Msg`s to strings before formatting; `msgfmt` renders strings and numbers. A type defined on a
+    number counts as one in `plural`, `number` and `#`; in a plain placeholder it prints as `fmt`
+    prints it, so a `snowflake.ID` is never grouped. For later slices `msgfmt` also offers
+    `Message.Placeholders` (names, kinds, cases: slice 4) and `Locale.WrapArgs` (the pseudo-locale's
+    sentinels: slice 5).
+  - **Matching drops one subtag at a time, with aliases** (§2): the tag, then each shorter tag
+    (`de-CH-1996`, `de-CH`, `de`); `zh-CN` and `zh-SG` stand for `zh-Hans`, `zh-TW`, `zh-HK` and
+    `zh-MO` for `zh-Hant`, `no` for `nb`. A script subtag is never dropped, so `zh-TW` doesn't fall
+    back to a bare `zh`; extensions and private use are ignored. `Printer` takes the chain
+    (`Printer(reader, server)`, then English), and renders by ID and English pattern
+    (`Render(id, pattern, args)`) until `core.Msg` exists (slice 3). An empty translation outside
+    English counts as missing.
+  - **The `locales/` skeleton ships in slice 1**: the manifest with `en`, `embed.go`, and
+    `en/common.json` with `common.quoted`, so the loader runs against the real files.
+  - **For `i18n-check` (slice 4)**: flag an apostrophe that follows a letter and precedes `{`, `}`,
+    `<` or `>` (or `#` in a plural). ICU reads it as the start of quoted text, so an elision such as
+    French `l'{item}` swallows the placeholder; the fix is `''`.
