@@ -361,7 +361,7 @@ func TestCLIConnection(t *testing.T) {
 	t.Parallel()
 	_, get := cliDB(t, map[string]string{})
 	if code, _, errOut := cli(t, get, "show", "nosuch"); code != 2 ||
-		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, antispam, modlog)\nusage:") {
+		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, antispam, modlog, extrepos)\nusage:") {
 		t.Errorf("unknown group = %d, %q", code, errOut)
 	}
 	u, err := url.Parse(get("DATABASE_URL"))

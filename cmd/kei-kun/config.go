@@ -32,6 +32,9 @@ type Config struct {
 	Dashboard dashboard.Config
 	// Secrets are the values the log never shows (secrets); set even when LoadConfig fails.
 	Secrets []string
+	// ExtreposAllowPrivate lets extension repositories be fetched from private network
+	// addresses (EXTREPOS_ALLOW_PRIVATE_ADDRESSES).
+	ExtreposAllowPrivate bool
 }
 
 type envReader struct {
@@ -153,6 +156,8 @@ func LoadConfig(get func(string) string) (Config, error) {
 		DatabaseURL: r.required("DATABASE_URL"),
 		LogFormat:   r.str("LOG_FORMAT", "json"),
 		HealthFile:  r.healthFile(),
+
+		ExtreposAllowPrivate: r.boolean("EXTREPOS_ALLOW_PRIVATE_ADDRESSES", false),
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(r.str("LOG_LEVEL", "info"))); err != nil {
 		// slog's error quotes the value.

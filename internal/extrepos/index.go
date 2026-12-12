@@ -64,6 +64,8 @@ type Package struct {
 	Langs   []string // lower case, each once, in index order; none counts as all
 	Content Content
 	APK     string // "" when the link fails the apk rule
+	Icon    string // "" when the link fails the apk rule
+	Lib     string // the extension library version; "" when it fails the lib rule
 	Sources []Source
 }
 
@@ -81,6 +83,7 @@ type BadEntries struct {
 type Index struct {
 	Format   int    // 1 or 2
 	Name     string // the repository's name (v2), "" for v1
+	Entries  int    // entries read, bad ones included
 	Packages []Package
 	// Unparsed lists the valid pkgs whose every entry has a code that doesn't parse: a stored
 	// row keeps its values and isn't removed, a pkg not stored is skipped.
@@ -97,7 +100,7 @@ func Parse(body io.Reader, indexURL string) (Index, error) {
 		_, _ = r.Discard(3) // peeked: the bytes are buffered
 	}
 	p := &parser{
-		base:  apkBase(indexURL),
+		base:  indexDir(indexURL),
 		dec:   jsontext.NewDecoder(r, decodeOpts()...),
 		byPkg: map[string]*Package{},
 		unset: map[string]bool{},
@@ -115,7 +118,7 @@ func decodeOpts() []json.Options {
 }
 
 type parser struct {
-	base    *url.URL // v1's apk/ directory; nil when the index URL isn't absolute https
+	base    *url.URL // the index URL's directory; nil when the index URL isn't absolute https
 	dec     *jsontext.Decoder
 	format  int
 	name    string
@@ -279,6 +282,8 @@ func (p *parser) v1Entry(v jsontext.Value) {
 		pkg.Content = ContentNSFW
 	}
 	pkg.APK = p.v1Link(str(e.APK))
+	pkg.Icon = p.v1Icon(pkg.Pkg)
+	pkg.Lib = v1Lib(pkg.Version)
 	pkg.Sources = p.sources(e.Sources, func(raw jsontext.Value) (Source, bool) {
 		var s v1Source
 		if !decodeObject(raw, &s) {
@@ -297,11 +302,13 @@ type v2Entry struct {
 	VersionCode    jsontext.Value `json:"versionCode"`
 	VersionName    jsontext.Value `json:"versionName"`
 	ContentWarning jsontext.Value `json:"contentWarning"`
+	ExtensionLib   jsontext.Value `json:"extensionLib"`
 	Sources        jsontext.Value `json:"sources"`
 }
 
 type v2Resources struct {
-	APKURL jsontext.Value `json:"apkUrl"`
+	APKURL  jsontext.Value `json:"apkUrl"`
+	IconURL jsontext.Value `json:"iconUrl"`
 }
 
 type v2Source struct {
@@ -326,6 +333,8 @@ func (p *parser) v2Entry(v jsontext.Value) {
 		Version: cleanText(str(e.VersionName)),
 		Content: content,
 		APK:     link(str(res.APKURL)),
+		Icon:    link(str(res.IconURL)),
+		Lib:     lib(str(e.ExtensionLib)),
 	}
 	pkg.Sources = p.sources(e.Sources, func(raw jsontext.Value) (Source, bool) {
 		var s v2Source
@@ -438,7 +447,7 @@ func (p *parser) add(pkg Package, rawCode jsontext.Value, knownContent bool) {
 }
 
 func (p *parser) index() Index {
-	idx := Index{Format: p.format, Name: p.name, Bad: p.bad}
+	idx := Index{Format: p.format, Name: p.name, Entries: p.entries, Bad: p.bad}
 	for _, pkg := range p.byPkg {
 		idx.Packages = append(idx.Packages, *pkg)
 	}
@@ -450,13 +459,13 @@ func (p *parser) index() Index {
 	return idx
 }
 
-// apkBase is the directory v1 APK names resolve against: the index URL's directory plus apk/.
-func apkBase(indexURL string) *url.URL {
+// indexDir is the index URL's directory, which v1's apk/ and icon/ resolve against.
+func indexDir(indexURL string) *url.URL {
 	u, err := url.Parse(indexURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil
 	}
-	return u.ResolveReference(&url.URL{Path: "apk/"})
+	return u.ResolveReference(&url.URL{Path: "./"})
 }
 
 // v1Link joins a v1 APK file name to the index's apk/ directory.
@@ -464,7 +473,40 @@ func (p *parser) v1Link(name string) string {
 	if p.base == nil || !validAPKName(name) {
 		return ""
 	}
-	return link(p.base.ResolveReference(&url.URL{Path: name}).String())
+	return link(p.base.ResolveReference(&url.URL{Path: "apk/" + name}).String())
+}
+
+// v1Icon is a v1 package's icon: the index's icon/ directory plus pkg.png (ADR 0011). pkg must
+// already pass its rule, which keeps it a plain file name.
+func (p *parser) v1Icon(pkg string) string {
+	if p.base == nil || !validPkg(pkg) {
+		return ""
+	}
+	return link(p.base.ResolveReference(&url.URL{Path: "icon/" + pkg + ".png"}).String())
+}
+
+// v1Lib is the extension library version a v1 display version carries: the version without its
+// last dot segment, when it has two or more ("1.4.33" → "1.4", "14.33" → "14").
+func v1Lib(version string) string {
+	i := strings.LastIndexByte(version, '.')
+	if i < 0 {
+		return ""
+	}
+	return lib(version[:i])
+}
+
+// lib applies the lib rule, [0-9]{1,3}(\.[0-9]{1,3}){0,2}: s, or "" when it fails.
+func lib(s string) string {
+	parts := strings.Split(s, ".")
+	if len(parts) > 3 {
+		return ""
+	}
+	for _, part := range parts {
+		if len(part) < 1 || len(part) > 3 || strings.Trim(part, "0123456789") != "" {
+			return ""
+		}
+	}
+	return s
 }
 
 // link applies the apk rule: at most maxLink bytes of valid UTF-8, an absolute https URL with a

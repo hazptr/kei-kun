@@ -171,6 +171,41 @@
     "description": "Field error about one field of one item of a records setting: the field identifies its item, and an earlier item, numbered n from 1, has the same value.",
     "placeholders": { "field": { "type": "Ref" }, "n": { "type": "int" } }
   },
+  "required_when": "{field} must be set when {setting} is {value}",
+  "@required_when": {
+    "description": "Field error: the setting has no value and needs one while another setting has the value named.",
+    "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" }, "value": { "type": "Ref" } }
+  },
+  "required_without": "{field} must be set when {setting} is unset",
+  "@required_without": {
+    "description": "Field error: the setting has no value, and neither has the other setting named; one of the two must be set.",
+    "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" } }
+  },
+  "unknown_placeholder": "{field} contains the unknown placeholder {input}",
+  "@unknown_placeholder": {
+    "description": "Field error: a template names a placeholder that doesn't exist; input is the placeholder as written, braces included.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "not_https_url": "{field} must be an https URL with a host and no user info or fragment",
+  "@not_https_url": {
+    "description": "Field error: the value isn't an absolute https URL with a host, or it holds user info (user:password@) or a fragment (#…); https, user info and fragment are URL terms.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_page_url": "{field} must be an https URL with a host and no user info, with {placeholder} outside the host",
+  "@not_page_url": {
+    "description": "Field error: a link template isn't an absolute https URL with a host, holds user info (user:password@), lacks the placeholder named, or has it in the host; placeholder is the placeholder as written, braces included; https, user info and host are URL terms.",
+    "placeholders": { "field": { "type": "Ref" }, "placeholder": { "type": "Quoted" } }
+  },
+  "forbidden_char": "{field} must not contain {input}",
+  "@forbidden_char": {
+    "description": "Field error: the text holds a character the setting refuses; input is the character as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "not_language": "{field} contains {input}, not a language code",
+  "@not_language": {
+    "description": "Field error: an entry of a list of language codes (letters, digits and hyphens, at most 20) isn't one; input is the entry as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
   "item": "{setting} {n}",
   "@item": {
     "description": "The name of one item of a records setting, used as a field error's subject (\"Steps 2 sets …\"): the setting, then the item's position from 1.",

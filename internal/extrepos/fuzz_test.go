@@ -59,6 +59,7 @@ func checkIndex(t *testing.T, idx Index) {
 	t.Helper()
 	pkgRule := regexp.MustCompile(`^[A-Za-z0-9_.]{1,200}$`)
 	langRule := regexp.MustCompile(`^[a-z0-9-]{1,20}$`)
+	libRule := regexp.MustCompile(`^\d{1,3}(\.\d{1,3}){0,2}$`)
 	checkText(t, "repository name", idx.Name)
 	for i := range idx.Packages {
 		p := &idx.Packages[i]
@@ -67,6 +68,12 @@ func checkIndex(t *testing.T, idx Index) {
 		}
 		if p.APK != "" {
 			checkLink(t, p.APK)
+		}
+		if p.Icon != "" {
+			checkLink(t, p.Icon)
+		}
+		if p.Lib != "" && !libRule.MatchString(p.Lib) {
+			t.Errorf("%s: lib %q fails its rule", p.Pkg, p.Lib)
 		}
 		if len(p.Sources) > maxSources {
 			t.Errorf("%s: %d sources", p.Pkg, len(p.Sources))

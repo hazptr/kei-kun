@@ -192,8 +192,11 @@ func (f *Fetcher) fetch(ctx context.Context, rawURL string, v Validators) (Fetch
 	return out, nil
 }
 
+// validator is an ETag or Last-Modified value as stored and sent back: "" when longer than
+// maxValidator or not all printable ASCII (a byte outside it can't be stored as text, or
+// isn't a validator the spec allows).
 func validator(s string) string {
-	if len(s) > maxValidator {
+	if len(s) > maxValidator || strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r > 0x7e }) {
 		return ""
 	}
 	return s

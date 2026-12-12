@@ -195,10 +195,12 @@ Text form: `'https://example.org/repo/index.json' channel=123 link=apk page_url=
 **Validate**, by key:
 
 - `repositories`: each `url` absolute `https`, a host, no user info, no fragment; URLs unique after
-  normalising (scheme and host lowercased, default port dropped), and stored normalised; each
-  record's channel or the module's `channel` set (`core.ErrRequiredWhen` naming
+  normalising (scheme and host lowercased, default port dropped), compared normalised and kept as
+  typed (the module keys its state by the normalised form); each
+  record's channel or the module's `channel` set (`core.ErrRequiredWithout` naming
   `repositories.<n>.channel`); `page_url` `https`, free of whitespace and `(`, `)`, `<`, `>`, with
-  `{pkg}` as its only placeholder (`core.ErrUnknownPlaceholder`), required when `link` is `page`.
+  `{pkg}` as its only placeholder (`core.ErrUnknownPlaceholder`), required when `link` is `page`
+  (`core.ErrRequiredWhen`); a fragment is allowed.
   Both field errors come from ADR 0008 slice 5a, or from slice 3c here if it lands first. A record field's problem is named by path (`repositories.2.url`) and reads `Repositories 2:
   URL must …` on the dashboard.
 - `languages`: the token rule above; `interval` 1m to 1d.
@@ -299,7 +301,7 @@ Text form: `'https://example.org/repo/index.json' channel=123 link=apk page_url=
   transaction as its packages (§6), so a crash mid-way refetches.
 - **Failures** (connection, timeout, `5xx`, `429`, other `4xx`, an invalid body): the next try is
   `interval` × 2^(n−1) after the n-th consecutive failure, capped at 1 h (or `interval` if longer),
-  ±10 % jitter. A `429` or `503` with `Retry-After` waits that long instead, capped at 6 h. `failures`,
+  ±10 % jitter. A `429` or `503` with `Retry-After` waits that long instead, at least `interval` and capped at 6 h. `failures`,
   `next_at` and `last_error` are stored on the feed, so a restart keeps the backoff. Logged at warn on
   the first failure and when the kind of failure changes, at info when it recovers.
 - **An invalid body** (§3) stores its `ETag` and hash with the state `invalid` and counts as a
@@ -437,7 +439,7 @@ limits whether it counts code points or code units.
 | Failure | Effect |
 |---|---|
 | Index unreachable, `5xx`, timeout | Backoff (§4); state and packages unchanged; health Degraded after 3 failures in a row (`HTTP 503 (3×), next 20m`). |
-| `429` / `Retry-After` | Waits as asked, capped at 6 h; Degraded while waiting. |
+| `429` / `Retry-After` | Waits as asked, at least `interval`, capped at 6 h; Degraded while waiting. |
 | `404`, `410`, other `4xx` | As a failure, backoff to the cap; Degraded at once (`HTTP 404`). |
 | Invalid JSON, unsupported format, over a limit | `state = invalid` with its `ETag` and hash; packages unchanged; Degraded (`Invalid index: …`); logged at warn once per body. |
 | Bad entries (§3) | Skipped or kept as stored; the post goes on; counted in health fields; Degraded only while over 10 % of the index. |
@@ -649,3 +651,51 @@ Slice 3b settled what §9 left open:
 - **For slice 4**: `and N more` and the attachment's last line are measured at the largest
   count, which is their longest form in English only; other locales must measure the longest
   plural form.
+
+## Amendment (2026-12-12): polling (`extrepos-poll`)
+
+Slice 3c settled what §2, §6 and §10 left open, written into them above where they apply:
+
+- **URLs are compared normalised and kept as typed.** `Validate` is pure and the settings package
+  has no normalising hook, so the stored value is what staff typed; uniqueness and the module's
+  rows (`extrepo_feeds.url`) use the normalised form.
+- **URL identity** also drops the host's trailing dot and an empty `?`, and makes an empty path
+  `/`, so those spellings can't list one repository twice.
+- **Field errors**: a record's missing channel is `core.ErrRequiredWithout(key, setting)` (`must be
+  set when Default channel is unset`; the module-level `channel` is labelled "Default channel");
+  `core.ErrRequiredWhen(key, setting, value)` is `page_url` required for `link` `page`;
+  `core.ErrNotPageURL(key, placeholder)` is a `page_url` that isn't an https URL with a host and no
+  user info, lacks `{pkg}` or has it in the host. `page_url` also refuses invisible characters, as
+  the apk rule does. With `core.ErrUnknownPlaceholder`, `core.ErrNotHTTPSURL`,
+  `core.ErrForbiddenChar` and `core.ErrNotLanguage` they land in 3c; ADR 0008 slice 5a reuses
+  them rather than adding its own.
+- **Validators** (`ETag`, `Last-Modified`) not all printable ASCII are dropped like long ones (§5).
+- **A data error** (SQLSTATE class 22) storing what a repository served is that repository's
+  failure (`Not storable: SQLSTATE …`, Degraded at once), written over the row as it was read;
+  the run goes on to the later repositories and the purge. Feed writes apply only while
+  `body_hash` is the one read.
+- **`Retry-After`** waits at least `interval` (§4, §10).
+- **Outbox retention lands in 3c**, in the daily purge beside the tombstones: sent rows deleted
+  after 30 days (§7), unsent ones dropped after 7 days (§10; warn with the change counts, Degraded
+  for an hour). Until 3d sends, every row is dropped that way.
+- **A stored diff is capped** at 2 MiB of JSON (twice the attachment, §9), changes kept in
+  `Compare` order; the rest are counted by kind in the row's `omitted`. *For slice 3d*: add
+  `omitted` to the section counts and to the attachment's `… N more lines not shown`; those
+  counts are unfiltered.
+- **Health's whole row is bounded**, not only each field: `/status` joins a module's detail and
+  fields and its host counters into one 1024-rune value, so failing repositories are kept while
+  the row fits beside the counters' longest line (220 runes), the last one shown ending with
+  `and N more`; a recent drop (`Outbox: N unsent posts dropped`) and the OK field always show.
+  A next try under 30 s shows as `due`.
+- **Indexes**: `extrepo_posts (guild_id, url)` for the cascade; no GIN index on `source_ids`
+  until a slice reads it.
+- **`extrepo_feeds`** also stores `last_status` (the last failure's HTTP status) and `retry_after`
+  (its wait came from `Retry-After`), which decide health's "Degraded at once"; `bad_entries`
+  carries the index's entry count, for the 10 % share.
+- **`icon` and `lib`** (ADR 0011's amendment) are parsed in 3c, since slice 2 merged without them.
+- **A downgrade held while the stored body is invalid** keeps the failure; returning to the invalid
+  body after another failure shows the invalid reason again.
+- **A failure's kind**, for logging, is its reason up to the first colon (`HTTP 503`, `connection
+  failed`, `Invalid index`).
+- **Health** shows no per-channel fields until 3d sends.
+

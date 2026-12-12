@@ -125,6 +125,15 @@ func MsgFieldText(field Ref, text string) Msg {
 	}
 }
 
+// MsgForbiddenChar: "{field} must not contain {input}"
+func MsgForbiddenChar(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.forbidden_char",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} must not contain {input}",
+	}
+}
+
 // MsgItem: "{setting} {n}"
 func MsgItem(setting Msg, n int) Msg {
 	return Msg{
@@ -224,6 +233,15 @@ func MsgNotDuration(field Ref) Msg {
 	}
 }
 
+// MsgNotHTTPSURL: "{field} must be an https URL with a host and no user info or fragment"
+func MsgNotHTTPSURL(field Ref) Msg {
+	return Msg{
+		ID:      "core.not_https_url",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} must be an https URL with a host and no user info or fragment",
+	}
+}
+
 // MsgNotID: "{field} must be an ID, not {input}"
 func MsgNotID(field Ref, input Quoted) Msg {
 	return Msg{
@@ -260,6 +278,24 @@ func MsgNotInt(field Ref) Msg {
 	}
 }
 
+// MsgNotLanguage: "{field} contains {input}, not a language code"
+func MsgNotLanguage(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.not_language",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} contains {input}, not a language code",
+	}
+}
+
+// MsgNotPageURL: "{field} must be an https URL with a host and no user info, with {placeholder} outside the host"
+func MsgNotPageURL(field Ref, placeholder Quoted) Msg {
+	return Msg{
+		ID:      "core.not_page_url",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "placeholder", Value: placeholder}},
+		Pattern: "{field} must be an https URL with a host and no user info, with {placeholder} outside the host",
+	}
+}
+
 // MsgNotRecords: "{field} must be a list of items"
 func MsgNotRecords(field Ref) Msg {
 	return Msg{
@@ -284,6 +320,24 @@ func MsgPadded(field Ref) Msg {
 		ID:      "core.padded",
 		Args:    []Arg{{Name: "field", Value: field}},
 		Pattern: "{field} starts or ends with whitespace",
+	}
+}
+
+// MsgRequiredWhen: "{field} must be set when {setting} is {value}"
+func MsgRequiredWhen(field, setting, value Ref) Msg {
+	return Msg{
+		ID:      "core.required_when",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "setting", Value: setting}, {Name: "value", Value: value}},
+		Pattern: "{field} must be set when {setting} is {value}",
+	}
+}
+
+// MsgRequiredWithout: "{field} must be set when {setting} is unset"
+func MsgRequiredWithout(field, setting Ref) Msg {
+	return Msg{
+		ID:      "core.required_without",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "setting", Value: setting}},
+		Pattern: "{field} must be set when {setting} is unset",
 	}
 }
 
@@ -320,6 +374,15 @@ func MsgTooLong(field Ref, max int) Msg {
 		ID:      "core.too_long",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "max", Value: max}},
 		Pattern: "{field} must be at most {max, plural, one {# character} other {# characters}}",
+	}
+}
+
+// MsgUnknownPlaceholder: "{field} contains the unknown placeholder {input}"
+func MsgUnknownPlaceholder(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.unknown_placeholder",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} contains the unknown placeholder {input}",
 	}
 }
 

@@ -35,10 +35,12 @@ func TestParse(t *testing.T) {
 		want Index
 	}{
 		{"v1.json", Index{
-			Format: 1,
+			Format:  1,
+			Entries: 11,
 			Packages: []Package{
 				{
 					Pkg: "org.example.ext.all.beta", Name: "Ext: Beta", Code: 3, Version: "1.4.3",
+					Icon: "https://repo.example.org/ext/icon/org.example.ext.all.beta.png", Lib: "1.4",
 					Langs: []string{"all", "es", "pt-br"}, Content: ContentNSFW,
 					Sources: []Source{
 						{ID: 2001, Name: "Beta", Lang: "es", URL: "https://beta.example"},
@@ -47,21 +49,25 @@ func TestParse(t *testing.T) {
 				},
 				{
 					Pkg: "org.example.ext.en.alpha", Name: "Ext: Alpha", Code: 10, Version: "1.4.10",
+					Icon: "https://repo.example.org/ext/icon/org.example.ext.en.alpha.png", Lib: "1.4",
 					Langs: []string{"en"}, Content: ContentSafe,
 					APK:     "https://repo.example.org/ext/apk/ext-en.alpha-v1.4.10.apk",
 					Sources: []Source{{ID: 1001, Name: "Alpha", Lang: "en", URL: "https://alpha.example"}},
 				},
 				{
 					Pkg: "org.example.ext.en.epsilon", Name: "Ext: Epsilon", Code: 2, Version: "1.2",
+					Icon: "https://repo.example.org/ext/icon/org.example.ext.en.epsilon.png", Lib: "1",
 					Langs: []string{"en"}, Content: ContentSafe, APK: "https://repo.example.org/ext/apk/epsilon.apk",
 				},
 				{
 					Pkg: "org.example.ext.en.zeta", Name: "Ext: Zeta", Code: 4, Version: "1.4",
+					Icon: "https://repo.example.org/ext/icon/org.example.ext.en.zeta.png", Lib: "1",
 					Langs: []string{"en"}, Content: ContentSafe, APK: "https://repo.example.org/ext/apk/zeta+x.apk",
 					Sources: []Source{{ID: -6001, Name: "Zeta", Lang: "en", URL: "https://zeta.example"}},
 				},
 				{
 					Pkg: "org.example.ext.fr.gamma", Name: string([]rune(gamma)[:99]) + "…", Code: 7, Version: "2.0",
+					Icon: "https://repo.example.org/ext/icon/org.example.ext.fr.gamma.png", Lib: "2",
 					Langs: []string{"fr"}, Content: ContentSafe, APK: "https://repo.example.org/ext/apk/ext-fr.gamma-v2.0.apk",
 					Sources: []Source{{ID: 3003, Name: "Gamma"}},
 				},
@@ -70,8 +76,9 @@ func TestParse(t *testing.T) {
 			Bad:      BadEntries{Pkg: 3, Code: 2, Duplicate: 1, Source: 2},
 		}},
 		{"v2.json", Index{
-			Format: 2,
-			Name:   "Example Repo",
+			Format:  2,
+			Name:    "Example Repo",
+			Entries: 5,
 			Packages: []Package{
 				{
 					Pkg: "org.example.ext.all.two", Name: "Two", Code: 5, Version: "1.6.5",
@@ -86,7 +93,8 @@ func TestParse(t *testing.T) {
 				{
 					Pkg: "org.example.ext.es.one", Name: "One", Code: 106001, Version: "1.6.1",
 					Langs: []string{"es"}, Content: ContentSafe,
-					APK:     "https://repo.example.org/apk/ext-es.one-v1.6.1.apk",
+					APK:  "https://repo.example.org/apk/ext-es.one-v1.6.1.apk",
+					Icon: "https://repo.example.org/icon/one.png", Lib: "1.6",
 					Sources: []Source{{ID: 9001, Name: "One", Lang: "es", URL: "https://one.example"}},
 				},
 			},
@@ -94,14 +102,17 @@ func TestParse(t *testing.T) {
 			Bad:      BadEntries{Code: 1, Content: 1},
 		}},
 		{"v1-stub.json", Index{
-			Format: 1,
+			Format:  1,
+			Entries: 2,
 			Packages: []Package{
 				{
 					Pkg: "org.example.notice.moved", Name: "Repository moved", Code: 1, Version: "1.0",
+					Icon: "https://repo.example.org/ext/icon/org.example.notice.moved.png", Lib: "1",
 					Langs: []string{"all"}, Content: ContentSafe, APK: "https://repo.example.org/ext/apk/notice-moved-v1.0.apk",
 				},
 				{
 					Pkg: "org.example.notice.update", Name: "Update the app", Code: 1, Version: "1.0",
+					Icon: "https://repo.example.org/ext/icon/org.example.notice.update.png", Lib: "1",
 					Langs: []string{"all"}, Content: ContentSafe, APK: "https://repo.example.org/ext/apk/notice-update-v1.0.apk",
 				},
 			},
@@ -277,9 +288,60 @@ func TestV1Link(t *testing.T) {
 		{"index.min.json", "a.apk", ""},
 	}
 	for _, tc := range cases {
-		p := &parser{base: apkBase(tc.index)}
+		p := &parser{base: indexDir(tc.index)}
 		if got := p.v1Link(tc.name); got != tc.want {
 			t.Errorf("v1Link(%q, %q) = %q, want %q", tc.index, tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestV1Icon(t *testing.T) {
+	t.Parallel()
+	p := &parser{base: indexDir("https://repo.example.org/ext/index.min.json")}
+	if got, want := p.v1Icon("org.example.a"), "https://repo.example.org/ext/icon/org.example.a.png"; got != want {
+		t.Errorf("v1Icon = %q, want %q", got, want)
+	}
+	for _, pkg := range []string{"", "../a", "a/b"} {
+		if got := p.v1Icon(pkg); got != "" {
+			t.Errorf("v1Icon(%q) = %q, want none", pkg, got)
+		}
+	}
+	if got := (&parser{}).v1Icon("org.example.a"); got != "" {
+		t.Errorf("v1Icon without an https index = %q, want none", got)
+	}
+}
+
+func TestLib(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		v1, want string
+	}{
+		{"1.4.33", "1.4"},
+		{"14.33", "14"},
+		{"1.6.1", "1.6"},
+		{"1.2.3.4", "1.2.3"},
+		{"1", ""},
+		{"", ""},
+		{"1.4.x", "1.4"},
+		{"a.1", ""},
+		{"1000.1", ""},
+		{"1..2", ""},
+		{"1.2.3.4.5", ""},
+		{"+1.2", ""},
+	}
+	for _, tc := range cases {
+		if got := v1Lib(tc.v1); got != tc.want {
+			t.Errorf("v1Lib(%q) = %q, want %q", tc.v1, got, tc.want)
+		}
+	}
+	for _, s := range []string{"1.6", "16", "1.6.0", "999.999.999"} {
+		if lib(s) != s {
+			t.Errorf("lib(%q) refused", s)
+		}
+	}
+	for _, s := range []string{"", "1.6.0.0", "1.", ".6", "1,6", "1.6 ", "1000", "v1.6"} {
+		if lib(s) != "" {
+			t.Errorf("lib(%q) kept", s)
 		}
 	}
 }

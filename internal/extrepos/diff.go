@@ -236,6 +236,6 @@ func uniqueIDs(buf []int64, p *Package) []int64 {
 
 func samePackage(a, b *Package) bool {
 	return a.Pkg == b.Pkg && a.Name == b.Name && a.Code == b.Code && a.Version == b.Version &&
-		slices.Equal(a.Langs, b.Langs) && a.Content == b.Content && a.APK == b.APK &&
+		slices.Equal(a.Langs, b.Langs) && a.Content == b.Content && a.APK == b.APK && a.Icon == b.Icon && a.Lib == b.Lib &&
 		slices.Equal(a.Sources, b.Sources)
 }

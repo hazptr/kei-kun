@@ -72,7 +72,7 @@ one of a group's variables is invalid, none of its variables are compared with t
 
 ## Settings in the database
 
-- Each group (`shared`, `antispam`, `modlog`) is one JSON document per guild in `guild_settings`, with
+- Each group (`shared`, `antispam`, `modlog`, `extrepos`) is one JSON document per guild in `guild_settings`, with
   a revision (a number each write raises; the `version` column). A key that isn't stored takes its
   default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
@@ -323,6 +323,25 @@ otherwise be sent elsewhere, or logging turned off); other staff see them.
 | `DUPLICATE_MIN_TEXT_LENGTH` | `antispam` `duplicate_min_text_length` | `10` | ≥ 1 | Normalised texts shorter than this many characters are ignored. Attachments always count. |
 | `DUPLICATE_TIMEOUT` | `antispam` `duplicate_timeout` | `1h` | `1s` to `27d23h59m` | Length of the timeout: up to a minute under Discord's 28-day maximum, so a clock slightly ahead of Discord's isn't refused. |
 | `ANTISPAM_ALERT_ROLE_ID` | `antispam` `alert_role` | none | ID | Role pinged on duplicate-spam alerts, outside shadow mode only. The ping notifies only if the role is mentionable or the bot has Mention Everyone. |
+
+## Extension repositories
+
+The `extrepos` group ([extrepos.md](extrepos.md)) has no variables: it starts at its defaults and is
+set with the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `extrepos` `repositories` | none | at most 10 records; admin only | The polled indexes, one record each: `url` (the index URL, `https` with a host and no user info or fragment, at most 500 characters; unique after lower-casing the scheme and host and dropping the host's trailing dot, port 443 and an empty `?`, an empty path counting as `/`; stored as typed), `channel` (text or announcement channel; unset: the default `channel`), `link` (`apk`, `page` or `none`: each line's link), `page_url` (`https` URL with a host and no user info, `{pkg}` for the package name required and outside the host, a fragment allowed, no whitespace, invisible characters, `(`, `)`, `<` or `>`, no other `{name}` placeholder; required for `link=page`). Text form: `'https://example.org/repo/index.json' channel=123 link=page page_url='https://example.org/ext/{pkg}'`. Each repository needs its own `channel` or the module's. |
+| `extrepos` `channel` | none | text or announcement channel | The default channel: where posts of repositories without a channel go. |
+| `extrepos` `content` | `all` | `all`, `hide_nsfw`, `safe_only` | `all` lists every extension and marks NSFW ones 18+; `hide_nsfw` leaves NSFW ones out; `safe_only` leaves NSFW and mixed ones out. |
+| `extrepos` `languages` | empty: every language | codes of letters, digits and `-`, at most 20 characters each and 50 codes, separated by spaces or commas; at most 500 characters | Only extensions in one of these languages (or in all or none) are listed. |
+| `extrepos` `interval` | `5m` | `1m` to `1d` | How often each repository is checked. |
+
+Process configuration:
+
+| Variable | Default | Description |
+|---|---|---|
+| `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` | `false` | `true` lets indexes be fetched from private IPv4 ranges, CGNAT (`100.64.0.0/10`) and IPv6 unique local addresses (`fc00::/7`), for a repository on a private network. Loopback, link-local and the other reserved ranges stay refused. |
 
 ## Tests only
 

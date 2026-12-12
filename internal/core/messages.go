@@ -299,3 +299,40 @@ func ErrNeedsQuotes(name, input string) FieldError {
 func ErrSameKey(name string, n int) FieldError {
 	return FieldError{name, MsgSameKey(KeyRef(name), n)}
 }
+
+// ErrRequiredWhen reports that the value must be set while the other setting is value.
+func ErrRequiredWhen(key, setting, value string) FieldError {
+	return FieldError{key, MsgRequiredWhen(KeyRef(key), KeyRef(setting), ValueRef(setting, value))}
+}
+
+// ErrRequiredWithout reports that the value must be set while the other setting is unset: one
+// of the two is needed.
+func ErrRequiredWithout(key, setting string) FieldError {
+	return FieldError{key, MsgRequiredWithout(KeyRef(key), KeyRef(setting))}
+}
+
+// ErrUnknownPlaceholder reports that a template names a placeholder that doesn't exist; input is
+// the placeholder as written ("{name}").
+func ErrUnknownPlaceholder(key, input string) FieldError {
+	return FieldError{key, MsgUnknownPlaceholder(KeyRef(key), Quoted(input))}
+}
+
+// ErrNotHTTPSURL reports that the value isn't an absolute https URL with a host, or holds user
+// info or a fragment.
+func ErrNotHTTPSURL(key string) FieldError { return FieldError{key, MsgNotHTTPSURL(KeyRef(key))} }
+
+// ErrNotPageURL reports that a link template isn't an https URL with a host and no user info
+// once filled in, or lacks placeholder ("{pkg}"), or has it in the host.
+func ErrNotPageURL(key, placeholder string) FieldError {
+	return FieldError{key, MsgNotPageURL(KeyRef(key), Quoted(placeholder))}
+}
+
+// ErrForbiddenChar reports that the text holds input, a character the setting refuses.
+func ErrForbiddenChar(key, input string) FieldError {
+	return FieldError{key, MsgForbiddenChar(KeyRef(key), Quoted(input))}
+}
+
+// ErrNotLanguage reports that input, an entry of a list of language codes, isn't one.
+func ErrNotLanguage(key, input string) FieldError {
+	return FieldError{key, MsgNotLanguage(KeyRef(key), Quoted(input))}
+}

@@ -159,6 +159,32 @@ func TestFetchLongValidatorsDropped(t *testing.T) {
 	}
 }
 
+// TestFetchValidatorsNotASCIIDropped: a validator with a byte outside printable ASCII (here not
+// UTF-8, which Postgres refuses as text) is dropped, the other kept.
+func TestFetchValidatorsNotASCIIDropped(t *testing.T) {
+	t.Parallel()
+	for _, etag := range []string{"W/\"caf\xe9\"", "\"caf\u00e9\""} {
+		srv, f := tlsServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header()["Etag"] = []string{etag}
+			w.Header().Set("Last-Modified", "Wed, 09 Dec 2026 10:00:00 GMT")
+			_, _ = w.Write([]byte("[]"))
+		})
+		got, err := f.Fetch(t.Context(), srv.URL, Validators{})
+		if err != nil {
+			t.Fatalf("Fetch(%q): %v", etag, err)
+		}
+		if got.Validators != (Validators{LastModified: "Wed, 09 Dec 2026 10:00:00 GMT"}) {
+			t.Errorf("ETag %q: Validators = %+v", etag, got.Validators)
+		}
+	}
+	if got := validator("\"a\x7fb\""); got != "" {
+		t.Errorf("validator(DEL) = %q", got)
+	}
+	if got := validator(`W/"a-b c!~"`); got != `W/"a-b c!~"` {
+		t.Errorf("validator(printable) = %q", got)
+	}
+}
+
 func TestFetchURLRefused(t *testing.T) {
 	t.Parallel()
 	called := make(chan struct{}, 1)

@@ -38,6 +38,13 @@ sql:
         out: internal/cases/internal/queries
   - engine: postgresql
     schema: internal/db/migrations
+    queries: internal/extrepos/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/extrepos/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
     queries: internal/modlog/queries.sql
     gen:
       go:

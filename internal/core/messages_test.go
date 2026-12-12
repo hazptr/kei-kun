@@ -29,6 +29,8 @@ func constructed() []core.FieldError {
 		core.ErrNotRecords("k"), core.ErrAtMostItems("k", 3), core.ErrNotAssignment("k", "x"),
 		core.ErrNoSuchField("k", "x"), core.ErrSetTwice("k", "x"), core.ErrUnterminatedQuote("k"), core.ErrAfterQuote("k", "x"),
 		core.ErrDoubleQuote("k", "x"), core.ErrNeedsQuotes("k", "x"), core.ErrSameKey("k", 1),
+		core.ErrRequiredWhen("k", "s", "v"), core.ErrRequiredWithout("k", "s"), core.ErrUnknownPlaceholder("k", "{x}"),
+		core.ErrNotHTTPSURL("k"), core.ErrNotPageURL("k", "{x}"), core.ErrForbiddenChar("k", "("), core.ErrNotLanguage("k", "x"),
 	}
 }
 
@@ -147,6 +149,7 @@ func TestCatalogPseudoKeys(t *testing.T) {
 	p := i18ntest.Pseudo(t)
 	more := map[core.MsgID][]string{
 		"core.text": nil, "core.not_choice": {"k", "a", "b"}, "core.above_zero_when": {"k", "s", "v"},
+		"core.required_when": {"k", "s", "v"}, "core.required_without": {"k", "s"},
 		"core.at_least_duration": {"k", "1s"}, "core.between_duration": {"k", "0", "1h"},
 	}
 	for _, e := range constructed() {

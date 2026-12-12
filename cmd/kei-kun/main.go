@@ -35,6 +35,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/extrepos"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -237,6 +238,12 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			client, posts, time.Now, log)
 		mods = append(mods, as)
 		chain = append(chain, as)
+	}
+	if p := set.extrepos.problems; len(p) > 0 {
+		mods = append(mods, settings.Unavailable("extrepos", 0, p))
+	} else {
+		f := extrepos.NewFetcher(extrepos.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
+		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, time.Now, log))
 	}
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))

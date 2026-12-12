@@ -34,11 +34,11 @@ On start, `cmd/kei-kun/main.go`:
      REST client and the pool, and exits 0; a gateway that fails to open shuts the setup host down and
      exits 1;
    logs `binding: server` with its `guild_id`, then registers the [settings](#settings) groups
-   (`shared`, `antispam`, `modlog`) with the registry for the bound server, seeding a group stored
+   (`shared`, `antispam`, `modlog`, `extrepos`) with the registry for the bound server, seeding a group stored
    for the first time from its environment variables only when the binding was adopted (a joined
    server seeds the defaults and warns per seed variable set; an invalid one exits with status 1) and
    warning about variables that differ from what is stored;
-5. builds the services (`logpost`, `cases`) and the modules (`modlog`, `antispam`, `mod`, `status`,
+5. builds the services (`logpost`, `cases`) and the modules (`modlog`, `antispam`, `extrepos`, `mod`, `status`,
    `healthcheck`, `permissions`, `cmdsync`, and `dashboard` when `DASHBOARD_BASE_URL` is set), handing each its live settings and the client's REST API, caches, gateway and
    identity it uses; a module whose settings group (or `shared`) is invalid in the database is
    replaced by `settings.Unavailable` (Down, with the problems, keeping the module's
@@ -77,7 +77,7 @@ invite link, or unbound the setup link and `not bound` on stderr ([Permissions](
 | `internal/modlog` | Message cache and event logging ([logging.md](logging.md)): a `Listener` (message events keyed by channel, member events by user, audit entries unordered), a `Worker` (the hourly purge) and a `Reporter` (estimated cached rows). `embeds.go` builds embeds (pure); `modlog.go` is the module; `settings.go` its settings, defaults and spec; `queries.sql` and its wrapper `queries.go` own `message_cache`. | `core`, `settings`, `db`, `logpost`, `discordfmt`, `gwext` |
 | `internal/mod` | The moderation commands ([cases.md](cases.md)): `/case` and `/history` with its page buttons (`Interactive`, custom IDs `/mod/history/<user>/<page>`), `/reason`, `/note` and `/warn` (`actions.go`; a warning's DM is built and sent by `cases`), for staff only (`core.Shared.IsStaff`), answered ephemerally. `history.go` builds the history page (pure). `messages.go` holds every member-facing string. Opens, reads and edits cases through `cases`. The bot's half of the target checks (its permission, the hierarchy) is `core.BotCanAct`; the caller's half uses `core.HighestRole`. | `core`, `cases`, `db`, `logpost`, `discordfmt` |
 | `internal/cmdsync` | The `cmdsync` module: registers the host's slash commands as guild commands for the bound server, at start (`Sync`, one try; an access refusal is a warning with the invite link, anything else fatal) and from its job `sync`, which `GuildJoin` and every `GuildReady` wake through a 1-buffered channel (three tries over a minute, on the job's context); `GuildLeave` marks the bot not in the server. Health Degraded while not registered, with the invite link only when not in the server; `State` exposes the same. | `core`, `permissions`, disgo |
-| `internal/extrepos` | Extension repository announcements ([ADR 0010](adr/0010-extension-repository-announcements.md)); so far the fetcher and the pure index, diff and render logic. `fetch.go` fetches an index ([ADR 0010](adr/0010-extension-repository-announcements.md) §5). `index.go` reads a v1 (`index.min.json`) or v2 (`index.json`) body as a stream into one package model, applying the pkg, APK link, source, language and text rules, counting bad entries, refusing a body over 32 MiB or 20 000 entries; a sources array is walked, never read whole. `diff.go` compares it with the stored packages: added, re-added, updated, renamed (paired by shared source IDs, bounded), removed; the version code decides, and a diff with a downgrade is flagged to wait. `render.go` builds the post from the changes a filter passes: the full form, else one summary embed with `changes.md` attached (cut to 1 MiB), or the minimal form; limits counted in UTF-16 code units, lines sorted by collation, names and versions escaped, text from `locales/en/extrepos.json`. | `core`, `discordfmt`, disgo, `x/text` |
+| `internal/extrepos` | Extension repository announcements ([extrepos.md](extrepos.md), [ADR 0010](adr/0010-extension-repository-announcements.md)); everything but sending the outbox. `extrepos.go` is the module: the `poll` job (repositories matched to the settings, due ones fetched under a 90 s budget with persisted backoff, the seed, the downgrade hold, each changed index applied with its outbox row in one transaction, a data error storing a repository made its failure, the daily purge of tombstones and old outbox rows) and its health, bounded to the row `/status` shows. `settings.go` its settings and `Validate`; `queries.sql` and its wrapper `queries.go` own `extrepo_feeds`, `extrepo_packages` and `extrepo_posts`. `fetch.go` fetches an index ([ADR 0010](adr/0010-extension-repository-announcements.md) §5). `index.go` reads a v1 (`index.min.json`) or v2 (`index.json`) body as a stream into one package model, applying the pkg, APK link, source, language and text rules, counting bad entries, refusing a body over 32 MiB or 20 000 entries; a sources array is walked, never read whole. `diff.go` compares it with the stored packages: added, re-added, updated, renamed (paired by shared source IDs, bounded), removed; the version code decides, and a diff with a downgrade is flagged to wait. `render.go` builds the post from the changes a filter passes: the full form, else one summary embed with `changes.md` attached (cut to 1 MiB), or the minimal form; limits counted in UTF-16 code units, lines sorted by collation, names and versions escaped, text from `locales/en/extrepos.json`. | `core`, `settings`, `db`, `discordfmt`, `duration`, disgo, `x/text` |
 | `internal/status` | `/status`, for staff only (`core.Shared.IsStaff`): version, uptime, gateway latency and a line per row of the host's health report. It takes `shared`, or the empty group (owner and Administrators) while `shared` is invalid. | `core`, `discordfmt` |
 | `internal/healthcheck` | The container's health probe ([Health check](#health-check)): a `Worker` writing the gateway state and the modules that are down to a file, and `Check`, which `kei-kun healthcheck` runs on it. | `core`, disgo |
 | `internal/core` | The contract between modules and the host ([ADR 0003](adr/0003-module-architecture.md)): `Module` and its optional capabilities (`Commander`, `Interactive`, `Listener`, `Trigger`, `Worker`, `Reporter`, `Limited`, `Permissioned`), `Command`, `Subscriptions` and `On`, the chain's `Message` and `Verdict`, `Job` and `Every`, health types, settings sources (`Source`, `Fixed` for tests), `Msg` (a catalog message: ID, named arguments, English pattern; built by generated accessors or `Literal`; `Msg.English` renders it in English through `msgfmt`), `FieldError` (a setting's problem by key and a `Msg` of `core`'s catalog namespace, `locales/en/core.json`, whose accessors are in `messages_gen.go`; built by the `Err…` constructors in `messages.go`, its key changed only by `WithField`; `Render` names its settings and values through a `Namer`, joining a list with `core.list`; `Error` its English with keys), and the shared settings group `Shared` with the bot's one staff rule (`Shared.IsStaff` over a `Member`: the guild's owner, Administrators, staff roles; `MemberFromCache` builds the `Member` from the gateway caches through `MemberCache`, failing when the guild or a role isn't cached), `HasAnyRole` and `CheckRoles` for role-list settings, and the permission and hierarchy checks (`permissions.go`): Discord's display names (`PermissionName`, `PermissionNames`), `CachedMember` and `EffectivePermissions` through `RoleCache` (a member's server-wide permissions, failing unless the member, its roles and `@everyone` are cached), `RoleRank` and `HighestRole` (position, then the older ID above), and `BotCanAct` over an `ActTarget` (the bot holds the permission, the target isn't the owner, a member target's highest role is below the bot's). Beyond the contract, only the staff rule, the permission and hierarchy checks, and rendering a message's English text (ADR 0003 amendments, ADR 0007 §3). | disgo, `duration`, `msgfmt` (depguard `core-imports`) |
@@ -192,7 +192,8 @@ Discord gateway ──> disgo (sync: listeners run on the gateway loop, in order
   ends, since the shards drain after it.
 
 Registered today, in this order (the order of `/status`): `logpost` (job `send`, health), `modlog`
-(listener, job `purge`, health), `antispam` (chain step, health, a one-minute timeout), `mod`
+(listener, job `purge`, health), `antispam` (chain step, health, a one-minute timeout), `extrepos`
+(job `poll`, health), `mod`
 (`/case`, `/history` and its page buttons, `/reason`, `/note`, `/warn`, `/timeout`, `/untimeout`,
 `/kick`, `/ban`, `/softban`, `/unban`), `status` (`/status`), `healthcheck` (job `report`),
 `permissions` (health), `cmdsync` (listener: `GuildJoin`, `GuildReady`, `GuildLeave`; job `sync`; health) and, when
@@ -437,6 +438,7 @@ created up front:
 | `00009_antispam.sql` | `antispam` | `honeypot_hits` | every honeypot message acted on (one per burst), live or shadow |
 | `00010_dashboard.sql` | `dashboard` | `dashboard_sessions`, `dashboard_audit` | signed-in dashboard sessions (keyed by the token's hash), and a row per dashboard change, sign-in and sign-out |
 | `00011_binding.sql` | `binding` | `binding`, `binding_log` | the bound server (at most one row, made by a join or adopted from `GUILD_ID`), and every bind, adoption and unbind |
+| `00012_extrepos.sql` | `extrepos` | `extrepo_feeds`, `extrepo_packages`, `extrepo_posts` | each polled extension repository (validators, schedule, backoff), its packages and tombstones, and the outbox of announcements |
 
 The tables of packages still to come carry rules those packages build on (the migrations' tests in
 `internal/db` pin them):
@@ -506,7 +508,7 @@ read and written as one value (a ladder's steps, ADR 0004 amendments `settings-r
 `records-strings`); records staff add, remove or edit one at a time are feature data with their own
 tables. Settings come in groups: `shared`
 (`core.Shared`: staff roles and log channels, spec in `settings`), and one per module that has
-settings (`antispam`, `modlog`), each declared next to its `Settings` struct
+settings (`antispam`, `modlog`, `extrepos`), each declared next to its `Settings` struct
 ([ADR 0004](adr/0004-settings-in-database.md)).
 
 - **Spec.** A group's `settings.Spec` lists one field per leaf of its struct, built with the
@@ -530,7 +532,7 @@ settings (`antispam`, `modlog`), each declared next to its `Settings` struct
   field knows are reported and kept: writes patch the stored document.
 - **Validation.** `Validate` returns `core.FieldError`s (values) by key, joined; a cross-field rule names the
   field to change. Its message is a catalog ID with named arguments (`core.ErrBetween(key, low,
-  high)`, `core.ErrAboveZeroWhen(key, setting, value)`, …): the CLI shows keys and values
+  high)`, `core.ErrAboveZeroWhen(key, setting, value)`, `core.ErrRequiredWithout(key, setting)`, …): the CLI shows keys and values
   (`err.Error()`), the dashboard labels, choice labels and role names (`settings.FormMessage`). Any other error is about the group as a whole. Bounds live only in `Validate`. A
   stored document's problems are reported in one list: the values that don't decode, then
   `Validate`'s on the rest (fields that didn't decode keep their defaults for it, and its problems
