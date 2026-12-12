@@ -53,10 +53,22 @@ func DMEmbed(d DMContent) discord.Embed {
 	return e
 }
 
-// SendDM sends userID a DM of embed (DMEmbed), mentioning nobody, and returns what became of it: DMSent, or
-// DMFailed for any error. A refusal that is the member's choice (closed DMs, no shared server)
-// is logged at info, any other failure at warn. Record the result on the case (SetDM).
-func (s *Service) SendDM(ctx context.Context, userID snowflake.ID, embed discord.Embed) DM {
+// SendDM sends userID a DM of embed (DMEmbed), mentioning nobody, through the bot's one DM rate
+// limit, and returns what became of it: DMSent; DMSkipped, with nothing sent, when class has no
+// token or DMs are cooling off after a 40003; DMFailed for any error, a ctx already done included
+// (no token spent). A refusal that is the member's choice (closed DMs, no shared server) is
+// logged at info, any other failure at warn; a 40003 starts the cool-off for every class.
+// Nothing is retried. Record the result on the case (SetDM).
+func (s *Service) SendDM(ctx context.Context, userID snowflake.ID, class DMClass, embed discord.Embed) DM {
+	if err := ctx.Err(); err != nil {
+		s.log.WarnContext(ctx, "DM failed", slog.Uint64("user", uint64(userID)), slog.Any("err", err))
+		return DMFailed
+	}
+	if reason := s.dmLimit.take(class); reason != "" {
+		s.log.DebugContext(ctx, "DM skipped", slog.Uint64("user", uint64(userID)), slog.String("class", class.String()),
+			slog.String("reason", reason))
+		return DMSkipped
+	}
 	mc := discord.NewMessageCreate().WithEmbeds(embed).WithAllowedMentions(&discord.AllowedMentions{})
 	ch, err := s.dms.CreateDMChannel(userID, rest.WithCtx(ctx))
 	if err == nil {
@@ -67,9 +79,15 @@ func (s *Service) SendDM(ctx context.Context, userID snowflake.ID, embed discord
 	}
 	level := slog.LevelWarn
 	var re *rest.Error
-	if errors.As(err, &re) && (re.Code == rest.JSONErrorCodeCannotSendMessagesToThisUser ||
-		re.Code == rest.JSONErrorCodeCannotSendMessagesToThisUserDueToHavingNoMutualGuilds) {
-		level = slog.LevelInfo
+	if errors.As(err, &re) {
+		switch re.Code {
+		case rest.JSONErrorCodeCannotSendMessagesToThisUser, rest.JSONErrorCodeCannotSendMessagesToThisUserDueToHavingNoMutualGuilds:
+			level = slog.LevelInfo
+		case rest.JSONErrorCodeOpeningDirectMessagesTooFast:
+			s.dmLimit.coolOff()
+			s.log.WarnContext(ctx, "DMs paused", slog.Duration("for", dmCoolOff))
+		default:
+		}
 	}
 	s.log.Log(ctx, level, "DM failed", slog.Uint64("user", uint64(userID)), slog.Any("err", err))
 	return DMFailed

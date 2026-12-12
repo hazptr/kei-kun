@@ -48,11 +48,11 @@ the case's reason and the DM's text, and it goes to Discord's audit log as `By <
 <number>` in the footer when the case exists. A kick, ban or softban DMs first, since afterwards the
 member shares no server with the bot, so its DM has no case number; a timeout DMs after its case is
 opened, so it has. A user who isn't a member shares no server with the bot, so `/ban` sends them
-none and records it `off`. The case records the DM's fate (`sent`, `failed`, `off`): a timeout's case is opened
+none and records it `off`. The case records the DM's fate (`sent`, `failed`, `off`, `skipped`): a timeout's case is opened
 with its DM `pending` and updated before it is posted; a kick's, ban's or softban's is opened with the
 fate already known.
 
-**Answer.** The case and the DM's fate: `Case 45: timeout, DM sent.` (`DM failed.`, `DM off.`),
+**Answer.** The case and the DM's fate: `Case 45: timeout, DM sent.` (`DM failed.`, `DM off.`, `DM skipped.`),
 `Case 46: unban.` for an action without a DM, `Case 47: ban, unban failed, DM sent.` for a softban
 whose ban couldn't be lifted, and `…, result not recorded.` when a timeout DM's fate couldn't be
 stored.

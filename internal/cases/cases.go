@@ -102,7 +102,7 @@ const (
 	DMSent    DM = "sent"    // delivered
 	DMFailed  DM = "failed"  // any send error: closed DMs, no shared server, a block, Discord failing
 	DMOff     DM = "off"     // the moderator chose not to send one
-	DMSkipped DM = "skipped" // the bot chose not to send one (a feature's throttle)
+	DMSkipped DM = "skipped" // not sent: the DM rate limit (no token, or a 40003 cool-off)
 )
 
 // MaxReason is the most characters a case's reason may have. Escaped for an embed it still fits
@@ -134,18 +134,24 @@ type ReasonEdit struct {
 // RefreshPost); the bookkeeping that follows a post (recording its message, rebuilding an edit)
 // runs on the pool given to NewService, outside any caller's transaction.
 type Service struct {
-	pool   db.DBTX
-	shared core.Source[core.Shared]
-	posts  poster
-	dms    dmSender
-	log    *slog.Logger
+	pool    db.DBTX
+	shared  core.Source[core.Shared]
+	posts   poster
+	dms     dmSender
+	dmLimit *dmLimit
+	log     *slog.Logger
 }
 
 // NewService returns a Service posting to the mod log of shared through posts and sending
 // members DMs through dms (the client's Rest). pool is the database pool, for the work done after
-// a post is sent.
-func NewService(pool db.DBTX, shared core.Source[core.Shared], posts poster, dms dmSender, log *slog.Logger) *Service {
-	return &Service{pool: pool, shared: shared, posts: posts, dms: dms, log: log.With(slog.String("module", "cases"))}
+// a post is sent; now is the DM rate limit's clock.
+func NewService(pool db.DBTX, shared core.Source[core.Shared], posts poster, dms dmSender, now func() time.Time,
+	log *slog.Logger,
+) *Service {
+	return &Service{
+		pool: pool, shared: shared, posts: posts, dms: dms, dmLimit: newDMLimit(now),
+		log: log.With(slog.String("module", "cases")),
+	}
 }
 
 // Create opens a case with the guild's next case number. Numbering and insert are one

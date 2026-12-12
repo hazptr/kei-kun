@@ -359,7 +359,7 @@ func (m *Module) act(e *handler.CommandEvent, guildID snowflake.ID, server strin
 	dm := a.initialDM()
 	dmContent := cases.DMContent{Action: a.action, Server: server, Body: discordfmt.Escape(a.reason), Fields: a.fields}
 	if a.dm == dmBefore && dm == cases.DMPending {
-		dm = m.cases.SendDM(e.Ctx, a.target, cases.DMEmbed(dmContent))
+		dm = m.cases.SendDM(e.Ctx, a.target, cases.DMModerator, cases.DMEmbed(dmContent))
 	}
 	audit := discordfmt.Truncate(msgAuditReason(moderator.Username, a.reason), maxAuditReason)
 	done, err := a.do(e.Ctx, audit)
@@ -385,7 +385,7 @@ func (m *Module) act(e *handler.CommandEvent, guildID snowflake.ID, server strin
 	recorded := true
 	if a.dm == dmAfter && dm == cases.DMPending {
 		dmContent.Case = c.Number
-		dm = m.cases.SendDM(ctx, a.target, cases.DMEmbed(dmContent))
+		dm = m.cases.SendDM(ctx, a.target, cases.DMModerator, cases.DMEmbed(dmContent))
 		if err = m.cases.SetDM(ctx, m.db, c.ID, dm); err != nil {
 			m.log.ErrorContext(ctx, "record DM", slog.Int("case", c.Number), slog.Any("err", err))
 			recorded = false

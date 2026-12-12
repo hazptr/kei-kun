@@ -290,6 +290,36 @@ func TestWarnDM(t *testing.T) {
 	}
 }
 
+// TestWarnDMSkipped: a /warn during the DM cool-off a 40003 started sends nothing; the answer,
+// the case and its post show the DM skipped, and the warning stands.
+func TestWarnDMSkipped(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.startDMCoolOff(t)
+	before := len(e.rest.Calls())
+	ev, got := warnCmd(e.client, warnArgs{target: target{id: memberID, member: true}, reason: "rude"}, staffID, staffRole)
+	e.host.OnEvent(ev)
+	one(t, got)
+	if edits := e.rest.Edits(); len(edits) != 1 || *edits[0].Content != "Case 1: warning, DM skipped." {
+		t.Errorf("answer = %+v, want DM skipped", edits)
+	}
+	for _, m := range e.rest.Methods()[before:] {
+		if m == discordtest.MethodCreateDMChannel {
+			t.Errorf("calls %v, want no DM", e.rest.Methods()[before:])
+		}
+	}
+	if c := e.getCase(t, 1); c.DM != cases.DMSkipped || c.Action != "warn" {
+		t.Errorf("case = %+v, want DM skipped", c)
+	}
+	posts := e.modLogPosts(t)
+	if len(posts) != 1 {
+		t.Fatalf("mod log = %+v, want the case", posts)
+	}
+	if dm, _ := field(posts[0][0], "DM"); dm != "Skipped" {
+		t.Errorf("post DM field = %q, want Skipped", dm)
+	}
+}
+
 // TestWarnRefusesTarget: staff (a staff role, Administrator, the owner), bots, the moderator
 // themselves and users who aren't members aren't warned: a terse refusal, no deferral, no case,
 // no DM. A target the cache can't apply the staff rule to gets the error reply.
@@ -490,6 +520,7 @@ func TestMsgActed(t *testing.T) {
 	t.Parallel()
 	for dm, want := range map[cases.DM]string{
 		cases.DMSent: "Case 3: warning, DM sent.", cases.DMFailed: "Case 3: warning, DM failed.", cases.DMOff: "Case 3: warning, DM off.",
+		cases.DMSkipped: "Case 3: warning, DM skipped.",
 	} {
 		if got := msgActed(3, "warn", dm); got != want {
 			t.Errorf("msgActed(%q) = %q, want %q", dm, got, want)
@@ -621,5 +652,8 @@ func TestMsgActedUnrecorded(t *testing.T) {
 	t.Parallel()
 	if got := msgActedUnrecorded(3, "warn", cases.DMFailed); got != "Case 3: warning, DM failed, result not recorded." {
 		t.Errorf("failed: %q", got)
+	}
+	if got := msgActedUnrecorded(3, "warn", cases.DMSkipped); got != "Case 3: warning, DM skipped, result not recorded." {
+		t.Errorf("skipped: %q", got)
 	}
 }

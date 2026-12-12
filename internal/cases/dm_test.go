@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
@@ -111,8 +112,8 @@ func TestSendDM(t *testing.T) {
 				r.Fail(tt.method, tt.err)
 			}
 			logs := logRecorder{mu: &sync.Mutex{}, levels: map[string][]slog.Level{}}
-			svc := cases.NewService(nil, core.Fixed(core.Shared{}), nil, r, slog.New(logs))
-			if got := svc.SendDM(t.Context(), 5, embed); got != tt.want {
+			svc := cases.NewService(nil, core.Fixed(core.Shared{}), nil, r, time.Now, slog.New(logs))
+			if got := svc.SendDM(t.Context(), 5, cases.DMAutomatic, embed); got != tt.want {
 				t.Errorf("SendDM = %q, want %q", got, tt.want)
 			}
 			if got := logs.levels["DM failed"]; !reflect.DeepEqual(got, tt.levels) {

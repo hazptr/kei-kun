@@ -19,7 +19,7 @@ timeout it carries out; the commands open theirs the same way. Every command: [c
 | Active | False once the action was undone or ran out (set by later slices). |
 | Mod-log post | The channel and message of its post, once sent. |
 | Reason edit | Who last changed the reason, and when. |
-| DM | What became of the DM the action sends the member: `pending` (not sent yet), `sent`, `failed` (any send error: closed DMs, no shared server, a block, Discord failing), `off` (the moderator chose none) or `skipped` (the bot chose none, for a feature that throttles its DMs; none does yet). Actions that send none have none. It doesn't depend on the action: warnings, timeouts, kicks, bans and softbans given by command DM today; anti-spam's actions don't yet. |
+| DM | What became of the DM the action sends the member: `pending` (not sent yet), `sent`, `failed` (any send error: closed DMs, no shared server, a block, Discord failing), `off` (the moderator chose none) or `skipped` (not sent: the DM rate limit, [Member DMs](#member-dms)). Actions that send none have none. It doesn't depend on the action: warnings, timeouts, kicks, bans and softbans given by command DM today; anti-spam's actions don't yet. |
 
 ## Numbering
 
@@ -94,7 +94,7 @@ staff.`. Answers are ephemeral: only the member who ran the command sees them.
 | `/history <member>` | The member's cases, newest first, ten per page: title `History: <n> cases`, the member, then a line per case (`Case 42: warning`, the date, the reason up to 100 characters), and `Page <p> of <total>`. With more than one page, *Previous* and *Next* buttons turn the page (disabled at either end). |
 | `/reason <case> <reason>` | Sets the case's reason, recording who and when, and edits its post: `Case 42: reason updated.`, or `Case 42: not found.` It doesn't resend or edit a warning's DM. |
 | `/note <member> <text>` | Opens a note with the text as its reason and posts it: `Case 43: note.` The member is told nothing. |
-| `/warn <member> <reason> [dm]` | Opens a warning, DMs the member unless `dm` is false, and posts the case with the DM's fate: `Case 44: warning, DM sent.` (or `DM failed.`, `DM off.`; `DM sent, result not recorded.` when the DM's fate couldn't be stored). |
+| `/warn <member> <reason> [dm]` | Opens a warning, DMs the member unless `dm` is false, and posts the case with the DM's fate: `Case 44: warning, DM sent.` (or `DM failed.`, `DM off.`, `DM skipped.`; `DM sent, result not recorded.` when the DM's fate couldn't be stored). |
 | `/timeout`, `/untimeout`, `/kick`, `/ban`, `/softban`, `/unban` | Act on the member through Discord, then open the action's case and post it: `Case 45: kick, DM sent.` Details: [commands.md](commands.md#member-actions). |
 
 Reasons (and a note's text) are trimmed of leading and trailing spaces and capped at 512 characters,
@@ -126,6 +126,29 @@ reason is cut to 100 characters.
 The page buttons check the staff rule again: the ephemeral page stays on the screen of a member who has
 since lost the staff role, and its buttons would otherwise keep working for them. A page past the last
 (only a crafted ID, since cases are never removed) shows the last page.
+
+## Member DMs
+
+Every DM to a member about an action goes through `SendDM`, the bot's one DM sender, with a class
+(`DMClass`): `DMAutomatic` (the zero value) for a feature acting on its own, such as anti-spam, and
+`DMModerator` for a moderator's command (`/warn`, `/timeout`, `/kick`, `/ban`, `/softban`). It is
+rate limited:
+
+- an automatic DM takes a token from the shared bucket: 10 tokens, one back every 5 s;
+- a moderator's DM takes a token from its reserved bucket (5 tokens, one back every 5 s), then from
+  the shared one. Automatic DMs never take from the reserve, so a raid can't use up the moderators'
+  DMs;
+- without a token nothing is sent and the DM is `skipped`;
+- Discord's 40003 refusal (opening DMs too fast) is a `failed` DM, logged at warn, and starts a
+  ten-minute cool-off, shared by both classes, in which every DM is `skipped`. **The moderator
+  reserve doesn't bypass the cool-off**: its tokens wait until the cool-off ends. Another 40003
+  restarts it. Both buckets come out of a cool-off empty and refill from its end, one token every
+  5 s each, so DMs don't resume with a burst of 15.
+
+A DM whose request has already ended (the interaction's deadline) is `failed` and spends no token.
+Nothing is retried. The limits are internal constants, not settings. A restart refills the buckets
+and ends a cool-off. A skipped DM is logged at debug with its class (`automatic`, `moderator`) and
+why (`no_token`, `cool_off`).
 
 ## Cases and the audit log
 
@@ -169,7 +192,9 @@ Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ba
   A failed read or write, or a member (the caller, or `/warn`'s target) the cache can't apply the staff
   rule to, gets the bot's generic error reply.
 - A warning DM that fails, for any reason, is recorded as `failed` and the warning stands. Closed DMs
-  and no shared server are logged at info level, other failures at warn.
+  and no shared server are logged at info level, other failures at warn. A 40003 also starts the DM
+  cool-off ([Member DMs](#member-dms)).
+- A DM the rate limit holds back is recorded as `skipped`; the action stands.
 - Recording the DM's fate, posting the case and the answer run on their own 5 s deadline, after the
   interaction's own, which the DM may have spent. If the fate can't be recorded, an error is logged, the case stays
   `pending` (its post shows *DM: Pending*) and the answer says the result wasn't recorded.

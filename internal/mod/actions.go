@@ -170,7 +170,7 @@ func (m *Module) slashWarn(data discord.SlashCommandInteractionData, e *handler.
 	defer cancel()
 	recorded := true
 	if dm == cases.DMPending {
-		dm = m.cases.SendDM(e.Ctx, target, cases.DMEmbed(cases.DMContent{
+		dm = m.cases.SendDM(e.Ctx, target, cases.DMModerator, cases.DMEmbed(cases.DMContent{
 			Action: "warn", Server: g.Name, Body: discordfmt.Escape(reason), Case: c.Number,
 		}))
 		if err = m.cases.SetDM(ctx, m.db, c.ID, dm); err != nil {

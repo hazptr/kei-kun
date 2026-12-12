@@ -58,7 +58,7 @@ func newEnv(tb testing.TB) env {
 	posts := logpost.New(r, time.Now, log)
 	shared := &sharedSource{}
 	shared.setModLog(modLog)
-	return env{pool: pool, svc: cases.NewService(pool, shared, posts, r, log), rest: r, posts: posts, shared: shared}
+	return env{pool: pool, svc: cases.NewService(pool, shared, posts, r, time.Now, log), rest: r, posts: posts, shared: shared}
 }
 
 func (e env) create(tb testing.TB, c cases.New) cases.Case {

@@ -151,7 +151,7 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 		Dup: cfg.Dup, DupMinTextLen: cfg.DupMinTextLen, DupTimeout: cfg.DupTimeout, AlertRoleID: cfg.AlertRoleID,
 	}
 	shared := core.Shared{StaffRoles: cfg.StaffRoles, Logs: core.LogChannels{Mod: cfg.AlertChannel}}
-	m := New(core.Fixed(settings), core.Fixed(shared), pool, cases.NewService(pool, core.Fixed(shared), posts, r, log), r,
+	m := New(core.Fixed(settings), core.Fixed(shared), pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), r,
 		c.Caches, c, posts, tc.now, log)
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, log, posts),

@@ -38,7 +38,7 @@ type caseStore interface {
 	SetDM(ctx context.Context, q db.DBTX, caseID int64, dm cases.DM) error
 	Post(ctx context.Context, caseID int64, with logpost.Post)
 	RefreshPost(ctx context.Context, c cases.Case)
-	SendDM(ctx context.Context, userID snowflake.ID, embed discord.Embed) cases.DM
+	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
 }
 
 // discordREST is what the member actions call on Discord (the client's Rest).

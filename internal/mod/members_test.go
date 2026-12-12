@@ -288,8 +288,8 @@ func TestMemberActionDM(t *testing.T) {
 	}
 }
 
-// TestMemberActionDMStates: each command that DMs records sent, failed (any send error) or off
-// on its case, and says so in the answer and the post; the action stands whatever the DM did.
+// TestMemberActionDMStates: each command that DMs records sent, failed (any send error), off or
+// skipped (the DM cool-off a 40003 started, so nothing is sent) on its case, and says so in the answer and the post; the action stands whatever the DM did.
 func TestMemberActionDMStates(t *testing.T) {
 	t.Parallel()
 	closed := &rest.Error{Code: rest.JSONErrorCodeCannotSendMessagesToThisUser, Message: "Cannot send messages to this user"}
@@ -299,19 +299,24 @@ func TestMemberActionDMStates(t *testing.T) {
 			name  string
 			dm    *bool
 			fail  bool
+			cool  bool
 			state cases.DM
 			word  string
 			label string
 		}{
-			{"sent", ptr(true), false, cases.DMSent, "sent", "Sent"},
-			{"failed", nil, true, cases.DMFailed, "failed", "Failed"},
-			{"off", ptr(false), false, cases.DMOff, "off", "Off"},
+			{"sent", ptr(true), false, false, cases.DMSent, "sent", "Sent"},
+			{"failed", nil, true, false, cases.DMFailed, "failed", "Failed"},
+			{"off", ptr(false), false, false, cases.DMOff, "off", "Off"},
+			{"skipped", nil, false, true, cases.DMSkipped, "skipped", "Skipped"},
 		} {
 			t.Run(cmd+"/"+st.name, func(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t)
 				if st.fail {
 					e.rest.FailWhere(discordtest.MethodCreateMessage, closed, func(c discordtest.Call) bool { return c.ChannelID != modLog })
+				}
+				if st.cool {
+					e.startDMCoolOff(t)
 				}
 				a := validArgs(cmd)
 				a.dm = st.dm
@@ -324,7 +329,7 @@ func TestMemberActionDMStates(t *testing.T) {
 				if c := e.getCase(t, 1); c.DM != st.state || c.Action != cmd {
 					t.Errorf("case = %+v, want DM %q", c, st.state)
 				}
-				if st.state == cases.DMOff && len(e.dms(memberID)) != 0 {
+				if (st.state == cases.DMOff || st.state == cases.DMSkipped) && len(e.dms(memberID)) != 0 {
 					t.Errorf("DMs = %+v, want none", e.dms(memberID))
 				}
 				posts := e.modLogPosts(t)
@@ -740,6 +745,9 @@ func TestMsgFailed(t *testing.T) {
 	}
 	if got := msgSoftbanStuck(2, cases.DMOff); got != "Case 2: ban, unban failed, DM off." {
 		t.Errorf("stuck: %q", got)
+	}
+	if got := msgSoftbanStuck(2, cases.DMSkipped); got != "Case 2: ban, unban failed, DM skipped." {
+		t.Errorf("stuck, skipped: %q", got)
 	}
 }
 

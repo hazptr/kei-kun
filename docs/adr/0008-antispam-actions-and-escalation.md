@@ -651,3 +651,9 @@ Pardons and the preview panel come later, each with its own amendment or slice.
 - **Strikes can't be voided** until pardons land; a wrong strike ages out with the window.
 - **The records kind widens the DSL**: bounded by §4 (Enum and Duration fields, `MaxItems` ≤ 25);
   anything else stays a table.
+
+## Amendments
+
+- 2026-12-12, `cases-dm-limit` review: **both DM buckets come out of a 40003 cool-off empty** and
+  refill from its end (§5), so DMs resume at the refill rate rather than in a burst of 15 right
+  after Discord said "too fast". A later 40003 restarts the cool-off.

@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -95,7 +96,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	log := slog.New(slog.DiscardHandler)
 	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}, Logs: core.LogChannels{Mod: modLog}})
 	posts := logpost.New(r, time.Now, log)
-	svc := cases.NewService(pool, shared, posts, r, log)
+	svc := cases.NewService(pool, shared, posts, r, time.Now, log)
 	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true}, log)
 	var store caseStore = svc
 	if o.wrap != nil {
@@ -118,6 +119,18 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 		}
 	})
 	return testEnv{host: h, mod: m, client: c, rest: r, pool: pool, svc: svc, posts: posts}
+}
+
+// startDMCoolOff starts the cases service's DM cool-off: a DM to another user refused with
+// 40003. Later DMs are skipped.
+func (e testEnv) startDMCoolOff(t *testing.T) {
+	t.Helper()
+	const other = snowflake.ID(1215000000000000098)
+	tooFast := &rest.Error{Code: rest.JSONErrorCodeOpeningDirectMessagesTooFast, Message: "Opening DMs too fast"}
+	e.rest.FailWhere(discordtest.MethodCreateDMChannel, tooFast, func(c discordtest.Call) bool { return c.UserID == other })
+	if got := e.svc.SendDM(t.Context(), other, cases.DMAutomatic, discord.Embed{}); got != cases.DMFailed {
+		t.Fatalf("40003 DM = %q, want failed", got)
+	}
 }
 
 // openCases opens n warnings about memberID, case i with reason "reason i".

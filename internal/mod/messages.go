@@ -116,6 +116,8 @@ func msgActed(number int, action string, dm cases.DM) string {
 		return fmt.Sprintf("Case %d: %s, DM sent.", number, label)
 	case cases.DMFailed:
 		return fmt.Sprintf("Case %d: %s, DM failed.", number, label)
+	case cases.DMSkipped:
+		return fmt.Sprintf("Case %d: %s, DM skipped.", number, label)
 	default:
 		return fmt.Sprintf("Case %d: %s, DM off.", number, label)
 	}
@@ -124,10 +126,14 @@ func msgActed(number int, action string, dm cases.DM) string {
 // msgActedUnrecorded answers when the DM's fate couldn't be recorded on the case.
 func msgActedUnrecorded(number int, action string, dm cases.DM) string {
 	label := cases.ActionLabel(action)
-	if dm == cases.DMSent {
+	switch dm {
+	case cases.DMSent:
 		return fmt.Sprintf("Case %d: %s, DM sent, result not recorded.", number, label)
+	case cases.DMSkipped:
+		return fmt.Sprintf("Case %d: %s, DM skipped, result not recorded.", number, label)
+	default:
+		return fmt.Sprintf("Case %d: %s, DM failed, result not recorded.", number, label)
 	}
-	return fmt.Sprintf("Case %d: %s, DM failed, result not recorded.", number, label)
 }
 
 // msgSoftbanStuck answers a softban whose ban stands because lifting it failed: the case is a
@@ -138,6 +144,8 @@ func msgSoftbanStuck(number int, dm cases.DM) string {
 		return fmt.Sprintf("Case %d: ban, unban failed, DM sent.", number)
 	case cases.DMFailed:
 		return fmt.Sprintf("Case %d: ban, unban failed, DM failed.", number)
+	case cases.DMSkipped:
+		return fmt.Sprintf("Case %d: ban, unban failed, DM skipped.", number)
 	default:
 		return fmt.Sprintf("Case %d: ban, unban failed, DM off.", number)
 	}
