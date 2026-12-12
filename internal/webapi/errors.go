@@ -62,7 +62,7 @@ func FieldErrors(err error) []FieldError {
 	}
 	var fe core.FieldError
 	if errors.As(err, &fe) {
-		return []FieldError{{Field: fe.Field, Code: CodeInvalidValue, Message: fe.Msg}}
+		return []FieldError{{Field: fe.Field, Code: CodeInvalidValue, Message: fe.Msg()}}
 	}
 	return nil
 }

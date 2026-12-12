@@ -35,10 +35,10 @@ type sample struct {
 func (s sample) Validate() error {
 	var errs []error
 	if s.Count < 1 {
-		errs = append(errs, core.FieldError{Field: "count", Msg: "must be at least 1"})
+		errs = append(errs, core.ErrText("count", "must be at least 1"))
 	}
 	if s.Mode == "b" && s.Room == 0 {
-		errs = append(errs, core.FieldError{Field: "room", Msg: "must be set with mode b"})
+		errs = append(errs, core.ErrText("room", "must be set with mode b"))
 	}
 	return errors.Join(errs...)
 }
@@ -49,13 +49,13 @@ func sampleSpec() settings.Spec[sample] {
 		Default: func() sample { return sample{Shadow: true, Name: "hello", Mode: "a", Wait: 30 * time.Second, Count: 3} },
 		Fields: []settings.Field[sample]{
 			settings.Shadow(func(s *sample) *bool { return &s.Shadow }),
-			settings.String("name", func(s *sample) *string { return &s.Name }, settings.Opts{Label: "Name"}),
+			settings.String("name", func(s *sample) *string { return &s.Name }, settings.Opts{Section: "Main", Label: "Name"}),
 			settings.Enum("mode", func(s *sample) *mode { return &s.Mode },
-				[]settings.Choice{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}}, settings.Opts{Label: "Mode"}),
-			settings.Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, settings.Opts{Label: "Room"}),
-			settings.Channels("rooms", func(s *sample) *[]snowflake.ID { return &s.Rooms }, settings.Opts{Label: "Rooms"}),
-			settings.Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, settings.Opts{Label: "Wait"}),
-			settings.Int("count", func(s *sample) *int { return &s.Count }, settings.Opts{Label: "Count"}),
+				[]settings.Choice{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}}, settings.Opts{Section: "Main", Label: "Mode"}),
+			settings.Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, settings.Opts{Section: "Main", Label: "Room"}),
+			settings.Channels("rooms", func(s *sample) *[]snowflake.ID { return &s.Rooms }, settings.Opts{Section: "Main", Label: "Rooms"}),
+			settings.Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, settings.Opts{Section: "Main", Label: "Wait"}),
+			settings.Int("count", func(s *sample) *int { return &s.Count }, settings.Opts{Section: "Main", Label: "Count"}),
 		},
 	}
 }
@@ -241,14 +241,14 @@ func TestShowOutput(t *testing.T) {
   mode    a                 a|b       default
   room    40                channel
   rooms   1,2               channels
-  wait    1m0s              duration
+  wait    1m                duration
   count   3                 int       default
 `},
 		{"invalid", settings.Doc{
 			Exists: true, Version: 2, UpdatedAt: at,
 			Values: values(t, `{"name": "a b", "mode": "b", "count": "x", "old_key": [1, 2]}`),
 			Problems: []core.FieldError{
-				{Field: "count", Msg: "want a whole number"}, {Field: "room", Msg: "must be set with mode b"},
+				core.ErrText("count", "must be a whole number"), core.ErrText("room", "must be set with mode b"),
 			},
 		}, []settings.Change{{Version: 1, Via: settings.ViaSeed, At: at}}, `sample (Sample): version 2, at 2026-12-12 10:04:05 UTC
   shadow   true   bool      default
@@ -260,7 +260,7 @@ func TestShowOutput(t *testing.T) {
   count    "x"    int       invalid
   old_key  [1,2]            unknown key
   invalid: dependent modules down until fixed and restarted
-    count: want a whole number
+    count: must be a whole number
     room: must be set with mode b
 `},
 		{"not stored", settings.Doc{}, nil, `sample (Sample): not stored; defaults:
@@ -298,15 +298,21 @@ func TestHistoryOutput(t *testing.T) {
 	t.Parallel()
 	seed := values(t, `{"shadow": true, "mode": "a", "room": null, "name": "hi there"}`)
 	v2 := values(t, `{"shadow": false, "mode": "a", "room": "7", "name": "hi there", "old_key": 1}`)
-	v3 := values(t, `{"shadow": false, "room": "7", "name": "hi there"}`)
+	v3 := values(t, `{"shadow": false, "room": "7", "name": "hi there", "wait": "36h0m0s"}`)
+	// Version 4 stores wait in its short form: the same value, so only shadow changed.
+	v4 := values(t, `{"shadow": true, "room": "7", "name": "hi there", "wait": "1d12h"}`)
 	ed := newFake(t)
 	ed.hist = []settings.Change{
+		{Version: 4, Before: v3, After: v4, Via: settings.ViaCLI, At: at.Add(2 * time.Hour)},
 		{Version: 3, Before: v2, After: v3, Via: settings.ViaCLI, At: at.Add(time.Hour)},
 		{Version: 2, Before: seed, After: v2, Via: settings.ViaDashboard, ActorID: 42, At: at.Add(time.Minute)},
 		{Version: 1, After: seed, Via: settings.ViaSeed, At: at},
 	}
-	want := `version 3, cli at 2026-12-12 11:04:05 UTC
+	want := `version 4, cli at 2026-12-12 12:04:05 UTC
+  shadow: false -> true
+version 3, cli at 2026-12-12 11:04:05 UTC
   mode: a -> (default)
+  wait: (default) -> 1d12h
   old_key: 1 -> (default)
 version 2, dashboard by 42 at 2026-12-12 10:05:05 UTC
   shadow: true -> false
@@ -322,7 +328,7 @@ version 1, seed at 2026-12-12 10:04:05 UTC
 		t.Errorf("= %d, err %q, out:\n%s\nwant:\n%s", code, errOut, out, want)
 	}
 	if code, out, _ := runOn(t, []string{"history", "--limit", "1", "sample"}, ed); code != 0 ||
-		!strings.HasSuffix(out, "(2 older; --limit for more)\n") {
+		!strings.HasSuffix(out, "(3 older; --limit for more)\n") {
 		t.Errorf("= %d, out:\n%s", code, out)
 	}
 }
@@ -345,9 +351,10 @@ func TestSetReportsWhatChanged(t *testing.T) {
 	t.Parallel()
 	ed := newFake(t)
 	ed.doc = settings.Doc{Exists: true, Version: 4, Values: values(t, `{"shadow": true, "wait": "60m", "count": 3, "old": 1}`)}
-	ed.after = settings.Doc{Exists: true, Version: 5, Values: values(t, `{"shadow": false, "wait": "1h0m0s"}`)}
+	// wait is stored again in its short form: the same value, so not a change.
+	ed.after = settings.Doc{Exists: true, Version: 5, Values: values(t, `{"shadow": false, "wait": "1h"}`)}
 	code, out, _ := runOn(t, []string{"set", "--by", "9", "sample", "shadow", "false", "count", "3"}, ed)
-	want := "sample saved: version 5\n  shadow = false\n  wait = 1h0m0s\n  count = 3 (default)\n  old removed\n" +
+	want := "sample saved: version 5\n  shadow = false\n  count = 3 (default)\n  old removed\n" +
 		RestartHint + "\n"
 	if code != 0 || out != want {
 		t.Errorf("= %d, out %q, want %q", code, out, want)
@@ -378,7 +385,7 @@ func TestRefusedBeforeWrite(t *testing.T) {
 	ed := newFake(t)
 	ed.doc = settings.Doc{Exists: true, Version: 1, Values: values(t, `{}`)}
 	code, out, errOut := runOn(t, []string{"set", "sample", "shadow", "false", "count", "x", "nope", "1"}, ed)
-	want := "kei-kun settings: refused, sample unchanged:\n  count: want a whole number\n" +
+	want := "kei-kun settings: refused, sample unchanged:\n  count: must be a whole number\n" +
 		"  unknown setting \"nope\" (keys: shadow, name, mode, room, rooms, wait, count)\n"
 	if code != 1 || out != "" || errOut != want || len(ed.writes) != 0 {
 		t.Errorf("= %d, %q, %q, %d writes", code, out, errOut, len(ed.writes))
@@ -400,7 +407,7 @@ func TestWriteFailure(t *testing.T) {
 		},
 		{
 			"invalid",
-			settings.ValidationError{Fields: []core.FieldError{{Field: "count", Msg: "must be at least 1"}, {Msg: "whole"}}},
+			settings.ValidationError{Fields: []core.FieldError{core.ErrText("count", "must be at least 1"), core.TextError("whole")}},
 			"refused, sample unchanged:\n  count: must be at least 1\n  whole",
 		},
 		{

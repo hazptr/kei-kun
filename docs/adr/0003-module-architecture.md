@@ -799,3 +799,12 @@ Not decided here; each needs its own ADR when it is wanted:
   its post) and isn't a health failure. While draining at `Close`, a channel whose sender is running
   still accepts follow-ups, so a reason edit's catch-up edit isn't lost at shutdown. The bookkeeping
   runs on the pool with its own short timeout. `/case` and `/history` live in `mod`, as planned.
+- 2026-12-12, `settings-polish`: **`core` holds field errors and their English text.** Besides the
+  contract and the staff rule, `core` has `FieldError` (`{Field, ID, Args}`: a settings problem as
+  a message ID and named arguments), its `Err…` constructors, the `MsgID`s and their English
+  catalog, and `FieldError.Render`, which fills a catalog text's `{name}` placeholders. Every
+  group's `Validate` builds them and every editor renders them, so they sit with `Settings`; the
+  rendering is plain substitution, no parsing beyond `{name}`. `core` imports **`duration`**, a
+  new leaf shared package (standard library only) for duration text (`Parse`, `Format`), to render
+  duration arguments; settings, the CLI, env seeds and anti-spam's alerts use it directly. ADR 0007
+  moves rendering for other locales to `internal/i18n`; English stays in `core`.

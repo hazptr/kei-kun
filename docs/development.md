@@ -299,11 +299,14 @@ module:
 
 1. A `Settings` struct in the package, with `Validate` returning `core.FieldError`s by key, by value
    (not pointer), joined with `errors.Join`; a cross-field rule names the field to change. An ID or
-   list that must be set is a `Validate` rule: the kinds themselves allow unset.
+   list that must be set is a `Validate` rule: the kinds themselves allow unset. See
+   [Field errors](#field-errors) for the message.
 2. `DefaultSettings()`: safe values, shadow on. Empty lists are `nil`; each call returns fresh
    slices, since the value becomes a read-only snapshot.
-3. `SettingsSpec()`: one field per leaf of the struct, keyed `[a-z0-9_]`; `settings.Shadow` if the
-   module acts on members or messages. Bounds stay in `Validate`, not in the field's help.
+3. `SettingsSpec()`: one field per leaf of the struct, keyed `[a-z0-9_]`, each in a section
+   (`Opts.Section`, the form's heading), a section's fields listed together; `settings.Shadow` if
+   the module acts on members or messages (section `Mode`, listed first). Bounds stay in `Validate`,
+   not in the field's help.
 4. A test: `settings.CheckSpec(SettingsSpec())`, plus `Validate` cases checking the `FieldError` key
    of each rule.
 5. `New` takes `core.Source[Settings]`; read `Current()` once per use.
@@ -317,6 +320,13 @@ module:
    seed: the defaults) and the `botSettings` field. The bot registers it from there and the CLI
    (`kei-kun settings`) describes it from there; neither it nor the dashboard page needs further code.
 10. Document the keys in `docs/<feature>.md`; records staff manage get their own table instead.
+
+**Sections.** Every field has a section, trimmed and compared exactly (`CheckSpec` refuses a
+blank one, and a section whose fields are split by another): the dashboard groups the form by it,
+in spec order. Name it after what the fields do, in a word or two (`Honeypot`, `Duplicate
+messages`, `Log channels`). `settings.Shadow` comes with section `Mode`, which holds nothing else
+and comes first; `settings.ExemptRoles` with `Exemptions`, which comes last (`CheckSpec` enforces
+both), as anti-spam does (Mode, Honeypot, Duplicate messages, Alerts, Exemptions).
 
 **Staff and exempt roles.** There is one staff rule for the whole bot, `core.Shared.IsStaff`: the
 guild's owner, members with Administrator and members with a role in `shared.staff_roles`. Never
@@ -343,19 +353,57 @@ func SettingsSpec() settings.Spec[Settings] {
 		Fields: []settings.Field[Settings]{
 			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.String("reply", func(s *Settings) *string { return &s.Reply },
-				settings.Opts{Label: "Reply", MaxLen: 2000}),
+				settings.Opts{Label: "Reply", Section: "Reply", MaxLen: 2000}),
 		},
 	}
 }
 ```
 
-Kinds: `Bool`, `Int`, `Duration`, `String` (`MaxLen` in runes; no control characters but newline
+Kinds: `Bool`, `Int`, `Duration` (`duration.Parse`: Go's syntax plus `d` and `w`, stored as
+`duration.Format` writes it, whole units largest first, `1d12h`), `String` (`MaxLen` in runes; no control characters but newline
 and tab), `Enum` (a `~string` type and its `settings.Choice` values with labels),
 `Channel`/`Channels` (`ChannelTypes` filters the picker), `Role`/`Roles` (IDs up to 2⁶³−1). IDs and
 lists may always be unset (`null`, empty), meaning off. `Optional` lets a string be `""`; any other
 string must not be blank nor start or end with whitespace, checked before `Validate` runs. `settings.ParseText` turns trimmed text (a
 CLI argument, a form field) into a value of the field's kind; `""` unsets. `settings.FormatText` is
 its inverse (every stored value's text parses back to it), which `kei-kun settings show` prints.
+
+### Field errors
+
+A problem with a setting is a `core.FieldError`: the key, a message ID and named arguments, built
+with the message's constructor in `internal/core/messages.go` (`core.ErrAboveZero(key)`,
+`core.ErrBetween(key, low, high)`), so no argument can be missing or of the wrong kind. The
+English text of each ID is in one catalog there, with ICU-style `{name}` placeholders; `{field}`
+is the setting itself, the message's subject. Each editor renders the message: the CLI and the
+logs (`err.Error()`) in English with keys and values, the dashboard
+(`settings.FormMessage(fields, err, names)`) with labels, choice labels and role or channel names.
+The IDs are stable so a translation catalog can be keyed by them (ADR 0007); the CLI and the logs
+stay English.
+
+```go
+core.ErrAboveZeroWhen(keyDeleteMessages, keyAction, string(ActionSoftban))
+// catalog:   {field} must be above 0 when {setting} is {value}
+// CLI:       honeypot_delete_messages: must be above 0 when honeypot_action is softban
+// dashboard: Delete history must be above 0 when Action is Softban.
+core.ErrBetween(keyTimeout, time.Second, maxTimeout)
+// CLI:       duplicate_timeout: must be between 1s and 27d23h59m
+```
+
+Argument kinds: `core.KeyRef` (another setting: its key, or its label), `core.ValueRef` (values
+of a setting, an enum's as choice labels on the dashboard), `core.Quoted` (input, shown quoted), a
+`time.Duration` (`duration.Format`), an `int`, a `snowflake.ID` of the setting (a role or channel,
+by name on the dashboard). Reuse a message when one fits. A new one is a `Msg…` constant, its
+English text and its `Err…` constructor; `TestCatalog` checks that every constant has text, that
+each constructor's argument names are its text's placeholders, and that the text starts with
+`{field}`. Write it lowercase, terse, without a final period or an explanation (`{field} must be
+above 0`, `{field} lists {id} twice`). Never put a key, a label or input into the text itself.
+`core.TextError(text)` (group-level) and `core.ErrText(key, text)` pass on an error from outside
+the catalog, untranslated. Tests check both renderings (`antispam`'s `TestSettingsMessages`).
+
+Labels, help, section titles and choice labels are English strings in the spec for now. Each has
+a stable place to derive a message ID from (`<group>.<key>.label`, `<group>.<key>.help`,
+`<group>.<key>.<value>`, the section from its first field), so moving them to a catalog is
+mechanical.
 
 ## Writing a query
 

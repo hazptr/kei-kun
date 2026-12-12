@@ -4,14 +4,16 @@
 // guild_settings (with every version in guild_settings_audit) and installs what it commits.
 //
 // A group's stored form is a JSON object (the document): keys [a-z0-9_], IDs as decimal
-// strings, durations as Go duration strings ("30s"), enums and strings as strings, lists as
-// arrays, an unset ID as null. Decoding starts from the defaults and overlays the stored keys,
-// so an absent key takes its default; keys no field knows are reported and left alone.
+// strings, durations as duration.Format writes them ("30s", "1d12h"), enums and strings
+// as strings, lists as arrays, an unset ID as null. Decoding starts from the defaults and
+// overlays the stored keys, so an absent key takes its default; keys no field knows are
+// reported and left alone.
 package settings
 
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -47,7 +49,10 @@ type Field[T any] interface {
 // Opts are a field's descriptive options.
 type Opts struct {
 	Label, Help string
-	Section     string // form heading within the group
+	// Section is the field's heading within the group's form, trimmed; every field has one,
+	// and a section's fields are listed together (CheckSpec). "Mode" is Shadow's alone, first;
+	// "Exemptions" (ExemptRoles') comes last.
+	Section string
 	// Optional lets a String be "" (unset, meaning off); a String that isn't must not be blank,
 	// checked on decode before Validate. ID and list kinds are always optional (null, empty):
 	// a module that needs one set says so in Validate. Other kinds can't be unset.
@@ -94,7 +99,8 @@ func Int[T any](key string, f func(*T) *int, o Opts) Field[T] {
 	return newField(key, KindInt, f, o, codec[int]{encodeJSON[int], decodeInt})
 }
 
-// Duration is a duration setting, stored as a Go duration string.
+// Duration is a duration setting, stored as duration.Format's text ("1h30m", "1w");
+// Go's form ("1h30m0s") decodes too.
 func Duration[T any](key string, f func(*T) *time.Duration, o Opts) Field[T] {
 	return newField(key, KindDuration, f, o, codec[time.Duration]{encodeDuration, decodeDuration})
 }
@@ -140,24 +146,27 @@ func nullable(o Opts) Opts {
 	return o
 }
 
-// Shadow is the module's shadow-mode toggle: key "shadow", a fixed label and help, and
-// FieldInfo.Shadow set. Its default must be true (CheckSpec).
+// Shadow is the module's shadow-mode toggle: key "shadow", a fixed label and help, section
+// "Mode", and FieldInfo.Shadow set. Its default must be true (CheckSpec).
 func Shadow[T any](f func(*T) *bool) Field[T] {
 	fd := newField("shadow", KindBool, f, Opts{
-		Label: "Shadow mode",
-		Help:  "Log and alert what it would do; act on nothing.",
+		Label:   "Shadow mode",
+		Help:    "Log and alert what it would do; act on nothing.",
+		Section: sectionMode,
 	}, codec[bool]{encodeJSON[bool], decodeBool})
 	fd.info.Shadow = true
 	return fd
 }
 
-// ExemptRoles is a feature's exempt roles: key "exempt_roles", a fixed label and help. Members
+// ExemptRoles is a feature's exempt roles: key "exempt_roles", a fixed label and help, section
+// "Exemptions". Members
 // with any of them are skipped by the feature the way staff are, without becoming staff
 // (core.Shared.IsStaff). The group's Validate checks the list with core.CheckRoles.
 func ExemptRoles[T any](f func(*T) *[]snowflake.ID) Field[T] {
 	return Roles("exempt_roles", f, Opts{
-		Label: "Exempt roles",
-		Help:  "Members with any of these roles are skipped like staff, without being staff.",
+		Label:   "Exempt roles",
+		Help:    "Members with any of these roles are skipped like staff, without being staff.",
+		Section: sectionExemptions,
 	})
 }
 
@@ -176,7 +185,7 @@ type field[T, V any] struct {
 func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[V]) field[T, V] {
 	return field[T, V]{
 		info: FieldInfo{
-			Key: key, Label: o.Label, Help: o.Help, Section: o.Section,
+			Key: key, Label: o.Label, Help: o.Help, Section: strings.TrimSpace(o.Section),
 			Kind:         kind,
 			Optional:     o.Optional,
 			MaxLen:       o.MaxLen,

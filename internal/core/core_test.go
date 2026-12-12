@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/duration"
 )
 
 func TestOn(t *testing.T) {
@@ -128,8 +128,8 @@ func TestSharedValidate(t *testing.T) {
 	}{
 		{name: "empty", s: core.Shared{}},
 		{name: "roles", s: core.Shared{StaffRoles: []snowflake.ID{1, 2}}},
-		{name: "zero role", s: core.Shared{StaffRoles: []snowflake.ID{0}}, want: "staff_roles: zero role ID"},
-		{name: "repeated role", s: core.Shared{StaffRoles: []snowflake.ID{1, 1}}, want: "staff_roles: 1 listed twice"},
+		{name: "zero role", s: core.Shared{StaffRoles: []snowflake.ID{0}}, want: "staff_roles: contains 0"},
+		{name: "repeated role", s: core.Shared{StaffRoles: []snowflake.ID{1, 1}}, want: "staff_roles: lists 1 twice"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -264,10 +264,10 @@ func TestCheckRoles(t *testing.T) {
 		got = append(got, fe)
 	}
 	want := []core.FieldError{
-		{Field: "exempt_roles", Msg: "zero role ID"},
-		{Field: "exempt_roles", Msg: "1 listed twice"},
+		core.ErrContainsZero("exempt_roles"),
+		core.ErrListedTwice("exempt_roles", 1),
 	}
-	if !slices.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CheckRoles = %v, want %v", got, want)
 	}
 }
@@ -275,16 +275,78 @@ func TestCheckRoles(t *testing.T) {
 func TestFieldError(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		err  core.FieldError
-		want string
+		err       core.FieldError
+		want, msg string
 	}{
-		{core.FieldError{Field: "dup_window", Msg: "must be above 0"}, "dup_window: must be above 0"},
-		{core.FieldError{Msg: "group-level"}, "group-level"},
+		{core.ErrAboveZero("dup_window"), "dup_window: must be above 0", "must be above 0"},
+		{core.TextError("group-level"), "group-level", "group-level"},
+		{core.TextError("100% {as} it is"), "100% {as} it is", "100% {as} it is"},
+		{core.ErrText("count", "bad"), "count: bad", "bad"},
+		{
+			core.ErrAboveZeroWhen("delete", "action", "softban"),
+			"delete: must be above 0 when action is softban", "must be above 0 when action is softban",
+		},
+		{core.ErrNotChoice("mode", "a", "b"), "mode: must be one of a, b", "must be one of a, b"},
+		{core.ErrListNotID("ids", `x"y`), `ids: contains "x\"y", not an ID`, `contains "x\"y", not an ID`},
+		{core.ErrBetween("span", 0, 7*duration.Day), "span: must be between 0 and 1w", "must be between 0 and 1w"},
+		{core.ErrAtLeast("n", 2), "n: must be at least 2", "must be at least 2"},
+		{core.ErrListedTwice("roles", 5), "roles: lists 5 twice", "lists 5 twice"},
+		{core.ErrTooLong("note", 3), "note: must be at most 3 characters", "must be at most 3 characters"},
 	}
 	for _, tt := range tests {
 		if got := tt.err.Error(); got != tt.want {
 			t.Errorf("Error() = %q, want %q", got, tt.want)
 		}
+		if got := tt.err.Msg(); got != tt.msg {
+			t.Errorf("Msg() = %q, want %q", got, tt.msg)
+		}
+	}
+}
+
+// TestFieldErrorRender: an editor renders arguments its own way and may bring a catalog, which
+// places the arguments by name; what's missing renders readably, never as a fmt error.
+func TestFieldErrorRender(t *testing.T) {
+	t.Parallel()
+	fe := core.ErrAboveZeroWhen("delete", "action", "softban")
+	arg := func(a core.Arg) (string, bool) {
+		r, ok := a.Value.(core.Ref)
+		if !ok {
+			return "", false
+		}
+		if len(r.Values) == 0 {
+			return "<" + r.Key + ">", true
+		}
+		return "[" + strings.Join(r.Values, "|") + "]", true
+	}
+	if got, want := fe.Render(nil, arg), "<delete> must be above 0 when <action> is [softban]"; got != want {
+		t.Errorf("Render = %q, want %q", got, want)
+	}
+	other := func(id core.MsgID) string {
+		switch id {
+		case core.MsgAboveZeroWhen:
+			return "if {setting} = {value}: {field} above 0"
+		case core.MsgAboveZero:
+			return "{field} > 0 ({missing})"
+		default:
+			return ""
+		}
+	}
+	tests := []struct {
+		err  core.FieldError
+		want string
+	}{
+		{fe, "if <action> = [softban]: <delete> above 0"},
+		{core.ErrAboveZero("x"), "<x> > 0 ({missing})"},
+		{core.ErrAtLeast("x", 2), "<x> must be at least 2"}, // not in other: English
+		{core.FieldError{Field: "x", ID: "nope", Args: []core.Arg{{Name: "n", Value: 3}}}, "nope (field=<x>, n=3)"},
+	}
+	for _, tt := range tests {
+		if got := tt.err.Render(other, arg); got != tt.want {
+			t.Errorf("Render = %q, want %q", got, tt.want)
+		}
+	}
+	if got, want := (core.FieldError{ID: "nope"}).Error(), "nope (field=)"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
 

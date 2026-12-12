@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/duration"
 )
 
 // Config is the process configuration, read from the environment at every start (see
@@ -121,7 +122,7 @@ func (r *envReader) duration(key string, def time.Duration) time.Duration {
 	if v == "" {
 		return def
 	}
-	d, err := time.ParseDuration(v)
+	d, err := duration.Parse(v)
 	if err != nil {
 		// As in integer: the default keeps validation from reporting it again.
 		r.errs = append(r.errs, fmt.Errorf("%s: %w", key, err))

@@ -192,13 +192,18 @@ func fix[T core.Settings](spec settings.Spec[T], key string) string {
 	return fmt.Sprintf("kei-kun settings set %s %s <value>", spec.Name, key)
 }
 
-// qualify names each problem's field by group and key.
+// qualify names each problem's field by group and key, a group-level one by the group;
+// references in the message stay keys of the group.
 func qualify(group string, problems []core.FieldError) []core.FieldError {
 	out := make([]core.FieldError, len(problems))
 	for i, p := range problems {
-		out[i] = core.FieldError{Field: group, Msg: p.Msg}
-		if p.Field != "" {
-			out[i].Field = group + "." + p.Field
+		out[i] = p
+		out[i].Field = group + "." + p.Field
+		if p.Field == "" {
+			out[i].Field = group
+		}
+		if p.ID == core.MsgText {
+			out[i].ID = core.MsgFieldText // the same text, with the group as its subject
 		}
 	}
 	return out

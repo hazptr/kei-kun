@@ -397,8 +397,9 @@ func write(ctx context.Context, p *printer, ed Editor, by snowflake.ID, patch se
 	return nil
 }
 
-// changedKeys are the keys whose value differs between the documents before and after, or that
-// only one holds: the fields' in their order, then the others sorted.
+// changedKeys are the keys whose value differs between the documents before and after (a
+// field's as settings.SameValue compares, so a value rewritten in another form isn't a change),
+// or that only one holds: the fields' in their order, then the others sorted.
 func changedKeys(fields []settings.FieldInfo, before, after map[string]json.RawMessage) []string {
 	all := make(map[string]json.RawMessage, len(before)+len(after))
 	maps.Copy(all, before)
@@ -407,11 +408,20 @@ func changedKeys(fields []settings.FieldInfo, before, after map[string]json.RawM
 	for _, key := range append(fieldKeys(fields), unknownKeys(fields, all)...) {
 		b, had := before[key]
 		a, has := after[key]
-		if had != has || had && !bytes.Equal(compactJSON(b), compactJSON(a)) {
+		if had != has || had && !sameValue(fields, key, b, a) {
 			out = append(out, key)
 		}
 	}
 	return out
+}
+
+// sameValue compares two stored values of key: a field's decoded (settings.SameValue), any
+// other key's as JSON.
+func sameValue(fields []settings.FieldInfo, key string, a, b json.RawMessage) bool {
+	if f, known := fieldByKey(fields, key); known {
+		return settings.SameValue(f, a, b)
+	}
+	return bytes.Equal(compactJSON(a), compactJSON(b))
 }
 
 // showGroups prints group, or every group when it is "".

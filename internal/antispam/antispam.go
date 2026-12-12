@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
@@ -448,7 +449,7 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 const honeypotReason = "Honeypot: message in honeypot channel"
 
 func dupReason(channels int, window time.Duration) string {
-	return fmt.Sprintf("Duplicate spam: same message in %d channels within %s", channels, window)
+	return fmt.Sprintf("Duplicate spam: same message in %d channels within %s", channels, duration.Format(window))
 }
 
 // duplicates times the user out, deletes the copies and alerts. Every failure is returned;
@@ -482,7 +483,7 @@ func (s *Module) duplicates(ctx context.Context, cfg Settings, shared core.Share
 	e = withApp(e, who).
 		AddField("Channels", discordfmt.Truncate(chans.String(), 1024), false).
 		AddField("Copies", strconv.Itoa(len(v.Messages)), true).
-		AddField("Timeout", cfg.DupTimeout.String(), true).
+		AddField("Timeout", duration.Format(cfg.DupTimeout), true).
 		WithTimestamp(s.now())
 	if len(out.errTexts) > 0 {
 		e = e.AddField("Errors", discordfmt.Truncate(strings.Join(out.errTexts, "\n"), 1024), false)

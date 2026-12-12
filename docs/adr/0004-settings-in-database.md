@@ -535,3 +535,44 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   `settings: env differs from stored value, ignored` with `fix` `kei-kun settings set <group> <key>
   <value>` (no dashboard yet); `ErrNotSeeded` reads `settings not seeded (bot not started yet)`; the
   CLI prints `<group> (<title>): not stored` and `no settings tables (bot not started yet)`.
+- 2026-12-12, `settings-polish`: **Every field has a section** (`Opts.Section`, the dashboard
+  form's heading, trimmed, compared exactly); a section's fields are listed together. `Shadow`
+  comes with section `Mode`, which holds it alone and comes first; `ExemptRoles` with
+  `Exemptions`, which comes last. `CheckSpec` enforces all of it. Anti-spam's sections are Mode,
+  Honeypot, Duplicate messages, Alerts, Exemptions; `shared`'s Staff and Log channels; `modlog`'s
+  Message logging. **`core.FieldError` is a message ID and named arguments**: `{Field, ID, Args
+  []core.Arg}` (`Arg{Name, Value}`), built by one constructor per message
+  (`core.ErrBetween(key, low, high)`, `core.ErrAboveZeroWhen(key, setting, value)`, …), so an
+  argument can't be missing or of the wrong kind. The English text of each ID is in one catalog,
+  `core.EnglishCatalog` (`internal/core/messages.go`), with ICU-style `{name}` placeholders (plain
+  substitution for now; ADR 0007 settles on an ICU MessageFormat subset); `{field}` is the
+  setting, the message's subject, and every English text about a setting starts with it. IDs are
+  stable and generic (`above_zero`, `between`, `above_zero_when`, `not_choice`, the decode
+  messages). Argument kinds: `core.Ref` (`KeyRef`, `ValueRef`), `core.Quoted` (input),
+  `time.Duration`, `int`, `snowflake.ID` (a role or channel of the setting), and `string` for
+  `MsgText`/`MsgFieldText` (`core.TextError`, `core.ErrText`: text from outside the catalog,
+  untranslated). `Render(catalog, arg)` fills a catalog's text by name (English when the catalog
+  lacks it); a placeholder without an argument stays `{name}` and an ID no catalog has renders as
+  the ID and its arguments, never a fmt error. `Error()` (CLI, logs, always English) gives the
+  setting as `key:` and other settings and values as keys and values (`honeypot_delete_messages:
+  must be above 0 when honeypot_action is softban`); `Msg()` the same without the subject.
+  `settings.FormMessage(fields, err, names)` (dashboard) gives labels, choice labels and role or
+  channel names, with a final period unless the text has one (`Delete history must be above 0
+  when Action is Softban.`). A `FieldError` isn't comparable (`Args` is a slice, read-only once
+  built); tests compare `Error()` or use `reflect.DeepEqual`. Labels, help, section titles and
+  choice labels stay English strings in the spec; their IDs derive from the spec
+  (`<group>.<key>.label`, `.help`, `<group>.<key>.<value>`), which ADR 0007 decides. **Durations
+  take `d` and `w`**: package `duration` (a leaf; ADR 0003 amendment): `duration.Parse` is Go's
+  syntax (a text without `d` or `w` goes to `time.ParseDuration` itself) plus `d` (24h) and `w`
+  (7d) in any combination, a fraction of either exact to the nanosecond per hour; it reads
+  decoded values, `ParseText` and the env seeds. `duration.Format` writes whole units, largest
+  first, each part below the next (`24h` → `1d`, `90m` → `1h30m`), days as weeks only when whole
+  (`7d` → `1w`, `9d` stays), zero as `0`; anti-spam's alerts and reasons use it too. **Stored
+  durations change format**: the document holds `duration.Format`'s text (`"1d"`, `"1h30m"`), the
+  same as `FormatText` and the CLI print, instead of Go's (`"24h0m0s"`). Go's form still decodes,
+  so existing documents stay valid without a migration. **Values compare decoded**:
+  `settings.SameValue(field, a, b)` (equal once decoded, else equal JSON) decides whether a write
+  changes anything and which keys an editor lists as changed, so setting a value a Go-form
+  document already holds writes no version, `history` never lists a key whose value is only
+  written in a new form, and such a value takes the new form at the next write that changes
+  something; `Differs` already compared both sides re-encoded.

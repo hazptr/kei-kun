@@ -115,6 +115,8 @@ linters:
         - github.com/hazptr/kei-kun/internal/logpost
       ignore-sigs:
         - .Errorf(
+        - core.Err # the Err… constructors build a FieldError, nothing to wrap
+        - core.TextError(
         - errors.New(
         - errors.Unwrap(
         - errors.Join(

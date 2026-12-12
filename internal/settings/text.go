@@ -1,28 +1,29 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/duration"
 )
 
 // ParseText turns a text value (a CLI argument, form input) into a document value by kind: IDs
-// decimal, lists comma- or space-separated, durations in Go syntax ("90s", "1h30m"), bools as
-// strconv.ParseBool reads them, enums one of the values, strings as they are. The text is
-// trimmed first, strings included (a stored string never starts or ends with whitespace). "" unsets an
-// ID, a list or an Optional string, and is an error for any other kind. Errors are
-// core.FieldErrors naming f.Key.
+// decimal, lists comma- or space-separated, durations as duration.Parse reads them ("90s",
+// "1h30m", "1w2d"), bools as strconv.ParseBool reads them, enums one of the values, strings as
+// they are. The text is trimmed first, strings included (a stored string never starts or ends
+// with whitespace). "" unsets an ID, a list or an Optional string, and is an error for any
+// other kind. Errors are core.FieldErrors naming f.Key.
 func ParseText(f FieldInfo, s string) (json.RawMessage, error) {
 	raw, err := parseText(f, s)
 	if err != nil {
-		return nil, core.FieldError{Field: f.Key, Msg: err.Error()}
+		return nil, fieldError(f.Key, err)
 	}
 	return raw, nil
 }
@@ -33,19 +34,19 @@ func parseText(f FieldInfo, s string) (json.RawMessage, error) {
 	case KindBool:
 		b, err := strconv.ParseBool(s)
 		if err != nil {
-			return nil, errBool
+			return nil, core.ErrNotBool("")
 		}
 		return encodeJSON(b)
 	case KindInt:
 		n, err := strconv.Atoi(s)
 		if err != nil {
-			return nil, errInt
+			return nil, core.ErrNotInt("")
 		}
 		return encodeJSON(n)
 	case KindDuration:
-		d, err := time.ParseDuration(s)
+		d, err := duration.Parse(s)
 		if err != nil {
-			return nil, errDuration
+			return nil, core.ErrNotDuration("")
 		}
 		return encodeDuration(d)
 	case KindString:
@@ -71,7 +72,7 @@ func parseIDText(s string) (json.RawMessage, error) {
 	if s == "" {
 		return encodeID(0)
 	}
-	id, err := parseID(s)
+	id, err := parseID(s, false)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,7 @@ func parseIDsText(s string) (json.RawMessage, error) {
 	parts := strings.FieldsFunc(s, func(c rune) bool { return c == ',' || unicode.IsSpace(c) })
 	ids := make([]snowflake.ID, len(parts))
 	for i, p := range parts {
-		id, err := parseID(p)
+		id, err := parseID(p, true)
 		if err != nil {
 			return nil, err
 		}
@@ -92,15 +93,15 @@ func parseIDsText(s string) (json.RawMessage, error) {
 }
 
 // FormatText is ParseText's inverse: a document value as the text ParseText reads back to the
-// same value. IDs are decimal, lists comma-separated without spaces, durations in Go syntax,
-// bools "true" or "false", strings as they are (quotes, backslashes, newlines and tabs
-// included); an unset ID or list and an empty string are "". Quoting the text for a shell is
-// the caller's. A value that doesn't decode for
-// f is a core.FieldError naming f.Key, as decoding the document reports it.
+// same value. IDs are decimal, lists comma-separated without spaces, durations as
+// duration.Format writes them ("1d", "1h30m"), bools "true" or "false", strings as they are
+// (quotes, backslashes, newlines and tabs included); an unset ID or list and an empty string
+// are "". Quoting the text for a shell is the caller's. A value that doesn't decode for f is a
+// core.FieldError naming f.Key, as decoding the document reports it.
 func FormatText(f FieldInfo, raw json.RawMessage) (string, error) {
 	s, err := formatText(f, raw)
 	if err != nil {
-		return "", core.FieldError{Field: f.Key, Msg: err.Error()}
+		return "", fieldError(f.Key, err)
 	}
 	return s, nil
 }
@@ -115,7 +116,7 @@ func formatText(f FieldInfo, raw json.RawMessage) (string, error) {
 		return strconv.Itoa(n), err
 	case KindDuration:
 		d, err := decodeDuration(f, raw)
-		return d.String(), err
+		return duration.Format(d), err
 	case KindString:
 		return decodeString(f, raw)
 	case KindEnum:
@@ -137,4 +138,17 @@ func formatText(f FieldInfo, raw json.RawMessage) (string, error) {
 	default:
 		return "", fmt.Errorf("unknown kind %q", f.Kind)
 	}
+}
+
+// SameValue reports whether a and b are the same value of f: equal once decoded, however
+// written ("36h0m0s" and "1d12h", "60m" and "1h"), or, when either doesn't decode for f, the
+// same JSON. Writes and editors compare stored values with it, so a value written in an older
+// form is never a change by itself.
+func SameValue(f FieldInfo, a, b json.RawMessage) bool {
+	ta, errA := formatText(f, a)
+	tb, errB := formatText(f, b)
+	if errA == nil && errB == nil {
+		return ta == tb
+	}
+	return bytes.Equal(compact(a), compact(b))
 }

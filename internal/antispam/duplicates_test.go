@@ -16,7 +16,7 @@ import (
 
 const (
 	dupText       = "join my server at example.com now"
-	dupReasonText = "Duplicate spam: same message in 3 channels within 1m0s"
+	dupReasonText = "Duplicate spam: same message in 3 channels within 1m"
 )
 
 func TestDuplicates(t *testing.T) {
@@ -156,7 +156,7 @@ func TestDuplicates(t *testing.T) {
 				WithDescription(fmt.Sprintf("<@%d> spam\\_bot (`%d`)\n```\n%s\n```", userID, userID, dupText)).
 				AddField("Channels", fmt.Sprintf("<#%d> <#%d> <#%d> ", chanA, chanB, chanC), false).
 				AddField("Copies", "3", true).
-				AddField("Timeout", "10m0s", true)
+				AddField("Timeout", "10m", true)
 			if tt.wantErrors != "" {
 				want = want.AddField("Errors", tt.wantErrors, false)
 			}

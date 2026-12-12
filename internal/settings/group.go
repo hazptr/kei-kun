@@ -155,7 +155,7 @@ func (t *typed[T]) evaluate(doc map[string]json.RawMessage) evaluation {
 	}
 	encoded, err := encode(t.spec, v)
 	if err != nil {
-		return evaluation{problems: []core.FieldError{{Msg: err.Error()}}}
+		return evaluation{problems: []core.FieldError{core.TextError(err.Error())}}
 	}
 	ev := evaluation{encoded: encoded}
 	if t.live != nil {
@@ -236,7 +236,7 @@ func (g *Group) Load(ctx context.Context) (Doc, error) {
 // next version with an audit row. It never seeds (ErrNotSeeded) and installs nothing: the
 // bot's live value changes through Set, or on its next start.
 //
-// Each field the document holds is stored in its canonical form (a duration as "1h0m0s", text as
+// Each field the document holds is stored in its canonical form (a duration as "1h30m", text as
 // it decodes), unknown keys as they are. A patch that leaves the document as it is writes
 // nothing and returns the current Doc.
 //
@@ -307,7 +307,7 @@ func (g *Group) writeTx(ctx context.Context, tx pgx.Tx, a Actor, p Patch) (res w
 			values[key] = v
 		}
 	}
-	if sameDocument(cur.values, values) {
+	if sameDocument(g.fields, cur.values, values) {
 		return res, nil, nil
 	}
 	next, ok, err := updateRow(ctx, tx, g.reg.guild, g.name, p.BaseVersion, values, a.UserID)
@@ -323,15 +323,19 @@ func (g *Group) writeTx(ctx context.Context, tx pgx.Tx, a Actor, p Patch) (res w
 	return writeResult{read: true, doc: g.docOf(next, nil), install: ev.install}, nil, nil
 }
 
-// sameDocument reports whether a and b hold the same keys with the same JSON values, whitespace
-// aside.
-func sameDocument(a, b map[string]json.RawMessage) bool {
+// sameDocument reports whether a and b hold the same keys with the same values: a known key's
+// compared as SameValue does (decoded), any other as JSON, whitespace aside.
+func sameDocument(fields []FieldInfo, a, b map[string]json.RawMessage) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for key, av := range a {
 		bv, ok := b[key]
-		if !ok || !bytes.Equal(compact(av), compact(bv)) {
+		if !ok {
+			return false
+		}
+		i := slices.IndexFunc(fields, func(f FieldInfo) bool { return f.Key == key })
+		if i >= 0 && !SameValue(fields[i], av, bv) || i < 0 && !bytes.Equal(compact(av), compact(bv)) {
 			return false
 		}
 	}
@@ -408,7 +412,7 @@ func (g *Group) Snapshot() Doc {
 func (g *Group) Check(p Patch) []core.FieldError {
 	values, err := g.applyPatch(g.Snapshot().Values, p)
 	if err != nil {
-		return []core.FieldError{{Msg: err.Error()}}
+		return []core.FieldError{core.TextError(err.Error())}
 	}
 	return g.impl.evaluate(values).problems
 }

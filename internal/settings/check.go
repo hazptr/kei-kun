@@ -10,10 +10,11 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// CheckSpec checks a spec: names and keys valid and unique, each field's options fitting its
-// kind, every leaf of T reached by exactly one field (by reflection, here only), at most one
-// Shadow field and its default true, and a default that validates and survives encoding and
-// decoding unchanged (checked once the fields are sound). Each group's tests call it.
+// CheckSpec checks a spec: names and keys valid and unique; each field's options fitting its
+// kind; sections (checkSections); every leaf of T reached by exactly one field (by reflection,
+// here only); at most one Shadow field and its default true; and a default that validates and
+// survives encoding and decoding unchanged (checked once the fields are sound). Each group's
+// tests call it.
 func CheckSpec[T core.Settings](s Spec[T]) error {
 	var errs []error
 	if !validName(s.Name, '-') {
@@ -51,8 +52,10 @@ func checkFields[T any](fields []Field[T]) []error {
 	var errs []error
 	seen := make(map[string]bool, len(fields))
 	shadows := 0
-	for _, f := range fields {
+	infos := make([]FieldInfo, len(fields))
+	for n, f := range fields {
 		i := f.Info()
+		infos[n] = i
 		if !validName(i.Key, '_') {
 			errs = append(errs, fmt.Errorf("key %q: want [a-z0-9_]+", i.Key))
 		}
@@ -70,6 +73,42 @@ func checkFields[T any](fields []Field[T]) []error {
 	if shadows > 1 {
 		errs = append(errs, fmt.Errorf("%d shadow fields, want at most one", shadows))
 	}
+	return append(errs, checkSections(infos)...)
+}
+
+// The sections Shadow and ExemptRoles come with.
+const (
+	sectionMode       = "Mode"
+	sectionExemptions = "Exemptions"
+)
+
+// checkSections checks the form's headings: every field has a section (checkOpts), compared
+// exactly (case included) once trimmed; a section's fields are listed together; section Mode
+// holds the Shadow field alone and comes first; section Exemptions comes last.
+func checkSections(fields []FieldInfo) []error {
+	var errs []error
+	var order []string // sections in the order they start
+	for n := range fields {
+		i := &fields[n]
+		if i.Section == "" {
+			continue // checkOpts reports it
+		}
+		if n == 0 || fields[n-1].Section != i.Section {
+			if slices.Contains(order, i.Section) {
+				errs = append(errs, fmt.Errorf("key %q: section %q is split; list its fields together", i.Key, i.Section))
+			}
+			order = append(order, i.Section)
+		}
+		if (i.Section == sectionMode) != i.Shadow {
+			errs = append(errs, fmt.Errorf("key %q: section %q holds the shadow toggle alone", i.Key, sectionMode))
+		}
+	}
+	if k := slices.Index(order, sectionMode); k > 0 {
+		errs = append(errs, fmt.Errorf("section %q: want it first", sectionMode))
+	}
+	if k := slices.Index(order, sectionExemptions); k >= 0 && k != len(order)-1 {
+		errs = append(errs, fmt.Errorf("section %q: want it last", sectionExemptions))
+	}
 	return errs
 }
 
@@ -78,6 +117,9 @@ func checkOpts(i FieldInfo) []error {
 	var errs []error
 	if i.Label == "" {
 		errs = append(errs, errors.New("no label"))
+	}
+	if i.Section == "" {
+		errs = append(errs, errors.New("no section"))
 	}
 	switch i.Kind {
 	case KindBool, KindInt, KindDuration, KindEnum:

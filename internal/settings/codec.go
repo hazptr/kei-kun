@@ -17,21 +17,19 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/duration"
 )
 
-// Messages of decode errors, shown as the FieldError's Msg.
-var (
-	errUnset    = errors.New("must be set")
-	errBool     = errors.New("want true or false")
-	errInt      = errors.New("want a whole number")
-	errDuration = errors.New(`want a duration such as "30s"`)
-	errString   = errors.New("want a string")
-	errID       = errors.New("want an ID as a decimal string, or null")
-	errBlank    = errors.New("is blank")
-	errPadded   = errors.New("starts or ends with whitespace")
-	errControl  = errors.New("contains a control character other than newline or tab")
-	errIDs      = errors.New("want a list of IDs as decimal strings")
-)
+// fieldError is err as a FieldError about key: a FieldError (decode errors are built with
+// key "") keeps its message, any other error's text is an ErrText.
+func fieldError(key string, err error) core.FieldError {
+	var fe core.FieldError
+	if !errors.As(err, &fe) {
+		return core.ErrText(key, err.Error())
+	}
+	fe.Field = key
+	return fe
+}
 
 // encode writes every field of v into a document.
 func encode[T core.Settings](s Spec[T], v T) (map[string]json.RawMessage, error) {
@@ -60,7 +58,7 @@ func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, un
 			continue
 		}
 		if err := f.decode(&v, raw); err != nil {
-			problems = append(problems, core.FieldError{Field: key, Msg: err.Error()})
+			problems = append(problems, fieldError(key, err))
 		}
 	}
 	for key := range doc {
@@ -110,7 +108,7 @@ func fieldErrors[T core.Settings](s Spec[T], err error) []core.FieldError {
 		case errors.As(err, &fe) && known[fe.Field]:
 			out = append(out, fe)
 		default:
-			out = append(out, core.FieldError{Msg: err.Error()})
+			out = append(out, core.TextError(err.Error()))
 		}
 	}
 	walk(err)
@@ -148,26 +146,35 @@ func unmarshal[V any](raw json.RawMessage, bad error) (V, error) {
 	return v, nil
 }
 
-func decodeBool(_ FieldInfo, raw json.RawMessage) (bool, error) { return unmarshal[bool](raw, errBool) }
+func decodeBool(_ FieldInfo, raw json.RawMessage) (bool, error) {
+	return unmarshal[bool](raw, core.ErrNotBool(""))
+}
 
-func decodeInt(_ FieldInfo, raw json.RawMessage) (int, error) { return unmarshal[int](raw, errInt) }
+func decodeInt(_ FieldInfo, raw json.RawMessage) (int, error) {
+	return unmarshal[int](raw, core.ErrNotInt(""))
+}
 
-func encodeDuration(d time.Duration) (json.RawMessage, error) { return encodeJSON(d.String()) }
+// encodeDuration writes duration.Format's text ("1d", "1h30m").
+func encodeDuration(d time.Duration) (json.RawMessage, error) {
+	return encodeJSON(duration.Format(d))
+}
 
+// decodeDuration reads duration.Parse's syntax, so Go's form ("1h0m0s"), which documents
+// written before the d and w units hold, reads too.
 func decodeDuration(_ FieldInfo, raw json.RawMessage) (time.Duration, error) {
-	s, err := unmarshal[string](raw, errDuration)
+	s, err := unmarshal[string](raw, core.ErrNotDuration(""))
 	if err != nil {
 		return 0, err
 	}
-	d, err := time.ParseDuration(s)
+	d, err := duration.Parse(s)
 	if err != nil {
-		return 0, errDuration
+		return 0, core.ErrNotDuration("")
 	}
 	return d, nil
 }
 
 func decodeString(info FieldInfo, raw json.RawMessage) (string, error) {
-	s, err := unmarshal[string](raw, errString)
+	s, err := unmarshal[string](raw, core.ErrNotString(""))
 	if err != nil {
 		return "", err
 	}
@@ -185,18 +192,18 @@ func checkString(info FieldInfo, s string) error {
 	case s == "" && info.Optional:
 		return nil
 	case s == "":
-		return errUnset
+		return core.ErrUnset("")
 	case strings.TrimSpace(s) == "":
-		return errBlank
+		return core.ErrBlank("")
 	}
 	if info.MaxLen > 0 && utf8.RuneCountInString(s) > info.MaxLen {
-		return fmt.Errorf("longer than %d characters", info.MaxLen)
+		return core.ErrTooLong("", info.MaxLen)
 	}
 	if strings.ContainsFunc(s, func(c rune) bool { return unicode.IsControl(c) && c != '\n' && c != '\t' }) {
-		return errControl
+		return core.ErrControl("")
 	}
 	if strings.TrimSpace(s) != s {
-		return errPadded
+		return core.ErrPadded("")
 	}
 	return nil
 }
@@ -204,7 +211,7 @@ func checkString(info FieldInfo, s string) error {
 func encodeEnum[E ~string](v E) (json.RawMessage, error) { return encodeJSON(string(v)) }
 
 func decodeEnum[E ~string](info FieldInfo, raw json.RawMessage) (E, error) {
-	s, err := unmarshal[string](raw, errString)
+	s, err := unmarshal[string](raw, core.ErrNotString(""))
 	if err != nil {
 		return "", err
 	}
@@ -214,7 +221,8 @@ func decodeEnum[E ~string](info FieldInfo, raw json.RawMessage) (E, error) {
 	return E(s), nil
 }
 
-// checkEnum accepts one of the field's choices.
+// checkEnum accepts one of the field's choices; the error lists them as a ValueRef, so the
+// dashboard shows their labels.
 func checkEnum(info FieldInfo, s string) error {
 	values := make([]string, len(info.Choices))
 	for i, c := range info.Choices {
@@ -223,7 +231,7 @@ func checkEnum(info FieldInfo, s string) error {
 	if slices.Contains(values, s) {
 		return nil
 	}
-	return fmt.Errorf("want one of %s", strings.Join(values, ", "))
+	return core.ErrNotChoice(info.Key, values...)
 }
 
 func encodeID(id snowflake.ID) (json.RawMessage, error) {
@@ -237,11 +245,11 @@ func decodeID(_ FieldInfo, raw json.RawMessage) (snowflake.ID, error) {
 	if isNull(raw) {
 		return 0, nil
 	}
-	s, err := unmarshal[string](raw, errID)
+	s, err := unmarshal[string](raw, core.ErrNotIDOrNull(""))
 	if err != nil {
 		return 0, err
 	}
-	return parseID(s)
+	return parseID(s, false)
 }
 
 func encodeIDs(ids []snowflake.ID) (json.RawMessage, error) {
@@ -258,28 +266,28 @@ func decodeIDs(_ FieldInfo, raw json.RawMessage) ([]snowflake.ID, error) {
 	if isNull(raw) {
 		return nil, nil
 	}
-	ss, err := unmarshal[[]string](raw, errIDs)
+	ss, err := unmarshal[[]string](raw, core.ErrNotIDList(""))
 	if err != nil || len(ss) == 0 {
 		return nil, err
 	}
 	ids := make([]snowflake.ID, len(ss))
 	for i, s := range ss {
-		if ids[i], err = parseID(s); err != nil {
+		if ids[i], err = parseID(s, true); err != nil {
 			return nil, err
 		}
 	}
 	return ids, nil
 }
 
-// parseID reads a decimal ID. 0 isn't one (unset is null, or a shorter list), nor is anything
-// above math.MaxInt64, which the database's BIGINT can't hold.
-func parseID(s string) (snowflake.ID, error) {
+// parseID reads a decimal ID, one of a list when inList. 0 isn't one (unset is null, or a
+// shorter list), nor is anything above math.MaxInt64, which the database's BIGINT can't hold.
+func parseID(s string, inList bool) (snowflake.ID, error) {
 	n, err := strconv.ParseUint(s, 10, 64)
-	if err != nil || n > math.MaxInt64 {
-		return 0, fmt.Errorf("%q: not an ID", s)
+	if err == nil && n > 0 && n <= math.MaxInt64 {
+		return snowflake.ID(n), nil
 	}
-	if n == 0 {
-		return 0, errors.New("0: not an ID")
+	if inList {
+		return 0, core.ErrListNotID("", s)
 	}
-	return snowflake.ID(n), nil
+	return 0, core.ErrNotID("", s)
 }
