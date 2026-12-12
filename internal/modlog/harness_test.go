@@ -2,6 +2,7 @@ package modlog
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -42,6 +43,10 @@ const (
 	membersLog   = snowflake.ID(1215000000000000052)
 	updatesLog   = snowflake.ID(1215000000000000053)
 	modLog       = snowflake.ID(1215000000000000054)
+	threadA      = snowflake.ID(1215000000000000042) // a thread under chanA
+	threadIgn    = snowflake.ID(1215000000000000043) // a thread under ignoredCh
+	threadLog    = snowflake.ID(1215000000000000044) // a thread under messagesLog
+	uncachedCh   = snowflake.ID(1215000000000000045) // not in the channel cache
 	roleA        = snowflake.ID(1215000000000000061)
 	roleB        = snowflake.ID(1215000000000000062)
 	roleC        = snowflake.ID(1215000000000000063)
@@ -69,6 +74,7 @@ type Config struct {
 	Channels        core.LogChannels
 	IgnoredChannels []snowflake.ID
 	CacheTTL        time.Duration
+	LogTTL          time.Duration
 }
 
 func baseConfig() Config {
@@ -77,7 +83,35 @@ func baseConfig() Config {
 		Channels:        core.LogChannels{Messages: messagesLog, Members: membersLog, MemberUpdates: updatesLog, Mod: modLog},
 		IgnoredChannels: []snowflake.ID{ignoredCh},
 		CacheTTL:        time.Hour,
+		LogTTL:          24 * time.Hour,
 	}
+}
+
+// addChannels caches the test channels as GUILD_CREATE and THREAD_CREATE would: the text and
+// log channels, and a thread under chanA, ignoredCh and messagesLog. uncachedCh is left out.
+func addChannels(tb testing.TB, c *bot.Client) {
+	tb.Helper()
+	for _, id := range []snowflake.ID{chanA, ignoredCh, messagesLog, membersLog, updatesLog, modLog} {
+		addChannel(tb, c, fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","name":"c"}`,
+			id, discord.ChannelTypeGuildText, guildID))
+	}
+	for id, parent := range map[snowflake.ID]snowflake.ID{threadA: chanA, threadIgn: ignoredCh, threadLog: messagesLog} {
+		addChannel(tb, c, fmt.Sprintf(`{"id":"%d","type":%d,"guild_id":"%d","parent_id":"%d","name":"t"}`,
+			id, discord.ChannelTypeGuildPublicThread, guildID, parent))
+	}
+}
+
+func addChannel(tb testing.TB, c *bot.Client, js string) {
+	tb.Helper()
+	var u discord.UnmarshalChannel
+	if err := json.Unmarshal([]byte(js), &u); err != nil {
+		tb.Fatal(err)
+	}
+	ch, ok := u.Channel.(discord.GuildChannel)
+	if !ok {
+		tb.Fatalf("%s: not a guild channel", js)
+	}
+	c.Caches.AddChannel(ch)
 }
 
 type harness struct {
@@ -92,6 +126,7 @@ type harness struct {
 type dbtx interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 // newHarness builds the service on a fresh database. Rest failures are set on h.rest before
@@ -104,7 +139,8 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 	logs := &logRecorder{}
 	log := slog.New(logs)
 	posts := logpost.New(r, clock, log)
-	m := New(core.Fixed(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL}),
+	addChannels(tb, c)
+	m := New(core.Fixed(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL, LogTTL: cfg.LogTTL}),
 		core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts, c.Caches, c, clock, log)
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, posts, log),
@@ -189,23 +225,26 @@ func message(n int, channelID snowflake.ID, content string) discord.Message {
 func (h *harness) create(m discord.Message) { h.svc.OnEvent(discordtest.GuildMessage(h.client, m)) }
 
 type cachedRow struct {
-	MessageID   int64
-	GuildID     int64
-	ChannelID   int64
-	AuthorID    int64
-	AuthorTag   string
-	AuthorBot   bool
-	Content     string
-	Attachments string
-	CreatedAt   time.Time
-	EditedAt    *time.Time
+	MessageID    int64
+	GuildID      int64
+	ChannelID    int64
+	ParentID     *int64
+	AuthorID     int64
+	AuthorTag    string
+	AuthorName   string
+	AuthorAvatar *string
+	AuthorBot    bool
+	Content      string
+	Attachments  string
+	CreatedAt    time.Time
+	EditedAt     *time.Time
 }
 
 func (h *harness) cached(tb testing.TB) []cachedRow {
 	tb.Helper()
 	rows, err := h.db.Query(tb.Context(), `
-		SELECT message_id, guild_id, channel_id, author_id, author_tag, author_bot, content, attachments::text,
-		       created_at, edited_at
+		SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
+		       author_bot, content, attachments::text, created_at, edited_at
 		FROM message_cache ORDER BY message_id`)
 	if err != nil {
 		tb.Fatalf("read message cache: %v", err)
@@ -222,6 +261,90 @@ func (h *harness) cached(tb testing.TB) []cachedRow {
 		}
 	}
 	return out
+}
+
+// logRow is a message_log row as the tests compare it: id, guild and the recording time left out.
+type logRow struct {
+	Kind             string
+	MessageID        int64
+	ChannelID        int64
+	ParentID         *int64
+	AuthorID         *int64
+	AuthorName       string
+	AuthorAvatar     *string
+	Cached           bool
+	Bulk             bool
+	Content          string
+	After            *string
+	Attachments      string
+	AfterAttachments *string
+	SentAt           time.Time
+}
+
+// recorded returns message_log by message, each message's rows in insertion order, checking every
+// row is the guild's.
+func (h *harness) recorded(tb testing.TB) []logRow {
+	tb.Helper()
+	rows, err := h.db.Query(tb.Context(), `
+		SELECT guild_id, kind, message_id, channel_id, parent_id, author_id, author_name, author_avatar, cached,
+		       bulk, content, after, attachments::text, after_attachments::text, sent_at
+		FROM message_log ORDER BY message_id, id`)
+	if err != nil {
+		tb.Fatalf("read message log: %v", err)
+	}
+	var out []logRow
+	for rows.Next() {
+		var g int64
+		var r logRow
+		if err := rows.Scan(&g, &r.Kind, &r.MessageID, &r.ChannelID, &r.ParentID, &r.AuthorID, &r.AuthorName,
+			&r.AuthorAvatar, &r.Cached, &r.Bulk, &r.Content, &r.After, &r.Attachments, &r.AfterAttachments,
+			&r.SentAt); err != nil {
+			tb.Fatalf("read message log: %v", err)
+		}
+		if g != int64(guildID) {
+			tb.Errorf("message log row for guild %d, want %d", g, guildID)
+		}
+		r.SentAt = r.SentAt.UTC()
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		tb.Fatalf("read message log: %v", err)
+	}
+	return out
+}
+
+// checkRecorded compares message_log with want, in recorded's order.
+func checkRecorded(tb testing.TB, h *harness, want []logRow) {
+	tb.Helper()
+	got := h.recorded(tb)
+	if len(got) != len(want) {
+		tb.Fatalf("message log has %d rows, want %d:\n got %+v\nwant %+v", len(got), len(want), got, want)
+	}
+	for i := range want {
+		if !reflect.DeepEqual(got[i], want[i]) {
+			tb.Errorf("message log row %d:\n got %s\nwant %s", i, got[i], want[i])
+		}
+	}
+}
+
+func (r logRow) String() string {
+	s := fmt.Sprintf("{%s message %d channel %d parent %s author %s name %q avatar %s cached %v bulk %v content %q "+
+		"after %s attachments %s after_attachments %s sent %s}",
+		r.Kind, r.MessageID, r.ChannelID, show(r.ParentID), show(r.AuthorID), r.AuthorName, show(r.AuthorAvatar),
+		r.Cached, r.Bulk, r.Content, show(r.After), r.Attachments, show(r.AfterAttachments), r.SentAt)
+	return s
+}
+
+func show[T any](p *T) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%v", *p)
+}
+
+func int64Ptr(v snowflake.ID) *int64 {
+	n := int64(v)
+	return &n
 }
 
 // post is what one log message is expected to carry.

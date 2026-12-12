@@ -10,21 +10,295 @@ import (
 	"time"
 )
 
-const cachedMessage = `-- name: CachedMessage :one
-SELECT message_id, guild_id, channel_id, author_id, author_tag, author_bot, content, attachments, created_at, edited_at
-FROM message_cache
-WHERE message_id = $1
+const deleteMessage = `-- name: DeleteMessage :one
+WITH gone AS (
+    DELETE FROM message_cache
+    WHERE message_cache.message_id = $1
+    RETURNING message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
+              author_bot, content, attachments, created_at, edited_at
+), logged AS (
+    INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id, author_name,
+                             author_avatar, cached, content, attachments, sent_at)
+    SELECT gone.guild_id, 'deleted', gone.message_id, gone.channel_id,
+           coalesce($2::bigint, gone.parent_id), gone.author_id,
+           coalesce(nullif(gone.author_name, ''), gone.author_tag), gone.author_avatar, true, gone.content,
+           gone.attachments, gone.created_at
+    FROM gone
+    WHERE $3::boolean AND NOT gone.author_bot AND gone.author_id <> $4::bigint
+    UNION ALL
+    SELECT $5::bigint, 'deleted', $1::bigint, $6::bigint,
+           $2::bigint, NULL::bigint, '', NULL::text, false, '', '[]'::jsonb,
+           $7::timestamptz
+    WHERE $3::boolean AND NOT EXISTS (SELECT 1 FROM gone)
+)
+SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
+       author_bot, content, attachments, created_at, edited_at
+FROM gone
 `
 
-func (q *Queries) CachedMessage(ctx context.Context, db DBTX, messageID int64) (MessageCache, error) {
-	row := db.QueryRow(ctx, cachedMessage, messageID)
-	var i MessageCache
+type DeleteMessageParams struct {
+	MessageID int64
+	ParentID  *int64
+	Record    bool
+	SelfID    int64
+	GuildID   int64
+	ChannelID int64
+	SentAt    time.Time
+}
+
+type DeleteMessageRow struct {
+	MessageID    int64
+	GuildID      int64
+	ChannelID    int64
+	ParentID     *int64
+	AuthorID     int64
+	AuthorTag    string
+	AuthorName   string
+	AuthorAvatar *string
+	AuthorBot    bool
+	Content      string
+	Attachments  []byte
+	CreatedAt    time.Time
+	EditedAt     *time.Time
+}
+
+// Takes the message from the cache and records the delete in one statement (ADR 0013 §6). A cached
+// message by a bot, a webhook or this bot gets no row; an uncached one gets a row without text.
+// The parent is the event's when known (a thread cached after its message was), else the cache's;
+// a row cached before author_name existed is named by its username.
+func (q *Queries) DeleteMessage(ctx context.Context, db DBTX, arg DeleteMessageParams) (DeleteMessageRow, error) {
+	row := db.QueryRow(ctx, deleteMessage,
+		arg.MessageID,
+		arg.ParentID,
+		arg.Record,
+		arg.SelfID,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.SentAt,
+	)
+	var i DeleteMessageRow
 	err := row.Scan(
 		&i.MessageID,
 		&i.GuildID,
 		&i.ChannelID,
+		&i.ParentID,
 		&i.AuthorID,
 		&i.AuthorTag,
+		&i.AuthorName,
+		&i.AuthorAvatar,
+		&i.AuthorBot,
+		&i.Content,
+		&i.Attachments,
+		&i.CreatedAt,
+		&i.EditedAt,
+	)
+	return i, err
+}
+
+const deleteMessages = `-- name: DeleteMessages :many
+WITH gone AS (
+    DELETE FROM message_cache
+    WHERE message_cache.message_id = ANY($1::bigint[])
+    RETURNING message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
+              author_bot, content, attachments, created_at, edited_at
+), logged AS (
+    INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id, author_name,
+                             author_avatar, cached, bulk, content, attachments, sent_at)
+    SELECT gone.guild_id, 'deleted', gone.message_id, gone.channel_id,
+           coalesce($2::bigint, gone.parent_id), gone.author_id,
+           coalesce(nullif(gone.author_name, ''), gone.author_tag), gone.author_avatar, true, true, gone.content,
+           gone.attachments, gone.created_at
+    FROM gone
+    WHERE $3::boolean AND NOT gone.author_bot AND gone.author_id <> $4::bigint
+    UNION ALL
+    SELECT $5::bigint, 'deleted', u.id, $6::bigint,
+           $2::bigint, NULL::bigint, '', NULL::text, false, true, '', '[]'::jsonb,
+           ($7::timestamptz[])[u.n]
+    FROM unnest($1::bigint[]) WITH ORDINALITY AS u (id, n)
+    WHERE $3::boolean AND u.id NOT IN (SELECT gone.message_id FROM gone)
+)
+SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
+       author_bot, content, attachments, created_at, edited_at
+FROM gone
+ORDER BY message_id
+`
+
+type DeleteMessagesParams struct {
+	Ids       []int64
+	ParentID  *int64
+	Record    bool
+	SelfID    int64
+	GuildID   int64
+	ChannelID int64
+	Sent      []time.Time
+}
+
+type DeleteMessagesRow struct {
+	MessageID    int64
+	GuildID      int64
+	ChannelID    int64
+	ParentID     *int64
+	AuthorID     int64
+	AuthorTag    string
+	AuthorName   string
+	AuthorAvatar *string
+	AuthorBot    bool
+	Content      string
+	Attachments  []byte
+	CreatedAt    time.Time
+	EditedAt     *time.Time
+}
+
+// A bulk delete as one statement: the cached messages taken, oldest first, and every message
+// recorded by the rules of DeleteMessage, marked bulk. sent holds each ID's send time, by
+// position.
+func (q *Queries) DeleteMessages(ctx context.Context, db DBTX, arg DeleteMessagesParams) ([]DeleteMessagesRow, error) {
+	rows, err := db.Query(ctx, deleteMessages,
+		arg.Ids,
+		arg.ParentID,
+		arg.Record,
+		arg.SelfID,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.Sent,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteMessagesRow
+	for rows.Next() {
+		var i DeleteMessagesRow
+		if err := rows.Scan(
+			&i.MessageID,
+			&i.GuildID,
+			&i.ChannelID,
+			&i.ParentID,
+			&i.AuthorID,
+			&i.AuthorTag,
+			&i.AuthorName,
+			&i.AuthorAvatar,
+			&i.AuthorBot,
+			&i.Content,
+			&i.Attachments,
+			&i.CreatedAt,
+			&i.EditedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const editMessage = `-- name: EditMessage :one
+WITH old AS (
+    SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
+           author_bot, content, attachments, created_at, edited_at
+    FROM message_cache
+    WHERE message_cache.message_id = $1
+), up AS (
+    INSERT INTO message_cache (message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name,
+                               author_avatar, author_bot, content, attachments, created_at, edited_at)
+    VALUES ($1, $2, $3, $4,
+            $5, $6, $7, $8,
+            $9, $10, $11, $12,
+            $13)
+    ON CONFLICT (message_id) DO UPDATE SET
+        content = EXCLUDED.content,
+        attachments = EXCLUDED.attachments,
+        edited_at = EXCLUDED.edited_at,
+        author_tag = EXCLUDED.author_tag,
+        author_name = EXCLUDED.author_name,
+        author_avatar = EXCLUDED.author_avatar,
+        parent_id = coalesce(EXCLUDED.parent_id, message_cache.parent_id)
+), logged AS (
+    INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id, author_name,
+                             author_avatar, cached, content, attachments, after, after_attachments, sent_at)
+    SELECT $2, 'edited', $1, $3, $4,
+           $5, $7, $8, true, old.content,
+           old.attachments, $10, $11, $12
+    FROM old
+    WHERE $14::boolean AND old.content <> $10
+    UNION ALL
+    SELECT $2, 'edited', $1, $3, $4,
+           $5, $7, $8, false, '', '[]'::jsonb,
+           $10, $11, $12
+    WHERE $14::boolean AND $15::boolean AND NOT EXISTS (SELECT 1 FROM old)
+)
+SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
+       author_bot, content, attachments, created_at, edited_at
+FROM old
+`
+
+type EditMessageParams struct {
+	MessageID    int64
+	GuildID      int64
+	ChannelID    int64
+	ParentID     *int64
+	AuthorID     int64
+	AuthorTag    string
+	AuthorName   string
+	AuthorAvatar *string
+	AuthorBot    bool
+	Content      string
+	Attachments  []byte
+	CreatedAt    time.Time
+	EditedAt     *time.Time
+	Record       bool
+	Fresh        bool
+}
+
+type EditMessageRow struct {
+	MessageID    int64
+	GuildID      int64
+	ChannelID    int64
+	ParentID     *int64
+	AuthorID     int64
+	AuthorTag    string
+	AuthorName   string
+	AuthorAvatar *string
+	AuthorBot    bool
+	Content      string
+	Attachments  []byte
+	CreatedAt    time.Time
+	EditedAt     *time.Time
+}
+
+// Refreshes the cache and records the edit in one statement (ADR 0013 §6), returning the row as it
+// was before: every part of a statement sees the snapshot taken before any of its writes. A
+// cached edit is recorded when the text changed; an uncached one when fresh says the edit is new.
+func (q *Queries) EditMessage(ctx context.Context, db DBTX, arg EditMessageParams) (EditMessageRow, error) {
+	row := db.QueryRow(ctx, editMessage,
+		arg.MessageID,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.ParentID,
+		arg.AuthorID,
+		arg.AuthorTag,
+		arg.AuthorName,
+		arg.AuthorAvatar,
+		arg.AuthorBot,
+		arg.Content,
+		arg.Attachments,
+		arg.CreatedAt,
+		arg.EditedAt,
+		arg.Record,
+		arg.Fresh,
+	)
+	var i EditMessageRow
+	err := row.Scan(
+		&i.MessageID,
+		&i.GuildID,
+		&i.ChannelID,
+		&i.ParentID,
+		&i.AuthorID,
+		&i.AuthorTag,
+		&i.AuthorName,
+		&i.AuthorAvatar,
 		&i.AuthorBot,
 		&i.Content,
 		&i.Attachments,
@@ -46,119 +320,94 @@ func (q *Queries) EstimateMessages(ctx context.Context, db DBTX) (float32, error
 	return reltuples, err
 }
 
-const purgeMessages = `-- name: PurgeMessages :execrows
-DELETE FROM message_cache WHERE created_at < $1
+const messageLogCutoff = `-- name: MessageLogCutoff :one
+SELECT coalesce(
+    (SELECT k.id FROM message_log AS k WHERE k.at >= $1 ORDER BY k.at, k.id LIMIT 1),
+    (SELECT max(l.id) + 1 FROM message_log AS l),
+    0)::bigint
 `
 
-func (q *Queries) PurgeMessages(ctx context.Context, db DBTX, cutoff time.Time) (int64, error) {
-	result, err := db.Exec(ctx, purgeMessages, cutoff)
+// The first id to keep: the oldest row recorded at or after cutoff, found on the at index; past
+// every row when none is that new; 0 on an empty table.
+func (q *Queries) MessageLogCutoff(ctx context.Context, db DBTX, cutoff time.Time) (int64, error) {
+	row := db.QueryRow(ctx, messageLogCutoff, cutoff)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const purgeMessageLogBatch = `-- name: PurgeMessageLogBatch :execrows
+DELETE FROM message_log
+WHERE id = ANY(ARRAY(SELECT l.id FROM message_log AS l WHERE l.id < $1 ORDER BY l.id LIMIT $2))
+`
+
+type PurgeMessageLogBatchParams struct {
+	Below int64
+	Lim   int32
+}
+
+// One batch of the purge: the oldest rows below below, at most lim, by primary key.
+// = ANY(ARRAY(...)) for the reason PurgeMessagesBatch gives.
+func (q *Queries) PurgeMessageLogBatch(ctx context.Context, db DBTX, arg PurgeMessageLogBatchParams) (int64, error) {
+	result, err := db.Exec(ctx, purgeMessageLogBatch, arg.Below, arg.Lim)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const takeMessage = `-- name: TakeMessage :one
+const purgeMessagesBatch = `-- name: PurgeMessagesBatch :execrows
 DELETE FROM message_cache
-WHERE message_id = $1
-RETURNING message_id, guild_id, channel_id, author_id, author_tag, author_bot, content, attachments, created_at, edited_at
+WHERE message_id = ANY(ARRAY(
+    SELECT c.message_id FROM message_cache AS c WHERE c.message_id < $1 ORDER BY c.message_id
+    LIMIT $2))
 `
 
-func (q *Queries) TakeMessage(ctx context.Context, db DBTX, messageID int64) (MessageCache, error) {
-	row := db.QueryRow(ctx, takeMessage, messageID)
-	var i MessageCache
-	err := row.Scan(
-		&i.MessageID,
-		&i.GuildID,
-		&i.ChannelID,
-		&i.AuthorID,
-		&i.AuthorTag,
-		&i.AuthorBot,
-		&i.Content,
-		&i.Attachments,
-		&i.CreatedAt,
-		&i.EditedAt,
-	)
-	return i, err
+type PurgeMessagesBatchParams struct {
+	Below int64
+	Lim   int32
 }
 
-const takeMessages = `-- name: TakeMessages :many
-WITH gone AS (
-    DELETE FROM message_cache
-    WHERE message_id = ANY($1::bigint[])
-    RETURNING message_id, guild_id, channel_id, author_id, author_tag, author_bot, content, attachments, created_at, edited_at
-)
-SELECT message_id, guild_id, channel_id, author_id, author_tag, author_bot, content, attachments, created_at, edited_at
-FROM gone
-ORDER BY message_id
-`
-
-type TakeMessagesRow struct {
-	MessageID   int64
-	GuildID     int64
-	ChannelID   int64
-	AuthorID    int64
-	AuthorTag   string
-	AuthorBot   bool
-	Content     string
-	Attachments []byte
-	CreatedAt   time.Time
-	EditedAt    *time.Time
-}
-
-func (q *Queries) TakeMessages(ctx context.Context, db DBTX, ids []int64) ([]TakeMessagesRow, error) {
-	rows, err := db.Query(ctx, takeMessages, ids)
+// One batch of the purge: the oldest cached messages with an ID below below (a snowflake of the
+// cutoff time), at most lim.
+// = ANY(ARRAY(...)) rather than IN (...): IN plans as a hash semi join over a scan of the whole
+// table once many rows are past the cutoff; an array keeps it to primary key lookups.
+func (q *Queries) PurgeMessagesBatch(ctx context.Context, db DBTX, arg PurgeMessagesBatchParams) (int64, error) {
+	result, err := db.Exec(ctx, purgeMessagesBatch, arg.Below, arg.Lim)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	defer rows.Close()
-	var items []TakeMessagesRow
-	for rows.Next() {
-		var i TakeMessagesRow
-		if err := rows.Scan(
-			&i.MessageID,
-			&i.GuildID,
-			&i.ChannelID,
-			&i.AuthorID,
-			&i.AuthorTag,
-			&i.AuthorBot,
-			&i.Content,
-			&i.Attachments,
-			&i.CreatedAt,
-			&i.EditedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return result.RowsAffected(), nil
 }
 
 const upsertMessage = `-- name: UpsertMessage :exec
-INSERT INTO message_cache (message_id, guild_id, channel_id, author_id, author_tag, author_bot,
-                           content, attachments, created_at, edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO message_cache (message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name,
+                           author_avatar, author_bot, content, attachments, created_at, edited_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (message_id) DO UPDATE SET
     content = EXCLUDED.content,
     attachments = EXCLUDED.attachments,
     edited_at = EXCLUDED.edited_at,
-    author_tag = EXCLUDED.author_tag
+    author_tag = EXCLUDED.author_tag,
+    author_name = EXCLUDED.author_name,
+    author_avatar = EXCLUDED.author_avatar,
+    parent_id = coalesce(EXCLUDED.parent_id, message_cache.parent_id)
 `
 
 type UpsertMessageParams struct {
-	MessageID   int64
-	GuildID     int64
-	ChannelID   int64
-	AuthorID    int64
-	AuthorTag   string
-	AuthorBot   bool
-	Content     string
-	Attachments []byte
-	CreatedAt   time.Time
-	EditedAt    *time.Time
+	MessageID    int64
+	GuildID      int64
+	ChannelID    int64
+	ParentID     *int64
+	AuthorID     int64
+	AuthorTag    string
+	AuthorName   string
+	AuthorAvatar *string
+	AuthorBot    bool
+	Content      string
+	Attachments  []byte
+	CreatedAt    time.Time
+	EditedAt     *time.Time
 }
 
 func (q *Queries) UpsertMessage(ctx context.Context, db DBTX, arg UpsertMessageParams) error {
@@ -166,8 +415,11 @@ func (q *Queries) UpsertMessage(ctx context.Context, db DBTX, arg UpsertMessageP
 		arg.MessageID,
 		arg.GuildID,
 		arg.ChannelID,
+		arg.ParentID,
 		arg.AuthorID,
 		arg.AuthorTag,
+		arg.AuthorName,
+		arg.AuthorAvatar,
 		arg.AuthorBot,
 		arg.Content,
 		arg.Attachments,

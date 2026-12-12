@@ -459,9 +459,10 @@ func TestPurge(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, baseConfig()) // TTL one hour
 	now := clock()
-	for i, age := range []time.Duration{3 * time.Hour, 10 * time.Minute, 2 * time.Hour, time.Minute} {
+	ages := []time.Duration{3 * time.Hour, 10 * time.Minute, 2 * time.Hour, time.Minute}
+	for i, age := range ages {
 		m := message(i+1, chanA, "x")
-		m.CreatedAt = now.Add(-age)
+		m.ID, m.CreatedAt = snowflake.New(now.Add(-age)), now.Add(-age) // the purge reads the age from the ID
 		h.create(m)
 	}
 	logs := make(chan slog.Record, 10)
@@ -493,7 +494,8 @@ func TestPurge(t *testing.T) {
 		t.Errorf("logged rows = %d, want 2", rows)
 	}
 	got := h.cached(t)
-	if len(got) != 2 || got[0].MessageID != int64(messageID(2)) || got[1].MessageID != int64(messageID(4)) {
+	if len(got) != 2 || got[0].MessageID != int64(snowflake.New(now.Add(-ages[1]))) ||
+		got[1].MessageID != int64(snowflake.New(now.Add(-ages[3]))) {
 		t.Errorf("cache after purge = %+v, want messages 2 and 4", got)
 	}
 }
@@ -525,7 +527,7 @@ func TestPurgeAtShutdown(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, baseConfig())
 	m := message(1, chanA, "x")
-	m.CreatedAt = clock().Add(-3 * time.Hour)
+	m.ID, m.CreatedAt = snowflake.New(clock().Add(-3*time.Hour)), clock().Add(-3*time.Hour)
 	h.create(m)
 
 	ctx, cancel := context.WithCancel(t.Context())

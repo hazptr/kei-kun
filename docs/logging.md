@@ -1,7 +1,8 @@
 # Event logging
 
-Package `internal/modlog`. It keeps its own message cache in Postgres and
-posts embeds to per-category log channels. Embed builders are in `embeds.go` (pure, unit-tested); event
+Package `internal/modlog`. It keeps its own message cache in Postgres, records deleted and edited
+messages in `message_log` for the dashboard ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
+§6), and posts embeds to per-category log channels. Embed builders are in `embeds.go` (pure, unit-tested); event
 handling is in `modlog.go`.
 
 Only events from the bound server ([configuration.md](configuration.md#server)) are handled. Log posts never ping anyone (allowed mentions are empty).
@@ -29,25 +30,37 @@ Discord sends no content with a delete event, and only the new content with an e
 every message it sees in `message_cache`:
 
 - Every new message in the guild is cached, bots' messages included, except in log channels and
-  channels in `LOG_IGNORED_CHANNEL_IDS`, whose messages are never logged. Stored: IDs, author username,
-  bot flag (bots and webhooks), content, attachment metadata (ID, name, URL, proxy URL, size, type),
-  created and edited times.
+  channels in `LOG_IGNORED_CHANNEL_IDS` and their threads and forum posts, whose messages are never
+  logged (see [the channel rule](#messages)). Stored: IDs, the thread's parent channel (from the
+  channel cache), author username, the name the server showed (nickname, else global name, else
+  username), the avatar it showed (as a CDN path: the server avatar, else the user's), bot flag (bots
+  and webhooks), content, attachment metadata (ID, name, URL, proxy URL, size, type), created and
+  edited times.
 - A forwarded message has no text or files of its own: its cached content and attachments are those of
   the message it forwards, what the channel showed. Embeds (link previews, bots' embeds) are not stored.
-- An edit overwrites content, attachments, edited time and author username.
+- An edit overwrites content, attachments, edited time and the author's username, name and avatar.
 - A delete or bulk delete removes the rows it reads.
-- At start and then every hour (the `purge` job), rows created more than `MESSAGE_CACHE_TTL` (default 7
-  days, must be above 0) ago are deleted.
+- At start and then every hour (the `purge` job), messages sent more than `MESSAGE_CACHE_TTL` (default 7
+  days, must be above 0) ago are deleted, by message ID (a snowflake carries its send time), in
+  batches of 5,000 with a 100 ms pause between them, each batch its own transaction.
 
 Only messages sent while the bot was running are in the cache. Attachment URLs are Discord CDN links and
 expire after a while; the files themselves are not kept.
 
 ## Messages
 
-Edits and deletes are not logged in a log channel or a channel in `LOG_IGNORED_CHANNEL_IDS`, nor for
-messages by a bot (this one included) or a webhook; for deletes the author is known only when the
-message is cached, so an uncached one is logged. Bulk deletes follow the same channel rules and list
-every author.
+One rule decides both the post and the [message log](#message-log) row:
+
+- **The channel rule**: edits and deletes are not logged in a log channel or a channel in
+  `LOG_IGNORED_CHANNEL_IDS`. A thread or forum post is judged by its parent channel from the channel
+  cache, so a thread under an ignored or log channel is neither posted nor recorded. A channel missing
+  from the channel cache (it could be such a thread) is never recorded, and is posted judged by its
+  own ID alone.
+- **The author rule**: nor for messages by a bot (this one included) or a webhook; for deletes the
+  author is known only when the message is cached, so an uncached one is logged.
+
+Bulk deletes follow the channel rule; their post lists every author, while their rows follow the author
+rule too.
 
 **Edit** (yellow, `Message edited`): author, channel, jump link, *Before* and *After* (each a code block
 up to 1024 characters), message ID in the footer. Skipped when the cached text equals the new text
@@ -67,6 +80,38 @@ and oldest first, with indented `attachment: name url` lines. The file is capped
 keeps the oldest messages that fit and ends with `[truncated: N more messages]`, and the description adds
 `transcript truncated: N omitted`. `internal/gwext` replaces disgo's
 handler for this event, which would otherwise report each message as a separate delete.
+
+## Message log
+
+`message_log` keeps one row per edit or delete that passes [the rules above](#messages), whether or
+not the messages log channel is set: with it unset nothing is posted, but rows are still written. Each
+row holds the kind (`deleted`, `edited`), the message, channel and thread parent, the author's ID,
+name and avatar as the cache or the event had them, whether the old text was cached, whether it came
+from a bulk delete, the text and attachments (for an edit, before and after), when the message was
+sent and when the row was written.
+
+- **Edit**: a row when the cached text differs from the new one, or, uncached, when Discord's edit
+  time is within a minute (the post's rule). Every logged edit is a row, so the first row of a
+  message edited three times holds its original text.
+- **Delete**: a row for a cached message unless a bot, a webhook or this bot wrote it; for an
+  uncached one, a row without author or text. The thread parent is the channel cache's at the delete
+  (a thread cached only after its message was still gets one), else what the cache stored; a message
+  cached before names were stored is named by its username.
+- **Bulk delete**: a row per message by the delete's rules, marked bulk: cached messages of people,
+  and every ID that wasn't cached.
+
+Each is written by the statement that changes the cache (one statement per event, no transaction
+around two), so a row never exists without its cache change or the other way round.
+
+**Retention**: `modlog` `message_log_ttl`, default 30 days, 1 to 90 days, changed by the owner and
+Administrators only. The hourly `purge` job finds the first row recorded at or after the cutoff
+(on the `at` index), then deletes the rows below it by primary key in batches of 5,000 with a 100 ms
+pause between them, until a batch deletes fewer or the bot shuts down. Each batch is
+`id = ANY(ARRAY(…))`, not `IN (…)`, so it stays on the primary key however large the backlog
+(`TestScalePurgePlans`, run with `KEIKUN_TEST_SCALE=1`). About 0.15 GB at 30 days on
+100,000 messages a day.
+
+Nothing reads `message_log` yet; the dashboard's Messages page is a later change.
 
 ## Members
 
@@ -178,8 +223,10 @@ settings groups, read on the first start only. See [configuration.md](configurat
 - Each event has a 30-second budget from when its turn comes. Events of one channel (messages) or
   one user (member events, and mod actions by their target) are handled in order; different
   channels and users are handled concurrently.
-- A cache read failure is logged at error level and the event is logged as if the message weren't cached.
-  A cache write failure is logged; the log post still goes out.
+- A failed cache statement (an edit's, a delete's, a bulk delete's) is logged at error level and writes
+  nothing, neither the cache change nor the message log row; the event is posted as if the message
+  weren't cached. A failed create's cache write is logged.
 - A failed post is logged at error level (with the channel) and not retried. All failures of one event
   are logged together, once.
-- A failed purge is logged, except during shutdown; the next run tries again.
+- A failed purge of either table is logged, except during shutdown; the other table is still purged
+  and the next run tries again.

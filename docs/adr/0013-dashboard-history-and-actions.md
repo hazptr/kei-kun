@@ -510,7 +510,7 @@ CREATE TABLE message_log (
     parent_id     BIGINT,               -- the thread's or forum post's parent channel; NULL otherwise
     author_id     BIGINT,               -- NULL: a delete of a message not cached
     author_name   TEXT        NOT NULL DEFAULT '',
-    author_avatar TEXT,                 -- avatar hash at the time
+    author_avatar TEXT,                 -- CDN path of the avatar at the time; NULL: the default
     cached        BOOLEAN     NOT NULL, -- false: the old text is unknown
     bulk          BOOLEAN     NOT NULL DEFAULT false,
     content       TEXT        NOT NULL DEFAULT '', -- deleted: the last text; edited: before
@@ -535,8 +535,11 @@ one index lookup; every scan then runs on `id`.
 
 The same migration adds to `message_cache` `author_name TEXT NOT NULL DEFAULT ''` (display name at
 send: nickname, global name, username), `author_avatar TEXT` (the member's guild avatar, else the
-user's) and `parent_id BIGINT` (from the channel cache at write time: a thread's parent); `onCreate`
-and `onEdit` fill them, so a delete carries them.
+user's, as a CDN path without host or extension, `guilds/{guild}/users/{user}/avatars/{hash}` or
+`avatars/{user}/{hash}`: a bare hash can't tell the two apart) and `parent_id BIGINT` (from the
+channel cache at write time: a thread's parent); `onCreate` and `onEdit` fill them, so a delete
+carries them. It also drops `message_cache_created_idx`: the purge goes by `message_id` (below), so
+nothing reads `created_at` through an index.
 
 **The recording rule** is the logging rule of Context, stated once in `modlog` and used by both the
 post and the row, with one fix: a **logged channel** is judged on `coalesce(parent, channel)` (the
@@ -605,19 +608,22 @@ a second; if `modlog`'s queue drops under a raid it already shows Degraded (ADR 
 0.45 GB at 90 (Context).
 
 **Pruning** (E2): `modlog`'s `purge` job runs hourly as now. For each table it finds the cutoff `id`
-once (`SELECT id FROM message_log WHERE at >= $cutoff ORDER BY at LIMIT 1`, on the `at` index), then
+once (`SELECT id FROM message_log WHERE at >= $cutoff ORDER BY at, id LIMIT 1`, on the `at` index), then
 deletes below it by primary key in batches:
 
 ```sql
-DELETE FROM message_log WHERE id IN (
-    SELECT id FROM message_log WHERE id < $1 ORDER BY id LIMIT 5000)
+DELETE FROM message_log WHERE id = ANY(ARRAY(
+    SELECT id FROM message_log WHERE id < $1 ORDER BY id LIMIT 5000))
 ```
+
+(`= ANY(ARRAY(…))`, not `IN (…)`: once many rows are past the cutoff, `IN` plans as a hash semi join
+over a sequential scan of the whole table; the array keeps the delete to primary key lookups.)
 
 each batch its own transaction, a pause between batches (100 ms, injected so tests don't wait),
 until a batch deletes fewer than 5,000 rows or the job's context ends. `message_cache`'s purge moves
 to the same loop (by `message_id`, a snowflake, so the cutoff is a snowflake of the cutoff time and
-needs no lookup), so the backlog after a day of downtime (150,000 rows) is 30 short transactions
-instead of one long one. Partitions (E3) are left for a volume ten times this.
+needs no lookup, and `message_cache_created_idx` goes), so the backlog after a day of downtime
+(150,000 rows) is 30 short transactions instead of one long one. Partitions (E3) are left for a volume ten times this.
 
 **Attachments**: shown from the metadata the cache keeps (name, size, type, URL). The API adds
 `expiresAt`, read from the signed URL's `ex` parameter (hex seconds; `null` without one), as a hint.
@@ -1147,7 +1153,8 @@ voided `antispam` case leaves the count, nothing else changes in the ladder.
   bans and names, for `member_events_ttl` (3 years, about 180 MB).
 - **A deleted message is now readable for 30 days by every staff member**, in every logged
   channel, where before it sat in a log channel only. The table grows to about 0.15 GB at 30 days
-  on the stated volume; `message_cache` grows by a name, an avatar hash and a parent ID per row.
+  on the stated volume; `message_cache` grows by a name, an avatar path and a parent ID per row, and loses its
+  `created_at` index.
 - **Attachment copies take disk**: up to the budget (20 GB by default) on a volume outside the
   database backup; deleted files stay viewable for the message log's retention, budget allowing.
 - **A wrong strike can be voided** by an Admin, and un-voided; ADR 0008's deferred pardons are this.
@@ -1249,7 +1256,7 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
   ignored channel, a bot, a webhook or the bot, none for an unchanged text, rows with the log channel
   unset, bulk rows for cached humans and uncached IDs only); the edit chain; pruning a seeded backlog
   in batches with the pause injected; a test that the posts are unchanged for every case the
-  existing `modlog` tests cover; `logging.md`.
+  existing `modlog` tests cover; `logging.md`. **Implemented** (branch `adr13-message-log`).
 - **6b. `attachment-store`**, after 6: the migration (both tables), `MODLOG_ATTACHMENT_DIR`, the
   compose volume and its ownership, the settings, the store (write, dedupe, per-hash locks, marker,
   totals) and the SSRF-safe client with its retry. *Done*: the store and client tests of §Tests;

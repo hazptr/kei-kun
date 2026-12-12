@@ -309,7 +309,7 @@ func TestSchemaShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if want := []string{"message_cache_created_idx", "message_cache_pkey"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{"message_cache_pkey"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("message_cache indexes = %v (err %v), want %v", got, err, want)
 	}
 }

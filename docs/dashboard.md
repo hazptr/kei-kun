@@ -375,8 +375,9 @@ in any form the CLI takes and is stored in its shortest one.
 - A key the group doesn't have is `400` `unknown_setting`.
 - Only the server owner and Administrators may change an `adminOnly` field (today every `shared`
   one: `staff_roles`, so staff can't make others staff, and the `log_*` channels, so staff can't
-  send logged message content elsewhere or turn the mod log off; and `modlog.ignored_channels`, so
-  staff can't turn logging off for a channel): from other staff a change naming
+  send logged message content elsewhere or turn the mod log off; `modlog.ignored_channels`, so
+  staff can't turn logging off for a channel; and `modlog.message_log_ttl`, so staff can't shorten
+  how long deleted content is kept): from other staff a change naming
   one, set or reset, is `403` `admin_only` and nothing is saved. Every staff member sees its value.
   Admin status is the session's, rechecked with the access check.
 - A change to values the group already holds (in any form: `"60m"` for a stored `"1h"`) saves

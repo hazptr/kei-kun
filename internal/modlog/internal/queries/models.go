@@ -3,20 +3,3 @@
 //   sqlc v1.31.1
 
 package queries
-
-import (
-	"time"
-)
-
-type MessageCache struct {
-	MessageID   int64
-	GuildID     int64
-	ChannelID   int64
-	AuthorID    int64
-	AuthorTag   string
-	AuthorBot   bool
-	Content     string
-	Attachments []byte
-	CreatedAt   time.Time
-	EditedAt    *time.Time
-}

@@ -287,8 +287,9 @@ roles are skipped by that feature the way staff are, but they aren't staff anywh
 
 Each category posts to its own variable, or to `LOG_CHANNEL_ID` when that is empty. A category with
 neither is not logged. See [logging.md](logging.md). On the dashboard only the owner and
-Administrators change the four log channels and `ignored_channels` (logged message content could
-otherwise be sent elsewhere, or logging turned off); other staff see them.
+Administrators change the four log channels, `ignored_channels` and `message_log_ttl` (logged message
+content could otherwise be sent elsewhere, logging turned off or deleted content dropped early); other
+staff see them.
 
 | Variable | Setting | Default | Description |
 |---|---|---|---|
@@ -297,8 +298,12 @@ otherwise be sent elsewhere, or logging turned off); other staff see them.
 | `LOG_CHANNEL_MEMBERS` | `shared` `log_members` | `LOG_CHANNEL_ID` | Joins and leaves. |
 | `LOG_CHANNEL_MEMBER_UPDATES` | `shared` `log_member_updates` | `LOG_CHANNEL_ID` | Nickname, role and server avatar changes. |
 | `LOG_CHANNEL_MOD` | `shared` `log_mod` | `LOG_CHANNEL_ID` | Bans, unbans, kicks and timeouts from the audit log, anti-spam alerts, and case posts ([cases.md](cases.md)). |
-| `LOG_IGNORED_CHANNEL_IDS` | `modlog` `ignored_channels` | none | Channels whose message edits and deletes are not logged, and whose messages aren't cached. The log channels themselves are always ignored. |
+| `LOG_IGNORED_CHANNEL_IDS` | `modlog` `ignored_channels` | none | Channels whose message edits and deletes are not logged or recorded, and whose messages aren't cached; their threads and forum posts too. The log channels themselves are always ignored. |
 | `MESSAGE_CACHE_TTL` | `modlog` `message_cache_ttl` | `1w` | How long message content stays in the cache that delete and edit logs read from ([logging.md](logging.md#message-cache)). Must be above `0`. |
+
+`modlog` `message_log_ttl` has no variable: it starts at `30d` and is set on the dashboard or with the
+[settings CLI](#settings-cli), by the owner and Administrators only. It is how long recorded edits and
+deletes are kept ([logging.md](logging.md#message-log)), `1d` to `90d`.
 
 ## Anti-spam
 

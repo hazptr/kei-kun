@@ -4,7 +4,6 @@ package modlog
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -24,6 +23,10 @@ import (
 // purgeEvery is how often cached messages past the TTL are deleted.
 const purgeEvery = time.Hour
 
+// purgePause is the wait between two purge batches, so a backlog's deletes leave the database
+// room for the gateway's writes.
+const purgePause = 100 * time.Millisecond
+
 // freshEdit is how close to the event an uncached message's edit time must be for the update
 // to count as an edit: Discord resends the old edit time with pins and link unfurls.
 const freshEdit = time.Minute
@@ -33,9 +36,10 @@ type poster interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
 }
 
-// memberCache reads cached members (the client's caches).
-type memberCache interface {
+// caches reads the client's caches: members for names, channels for a thread's parent.
+type caches interface {
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
+	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 }
 
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
@@ -49,13 +53,17 @@ type Module struct {
 	shared   core.Source[core.Shared]
 	db       db.DBTX
 	posts    poster
-	members  memberCache
+	caches   caches
 	left     *leftUsers
 	pending  *pendingActions
 	parkWait time.Duration
 	self     identity
 	now      func() time.Time
-	log      *slog.Logger
+	// pause waits between purge batches and batch is their size; tests replace both so they
+	// neither wait nor seed thousands of rows.
+	pause func(ctx context.Context) error
+	batch int32
+	log   *slog.Logger
 }
 
 var (
@@ -71,12 +79,12 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionViewAuditL
 
 // New returns the module. now is the clock.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, posts poster,
-	members memberCache, self identity, now func() time.Time, log *slog.Logger,
+	c caches, self identity, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		settings: settings, shared: shared, db: q, posts: posts, members: members,
+		settings: settings, shared: shared, db: q, posts: posts, caches: c,
 		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
-		self: self, now: now,
+		self: self, now: now, pause: pauseBetweenBatches, batch: purgeBatch,
 		log: log.With(slog.String("module", "modlog")),
 	}
 }
@@ -102,8 +110,8 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, auditKey, s.onAudit)
 }
 
-// Jobs implements core.Worker: the hourly purge of cached messages past the TTL, and the
-// settling of parked mod actions.
+// Jobs implements core.Worker: the hourly purge of cached messages and recorded edits and deletes
+// past their TTLs, and the settling of parked mod actions.
 func (s *Module) Jobs() []core.Job {
 	return []core.Job{
 		core.Every("purge", func() time.Duration { return purgeEvery }, s.purge),
@@ -129,15 +137,45 @@ func (s *Module) post(ctx context.Context, channelID snowflake.ID, embeds ...dis
 	s.posts.Enqueue(ctx, channelID, logpost.Post{Embeds: embeds})
 }
 
-func messageLogged(logs core.LogChannels, ignored []snowflake.ID, channelID snowflake.ID) bool {
+// messageLogged is the channel rule: message events in channelID are logged unless it, or parent
+// (the thread's parent channel; 0 for none or not known), is a log channel or ignored. So a thread
+// or forum post is judged by its channel.
+func messageLogged(logs core.LogChannels, ignored []snowflake.ID, channelID, parent snowflake.ID) bool {
 	all := []snowflake.ID{logs.Messages, logs.Members, logs.MemberUpdates, logs.Mod}
-	return !slices.Contains(all, channelID) && !slices.Contains(ignored, channelID)
+	for _, id := range []snowflake.ID{channelID, parent} {
+		if id != 0 && (slices.Contains(all, id) || slices.Contains(ignored, id)) {
+			return false
+		}
+	}
+	return true
 }
 
-// logged reports whether message events in channelID are logged, and the messages log channel.
-func (s *Module) logged(channelID snowflake.ID) (bool, snowflake.ID) {
+// scope is what the rules decide for message events in one channel.
+type scope struct {
+	logged bool         // cached and posted: the channel rule
+	record bool         // written to message_log: logged, and the channel is in the cache
+	parent snowflake.ID // the thread's parent channel; 0 for none or not known
+	logCh  snowflake.ID // the messages log channel; 0 unset
+}
+
+// scope applies the channel rule to channelID. A thread is judged by its parent from the channel
+// cache. A channel missing from the cache could be a thread of an ignored channel, so it is not
+// recorded (failing closed), and is posted as before threads were judged by their parent: by its
+// own ID.
+func (s *Module) scope(channelID snowflake.ID) scope {
+	var parent snowflake.ID
+	ch, known := s.caches.Channel(channelID)
+	if th, ok := ch.(discord.GuildThread); known && ok && th.ParentID() != nil {
+		parent = *th.ParentID()
+	}
 	logs := s.shared.Current().Logs
-	return messageLogged(logs, s.settings.Current().IgnoredChannels, channelID), logs.Messages
+	logged := messageLogged(logs, s.settings.Current().IgnoredChannels, channelID, parent)
+	return scope{logged: logged, record: logged && known, parent: parent, logCh: logs.Messages}
+}
+
+// record is how events under sc are recorded in message_log.
+func (s *Module) record(sc scope) record {
+	return record{on: sc.record, selfID: s.self.ID()}
 }
 
 func toAttachments(out []Attachment, atts []discord.Attachment) []Attachment {
@@ -152,9 +190,35 @@ func toAttachments(out []Attachment, atts []discord.Attachment) []Attachment {
 	return out
 }
 
-// toCached is the cache row for m. A forwarded message has no text or files of its own; it
-// carries the forwarded message's, which are what the channel showed, so they are cached.
-func toCached(m *discord.Message, guildID snowflake.ID) CachedMessage {
+// displayName is the name the server showed for m's author: the nickname, else the global name,
+// else the username.
+func displayName(m *discord.Message) string {
+	if m.Member != nil && m.Member.Nick != nil && *m.Member.Nick != "" {
+		return *m.Member.Nick
+	}
+	if m.Author.GlobalName != nil && *m.Author.GlobalName != "" {
+		return *m.Author.GlobalName
+	}
+	return m.Author.Username
+}
+
+// authorAvatar is the CDN path (no host or extension) of the avatar the server showed for m's
+// author: the server avatar, else the user's (a webhook's own for a webhook); "" for the default.
+// A path rather than a hash, since the two kinds live at different paths.
+func authorAvatar(m *discord.Message, guildID snowflake.ID) string {
+	if m.Member != nil && m.Member.Avatar != nil && *m.Member.Avatar != "" {
+		return fmt.Sprintf("guilds/%d/users/%d/avatars/%s", guildID, m.Author.ID, *m.Member.Avatar)
+	}
+	if m.Author.Avatar != nil && *m.Author.Avatar != "" {
+		return fmt.Sprintf("avatars/%d/%s", m.Author.ID, *m.Author.Avatar)
+	}
+	return ""
+}
+
+// toCached is the cache row for m, parent being its thread's parent channel (0 for none). A
+// forwarded message has no text or files of its own; it carries the forwarded message's, which
+// are what the channel showed, so they are cached.
+func toCached(m *discord.Message, guildID, parent snowflake.ID) CachedMessage {
 	content := m.Content
 	atts := toAttachments(make([]Attachment, 0, len(m.Attachments)), m.Attachments)
 	for i := range m.MessageSnapshots {
@@ -169,32 +233,32 @@ func toCached(m *discord.Message, guildID snowflake.ID) CachedMessage {
 		created = m.ID.Time()
 	}
 	return CachedMessage{
-		MessageID:   m.ID,
-		GuildID:     guildID,
-		ChannelID:   m.ChannelID,
-		AuthorID:    m.Author.ID,
-		AuthorTag:   m.Author.Username,
-		AuthorBot:   m.Author.Bot || m.WebhookID != nil,
-		Content:     content,
-		Attachments: atts,
-		CreatedAt:   created,
-		EditedAt:    m.EditedTimestamp,
+		MessageID:    m.ID,
+		GuildID:      guildID,
+		ChannelID:    m.ChannelID,
+		ParentID:     parent,
+		AuthorID:     m.Author.ID,
+		AuthorTag:    m.Author.Username,
+		AuthorName:   displayName(m),
+		AuthorAvatar: authorAvatar(m, guildID),
+		AuthorBot:    m.Author.Bot || m.WebhookID != nil,
+		Content:      content,
+		Attachments:  atts,
+		CreatedAt:    created,
+		EditedAt:     m.EditedTimestamp,
 	}
-}
-
-func (s *Module) cache(ctx context.Context, m *discord.Message, guildID snowflake.ID) error {
-	if err := upsertMessage(ctx, s.db, toCached(m, guildID)); err != nil {
-		return fmt.Errorf("cache message: %w", err)
-	}
-	return nil
 }
 
 // onCreate caches the message, unless its channel's messages are never logged.
 func (s *Module) onCreate(ctx context.Context, e *events.GuildMessageCreate) error {
-	if logged, _ := s.logged(e.ChannelID); !logged {
+	sc := s.scope(e.ChannelID)
+	if !sc.logged {
 		return nil
 	}
-	return s.cache(ctx, &e.Message, e.GuildID)
+	if err := upsertMessage(ctx, s.db, toCached(&e.Message, e.GuildID, sc.parent)); err != nil {
+		return fmt.Errorf("cache message: %w", err)
+	}
+	return nil
 }
 
 // unlogged reports whether edits and deletes by this author aren't logged: the bot's own
@@ -203,17 +267,21 @@ func (s *Module) unlogged(authorID snowflake.ID, bot bool) bool {
 	return bot || authorID == s.self.ID()
 }
 
-// onEdit refreshes the cache and logs a text change. A failed cache read logs the edit as
-// uncached; a failed cache write still logs it.
+// onEdit refreshes the cache, records a text change and posts it, in that order: the statement
+// that refreshes the cache writes the record (ADR 0013 §6). If it fails, nothing is written and
+// the edit is posted as an uncached one.
 func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error {
-	logged, logCh := s.logged(e.ChannelID)
-	if !logged {
+	sc := s.scope(e.ChannelID)
+	if !sc.logged {
 		return nil
 	}
-	cur := toCached(&e.Message, e.GuildID)
-	old, ok, readErr := cachedMessage(ctx, s.db, e.MessageID)
-	err := errors.Join(readErr, s.cache(ctx, &e.Message, e.GuildID))
-	if s.unlogged(cur.AuthorID, cur.AuthorBot) {
+	cur := toCached(&e.Message, e.GuildID, sc.parent)
+	authorLogged := !s.unlogged(cur.AuthorID, cur.AuthorBot)
+	fresh := s.freshEdit(e.Message.EditedTimestamp)
+	rec := s.record(sc)
+	rec.on = rec.on && authorLogged
+	old, ok, err := editMessage(ctx, s.db, cur, rec, fresh)
+	if !authorLogged {
 		return err
 	}
 	var oldPtr *CachedMessage
@@ -222,10 +290,10 @@ func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error
 			return err // embed unfurl, pin, ...: no text change
 		}
 		oldPtr = &old
-	} else if !s.freshEdit(e.Message.EditedTimestamp) {
+	} else if !fresh {
 		return err
 	}
-	s.post(ctx, logCh, EditEmbed(oldPtr, cur, e.Message.JumpURL(), s.now()))
+	s.post(ctx, sc.logCh, EditEmbed(oldPtr, cur, e.Message.JumpURL(), s.now()))
 	return err
 }
 
@@ -239,30 +307,34 @@ func (s *Module) freshEdit(edited *time.Time) bool {
 	return d <= freshEdit && d >= -freshEdit
 }
 
-// onDelete removes the message from the cache and logs it with what the cache held.
+// onDelete removes the message from the cache, recording the delete in the same statement, and
+// posts it with what the cache held.
 func (s *Module) onDelete(ctx context.Context, e *events.GuildMessageDelete) error {
-	m, ok, err := takeMessage(ctx, s.db, e.MessageID)
-	logged, logCh := s.logged(e.ChannelID)
-	if !logged || (ok && s.unlogged(m.AuthorID, m.AuthorBot)) {
+	sc := s.scope(e.ChannelID)
+	at := deleted{guildID: e.GuildID, channelID: e.ChannelID, parentID: sc.parent}
+	m, ok, err := deleteMessage(ctx, s.db, e.MessageID, at, s.record(sc))
+	if !sc.logged || (ok && s.unlogged(m.AuthorID, m.AuthorBot)) {
 		return err
 	}
 	var mp *CachedMessage
 	if ok {
 		mp = &m
 	}
-	s.post(ctx, logCh, DeleteEmbed(mp, e.ChannelID, e.MessageID, s.now()))
+	s.post(ctx, sc.logCh, DeleteEmbed(mp, e.ChannelID, e.MessageID, s.now()))
 	return err
 }
 
-// onBulkDelete removes the messages from the cache and logs one post for all of them.
+// onBulkDelete removes the messages from the cache, recording each in the same statement, and
+// posts one log for all of them. The rows follow the author rule; the post lists every author.
 func (s *Module) onBulkDelete(ctx context.Context, e *gwext.GuildMessageDeleteBulk) error {
-	cached, err := takeMessages(ctx, s.db, e.MessageIDs)
-	logged, logCh := s.logged(e.ChannelID)
-	if !logged || logCh == 0 {
+	sc := s.scope(e.ChannelID)
+	at := deleted{guildID: e.GuildID, channelID: e.ChannelID, parentID: sc.parent}
+	cached, err := deleteMessages(ctx, s.db, e.MessageIDs, at, s.record(sc))
+	if !sc.logged || sc.logCh == 0 {
 		return err
 	}
 	mc := BulkDeleteMessage(e.ChannelID, e.MessageIDs, cached, s.now())
-	s.posts.Enqueue(ctx, logCh, logpost.Post{Embeds: mc.Embeds, Files: mc.Files})
+	s.posts.Enqueue(ctx, sc.logCh, logpost.Post{Embeds: mc.Embeds, Files: mc.Files})
 	return err
 }
 
@@ -323,7 +395,7 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 
 // userName is a user's name from the member cache or the recently left, "" if neither has it.
 func (s *Module) userName(guildID, userID snowflake.ID) string {
-	if m, ok := s.members.Member(guildID, userID); ok {
+	if m, ok := s.caches.Member(guildID, userID); ok {
 		return m.User.Username
 	}
 	name, _ := s.left.name(userID, s.now())
@@ -363,18 +435,69 @@ func (s *Module) settle(ctx context.Context) {
 	s.postActions(ctx, s.pending.expired(s.now().Add(-s.parkWait)))
 }
 
-// purge deletes cached messages older than the TTL. A failure is logged and the next run
-// tries again; at shutdown (ctx ended) it is expected and not logged.
+// purge deletes cached messages and message_log rows older than their TTLs, each table in batches
+// (ADR 0013 §6). A failure is logged and the next run tries again; at shutdown (ctx ended) it is
+// expected and not logged; the rows deleted before it are.
 func (s *Module) purge(ctx context.Context) error {
-	n, err := purgeMessages(ctx, s.db, s.now().Add(-s.settings.Current().CacheTTL))
-	if err != nil {
-		if ctx.Err() == nil {
-			s.log.ErrorContext(ctx, "purge message cache", slog.Any("err", err))
-		}
-		return nil
-	}
+	set, now := s.settings.Current(), s.now()
+	n, err := s.batches(ctx, func(ctx context.Context) (int64, error) {
+		return purgeMessagesBatch(ctx, s.db, now.Add(-set.CacheTTL), s.batch)
+	})
 	if n > 0 {
 		s.log.InfoContext(ctx, "purged message cache", slog.Int64("rows", n))
 	}
+	if err != nil && ctx.Err() == nil {
+		s.log.ErrorContext(ctx, "purge message cache", slog.Any("err", err))
+	}
+	if ctx.Err() == nil {
+		n, err = s.purgeLog(ctx, now.Add(-set.LogTTL))
+		if n > 0 {
+			s.log.InfoContext(ctx, "purged message log", slog.Int64("rows", n))
+		}
+		if err != nil && ctx.Err() == nil {
+			s.log.ErrorContext(ctx, "purge message log", slog.Any("err", err))
+		}
+	}
 	return nil
+}
+
+// purgeLog deletes message_log rows recorded before cutoff and returns how many went: the cutoff
+// turned into an id once, then batches below it by primary key.
+func (s *Module) purgeLog(ctx context.Context, cutoff time.Time) (int64, error) {
+	below, err := messageLogCutoff(ctx, s.db, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return s.batches(ctx, func(ctx context.Context) (int64, error) {
+		return purgeMessageLogBatch(ctx, s.db, below, s.batch)
+	})
+}
+
+// batches runs batch, each call its own short statement, until one deletes fewer than s.batch
+// rows, pausing between them, and returns the rows deleted. It stops early on a failure or when ctx
+// ends.
+func (s *Module) batches(ctx context.Context, batch func(context.Context) (int64, error)) (int64, error) {
+	var total int64
+	for {
+		n, err := batch(ctx)
+		total += n
+		if err != nil || n < int64(s.batch) {
+			return total, err
+		}
+		if err := s.pause(ctx); err != nil {
+			return total, err
+		}
+	}
+}
+
+// pauseBetweenBatches waits purgePause, or until ctx ends.
+func pauseBetweenBatches(ctx context.Context) error {
+	t := time.NewTimer(purgePause)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("pause between purge batches: %w", ctx.Err())
+	case <-t.C:
+		return nil
+	}
 }

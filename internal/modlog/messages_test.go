@@ -41,6 +41,26 @@ func TestCacheOnCreate(t *testing.T) {
 		{"own message", func(m *discord.Message) { m.Author.ID = discordtest.SelfID }, func(r *cachedRow) {
 			r.AuthorID = int64(discordtest.SelfID)
 		}},
+		{"in a thread", func(m *discord.Message) { m.ChannelID = threadA }, func(r *cachedRow) {
+			r.ChannelID, r.ParentID = int64(threadA), int64Ptr(chanA)
+		}},
+		{"in a channel not cached", func(m *discord.Message) { m.ChannelID = uncachedCh }, func(r *cachedRow) {
+			r.ChannelID = int64(uncachedCh)
+		}},
+		{"global name and avatar", func(m *discord.Message) {
+			m.Author.GlobalName, m.Author.Avatar = strPtr("User One"), strPtr("a_123")
+		}, func(r *cachedRow) {
+			r.AuthorName, r.AuthorAvatar = "User One", strPtr(fmt.Sprintf("avatars/%d/a_123", authorID))
+		}},
+		{"nickname and server avatar", func(m *discord.Message) {
+			m.Author.GlobalName, m.Author.Avatar = strPtr("User One"), strPtr("a_123")
+			m.Member = &discord.Member{Nick: strPtr("Nick"), Avatar: strPtr("456")}
+		}, func(r *cachedRow) {
+			r.AuthorName, r.AuthorAvatar = "Nick", strPtr(fmt.Sprintf("guilds/%d/users/%d/avatars/456", guildID, authorID))
+		}},
+		{"empty nickname", func(m *discord.Message) {
+			m.Member = &discord.Member{Nick: strPtr("")}
+		}, func(*cachedRow) {}},
 		{"edited", func(m *discord.Message) { m.EditedTimestamp = &edited }, func(r *cachedRow) { r.EditedAt = &edited }},
 		{"forwarded", func(m *discord.Message) {
 			m.Content = ""
@@ -73,7 +93,8 @@ func TestCacheOnCreate(t *testing.T) {
 
 			want := cachedRow{
 				MessageID: int64(m.ID), GuildID: int64(guildID), ChannelID: int64(chanA), AuthorID: int64(authorID),
-				AuthorTag: authorName, Content: "hello *world*", Attachments: "[]", CreatedAt: sentAt(1),
+				AuthorTag: authorName, AuthorName: authorName, Content: "hello *world*", Attachments: "[]",
+				CreatedAt: sentAt(1),
 			}
 			tt.want(&want)
 			if got := h.cached(t); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
@@ -93,7 +114,7 @@ func TestCacheOnCreate(t *testing.T) {
 // aren't cached either (review item 20).
 func TestNotCachedWhereNotLogged(t *testing.T) {
 	t.Parallel()
-	for _, ch := range []snowflake.ID{ignoredCh, messagesLog, membersLog, updatesLog, modLog} {
+	for _, ch := range []snowflake.ID{ignoredCh, messagesLog, membersLog, updatesLog, modLog, threadIgn, threadLog} {
 		t.Run(ch.String(), func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, baseConfig())
@@ -102,10 +123,13 @@ func TestNotCachedWhereNotLogged(t *testing.T) {
 			cur := message(2, ch, "edited")
 			cur.EditedTimestamp = &edited
 			h.svc.OnEvent(discordtest.GuildMessageUpdate(h.client, cur, discord.Message{}))
+			h.svc.OnEvent(discordtest.GuildMessageDelete(h.client, guildID, ch, messageID(1)))
+			h.svc.OnEvent(discordtest.BulkDelete(h.client, guildID, ch, messageID(2), messageID(3)))
 			if got := h.cached(t); len(got) != 0 {
 				t.Errorf("cache = %+v, want nothing", got)
 			}
 			checkPosts(t, h, nil)
+			checkRecorded(t, h, nil)
 		})
 	}
 }
@@ -141,26 +165,27 @@ func TestEdit(t *testing.T) {
 		failPost   bool
 		notCached  bool   // the channel isn't cached at all
 		wantBefore string // "" = no post
+		wantRow    string // the message_log row: "" none, "cached", "uncached"
 		wantErrs   int    // error-level log records
 	}{
-		{name: "cached, text changed", seed: true, wantBefore: "```\nold text\n```"},
+		{name: "cached, text changed", seed: true, wantBefore: "```\nold text\n```", wantRow: "cached"},
 		{name: "cached, same text", seed: true, modify: func(m *discord.Message) { m.Content = "old text" }},
-		{name: "not cached, marked edited", wantBefore: "*(not cached)*"},
+		{name: "not cached, marked edited", wantBefore: "*(not cached)*", wantRow: "uncached"},
 		{name: "not cached, not marked edited", modify: func(m *discord.Message) { m.EditedTimestamp = nil }},
 		// A pin or an unfurl of an old message: Discord resends its old edit time (review item 7).
 		{name: "not cached, edited long ago", modify: func(m *discord.Message) { m.EditedTimestamp = &longAgo }},
 		{
 			name: "cached, edited long ago", seed: true, modify: func(m *discord.Message) { m.EditedTimestamp = &longAgo },
-			wantBefore: "```\nold text\n```",
+			wantBefore: "```\nold text\n```", wantRow: "cached",
 		},
 		{name: "own message", seed: true, modify: func(m *discord.Message) { m.Author.ID = discordtest.SelfID }},
 		{name: "bot", seed: true, modify: func(m *discord.Message) { m.Author.Bot = true }},
 		{name: "webhook", seed: true, modify: func(m *discord.Message) { m.WebhookID = &webhook }},
 		{name: "ignored channel", seed: true, notCached: true, modify: func(m *discord.Message) { m.ChannelID = ignoredCh }},
 		{name: "log channel", seed: true, notCached: true, modify: func(m *discord.Message) { m.ChannelID = messagesLog }},
-		{name: "message log off", seed: true, cfg: func(c *Config) { c.Channels.Messages = 0 }},
+		{name: "message log off", seed: true, cfg: func(c *Config) { c.Channels.Messages = 0 }, wantRow: "cached"},
 		{name: "cache unavailable", breakCache: true, wantBefore: "*(not cached)*", wantErrs: 1},
-		{name: "post fails", seed: true, failPost: true, wantBefore: "```\nold text\n```", wantErrs: 1},
+		{name: "post fails", seed: true, failPost: true, wantBefore: "```\nold text\n```", wantRow: "cached", wantErrs: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,6 +229,14 @@ func TestEdit(t *testing.T) {
 			if n := h.logs.errors(); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
+			var rows []logRow
+			switch tt.wantRow {
+			case "cached":
+				rows = []logRow{editRow(1, chanA, "old text", "new text")}
+			case "uncached":
+				rows = []logRow{uncachedEditRow(1, chanA, "new text")}
+			}
+			checkRecorded(t, h, rows)
 			if tt.breakCache {
 				return
 			}
@@ -236,7 +269,7 @@ func TestEditRefreshesCachedRow(t *testing.T) {
 
 	want := cachedRow{
 		MessageID: int64(cur.ID), GuildID: int64(guildID), ChannelID: int64(chanA), AuthorID: int64(authorID),
-		AuthorTag: "renamed", Content: "new text",
+		AuthorTag: "renamed", AuthorName: "renamed", Content: "new text",
 		Attachments: `[{"id": "7", "url": "https://cdn.example/c.txt", "size": 1, "filename": "c.txt"}]`,
 		CreatedAt:   sentAt(1), EditedAt: &edited,
 	}
@@ -259,9 +292,10 @@ func TestDelete(t *testing.T) {
 		failPost   bool
 		wantDesc   string // "" = no post
 		wantAtt    string
-		wantErrs   int // error-level log records
+		wantRow    string // the message_log row: "" none, "cached", "uncached"
+		wantErrs   int    // error-level log records
 	}{
-		{name: "cached", seed: func(*discord.Message) {}, wantDesc: cachedDesc},
+		{name: "cached", seed: func(*discord.Message) {}, wantDesc: cachedDesc, wantRow: "cached"},
 		{name: "cached with attachments", seed: func(m *discord.Message) {
 			m.Attachments = []discord.Attachment{
 				{ID: 501, Filename: "a_b.png", URL: "https://cdn.example/a.png", Size: 2048},
@@ -269,8 +303,8 @@ func TestDelete(t *testing.T) {
 				{ID: 503, Filename: "d.txt", URL: "https://cdn.example/d.txt", Size: 12},
 			}
 		}, wantDesc: cachedDesc, wantAtt: "[a\\_b.png](https://cdn.example/a.png) (2.0 KB)\n" +
-			"[c.zip](https://cdn.example/c.zip) (3.0 MB)\n[d.txt](https://cdn.example/d.txt) (12 B)\n"},
-		{name: "not cached", wantDesc: uncachedDesc},
+			"[c.zip](https://cdn.example/c.zip) (3.0 MB)\n[d.txt](https://cdn.example/d.txt) (12 B)\n", wantRow: "attachments"},
+		{name: "not cached", wantDesc: uncachedDesc, wantRow: "uncached"},
 		{name: "own cached message", seed: func(m *discord.Message) { m.Author.ID = discordtest.SelfID }},
 		{name: "bot's cached message", seed: func(m *discord.Message) { m.Author.Bot = true }},
 		{name: "webhook's cached message", seed: func(m *discord.Message) {
@@ -279,9 +313,12 @@ func TestDelete(t *testing.T) {
 		}},
 		{name: "ignored channel", seed: func(*discord.Message) {}, channel: ignoredCh},
 		{name: "log channel, not cached", channel: modLog},
-		{name: "message log off", seed: func(*discord.Message) {}, cfg: func(c *Config) { c.Channels.Messages = 0 }},
+		{
+			name: "message log off", seed: func(*discord.Message) {}, cfg: func(c *Config) { c.Channels.Messages = 0 },
+			wantRow: "cached",
+		},
 		{name: "cache unavailable", breakCache: true, wantDesc: uncachedDesc, wantErrs: 1},
-		{name: "post fails", seed: func(*discord.Message) {}, failPost: true, wantDesc: cachedDesc, wantErrs: 1},
+		{name: "post fails", seed: func(*discord.Message) {}, failPost: true, wantDesc: cachedDesc, wantRow: "cached", wantErrs: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -325,6 +362,20 @@ func TestDelete(t *testing.T) {
 			if n := h.logs.errors(); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
+			var rows []logRow
+			switch tt.wantRow {
+			case "cached":
+				rows = []logRow{deleteRow(1, chanA, "bye now")}
+			case "attachments":
+				r := deleteRow(1, chanA, "bye now")
+				r.Attachments = `[{"id": "501", "url": "https://cdn.example/a.png", "size": 2048, "filename": "a_b.png"}, ` +
+					`{"id": "502", "url": "https://cdn.example/c.zip", "size": 3145728, "filename": "c.zip"}, ` +
+					`{"id": "503", "url": "https://cdn.example/d.txt", "size": 12, "filename": "d.txt"}]`
+				rows = []logRow{r}
+			case "uncached":
+				rows = []logRow{uncachedDeleteRow(1, chanA, false)}
+			}
+			checkRecorded(t, h, rows)
 			if !tt.breakCache {
 				if got := h.cached(t); len(got) != 0 {
 					t.Errorf("cache after delete = %+v, want the row gone", got)
@@ -367,6 +418,16 @@ func TestBulkDelete(t *testing.T) {
 			WithColor(colorRed).
 			WithDescription(fmt.Sprintf("4 messages in <#%d> · 0 cached", chanA))},
 	}
+	bulk := func(r logRow) logRow { r.Bulk = true; return r }
+	first := bulk(deleteRow(1, chanA, "first"))
+	first.Attachments = `[{"id": "9", "url": "https://cdn.example/a.png", "size": 5, "filename": "a.png"}]`
+	second := bulk(deleteRow(2, chanA, "second"))
+	second.AuthorID, second.AuthorName = int64Ptr(author2ID), "two"
+	partlyCached := []logRow{first, second, bulk(deleteRow(3, chanA, "third")), uncachedDeleteRow(4, chanA, true)}
+	noneCached := []logRow{
+		uncachedDeleteRow(1, chanA, true), uncachedDeleteRow(2, chanA, true),
+		uncachedDeleteRow(3, chanA, true), uncachedDeleteRow(4, chanA, true),
+	}
 	tests := []struct {
 		name       string
 		seed       bool
@@ -375,15 +436,16 @@ func TestBulkDelete(t *testing.T) {
 		breakCache bool
 		failPost   bool
 		want       []post
+		wantRows   []logRow
 		wantErrs   int // error-level log records
 	}{
-		{name: "partly cached", seed: true, want: []post{full}},
-		{name: "none cached", want: []post{uncached}},
+		{name: "partly cached", seed: true, want: []post{full}, wantRows: partlyCached},
+		{name: "none cached", want: []post{uncached}, wantRows: noneCached},
 		{name: "ignored channel", seed: true, channel: ignoredCh},
 		{name: "log channel", seed: true, channel: messagesLog},
-		{name: "message log off", seed: true, cfg: func(c *Config) { c.Channels.Messages = 0 }},
+		{name: "message log off", seed: true, cfg: func(c *Config) { c.Channels.Messages = 0 }, wantRows: partlyCached},
 		{name: "cache unavailable", breakCache: true, want: []post{uncached}, wantErrs: 1},
-		{name: "post fails", seed: true, failPost: true, want: []post{full}, wantErrs: 1},
+		{name: "post fails", seed: true, failPost: true, want: []post{full}, wantRows: partlyCached, wantErrs: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -414,6 +476,7 @@ func TestBulkDelete(t *testing.T) {
 			if n := h.logs.errors(); n != tt.wantErrs {
 				t.Errorf("error logs = %d, want %d", n, tt.wantErrs)
 			}
+			checkRecorded(t, h, tt.wantRows)
 			if !tt.breakCache {
 				if got := h.cached(t); len(got) != 1 || got[0].MessageID != int64(messageID(5)) {
 					t.Errorf("cache after bulk delete = %+v, want only the message outside it", got)

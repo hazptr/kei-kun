@@ -3,6 +3,7 @@ package modlog
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,19 +31,53 @@ func TestSettingsMessage(t *testing.T) {
 
 func TestSettingsValidate(t *testing.T) {
 	t.Parallel()
+	day := 24 * time.Hour
 	tests := []struct {
-		ttl  time.Duration
-		want bool // valid
-	}{{time.Nanosecond, true}, {7 * 24 * time.Hour, true}, {0, false}, {-time.Hour, false}}
+		name   string
+		modify func(s *Settings)
+		want   string // the field in error; "" valid
+	}{
+		{"defaults", func(*Settings) {}, ""},
+		{"cache TTL tiny", func(s *Settings) { s.CacheTTL = time.Nanosecond }, ""},
+		{"cache TTL zero", func(s *Settings) { s.CacheTTL = 0 }, "message_cache_ttl"},
+		{"cache TTL negative", func(s *Settings) { s.CacheTTL = -time.Hour }, "message_cache_ttl"},
+		{"log TTL a day", func(s *Settings) { s.LogTTL = day }, ""},
+		{"log TTL 90 days", func(s *Settings) { s.LogTTL = 90 * day }, ""},
+		{"log TTL under a day", func(s *Settings) { s.LogTTL = day - time.Second }, "message_log_ttl"},
+		{"log TTL over 90 days", func(s *Settings) { s.LogTTL = 90*day + time.Second }, "message_log_ttl"},
+		{"log TTL unset", func(s *Settings) { s.LogTTL = 0 }, "message_log_ttl"},
+	}
 	for _, tt := range tests {
-		err := Settings{CacheTTL: tt.ttl}.Validate()
-		if (err == nil) != tt.want {
-			t.Errorf("Validate with TTL %v = %v, want valid %v", tt.ttl, err, tt.want)
-		}
-		var fe core.FieldError
-		if err != nil && (!errors.As(err, &fe) || fe.Field() != "message_cache_ttl") {
-			t.Errorf("Validate = %v, want a FieldError for message_cache_ttl", err)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := DefaultSettings()
+			tt.modify(&s)
+			err := s.Validate()
+			var fe core.FieldError
+			switch {
+			case tt.want == "" && err != nil:
+				t.Errorf("Validate = %v, want valid", err)
+			case tt.want != "" && (!errors.As(err, &fe) || fe.Field() != tt.want):
+				t.Errorf("Validate = %v, want a FieldError for %s", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSettingsLogTTLMessage(t *testing.T) {
+	t.Parallel()
+	s := DefaultSettings()
+	s.LogTTL = 0
+	var fe core.FieldError
+	if !errors.As(s.Validate(), &fe) {
+		t.Fatal("Validate: want a FieldError")
+	}
+	fields := make([]settings.FieldInfo, 0, len(SettingsSpec().Fields))
+	for _, f := range SettingsSpec().Fields {
+		fields = append(fields, f.Info())
+	}
+	if got := settings.FormMessage(fields, fe, nil); !strings.HasPrefix(got, "Message log must be") {
+		t.Errorf("FormMessage = %q, want it to name the Message log and its bounds", got)
 	}
 }
 
@@ -58,14 +93,18 @@ func TestSettingsSpec(t *testing.T) {
 	for _, f := range s.Fields {
 		i := f.Info()
 		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section)
-		if i.AdminOnly != (i.Key == "ignored_channels") {
-			t.Errorf("%s: adminOnly %v; only ignored_channels is (staff can't turn logging off)", i.Key, i.AdminOnly)
+		// Staff can't turn logging off, or shorten how long deleted content is kept.
+		if want := i.Key == "ignored_channels" || i.Key == "message_log_ttl"; i.AdminOnly != want {
+			t.Errorf("%s: adminOnly %v, want %v", i.Key, i.AdminOnly, want)
 		}
 		if i.Shadow {
 			t.Errorf("%s: modlog only observes, it has no shadow mode", i.Key)
 		}
 	}
-	want := []string{"ignored_channels channels Message logging", "message_cache_ttl duration Message logging"}
+	want := []string{
+		"ignored_channels channels Message logging", "message_cache_ttl duration Message logging",
+		"message_log_ttl duration Message logging",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("fields = %v, want %v", got, want)
 	}
