@@ -235,29 +235,46 @@ form_fields='Extension name|Source'`.
 
 ADR 0010 §5's client is for staff-chosen URLs (the address filter, `https` redirects, size caps).
 Here the host is fixed, so the module has its own small client and reuses ADR 0010's rules where they
-apply:
+apply (amended in the slice 2 review, 2026-12-12: the paging check, `302`/`307`, the address filter,
+live lookups in a `retry-after` window, a `403` without limit headers, and the shared body reader):
 
-- **Host**: `https://api.github.com` only.
+- **Host**: `https://api.github.com` only. No address filter: the host is fixed, so ADR 0010's dial-time
+  filter has nothing to check. A plain transport, no proxy, the transport's own decompression off.
 - **Redirects**: a `301` is followed only to `https://api.github.com/repositories/{id}/…` where `{id}`
-  is the repository's stored `repo_id`, at most once, `Authorization` kept. Any other target, or any
-  `301` before a `repo_id` is stored, isn't followed (§5, `renamed`).
+  is the repository's stored `repo_id` and the rest is the request's own path after
+  `/repos/{owner}/{name}` and its query, at most once, `Authorization` kept. Any other target, or any
+  `301` before a `repo_id` is stored, isn't followed (§5, `renamed`). Other redirects (`302`, `307`)
+  are never followed: plain failures, like any other `4xx`.
 - **Headers**: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`,
   `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: kei-kun/<version>`, `Accept-Encoding: gzip`
   (decompressed by the module).
-- **Limits**: 30 s per request including the body (live lookups 5 s, §5); a body at most 16 MiB
-  decompressed, decoded as a stream.
+- **Limits**: 30 s per request including the body (live lookups 5 s, §5, which includes the wait for
+  the one request in flight); a body at most 16 MiB decompressed, decoded as a stream. Content-Encoding
+  and the decompressed cap are read by the shared package `httpbody`, which `extrepos` uses too.
 - **Paging**: the `Link` header's `rel="next"` URL is an opaque cursor, followed as given after a check
-  that it is the same host and path as the request; never built from page numbers.
+  that it is on the API host, has no fragment, its path is in its canonical encoding (no `%2F` or
+  other escapes a path check would read differently) and either the request's own path or
+  `/repositories/{repo_id}` plus the rest of the request's path after `/repos/{owner}/{name}`, with
+  `{repo_id}` the stored ID; anything else is refused. Never built from page numbers. GitHub's next
+  links name the repository by ID (`/repos/o/n/issues` pages on to `/repositories/123/issues?after=…`,
+  checked 2026-12-12); the check runs after the repository check (§5.1), which stores `repo_id`.
 - **Conditional requests**: `If-None-Match` with the `ETag` stored for that exact URL; a `304` costs
   nothing and changes nothing.
 - **Rate limits**: every response's `x-ratelimit-*` headers are kept in memory (per `resource`). Below
   500 remaining, the `sync` job waits until `reset`; below 100, live lookups stop too. A `403` or `429`
-  with `retry-after`, or with `remaining` 0, makes the `sync` job wait as told (capped at 1 h).
+  with `retry-after`, or with `remaining` 0, makes the `sync` job wait as told (capped at 1 h); a live
+  lookup in that window gives up at once without a request, and the token probe (§3) waits it out
+  too. A wait for a reset is at least 1 minute, so a reset already past can't turn into a request per
+  run. A `403` with no `retry-after` and
+  `remaining` above 0 is another `4xx` (below).
 - **Failures** (connection, timeout, `5xx`, other `4xx`): per repository, 2 min × 2^(n−1) after the
   n-th failure in a row, capped at 1 h, ±10 % jitter; stored on the repository row so a restart keeps
   it. Logged at warn on the first failure and on a change of kind, at info on recovery.
 - **One request at a time** for the whole module (GitHub's guidance against concurrent requests per
-  token). A live lookup waits behind at most the one request in flight.
+  token). A live lookup waits behind the one request in flight; after 5 live lookups in a row with a
+  sync request waiting, that sync request goes next, so live lookups can't starve the sync job. A
+  request whose time limit runs out while it waits was never sent and doesn't count as a failure of
+  its repository.
 
 ### 5. The index
 
@@ -728,10 +745,14 @@ and `architecture.md` where it touches them, tests with invented names only (`ex
 - **2. `github-fetch`**, in parallel with 1: `fetch.go` (headers, the stored-ID redirect rule, gzip
   under 16 MiB, the 30 s and 5 s limits, conditional requests, `rel="next"` as an opaque cursor with its
   host and path check, rate-limit tracking, `retry-after`, one request at a time, `401` reported as
-  token rejected). *Done*: `httptest` tests for `200`/`304`, a `301` to the stored `/repositories/{id}`
-  followed with the header, a `301` to another ID or host refused, a `rel="next"` on another path
-  refused, `403` and `429` waits, remaining below each reserve, `401`, a gzip bomb cut; `docs/github.md`
-  (fetching).
+  token rejected), the shared `httpbody` package (Content-Encoding and the decompressed cap, `extrepos`
+  moved onto it unchanged), the package skeleton with its `features-independent` entry and
+  `architecture.md` row. *Done*: `httptest` tests for `200`/`304`, a `301` to the stored
+  `/repositories/{id}` followed with the header, a `301` to another ID or host refused, a `302` and a
+  `307` not followed, a `rel="next"` on the request's path and on the stored `/repositories/{id}` path
+  followed, one on another path, another ID or another host refused, `403` and `429` waits, a live
+  lookup refused in that window, a `403` without limit headers a plain failure, remaining below each
+  reserve, `401`, a gzip bomb cut; `extrepos`' fetch tests unchanged; `docs/github.md` (fetching).
 - **3. `github-render`**, in parallel with 1 and 2: `render.go` (the compact embed, the search list, the
   hint embed), English via `Msg.English()`. Pure. *Done*: every state's embed; the worst case
   (256-rune titles and 5 labels of characters `discordfmt.Escape` doubles, 3 references in one reply;

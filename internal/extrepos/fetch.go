@@ -21,6 +21,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/httpbody"
 )
 
 const (
@@ -260,48 +262,22 @@ func classifyRead(err error) error {
 	return &fetchError{kind: kind, cause: err}
 }
 
-// contentEncoding reads every Content-Encoding line; "identity" counts as none. More than one
-// encoding, or one other than gzip, is refused.
-func contentEncoding(h http.Header) (gzipped bool, err error) {
-	var codings []string
-	for _, line := range h.Values("Content-Encoding") {
-		for c := range strings.SplitSeq(line, ",") {
-			c = strings.ToLower(strings.TrimSpace(c))
-			if c != "" && c != "identity" {
-				codings = append(codings, c)
-			}
-		}
-	}
-	switch {
-	case len(codings) == 0:
-		return false, nil
-	case len(codings) == 1 && (codings[0] == "gzip" || codings[0] == "x-gzip"):
-		return true, nil
-	}
-	return false, ErrEncoding
-}
-
 // readBody reads resp's body, decompressing gzip itself (the transport's decompression is off)
 // so the cap counts decompressed bytes. It reads at most maxBody+1 bytes, hashing as it goes;
 // past maxBody the body is dropped and only the hash kept.
 func readBody(resp *http.Response) (Fetched, error) {
-	gz, err := contentEncoding(resp.Header)
-	if err != nil {
-		return Fetched{}, err
+	r, err := httpbody.Open(resp.Header, resp.Body, maxBody)
+	if errors.Is(err, httpbody.ErrEncoding) {
+		return Fetched{}, ErrEncoding
+	} else if err != nil {
+		return Fetched{}, classifyRead(err)
 	}
-	var r io.Reader = resp.Body
-	if gz {
-		zr, zerr := gzip.NewReader(resp.Body)
-		if zerr != nil {
-			return Fetched{}, classifyRead(zerr)
-		}
-		defer func() { _ = zr.Close() }() // read-only; Close only reports a read error already seen
-		r = zr
-	}
+	defer func() { _ = r.Close() }() // read-only; Close only reports a read error already seen
 	h := sha256.New()
 	// A plain body announced over the cap is hashed without being kept.
-	buf := &capBuffer{discard: !gz && resp.ContentLength > maxBody}
-	if _, err := io.Copy(io.MultiWriter(h, buf), io.LimitReader(r, maxBody+1)); err != nil {
+	buf := &capBuffer{discard: !r.Gzipped() && resp.ContentLength > maxBody}
+	// r yields at most maxBody+1 bytes.
+	if _, err := io.Copy(io.MultiWriter(h, buf), r); err != nil {
 		return Fetched{}, classifyRead(err)
 	}
 	out := Fetched{TooLarge: buf.n > maxBody}
