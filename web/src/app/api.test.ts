@@ -47,6 +47,15 @@ async function failure(p: Promise<unknown>): Promise<ApiError> {
 }
 
 describe("createApi", () => {
+  it("reads /api/setup with a plain GET", async () => {
+    const f = fakeFetch(json({ inServer: false, inviteUrl: "https://example.invalid/i" }));
+    const api = createApi(f.fn);
+    expect(await api.setup()).toEqual({ inServer: false, inviteUrl: "https://example.invalid/i" });
+    expect(f.calls[0]?.url).toBe("/api/setup");
+    expect(f.calls[0]?.init.method).toBe("GET");
+    expect(headers(f.calls[0])["X-CSRF-Token"]).toBeUndefined();
+  });
+
   it("sends the CSRF token from /api/me on unsafe calls, not on GET", async () => {
     const f = fakeFetch(json(meBody), json({ ok: true }), json({}), new Response(null));
     const api = createApi(f.fn);

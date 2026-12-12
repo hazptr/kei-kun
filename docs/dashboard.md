@@ -7,7 +7,8 @@ with them.
 
 Status: the server runs (headers, host check, static files, the API's routing and error envelope),
 with Discord sign-in, sessions, access rechecks, CSRF protection, the audit trail and the app's
-shell (sign-in screen, navigation, overview).
+shell (sign-in screen, navigation, overview), and first-time setup: adding the bot to the server
+from the sign-in screen.
 
 ## Turning it on
 
@@ -75,17 +76,57 @@ Publish no host port for the bot: the tunnel needs none, and a published port re
 dashboard around Cloudflare. Every page answering `421`: the route sets an *HTTP Host Header*, or
 its hostname isn't `DASHBOARD_BASE_URL`'s.
 
+## First-time setup
+
+The bot can be added to its server from the dashboard; `kei-kun invite`
+([setup.md](setup.md#permissions)) is the command-line alternative.
+
+1. Start the bot with `DISCORD_TOKEN`, `GUILD_ID` and the dashboard configured (above). A bot that
+   isn't in the server yet stays up: it logs one warning with the invite link and registers its
+   commands once it is added.
+2. Open the dashboard. The sign-in screen reads "Bot not in the server" and offers only **Add to
+   server**.
+3. **Add to server** opens Discord's authorization page in a new tab, for that server only, with
+   the permissions the modules need. Authorize it as a member with *Manage Server*.
+4. The screen checks every 5 seconds; once the bot has joined it turns into the sign-in, without
+   a reload. Sign in.
+
+Sign-in needs the bot in the server because the staff check reads the member through the bot.
+Whether the bot is in the server comes from its gateway caches. Until the gateway's first READY
+it isn't known: the screen reads "Bot connecting" and checks every 5 seconds. While the server
+is loading or unavailable in an outage the bot counts as in. A READY after a new connection
+that no longer lists the server, or its removal, counts as out.
+
 ## What it serves
 
 | Path | What |
 |---|---|
 | `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with `adminOnly`). |
-| `/api/status` | What `/status` shows: version, start time, the gateway's state and latency, and each module's health row with a `shadow` flag (the dashboard's listen address, web directory and listen error only for the owner and Administrators), and `permissions`: `checked`, the `missing` permissions by Discord's names, the `inviteUrl` that grants them ([setup.md](setup.md#permissions)), and `channels`, reserved for per-channel checks and empty. `permissions` isn't redacted for staff who aren't Administrators: the names and the link aren't secret, and only a member with Manage Server can use the link. |
+| `/api/status` | What `/status` shows (below). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
+| `/api/setup` | The only route without a session (below). |
 | `/api/m/<section>/…` | Each section's endpoints. |
-| `/api/…` | The JSON API: every route needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
+| `/api/…` | The JSON API: every route but `/api/setup` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. |
+
+**`/api/status`**: version, start time, the gateway's state and latency, and each module's health
+row with a `shadow` flag (the dashboard's listen address, web directory and listen error only for
+the owner and Administrators; the invite link never as a row's field); `permissions`:
+`inServer`, `checked`, the `missing` permissions by Discord's names, the `inviteUrl` that grants
+them ([setup.md](setup.md#permissions)), and `channels`, reserved for per-channel checks and
+empty; and `commands`: `pending` once a registration failed (not before the first result),
+`refused` when Discord refused for want of access (the bot isn't in the server or lacks the
+`applications.commands` scope), which the invite link fixes. `permissions` isn't redacted for
+staff who aren't Administrators: the names and the link aren't secret, and only a member with
+Manage Server can use the link.
+
+**`/api/setup`**: `{"known": bool, "inServer": bool, "inviteUrl"?: string}`. `known` is false
+before the gateway's first READY (`inServer` false then too); `inviteUrl` is there only while the
+bot is known not to be in the server. At most 60 requests a minute from one address (an IPv6
+address counts as its /64), else `429` `rate_limited` with `Retry-After`; no overall limit, as
+the route only reads the cache. The link holds only the application ID and the server ID;
+Discord lets only a member with *Manage Server* on that server use it.
 
 Every response the dashboard writes carries a Content Security Policy without inline script,
 `nosniff`, frame and referrer restrictions, and HSTS with an `https` base URL (the HTTP server's
@@ -171,6 +212,12 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 
 ## The app
 
+- **Setup state**, signed out while `/api/setup` reports the bot isn't in the server: "Bot not in
+  the server" and **Add to server** (the invite link, in a new tab), no sign-in; "Bot connecting"
+  before READY. Checked again every 5 seconds, also while the tab is in the background, until
+  the bot is in, then the sign-in screen, which checks every 30 seconds for a removal. A failed
+  check keeps the last answer on screen, or the sign-in when there is none, and checks again in
+  5 seconds.
 - **Sign-in screen**, whenever there is no session: a button to `/auth/login?next=<the page>`
   (path, query and fragment), and the outcome `/auth/login` or the callback reported in
   `?signin=`, which the app then drops from the address: `denied` "Not staff", `cancelled`
@@ -188,9 +235,18 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   theme (Dark, Light, Auto; dark by default, kept in the browser's local storage and applied
   before the first paint), and Sign out.
 - **Overview** (`/api/status`, refreshed every 30 seconds): a banner per module in shadow mode
-  (the row's `shadow` flag) and per module that is Down (with its detail); the gateway's state and
-  heartbeat, uptime and start time, modules OK out of the total, the version; then each module's
-  row: state, detail, its fields and its non-zero counters.
+  (the row's `shadow` flag) and per module that is Down (with its detail); a banner naming the
+  missing permissions (`Missing: Kick Members, Ban Members`) and one for "Commands not
+  registered", each with **Grant permissions** (the invite link, in a new tab) and a copy button
+  ("Copied" next to it; no button where the browser has no clipboard, as on plain `http` off
+  localhost). The commands banner has them only when `refused`, labelled **Add to server** when
+  the bot isn't in the server, and shows nothing before the first registration's result. The
+  link is never shown as text, in the banners or in the module rows. For a bot
+  already in the server, authorizing the link again may not update its role (untested,
+  [ADR 0009](adr/0009-required-permissions.md)); a permission that still shows missing is
+  granted by editing the bot's role in *Server Settings → Roles*. Below the banners: the
+  gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
+  version; then each module's row: state, detail, its fields and its non-zero counters.
 - **Failures**: the server's message as it is, with the request ID for internal errors, and Retry.
   When the access check can't reach Discord (`503` `discord_unavailable`) the app says "Discord
   unavailable" and keeps the session. A change refused with `403` `csrf` (the session's token
@@ -296,3 +352,6 @@ Before a dashboard release, against a test server and a real application, once t
 2. Open the overview and a section on a phone-sized window and a desktop one; switch the theme.
 3. On every screen the browser console shows no Content Security Policy violation.
 4. `curl -I <base URL>/` and `curl -I <base URL>/api/me` show the headers above.
+5. With the bot removed from the test server: the sign-in screen shows "Bot not in the server";
+   Add to server adds it and the screen turns into the sign-in on its own. Remove a permission
+   from the bot's role: the overview's banner names it.

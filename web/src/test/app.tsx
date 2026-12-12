@@ -24,7 +24,8 @@ export function status(over: Partial<Status> = {}): Status {
     startedAt: "2026-12-09T12:31:00Z",
     gateway: { state: "Ready", latencyMs: 42 },
     modules: [],
-    permissions: { checked: true, missing: [], inviteUrl: "", channels: [] },
+    permissions: { inServer: true, checked: true, missing: [], inviteUrl: "", channels: [] },
+    commands: { pending: false, refused: false },
     ...over,
   };
 }
@@ -44,11 +45,15 @@ export function apiError(status: number, code: string, message = code): ApiError
   return new ApiError(status, body);
 }
 
-/** A fake API: every call answers what `over` gives, else a signed-in member and an empty status. */
+/**
+ * A fake API: every call answers what `over` gives, else a signed-in member, an empty status and
+ * the bot in the server.
+ */
 export function fakeApi(over: Partial<Api> = {}): Api {
   return {
     me: () => Promise.resolve(me()),
     status: () => Promise.resolve(status()),
+    setup: () => Promise.resolve({ known: true, inServer: true }),
     logout: () => Promise.resolve(),
     get: () => Promise.reject(new Error("unexpected get")),
     send: () => Promise.reject(new Error("unexpected send")),

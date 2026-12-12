@@ -40,8 +40,9 @@ staff get `Not staff.`
 
 The `permissions` row compares the bot's server-wide permissions with the set its modules need,
 from the gateway caches at the time of asking: `OK`; `Degraded` with `Missing: Kick Members, Ban
-Members` and `Invite: <link>`; or `Degraded` with `Server not cached` or `Bot member not cached`
-(still connecting, not in the server, or GUILD_ID is wrong) and the link. The link grants the
+Members` and `Invite: <link>`; or `Degraded` with `Not in the server` (READY didn't list it, it
+was removed, or GUILD_ID is wrong), `Server not cached` (still connecting) or `Bot member not
+cached`, and the link. The link grants the
 permissions on first invite; afterwards, if the bot's role lacks a permission, edit the bot's role
 ([setup.md](setup.md#permissions)). A timed-out bot keeps only
 View Channels and Read Message History, so the rest shows missing until the timeout ends. A missing
@@ -51,7 +52,8 @@ The `cmdsync` row is `Degraded` while the slash commands aren't registered: `Com
 registered` with the link while the bot isn't in the server, or `Commands not registered: <cause>`
 after another failure. A bot whose commands Discord refuses stays up: the log has one warning, `not in
 the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope`, with
-`invite_url`, the only reliable place for the link while no server is reachable. The commands are
+`invite_url`; with the dashboard on, its sign-in screen offers the same link as Add to server
+([dashboard.md](dashboard.md#first-time-setup)). The commands are
 registered again whenever the gateway connects and when the bot is added (also after a kick and
 a new invite): three tries over a minute, each logged, the last failure at error.
 

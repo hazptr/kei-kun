@@ -20,7 +20,8 @@ On start, `cmd/kei-kun/main.go`:
 4. builds the disgo client: intents Guilds, Guild Members, Guild Messages, Message Content, Guild
    Moderation; caches for guilds, channels, roles and members (members of `GUILD_ID` are chunked on
    connect); disgo's message cache is off, `modlog` keeps its own in Postgres; events run synchronously,
-   with the `gwext` bulk-delete handler and no listeners yet;
+   with the `gwext` handlers (bulk delete, guild cache reconciled on READY and GUILD_DELETE) and no
+   listeners yet;
 5. builds the services (`logpost`, `cases`) and the modules (`modlog`, `antispam`, `mod`, `status`,
    `healthcheck`, `permissions`, `cmdsync`, and `dashboard` when `DASHBOARD_BASE_URL` is set), handing each its live settings and the client's REST API, caches, gateway and
    identity it uses; a module whose settings group (or `shared`) is invalid in the database is
@@ -72,7 +73,7 @@ describes the groups and hands them to `settingscli.Run`, the settings CLI
 | `internal/dashboard` | The staff dashboard's server ([dashboard.md](dashboard.md), [ADR 0006](adr/0006-dashboard-web-foundation.md)): its configuration, the `dashboard` module (job `serve`, health: OK or Degraded, never Down), the `http.Server`, the mux of [Dashboard routes](#dashboard), the middleware every response of its handler goes through (recover, security headers and CSP, host check, request log, timeout, body limit), the built SPA from `DASHBOARD_WEB_DIR` with its fallback, the `/api` dispatcher mounting each `webapi.Provider` behind the gate, sessions (`sessions.go`: tokens stored as their SHA-256, idle and absolute expiry, the `sweep` job), Discord sign-in (`oauth.go`, `loginstate.go`), the gate and its access rechecks through the `Access` interface and its REST implementation `NewAccess` (`access.go`), CSRF (`csrf.go`), the audit trail (`audit.go`), its own routes `/api/me`, `/api/status` (with the `permissions.Report`) and `/api/logout` (`own.go`, wire types in `api.go`), its user-facing text (`messages.go`); `queries.sql` and its wrapper `queries.go` own `dashboard_sessions` and `dashboard_audit`. An editor: imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `core`, `webapi`, `db`, `permissions`, disgo's REST types, `golang.org/x/oauth2` |
 | `internal/webapi` | The contract between the dashboard and the sections that contribute to it: `Provider`, `Router` (`Admin` for routes only the guild owner and Administrators may use), the typed registrations `Get`, `Query`, `Post`, `Patch`, `Delete` and the plain `Raw`, `Collect`, `Error` and `FieldError` (the JSON error envelope; `FieldErrors` renders each field error with the section's renderer; its wire types and codes in `api.go`), `Viewer` (`ViewerOf`, `WithViewer`), `SetAuditSummary` (with `WithAuditSlot`, the request-scoped slot the dashboard reads), and the JSON rules (`encoding/json/v2`: nil slices and maps as `[]` and `{}`, unknown request members refused). No server, auth or SQL; any feature may implement a `Provider`. | `core`, disgo's snowflake |
 | `internal/db` | The pgx pool (`Open`, which waits for Postgres; `Connect`, one attempt for the CLI), embedded migrations (`Migrate`), `DBTX` (pool or transaction), `InTx`, snowflake conversion (`ID64`, `FromDB`). | pgx, goose |
-| `internal/gwext` | Gateway handler override: one bulk-delete event instead of disgo's per-message deletes. | disgo |
+| `internal/gwext` | Gateway handler overrides: one bulk-delete event instead of disgo's per-message deletes; READY and GUILD_DELETE reconcile the guild cache (guilds READY doesn't list are dropped, a removal clears the unavailable and unready marks). | disgo |
 | `internal/testdb` | Test helper: an isolated, migrated schema per test (`Pool`, `URL`). Imported by tests only. | `db` |
 | `internal/i18n/i18ntest` | Test helper: `Pseudo(t)`, the `en-XA` printer over the shipped catalogs, and `NoEnglish(t, texts...)`, which fails on text in a module's output that didn't come from the catalog (ADR 0007 §10). Imported by tests only. | `i18n`, `locales` |
 | `internal/cases/casestest` | Test helper: `Age(tb, q, caseID, opened, expires)` moves a case's opening and expiry relative to the database's `now()`, for tests that count cases (`CountRecent`). Imported by tests only. | `db` |
@@ -200,9 +201,12 @@ exactly four patterns:
 
 The dashboard's own API routes are `GET /api/me` (the viewer, the session's CSRF token, the
 sections), `GET /api/status` (the host's health rows and the gateway, as `/status` shows them, and the
-permissions report: `checked`, `missing`, `inviteUrl`) and
-`POST /api/logout`. A section is a `webapi.Provider` that `main` lists, in navigation order: its
-endpoints mount under `/api/m/<name>/`. Every `/api` route is behind the gate (the session, CSRF on
+permissions report: `inServer`, `checked`, `missing`, `inviteUrl`, rows without their `Invite`
+field, and `commands` (`pending`, `refused`) from `cmdsync.State` through an adapter in `main`),
+`POST /api/logout`, and the one public route, `GET /api/setup` (whether the bot is in the server,
+from `Report.Server`, not known before READY, and the invite link while it isn't; rate-limited
+per client address, `Retry-After` on `429`, no session). A section is a `webapi.Provider` that `main` lists, in navigation order: its
+endpoints mount under `/api/m/<name>/`. Every other `/api` route is behind the gate (the session, CSRF on
 every method but `GET` and `HEAD`, then the access recheck when due), the admin-only check (`403`
 `admin_only`), for a state-changing route the audit row, and the
 error envelope (`{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: a
@@ -275,7 +279,8 @@ constants, for the CLI, and a test pins the two together.
   up the drain. A `GuildLeave` marks the bot not in the server. The `cmdsync` row is OK once
   registered; otherwise Degraded, `Commands not registered` with the link while not in the server,
   or `Commands not registered: <cause>` after another failure; `cmdsync.State` exposes the same.
-  With no server reachable the log is the only reliable place for the link.
+  With no server reachable the log, and the dashboard's sign-in screen when it is on, carry the
+  link.
 - **Check**: the `permissions` module (`permissions.Check`) computes the bot's server-wide
   permissions from the gateway caches (`@everyone` and the bot's roles, all of them for
   Administrator or the owner, only View Channels and Read Message History while timed out; channel
@@ -283,7 +288,12 @@ constants, for the CLI, and a test pins the two together.
   without listening for them, for a few cache reads per `/status`, dashboard status request and
   health report (every 15 s). OK with nothing missing; Degraded with `Missing` (display names, in a
   fixed order) and `Invite`, or while the server, the bot's member, its roles or `@everyone` aren't
-  cached. Never Down. `/api/status` carries it unredacted as `permissions`, with `channels` reserved
+  cached (`Not in the server` once READY or a GUILD_DELETE said so). Never Down. `Report.Server` is
+  the bot's membership for `/api/setup`: unknown before READY; in while the server is cached,
+  listed in READY and not yet sent, or unavailable; out otherwise. `gwext` keeps the cache true to
+  that: READY drops the guilds it doesn't list (as their GUILD_DELETE would, GuildLeave included)
+  and a GUILD_DELETE for a removal clears the unavailable and unready marks. `/api/status`
+  carries the report unredacted as `permissions`, with `channels` reserved
   for the per-channel check (follow-up `perms-channels`, ADR 0009).
 
 ## Health check

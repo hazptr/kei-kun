@@ -124,7 +124,8 @@ const (
 )
 
 // gate decides whether a request may reach an /api route of kind k: the viewer it is for, or
-// the refusal to answer with. Every /api route is behind it.
+// the refusal to answer with. Every /api route is behind it; /api/setup, the public route,
+// behind the public one (rate limits only).
 type gate func(r *http.Request, k webapi.Kind) (webapi.Viewer, *webapi.Error)
 
 // recheckDue reports whether a request of kind k on a session last checked at checkedAt

@@ -3,11 +3,18 @@
 // disgo turns MESSAGE_DELETE_BULK into one MessageDelete event per message, so a purge of
 // 100 messages would read as 100 single deletes. Handlers swaps in a handler that dispatches
 // one GuildMessageDeleteBulk event instead.
+//
+// disgo's guild cache also outlives a removal it didn't see: READY after a new IDENTIFY leaves
+// cached the guilds it no longer lists (the bot was removed while it had no session), and a
+// GUILD_DELETE for a removal leaves the unavailable and unready marks an earlier outage or
+// READY set. Handlers reconciles the cache on both, so a cached, unready or unavailable guild
+// is one the bot is in.
 package gwext
 
 import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/bot/handlers"
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
@@ -21,11 +28,55 @@ type GuildMessageDeleteBulk struct {
 	GuildID    snowflake.ID
 }
 
-// Handlers returns disgo's default gateway handlers with MESSAGE_DELETE_BULK replaced.
+// Handlers returns disgo's default gateway handlers with MESSAGE_DELETE_BULK replaced and
+// READY and GUILD_DELETE reconciling the guild cache.
 func Handlers() map[gateway.EventType]bot.GatewayEventHandler {
 	h := handlers.GetGatewayHandlers()
 	h[gateway.EventTypeMessageDeleteBulk] = bot.NewGatewayEventHandler(gateway.EventTypeMessageDeleteBulk, handleBulk)
+	ready, del := h[gateway.EventTypeReady], h[gateway.EventTypeGuildDelete]
+	h[gateway.EventTypeGuildDelete] = bot.NewGatewayEventHandler(gateway.EventTypeGuildDelete,
+		func(client *bot.Client, seq, shardID int, e gateway.EventGuildDelete) {
+			if !e.Unavailable {
+				client.Caches.SetGuildUnavailable(e.ID, false)
+				client.Caches.SetGuildUnready(e.ID, false)
+			}
+			del.HandleGatewayEvent(client, seq, shardID, e)
+		})
+	h[gateway.EventTypeReady] = bot.NewGatewayEventHandler(gateway.EventTypeReady,
+		func(client *bot.Client, seq, shardID int, e gateway.EventReady) {
+			reconcile(client, seq, shardID, e, h[gateway.EventTypeGuildDelete])
+			ready.HandleGatewayEvent(client, seq, shardID, e)
+		})
 	return h
+}
+
+// reconcile drops what the cache holds of the guilds READY doesn't list: each cached one goes
+// as a GUILD_DELETE would take it (the cache cleared, GuildLeave dispatched), and the
+// unavailable and unready marks of the others are cleared.
+func reconcile(client *bot.Client, seq, shardID int, e gateway.EventReady, del bot.GatewayEventHandler) {
+	listed := make(map[snowflake.ID]bool, len(e.Guilds))
+	for _, g := range e.Guilds {
+		listed[g.ID] = true
+	}
+	var gone []snowflake.ID
+	for g := range client.Caches.Guilds() {
+		if !listed[g.ID] {
+			gone = append(gone, g.ID)
+		}
+	}
+	for _, id := range gone {
+		del.HandleGatewayEvent(client, seq, shardID, gateway.EventGuildDelete{UnavailableGuild: discord.UnavailableGuild{ID: id}})
+	}
+	for _, id := range client.Caches.UnavailableGuildIDs() {
+		if !listed[id] {
+			client.Caches.SetGuildUnavailable(id, false)
+		}
+	}
+	for _, id := range client.Caches.UnreadyGuildIDs() {
+		if !listed[id] {
+			client.Caches.SetGuildUnready(id, false)
+		}
+	}
 }
 
 func handleBulk(client *bot.Client, seq, shardID int, e gateway.EventMessageDeleteBulk) {

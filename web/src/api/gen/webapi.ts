@@ -74,6 +74,11 @@ export const CodeTimeout = "timeout";
  */
 export const CodeDiscordUnavailable = "discord_unavailable";
 /**
+ * Error codes of the envelope. A section may add its own; these are the ones the dashboard
+ * and the decoding here use.
+ */
+export const CodeRateLimited = "rate_limited";
+/**
  * CodeInvalidValue is the code of a field problem that has no more specific one (every
  * core.FieldError today).
  */

@@ -44,6 +44,13 @@ type permissionsReport interface {
 	Report() permissions.Report
 }
 
+// commandsState is the slash commands' registration (cmdsync's State, through main), for
+// /api/status: pending while not registered; refused when Discord refused for want of access
+// (not in the server, or without the applications.commands scope), which the invite link fixes.
+type commandsState interface {
+	CommandsState() (pending, refused bool)
+}
+
 // gatewayState is the gateway's state and latency (the client's gateway), for /api/status.
 type gatewayState interface {
 	Latency() time.Duration
@@ -63,8 +70,11 @@ type Deps struct {
 	Gateway  gatewayState // required: the client's gateway
 	Version  string       // the bot's version, for /api/status
 	Started  time.Time    // when the process started, for /api/status
-	// Permissions is the bot's permissions report for /api/status (permissions.Check); nil: none.
+	// Permissions is the bot's permissions report for /api/status and /api/setup
+	// (permissions.Check); nil: none, and /api/setup reports the bot in the server.
 	Permissions permissionsReport
+	// Commands is the slash commands' registration for /api/status; nil: none.
+	Commands commandsState
 }
 
 // check reports the first missing dependency.
@@ -100,6 +110,7 @@ type Dashboard struct {
 	version string
 	started time.Time
 	perms   permissionsReport
+	cmds    commandsState
 	// gate decides each /api request; tests replace it (SetGate) to reach routes without a
 	// session.
 	gate gate
@@ -133,6 +144,8 @@ type Dashboard struct {
 	exchanges     fixedWindow          // token exchanges (§6)
 	logins        fixedWindow          // sign-ins started
 	loginsByAddr  map[string]int       // sign-ins started per client address, in logins' window
+	setups        fixedWindow          // GET /api/setup (only its window)
+	setupsByAddr  map[string]int       // GET /api/setup per client address, in setups' window
 	usedStates    map[string]time.Time // login states a callback used, until they expire
 	// backoff blocks client addresses with too many failed sign-ins; addrHashKey keys their
 	// hashes in logs.
@@ -174,11 +187,13 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		version:         deps.Version,
 		started:         deps.Started,
 		perms:           deps.Permissions,
+		cmds:            deps.Commands,
 		crossOrigin:     http.NewCrossOriginProtection(),
 		shutdownTimeout: shutdownTimeout,
 		changed:         make(chan struct{}),
 		discordFailed:   map[snowflake.ID]time.Time{},
 		loginsByAddr:    map[string]int{},
+		setupsByAddr:    map[string]int{},
 		usedStates:      map[string]time.Time{},
 		backoff:         newBackoff(),
 		addrHashKey:     randomKey(),

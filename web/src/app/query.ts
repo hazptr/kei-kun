@@ -3,6 +3,14 @@ import { ApiError } from "./api";
 
 export const meKey = ["me"] as const;
 export const statusKey = ["status"] as const;
+export const setupKey = ["setup"] as const;
+
+/** Poll interval of /api/setup while signed out and the bot isn't in the server, its state isn't
+ * known yet, or the last call failed. */
+export const setupPollMs = 5_000;
+
+/** Poll interval of /api/setup while signed out with the bot in the server (a later removal). */
+export const setupIdlePollMs = 30_000;
 
 /** Refetch interval of the overview's status. */
 export const statusRefetchMs = 30_000;

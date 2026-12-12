@@ -21,6 +21,7 @@ const (
 	CodeInternal           = "internal"
 	CodeTimeout            = "timeout"
 	CodeDiscordUnavailable = "discord_unavailable"
+	CodeRateLimited        = "rate_limited"
 )
 
 // CodeInvalidValue is the code of a field problem that has no more specific one (every

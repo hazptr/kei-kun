@@ -16,6 +16,10 @@ export const PathLogout = "/api/logout";
  */
 export const PathStatus = "/api/status";
 /**
+ * The dashboard's own API routes (ADR 0006 §3).
+ */
+export const PathSetup = "/api/setup";
+/**
  * CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
  */
 export const CSRFHeader = "X-CSRF-Token";
@@ -45,6 +49,16 @@ export interface Section {
   adminOnly: boolean; // every route Admin-only
 }
 /**
+ * Setup is GET /api/setup, the one public route: whether the bot is in the server, and while it
+ * isn't, the link that adds it. The link holds only the application and server IDs and works
+ * only for a member with Manage Server on that server.
+ */
+export interface Setup {
+  known: boolean; // false before the gateway's first READY
+  inServer: boolean; // false while not known
+  inviteUrl?: string; // only while known and not in the server
+}
+/**
  * Status is GET /api/status: what /status shows.
  */
 export interface Status {
@@ -53,12 +67,25 @@ export interface Status {
   gateway: GatewayStatus;
   modules: ModuleStatus[];
   permissions: PermissionsStatus;
+  commands: CommandsStatus;
+}
+/**
+ * CommandsStatus is the slash commands' registration for GUILD_ID.
+ */
+export interface CommandsStatus {
+  pending: boolean; // not registered after a result: none before the first one
+  /**
+   * Refused is set while pending because Discord refused for want of access (the bot isn't in
+   * the server or lacks the applications.commands scope): the invite link fixes it.
+   */
+  refused: boolean;
 }
 /**
  * PermissionsStatus is the bot's server permissions against the set its modules need. Every
  * viewer gets it whole: the names and the link aren't secret.
  */
 export interface PermissionsStatus {
+  inServer: boolean; // false only once the gateway said the bot isn't in the server
   checked: boolean; // false while the bot's member and roles aren't cached
   missing: string[]; // Discord's names of the permissions it lacks; [] when none or unchecked
   inviteUrl: string; // grants the required set; "" without a report

@@ -1,16 +1,21 @@
 package permissions_test
 
 import (
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
@@ -51,7 +56,7 @@ func TestCheck(t *testing.T) {
 			missing: []string{"Moderate Members"},
 		},
 		{name: "Administrator", roles: []snowflake.ID{roleA, adminR}, state: core.StateOK, checked: true},
-		{name: "server not cached", noGuild: true, state: core.StateDegraded, detail: "Server not cached"},
+		{name: "not in the server", noGuild: true, state: core.StateDegraded, detail: "Not in the server"},
 		{name: "member not cached", noMember: true, state: core.StateDegraded, detail: "Bot member not cached"},
 		{name: "role not cached", roles: []snowflake.ID{uncached}, state: core.StateDegraded, detail: "Bot member not cached"},
 		{name: "before READY", unready: true, state: core.StateDegraded, detail: "Bot member not cached"},
@@ -125,5 +130,91 @@ func TestCheckTimedOut(t *testing.T) {
 	r := permissions.NewCheck(testApp, discordtest.GuildID, need(required), c, self(discordtest.SelfID)).Report()
 	if !r.Checked || !slices.Equal(r.Missing, []string{"Send Messages", "Ban Members"}) {
 		t.Errorf("Report = %+v", r)
+	}
+}
+
+// step is one gateway event for gwext's handlers.
+type step struct {
+	t gateway.EventType
+	e gateway.EventData
+}
+
+// TestCheckInServer: the bot's membership from the caches: unknown before READY; in while the
+// server is cached, listed in READY and not yet sent, or unavailable; out otherwise. The cases
+// after a READY or GUILD_DELETE run through gwext's handlers, which keep the cache true to them.
+func TestCheckInServer(t *testing.T) {
+	t.Parallel()
+	g := discordtest.GuildID
+	other := snowflake.ID(1215000000000000999)
+	readyWith := func(ids ...snowflake.ID) step {
+		e := gateway.EventReady{User: discord.OAuth2User{User: discord.User{ID: discordtest.SelfID}}}
+		for _, id := range ids {
+			e.Guilds = append(e.Guilds, discord.UnavailableGuild{ID: id, Unavailable: true})
+		}
+		return step{gateway.EventTypeReady, e}
+	}
+	guildDelete := func(unavailable bool) step {
+		return step{gateway.EventTypeGuildDelete, gateway.EventGuildDelete{
+			UnavailableGuild: discord.UnavailableGuild{ID: g, Unavailable: unavailable},
+		}}
+	}
+	tests := []struct {
+		name   string
+		setup  func(c cache.Caches)
+		events []step // through gwext's handlers, after setup
+		unread bool   // the bot's own user unknown (no READY)
+		want   permissions.Membership
+	}{
+		{name: "cached", setup: func(cache.Caches) {}, want: permissions.MembershipIn},
+		{name: "not cached", setup: func(c cache.Caches) { c.RemoveGuild(g) }, want: permissions.MembershipOut},
+		{name: "before READY", setup: func(c cache.Caches) { c.RemoveGuild(g) }, unread: true, want: permissions.MembershipUnknown},
+		{
+			name: "listed in READY, not sent yet", setup: func(c cache.Caches) { c.RemoveGuild(g) },
+			events: []step{readyWith(g)}, want: permissions.MembershipIn,
+		},
+		{
+			name: "unavailable", setup: func(cache.Caches) {},
+			events: []step{guildDelete(true)}, want: permissions.MembershipIn,
+		},
+		{
+			name: "READY after a new IDENTIFY no longer lists it", setup: func(cache.Caches) {},
+			events: []step{readyWith(other)}, want: permissions.MembershipOut,
+		},
+		{
+			name: "READY lists it, then it never comes and a new READY drops it", setup: func(c cache.Caches) { c.RemoveGuild(g) },
+			events: []step{readyWith(g), readyWith(other)}, want: permissions.MembershipOut,
+		},
+		{
+			name: "removed during an outage", setup: func(cache.Caches) {},
+			events: []step{guildDelete(true), guildDelete(false)}, want: permissions.MembershipOut,
+		},
+		{
+			name: "unavailable, then READY no longer lists it", setup: func(cache.Caches) {},
+			events: []step{guildDelete(true), readyWith(other)}, want: permissions.MembershipOut,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := guildCaches(t)
+			tt.setup(c)
+			client := &bot.Client{Logger: slog.New(slog.DiscardHandler), Caches: c}
+			client.EventManager = bot.NewEventManager(client)
+			hs := gwext.Handlers()
+			for _, e := range tt.events {
+				hs[e.t].HandleGatewayEvent(client, 1, 0, e.e)
+			}
+			id := discordtest.SelfID
+			if tt.unread {
+				id = 0
+			}
+			r := permissions.NewCheck(testApp, g, need(discord.PermissionKickMembers), c, self(id)).Report()
+			if r.Server != tt.want || r.InviteURL == "" {
+				t.Errorf("Report = %+v, want Server %v", r, tt.want)
+			}
+			if tt.want == permissions.MembershipOut && r.Checked {
+				t.Errorf("checked while out: %+v", r)
+			}
+		})
 	}
 }

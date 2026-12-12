@@ -83,6 +83,9 @@ func TestConnectNotInGuild(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = h.Shutdown(context.WithoutCancel(t.Context())) })
 
+	if pending, denied := (commandsView{cs}).CommandsState(); pending || denied {
+		t.Errorf("before the first result: pending %v, refused %v; want neither", pending, denied)
+	}
 	gw := &opener{}
 	if err := connect(t.Context(), cs, gw); err != nil {
 		t.Fatalf("connect = %v, want nil", err)
@@ -99,6 +102,9 @@ func TestConnectNotInGuild(t *testing.T) {
 	if st := cmdsyncState(t, h); st != core.StateDegraded {
 		t.Errorf("cmdsync state = %v, want degraded", st)
 	}
+	if pending, denied := (commandsView{cs}).CommandsState(); !pending || !denied {
+		t.Errorf("dashboard's commands = pending %v, refused %v; want both", pending, denied)
+	}
 
 	refused = false // invited
 	h.OnEvent(discordtest.GuildJoin(nil, discordtest.GuildID))
@@ -108,6 +114,9 @@ func TestConnectNotInGuild(t *testing.T) {
 	}
 	if st := cmdsyncState(t, h); st != core.StateOK {
 		t.Errorf("cmdsync state = %v, want ok", st)
+	}
+	if pending, denied := (commandsView{cs}).CommandsState(); pending || denied {
+		t.Errorf("dashboard's commands = pending %v, refused %v; want neither", pending, denied)
 	}
 }
 

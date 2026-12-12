@@ -945,3 +945,50 @@ the audit wrapper on state-changing routes.
   - **Health**: `cloudflared tunnel ready` against its metrics on `127.0.0.1:2000`.
   - **Docs**: `dashboard.md#publish-the-dashboard` (tunnel, route, `.env`, redirect URI, the
     Cloudflare zone settings, the `421` cause). Code unchanged.
+- 2026-12-12, `perms-web` (first-time setup from the dashboard, on ADR 0009):
+  - **One public API route** (§3, amends "no public API route exists"): `GET /api/setup`
+    answers `{"known": bool, "inServer": bool, "inviteUrl"?: string}` without a session, CSRF or
+    access check; `known` is false before the gateway's first READY, and `inviteUrl` is present
+    only while the bot is known not to be in the server. Sign-in needs the bot in the server (the
+    access check reads the member through the bot), so the step that adds it has to be reachable
+    signed out. The route sits in the dashboard's own routes with its own gate (`public`),
+    outside `webapi`, so no provider can register a public route. The signed-out test expects
+    `401` from every route but this one.
+  - **Membership** is read from the caches through `permissions.Check`'s report
+    (`Report.Server`), no new state: unknown before READY; in while the server is cached, listed
+    in READY and not yet sent, or unavailable in an outage; out otherwise. disgo leaves the cache
+    stale in two cases, which `gwext` fixes at the source: READY after a new IDENTIFY keeps the
+    guilds it no longer lists (now dropped as their GUILD_DELETE would, GuildLeave included, so
+    `cmdsync` hears of it too), and a removal after an outage keeps the unavailable mark (now
+    cleared). Without a permissions report (`Deps.Permissions` nil) the bot counts as in.
+  - **Why the link may be public**: it holds only the application ID and `GUILD_ID`, both
+    visible to any member of the server, plus the scopes and the permission integer, which the
+    docs publish. Discord adds the bot only for a signed-in user with Manage Server on that
+    server, and `disable_guild_select` keeps it to that server. Anyone else gets Discord's
+    refusal.
+  - **Rate limit**: 60 requests a minute per client address (`clientOf`'s key: behind the trusted
+    proxies the client's, an IPv6 address as its /64), a fixed window on the dashboard's clock
+    like the sign-in start limit; over it, `429` `rate_limited` with `Retry-After` (the window's
+    remaining seconds). No overall cap: the route only reads the cache, and one would let
+    anonymous callers starve the setup screen. A window counts at most 4096 addresses; past
+    that, new ones pass uncounted. The app polls every 5 s, 12 a minute per tab.
+  - **`/api/status`** gains `permissions.inServer` (false only when the bot is known not to be in
+    the server) and `commands: {pending, refused}` from `cmdsync.State` through an adapter in
+    `main` (`Deps.Commands`): `pending` once a registration failed (`Registered` unset with
+    `NotInServer` or a `Cause`; the zero state before the first result isn't pending),
+    `refused` with `NotInServer`. The overview raises "Commands not registered" from flags, not
+    the row's text, and offers the link only when it fixes the refusal. Rows lose their
+    `Invite` field (`permissions.FieldInvite`, which `cmdsync` uses too): the link goes as
+    `permissions.inviteUrl` only.
+  - **The app**: signed out, the screen asks `/api/setup` first: "Bot connecting" while not
+    known, "Bot not in the server" with Add to server (the link, new tab) and no sign-in while
+    out, the sign-in otherwise. It polls every 5 s (also while the tab is hidden) until the bot
+    is known to be in, then every 30 s for a removal; a failed call keeps the last answer, or the
+    sign-in when there is none, and polls again in 5 s. The overview raises a banner for
+    `permissions.missing` ("Missing: …") and one for `commands.pending`, each with Grant
+    permissions (Add to server on the commands banner when `permissions.inServer` is false; the
+    link, new tab, announced as such) and a copy button, absent without a clipboard; the result
+    ("Copied") is said once, by a live region beside it. The commands banner has them only with
+    `refused`. Both controls are named with their banner's title, so two banners stay apart.
+    The link is never shown as text. ADR 0009's consequence that the log is the only place for
+    the link holds only with the dashboard off.

@@ -15,6 +15,7 @@ const (
 	msgMethodNotAllowed    = "Method not allowed."
 	msgTooLarge            = "Request body too large."
 	msgTimedOut            = "Timed out."
+	msgRateLimited         = "Rate limited."
 	msgInternal            = "Internal error."
 	msgInternalWithRequest = "Internal error. Request ID: %s." // the request ID
 

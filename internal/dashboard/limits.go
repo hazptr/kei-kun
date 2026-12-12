@@ -11,6 +11,10 @@ const (
 	exchangeCap   = 30 // token exchanges, across all users
 	loginCap      = 60 // sign-ins started, across all clients
 	loginCapPerIP = 10 // sign-ins started from one client address
+	setupCapPerIP = 60 // GET /api/setup from one client address (the app polls every 5 s)
+	// setupAddrs bounds the addresses counted in one window; past it new ones aren't counted (the
+	// route only reads the cache, so it needs no overall cap).
+	setupAddrs = 4096
 	// pruneUsedAt is how many used states are kept before expired ones are pruned.
 	pruneUsedAt = 2048
 )
@@ -59,6 +63,26 @@ func (d *Dashboard) takeLogin(addr string) bool {
 	d.logins.n++
 	d.loginsByAddr[addr]++
 	return true
+}
+
+// takeSetup counts one GET /api/setup from addr against the per-address limit, reporting false
+// and the wait until the window ends when it is spent. The counts go with the window; a window
+// holds at most setupAddrs addresses, and one more is let through uncounted.
+func (d *Dashboard) takeSetup(addr string) (bool, time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	if d.setups.roll(now) {
+		clear(d.setupsByAddr)
+	}
+	n, counted := d.setupsByAddr[addr]
+	if n >= setupCapPerIP {
+		return false, max(d.setups.start.Add(limitWindow).Sub(now), time.Second)
+	}
+	if counted || len(d.setupsByAddr) < setupAddrs {
+		d.setupsByAddr[addr]++
+	}
+	return true, 0
 }
 
 // useState records ls's state as used until it expires, reporting false if it was used

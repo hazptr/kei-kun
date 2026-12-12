@@ -21,6 +21,12 @@ const messages = {
   "signIn.revoked": "Access revoked",
   "signIn.staffRequired": "Required: owner, Administrator or a staff role.",
 
+  "setup.title": "Bot not in the server",
+  "setup.add": "Add to server",
+  "setup.connecting": "Bot connecting",
+
+  "link.newTab": "(opens in a new tab)",
+
   "shell.navigation": "Navigation",
   "shell.toggleSidebar": "Toggle sidebar",
   "shell.close": "Close",
@@ -66,6 +72,12 @@ const messages = {
   "overview.shadowBanner": "{module} · Shadow mode: on",
   "overview.downBanner": "{module} · Down",
   "overview.field": "{name}: {value}",
+  "overview.missing": "Missing: {permissions}",
+  "overview.commandsPending": "Commands not registered",
+  "overview.grant": "Grant permissions",
+  "overview.copyLink": "Copy link",
+  "overview.copied": "Copied",
+  "overview.copyFailed": "Copy failed",
 
   "module.ok": "OK",
   "module.degraded": "Degraded",
@@ -102,6 +114,14 @@ export function t(id: MessageId, args: MessageArgs = {}): string {
     }
     return typeof v === "number" ? v.toLocaleString() : v;
   });
+}
+
+// English until ADR 0007's catalogs: "A, B, C".
+const listFormat = new Intl.ListFormat("en", { style: "short", type: "unit" });
+
+/** Names joined as a list for a placeholder ("Kick Members, Ban Members"). */
+export function list(items: readonly string[]): string {
+  return listFormat.format(items);
 }
 
 /** The sign-in outcomes: the callback's `?signin=` values (ADR 0006 §6) and a revoked session. */

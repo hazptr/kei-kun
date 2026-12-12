@@ -1,6 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CircleAlert, Clock, Eye, RotateCw, Server, Tag } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  Activity,
+  Check,
+  CircleAlert,
+  Clock,
+  Copy,
+  ExternalLink,
+  Eye,
+  RotateCw,
+  Server,
+  ShieldAlert,
+  Tag,
+} from "lucide-react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import type { HostStats, ModuleStatus, Status } from "@/api/gen/dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +32,7 @@ import {
 } from "./format";
 import { statusKey, statusRefetchMs } from "./query";
 import { ErrorState } from "./states";
-import { type MessageId, t } from "./strings";
+import { list, type MessageId, t } from "./strings";
 
 /** The overview: GET /api/status, as /status shows it. */
 export function OverviewPage() {
@@ -63,8 +75,24 @@ function StatusView({ status }: { readonly status: Status }) {
   const ok = status.modules.filter((m) => m.state === "ok").length;
   const degraded = status.modules.filter((m) => m.state === "degraded").length;
   const { latencyMs, state } = status.gateway;
+  const { missing, inviteUrl, inServer } = status.permissions;
+  const commands = status.commands;
   return (
     <>
+      {missing.length > 0 && (
+        <InviteBanner
+          title={t("overview.missing", { permissions: list(missing) })}
+          inviteUrl={inviteUrl}
+          action={t("overview.grant")}
+        />
+      )}
+      {commands.pending && (
+        <InviteBanner
+          title={t("overview.commandsPending")}
+          inviteUrl={commands.refused ? inviteUrl : ""}
+          action={inServer ? t("overview.grant") : t("setup.add")}
+        />
+      )}
       {shadow.map((m, i) => (
         <Alert
           // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
@@ -223,6 +251,106 @@ function ModuleRow({ module: m }: { readonly module: ModuleStatus }) {
         </p>
       )}
     </li>
+  );
+}
+
+interface InviteBannerProps {
+  readonly title: string;
+  /** The invite link; "" for none (the title alone). */
+  readonly inviteUrl: string;
+  /** The link's label. */
+  readonly action: string;
+}
+
+/**
+ * A problem the invite link fixes: the action opens it in a new tab, the icon button copies it.
+ * Both are named with the banner's title too, so two banners' controls stay apart.
+ */
+function InviteBanner({ title, inviteUrl, action }: InviteBannerProps) {
+  const titleId = useId();
+  const linkId = useId();
+  return (
+    <Alert role="status" className="border-amber-500/40 bg-amber-500/10">
+      <ShieldAlert aria-hidden className="text-amber-700 dark:text-amber-400" />
+      <AlertTitle id={titleId}>{title}</AlertTitle>
+      {inviteUrl !== "" && (
+        <div className="col-start-2 mt-2 flex items-center gap-2">
+          <Button asChild size="sm">
+            <a
+              id={linkId}
+              href={inviteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-labelledby={`${linkId} ${titleId}`}
+            >
+              {action}
+              <ExternalLink aria-hidden data-icon="inline-end" />{" "}
+              <span className="sr-only">{t("link.newTab")}</span>
+            </a>
+          </Button>
+          <CopyLinkButton url={inviteUrl} titleId={titleId} />
+        </div>
+      )}
+    </Alert>
+  );
+}
+
+type CopyState = "idle" | "copied" | "failed";
+
+const copiedShownMs = 2_000;
+
+interface CopyLinkButtonProps {
+  readonly url: string;
+  /** The banner title's element, part of the button's name. */
+  readonly titleId: string;
+}
+
+/**
+ * Copies url; "Copied" (or "Copy failed") shows next to it for two seconds, in a live region
+ * that is the only place the result is said. Absent where the browser has no clipboard (plain
+ * http off localhost).
+ */
+function CopyLinkButton({ url, titleId }: CopyLinkButtonProps) {
+  const labelId = useId();
+  const [copy, setCopy] = useState<CopyState>("idle");
+  useEffect(() => {
+    if (copy === "idle") {
+      return;
+    }
+    const id = window.setTimeout(() => setCopy("idle"), copiedShownMs);
+    return () => window.clearTimeout(id);
+  }, [copy]);
+  const clip = navigator.clipboard as Clipboard | undefined;
+  if (clip === undefined) {
+    return null;
+  }
+  const onClick = () => {
+    clip.writeText(url).then(
+      () => setCopy("copied"),
+      () => setCopy("failed"),
+    );
+  };
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="icon-sm"
+        aria-labelledby={`${labelId} ${titleId}`}
+        onClick={onClick}
+      >
+        {copy === "copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
+        <span id={labelId} className="sr-only">
+          {t("overview.copyLink")}
+        </span>
+      </Button>
+      <span aria-live="polite" className="text-muted-foreground text-xs">
+        {copy === "copied"
+          ? t("overview.copied")
+          : copy === "failed"
+            ? t("overview.copyFailed")
+            : ""}
+      </span>
+    </>
   );
 }
 

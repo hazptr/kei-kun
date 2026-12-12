@@ -19,8 +19,16 @@ Running it afterwards (health, shutdown, backups, upgrades) is in [operations.md
 
 ## Permissions
 
-The bot builds its own invite link from the permissions its modules declare. With `DISCORD_TOKEN`
-and `GUILD_ID` in `.env`:
+The bot builds its own invite link from the permissions its modules declare and is added to the
+server through it, from the dashboard or from the command line.
+
+**Dashboard**: configure the dashboard ([dashboard.md](dashboard.md#turning-it-on)) and start the
+bot ([First start](#first-start-and-seeding)) before it is in the server. The dashboard's
+sign-in screen then reads "Bot not in the server" with **Add to server**, which opens the link;
+once the bot has joined, the screen turns into the sign-in
+([dashboard.md](dashboard.md#first-time-setup)).
+
+**Command line**: with `DISCORD_TOKEN` and `GUILD_ID` in `.env`,
 
 ```sh
 docker compose run --rm --no-deps kei-kun invite
@@ -36,17 +44,18 @@ Opening it as a member with *Manage Server* adds the bot to that server with the
 `applications.commands` and the permissions below on the bot's managed role. The command reads the
 application ID from the token (its first segment; for applications created before 2016 the two can
 differ) and needs neither the database nor a connection to Discord, so it works before the bot has
-ever joined.
+ever joined. The dashboard builds the same link.
 
 The link grants the permissions on first invite; afterwards, if the bot's role lacks a permission,
 edit the bot's role. A bot that starts while Discord refuses its commands stays up and logs one warning, `not in the
 server, GUILD_ID is wrong, or the bot lacks the applications.commands scope`, with `guild_id` and
-`invite_url`; it registers the commands once it is added. With no server reachable, the log is the
-only reliable place for the link: `/status` needs the commands, and dashboard sign-in needs the
-server. The `permissions` row of `/status` and the
+`invite_url`; it registers the commands once it is added. Until then the link is in the log and, with the
+dashboard on, behind the sign-in screen's Add to server; `/status` needs the commands. The
+`permissions` row of `/status` and the
 dashboard's status compare the bot's server-wide permissions (its roles and `@everyone`;
 Administrator grants all) with the required set: `OK`, or `Degraded` with `Missing: Kick Members,
-Ban Members` and the link ([operations.md](operations.md#status)).
+Ban Members` and the link ([operations.md](operations.md#status)); the dashboard's overview shows
+the missing names with **Grant permissions**.
 
 The required set, for reference:
 
@@ -93,7 +102,9 @@ docker compose logs -f kei-kun
 ```
 
 On start the bot waits for Postgres, applies the embedded migrations, starts its modules, registers
-the slash commands as guild commands for `GUILD_ID` and connects to the gateway.
+the slash commands as guild commands for `GUILD_ID` and connects to the gateway. A bot that isn't
+in the server yet stays up and registers the commands once it is added
+([Permissions](#permissions)).
 
 The settings (staff roles, log channels, anti-spam and logging) live in the database. Their variables
 in `.env` seed it on the first start only. After that, editing a seeded variable in `.env` has no

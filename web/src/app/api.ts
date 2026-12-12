@@ -4,7 +4,9 @@ import {
   type Me,
   PathLogout,
   PathMe,
+  PathSetup,
   PathStatus,
+  type Setup,
   type Status,
 } from "@/api/gen/dashboard";
 import {
@@ -62,6 +64,8 @@ type Method = "POST" | "PUT" | "PATCH" | "DELETE";
 export interface Api {
   me(signal?: AbortSignal): Promise<Me>;
   status(signal?: AbortSignal): Promise<Status>;
+  /** The public setup state: whether the bot is in the server, and the link that adds it. */
+  setup(signal?: AbortSignal): Promise<Setup>;
   logout(): Promise<void>;
   /** A section's GET under /api/m/<section>/. */
   get<T>(path: string, signal?: AbortSignal): Promise<T>;
@@ -138,6 +142,7 @@ export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)
   return {
     me,
     status: (signal) => call<Status>("GET", PathStatus, undefined, signal),
+    setup: (signal) => call<Setup>("GET", PathSetup, undefined, signal),
     async logout() {
       await send<unknown>("POST", PathLogout);
       csrfToken = "";

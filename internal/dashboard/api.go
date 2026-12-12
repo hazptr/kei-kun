@@ -15,6 +15,7 @@ const (
 	PathMe     = "/api/me"
 	PathLogout = "/api/logout"
 	PathStatus = "/api/status"
+	PathSetup  = "/api/setup"
 )
 
 // CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
@@ -42,6 +43,15 @@ type Section struct {
 	AdminOnly bool   `json:"adminOnly"` // every route Admin-only
 }
 
+// Setup is GET /api/setup, the one public route: whether the bot is in the server, and while it
+// isn't, the link that adds it. The link holds only the application and server IDs and works
+// only for a member with Manage Server on that server.
+type Setup struct {
+	Known     bool   `json:"known"`               // false before the gateway's first READY
+	InServer  bool   `json:"inServer"`            // false while not known
+	InviteURL string `json:"inviteUrl,omitempty"` // only while known and not in the server
+}
+
 // Status is GET /api/status: what /status shows.
 type Status struct {
 	Version     string            `json:"version"`
@@ -49,11 +59,21 @@ type Status struct {
 	Gateway     GatewayStatus     `json:"gateway"`
 	Modules     []ModuleStatus    `json:"modules"`
 	Permissions PermissionsStatus `json:"permissions"`
+	Commands    CommandsStatus    `json:"commands"`
+}
+
+// CommandsStatus is the slash commands' registration for GUILD_ID.
+type CommandsStatus struct {
+	Pending bool `json:"pending"` // not registered after a result: none before the first one
+	// Refused is set while pending because Discord refused for want of access (the bot isn't in
+	// the server or lacks the applications.commands scope): the invite link fixes it.
+	Refused bool `json:"refused"`
 }
 
 // PermissionsStatus is the bot's server permissions against the set its modules need. Every
 // viewer gets it whole: the names and the link aren't secret.
 type PermissionsStatus struct {
+	InServer  bool     `json:"inServer"`  // false only once the gateway said the bot isn't in the server
 	Checked   bool     `json:"checked"`   // false while the bot's member and roles aren't cached
 	Missing   []string `json:"missing"`   // Discord's names of the permissions it lacks; [] when none or unchecked
 	InviteURL string   `json:"inviteUrl"` // grants the required set; "" without a report

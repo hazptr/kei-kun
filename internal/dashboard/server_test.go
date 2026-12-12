@@ -167,8 +167,8 @@ func TestHostCheck(t *testing.T) {
 	}
 }
 
-// TestSignedOut: every registered /api route answers 401 while nobody can sign in, before
-// any handler runs or any body is read.
+// TestSignedOut: every registered /api route but the public /api/setup answers 401 while
+// nobody can sign in, before any handler runs or any body is read.
 func TestSignedOut(t *testing.T) {
 	t.Parallel()
 	d, _ := newDashboard(t, options{}, things())
@@ -192,6 +192,9 @@ func TestSignedOut(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized || rec.Body.String() != want {
 			t.Errorf("%s %s: %d %s", e.Method, path, rec.Code, rec.Body)
 		}
+	}
+	if rec := do(t, d, "GET", dashboard.PathSetup, nil); rec.Code != http.StatusOK {
+		t.Errorf("GET %s: %d %s", dashboard.PathSetup, rec.Code, rec.Body)
 	}
 }
 

@@ -156,3 +156,167 @@ describe("formatUptime", () => {
     expect(formatUptime("x", 0)).toBe("");
   });
 });
+
+describe("overview invite banners", () => {
+  const invite =
+    "https://discord.com/oauth2/authorize?client_id=1&scope=bot+applications.commands&permissions=8&guild_id=2&disable_guild_select=true";
+  const permissions = {
+    inServer: true,
+    checked: true,
+    missing: ["Kick Members", "Ban Members"],
+    inviteUrl: invite,
+    channels: [],
+  };
+  const missingTitle = "Missing: Kick Members, Ban Members";
+  const newTab = "(opens in a new tab)";
+
+  function banner(title: string): HTMLElement {
+    return screen
+      .getByText(title, { selector: "[data-slot=alert-title]" })
+      .closest("[data-slot=alert]") as HTMLElement;
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("names the missing permissions with Grant permissions and a copy button", async () => {
+    const { user } = renderApp(fakeApi({ status: () => Promise.resolve(status({ permissions })) }));
+    await screen.findByText(missingTitle);
+    const b = banner(missingTitle);
+    const grant = within(b).getByRole("link", {
+      name: `Grant permissions ${newTab} ${missingTitle}`,
+    });
+    expect(grant.getAttribute("href")).toBe(invite);
+    expect(grant.getAttribute("target")).toBe("_blank");
+    expect(grant.getAttribute("rel")).toBe("noopener noreferrer");
+
+    await user.click(within(b).getByRole("button", { name: `Copy link ${missingTitle}` }));
+    expect(await navigator.clipboard.readText()).toBe(invite);
+    const said = await within(b).findByText("Copied");
+    expect(said.getAttribute("aria-live")).toBe("polite");
+    expect(screen.getAllByText("Copied")).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("discord.com");
+  });
+
+  it("says when the copy fails", async () => {
+    const { user } = renderApp(fakeApi({ status: () => Promise.resolve(status({ permissions })) }));
+    await screen.findByText(missingTitle);
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    await user.click(screen.getByRole("button", { name: /^Copy link/ }));
+    expect(await screen.findByText("Copy failed")).toBeDefined();
+  });
+
+  it("has no copy button without a clipboard", async () => {
+    renderApp(fakeApi({ status: () => Promise.resolve(status({ permissions })) }));
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    await screen.findByText(missingTitle);
+    expect(screen.getByRole("link", { name: /^Grant permissions/ })).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
+  });
+
+  it("shows the Missing banner alone when there is no link", async () => {
+    renderApp(
+      fakeApi({
+        status: () => Promise.resolve(status({ permissions: { ...permissions, inviteUrl: "" } })),
+      }),
+    );
+    await screen.findByText(missingTitle);
+    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
+  });
+
+  it("raises Commands not registered with Grant permissions when Discord refused", async () => {
+    renderApp(
+      fakeApi({
+        status: () =>
+          Promise.resolve(
+            status({
+              permissions: { ...permissions, missing: [] },
+              commands: { pending: true, refused: true },
+            }),
+          ),
+      }),
+    );
+    await screen.findByText("Commands not registered", { selector: "[data-slot=alert-title]" });
+    const b = banner("Commands not registered");
+    const link = within(b).getByRole("link", {
+      name: `Grant permissions ${newTab} Commands not registered`,
+    });
+    expect(link.getAttribute("href")).toBe(invite);
+    expect(
+      within(b).getByRole("button", { name: "Copy link Commands not registered" }),
+    ).toBeDefined();
+    expect(screen.queryByText(/^Missing:/)).toBeNull();
+  });
+
+  it("labels the commands banner Add to server when the bot isn't in the server", async () => {
+    renderApp(
+      fakeApi({
+        status: () =>
+          Promise.resolve(
+            status({
+              permissions: { ...permissions, inServer: false, checked: false, missing: [] },
+              commands: { pending: true, refused: true },
+            }),
+          ),
+      }),
+    );
+    expect(
+      await screen.findByRole("link", { name: `Add to server ${newTab} Commands not registered` }),
+    ).toBeDefined();
+    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
+  });
+
+  it("raises Commands not registered without the button when the invite won't fix it", async () => {
+    renderApp(
+      fakeApi({
+        status: () =>
+          Promise.resolve(
+            status({
+              permissions: { ...permissions, missing: [] },
+              commands: { pending: true, refused: false },
+            }),
+          ),
+      }),
+    );
+    expect(
+      await screen.findByText("Commands not registered", { selector: "[data-slot=alert-title]" }),
+    ).toBeDefined();
+    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
+  });
+
+  it("gives two banners' controls distinct names and never prints the link", async () => {
+    renderApp(
+      fakeApi({
+        status: () =>
+          Promise.resolve(status({ permissions, commands: { pending: true, refused: true } })),
+      }),
+    );
+    await screen.findByText(missingTitle);
+    const links = screen.getAllByRole("link", { name: /^Grant permissions/ });
+    const buttons = screen.getAllByRole("button", { name: /^Copy link/ });
+    expect(links).toHaveLength(2);
+    expect(new Set(links.map((l) => l.getAttribute("aria-labelledby"))).size).toBe(2);
+    expect(
+      screen.getByRole("link", { name: `Grant permissions ${newTab} ${missingTitle}` }),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: `Grant permissions ${newTab} Commands not registered` }),
+    ).toBeDefined();
+    expect(buttons).toHaveLength(2);
+    expect(document.body.textContent).not.toContain("discord.com");
+  });
+
+  it("shows no banner with nothing missing and the commands registered", async () => {
+    renderApp(
+      fakeApi({
+        status: () => Promise.resolve(status({ permissions: { ...permissions, missing: [] } })),
+      }),
+    );
+    await screen.findByText("No modules");
+    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
+    expect(screen.queryByText("Commands not registered")).toBeNull();
+  });
+});

@@ -1,9 +1,12 @@
-import { CircleAlert, Lock } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { CircleAlert, ExternalLink, Lock } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useApi } from "./api";
 import { BrandMark } from "./brand";
-import { Screen } from "./states";
+import { setupIdlePollMs, setupKey, setupPollMs } from "./query";
+import { Loading, Screen } from "./states";
 import { type SignInOutcome, signInOutcomes, t } from "./strings";
 
 /** The `?signin=` values /auth/callback and /auth/login redirect with (ADR 0006 §6). */
@@ -36,17 +39,92 @@ interface SignInScreenProps {
   readonly outcome?: SignInOutcome | undefined;
 }
 
+/**
+ * The signed-out screen, from /api/setup: "Bot connecting" before the gateway's first READY,
+ * the setup state (Add to server) while the bot isn't in the server, the sign-in otherwise and
+ * when /api/setup never answered. It asks again every 5 s until the bot is known to be in the
+ * server (failures included; the last answer stays shown), then every 30 s for a removal.
+ */
+export function SignInScreen(props: SignInScreenProps) {
+  const api = useApi();
+  const setup = useQuery({
+    queryKey: setupKey,
+    queryFn: ({ signal }) => api.setup(signal),
+    retry: false,
+    staleTime: 0,
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      const settled = q.state.status === "success" && d !== undefined && d.known && d.inServer;
+      return settled ? setupIdlePollMs : setupPollMs;
+    },
+    // Add to server opens another tab; keep polling while this one is hidden.
+    refetchIntervalInBackground: true,
+  });
+  const data = setup.data;
+  if (setup.isPending) {
+    return <Loading className="flex min-h-svh items-center justify-center" />;
+  }
+  if (data !== undefined && !data.known) {
+    return <SetupState title={t("setup.connecting")} inviteUrl={undefined} />;
+  }
+  if (data !== undefined && !data.inServer) {
+    return <SetupState title={t("setup.title")} inviteUrl={data.inviteUrl} />;
+  }
+  return <SignIn {...props} />;
+}
+
+function Brand() {
+  return (
+    <div className="flex flex-col items-center gap-2 text-center">
+      <BrandMark className="size-12 rounded-xl" />
+      <h1 className="font-semibold text-xl">{t("app.name")}</h1>
+      <p className="text-muted-foreground text-sm">{t("app.tagline")}</p>
+    </div>
+  );
+}
+
+interface SetupStateProps {
+  readonly title: string;
+  readonly inviteUrl: string | undefined;
+}
+
+/**
+ * Sign-in can't check staff yet: the bot isn't in the server (the screen offers the invite) or
+ * isn't connected.
+ */
+function SetupState({ title, inviteUrl }: SetupStateProps) {
+  return (
+    <Screen>
+      <Brand />
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>{title}</h2>
+          </CardTitle>
+        </CardHeader>
+        {inviteUrl !== undefined && inviteUrl !== "" && (
+          <CardContent>
+            <Button asChild size="lg" className="w-full">
+              <a href={inviteUrl} target="_blank" rel="noopener noreferrer">
+                {t("setup.add")}
+                <ExternalLink aria-hidden data-icon="inline-end" />{" "}
+                <span className="sr-only">{t("link.newTab")}</span>
+              </a>
+            </Button>
+          </CardContent>
+        )}
+      </Card>
+    </Screen>
+  );
+}
+
 /** Sign-in is a full-page navigation to /auth/login, which sends the browser to Discord. */
-export function SignInScreen({ next, outcome }: SignInScreenProps) {
+function SignIn({ next, outcome }: SignInScreenProps) {
   const href = `/auth/login?next=${encodeURIComponent(next)}`;
   const shown = outcome === undefined ? undefined : signInOutcomes[outcome];
   return (
     <Screen>
-      <div className="flex flex-col items-center gap-2 text-center">
-        <BrandMark className="size-12 rounded-xl" />
-        <h1 className="font-semibold text-xl">{t("app.name")}</h1>
-        <p className="text-muted-foreground text-sm">{t("app.tagline")}</p>
-      </div>
+      <Brand />
       <Card>
         <CardHeader>
           <CardTitle>

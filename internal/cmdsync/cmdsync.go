@@ -27,7 +27,6 @@ func retryDelays() []time.Duration { return []time.Duration{20 * time.Second, 40
 // Health text.
 const (
 	detailPending = "Commands not registered"
-	fieldInvite   = "Invite"
 )
 
 // setter replaces the application's guild commands (the client's Rest).
@@ -222,7 +221,7 @@ func (m *Module) Health(context.Context) core.Health {
 		return core.Health{State: core.StateOK}
 	case st.NotInServer:
 		return core.Health{State: core.StateDegraded, Detail: detailPending, Fields: []core.Field{
-			{Name: fieldInvite, Value: m.invite()},
+			{Name: permissions.FieldInvite, Value: m.invite()},
 		}}
 	case st.Cause != "":
 		return core.Health{State: core.StateDegraded, Detail: detailPending + ": " + st.Cause}

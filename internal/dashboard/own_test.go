@@ -19,7 +19,8 @@ func TestStatusRoute(t *testing.T) {
 		`"modules":[{"module":"antispam","state":"ok","detail":"","shadow":true,"fields":[{"name":"Mode","value":"live"}],` +
 		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}},`
 	const noStats = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}}],` +
-		`"permissions":{"checked":true,"missing":["Kick Members"],"inviteUrl":"https://discord.com/oauth2/authorize?x","channels":[]}}`
+		`"permissions":{"inServer":true,"checked":true,"missing":["Kick Members"],"inviteUrl":"https://discord.com/oauth2/authorize?x","channels":[]},` +
+		`"commands":{"pending":false,"refused":false}}`
 	for _, tt := range []struct {
 		admin bool
 		want  string
@@ -73,7 +74,7 @@ func TestStatusRouteNoPermissions(t *testing.T) {
 	}
 	dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann", Admin: true}))
 	rec := do(t, d, "GET", dashboard.PathStatus, nil)
-	const want = `"permissions":{"checked":false,"missing":[],"inviteUrl":"","channels":[]}}`
+	const want = `"permissions":{"inServer":true,"checked":false,"missing":[],"inviteUrl":"","channels":[]},"commands":{"pending":false,"refused":false}}`
 	if rec.Code != http.StatusOK || !strings.HasSuffix(rec.Body.String(), want) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}

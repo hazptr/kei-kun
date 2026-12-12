@@ -3,14 +3,14 @@ import { act, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Status } from "@/api/gen/dashboard";
 import { apiError, fakeApi, me, renderApp, status } from "@/test/app";
-import { meKey, statusKey } from "./query";
+import { meKey, setupKey, statusKey } from "./query";
 
-/** The queries that still hold data. */
+/** The queries that still hold data, but the sign-in screen's own public /api/setup. */
 function cached(queryClient: QueryClient): unknown[] {
   return queryClient
     .getQueryCache()
     .getAll()
-    .filter((q) => q.state.data !== undefined)
+    .filter((q) => q.state.data !== undefined && q.queryKey[0] !== setupKey[0])
     .map((q) => q.queryKey);
 }
 

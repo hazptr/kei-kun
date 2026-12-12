@@ -3,10 +3,13 @@ package dashboard
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -17,7 +20,8 @@ type ownRoute struct {
 }
 
 // ownRoutes are the dashboard's own API routes (ADR 0006 §3): /api/me and /api/status for
-// staff, and sign-out, which needs only the session and CSRF.
+// staff, sign-out, which needs only the session and CSRF, and /api/setup, public and
+// rate-limited.
 func (d *Dashboard) ownRoutes() []ownRoute {
 	return []ownRoute{
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathMe, Kind: webapi.KindRead, Serve: d.me}, d.currentGate},
@@ -26,7 +30,36 @@ func (d *Dashboard) ownRoutes() []ownRoute {
 			webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Serve: d.logout},
 			func() gate { return d.sessionOnly },
 		},
+		{webapi.Endpoint{Method: http.MethodGet, Path: PathSetup, Kind: webapi.KindRead, Serve: d.setup}, func() gate { return d.public }},
 	}
+}
+
+// public is the gate of the public route: no session, no viewer. Its handler applies the rate
+// limit, which needs the response for Retry-After.
+func (d *Dashboard) public(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.Error) {
+	return webapi.Viewer{}, nil
+}
+
+// setup answers GET /api/setup: whether the bot is in the server, from the caches (not known
+// before READY), and the invite link only while it isn't. Without a permissions report the bot
+// counts as in the server. Over the per-address limit: 429 rate_limited with Retry-After.
+func (d *Dashboard) setup(w http.ResponseWriter, r *http.Request) error {
+	if ok, wait := d.takeSetup(d.clientOf(r).key); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		return &webapi.Error{Status: http.StatusTooManyRequests, Code: webapi.CodeRateLimited, Msg: msgRateLimited}
+	}
+	out := Setup{Known: true, InServer: true}
+	if d.perms != nil {
+		p := d.perms.Report()
+		switch p.Server {
+		case permissions.MembershipUnknown:
+			out = Setup{}
+		case permissions.MembershipOut:
+			out = Setup{Known: true, InviteURL: p.InviteURL}
+		case permissions.MembershipIn:
+		}
+	}
+	return writeJSON(w, out)
 }
 
 // me answers GET /api/me.
@@ -56,6 +89,8 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 		Version: d.version, StartedAt: d.started,
 		Gateway: GatewayStatus{State: d.gateway.Status().String(), LatencyMs: d.gateway.Latency().Milliseconds()},
 		Modules: make([]ModuleStatus, 0, len(rows)),
+		// Without a report the bot counts as in the server, as /api/setup has it.
+		Permissions: PermissionsStatus{InServer: true},
 	}
 	for i := range rows {
 		row := &rows[i]
@@ -72,13 +107,21 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 			},
 		}
 		for _, f := range row.Health.Fields {
-			m.Fields = append(m.Fields, HealthField{Name: f.Name, Value: f.Value})
+			// The invite link goes as permissions.inviteUrl only, never as a row's text.
+			if f.Name != permissions.FieldInvite {
+				m.Fields = append(m.Fields, HealthField{Name: f.Name, Value: f.Value})
+			}
 		}
 		out.Modules = append(out.Modules, m)
 	}
 	if d.perms != nil {
 		p := d.perms.Report()
-		out.Permissions = PermissionsStatus{Checked: p.Checked, Missing: p.Missing, InviteURL: p.InviteURL}
+		out.Permissions = PermissionsStatus{
+			InServer: p.Server != permissions.MembershipOut, Checked: p.Checked, Missing: p.Missing, InviteURL: p.InviteURL,
+		}
+	}
+	if d.cmds != nil {
+		out.Commands.Pending, out.Commands.Refused = d.cmds.CommandsState()
 	}
 	return writeJSON(w, out)
 }

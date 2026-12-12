@@ -258,7 +258,7 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 			Log: log, Now: time.Now, DB: pool, GuildID: cfg.GuildID, ClientID: client.ApplicationID,
 			Access: dashboard.NewAccess(client.Rest, set.shared.src, cfg.GuildID),
 			Health: h, Gateway: gw, Version: version, Started: started,
-			Permissions: pc,
+			Permissions: pc, Commands: commandsView{sync},
 		}, sections...)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("dashboard: %w", err)
@@ -272,6 +272,16 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 		return nil, nil, nil, fmt.Errorf("chain: %w", err)
 	}
 	return h, posts, sync, nil
+}
+
+// commandsView gives the dashboard cmdsync's registration state.
+type commandsView struct{ m *cmdsync.Module }
+
+// CommandsState implements the dashboard's commandsState from one cmdsync.State: pending only
+// once a registration has a result (the zero state before the first one is neither).
+func (v commandsView) CommandsState() (pending, refused bool) {
+	st := v.m.State()
+	return !st.Registered && (st.NotInServer || st.Cause != ""), st.NotInServer
 }
 
 // orEmpty is src, or the empty shared group (no staff roles, every log off) when shared is
