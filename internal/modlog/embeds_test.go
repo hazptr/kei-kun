@@ -2,6 +2,8 @@ package modlog
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -175,22 +177,96 @@ func TestBulkDeleteMessage(t *testing.T) {
 
 func TestTranscript(t *testing.T) {
 	t.Parallel()
-	got := Transcript([]CachedMessage{
+	got, omitted := Transcript([]CachedMessage{
 		{AuthorID: 5, AuthorTag: "a", Content: "one", CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600))},
 		{
 			AuthorID: 6, AuthorTag: "b", Content: "", CreatedAt: time.Unix(0, 0),
 			Attachments: []Attachment{{Filename: "f.png", URL: "https://cdn/f.png"}, {Filename: "g.txt", URL: "https://cdn/g.txt"}},
 		},
-	})
+	}, maxTranscript)
 	want := "[2026-01-02 02:04:05] a (5): one\n" +
 		"[1970-01-01 00:00:00] b (6): \n" +
 		"    attachment: f.png https://cdn/f.png\n" +
 		"    attachment: g.txt https://cdn/g.txt\n"
-	if got != want {
-		t.Errorf("Transcript =\n%s\nwant\n%s", got, want)
+	if got != want || omitted != 0 {
+		t.Errorf("Transcript = %d omitted,\n%s\nwant\n%s", omitted, got, want)
 	}
-	if Transcript(nil) != "" {
+	if got, omitted := Transcript(nil, maxTranscript); got != "" || omitted != 0 {
 		t.Error("empty transcript")
+	}
+}
+
+func TestTranscriptCap(t *testing.T) {
+	t.Parallel()
+	msg := func(content string) CachedMessage {
+		return CachedMessage{AuthorID: 5, AuthorTag: "a", Content: content, CreatedAt: time.Unix(0, 0)}
+	}
+	block := len("[1970-01-01 00:00:00] a (5): \n") // a block's length without its content
+	tests := []struct {
+		name        string
+		msgs        []CachedMessage
+		limit       int
+		wantOmitted int
+		wantText    string
+	}{
+		{
+			name: "exactly at the limit", msgs: []CachedMessage{msg("aa"), msg("bb")}, limit: 2 * (block + 2),
+			wantText: "[1970-01-01 00:00:00] a (5): aa\n[1970-01-01 00:00:00] a (5): bb\n",
+		},
+		{
+			name: "one over keeps what fits before the marker", msgs: []CachedMessage{msg("aa"), msg("bb"), msg("cc")},
+			limit: 3*(block+2) - 1, wantOmitted: 1,
+			wantText: "[1970-01-01 00:00:00] a (5): aa\n[1970-01-01 00:00:00] a (5): bb\n[truncated: 1 more message]\n",
+		},
+		{
+			name: "no block fits", msgs: []CachedMessage{msg(strings.Repeat("x", 100))}, limit: 50, wantOmitted: 1,
+			wantText: "[truncated: 1 more message]\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, omitted := Transcript(tt.msgs, tt.limit)
+			if got != tt.wantText || omitted != tt.wantOmitted {
+				t.Errorf("Transcript = %d omitted, %q; want %d, %q", omitted, got, tt.wantOmitted, tt.wantText)
+			}
+			if len(got) > tt.limit {
+				t.Errorf("%d bytes, over the limit of %d", len(got), tt.limit)
+			}
+		})
+	}
+}
+
+// TestBulkDeleteTranscriptCap: 100 messages of 4000 four-byte runes (1.6 MB) are cut to
+// maxTranscript, the file and the description saying how many were left out.
+func TestBulkDeleteTranscriptCap(t *testing.T) {
+	t.Parallel()
+	content := strings.Repeat("\U0001F600", 4000)
+	cached := make([]CachedMessage, 100)
+	ids := make([]snowflake.ID, 100)
+	for i := range cached {
+		ids[i] = snowflake.ID(i + 1)
+		cached[i] = CachedMessage{MessageID: ids[i], AuthorID: 5, AuthorTag: "a", Content: content, CreatedAt: time.Unix(0, 0)}
+	}
+	mc := BulkDeleteMessage(100, ids, cached, at())
+	if len(mc.Files) != 1 {
+		t.Fatalf("files = %d, want the transcript", len(mc.Files))
+	}
+	b, err := io.ReadAll(mc.Files[0].Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := strings.Count(string(b), "] a (5): ")
+	omitted := 100 - kept
+	if len(b) > maxTranscript || len(b) < maxTranscript-len(content)-200 || kept == 0 || omitted == 0 {
+		t.Errorf("transcript is %d bytes with %d messages, want just under %d with some cut", len(b), kept, maxTranscript)
+	}
+	if !strings.HasSuffix(string(b), fmt.Sprintf("[truncated: %d more messages]\n", omitted)) {
+		t.Errorf("transcript ends %q, want the truncation line", b[len(b)-60:])
+	}
+	want := fmt.Sprintf("100 messages in <#100> · 100 cached · transcript truncated: %d omitted", omitted)
+	if d := mc.Embeds[0].Description; d != want {
+		t.Errorf("description = %q, want %q", d, want)
 	}
 }
 

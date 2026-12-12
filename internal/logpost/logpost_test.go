@@ -3,9 +3,11 @@ package logpost_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -505,7 +507,7 @@ func TestEnqueueEditDropped(t *testing.T) {
 			if calls := r.Methods(); len(calls) != 0 {
 				t.Errorf("calls = %v, want none", calls)
 			}
-			if h := p.Health(t.Context()); h.State != core.StateOK || h.Fields[1].Value != "0" {
+			if h := p.Health(t.Context()); h.State != core.StateOK || field(h, "Dropped posts") != "0" {
 				t.Errorf("health = %+v, want OK with nothing dropped", h)
 			}
 		})
@@ -543,7 +545,7 @@ func TestEditFailures(t *testing.T) {
 		}
 	}
 	h := p.Health(t.Context())
-	if h.Fields[2].Value != "1" || h.Fields[3].Value != "3" {
+	if field(h, "Sent messages") != "1" || field(h, "Failed messages") != "3" {
 		t.Errorf("health fields = %+v, want 1 sent and 3 failed", h.Fields)
 	}
 }
@@ -568,7 +570,7 @@ func TestEditGone(t *testing.T) {
 	if !strings.Contains(logs.String(), `level=WARN msg="edit log: message gone"`) {
 		t.Errorf("no warning in:\n%s", logs.String())
 	}
-	if h := p.Health(t.Context()); h.State != core.StateOK || h.Fields[3].Value != "0" {
+	if h := p.Health(t.Context()); h.State != core.StateOK || field(h, "Failed messages") != "0" {
 		t.Errorf("health = %+v, want OK with no failed message", h)
 	}
 }
@@ -592,5 +594,211 @@ func TestFollowUpWhileClosing(t *testing.T) {
 	p.Enqueue(t.Context(), 5, logpost.Post{Content: "late"})
 	if got, want := r.Methods(), []string{"CreateMessage", "UpdateMessage"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %v, want %v", got, want)
+	}
+}
+
+// opaqueReader is a file reader that doesn't report its length.
+type opaqueReader struct{}
+
+func (opaqueReader) Read([]byte) (int, error) { return 0, io.EOF }
+
+func TestSize(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		post logpost.Post
+		want int
+	}{
+		{name: "content", post: logpost.Post{Content: "héllo"}, want: logpost.PostOverhead + 6},
+		{
+			name: "embeds", post: logpost.Post{Embeds: []discord.Embed{
+				{
+					Title: "t", Description: "dd", URL: "u",
+					Fields: []discord.EmbedField{{Name: "n", Value: "vvv"}},
+					Footer: &discord.EmbedFooter{Text: "f", IconURL: "i"},
+					Author: &discord.EmbedAuthor{Name: "a", URL: "u", IconURL: "i"},
+					Image:  &discord.EmbedResource{URL: "img"}, Thumbnail: &discord.EmbedResource{URL: "th"},
+				},
+				{},
+			}},
+			want: logpost.PostOverhead + 2*logpost.EmbedOverhead + 1 + 2 + 1 + 1 + 3 + 2 + 3 + 3 + 2,
+		},
+		{
+			name: "file with a length", post: logpost.Post{Files: []*discord.File{
+				discord.NewFile("a.txt", "d", strings.NewReader(strings.Repeat("x", 1000))),
+			}},
+			want: logpost.PostOverhead + 5 + 1 + 1000,
+		},
+		{
+			name: "file without a length", post: logpost.Post{Files: []*discord.File{discord.NewFile("a", "", opaqueReader{})}},
+			want: logpost.PostOverhead + 1 + logpost.UnknownFileSize,
+		},
+		{
+			name: "file without a reader", post: logpost.Post{Files: []*discord.File{{Name: "a"}, nil}},
+			want: logpost.PostOverhead + 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := logpost.Size(tt.post); got != tt.want {
+				t.Errorf("Size = %d, want %d", got, tt.want)
+			}
+		})
+	}
+	t.Run("edit", func(t *testing.T) {
+		t.Parallel()
+		e := logpost.Edit{MessageID: 1, Update: func(context.Context) (discord.MessageUpdate, error) {
+			return discord.MessageUpdate{}, nil
+		}}
+		if got := logpost.EditSize(e); got != logpost.PostOverhead {
+			t.Errorf("EditSize = %d, want the overhead only", got)
+		}
+	})
+}
+
+// filePost is a post with one file of n bytes; the text is shared, so many cost little.
+func filePost(text string, n int) logpost.Post {
+	return logpost.Post{Files: []*discord.File{discord.NewFile("f", "", strings.NewReader(text[:n]))}}
+}
+
+// TestByteBudget: under mixed sizes a channel holds posts until the next would take it past
+// the budget; that post is dropped (new, like a full count), smaller ones still fit, other
+// channels have their own budget, and sending gives the budget back.
+func TestByteBudget(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	now := fixedClock()
+	p := logpost.New(r, func() time.Time { return now }, slog.New(slog.DiscardHandler))
+	big := strings.Repeat("x", 4<<20)
+	large := func() logpost.Post { return filePost(big, 3<<20) }
+	small := logpost.Post{Embeds: embeds(1)}
+	sl, ss := logpost.Size(large()), logpost.Size(small)
+
+	// Five large (15 MiB and a bit) and smalls in between, then a sixth large that can't fit.
+	want := 0
+	for range 5 {
+		p.Enqueue(t.Context(), 5, large())
+		p.Enqueue(t.Context(), 5, small)
+		want += sl + ss
+	}
+	if got := logpost.QueuedBytes(p, 5); got != want {
+		t.Fatalf("queued %d bytes, want %d", got, want)
+	}
+	p.Enqueue(t.Context(), 5, large())
+	if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" || h.Detail != "dropping posts: queue size limit" ||
+		field(h, "Queued posts") != "10" || field(h, "Queued size") != logpost.HumanBytes(want) {
+		t.Errorf("after the sixth large post: %+v", h)
+	}
+	// What is left under the budget still takes smaller posts, up to it.
+	medium := func() logpost.Post { return filePost(big, 64<<10) }
+	sm := logpost.Size(medium())
+	fits := (logpost.MaxQueueBytes - want) / sm
+	for range fits + 1 {
+		p.Enqueue(t.Context(), 5, medium())
+	}
+	if got := logpost.QueuedBytes(p, 5); got != want+fits*sm || got > logpost.MaxQueueBytes {
+		t.Errorf("queued %d bytes, want %d, within %d", got, want+fits*sm, logpost.MaxQueueBytes)
+	}
+	if h := p.Health(t.Context()); field(h, "Dropped posts") != "2" {
+		t.Errorf("the post past the budget: %+v", h)
+	}
+	// Another channel has its own budget.
+	p.Enqueue(t.Context(), 7, large())
+	if got := logpost.QueuedBytes(p, 7); got != sl {
+		t.Errorf("channel 7 holds %d bytes, want %d", got, sl)
+	}
+
+	p.Flush(t.Context())
+	if a, b := logpost.QueuedBytes(p, 5), logpost.QueuedBytes(p, 7); a != 0 || b != 0 {
+		t.Errorf("after sending: %d and %d bytes queued, want none", a, b)
+	}
+	files := 0
+	for _, c := range r.Created() {
+		files += len(c.Message.Files)
+	}
+	if files != 6+fits {
+		t.Errorf("sent %d files, want the %d file posts accepted", files, 6+fits)
+	}
+	now = now.Add(time.Minute)
+	if h := p.Health(t.Context()); h.State != core.StateOK || field(h, "Queued size") != "0 B" {
+		t.Errorf("drained, a minute on: %+v", h)
+	}
+}
+
+// TestByteBudgetOversizePost: a post bigger than the whole budget goes into an empty queue, so it
+// is sent rather than refused forever, and nothing joins it until it has gone.
+func TestByteBudgetOversizePost(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	p := logpost.New(r, fixedClock, slog.New(slog.DiscardHandler))
+	huge := filePost(strings.Repeat("x", logpost.MaxQueueBytes+1), logpost.MaxQueueBytes+1)
+	p.Enqueue(t.Context(), 5, huge)
+	p.Enqueue(t.Context(), 5, logpost.Post{Embeds: embeds(1)})
+	if h := p.Health(t.Context()); field(h, "Queued posts") != "1" || field(h, "Dropped posts") != "1" {
+		t.Errorf("health = %+v, want the oversize post queued and the next dropped", h)
+	}
+	p.Flush(t.Context())
+	p.Enqueue(t.Context(), 5, logpost.Post{Embeds: embeds(1)})
+	if h := p.Health(t.Context()); field(h, "Queued posts") != "1" {
+		t.Errorf("health = %+v, want room again once sent", h)
+	}
+}
+
+// TestByteBudgetConcurrent: posts queued from many goroutines while the senders run leave the
+// accounting at zero once everything is sent (run with -race).
+func TestByteBudgetConcurrent(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	p := logpost.New(r, fixedClock, slog.New(slog.DiscardHandler))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		_ = p.Jobs()[0].Run(ctx)
+		close(done)
+	}()
+	text := strings.Repeat("x", 64<<10)
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Go(func() {
+			for i := range 50 {
+				ch := snowflake.ID(5 + g%2)
+				if i%5 == 0 {
+					p.Enqueue(t.Context(), ch, filePost(text, (i+1)*1000))
+				} else {
+					p.Enqueue(t.Context(), ch, logpost.Post{Embeds: embeds(1 + i%3)})
+				}
+			}
+		})
+	}
+	wg.Wait()
+	cancel()
+	<-done
+	if err := p.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := logpost.QueuedBytes(p, 5), logpost.QueuedBytes(p, 6); a != 0 || b != 0 {
+		t.Errorf("after Close: %d and %d bytes queued, want none", a, b)
+	}
+	if h := p.Health(t.Context()); field(h, "Queued size") != "0 B" || field(h, "Dropped posts") != "0" {
+		t.Errorf("health = %+v", h)
+	}
+}
+
+func TestHumanBytes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		n    int
+		want string
+	}{
+		{0, "0 B"}, {1023, "1023 B"}, {1024, "1.0 KiB"}, {1536, "1.5 KiB"}, {1 << 20, "1.0 MiB"}, {16<<20 + 1<<19, "16.5 MiB"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+			if got := logpost.HumanBytes(tt.n); got != tt.want {
+				t.Errorf("HumanBytes(%d) = %q, want %q", tt.n, got, tt.want)
+			}
+		})
 	}
 }

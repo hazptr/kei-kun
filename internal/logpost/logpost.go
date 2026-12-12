@@ -2,9 +2,10 @@
 //
 // Features hand it a Post with Enqueue and return; posting happens later, on logpost's own
 // senders, one per channel, so a busy log channel (Discord serialises each channel's bucket)
-// never holds up a module. Each channel has a FIFO of up to 1000 posts; consecutive posts that
-// are embeds only are coalesced into messages of up to 10 embeds. An edit of a message sent
-// earlier (EnqueueEdit) waits in the same queue, so it follows the posts queued before it.
+// never holds up a module. Each channel has a FIFO of up to 1000 posts and 16 MiB (the posts'
+// approximate size, files included); consecutive posts that are embeds only are coalesced into
+// messages of up to 10 embeds. An edit of a message sent earlier (EnqueueEdit) waits in the same
+// queue, so it follows the posts queued before it.
 // Failures are logged and counted here, not returned.
 //
 // The Poster is a module: its job gives the senders their context, and its health shows what is
@@ -17,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"runtime/debug"
 	"slices"
@@ -40,6 +42,18 @@ const (
 	maxEmbedChars = 6000
 	// maxQueue is how many posts wait per channel; more are dropped.
 	maxQueue = 1000
+	// maxQueueBytes is how much the posts waiting in one channel may hold together, by their
+	// approximate size (Post.size); a post that would go past it is dropped, unless the queue is
+	// empty. The message a sender has taken is no longer waiting, so a channel holds at most this
+	// plus the one in flight. It bounds the memory of posts with files (bulk-delete transcripts), which the count
+	// alone does not.
+	maxQueueBytes = 16 << 20
+	// postOverhead and embedOverhead stand for a queued post's and embed's own memory (struct,
+	// slices, pointers) on top of their text.
+	postOverhead  = 256
+	embedOverhead = 256
+	// unknownFileSize is what a file whose reader doesn't report its length counts as.
+	unknownFileSize = 1 << 20
 	// sendTimeout bounds each message, including the wait for the channel's rate limit.
 	sendTimeout = 30 * time.Second
 	warnEvery   = time.Minute
@@ -86,14 +100,76 @@ func (p *Post) coalescable() bool {
 		len(p.Embeds) > 0 && len(p.Embeds) <= maxEmbeds
 }
 
+// size is the post's approximate size in memory, for the queue's byte budget: its text, its
+// files (their readers' unread length), and a fixed overhead per post and per embed. An edit is
+// built when it is sent, so it counts as the overhead only. Measured when queued, before any file
+// is read.
+func (p *Post) size() int {
+	n := postOverhead
+	if p.edit != nil {
+		return n
+	}
+	n += len(p.Content)
+	for i := range p.Embeds {
+		n += embedOverhead + embedBytes(&p.Embeds[i])
+	}
+	for _, f := range p.Files {
+		if f == nil {
+			continue
+		}
+		n += len(f.Name) + len(f.Description) + fileBytes(f.Reader)
+	}
+	return n
+}
+
+// embedBytes counts the bytes of an embed's text and URLs.
+func embedBytes(e *discord.Embed) int {
+	n := len(e.Title) + len(e.Description) + len(e.URL)
+	for _, f := range e.Fields {
+		n += len(f.Name) + len(f.Value)
+	}
+	if e.Footer != nil {
+		n += len(e.Footer.Text) + len(e.Footer.IconURL)
+	}
+	if e.Author != nil {
+		n += len(e.Author.Name) + len(e.Author.URL) + len(e.Author.IconURL)
+	}
+	if e.Image != nil {
+		n += len(e.Image.URL)
+	}
+	if e.Thumbnail != nil {
+		n += len(e.Thumbnail.URL)
+	}
+	return n
+}
+
+// fileBytes is the unread length of a file's reader (strings and bytes readers, buffers), or
+// unknownFileSize for a reader that doesn't say.
+func fileBytes(r io.Reader) int {
+	switch r := r.(type) {
+	case nil:
+		return 0
+	case interface{ Len() int }:
+		return r.Len()
+	}
+	return unknownFileSize
+}
+
 type sender interface {
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 	UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 
+// queued is a post waiting in a channel's queue, with its size as counted when it was queued.
+type queued struct {
+	post Post
+	size int
+}
+
 // channel is one log channel's queue.
 type channel struct {
-	posts   []Post
+	posts   []queued
+	bytes   int  // the queued posts' sizes together
 	sending bool // a sender (or Flush) owns the queue
 }
 
@@ -219,8 +295,9 @@ func (p *Poster) signal() {
 // Enqueue queues post for channelID and returns. A zero channel means that log is off, and an
 // empty post is dropped. ctx bounds only the enqueue: a post offered after ctx was cancelled
 // (shutdown) is not accepted, but one whose ctx only ran out of time is, so a handler whose call
-// timed out (a ban stuck on a rate limit) still gets its alert out. A full queue (1000 posts) or a
-// closed Poster drops the post, counted and warned about at most once a minute.
+// timed out (a ban stuck on a rate limit) still gets its alert out. A full queue (1000 posts, or
+// 16 MiB with this post, unless it is empty) or a closed Poster drops the post, counted and warned
+// about at most once a minute.
 //
 // After Close, a post for a channel whose sender is running is still accepted: a post's
 // OnPosted may queue a follow-up (a case post's catch-up edit), and the drain sends it.
@@ -240,6 +317,7 @@ func (p *Poster) enqueue(ctx context.Context, channelID snowflake.ID, post Post)
 	if channelID == 0 || post.empty() {
 		return
 	}
+	size := post.size()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	c := p.chans[channelID]
@@ -259,7 +337,12 @@ func (p *Poster) enqueue(ctx context.Context, channelID snowflake.ID, post Post)
 		p.dropLocked(ctx, "queue full")
 		return
 	}
-	c.posts = append(c.posts, post)
+	if len(c.posts) > 0 && c.bytes+size > maxQueueBytes {
+		p.dropLocked(ctx, "queue size limit")
+		return
+	}
+	c.posts = append(c.posts, queued{post: post, size: size})
+	c.bytes += size
 	p.signal()
 }
 
@@ -295,6 +378,9 @@ func (p *Poster) drain(ctx context.Context, id snowflake.ID) {
 			return
 		}
 		next, n := coalesce(c.posts)
+		for _, q := range c.posts[:n] {
+			c.bytes -= q.size
+		}
 		c.posts = slices.Delete(c.posts, 0, n)
 		p.mu.Unlock()
 		if !p.send(ctx, id, next) && ctx.Err() != nil {
@@ -307,8 +393,8 @@ func (p *Poster) drain(ctx context.Context, id snowflake.ID) {
 
 // coalesce returns the next post to send from the front of the queue and how many queued posts
 // it stands for: consecutive coalescable posts merged while they fit in one message.
-func coalesce(posts []Post) (Post, int) {
-	first := posts[0]
+func coalesce(posts []queued) (Post, int) {
+	first := posts[0].post
 	if !first.coalescable() {
 		return first, 1
 	}
@@ -316,7 +402,7 @@ func coalesce(posts []Post) (Post, int) {
 	chars := embedChars(first.Embeds)
 	n := 1
 	for ; n < len(posts); n++ {
-		next := &posts[n]
+		next := &posts[n].post
 		c := embedChars(next.Embeds)
 		if !next.coalescable() || len(merged.Embeds)+len(next.Embeds) > maxEmbeds || chars+c > maxEmbedChars {
 			break
@@ -445,6 +531,17 @@ func (p *Poster) sendEdit(ctx context.Context, channelID snowflake.ID, e Edit) (
 	return true
 }
 
+// humanBytes renders n bytes as B, KiB or MiB.
+func humanBytes(n int) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	}
+	return strconv.Itoa(n) + " B"
+}
+
 // record counts a sent message, or a failed one with its error text.
 func (p *Poster) record(failure string) {
 	p.mu.Lock()
@@ -524,12 +621,13 @@ func (p *Poster) discard() int {
 	p.abandoned = 0
 	for _, c := range p.chans {
 		n += len(c.posts)
-		c.posts = nil
+		c.posts, c.bytes = nil, 0
 	}
 	return n
 }
 
-// Health implements core.Reporter: posts queued and dropped, messages sent and failed (a post
+// Health implements core.Reporter: posts queued (and their approximate size) and dropped,
+// messages sent and failed (a post
 // can take several messages, several coalesced posts one; an edit counts as one, and queued
 // and dropped edits count as posts). Degraded while posts were dropped in
 // the last minute, with the latest reason, or the latest message failed.
@@ -540,12 +638,14 @@ func (p *Poster) Health(ctx context.Context) core.Health {
 	if now.Sub(p.warnedAt) >= warnEvery {
 		p.warnDropsLocked(ctx, now)
 	}
-	queued := 0
+	posts, bytes := 0, 0
 	for _, c := range p.chans {
-		queued += len(c.posts)
+		posts += len(c.posts)
+		bytes += c.bytes
 	}
 	h := core.Health{Fields: []core.Field{
-		{Name: "Queued posts", Value: strconv.Itoa(queued)},
+		{Name: "Queued posts", Value: strconv.Itoa(posts)},
+		{Name: "Queued size", Value: humanBytes(bytes)},
 		{Name: "Dropped posts", Value: strconv.FormatInt(p.dropped, 10)},
 		{Name: "Sent messages", Value: strconv.FormatInt(p.sent, 10)},
 		{Name: "Failed messages", Value: strconv.FormatInt(p.failed, 10)},

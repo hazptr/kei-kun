@@ -18,6 +18,10 @@ const (
 	maxFieldValue  = 1024
 )
 
+// maxTranscript bounds a bulk-delete transcript file, in bytes: Discord takes far larger files,
+// but the post waits in the log queue whole, so it is kept to what a log reader can use.
+const maxTranscript = 1 << 20
+
 // NewAccountAge flags joins from accounts younger than this.
 const NewAccountAge = 7 * 24 * time.Hour
 
@@ -74,13 +78,18 @@ func DeleteEmbed(m *CachedMessage, channelID, messageID snowflake.ID, now time.T
 	return e
 }
 
-// BulkDeleteMessage logs a bulk delete with a transcript file of what was cached.
+// BulkDeleteMessage logs a bulk delete with a transcript file of what was cached, cut to
+// maxTranscript bytes; the description says how many cached messages the cut left out.
 func BulkDeleteMessage(channelID snowflake.ID, ids []snowflake.ID, cached []CachedMessage, now time.Time) discord.MessageCreate {
+	transcript, omitted := Transcript(cached, maxTranscript)
+	desc := fmt.Sprintf("%d messages in <#%d> · %d cached", len(ids), channelID, len(cached))
+	if omitted > 0 {
+		desc += fmt.Sprintf(" · transcript truncated: %d omitted", omitted)
+	}
 	e := discord.NewEmbed().
 		WithTitle("Messages bulk deleted").
 		WithColor(discordfmt.ColorRed).
-		WithDescription(fmt.Sprintf("%d messages in <#%d> · %d cached",
-			len(ids), channelID, len(cached))).
+		WithDescription(desc).
 		WithTimestamp(now)
 	authors := map[snowflake.ID]int{}
 	for i := range cached {
@@ -101,23 +110,51 @@ func BulkDeleteMessage(channelID snowflake.ID, ids []snowflake.ID, cached []Cach
 	mc := discord.NewMessageCreate().WithEmbeds(e)
 	if len(cached) > 0 {
 		mc.Files = []*discord.File{discord.NewFile(
-			fmt.Sprintf("bulk-delete-%d.txt", channelID), "", strings.NewReader(Transcript(cached)),
+			fmt.Sprintf("bulk-delete-%d.txt", channelID), "", strings.NewReader(transcript),
 		)}
 	}
 	return mc
 }
 
-// Transcript renders cached messages as plain text, one block per message.
-func Transcript(msgs []CachedMessage) string {
-	var b strings.Builder
+// Transcript renders cached messages as plain text, one block per message. When they take more
+// than limit bytes it keeps the first blocks that fit with a last line counting the rest, the
+// whole within limit unless that line alone is longer, and returns how many it left out.
+func Transcript(msgs []CachedMessage, limit int) (string, int) {
+	blocks := make([]string, len(msgs))
+	size := 0
 	for i := range msgs {
-		m := &msgs[i]
-		fmt.Fprintf(&b, "[%s] %s (%d): %s\n", m.CreatedAt.UTC().Format(time.DateTime), m.AuthorTag, m.AuthorID, m.Content)
-		for _, a := range m.Attachments {
-			fmt.Fprintf(&b, "    attachment: %s %s\n", a.Filename, a.URL)
-		}
+		blocks[i] = transcriptBlock(&msgs[i])
+		size += len(blocks[i])
+	}
+	if size <= limit {
+		return strings.Join(blocks, ""), 0
+	}
+	left := limit - len(transcriptMore(len(msgs))) // the widest the last line can be
+	var b strings.Builder
+	n := 0
+	for ; n < len(blocks) && len(blocks[n]) <= left; n++ {
+		b.WriteString(blocks[n])
+		left -= len(blocks[n])
+	}
+	b.WriteString(transcriptMore(len(msgs) - n))
+	return b.String(), len(msgs) - n
+}
+
+func transcriptBlock(m *CachedMessage) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "[%s] %s (%d): %s\n", m.CreatedAt.UTC().Format(time.DateTime), m.AuthorTag, m.AuthorID, m.Content)
+	for _, a := range m.Attachments {
+		fmt.Fprintf(&b, "    attachment: %s %s\n", a.Filename, a.URL)
 	}
 	return b.String()
+}
+
+// transcriptMore is a cut transcript's last line, counting the n messages left out.
+func transcriptMore(n int) string {
+	if n == 1 {
+		return "[truncated: 1 more message]\n"
+	}
+	return fmt.Sprintf("[truncated: %d more messages]\n", n)
 }
 
 // JoinEmbed logs a member joining.

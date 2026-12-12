@@ -63,7 +63,9 @@ and the send time (from the message ID), marked `not cached`.
 message deletion), not one per message. It gives the number deleted and how many were cached, an
 *Authors* field (mentions with counts, most first) and, when any were cached, a transcript file
 `bulk-delete-<channel id>.txt`: one line per message, `[YYYY-MM-DD HH:MM:SS] username (id): text` in UTC
-and oldest first, with indented `attachment: name url` lines. `internal/gwext` replaces disgo's
+and oldest first, with indented `attachment: name url` lines. The file is capped at 1 MiB: past that it
+keeps the oldest messages that fit and ends with `[truncated: N more messages]`, and the description adds
+`transcript truncated: N omitted`. `internal/gwext` replaces disgo's
 handler for this event, which would otherwise report each message as a separate delete.
 
 ## Members
@@ -119,8 +121,20 @@ the other channels.
   message it posted earlier (a case's post after a reason edit); it waits in the same queue, behind
   the posts queued before it, never shares a message, and builds its content when it is sent, so of
   several edits of one message the last sent shows the latest state. An edit of a message that has been
-deleted is handed back to the feature (which forgets the message) and is not counted as a failure. Up to 1000 wait per channel; beyond that
-  new posts are dropped, counted, and warned about in the process log (at most once a minute).
+deleted is handed back to the feature (which forgets the message) and is not counted as a failure.
+- Each channel's queue holds up to 1000 waiting posts and 16 MiB of them; the message a sender is
+  sending is no longer waiting, so a channel holds at most that plus one in flight. The size is
+  approximate: a post's text, its files (a file whose reader doesn't report its length counts as
+  1 MiB), and a fixed 256 bytes per post and per embed; an edit counts as 256 bytes, since it is built
+  when sent. The size bounds the memory of posts with files (bulk-delete transcripts, up to 1 MiB
+  each), which the count alone does not. A post that would go past either limit is dropped (`queue
+  full`, `queue size limit`), counted, and warned about in the process log (at most once a minute); a
+  post larger than 16 MiB on its own is still taken by an empty queue.
+- Both limits drop the new post rather than the oldest, so what was accepted keeps its place and order
+  (a case post ahead of its edits, an alert ahead of its follow-ups). An accepted post is lost only
+  when its send fails (logged and counted, not retried) or at shutdown. The count limit cuts a burst's
+  tail; the size limit can drop a large post and still take smaller ones queued after it, so a burst of
+  mixed sizes loses posts from its middle, not only its end.
 - Consecutive posts that are embeds only are combined: up to 10 embeds and 6000 characters of embed
   text per message (Discord's limits). Under load several log entries therefore share one message. A
   post with content, a file or a ping, and one with more than 10 embeds, goes out on its own (split
@@ -134,7 +148,7 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   handler only ran out of time is still sent, so an action that timed out still gets its alert.
 - A failure or panic while sending (including in a post's callback) is logged with the channel and
   counted; the sender goes on with the next post.
-- Its `/status` row (`logpost`) shows the posts queued and dropped and the messages sent and failed (a
+- Its `/status` row (`logpost`) shows the posts queued (and their size, in B, KiB or MiB) and dropped and the messages sent and failed (a
   post can need several messages, and coalesced posts share one; an edit counts as one of each). It is Degraded, with the reason,
   while posts are being dropped, and after a failed message until the next one goes out.
 

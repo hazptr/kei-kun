@@ -367,7 +367,8 @@ func (h *Host) Health(ctx context.Context) []core.ModuleHealth
 `ctx` bounds only the enqueue: waiting for queue space, and cancellation before the post is accepted;
 once accepted, the post is sent on `logpost`'s own worker context. (While `logpost` is staged in
 `0b-seams`, the enqueue is the synchronous send, so there `ctx` bounds the send.) One
-sender per channel, a queue of 1000 posts per channel (beyond: dropped, counted, warned), embeds of
+sender per channel, a queue of 1000 posts per channel (beyond: dropped, counted, warned; superseded
+by the 2026-12-12 `logpost-byte-budget` amendment), embeds of
 consecutive embed-only posts coalesced up to 10 per message, no pings unless the post sets
 `AllowedMentions`, zero channel = off. A post that needs its message ID (a case's log message) gives
 an `OnPosted(ctx, id)` callback. It is a `Worker` and `Reporter` registered in `main`, and drains
@@ -856,3 +857,8 @@ Not decided here; each needs its own ADR when it is wanted:
   added first, records guild lifecycle events of every guild without blocking; then the host.
   **One module on two hosts**: `binding.Guard` is registered on the setup host and then the full
   host, never both at once; its state outlives each job.
+- 2026-12-12, `logpost-byte-budget`: **`logpost` queues are bounded by size too** (supersedes the
+  1000-post queue of §3): each channel's waiting posts are capped at 16 MiB of approximate size as
+  well as 1000 posts, past either the new post is dropped and counted (an empty queue still takes
+  one oversize post), and `modlog` caps a bulk-delete transcript at 1 MiB, marked in the file and
+  the post ([logging.md](../logging.md#posting)).
