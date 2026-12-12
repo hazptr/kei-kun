@@ -1,6 +1,6 @@
 # 0007. Internationalisation
 
-- Status: Proposed
+- Status: Accepted (2026-12-12)
 - Date: 2026-12-12
 - Deciders: the maintainer
 
