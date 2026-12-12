@@ -39,3 +39,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0010](0010-extension-repository-announcements.md) | Extension repository announcements | Accepted |
 | [0011](0011-github-issues-and-references.md) | GitHub issues and references | Accepted |
 | [0012](0012-server-binding.md) | Server binding: first-time setup without GUILD_ID | Accepted |
+| [0013](0013-dashboard-history-and-actions.md) | Dashboard history and actions | Accepted |

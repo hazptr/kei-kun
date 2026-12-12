@@ -1,0 +1,1375 @@
+# 0013. Dashboard history and actions
+
+- Status: Accepted (2026-12-12)
+- Date: 2026-12-12
+- Deciders: the maintainer
+
+## Context
+
+The maintainer (2026-12-12): "the dashboard lets you configure it - it should probably also let you
+interact with it. reading through log history, etc." Decisions from him the same day:
+
+- **Deleted and edited messages are visible to every staff member**, as a first-class screen that
+  reads like a Discord chat history: search by member, channel, text, date and kind, edits shown as
+  before and after with the change highlighted, the author's name and avatar, attachments, a jump
+  link.
+- **A per-member history page**: joins and leaves with dates, how a member left (leave, kick, ban)
+  with the case, their cases, scheduled actions, deleted and edited messages and hits; for people
+  who have left too, found by ID or last-known name. Discord's Members page stays the place for
+  browsing current members.
+- **Don't duplicate Discord**: no screens for what Discord shows natively (Option I).
+- **Actions need the Discord permission as well as the staff list**, on commands and the dashboard
+  alike, "only if it's easy to check" (it is: §11).
+- **Keep copies of attachments** in logged channels, fetched when the message arrives (Discord's
+  files go soon after a delete), within a per-file cap and a disk budget (§16).
+- **Admins can void a case**: it stays on record, stops counting as a strike, and can be un-voided
+  (§17).
+- **Scale**: one server of about 50,000 members; assume 100,000+ messages a day and thousands of
+  edits and deletes a day. The bot runs in 512 MB and Postgres on a mini PC.
+
+Today the dashboard has the overview (ADR 0006) and the settings pages (D2). Everything else the bot
+records is readable only through Discord (`/case`, `/history`, the log channels), the CLI
+(`kei-kun settings history`) or `psql`.
+
+### What is recorded
+
+| Table | Owner | Built | Holds | Read today |
+|---|---|---|---|---|
+| `cases`, `case_counters` | `cases` | yes | every case: action, target, moderator, reason, source, created, expiry, mod-log post, last reason edit, DM fate, `active`, `extra` | `/case`, `/history` (one member, `OFFSET` pages of 10) |
+| `scheduled_actions` | `scheduler` | table only | pending `unban`/`unlock` rows | nothing; the package and `/tempban` are plan slice 3 |
+| `guild_settings_audit` | `settings` | yes | every revision of each group's document, actor, `via` | CLI `settings history`; ADR 0006 §8's `GET …/history` not built |
+| `dashboard_audit` | `dashboard` | yes | every dashboard change, sign-in, sign-out, refusal | nothing ("reading them is a later page", ADR 0006 §4) |
+| `honeypot_hits` | `antispam` | yes | every honeypot message acted on: member, channel, content, attachments, action, shadow, error, case | nothing |
+| `message_cache` | `modlog` | yes | every message sent in a logged channel, for the delete and edit logs | the delete/edit log posts only |
+| `binding_log` | `binding` | yes | every bind, adoption, unbind | nothing |
+| (none) | `modlog` | posts only | joins, leaves, nickname changes: posted to the members and member-update log channels, stored nowhere | the log channels |
+| `xp`, `level_roles` | `levels` | table only | XP per member, roles per level | nothing |
+| `tags`, `tag_names`, `autoresponses`, `stickies` | `tags`, `autoresp`, `sticky` | table only | content | nothing |
+| `extrepo_*` | `extrepos` | yes | feeds, packages, the announcement outbox | its settings page |
+
+### Facts from the code that shape this
+
+- **Cases are never removed.** No command deletes one (`docs/cases.md`: "cases are never removed");
+  `/reason` is the only edit. `active` is never set false today. Case numbers are unique per guild.
+- **The member actions live inside interaction handlers.** `mod.runMember` takes the
+  `*handler.CommandEvent` and does the staff rule, the target's refusals (which read the
+  interaction's resolved member), the reason check, the bot's permission, the deferral, the DM, the
+  Discord call, the case, the post and the answer in one flow. All refusals are checked before the
+  deferral, inside Discord's 3 s. A dashboard can't call it. The refusal texts are English constants
+  in `mod/messages.go`, waiting to move to message IDs.
+- **`message_cache` is a cache, not a log.** `onCreate` upserts one row per message (per-channel
+  shards, one statement each). `onEdit` reads the row (`CachedMessage`) and upserts the new one: two
+  statements, no transaction. `onDelete` and `onBulkDelete` *take* rows (`DELETE … RETURNING`, one
+  statement). So after a delete or edit the only record of the old text is the log channel's post.
+  The cache keeps the author's username but no display name or avatar. Attachment URLs are Discord
+  CDN links signed to expire (the `ex` parameter); the files aren't kept. The hourly `purge` job
+  deletes rows older than `message_cache_ttl` (7 days) in one `DELETE`.
+- **When an edit or delete is logged** (`docs/logging.md`, `modlog.go`): the channel is *logged*
+  (not one of the log channels, not in `modlog.ignored_channels`; `messageLogged` compares the
+  event's channel ID only, so a thread under an ignored channel is logged today), and the author passes the
+  *author rule* (not a bot or webhook, not the bot itself; for a delete the author is known only
+  when cached, so an uncached delete passes). An edit is logged when the cached text differs, or,
+  uncached, when Discord's edit time is within a minute (`freshEdit`). Whether a log channel is set
+  decides only whether a post goes out. Bulk deletes follow the channel rule; their transcript lists
+  every author, bots included.
+- **ADR 0006 §2 already decides how a section plugs in**: a `webapi.Provider` with endpoints under
+  `/api/m/<name>/` and pages under `/m/<name>/`, which "a module with pages implements beside its
+  `core` capabilities"; `main` lists providers; the dashboard never imports a feature. Data is read
+  and written "through the package that owns the data", with the viewer as author. The settings
+  section's `nav` slot (amendment `d2b-settings-ui`) lists sub-pages under a section's entry.
+- **The access check reads the viewer's member and the guild** through REST on every recheck (ADR
+  0006 §7): at most 5 minutes old for reads, 30 s for changes. The session keeps the admin flag,
+  name and avatar from it, not the roles or permissions.
+- **Permissions are at hand on both surfaces**: an interaction's member carries the permissions
+  Discord resolved for it; for anyone else disgo's `caches.MemberPermissions` computes them from the
+  cached member, its roles and `@everyone` (the member actions' permissions are server-wide, which
+  channel overwrites don't change). `core.BotCanAct` already does this for the bot.
+- **Strikes** (ADR 0008 §7) are `cases.CountRecent` over `source = 'antispam'` cases in the window;
+  "pardons are deferred … until then a strike can't be voided".
+- **Joins and leaves are posted, not stored.** `modlog`'s `onJoin`, `onLeave` and `onMemberUpdate`
+  (keyed by user, so in order per member) build embeds from the event and enqueue them; nothing is
+  written, and nothing at all happens beyond the post. `GUILD_MEMBER_ADD` carries the member's
+  `joined_at`, `pending` and `flags` (`DID_REJOIN`, `BYPASSES_VERIFICATION`, onboarding), not the
+  invite or join method; `GUILD_MEMBER_REMOVE` carries only the user, not whether it was a leave,
+  kick or ban. Kicks and bans arrive separately as audit log entries (`onAudit`, unordered), the
+  bot's own included.
+- **Members are cached**: intents include Guild Members and `cache.FlagMembers` with chunking for the
+  bound server, so all ~50,000 members are in memory already (an existing cost).
+
+### Sizing (the maintainer's numbers, rounded up)
+
+| | Per day | Row (with indexes) | At retention |
+|---|---|---|---|
+| `message_cache` writes | 100,000–150,000 messages (avg 1.2–1.7/s, bursts of 50–100/s) | ~280 B (text averages ~70 B; IDs, times, name, avatar, `'[]'` attachments; two b-trees) | 7 days: 0.7–1.05 M rows, **0.2–0.3 GB** |
+| `message_log` (§6) | ~8,000 (5,000 edits, 3,000 deletes) plus bulk deletes in raids | ~0.6 KB (two texts on an edit; six b-trees, no text index) | 30 days: ~240,000 rows, **~0.15 GB**; 90 days: ~0.45 GB |
+| cases | 50–300 | ~0.5 KB (seven b-trees, a trigram GIN on the reason) | 100,000 a year, ~50 MB |
+| `member_events` (§7) | ~650 at 50,000 members with normal churn (300 joins, 250 leaves, 100 name changes; raids add joins) | ~250 B (names, IDs, flags; four b-trees, a trigram GIN on names) | 240,000 rows a year, **~60 MB a year**; 3 years ~180 MB |
+| attachment copies (§16) | ~6,000 files (5% of 100,000 messages carry files, ~1.2 each), ~0.7 MB average under the 8 MB cap: **~4 GB** | file on the volume, ~150 B row | all kept while cached (7 days) would be ~28 GB; the **20 GB default budget** holds ~5 days, and deleted or edited messages' copies (~3–5% of files, ~0.2 GB a day) are kept first: ~6 GB at 30 days |
+| `honeypot_hits`, `dashboard_audit`, `guild_settings_audit`, `binding_log` | tens to hundreds | small | under 50 MB a year together |
+
+### Measured: text search without an index
+
+A seeded `message_log` of 240,000 rows (30 days at 8,000 a day, texts of 4 to 53 words with CJK
+mixed in), Postgres 17.12 from compose, `shared_buffers` 128 MB, on a Ryzen 7 5800XT. The date
+bound becomes an `id` bound through the `at` index (under 1 ms), then the primary key is scanned
+backwards with `ILIKE` as a filter:
+
+| Query | Rows scanned | Time |
+|---|---|---|
+| 7 days, a term that matches nothing (worst case) | 56,000 | 73 ms |
+| 7 days, a common term (stops at 50 hits) | 60 | under 1 ms |
+| 7 days, one CJK character | 59 | under 1 ms |
+| 30 days, a term that matches nothing | 240,000 | 307 ms |
+
+A mini PC is assumed three to four times slower: about 0.3 s for 7 days, about 1.2 s for 30 days,
+inside the 2 s statement timeout (§3). So `message_log` needs no text index as long as a text search
+is bounded to 31 days (§6, D4).
+
+## Options
+
+**A. Where the history endpoints live**
+
+1. **The dashboard reads the tables.** Breaks `TestTableOwners` and the layer rule; every new screen
+   edits `internal/dashboard`.
+2. **A new `core.Historian` capability** returning generic rows (columns, cells) that one generic
+   page renders, like the settings form. Every history is a different shape (a chat log, a case
+   with actions, a diff of revisions); a generic table renders none of them well and the contract
+   grows a column-type DSL.
+3. **Each owning package implements `webapi.Provider`** (ADR 0006 §2) with typed endpoints and typed
+   pages; shared conventions (cursors, bounded reads, names, member search, rate limits) go into
+   `webapi`, `db`, a small `people` package and the dashboard once. No new capability.
+
+**B. How a dashboard action reaches Discord**
+
+1. **The provider does it itself.** A second implementation of each action.
+2. **One core per action, in the module, with no interaction in it**, in two steps: *prepare* (every
+   refusal, cache reads only, fast) returns a prepared action or a refusal; *run* does the Discord
+   call, the case and the post. The command prepares, answers a refusal or defers, then runs; the
+   provider prepares and runs in one request.
+3. **A one-step core.** The command could no longer refuse before deferring (the refusal would be
+   an edit of a deferred answer, not an ephemeral reply) and couldn't keep its 3 s guarantee.
+4. **Synthesise an interaction.** Fakes Discord's payload; the answer has nowhere to go.
+
+**C. Where deleted and edited messages are kept**
+
+1. **Read `message_cache` as it is.** It has no deleted messages and no old text.
+2. **Stop taking rows on delete; mark them.** The cache's 7-day TTL would bound the view; the
+   cache's purge, its `CachedMessage` lookups and the bulk-delete path all change meaning; every
+   message (not just the logged events) becomes searchable text for staff.
+3. **An append-only `message_log`**, one row per logged delete or edit, written by the statement
+   that already reads or takes the cache row, under the logging rules, with its own retention. The
+   cache stays a cache.
+
+**D. Text search**
+
+1. **`ILIKE` on a bounded scan**: fine where the rows are bounded by a date range (measured above);
+   unbounded on tables that only grow.
+2. **Full-text search** (`tsvector`, GIN): word-based with a text-search configuration per language.
+   The server is generic and multilingual; `simple` gives whole words only (no "spam" in "spammer",
+   nothing for CJK without spaces).
+3. **`pg_trgm` GIN** for `ILIKE '%…%'`: substring match, needs the `pg_trgm` extension (in the
+   official image's contrib, trusted since Postgres 13: the database owner can create it). Three
+   characters or more to use the index. Which characters count as word characters (so get
+   trigrams) and how `ILIKE` folds case follow the database's `LC_CTYPE`: the compose image's
+   `en_US.utf8` handles every script; a `C`-locale database folds ASCII only and gives non-ASCII
+   letters no trigrams.
+4. **Per table**: D1 for `message_log` (bounded by date, measured), D3 for case reasons and
+   last-known names (tables that only grow, searched without a date).
+
+**E. Pruning**
+
+1. **One `DELETE … WHERE at < cutoff`** (today's `purge`): after downtime, one statement deleting
+   hundreds of thousands of rows, a long transaction and a WAL burst.
+2. **Batched deletes** by primary key, each batch its own short transaction.
+3. **Time partitions** dropped whole. Cheapest delete, but the partition key joins every unique
+   key, partitions have to be created ahead (a job or goose migration per period), and every query
+   plans across them. Worth it at tens of millions of rows; this is under one million.
+
+**F. Pagination**: `OFFSET` (cost grows with the page number) or **keyset** on an indexed key.
+
+**G. Taking a case back**: delete (breaks numbering, the strike count, the mod-log trail); a
+**void** mark (kept, excluded from strikes, post edited, reversible); or neither (as today). The
+maintainer chose void (§17).
+
+**H. Names of people**: store names on every row (stale, wrong after renames, not on cases), or
+**resolve at read time** from the member cache, the row's stored name where it has one, then
+Discord.
+
+**I. What Discord already shows.** Server Settings → Members lists *current* members with join date,
+account age, join method and invite, roles, search and filters; the audit log has bans, kicks,
+timeouts, role and channel changes, and moderators' deletes of others' messages (without content).
+Discord doesn't show leaves, anything about people who have left, the content of deletes and
+edits, self-deletes, the bot's cases and reasons, scheduled actions, honeypot hits or settings
+history.
+
+1. **Mirror it**: a member browser, a join log and an audit-log view. A staler copy of Discord's own
+   screens, more tables and writes, nothing staff can't already search there.
+2. **Nothing per member**: staff piece a member's story together from Discord's screens and ours.
+3. **A member history page**: one page per person, members and people who left alike, built from
+   what Discord lacks (joins and leaves over time, how they left, names they used, the bot's cases,
+   deleted and edited messages, hits) and linking to Discord for the rest. No browsing list.
+
+**J. Where attachment copies live**
+
+1. **In Postgres** (`bytea`): one store and transactional, but gigabytes of blobs bloat the
+   database, its vacuum and the nightly backup, and every read goes through the pool.
+2. **Content-addressed files on a volume** (`<dir>/ab/<sha256>`), a row per attachment in Postgres:
+   identical files (a spam wave's image) stored once, written atomically (temp file, rename),
+   served with `http.ServeContent` (ranges for video), kept out of the database backup.
+3. **None**: deleted images can't be shown once Discord drops them.
+
+**Do nothing**: staff keep reading history one member at a time in Discord, and the deleted-message
+view the maintainer asked for has no data behind it.
+
+## Decision
+
+A3, B2, C3, D4, E2, F keyset, G void, H resolve at read time, I3, J2.
+
+### Product decisions
+
+The maintainer's answers (2026-12-12), and the one still open. A pending line is the recommended
+answer, in force until he decides; flipping it changes only the places it names.
+
+- **P1. Required Discord permission for actions: decided, both surfaces.** An action needs the
+  staff list **and** the permission a person needs to do it by hand (Moderate Members to lift a
+  timeout, Ban Members to unban), checked at the moment of the action: the command from the
+  interaction's resolved permissions, the dashboard from the member cache (§4, §11). No stored
+  permissions.
+- **P2. Command picker visibility (pending): unchanged.** No command sets
+  `default_member_permissions`; P1's check refuses whoever lacks the permission. *Flip to
+  "hidden"*: `/timeout`, `/untimeout`, `/kick`, `/ban`, `/softban`, `/unban` set it to their
+  required permission, so Discord's picker shows them only to members who have it (server admins
+  can widen it under Integrations); `/case`, `/history`, `/reason`, `/note`, `/warn` stay as they
+  are. Its own slice (23), held until the maintainer answers.
+- **P3. Attachment copies: decided, yes** (§16).
+- **P4. Voiding cases: decided, Admins may void and un-void** (§17).
+
+### 1. Scope
+
+| Screen | Path | Provider | Phase |
+|---|---|---|---|
+| Cases: list and search | `/m/mod/cases` | `mod` | 1 |
+| Case detail | `/m/mod/cases/<n>` | `mod` | 1 |
+| Deleted and edited messages (recording) | (none) | `modlog` | 1, so the log accrues from the first deployment |
+| Member history (recording) | (none) | `modlog` | 1, likewise |
+| Attachment copies (recording) | (none) | `modlog` | 1, likewise |
+| Attachment previews and downloads | Messages, member page | `modlog` | 2 |
+| Void and un-void a case | `/m/mod/cases/<n>` | `mod` | 2 |
+| Reason edit | `/m/mod/cases/<n>` | `mod` | 2 |
+| Active: timeouts now, lift | `/m/mod/active` | `mod` | 2 |
+| Messages: deleted and edited | `/m/modlog/messages` | `modlog` | 2 |
+| Member page | `/members/<id>` | shell, with panels from each section | 2 |
+| Audit: dashboard, settings, binding | `/audit` | `dashboard`, `settingsapi` | 3 |
+| Honeypot hits | `/m/antispam/hits` | `antispam` | 3 |
+| Active: scheduled unbans | `/m/mod/active` | `mod` | with the scheduler (plan slice 3) |
+| Leaderboard | `/m/levels` | `levels` | with levels (plan slices 10–11) |
+| Tags, auto responses, stickies | their sections | `tags`, `autoresp`, `sticky` | with those modules |
+
+Out of scope, because Discord shows it natively (I3): a browser of current members (Server Settings →
+Members: join method, invite, roles, filters), a mirror of the audit log, and the ban list (Server
+Settings → Bans). The member page is history, not a member browser: it opens from a search or a
+name, never as a list of the server. A case page may later show Discord audit-log context for its
+action (the entry's actor and reason, read on demand); Discord has no link to an audit-log entry, so
+until then there is none.
+
+Also out of scope: opening new actions from the dashboard (warn, kick, ban, timeout: the command is
+where staff see the member and the conversation; a later ADR if wanted), deleting cases (voiding
+is in, §17), the extension outbox, and any export.
+
+### 2. Sections and their owners
+
+The `Provider.Name` comment ("a module's `Name()`") holds: each section is named after the module
+that provides it, and lists its pages through the `nav` slot.
+
+| Section | Title | `nav` entries | Data through |
+|---|---|---|---|
+| `mod` | Moderation | Cases, Active | `cases.Service` (gains `Search`), `mod`'s action cores (§11), later the scheduler's consumer interface |
+| `modlog` | Messages | (none) | its own `message_log` (§6) and `member_events` (§7) |
+| `antispam` | Anti-spam | Hits | its own `honeypot_hits` |
+| `settings` (`settingsapi`) | Settings | groups (as now) | `settings.Group.History` (ADR 0006 §8) |
+
+The dashboard's own routes (not a section) serve the audit page and the member search (§3). What
+they need from features reaches them through consumer interfaces in `Deps`, satisfied in `main`:
+`BindingLog` (`binding.Store`) and `Departed` (`modlog`'s store, last-known names of people who
+left, §7). The dashboard imports no feature, as today.
+
+A module replaced by `settings.Unavailable` isn't listed (ADR 0006 §2), so its pages and member
+panels are absent while it is down; the data stays. Its recording stops with it.
+
+### 3. Shared conventions
+
+**Lists** (`webapi`):
+
+```go
+// Page is one page of a list, newest first unless the
+// endpoint says otherwise. Next is the cursor of the
+// following page, "" on the last.
+type Page[T any] struct {
+	Items []T    `json:"items"`
+	Next  string `json:"next"`
+}
+
+// Cursor encodes a position (the last row's sort key) as
+// base64url JSON; DecodeCursor refuses anything else
+// with 400 bad_cursor. A cursor is a position only: every
+// filter is applied again, so an edited one shows another
+// page of the same rows, never more.
+func Cursor(key any) string
+func DecodeCursor(s string, key any) error
+
+// Limit reads ?limit=: default 50, 1 to 100, else 400.
+func Limit(r *http.Request) (int, error)
+
+// ErrTooBroad is 422 too_broad, "Too broad. Narrow the
+// search.": what a statement timeout in db.Read becomes.
+var ErrTooBroad *Error
+```
+
+- **Keyset only.** Every list orders by a unique indexed key (a case number, an identity column, or
+  a time with the identity as tie-break) and continues with `WHERE key < $cursor`. No `OFFSET` in
+  any dashboard query; no totals but those an index answers cheaply. The SPA shows **Load more**,
+  not page numbers.
+- **Filters are query parameters on `GET`** (a filter changes nothing, ADR 0006 §11), repeated for
+  sets (`action=ban&action=kick`), times as RFC 3339 `from` (inclusive) and `to` (exclusive), text as
+  `q`: trimmed, 1 to 100 characters, `%`, `_` and `\` escaped before `ILIKE`. Each list states what
+  a short `q` needs (§5, §6, member search). An unknown parameter is `400` `bad_request`.
+- **Bounded reads** (`db`): `db.Read(ctx, pool, fn)` runs `fn` in a `READ ONLY` transaction with
+  `SET LOCAL statement_timeout = '2s'`. Every history query runs inside it. A statement timeout
+  (SQLSTATE `57014` while the request's context is still live) becomes `ErrTooBroad`, logged at
+  info. `too_broad` is its own code, apart from the request deadline's `503` `timeout`.
+- **Guild-keyed**: every query filters by the bound server (the `guild-reads` rule of ADR 0012).
+- **Reads aren't audited** (ADR 0006 §4: only changes are), message content and attachment
+  downloads included. Accepted:
+  reading history is staff's job, and an audit row per page view would outgrow everything it
+  records (Risks).
+
+**People** (`internal/people`, a new shared package, built in `main` and given to the providers and
+the dashboard):
+
+```go
+// Person is how the dashboard names a user.
+type Person struct {
+	ID     snowflake.ID `json:"id"`
+	Name   string       `json:"name"`   // nickname, global name, username; "" if unknown
+	Avatar string       `json:"avatar"` // CDN path; "" for the default
+	Left   bool         `json:"left"`   // not in the member cache
+}
+
+// Resolve names ids: the member cache first, then hints
+// (a name a row recorded), then the cache of earlier
+// lookups, then GET /users/{id} for what is left.
+func (r *Resolver) Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]Person) map[snowflake.ID]Person
+```
+
+- **Bounds on Discord lookups**: at most 10 a call, at most 2 in flight across all calls (a
+  semaphore), one in flight per ID (singleflight), and a 1 s budget per call; what is still unknown
+  comes back with `Name` "" and the SPA shows the ID.
+- **Cache**: an LRU of 5,000 users, found ones for an hour, Unknown User (`10013`) for an hour as a
+  negative entry, other failures for a minute. About 1 MB.
+
+List responses carry IDs on rows and one `people` map for the page, so a page of 50 cases names its
+targets and moderators in one pass.
+
+**Member search** (dashboard route `GET /api/members?q=`, all staff): never a full list; 50,000
+members never reach the browser. At most 25 results, each a `Person`, in this order:
+
+- **an ID**: a snowflake in `q` matches that person directly (cache, `Departed`, `people`, or a bare
+  ID), so anyone a case names can be opened;
+- **in the server**: the member cache scanned in Go (case-insensitive prefix matches first, then
+  substring, over username, global name and nickname; about 50,000 comparisons, a few
+  milliseconds; any `q` length);
+- **left**: `Departed.Search(ctx, q, limit)` over last-known names (§7) when `q` has three or more
+  characters (the trigram index's minimum), people in the cache dropped.
+
+Every member filter (cases, messages, hits) and the header's member search use it. The Messages
+page's channel filter lists every logged channel (`GET /api/m/modlog/channels`: the guild's text,
+announcement and forum channels from the cache, minus log and ignored channels), since every staff
+member sees every logged channel (§4).
+
+**Rate limits** (dashboard middleware, per signed-in user, in memory on the injected clock): 240
+reads (`GET`, `HEAD`, `Query`) and 30 changes a minute, fixed one-minute windows; over either,
+`429` `rate_limited` with `Retry-After`. At most 1,024 users are counted per window; past that,
+further users share one overflow counter with the same limits until the window ends (staff lists
+are far smaller, so only an abuse pattern reaches it). Sign-in and the public routes keep their own
+limits (ADR 0006 amendments).
+
+**Audit of changes**: every change is a `Post`, `Patch` or `Delete`, so it gets its
+`dashboard_audit` row (ADR 0006 §4); each handler sets the summary (`case 42: reason`, `case 51:
+untimeout <id>`). Where the data has its own trail it records the viewer too: a reason edit sets
+`reason_edited_by`, a dashboard action's case has the viewer as moderator and `source =
+'dashboard'` (§11), and its mod-log post is the command's.
+
+### 4. Permissions
+
+One staff list (ADR 0006 §7): every page is for staff. On top of that:
+
+| What | Who |
+|---|---|
+| Cases, active timeouts, honeypot hits and their content, settings history, dashboard audit, member pages | all staff |
+| Deleted and edited messages of every logged channel | all staff (the maintainer, 2026-12-12) |
+| Binding log | Admin (owner or Administrator) |
+| Edit a case reason | all staff (as `/reason`) |
+| Lift a timeout | staff with **Moderate Members** (P1) |
+| Unban (scheduled unbans, later) | staff with **Ban Members** (P1) |
+| Void and un-void a case | Admin (§17) |
+| Attachment copies (view, download) | all staff, as the messages they belong to |
+
+- **No narrowing by channel.** Every staff member sees the log of every logged channel, private
+  channels included. The control is what gets logged: `modlog.ignored_channels` (admin-only) keeps a
+  channel out of the cache, the log channel and the dashboard alike. This is wider than a log
+  channel restricted to some of the staff (Risks).
+- **Required permissions for actions** (P1) follow ADR 0009's pattern: each action declares the
+  server permission a person needs to do it by hand in Discord, as a constant in its package,
+  pinned by a test, and checked **at the moment of the action**, never from a stored value:
+  - *commands*: the interaction member's `Permissions`, which Discord resolves for the interaction;
+  - *dashboard*: the viewer's member from the gateway's member cache and
+    `caches.MemberPermissions` (its roles, `@everyone`, all bits for the owner and Administrators).
+    The member actions' permissions are server-wide, so channel overwrites don't enter. A viewer the
+    cache doesn't hold is `503` `member_unknown` (the staff check by REST let them in, but nothing
+    is acted on without the cached member; chunking fills the cache at start).
+  Lacking it is `403` `missing_permission` naming it ("Missing: Moderate Members"). The SPA hides
+  the button using the `actions` a case or active entry lists for the viewer, computed the same way
+  when the page loads; the server checks again at the action. No session column, no migration.
+- **Message content is sensitive.** It (and its attachment copies) is shown only on the Messages
+  page, the member page's messages panel and a hit's detail; never in list summaries of other sections, audit summaries or
+  logs. Kept for `message_log_ttl` (§6), not exported, not copied anywhere else.
+
+### 5. Cases
+
+**`cases.Service.Search`**:
+
+```go
+type Filter struct {
+	Targets    []snowflake.ID // member
+	Moderators []snowflake.ID
+	Actions    []string
+	Sources    []string
+	Active     bool       // timeouts whose expires_at is still ahead
+	Voided     *bool      // nil: all; §17
+	From, To   *time.Time
+	Text       string     // reason contains, 1–100 characters
+	Before     int        // cursor: case number; 0 for the newest
+	Limit      int
+}
+func (s *Service) Search(ctx context.Context, q db.DBTX, guildID snowflake.ID, f Filter) ([]Case, error)
+```
+
+- Ordered by `number DESC` (unique per guild, so no ties), continuing below `Before`.
+- **Dates become number bounds first**: two index lookups on a new `(guild_id, created_at)` index
+  find the first number created at or after `From` and the last before `To`; the scan then stays on
+  the number order. (Numbers follow creation time; two transactions committing out of order can
+  swap neighbours by milliseconds, which a date filter can't see.)
+- **Text**: three or more characters use the trigram index on `reason`; one or two (a short CJK
+  word) are allowed only with a member filter or a date range of at most 90 days, else `400`
+  `query_short`.
+- **Active**: `action = 'timeout' AND expires_at > now()`, on the action index.
+- **Indexes** (migration `NNNNN_cases_search.sql`, owner `cases`; numbers are assigned at merge):
+  `(guild_id, moderator_id, number DESC)`, `(guild_id, action, number DESC)`, `(guild_id,
+  created_at)`, and `USING gin (reason public.gin_trgm_ops)`; with the existing `(guild_id, number)`
+  unique and `(guild_id, target_id, number DESC)`. The migration first runs `CREATE EXTENSION IF
+  NOT EXISTS pg_trgm WITH SCHEMA public` (below) and widens the `source` `CHECK` (§11).
+- `/history` keeps its `OFFSET` pages (one member, a handful of rows); not changed here.
+
+**`pg_trgm`** (D3), for every migration that builds a trigram index:
+
+- the migration ensures the extension itself (`CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA
+  public`), so migrations can merge in any order; the opclass is always written
+  `public.gin_trgm_ops`, so it resolves under any `search_path` (each database test runs in its own
+  schema);
+- no `Down` drops the extension (another owner's index may use it);
+- `testdb` creates it once per test database before any schema is made;
+- `operations.md` names it and the `LC_CTYPE` caveat (D3); a test in `db` checks the database's
+  `LC_CTYPE` is a UTF-8 locale and fails with that explanation if not.
+
+**Endpoints** (section `mod`):
+
+| Route | Access | What |
+|---|---|---|
+| `GET /api/m/mod/cases` | staff | `Page[CaseRow]` and `people`. Filters: `member`, `moderator`, `action`, `source`, `active`, `voided`, `from`, `to`, `q`, `before`, `limit`. |
+| `GET /api/m/mod/cases/{n}` | staff | The case in full: every column but `log_extra`'s raw JSON, the post's jump link, DM fate, last reason edit (who, when), and `actions`: what this viewer may do with it now (`reason`, `untimeout`, `void`, `unvoid`). `404` without one. |
+| `PATCH /api/m/mod/cases/{n}/reason` | staff | `{reason}`; §11. `200` with the case. |
+| `POST /api/m/mod/cases/{n}/untimeout` | Moderate Members (P1) | `{reason?}`; §11. |
+
+`CaseRow` is number, action, target, moderator, source, created, expiry, reason (first 200
+characters, one line), DM fate, voided. A case's page links to the member page, the member's other cases
+(the list filtered by `member`), their deleted and edited messages, and the honeypot hit that opened
+it (`GET /api/m/antispam/hits?case=<number>`, §12).
+
+### 6. Deleted and edited messages
+
+**Table** (migration `NNNNN_message_log.sql`, owner `modlog`):
+
+```sql
+-- One row per edit or delete that passes the logging rules, kept for message_log_ttl.
+CREATE TABLE message_log (
+    id            BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    guild_id      BIGINT      NOT NULL,
+    kind          TEXT        NOT NULL CHECK (kind IN ('deleted', 'edited')),
+    message_id    BIGINT      NOT NULL,
+    channel_id    BIGINT      NOT NULL,
+    parent_id     BIGINT,               -- the thread's or forum post's parent channel; NULL otherwise
+    author_id     BIGINT,               -- NULL: a delete of a message not cached
+    author_name   TEXT        NOT NULL DEFAULT '',
+    author_avatar TEXT,                 -- avatar hash at the time
+    cached        BOOLEAN     NOT NULL, -- false: the old text is unknown
+    bulk          BOOLEAN     NOT NULL DEFAULT false,
+    content       TEXT        NOT NULL DEFAULT '', -- deleted: the last text; edited: before
+    after         TEXT,                 -- edited: after; NULL for deleted
+    attachments   JSONB       NOT NULL DEFAULT '[]'::jsonb, -- as content
+    after_attachments JSONB,            -- edited only
+    sent_at       TIMESTAMPTZ NOT NULL, -- from the message ID
+    at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((kind = 'edited') = (after IS NOT NULL)),
+    CHECK ((kind = 'edited') = (after_attachments IS NOT NULL))
+);
+CREATE INDEX message_log_guild_idx   ON message_log (guild_id, id DESC);
+CREATE INDEX message_log_author_idx  ON message_log (guild_id, author_id, id DESC);
+CREATE INDEX message_log_channel_idx ON message_log (guild_id, (coalesce(parent_id, channel_id)), id DESC);
+CREATE INDEX message_log_at_idx      ON message_log (at);
+CREATE INDEX message_log_message_idx ON message_log (message_id);
+```
+
+No text index (D4, the measurement in Context). `message_log_at_idx` is not redundant with the
+primary key: it turns a date (a filter's `from`/`to`, the purge's cutoff) into an `id` bound with
+one index lookup; every scan then runs on `id`.
+
+The same migration adds to `message_cache` `author_name TEXT NOT NULL DEFAULT ''` (display name at
+send: nickname, global name, username), `author_avatar TEXT` (the member's guild avatar, else the
+user's) and `parent_id BIGINT` (from the channel cache at write time: a thread's parent); `onCreate`
+and `onEdit` fill them, so a delete carries them.
+
+**The recording rule** is the logging rule of Context, stated once in `modlog` and used by both the
+post and the row, with one fix: a **logged channel** is judged on `coalesce(parent, channel)` (the
+thread's parent from the channel cache; a thread whose channel isn't in the cache is **not
+recorded**, failing closed, and posted as today), so a thread or forum post under an ignored or log channel
+is neither posted nor recorded. **This changes the log channel's behaviour too**: threads of
+ignored channels stop being posted (a test pins it; `logging.md` says so). Then the **author
+rule**, and for an edit a changed text (or,
+uncached, a fresh edit). It doesn't depend on whether a log channel is set: with the messages log
+channel unset nothing is posted, but rows are still written. Bulk deletes follow the same author rule
+(cached bot, webhook and own messages get no row; the transcript post keeps listing them), so a
+message's row never depends on how it was deleted. Uncached messages in a bulk delete get rows, as an
+uncached single delete does.
+
+**Writes: one statement each**, replacing today's statements, so no new transaction and no extra round
+trip. Per-channel shards order a message's events, so nothing races inside one message.
+
+- **Delete** (replaces `TakeMessage`), `$log` the channel rule from Go, `$self` the bot's ID:
+
+  ```sql
+  WITH gone AS (DELETE FROM message_cache WHERE message_id = $1 RETURNING *),
+  logged AS (
+      INSERT INTO message_log (guild_id, kind, message_id, channel_id, parent_id, author_id,
+                               author_name, author_avatar, cached, content, attachments, sent_at)
+      SELECT guild_id, 'deleted', message_id, channel_id, parent_id, author_id, author_name,
+             author_avatar, true, content, attachments, created_at
+      FROM gone WHERE $log AND NOT author_bot AND author_id <> $self
+      UNION ALL
+      SELECT $2, 'deleted', $1, $3, $4, NULL, '', NULL, false, '', '[]', $5
+      WHERE $log AND NOT EXISTS (SELECT 1 FROM gone))
+  SELECT * FROM gone;
+  ```
+
+- **Bulk delete** (replaces `TakeMessages`): the same shape over `message_id = ANY($ids)`, the
+  uncached part as `SELECT … FROM unnest($ids) AS id WHERE id NOT IN (SELECT message_id FROM gone)`,
+  every row `bulk = true`. One statement however many messages.
+- **Edit** (replaces `CachedMessage` + `UpsertMessage`), `$log` the channel and author rules from Go
+  (the author is on the event), `$fresh` the uncached-edit rule:
+
+  ```sql
+  WITH old AS (SELECT * FROM message_cache WHERE message_id = $1),
+  up AS (INSERT INTO message_cache (…) VALUES (…) ON CONFLICT (message_id) DO UPDATE SET …),
+  logged AS (
+      INSERT INTO message_log (…, kind, cached, content, attachments, after, after_attachments, …)
+      SELECT …, 'edited', true, old.content, old.attachments, $content, $attachments, … FROM old
+      WHERE $log AND old.content <> $content
+      UNION ALL
+      SELECT …, 'edited', false, '', '[]', $content, $attachments, …
+      WHERE $log AND $fresh AND NOT EXISTS (SELECT 1 FROM old))
+  SELECT * FROM old;
+  ```
+
+  The `old` CTE reads the snapshot before the upsert, as the separate read did. Every logged edit is a
+  row, so a message edited three times has three, and the first row's `content` is the original
+  text: the full edit history, though the cache keeps only the last version.
+- The Go side still decides the post from the returned old row, as today. A failed statement fails
+  the handler as a failed cache write does today (logged, counted); the post goes out with what the
+  event alone gives, as an uncached one.
+
+The gateway path stays one statement per message for the 100,000+ messages a day (§15.5); edits and
+deletes stay one statement each, now writing their row too. No batching is needed at 50–100 messages
+a second; if `modlog`'s queue drops under a raid it already shows Degraded (ADR 0003).
+
+**Retention**: `modlog.message_log_ttl`, a duration, default 30 days, 1 to 90 days, **admin-only**
+(as `modlog.ignored_channels`: it decides how long logged content is kept). About 0.15 GB at 30 days,
+0.45 GB at 90 (Context).
+
+**Pruning** (E2): `modlog`'s `purge` job runs hourly as now. For each table it finds the cutoff `id`
+once (`SELECT id FROM message_log WHERE at >= $cutoff ORDER BY at LIMIT 1`, on the `at` index), then
+deletes below it by primary key in batches:
+
+```sql
+DELETE FROM message_log WHERE id IN (
+    SELECT id FROM message_log WHERE id < $1 ORDER BY id LIMIT 5000)
+```
+
+each batch its own transaction, a pause between batches (100 ms, injected so tests don't wait),
+until a batch deletes fewer than 5,000 rows or the job's context ends. `message_cache`'s purge moves
+to the same loop (by `message_id`, a snowflake, so the cutoff is a snowflake of the cutoff time and
+needs no lookup), so the backlog after a day of downtime (150,000 rows) is 30 short transactions
+instead of one long one. Partitions (E3) are left for a volume ten times this.
+
+**Attachments**: shown from the metadata the cache keeps (name, size, type, URL). The API adds
+`expiresAt`, read from the signed URL's `ex` parameter (hex seconds; `null` without one), as a hint.
+The SPA previews images from the `url` on `cdn.discordapp.com` (which the CSP's `img-src` allows;
+never the `proxy_url` on `media.discordapp.net`) and links files, unless `expiresAt` has passed; an
+image that fails to load (Discord expired or removed it early) switches to the same state as a past
+`expiresAt`: name, size and **Expired**. A copy (§16), when there is one, is shown instead of
+Discord's link.
+
+**Endpoints** (section `modlog`, all staff):
+
+| Route | What |
+|---|---|
+| `GET /api/m/modlog/messages` | `Page[MessageEntry]` and `people`. Filters below. |
+| `GET /api/m/modlog/channels` | the logged channels for the filter (§3) |
+
+| Parameter | Filter |
+|---|---|
+| `author` (repeatable) | the author; a person from the member search or a pasted ID |
+| `channel` (repeatable) | `coalesce(parent_id, channel_id)`: a channel or forum includes its threads and posts |
+| `kind` | `deleted`, `edited`; both when absent |
+| `from`, `to` | `at`; **default: the last 7 days**; at most the retention, and at most **31 days with `q`** (`400` `range_too_long`) |
+| `q` | text in `content` or `after`, 1–100 characters (no minimum: the range bounds the scan) |
+| `message` | one message's rows (its edit history), any date |
+| `before`, `limit` | cursor (`id`), page size |
+
+An entry is id, kind, message, channel, parent, author (with the row's name and avatar as `people`
+hints), `cached`, `bulk`, `content`, `after`, attachments with `expiresAt`, `sentAt`, `at`, and
+`jump` (the message link for an edit, the channel link for a delete). Text is returned whole
+(Discord's 4,000-character limit bounds it); the SPA collapses long text.
+
+**Query plans** (§15.4): newest page, `message_log_guild_idx` backward; by author or channel, its
+index; by text, the date turned into an `id` bound on `message_log_at_idx` and the primary key
+scanned backward with the `ILIKE` filter, at most the range's rows; by message,
+`message_log_message_idx`. Kind is a filter on the row.
+
+### 7. Member history
+
+**Table** (migration `NNNNN_member_events.sql`, owner `modlog`):
+
+```sql
+-- A person's joins, leaves, kicks, bans and name changes, kept for member_events_ttl.
+CREATE TABLE member_events (
+    id          BIGINT      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    guild_id    BIGINT      NOT NULL,
+    user_id     BIGINT      NOT NULL,
+    kind        TEXT        NOT NULL CHECK (kind IN ('joined', 'left', 'kicked', 'banned', 'unbanned', 'renamed')),
+    -- the names at the time: after the change for renamed
+    username    TEXT        NOT NULL DEFAULT '',
+    global_name TEXT,
+    nick        TEXT,
+    avatar      TEXT,
+    flags       INTEGER,    -- joined: the member's flags (DID_REJOIN, BYPASSES_VERIFICATION, …)
+    pending     BOOLEAN,    -- joined: membership screening pending
+    moderator_id   BIGINT,  -- kicked, banned, unbanned: from the audit entry
+    audit_entry_id BIGINT,  -- kicked, banned, unbanned
+    reason      TEXT,       -- kicked, banned, unbanned: the audit entry's
+    before      JSONB,      -- renamed: {"username", "global_name", "nick"} before
+    -- when it happened: the audit entry ID's time for kicked, banned, unbanned; arrival otherwise
+    event_at    TIMESTAMPTZ NOT NULL,
+    at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX member_events_user_idx  ON member_events (guild_id, user_id, event_at DESC, id DESC);
+CREATE INDEX member_events_at_idx    ON member_events (at);
+CREATE UNIQUE INDEX member_events_audit_idx ON member_events (audit_entry_id) WHERE audit_entry_id IS NOT NULL;
+CREATE INDEX member_events_names_idx ON member_events
+    USING gin ((username || ' ' || coalesce(global_name, '') || ' ' || coalesce(nick, '')) public.gin_trgm_ops);
+```
+
+The migration ensures `pg_trgm` as §5 says.
+
+**Writes**, one `INSERT` each in the handlers that already run for these events (keyed by user, so
+in order per person), **whether or not the members, member-update or mod log channels are set**:
+
+- `onJoin`: `joined`, with names, avatar, `flags` and `pending` from the event.
+- `onLeave`: `left`, with names from the event's user and the cached member.
+- `onMemberUpdate`: `renamed` when the nickname, username or global name differs from the cached
+  member (nothing when the old member isn't cached, as the post does); roles and avatars aren't
+  recorded (Discord's audit log has roles).
+- `onAudit`: `kicked`, `banned`, `unbanned` from the entry, **the bot's own entries included**
+  (recorded before the existing skip, which still keeps them out of the log channel), `event_at`
+  from the entry ID's snowflake time. The unique `audit_entry_id` makes a replayed entry a no-op
+  (`ON CONFLICT DO NOTHING`). Not other audit entries: Discord has them.
+
+**How someone left**: a kick or ban produces a `left` (the remove event) and a `kicked` or `banned`
+(the audit entry), in either order and possibly seconds apart. The read merges them **in SQL, per
+row**, so a page boundary can't split a pair: the timeline query returns each `left` with a
+`LATERAL` lookup of a `kicked` or `banned` of the same person whose `event_at` is within 60 s of the
+`left`'s, and drops a `kicked` or `banned` that such a `left` claims (`NOT EXISTS` with the same
+window). The pair shows once, as **Kicked** or **Banned**, at the audit entry's time, with its
+moderator and reason, and the bot's case for it if there is one (a `kick`, `ban`, `softban` or
+`tempban` case of that target created within 60 s, on the target index). A softban shows as Banned
+then Unbanned, with the softban case.
+
+**Join method**: the gateway gives no invite or join source, so none is recorded; the timeline marks
+a rejoin (`DID_REJOIN`) and a screening bypass, and links to Discord, where the Members page shows a
+current member's invite. Invite tracking (diffing invite uses on every join) needs Manage Server,
+races with simultaneous joins and misses vanity and discovery joins; left for later.
+
+**Retention**: `modlog.member_events_ttl`, default 3 years, 30 days to 10 years, admin-only; pruned
+by §6's batched loop. About 60 MB a year at 50,000 members (Context).
+
+**Before the bot**: people who joined before the first deployment have no `joined` row; their first
+leave or rename records them. The page shows Discord's `joined_at` for current members from the
+cache.
+
+**`Departed`** (`modlog`'s store, given to the dashboard as a consumer interface, §2/§3):
+`Search(ctx, q, limit)` over the names index, one row per person (`DISTINCT ON (user_id)`, newest
+first), and `Last(ctx, id)`, a person's newest names.
+
+**Endpoint**: `GET /api/m/modlog/people/{id}` (all staff): the `Person` (cache, else the newest
+row, else `people`), `inServer`, `joinedAt` (cache), account created (from the ID), and `events`:
+`Page[MemberEvent]` newest first by `(event_at, id)`, merged as above, each with its case number if
+any.
+
+### 8. The member page
+
+`/members/<id>`, a shell page (not a section): one person's history, members and people who left
+alike. Opened from the header's member search and from every person's name in cases, messages,
+hits, active timeouts and the audit. Its parts come from the sections, through one new optional
+export of a section's `routes.tsx`, `memberPanels` (a slot like `nav`, amendment
+`d2b-settings-ui`): components given the user ID, each calling its own section's endpoints with the
+member filter. A section that isn't in `/api/me` contributes nothing.
+
+| Panel | From | Calls |
+|---|---|---|
+| Header: avatar, name, ID (copy), **In server** or **Left**, joined (Discord's date), account created, **Open in Discord** | `modlog` | `GET /people/{id}` |
+| Timeline: joined, left, kicked, banned, unbanned, renamed (before → after), each with date, moderator, reason, case | `modlog` | `GET /people/{id}` (`events`) |
+| Cases | `mod` | `GET /cases?member=` (first 10, **All cases** opens the filtered list) |
+| Active: timeout now, scheduled unban later | `mod` | `GET /active?member=` |
+| Deleted and edited messages | `modlog` | `GET /messages?author=` (first 10 of the last 7 days, chat layout, **All messages**) |
+| Hits | `antispam` | `GET /hits?member=` |
+
+Each panel loads on its own (one failing shows its error, the rest stay). On desktop the header and
+timeline sit in a left column and the panels in a right one; on phones everything stacks, header
+first, then tabs (Timeline, Cases, Messages, Hits). Actions on the page are those of the panels
+(Lift timeout).
+
+### 9. Active actions
+
+Discord's member list marks who is timed out; this page adds what it lacks: the case and reason
+behind each timeout, the bot's scheduled actions, and the lift from the same place.
+
+**Phase 2: timeouts.** Discord is the truth: a member is timed out while their
+`communication_disabled_until` is in the future, whoever set it. `GET /api/m/mod/active` scans the
+member cache for those (50,000 comparisons, a few milliseconds; the list is small), sorted by end,
+each with its latest `timeout` case if there is one (one query, `target_id = ANY(…)` on the target
+index; `?member=` narrows it to one person), and `people`. No pagination: a list longer than 200 is
+cut at 200 with `truncated: true` (a raid's timeouts are the most it could hold). **Lift**
+(`POST /api/m/mod/active/{user}/untimeout`, Moderate Members, `{reason?}`) runs §11's untimeout, as on
+a case page.
+
+**With the scheduler** (plan slice 3, its own amendment here): pending `scheduled_actions` rows join
+the page (unban at, unlock at, the case), read through a consumer interface over the scheduler
+package, keyset on `(run_at, id)`. The one action is **Unban now** (Ban Members, P1): the `/unban`
+core, which cancels the pending row as the schema requires. No "cancel the unban" button: no command
+does that, and a permanent `/ban` already cancels it.
+
+### 10. Audit page
+
+One page, `/audit`, three tabs:
+
+| Tab | Route | Access | Rows |
+|---|---|---|---|
+| Dashboard | `GET /api/audit` (dashboard) | staff | `dashboard_audit`: who, when, what (summary, else method and route), section, status. Filters `user`, `section`, `failed` (status ≥ 400), `from`, `to`. Keyset on `id`. |
+| Settings | `GET /api/m/settings/history` (settingsapi) | staff | `guild_settings_audit` across groups, newest first: group, revision, who, `via`, when, and per changed key its label with old and new text (the previous revision's row, `FormatText`). Filters `group`, `user`, `from`, `to`. Keyset on `(at, grp, version)`. Admin-only fields are shown as on the settings page (read-only to staff). |
+| Binding | `GET /api/binding` (dashboard, `BindingLog`) | Admin | `binding_log`, newest first. |
+
+Indexes: `dashboard_audit (guild_id, id DESC)` and `(guild_id, user_id, id DESC)` (migration
+`NNNNN_dashboard_audit_idx.sql`, owner `dashboard`); `guild_settings_audit` is small and keyed
+already. Rows of both audits are kept (ADR 0006 §4); a few hundred a day at most.
+
+ADR 0006 §8's `GET /api/m/settings/groups/{group}/history` is built here as the Settings tab's
+filter by group; its `before`/`limit` become this ADR's cursor and limit.
+
+### 11. Actions: one code path, two steps
+
+`mod` splits each command into the interaction (parse options, answer) and a **core** with no
+interaction in it, in two steps, which both the slash handler and the provider call:
+
+```go
+// Actor is who acts, as either surface knows them at the
+// moment of the action.
+type Actor struct {
+	ID          snowflake.ID
+	Username    string              // for the audit-log reason, "By <username>: …"
+	Member      core.Member         // roles, for the staff rule and the hierarchy
+	Permissions discord.Permissions // server-wide, for P1
+	Via         string              // cases.SourceBot or cases.SourceDashboard
+}
+
+// Prepared is an action whose checks passed; Run carries it out.
+type Prepared struct{ /* unexported */ }
+
+// Refusal is the command's refusal text ("Not timed out."),
+// "" when none. A string until mod's texts move to the catalog
+// (ADR 0007), then a core.Msg: that move changes the type and
+// both callers in one commit.
+type Refusal string
+
+// Outcome is what Run did.
+type Outcome struct {
+	Case int      // the case opened or edited; 0 if it couldn't be recorded
+	DM   cases.DM
+	Done bool     // the Discord action happened
+}
+
+func (m *Module) PrepareReason(ctx context.Context, a Actor, number int, reason string) (Prepared, Refusal, error)
+func (m *Module) PrepareUntimeout(ctx context.Context, a Actor, target snowflake.ID, reason string) (Prepared, Refusal, error)
+func (m *Module) PrepareVoid(ctx context.Context, a Actor, number int, reason string) (Prepared, Refusal, error)   // §17
+func (m *Module) PrepareUnvoid(ctx context.Context, a Actor, number int) (Prepared, Refusal, error)              // §17
+func (p Prepared) Run(ctx context.Context) (Outcome, error)
+// later: PrepareUnban (with the scheduler)
+```
+
+- **Prepare** holds every check, in the command's order: the staff rule, the target's refusals,
+  the reason, the required permission (P1), the bot's permission. Its `ctx` bounds the one database
+  read some checks need (a case's existence, its void state). It reads the caches and the
+  database only (one bounded read where the command has one today), never Discord, so the command
+  still refuses ephemerally inside 3 s and defers only after it passes. The target member comes
+  from the member cache; the command passes the interaction's resolved member as the fresher copy.
+- **Run** makes the Discord call with the audit-log reason `By <Username>: <reason>`, opens the case,
+  records the DM, posts through `cases.Post` (or `RefreshPost` for a reason), all as the commands do
+  today; bookkeeping after the action runs on its own 5 s context, as now.
+- **Where the actor comes from** (P1: no stored permissions): the command, from the interaction's member (its roles and the
+  permissions Discord resolved) and user, as today; the dashboard, from the gateway's member cache
+  at the moment of the request (`core.MemberFromCache`, `caches.MemberPermissions`) and the
+  viewer's user from it. Both are read inside prepare, so a role taken away a second ago counts.
+- **The extraction is behaviour-preserving**: the existing command tests stay unchanged and pass
+  before the provider uses the core.
+- **Cases opened from the dashboard** carry `source = 'dashboard'`: the cases migration widens the
+  `CHECK`, and `cases.SourceDashboard` joins the constants. It counts as a staff action wherever
+  `bot` does (`CountRecent` counts only `antispam`, so strikes are unaffected); the post's footer
+  says `via dashboard`.
+- **HTTP results**:
+
+  | Outcome | Response |
+  |---|---|
+  | Refused by prepare | `409` `refused`, the refusal text as the message |
+  | Missing the required permission | `403` `missing_permission` |
+  | Done, case recorded | `200` `{case, dm}` |
+  | Done, case not recorded (the Discord action happened, the insert failed) | `200` `{case: null, dm, problem: "case_not_recorded"}`; the SPA shows "Done. Case not recorded."; logged at error as the command logs it; the audit summary ends `; case not recorded` |
+  | Discord refused or failed, nothing done | `502` `discord_failed` with Discord's message |
+
+  A second click finds the state changed and gets the command's refusal ("Not timed out.").
+
+### 12. Honeypot hits
+
+`GET /api/m/antispam/hits`: staff, keyset on `id`, filters `member`, `from`, `to`, `shadow`,
+`failed` (`error` set), and `case` (a **case number**, the identifier every page shows; the handler
+looks up its ID). Rows: member, when, action, shadow, error, case number. Content and attachment metadata on
+`GET /api/m/antispam/hits/{id}`, for all staff (§4); the files come from `modlog`'s file route by
+attachment ID (§16; the honeypot message is deleted, so it has a `message_log` row). Index `(guild_id, id DESC)` with the next
+`antispam` migration. A page under Anti-spam, and a member panel.
+
+### 13. Leaderboard and content sections (shape only)
+
+- **Leaderboard** (`levels`, when built): `GET /api/m/levels/leaderboard`, keyset on `(xp DESC,
+  user_id)` with the index changed to `(guild_id, xp DESC, user_id)`; the cursor carries the last
+  rank so ranks continue without counting; level derived from XP; `people` for names. Staff only
+  (the public `/rank` is the module's).
+- **Tags, auto responses, stickies**: their modules' sections, built with them. They follow §3, and
+  §11's rule: the dashboard's create, edit and delete call the same two-step cores as the commands,
+  with `Actor.Via` set, and post what the commands post.
+
+### 14. The app
+
+- **Navigation** (desktop sidebar, phone sheet), in `main`'s provider order: Overview; Moderation
+  (Cases, Active); Messages; Anti-spam (Hits) and Settings as today; Audit last. Titles from
+  `Title()`; sub-entries from each section's `nav`.
+- **Filters live in the URL** (`/m/mod/cases?member=…&action=ban`): shareable, the back button
+  works, and they are the React Query key. A search field on top (`q`); **Filters** opens a sheet on
+  phones and an inline row on desktop; active filters show as removable chips; **Clear**.
+- **Every person's name is a link** to their member page; a search field in the header (`/` focuses
+  it) finds people through the member search, in the server or not.
+- **Phone first**: lists are cards on phones (one case or entry per card, the key facts on two
+  lines) and a table from `md` up for cases and the dashboard audit. Messages are a chat log on
+  both. **Load more** at the end of a list; no infinite scroll (keyboard and screen readers keep
+  their place).
+- **The member page** (§8) is a header, a timeline and panels; on phones the panels are tabs.
+- **Messages read like Discord**: avatar, name, time, channel chip, text; consecutive entries of one
+  author within 7 minutes group under one header; a day divider between dates. A deleted entry has
+  a red **Deleted** marker; an edited one shows **Edited** with the before and after text as one
+  word-level diff (removed words struck through in red, added words in green), with **Before** and
+  **After** toggles to read either whole. Several edits of one message link to its history
+  (`message=`). Bulk deletes carry **Bulk**. Each entry has **Jump** (message or channel, new tab),
+  **Member** (the member page) and **Cases** (the member's cases).
+- **Diff** is computed in the SPA, word-level (Myers over word tokens), in a small module of our own
+  (no new dependency), capped at 4,000 characters a side.
+- **Text** follows ADR 0007 (web catalogs, `Intl` for times and numbers, relative times with the
+  full time in a tooltip and on tap) and the code standard's *Web* rules: one-to-three-word labels,
+  no explainer lines. Labels used: Cases, Active, Messages, Hits, Audit, Search, Filters, Clear,
+  Member, Moderator, Action, Source, Channel, Kind, Deleted, Edited, Both, From, To, Load more,
+  Jump, Before, After, Expired, Not cached, Bulk, Edit reason, Save, Cancel, Lift timeout, Unban
+  now, Ends, Reason, DM, Via dashboard, Timeline, Joined, Left, Kicked, Banned, Unbanned, Renamed,
+  Rejoin, In server, Open in Discord, All cases, All messages, Find member, No results, Too broad.
+- **Empty and error states**: "No results."; `422` `too_broad` shows the server's "Too broad.
+  Narrow the search."; `429` "Too many requests." with the wait; a done action without a case "Done.
+  Case not recorded."
+
+### 15. Requirements at scale
+
+Every slice that adds a list or a write is checked against these; its *Done* names them.
+
+1. **Keyset pagination only**; no `OFFSET`, no `COUNT(*)` over a filtered history.
+2. **Every list query has an index** for each filter it takes alone (member, moderator, channel,
+   action, time); text through a trigram GIN on tables that only grow, through a date-bounded scan
+   on `message_log` (31 days at most with `q`, 7 by default).
+3. **Bounded**: `db.Read`'s 2 s statement timeout; at most 100 rows a page; text whole but capped by
+   Discord's limits; `people` at most 10 Discord lookups, 2 in flight and 1 s per response.
+4. **Plans checked by shape, not by clock**: each list's queries (newest, each single filter, text,
+   text with a date range, the deepest cursor) run under `EXPLAIN (ANALYZE, FORMAT JSON)` against a
+   seeded table at the Context's sizes (1 M `message_log` rows, 250,000 cases, 750,000
+   `member_events` rows). The test asserts the plan's shape (the named index, no `Seq Scan` on the
+   history table) and a row bound (rows read, from the plan's actual rows and `Rows Removed by
+   Filter`, at most the page plus the range's rows for a bounded scan), never elapsed time (code
+   standard, *Tests*). The seeding is slow, so these run under `make test-scale`
+   (`KEIKUN_TEST_SCALE=1`), not `make test-db`; each slice's branch description carries the plans.
+5. **The gateway write path stays one statement per message** (the `onCreate` upsert, unchanged);
+   an edit, a delete and a bulk delete stay one statement each, now writing their `message_log`
+   rows inside it (§6); joins, leaves, renames and kick or ban entries add one `member_events`
+   `INSERT` each.
+6. **Pruning in batches** of 5,000 by primary key, each its own transaction.
+7. **Memory**: no endpoint holds more than a page and its `people`; the member search scans the
+   cache without copying it; the `people` LRU holds at most 5,000 entries; the rate limiter at most
+   1,024 users plus the overflow counter. Nothing loads every member, case or message into the
+   browser.
+8. **Attachment downloads stay off the gateway path**: `onCreate` only enqueues; 3 workers, a queue
+   of 2,000, 200 MB a minute, 50 MB an hour per author, streaming to disk with no file in memory, a
+   budget counted by distinct file and a 2 GB floor (§16).
+
+### 16. Attachment copies
+
+Discord's attachment files go from the CDN soon after their message is deleted, and every link
+expires within about a day, so a copy has to be taken when the message arrives.
+
+**What is copied**: the attachments of messages that `onCreate` caches and that pass the recording
+rule (§6: a logged channel, judged on the parent for threads, and the author rule), when copies are
+on. Not embeds, stickers or forwarded messages' files.
+
+**What is served**: only copies whose message has a `message_log` row, i.e. was deleted or edited.
+A live message's files are Discord's to show; its copy exists only so it survives a delete.
+
+**Storage** (J2): content-addressed files under `MODLOG_ATTACHMENT_DIR` (bootstrap configuration,
+**no default**: copies stay off unless it is set; the compose file sets `/data/attachments`, a
+volume `attachments` owned by the image's nonroot user, uid 65532; set but missing or not a
+directory is off too, shown on the health row), as `<dir>/<2 hex>/<64 hex>` (the SHA-256), and a row per
+attachment (migration `NNNNN_attachment_copies.sql`, owner `modlog`):
+
+```sql
+CREATE TABLE attachment_copies (
+    attachment_id   BIGINT      PRIMARY KEY,
+    guild_id        BIGINT      NOT NULL,
+    message_id      BIGINT      NOT NULL,
+    author_id       BIGINT      NOT NULL,
+    filename        TEXT        NOT NULL,
+    state           TEXT        NOT NULL CHECK (state IN
+                        ('stored', 'too_large', 'skipped', 'failed', 'gone', 'removed')),
+    sha256          BYTEA       CHECK (octet_length(sha256) = 32),
+    size            BIGINT,
+    content_type    TEXT,       -- sniffed from the bytes, never Discord's
+    -- set when the message gets a message_log row: that row's at + message_log_ttl
+    protected_until TIMESTAMPTZ,
+    fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((state IN ('stored', 'removed')) = (sha256 IS NOT NULL))
+);
+CREATE INDEX attachment_copies_message_idx ON attachment_copies (message_id);
+CREATE INDEX attachment_copies_sha_idx     ON attachment_copies (sha256) WHERE sha256 IS NOT NULL;
+CREATE INDEX attachment_copies_age_idx     ON attachment_copies (protected_until NULLS FIRST, attachment_id)
+    WHERE state = 'stored';
+
+-- Files an Admin removed: never stored again, whoever posts them.
+CREATE TABLE attachment_removed (
+    sha256     BYTEA       PRIMARY KEY CHECK (octet_length(sha256) = 32),
+    guild_id   BIGINT      NOT NULL,
+    removed_by BIGINT      NOT NULL,
+    removed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+**The store** (`modlog`, one type) owns the directory:
+
+- **Write**: stream into `<dir>/<2 hex>/.tmp-<16 hex>` while hashing, `fsync`, then, under the
+  hash's lock, refuse a hash in `attachment_removed` (the temp file goes, the row is `removed`),
+  rename onto the final name unless it exists (dedupe), insert the row. **Unlink** happens under the
+  same lock, only after the hash's last `stored` row has gone in that locked section. The lock is
+  one of 256 mutexes picked by the hash's first byte, so a link and an unlink of one file never
+  interleave.
+- **Marker**: the store writes `<dir>/.kei-kun-attachments` when it first finds the directory
+  empty (`lost+found` ignored, so a fresh filesystem root counts as empty). A non-empty directory without the marker is refused: copies stay off, nothing is deleted,
+  the health row says why. So a wrong mount never loses someone else's files.
+- **Start sweep**, run to the end **before any worker starts**: it walks only entries whose names
+  match `^[0-9a-f]{2}/[0-9a-f]{64}$` or the temp pattern `^[0-9a-f]{2}/\.tmp-[0-9a-f]{16}$`, and
+  leaves anything else alone (logged once). Temp files are deleted (leftovers of a crash). A final
+  name no `stored` row names is deleted; a `stored` row whose file is missing becomes `failed`. It
+  sets the **in-memory totals** (distinct files and their bytes) from what it found.
+- **Totals** move under the hash's lock: up when a new file is linked, down when one is unlinked.
+  Rows sharing a hash count once, so the budget is real disk use.
+
+**Settings** (`modlog`, admin-only): `attachment_copies` (on by default once the directory is set),
+`attachment_max_size` (default 8 MB, 1 to 25 MB: Discord's free upload limit is 10 MB; larger files
+are recorded `too_large` from the metadata's size, without a download), `attachment_budget`
+(default 20 GB, 1 to 500 GB). The volume also keeps 2 GB free whatever the budget: below that,
+downloads pause and the row turns Degraded.
+
+**Downloads, off the gateway shards**:
+
+- `onCreate` only enqueues (attachment ID, URL, size, name, author) after its cache upsert; a
+  `modlog` job runs **3 workers** over an in-memory queue of **2,000 jobs**. A full queue drops the
+  job (counted; the row Degraded while it drops).
+- **Caps**: all downloads together at most **200 MB a minute** (a byte bucket on the injected clock;
+  workers wait for it), and **50 MB an hour per author** (an in-memory counter, at most 10,000
+  authors, oldest forgotten first); over the author quota the row is `skipped`. A raid posting the
+  same file is still one download per message, but its files dedupe on disk.
+- Each download streams to the temp file, never buffering it in memory, with a 30 s deadline. A
+  transient failure (timeout, connection reset, `5xx`, `429`) is retried **once** after 5 s; then
+  `failed`. A `404` is `gone`.
+- At start, after the sweep, attachments of messages cached in the last hour without a row are
+  enqueued again (their links still work).
+
+**The fetch is SSRF-safe**: the URL comes from Discord's payload but is checked anyway: `https`, host
+exactly `cdn.discordapp.com` or `media.discordapp.net`, default port, no user info. The workers use
+their own `http.Client`: no proxy from the environment, redirects refused, TLS verification on, and a
+dialer whose `Control` refuses any address that isn't public unicast: loopback, unspecified,
+private, link-local, CGNAT, multicast, broadcast, ULA, documentation and benchmarking ranges, and
+the forms that embed an IPv4 address (IPv4-mapped, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4
+`2002::/16`, Teredo `2001::/32`). A `Content-Length` over the cap stops before the body; the body is
+read through a limit of cap + 1 bytes and a longer one is discarded as `too_large`.
+
+**Lifecycle** (rows are deleted, and a file unlinked when its hash has no `stored` row left):
+
+- **Kept while cached**: a copy whose message is in `message_cache` stays (budget allowing).
+- **Protected when deleted or edited**: the one-statement delete and edit writes (§6) gain a CTE that
+  sets `protected_until = now() + message_log_ttl` on the message's copies when they write its
+  `message_log` row. A download finishing after the delete looks for the message's `message_log` row
+  and protects itself the same way.
+- **Dropped with the cache**: every purge run deletes unprotected copies whose **attachment
+  snowflake** is older than `message_cache_ttl`, whether or not the cache row is still there, so a
+  copy never outlives the cache by accident.
+- **Dropped with the log**: copies whose `protected_until` has passed go in the `message_log` purge.
+- **Budget**, by file, not by row: when the totals exceed the budget, one eviction pass removes
+  whole hashes until the totals are down to **95%** of it (a low-water mark, so eviction doesn't run
+  on every download). First hashes none of whose rows is protected, oldest first by their newest
+  attachment snowflake; only if protected files alone exceed it, protected hashes, oldest first.
+  Eviction deletes all the hash's `stored` rows and unlinks the file under its lock. New downloads
+  continue: the newest files matter most. **In practice, at the default 20 GB on a busy server
+  (sizing above), unprotected copies live about 5 days**, not the full cache lifetime; deleted and
+  edited messages' copies are protected and live with the log.
+
+**Remove file** (Admin): `POST /api/m/modlog/files/{attachment}/remove`, on the section's
+`r.Admin()` router, acts on the attachment's
+hash: under the hash's lock it inserts the hash into `attachment_removed`, moves every row with that
+hash to `removed`, unlinks the file and lowers the totals. The audit summary is `file <attachment>:
+removed (<n> copies)`. A later message posting the same file is downloaded, hashed, found removed and
+discarded; the row says `removed`. For illegal or harmful files a staff member shouldn't have to see
+again.
+
+**Serving**: `GET /api/m/modlog/files/{attachment}` (a `Raw` GET, all staff), the one route for
+copies, used by the message log, the member page and honeypot hit details (§12), by attachment ID:
+
+- `404` unless the row is `stored` **and** its message has a `message_log` row (above).
+- `http.ServeContent` (ranges for video). `RawOpts.Timeout` 5 minutes, so a large file on a slow
+  phone isn't cut at the 30 s write timeout.
+- `Content-Type` from the sniffed type (`http.DetectContentType`), inline only for an allowlist it
+  detects reliably: `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `video/mp4`, `video/webm`.
+  Everything else, audio (it reports Ogg as `application/ogg` and MP3 only with an ID3 tag), HTML,
+  SVG, XML and PDF included, is `application/octet-stream` with `Content-Disposition: attachment`.
+  The filename goes in `Content-Disposition` RFC 6266-encoded, control characters and path
+  separators stripped.
+- `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`,
+  `Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: private, max-age=86400,
+  immutable` (the bytes behind an attachment ID never change; a removed file can stay in one
+  browser's cache for up to a day, accepted). This is the one `/api` route that overrides the
+  dashboard's `no-store`, through a `RawOpts` field (amendment below).
+- **Its own rate-limit bucket**: 600 file requests a minute per user, apart from the 240 reads, so
+  a page of images doesn't starve the API calls.
+
+**In the app**: images load lazily (`loading="lazy"`) as thumbnails, full size on tap; an image over
+2 MB shows **Tap to load** with its size instead; video and audio files show a play or download
+link, never autoplay. No blur: it's a staff tool. `MessageEntry` attachments gain `copy: {state,
+size, type}` (absent without a row): `stored` shows the copy; `removed` shows **Removed**;
+otherwise Discord's link while it lives (§6), then **Expired**, or **Too large**. Admins get
+**Remove file** on each copy, behind a confirmation.
+
+**Amendment to ADR 0006** (CSP, §11): `media-src 'self'` joins the policy, so copied video plays; and
+`RawOpts` gains `CacheControl`, which only a `Raw` GET may set, replacing `no-store` for that route.
+
+**Health**: `modlog`'s row gains `Attachments: 12.3 GB / 20 GB` (the totals) and the queue drops;
+Degraded while the disk floor pauses downloads, while the queue drops, when the directory isn't
+writable or lacks its marker.
+
+### 17. Voiding cases
+
+An Admin may **void** a case (a wrong strike, a mistaken warning) and **un-void** it. The case stays
+on record with its number.
+
+- **Columns** (cases migration of slice 21): `voided_at TIMESTAMPTZ`, `voided_by BIGINT`,
+  `void_reason TEXT`, all set or all `NULL` (a `CHECK`). Un-void clears them; the history of voids
+  and un-voids is in `dashboard_audit` and the case's mod-log post edits.
+- **Effects**: `CountRecent` adds `AND voided_at IS NULL`, so a voided anti-spam case is no strike
+  and the ladder (ADR 0008 §7) steps back accordingly at the next offence. Voiding changes nothing
+  in Discord: a voided timeout or ban stays until lifted (Lift timeout, `/unban`). Lists show
+  **Voided** on the case and filter by it (`voided=true|false`, all by default); `/case` and
+  `/history` show it through the case embed and a `(voided)` mark.
+- **The post** is edited through `RefreshPost`: grey, a *Voided* field `By <name>: <reason>`;
+  un-void restores it.
+- **The core** is §11's: `PrepareVoid` (Admin: owner or Administrator from the cached member,
+  reason 1 to 512 characters, refused when already voided) and `PrepareUnvoid` (refused when not
+  voided); `Run` writes the columns and refreshes the post.
+- **Routes**: `POST /api/m/mod/cases/{n}/void` (`{reason}`) and `POST /api/m/mod/cases/{n}/unvoid`
+  on the section's `r.Admin()` router; audit summaries `case 42: void: <reason>` (the reason cut to 200 characters) and `case 42:
+  unvoid`. No
+  command for now; one would call the same cores.
+
+### Amendment to ADR 0008
+
+§7 "Pardons are deferred": a voided case doesn't count as a strike (§17). This is the pardon; a
+voided `antispam` case leaves the count, nothing else changes in the ladder.
+
+## Consequences
+
+- Staff read cases, timeouts, deleted and edited messages, hits, member histories and the audit
+  trail in the dashboard, search across members instead of one at a time, and lift a timeout or fix
+  a reason without going back to Discord.
+- **Threads of ignored channels stop being logged** (§6), in the log channel as well as here.
+- **People who left stay findable**: by ID or last-known name, with their joins, leaves, kicks,
+  bans and names, for `member_events_ttl` (3 years, about 180 MB).
+- **A deleted message is now readable for 30 days by every staff member**, in every logged
+  channel, where before it sat in a log channel only. The table grows to about 0.15 GB at 30 days
+  on the stated volume; `message_cache` grows by a name, an avatar hash and a parent ID per row.
+- **Attachment copies take disk**: up to the budget (20 GB by default) on a volume outside the
+  database backup; deleted files stay viewable for the message log's retention, budget allowing.
+- **A wrong strike can be voided** by an Admin, and un-voided; ADR 0008's deferred pardons are this.
+- Recording starts in phase 1, before any page reads it, so the pages have history when they land.
+- `pg_trgm` becomes a database dependency (case reasons, names); a database without it, or with a
+  non-UTF-8 `LC_CTYPE`, fails its migration or its check. The compose image has both.
+- `mod`'s handlers get thinner: the two-step cores are where the rules live, and a third surface (a
+  context menu, say) is one more caller.
+- Commands gain the required-permission check (P1); the picker visibility (P2) waits for an answer.
+- The dashboard gains per-user rate limits for everyone, not only the new pages.
+- `webapi` gains `Page`, `Cursor`, `Limit` and `ErrTooBroad`; `db` gains `Read`; a new shared package `people`; the dashboard `Deps` gains `BindingLog` and
+  `Departed`.
+- Docs on acceptance: `architecture.md` (the sections, `people`, the tables and indexes, the purge,
+  `pg_trgm`), `dashboard.md` (pages, permissions, limits, rate limits),
+  `logging.md` (the recording rule, the message log, member events, retention, pruning),
+  `cases.md` (the dashboard source, the required permissions), `commands.md` (the permission
+  refusal, the picker), `configuration.md` (`message_log_ttl`, `member_events_ttl`, the attachment settings,
+  `MODLOG_ATTACHMENT_DIR`), `operations.md` (`pg_trgm`, `LC_CTYPE`, the attachment volume, its
+  size and that it isn't backed up), `compose.yaml` and `.env.example` (the volume), `code-standard.md` (keyset and `db.Read` for dashboard
+  lists), `development.md` (`make test-scale`).
+
+### Tests
+
+- **Unit**: cursors (round trip, tampered, wrong shape), `Limit`, filter parsing (each parameter,
+  unknown ones, `q` length rules, escaping, the 31-day rule), `people` (cache, hint, negative entry,
+  the 10-lookup cap, 2 in flight, the budget on a fake clock and a blocked fake, LRU eviction), the
+  member search (ID first, prefix before substring, 25 cap, departed only from three characters),
+  the rate limiter (both windows, the overflow counter past 1,024), the `ex` parsing, the diff.
+- **Database** (`testdb`): `Search` per filter and combined, date-to-number bounds, the keyset
+  across pages; the recording rule per statement (§6: logged and ignored channels, log channel set
+  and unset, bots, webhooks, the bot, unchanged text, uncached fresh and stale edits, uncached
+  deletes, bulk with bots and uncached IDs), the edit chain; `member_events` per handler (join
+  flags, rename only on a change, the bot's own audit entries recorded, a replayed entry ignored,
+  log channels unset) and the merge of a leave with its kick or ban in either order, within and past
+  60 s, and across a page boundary; batched pruning (a backlog of three batches, a context ending
+  mid-loop, the pause injected); the `LC_CTYPE` check.
+- **Attachments**: URL checks (host, scheme, port, user info), the dialer refusing each range of
+  §16 (NAT64, 6to4 and Teredo included) through a fake resolver, redirects refused, the size cap by
+  header and by body, one retry on a transient failure and none on `404`, the byte bucket and the
+  author quota on a fake clock, the sniffed type and the inline allowlist (HTML, SVG and audio as
+  downloads), the filename encoding, dedupe by hash, the atomic write, concurrent link and unlink of
+  one hash under `-race`, the marker (a foreign non-empty directory left untouched), the sweep (only
+  matching names, temp leftovers, totals set, finished before workers), protection by a delete and
+  by a late download, drop by attachment age, the budget by distinct file (two rows of one hash
+  counted once, evicting a shared hash only when none of its rows is protected), the disk floor (an
+  injected free-space function), the queue dropping when full, Remove file (rows `removed`, file
+  gone, the hash refused later); serving: `404` for a live message's copy, headers per type, CORP,
+  the cache header, ranges, the file bucket.
+- **Threads**: a thread under an ignored channel neither posted nor recorded; a thread whose channel
+  is missing from the cache not recorded.
+- **Inline allowlist**: a test pins each allowlisted type against `http.DetectContentType` on sample
+  bytes (PNG, JPEG, GIF, WebP, MP4, WebM), and that Ogg, MP3, SVG and HTML samples come out outside
+  it.
+- **Attachment directory**: unset, missing and not-a-directory all leave copies off with the health
+  row saying why.
+- **Void**: `CountRecent` skipping voided cases, a ladder stepping back after a void, the post
+  edited and restored, Admin-only, refusals (already voided, not voided).
+- **Scale** (`make test-scale`): the plans of §15.4.
+- **Handlers**: each endpoint through `webapi.WithViewer`: staff vs Admin, missing permission,
+  refusals, a viewer missing from the member cache (`member_unknown`), `ErrTooBroad` on a forced statement
+  timeout, every HTTP result of §11.
+- **Actions**: the command tests unchanged across the extraction; a refusal answered before any
+  deferral; the dashboard path producing the same Discord calls, case and post as the command
+  (recorded by `discordtest.Rest`, compared).
+- **Web** (Vitest): each page with a fake client (filters to URL and back, Load more, empty, error,
+  `429`, `too_broad`), inline previews from copies, the chat grouping and day dividers, the diff rendering, an image error
+  turning into Expired, actions hidden without permission, member panels absent with their section;
+  screenshots of each page at phone and desktop width in the branch description.
+
+### Branches (one or two commits each)
+
+Every slice's *Done* includes its part of the docs above, `make fmt lint test-db` and the web
+targets clean, and CI green. Migration numbers are the next free ones when the slice merges.
+
+**Phase 1: case history, and recording from day one.**
+
+- **1. `hist-lists`**: `webapi.Page`, `Cursor`, `Limit`, `ErrTooBroad`; `db.Read`; `make test-scale`
+  and its seeding helpers in `testdb`; `pg_trgm` in `testdb` and the `LC_CTYPE` check. *Done*: the
+  unit tests for these parts; a statement timeout through `db.Read` giving `ErrTooBroad`.
+- **2. `hist-people`**, after 1: `internal/people`; `GET /api/members` (ID and member cache; the
+  `Departed` interface with a no-op until 9). *Done*: the `people` and member-search unit tests; a
+  search over a 50,000-member fake cache returning at most 25 (a benchmark recorded, not asserted).
+- **3. `dash-ratelimit`**, in parallel with 1: the per-user limits. *Done*: the rate-limiter tests;
+  existing dashboard tests green.
+- **4. `cases-search`**, after 1 and 2: the cases migration (indexes, `pg_trgm`, the `source`
+  `CHECK`), `cases.Search` with `Active`, `SourceDashboard`, the `mod` provider's `GET /cases` and
+  `GET /cases/{n}`, wire types in `mod/api.go`, `tygo.yaml`. *Done*: `Search` database tests; the
+  §15.4 plans on 250,000 seeded cases (newest, member, moderator, action, active, date range, text,
+  short text with a member, text with dates, a cursor 200 pages deep) under `make test-scale`;
+  handler tests; `TestTableOwners`.
+- **5. `cases-web`**, after 4: the Moderation section folder, Cases list (filters in the URL, member
+  and moderator pickers on `/api/members`, chips, Load more, cards and table), case detail
+  (read-only). *Done*: Vitest for the list, filters and detail; phone and desktop screenshots; no CSP
+  violation; `dashboard.md` pages.
+- **6. `message-log`**, in parallel with 1–5: the message-log migration (`message_log`, the
+  `message_cache` columns), the three one-statement writes of §6 under the recording rule,
+  `message_log_ttl` (admin-only), the batched purge of both tables. *Done*: `testdb` tests per rule
+  of §6, each asserting which rows exist after the event (one per logged edit or delete, none for an
+  ignored channel, a bot, a webhook or the bot, none for an unchanged text, rows with the log channel
+  unset, bulk rows for cached humans and uncached IDs only); the edit chain; pruning a seeded backlog
+  in batches with the pause injected; a test that the posts are unchanged for every case the
+  existing `modlog` tests cover; `logging.md`.
+- **6b. `attachment-store`**, after 6: the migration (both tables), `MODLOG_ATTACHMENT_DIR`, the
+  compose volume and its ownership, the settings, the store (write, dedupe, per-hash locks, marker,
+  totals) and the SSRF-safe client with its retry. *Done*: the store and client tests of §Tests;
+  `operations.md` (the volume, uid 65532, not backed up), `configuration.md`.
+- **6c. `attachment-fetch`**, after 6b: the workers, the queue, the byte bucket and author quota,
+  `onCreate`'s enqueue, protection in the delete and edit statements and for late downloads, the
+  re-enqueue at start. *Done*: a raid of 2,000 messages with files through `onCreate` leaving the
+  gateway path one statement per message and the queue bounded; protection tests; quota tests.
+- **6d. `attachment-retention`**, after 6c: the start sweep (before the workers), drop by attachment
+  age with the cache purge, protected expiry with the log purge, the budget by distinct file, the
+  disk floor, health. *Done*: the sweep, retention and budget tests on a seeded store.
+- **7. `member-events`**, in parallel with 1–6: the member-events migration, the writes in `onJoin`,
+  `onLeave`, `onMemberUpdate` and `onAudit`, `member_events_ttl` (admin-only) in the batched purge.
+  *Done*: `testdb` tests per handler and kind, with log channels set and unset; the bot's own kick
+  recorded while still kept out of the log channel; a replayed audit entry writing nothing; the
+  posts unchanged; `logging.md`.
+
+**Phase 1 ends when slices 1–5 are merged**: the case history is in the dashboard. Slices 6, 6b–6d
+and 7 should merge in phase 1 as well, so the message log, the attachment copies and member history
+accrue before their pages.
+
+**Phase 2: actions, messages and the member page.**
+
+- **8. `cases-reason`**, after 5: `mod.PrepareReason`/`Run` extracted from `/reason`, `PATCH
+  /cases/{n}/reason`, the Edit reason dialog. *Done*: `/reason` tests unchanged; the dashboard path's
+  update and post refresh equal the command's; audit summary; Vitest for the dialog.
+- **9. `mod-core`**, after 8: `Actor`, `Prepared`, `Refusal`, `Outcome` and the untimeout core
+  extracted from `runMember`; the dashboard actor from the member cache (`caches.MemberPermissions`)
+  with `member_unknown`; the required-permission check (P1) on both surfaces. *Done*: every existing `mod` test unchanged and green except
+  the new permission refusals, each listed; a refusal answered before the deferral on the command
+  path; a test per refusal through both surfaces; a role removed in the cache refusing the next
+  dashboard action at once.
+- **10. `active-timeouts`**, after 9: `GET /active`, `POST /active/{user}/untimeout` and the case
+  page's Lift timeout; the Active page. *Done*: a cache of 50,000 members with 300 timed out giving
+  200 and `truncated`; the dashboard untimeout's Discord call, case (`source = 'dashboard'`) and post
+  equal `/untimeout`'s; Moderate Members enforced; every HTTP result of §11 including
+  `case_not_recorded`; Vitest; screenshots.
+- **11. `messages-api`**, after 1, 2 and 6: the `modlog` provider's `GET /messages` and `GET
+  /channels`, `expiresAt`. *Done*: the §15.4 plans on 1 M seeded `message_log` rows (newest, author,
+  channel with threads, kind, text over 7 and 31 days, message, a deep cursor) under `make
+  test-scale`; the 31-day rule; threads found under their parent; handler tests.
+- **12. `messages-web`**, after 11: the Messages page (chat layout, grouping, day dividers, the
+  diff, Before/After, attachments with load errors, Jump, Member, Cases, filters). *Done*: Vitest for
+  grouping, diff, an image error and filters; phone and desktop screenshots; no CSP violation (CDN
+  images only from `cdn.discordapp.com`).
+- **12b. `attachment-serve`**, after 6d and 12: `GET /files/{attachment}` with its headers, timeout,
+  cache override and rate-limit bucket, and the ADR 0006 amendment (`media-src`,
+  `RawOpts.CacheControl`). *Done*: the serving tests (`404` for a live message's copy, headers per
+  type, CORP, the cache header, ranges, the file bucket) and the inline allowlist test; the CSP
+  change in ADR 0006's text.
+- **12c. `attachment-remove`**, after 12b: Remove file on `r.Admin()`, `attachment_removed` honoured
+  by the store's write. *Done*: the Remove file tests (rows `removed`, file gone, the hash refused
+  later, audit entry, staff refused).
+- **12d. `attachment-web`**, after 12c: `copy` on entries; in the app lazy thumbnails, Tap to load,
+  video, downloads, the states (loaded, tap to load, expired, removed, too large) and Remove file
+  with its confirmation for Admins. *Done*: Vitest for each state and the confirmation; no CSP
+  violation; screenshots.
+- **13. `member-api`**, after 2 and 7: `Departed` (search, last names) wired into `/api/members`,
+  `GET /api/m/modlog/people/{id}` with the merge and the case links. *Done*: the §15.4 plans on
+  750,000 seeded `member_events` rows (by person, by name, a deep cursor) under `make test-scale`;
+  search tests (in server, left, ID, unknown ID, under three characters, 25 cap); the merge in both
+  orders, past 60 s and across a page boundary.
+- **14. `member-web`**, after 5, 10, 12 and 13: the shell's `memberPanels` slot and the
+  `/members/<id>` route; the header, timeline, and the `mod` and `modlog` panels; names linked
+  everywhere; the header's member search. *Done*: Vitest for the page, a missing section's panel
+  absent, one panel failing alone; phone and desktop screenshots.
+
+- **21. `case-void-api`**, after 9: the void columns migration, `CountRecent`'s filter, the ADR
+  0008 amendment, `PrepareVoid`/`PrepareUnvoid`, the routes, the post's *Voided* field, `/case` and
+  `/history` marks, the `voided` filter. *Done*: the void tests of §Tests; anti-spam's ladder tests
+  with a voided strike; `cases.md`, `antispam.md`.
+- **22. `case-void-web`**, after 21 and 5: Void (with its reason) and Un-void on the case page for
+  Admins, the Voided badge and filter in the list. *Done*: Vitest (hidden for staff, the dialog, the
+  badge); screenshots.
+- **23. `command-visibility`**, held until the maintainer answers P2; after 9: if "hidden",
+  `default_member_permissions` on the six member-action commands and `commands.md`. *Done*: the
+  registration test pinning the field per command; a note in the release that server admins can
+  widen it under Integrations.
+
+**Phase 3: audit and hits.**
+
+- **15. `audit-dashboard`**, after 1: `GET /api/audit`, `GET /api/binding` (`BindingLog`), the audit
+  index migration, the Audit page with its Dashboard and Binding tabs. *Done*: database tests of
+  both lists and their keysets; Binding refused to staff (`403` `admin_only`); Vitest; screenshots.
+- **16. `audit-settings`**, after 15: `GET /api/m/settings/history` and the per-group route, the
+  Settings tab. *Done*: per-key old and new text across revisions, keyset across groups; Vitest;
+  screenshots.
+- **17. `honeypot-hits`**, after 1 and 14: the `antispam` provider, its index migration, the Hits
+  page and its member panel. *Done*: list and detail tests, `case` by number; Vitest; screenshots.
+
+Order: 1, 3, 6 and 7 start together; 6b after 6, 6c after 6b, 6d after 6c; 12b after 6d and 12, 12c after 12b, 12d after 12c;
+21 after 9; 22 after 21 and 5; 23 when P2 is answered; 2 after 1; 4 after 1 and 2; 5 after 4; 8 after 5; 9 after 8;
+10 after 9; 11 after 1, 2 and 6; 12 after 11; 13 after 2 and 7; 14 after 5, 10, 12 and 13; 15 after
+1; 16 after 15; 17 after 1 and 14. The scheduled unbans (§9), the leaderboard and the content
+sections (§13) are amendments with their modules.
+
+### Risks
+
+- **Message content to more eyes than the log channel.** A log channel can be restricted to some of
+  the staff; the dashboard shows every logged channel's deletes and edits to every staff member,
+  private channels included (the maintainer's decision). The controls are `modlog.ignored_channels`
+  and `message_log_ttl` (both admin-only), staff-only access and no export.
+- **Reads aren't audited.** Who looked at which deleted message isn't recorded (§3); accepted, as a
+  log channel's readers aren't either.
+- **A broad text search on a busy month**: a scan of up to 31 days of `message_log`, bounded by the
+  range rule and the 2 s statement timeout, which returns `too_broad`; a raid month with many more
+  rows than the stated volume hits that sooner.
+- **`pg_trgm` or a UTF-8 `LC_CTYPE` missing** on a non-standard Postgres: the migration or the check
+  fails at start with the reason; `operations.md` names both.
+- **The required-permission check** may refuse staff who use commands today without the matching
+  Discord permission (P1); hiding the commands too waits for P2.
+- **No join method**: the gateway gives none; the member page links to Discord for a current
+  member's invite, and invite tracking stays a later choice.
+- **Attachment copies**: a disk the budget outgrows (the 2 GB floor pauses downloads), a raid's
+  files crowding out older copies (per-author quota, the byte cap, the budget dropping unprotected
+  files first), a harmful file kept (Remove file, and its hash refused afterwards), a wrong mount
+  (the marker), a file served from our
+  origin (sniffed types, an inline allowlist, `nosniff`, a sandboxing CSP), a download aimed
+  elsewhere (host allowlist, public-address dialer, no redirects). Files deleted before a worker
+  reaches them, or over the cap, have no copy and show Discord's link while it lives.
+- **A void hides a strike**: Admin-only, reversible, audited, and the post says who and why.
+- **The member cache** must be complete for member search and active timeouts; chunking at start
+  fills it, and a member missing from it is still reachable by pasted ID.
