@@ -37,3 +37,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0008](0008-antispam-actions-and-escalation.md) | Anti-spam actions and the escalation ladder | Accepted |
 | [0009](0009-required-permissions.md) | Required permissions: declared by modules, invite link and check | Accepted |
 | [0010](0010-extension-repository-announcements.md) | Extension repository announcements | Accepted |
+| [0011](0011-github-issues-and-references.md) | GitHub issues and references | Accepted |
