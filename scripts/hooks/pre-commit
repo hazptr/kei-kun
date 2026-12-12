@@ -39,24 +39,23 @@ if [ -z "$generated_checked" ] &&
 fi
 
 # web/ (ADR 0006 §12): any staged change there, deletions and renames included, runs tsc on the
-# whole project (types cross files); Biome checks the staged files that still exist.
+# whole project (types cross files); Biome checks the staged files that still exist. pnpm runs
+# through scripts/web-pnpm: the local one, else in a node container (it fails without either).
 if git diff --cached --name-only -- web/ | grep -q .; then
-	if ! command -v pnpm >/dev/null; then
-		echo "pre-commit: pnpm not found; install the version in web/package.json's packageManager (docs/development.md#setup)" >&2
-		exit 1
-	fi
-	if [ ! -d web/node_modules ]; then
+	if command -v pnpm >/dev/null && [ ! -d web/node_modules ]; then
 		echo "pre-commit: web/node_modules is missing; run 'make web-install' (or commit with --no-verify; CI still checks)" >&2
 		exit 1
 	fi
 	mapfile -t webfiles < <(git diff --cached --name-only --diff-filter=ACMR -- web/ | sed 's|^web/||')
-	if [ ${#webfiles[@]} -gt 0 ] &&
-		! (cd web && pnpm exec biome ci --files-ignore-unknown=true --no-errors-on-unmatched -- "${webfiles[@]}"); then
-		echo "pre-commit: Biome failed (see above); 'make web-fmt' fixes formatting and import order" >&2
-		exit 1
-	fi
-	if ! (cd web && pnpm exec tsc --noEmit); then
-		echo "pre-commit: tsc failed (see above)" >&2
+	# One pnpm call (one container start without a local pnpm) runs both.
+	# shellcheck disable=SC2016 # expanded by the inner shell
+	if ! scripts/web-pnpm exec bash -c '
+		if [ $# -gt 0 ]; then
+			biome ci --files-ignore-unknown=true --no-errors-on-unmatched -- "$@" ||
+				{ echo "pre-commit: Biome failed (see above); make web-fmt fixes formatting and import order" >&2; exit 1; }
+		fi
+		tsc --noEmit || { echo "pre-commit: tsc failed (see above)" >&2; exit 1; }
+	' web-check "${webfiles[@]}"; then
 		exit 1
 	fi
 fi

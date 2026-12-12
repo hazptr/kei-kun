@@ -64,6 +64,7 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 		}
 		m := ModuleStatus{
 			Module: row.Module, State: row.Health.State.String(), Detail: row.Health.Detail,
+			Shadow: row.Health.Shadow,
 			Fields: make([]HealthField, 0, len(row.Health.Fields)),
 			Host: HostStats{
 				Handled: row.Host.Handled, Errors: row.Host.Errors, Panics: row.Host.Panics, Queued: row.Host.Queued,

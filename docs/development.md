@@ -10,7 +10,8 @@
 - `make hooks` once per clone to enable the pre-commit hook.
 - Only for the dashboard's front end (`web/`): Node at the version in `web/.node-version` and pnpm
   at the version `web/package.json`'s `packageManager` names
-  (`npm install --global --ignore-scripts pnpm@<that version>`), then `make web-install`. Go work never needs them.
+  (`npm install --global --ignore-scripts pnpm@<that version>`), then `make web-install`; or just
+  Docker, which the `web-*` targets and the hook then use (below). Go work never needs them.
 
 To run the bot locally, see [setup.md](setup.md); configuration is in [configuration.md](configuration.md).
 
@@ -53,8 +54,9 @@ file under `web/src/api/gen/`, `locales/`, `cmd/i18ngen/` or `internal/msgfmt/`,
 unstaged changes), else `i18ngen -check` when any other `.go` file outside `testdata/` is staged, then,
 on the staged `.go` files outside `testdata/` only, the format check on those files and golangci-lint
 on their packages, and, when anything under `web/` is staged (deletions too), `biome ci` on the
-staged files and `tsc --noEmit` on the project (it fails if pnpm or `web/node_modules` is missing:
-run `make web-install`). It checks the files as they are in the working tree, so stage what you
+staged files and `tsc --noEmit` on the project through `scripts/web-pnpm` (a local pnpm, else
+Docker; with a local pnpm and no `web/node_modules` it fails: run `make web-install`; with neither
+pnpm nor Docker it fails). It checks the files as they are in the working tree, so stage what you
 lint. `git commit --no-verify` skips it; CI runs the full checks anyway.
 
 ## Web front end
@@ -62,8 +64,14 @@ lint. `git commit --no-verify` skips it; CI runs the full checks anyway.
 The dashboard is a single-page app in `web/` (Vite, React, TypeScript, Tailwind, shadcn/ui;
 [ADR 0006](adr/0006-dashboard-web-foundation.md)). The image builds it into `/web` in its first
 stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/auth` routes and the
-`DASHBOARD_*` variables below come with the dashboard server (`internal/dashboard`); until that is
-in, the bot ignores `/web`.
+`DASHBOARD_*` variables below come with the dashboard server (`internal/dashboard`).
+
+- **pnpm:** the `web-*` targets and the pre-commit hook run pnpm through `scripts/web-pnpm`: the
+  pnpm on `PATH` when there is one, else a `node:<web/.node-version>` container with the pnpm
+  `packageManager` names, run as you, which installs the dependencies from the lockfile first. Its
+  state lives in two Docker volumes: `kei-kun-web-pnpm` (the store and pnpm, shared) and
+  `kei-kun-web-modules-<hash of the checkout>` (`web/node_modules`, mounted over the checkout's
+  empty directory). `docker volume rm` either to start clean. Without pnpm or Docker it fails.
 
 - **Dev loop:** `make dev-web` runs Vite on `127.0.0.1:5173` with hot reload and proxies `/api` and
   `/auth` to the bot on `127.0.0.1:8080`, keeping the `Host` header. Run the bot with
@@ -71,17 +79,37 @@ in, the bot ignores `/web`.
   Vite origin, and open `http://localhost:5173`.
 - **The production path:** `make web-build`, then run the bot with `DASHBOARD_WEB_DIR=$PWD/web/dist`
   and `DASHBOARD_BASE_URL=http://localhost:8080`.
-- **Layout:** `src/app/` the shell, `src/lib/` helpers (`cn`), `src/components/ui/` shadcn components
-  (added with its CLI at a fixed version, `pnpm dlx shadcn@4.24.1 add <name>`, and reviewed like our
-  code; the CLI is not a dependency), `src/sections/<name>/` one folder per section, whose `routes.ts`
-  (or `routes.tsx`) exports `section` with `name` equal to the folder; the shell finds them by glob,
-  and a test checks that every folder yields a section.
+- **Layout:** `src/app/` the shell (API client, router, session, sign-in, overview), `src/lib/`
+  helpers (`cn`), `src/components/ui/` shadcn components (added with its CLI at a fixed version,
+  `pnpm dlx shadcn@4.24.1 add <name>`, and reviewed like our code; the CLI is not a dependency; it
+  writes `import { cn } from "cn"` and adds a `cn` package, so point the import back at
+  `@/lib/utils` and `pnpm remove cn`), `src/sections/<name>/` one folder per section, whose
+  `routes.ts` (or `routes.tsx`) exports `section` with `name` equal to the folder, its `routes`
+  (relative to `/m/<name>/`) and optionally a navigation `icon`; the shell finds them by glob, and a
+  test checks that every folder yields a section.
+- **shadcn variants:** `src/index.css` carries the `@custom-variant` blocks (`data-open`,
+  `data-closed`, `data-active`, `data-horizontal`, …) and the `no-scrollbar` utility from
+  `shadcn@4.24.1`'s `dist/tailwind.css`; its components' classes need them to match Radix's
+  `data-state` and `data-orientation`. A shadcn version bump copies them again.
+- **Text:** every string the app shows is a flat ID in `src/app/strings.ts` (shadcn components
+  included), in ICU syntax with `{name}` placeholders, rendered with `t(id, args)` where it is
+  shown; text is never put together in code. Server messages (the error envelope's `message`) are
+  shown as they come; a failure without one carries only a code, which `errorText` words.
+- **Theme:** `public/theme.js`, a blocking classic script in `index.html`'s head (`script-src
+  'self'` allows it), sets the `dark` class from the stored choice before the first paint;
+  `src/app/theme.tsx` keeps it after that. Both read the same `localStorage` key.
+- **API calls:** through `useApi()` (`src/app/api.ts`) inside TanStack Query, never `fetch`. The
+  client sends the CSRF token from `/api/me` on every unsafe call (after a `403` `csrf` it fetches
+  `/api/me` once and sends again), takes TanStack's `signal`, and throws `ApiError` (status,
+  `code`, `message`, `fields`, `requestId`); a `401` anywhere shows the sign-in screen. Tests render
+  the app with `renderApp(fakeApi({...}))` from `src/test/app.tsx`.
 - **Dependencies:** `pnpm-lock.yaml` is committed; versions are exact (`saveExact`). `pnpm-workspace.yaml` holds
   new releases back 7 days (`minimumReleaseAge`) and lets no dependency run a build script
   (`allowBuilds` is empty; an entry needs a comment saying why). A new dependency names its reason in
   the branch description; a runtime one needs the maintainer's yes.
 - **No inline script:** `make web-build` fails if the built `index.html` has a `<script>` without
-  `src` (the server's CSP would refuse it).
+  `src` (the server's CSP would refuse it); `/theme.js` is the one classic script beside the
+  module entry.
 - **Node and pnpm** are pinned in `web/.node-version` (also the Dockerfile's `node:` image; CI fails
   if they differ) and `packageManager`. Dependabot doesn't move either: bump them by hand.
 
@@ -127,7 +155,7 @@ skipped silently.
 | `core.Listener` | `Listen(s *core.Subscriptions)` | gateway events through `core.On(s, key, handler)` |
 | `core.Trigger` | `OnMessage(ctx, *core.Message) (core.Verdict, error)` | a step of the message chain (`main` declares the order) |
 | `core.Worker` | `Jobs() []core.Job` | background jobs for the process lifetime (`core.Every` for periodic ones) |
-| `core.Reporter` | `Health(ctx) core.Health` | its row in `/status` and the dashboard (answer within 2 s) |
+| `core.Reporter` | `Health(ctx) core.Health` | its row in `/status` and the dashboard (answer within 2 s); `Shadow` set while it runs in shadow mode |
 | `core.Limited` | `Limits() core.Limits` | its call timeout (default 30 s) and shard count (default `host.Config.Shards`) |
 
 Rules the host relies on:

@@ -14,6 +14,9 @@ SQLC := GOTOOLCHAIN=$(GO_TOOLCHAIN) CGO_ENABLED=0 go run github.com/sqlc-dev/sql
 TYGO_VERSION := v0.2.21
 TYGO := GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/gzuidhof/tygo@$(TYGO_VERSION)
 
+# pnpm in web/: the local one, else in a container at web/.node-version (scripts/web-pnpm).
+WEB_PNPM := scripts/web-pnpm
+
 IMAGE ?= kei-kun
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
@@ -79,27 +82,27 @@ docker:
 
 ## web-install: install web/'s dependencies from the lockfile (pnpm at package.json's packageManager)
 web-install:
-	cd web && pnpm install --frozen-lockfile
+	$(WEB_PNPM) install --frozen-lockfile
 
 ## web-lint: Biome (format, imports, lint) and tsc --noEmit on web/
 web-lint:
-	cd web && pnpm exec biome ci . && pnpm exec tsc --noEmit
+	$(WEB_PNPM) run lint
 
 ## web-fmt: rewrite web/ files with Biome (format, import order, safe fixes)
 web-fmt:
-	cd web && pnpm exec biome check --write .
+	$(WEB_PNPM) run fmt
 
 ## web-test: Vitest
 web-test:
-	cd web && pnpm exec vitest run
+	$(WEB_PNPM) run test
 
 ## web-build: the SPA into web/dist
 web-build:
-	cd web && pnpm exec vite build
+	$(WEB_PNPM) run build
 
 ## dev-web: Vite dev server on 127.0.0.1:5173, /api and /auth proxied to the bot on 127.0.0.1:8080
 dev-web:
-	cd web && pnpm exec vite
+	$(WEB_PNPM) run dev
 
 ## hooks: use scripts/hooks (pre-commit: format and lint staged Go and web/ files)
 hooks:

@@ -88,8 +88,9 @@ func (m *Module) Jobs() []core.Job {
 // write replaces the report in one rename, so Check never reads half a file.
 func (m *Module) write(ctx context.Context) error {
 	r := Report{At: m.now(), Gateway: m.gateway.Status().String()}
-	for _, row := range m.health.Health(ctx) {
-		if row.Health.State == core.StateDown {
+	rows := m.health.Health(ctx)
+	for i := range rows {
+		if row := &rows[i]; row.Health.State == core.StateDown {
 			r.Down = append(r.Down, row.Module+": "+row.Health.Detail)
 		}
 	}

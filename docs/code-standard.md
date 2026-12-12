@@ -226,7 +226,7 @@ and CI run it.
   and still type-checked.
 - No inline script, ever: no `dangerouslySetInnerHTML` (noDangerouslySetInnerHtml), no `eval`,
   `new Function` or string timers (noGlobalEval, noImpliedEval), no `<script>` in `index.html` but
-  the module entry (the build fails on one without `src`). The server's CSP (`script-src 'self'`, no
+  the module entry and `/theme.js` (the build fails on one without `src`). The server's CSP (`script-src 'self'`, no
   nonce) refuses anything else.
 - No HTML from strings: no `innerHTML`, `outerHTML`, `insertAdjacentHTML`,
   `document.write` or setting a script's `textContent` (review: Biome doesn't catch them).

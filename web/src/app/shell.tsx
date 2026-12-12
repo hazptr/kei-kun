@@ -1,0 +1,229 @@
+import { LayoutDashboard, LogOut, Monitor, Moon, Puzzle, Sun, XIcon } from "lucide-react";
+import { type ReactNode, useContext } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
+import type { MeUser } from "@/api/gen/dashboard";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { SheetClose } from "@/components/ui/sheet";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { BrandMark } from "./brand";
+import { SectionsContext, visibleSections } from "./sections";
+import { useSession } from "./session";
+import { errorText } from "./states";
+import { type MessageId, t } from "./strings";
+import { type Theme, themes, useTheme } from "./theme";
+
+/** The signed-in layout: sidebar (a sheet on phones), a header with the page title, the page. */
+export function Shell() {
+  return (
+    <SidebarProvider>
+      <AppSidebar />
+      <SidebarInset>
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+          <SidebarTrigger />
+          <PageTitle />
+        </header>
+        <div className="flex-1 p-4 md:p-8">
+          <Outlet />
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+}
+
+function PageTitle() {
+  const { me } = useSession();
+  const { pathname } = useLocation();
+  let title = "";
+  if (pathname === "/") {
+    title = t("shell.overview");
+  } else {
+    const name = /^\/m\/([^/]+)/.exec(pathname)?.[1];
+    title = me.sections.find((s) => s.name === name)?.title ?? "";
+  }
+  return <span className="font-medium text-sm">{title}</span>;
+}
+
+function AppSidebar() {
+  const { me } = useSession();
+  const bundled = useContext(SectionsContext);
+  const { isMobile, setOpenMobile } = useSidebar();
+  const close = () => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  };
+  return (
+    <Sidebar>
+      <SidebarHeader>
+        <div className="flex items-center gap-3 p-2">
+          <BrandMark className="size-8" />
+          <span className="flex-1 font-semibold">{t("app.name")}</span>
+          {isMobile && (
+            <SheetClose asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={t("shell.close")}>
+                <XIcon aria-hidden />
+              </Button>
+            </SheetClose>
+          )}
+        </div>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>{t("shell.groupServer")}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <nav aria-label={t("shell.navigation")}>
+              <SidebarMenu>
+                <NavItem to="/" end label={t("shell.overview")} onNavigate={close}>
+                  <LayoutDashboard aria-hidden />
+                </NavItem>
+                {visibleSections(me).map((s, i) => {
+                  const local = bundled.find((b) => b.name === s.name);
+                  const Icon = local?.icon ?? Puzzle;
+                  return (
+                    <NavItem
+                      // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
+                      key={`${i}-${s.name}`}
+                      to={`/m/${s.name}`}
+                      label={s.title}
+                      unavailable={local === undefined}
+                      onNavigate={close}
+                    >
+                      <Icon aria-hidden />
+                    </NavItem>
+                  );
+                })}
+              </SidebarMenu>
+            </nav>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <UserFooter user={me.user} />
+      </SidebarFooter>
+    </Sidebar>
+  );
+}
+
+interface NavItemProps {
+  readonly to: string;
+  readonly label: string;
+  readonly end?: boolean;
+  readonly unavailable?: boolean;
+  readonly onNavigate: () => void;
+  readonly children: ReactNode;
+}
+
+function NavItem({ to, label, end, unavailable, onNavigate, children }: NavItemProps) {
+  const { pathname } = useLocation();
+  const active = end === true ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild isActive={active}>
+        <NavLink to={to} end={end === true} onClick={onNavigate}>
+          {children}
+          <span>{label}</span>
+        </NavLink>
+      </SidebarMenuButton>
+      {unavailable === true && (
+        <SidebarMenuBadge className="font-normal text-muted-foreground">
+          {t("shell.unavailable")}
+        </SidebarMenuBadge>
+      )}
+    </SidebarMenuItem>
+  );
+}
+
+/** A Discord CDN avatar URL; "" when the member has none. */
+export function avatarUrl(user: MeUser): string {
+  return user.avatar === ""
+    ? ""
+    : `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64`;
+}
+
+const themeLabels: Readonly<Record<Theme, MessageId>> = {
+  dark: "shell.theme.dark",
+  light: "shell.theme.light",
+  system: "shell.theme.system",
+};
+const themeIcons: Readonly<Record<Theme, typeof Moon>> = {
+  dark: Moon,
+  light: Sun,
+  system: Monitor,
+};
+
+function UserFooter({ user }: { readonly user: MeUser }) {
+  const { signOut, signingOut, signOutError } = useSession();
+  const { theme, setTheme } = useTheme();
+  const src = avatarUrl(user);
+  return (
+    <div className="flex flex-col gap-3 p-2">
+      <div className="flex items-center gap-3">
+        <Avatar>
+          {src !== "" && <AvatarImage src={src} alt="" />}
+          <AvatarFallback>{user.name.slice(0, 1).toUpperCase()}</AvatarFallback>
+        </Avatar>
+        <span className="truncate font-medium text-sm">{user.name}</span>
+        {user.admin && <Badge variant="secondary">{t("shell.admin")}</Badge>}
+      </div>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        spacing={0}
+        aria-label={t("shell.theme")}
+        value={theme}
+        onValueChange={(v) => {
+          const picked = themes.find((x) => x === v);
+          if (picked !== undefined) {
+            setTheme(picked);
+          }
+        }}
+        className="w-full"
+      >
+        {themes.map((th) => {
+          const Icon = themeIcons[th];
+          return (
+            <ToggleGroupItem key={th} value={th} className="flex-1">
+              <Icon aria-hidden />
+              {t(themeLabels[th])}
+            </ToggleGroupItem>
+          );
+        })}
+      </ToggleGroup>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="justify-start"
+        disabled={signingOut}
+        onClick={signOut}
+      >
+        <LogOut aria-hidden />
+        {t("shell.signOut")}
+      </Button>
+      {signOutError !== null && signOutError !== undefined && (
+        <p role="alert" className="text-destructive text-xs">
+          {t("shell.signOutFailed", { error: errorText(signOutError) })}
+        </p>
+      )}
+    </div>
+  );
+}

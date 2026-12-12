@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Runs pnpm in web/ (ADR 0006 §12): the pnpm on PATH when there is one, else in a node container at
+# web/.node-version with the pnpm web/package.json's packageManager names. The make web-* targets
+# and the pre-commit hook go through it.
+#
+# The container runs as the calling user. Two named volumes keep its state between runs: the pnpm
+# store and pnpm itself (shared by every checkout), and web/node_modules (one per checkout, mounted
+# over the host's directory). A new volume is handed to the user by one root chown.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+web="$root/web"
+
+if command -v pnpm >/dev/null; then
+	cd "$web"
+	exec pnpm "$@"
+fi
+if ! command -v docker >/dev/null; then
+	echo "web-pnpm: neither pnpm nor docker found; install the pnpm web/package.json's packageManager names (docs/development.md#setup)" >&2
+	exit 1
+fi
+
+image="node:$(cat "$web/.node-version")-trixie-slim"
+pm=$(sed -n 's/^ *"packageManager": *"\([^"]*\)".*/\1/p' "$web/package.json")
+if [ -z "$pm" ]; then
+	echo "web-pnpm: web/package.json has no packageManager" >&2
+	exit 1
+fi
+cache=kei-kun-web-pnpm
+modules="kei-kun-web-modules-$(printf %s "$web" | sha256sum | cut -c1-12)"
+for v in "$cache" "$modules"; do
+	if ! docker volume inspect "$v" >/dev/null 2>&1; then
+		docker volume create "$v" >/dev/null
+		docker run --rm -v "$v:/v" "$image" chown "$(id -u):$(id -g)" /v
+	fi
+done
+# The mount point exists before docker would create it as root.
+mkdir -p "$web/node_modules"
+
+tty=()
+if [ -t 0 ] && [ -t 1 ]; then
+	tty=(-it)
+fi
+# pnpm is installed once per version into the cache volume; the dependencies are brought in line
+# with the lockfile before any other command (a no-op when they are).
+# shellcheck disable=SC2016 # expanded in the container
+exec docker run --rm "${tty[@]}" --init --network host --user "$(id -u):$(id -g)" \
+	-e HOME=/cache/home -e CI="${CI:-}" -e PM="$pm" -e NPM_CONFIG_UPDATE_NOTIFIER=false \
+	-v "$cache:/cache" -v "$modules:$web/node_modules" -v "$root:$root" -w "$web" \
+	"$image" bash -c '
+		set -euo pipefail
+		bin="/cache/$PM/bin"
+		if [ ! -x "$bin/pnpm" ]; then
+			npm install --global --ignore-scripts --prefix "/cache/$PM" "$PM" >/dev/null
+		fi
+		export PATH="$bin:$PATH"
+		pnpm config set --location=global store-dir /cache/store >/dev/null
+		pnpm config set --location=global package-import-method copy >/dev/null
+		if [ "${1:-}" != install ]; then
+			pnpm install --frozen-lockfile --prefer-offline --reporter=silent
+		fi
+		exec pnpm "$@"
+	' web-pnpm "$@"

@@ -1,3 +1,8 @@
+import type { LucideIcon } from "lucide-react";
+import { createContext } from "react";
+import type { RouteObject } from "react-router";
+import type { Section as DashboardSection, Me } from "@/api/gen/dashboard";
+
 /**
  * A dashboard section: one provider's pages under /m/<name>/ (ADR 0006 §2). Each section is a
  * folder src/sections/<name>/ whose routes.ts (or routes.tsx) exports `section`; the shell finds
@@ -6,6 +11,10 @@
 export interface Section {
   /** The provider's Name(): [a-z0-9-], equal to the folder name. */
   readonly name: string;
+  /** The section's pages, relative to /m/<name>/. */
+  readonly routes?: RouteObject[];
+  /** The navigation entry's icon. */
+  readonly icon?: LucideIcon;
 }
 
 const pathPattern = /^\.\.\/sections\/([^/]+)\/routes\.tsx?$/;
@@ -22,19 +31,23 @@ export function discoverSections(modules: Record<string, unknown>): Section[] {
     if (folder === undefined) {
       throw new Error(`Unexpected section module path: ${path}`);
     }
-    const name = sectionName(mod);
-    if (name !== folder) {
+    const section = sectionOf(mod);
+    const name = section?.name;
+    if (section === undefined || name !== folder) {
       throw new Error(`sections/${folder}/routes: name ${JSON.stringify(name)}, want "${folder}"`);
     }
     if (found.some((s) => s.name === name)) {
       throw new Error(`sections/${folder}: both routes.ts and routes.tsx`);
     }
-    found.push({ name });
+    if (section.routes !== undefined && !Array.isArray(section.routes)) {
+      throw new Error(`sections/${folder}/routes: routes is not an array`);
+    }
+    found.push(section);
   }
   return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function sectionName(mod: unknown): string | undefined {
+function sectionOf(mod: unknown): Section | undefined {
   if (typeof mod !== "object" || mod === null || !("section" in mod)) {
     return undefined;
   }
@@ -42,10 +55,18 @@ function sectionName(mod: unknown): string | undefined {
   if (typeof section !== "object" || section === null || !("name" in section)) {
     return undefined;
   }
-  return typeof section.name === "string" ? section.name : undefined;
+  return typeof section.name === "string" ? (section as Section) : undefined;
 }
 
 /** The sections built into this bundle. */
 export const sections: readonly Section[] = discoverSections(
   import.meta.glob("../sections/*/routes.{ts,tsx}", { eager: true }),
 );
+
+/** The bundle's sections, given to the shell (a test passes its own). */
+export const SectionsContext = createContext<readonly Section[]>([]);
+
+/** The sections the viewer may open, in the server's order: admin-only ones only for an Admin. */
+export function visibleSections(me: Me): DashboardSection[] {
+  return me.sections.filter((s) => !s.adminOnly || me.user.admin);
+}

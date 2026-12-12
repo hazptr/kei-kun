@@ -343,9 +343,9 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	out := map[string]core.Health{}
 	rows := h.Health(t.Context())
 	names := make([]string, 0, len(rows))
-	for _, row := range rows {
-		out[row.Module] = row.Health
-		names = append(names, row.Module)
+	for i := range rows {
+		out[rows[i].Module] = rows[i].Health
+		names = append(names, rows[i].Module)
 	}
 	stopHost(t, h, posts)
 	if errs := logs.errors(); len(errs) != 0 {

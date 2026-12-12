@@ -234,9 +234,10 @@ func TestConcurrentRequests(t *testing.T) {
 
 func healthRow(tb testing.TB, h *host.Host) core.ModuleHealth {
 	tb.Helper()
-	for _, row := range h.Health(tb.Context()) {
-		if row.Module == "dashboard" {
-			return row
+	rows := h.Health(tb.Context())
+	for i := range rows {
+		if rows[i].Module == "dashboard" {
+			return rows[i]
 		}
 	}
 	tb.Fatal("no dashboard row")

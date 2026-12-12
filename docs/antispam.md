@@ -6,7 +6,7 @@ Package `internal/antispam`. Two independent checks run on every new message in
 
 Anti-spam is the first step of the message chain ([architecture.md](architecture.md#the-module-host)).
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
-in shadow mode it always passes the message on. Its `/status` row shows `Shadow mode: on` or `off`.
+in shadow mode it always passes the message on. Its `/status` row shows `Shadow mode: on` or `off`, and its health row carries the shadow flag the dashboard's banner reads.
 
 ## Who is checked
 

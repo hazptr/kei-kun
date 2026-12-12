@@ -1,0 +1,146 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import type { Me } from "@/api/gen/dashboard";
+import { ApiError, useApi } from "./api";
+import { meKey } from "./query";
+import { Shell } from "./shell";
+import { outcomeFromSearch, SignInScreen, withoutSignin } from "./signin";
+import { ErrorState, Loading, Screen } from "./states";
+import { type SignInOutcome, t } from "./strings";
+
+interface Session {
+  readonly me: Me;
+  readonly signOut: () => void;
+  readonly signingOut: boolean;
+  readonly signOutError: unknown;
+}
+
+const SessionContext = createContext<Session | null>(null);
+
+/** The signed-in member, their sections and sign-out; only inside AuthGate. */
+export function useSession(): Session {
+  const s = useContext(SessionContext);
+  if (s === null) {
+    throw new Error("useSession outside AuthGate");
+  }
+  return s;
+}
+
+/** The session ended; `outcome` says why when there is more to say than "signed out". */
+interface Ended {
+  readonly outcome?: SignInOutcome;
+}
+
+/**
+ * The root of every page: loads /api/me and shows the shell, or the sign-in screen when there is
+ * no session or it ends (a 401 from any call, /api/me included, or sign-out), or the failure that
+ * kept /api/me from loading. Ending clears every cached response.
+ */
+export function AuthGate() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [ended, setEnded] = useState<Ended | null>(null);
+  // The callback's ?signin= outcome, read once; the URL then loses it (below).
+  const [callbackOutcome, setCallbackOutcome] = useState(() => outcomeFromSearch(location.search));
+
+  const hasSignin = new URLSearchParams(location.search).has("signin");
+  useEffect(() => {
+    if (hasSignin) {
+      void navigate(withoutSignin(location.pathname, location.search, location.hash), {
+        replace: true,
+      });
+    }
+  }, [hasSignin, navigate, location.pathname, location.search, location.hash]);
+
+  const end = useCallback(
+    (next: Ended) => {
+      // A later, vaguer 401 (the refetch after a revocation) never hides the first reason.
+      setEnded((prev) => (prev?.outcome !== undefined ? prev : next));
+      queryClient.clear();
+    },
+    [queryClient],
+  );
+
+  useEffect(() => {
+    const onError = (err: unknown) => {
+      if (err instanceof ApiError && err.signedOut) {
+        end(err.revoked ? { outcome: "revoked" } : {});
+      }
+    };
+    const unsubQueries = queryClient.getQueryCache().subscribe((e) => {
+      if (e.type === "updated" && e.action.type === "error") {
+        onError(e.action.error);
+      }
+    });
+    const unsubMutations = queryClient.getMutationCache().subscribe((e) => {
+      if (e.type === "updated" && e.action.type === "error") {
+        onError(e.action.error);
+      }
+    });
+    return () => {
+      unsubQueries();
+      unsubMutations();
+    };
+  }, [queryClient, end]);
+
+  const me = useQuery({
+    queryKey: meKey,
+    queryFn: ({ signal }) => api.me(signal),
+    enabled: ended === null,
+  });
+
+  const logout = useMutation({
+    mutationFn: () => api.logout(),
+    onSuccess: () => {
+      setCallbackOutcome(undefined);
+      end({});
+    },
+  });
+
+  const data = me.data;
+  const session = useMemo<Session | null>(
+    () =>
+      data === undefined
+        ? null
+        : {
+            me: data,
+            signOut: () => logout.mutate(),
+            signingOut: logout.isPending,
+            signOutError: logout.error,
+          },
+    [data, logout.mutate, logout.isPending, logout.error],
+  );
+
+  const next = withoutSignin(location.pathname, location.search, location.hash);
+  const err = me.error;
+  if (ended !== null || (err instanceof ApiError && err.signedOut)) {
+    const outcome =
+      ended?.outcome ??
+      (err instanceof ApiError && err.revoked ? "revoked" : undefined) ??
+      callbackOutcome;
+    return <SignInScreen next={next} outcome={outcome} />;
+  }
+  if (session !== null) {
+    return (
+      <SessionContext value={session}>
+        <Shell />
+      </SessionContext>
+    );
+  }
+  if (me.isPending) {
+    return <Loading className="flex min-h-svh items-center justify-center" />;
+  }
+  const retry = () => void me.refetch();
+  return (
+    <Screen>
+      {err instanceof ApiError && err.discordUnavailable ? (
+        <ErrorState title={t("state.discordUnavailable")} onRetry={retry} />
+      ) : (
+        <ErrorState error={err} onRetry={retry} />
+      )}
+    </Screen>
+  );
+}

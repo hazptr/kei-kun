@@ -6,8 +6,8 @@ single-page app built into a directory of the image
 with them.
 
 Status: the server runs (headers, host check, static files, the API's routing and error envelope),
-with Discord sign-in, sessions, access rechecks, CSRF protection and the audit trail. The app's
-shell and sign-in screen come next.
+with Discord sign-in, sessions, access rechecks, CSRF protection, the audit trail and the app's
+shell (sign-in screen, navigation, overview).
 
 ## Turning it on
 
@@ -32,7 +32,7 @@ through: any other host is refused with `421`. The server reads no `X-Forwarded-
 | Path | What |
 |---|---|
 | `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with `adminOnly`). |
-| `/api/status` | What `/status` shows: version, start time, the gateway's state and latency, and each module's health row (the dashboard's listen address, web directory and listen error only for the owner and Administrators). |
+| `/api/status` | What `/status` shows: version, start time, the gateway's state and latency, and each module's health row with a `shadow` flag (the dashboard's listen address, web directory and listen error only for the owner and Administrators). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/m/<section>/…` | Each section's endpoints. |
 | `/api/…` | The JSON API: every route needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
@@ -88,6 +88,33 @@ through the proxy, can keep new sign-ins `busy` minute after minute; sessions al
 unaffected.
 
 Codes, tokens, the state and cookies never appear in logs or responses.
+
+## The app
+
+- **Sign-in screen**, whenever there is no session: a button to `/auth/login?next=<the page>`
+  (path, query and fragment), and the outcome `/auth/login` or the callback reported in
+  `?signin=`, which the app then drops from the address: `denied` "Not staff", `cancelled`
+  "Sign-in cancelled", `expired` "Sign-in expired", `busy` "Sign-in rate limited", `unavailable`
+  "Discord unavailable", `blocked` "Sign-in blocked. Try again later.". A session revoked while the app is open shows "Access revoked". Any
+  `401` from the API returns here and drops every cached response; calls still in flight are
+  cancelled.
+- **Navigation**: Overview, then the sections `/api/me` lists, in its order; sections marked
+  `adminOnly` only for the owner and Administrators. A section the server lists but this build of
+  the app lacks is marked "Unavailable"; a section page the viewer can't open (not listed, or
+  admin-only) shows "Section unavailable", and a path a section doesn't define "Not found". On
+  phones the navigation is a sheet behind the header's button; on wider screens the sidebar
+  collapses, and stays collapsed across visits.
+- **Footer**: the member's avatar and name, an "Admin" badge for the owner and Administrators, the
+  theme (Dark, Light, Auto; dark by default, kept in the browser's local storage and applied
+  before the first paint), and Sign out.
+- **Overview** (`/api/status`, refreshed every 30 seconds): a banner per module in shadow mode
+  (the row's `shadow` flag) and per module that is Down (with its detail); the gateway's state and
+  heartbeat, uptime and start time, modules OK out of the total, the version; then each module's
+  row: state, detail, its fields and its non-zero counters.
+- **Failures**: the server's message as it is, with the request ID for internal errors, and Retry.
+  When the access check can't reach Discord (`503` `discord_unavailable`) the app says "Discord
+  unavailable" and keeps the session. A change refused with `403` `csrf` (the session's token
+  changed) fetches `/api/me` once and is sent again.
 
 ## Sessions and access
 
@@ -169,5 +196,23 @@ are listed in `buildHost` (`cmd/kei-kun/main.go`), in navigation order.
 The wire types a section declares go in its package's `api.go`, listed in `tygo.yaml`; `make
 generate` writes their TypeScript declarations to `web/src/api/gen/`.
 
+Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.tsx`) exports
+`section`: `name` (the provider's), `routes` (React Router routes relative to `/m/<name>/`) and
+optionally a navigation `icon`. The navigation title is the provider's `Title()`. Pages call the API
+through `useApi()` (`get`, `send`) inside TanStack Query; the client adds the CSRF header and turns
+failures into `ApiError`.
+
 Handlers are tested directly: `httptest.NewRequestWithContext` with `webapi.WithViewer` for the
 signed-in member, no server or Discord.
+
+## Checking it by hand
+
+Before a dashboard release, against a test server and a real application, once through
+`make dev-web` and once through the built directory (`make web-build`,
+`DASHBOARD_WEB_DIR=$PWD/web/dist`):
+
+1. Sign in as staff, as an Administrator and as a member who isn't staff ("Not staff"); cancel
+   Discord's consent screen ("Sign-in cancelled"); sign out.
+2. Open the overview and a section on a phone-sized window and a desktop one; switch the theme.
+3. On every screen the browser console shows no Content Security Policy violation.
+4. `curl -I <base URL>/` and `curl -I <base URL>/api/me` show the headers above.

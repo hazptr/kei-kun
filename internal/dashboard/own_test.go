@@ -8,22 +8,23 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// TestStatusRoute: /api/status carries the host's rows and the gateway, as /status shows them;
+// TestStatusRoute: /api/status carries the host's rows (shadow mode as a flag) and the gateway,
+// as /status shows them;
 // staff who aren't Administrators get the dashboard's own row without its listen address, web
 // directory or listen error.
 func TestStatusRoute(t *testing.T) {
 	t.Parallel()
 	const head = `{"version":"test","startedAt":"2023-11-14T22:13:20Z","gateway":{"state":"Ready","latencyMs":42},` +
-		`"modules":[{"module":"antispam","state":"ok","detail":"","fields":[{"name":"Mode","value":"live"}],` +
+		`"modules":[{"module":"antispam","state":"ok","detail":"","shadow":true,"fields":[{"name":"Mode","value":"live"}],` +
 		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}},`
 	const noStats = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}}]}`
 	for _, tt := range []struct {
 		admin bool
 		want  string
 	}{
-		{true, head + `{"module":"dashboard","state":"degraded","detail":"not serving: listen tcp :1: in use",` +
+		{true, head + `{"module":"dashboard","state":"degraded","detail":"not serving: listen tcp :1: in use","shadow":false,` +
 			`"fields":[{"name":"Listen","value":"127.0.0.1:0"},{"name":"Web directory","value":"/srv/web"}],` + noStats},
-		{false, head + `{"module":"dashboard","state":"degraded","detail":"not serving; not built",` +
+		{false, head + `{"module":"dashboard","state":"degraded","detail":"not serving; not built","shadow":false,` +
 			`"fields":[{"name":"Sessions","value":"unknown"}],` + noStats},
 	} {
 		d, _ := newDashboard(t, options{webDir: "/nonexistent-web"})

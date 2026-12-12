@@ -1,0 +1,72 @@
+import { render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter } from "react-router";
+import type { Me, Status } from "@/api/gen/dashboard";
+import type { ErrorBody } from "@/api/gen/webapi";
+import { App } from "@/app/App";
+import { type Api, ApiError } from "@/app/api";
+import { createQueryClient } from "@/app/query";
+import { appRoutes } from "@/app/routes";
+import type { Section } from "@/app/sections";
+
+export function me(over: Partial<Me> = {}, user: Partial<Me["user"]> = {}): Me {
+  return {
+    user: { id: "100", name: "Rowan", avatar: "", admin: false, ...user },
+    csrfToken: "tok",
+    sections: [],
+    ...over,
+  };
+}
+
+export function status(over: Partial<Status> = {}): Status {
+  return {
+    version: "v1.2.3",
+    startedAt: "2026-12-09T12:31:00Z",
+    gateway: { state: "Ready", latencyMs: 42 },
+    modules: [],
+    ...over,
+  };
+}
+
+export const host = {
+  handled: 0,
+  errors: 0,
+  panics: 0,
+  queued: 0,
+  dropped: 0,
+  discarded: 0,
+  jobRestarts: 0,
+};
+
+export function apiError(status: number, code: string, message = code): ApiError {
+  const body: ErrorBody = { code, message, fields: [] };
+  return new ApiError(status, body);
+}
+
+/** A fake API: every call answers what `over` gives, else a signed-in member and an empty status. */
+export function fakeApi(over: Partial<Api> = {}): Api {
+  return {
+    me: () => Promise.resolve(me()),
+    status: () => Promise.resolve(status()),
+    logout: () => Promise.resolve(),
+    get: () => Promise.reject(new Error("unexpected get")),
+    send: () => Promise.reject(new Error("unexpected send")),
+    ...over,
+  };
+}
+
+interface RenderOpts {
+  readonly path?: string;
+  readonly sections?: readonly Section[];
+}
+
+/** Renders the whole app at `path` with a fake API, a memory router and no retries. */
+export function renderApp(api: Api, { path = "/", sections = [] }: RenderOpts = {}) {
+  const router = createMemoryRouter(appRoutes(sections), { initialEntries: [path] });
+  const queryClient = createQueryClient({ retry: false });
+  const user = userEvent.setup();
+  const view = render(
+    <App api={api} queryClient={queryClient} router={router} sections={sections} />,
+  );
+  return { ...view, user, router, queryClient };
+}

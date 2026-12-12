@@ -198,9 +198,10 @@ func wait[T any](tb testing.TB, ch <-chan T, what string) T {
 
 func healthOf(tb testing.TB, h *host.Host, name string) core.ModuleHealth {
 	tb.Helper()
-	for _, mh := range h.Health(tb.Context()) {
-		if mh.Module == name {
-			return mh
+	rows := h.Health(tb.Context())
+	for i := range rows {
+		if rows[i].Module == name {
+			return rows[i]
 		}
 	}
 	tb.Fatalf("no health row %q", name)

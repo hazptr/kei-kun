@@ -109,11 +109,12 @@ func (s *Module) Limits() core.Limits { return core.Limits{Timeout: time.Minute}
 
 // Health implements core.Reporter: the mode it runs in.
 func (s *Module) Health(context.Context) core.Health {
+	on := s.settings.Current().Shadow
 	shadow := "off"
-	if s.settings.Current().Shadow {
+	if on {
 		shadow = "on"
 	}
-	return core.Health{Fields: []core.Field{{Name: "Shadow mode", Value: shadow}}}
+	return core.Health{Shadow: on, Fields: []core.Field{{Name: "Shadow mode", Value: shadow}}}
 }
 
 // detector returns the duplicate detector for cfg, starting a new one when cfg changed.

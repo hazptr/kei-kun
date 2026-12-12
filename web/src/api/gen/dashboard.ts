@@ -67,6 +67,7 @@ export interface ModuleStatus {
   module: string;
   state: string; // "ok", "degraded" or "down"
   detail: string; // "" when OK
+  shadow: boolean; // runs in shadow mode: records, doesn't act
   fields: HealthField[];
   host: HostStats;
 }

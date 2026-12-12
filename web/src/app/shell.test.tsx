@@ -1,0 +1,189 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { apiError, fakeApi, me, renderApp } from "@/test/app";
+import type { Section } from "./sections";
+
+const sectionsMe = (admin: boolean) =>
+  me(
+    {
+      sections: [
+        { name: "settings", title: "Settings", adminOnly: false },
+        { name: "tags", title: "Tags", adminOnly: false },
+        { name: "audit", title: "Audit log", adminOnly: true },
+      ],
+    },
+    { admin },
+  );
+
+function Boom(): never {
+  throw new Error("secret detail");
+}
+
+const bundled: Section[] = [
+  {
+    name: "settings",
+    routes: [
+      { index: true, element: <h1>Settings page</h1> },
+      { path: "boom", element: <Boom /> },
+    ],
+  },
+  { name: "tags-empty" },
+  { name: "audit", routes: [{ index: true, element: <h1>Audit page</h1> }] },
+  { name: "levels", routes: [{ index: true, element: <h1>Levels page</h1> }] },
+];
+
+async function navLabels(): Promise<string[]> {
+  const nav = await screen.findByRole("navigation", { name: "Navigation" });
+  return within(nav)
+    .getAllByRole("link")
+    .map((a) => a.textContent ?? "");
+}
+
+describe("shell", () => {
+  it("lists Overview, then the sections /api/me names, admin-only ones hidden", async () => {
+    renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), { sections: bundled });
+    expect(await navLabels()).toEqual(["Overview", "Settings", "Tags"]);
+    expect(screen.queryByText("Admin")).toBeNull();
+  });
+
+  it("shows admin-only sections and the Admin badge to an Admin", async () => {
+    renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(true)) }), { sections: bundled });
+    expect(await navLabels()).toEqual(["Overview", "Settings", "Tags", "Audit log"]);
+    expect(screen.getByText("Admin")).toBeDefined();
+  });
+
+  it("marks a section this build doesn't have as unavailable", async () => {
+    renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), { sections: bundled });
+    const nav = await screen.findByRole("navigation", { name: "Navigation" });
+    const tags = within(nav).getByRole("link", { name: "Tags" }).closest("li");
+    expect(tags?.textContent).toContain("Unavailable");
+  });
+
+  it("opens a section's page from the navigation", async () => {
+    const { user } = renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), {
+      sections: bundled,
+    });
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Settings page" })).toBeDefined();
+    // Only the current page's entry is highlighted.
+    expect(screen.getByRole("link", { name: "Settings" }).getAttribute("data-active")).toBe("true");
+    expect(screen.getByRole("link", { name: "Overview" }).getAttribute("data-active")).toBe(
+      "false",
+    );
+  });
+
+  it.each([
+    ["absent from /api/me", "/m/levels"],
+    ["admin-only for a non-Admin", "/m/audit"],
+    ["not in this build", "/m/tags"],
+  ])("shows a section %s as unavailable", async (_, path) => {
+    renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), {
+      path,
+      sections: bundled,
+    });
+    expect(await screen.findByRole("heading", { name: "Section unavailable" })).toBeDefined();
+  });
+
+  it.each([
+    ["an unknown path under a section", "/m/settings/nowhere"],
+    ["a section without routes", "/m/tags-empty"],
+  ])("answers %s with Not found", async (_, path) => {
+    const m = me({
+      sections: [
+        { name: "tags-empty", title: "Empty", adminOnly: false },
+        ...sectionsMe(false).sections,
+      ],
+    });
+    renderApp(fakeApi({ me: () => Promise.resolve(m) }), { path, sections: bundled });
+    expect(await screen.findByRole("heading", { name: "Not found" })).toBeDefined();
+  });
+
+  it("shows a page that throws as Error., not the exception's text", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), {
+      path: "/m/settings/boom",
+      sections: bundled,
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Error.");
+    expect(alert.textContent).not.toContain("secret detail");
+  });
+
+  it("answers an unknown path with Not found", async () => {
+    renderApp(fakeApi(), { path: "/nowhere" });
+    expect(await screen.findByRole("heading", { name: "Not found" })).toBeDefined();
+  });
+
+  it("signs out through the API and shows the sign-in screen", async () => {
+    const logout = vi.fn(() => Promise.resolve());
+    const { user } = renderApp(fakeApi({ logout }));
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("link", { name: "Sign in with Discord" })).toBeDefined();
+    expect(logout).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("stays signed in and names a failed sign-out", async () => {
+    const logout = () => Promise.reject(apiError(403, "csrf", "Refused"));
+    const { user } = renderApp(fakeApi({ logout }));
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Sign-out failed: Refused");
+    expect(screen.getByRole("navigation", { name: "Navigation" })).toBeDefined();
+  });
+
+  it("goes to the sign-in screen when another call finds the session gone", async () => {
+    renderApp(fakeApi({ status: () => Promise.reject(apiError(401, "revoked")) }));
+    expect(await screen.findByRole("link", { name: "Sign in with Discord" })).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain("Access revoked");
+  });
+
+  it("names Discord being unavailable and retries", async () => {
+    const meFn = vi
+      .fn()
+      .mockRejectedValueOnce(apiError(503, "discord_unavailable", "Discord unreachable."))
+      .mockResolvedValue(me());
+    const { user } = renderApp(fakeApi({ me: meFn }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Discord unavailableRetry");
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("navigation", { name: "Navigation" })).toBeDefined();
+  });
+
+  it("puts the navigation in a sheet on a phone", async () => {
+    window.innerWidth = 390;
+    const { user } = renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), {
+      sections: bundled,
+    });
+    const trigger = await screen.findByRole("button", { name: "Toggle sidebar" });
+    expect(screen.queryByRole("navigation", { name: "Navigation" })).toBeNull();
+    await user.click(trigger);
+    const sheet = await screen.findByRole("dialog", { name: "Navigation" });
+    await user.click(within(sheet).getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Settings page" })).toBeDefined();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("closes the phone sheet with its Close button", async () => {
+    window.innerWidth = 390;
+    const { user } = renderApp(fakeApi());
+    const trigger = await screen.findByRole("button", { name: "Toggle sidebar" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await user.click(trigger);
+    const sheet = await screen.findByRole("dialog", { name: "Navigation" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the desktop sidebar collapsed across a reload", async () => {
+    const first = renderApp(fakeApi());
+    const trigger = await screen.findByRole("button", { name: "Toggle sidebar" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await first.user.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    first.unmount();
+    renderApp(fakeApi());
+    const again = await screen.findByRole("button", { name: "Toggle sidebar" });
+    expect(again.getAttribute("aria-expanded")).toBe("false");
+  });
+});

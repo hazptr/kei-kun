@@ -31,6 +31,9 @@ type Health struct {
 	State State
 	// Detail is one line; "" when OK.
 	Detail string
+	// Shadow is true while the module runs in shadow mode: it records what it would do and
+	// does nothing.
+	Shadow bool
 	Fields []Field
 }
 

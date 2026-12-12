@@ -21,6 +21,12 @@ describe("discoverSections", () => {
     );
   });
 
+  it("refuses routes that aren't an array", () => {
+    expect(() =>
+      discoverSections({ "../sections/tags/routes.ts": { section: { name: "tags", routes: {} } } }),
+    ).toThrow("routes is not an array");
+  });
+
   it("refuses both routes.ts and routes.tsx in one folder", () => {
     const mod = { section: { name: "tags" } };
     expect(() =>

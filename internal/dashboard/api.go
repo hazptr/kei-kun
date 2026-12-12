@@ -61,6 +61,7 @@ type ModuleStatus struct {
 	Module string        `json:"module"`
 	State  string        `json:"state"`  // "ok", "degraded" or "down"
 	Detail string        `json:"detail"` // "" when OK
+	Shadow bool          `json:"shadow"` // runs in shadow mode: records, doesn't act
 	Fields []HealthField `json:"fields"`
 	Host   HostStats     `json:"host"`
 }

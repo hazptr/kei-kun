@@ -593,7 +593,8 @@ the audit wrapper on state-changing routes.
   Go-only, so Go contributors never need Node; `make all` adds the web targets.
 - **Pre-commit hook**: when files under `web/` are staged, `biome ci` on them and `tsc --noEmit`; if
   `web/node_modules` is missing it fails, saying to run `make web-install` (or `--no-verify`; CI still
-  checks).
+  checks). Without a local pnpm but with Docker, it and the `web-*` targets run pnpm in
+  `node:<web/.node-version>` through one wrapper, `scripts/web-pnpm` (amendment `d1d-shell`).
 - **CI**: a `web` job: `setup-node` from `web/.node-version`, pnpm as above, cached store, install,
   `web-lint`, `web-test`, `web-build`, the Node-version match. The docker job builds the image with the
   Node stage. Go jobs are unchanged apart from the tygo check.
@@ -851,3 +852,34 @@ the audit wrapper on state-changing routes.
     are the `404` `*rest.Error` disgo returns, and `discordtest.Client` has `SelfID` as its
     application ID. Every sign-in test ends by scanning the logs for the client secret, codes,
     states, verifiers, tokens and cookie values.
+- 2026-12-12, `d1d-shell` (where the code differs from the text above, and the branch's notes):
+  - **Dependencies** (§12): runtime `react-router` 8.5.3, `@tanstack/react-query` 5.108.5,
+    `radix-ui` 1.8.2, `class-variance-authority` 0.7.1, `tw-animate-css` 1.4.0; dev
+    `@testing-library/user-event` 14.6.14. `radix-ui` is the umbrella package the shadcn 4
+    components import (`import { Dialog } from "radix-ui"`), one version for every primitive
+    instead of one package each; unused primitives are tree-shaken. `tw-animate-css` holds the
+    `animate-in`/`fade-in`/`slide-in-from-*` utilities the shadcn sheet and toggle classes name
+    (the replacement for `tailwindcss-animate` under Tailwind 4), CSS only. All approved by the
+    maintainer.
+  - **shadcn's variants** (§12): `src/index.css` carries the `@custom-variant` blocks and the
+    `no-scrollbar` utility from `shadcn@4.24.1`'s `dist/tailwind.css`; without them its classes
+    (`data-open:`, `data-active:`, `data-horizontal:`) don't match Radix's `data-state` and
+    `data-orientation`.
+  - **Health flag** (§13): `core.Health` gains `Shadow` (the module records, doesn't act), set by
+    anti-spam and sent as `ModuleStatus.shadow`; the overview's shadow banner reads the flag, never
+    the field's text.
+  - **No theme flash** (§11): `index.html` loads `/theme.js` (`public/theme.js`), a blocking
+    classic script from `'self'`, which sets the `dark` class from the stored choice before the
+    first paint; `index.html` no longer hard-codes the class. Still no inline script.
+  - **Client** (§2, §11): a `403` `csrf` on an unsafe call fetches `/api/me` once and sends the
+    call again; any `401` drops the token; TanStack's abort signal reaches `fetch`. Any `401` ends
+    the session in the app: every cached response is dropped, calls in flight are cancelled, and
+    the first reason shown ("Access revoked") is never replaced by a vaguer later one.
+  - **Text** (ADR 0007): every UI string is a flat ID with ICU-style `{name}` placeholders in
+    `src/app/strings.ts`, formatted where it is shown; a client-side failure carries only a code.
+  - **Pre-commit and `web-*` targets** (§12): through `scripts/web-pnpm`, which uses Docker when
+    there is no local pnpm (above).
+  - **Mockups** (approved 12-12): the overview shows only what `/api/status` returns, so the
+    mockup's "Cases today" card is a Version card, and the server name, recent activity, module
+    titles and icons and per-section counts are absent; module rows show the module's name.
+    Sign-in has no Discord logo (lucide has none). Sidebar and phone sheet otherwise as drawn.
