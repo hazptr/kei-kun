@@ -13,7 +13,6 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
-	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -24,9 +23,6 @@ import (
 
 // purgeEvery is how often cached messages past the TTL are deleted.
 const purgeEvery = time.Hour
-
-// fetchTimeout bounds the user fetch for a mod action's target.
-const fetchTimeout = 5 * time.Second
 
 // freshEdit is how close to the event an uncached message's edit time must be for the update
 // to count as an edit: Discord resends the old edit time with pins and link unfurls.
@@ -42,11 +38,6 @@ type memberCache interface {
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 }
 
-// users fetches users (the client's REST API).
-type users interface {
-	GetUser(userID snowflake.ID, opts ...rest.RequestOpt) (*discord.User, error)
-}
-
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
 type identity interface {
 	ID() snowflake.ID
@@ -59,7 +50,9 @@ type Module struct {
 	db       db.DBTX
 	posts    poster
 	members  memberCache
-	users    users
+	left     *leftUsers
+	pending  *pendingActions
+	parkWait time.Duration
 	self     identity
 	now      func() time.Time
 	log      *slog.Logger
@@ -78,10 +71,12 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionViewAuditL
 
 // New returns the module. now is the clock.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, posts poster,
-	members memberCache, u users, self identity, now func() time.Time, log *slog.Logger,
+	members memberCache, self identity, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		settings: settings, shared: shared, db: q, posts: posts, members: members, users: u, self: self, now: now,
+		settings: settings, shared: shared, db: q, posts: posts, members: members,
+		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
+		self: self, now: now,
 		log: log.With(slog.String("module", "modlog")),
 	}
 }
@@ -93,8 +88,9 @@ func (s *Module) Name() string { return "modlog" }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Listen implements core.Listener. Message events are keyed by channel, so a message's create,
-// edit and delete reach the cache in gateway order; member events by user; audit entries need
-// no order.
+// edit and delete reach the cache in gateway order; member events and audit entries by user (the
+// entry's target), so a ban or kick entry and its target's leave are handled in gateway order,
+// whichever Discord sends first.
 func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildMessageCreate) snowflake.ID { return e.ChannelID }, s.onCreate)
 	core.On(subs, func(e *events.GuildMessageUpdate) snowflake.ID { return e.ChannelID }, s.onEdit)
@@ -103,12 +99,16 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildMemberJoin) snowflake.ID { return e.Member.User.ID }, s.onJoin)
 	core.On(subs, func(e *events.GuildMemberLeave) snowflake.ID { return e.User.ID }, s.onLeave)
 	core.On(subs, func(e *events.GuildMemberUpdate) snowflake.ID { return e.Member.User.ID }, s.onMemberUpdate)
-	core.On(subs, nil, s.onAudit)
+	core.On(subs, auditKey, s.onAudit)
 }
 
-// Jobs implements core.Worker: the hourly purge of cached messages past the TTL.
+// Jobs implements core.Worker: the hourly purge of cached messages past the TTL, and the
+// settling of parked mod actions.
 func (s *Module) Jobs() []core.Job {
-	return []core.Job{core.Every("purge", func() time.Duration { return purgeEvery }, s.purge)}
+	return []core.Job{
+		core.Every("purge", func() time.Duration { return purgeEvery }, s.purge),
+		{Name: "settle", Run: s.settleLoop},
+	}
 }
 
 // Health implements core.Reporter: the estimated number of cached messages. A failed read is
@@ -272,6 +272,10 @@ func (s *Module) onJoin(ctx context.Context, e *events.GuildMemberJoin) error {
 }
 
 func (s *Module) onLeave(ctx context.Context, e *events.GuildMemberLeave) error {
+	s.left.put(e.User.ID, e.User.Username, s.now())
+	if p, ok := s.pending.take(e.User.ID); ok {
+		s.postAction(ctx, p, e.User.Username)
+	}
 	s.post(ctx, s.shared.Current().Logs.Members, LeaveEmbed(e.User, e.Member, s.now()))
 	return nil
 }
@@ -281,10 +285,20 @@ func (s *Module) onMemberUpdate(ctx context.Context, e *events.GuildMemberUpdate
 	return nil
 }
 
+// auditKey keys an audit entry by its target, 0 (round-robin) without one.
+func auditKey(e *events.GuildAuditLogEntryCreate) snowflake.ID {
+	if e.AuditLogEntry.TargetID == nil {
+		return 0
+	}
+	return *e.AuditLogEntry.TargetID
+}
+
 // onAudit logs a moderation action from the audit log. The bot's own actions are skipped:
 // the module that took one posts its own alert or case. The target's name comes from the
-// member cache, or is fetched when a ban or kick has already removed them from it; if that
-// fails, the post names only the ID.
+// member cache, or from the users who recently left when a ban or kick has already removed
+// them from it. A ban or kick whose target is in neither is parked until the target's leave,
+// which Discord may send after the entry, or for parkWait; then it names only the ID. It makes
+// no REST call.
 func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate) error {
 	a, ok := ParseAuditEntry(e.AuditLogEntry)
 	logCh := s.shared.Current().Logs.Mod
@@ -294,24 +308,59 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 	if self := s.self.ID(); self != 0 && a.ModeratorID == self {
 		return nil
 	}
-	name, err := s.userName(ctx, e.GuildID, a.TargetID)
-	s.post(ctx, logCh, ModActionEmbed(a, name, s.now()))
-	return err
+	p := parked{action: a, channel: logCh, at: s.now()}
+	name := s.userName(e.GuildID, a.TargetID)
+	if name == "" && (a.Kind == "ban" || a.Kind == "kick") {
+		out, ok := s.pending.park(p)
+		s.postActions(ctx, out)
+		if ok {
+			return nil
+		}
+	}
+	s.postAction(ctx, p, name)
+	return nil
 }
 
-// userName is a user's name from the member cache, or fetched; "" with the error if the fetch
-// fails.
-func (s *Module) userName(ctx context.Context, guildID, userID snowflake.ID) (string, error) {
+// userName is a user's name from the member cache or the recently left, "" if neither has it.
+func (s *Module) userName(guildID, userID snowflake.ID) string {
 	if m, ok := s.members.Member(guildID, userID); ok {
-		return m.User.Username, nil
+		return m.User.Username
 	}
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-	defer cancel()
-	u, err := s.users.GetUser(userID, rest.WithCtx(ctx))
-	if err != nil {
-		return "", fmt.Errorf("fetch user %d: %w", userID, err)
+	name, _ := s.left.name(userID, s.now())
+	return name
+}
+
+func (s *Module) postAction(ctx context.Context, p parked, name string) {
+	s.post(ctx, p.channel, ModActionEmbed(p.action, name, p.at))
+}
+
+// postActions posts parked actions without a name.
+func (s *Module) postActions(ctx context.Context, ps []parked) {
+	for _, p := range ps {
+		s.postAction(ctx, p, "")
 	}
-	return u.Username, nil
+}
+
+// settleLoop posts the parked actions whose wait is over, checking every fifth of the wait. At
+// shutdown it stops parking and posts what is parked, without the cancellation, so nothing is
+// lost; entries still being handled post at once.
+func (s *Module) settleLoop(ctx context.Context) error {
+	t := time.NewTicker(max(s.parkWait/5, 10*time.Millisecond))
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.postActions(context.WithoutCancel(ctx), s.pending.close())
+			return nil
+		case <-t.C:
+			s.settle(ctx)
+		}
+	}
+}
+
+// settle posts the parked actions whose wait is over, oldest first.
+func (s *Module) settle(ctx context.Context) {
+	s.postActions(ctx, s.pending.expired(s.now().Add(-s.parkWait)))
 }
 
 // purge deletes cached messages older than the TTL. A failure is logged and the next run

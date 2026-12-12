@@ -105,7 +105,7 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 	log := slog.New(logs)
 	posts := logpost.New(r, clock, log)
 	m := New(core.Fixed(Settings{IgnoredChannels: cfg.IgnoredChannels, CacheTTL: cfg.CacheTTL}),
-		core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts, c.Caches, r, c, clock, log)
+		core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts, c.Caches, c, clock, log)
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, posts, log),
 		rest:   r,
@@ -157,8 +157,9 @@ func (d *dispatcher) OnEvent(ev bot.Event) {
 // RunPurge runs the module's purge job (hourly) until ctx ends.
 func (d *dispatcher) RunPurge(ctx context.Context, _ time.Duration) {
 	jobs := d.m.Jobs()
-	if len(jobs) != 1 || jobs[0].Name != "purge" {
-		d.tb.Fatalf("jobs = %+v, want the purge", jobs)
+	if len(jobs) != 2 || jobs[0].Name != "purge" || jobs[1].Name != "settle" {
+		d.tb.Errorf("jobs = %+v, want purge and settle", jobs)
+		return
 	}
 	if err := jobs[0].Run(ctx); err != nil {
 		d.tb.Errorf("purge job = %v", err)
@@ -265,7 +266,7 @@ func checkPosts(tb testing.TB, h *harness, want []post) {
 		}
 	}
 	for _, c := range h.rest.Calls() {
-		if c.Method != discordtest.MethodCreateMessage && c.Method != discordtest.MethodGetUser {
+		if c.Method != discordtest.MethodCreateMessage {
 			tb.Errorf("unexpected %s call", c.Method)
 		}
 	}

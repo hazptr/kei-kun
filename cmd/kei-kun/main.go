@@ -228,7 +228,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if p := slices.Concat(set.shared.problems, set.modlog.problems); len(p) > 0 {
 		mods = append(mods, settings.Unavailable("modlog", modlog.Permissions, p))
 	} else {
-		mods = append(mods, modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client.Rest, client,
+		mods = append(mods, modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client,
 			time.Now, log))
 	}
 	if p := slices.Concat(set.shared.problems, set.antispam.problems); len(p) > 0 {

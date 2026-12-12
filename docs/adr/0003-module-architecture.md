@@ -495,8 +495,9 @@ Behaviour-preserving: same embeds, Discord calls and rows. Three branches, one o
    autocomplete errors, `NotFound`; registration errors (names, routes, shadowed routes, unknown
    events, missing intents, triggers outside the chain).
 3. **`0b-modules`**: modlog becomes `Listener` (message events keyed by channel, member events by
-   user, audit unordered) + `Worker` (purge) + `Reporter` (cached rows via `reltuples`); antispam
-   becomes the chain's first step; `status` module; `main` slimmed; disgo sync. `logpost` gets its
+   user, audit unordered; amended 2026-12-12, `modlog-left-cache`: audit entries keyed by target) +
+   `Worker` (purge) + `Reporter` (cached rows via `reltuples`); antispam becomes the chain's
+   first step; `status` module; `main` slimmed; disgo sync. `logpost` gets its
    queues, coalescing, the 1000-post cap, `Worker`/`Reporter` and draining, plus a test-only inline
    or `Flush` mode the test harnesses call. An injected clock replaces the handlers' `time.Now()`
    (the step-1 tests bracket timestamps with the wall clock until then), and the tests' error-log
@@ -862,3 +863,8 @@ Not decided here; each needs its own ADR when it is wanted:
   well as 1000 posts, past either the new post is dropped and counted (an empty queue still takes
   one oversize post), and `modlog` caps a bulk-delete transcript at 1 MiB, marked in the file and
   the post ([logging.md](../logging.md#posting)).
+- 2026-12-12, `modlog-left-cache`: **Audit entries are keyed by their target** (§7), no longer
+  unordered: a ban or kick entry and its target's leave run on one shard in gateway order. The mod
+  log names a target gone from the member cache from a bounded in-memory list of recent leaves
+  instead of fetching the user, and parks a ban or kick whose leave hasn't come yet for up to 5 s
+  (a `settle` job), so no REST call holds up the shard.

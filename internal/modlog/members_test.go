@@ -259,50 +259,52 @@ func TestAudit(t *testing.T) {
 		name      string
 		cfg       func(c *Config)
 		cached    bool // target in the member cache
-		noUser    bool // fetching the target fails
+		left      bool // target left just before the entry
 		action    discord.AuditLogEvent
 		changes   []discord.AuditLogChange
 		reason    *string
 		noTarget  bool
 		moderator snowflake.ID
 		want      []discord.Embed
-		wantFetch bool // the target is fetched
-		wantErrs  int  // error-level log records
+		wantErrs  int // error-level log records
 	}{
 		{
 			name: "ban, member cached", cached: true, action: discord.AuditLogEventMemberBanAdd, reason: strPtr("spam"),
 			want: []discord.Embed{embed("Member banned", colorRed, member, "spam")},
 		},
 		{
-			// The ban emptied the member cache; the name comes from the user (review nit).
-			name: "ban, member gone from the cache", action: discord.AuditLogEventMemberBanAdd, reason: strPtr("spam"),
-			want: []discord.Embed{embed("Member banned", colorRed, member, "spam")}, wantFetch: true,
+			// The ban emptied the member cache; the name comes from the leave before it.
+			name: "ban, member left", left: true, action: discord.AuditLogEventMemberBanAdd, reason: strPtr("spam"),
+			want: []discord.Embed{embed("Member banned", colorRed, member, "spam")},
+		},
+		{
+			name: "ban, member neither cached nor left", action: discord.AuditLogEventMemberBanAdd, reason: strPtr("spam"),
+			want: []discord.Embed{embed("Member banned", colorRed, bare, "spam")},
 		},
 		{
 			name: "unban", action: discord.AuditLogEventMemberBanRemove,
-			want: []discord.Embed{embed("Member unbanned", colorGreen, member, "*(no reason)*")}, wantFetch: true,
+			want: []discord.Embed{embed("Member unbanned", colorGreen, bare, "*(no reason)*")},
 		},
 		{
 			name: "kick", cached: true, action: discord.AuditLogEventMemberKick, reason: strPtr("rude"),
 			want: []discord.Embed{embed("Member kicked", colorOrange, member, "rude")},
 		},
 		{
-			name: "timeout", action: discord.AuditLogEventMemberUpdate, changes: timeoutTo(string(untilJSON)),
+			name: "kick, member left", left: true, action: discord.AuditLogEventMemberKick, reason: strPtr("rude"),
+			want: []discord.Embed{embed("Member kicked", colorOrange, member, "rude")},
+		},
+		{
+			name: "timeout", cached: true, action: discord.AuditLogEventMemberUpdate, changes: timeoutTo(string(untilJSON)),
 			want: []discord.Embed{embed("Member timed out", colorOrange, member, "*(no reason)*").
 				AddField("Until", fmt.Sprintf("<t:%d:f> (<t:%d:R>)", until.Unix(), until.Unix()), true)},
-			wantFetch: true,
 		},
 		{
-			name: "timeout cleared", action: discord.AuditLogEventMemberUpdate, changes: timeoutTo("null"),
-			want: []discord.Embed{embed("Timeout removed", colorGreen, member, "*(no reason)*")}, wantFetch: true,
+			name: "timeout cleared", cached: true, action: discord.AuditLogEventMemberUpdate, changes: timeoutTo("null"),
+			want: []discord.Embed{embed("Timeout removed", colorGreen, member, "*(no reason)*")},
 		},
 		{
-			name: "timeout set in the past", action: discord.AuditLogEventMemberUpdate, changes: timeoutTo(string(pastJSON)),
-			want: []discord.Embed{embed("Timeout removed", colorGreen, member, "*(no reason)*")}, wantFetch: true,
-		},
-		{
-			name: "fetching the member fails", noUser: true, action: discord.AuditLogEventMemberBanAdd,
-			want: []discord.Embed{embed("Member banned", colorRed, bare, "*(no reason)*")}, wantFetch: true, wantErrs: 1,
+			name: "timeout set in the past", cached: true, action: discord.AuditLogEventMemberUpdate, changes: timeoutTo(string(pastJSON)),
+			want: []discord.Embed{embed("Timeout removed", colorGreen, member, "*(no reason)*")},
 		},
 		{
 			name: "member update without a timeout change", action: discord.AuditLogEventMemberUpdate,
@@ -329,12 +331,17 @@ func TestAudit(t *testing.T) {
 			if tt.cfg != nil {
 				tt.cfg(&cfg)
 			}
+			if tt.left {
+				cfg.Channels.Members = 0 // the leave's own post is TestJoinAndLeave's
+			}
 			h := newHarness(t, cfg)
 			if tt.cached {
 				h.client.Caches.AddMember(discord.Member{User: discord.User{ID: target, Username: authorName}, GuildID: guildID})
 			}
-			if !tt.noUser {
-				h.rest.SetUser(discord.User{ID: target, Username: authorName})
+			// Discord has the user, so a fetch would find the name: the bare posts show none happened.
+			h.rest.SetUser(discord.User{ID: target, Username: authorName})
+			if tt.left {
+				h.svc.OnEvent(discordtest.MemberLeave(h.client, guildID, discord.User{ID: target, Username: authorName}, discord.Member{}))
 			}
 			entry := discord.AuditLogEntry{
 				ID: snowflake.New(entryAt), ActionType: tt.action, UserID: moderatorID, Reason: tt.reason, Changes: tt.changes,
@@ -346,25 +353,19 @@ func TestAudit(t *testing.T) {
 				entry.TargetID = &target
 			}
 
+			h.svc.m.parkWait = 0 // a parked entry posts on the next settle
 			h.svc.OnEvent(discordtest.AuditLogEntry(h.client, guildID, entry))
+			h.svc.m.settle(t.Context())
+			h.svc.posts.Flush(t.Context())
 
 			var want []post
 			if tt.want != nil {
 				want = []post{{channel: modLog, embeds: tt.want}}
 			}
 			checkPosts(t, h, want)
-			var fetches []discordtest.Call
 			for _, c := range h.rest.Calls() {
-				if c.Method == discordtest.MethodGetUser {
-					fetches = append(fetches, c)
-				}
-			}
-			if tt.wantFetch != (len(fetches) == 1) || len(fetches) > 1 {
-				t.Errorf("user fetches = %+v, want one: %v", fetches, tt.wantFetch)
-			}
-			for _, c := range fetches {
-				if c.UserID != target || !c.HasDeadline {
-					t.Errorf("fetch %+v, want the target with a deadline", c)
+				if c.Method != discordtest.MethodCreateMessage {
+					t.Errorf("REST call %+v, want only log posts", c)
 				}
 			}
 			if n := h.logs.errors(); n != tt.wantErrs {
@@ -380,16 +381,17 @@ func TestAuditBeforeReady(t *testing.T) {
 	t.Parallel()
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
-	r.SetUser(discord.User{ID: authorID, Username: authorName})
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, clock, log)
 	m := New(core.Fixed(Settings{CacheTTL: time.Hour}), core.Fixed(core.Shared{Logs: baseConfig().Channels}), nil, posts,
-		c.Caches, r, noSelf{}, clock, log)
+		c.Caches, noSelf{}, clock, log)
 	target := authorID
 	entry := discord.AuditLogEntry{ID: snowflake.New(sentAt(100)), ActionType: discord.AuditLogEventMemberKick, TargetID: &target}
 	if err := m.onAudit(t.Context(), discordtest.AuditLogEntry(c, guildID, entry)); err != nil {
 		t.Fatal(err)
 	}
+	m.parkWait = 0
+	m.settle(t.Context())
 	posts.Flush(t.Context())
 	if got := r.Created(); len(got) != 1 || got[0].ChannelID != modLog {
 		t.Errorf("posts = %+v, want the kick in the mod log", got)

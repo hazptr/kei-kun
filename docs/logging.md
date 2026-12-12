@@ -98,9 +98,13 @@ whether done through Discord or another bot:
 | Member update setting a timeout end later than the entry | `Member timed out` (orange), with *Until* |
 | Member update clearing the timeout or setting it in the past | `Timeout removed` (green) |
 
-Each shows the member (from the member cache, or fetched from Discord when a ban or kick has already
-removed them from it, with 5 s for the fetch; only the ID if that fails), the moderator and the reason
-(`(no reason)` if none).
+Each shows the member, the moderator and the reason (`(no reason)` if none). The member's name comes
+from the member cache, or, when a ban or kick has already removed them from it, from the users who
+left in the last 15 minutes (up to 1024 distinct users, kept in memory). Discord may send a ban or
+kick before the member's leave: such an entry waits for the leave up to 5 seconds, then posts
+without a name; at shutdown waiting entries post at once. Without a name the post shows the
+mention and the ID: most unbans, and a ban by ID of a user who isn't a member (raid cleanup). No
+request to Discord is made for the name, so a wave of bans doesn't hold up other logging.
 Other audit entries are ignored. Entries for actions the bot took itself (anti-spam's, and the
 moderation commands' such as `/ban`) are skipped: the module that acted posts its case and alert as
 one message ([architecture.md](architecture.md#cases-and-the-audit-log)), so each action shows once.
@@ -171,11 +175,11 @@ settings groups, read on the first start only. See [configuration.md](configurat
 
 ## Failure behaviour
 
-- Each event has a 30-second budget from when its turn comes. Events of one channel (messages) or one
-  user (members) are handled in order; different channels and users are handled concurrently.
+- Each event has a 30-second budget from when its turn comes. Events of one channel (messages) or
+  one user (member events, and mod actions by their target) are handled in order; different
+  channels and users are handled concurrently.
 - A cache read failure is logged at error level and the event is logged as if the message weren't cached.
   A cache write failure is logged; the log post still goes out.
-- A failed member fetch for a mod action is logged at error level; the post still goes out.
 - A failed post is logged at error level (with the channel) and not retried. All failures of one event
   are logged together, once.
 - A failed purge is logged, except during shutdown; the next run tries again.

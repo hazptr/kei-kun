@@ -37,7 +37,7 @@ func TestMessageEventsKeepOrder(t *testing.T) {
 	posts := logpost.New(r, clock, log)
 	cfg := baseConfig()
 	m := New(core.Fixed(Settings{CacheTTL: cfg.CacheTTL}), core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts,
-		c.Caches, r, c, clock, log)
+		c.Caches, c, clock, log)
 	h := host.New(host.Config{GuildID: guildID, Intents: gateway.IntentGuildMessages | gateway.IntentGuildMembers |
 		gateway.IntentGuildModeration}, log)
 	if err := h.Register(listener{m: m}); err != nil {
@@ -83,10 +83,11 @@ func TestMessageEventsKeepOrder(t *testing.T) {
 
 func TestListenKeys(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(Settings{}), core.Fixed(core.Shared{}), nil, nil, nil, nil, nil, clock, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(Settings{}), core.Fixed(core.Shared{}), nil, nil, nil, nil, clock, slog.New(slog.DiscardHandler))
 	s := &core.Subscriptions{}
 	m.Listen(s)
 	user := discord.User{ID: authorID}
+	target := authorID
 	msg := &events.GenericGuildMessage{ChannelID: chanA}
 	tests := []struct {
 		ev   bot.Event
@@ -100,7 +101,7 @@ func TestListenKeys(t *testing.T) {
 		{&events.GuildMemberJoin{GenericGuildMember: &events.GenericGuildMember{Member: discord.Member{User: user}}}, authorID, true},
 		{&events.GuildMemberLeave{User: user}, authorID, true},
 		{&events.GuildMemberUpdate{GenericGuildMember: &events.GenericGuildMember{Member: discord.Member{User: user}}}, authorID, true},
-		{&events.GuildAuditLogEntryCreate{}, 0, false},
+		{&events.GuildAuditLogEntryCreate{AuditLogEntry: discord.AuditLogEntry{TargetID: &target}}, authorID, true},
 	}
 	subs := s.List()
 	if len(subs) != len(tests) {
@@ -121,6 +122,9 @@ func TestListenKeys(t *testing.T) {
 				t.Errorf("%T key = %d, want %d", tt.ev, k, tt.want)
 			}
 		}
+	}
+	if k := subs[len(subs)-1].Key(&events.GuildAuditLogEntryCreate{}); k != 0 {
+		t.Errorf("audit entry without a target keyed %d, want 0", k)
 	}
 }
 
