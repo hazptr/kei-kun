@@ -13,14 +13,14 @@ func TestLeftUsersHitAndMiss(t *testing.T) {
 	t.Parallel()
 	l := newLeftUsers(4, time.Minute)
 	now := clock()
-	l.put(1, "one", now)
+	l.put(1, leftAs("one"), now)
 	if name, ok := l.name(1, now.Add(time.Minute)); !ok || name != "one" {
 		t.Errorf("name(1) = %q, %v; want one", name, ok)
 	}
 	if name, ok := l.name(2, now); ok || name != "" {
 		t.Errorf("name(2) = %q, %v; want a miss", name, ok)
 	}
-	l.put(1, "renamed", now.Add(time.Second))
+	l.put(1, leftAs("renamed"), now.Add(time.Second))
 	if name, _ := l.name(1, now.Add(time.Second)); name != "renamed" || l.len() != 1 {
 		t.Errorf("after a second leave: name %q, len %d; want renamed, 1", name, l.len())
 	}
@@ -33,7 +33,7 @@ func TestLeftUsersBounds(t *testing.T) {
 		t.Parallel()
 		l := newLeftUsers(3, time.Hour)
 		for i := 1; i <= 5; i++ {
-			l.put(snowflake.ID(i), fmt.Sprint(i), now)
+			l.put(snowflake.ID(i), leftAs(fmt.Sprint(i)), now)
 		}
 		if l.len() != 3 {
 			t.Errorf("len = %d, want 3", l.len())
@@ -47,10 +47,10 @@ func TestLeftUsersBounds(t *testing.T) {
 	t.Run("a repeat leave counts as new", func(t *testing.T) {
 		t.Parallel()
 		l := newLeftUsers(2, time.Hour)
-		l.put(1, "1", now)
-		l.put(2, "2", now)
-		l.put(1, "1", now)
-		l.put(3, "3", now)
+		l.put(1, leftAs("1"), now)
+		l.put(2, leftAs("2"), now)
+		l.put(1, leftAs("1"), now)
+		l.put(3, leftAs("3"), now)
 		if _, ok := l.name(1, now); !ok {
 			t.Error("1 evicted, want 2 (the oldest)")
 		}
@@ -61,15 +61,15 @@ func TestLeftUsersBounds(t *testing.T) {
 	t.Run("age", func(t *testing.T) {
 		t.Parallel()
 		l := newLeftUsers(10, time.Minute)
-		l.put(1, "1", now)
-		l.put(2, "2", now.Add(30*time.Second))
+		l.put(1, leftAs("1"), now)
+		l.put(2, leftAs("2"), now.Add(30*time.Second))
 		if _, ok := l.name(1, now.Add(time.Minute+time.Second)); ok {
 			t.Error("1 found past the TTL")
 		}
 		if l.len() != 1 {
 			t.Errorf("len = %d after reading an expired user, want 1", l.len())
 		}
-		l.put(3, "3", now.Add(2*time.Minute))
+		l.put(3, leftAs("3"), now.Add(2*time.Minute))
 		if l.len() != 1 {
 			t.Errorf("len = %d, want the expired user dropped by put", l.len())
 		}
@@ -89,7 +89,7 @@ func TestLeftUsersConcurrent(t *testing.T) {
 		wg.Go(func() {
 			for i := range 500 {
 				id := snowflake.ID(g*1000 + i%100)
-				l.put(id, "x", now)
+				l.put(id, leftAs("x"), now)
 				l.name(id, now)
 				l.name(id+1, now)
 			}
@@ -105,3 +105,6 @@ func TestLeftUsersConcurrent(t *testing.T) {
 		t.Errorf("index has %d users, list %d", len(l.byID), l.order.Len())
 	}
 }
+
+// leftAs is a person known by username only.
+func leftAs(username string) person { return person{Names: memberNames{Username: username}} }

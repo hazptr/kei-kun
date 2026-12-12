@@ -39,7 +39,13 @@ func TestScalePurgePlans(t *testing.T) {
 		FROM generate_series(1, $3) AS g`, int64(snowflake.New(base)), base, rows); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `ANALYZE message_log; ANALYZE message_cache`); err != nil {
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO member_events (guild_id, user_id, kind, username, event_at, at)
+		SELECT 1, g, 'joined', 'someone', $1::timestamptz + g * interval '1 second', $1::timestamptz + g * interval '1 second'
+		FROM generate_series(1, $2) AS g`, base, rows); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE message_log; ANALYZE message_cache; ANALYZE member_events`); err != nil {
 		t.Fatal(err)
 	}
 	// Nine tenths of each table past the cutoff: the case that turned IN (...) into a hash join
@@ -51,6 +57,7 @@ func TestScalePurgePlans(t *testing.T) {
 	}{
 		{"message log", "purgeMessageLogBatch", "message_log", "message_log_pkey", rows * 9 / 10},
 		{"message cache", "purgeMessagesBatch", "message_cache", "message_cache_pkey", int64(snowflake.New(cutoff))},
+		{"member events", "purgeMemberEventsBatch", "member_events", "member_events_pkey", rows * 9 / 10},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

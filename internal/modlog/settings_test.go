@@ -46,6 +46,11 @@ func TestSettingsValidate(t *testing.T) {
 		{"log TTL under a day", func(s *Settings) { s.LogTTL = day - time.Second }, "message_log_ttl"},
 		{"log TTL over 90 days", func(s *Settings) { s.LogTTL = 90*day + time.Second }, "message_log_ttl"},
 		{"log TTL unset", func(s *Settings) { s.LogTTL = 0 }, "message_log_ttl"},
+		{"member history 30 days", func(s *Settings) { s.MemberEventsTTL = 30 * day }, ""},
+		{"member history 10 years", func(s *Settings) { s.MemberEventsTTL = 3650 * day }, ""},
+		{"member history under 30 days", func(s *Settings) { s.MemberEventsTTL = 30*day - time.Second }, "member_events_ttl"},
+		{"member history over 10 years", func(s *Settings) { s.MemberEventsTTL = 3650*day + time.Second }, "member_events_ttl"},
+		{"member history unset", func(s *Settings) { s.MemberEventsTTL = 0 }, "member_events_ttl"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,8 +98,8 @@ func TestSettingsSpec(t *testing.T) {
 	for _, f := range s.Fields {
 		i := f.Info()
 		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section)
-		// Staff can't turn logging off, or shorten how long deleted content is kept.
-		if want := i.Key == "ignored_channels" || i.Key == "message_log_ttl"; i.AdminOnly != want {
+		// Staff can't turn logging off, or shorten how long deleted content or member history is kept.
+		if want := i.Key == "ignored_channels" || i.Key == "message_log_ttl" || i.Key == "member_events_ttl"; i.AdminOnly != want {
 			t.Errorf("%s: adminOnly %v, want %v", i.Key, i.AdminOnly, want)
 		}
 		if i.Shadow {
@@ -103,12 +108,32 @@ func TestSettingsSpec(t *testing.T) {
 	}
 	want := []string{
 		"ignored_channels channels Message logging", "message_cache_ttl duration Message logging",
-		"message_log_ttl duration Message logging",
+		"message_log_ttl duration Message logging", "member_events_ttl duration Member history",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("fields = %v, want %v", got, want)
 	}
 	if s.Name != "modlog" || s.Module != "modlog" {
 		t.Errorf("group %q of module %q", s.Name, s.Module)
+	}
+}
+
+func TestSettingsMemberEventsTTL(t *testing.T) {
+	t.Parallel()
+	if d := DefaultSettings(); d.MemberEventsTTL != 3*365*24*time.Hour {
+		t.Errorf("default member events TTL %v, want three years", d.MemberEventsTTL)
+	}
+	s := DefaultSettings()
+	s.MemberEventsTTL = 0
+	var fe core.FieldError
+	if !errors.As(s.Validate(), &fe) {
+		t.Fatal("Validate: want a FieldError")
+	}
+	fields := make([]settings.FieldInfo, 0, len(SettingsSpec().Fields))
+	for _, f := range SettingsSpec().Fields {
+		fields = append(fields, f.Info())
+	}
+	if got, want := settings.FormMessage(fields, fe, nil), "Member history must be between 30d and 3650d."; got != want {
+		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }

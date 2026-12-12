@@ -15,8 +15,8 @@ const (
 	leftTTL = 15 * time.Minute
 )
 
-// leftUsers remembers the names of users who recently left, for mod action posts whose target
-// a ban or kick has already removed from the member cache. It holds at most max users, none
+// leftUsers remembers the names of users who recently left, for mod action posts and member
+// history rows whose target a ban or kick has already removed from the member cache. It holds at most max users, none
 // older than ttl, and is safe for concurrent use.
 type leftUsers struct {
 	max int
@@ -28,25 +28,25 @@ type leftUsers struct {
 }
 
 type leftUser struct {
-	id   snowflake.ID
-	name string
-	at   time.Time
+	id  snowflake.ID
+	who person
+	at  time.Time
 }
 
 func newLeftUsers(maxUsers int, ttl time.Duration) *leftUsers {
 	return &leftUsers{max: maxUsers, ttl: ttl, byID: make(map[snowflake.ID]*list.Element), order: list.New()}
 }
 
-// put records that userID, named name, left at now, and drops the users past the bounds.
-func (l *leftUsers) put(userID snowflake.ID, name string, now time.Time) {
+// put records that userID, who they were, left at now, and drops the users past the bounds.
+func (l *leftUsers) put(userID snowflake.ID, who person, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if el, ok := l.byID[userID]; ok {
 		u, _ := el.Value.(*leftUser) // the list holds only *leftUser
-		u.name, u.at = name, now
+		u.who, u.at = who, now
 		l.order.MoveToBack(el)
 	} else {
-		l.byID[userID] = l.order.PushBack(&leftUser{id: userID, name: name, at: now})
+		l.byID[userID] = l.order.PushBack(&leftUser{id: userID, who: who, at: now})
 	}
 	for l.order.Len() > 0 {
 		front := l.order.Front()
@@ -59,21 +59,27 @@ func (l *leftUsers) put(userID snowflake.ID, name string, now time.Time) {
 	}
 }
 
-// name returns the name of userID if they left within the TTL before now.
+// name returns the username of userID if they left within the TTL before now.
 func (l *leftUsers) name(userID snowflake.ID, now time.Time) (string, bool) {
+	who, ok := l.person(userID, now)
+	return who.Names.Username, ok
+}
+
+// person returns who userID was if they left within the TTL before now.
+func (l *leftUsers) person(userID snowflake.ID, now time.Time) (person, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	el, ok := l.byID[userID]
 	if !ok {
-		return "", false
+		return person{}, false
 	}
 	u, _ := el.Value.(*leftUser) // the list holds only *leftUser
 	if now.Sub(u.at) > l.ttl {
 		l.order.Remove(el)
 		delete(l.byID, userID)
-		return "", false
+		return person{}, false
 	}
-	return u.name, true
+	return u.who, true
 }
 
 // len is the number of users held.

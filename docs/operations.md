@@ -140,6 +140,23 @@ docker compose exec -T postgres psql -U keikun -d restore_check -c 'SELECT count
 docker compose exec -T postgres dropdb -U keikun restore_check
 ```
 
+## Clock
+
+The host's clock must be synchronised (NTP; any normal distribution does it). Member history pairs a
+member's leave, timed by the bot's clock, with the kick or ban audit entry, timed by Discord's, when
+they fall within 60 s of each other ([logging.md](logging.md#member-history)); a clock off by more
+than that shows kicks and bans as separate leaves.
+
+## Postgres extensions
+
+The schema uses `pg_trgm` (trigram indexes for name search, [ADR 0013](adr/0013-dashboard-history-and-actions.md)
+§5), in schema `public`: the indexes name its operator class as `public.gin_trgm_ops`. The migration
+that first needs it creates it (`CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public`), which
+the compose image allows; on another Postgres the extension must be installable by the bot's role, or
+created beforehand by a superuser, and in `public` (an existing `pg_trgm` in another schema fails the
+migration). How it folds case follows the database's `LC_CTYPE`, which should
+be a UTF-8 locale (the compose image's is).
+
 ## Postgres version
 
 The Postgres image is pinned to an exact version in three places that change together:

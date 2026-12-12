@@ -157,7 +157,8 @@ func seedModlog(get func(string) string) (modlog.Settings, error) {
 	s := modlog.Settings{
 		IgnoredChannels: r.ids("LOG_IGNORED_CHANNEL_IDS"),
 		CacheTTL:        r.duration("MESSAGE_CACHE_TTL", d.CacheTTL),
-		LogTTL:          d.LogTTL, // no variable: set on the dashboard or with the CLI
+		LogTTL:          d.LogTTL,          // no variable: set on the dashboard or with the CLI
+		MemberEventsTTL: d.MemberEventsTTL, // likewise
 	}
 	r.validate(s)
 	return s, errors.Join(r.errs...)

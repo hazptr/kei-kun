@@ -12,8 +12,10 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
@@ -143,6 +145,14 @@ type auditRig struct {
 	clock *testClock
 }
 
+// discardDB stands in for the database in tests of posts alone: it accepts the member_events
+// writes and keeps nothing. Nothing else in these paths reads or writes.
+type discardDB struct{ db.DBTX }
+
+func (discardDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, nil
+}
+
 // newAuditRig builds the module without a database, logging mod actions only.
 func newAuditRig() *auditRig {
 	r := &discordtest.Rest{}
@@ -150,7 +160,7 @@ func newAuditRig() *auditRig {
 	tc := &testClock{t: clock()}
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, tc.now, log)
-	m := New(core.Fixed(Settings{CacheTTL: time.Hour}), core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), nil,
+	m := New(core.Fixed(Settings{CacheTTL: time.Hour}), core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), discardDB{},
 		posts, c.Caches, c, tc.now, log)
 	return &auditRig{m: m, r: r, c: c, posts: posts, clock: tc}
 }

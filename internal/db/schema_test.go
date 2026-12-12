@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -459,4 +461,42 @@ func TestDashboardSessionsConstraints(t *testing.T) {
 		{"same hash again", insert + `(decode(repeat('ab', 32), 'hex'), 1, 3, 'n', false, now(), now())`, uniqueViolation},
 		{"31-byte hash", insert + `(decode(repeat('ab', 31), 'hex'), 1, 2, 'n', false, now(), now())`, checkViolation},
 	})
+}
+
+// TestMemberEventsTrigram pins the member_events name index to the schema-qualified trigram
+// opclass (it must resolve under any search_path, ADR 0013 §5), and checks the migration's Down
+// drops the table but leaves pg_trgm, which another owner's index may use.
+func TestMemberEventsTrigram(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	ctx := t.Context()
+	var def string
+	err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes
+		WHERE schemaname = current_schema() AND indexname = 'member_events_names_idx'`).Scan(&def)
+	if err != nil || !strings.Contains(def, "USING gin") || !strings.Contains(def, "public.gin_trgm_ops") {
+		t.Errorf("member_events_names_idx = %q (err %v), want a GIN index on public.gin_trgm_ops", def, err)
+	}
+
+	files, err := filepath.Glob("migrations/*_member_events.sql")
+	if err != nil || len(files) != 1 {
+		t.Fatalf("member events migration: %v %v", files, err)
+	}
+	src, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, down, ok := strings.Cut(string(src), "-- +goose Down")
+	if !ok {
+		t.Fatal("no Down section")
+	}
+	if _, err = pool.Exec(ctx, down); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	var tables, exts int
+	err = pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM pg_tables WHERE schemaname = current_schema() AND tablename = 'member_events'),
+		(SELECT count(*) FROM pg_extension WHERE extname = 'pg_trgm')`).Scan(&tables, &exts)
+	if err != nil || tables != 0 || exts != 1 {
+		t.Errorf("after down: %d member_events tables, %d pg_trgm (err %v); want the table gone, the extension kept", tables, exts, err)
+	}
 }

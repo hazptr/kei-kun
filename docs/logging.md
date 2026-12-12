@@ -121,6 +121,41 @@ the embed orange with a *New account* field. Bots get a *Bot* field.
 **Leave** (grey, `Member left`): user, avatar, and from the member cache, when they joined and their roles.
 Kicks and bans also produce a leave.
 
+## Member history
+
+Each person's joins, leaves, kicks, bans, unbans and name changes are recorded in `member_events`
+([ADR 0013](adr/0013-dashboard-history-and-actions.md) §7), for the dashboard's member page,
+**whether or not the members, member-update or mod log channels are set**. One row per event, written by
+the handler that posts it (one `INSERT`, in order per person):
+
+| Event | Row | What it holds |
+|---|---|---|
+| Join | `joined` | username, display name, nickname, avatar hash, the member's flags (a rejoin, a verification bypass) and whether membership screening is pending |
+| Leave (kicks and bans too) | `left` | the user's names and avatar hash, the nickname from the member cache |
+| Member update | `renamed` | only when the nickname, username or display name differs from the cached member (nothing when it wasn't cached, as for the post): the names after, and before as `{"username", "global_name", "nick"}`; roles and avatars aren't recorded (Discord's audit log has roles) |
+| Audit entry: kick, ban, unban | `kicked`, `banned`, `unbanned` | the target, moderator, reason and audit entry ID; names from the member cache, else from the users who recently left (a kick or ban has usually removed the target from the cache); none when neither holds them, the `left` row carrying them then |
+
+An empty display name or nickname is stored as none. A row's `event_at` is when it happened: the audit
+entry's time (from its ID) for kicks, bans and unbans, Discord's join time for joins, and the bot's
+clock when the event arrived for leaves (the remove event carries no time) and renames. The pending
+flag is the state at the join and isn't updated afterwards. The bot's own kicks and
+bans are recorded too, though they still aren't posted as mod actions. An audit entry delivered twice
+(a resumed gateway session) is recorded once (unique on the entry ID). Timeouts and other audit entries
+aren't recorded: Discord has them.
+
+A kick or ban gives both a `left` and a `kicked` or `banned` row, in either order and possibly seconds
+apart; the dashboard's read pairs them when their times are within 60 s, which needs the host's clock
+synchronised ([operations.md](operations.md#clock)). A leave handled more than 60 s late (an outage, a
+reconnect backlog) shows as a separate leave. People who joined before the bot ran have no `joined` row.
+Join method (the invite used) isn't recorded: the gateway doesn't say.
+
+Rows are kept for `member_events_ttl` (default 3 years, `30d` to `3650d`, admin-only;
+[configuration.md](configuration.md#log-channels)). The hourly `purge` job finds the first row recorded
+since the cutoff once, then deletes the rows below its ID in batches of 5,000 by primary key, each its
+own statement, with a 100 ms pause between full batches, until a batch comes up short or the bot shuts
+down; the rest waits for the next run. A failed write is logged at error level; the post still goes
+out.
+
 ## Member updates
 
 Compared with the cached member before the update; nothing is logged if the member wasn't cached. One
@@ -205,7 +240,8 @@ deleted is handed back to the feature (which forgets the message) and is not cou
 
 `LOG_CHANNEL_ID`, `LOG_CHANNEL_MESSAGES`, `LOG_CHANNEL_MEMBERS`, `LOG_CHANNEL_MEMBER_UPDATES`,
 `LOG_CHANNEL_MOD`, `LOG_IGNORED_CHANNEL_IDS`, `MESSAGE_CACHE_TTL`: seeds of the `shared` and `modlog`
-settings groups, read on the first start only. See [configuration.md](configuration.md).
+settings groups, read on the first start only; `member_events_ttl` has no variable. See
+[configuration.md](configuration.md).
 
 ## Required permissions and intents
 
@@ -228,5 +264,5 @@ settings groups, read on the first start only. See [configuration.md](configurat
   weren't cached. A failed create's cache write is logged.
 - A failed post is logged at error level (with the channel) and not retried. All failures of one event
   are logged together, once.
-- A failed purge of either table is logged, except during shutdown; the other table is still purged
-  and the next run tries again.
+- A failed purge of any table (message cache, message log, member history) is logged, except during
+  shutdown; the tables after it are still purged and the next run tries again.

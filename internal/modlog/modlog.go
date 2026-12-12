@@ -110,8 +110,8 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, auditKey, s.onAudit)
 }
 
-// Jobs implements core.Worker: the hourly purge of cached messages and recorded edits and deletes
-// past their TTLs, and the settling of parked mod actions.
+// Jobs implements core.Worker: the hourly purge of cached messages, recorded edits and deletes and
+// member history past their TTLs, and the settling of parked mod actions.
 func (s *Module) Jobs() []core.Job {
 	return []core.Job{
 		core.Every("purge", func() time.Duration { return purgeEvery }, s.purge),
@@ -338,22 +338,29 @@ func (s *Module) onBulkDelete(ctx context.Context, e *gwext.GuildMessageDeleteBu
 	return err
 }
 
+// The member handlers record each join, leave and name change in member_events whether or not
+// a log channel is set, and post it when one is.
+
 func (s *Module) onJoin(ctx context.Context, e *events.GuildMemberJoin) error {
 	s.post(ctx, s.shared.Current().Logs.Members, JoinEmbed(e.Member.User, s.now()))
-	return nil
+	return insertMemberEvent(ctx, s.db, joinedEvent(e.GuildID, e.Member, s.now()))
 }
 
 func (s *Module) onLeave(ctx context.Context, e *events.GuildMemberLeave) error {
-	s.left.put(e.User.ID, e.User.Username, s.now())
+	ev := leftEvent(e.GuildID, e.User, e.Member, s.now())
+	s.left.put(e.User.ID, person{Names: ev.Names, Avatar: ev.Avatar}, s.now())
 	if p, ok := s.pending.take(e.User.ID); ok {
 		s.postAction(ctx, p, e.User.Username)
 	}
 	s.post(ctx, s.shared.Current().Logs.Members, LeaveEmbed(e.User, e.Member, s.now()))
-	return nil
+	return insertMemberEvent(ctx, s.db, ev)
 }
 
 func (s *Module) onMemberUpdate(ctx context.Context, e *events.GuildMemberUpdate) error {
 	s.post(ctx, s.shared.Current().Logs.MemberUpdates, MemberUpdateEmbeds(e.OldMember, e.Member, s.now())...)
+	if ev, ok := renamedEvent(e.GuildID, e.OldMember, e.Member, s.now()); ok {
+		return insertMemberEvent(ctx, s.db, ev)
+	}
 	return nil
 }
 
@@ -365,20 +372,28 @@ func auditKey(e *events.GuildAuditLogEntryCreate) snowflake.ID {
 	return *e.AuditLogEntry.TargetID
 }
 
-// onAudit logs a moderation action from the audit log. The bot's own actions are skipped:
-// the module that took one posts its own alert or case. The target's name comes from the
+// onAudit records kicks, bans and unbans in member_events, the bot's own included and whether or
+// not the mod log is set, then logs a moderation action from the audit log. The bot's own actions
+// aren't logged: the module that took one posts its own alert or case. The target's name comes from the
 // member cache, or from the users who recently left when a ban or kick has already removed
 // them from it. A ban or kick whose target is in neither is parked until the target's leave,
 // which Discord may send after the entry, or for parkWait; then it names only the ID. It makes
 // no REST call.
 func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate) error {
 	a, ok := ParseAuditEntry(e.AuditLogEntry)
-	logCh := s.shared.Current().Logs.Mod
-	if !ok || logCh == 0 {
+	if !ok {
 		return nil
 	}
+	var err error
+	if ev, ok := auditEvent(e.GuildID, e.AuditLogEntry.ID, a, s.auditTarget(e.GuildID, a.TargetID)); ok {
+		err = insertMemberEvent(ctx, s.db, ev)
+	}
+	logCh := s.shared.Current().Logs.Mod
+	if logCh == 0 {
+		return err
+	}
 	if self := s.self.ID(); self != 0 && a.ModeratorID == self {
-		return nil
+		return err
 	}
 	p := parked{action: a, channel: logCh, at: s.now()}
 	name := s.userName(e.GuildID, a.TargetID)
@@ -386,11 +401,24 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 		out, ok := s.pending.park(p)
 		s.postActions(ctx, out)
 		if ok {
-			return nil
+			return err
 		}
 	}
 	s.postAction(ctx, p, name)
-	return nil
+	return err
+}
+
+// auditTarget is who an audit entry's member_events row names, the one place those names come
+// from: the member cache, else the users who recently left (a kick or ban has usually removed
+// the target from the cache by then); zero when neither has them, as when the entry comes before
+// the leave of a member the cache didn't hold. Readers of a person's newest names skip rows with
+// no username (ADR 0013 §7).
+func (s *Module) auditTarget(guildID, userID snowflake.ID) person {
+	if m, ok := s.caches.Member(guildID, userID); ok {
+		return person{Names: namesOf(m.User, m.Nick), Avatar: m.User.Avatar}
+	}
+	who, _ := s.left.person(userID, s.now())
+	return who
 }
 
 // userName is a user's name from the member cache or the recently left, "" if neither has it.
@@ -435,8 +463,8 @@ func (s *Module) settle(ctx context.Context) {
 	s.postActions(ctx, s.pending.expired(s.now().Add(-s.parkWait)))
 }
 
-// purge deletes cached messages and message_log rows older than their TTLs, each table in batches
-// (ADR 0013 §6). A failure is logged and the next run tries again; at shutdown (ctx ended) it is
+// purge deletes cached messages, message_log rows and member_events rows older than their TTLs,
+// in that order, each table in batches (ADR 0013 §6, §7). A failure is logged and the next run tries again; at shutdown (ctx ended) it is
 // expected and not logged; the rows deleted before it are.
 func (s *Module) purge(ctx context.Context) error {
 	set, now := s.settings.Current(), s.now()
@@ -458,7 +486,29 @@ func (s *Module) purge(ctx context.Context) error {
 			s.log.ErrorContext(ctx, "purge message log", slog.Any("err", err))
 		}
 	}
+	if ctx.Err() == nil {
+		n, err = s.purgeMemberEvents(ctx, now.Add(-set.MemberEventsTTL))
+		if n > 0 {
+			s.log.InfoContext(ctx, "purged member events", slog.Int64("rows", n))
+		}
+		if err != nil && ctx.Err() == nil {
+			s.log.ErrorContext(ctx, "purge member events", slog.Any("err", err))
+		}
+	}
 	return nil
+}
+
+// purgeMemberEvents deletes member_events rows below the cutoff's bound (memberEventsCutoff) and
+// returns how many went. The bound is found once, so rows recorded while it runs are never
+// candidates.
+func (s *Module) purgeMemberEvents(ctx context.Context, cutoff time.Time) (int64, error) {
+	below, err := memberEventsCutoff(ctx, s.db, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return s.batches(ctx, func(ctx context.Context) (int64, error) {
+		return purgeMemberEventsBatch(ctx, s.db, below, s.batch)
+	})
 }
 
 // purgeLog deletes message_log rows recorded before cutoff and returns how many went: the cutoff

@@ -244,3 +244,52 @@ func estimateMessages(ctx context.Context, q db.DBTX) (int64, bool, error) {
 	}
 	return int64(n), true, nil
 }
+
+// insertMemberEvent writes one member_events row; a replayed audit entry writes nothing.
+func insertMemberEvent(ctx context.Context, q db.DBTX, e memberEvent) error {
+	var before []byte
+	if e.Before != nil {
+		b, err := json.Marshal(e.Before)
+		if err != nil {
+			return fmt.Errorf("encode names: %w", err)
+		}
+		before = b
+	}
+	var flags *int32
+	if e.Flags != nil {
+		f := int32(*e.Flags) //nolint:gosec // Discord's member flags fit in 32 bits
+		flags = &f
+	}
+	err := queries.New().InsertMemberEvent(ctx, q, queries.InsertMemberEventParams{
+		GuildID: db.ID64(e.GuildID), UserID: db.ID64(e.UserID), Kind: e.Kind,
+		Username: e.Names.Username, GlobalName: e.Names.GlobalName, Nick: e.Names.Nick, Avatar: e.Avatar,
+		Flags: flags, Pending: e.Pending, ModeratorID: optionalID(e.ModeratorID), AuditEntryID: optionalID(e.AuditEntryID),
+		Reason: e.Reason, Before: before, EventAt: e.EventAt,
+	})
+	if err != nil {
+		return fmt.Errorf("record %s of %d: %w", e.Kind, e.UserID, err)
+	}
+	return nil
+}
+
+// memberEventsCutoff is the purge's bound: the id of the earliest member_events row recorded at
+// or after cutoff, past the newest row when none is that new. Ids and record times rise together
+// but for rows inserted concurrently, milliseconds apart, so the rows below the bound are those
+// recorded before cutoff, up to that jitter at the edge.
+func memberEventsCutoff(ctx context.Context, q db.DBTX, cutoff time.Time) (int64, error) {
+	id, err := queries.New().MemberEventsCutoff(ctx, q, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("find member events cutoff: %w", err)
+	}
+	return id, nil
+}
+
+// purgeMemberEventsBatch deletes up to lim member_events rows with an id below below, oldest
+// first, and returns how many went.
+func purgeMemberEventsBatch(ctx context.Context, q db.DBTX, below int64, lim int32) (int64, error) {
+	n, err := queries.New().PurgeMemberEventsBatch(ctx, q, queries.PurgeMemberEventsBatchParams{Below: below, Lim: lim})
+	if err != nil {
+		return 0, fmt.Errorf("purge member events: %w", err)
+	}
+	return n, nil
+}

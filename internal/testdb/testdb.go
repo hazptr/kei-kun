@@ -3,7 +3,8 @@
 // Tests run against the Postgres server named by KEIKUN_TEST_DATABASE_URL. Each call creates a
 // fresh schema on that server, points a new connection pool at it through search_path, and
 // drops the schema when the test ends, so tests can run in parallel and never see each
-// other's rows. Without KEIKUN_TEST_DATABASE_URL the test is skipped, unless
+// other's rows. The extensions migrations rely on (pg_trgm, ADR 0013 §5) are created in the
+// server's public schema before the first schema is made, as production's database has them. Without KEIKUN_TEST_DATABASE_URL the test is skipped, unless
 // KEIKUN_TEST_DB_REQUIRED is set (CI sets it), in which case it fails.
 //
 // `make test-db` starts a throwaway server and sets both variables.
@@ -12,6 +13,7 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"os"
@@ -61,6 +63,9 @@ func URL(tb testing.TB) string {
 		tb.Fatalf("connect to test database: %v", err)
 	}
 	defer closeConn(ctx, tb, admin)
+	if err := ensureExtensions(ctx, admin); err != nil {
+		tb.Fatalf("test database extensions: %v", err)
+	}
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+pgx.Identifier{schema}.Sanitize()); err != nil {
 		tb.Fatalf("create schema %s: %v", schema, err)
 	}
@@ -90,6 +95,37 @@ func Pool(tb testing.TB) *pgxpool.Pool {
 		tb.Fatalf("migrate: %v", err)
 	}
 	return pool
+}
+
+// extensionsLock is the advisory lock key under which ensureExtensions creates what is missing:
+// CREATE EXTENSION IF NOT EXISTS from parallel tests can still collide on the catalog.
+const extensionsLock = `hashtextextended('kei-kun testdb extensions', 0)`
+
+// ensureExtensions creates pg_trgm in the public schema, once per test database: a check first,
+// and the create under extensionsLock only when it is missing. Migrations write its operator
+// classes schema-qualified (public.gin_trgm_ops), so each test's search_path needn't include
+// public.
+func ensureExtensions(ctx context.Context, conn *pgx.Conn) error {
+	var have bool
+	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm')`).Scan(&have); err != nil {
+		return fmt.Errorf("look up pg_trgm: %w", err)
+	}
+	if have {
+		return nil
+	}
+	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+extensionsLock+`)`); err != nil {
+			return fmt.Errorf("lock: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public`); err != nil {
+			return fmt.Errorf("create pg_trgm: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("ensure pg_trgm: %w", err)
+	}
+	return nil
 }
 
 func dropSchema(tb testing.TB, base, schema string) {

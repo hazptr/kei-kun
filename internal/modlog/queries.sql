@@ -139,3 +139,24 @@ WHERE id = ANY(ARRAY(SELECT l.id FROM message_log AS l WHERE l.id < sqlc.arg(bel
 -- name: EstimateMessages :one
 -- The planner's row estimate; -1 until the table was first analysed.
 SELECT reltuples FROM pg_catalog.pg_class WHERE oid = to_regclass('message_cache');
+
+-- name: InsertMemberEvent :exec
+-- A replayed audit entry is a no-op (the partial unique index on audit_entry_id).
+INSERT INTO member_events (guild_id, user_id, kind, username, global_name, nick, avatar, flags, pending,
+                           moderator_id, audit_entry_id, reason, before, event_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+ON CONFLICT (audit_entry_id) WHERE audit_entry_id IS NOT NULL DO NOTHING;
+
+-- name: MemberEventsCutoff :one
+-- The purge's bound: the id of the earliest row recorded at or after cutoff, found on the at
+-- index; past every row when none is that new; 0 on an empty table.
+SELECT coalesce(
+    (SELECT k.id FROM member_events AS k WHERE k.at >= sqlc.arg(cutoff) ORDER BY k.at, k.id LIMIT 1),
+    (SELECT max(e.id) + 1 FROM member_events AS e),
+    0)::bigint;
+
+-- name: PurgeMemberEventsBatch :execrows
+-- One batch of the purge: the oldest rows below below, at most lim, by primary key.
+-- = ANY(ARRAY(...)) for the reason PurgeMessagesBatch gives.
+DELETE FROM member_events
+WHERE id = ANY(ARRAY(SELECT e.id FROM member_events AS e WHERE e.id < sqlc.arg(below) ORDER BY e.id LIMIT sqlc.arg(lim)));

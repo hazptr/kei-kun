@@ -718,6 +718,13 @@ moderator and reason, and the bot's case for it if there is one (a `kick`, `ban`
 `tempban` case of that target created within 60 s, on the target index). A softban shows as Banned
 then Unbanned, with the softban case.
 
+**Limitation** (slice 7): Discord's remove event carries no time, so a `left` row's `event_at` is
+when the handler ran: the bot's clock, plus any wait in the gateway or the handler queue. The 60 s
+window is measured between that and the audit entry's ID time (Discord's clock), so it needs the
+host's clock synchronised (NTP, `operations.md`) and fails to pair a leave delayed past it (a long
+outage or reconnect backlog), which then shows as a Left and a separate Kicked or Banned. `joined`
+uses the event's `joined_at` (Discord's), arrival only when the event lacks it.
+
 **Join method**: the gateway gives no invite or join source, so none is recorded; the timeline marks
 a rejoin (`DID_REJOIN`) and a screening bypass, and links to Discord, where the Members page shows a
 current member's invite. Invite tracking (diffing invite uses on every join) needs Manage Server,
@@ -732,7 +739,11 @@ cache.
 
 **`Departed`** (`modlog`'s store, given to the dashboard as a consumer interface, §2/§3):
 `Search(ctx, q, limit)` over the names index, one row per person (`DISTINCT ON (user_id)`, newest
-first), and `Last(ctx, id)`, a person's newest names.
+first), and `Last(ctx, id)`, a person's newest names. Both skip rows with `username = ''` (slice 7
+note): a kick, ban or unban row takes its names from the member cache, else from the recently left
+users (`modlog`'s `auditTarget`, the one source), and has none when neither holds the target, as
+when the entry arrives before the leave of a member the cache didn't hold; the `left` row carries
+them then.
 
 **Endpoint**: `GET /api/m/modlog/people/{id}` (all staff): the `Person` (cache, else the newest
 row, else `people`), `inServer`, `joinedAt` (cache), account created (from the ID), and `events`:
@@ -1272,7 +1283,7 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
   `onLeave`, `onMemberUpdate` and `onAudit`, `member_events_ttl` (admin-only) in the batched purge.
   *Done*: `testdb` tests per handler and kind, with log channels set and unset; the bot's own kick
   recorded while still kept out of the log channel; a replayed audit entry writing nothing; the
-  posts unchanged; `logging.md`.
+  posts unchanged; `logging.md`. **Implemented** (branch `adr13-member-events`).
 
 **Phase 1 ends when slices 1–5 are merged**: the case history is in the dashboard. Slices 6, 6b–6d
 and 7 should merge in phase 1 as well, so the message log, the attachment copies and member history
@@ -1318,7 +1329,9 @@ accrue before their pages.
   `GET /api/m/modlog/people/{id}` with the merge and the case links. *Done*: the §15.4 plans on
   750,000 seeded `member_events` rows (by person, by name, a deep cursor) under `make test-scale`;
   search tests (in server, left, ID, unknown ID, under three characters, 25 cap); the merge in both
-  orders, past 60 s and across a page boundary.
+  orders, past 60 s and across a page boundary; rows with no username skipped by `Search` and `Last`.
+  Re-measure the table and index size (Sizing) with realistic names (lengths, display names,
+  nicknames) on the seeded rows and correct the per-row estimate.
 - **14. `member-web`**, after 5, 10, 12 and 13: the shell's `memberPanels` slot and the
   `/members/<id>` route; the header, timeline, and the `mod` and `modlog` panels; names linked
   everywhere; the header's member search. *Done*: Vitest for the page, a missing section's panel

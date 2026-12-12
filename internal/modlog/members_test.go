@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
 func TestJoinAndLeave(t *testing.T) {
@@ -383,7 +384,7 @@ func TestAuditBeforeReady(t *testing.T) {
 	c := discordtest.Client(r)
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, clock, log)
-	m := New(core.Fixed(Settings{CacheTTL: time.Hour}), core.Fixed(core.Shared{Logs: baseConfig().Channels}), nil, posts,
+	m := New(core.Fixed(Settings{CacheTTL: time.Hour}), core.Fixed(core.Shared{Logs: baseConfig().Channels}), testdb.Pool(t), posts,
 		c.Caches, noSelf{}, clock, log)
 	target := authorID
 	entry := discord.AuditLogEntry{ID: snowflake.New(sentAt(100)), ActionType: discord.AuditLogEventMemberKick, TargetID: &target}
@@ -450,6 +451,9 @@ func TestOtherGuildIgnored(t *testing.T) {
 			}
 			if rows := h.cached(t); len(rows) != 0 {
 				t.Errorf("cached %+v, want nothing", rows)
+			}
+			if rows := memberEvents(t, h.db); len(rows) != 0 {
+				t.Errorf("member events %+v, want none", rows)
 			}
 		})
 	}

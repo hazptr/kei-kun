@@ -320,6 +320,67 @@ func (q *Queries) EstimateMessages(ctx context.Context, db DBTX) (float32, error
 	return reltuples, err
 }
 
+const insertMemberEvent = `-- name: InsertMemberEvent :exec
+INSERT INTO member_events (guild_id, user_id, kind, username, global_name, nick, avatar, flags, pending,
+                           moderator_id, audit_entry_id, reason, before, event_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+ON CONFLICT (audit_entry_id) WHERE audit_entry_id IS NOT NULL DO NOTHING
+`
+
+type InsertMemberEventParams struct {
+	GuildID      int64
+	UserID       int64
+	Kind         string
+	Username     string
+	GlobalName   *string
+	Nick         *string
+	Avatar       *string
+	Flags        *int32
+	Pending      *bool
+	ModeratorID  *int64
+	AuditEntryID *int64
+	Reason       *string
+	Before       []byte
+	EventAt      time.Time
+}
+
+// A replayed audit entry is a no-op (the partial unique index on audit_entry_id).
+func (q *Queries) InsertMemberEvent(ctx context.Context, db DBTX, arg InsertMemberEventParams) error {
+	_, err := db.Exec(ctx, insertMemberEvent,
+		arg.GuildID,
+		arg.UserID,
+		arg.Kind,
+		arg.Username,
+		arg.GlobalName,
+		arg.Nick,
+		arg.Avatar,
+		arg.Flags,
+		arg.Pending,
+		arg.ModeratorID,
+		arg.AuditEntryID,
+		arg.Reason,
+		arg.Before,
+		arg.EventAt,
+	)
+	return err
+}
+
+const memberEventsCutoff = `-- name: MemberEventsCutoff :one
+SELECT coalesce(
+    (SELECT k.id FROM member_events AS k WHERE k.at >= $1 ORDER BY k.at, k.id LIMIT 1),
+    (SELECT max(e.id) + 1 FROM member_events AS e),
+    0)::bigint
+`
+
+// The purge's bound: the id of the earliest row recorded at or after cutoff, found on the at
+// index; past every row when none is that new; 0 on an empty table.
+func (q *Queries) MemberEventsCutoff(ctx context.Context, db DBTX, cutoff time.Time) (int64, error) {
+	row := db.QueryRow(ctx, memberEventsCutoff, cutoff)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const messageLogCutoff = `-- name: MessageLogCutoff :one
 SELECT coalesce(
     (SELECT k.id FROM message_log AS k WHERE k.at >= $1 ORDER BY k.at, k.id LIMIT 1),
@@ -334,6 +395,26 @@ func (q *Queries) MessageLogCutoff(ctx context.Context, db DBTX, cutoff time.Tim
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const purgeMemberEventsBatch = `-- name: PurgeMemberEventsBatch :execrows
+DELETE FROM member_events
+WHERE id = ANY(ARRAY(SELECT e.id FROM member_events AS e WHERE e.id < $1 ORDER BY e.id LIMIT $2))
+`
+
+type PurgeMemberEventsBatchParams struct {
+	Below int64
+	Lim   int32
+}
+
+// One batch of the purge: the oldest rows below below, at most lim, by primary key.
+// = ANY(ARRAY(...)) for the reason PurgeMessagesBatch gives.
+func (q *Queries) PurgeMemberEventsBatch(ctx context.Context, db DBTX, arg PurgeMemberEventsBatchParams) (int64, error) {
+	result, err := db.Exec(ctx, purgeMemberEventsBatch, arg.Below, arg.Lim)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const purgeMessageLogBatch = `-- name: PurgeMessageLogBatch :execrows
