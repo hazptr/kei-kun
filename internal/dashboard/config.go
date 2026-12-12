@@ -68,7 +68,7 @@ type Vars struct {
 // then ignored; empty Listen, WebDir and RealIPHeader take the defaults, empty TrustedProxies
 // trusts nobody; the client secret is required, untrimmed (surrounding whitespace is an error);
 // a RealIPHeader of only whitespace is an error. Every problem is reported, each naming its
-// variable; none quotes the secret.
+// variable; none quotes a value.
 func ParseConfig(v Vars) (Config, error) {
 	if v.BaseURL == "" {
 		return Config{}, nil
@@ -83,17 +83,17 @@ func ParseConfig(v Vars) (Config, error) {
 	var errs []error
 	u, err := parseBaseURL(v.BaseURL)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("DASHBOARD_BASE_URL %q: %w", v.BaseURL, err))
+		errs = append(errs, fmt.Errorf("DASHBOARD_BASE_URL: %w", err))
 	} else {
 		c.secure = u.Scheme == "https"
 		c.host = u.Host
 		c.BaseURL = u.Scheme + "://" + u.Host
 	}
 	if err = checkListen(c.Listen); err != nil {
-		errs = append(errs, fmt.Errorf("DASHBOARD_LISTEN %q: %w", c.Listen, err))
+		errs = append(errs, fmt.Errorf("DASHBOARD_LISTEN: %w", err))
 	}
 	if !filepath.IsAbs(c.WebDir) {
-		errs = append(errs, fmt.Errorf("DASHBOARD_WEB_DIR %q: want an absolute path", c.WebDir))
+		errs = append(errs, errors.New("DASHBOARD_WEB_DIR: want an absolute path"))
 	}
 	c.WebDir = filepath.Clean(c.WebDir)
 	switch {
@@ -119,7 +119,7 @@ func ParseConfig(v Vars) (Config, error) {
 func parseBaseURL(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	if err != nil {
-		return nil, fmt.Errorf("not a URL: %w", err)
+		return nil, errors.New("not a URL") // url.Parse's error quotes the value
 	}
 	if err := checkOrigin(u, s); err != nil {
 		return nil, err
@@ -181,7 +181,7 @@ func canonicalHost(scheme, hostport string) string {
 func checkListen(addr string) error {
 	_, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("want host:port: %w", err)
+		return errors.New("want host:port") // SplitHostPort's error quotes the value
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 0 || n > 65535 {

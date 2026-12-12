@@ -38,6 +38,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/permissions"
+	"github.com/hazptr/kei-kun/internal/redact"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/status"
@@ -80,8 +81,8 @@ func main() {
 		os.Exit(code)
 	}
 	if err := run(); err != nil {
-		// run installs the configured logger as the default; before that (bad config) this is
-		// Go's built-in one. Either way the default is the right place for the last line.
+		// run installs the configured, redacting logger as the default before anything can
+		// fail, config errors included, so the last line goes through it too.
 		slog.Error("fatal", slog.Any("err", err)) //nolint:sloglint // see above
 
 		os.Exit(1)
@@ -118,12 +119,14 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 }
 
 func run() error {
+	// The logger comes first, so even a config error is logged redacted: cfg holds the
+	// secrets whether or not it loaded.
 	cfg, err := loadConfigFromEnv()
+	log := newLogger(cfg, os.Stdout)
+	slog.SetDefault(log)
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	log := newLogger(cfg)
-	slog.SetDefault(log)
 	log.Info("starting", slog.String("version", version), slog.String("disgo", disgo.Version),
 		slog.Uint64("guild", uint64(cfg.GuildID)))
 	// A report left by the previous run must not count while this one starts. Failing that only
@@ -376,11 +379,11 @@ func shutdown(c closers, log *slog.Logger) {
 	log.Info("stopped")
 }
 
-// newClient builds the disgo client with our intents, caches and gateway handlers. Events run
-// synchronously on the gateway loop: the host, added later as the only listener, queues them
-// without blocking.
-func newClient(cfg Config, log *slog.Logger) (*bot.Client, error) {
-	client, err := disgo.New(cfg.Token,
+// newClient builds the disgo client with our intents, caches and gateway handlers, then extra
+// (tests point the gateway and REST at fakes). Events run synchronously on the gateway loop:
+// the host, added later as the only listener, queues them without blocking.
+func newClient(cfg Config, log *slog.Logger, extra ...bot.ConfigOpt) (*bot.Client, error) {
+	opts := append([]bot.ConfigOpt{
 		bot.WithLogger(log),
 		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
 		// Members are chunked so leave and nick/role logs have the old state. Messages use
@@ -388,7 +391,8 @@ func newClient(cfg Config, log *slog.Logger) (*bot.Client, error) {
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers)),
 		bot.WithMemberChunkingFilter(bot.MemberChunkingFilterIncludeGuildIDs(cfg.GuildID)),
 		bot.WithEventManagerConfigOpts(bot.WithGatewayHandlers(gwext.Handlers())),
-	)
+	}, extra...)
+	client, err := disgo.New(cfg.Token, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("build client: %w", err)
 	}
@@ -398,10 +402,13 @@ func newClient(cfg Config, log *slog.Logger) (*bot.Client, error) {
 	return client, nil
 }
 
-func newLogger(cfg Config) *slog.Logger {
+// newLogger is the process's logger, writing to w in the configured format and level with
+// cfg.Secrets redacted from every record (disgo logs the gateway's Identify at debug).
+func newLogger(cfg Config, w io.Writer) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: cfg.LogLevel}
+	var h slog.Handler = slog.NewJSONHandler(w, opts)
 	if cfg.LogFormat == "text" {
-		return slog.New(slog.NewTextHandler(os.Stdout, opts))
+		h = slog.NewTextHandler(w, opts)
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+	return slog.New(redact.NewHandler(h, cfg.Secrets...))
 }

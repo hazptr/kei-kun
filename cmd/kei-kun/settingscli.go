@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/redact"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingscli"
 )
@@ -28,7 +29,8 @@ func settingsCommand(ctx context.Context, args []string, get func(string) string
 		if err != nil {
 			return nil, nil, err
 		}
-		log := slog.New(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		log := slog.New(redact.NewHandler(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn}),
+			cfg.Secrets...))
 		eds, err := describeGroups(settings.NewRegistry(pool, cfg.GuildID, log))
 		if err != nil {
 			pool.Close()

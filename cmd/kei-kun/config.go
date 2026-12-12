@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/duration"
@@ -29,6 +30,8 @@ type Config struct {
 	HealthFile string
 	// Dashboard is off unless DASHBOARD_BASE_URL is set.
 	Dashboard dashboard.Config
+	// Secrets are the values the log never shows (secrets); set even when LoadConfig fails.
+	Secrets []string
 }
 
 type envReader struct {
@@ -51,17 +54,26 @@ func (r *envReader) required(key string) string {
 	return v
 }
 
+// valueErr is err without the value it quotes: strconv's errors name their input, and a
+// variable set by mistake may hold a secret. Config errors never quote a value.
+func valueErr(err error) error {
+	if ne, ok := errors.AsType[*strconv.NumError](err); ok {
+		return ne.Err
+	}
+	return err
+}
+
 // parseID parses one ID: a decimal snowflake from 1 to math.MaxInt64 (the database's BIGINT).
 // 0 is refused rather than read as unset, so an ID variable that is set always counts.
 func parseID(s string) (snowflake.ID, error) {
 	id, err := snowflake.Parse(s)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("not an ID: %w", err)
+		return 0, fmt.Errorf("not an ID: %w", valueErr(err))
 	case id == 0:
 		return 0, errors.New("0: not an ID (empty for none)")
 	case uint64(id) > math.MaxInt64:
-		return 0, fmt.Errorf("%s: above the largest ID (%d)", s, int64(math.MaxInt64))
+		return 0, fmt.Errorf("above the largest ID (%d)", int64(math.MaxInt64))
 	}
 	return id, nil
 }
@@ -98,7 +110,7 @@ func (r *envReader) boolean(key string, def bool) bool {
 	}
 	b, err := strconv.ParseBool(v)
 	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s: %w", key, err))
+		r.errs = append(r.errs, fmt.Errorf("%s: want true or false: %w", key, valueErr(err)))
 	}
 	return b
 }
@@ -111,7 +123,7 @@ func (r *envReader) integer(key string, def int) int {
 	n, err := strconv.Atoi(v)
 	if err != nil {
 		// The default keeps settings validation from reporting the variable a second time.
-		r.errs = append(r.errs, fmt.Errorf("%s: %w", key, err))
+		r.errs = append(r.errs, fmt.Errorf("%s: want a whole number: %w", key, valueErr(err)))
 		return def
 	}
 	return n
@@ -124,8 +136,9 @@ func (r *envReader) duration(key string, def time.Duration) time.Duration {
 	}
 	d, err := duration.Parse(v)
 	if err != nil {
-		// As in integer: the default keeps validation from reporting it again.
-		r.errs = append(r.errs, fmt.Errorf("%s: %w", key, err))
+		// As in integer: the default keeps validation from reporting it again. Parse's error
+		// quotes the value, so it is left out.
+		r.errs = append(r.errs, fmt.Errorf("%s: not a duration (like 90s, 10m, 1d)", key))
 		return def
 	}
 	return d
@@ -143,10 +156,11 @@ func LoadConfig(get func(string) string) (Config, error) {
 		HealthFile:  r.healthFile(),
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(r.str("LOG_LEVEL", "info"))); err != nil {
-		r.errs = append(r.errs, fmt.Errorf("LOG_LEVEL: %w", err))
+		// slog's error quotes the value.
+		r.errs = append(r.errs, errors.New("LOG_LEVEL: want debug, info, warn or error"))
 	}
 	if c.LogFormat != "json" && c.LogFormat != "text" {
-		r.errs = append(r.errs, fmt.Errorf("LOG_FORMAT %q: want json or text", c.LogFormat))
+		r.errs = append(r.errs, errors.New("LOG_FORMAT: want json or text"))
 	}
 	dash, err := dashboard.ParseConfig(dashboard.Vars{
 		BaseURL:        r.str("DASHBOARD_BASE_URL", ""),
@@ -160,7 +174,27 @@ func LoadConfig(get func(string) string) (Config, error) {
 		r.errs = append(r.errs, err)
 	}
 	c.Dashboard = dash
+	c.Secrets = secrets(get)
 	return c, errors.Join(r.errs...)
+}
+
+// secrets are the values no log may show, read through get as they are: the token, the
+// dashboard's client secret and the database password.
+func secrets(get func(string) string) []string {
+	return []string{get("DISCORD_TOKEN"), get("DASHBOARD_CLIENT_SECRET"), dbPassword(strings.TrimSpace(get("DATABASE_URL")))}
+}
+
+// dbPassword is the password in a database URL or keyword string, "" if there is none or it
+// doesn't parse (opening the database then fails, and pgx's errors leave the password out).
+func dbPassword(s string) string {
+	if s == "" {
+		return ""
+	}
+	c, err := pgconn.ParseConfig(s)
+	if err != nil {
+		return ""
+	}
+	return c.Password
 }
 
 // guildID is GUILD_ID, which is required. id refuses 0 (it names no guild: every event would be
@@ -178,12 +212,14 @@ func (r *envReader) guildID() snowflake.ID {
 type CLIConfig struct {
 	GuildID     snowflake.ID
 	DatabaseURL string
+	// Secrets are the values the log never shows, as in Config.
+	Secrets []string
 }
 
 // LoadCLIConfig reads the CLI's configuration through get.
 func LoadCLIConfig(get func(string) string) (CLIConfig, error) {
 	r := &envReader{get: get}
-	c := CLIConfig{GuildID: r.guildID(), DatabaseURL: r.required("DATABASE_URL")}
+	c := CLIConfig{GuildID: r.guildID(), DatabaseURL: r.required("DATABASE_URL"), Secrets: secrets(get)}
 	return c, errors.Join(r.errs...)
 }
 
@@ -192,7 +228,7 @@ func LoadCLIConfig(get func(string) string) (CLIConfig, error) {
 func (r *envReader) healthFile() string {
 	v := r.str("HEALTH_FILE", filepath.Join(os.TempDir(), "kei-kun-health.json"))
 	if !filepath.IsAbs(v) {
-		r.errs = append(r.errs, fmt.Errorf("HEALTH_FILE %q: want an absolute path", v))
+		r.errs = append(r.errs, errors.New("HEALTH_FILE: want an absolute path"))
 	}
 	return v
 }

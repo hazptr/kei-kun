@@ -14,6 +14,14 @@ Process configuration (`.env`) is read at every start; settings are read from th
 ([configuration.md](configuration.md)). With `COMPOSE_PROFILES=tunnel` in `.env`, these commands cover
 the dashboard's tunnel too ([dashboard.md](dashboard.md#publish-the-dashboard)).
 
+The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
+`DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
+percent-encoded or JSON-escaped (a value shorter than 8 characters is not looked for), and so is text
+shaped like a credential: interaction and webhook tokens, `Bot`, `Bearer` and `Basic` values, JSON
+members and `key=value` or `key:value` pairs named for a token, secret or password, and anything
+shaped like a bot token. A secret encoded some other way is not caught. A panic nothing recovers
+is printed by Go to stderr without redaction.
+
 ## Health
 
 `docker compose ps` shows the container's health (compose's `start_interval` needs Docker Engine 25

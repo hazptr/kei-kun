@@ -48,6 +48,64 @@ func TestLoadConfigDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadConfigSecrets(t *testing.T) {
+	t.Parallel()
+	for _, dbURL := range []string{"postgres://kei:db-pass@db/kei", "host=db user=kei password=db-pass"} {
+		m := base()
+		m["DATABASE_URL"] = dbURL
+		m["DASHBOARD_CLIENT_SECRET"] = "client-secret"
+		c, err := LoadConfig(env(m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"t", "client-secret", "db-pass"}; !slices.Equal(c.Secrets, want) {
+			t.Errorf("%s: secrets %q, want %q", dbURL, c.Secrets, want)
+		}
+	}
+}
+
+// TestConfigErrorsQuoteNoValue sets every kind of variable to a secret by mistake: no error
+// quotes it, from the bot's config, the seed readers, invite or the settings CLI.
+func TestConfigErrorsQuoteNoValue(t *testing.T) {
+	t.Parallel()
+	const secret = "pasted-secret-value"
+	m := base()
+	for _, k := range []string{
+		"GUILD_ID", "LOG_LEVEL", "LOG_FORMAT", "HEALTH_FILE", "DASHBOARD_BASE_URL", "DASHBOARD_LISTEN",
+		"DASHBOARD_WEB_DIR", "STAFF_ROLE_IDS", "SHADOW_MODE", "DUPLICATE_CHANNELS", "DUPLICATE_WINDOW",
+	} {
+		m[k] = secret
+	}
+	m["DASHBOARD_CLIENT_SECRET"] = "client-secret"
+	errs := make([]string, 0, 4)
+	c, err := LoadConfig(env(m))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if !slices.Contains(c.Secrets, "t") {
+		t.Errorf("secrets %q without the token after an error", c.Secrets)
+	}
+	errs = append(errs, err.Error())
+	r := &envReader{get: env(m)}
+	r.ids("STAFF_ROLE_IDS")
+	r.boolean("SHADOW_MODE", false)
+	r.integer("DUPLICATE_CHANNELS", 0)
+	r.duration("DUPLICATE_WINDOW", 0)
+	errs = append(errs, errors.Join(r.errs...).Error())
+	for _, args := range [][]string{{"invite"}, {"settings", "show"}} {
+		var out, errOut strings.Builder
+		if code := command(t.Context(), args, env(m), &out, &errOut, time.Now()); code != exitFailed {
+			t.Errorf("%s: exit %d", args[0], code)
+		}
+		errs = append(errs, out.String()+errOut.String())
+	}
+	for _, e := range errs {
+		if strings.Contains(e, secret) {
+			t.Errorf("error quotes the value: %s", e)
+		}
+	}
+}
+
 func TestLoadConfigDashboard(t *testing.T) {
 	t.Parallel()
 	m := base()

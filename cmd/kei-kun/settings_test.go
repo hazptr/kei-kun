@@ -281,7 +281,7 @@ func TestInvalidVariablesOnceStored(t *testing.T) {
 	one := base()
 	one["DUPLICATE_WINDOW"] = "soon"
 	if _, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, slog.New(logs)), env(one), slog.New(logs)); err == nil ||
-		err.Error() != `seed settings group antispam: DUPLICATE_WINDOW: invalid duration "soon"` {
+		err.Error() != `seed settings group antispam: DUPLICATE_WINDOW: not a duration (like 90s, 10m, 1d)` {
 		t.Fatalf("first start with one invalid variable: %v", err)
 	}
 	if n := countRows(t, pool); n != 0 {

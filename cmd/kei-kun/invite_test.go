@@ -39,7 +39,7 @@ func TestInviteCommand(t *testing.T) {
 			[]string{"invite"},
 			map[string]string{"DISCORD_TOKEN": token, "GUILD_ID": "x"},
 			1, "",
-			"kei-kun invite: config: GUILD_ID: not an ID: strconv.ParseUint: parsing \"x\": invalid syntax\n",
+			"kei-kun invite: config: GUILD_ID: not an ID: invalid syntax\n",
 		},
 		{
 			"bad token",
