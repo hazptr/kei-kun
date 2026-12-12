@@ -1,6 +1,6 @@
 # 0009. Required permissions: declared by modules, invite link and check
 
-- Status: Proposed
+- Status: Accepted (2026-12-12)
 - Date: 2026-12-12
 - Deciders: the maintainer
 
