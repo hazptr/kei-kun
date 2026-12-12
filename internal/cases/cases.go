@@ -27,7 +27,7 @@ type New struct {
 	TargetID    snowflake.ID
 	ModeratorID snowflake.ID
 	Reason      string // "" stores no reason
-	Source      string // "" means "bot"
+	Source      string // SourceBot, SourceAntispam or SourceAudit; "" means SourceBot
 	ExpiresAt   *time.Time
 	DM          DM // DMPending for an action about to DM the member, DMOff if it won't; DMNone sends none
 	Extra       map[string]any
@@ -42,7 +42,7 @@ type Case struct {
 	TargetID    snowflake.ID
 	ModeratorID snowflake.ID
 	Reason      string // "" if none
-	Source      string // bot, audit or antispam
+	Source      string // SourceBot, SourceAntispam or SourceAudit
 	CreatedAt   time.Time
 	ExpiresAt   *time.Time
 	// LogChannelID and LogMessageID are the case's post in the mod log; zero until it is sent,
@@ -70,6 +70,26 @@ type Page struct {
 	Pages  int
 	Total  int
 	Cases  []Case
+}
+
+// Where a case came from: the cases.source column's values.
+const (
+	SourceBot      = "bot"      // a moderator's command
+	SourceAntispam = "antispam" // anti-spam acting on its own
+	SourceAudit    = "audit"    // an action taken outside the bot, read from the audit log
+)
+
+// ErrUnknownSource is returned for a source other than SourceBot, SourceAntispam and SourceAudit.
+var ErrUnknownSource = errors.New("unknown case source")
+
+// checkSource returns ErrUnknownSource for a source that isn't one of the Source constants.
+func checkSource(source string) error {
+	switch source {
+	case SourceBot, SourceAntispam, SourceAudit:
+		return nil
+	default:
+		return fmt.Errorf("source %q: %w", source, ErrUnknownSource)
+	}
 }
 
 // DM is what became of the DM an action sends the member.
@@ -131,13 +151,17 @@ func NewService(pool db.DBTX, shared core.Source[core.Shared], posts poster, dms
 // Create opens a case with the guild's next case number. Numbering and insert are one
 // statement (CreateCase in queries.sql), so a rejected case uses up no number, and concurrent
 // cases of one guild get distinct, consecutive numbers. A reason over MaxReason is
-// ErrReasonTooLong. Once q's transaction commits, the caller posts the case (Post).
+// ErrReasonTooLong, a source other than the Source constants ErrUnknownSource. Once q's
+// transaction commits, the caller posts the case (Post).
 func (s *Service) Create(ctx context.Context, q db.DBTX, c New) (Case, error) {
 	if err := CheckReason(c.Reason); err != nil {
 		return Case{}, fmt.Errorf("create %s case: %w", c.Action, err)
 	}
 	if c.Source == "" {
-		c.Source = "bot"
+		c.Source = SourceBot
+	}
+	if err := checkSource(c.Source); err != nil {
+		return Case{}, fmt.Errorf("create %s case: %w", c.Action, err)
 	}
 	if c.Extra == nil {
 		c.Extra = map[string]any{}

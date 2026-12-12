@@ -408,12 +408,12 @@ func (s *Service) SendDM(ctx context.Context,
   default ladder (timeout 1d, window 1d) can't forgive itself while the member is still timed out.
 - **The database's clock**: `cases.Service.CountRecent(ctx, q, guildID, targetID, source, window)`
   counts the member's cases of one source and compares with `now()` in SQL, the clock `created_at`
-  was written with. `expires_at` is written from the process clock (`now().Add(d)` in the module), so
-  a skew between the two clocks shifts a timeout's window by the skew. Its `testdb` tests open cases
-  and then move their `created_at`/`expires_at` relative to `now()` with an `UPDATE` in a `_test.go`
-  file of `cases` (the owner test reads non-test files only); anti-spam's ladder tests do the same
-  through a test helper exported from `cases`' test package, and never fake the module's clock for
-  counting.
+  was written with (`now()` is the start of the transaction). `expires_at` is written from the
+  process clock (`now().Add(d)` in the module), so a skew between the two clocks shifts a timeout's
+  window by the skew. Tests move cases relative to `now()` with `casestest.Age` (an `UPDATE` in
+  `internal/cases/casestest`, a non-test file: the owner test attributes it to `cases`, which owns
+  the table, and depguard `test-only` keeps it out of the binary). `cases`' own `testdb` tests and
+  anti-spam's ladder tests both use it, and never fake the module's clock for counting.
 - **A failed action opens no case**, so it isn't a strike and the next offence tries the same step
   again (a member above the bot's role never climbs; each alert says why).
 - **Pardons are deferred** to a later amendment of this ADR. Until then a strike can't be voided, and
@@ -551,7 +551,8 @@ notice caps. Strikes are cases and survive it.
 **Dependency**: `perms-invite` (ADR 0003 amendment, ADR 0009) adds `core.BotCanAct` and its helpers
 and `core.Permissioned`. No slice here redoes it; 4a-1 waits for it.
 
-- **1. `antispam-strikes`**: `cases.CountRecent` on the database clock (§7) and its test helper.
+- **1. `antispam-strikes`**: `cases.CountRecent` on the database clock (§7), its test helper
+  `casestest.Age`, and the `cases.Source*` constants (an unknown source is an error).
   *Done*: `testdb` tests for counting (window from `expires_at` or `created_at`, the edge, another
   source, `source = 'bot'` and audit cases excluded, other members and guilds excluded); CI green.
 - **2. `settings-records`**: §4's minimal `Records` kind, path-aware problems through decoding and the

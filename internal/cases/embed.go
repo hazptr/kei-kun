@@ -38,9 +38,9 @@ func actionColor(action string) int {
 // sourceLabel names where a case came from, "" for a slash command (the common case).
 func sourceLabel(source string) string {
 	switch source {
-	case "antispam":
+	case SourceAntispam:
 		return sourceAntispam
-	case "audit":
+	case SourceAudit:
 		return sourceAuditLog
 	default:
 		return ""

@@ -29,6 +29,33 @@ func (q *Queries) ClearLogMessage(ctx context.Context, db DBTX, arg ClearLogMess
 	return result.RowsAffected(), nil
 }
 
+const countRecentCases = `-- name: CountRecentCases :one
+SELECT count(*)::bigint FROM cases
+WHERE guild_id = $1 AND target_id = $2 AND source = $3
+  AND coalesce(expires_at, created_at) > now() - $4::bigint * interval '1 microsecond'
+`
+
+type CountRecentCasesParams struct {
+	GuildID      int64
+	TargetID     int64
+	Source       string
+	WindowMicros int64
+}
+
+// A member's cases of one source whose end (expires_at, else created_at) is within the window
+// before now(): the database's clock, the one created_at was written with.
+func (q *Queries) CountRecentCases(ctx context.Context, db DBTX, arg CountRecentCasesParams) (int64, error) {
+	row := db.QueryRow(ctx, countRecentCases,
+		arg.GuildID,
+		arg.TargetID,
+		arg.Source,
+		arg.WindowMicros,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countTargetCases = `-- name: CountTargetCases :one
 SELECT count(*)::bigint FROM cases WHERE guild_id = $1 AND target_id = $2
 `

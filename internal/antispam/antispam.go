@@ -436,7 +436,7 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 	}
 	c, err := s.cases.Create(ctx, s.db, cases.New{
 		GuildID: guildID, Action: string(caseAction), TargetID: userID, ModeratorID: s.self.ID(),
-		Reason: reason, Source: "antispam", Extra: map[string]any{"honeypot_message_id": messageID.String()},
+		Reason: reason, Source: cases.SourceAntispam, Extra: map[string]any{"honeypot_message_id": messageID.String()},
 	})
 	if err != nil {
 		errs = append(errs, fmt.Errorf("honeypot %s of %d: %w", act, userID, err))
@@ -518,7 +518,7 @@ func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID, userID snowf
 		out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: timeout: %w", userID, err))
 	} else if c, err := s.cases.Create(ctx, s.db, cases.New{
 		GuildID: guildID, Action: string(ActionTimeout), TargetID: userID, ModeratorID: s.self.ID(),
-		Reason: reason, Source: "antispam", ExpiresAt: &until,
+		Reason: reason, Source: cases.SourceAntispam, ExpiresAt: &until,
 	}); err != nil {
 		out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: %w", userID, err))
 	} else {

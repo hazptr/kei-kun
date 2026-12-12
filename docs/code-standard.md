@@ -130,7 +130,8 @@ return fmt.Errorf("failed to upsert message: %v", err)
   list chosen at run time, or a statement on a connection that isn't pgx (goose's `*sql.Conn` in
   `db`'s migration lock). It sits in the owner's `queries.go` with a comment saying why (review).
   Optional filters (`sqlc.narg(x) IS NULL OR col = sqlc.narg(x)`) and alternative sort orders (one
-  query each) are not reasons. Tests may use plain SQL to set up and read back rows.
+  query each) are not reasons. Tests and test-only packages (depguard `test-only`) may use plain SQL
+  to set up and read back rows, on tables their package owns.
 
 ## Context
 

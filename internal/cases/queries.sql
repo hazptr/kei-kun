@@ -51,3 +51,10 @@ WHERE id = sqlc.arg(id) AND log_message_id = sqlc.arg(log_message_id)::bigint;
 
 -- name: SetCaseDM :execrows
 UPDATE cases SET dm = sqlc.narg(dm)::text WHERE id = sqlc.arg(id);
+
+-- name: CountRecentCases :one
+-- A member's cases of one source whose end (expires_at, else created_at) is within the window
+-- before now(): the database's clock, the one created_at was written with.
+SELECT count(*)::bigint FROM cases
+WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND source = sqlc.arg(source)
+  AND coalesce(expires_at, created_at) > now() - sqlc.arg(window_micros)::bigint * interval '1 microsecond';

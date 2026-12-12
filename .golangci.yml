@@ -221,6 +221,8 @@ linters:
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/i18n/i18ntest$
               desc: test-only package; import it from _test.go files
+            - pkg: github.com/hazptr/kei-kun/internal/cases/casestest$
+              desc: test-only package; import it from _test.go files
     cyclop:
       max-complexity: 15
     funlen:
