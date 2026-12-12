@@ -68,6 +68,10 @@ type Opts struct {
 	// staff see it read-only. For a setting staff mustn't change for themselves: who is staff,
 	// where logs go, what isn't logged.
 	AdminOnly bool
+	// NaturalKey marks a required record field as its records' identity (ADR 0010 §2): at most
+	// one per Records. The group's Validate keeps it unique, compared normalised; feature state
+	// may be keyed by it.
+	NaturalKey bool
 }
 
 // Kind is a field's value type.
@@ -99,6 +103,7 @@ type FieldInfo struct {
 	AdminOnly                 bool        // Opts.AdminOnly
 	Items                     []FieldInfo // Records: the record's fields, in order
 	MaxItems                  int         // Records: the most records the value holds
+	NaturalKey                bool        // a record field: its records' identity
 }
 
 // clone is i with its own slices, so a caller can't change the field's description.
@@ -218,6 +223,7 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			ChannelTypes: slices.Clone(o.ChannelTypes),
 			MaxItems:     o.MaxItems,
 			AdminOnly:    o.AdminOnly,
+			NaturalKey:   o.NaturalKey,
 		},
 		ptr:   ptr,
 		codec: c,

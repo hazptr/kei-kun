@@ -128,6 +128,17 @@ func checkOpts(i FieldInfo) []error {
 	if i.Section == "" {
 		errs = append(errs, errors.New("no section"))
 	}
+	errs = append(errs, checkKindOpts(i)...)
+	errs = append(errs, checkKindFit(i)...)
+	if i.NaturalKey {
+		errs = append(errs, errors.New("NaturalKey is for record fields"))
+	}
+	return errs
+}
+
+// checkKindFit refuses Optional, MaxLen and ChannelTypes on a kind they don't apply to.
+func checkKindFit(i FieldInfo) []error {
+	var errs []error
 	switch i.Kind {
 	case KindBool, KindInt, KindDuration, KindEnum:
 		if i.Optional {
@@ -135,7 +146,6 @@ func checkOpts(i FieldInfo) []error {
 		}
 	default:
 	}
-	errs = append(errs, checkKindOpts(i)...)
 	if i.MaxLen != 0 && (i.Kind != KindString || i.MaxLen < 0) {
 		errs = append(errs, errors.New("MaxLen is for strings, and not negative"))
 	}
@@ -164,41 +174,59 @@ func checkKindOpts(i FieldInfo) []error {
 	}
 }
 
-// checkItems checks a record's fields: keys valid and unique, each as checkItem.
+// checkItems checks a record's fields: keys valid and unique, each as checkItem, at most one
+// natural key.
 func checkItems(items []FieldInfo) []error {
 	if len(items) == 0 {
 		return []error{errors.New("records have no fields")}
 	}
 	var errs []error
 	seen := make(map[string]bool, len(items))
+	keys := 0
 	for n := range items {
 		key := items[n].Key
 		if seen[key] {
 			errs = append(errs, fmt.Errorf("record field %q: listed twice", key))
 		}
 		seen[key] = true
+		if items[n].NaturalKey {
+			keys++
+		}
 		for _, err := range checkItem(&items[n]) {
 			errs = append(errs, fmt.Errorf("record field %q: %w", key, err))
 		}
 	}
+	if keys > 1 {
+		errs = append(errs, fmt.Errorf("%d natural keys, want at most one", keys))
+	}
 	return errs
 }
 
-// checkItem checks one record field: a valid key, Enum or Duration, a label and nothing else
-// set, an enum's values without ";", "=" or whitespace (the text form's separators).
+// checkItem checks one record field: a valid key; Enum, Duration, String or Channel; a label;
+// no option but Help, Optional, MaxLen and ChannelTypes, each on the kinds it fits; an enum's
+// values without ";", "=" or whitespace; a natural key required (so never a Channel).
 func checkItem(i *FieldInfo) []error {
 	var errs []error
 	if !validName(i.Key, '_') {
 		errs = append(errs, errors.New("want [a-z0-9_]+"))
 	}
-	if i.Kind != KindEnum && i.Kind != KindDuration {
-		return append(errs, fmt.Errorf("kind %s: want enum or duration", i.Kind))
+	switch i.Kind {
+	case KindEnum, KindDuration, KindString, KindChannel:
+	default:
+		return append(errs, fmt.Errorf("kind %s: want enum, duration, string or channel", i.Kind))
 	}
 	if i.Label == "" {
 		errs = append(errs, errors.New("no label"))
 	}
-	if i.Section != "" || i.Optional || i.MaxLen != 0 || len(i.ChannelTypes) > 0 || i.MaxItems != 0 || i.Shadow {
-		errs = append(errs, errors.New("only a label, help and choices apply"))
+	if i.Section != "" || i.MaxItems != 0 || i.AdminOnly || i.Shadow {
+		errs = append(errs, errors.New("no Section, MaxItems or AdminOnly on a record field"))
+	}
+	errs = append(errs, checkKindFit(*i)...)
+	switch {
+	case i.NaturalKey && i.Kind == KindChannel:
+		errs = append(errs, errors.New("a natural key must be a required field, not a channel"))
+	case i.NaturalKey && i.Optional:
+		errs = append(errs, errors.New("a natural key must be a required field"))
 	}
 	if i.Kind == KindEnum {
 		errs = append(errs, checkItemChoices(i.Choices)...)
@@ -207,12 +235,15 @@ func checkItem(i *FieldInfo) []error {
 }
 
 // checkItemChoices checks a record field's enum values, which the text form keeps apart by ";",
-// "=" and whitespace.
+// "=" and whitespace, and which mustn't read as quoted.
 func checkItemChoices(choices []Choice) []error {
 	errs := checkChoices(choices)
 	for _, c := range choices {
 		if strings.ContainsFunc(c.Value, func(r rune) bool { return r == ';' || r == '=' || unicode.IsSpace(r) }) {
 			errs = append(errs, fmt.Errorf("choice %q: no ';', '=' or whitespace in a record", c.Value))
+		}
+		if strings.HasPrefix(c.Value, "'") || strings.HasPrefix(c.Value, `"`) {
+			errs = append(errs, fmt.Errorf("choice %q: no leading quote in a record", c.Value))
 		}
 	}
 	return errs

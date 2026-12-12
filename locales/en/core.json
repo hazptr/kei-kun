@@ -146,6 +146,31 @@
     "description": "Field error about one item of a records setting: it gives one of its fields twice.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
+  "unterminated_quote": "{field} has an unclosed quote",
+  "@unterminated_quote": {
+    "description": "Field error about one item of a records setting: its text opens a single quote and never closes it.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "after_quote": "{field} has text after a closing quote in {input}",
+  "@after_quote": {
+    "description": "Field error about one item of a records setting: a word of its text goes on after its closing single quote; input is the word as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "double_quote": "{field} contains {input}, which starts with a double quote; use single quotes",
+  "@double_quote": {
+    "description": "Field error about one item of a records setting: a word or value of its text starts with a double quote, which the text form reserves; single quotes quote a value.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "needs_quotes": "{field} contains {input}; quote a value containing =",
+  "@needs_quotes": {
+    "description": "Field error about one item of a records setting: a word holds = but what comes before it isn't a field name, so it is most likely a value (a URL) that needs single quotes.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "same_key": "{field} is the same as in item {n}",
+  "@same_key": {
+    "description": "Field error about one field of one item of a records setting: the field identifies its item, and an earlier item, numbered n from 1, has the same value.",
+    "placeholders": { "field": { "type": "Ref" }, "n": { "type": "int" } }
+  },
   "item": "{setting} {n}",
   "@item": {
     "description": "The name of one item of a records setting, used as a field error's subject (\"Steps 2 sets …\"): the setting, then the item's position from 1.",

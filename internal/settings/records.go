@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/hazptr/kei-kun/internal/core"
 )
@@ -15,17 +14,21 @@ import (
 const maxRecords = 25
 
 // Records is a list of at most o.MaxItems records of R, read and written as one value (ADR
-// 0008 §4): a bounded list with no identity per record. fields describe R; each is Enum or
-// Duration (CheckSpec). A record decodes from R's zero value: a record field it doesn't hold
-// takes the zero value, so a record without an enum's value is a problem.
+// 0008 §4): a bounded list with no identity per record, unless one record field is its natural
+// key (Opts.NaturalKey, ADR 0010 §2). fields describe R; each is Enum, Duration, String or
+// Channel (CheckSpec). A record decodes from R's zero value: a record field it doesn't hold
+// takes the zero value ("" for a string, null for a channel), so a record without an enum's
+// value or a required string's is a problem.
 //
 // The document holds a JSON array of objects, each with every record field, canonical. A key
 // no record field knows is dropped (the list is always written whole) and reported, so the
 // registry logs it; a key given twice is a problem. A stored null decodes as empty (nil); a
 // change setting null is refused. A problem with a record field is named
 // core.ItemField(key, n, field), n from 1, one with an item as a whole core.Item(key, n); more
-// than o.MaxItems records is core.ErrAtMostItems on key. The text form (ParseText, FormatText) is records separated by ";", each its first
-// field bare and the others field=value: "warn duration=0; timeout duration=10m".
+// than o.MaxItems records is core.ErrAtMostItems on key. The text form (ParseText, FormatText)
+// is records separated by ";", each its first field bare and the others field=value, a value
+// single-quoted where needed: "warn duration=0; timeout duration=10m",
+// "'https://example.org/index.json' link=apk".
 func Records[T, R any](key string, f func(*T) *[]R, fields []Field[R], o Opts) Field[T] {
 	info := newField(key, KindRecords, f, nullable(o), codec[[]R]{}).info
 	info.Items = make([]FieldInfo, len(fields))
@@ -127,10 +130,32 @@ func readRecords(f FieldInfo, raw json.RawMessage) (recs [][]json.RawMessage, dr
 		slices.Sort(unknown)
 		dropped = append(dropped, unknown...)
 	}
+	if len(errs) == 0 {
+		errs = sameKeys(f, recs)
+	}
 	if len(errs) > 0 {
 		return nil, dropped, errors.Join(errs...)
 	}
 	return recs, dropped, nil
+}
+
+// sameKeys refuses records whose natural key is byte for byte an earlier record's: a backstop
+// for the group's Validate, which compares keys normalised.
+func sameKeys(f FieldInfo, recs [][]json.RawMessage) []error {
+	i := slices.IndexFunc(f.Items, func(i FieldInfo) bool { return i.NaturalKey })
+	if i < 0 {
+		return nil
+	}
+	var errs []error
+	first := make(map[string]int, len(recs))
+	for n, rec := range recs {
+		if m, seen := first[string(rec[i])]; seen {
+			errs = append(errs, core.ErrSameKey(core.ItemField(f.Key, n+1, f.Items[i].Key), m))
+			continue
+		}
+		first[string(rec[i])] = n + 1
+	}
+	return errs
 }
 
 // readRecord reads item n's values by f.Items, canonical, a missing one as its kind's zero value.
@@ -212,7 +237,7 @@ func zeroValue(k Kind) json.RawMessage {
 	switch k {
 	case KindDuration:
 		return json.RawMessage(`"0"`)
-	case KindEnum:
+	case KindEnum, KindString:
 		return json.RawMessage(`""`)
 	default:
 		return json.RawMessage(`null`)
@@ -255,89 +280,6 @@ func encodeRecords(f FieldInfo, recs [][]json.RawMessage) json.RawMessage {
 	}
 	b.WriteByte(']')
 	return b.Bytes()
-}
-
-// formatRecordsText is a records value as text: records joined by "; ", each its first field
-// bare and every other as field=value, in f.Items' order; no records is "".
-func formatRecordsText(f FieldInfo, raw json.RawMessage) (string, error) {
-	recs, _, err := readRecords(f, raw)
-	if err != nil {
-		return "", firstProblem(err)
-	}
-	parts := make([]string, len(recs))
-	for n, rec := range recs {
-		words := make([]string, len(rec))
-		for i, v := range rec {
-			item := f.Items[i]
-			text, err := formatText(item, v)
-			if err != nil {
-				return "", fieldError(core.ItemField(f.Key, n+1, item.Key), err)
-			}
-			words[i] = text
-			if i > 0 {
-				words[i] = item.Key + "=" + text
-			}
-		}
-		parts[n] = strings.Join(words, " ")
-	}
-	return strings.Join(parts, "; "), nil
-}
-
-// parseRecordsText reads formatRecordsText's form: records separated by ";" (empty ones
-// skipped), words by whitespace; the first word may be the first field's value bare, every
-// other is field=value; a field not given takes its zero value. The first problem is returned.
-func parseRecordsText(f FieldInfo, s string) (json.RawMessage, error) {
-	objs := []map[string]json.RawMessage{}
-	for part := range strings.SplitSeq(s, ";") {
-		words := strings.Fields(part)
-		if len(words) == 0 {
-			continue
-		}
-		obj, err := parseRecordText(f, len(objs)+1, words)
-		if err != nil {
-			return nil, err
-		}
-		objs = append(objs, obj)
-	}
-	raw, err := json.Marshal(objs)
-	if err != nil {
-		return nil, fmt.Errorf("encode records: %w", err)
-	}
-	recs, _, err := readRecords(f, raw)
-	if err != nil {
-		return nil, firstProblem(err)
-	}
-	return encodeRecords(f, recs), nil
-}
-
-// parseRecordText reads record n's words: the first may be the first field's value bare,
-// every other is field=value.
-func parseRecordText(f FieldInfo, n int, words []string) (map[string]json.RawMessage, error) {
-	obj := make(map[string]json.RawMessage, len(words))
-	for w, word := range words {
-		name, value, ok := strings.Cut(word, "=")
-		switch {
-		case !ok && w == 0 && len(f.Items) > 0:
-			name, value = f.Items[0].Key, word
-		case !ok || name == "":
-			return nil, core.ErrNotAssignment(core.Item(f.Key, n), word)
-		}
-		i := slices.IndexFunc(f.Items, func(i FieldInfo) bool { return i.Key == name })
-		if i < 0 {
-			return nil, core.ErrNoSuchField(core.Item(f.Key, n), name)
-		}
-		if _, set := obj[name]; set {
-			return nil, core.ErrSetTwice(core.Item(f.Key, n), name)
-		}
-		item := f.Items[i]
-		item.Key = core.ItemField(f.Key, n, name)
-		raw, err := parseText(item, value)
-		if err != nil {
-			return nil, fieldError(item.Key, err)
-		}
-		obj[name] = raw
-	}
-	return obj, nil
 }
 
 // firstProblem is the first of joined errors, or err itself.

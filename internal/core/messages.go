@@ -270,3 +270,32 @@ func ErrNoSuchField(name, input string) FieldError {
 func ErrSetTwice(name, input string) FieldError {
 	return FieldError{name, MsgSetTwice(KeyRef(name), Quoted(input))}
 }
+
+// ErrUnterminatedQuote reports that an item's text opens a quote it never closes; name is the
+// item (Item).
+func ErrUnterminatedQuote(name string) FieldError {
+	return FieldError{name, MsgUnterminatedQuote(KeyRef(name))}
+}
+
+// ErrAfterQuote reports that input, a word of an item's text, goes on after its closing quote;
+// name is the item (Item).
+func ErrAfterQuote(name, input string) FieldError {
+	return FieldError{name, MsgAfterQuote(KeyRef(name), Quoted(input))}
+}
+
+// ErrDoubleQuote reports that input, a word or value of an item's text, starts with a double
+// quote, which the text form reserves; name is the item (Item).
+func ErrDoubleQuote(name, input string) FieldError {
+	return FieldError{name, MsgDoubleQuote(KeyRef(name), Quoted(input))}
+}
+
+// ErrNeedsQuotes reports that input, a word of an item's text, holds "=" after something that
+// isn't a field name: a value that needs quoting; name is the item (Item).
+func ErrNeedsQuotes(name, input string) FieldError {
+	return FieldError{name, MsgNeedsQuotes(KeyRef(name), Quoted(input))}
+}
+
+// ErrSameKey reports that the natural key name (an ItemField) has the value it has in item n.
+func ErrSameKey(name string, n int) FieldError {
+	return FieldError{name, MsgSameKey(KeyRef(name), n)}
+}

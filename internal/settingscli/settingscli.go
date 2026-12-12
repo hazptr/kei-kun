@@ -617,7 +617,9 @@ func valueText(f settings.FieldInfo, known bool, raw json.RawMessage) (string, b
 
 // shellQuote is s as one shell word that reads back as s: bare when it holds only characters
 // no shell treats specially, in $'…' (bash, zsh and POSIX.1-2024 sh) when it holds a newline or
-// a tab, so it stays on one line, else in single quotes. "" is ”.
+// a tab, so it stays on one line, in double quotes when it holds a single quote and nothing
+// double quotes treat specially (a records value's quoted strings, "'https://x/' link=apk"),
+// else in single quotes. The empty string is two single quotes.
 func shellQuote(s string) string {
 	if s != "" && !strings.ContainsFunc(s, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_-.,:/@%+=", r)
@@ -627,6 +629,9 @@ func shellQuote(s string) string {
 	if strings.ContainsAny(s, "\n\t") {
 		r := strings.NewReplacer(`\`, `\\`, `'`, `\'`, "\n", `\n`, "\t", `\t`)
 		return "$'" + r.Replace(s) + "'"
+	}
+	if strings.Contains(s, "'") && !strings.ContainsAny(s, "\"$`\\!") {
+		return `"` + s + `"`
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

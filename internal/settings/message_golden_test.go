@@ -48,6 +48,10 @@ func goldenErrors() []core.FieldError {
 		core.ErrNotChoice(core.ItemField("steps", 1, "action"), "warn", "timeout", "ban"),
 		core.ErrAboveZeroWhen("wait", core.ItemField("steps", 3, "action"), "timeout"),
 		core.ErrAboveZero(core.ItemField("steps", 2, "nope")), core.ErrSetTwice(core.Item("gone", 2), "x"),
+		core.ErrUnterminatedQuote(core.Item("steps", 2)), core.ErrAfterQuote(core.Item("steps", 1), `'a'b`),
+		core.ErrAfterQuote(core.Item("steps", 1), tricky),
+		core.ErrDoubleQuote(core.Item("steps", 1), `"x"`), core.ErrNeedsQuotes(core.Item("steps", 1), "https://x/?a=b"),
+		core.ErrSameKey(core.ItemField("steps", 2, "action"), 1),
 	}
 }
 

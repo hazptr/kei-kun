@@ -37,6 +37,11 @@ sample (Sample): version 2, at 2026-12-12 10:04:05 UTC
     steps.2: contains "10m", not field=value
     steps.1: has no field "note"
     steps.2: sets "span" twice
+    steps.2: has an unclosed quote
+    steps.1: has text after a closing quote in "'a'b"
+    steps.1: contains "\"x\"", which starts with a double quote; use single quotes
+    steps.1: contains "https://x/?a=b"; quote a value containing =
+    steps.2.span: is the same as in item 1
     steps.2.span: must be between 1s and 27d23h59m
 
 refused, sample unchanged:
@@ -70,4 +75,9 @@ refused, sample unchanged:
   steps.2: contains "10m", not field=value
   steps.1: has no field "note"
   steps.2: sets "span" twice
+  steps.2: has an unclosed quote
+  steps.1: has text after a closing quote in "'a'b"
+  steps.1: contains "\"x\"", which starts with a double quote; use single quotes
+  steps.1: contains "https://x/?a=b"; quote a value containing =
+  steps.2.span: is the same as in item 1
   steps.2.span: must be between 1s and 27d23h59m

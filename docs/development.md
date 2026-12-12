@@ -402,12 +402,22 @@ CLI argument, a form field) into a value of the field's kind; `""` unsets. `sett
 its inverse (every stored value's text parses back to it), which `kei-kun settings show` prints.
 
 **Records.** `settings.Records(key, f, fields, opts)` is a list of at most `Opts.MaxItems` (1 to
-25) records of a struct `R`, each of `R`'s leaves one field built with `Enum` or `Duration` over
-`R` with a label (no section, no other option; an enum's values without `;`, `=` or whitespace).
-An item decodes from `R`'s zero value: an omitted duration is 0, an omitted enum is a problem (the
-enum is required). It is for a list with no identity
-per entry that is always written whole; anything staff add, remove or edit one at a time is a
-table. Its text is `warn duration=0; timeout duration=10m`.
+25) records of a struct `R`, each of `R`'s leaves one field built with `Enum`, `Duration`,
+`String` or `Channel` over `R` with a label (no section; `Help`, `Optional` and `MaxLen` for a
+string, `ChannelTypes` for a channel; an enum's values without `;`, `=` or whitespace).
+An item decodes from `R`'s zero value: an omitted duration is 0, an omitted channel unset, an
+omitted string `""` (a problem unless `Optional`), an omitted enum a problem (the enum is
+required). It is for a list that is always written whole; anything staff add, remove or edit one
+at a time is a table. Its text is `warn duration=0; timeout duration=10m`; values are
+single-quoted where needed (`'https://example.org/index.json' channel=''`,
+[configuration.md](configuration.md#value-formats)).
+
+A record has no identity of its own unless one required field is its **natural key**
+(`Opts.NaturalKey`, at most one per `Records`; [ADR 0010](adr/0010-extension-repository-announcements.md)
+§2): the group's `Validate` keeps it unique, compared normalised, and `FieldInfo.NaturalKey` says
+so. Feature state may be keyed by it, in the feature's tables, and is deleted when its key
+leaves the list; changing the key is removing one record and adding another. No feature state is
+keyed by records without one.
 
 ```go
 settings.Records("steps", func(s *Settings) *[]Step { return &s.Steps }, []settings.Field[Step]{

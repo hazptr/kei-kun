@@ -26,6 +26,9 @@ func goldenProblems() []core.FieldError {
 		core.ErrBetween("wait", time.Second, 28*duration.Day-time.Minute), core.ErrAboveZeroWhen("wait", "mode", "b"),
 		core.ErrNotRecords("steps"), core.ErrAtMostItems("steps", 10), core.ErrNotAssignment(core.Item("steps", 2), "10m"),
 		core.ErrNoSuchField(core.Item("steps", 1), "note"), core.ErrSetTwice(core.Item("steps", 2), "span"),
+		core.ErrUnterminatedQuote(core.Item("steps", 2)), core.ErrAfterQuote(core.Item("steps", 1), `'a'b`),
+		core.ErrDoubleQuote(core.Item("steps", 1), `"x"`), core.ErrNeedsQuotes(core.Item("steps", 1), "https://x/?a=b"),
+		core.ErrSameKey(core.ItemField("steps", 2, "span"), 1),
 		core.ErrBetween(core.ItemField("steps", 2, "span"), time.Second, 28*duration.Day-time.Minute),
 	}
 }

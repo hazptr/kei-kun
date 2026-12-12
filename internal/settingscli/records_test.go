@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -109,5 +111,92 @@ func TestRecordsCLI(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "  steps: 'warn span=0' -> 'warn span=0; timeout span=1h'\n") ||
 		!strings.Contains(out, "  steps = 'warn span=0'\n") {
 		t.Errorf("history = %d:\n%s", code, out)
+	}
+}
+
+type source struct {
+	URL     string
+	Channel snowflake.ID
+	Note    string
+}
+
+// feeds is a test group with records of string and channel fields.
+type feeds struct{ Sources []source }
+
+func (feeds) Validate() error { return nil }
+
+func feedsSpec() settings.Spec[feeds] {
+	return settings.Spec[feeds]{
+		Name: "feeds", Module: "feeds", Title: "Feeds",
+		Default: func() feeds { return feeds{} },
+		Fields: []settings.Field[feeds]{
+			settings.Records("sources", func(f *feeds) *[]source { return &f.Sources }, []settings.Field[source]{
+				settings.String("url", func(s *source) *string { return &s.URL }, settings.Opts{Label: "URL", NaturalKey: true}),
+				settings.Channel("channel", func(s *source) *snowflake.ID { return &s.Channel }, settings.Opts{Label: "Channel"}),
+				settings.String("note", func(s *source) *string { return &s.Note }, settings.Opts{Label: "Note", Optional: true}),
+			}, settings.Opts{Label: "Sources", Section: "Sources", MaxItems: 3}),
+		},
+	}
+}
+
+// TestRecordsCLIQuoted: set, show and history of records holding quoted strings.
+func TestRecordsCLIQuoted(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	reg := settings.NewRegistry(pool, 1, slog.New(slog.DiscardHandler))
+	if _, _, err := settings.Register(t.Context(), reg, feedsSpec(), nil); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := reg.Group("feeds")
+	open := func(context.Context) ([]Editor, func(), error) { return []Editor{g}, func() {}, nil }
+	run := func(args ...string) (int, string, string) {
+		var o, e strings.Builder
+		code := Run(t.Context(), args, open, &o, &e)
+		return code, o.String(), e.String()
+	}
+
+	code, out, errOut := run("set", "feeds", "sources", `'https://example.org/?a=b;c' channel=5 note='a b'; https://example.net/`)
+	text := `'https://example.org/?a=b;c' channel=5 note='a b'; 'https://example.net/' channel='' note=''`
+	want := "feeds saved: version 2\n  sources = \"" + text + "\"\n" + RestartHint + "\n"
+	if code != ExitOK || out != want || errOut != "" {
+		t.Errorf("set = %d, %q, %q; want %q", code, out, errOut, want)
+	}
+	// The text show prints, read back by a shell, is the same value.
+	if code, out, _ = run("set", "feeds", "sources", text); code != ExitOK || out != "feeds unchanged (version 2)\n" {
+		t.Errorf("set again = %d, %q", code, out)
+	}
+	code, _, errOut = run("set", "feeds", "sources", `'https://example.org/ note=x`)
+	if want := "kei-kun settings: refused, feeds unchanged:\n  sources.1: has an unclosed quote\n"; code != ExitFailed || errOut != want {
+		t.Errorf("open quote = %d, %q; want %q", code, errOut, want)
+	}
+	code, _, errOut = run("set", "feeds", "sources", `x; 'https://example.org/'/x`)
+	if want := "kei-kun settings: refused, feeds unchanged:\n  sources.2: has text after a closing quote in \"'https://example.org/'/x\"\n"; code != ExitFailed || errOut != want {
+		t.Errorf("after quote = %d, %q; want %q", code, errOut, want)
+	}
+	code, out, _ = run("show", "feeds")
+	row := `  sources  "` + text + `"  string channel=channel note=string  max 3`
+	if code != ExitOK || !strings.Contains(out, row+"\n") {
+		t.Errorf("show = %d:\n%s\nwant a row\n%s", code, out, row)
+	}
+	code, out, _ = run("history", "feeds")
+	if code != ExitOK || !strings.Contains(out, `  sources: '' -> "`+text+`"`+"\n") {
+		t.Errorf("history = %d:\n%s", code, out)
+	}
+	// A value holding an escaped quote and a backslash prints in single quotes, '\'' for each quote.
+	esc := `'https://example.net/' channel='' note='it\'s \\ x'`
+	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || !strings.Contains(out, "feeds saved: version 3\n") {
+		t.Errorf("set escaped = %d, %q", code, out)
+	}
+	code, out, _ = run("show", "feeds")
+	quoted := `''\''https://example.net/'\'' channel='\'''\'' note='\''it\'\''s \\ x'\'''`
+	if code != ExitOK || !strings.Contains(out, "  sources  "+quoted+"  ") {
+		t.Errorf("show escaped = %d:\n%s\nwant %s", code, out, quoted)
+	}
+	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || out != "feeds unchanged (version 3)\n" {
+		t.Errorf("set escaped again = %d, %q", code, out)
+	}
+	var stored string
+	if err := pool.QueryRow(t.Context(), `SELECT value->'sources'->0->>'note' FROM guild_settings WHERE grp = 'feeds'`).Scan(&stored); err != nil || stored != `it's \ x` {
+		t.Errorf("stored note %q, %v", stored, err)
 	}
 }

@@ -17,8 +17,8 @@ import (
 // ParseText turns a text value (a CLI argument, form input) into a document value by kind: IDs
 // decimal, lists comma- or space-separated, durations as duration.Parse reads them ("90s",
 // "1h30m", "1w2d"), bools as strconv.ParseBool reads them, enums one of the values, strings as
-// they are, records as Records describes ("warn duration=0; timeout duration=10m", a record
-// field not given taking its zero value). The text is trimmed first, strings included (a
+// they are, records as Records describes ("warn duration=0; timeout duration=10m", values
+// possibly single-quoted, a record field not given taking its zero value). The text is trimmed first, strings included (a
 // stored string never starts or ends with whitespace). "" unsets an ID, a list, a records value
 // or an Optional string, and is an error for any other kind. Errors are core.FieldErrors naming
 // f.Key, or a record field of it (core.ItemField); records report their first problem.
@@ -100,7 +100,8 @@ func parseIDsText(s string) (json.RawMessage, error) {
 // same value. IDs are decimal, lists comma-separated without spaces, durations as
 // duration.Format writes them ("1d", "1h30m"), bools "true" or "false", strings as they are
 // (quotes, backslashes, newlines and tabs included), records with every record field in
-// declared order ("warn duration=0; timeout duration=10m"); an unset ID or list, no records and
+// declared order, values quoted where needed ("warn duration=0; timeout duration=10m",
+// "'https://example.org/index.json' link=apk"); an unset ID or list, no records and
 // an empty string are "". Quoting the text for a shell is the caller's. A value that doesn't decode for f is a
 // core.FieldError naming f.Key, as decoding the document reports it.
 func FormatText(f FieldInfo, raw json.RawMessage) (string, error) {

@@ -23,12 +23,28 @@ With compose, the variables come from `.env` (copy `.env.example`).
 - **Records** (a bounded list such as a ladder's steps) are items separated by `;`, each its first
   field bare and the others `field=value`: `warn duration=0; timeout duration=10m; timeout
   duration=1d`. On input any field may be named (`duration=1h action=timeout`); a duration left
-  out is `0`, an action (an enum) can't be left out; empty items are skipped; `''` is no items.
+  out is `0`, an action (an enum) can't be left out; empty items are skipped; an empty value (`''` in a shell) is no items.
   Values are printed with every field in order. A stored item's key that no field knows is
   dropped: `show` lists it (`dropped keys: escalation_steps.1.note`), the bot warns at start
   (`unknown record keys dropped`), and the next write of the group stores the items without it. A
   problem with one item is named by its position from 1: `escalation_steps.2.duration: must be
   between 1s and 27d23h59m`, `escalation_steps.2: sets "duration" twice`.
+  - **Quoting.** A value may be single-quoted: `'a b'`, `''` for an empty string or an unset
+    channel. Inside quotes `\'` is a quote and `\\` a backslash (any other backslash stays as it
+    is); outside quotes a backslash or a quote within a word is literal. `;` and whitespace split
+    items and words only outside quotes. A word starting with `'` is the first field's value;
+    any other word is `field=value`, split at its first `=`, and its value may be quoted:
+    `'https://example.org/index.json' channel=123 note='a; b'`. A quote left open
+    (`escalation_steps.1: has an unclosed quote`) and text after a closing quote in the same word
+    (`escalation_steps.1: has text after a closing quote in "'a'b"`) are problems; a quote left
+    open that runs into a later one is reported as left open. A word or value starting with `"`
+    is refused (`"` is kept free), as is a word whose part before `=` isn't a field name
+    (`https://x/?a=b`: quote it). Printed values
+    quote a text field that comes first always, and any other value that is empty or holds
+    whitespace, `;`, `=`, `'`, `"` or `\`. Text and channel fields may be left out: an optional
+    text is `''`, a channel unset; a required text can't be. A field that identifies its item
+    (a natural key, such as a URL) can't repeat an earlier item's value:
+    `sources.2.url: is the same as in item 1`.
 - **Booleans** accept what Go's `strconv.ParseBool` accepts: `1 t T TRUE true True` and `0 f F FALSE false False`.
 - **Durations** are numbers with units, combined largest first or in any order: `30s`, `90m`,
   `1h30m`, `1d` (24h), `1w` (7d), `1w2d`, `1d12h`. Go's syntax (`ms`, `us`, `ns`, fractions such as
@@ -96,8 +112,9 @@ that is down or refuses the login is an error at once, with the reason.
 **Values are printed as shell words**, so a value `show` prints can be pasted back into `set`
 as it is: bare when it holds only letters, digits and `_-.,:/@%+=` (`1h30m`, `1,2`, `ban`), in
 single quotes otherwise (`'two words'`, `''` for an unset ID, an empty list or an empty string),
-and as `$'…'` with `\n`, `\t`, `\'` and `\\` escapes when it holds a newline or a tab, so the row
-stays on one line (bash, zsh and current POSIX shells read it). `set` trims every value; a stored
+in double quotes when it holds a single quote and none of `"`, `$`, `` ` ``, `\` and `!` (records
+with quoted values: `"'https://example.org/index.json' channel=''"`), and as `$'…'` with `\n`,
+`\t`, `\'` and `\\` escapes when it holds a newline or a tab, so the row stays on one line (bash, zsh and current POSIX shells read it). `set` trims every value; a stored
 string never starts or ends with whitespace (it would be a problem), so nothing is lost. A value
 that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setting knows.
 
@@ -110,7 +127,8 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   group lists its problems by key; its modules stay down until it is fixed and the bot restarted.
 - **`set`** takes a key and a value per setting, one argument each, in the formats above: `1,2`
   or `'1 2'` for a list, `''` to unset an ID or a list, `60m` for a duration, `'warn; timeout
-  duration=10m'` for records (the whole list). Every value is parsed,
+  duration=10m'` for records (the whole list; `"'https://example.org/index.json' channel=5"` when
+  a value inside is quoted). Every value is parsed,
   then the changed group is checked as a whole (the same rules as a start: `Validate`), and it is
   written only if all of it is valid; otherwise nothing is written and every problem is listed by
   key. Set several keys at once when one rule spans them (`honeypot_action softban

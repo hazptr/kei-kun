@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -483,7 +485,7 @@ func TestRecordsCheckSpec(t *testing.T) {
 		want string // "" for valid
 	}{
 		{"valid", spec(Opts{MaxItems: 25}, action("a"), noteAsEnum, span), ""},
-		{"string field", spec(Opts{MaxItems: 5}, action("a"), note, span), `record field "note": kind string: want enum or duration`},
+		{"string field", spec(Opts{MaxItems: 5}, action("a"), note, span), ""},
 		{"semicolon", spec(Opts{MaxItems: 5}, action("a;b"), noteAsEnum, span), `record field "action": choice "a;b": no ';', '=' or whitespace`},
 		{"equals", spec(Opts{MaxItems: 5}, action("a=b"), noteAsEnum, span), `choice "a=b": no ';'`},
 		{"space", spec(Opts{MaxItems: 5}, action("a b"), noteAsEnum, span), `choice "a b": no ';'`},
@@ -496,10 +498,17 @@ func TestRecordsCheckSpec(t *testing.T) {
 		{
 			"record field with a section", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
 				Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Label: "Span", Section: "X"})),
-			`record field "span": only a label, help and choices apply`,
+			`record field "span": no Section, MaxItems or AdminOnly on a record field`,
 		},
 		{"record field without a label", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
 			Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{})), `record field "span": no label`},
+		{"leading quote", spec(Opts{MaxItems: 5}, action("'a"), noteAsEnum, span), `choice "'a": no leading quote`},
+		{"leading double quote", spec(Opts{MaxItems: 5}, action(`"a`), noteAsEnum, span), `choice "\"a": no leading quote`},
+		{"optional duration", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
+			Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Label: "Span", Optional: true})), `record field "span": duration can't be optional`},
+		{"enum with channel types", spec(Opts{MaxItems: 5}, noteAsEnum, span,
+			Enum("action", func(s *badStep) *stepAction { return &s.Action }, []Choice{{Value: "a", Label: "A"}},
+				Opts{Label: "Action", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText}})), `record field "action": ChannelTypes are for channels`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

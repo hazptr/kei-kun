@@ -634,3 +634,35 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   which `*i18n.Printer` implements); `FormMessage` is it in English.
   **`Doc.Via`** is how the version was written (`seed`, `cli`, `dashboard`), read from the
   version's audit row (`""` when it has none), so the dashboard can show where a value came from.
+- 2026-12-12, `records-strings` ([ADR 0010](0010-extension-repository-announcements.md) §2): **§1
+  is amended again: a records setting may name one record field its natural key**
+  (`Opts.NaturalKey`, `FieldInfo.NaturalKey`): a required field (so not a `Channel`, which is
+  always optional), at most one per `Records`. The group's `Validate` keeps it unique, compared
+  normalised; feature state keyed by it lives in the feature's tables and is deleted when its key
+  leaves the list; changing the key is removing one record and adding another. Records without a
+  natural key keep `settings-records`' rule: no feature state is keyed by them. **Record fields
+  may be `String` and `Channel`** as well as `Enum` and `Duration`; an omitted string is `""` (a
+  problem unless `Optional`), an omitted channel `null`. A record field may set a label, `Help`,
+  `Optional` (strings), `MaxLen` (strings), `ChannelTypes` (channels) and `NaturalKey`, nothing
+  else; `CheckSpec` refuses the rest as for top-level fields, plus a section, `MaxItems` or `AdminOnly` (the setting has it as a whole), an
+  optional natural key, more than one, `NaturalKey` outside a record, and a record enum choice
+  starting with `'` or `"`. As a cheap backstop, decoding refuses a natural key byte for byte equal
+  to an earlier record's (`core.ErrSameKey`, `is the same as in item 1`, on the later item's
+  field). **The text form quotes**:
+  a value may be single-quoted, `''` empty; inside quotes `\'` is a quote and `\\` a backslash,
+  any other backslash literal; outside quotes a backslash, and a quote within a word, are
+  literal. `;` and whitespace split items and words only outside quotes. A word starting with `'`
+  is the first field's value, wherever it stands; any other is `field=value` split at its first
+  `=` (or the first word bare, as before), its value possibly quoted. A quote left open is
+  `core.ErrUnterminatedQuote` (`has an unclosed quote`), text after a closing quote in the same
+  word `core.ErrAfterQuote` (`has text after a closing quote in "'a'b"`), both named by the item;
+  a closed span followed by more text that crosses a `;`, or whose closing quote opens a word or
+  a `field=` value, is reported as left open, and echoed input is cut to its last 40 runes. A
+  word or value starting with `"` is `core.ErrDoubleQuote` (`"` stays free for later); a word
+  whose part before `=` isn't a field name is `core.ErrNeedsQuotes` (`quote a value containing
+  =`).
+  A quoted value is trimmed like any text value. `FormatText` quotes the first field's value
+  when it is a `String`, and any value that is empty or holds whitespace, `;`, `=`, `'`, `"` or
+  `\`; unquoted input that parsed before parses the same. The CLI prints a value holding `'` but
+  none of `"`, `$`, `` ` ``, `\`, `!`, a newline or a tab in double quotes, so a records value
+  with quoted strings stays readable.

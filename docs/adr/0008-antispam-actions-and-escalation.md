@@ -248,7 +248,8 @@ catalog (§6).
 **The records kind.** ADR 0004 §1 is amended: **a setting may be a bounded list of records** with no
 identity of their own, read and written as one value. Anything with an identity, an unbounded number
 of entries, or edits one entry at a time (tags, role rewards, auto responses) stays feature data in
-its own table. The kind is cut to what the ladder needs:
+its own table. The kind is cut to what the ladder needs (ADR 0010 §2 adds `String` and `Channel`
+record fields, quoting and the natural key; ADR 0004 amendment `records-strings`):
 
 ```go
 package settings
@@ -293,7 +294,9 @@ type FieldInfo struct {
   field bare and the others `field=value`. On input, omitted fields take the zero value. **`FormatText`
   writes every field**, in declared order: `warn duration=0; timeout duration=10m; timeout
   duration=1d`. Values use each kind's own text, so **`CheckSpec` refuses an enum choice containing
-  `;`, `=` or whitespace** inside a record, and record fields other than `Enum` and `Duration`.
+  `;`, `=` or whitespace** inside a record, and record fields other than `Enum`, `Duration`,
+  `String` and `Channel`. Other values are single-quoted where needed (ADR 0004 amendment
+  `records-strings`).
 - **`CheckSpec`** also checks record keys valid and unique, every leaf of R reached by one field, and
   `MaxItems` set and at most 25. **`SameValue`** compares records decoded, in order.
 - **i18n**: a record field's IDs derive under its setting
@@ -658,3 +661,11 @@ Pardons and the preview panel come later, each with its own amendment or slice.
 - 2026-12-12, `cases-dm-limit` review: **both DM buckets come out of a 40003 cool-off empty** and
   refill from its end (§5), so DMs resume at the refill rate rather than in a burst of 15 right
   after Discord said "too fast". A later 40003 restarts the cool-off.
+- 2026-12-12, `records-strings` ([ADR 0010](0010-extension-repository-announcements.md) §2): **the
+  records kind grows**: record fields may be `String` (zero value `""`) and `Channel` (zero value
+  `null`), with `Help`, `Optional`, `MaxLen` (strings) and `ChannelTypes` (channels); a records
+  setting may name one required record field its natural key; the text form single-quotes values
+  (`\'` and `\\` escapes inside quotes, a backslash literal outside), with `core.unterminated_quote`
+  and `core.after_quote` for a quote left open and text after a closing quote, `core.double_quote`
+  and `core.needs_quotes`; `core.same_key` refuses a repeated natural key. Details: ADR 0004
+  amendment `records-strings`. The ladder's text is unchanged.

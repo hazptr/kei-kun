@@ -26,6 +26,15 @@ func MsgAboveZeroWhen(field, setting, value Ref) Msg {
 	}
 }
 
+// MsgAfterQuote: "{field} has text after a closing quote in {input}"
+func MsgAfterQuote(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.after_quote",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} has text after a closing quote in {input}",
+	}
+}
+
 // MsgAtLeast: "{field} must be at least {min, number}"
 func MsgAtLeast(field Ref, min int) Msg {
 	return Msg{
@@ -98,6 +107,15 @@ func MsgControl(field Ref) Msg {
 	}
 }
 
+// MsgDoubleQuote: "{field} contains {input}, which starts with a double quote; use single quotes"
+func MsgDoubleQuote(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.double_quote",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} contains {input}, which starts with a double quote; use single quotes",
+	}
+}
+
 // MsgFieldText: "{field} {text}"
 func MsgFieldText(field Ref, text string) Msg {
 	return Msg{
@@ -149,6 +167,15 @@ func MsgListedTwice(field Ref, id snowflake.ID) Msg {
 		ID:      "core.listed_twice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "id", Value: id}},
 		Pattern: "{field} lists {id} twice",
+	}
+}
+
+// MsgNeedsQuotes: "{field} contains {input}; quote a value containing ="
+func MsgNeedsQuotes(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.needs_quotes",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} contains {input}; quote a value containing =",
 	}
 }
 
@@ -260,6 +287,15 @@ func MsgPadded(field Ref) Msg {
 	}
 }
 
+// MsgSameKey: "{field} is the same as in item {n}"
+func MsgSameKey(field Ref, n int) Msg {
+	return Msg{
+		ID:      "core.same_key",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "n", Value: n}},
+		Pattern: "{field} is the same as in item {n}",
+	}
+}
+
 // MsgSetTwice: "{field} sets {input} twice"
 func MsgSetTwice(field Ref, input Quoted) Msg {
 	return Msg{
@@ -293,5 +329,14 @@ func MsgUnset(field Ref) Msg {
 		ID:      "core.unset",
 		Args:    []Arg{{Name: "field", Value: field}},
 		Pattern: "{field} must be set",
+	}
+}
+
+// MsgUnterminatedQuote: "{field} has an unclosed quote"
+func MsgUnterminatedQuote(field Ref) Msg {
+	return Msg{
+		ID:      "core.unterminated_quote",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} has an unclosed quote",
 	}
 }

@@ -420,16 +420,18 @@ that keeps one case per action:
 ## Settings
 
 A setting is one fixed-shape value per guild (a channel, a role list, a toggle, a limit), or a bounded
-list of records with no identity of their own read and written as one value (a ladder's steps,
-ADR 0004 amendment `settings-records`); records staff add, remove or edit one at a time are feature
-data with their own tables. Settings come in groups: `shared`
+list of records with no identity of their own, or identified by a natural key of their own value,
+read and written as one value (a ladder's steps, ADR 0004 amendments `settings-records` and
+`records-strings`); records staff add, remove or edit one at a time are feature data with their own
+tables. Settings come in groups: `shared`
 (`core.Shared`: staff roles and log channels, spec in `settings`), and one per module that has
 settings (`antispam`, `modlog`), each declared next to its `Settings` struct
 ([ADR 0004](adr/0004-settings-in-database.md)).
 
 - **Spec.** A group's `settings.Spec` lists one field per leaf of its struct, built with the
   constructors `Bool`, `Int`, `Duration`, `String`, `Enum`, `Channel`, `Channels`, `Role`, `Roles`,
-  `Records` (at most `MaxItems` records whose fields are `Enum`s and `Duration`s, described by
+  `Records` (at most `MaxItems` records whose fields are `Enum`s, `Duration`s, `String`s and
+  `Channel`s, one of them optionally the natural key, described by
   `FieldInfo.Items`), `Shadow` and `ExemptRoles` (both with fixed keys), each with a key (`[a-z0-9_]`), an accessor (`func(*T) *V`) and form options (label, help,
   section, optional, maximum length, channel types); every field has a section, a section's fields
   listed together. One list drives encoding, decoding, text input
