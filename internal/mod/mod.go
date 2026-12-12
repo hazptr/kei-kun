@@ -1,6 +1,8 @@
 // Package mod holds the moderation commands: /case shows one case, /history a member's cases a
 // page at a time, /reason edits a case's reason, /note and /warn open a case about a member (a
-// warning DMs them). All are for staff only (core.Shared.IsStaff) and answer ephemerally.
+// warning DMs them), and /timeout, /untimeout, /kick, /ban, /softban and /unban act on a member
+// through Discord and open the action's case. All are for staff only (core.Shared.IsStaff) and
+// answer ephemerally.
 package mod
 
 import (
@@ -9,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -38,12 +41,35 @@ type caseStore interface {
 	SendDM(ctx context.Context, userID snowflake.ID, embed discord.Embed) cases.DM
 }
 
+// discordREST is what the member actions call on Discord (the client's Rest).
+type discordREST interface {
+	UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error)
+	RemoveMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
+	AddBan(guildID, userID snowflake.ID, deleteSpan time.Duration, opts ...rest.RequestOpt) error
+	DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
+	GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error)
+}
+
+// memberCache answers the staff rule (core.MemberFromCache) and the role hierarchy, which needs
+// the bot's own member (the client's Caches).
+type memberCache interface {
+	core.MemberCache
+	Member(guildID, userID snowflake.ID) (discord.Member, bool)
+}
+
+// identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
+type identity interface {
+	ID() snowflake.ID
+}
+
 // Module is the moderation commands.
 type Module struct {
 	db     db.DBTX
 	cases  caseStore
+	rest   discordREST
 	shared core.Source[core.Shared]
-	caches core.MemberCache
+	caches memberCache
+	self   identity
 	now    func() time.Time
 	log    *slog.Logger
 }
@@ -53,13 +79,16 @@ var (
 	_ core.Interactive = (*Module)(nil)
 )
 
-// New returns the module, keeping cases and sending warnings' DMs through cs, on q (the pool). shared and caches answer the staff rule (core.Shared.IsStaff, core.MemberFromCache).
-// now dates reason edits; a case's opening time is the database's clock (cases.Service.Create).
-func New(q db.DBTX, cs caseStore, shared core.Source[core.Shared], caches core.MemberCache,
+// New returns the module, keeping cases and sending members' DMs through cs, on q (the pool),
+// and acting on members through r (the client's Rest). shared and caches answer the staff rule
+// (core.Shared.IsStaff, core.MemberFromCache) and the role hierarchy; self is the bot (the
+// client). now dates reason edits and timeouts; a case's opening time is the database's clock
+// (cases.Service.Create).
+func New(q db.DBTX, cs caseStore, r discordREST, shared core.Source[core.Shared], caches memberCache, self identity,
 	now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		db: q, cases: cs, shared: shared, caches: caches, now: now,
+		db: q, cases: cs, rest: r, shared: shared, caches: caches, self: self, now: now,
 		log: log.With(slog.String("module", "mod")),
 	}
 }
@@ -67,8 +96,9 @@ func New(q db.DBTX, cs caseStore, shared core.Source[core.Shared], caches core.M
 // Name implements core.Module.
 func (m *Module) Name() string { return "mod" }
 
-// Commands implements core.Commander: /case, /history, /reason, /note and /warn. Discord shows
-// them to everyone in the guild; the handlers answer staff only.
+// Commands implements core.Commander: /case, /history, /reason, /note, /warn, /timeout,
+// /untimeout, /kick, /ban, /softban and /unban. Discord shows them to everyone in the guild; the
+// handlers answer staff only.
 func (m *Module) Commands() []core.Command {
 	guildOnly := []discord.InteractionContextType{discord.InteractionContextTypeGuild}
 	minNumber := 1
@@ -95,7 +125,7 @@ func (m *Module) Commands() []core.Command {
 			},
 			Mount: func(r handler.Router) { r.SlashCommand("/history", m.slashHistory) },
 		},
-	}, m.actionCommands()...)
+	}, slices.Concat(m.actionCommands(), m.memberCommands())...)
 }
 
 // Components implements core.Interactive: the /history page buttons, custom ID

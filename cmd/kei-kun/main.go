@@ -220,7 +220,7 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", p))
 	} else {
-		mods = append(mods, mod.New(pool, cs, set.shared.src, client.Caches, time.Now, log))
+		mods = append(mods, mod.New(pool, cs, client.Rest, set.shared.src, client.Caches, client, time.Now, log))
 	}
 
 	h := host.New(host.Config{GuildID: cfg.GuildID, Intents: intents}, log)

@@ -29,6 +29,8 @@ const (
 	MethodAddBan        = "AddBan"
 	MethodDeleteBan     = "DeleteBan"
 	MethodUpdateMember  = "UpdateMember"
+	MethodRemoveMember  = "RemoveMember"
+	MethodGetBan        = "GetBan"
 	MethodGetMember     = "GetMember"
 	MethodGetUser       = "GetUser"
 	// MethodCreateDMChannel opens a DM channel with a user.
@@ -87,6 +89,17 @@ type Rest struct {
 	nextID  snowflake.ID
 	members map[snowflake.ID]discord.Member
 	users   map[snowflake.ID]discord.User
+	bans    map[snowflake.ID]bool
+}
+
+// SetBanned makes GetBan find a ban of userID.
+func (r *Rest) SetBanned(userID snowflake.ID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.bans == nil {
+		r.bans = make(map[snowflake.ID]bool)
+	}
+	r.bans[userID] = true
 }
 
 // ErrUnknownMember is what GetMember returns for a user SetMember didn't set.
@@ -281,6 +294,24 @@ func (r *Rest) UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdat
 		return nil, err
 	}
 	return &discord.Member{User: discord.User{ID: userID}, GuildID: guildID}, nil
+}
+
+// RemoveMember records the kick.
+func (r *Rest) RemoveMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error {
+	return r.record(Call{Method: MethodRemoveMember, GuildID: guildID, UserID: userID}, opts)
+}
+
+// GetBan records the fetch and returns the ban SetBanned set, or Discord's Unknown Ban error.
+func (r *Rest) GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error) {
+	if err := r.record(Call{Method: MethodGetBan, GuildID: guildID, UserID: userID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.bans[userID] {
+		return nil, &rest.Error{Code: rest.JSONErrorCodeUnknownBan, Message: "Unknown Ban"}
+	}
+	return &discord.Ban{User: discord.User{ID: userID}}, nil
 }
 
 // GetMember records the fetch and returns the member SetMember set, or ErrUnknownMember.

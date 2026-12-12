@@ -38,24 +38,17 @@ type Settings struct {
 	AlertRoleID   snowflake.ID // pinged on duplicate alerts; optional
 }
 
-// maxTimeout is the longest timeout anti-spam sets: a minute under Discord's 28 days, so a
-// clock running a little ahead of Discord's doesn't get it refused.
-const maxTimeout = 28*duration.Day - time.Minute
-
-// maxDeleteSpan is the longest message history Discord deletes with a ban.
-const maxDeleteSpan = 7 * duration.Day
-
 // Validate reports values Discord or the detector can't work with, by setting key.
 func (s Settings) Validate() error {
 	errs := core.CheckRoles(keyExemptRoles, s.ExemptRoles)
 	switch {
-	case s.HoneypotDeleteSpan < 0 || s.HoneypotDeleteSpan > maxDeleteSpan:
-		errs = append(errs, core.ErrBetween(keyHoneypotDeleteMessages, 0, maxDeleteSpan))
+	case s.HoneypotDeleteSpan < 0 || s.HoneypotDeleteSpan > duration.MaxBanDelete:
+		errs = append(errs, core.ErrBetween(keyHoneypotDeleteMessages, 0, duration.MaxBanDelete))
 	case s.HoneypotAction == ActionSoftban && s.HoneypotDeleteSpan == 0:
 		errs = append(errs, core.ErrAboveZeroWhen(keyHoneypotDeleteMessages, keyHoneypotAction, string(ActionSoftban)))
 	}
-	if s.DupTimeout < time.Second || s.DupTimeout > maxTimeout {
-		errs = append(errs, core.ErrBetween(keyDuplicateTimeout, time.Second, maxTimeout))
+	if s.DupTimeout < time.Second || s.DupTimeout > duration.MaxTimeout {
+		errs = append(errs, core.ErrBetween(keyDuplicateTimeout, time.Second, duration.MaxTimeout))
 	}
 	if s.Dup.Channels < 2 {
 		errs = append(errs, core.ErrAtLeast(keyDuplicateChannels, 2))

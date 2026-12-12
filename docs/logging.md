@@ -99,9 +99,10 @@ whether done through Discord or another bot:
 Each shows the member (from the member cache, or fetched from Discord when a ban or kick has already
 removed them from it, with 5 s for the fetch; only the ID if that fails), the moderator and the reason
 (`(no reason)` if none).
-Other audit entries are ignored. Entries for actions the bot took itself are skipped: the module that
-acted posts its case and alert as one message ([architecture.md](architecture.md#cases-and-the-audit-log)). These
-posts don't create cases yet.
+Other audit entries are ignored. Entries for actions the bot took itself (anti-spam's, and the
+moderation commands' such as `/ban`) are skipped: the module that acted posts its case and alert as
+one message ([architecture.md](architecture.md#cases-and-the-audit-log)), so each action shows once.
+These posts don't create cases yet.
 
 ## Shadow mode
 

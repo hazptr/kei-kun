@@ -303,7 +303,7 @@ func TestWarnRefusesTarget(t *testing.T) {
 		{"self", target{id: staffID, member: true, roles: []snowflake.ID{staffRole}}, "Not for yourself."},
 		{"staff role", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}, "Not for staff."},
 		{"administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}, "Not for staff."},
-		{"owner", target{id: ownerID, member: true}, "Not for staff."},
+		{"owner", target{id: ownerID, member: true}, "Not for the server owner."},
 		{"bot", target{id: botID, bot: true, member: true}, "Not for bots."},
 		{"system user", target{id: botID, system: true, member: true}, "Not for bots."},
 		{"not a member", target{id: memberID}, "Not a member."},
@@ -486,14 +486,17 @@ func TestReasonCap(t *testing.T) {
 	}
 }
 
-func TestMsgWarned(t *testing.T) {
+func TestMsgActed(t *testing.T) {
 	t.Parallel()
 	for dm, want := range map[cases.DM]string{
 		cases.DMSent: "Case 3: warning, DM sent.", cases.DMFailed: "Case 3: warning, DM failed.", cases.DMOff: "Case 3: warning, DM off.",
 	} {
-		if got := msgWarned(3, dm); got != want {
-			t.Errorf("msgWarned(%q) = %q, want %q", dm, got, want)
+		if got := msgActed(3, "warn", dm); got != want {
+			t.Errorf("msgActed(%q) = %q, want %q", dm, got, want)
 		}
+	}
+	if got := msgActed(4, "untimeout", cases.DMNone); got != "Case 4: timeout removed." {
+		t.Errorf("no DM: %q", got)
 	}
 }
 
@@ -614,9 +617,9 @@ func TestWarnCreateFails(t *testing.T) {
 	}
 }
 
-func TestMsgWarnedUnrecorded(t *testing.T) {
+func TestMsgActedUnrecorded(t *testing.T) {
 	t.Parallel()
-	if got := msgWarnedUnrecorded(3, cases.DMFailed); got != "Case 3: warning, DM failed, result not recorded." {
+	if got := msgActedUnrecorded(3, "warn", cases.DMFailed); got != "Case 3: warning, DM failed, result not recorded." {
 		t.Errorf("failed: %q", got)
 	}
 }

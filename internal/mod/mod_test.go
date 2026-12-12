@@ -34,14 +34,23 @@ const (
 	adminRole = snowflake.ID(1215000000000000033)
 	unknown   = snowflake.ID(1215000000000000099) // a role not in the cache
 	modLog    = snowflake.ID(1215000000000000050)
+	botRole   = snowflake.ID(1215000000000000034) // the bot's highest role
+	highRole  = snowflake.ID(1215000000000000035) // above the bot's
+	midRole   = snowflake.ID(1215000000000000036) // below the bot's, above the staff role
+	tieAbove  = snowflake.ID(1215000000000000032) // at the bot's position, an older ID: above it
+	tieBelow  = snowflake.ID(1215000000000000037) // at the bot's position, a newer ID: below it
 	guildName = "Some *server*"
 )
+
+// botPermissions are the bot role's: what the member actions need.
+const botPermissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
 
 // testNow is the tests' clock.
 func testNow() time.Time { return time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC) }
 
 type testEnv struct {
 	host   *host.Host
+	mod    *Module // the module the host runs, for calls past the host
 	client *bot.Client
 	rest   *discordtest.Rest
 	pool   *pgxpool.Pool
@@ -70,10 +79,19 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: ownerID, Name: guildName}})
-	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: discordtest.GuildID})
-	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionBanMembers |
+	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: discordtest.GuildID, Position: 5})
+	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Position: 3, Permissions: discord.PermissionBanMembers |
 		discord.PermissionModerateMembers | discord.PermissionManageMessages})
-	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionAdministrator})
+	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: discordtest.GuildID, Position: 8, Permissions: discord.PermissionAdministrator})
+	c.Caches.AddRole(discord.Role{ID: botRole, GuildID: discordtest.GuildID, Position: 10, Permissions: botPermissions})
+	c.Caches.AddRole(discord.Role{ID: tieAbove, GuildID: discordtest.GuildID, Position: 10})
+	c.Caches.AddRole(discord.Role{ID: tieBelow, GuildID: discordtest.GuildID, Position: 10})
+	c.Caches.AddRole(discord.Role{ID: highRole, GuildID: discordtest.GuildID, Position: 20})
+	c.Caches.AddRole(discord.Role{ID: midRole, GuildID: discordtest.GuildID, Position: 6})
+	c.Caches.AddMember(discord.Member{
+		User: discord.User{ID: discordtest.SelfID, Bot: true}, GuildID: discordtest.GuildID,
+		RoleIDs: []snowflake.ID{botRole},
+	})
 	log := slog.New(slog.DiscardHandler)
 	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}, Logs: core.LogChannels{Mod: modLog}})
 	posts := logpost.New(r, time.Now, log)
@@ -87,7 +105,8 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.log != nil {
 		modLogger = slog.New(o.log)
 	}
-	if err := h.Register(New(pool, store, shared, c.Caches, testNow, modLogger)); err != nil {
+	m := New(pool, store, r, shared, c.Caches, c, testNow, modLogger)
+	if err := h.Register(m); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
@@ -98,7 +117,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 			t.Error(err)
 		}
 	})
-	return testEnv{host: h, client: c, rest: r, pool: pool, svc: svc, posts: posts}
+	return testEnv{host: h, mod: m, client: c, rest: r, pool: pool, svc: svc, posts: posts}
 }
 
 // openCases opens n warnings about memberID, case i with reason "reason i".
@@ -164,7 +183,7 @@ func ephemeralMessage(t *testing.T, r discordtest.Response) discord.MessageCreat
 
 func TestCommands(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, core.Fixed(core.Shared{}), nil, testNow, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, nil, core.Fixed(core.Shared{}), nil, nil, testNow, slog.New(slog.DiscardHandler))
 	if m.Name() != "mod" {
 		t.Errorf("name = %q", m.Name())
 	}
@@ -178,10 +197,11 @@ func TestCommands(t *testing.T) {
 				c.Create.DefaultMemberPermissions, c.Create.Contexts)
 		}
 	}
-	if want := []string{"case", "history", "reason", "note", "warn"}; !reflect.DeepEqual(names, want) {
+	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "softban", "unban"}
+	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("commands = %v, want %v", names, want)
 	}
-	for i, n := range []int{1, 1, 2, 2, 3} {
+	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 4, 2} {
 		if len(cmds[i].Create.Options) != n {
 			t.Errorf("/%s options = %+v, want %d", cmds[i].Create.Name, cmds[i].Create.Options, n)
 		}
@@ -212,6 +232,47 @@ func TestCommands(t *testing.T) {
 	if o, ok := cmds[4].Create.Options[2].(discord.ApplicationCommandOptionBool); !ok || o.Name != "dm" || o.Required {
 		t.Errorf("/warn dm = %+v, want an optional boolean", cmds[4].Create.Options[2])
 	}
+	checkMemberCommands(t, cmds[5:])
+}
+
+// checkMemberCommands checks the member actions' options: the target first (a user, required),
+// then the rest optional but /timeout's duration, the reason capped at cases.MaxReason.
+func checkMemberCommands(t *testing.T, cmds []core.Command) {
+	t.Helper()
+	want := map[string][]string{
+		"timeout": {"member", "duration", "reason", "dm"}, "untimeout": {"member", "reason"}, "kick": {"member", "reason", "dm"},
+		"ban": {"user", "reason", "delete_messages", "dm"}, "softban": {"member", "reason", "delete_messages", "dm"},
+		"unban": {"user", "reason"},
+	}
+	for j := range cmds {
+		c := &cmds[j]
+		names := make([]string, 0, len(c.Create.Options))
+		for i, o := range c.Create.Options {
+			names = append(names, o.OptionName())
+			switch o := o.(type) {
+			case discord.ApplicationCommandOptionUser:
+				if i != 0 || !o.Required {
+					t.Errorf("/%s %s = %+v, want the required first option", c.Create.Name, o.Name, o)
+				}
+			case discord.ApplicationCommandOptionString:
+				if o.Required != (o.Name == "duration") {
+					t.Errorf("/%s %s required = %v", c.Create.Name, o.Name, o.Required)
+				}
+				if o.Name == "reason" && (o.MaxLength == nil || *o.MaxLength != cases.MaxReason) {
+					t.Errorf("/%s reason = %+v, want at most %d characters", c.Create.Name, o, cases.MaxReason)
+				}
+			case discord.ApplicationCommandOptionBool:
+				if o.Required {
+					t.Errorf("/%s dm is required", c.Create.Name)
+				}
+			default:
+				t.Errorf("/%s option %+v", c.Create.Name, o)
+			}
+		}
+		if !reflect.DeepEqual(names, want[c.Create.Name]) {
+			t.Errorf("/%s options = %v, want %v", c.Create.Name, names, want[c.Create.Name])
+		}
+	}
 }
 
 // TestStaffOnly: every command and the page buttons follow the staff rule. Moderation
@@ -234,10 +295,11 @@ func TestStaffOnly(t *testing.T) {
 		{name: "role not cached", user: staffID, roles: []snowflake.ID{staffRole, unknown}, failed: true},
 	}
 	type send func(c *bot.Client, user snowflake.ID, roles ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses)
-	uses := []struct {
+	type use struct {
 		name string
 		send send
-	}{
+	}
+	uses := []use{
 		{"case", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return caseCmd(c, 1, u, r...)
 		}},
@@ -256,8 +318,14 @@ func TestStaffOnly(t *testing.T) {
 		{"warn", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return warnCmd(c, warnArgs{target: target{id: memberID, member: true}, reason: "rude"}, u, r...)
 		}},
+		{"timeout", memberAction("timeout")},
+		{"untimeout", memberAction("untimeout")},
+		{"kick", memberAction("kick")},
+		{"ban", memberAction("ban")},
+		{"softban", memberAction("softban")},
+		{"unban", memberAction("unban")},
 	}
-	// One database and host for every caller: the cases are only read.
+	// One database and host for every caller: cases are read or added, never edited.
 	e := newEnv(t)
 	e.openCases(t, 11)
 	for _, use := range uses {
@@ -280,6 +348,14 @@ func TestStaffOnly(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// memberAction sends cmd's happy path (validArgs) as the given caller.
+func memberAction(cmd string) func(c *bot.Client, user snowflake.ID, roles ...snowflake.ID,
+) (*events.InteractionCreate, *discordtest.Responses) {
+	return func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
+		return actionCmd(c, validArgs(cmd), u, r...)
 	}
 }
 
@@ -488,7 +564,7 @@ func TestHistoryView(t *testing.T) {
 // the module's own guard behind it.
 func TestStaffFailsClosed(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, core.Fixed(core.Shared{}), discordtest.Caches(), testNow, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, nil, core.Fixed(core.Shared{}), discordtest.Caches(), nil, testNow, slog.New(slog.DiscardHandler))
 	guildID := discordtest.GuildID
 	member := &discord.ResolvedMember{Member: discord.Member{User: discord.User{ID: ownerID}}}
 	for _, tt := range []struct {

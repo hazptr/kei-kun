@@ -14,6 +14,10 @@ in Go with Postgres, as one container.
 - **Warnings and notes** ([docs](docs/cases.md#commands)): `/warn` opens a warning and DMs the
   member, recording whether the DM got through; `/note` records a note; `/reason` edits a case's
   reason. For staff only.
+- **Member actions** ([docs](docs/commands.md)): `/timeout`, `/untimeout`, `/kick`, `/ban` (members
+  and users not in the server), `/softban` and `/unban`, each recorded as a case with the reason in
+  Discord's audit log; timeouts, kicks and bans DM the member. Staff, the owner and members at or
+  above the bot's or the moderator's highest role are refused. For staff only.
 - **Shadow mode** ([docs](docs/antispam.md#shadow-mode)): anti-spam detects and alerts without
   acting. On by default.
 - **Event logging** ([docs](docs/logging.md)): message edits, deletes and bulk deletes; joins and
@@ -42,7 +46,8 @@ Anti-spam starts in shadow mode. Intents, permissions, seeding and going live:
 - [Setup](docs/setup.md): Discord application, permissions, configuration, first start, going live
 - [Operations](docs/operations.md): running, health, shutdown, backups, Postgres upgrades
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
-- [Anti-spam](docs/antispam.md) and [logging](docs/logging.md)
+- [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md) and
+  [logging](docs/logging.md)
 - [Architecture](docs/architecture.md), [development](docs/development.md),
   [code standard](docs/code-standard.md), [decision records](docs/adr/README.md)
 

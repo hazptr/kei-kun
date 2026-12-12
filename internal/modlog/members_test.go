@@ -310,8 +310,16 @@ func TestAudit(t *testing.T) {
 		},
 		{name: "other entry", action: discord.AuditLogEventChannelCreate},
 		{name: "no target", action: discord.AuditLogEventMemberBanAdd, noTarget: true},
-		// The acting module posts its own alert or case (review item 17, ADR 0003 "one case per action").
-		{name: "by the bot", action: discord.AuditLogEventMemberBanAdd, moderator: discordtest.SelfID},
+		// The acting module (anti-spam, the mod commands) opens and posts its own case: the bot's own
+		// entries are skipped, so no action shows twice (ADR 0003 "one case per action").
+		{name: "ban by the bot", action: discord.AuditLogEventMemberBanAdd, moderator: discordtest.SelfID},
+		{name: "unban by the bot", action: discord.AuditLogEventMemberBanRemove, moderator: discordtest.SelfID},
+		{name: "kick by the bot", action: discord.AuditLogEventMemberKick, moderator: discordtest.SelfID},
+		{
+			name: "timeout by the bot", action: discord.AuditLogEventMemberUpdate, changes: timeoutTo(string(untilJSON)),
+			moderator: discordtest.SelfID,
+		},
+		{name: "timeout removed by the bot", action: discord.AuditLogEventMemberUpdate, changes: timeoutTo("null"), moderator: discordtest.SelfID},
 		{name: "mod log off", cfg: func(c *Config) { c.Channels.Mod = 0 }, action: discord.AuditLogEventMemberBanAdd},
 	}
 	for _, tt := range tests {

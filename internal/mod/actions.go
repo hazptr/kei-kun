@@ -9,7 +9,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/snowflake/v2"
+	"github.com/disgoorg/disgo/rest"
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
@@ -133,7 +133,7 @@ func (m *Module) slashWarn(data discord.SlashCommandInteractionData, e *handler.
 		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /warn")
 	}
 	moderator := e.Member().User.ID
-	refusal, err := m.warnRefusal(guildID, moderator, data)
+	refusal, err := m.targetRefusal(guildID, e.Member(), data, optMember, targetRules{member: true})
 	if err != nil {
 		return fmt.Errorf("/warn: %w", err)
 	}
@@ -179,19 +179,25 @@ func (m *Module) slashWarn(data discord.SlashCommandInteractionData, e *handler.
 		}
 	}
 	m.cases.Post(ctx, c.ID, logpost.Post{})
-	msg := msgWarned(c.Number, dm)
+	msg := msgActed(c.Number, "warn", dm)
 	if !recorded {
-		msg = msgWarnedUnrecorded(c.Number, dm)
+		msg = msgActedUnrecorded(c.Number, "warn", dm)
 	}
-	if _, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(msg).
-		WithAllowedMentions(&discord.AllowedMentions{})); err != nil {
-		return fmt.Errorf("answer /warn: %w", err)
+	return editAnswer(ctx, e, msg, "answer /warn")
+}
+
+// editAnswer edits the deferred answer to msg on ctx, mentioning nobody, wrapping a failure with
+// what.
+func editAnswer(ctx context.Context, e *handler.CommandEvent, msg, what string) error {
+	if _, err := e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(msg).
+		WithAllowedMentions(&discord.AllowedMentions{}), rest.WithCtx(ctx)); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
 }
 
-// bookkeepingTimeout bounds what /warn records and queues after the DM, apart from the
-// interaction's own deadline.
+// bookkeepingTimeout bounds what /warn and the member actions record and queue once the case
+// stands, apart from the interaction's own deadline.
 const bookkeepingTimeout = 5 * time.Second
 
 // textRefusal is why a reason or note's text is refused, "" if it isn't: empty (after trimming)
@@ -204,29 +210,4 @@ func textRefusal(text, empty string, tooLong func(int) string) string {
 		return tooLong(cases.MaxReason)
 	}
 	return ""
-}
-
-// warnRefusal is why /warn refuses its target, "" if it doesn't: the moderator themselves, a bot,
-// a user who isn't a member, or staff. A target the cache can't apply the staff rule to is an
-// error, never warned.
-func (m *Module) warnRefusal(guildID, moderator snowflake.ID, data discord.SlashCommandInteractionData) (string, error) {
-	target := data.Snowflake(optMember)
-	if target == moderator {
-		return msgNotSelf, nil
-	}
-	if u, ok := data.OptUser(optMember); ok && (u.Bot || u.System) {
-		return msgNotBot, nil
-	}
-	rm, ok := data.OptMember(optMember)
-	if !ok {
-		return msgNotMember, nil
-	}
-	mem, err := core.MemberFromCache(m.caches, guildID, target, &rm.Member)
-	if err != nil {
-		return "", fmt.Errorf("staff check of %d: %w", target, err)
-	}
-	if m.shared.Current().IsStaff(mem) {
-		return msgNotStaffTarget, nil
-	}
-	return "", nil
 }

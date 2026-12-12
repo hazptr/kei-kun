@@ -151,7 +151,8 @@ Discord gateway ──> disgo (sync: listeners run on the gateway loop, in order
 
 Registered today, in this order (the order of `/status`): `logpost` (job `send`, health), `modlog`
 (listener, job `purge`, health), `antispam` (chain step, health, a one-minute timeout), `mod`
-(`/case`, `/history` and its page buttons, `/reason`, `/note`, `/warn`), `status` (`/status`), `healthcheck` (job `report`) and, when
+(`/case`, `/history` and its page buttons, `/reason`, `/note`, `/warn`, `/timeout`, `/untimeout`,
+`/kick`, `/ban`, `/softban`, `/unban`), `status` (`/status`), `healthcheck` (job `report`) and, when
 `DASHBOARD_BASE_URL` is set, `dashboard` (jobs `serve` and `sweep`, health). The chain is `antispam` alone. `modlog` observes `GuildMessageCreate` beside the chain, so
 it caches messages anti-spam drops; anti-spam deleting a copy and `modlog` logging that delete are
 ordered only by Discord.
@@ -330,7 +331,7 @@ The tables of packages still to come carry rules those packages build on (the mi
 Discord writes an audit log entry for every ban, kick and timeout, including the bot's own. The rule
 that keeps one case per action:
 
-- The module that takes an action opens its case (anti-spam now, the mod commands later), with
+- The module that takes an action opens its case (anti-spam, the `mod` commands), with
   `source` `antispam` or `bot` and no `audit_entry_id`, and posts it to the mod log after its
   transaction commits, together with its own alert: the case post is the alert, one message per
   action ([cases.md](cases.md#mod-log-posts)).

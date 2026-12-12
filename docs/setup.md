@@ -26,19 +26,20 @@ Invite the bot from **Installation** or **OAuth2 → URL Generator** with the sc
 |---|---|
 | View Channels, Send Messages, Embed Links, Attach Files, Read Message History | log posts and bulk-delete transcripts |
 | Manage Messages | deleting duplicate-spam copies and repeated honeypot messages |
-| Ban Members | honeypot ban and softban |
-| Moderate Members | duplicate-spam timeouts |
+| Kick Members | `/kick` |
+| Ban Members | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
+| Moderate Members | duplicate-spam timeouts; `/timeout`, `/untimeout` |
 | View Audit Log | moderator and reason of bans, kicks and timeouts |
 
-Permission integer: `1099511753860`.
+Permission integer: `1099511753862`.
 
 The bot also needs to see the honeypot channel and every channel it watches, and to post in the log
 channels; channel overrides that deny these take precedence.
 
 ## Role order
 
-Discord doesn't let a bot ban or time out a member whose highest role is at or above the bot's own.
-In *Server Settings → Roles*, place the bot's role above every role it may act on.
+Discord doesn't let a bot kick, ban or time out a member whose highest role is at or above the bot's
+own. In *Server Settings → Roles*, place the bot's role above every role it may act on.
 
 `ANTISPAM_ALERT_ROLE_ID` only notifies when the role is mentionable (*Allow anyone to @mention this
 role*) or the bot has Mention Everyone; otherwise duplicate-spam alerts are posted without the ping.

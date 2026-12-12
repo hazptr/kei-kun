@@ -1,0 +1,117 @@
+# Commands
+
+Every slash command the bot registers. All are guild commands that everyone in the server sees; only
+staff (the server owner, members with Administrator, members with a role in `shared.staff_roles`) get
+an answer, anyone else gets `Not staff.`. Answers are ephemeral: only the member who ran the command
+sees them.
+
+| Command | What it does | Docs |
+|---|---|---|
+| `/case <number>` | Shows one case. | [cases.md](cases.md#commands) |
+| `/history <member>` | Lists a member's cases, ten per page. | [cases.md](cases.md#commands) |
+| `/reason <case> <reason>` | Sets a case's reason and edits its post. | [cases.md](cases.md#commands) |
+| `/note <member> <text>` | Records a note about a member. | [cases.md](cases.md#commands) |
+| `/warn <member> <reason> [dm]` | Warns a member and DMs them. | [cases.md](cases.md#commands) |
+| `/timeout <member> <duration> [reason] [dm]` | Times a member out. | [below](#member-actions) |
+| `/untimeout <member> [reason]` | Removes a member's timeout. | [below](#member-actions) |
+| `/kick <member> [reason] [dm]` | Kicks a member. | [below](#member-actions) |
+| `/ban <user> [reason] [delete_messages] [dm]` | Bans a user, member or not. | [below](#member-actions) |
+| `/softban <member> [reason] [delete_messages] [dm]` | Bans and unbans a member, deleting their messages. | [below](#member-actions) |
+| `/unban <user> [reason]` | Lifts a user's ban. | [below](#member-actions) |
+| `/status` | Uptime, gateway latency and each module's health. | [operations.md](operations.md#status) |
+
+## Member actions
+
+Package `internal/mod`. Each acts on the member through Discord, then opens the action's
+[case](cases.md) (source `bot`, the moderator the member who ran the command) and posts it to the mod
+log.
+
+| Command | Discord call | Case | DM |
+|---|---|---|---|
+| `/timeout <member> <duration>` | timeout ending `duration` from now: 1s to 27d23h59m (a minute under Discord's 28 days, `duration.MaxTimeout`) | `timeout`, expiring then | after the action, with the case number and an *Ends* field |
+| `/untimeout <member>` | timeout cleared | `untimeout` | none |
+| `/kick <member>` | kick | `kick` | before the action |
+| `/ban <user>` | ban, deleting `delete_messages` of their messages: 0 to 1w, default 0 | `ban` | before the action; none (`off`) for a user who isn't a member |
+| `/softban <member>` | ban deleting `delete_messages` of their messages (1s to 1w, default 1d), then the ban lifted | `softban`; `ban` if the lift fails | before the action |
+| `/unban <user>` | ban lifted | `unban` | none |
+
+Durations use the bot's duration text: `90s`, `10m`, `1h30m`, `1d`, `1w`; ranges are shown in the
+same text, in the option descriptions and the refusals alike. `delete_messages` is whole seconds,
+since Discord deletes whole seconds of history.
+
+**Reason.** Optional, trimmed, at most 512 characters; one that is blank after trimming is none. It is
+the case's reason and the DM's text, and it goes to Discord's audit log as `By <moderator>: <reason>`
+(`By <moderator>` without one), cut to the 512 characters Discord keeps; the case keeps it whole.
+
+**DM.** `dm` is on unless set to false. The DM has the layout of every DM about a case
+([cases.md](cases.md#commands)): title `<action> · <server>`, the reason as its text, and `Case
+<number>` in the footer when the case exists. A kick, ban or softban DMs first, since afterwards the
+member shares no server with the bot, so its DM has no case number; a timeout DMs after its case is
+opened, so it has. A user who isn't a member shares no server with the bot, so `/ban` sends them
+none and records it `off`. The case records the DM's fate (`sent`, `failed`, `off`): a timeout's case is opened
+with its DM `pending` and updated before it is posted; a kick's, ban's or softban's is opened with the
+fate already known.
+
+**Answer.** The case and the DM's fate: `Case 45: timeout, DM sent.` (`DM failed.`, `DM off.`),
+`Case 46: unban.` for an action without a DM, `Case 47: ban, unban failed, DM sent.` for a softban
+whose ban couldn't be lifted, and `…, result not recorded.` when a timeout DM's fate couldn't be
+stored.
+
+**Audit log.** The bot is the executor of the audit log entry each action makes. `modlog` skips
+entries by the bot, so each action has one case and one mod-log post
+([cases.md](cases.md#cases-and-the-audit-log)).
+
+### Refusals
+
+Checked before anything is deferred, sent or written, in this order (after the staff rule):
+
+| Target | Answer |
+|---|---|
+| The moderator themselves | `Not for yourself.` |
+| A bot or system user | `Not for bots.` |
+| The server owner | `Not for the server owner.` |
+| A user who isn't a member (all but `/ban` and `/unban`) | `Not a member.` |
+| Staff, by the staff rule | `Not for staff.` |
+| A member whose highest role is at or above the bot's | `Role not below the bot's.` |
+| A member whose highest role is at or above the moderator's (not checked for the server owner) | `Role not below yours.` |
+
+`/ban` of a user who isn't a member checks only the first three. `/unban` checks none: its user isn't
+a member. Then the options: a reason over 512 characters (`Reason: over 512 characters.`), a
+duration that isn't one (`Duration: invalid.`) or out of range (`Duration: 1s to 27d23h59m.`), a
+`delete_messages` that isn't a duration (`Delete messages: invalid.`), out of range (`Delete
+messages: 0 to 1w.`, `Delete messages: 1s to 1w.` for a softban) or not whole seconds (`Delete
+messages: whole seconds.`), and for `/untimeout` a member who isn't timed out (`Not timed out.`).
+Last, the bot's own permission for the command, from its cached roles (Administrator grants all):
+`Bot lacks Moderate Members.`, `Bot lacks Kick Members.`, `Bot lacks Ban Members.`
+
+`/ban` then defers and looks the user's ban up; a user already banned gets `Already banned.` and
+nothing else is done.
+
+The role hierarchy is read from the gateway cache (role positions, the bot's own member). Discord
+orders roles by position, and roles at the same position by ID, the older (lower) ID above; a member
+without roles is below every role. A role or the bot's member missing from the cache gives the bot's
+generic error reply, and nothing is done.
+
+### Failure behaviour
+
+- Each command defers (ephemerally) once its checks pass and edits its answer in.
+- **Discord refuses the action** (permissions, hierarchy, a member gone, a user not banned): no case
+  and no post; the answer names it: `Kick failed: missing permissions.`, `Timeout removal failed: not
+  a member.`, `Unban failed: not banned.`, `Ban failed: unknown user.`, or `Ban failed.` otherwise.
+  Logged at warn. A kick's, ban's or softban's DM was already sent then, and the answer adds `DM
+  already sent.`
+- **The softban's lift fails**: the member stays banned; the case is a `ban`, the lift's failure is
+  logged at error.
+- **The case can't be opened** after the action: the action stands, nothing is posted, a timeout's DM
+  (which needs the case number) isn't sent; the answer is `Case not opened: kick done.`, and an error
+  is logged.
+- Everything after the Discord action runs on its own 5 s deadline, apart from the interaction's,
+  which a rate-limited call may have spent: a softban's lift, opening the case, a timeout's DM and
+  recording its fate, the post and the answer (a failure's answer too).
+- A DM that fails is recorded as `failed`; the action stands. A timeout DM whose fate can't be stored
+  leaves the case `pending`, as for `/warn` ([cases.md](cases.md#failure-behaviour)).
+
+### Required permissions
+
+Moderate Members (`/timeout`, `/untimeout`), Kick Members (`/kick`), Ban Members (`/ban`, `/softban`,
+`/unban`), and the bot's highest role above every role it acts on ([setup.md](setup.md#role-order)).
