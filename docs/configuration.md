@@ -162,10 +162,44 @@ Process configuration (bootstrap): the staff dashboard ([dashboard.md](dashboard
 | `DASHBOARD_LISTEN` | `127.0.0.1:8080` | `host:port` the server listens on. In a container, the address the proxy reaches (`:8080` on the compose network); `compose.yaml` publishes no port. |
 | `DASHBOARD_WEB_DIR` | `/web` | The built single-page app (the image puts it at `/web`). An absolute path. Without an `index.html` there, the API still runs, every page answers `503` and the `dashboard` health row is Degraded. |
 | `DASHBOARD_CLIENT_SECRET` | none | Required when the dashboard is on: the application's OAuth2 client secret (Developer Portal, OAuth2), for Discord sign-in. The client ID is the bot's application ID, read from the token. Never logged. |
+| `DASHBOARD_TRUSTED_PROXIES` | none: trust nobody | Comma-separated IPs and CIDRs (IPv4 and IPv6) of the reverse proxies allowed to name the client in `DASHBOARD_REAL_IP_HEADER`, and the keywords `loopback` (`127.0.0.0/8`, `::1`) and `private` (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`; not CGNAT `100.64.0.0/10`). No CIDR wider than `/8` (IPv4) or `/16` (IPv6). Unset, the client's address is the direct peer and every header is ignored. Required behind a proxy ([below](#behind-a-reverse-proxy)). Feeds the per-address sign-in limit and backoff ([dashboard.md](dashboard.md#discord-sign-in)). |
+| `DASHBOARD_REAL_IP_HEADER` | `X-Forwarded-For` | The header a trusted proxy names the client in, case-insensitive: `X-Forwarded-For`, or a header holding one address such as `CF-Connecting-IP`, `X-Real-IP` or `True-Client-IP`. |
 
-The server never reads `X-Forwarded-*` headers: the public side comes from the base URL. The
-redirect URI to register is `<DASHBOARD_BASE_URL>/auth/callback` ([dashboard.md](dashboard.md#discord-sign-in)).
+The public side (scheme, host) always comes from the base URL, never a header. The redirect URI
+to register is `<DASHBOARD_BASE_URL>/auth/callback` ([dashboard.md](dashboard.md#discord-sign-in)).
 No session, signing or sealing key is configured.
+
+### Behind a reverse proxy
+
+> **Required behind a proxy.** Without `DASHBOARD_TRUSTED_PROXIES` every client has the proxy's
+> address: the per-address sign-in limit holds for all of them together, and with an `https`
+> base URL the sign-in failure backoff is off (a warning at start, the health row Degraded with
+> `Trusted proxies: not set`).
+
+The header is read only when the direct peer is in `DASHBOARD_TRUSTED_PROXIES`; an untrusted
+peer's headers are never read. `X-Forwarded-For` (several header lines are joined in order) is
+read from the right, skipping trusted addresses: the first untrusted one is the client, the
+leftmost when all are trusted. Another header must hold exactly one address. Entries may carry a
+port (`198.51.100.7:443`, `[2001:db8::7]:443`). A missing or malformed value leaves the peer's
+address, is logged at warn (at most every 5 minutes) and turns the health row Degraded for 5
+minutes; failures it carries don't count for the backoff. Start logs the trusted set and the
+header at info.
+
+Trust the proxy's own address: one IP, or the narrowest CIDR that holds it. `private` is the
+fallback when that address changes (a container without a fixed IP); every host and container on
+those networks can then set the header and pick the address the dashboard sees, so one of them
+can dodge the backoff or have its failures counted against someone else's address. Trusting a
+range lets anything in it set the header. CIDRs wider than `/8` (IPv4) or `/16` (IPv6) are
+refused. `private` doesn't cover CGNAT (`100.64.0.0/10`, which Tailscale uses): add that range,
+or the proxy's Tailscale address, explicitly.
+
+| Setup | `DASHBOARD_TRUSTED_PROXIES` | `DASHBOARD_REAL_IP_HEADER` | The proxy must |
+|---|---|---|---|
+| Direct, no proxy | unset | unset | nothing (no proxy) |
+| cloudflared on the same host | `loopback` | `CF-Connecting-IP` | pass Cloudflare's value (cloudflared does; Cloudflare's edge sets it and replaces any the client sent) |
+| cloudflared in Docker | its fixed IP (`172.18.0.5`); `private` only as the fallback above | `CF-Connecting-IP` | as above |
+| nginx | its IP | `X-Real-IP`, or `X-Forwarded-For` | set `X-Real-IP` to `$remote_addr`, overwriting the client's copy; for `X-Forwarded-For`, append `$remote_addr` (`$proxy_add_x_forwarded_for`), never pass the client's value as its own |
+| Traefik | its IP | `X-Forwarded-For` | append the peer to `X-Forwarded-For` (its default); with `forwardedHeaders.trustedIPs` unset it already drops the client's copy |
 
 ## Staff
 

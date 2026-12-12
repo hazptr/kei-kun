@@ -188,10 +188,12 @@ type oauthEnv struct {
 	rest    *discordtest.Rest
 	base    string
 	wrap    func(dashboard.Access) dashboard.Access
+	proxies string
+	header  string
 
 	mu    sync.Mutex
 	seen  []string // every cookie value set or sent
-	addrs int      // client addresses handed out, one per login
+	addrs int      // client addresses handed out (fresh)
 }
 
 type oauthOpts struct {
@@ -199,6 +201,8 @@ type oauthOpts struct {
 	shared  core.Source[core.Shared]                // nil: shared invalid
 	baseURL string                                  // "": http://localhost:8080
 	wrap    func(dashboard.Access) dashboard.Access // wraps the access check
+	proxies string                                  // DASHBOARD_TRUSTED_PROXIES
+	header  string                                  // DASHBOARD_REAL_IP_HEADER
 }
 
 func newOAuthEnv(t *testing.T, o oauthOpts) *oauthEnv {
@@ -213,7 +217,7 @@ func newOAuthEnv(t *testing.T, o oauthOpts) *oauthEnv {
 		h.pool = testdb.Pool(t)
 		dbtx = h.pool
 	}
-	e := &oauthEnv{harness: h, rest: accessGuild(), base: o.baseURL, wrap: o.wrap}
+	e := &oauthEnv{harness: h, rest: accessGuild(), base: o.baseURL, wrap: o.wrap, proxies: o.proxies, header: o.header}
 	e.discord = newFakeDiscord(t, o.baseURL)
 	e.d = e.restart(dbtx, o.shared)
 	t.Cleanup(e.checkLogs)
@@ -247,7 +251,10 @@ func (e *oauthEnv) checkLogs() {
 // restart builds a new dashboard on the same Discord, database and clock: a new process.
 func (e *oauthEnv) restart(dbtx db.DBTX, shared core.Source[core.Shared]) *dashboard.Dashboard {
 	e.t.Helper()
-	cfg, err := dashboard.ParseConfig(e.base, "127.0.0.1:0", fixture(e.t), testSecret)
+	cfg, err := dashboard.ParseConfig(dashboard.Vars{
+		BaseURL: e.base, Listen: "127.0.0.1:0", WebDir: fixture(e.t),
+		ClientSecret: testSecret, TrustedProxies: e.proxies, RealIPHeader: e.header,
+	})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -274,9 +281,19 @@ func (e *oauthEnv) get(target string, cks ...*http.Cookie) *httptest.ResponseRec
 // send sends a GET on ctx from addr with cks, remembering every cookie value for checkLogs.
 func (e *oauthEnv) send(ctx context.Context, addr, target string, cks ...*http.Cookie) *httptest.ResponseRecorder {
 	e.t.Helper()
+	return e.sendWith(ctx, addr, nil, target, cks...)
+}
+
+// sendWith is send with the request headers hdr.
+func (e *oauthEnv) sendWith(ctx context.Context, addr string, hdr http.Header, target string, cks ...*http.Cookie,
+) *httptest.ResponseRecorder {
+	e.t.Helper()
 	r := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	r.Host = e.host
 	r.RemoteAddr = addr
+	for k, vs := range hdr {
+		r.Header[k] = vs
+	}
 	for _, ck := range cks {
 		if ck != nil {
 			r.AddCookie(ck)
@@ -297,6 +314,14 @@ func (e *oauthEnv) remember(v string) {
 	e.seen = append(e.seen, v)
 }
 
+// fresh is a client address no request came from yet.
+func (e *oauthEnv) fresh() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.addrs++
+	return fmt.Sprintf("10.%d.%d.1:4000", e.addrs/250, e.addrs%250)
+}
+
 // cookieNamed is the cookie resp sets named name, or __Host-name.
 func cookieNamed(rec *httptest.ResponseRecorder, name string) *http.Cookie {
 	for _, ck := range rec.Result().Cookies() {
@@ -314,11 +339,7 @@ func (e *oauthEnv) login(next string) (*http.Cookie, string) {
 	if next != "" {
 		target += "?next=" + url.QueryEscape(next)
 	}
-	e.mu.Lock()
-	e.addrs++
-	addr := fmt.Sprintf("10.%d.%d.1:4000", e.addrs/250, e.addrs%250) // one per login: no start limit in the way
-	e.mu.Unlock()
-	resp := e.send(e.t.Context(), addr, target)
+	resp := e.send(e.t.Context(), e.fresh(), target) // no start limit in the way
 	if resp.Code != http.StatusSeeOther {
 		e.t.Fatalf("login: status %d", resp.Code)
 	}
@@ -329,10 +350,11 @@ func (e *oauthEnv) login(next string) (*http.Cookie, string) {
 	return ck, resp.Header().Get("Location")
 }
 
-// callback sends Discord's redirect back with code and state.
+// callback sends Discord's redirect back with code and state, from a fresh client address
+// (no backoff in the way).
 func (e *oauthEnv) callback(code, state string, cks ...*http.Cookie) *httptest.ResponseRecorder {
 	e.t.Helper()
-	return e.get(callbackURL(code, state), cks...)
+	return e.send(e.t.Context(), e.fresh(), callbackURL(code, state), cks...)
 }
 
 func callbackURL(code, state string) string {
@@ -516,8 +538,9 @@ func TestSignInRefused(t *testing.T) {
 	}
 }
 
-// TestFailedCallbackDropsSession: a callback that doesn't sign in ends the session the browser
-// still sends, whoever it belongs to: row deleted, cookie cleared.
+// TestFailedCallbackDropsSession: a callback this browser started (its login cookie opened and
+// held the state) that doesn't sign in ends the session the browser still sends, whoever it
+// belongs to: row deleted, cookie cleared.
 func TestFailedCallbackDropsSession(t *testing.T) {
 	t.Parallel()
 	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
@@ -526,10 +549,10 @@ func TestFailedCallbackDropsSession(t *testing.T) {
 		run  func(sess *http.Cookie) *httptest.ResponseRecorder
 		want string
 	}{
-		{"state mismatch", func(sess *http.Cookie) *httptest.ResponseRecorder {
+		{"refused code", func(sess *http.Cookie) *httptest.ResponseRecorder {
 			ck, loc := e.login("")
-			code, _ := e.discord.authorize(loc, staffID)
-			return e.callback(code, "nope", ck, sess)
+			_, state := e.discord.authorize(loc, staffID)
+			return e.callback("not-a-code", state, ck, sess)
 		}, "/?signin=expired"},
 		{"cancelled", func(sess *http.Cookie) *httptest.ResponseRecorder {
 			ck, loc := e.login("")
@@ -690,7 +713,7 @@ func TestCallbackRefusals(t *testing.T) {
 		ck, loc := e.login("")
 		code, state := e.discord.authorize(loc, staffID)
 		query, sent := tt.req(code, state, ck)
-		lands(t, tt.name, e.get("/auth/callback?"+query, sent), tt.want)
+		lands(t, tt.name, e.send(t.Context(), e.fresh(), "/auth/callback?"+query, sent), tt.want)
 	}
 	if token, _ := e.discord.calls(); token != 0 {
 		t.Errorf("token endpoint called %d times", token)
@@ -819,5 +842,43 @@ func TestSignInDiscordFailing(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestUnverifiedCallbackKeepsSession: a callback this browser didn't start (a cross-site
+// navigation without the login cookie, a tampered cookie, another state) clears the login
+// cookie and lands on expired, but leaves the session valid: a lure page can't sign staff out.
+func TestUnverifiedCallbackKeepsSession(t *testing.T) {
+	t.Parallel()
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
+	sess, err := dashboard.SignIn(t.Context(), e.d, nil, staffID, dashboard.Staff{Name: "staff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nav := http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Site": {"cross-site"}}
+	ck, loc := e.login("")
+	code, state := e.discord.authorize(loc, staffID)
+	tampered := []byte(ck.Value)
+	tampered[len(tampered)/2] ^= 1
+	for _, tt := range []struct {
+		name  string
+		query string
+		login *http.Cookie
+	}{
+		{"cross-site navigation without the login cookie", "/auth/callback?code=x&state=y", nil},
+		{"tampered login cookie", callbackURL(code, state), &http.Cookie{Name: ck.Name, Value: string(tampered)}},
+		{"other state", callbackURL(code, state+"x"), ck},
+	} {
+		resp := e.sendWith(t.Context(), "198.51.100.7:5000", nav, tt.query, tt.login, sess)
+		lands(t, tt.name, resp, "/?signin=expired")
+		if c := cookieNamed(resp, "kei_session"); c != nil {
+			t.Errorf("%s: session cookie touched: %+v", tt.name, c)
+		}
+		if _, status := e.me(sess); status != http.StatusOK {
+			t.Errorf("%s: session ended (%d)", tt.name, status)
+		}
+	}
+	if token, _ := e.discord.calls(); token != 0 {
+		t.Errorf("Discord called %d times", token)
 	}
 }

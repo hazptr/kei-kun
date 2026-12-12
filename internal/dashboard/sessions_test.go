@@ -42,7 +42,7 @@ func newHarness(t *testing.T, baseURL string, providers ...webapi.Provider) *har
 	if baseURL == "" {
 		baseURL = "http://" + testHost
 	}
-	cfg, err := dashboard.ParseConfig(baseURL, "127.0.0.1:0", fixture(t), testSecret)
+	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: baseURL, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
 	if err != nil {
 		t.Fatal(err)
 	}

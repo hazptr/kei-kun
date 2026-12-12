@@ -27,18 +27,24 @@ type Config struct {
 	// WebDir is the directory with the built SPA, an absolute path.
 	WebDir string
 
-	secure       bool   // https
-	host         string // BaseURL's host[:port], as the Host header must name it
-	clientSecret string // the application's OAuth2 client secret; never logged or printed
+	secure       bool       // https
+	host         string     // BaseURL's host[:port], as the Host header must name it
+	clientSecret string     // the application's OAuth2 client secret; never logged or printed
+	proxies      proxyTrust // who may name the client, and in which header
 }
 
 // String describes c without the client secret, so printing or logging a Config never shows it.
 func (c Config) String() string {
-	return fmt.Sprintf("{BaseURL:%s Listen:%s WebDir:%s}", c.BaseURL, c.Listen, c.WebDir)
+	return fmt.Sprintf("{BaseURL:%s Listen:%s WebDir:%s TrustedProxies:%s}", c.BaseURL, c.Listen, c.WebDir, c.proxies)
 }
 
 // On reports whether the dashboard runs.
 func (c Config) On() bool { return c.BaseURL != "" }
+
+// backoffOn reports whether the sign-in failure backoff runs: not with an https base URL and no
+// trusted proxies. The server speaks plain HTTP, so https means a proxy in front, and without
+// trusting it every client would share its address and one client's failures block them all.
+func (c Config) backoffOn() bool { return !c.secure || len(c.proxies.trusted) > 0 }
 
 // scheme is the base URL's scheme.
 func (c Config) scheme() string {
@@ -48,16 +54,26 @@ func (c Config) scheme() string {
 	return "http"
 }
 
-// ParseConfig validates the dashboard's variables (DASHBOARD_BASE_URL, DASHBOARD_LISTEN,
-// DASHBOARD_WEB_DIR, DASHBOARD_CLIENT_SECRET): an empty baseURL is off and the others are then
-// ignored; empty listen and webDir take the defaults; the client secret is required, untrimmed
-// (surrounding whitespace is an error). Every
-// problem is reported, each naming its variable; none quotes the secret.
-func ParseConfig(baseURL, listen, webDir, clientSecret string) (Config, error) {
-	if baseURL == "" {
+// Vars are the dashboard's variables as the environment holds them.
+type Vars struct {
+	BaseURL        string // DASHBOARD_BASE_URL
+	Listen         string // DASHBOARD_LISTEN
+	WebDir         string // DASHBOARD_WEB_DIR
+	ClientSecret   string // DASHBOARD_CLIENT_SECRET, untrimmed
+	TrustedProxies string // DASHBOARD_TRUSTED_PROXIES
+	RealIPHeader   string // DASHBOARD_REAL_IP_HEADER, untrimmed
+}
+
+// ParseConfig validates the dashboard's variables: an empty BaseURL is off and the others are
+// then ignored; empty Listen, WebDir and RealIPHeader take the defaults, empty TrustedProxies
+// trusts nobody; the client secret is required, untrimmed (surrounding whitespace is an error);
+// a RealIPHeader of only whitespace is an error. Every problem is reported, each naming its
+// variable; none quotes the secret.
+func ParseConfig(v Vars) (Config, error) {
+	if v.BaseURL == "" {
 		return Config{}, nil
 	}
-	c := Config{Listen: listen, WebDir: webDir, clientSecret: clientSecret}
+	c := Config{Listen: v.Listen, WebDir: v.WebDir, clientSecret: v.ClientSecret}
 	if c.Listen == "" {
 		c.Listen = DefaultListen
 	}
@@ -65,15 +81,15 @@ func ParseConfig(baseURL, listen, webDir, clientSecret string) (Config, error) {
 		c.WebDir = DefaultWebDir
 	}
 	var errs []error
-	u, err := parseBaseURL(baseURL)
+	u, err := parseBaseURL(v.BaseURL)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("DASHBOARD_BASE_URL %q: %w", baseURL, err))
+		errs = append(errs, fmt.Errorf("DASHBOARD_BASE_URL %q: %w", v.BaseURL, err))
 	} else {
 		c.secure = u.Scheme == "https"
 		c.host = u.Host
 		c.BaseURL = u.Scheme + "://" + u.Host
 	}
-	if err := checkListen(c.Listen); err != nil {
+	if err = checkListen(c.Listen); err != nil {
 		errs = append(errs, fmt.Errorf("DASHBOARD_LISTEN %q: %w", c.Listen, err))
 	}
 	if !filepath.IsAbs(c.WebDir) {
@@ -85,6 +101,12 @@ func ParseConfig(baseURL, listen, webDir, clientSecret string) (Config, error) {
 		errs = append(errs, errors.New("DASHBOARD_CLIENT_SECRET is required when the dashboard is on"))
 	case strings.TrimSpace(c.clientSecret) != c.clientSecret:
 		errs = append(errs, errors.New("DASHBOARD_CLIENT_SECRET: surrounding whitespace"))
+	}
+	if c.proxies.trusted, err = parseTrustedProxies(v.TrustedProxies); err != nil {
+		errs = append(errs, fmt.Errorf("DASHBOARD_TRUSTED_PROXIES: %w", err))
+	}
+	if c.proxies.header, err = parseRealIPHeader(v.RealIPHeader); err != nil {
+		errs = append(errs, fmt.Errorf("DASHBOARD_REAL_IP_HEADER: %w", err))
 	}
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)

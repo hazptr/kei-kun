@@ -53,12 +53,17 @@ func TestLoadConfigDashboard(t *testing.T) {
 	m := base()
 	m["DASHBOARD_BASE_URL"] = "https://dash.example/"
 	m["DASHBOARD_CLIENT_SECRET"] = "test-client-secret"
+	m["DASHBOARD_TRUSTED_PROXIES"] = " loopback "
+	m["DASHBOARD_REAL_IP_HEADER"] = "cf-connecting-ip"
 	c, err := LoadConfig(env(m))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d := c.Dashboard; !d.On() || d.BaseURL != "https://dash.example" || d.Listen != "127.0.0.1:8080" || d.WebDir != "/web" {
 		t.Errorf("dashboard %+v", d)
+	}
+	if s := c.Dashboard.String(); !strings.Contains(s, "TrustedProxies:[127.0.0.0/8,::1/128] Cf-Connecting-Ip") {
+		t.Errorf("dashboard proxies %s", s)
 	}
 }
 
@@ -270,6 +275,8 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"dashboard web dir", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_WEB_DIR": "dist", "DASHBOARD_CLIENT_SECRET": "s"}, "DASHBOARD_WEB_DIR"},
 		{"dashboard without client secret", map[string]string{"DASHBOARD_BASE_URL": "https://d.example"}, "DASHBOARD_CLIENT_SECRET"},
 		{"dashboard client secret padded", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_CLIENT_SECRET": "s "}, "surrounding whitespace"},
+		{"dashboard trusted proxies", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_CLIENT_SECRET": "s", "DASHBOARD_TRUSTED_PROXIES": "10.0.0.0/33"}, "DASHBOARD_TRUSTED_PROXIES"},
+		{"dashboard real IP header", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_CLIENT_SECRET": "s", "DASHBOARD_REAL_IP_HEADER": "X Real IP"}, "DASHBOARD_REAL_IP_HEADER"},
 	}
 	for _, c := range cases {
 		m := base()

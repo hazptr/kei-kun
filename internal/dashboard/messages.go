@@ -36,6 +36,8 @@ const (
 	healthNotBuiltShort   = "not built"
 	healthAuditFailed     = "audit write failed"
 	healthDiscordFailed   = "Discord check failed"
+	healthProxiesNotSet   = "Trusted proxies: not set"
+	healthHeaderUnusable  = "Client address header: unusable"
 	healthFieldListen     = "Listen"
 	healthFieldWebDir     = "Web directory"
 	healthFieldSessions   = "Sessions"

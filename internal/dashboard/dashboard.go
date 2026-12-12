@@ -13,6 +13,7 @@ package dashboard
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -111,6 +112,10 @@ type Dashboard struct {
 	lastErr         error     // why it isn't serving, if it failed
 	auditFailedAt   time.Time // the last failed audit write
 	discordFailedAt time.Time // the last access check Discord failed
+	// headerFailedAt is the last unusable client address header from a trusted peer;
+	// headerWarnedAt the last one logged at warn.
+	headerFailedAt time.Time
+	headerWarnedAt time.Time
 	// discordFailed is when each user's last access check failed on Discord's side, for the
 	// backoff; an entry goes at the user's next check that works or once it is old.
 	discordFailed map[snowflake.ID]time.Time
@@ -119,6 +124,10 @@ type Dashboard struct {
 	logins        fixedWindow          // sign-ins started
 	loginsByAddr  map[string]int       // sign-ins started per client address, in logins' window
 	usedStates    map[string]time.Time // login states a callback used, until they expire
+	// backoff blocks client addresses with too many failed sign-ins; addrHashKey keys their
+	// hashes in logs.
+	backoff     *backoff
+	addrHashKey []byte
 }
 
 var (
@@ -160,11 +169,14 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		discordFailed:   map[snowflake.ID]time.Time{},
 		loginsByAddr:    map[string]int{},
 		usedStates:      map[string]time.Time{},
+		backoff:         newBackoff(),
+		addrHashKey:     randomKey(),
 		clientID:        deps.ClientID,
 		endpoints:       discordEndpoints(discordBase),
 		httpClient:      &http.Client{Timeout: discordTimeout},
 		seal:            seal,
 	}
+	d.logProxies()
 	d.gate = d.signedIn
 	api, err := d.mountAPI(providers)
 	if err != nil {
@@ -205,7 +217,7 @@ func (d *Dashboard) Health(ctx context.Context) core.Health {
 // dashboard (the listen address, the web directory and the listen error), for /api/status.
 func (d *Dashboard) healthReport(ctx context.Context, full bool) core.Health {
 	d.mu.Lock()
-	addr, lastErr, auditAt, discordAt := d.addr, d.lastErr, d.auditFailedAt, d.discordFailedAt
+	addr, lastErr, auditAt, discordAt, headerAt := d.addr, d.lastErr, d.auditFailedAt, d.discordFailedAt, d.headerFailedAt
 	d.mu.Unlock()
 	now := d.now()
 	var problems []string
@@ -225,11 +237,16 @@ func (d *Dashboard) healthReport(ctx context.Context, full bool) core.Health {
 	} else {
 		problems = append(problems, healthNotBuiltShort)
 	}
-	if !auditAt.IsZero() && now.Sub(auditAt) < problemWindow {
-		problems = append(problems, healthAuditFailed)
+	for _, p := range []struct {
+		at     time.Time
+		detail string
+	}{{auditAt, healthAuditFailed}, {discordAt, healthDiscordFailed}, {headerAt, healthHeaderUnusable}} {
+		if !p.at.IsZero() && now.Sub(p.at) < problemWindow {
+			problems = append(problems, p.detail)
+		}
 	}
-	if !discordAt.IsZero() && now.Sub(discordAt) < problemWindow {
-		problems = append(problems, healthDiscordFailed)
+	if !d.cfg.backoffOn() {
+		problems = append(problems, healthProxiesNotSet)
 	}
 	var h core.Health
 	if full {
@@ -258,4 +275,11 @@ func (d *Dashboard) setServing(addr net.Addr, err error) {
 	d.addr, d.lastErr = addr, err
 	close(d.changed)
 	d.changed = make(chan struct{})
+}
+
+// randomKey is 32 bytes from crypto/rand, for a key the process holds only in memory.
+func randomKey() []byte {
+	k := make([]byte, 32)
+	_, _ = rand.Read(k) // crypto/rand.Read never fails
+	return k
 }

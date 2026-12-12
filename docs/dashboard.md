@@ -25,7 +25,10 @@ With the Vite dev server (`make dev-web`, which proxies `/api` and `/auth` to th
 
 Published, the bot listens on the compose network (`DASHBOARD_LISTEN=:8080`) behind a
 TLS-terminating reverse proxy, with an `https` base URL. The proxy must pass the public `Host`
-through: any other host is refused with `421`. The server reads no `X-Forwarded-*` headers.
+through: any other host is refused with `421`. The proxy must also be listed in
+`DASHBOARD_TRUSTED_PROXIES` ([configuration.md](configuration.md#behind-a-reverse-proxy)): only
+then does the client's address come from its header; otherwise every client has the proxy's
+address and the sign-in backoff is off.
 
 ## What it serves
 
@@ -77,15 +80,47 @@ dropped. A callback that doesn't sign in lands on the app's sign-in screen, `/?s
 | `denied` | Not staff (below): not a member, membership screening pending, or no staff role. |
 | `busy` | A sign-in limit was reached (below), or Discord rate-limited the sign-in. |
 | `unavailable` | Discord failed, couldn't be reached, or answered with an error other than a cancel; the health row turns Degraded when it failed. A client secret Discord refuses lands here too, logged at error. |
+| `blocked` | Too many failed sign-ins from this address (below). |
 
-A callback that doesn't sign in also ends the session the browser still had.
+A callback that doesn't sign in also ends the session the browser still had, once its login
+cookie opened and held the state (this browser started that sign-in). A callback without the
+login cookie, with a tampered one or another state, or from a blocked address only clears the
+login cookie: a page that sends its visitors to `/auth/callback` can't sign them out.
 
 **Limits**: at most 10 sign-ins started per minute from one address and 60 overall, and at
 most 30 codes exchanged with Discord per minute overall; each login cookie reaches Discord once.
-Behind a reverse proxy every client has the proxy's address, so the per-address limit applies to
-all of them together. Someone who can start sign-ins faster than that, from many addresses, or
-through the proxy, can keep new sign-ins `busy` minute after minute; sessions already open are
-unaffected.
+
+**Backoff**: 5 failed callbacks from one address within 10 minutes block sign-in from it for 15
+minutes: `/auth/login` and `/auth/callback` land on `blocked` without reaching Discord, counting
+against the limits or ending the browser's session. Each further block within 24 hours of the
+last one's end doubles, up to 1 hour. A failure is a callback whose login cookie opened and held
+the state and that still ended `denied` or `expired` (a reused state, a missing code, a code
+Discord refused). These never count:
+
+- `cancelled`, `busy` and `unavailable`;
+- callbacks without the login cookie, with a tampered one or another state, so a page that
+  points images or links at `/auth/callback` can't block its visitors;
+- requests whose `Sec-Fetch-Dest` is present and not `document` (images, scripts, frames);
+- a loopback or private peer whose address no trusted proxy's header replaced: it stands for
+  whoever is behind it;
+- a trusted proxy's request with the header missing or malformed (it keeps the proxy's address);
+  this is logged at warn at most every 5 minutes and turns the health row Degraded
+  (`Client address header: unusable`) for 5 minutes.
+
+A sign-in drops the address's failures; its block history stays for the doubling. Callbacks
+already past the check when a block starts still finish, so a block can trail the requests in
+flight. A block is logged once, at info, with a hash of the address (per process), never the
+address itself. The state is kept in memory for up to 4096 addresses, so a restart clears it.
+
+**Behind a proxy**: an https base URL means a TLS-terminating proxy in front (the server speaks
+plain HTTP). With `DASHBOARD_TRUSTED_PROXIES` unset every client then has the proxy's address,
+so the backoff is off: start logs a warning and the health row is Degraded (`Trusted proxies:
+not set`). The per-address start limit still holds for all clients together.
+
+An address is an IPv4 address or an IPv6 /64; IPv4-mapped, IPv4-compatible and NAT64
+(`64:ff9b::/96`) addresses count as their IPv4 address. Known limits: someone with many
+addresses (several /64s, a botnet) isn't slowed by the backoff, and can keep new sign-ins `busy`
+minute after minute through the overall limits; sessions already open are unaffected.
 
 Codes, tokens, the state and cookies never appear in logs or responses.
 

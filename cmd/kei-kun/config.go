@@ -148,8 +148,14 @@ func LoadConfig(get func(string) string) (Config, error) {
 	if c.LogFormat != "json" && c.LogFormat != "text" {
 		r.errs = append(r.errs, fmt.Errorf("LOG_FORMAT %q: want json or text", c.LogFormat))
 	}
-	dash, err := dashboard.ParseConfig(r.str("DASHBOARD_BASE_URL", ""), r.str("DASHBOARD_LISTEN", ""),
-		r.str("DASHBOARD_WEB_DIR", ""), r.get("DASHBOARD_CLIENT_SECRET")) // untrimmed: ParseConfig refuses surrounding whitespace
+	dash, err := dashboard.ParseConfig(dashboard.Vars{
+		BaseURL:        r.str("DASHBOARD_BASE_URL", ""),
+		Listen:         r.str("DASHBOARD_LISTEN", ""),
+		WebDir:         r.str("DASHBOARD_WEB_DIR", ""),
+		ClientSecret:   r.get("DASHBOARD_CLIENT_SECRET"), // untrimmed: ParseConfig refuses surrounding whitespace
+		TrustedProxies: r.str("DASHBOARD_TRUSTED_PROXIES", ""),
+		RealIPHeader:   r.get("DASHBOARD_REAL_IP_HEADER"), // untrimmed: only whitespace is an error
+	})
 	if err != nil {
 		r.errs = append(r.errs, err)
 	}

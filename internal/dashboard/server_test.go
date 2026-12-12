@@ -366,7 +366,7 @@ func TestNewErrors(t *testing.T) {
 		}, "GET /late: registered outside API"},
 	}
 	for _, tt := range tests {
-		cfg, err := dashboard.ParseConfig("http://localhost:8080", "", "", testSecret)
+		cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://localhost:8080", ClientSecret: testSecret})
 		if err != nil {
 			t.Fatal(err)
 		}

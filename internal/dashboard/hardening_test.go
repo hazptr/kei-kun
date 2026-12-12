@@ -245,7 +245,7 @@ func TestAPINeverRedirects(t *testing.T) {
 
 func TestNewDeps(t *testing.T) {
 	t.Parallel()
-	cfg, err := dashboard.ParseConfig("http://localhost:8080", "", "", testSecret)
+	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://localhost:8080", ClientSecret: testSecret})
 	if err != nil {
 		t.Fatal(err)
 	}

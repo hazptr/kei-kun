@@ -173,7 +173,7 @@ func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*d
 	if opts.listen == "" {
 		opts.listen = "127.0.0.1:0"
 	}
-	cfg, err := dashboard.ParseConfig(opts.baseURL, opts.listen, opts.webDir, testSecret)
+	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: opts.baseURL, Listen: opts.listen, WebDir: opts.webDir, ClientSecret: testSecret})
 	if err != nil {
 		tb.Fatal(err)
 	}

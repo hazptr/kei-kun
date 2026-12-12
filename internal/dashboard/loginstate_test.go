@@ -104,7 +104,7 @@ func TestLoginCookieSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := ParseConfig("https://dash.example", "", "", testSecret)
+	c, err := ParseConfig(Vars{BaseURL: "https://dash.example", ClientSecret: testSecret})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,6 +35,7 @@ const (
 	signinDenied      = "/?signin=denied"      // not staff
 	signinBusy        = "/?signin=busy"        // the sign-in limits, or Discord's 429
 	signinUnavailable = "/?signin=unavailable" // Discord failed, refused the client, or answered another error
+	signinBlocked     = "/?signin=blocked"     // too many failed sign-ins from the client address (backoff)
 )
 
 // discordBase is the origin of Discord's OAuth2 and API endpoints.
@@ -67,12 +68,19 @@ func (d *Dashboard) oauthConfig() *oauth2.Config {
 	}
 }
 
-// login answers GET /auth/login?next=<path>: within the sign-in start limits (per client
-// address and overall), a random state, a PKCE verifier and the validated next sealed into the
-// login cookie for 10 minutes, then 303 to Discord's consent screen; past them 303 busy. It
-// stores nothing but the counts and calls nothing.
+// login answers GET /auth/login?next=<path>: 303 blocked for a client address the backoff
+// blocks; within the sign-in start limits (per client address and overall), a random state, a
+// PKCE verifier and the validated next sealed into the login cookie for 10 minutes, then 303
+// to Discord's consent screen; past them 303 busy. It stores nothing but the counts and calls
+// nothing.
 func (d *Dashboard) login(w http.ResponseWriter, r *http.Request) {
-	if !d.takeLogin(clientAddr(r)) {
+	c := d.clientOf(r)
+	if d.backoff.blocked(c.key, d.now()) {
+		d.log.DebugContext(r.Context(), "sign-in start blocked", slog.String("request_id", stateOf(r).id))
+		seeOther(w, signinBlocked)
+		return
+	}
+	if !d.takeLogin(c.key) {
 		d.log.DebugContext(r.Context(), "sign-in start limited", slog.String("request_id", stateOf(r).id))
 		seeOther(w, signinBusy)
 		return
@@ -101,64 +109,75 @@ func (d *Dashboard) login(w http.ResponseWriter, r *http.Request) {
 // maxErrorCode is the most of Discord's error parameter logged.
 const maxErrorCode = 64
 
-// callback answers GET /auth/callback. The login cookie is cleared whatever happens. The
-// cookie must open and hold the state the query carries, a state used once already is
-// expired; then Discord's error parameter (access_denied: cancelled; any other: unavailable),
-// the code exchanged within the global cap and /users/@me read with the token, which is then
-// dropped; the access check decides. Allowed: a new session and 303 to the sealed next.
-// Otherwise 303 to the sign-in screen with the outcome, and the session the browser still
-// sends is ended too.
+// callback answers GET /auth/callback. The login cookie is cleared whatever happens. A
+// blocked client address lands on blocked before anything else is looked at. The cookie must
+// open and hold the state the query carries, else expired; a state used once already is
+// expired; then
+// Discord's error parameter (access_denied: cancelled; any other: unavailable), the code
+// exchanged within the global cap and /users/@me read with the token, which is then dropped;
+// the access check decides. Allowed: a new session and 303 to the sealed next. Otherwise 303
+// to the sign-in screen with the outcome; once the cookie opened and held the state (this
+// browser started the sign-in), the session the browser still sends is ended too, never
+// before (a blocked, cookie-less, tampered or other-state callback keeps it). Once the cookie opened and held the state, a denied or expired outcome counts against
+// the client address (backoff, within client.countsFailure); a sign-in clears its failures.
 func (d *Dashboard) callback(w http.ResponseWriter, r *http.Request) {
 	if err := setCookie(w, d.cfg.cookie(loginCookie, "", 0)); err != nil {
 		d.log.ErrorContext(r.Context(), "clear login cookie", slog.Any("err", err))
 	}
-	q := r.URL.Query()
 	id := slog.String("request_id", stateOf(r).id)
+	c := d.clientOf(r)
+	if d.backoff.blocked(c.key, d.now()) {
+		d.log.DebugContext(r.Context(), "sign-in callback blocked", id)
+		seeOther(w, signinBlocked) // the session stays: a blocked address may be a lure's victim
+		return
+	}
+	q := r.URL.Query()
 	ls, ok := d.openLogin(r)
 	if !ok || subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(ls.State)) != 1 {
 		d.log.DebugContext(r.Context(), "sign-in expired", id)
-		d.failSignIn(w, r, signinExpired)
+		d.failSignIn(w, r, c, signinExpired)
 		return
 	}
+	c.verified = true
 	if !d.useState(ls) {
 		d.log.DebugContext(r.Context(), "sign-in state reused", id)
-		d.failSignIn(w, r, signinExpired)
+		d.failSignIn(w, r, c, signinExpired)
 		return
 	}
 	if q.Has("error") {
 		if code := q.Get("error"); code != "access_denied" {
 			d.log.InfoContext(r.Context(), "sign-in error from Discord", id, slog.String("error", truncate(code, maxErrorCode)))
-			d.failSignIn(w, r, signinUnavailable)
+			d.failSignIn(w, r, c, signinUnavailable)
 			return
 		}
 		d.log.DebugContext(r.Context(), "sign-in cancelled", id)
-		d.failSignIn(w, r, signinCancelled)
+		d.failSignIn(w, r, c, signinCancelled)
 		return
 	}
 	code := q.Get("code")
 	if code == "" {
 		d.log.DebugContext(r.Context(), "sign-in without code", id)
-		d.failSignIn(w, r, signinExpired)
+		d.failSignIn(w, r, c, signinExpired)
 		return
 	}
 	if !d.takeExchange() {
 		d.log.WarnContext(r.Context(), "sign-in busy", id)
-		d.failSignIn(w, r, signinBusy)
+		d.failSignIn(w, r, c, signinBusy)
 		return
 	}
 	userID, err := d.identify(r.Context(), code, ls.Verifier)
 	if err != nil {
-		d.failSignIn(w, r, d.signInFailed(r, err))
+		d.failSignIn(w, r, c, d.signInFailed(r, err))
 		return
 	}
-	d.admitSignIn(w, r, userID, ls.Next)
+	d.admitSignIn(w, r, c, userID, ls.Next)
 }
 
 // admitSignIn runs the access check for a user Discord identified and ends the callback:
 // allowed, a session and 303 to next; refused, every session of the user deleted, the refusal
 // audited and 303 denied; Discord failing, 303 unavailable and the health row Degraded. The
 // writes run on a context of their own, so a slow Discord leaves them their time.
-func (d *Dashboard) admitSignIn(w http.ResponseWriter, r *http.Request, userID snowflake.ID, next string) {
+func (d *Dashboard) admitSignIn(w http.ResponseWriter, r *http.Request, c *client, userID snowflake.ID, next string) {
 	ctx, cancel := context.WithTimeout(r.Context(), checkTimeout)
 	defer cancel()
 	st, err := d.access.Check(ctx, userID)
@@ -171,26 +190,34 @@ func (d *Dashboard) admitSignIn(w http.ResponseWriter, r *http.Request, userID s
 			return
 		}
 		d.signInRefused(wctx, userID)
-		d.failSignIn(w, r, signinDenied)
+		d.failSignIn(w, r, c, signinDenied)
 		return
 	case err != nil:
 		d.noteProblem(&d.discordFailedAt)
 		d.log.WarnContext(ctx, "sign-in access check failed", slog.String("request_id", stateOf(r).id),
 			slog.String("user_id", userID.String()), slog.Any("err", err))
-		d.failSignIn(w, r, signinUnavailable)
+		d.failSignIn(w, r, c, signinUnavailable)
 		return
 	}
 	if err := d.signIn(wctx, w, r, userID, st); err != nil {
 		d.signInError(w, r, "sign in", err)
 		return
 	}
+	d.backoff.succeed(c.key)
 	seeOther(w, next)
 }
 
-// failSignIn ends a callback that doesn't sign in: the session the browser still sends is
-// deleted and its cookie cleared, then 303 to loc.
-func (d *Dashboard) failSignIn(w http.ResponseWriter, r *http.Request, loc string) {
-	d.dropSession(w, r)
+// failSignIn ends a callback from c that doesn't sign in: a failure (isFailure) counted
+// against c's address when c may count (client.countsFailure); for a verified callback (this
+// browser started the sign-in) the session the browser still sends deleted and its cookie
+// cleared; then 303 to loc.
+func (d *Dashboard) failSignIn(w http.ResponseWriter, r *http.Request, c *client, loc string) {
+	if isFailure(loc) && c.countsFailure() {
+		d.noteFailure(r, c.key)
+	}
+	if c.verified {
+		d.dropSession(w, r)
+	}
 	seeOther(w, loc)
 }
 

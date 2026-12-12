@@ -883,3 +883,44 @@ the audit wrapper on state-changing routes.
     mockup's "Cases today" card is a Version card, and the server name, recent activity, module
     titles and icons and per-section counts are absent; module rows show the module's name.
     Sign-in has no Discord logo (lucide has none). Sidebar and phone sheet otherwise as drawn.
+- 2026-12-12, `signin-backoff`:
+  - **Client address** (§10, §11): the server reads the client's address from a header only when
+    the direct peer is in `DASHBOARD_TRUSTED_PROXIES` (comma-separated IPs and CIDRs, v4 and v6,
+    none wider than /8 or /16, and the keywords `loopback` and `private`: RFC 1918, ULA and
+    link-local, not CGNAT; unset: trust nobody), in `DASHBOARD_REAL_IP_HEADER` (default
+    `X-Forwarded-For`, case-insensitive, any other header holding one address, such as
+    `CF-Connecting-IP`). `X-Forwarded-For` (its lines joined in order) is walked from the right
+    past trusted addresses: the first untrusted one is the client, the leftmost when all are
+    trusted; entries may carry a port. A missing or malformed value keeps the peer, is logged at
+    warn at most every 5 minutes and turns the health row Degraded for 5 minutes; an untrusted
+    peer's headers are never read. One helper, `clientOf`, gives the key for the sign-in start
+    limit and the backoff: an IPv4 address or an IPv6 /64, with IPv4-mapped, IPv4-compatible
+    and NAT64 addresses as IPv4. Bad values fail at start; start logs the trusted set and the
+    header at info. The public side (scheme, host) still comes from the base URL only.
+    `ParseConfig` takes a `Vars` struct (six strings had become positional).
+  - **Failure backoff** (§6): 5 failed callbacks from one address within 10 minutes (sliding)
+    block `/auth/login` and `/auth/callback` from it for 15 minutes, landing on a seventh
+    outcome, `/?signin=blocked`, before the cookie, the limits, the exchange cap or Discord are
+    touched; a blocked callback clears the login cookie but keeps the browser's session. A
+    block starting within 24 hours of the last one's end doubles, up to 1 hour. A failure is a
+    callback whose sealed login cookie opened and held the query's state and that still ended
+    `denied` or `expired` (reused state, no code, a code Discord refused). Never counted:
+    `cancelled`, `busy`, `unavailable`; callbacks without that cookie or state (a lure page's
+    images and links); a `Sec-Fetch-Dest` other than `document`; a loopback or private peer no
+    header replaced; a trusted peer's unusable header. With an `https` base URL and nobody
+    trusted the backoff is off (the server speaks plain HTTP, so a proxy is in front and every
+    client would share its address): a warning at start and the health row Degraded with
+    `Trusted proxies: not set`. A sign-in drops the address's failures and keeps its block
+    history. The check and the count aren't atomic: callbacks in flight when a block starts
+    finish. State is in memory on the injected clock, at most 4096 addresses: at the cap
+    expired entries are pruned, then a batch of 256 evicted: entries with only failures first,
+    then ended blocks kept for the doubling, live blocks last, each soonest to expire first. A
+    block is logged once at info with `client_hash`, 12 hex digits of an HMAC-SHA256 under a
+    per-process key; no address is ever logged. Known limit: many addresses (several /64s)
+    aren't slowed.
+  - **Failed callbacks end the browser's session only when verified** (amends the `d1c-oauth`
+    rule above): a failed callback deletes the session the browser sends only once its sealed
+    login cookie opened and held the query's state, so this browser really started that
+    sign-in. A callback without the login cookie, with a tampered one or another state, or from
+    a blocked address clears the login cookie and redirects, leaving the session alone: a
+    cross-site navigation to `/auth/callback` (a lure page) can't sign staff out.

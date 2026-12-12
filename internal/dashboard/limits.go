@@ -2,8 +2,6 @@ package dashboard
 
 import (
 	"maps"
-	"net"
-	"net/http"
 	"time"
 )
 
@@ -78,14 +76,4 @@ func (d *Dashboard) useState(ls loginState) bool {
 	}
 	d.usedStates[ls.State] = time.Unix(ls.Expires, 0)
 	return true
-}
-
-// clientAddr is the request's peer address without the port. Behind a reverse proxy that is
-// the proxy's, so the per-address limit then holds for all clients together.
-func clientAddr(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

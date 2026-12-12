@@ -184,7 +184,7 @@ func TestSessionGuild(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "")
 	ck := h.signIn(69, false)
-	cfg, err := dashboard.ParseConfig("http://"+testHost, "127.0.0.1:0", fixture(t), testSecret)
+	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://" + testHost, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -62,7 +62,7 @@ func TestParseConfig(t *testing.T) {
 			if secret == "" {
 				secret = testSecret
 			}
-			c, err := ParseConfig(tt.base, tt.listen, tt.web, secret)
+			c, err := ParseConfig(Vars{BaseURL: tt.base, Listen: tt.listen, WebDir: tt.web, ClientSecret: secret})
 			if tt.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.err) {
 					t.Errorf("err = %v, want %q", err, tt.err)
@@ -84,7 +84,7 @@ func TestParseConfig(t *testing.T) {
 
 func TestParseConfigDefaults(t *testing.T) {
 	t.Parallel()
-	c, err := ParseConfig("http://localhost:8080", "", "", testSecret)
+	c, err := ParseConfig(Vars{BaseURL: "http://localhost:8080", ClientSecret: testSecret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestParseConfigDefaults(t *testing.T) {
 	if strings.Contains(fmt.Sprintf("%v %+v %s", c, c, c), testSecret) {
 		t.Error("printing a Config shows the client secret")
 	}
-	_, err = ParseConfig("http://dash.example", "x", "rel", "")
+	_, err = ParseConfig(Vars{BaseURL: "http://dash.example", Listen: "x", WebDir: "rel"})
 	for _, v := range []string{"DASHBOARD_BASE_URL", "DASHBOARD_LISTEN", "DASHBOARD_WEB_DIR", "DASHBOARD_CLIENT_SECRET"} {
 		if err == nil || !strings.Contains(err.Error(), v) {
 			t.Errorf("all errors at once: %v lacks %s", err, v)
@@ -107,7 +107,7 @@ func TestParseConfigDefaults(t *testing.T) {
 func TestCookieRule(t *testing.T) {
 	t.Parallel()
 	for _, base := range []string{"http://localhost:8080", "https://dash.example"} {
-		c, err := ParseConfig(base, "", "", testSecret)
+		c, err := ParseConfig(Vars{BaseURL: base, ClientSecret: testSecret})
 		if err != nil {
 			t.Fatal(err)
 		}
