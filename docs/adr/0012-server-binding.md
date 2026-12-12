@@ -177,6 +177,8 @@ CREATE TABLE binding_log (
   `Adopt(ctx, guild)`, each one transaction inserting the row (`ON CONFLICT DO NOTHING`) and its log
   row, returning the stored binding (another writer's, if it won); `Unbind(ctx, guild)` deletes the
   row only if it names `guild`, with its log row.
+- **Amendment (slice 1)**: `binding.guild_id` also has `CHECK (guild_id <> 0)`; 0 means unbound everywhere,
+  so `Bind`, `Adopt` and `Unbind` refuse it too.
 - **The guild ID handed to modules never changes in a process.** Only `kei-kun unbind` removes the row,
   and it applies on restart.
 
@@ -603,7 +605,8 @@ Every slice's *Done* includes its part of `architecture.md`, `configuration.md`,
 - **7. `bind-drop-guild-id`**, after the production deployment has started once with 3a: `adopt` and
   its tests deleted; `GUILD_ID` set with nothing bound exits 1 naming the last version with `adopt`
   (§5). *Done*: that test; `GUILD_ID` in code only in that check, in docs only in this ADR and the
-  upgrade note in `operations.md`.
+  upgrade note in `operations.md`, which also says that migrating down past `00011_binding.sql`
+  drops the binding and its log (a release before 3a needs `GUILD_ID` again).
 
 1, 1b, 2 and 3b run in parallel; 3a after 1; 3c after 2, 3a and 3b; 4 after 3c; 6 after 3a; 5 after 4; 7
 after production has started with 3a.

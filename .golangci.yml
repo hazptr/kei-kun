@@ -208,6 +208,14 @@ linters:
               desc: only cmd/kei-kun and tests import the settings CLI
             - pkg: github.com/hazptr/kei-kun/internal/settingsapi$
               desc: only cmd/kei-kun and tests import the dashboard's settings section
+        # The binding is read and written at start and by the CLI (ADR 0012); modules get the
+        # bound guild from cmd/kei-kun. Tests may use it.
+        binding-from-main:
+          list-mode: lax
+          files: ["**/internal/**", "!$test"]
+          deny:
+            - pkg: github.com/hazptr/kei-kun/internal/binding$
+              desc: only cmd/kei-kun and tests import the binding; modules take the guild in New
         # The message format renderer is a leaf (ADR 0007 §3): core calls it, so it imports the
         # standard library and golang.org/x/text only.
         msgfmt-leaf:

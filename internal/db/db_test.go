@@ -23,7 +23,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 	for _, table := range []string{
 		"guild_settings", "guild_settings_audit", "case_counters", "cases", "scheduled_actions", "tags", "tag_names",
-		"autoresponses", "stickies", "xp", "level_roles", "message_cache", "honeypot_hits",
+		"autoresponses", "stickies", "xp", "level_roles", "message_cache", "honeypot_hits", "binding", "binding_log",
 	} {
 		var n int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {

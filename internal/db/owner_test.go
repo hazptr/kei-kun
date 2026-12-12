@@ -222,6 +222,7 @@ func TestTableOwners(t *testing.T) {
 	// The scan must see the query files that exist, or it would pass vacuously.
 	for pkg, table := range map[string]string{
 		"modlog": "message_cache", "antispam": "honeypot_hits", "cases": "cases", "dashboard": "dashboard_sessions",
+		"binding": "binding_log",
 	} {
 		if !files[pkg][table] {
 			t.Errorf("found no query of %s on %s in its queries.sql; is the scan broken?", pkg, table)

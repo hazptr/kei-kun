@@ -57,3 +57,10 @@ sql:
       go:
         <<: *go
         out: internal/dashboard/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/binding/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/binding/internal/queries
