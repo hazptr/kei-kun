@@ -669,3 +669,50 @@ Pardons and the preview panel come later, each with its own amendment or slice.
   and `core.after_quote` for a quote left open and text after a closing quote, `core.double_quote`
   and `core.needs_quotes`; `core.same_key` refuses a repeated natural key. Details: ADR 0004
   amendment `records-strings`. The ladder's text is unchanged.
+- 2026-12-12, `antispam-action-queue` (scale): **actions run on a bounded queue off the chain**, so a
+  raid of bans waiting on the server's one ban bucket holds up neither the chain nor other members'
+  timeouts, deletes and duplicate checks. The chain step decides (exemptions, detection, the burst
+  claim of §2) and queues the action; the verdict is `Drop` once it decides to act, whatever then
+  happens to the action, a drop by the queue included (§1 unchanged). **Each member's actions run in
+  queue order, one at a time** (the member: the installing member for an app's message); different
+  members' in no set order. Four workers take members in turn, **at most three of them on bans**,
+  so one always serves non-ban work in a raid. An action **reads the settings when it runs**: shadow
+  mode, the rule's action and channel, exemptions (the member's roles from the cache, else the
+  snapshot taken at decision time), the timeout, the ping and the log channel are the current ones, so switching shadow mode on stops a backlog. Each action gets the one-minute budget
+  of §10 for its Discord calls from when a worker picks it up; its hit row, case and alert get 5 s
+  of their own on a context detached from the action's. The queue holds 1000 actions; a full queue
+  **drops** the new action (nothing done, claim released, counted in the module's health, warned at
+  most once a minute, Degraded for a minute); health also goes Degraded at 500 queued or the oldest
+  waiting 2 minutes. Coalescing member actions was rejected: the claim already makes one per member
+  and burst. Repeat and late-copy deletes, which hold no claim, are coalesced: a member's join the
+  member's batch while it is queued, up to 100; the batch re-checks each message like an action
+  (shadow mode, exemption from the cached member, honeypot channel) and deletes per channel and
+  reason in bulk, each id once, singly for a lone message, one older than 14 days, or a chunk whose
+  bulk delete Discord refuses with a 4xx; a 429, 5xx or timeout fails the chunk without a retry.
+  Such deletes reach the message log as bulk-delete posts. The workers outlive the queue's job like `logpost`'s
+  senders (ADR 0003) and drain at the module's `Close`, which `main` calls after the host's
+  shutdown within the same 10 s drain (and when the host fails to start); what is left then is
+  cancelled (5 s before the drain ends, at most half of what is left, so the cancelled actions' hit
+  rows, cases and alerts fit inside it) and dropped. **Invariant**: every path that opens an `antispam` case, or acts on a member
+  for anti-spam, goes through the queue keyed by that member; the per-member order is what makes a
+  strike count see the earlier strike. What changes here:
+  - §7: **the queue's per-member order replaces the member lock**. Count, can-act check, pre-action
+    DM, Discord action and case insert of one member never overlap because the member's actions run
+    one at a time; slice 6 adds no lock in `strikes.go`. Its done-criterion of two rules striking one
+    member at once (strikes 1 and 2, under `-race`) stands; "lock acquisition ending with `ctx` and
+    releasing the claim" becomes a dropped action releasing the claim.
+  - §2: **a claim is kept only on a definite refusal**: a 4xx other than 429, from Discord, or the
+    can-act check (ten seconds; ten minutes until 4a-1). Anything else (429 after disgo's retries,
+    the budget running out, shutdown cancelling it, a reset connection, a 5xx) **releases the
+    claim**, so the next offence acts again; so does an action that does nothing because the
+    settings changed while it waited. The claim is still taken before queuing and **holds while the
+    action is queued or running, however long**; its length per outcome then counts from the
+    outcome, so messages arriving while the action waits are repeats and a long wait can't let a
+    second action in. A member may hold claims for several duplicate runs (different keys); a new
+    one never replaces a pending one.
+  - §10: the order is claim → queue → (worker, current settings) count → can-act check → (kick,
+    softban, ban: DM) → Discord action → case → (warn, timeout: DM → `SetDM`) → notice → deletes →
+    post. The row *Lock not acquired before `ctx` ends* becomes *Action dropped (queue full,
+    shutdown)*: nothing done for the message, claim released, counted and warned, Degraded for a
+    minute. An action's errors are logged by the queue, not returned to the chain. Repeat and
+    late-copy deletes are actions too, in batches at the member's place in the queue.

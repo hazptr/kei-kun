@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,14 +27,16 @@ const (
 	MethodCreateMessage = "CreateMessage"
 	MethodUpdateMessage = "UpdateMessage"
 	MethodDeleteMessage = "DeleteMessage"
-	MethodAddBan        = "AddBan"
-	MethodDeleteBan     = "DeleteBan"
-	MethodUpdateMember  = "UpdateMember"
-	MethodRemoveMember  = "RemoveMember"
-	MethodGetBan        = "GetBan"
-	MethodGetMember     = "GetMember"
-	MethodGetUser       = "GetUser"
-	MethodGetGuild      = "GetGuild"
+	// MethodBulkDeleteMessages deletes 2 to 100 messages of one channel.
+	MethodBulkDeleteMessages = "BulkDeleteMessages"
+	MethodAddBan             = "AddBan"
+	MethodDeleteBan          = "DeleteBan"
+	MethodUpdateMember       = "UpdateMember"
+	MethodRemoveMember       = "RemoveMember"
+	MethodGetBan             = "GetBan"
+	MethodGetMember          = "GetMember"
+	MethodGetUser            = "GetUser"
+	MethodGetGuild           = "GetGuild"
 	// MethodSetGuildCommands replaces an application's commands in a guild.
 	MethodSetGuildCommands = "SetGuildCommands"
 	// MethodCreateDMChannel opens a DM channel with a user.
@@ -85,6 +88,7 @@ type Rest struct {
 
 	mu      sync.Mutex
 	calls   []Call
+	bulks   []BulkDeleteCall
 	edits   []discord.MessageUpdate
 	updates []MessageEdit
 	fails   []failure
@@ -302,6 +306,27 @@ func (r *Rest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.Messa
 // DeleteMessage records the delete.
 func (r *Rest) DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error {
 	return r.record(Call{Method: MethodDeleteMessage, ChannelID: channelID, MessageID: messageID}, opts)
+}
+
+// BulkDeleteMessages records the bulk delete: the call, and its messages for BulkDeletes.
+func (r *Rest) BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake.ID, opts ...rest.RequestOpt) error {
+	r.mu.Lock()
+	r.bulks = append(r.bulks, BulkDeleteCall{ChannelID: channelID, MessageIDs: slices.Clone(messageIDs)})
+	r.mu.Unlock()
+	return r.record(Call{Method: MethodBulkDeleteMessages, ChannelID: channelID}, opts)
+}
+
+// BulkDeleteCall is a recorded bulk delete's channel and messages, failed ones included.
+type BulkDeleteCall struct {
+	ChannelID  snowflake.ID
+	MessageIDs []snowflake.ID
+}
+
+// BulkDeletes returns the recorded bulk deletes in order.
+func (r *Rest) BulkDeletes() []BulkDeleteCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.bulks)
 }
 
 // AddBan records the ban.

@@ -337,7 +337,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	logs := &errorCounter{}
-	h, posts, _, err := buildHost(cfg, testGuild, set, pool, discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), slog.New(logs))
+	h, posts, _, actions, err := buildHost(cfg, testGuild, set, pool, discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 		out[rows[i].Module] = rows[i].Health
 		names = append(names, rows[i].Module)
 	}
-	stopHost(t, h, posts)
+	stopHost(t, h, actions, posts)
 	if errs := logs.errors(); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
 	}

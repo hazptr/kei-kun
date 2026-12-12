@@ -73,7 +73,8 @@ characters) and an *Attachments* field (name, link, size). If the message isn't 
 and the send time (from the message ID), marked `not cached`.
 
 **Bulk delete** (red, `Messages bulk deleted`): one post per bulk delete (Discord's purge, a ban with
-message deletion), not one per message. It gives the number deleted and how many were cached, an
+message deletion, anti-spam's batched deletes of honeypot repeats and late duplicate copies), not one
+per message. It gives the number deleted and how many were cached, an
 *Authors* field (mentions with counts, most first) and, when any were cached, a transcript file
 `bulk-delete-<channel id>.txt`: one line per message, `[YYYY-MM-DD HH:MM:SS] username (id): text` in UTC
 and oldest first, with indented `attachment: name url` lines. The file is capped at 1 MiB: past that it

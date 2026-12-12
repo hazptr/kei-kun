@@ -105,13 +105,18 @@ func (l *errorCounter) errors() []string {
 	return slices.Clone(l.errs)
 }
 
-// stopHost shuts the host down and closes the posts, as shutdown does.
-func stopHost(tb testing.TB, h *host.Host, posts *logpost.Poster) {
+// stopHost shuts the host down, then closes anti-spam's actions and the posts, as shutdown does.
+func stopHost(tb testing.TB, h *host.Host, actions actionsCloser, posts *logpost.Poster) {
 	tb.Helper()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), 30*time.Second)
 	defer cancel()
 	if err := h.Shutdown(ctx); err != nil {
 		tb.Errorf("Shutdown = %v", err)
+	}
+	if actions != nil {
+		if err := actions.Close(ctx); err != nil {
+			tb.Errorf("Close actions = %v", err)
+		}
 	}
 	if err := posts.Close(ctx); err != nil {
 		tb.Errorf("Close = %v", err)
@@ -131,7 +136,7 @@ func TestBuildHost(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
-	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{},
+	h, posts, cs, actions, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{},
 		boundGuard(t, discordtest.GuildID), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +170,7 @@ func TestBuildHost(t *testing.T) {
 	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	stopHost(t, h, posts)
+	stopHost(t, h, actions, posts)
 	if _, err := os.Stat(cfg.HealthFile); !os.IsNotExist(err) {
 		t.Errorf("health report left after shutdown (stat: %v)", err)
 	}
@@ -197,7 +202,7 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
+	h, posts, _, actions, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
 		readyGateway{}, boundGuard(t, discordtest.GuildID), slog.New(&errorCounter{}))
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +221,7 @@ func TestBuildHostDashboard(t *testing.T) {
 	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "mod", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	stopHost(t, h, posts)
+	stopHost(t, h, actions, posts)
 }
 
 // TestModulesThroughHost drives the real modlog and antispam modules through the host main
@@ -250,7 +255,7 @@ func TestModulesThroughHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, boundGuard(t, discordtest.GuildID), slog.New(logs))
+	h, posts, _, actions, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, boundGuard(t, discordtest.GuildID), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +269,7 @@ func TestModulesThroughHost(t *testing.T) {
 	h.OnEvent(discordtest.GuildMessage(c, discord.Message{
 		ID: snowflake.New(at.Add(time.Second)), ChannelID: honeypot, Content: "spam", Author: author,
 	}))
-	stopHost(t, h, posts)
+	stopHost(t, h, actions, posts)
 
 	var bans []discordtest.Call
 	for _, call := range r.Calls() {
@@ -338,6 +343,13 @@ func (s postsStep) Close(ctx context.Context) error {
 	return s.p.Close(ctx)
 }
 
+type actionsStep struct{ o *order }
+
+func (s actionsStep) Close(context.Context) error {
+	s.o.add("actions")
+	return nil
+}
+
 type restStep struct{ o *order }
 
 func (s restStep) Close(context.Context) { s.o.add("rest") }
@@ -402,11 +414,12 @@ func TestShutdown(t *testing.T) {
 
 	logs := &errorCounter{}
 	shutdown(t.Context(), closers{
-		gateway: gatewayStep{o: o, closed: closed}, host: hostStep{o: o, h: h}, posts: postsStep{o: o, p: posts},
-		rest: restStep{o: o}, pool: poolStep{o: o},
+		gateway: gatewayStep{o: o, closed: closed}, host: hostStep{o: o, h: h}, actions: actionsStep{o: o},
+		posts: postsStep{o: o, p: posts},
+		rest:  restStep{o: o}, pool: poolStep{o: o},
 	}, slog.New(logs))
 
-	want := []string{"gateway", "host", "logpost", "post while draining", "rest", "pool"}
+	want := []string{"gateway", "host", "actions", "logpost", "post while draining", "rest", "pool"}
 	if got := o.get(); !slices.Equal(got, want) {
 		t.Errorf("shutdown order = %q, want %q", got, want)
 	}

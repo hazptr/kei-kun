@@ -2,6 +2,8 @@ package antispam
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"sync"
@@ -11,6 +13,7 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -96,6 +99,8 @@ func baseConfig() Config {
 type harness struct {
 	svc    *dispatcher
 	rest   *discordtest.Rest
+	gates  *gatedRest // the module's REST: h.rest, with calls held at a gate
+	live   *liveSettings
 	client *bot.Client
 	db     dbtx
 	logs   *logRecorder
@@ -127,8 +132,9 @@ type dbtx interface {
 }
 
 // newHarness builds the service on a fresh database, with a guild owned by ownerID and roles
-// cached for the staff check. Rest failures are set on h.rest before sending.
-func newHarness(tb testing.TB, cfg Config) *harness {
+// cached for the staff check. Rest failures are set on h.rest before sending. opts adjust the
+// module before the host starts.
+func newHarness(tb testing.TB, cfg Config, opts ...func(*Module)) *harness {
 	tb.Helper()
 	pool := testdb.Pool(tb)
 	r := &discordtest.Rest{}
@@ -151,11 +157,18 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 		Dup: cfg.Dup, DupMinTextLen: cfg.DupMinTextLen, DupTimeout: cfg.DupTimeout, AlertRoleID: cfg.AlertRoleID,
 	}
 	shared := core.Shared{StaffRoles: cfg.StaffRoles, Logs: core.LogChannels{Mod: cfg.AlertChannel}}
-	m := New(core.Fixed(settings), core.Fixed(shared), pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), r,
+	gates := &gatedRest{Rest: r}
+	live := &liveSettings{v: settings}
+	m := New(live, core.Fixed(shared), pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
 		c.Caches, c, posts, tc.now, log)
+	for _, o := range opts {
+		o(m)
+	}
 	return &harness{
 		svc:    newDispatcher(tb, cfg.GuildID, m, log, posts),
 		rest:   r,
+		gates:  gates,
+		live:   live,
 		client: c,
 		db:     pool,
 		logs:   logs,
@@ -164,7 +177,8 @@ func newHarness(tb testing.TB, cfg Config) *harness {
 }
 
 // dispatcher delivers events the way the bot does: a host with the module as its only chain
-// step, run inline, then the log posts flushed.
+// step, run inline, then the queued actions awaited and the log posts flushed. Cleanup shuts
+// the host down and closes the module, as shutdown does.
 type dispatcher struct {
 	tb    testing.TB
 	m     *Module
@@ -185,21 +199,32 @@ func newDispatcher(tb testing.TB, guildID snowflake.ID, m *Module, log *slog.Log
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {
-		if err := h.Shutdown(context.WithoutCancel(tb.Context())); err != nil {
+		ctx := context.WithoutCancel(tb.Context())
+		if err := h.Shutdown(ctx); err != nil {
+			tb.Error(err)
+		}
+		if err := m.Close(ctx); err != nil {
 			tb.Error(err)
 		}
 	})
 	return &dispatcher{tb: tb, m: m, host: h, posts: posts}
 }
 
-// OnEvent runs ev through the host and sends what it posted.
+// OnEvent runs ev through the host, waits for the actions it queued and sends what they posted.
 func (d *dispatcher) OnEvent(ev bot.Event) {
 	d.host.OnEvent(ev)
 	d.flush()
 }
 
-// flush sends what the module and its cases posted.
+// flush waits until the module's action queue is idle, then sends what the module and its
+// cases posted.
 func (d *dispatcher) flush() {
+	d.tb.Helper()
+	select {
+	case <-d.m.queue.settled():
+	case <-time.After(30 * time.Second):
+		d.tb.Fatal("action queue not idle after 30s")
+	}
 	for _, p := range d.posts {
 		p.Flush(d.tb.Context())
 	}
@@ -357,4 +382,86 @@ func (l *logRecorder) errors() int {
 		}
 	}
 	return n
+}
+
+// gatedRest is the module's REST in tests: discordtest.Rest, except that a method with a gate
+// waits for the gate to open (or the call's context to end, failing with its error) before
+// the call is made, like a request held on Discord's rate limit that then goes through.
+type gatedRest struct {
+	*discordtest.Rest
+
+	mu    sync.Mutex
+	gates map[string]*gate
+}
+
+type gate struct {
+	open    chan struct{}
+	waiting chan struct{} // one send per call that starts waiting
+}
+
+// hold makes later calls of method (AddBan or UpdateMember) wait at a gate until the returned
+// open function runs; each waiting call sends on waiting.
+func (g *gatedRest) hold(method string) (waiting <-chan struct{}, open func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.gates == nil {
+		g.gates = map[string]*gate{}
+	}
+	gt := &gate{open: make(chan struct{}), waiting: make(chan struct{}, 64)}
+	g.gates[method] = gt
+	return gt.waiting, sync.OnceFunc(func() { close(gt.open) })
+}
+
+func (g *gatedRest) wait(method string, opts []rest.RequestOpt) error {
+	g.mu.Lock()
+	gt := g.gates[method]
+	g.mu.Unlock()
+	if gt == nil {
+		return nil
+	}
+	ctx := discordtest.RequestContext(opts)
+	if ctx == nil {
+		return errors.New("gated call without a context")
+	}
+	gt.waiting <- struct{}{}
+	select {
+	case <-gt.open:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait at gate: %w", ctx.Err())
+	}
+}
+
+func (g *gatedRest) AddBan(guildID, userID snowflake.ID, deleteSpan time.Duration, opts ...rest.RequestOpt) error {
+	if err := g.wait(discordtest.MethodAddBan, opts); err != nil {
+		return err
+	}
+	return g.Rest.AddBan(guildID, userID, deleteSpan, opts...)
+}
+
+func (g *gatedRest) UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt,
+) (*discord.Member, error) {
+	if err := g.wait(discordtest.MethodUpdateMember, opts); err != nil {
+		return nil, err
+	}
+	return g.Rest.UpdateMember(guildID, userID, mu, opts...)
+}
+
+// liveSettings is the module's settings source in tests; set changes it, as a saved setting
+// would.
+type liveSettings struct {
+	mu sync.Mutex
+	v  Settings
+}
+
+func (l *liveSettings) Current() Settings {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.v
+}
+
+func (l *liveSettings) set(f func(*Settings)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f(&l.v)
 }

@@ -6,7 +6,10 @@ the bound server: the **honeypot channel** and the **cross-channel duplicate det
 
 Anti-spam is the first step of the message chain ([architecture.md](architecture.md#the-module-host)).
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
-in shadow mode it always passes the message on. Its `/status` row shows `Shadow mode: on` or `off`, and its health row carries the shadow flag the dashboard's banner reads.
+in shadow mode it always passes the message on. The chain step only decides: what a check then does
+on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
+`Shadow mode: on` or `off` and the queue's counters (`Queued actions`, `Dropped actions`, `Failed
+actions`), and its health row carries the shadow flag the dashboard's banner reads.
 
 ## Who is checked
 
@@ -92,8 +95,9 @@ The detector keeps, per user and in memory, the keys of their posts from the las
 key has been posted in `DUPLICATE_CHANNELS` or more distinct channels within the window, the run
 **triggers** and the user's tracked history is cleared, so the same copies don't trigger again.
 
-For ten minutes after a trigger (on the bot's clock), any further message from the user carrying the
-key that triggered is a **late copy**, usually one already on its way when the timeout landed: it is
+While the run's action is queued or running, and for ten minutes after it (on the bot's clock), any
+further message from the user carrying the key that triggered is a **late copy**, usually one already
+on its way when the timeout landed: it is
 deleted (reason as for the run) and nothing else happens (no timeout, case or alert; in shadow mode only
 the process log notes it). Other messages are checked as usual, and after the ten minutes copies start
 a new run.
@@ -118,6 +122,64 @@ the alert is posted without a notification.
 
 Duplicate runs are not stored in the database apart from the case. The detector's memory is lost on
 restart.
+
+## Action queue
+
+The chain step decides (staff and exemptions, the honeypot, the duplicate detector, the burst
+claims below) and queues the rest as one **action**: a honeypot hit's ban, case, hit row and alert; a
+duplicate run's timeout, case, deletes and alert; the deletes of honeypot repeats and late copies.
+A message is dropped from the chain once anti-spam decides to act, whatever then happens to the
+action (dropped by the queue included). So a ban waiting on Discord's rate limit (all bans in a
+server share one bucket) holds up neither the chain nor anyone else's timeout or deletes. The chain
+step itself makes one Discord call: fetching the member behind a user-installed app's message when
+the member cache lacks them.
+
+- **Order**: each member's actions (for a user-installed app's message, the installing member's) run
+  **in the order they were queued, one at a time**: a member's honeypot action and duplicate action
+  never run at once, even when the app's message and the member's own reached the chain on different
+  shards. Actions of different members run in no set order.
+- **Workers**: 4, taking members in turn. At most 3 run bans at once, so in a raid one worker always
+  stays free for timeouts, deletes and members who aren't being banned.
+- **Settings at run time**: an action reads the settings when it runs, not when it was queued: shadow
+  mode switched on stops queued bans, timeouts and deletes (the hit is recorded as shadow and the alert
+  says so); a member made exempt or staff since (their roles from the member cache, else as the
+  message carried them), or a honeypot action or channel changed, applies; the timeout length, the
+  alert ping and the mod log channel are the current ones. An action that finds nothing left to do
+  gives its burst claim back, so the member's next message is checked afresh. A run's timeout, case,
+  deletes and late copies all use the reason taken when the run triggered.
+- **Budget**: each action gets one minute for its Discord calls, from when a worker picks it up; time
+  spent queued costs none. Its hit row, case and alert then get 5 s of their own, so a ban that used up
+  the minute, or was cancelled at shutdown, is still recorded and alerted.
+- **Deletes**: a member's repeat and late-copy deletes join the member's batch while it is still
+  queued, up to 100 per batch, so a flood from one member while their ban waits takes one queue slot
+  per 100 messages. A batch runs at its place in the member's order, so a delete that joins it may run
+  before an action the member queued after the batch. When it runs it re-checks each message like an
+  action (shadow mode, exemption, still in the honeypot for a repeat), then deletes per channel and
+  reason in bulk, each message once, up to 100 a call; a message alone in its group is deleted singly.
+  A bulk delete Discord refuses with a 4xx (one message it won't take fails the whole call) is redone
+  as single deletes; one cut short by a 429, a 5xx or the action's time is logged as failed and not
+  retried, and its messages stay up. Bulk deletes show in the message log as `Messages bulk deleted`
+  posts with a transcript ([logging.md](logging.md)), not as single deletes. Discord refuses to bulk
+  delete messages older than 14 days; repeats and late copies are minutes old, but one older than 14
+  days less an hour is deleted singly.
+- **Bound**: 1000 queued actions in all. A full queue **drops** the new action: nothing is done for
+  that message (no ban, case, hit or alert; the message stays up), its burst claim (or delete batch) is
+  released so the member's next message acts again, what it gave up is counted (`Dropped actions`:
+  one per offence, one per delete in a batch) and logged at warn at most once a minute (`actions
+  dropped`, with the count and the reason), and the module reports Degraded for a minute.
+- **Backlog**: `/status` shows `Queued actions` and `Oldest queued action`; the module reports
+  Degraded while 500 or more are queued or the oldest has waited 2 minutes.
+- **Failures**: an action's errors are logged together at error level (`action failed`, with the
+  action and the user) and counted (`Failed actions`); a panic is logged (`action panicked`) and
+  counted the same way, and the worker goes on.
+- **Shutdown**: the workers outlive the job (`actions`), so actions queued while the host drains
+  the chain still run. Once the host has shut down, the queue is closed within what is left of the
+  host's 10 s drain: it runs what is queued, then stops. If the drain runs out first, the running
+  actions are cancelled and what is still queued is dropped (counted, logged with the reason
+  `shutdown`, `close antispam actions` at error); anything queued after the close is dropped too. The
+  running actions are cancelled 5 s before the drain ends (at most half of what is left), so their hit
+  rows, cases and alerts fit before it; what is still unwritten at the drain's end is cut, and the
+  close returns within the drain.
 
 ## Shadow mode
 
@@ -153,8 +215,9 @@ role is at or above the bot's.
 
 ## Failure behaviour
 
-- Messages are handled per author in arrival order, one at a time, with a one-minute budget for all of a
-  message's Discord and database calls (from when its turn comes).
+- Messages are checked per author in arrival order, one at a time; their actions run on the
+  [action queue](#action-queue), per member in order, with a one-minute budget for each action's
+  Discord calls (from when a worker picks it up) and 5 s more for its hit row, case and alert.
 - A failed ban is recorded in the hit (`error`), logged at error level and shown in the alert; no case is
   opened. A softban whose unban fails leaves the member banned: the case records a ban, the hit and the
   alert say the unban failed, and it is logged at error level. The ban has to be lifted by hand; nothing
@@ -168,9 +231,18 @@ role is at or above the bot's.
 - Alerts are queued for the mod log channel and posted in order (see
   [logging.md](logging.md#posting)). With no mod log channel configured, actions still happen and only the
   process log records them. A failed alert post is logged at error level.
-- A burst of honeypot messages from one user gets one ban attempt, case, hit and alert: for ten minutes
-  after acting (or trying to) on a user, their further honeypot messages get no new action, case, hit or
-  alert. In live mode each is deleted, since a softban, a failed ban or an app's message would leave it
-  up; one the ban already removed counts as deleted, and any other failed delete is logged at error
-  level. In shadow mode they are only logged. The ten minutes run on the bot's clock and are lost on
-  restart, like the detector's memory.
+- A burst of honeypot messages from one user gets one ban attempt, case, hit and alert: while the
+  action is queued or running and for ten minutes after it acted (or tried to) on a user, their further
+  honeypot messages get no new action, case, hit or alert. The claim is taken when the action is
+  queued, so messages arriving while it waits or runs are repeats too, however long it waits. In
+  live mode each is deleted, in a batch queued after the member's action, since a softban, a failed
+  ban or an app's message would leave it up; one the ban already removed counts as deleted, and any other
+  failed delete is logged at error level. In shadow mode they are only logged. The ten minutes run on
+  the bot's clock and are lost on restart, like the detector's memory.
+- **A claim is kept only when Discord definitely refused** the ban or timeout: a 4xx answer other
+  than 429 (missing permission, the member above the bot, the member gone). On anything else (429
+  after disgo's retries, the call out of time or cancelled at shutdown, a reset connection, a 5xx)
+  the claim is released, and the next honeypot message, or the next duplicate run (the detector
+  starts counting afresh after a trigger), acts again with its own hit, case and alert. A dropped
+  action, or one that does nothing because the settings changed while it waited, releases its claim
+  too.

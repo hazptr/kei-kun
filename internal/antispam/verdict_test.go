@@ -12,7 +12,8 @@ import (
 )
 
 // TestVerdict checks what the chain is told: a message acted on is dropped, so later steps
-// (tags, levels) never see spam; shadow mode never drops.
+// (tags, levels) never see spam; shadow mode never drops. The actions run on the queue, so a
+// failed ban is the queue's error, not the chain step's.
 func TestVerdict(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -27,7 +28,7 @@ func TestVerdict(t *testing.T) {
 		{name: "honeypot", msgs: []discord.Message{message(1, honeypotCh, spamText)}, want: core.Drop},
 		{
 			name: "honeypot, ban fails", failBan: true, msgs: []discord.Message{message(1, honeypotCh, spamText)},
-			want: core.Drop, wantErr: true,
+			want: core.Drop,
 		},
 		{name: "honeypot, shadow", shadow: true, msgs: []discord.Message{message(1, honeypotCh, spamText)}, want: core.Pass},
 		{name: "duplicates", msgs: []discord.Message{

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -347,8 +348,8 @@ func TestHoneypotRepeats(t *testing.T) {
 			wantCalls: []string{"AddBan", "DeleteBan", "CreateMessage", "DeleteMessage"},
 		},
 		{
-			name: "after a failed ban", action: ActionBan,
-			fail:      func(r *discordtest.Rest) { r.Fail(discordtest.MethodAddBan, errRest) },
+			name: "after a refused ban", action: ActionBan,
+			fail:      func(r *discordtest.Rest) { r.Fail(discordtest.MethodAddBan, restErr(http.StatusForbidden)) },
 			wantCalls: []string{"AddBan", "CreateMessage", "DeleteMessage"}, wantErrs: 1,
 		},
 		{
@@ -424,7 +425,7 @@ func TestHoneypotConcurrentBurstActsOnce(t *testing.T) {
 	for _, m := range h.rest.Methods() {
 		count[m]++
 	}
-	if count["AddBan"] != 1 || count["CreateMessage"] != 1 || count["DeleteMessage"] != n-1 {
+	if count["AddBan"] != 1 || count["CreateMessage"] != 1 || deletedMessages(h.rest) != n-1 {
 		t.Errorf("REST calls = %v, want one ban, one alert and %d deletes", h.rest.Methods(), n-1)
 	}
 	if cases := h.cases(t); len(cases) != 1 {
