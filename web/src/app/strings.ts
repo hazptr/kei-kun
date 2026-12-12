@@ -21,9 +21,12 @@ const messages = {
   "signIn.revoked": "Access revoked",
   "signIn.staffRequired": "Required: owner, Administrator or a staff role.",
 
-  "setup.title": "Bot not in the server",
-  "setup.add": "Add to server",
   "setup.connecting": "Bot connecting",
+  "setup.publicBot": "Public Bot on",
+  "setup.publicBotOff": "Turn off Public Bot in the Developer Portal.",
+  "setup.notAdded": "Bot not added",
+  "setup.notInServer": "Bot not in the server",
+  "setup.add": "Add to server",
 
   "link.newTab": "(opens in a new tab)",
 

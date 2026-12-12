@@ -109,6 +109,12 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   `/api/me` once and sends again), takes TanStack's `signal`, and throws `ApiError` (status,
   `code`, `message`, `fields`, `requestId`); a `401` anywhere shows the sign-in screen. Tests render
   the app with `renderApp(fakeApi({...}))` from `src/test/app.tsx`.
+- **Untranslated text:** until ADR 0007's `i18n-web`, `src/test/pseudo.ts` is the `en-XA` check
+  for the app, a port of `internal/i18n`'s: `vi.mock("@/app/strings", …)` with its `pseudoStrings`
+  makes `t()` render `en-XA`, and `expectNoEnglish(renderedTexts(), values)` reports what
+  `i18n.Leftover` would, with each of `values` (data shown as it comes, such as the bot's name)
+  counted as an argument. `src/test/pseudo.test.ts` pins its accent tables and marks to
+  `pseudo.go` and runs `internal/i18n/testdata/leftover.json`, the cases the Go check runs.
 - **Dependencies:** `pnpm-lock.yaml` is committed; versions are exact (`saveExact`). `pnpm-workspace.yaml` holds
   new releases back 7 days (`minimumReleaseAge`) and lets no dependency run a build script
   (`allowBuilds` is empty; an entry needs a comment saying why). A new dependency names its reason in

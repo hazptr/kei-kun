@@ -35,7 +35,8 @@ server through it, from the dashboard or from the command line.
 **Dashboard**: once the bot is bound, the dashboard's sign-in screen reads "Bot not in the server"
 with **Add to server** while the bot isn't in the bound server; once it has joined, the screen
 turns into the sign-in ([dashboard.md](dashboard.md#first-time-setup)). In setup mode it serves
-the setup link instead, while Public Bot is off ([dashboard.md](dashboard.md#setup-mode)).
+the setup link instead: "Bot not added" with **Add to server** while Public Bot is off, "Public
+Bot on" without it ([dashboard.md](dashboard.md#the-app)).
 
 **Command line**: once the bot has started (it runs the migrations),
 

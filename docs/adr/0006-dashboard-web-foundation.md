@@ -1113,8 +1113,7 @@ the audit wrapper on state-changing routes.
     for the tab.
   - **No `check` while typing**: §8's debounced `POST …/check` isn't built (d2a); problems come
     from the save's `422`.
-- 2026-12-12, `bind-dashboard` ([ADR 0012](0012-server-binding.md) §4; the app's screens follow in
-  `bind-web`):
+- 2026-12-12, `bind-dashboard` and `bind-web` ([ADR 0012](0012-server-binding.md) §4):
   - **Setup variant** (§13): `dashboard.NewSetup` serves the static files, `/favicon.png`,
     `/api/setup` and `/api/brand` while the bot is unbound; every other `/api` path is `401`
     `unauthenticated`, and `/auth/login` and `/auth/callback` clear the login cookie and redirect
@@ -1130,3 +1129,16 @@ the audit wrapper on state-changing routes.
   - **Why the link may be public** (`perms-web`): also covers the setup link: it names the
     application and the permission set, and a private application can be added only by its owner
     or team.
+  - **The app** (`perms-web`): signed out, the screens of ADR 0012 §4's table:
+    - not known: "Bot connecting";
+    - unbound, Public Bot on: "Public Bot on", "Turn off Public Bot in the Developer Portal.", no
+      button;
+    - unbound: "Bot not added", Add to server (the setup link, new tab);
+    - bound and out: "Bot not in the server", Add to server, as before;
+    - bound and in: the sign-in.
+
+    Only the last has the sign-in. One card shows them, its title a polite live region; on the
+    swap to the sign-in, focus moves to the sign-in button when it was in the card, else to the
+    title. It polls every 5 s until bound and in, then every 30 s, and 5 s after any failure.
+    From the bind until the full dashboard answers it shows "Bot connecting": the setup server
+    reports not known, and a poll failing during the listen handoff keeps that answer.

@@ -12,11 +12,11 @@ export const brandPollMs = 5_000;
 /** Refetch interval of /api/brand once known (a new name or avatar). */
 export const brandRefetchMs = 300_000;
 
-/** Poll interval of /api/setup while signed out and the bot isn't in the server, its state isn't
- * known yet, or the last call failed. */
+/** Poll interval of /api/setup while signed out until the bot is known, bound and in the server,
+ * and after a failed call. */
 export const setupPollMs = 5_000;
 
-/** Poll interval of /api/setup while signed out with the bot in the server (a later removal). */
+/** Poll interval of /api/setup while signed out, bound with the bot in the server (a later removal). */
 export const setupIdlePollMs = 30_000;
 
 /** Refetch interval of the overview's status. */

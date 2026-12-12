@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, ExternalLink, Lock } from "lucide-react";
+import { type Ref, useEffect, useRef, useState } from "react";
+import type { Setup } from "@/api/gen/dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi } from "./api";
 import { BotAvatar, useBrand } from "./brand";
 import { setupIdlePollMs, setupKey, setupPollMs } from "./query";
@@ -39,11 +41,55 @@ interface SignInScreenProps {
   readonly outcome?: SignInOutcome | undefined;
 }
 
+/** What the signed-out card shows: a setup state, or the sign-in. */
+type View =
+  | {
+      readonly kind: "setup";
+      readonly title: string;
+      readonly detail?: string;
+      /** Add to server's link; no button without one. */
+      readonly inviteUrl: string | undefined;
+    }
+  | { readonly kind: "signin" };
+
+/** The view for an /api/setup answer (ADR 0012 §4). */
+function viewOf(data: Setup | undefined): View {
+  if (data === undefined) {
+    // /api/setup hasn't answered (the first poll failed): the sign-in, which polling replaces once
+    // it answers. In setup mode /auth/login only redirects back here, so a sign-in started now
+    // lands on this screen again.
+    return { kind: "signin" };
+  }
+  if (!data.known) {
+    return { kind: "setup", title: t("setup.connecting"), inviteUrl: undefined };
+  }
+  if (!data.bound && data.publicBot) {
+    return {
+      kind: "setup",
+      title: t("setup.publicBot"),
+      detail: t("setup.publicBotOff"),
+      inviteUrl: undefined,
+    };
+  }
+  if (!data.bound) {
+    return { kind: "setup", title: t("setup.notAdded"), inviteUrl: data.inviteUrl };
+  }
+  if (!data.inServer) {
+    return { kind: "setup", title: t("setup.notInServer"), inviteUrl: data.inviteUrl };
+  }
+  return { kind: "signin" };
+}
+
 /**
- * The signed-out screen, from /api/setup: "Bot connecting" before the gateway's first READY,
- * the setup state (Add to server) while the bot isn't in the server, the sign-in otherwise and
- * when /api/setup never answered. It asks again every 5 s until the bot is known to be in the
- * server (failures included; the last answer stays shown), then every 30 s for a removal.
+ * The signed-out screen, from /api/setup (ADR 0012 §4): "Bot connecting" before the bot is known;
+ * unbound, "Public Bot on" or "Bot not added" with the setup link; bound and out, "Bot not in the
+ * server" with the invite; the sign-in once bound and in, and when /api/setup never answered. It
+ * asks again every 5 s until the bot is bound and in the server (failures included, such as during
+ * the setup server's handoff; the last answer stays shown), then every 30 s for a removal.
+ *
+ * One card shows every state, its title in a polite live region, so a change is announced. On the
+ * swap from a setup state to the sign-in, focus moves to the sign-in button when it was in the
+ * card (on Add to server), else to the heading.
  */
 export function SignInScreen(props: SignInScreenProps) {
   const api = useApi();
@@ -54,23 +100,77 @@ export function SignInScreen(props: SignInScreenProps) {
     staleTime: 0,
     refetchInterval: (q) => {
       const d = q.state.data;
-      const settled = q.state.status === "success" && d !== undefined && d.known && d.inServer;
+      const settled =
+        q.state.status === "success" && d !== undefined && d.known && d.bound && d.inServer;
       return settled ? setupIdlePollMs : setupPollMs;
     },
     // Add to server opens another tab; keep polling while this one is hidden.
     refetchIntervalInBackground: true,
   });
-  const data = setup.data;
+  const view = viewOf(setup.data);
+  const kind = setup.isPending ? "pending" : view.kind;
+
+  const cardRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const signInRef = useRef<HTMLAnchorElement>(null);
+  const focusTo = useRef<"button" | "heading" | undefined>(undefined);
+  const [shownKind, setShownKind] = useState(kind);
+  if (shownKind !== kind) {
+    // The DOM still shows the previous view here: where focus is now decides where it goes.
+    if (shownKind === "setup" && kind === "signin") {
+      focusTo.current = cardRef.current?.contains(document.activeElement) ? "button" : "heading";
+    }
+    setShownKind(kind);
+  }
+  useEffect(() => {
+    const to = focusTo.current;
+    focusTo.current = undefined;
+    if (shownKind !== "signin" || to === undefined) {
+      return;
+    }
+    (to === "button" ? signInRef.current : headingRef.current)?.focus();
+  }, [shownKind]);
+
   if (setup.isPending) {
     return <Loading className="flex min-h-svh items-center justify-center" />;
   }
-  if (data !== undefined && !data.known) {
-    return <SetupState title={t("setup.connecting")} inviteUrl={undefined} />;
-  }
-  if (data !== undefined && !data.inServer) {
-    return <SetupState title={t("setup.title")} inviteUrl={data.inviteUrl} />;
-  }
-  return <SignIn {...props} />;
+  const title = view.kind === "signin" ? t("signIn.title") : view.title;
+  const shown =
+    view.kind === "signin" && props.outcome !== undefined
+      ? signInOutcomes[props.outcome]
+      : undefined;
+  return (
+    <Screen>
+      <Brand />
+      <Card ref={cardRef}>
+        <CardHeader>
+          <div role="status" aria-live="polite" className="flex flex-col gap-1.5">
+            <CardTitle>
+              <h2 ref={headingRef} tabIndex={-1} className="outline-none">
+                {title}
+              </h2>
+            </CardTitle>
+            {view.kind === "setup" && view.detail !== undefined && (
+              <CardDescription>{view.detail}</CardDescription>
+            )}
+          </div>
+        </CardHeader>
+        {view.kind === "signin" ? (
+          <SignIn next={props.next} buttonRef={signInRef} />
+        ) : (
+          view.inviteUrl !== undefined &&
+          view.inviteUrl !== "" && <AddToServer inviteUrl={view.inviteUrl} />
+        )}
+      </Card>
+      {shown !== undefined && (
+        <Alert variant="destructive">
+          <CircleAlert aria-hidden />
+          <AlertTitle>{t(shown.title)}</AlertTitle>
+          {shown.detail !== undefined && <AlertDescription>{t(shown.detail)}</AlertDescription>}
+        </Alert>
+      )}
+    </Screen>
+  );
 }
 
 function Brand() {
@@ -84,71 +184,40 @@ function Brand() {
   );
 }
 
-interface SetupStateProps {
-  readonly title: string;
-  readonly inviteUrl: string | undefined;
-}
-
-/**
- * Sign-in can't check staff yet: the bot isn't in the server (the screen offers the invite) or
- * isn't connected.
- */
-function SetupState({ title, inviteUrl }: SetupStateProps) {
+/** Add to server: the invite or setup link, in a new tab, never shown as text. */
+function AddToServer({ inviteUrl }: { readonly inviteUrl: string }) {
   return (
-    <Screen>
-      <Brand />
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>{title}</h2>
-          </CardTitle>
-        </CardHeader>
-        {inviteUrl !== undefined && inviteUrl !== "" && (
-          <CardContent>
-            <Button asChild size="lg" className="w-full">
-              <a href={inviteUrl} target="_blank" rel="noopener noreferrer">
-                {t("setup.add")}
-                <ExternalLink aria-hidden data-icon="inline-end" />{" "}
-                <span className="sr-only">{t("link.newTab")}</span>
-              </a>
-            </Button>
-          </CardContent>
-        )}
-      </Card>
-    </Screen>
+    <CardContent>
+      <Button asChild size="lg" className="w-full">
+        <a href={inviteUrl} target="_blank" rel="noopener noreferrer">
+          {t("setup.add")}
+          <ExternalLink aria-hidden data-icon="inline-end" />{" "}
+          <span className="sr-only">{t("link.newTab")}</span>
+        </a>
+      </Button>
+    </CardContent>
   );
 }
 
+interface SignInProps {
+  readonly next: string;
+  readonly buttonRef: Ref<HTMLAnchorElement>;
+}
+
 /** Sign-in is a full-page navigation to /auth/login, which sends the browser to Discord. */
-function SignIn({ next, outcome }: SignInScreenProps) {
+function SignIn({ next, buttonRef }: SignInProps) {
   const href = `/auth/login?next=${encodeURIComponent(next)}`;
-  const shown = outcome === undefined ? undefined : signInOutcomes[outcome];
   return (
-    <Screen>
-      <Brand />
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>{t("signIn.title")}</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <Button asChild size="lg" className="w-full bg-[#5865f2] text-white hover:bg-[#4752c4]">
-            <a href={href}>{t("signIn.button")}</a>
-          </Button>
-          <p className="flex items-center gap-2 border-t pt-4 text-muted-foreground text-xs">
-            <Lock aria-hidden className="size-3.5" />
-            {t("signIn.scope")}
-          </p>
-        </CardContent>
-      </Card>
-      {shown !== undefined && (
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden />
-          <AlertTitle>{t(shown.title)}</AlertTitle>
-          {shown.detail !== undefined && <AlertDescription>{t(shown.detail)}</AlertDescription>}
-        </Alert>
-      )}
-    </Screen>
+    <CardContent className="flex flex-col gap-4">
+      <Button asChild size="lg" className="w-full bg-[#5865f2] text-white hover:bg-[#4752c4]">
+        <a ref={buttonRef} href={href}>
+          {t("signIn.button")}
+        </a>
+      </Button>
+      <p className="flex items-center gap-2 border-t pt-4 text-muted-foreground text-xs">
+        <Lock aria-hidden className="size-3.5" />
+        {t("signIn.scope")}
+      </p>
+    </CardContent>
   );
 }

@@ -698,3 +698,6 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
   error's `code` in the envelope is its message's ID (`core.above_zero`), which the app may branch
   on. Renaming or removing an ID is a breaking change of the dashboard API, like renaming a code;
   rewording a message isn't. A message whose meaning changes gets a new ID.
+- 2026-12-12, `bind-web`: the dashboard's `en-XA` check before slice 8 is a test helper,
+  `web/src/test/pseudo.ts`, porting `Pseudo`'s transform and `Leftover` and running
+  `testdata/leftover.json`; `i18n-web` (slice 8) replaces it with its catalogs' own.

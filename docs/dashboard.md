@@ -86,15 +86,15 @@ The bot can be added to its server from the dashboard; `kei-kun invite`
    variant](#setup-mode) on the same address; once a server binds, the full dashboard takes the
    address over. A bound bot that isn't in its server stays up: it logs one warning with the invite
    link and registers its commands once it is added.
-2. Open the dashboard. The sign-in screen reads "Bot not in the server" and offers only **Add to
-   server**. Unbound with Public Bot on, no link is served: the screen reads "Bot not in the
-   server" with no button.
+2. Open the dashboard. Signed out, the screen shows the setup state ([The app](#the-app)):
+   unbound, "Bot not added" with **Add to server**, or "Public Bot on" without it while Public Bot
+   is on; bound, "Bot not in the server" with **Add to server**.
 3. **Add to server** opens Discord's authorization page in a new tab, with the permissions the
    modules need: unbound, the setup link, where the server is picked (Public Bot must be off; only
    the application's owner or team can add it); bound, for that server only, as a member with
    *Manage Server*.
-4. The screen checks every 5 seconds; once the bot has joined it turns into the sign-in, without
-   a reload. Sign in.
+4. The screen checks every 5 seconds. Once the server binds it reads "Bot connecting" until the
+   full dashboard answers, then turns into the sign-in, without a reload. Sign in.
 
 Sign-in needs the bot in the server because the staff check reads the member through the bot.
 Whether the bot is in the server comes from its gateway caches. Until the gateway's first READY
@@ -110,8 +110,8 @@ While no server is bound the dashboard runs as its setup variant: the built app,
 `/auth/login` and `/auth/callback` clear the login cookie and redirect to `/`. No sessions, no
 sweep, no Discord sign-in. Once a server binds, the setup server stops (up to 5 s) and the full
 dashboard listens on the same address; a port still in use is retried with backoff. From the
-bind until the setup server stops, `/api/setup` reports `known` false (no setup link). A check in
-between fails, and the app keeps its last answer.
+bind until the setup server stops, `/api/setup` reports `known` false (no setup link) and the
+screen reads "Bot connecting". A check in between fails, and the app keeps its last answer.
 
 ## What it serves
 
@@ -246,12 +246,23 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   and in the sidebar (on phones also in the header), and as the page title; its initial while the
   image loads or fails, "Dashboard" until the bot is known. Checked every 5 seconds until then,
   then every 5 minutes; the last answer is kept in the browser and shown at once on the next load.
-- **Setup state**, signed out while `/api/setup` reports the bot isn't in the server: "Bot not in
-  the server" and **Add to server** (the invite link, in a new tab), no sign-in; "Bot connecting"
-  before READY. Checked again every 5 seconds, also while the tab is in the background, until
-  the bot is in, then the sign-in screen, which checks every 30 seconds for a removal. A failed
-  check keeps the last answer on screen, or the sign-in when there is none, and checks again in
-  5 seconds.
+- **Setup state**, signed out, from `/api/setup`; the sign-in only in the last row:
+
+  | `/api/setup` | Screen |
+  |---|---|
+  | not known | "Bot connecting" |
+  | unbound, Public Bot on | "Public Bot on", "Turn off Public Bot in the Developer Portal."; no button |
+  | unbound | "Bot not added" and **Add to server** (the setup link, in a new tab) |
+  | bound, not in the server | "Bot not in the server" and **Add to server** (the invite link, in a new tab) |
+  | bound, in the server | the sign-in screen |
+
+  The link is never shown as text. The title is a polite live region, so a change is announced;
+  on the swap to the sign-in, focus moves to the sign-in button when it was on Add to server, else
+  to the title. Checked again every 5 seconds, also while the tab is in the
+  background, until the server is bound and the bot is in, then every 30 seconds for a removal.
+  From the bind until the full dashboard answers, the screen reads "Bot connecting": the setup
+  server reports not known, then checks fail. A failed check keeps the last answer on screen,
+  or the sign-in when there is none, and checks again in 5 seconds.
 - **Sign-in screen**, whenever there is no session: a button to `/auth/login?next=<the page>`
   (path, query and fragment), and the outcome `/auth/login` or the callback reported in
   `?signin=`, which the app then drops from the address: `denied` "Not staff", `cancelled`
@@ -536,6 +547,9 @@ Before a dashboard release, against a test server and a real application, once t
 2. Open the overview and a section on a phone-sized window and a desktop one; switch the theme.
 3. On every screen the browser console shows no Content Security Policy violation.
 4. `curl -I <base URL>/` and `curl -I <base URL>/api/me` show the headers above.
-5. With the bot removed from the test server: the sign-in screen shows "Bot not in the server";
+5. Unbound (an empty database), with Public Bot on: the screen shows "Public Bot on"; turned off:
+   "Bot not added", whose Add to server binds the test server and the screen turns into the
+   sign-in on its own.
+6. With the bot removed from the test server: the sign-in screen shows "Bot not in the server";
    Add to server adds it and the screen turns into the sign-in on its own. Remove a permission
    from the bot's role: the overview's banner names it.
