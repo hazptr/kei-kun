@@ -78,6 +78,9 @@ type Doc struct {
 	Values    map[string]json.RawMessage // every stored key, unknown ones too; read-only
 	UpdatedAt time.Time
 	UpdatedBy snowflake.ID // 0: the seed, or a CLI write naming nobody
+	// Via is how the version was written: ViaSeed, ViaCLI or ViaDashboard ("" when its audit row
+	// is missing).
+	Via string
 	// Problems are the document's decode and Validate problems, all of them; Field "" is about
 	// the group as a whole. A document with problems isn't in use.
 	Problems []core.FieldError
@@ -216,7 +219,7 @@ func (g *Group) down() bool {
 func (g *Group) docOf(r row, problems []core.FieldError) Doc {
 	return Doc{
 		Exists: true, Version: r.version, Values: r.values, UpdatedAt: r.updatedAt, UpdatedBy: r.updatedBy,
-		Problems: problems, Restart: g.down(),
+		Via: r.via, Problems: problems, Restart: g.down(),
 	}
 }
 
@@ -330,6 +333,7 @@ func (g *Group) writeTx(ctx context.Context, tx pgx.Tx, a Actor, p Patch) (res w
 	if err != nil {
 		return writeResult{}, nil, err
 	}
+	next.via = a.Via
 	if !ok {
 		return res, ErrConflict, nil
 	}

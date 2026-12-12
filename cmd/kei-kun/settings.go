@@ -19,6 +19,8 @@ type botSettings struct {
 	shared   group[core.Shared]
 	antispam group[antispam.Settings]
 	modlog   group[modlog.Settings]
+	// groups are the registered groups, in order, for the dashboard's settings section.
+	groups []*settings.Group
 }
 
 // group is one settings group: its live value, or the problems of its stored document that
@@ -109,6 +111,7 @@ func loadSettings(ctx context.Context, reg *settings.Registry, get func(string) 
 			return botSettings{}, err
 		}
 	}
+	s.groups = reg.Groups()
 	return s, nil
 }
 

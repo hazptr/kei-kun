@@ -1,0 +1,258 @@
+// Package settingsapi is the dashboard's settings section (ADR 0006 §8): it lists every settings
+// group with its fields for the form, saves a change to one group through settings.Group.Set (so
+// it is validated, stored, audited and live as every editor's is), and lists the server's
+// channels and roles from the bot's cache for the pickers. An editor, like settingscli: it
+// imports shared packages only, and only cmd/kei-kun imports it.
+package settingsapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"iter"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/webapi"
+)
+
+// Editor is what the section uses of a settings group (*settings.Group, added with
+// settings.Register).
+type Editor interface {
+	Name() string
+	Module() string
+	Title() string
+	Fields() []settings.FieldInfo
+	Defaults() (map[string]json.RawMessage, error)
+	Snapshot() settings.Doc
+	Set(ctx context.Context, a settings.Actor, p settings.Patch) (settings.Doc, error)
+}
+
+// Cache is what the section reads from the bot's gateway caches (the client's Caches): channels
+// and roles, and the viewer's member with their permissions in a channel, for which channels
+// they may see.
+type Cache interface {
+	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
+	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
+	Role(guildID, roleID snowflake.ID) (discord.Role, bool)
+	Member(guildID, userID snowflake.ID) (discord.Member, bool)
+	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
+}
+
+// Deps are what the section uses.
+type Deps struct {
+	Groups  []Editor     // in registration order
+	Cache   Cache        // required
+	GuildID snowflake.ID // required: GUILD_ID
+	// Printer renders field errors in the request's locale (i18n: the catalog's printer for
+	// its Accept-Language); required.
+	Printer func(r *http.Request) settings.Printer
+}
+
+// API is the settings section, a webapi.Provider. Create it with New.
+type API struct {
+	groups  []Editor
+	cache   Cache
+	guildID snowflake.ID
+	printer func(r *http.Request) settings.Printer
+}
+
+var _ webapi.Provider = (*API)(nil)
+
+// New returns the section over deps' groups.
+func New(deps Deps) (*API, error) {
+	switch {
+	case deps.Cache == nil:
+		return nil, errors.New("settingsapi: no cache")
+	case deps.GuildID == 0:
+		return nil, errors.New("settingsapi: no guild ID")
+	case deps.Printer == nil:
+		return nil, errors.New("settingsapi: no printer")
+	}
+	for _, g := range deps.Groups {
+		if g == nil {
+			return nil, errors.New("settingsapi: nil group")
+		}
+	}
+	return &API{
+		groups: slices.Clone(deps.Groups), cache: deps.Cache, guildID: deps.GuildID, printer: deps.Printer,
+	}, nil
+}
+
+// Name implements webapi.Provider: the section mounts under /api/m/settings.
+func (a *API) Name() string { return "settings" }
+
+// Title implements webapi.Provider.
+func (a *API) Title() string { return titleSection }
+
+// API implements webapi.Provider.
+func (a *API) API(r *webapi.Router) {
+	webapi.Get(r, PathGroups, a.index)
+	webapi.Patch(r, PathGroup, a.patch)
+	webapi.Get(r, PathChannels, a.channels)
+	webapi.Get(r, PathRoles, a.roles)
+}
+
+// index answers GET /groups.
+func (a *API) index(r *http.Request) (Index, error) {
+	v := webapi.ViewerOf(r)
+	p := a.printer(r)
+	sees := a.channelView(v)
+	out := Index{Groups: make([]Group, 0, len(a.groups))}
+	for _, g := range a.groups {
+		wire, err := a.wireGroup(g, g.Snapshot(), v, p, sees)
+		if err != nil {
+			return Index{}, err
+		}
+		out.Groups = append(out.Groups, wire)
+	}
+	return out, nil
+}
+
+// group finds the group the request's {group} names; a 404 is audited with the name.
+func (a *API) group(r *http.Request) (Editor, error) {
+	name := r.PathValue("group")
+	for _, g := range a.groups {
+		if g.Name() == name {
+			return g, nil
+		}
+	}
+	webapi.SetAuditSummary(r, fmt.Sprintf(auditNoGroup, name))
+	return nil, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound}
+}
+
+// patch answers PATCH /groups/{group}: the change is checked for keys the group doesn't have
+// and for admin-only keys, then saved with Set, which validates the document, writes it with
+// its history row (the viewer as author, via dashboard) and installs it for the running bot.
+// 200 with the group as it is now (unchanged, same version, when the change changes nothing);
+// 409 conflict with the group as it is now in the envelope's data; 422 validation with every
+// problem of the patched document. The body is decoded as a Patch here, once the group is
+// known, so a refused body is audited with the group.
+func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
+	g, err := a.group(r)
+	if err != nil {
+		return Group{}, err
+	}
+	webapi.SetAuditSummary(r, fmt.Sprintf(auditBadBody, g.Name()))
+	var req Patch
+	if derr := webapi.Decode(bytes.NewReader(body), &req); derr != nil {
+		return Group{}, fmt.Errorf("settings group %s: %w", g.Name(), derr) // a 400 *webapi.Error
+	}
+	// Named first, so a refused attempt is audited with what it tried.
+	webapi.SetAuditSummary(r, fmt.Sprintf(auditPatch, g.Name(), strings.Join(patchKeys(req), ", ")))
+	v := webapi.ViewerOf(r)
+	fields := g.Fields()
+	if refused := checkKeys(fields, req, v); refused != nil {
+		return Group{}, refused
+	}
+	p := a.printer(r)
+	sees := a.channelView(v)
+	before := g.Snapshot()
+	doc, err := g.Set(r.Context(), settings.Actor{UserID: v.UserID, Via: settings.ViaDashboard}, settings.Patch{
+		BaseVersion: req.BaseVersion, Values: maps.Clone(req.Values), Reset: slices.Clone(req.Reset),
+	})
+	if after := g.Snapshot(); err != nil && after.Version != before.Version {
+		// A refused attempt put another stored version in use than the one the group showed (a
+		// CLI write since; ADR 0004 §5: Set installs the row on a conflict or refusal too).
+		webapi.SetAuditSummary(r, fmt.Sprintf(auditPatch, g.Name(), strings.Join(patchKeys(req), ", "))+
+			fmt.Sprintf(auditInstalled, after.Version, after.Via))
+	}
+	var invalid settings.ValidationError
+	switch {
+	case errors.Is(err, settings.ErrConflict):
+		cur, werr := a.wireGroup(g, doc, v, p, sees)
+		if werr != nil {
+			return Group{}, werr
+		}
+		return Group{}, &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgConflict, Data: cur}
+	case errors.As(err, &invalid):
+		return Group{}, &webapi.Error{
+			Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msgInvalid,
+			Fields: a.fieldErrors(p, fields, invalid.Fields, sees),
+		}
+	case err != nil:
+		return Group{}, fmt.Errorf("save settings group %s: %w", g.Name(), err)
+	}
+	if doc.Version == req.BaseVersion {
+		webapi.SetAuditSummary(r, fmt.Sprintf(auditNoChange, g.Name()))
+	} else {
+		changed := patchKeys(req)
+		if before.Version == req.BaseVersion {
+			changed = changedKeys(fields, before.Values, doc.Values)
+		}
+		what := strings.Join(changed, ", ")
+		if len(changed) == 0 {
+			what = auditNormalised // only stored forms rewritten
+		}
+		webapi.SetAuditSummary(r, fmt.Sprintf(auditSaved, g.Name(), doc.Version, what))
+	}
+	return a.wireGroup(g, doc, v, p, sees)
+}
+
+// checkKeys refuses a patch naming a key the group has no field for (400 unknown_setting; a
+// stored key no field knows can't be reset here), a key both set and reset (400), or an
+// admin-only key from a viewer who isn't Admin (403 admin_only).
+func checkKeys(fields []settings.FieldInfo, req Patch, v webapi.Viewer) error {
+	byKey := make(map[string]*settings.FieldInfo, len(fields))
+	for i := range fields {
+		byKey[fields[i].Key] = &fields[i]
+	}
+	keys := patchKeys(req)
+	for _, key := range keys {
+		if _, ok := byKey[key]; !ok {
+			return &webapi.Error{
+				Status: http.StatusBadRequest, Code: CodeUnknownSetting, Msg: fmt.Sprintf(msgUnknownSetting, key),
+			}
+		}
+	}
+	for _, key := range req.Reset {
+		if _, ok := req.Values[key]; ok {
+			return &webapi.Error{
+				Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgSetAndReset, key),
+			}
+		}
+	}
+	if v.Admin {
+		return nil
+	}
+	for _, key := range keys {
+		if byKey[key].AdminOnly {
+			return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly, Msg: msgAdminOnly}
+		}
+	}
+	return nil
+}
+
+// patchKeys are the keys a patch sets or resets, sorted, once each.
+func patchKeys(req Patch) []string {
+	keys := slices.Collect(maps.Keys(req.Values))
+	keys = append(keys, req.Reset...)
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// changedKeys are the fields' keys whose value in use differs between two documents, in spec
+// order: a key absent from one stands for the default, which reads the same on both sides, so
+// only a stored key compared with a stored value or its absence counts.
+func changedKeys(fields []settings.FieldInfo, before, after map[string]json.RawMessage) []string {
+	var out []string
+	for i := range fields {
+		f := &fields[i]
+		b, inB := before[f.Key]
+		c, inC := after[f.Key]
+		if inB != inC || inB && !settings.SameValue(*f, b, c) {
+			out = append(out, f.Key)
+		}
+	}
+	return out
+}

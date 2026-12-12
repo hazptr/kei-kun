@@ -12,8 +12,10 @@ import (
 func SharedSpec() Spec[core.Shared] {
 	logs := []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews}
 	logChannel := func(key string, f func(*core.LogChannels) *snowflake.ID, label, help string) Field[core.Shared] {
+		// Admin-only: staff could otherwise send logged message content elsewhere or turn
+		// the mod log off.
 		return Channel(key, func(s *core.Shared) *snowflake.ID { return f(&s.Logs) }, Opts{
-			Label: label, Help: help, Section: "Log channels", ChannelTypes: logs,
+			Label: label, Help: help, Section: "Log channels", ChannelTypes: logs, AdminOnly: true,
 		})
 	}
 	return Spec[core.Shared]{
@@ -26,6 +28,8 @@ func SharedSpec() Spec[core.Shared] {
 				Label:   "Staff roles",
 				Help:    "Count as staff, besides the server owner and Administrators.",
 				Section: "Staff",
+				// Staff can't make others staff: only the owner and Administrators change it.
+				AdminOnly: true,
 			}),
 			logChannel("log_messages", func(l *core.LogChannels) *snowflake.ID { return &l.Messages },
 				"Messages", "Edits, deletes and bulk deletes."),

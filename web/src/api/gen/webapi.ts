@@ -79,8 +79,9 @@ export const CodeDiscordUnavailable = "discord_unavailable";
  */
 export const CodeRateLimited = "rate_limited";
 /**
- * CodeInvalidValue is the code of a field problem that has no more specific one (every
- * core.FieldError today).
+ * CodeInvalidValue is the code of a field problem whose message has no ID (text from outside
+ * the catalog). Any other field problem's code is its message ID ("core.above_zero"): IDs are
+ * stable, so the app may branch on them (ADR 0007 §6).
  */
 export const CodeInvalidValue = "invalid_value";
 /**
@@ -108,4 +109,9 @@ export interface ErrorBody {
    * RequestID names the request in the server's log; set for internal errors.
    */
   requestId?: string;
+  /**
+   * Data is what a section sends with a refusal, typed by the section: the current state on
+   * a conflict.
+   */
+  data?: unknown;
 }

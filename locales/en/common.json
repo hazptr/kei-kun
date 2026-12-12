@@ -5,5 +5,10 @@
   "@quoted": {
     "description": "Text from input, quoted, inside another message (a value that was refused).",
     "placeholders": { "text": { "type": "String" } }
+  },
+  "sentence": "{text}.",
+  "@sentence": {
+    "description": "A text already rendered (a field error on the dashboard), ended as a sentence.",
+    "placeholders": { "text": { "type": "String" } }
   }
 }

@@ -992,3 +992,59 @@ the audit wrapper on state-changing routes.
     `refused`. Both controls are named with their banner's title, so two banners stay apart.
     The link is never shown as text. ADR 0009's consequence that the log is the only place for
     the link holds only with the dashboard off.
+- 2026-12-12, `d2a-settings-api` (§8 as built; where the code differs from the text above):
+  - **Values are JSON, not text.** `PATCH` takes `{baseVersion, values: {key: value}, reset:
+    [key]}` with each value as the group's document holds it (a boolean, a number, a duration
+    string, an ID string or `null`, an array of IDs), and `GET` gives `value` and `default` the
+    same way; `text` (`FormatText`) isn't sent. `Group.Set` decodes and validates them, the step
+    the CLI's `Write` runs after `ParseText`, so there is one validator and `ParseText` stays as
+    strict as the CLI needs (no `"on"` for checkboxes: the app sends JSON booleans). `null` clears
+    an ID or a list of IDs and is a `422` for records and other kinds; a reset is only `reset`.
+    Member names are case-sensitive, and a name given twice is a `400` (JSON v2).
+  - **Fields** carry `stored` (the document holds the key) and `isDefault` (the value in use
+    equals the default), `adminOnly` and `readOnly` (for this viewer), and for records `items`
+    and `maxItems`, grouped into `sections` in spec order. A group carries `via` (`seed`, `cli`,
+    `dashboard`: how its version was written, from the audit row, `settings.Doc.Via`; `""` for a version with no history row). `kind` is a typed string, a
+    union in the generated TypeScript. No bounds: they are `Validate`'s alone (ADR 0004 §4) and reach the form as `422`
+    messages. Labels, help and titles are the spec's English until `i18n-settings`.
+  - **Admin-only is per field** (`settings.Opts.AdminOnly`, ADR 0004 amendment): all staff read
+    every field; a change naming an admin-only key from a non-Admin, set or reset, alone or with
+    others, is `403` `admin_only`. **§8 is amended: every `shared` field is admin-only**, the
+    `log_*` channels as well as `staff_roles`: staff could otherwise send logged message content
+    to a channel of their choosing or turn the mod log off. `modlog.ignored_channels` is
+    admin-only for the same reason (it turns logging off for a channel). Admin status is the
+    session's, so a demoted Admin is refused once the change's recheck sees it.
+  - **The audit summary is set before the checks**: an unknown group's row names it (`settings
+    "x": no such group`); once the group is known the row names it (`bad request` for a body
+    that doesn't decode as a `Patch`), then the keys tried (`settings shared: staff_roles` on a
+    `403`), then the version and the changed keys on success (`normalised` when only stored forms
+    changed). A refused attempt that put another stored version in use adds `; installed version
+    N (via)`. A body that isn't one JSON value is refused by `webapi` before the handler, with
+    no summary.
+  - **The envelope gains `data`** (`webapi.Error.Data`, `ErrorBody.data`, optional): a `409`
+    `conflict` carries the group as it is now there. The conflict message is "Conflict.".
+  - **Field errors go through `webapi.FieldErrors`**, their `code` the message's catalog ID
+    (`core.above_zero`; `invalid_value` only for text from outside the catalog), so the d1a
+    amendment's "a `core.FieldError` becomes code `invalid_value`" no longer holds; IDs are wire
+    contract (ADR 0007 §6 amendment). `field` is the key, or inside a records value
+    `key.n.field` (`n` from 1) and `key.n` for an item. Messages are rendered with the request's
+    `Accept-Language` (`i18n.AcceptLanguage`, then `Catalog.Printer`), labels by
+    `settings.FormMessageIn`; the envelope's own message stays English until `i18n-settings`.
+  - **Other refusals**: a key the group lacks is `400` `unknown_setting`, a key both set and
+    reset `400` `bad_request`, an unknown group `404`.
+  - **Pickers**: `GET /guild/channels` (`id`, `name`, `type`, `position`, `parentId`, `null` for
+    none; threads left out) and `/guild/roles` (`id`, `name`, `color`, `position`, `managed`).
+  - **Channel visibility**: an Admin sees every channel; other staff those they have View Channel
+    on, computed from the cache (their roles, the channel's overwrites); a staff member the cache
+    doesn't hold sees none. A thread has no overwrites of its own, so it goes by its parent: a
+    public thread with the parent's View Channel, a private one with Manage Threads there too
+    (thread membership isn't cached, so a private thread's members who lack it see its ID). One
+    predicate serves the picker, the names in `422` messages and `problems`: a channel the viewer
+    can't see is left out of the picker and shown as its bare ID.
+  - **A CLI write reaches the dashboard on the next save attempt**: `Set` installs the row's
+    version on a conflict or refusal too (ADR 0004 §5), so a dashboard attempt on a group the CLI
+    changed puts the CLI's values in use whether or not the member saves again; an attempt
+    refused before `Set` (`400`, `403`) installs nothing, and one whose `baseVersion` already
+    names the CLI's version saves on top of it. Applying them only on success would leave the
+    running bot behind the row the dashboard shows. The audit row records it (above).
+  - **Not built yet**: `POST …/check` and `GET …/history` (a later slice).

@@ -58,6 +58,9 @@ func TestSettingsSpec(t *testing.T) {
 	for _, f := range s.Fields {
 		i := f.Info()
 		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section)
+		if i.AdminOnly != (i.Key == "ignored_channels") {
+			t.Errorf("%s: adminOnly %v; only ignored_channels is (staff can't turn logging off)", i.Key, i.AdminOnly)
+		}
 		if i.Shadow {
 			t.Errorf("%s: modlog only observes, it has no shadow mode", i.Key)
 		}

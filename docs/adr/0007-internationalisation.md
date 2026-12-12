@@ -686,3 +686,15 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
   - **`core` imports `msgfmt`** (§3, Consequences), through `msgfmt.FormatEnglish`, and nothing of
     `x/text`; depguard `core-imports` allows the standard library, disgo, snowflake, `duration` and
     `msgfmt`.
+- 2026-12-12, `d2a-settings-api`: the dashboard renders field errors per request before
+  `i18n-settings`. **`i18n.AcceptLanguage(header)`** gives a header's tags by preference (`*`,
+  `q=0` and malformed ones skipped), and `main` builds `Catalog.Printer(tags...)` per request: §6's
+  `ForRequest` without the server locale, which waits for `shared.locale`. **`common.sentence`**
+  (`{text}.`) and `Printer.Sentence` end a rendered field error as a sentence (trailing space
+  trimmed; left as it is when it ends with `.`, `!`, `?`, `…` or their full-width forms), so the
+  final period is the catalog's. `AcceptLanguage` reads the header entry by entry, so one
+  malformed entry drops only itself.
+- 2026-12-12, `d2a-settings-api`: **§6 is amended: message IDs are wire contract.** A field
+  error's `code` in the envelope is its message's ID (`core.above_zero`), which the app may branch
+  on. Renaming or removing an ID is a breaking change of the dashboard API, like renaming a code;
+  rewording a message isn't. A message whose meaning changes gets a new ID.

@@ -624,3 +624,13 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   `no_such_field` and `set_twice`. The CLI shows a records field's type as its item form
   (`warn|timeout duration=duration`) with `max 10` in the note column, marks it `invalid` for a
   problem in any item, and lists `dropped keys: …`.
+- 2026-12-12, `d2a-settings-api`: **`Opts.AdminOnly`** (copied to `FieldInfo.AdminOnly`) marks a
+  setting only the guild owner and Administrators may change on the dashboard; other staff see it
+  read-only. Every `shared` setting has it: `staff_roles`, so staff can't make others staff (ADR
+  0006 §2), and the `log_*` channels, so staff can't send logged message content elsewhere or turn
+  the mod log off; so has `modlog.ignored_channels`, so staff can't turn logging off for a
+  channel. Any kind may have it; the CLI ignores it (its user has the host). **`settings.FormMessageIn(p, fields, e,
+  names)`** renders a field error through a `settings.Printer` (`FieldError` and `Sentence`,
+  which `*i18n.Printer` implements); `FormMessage` is it in English.
+  **`Doc.Via`** is how the version was written (`seed`, `cli`, `dashboard`), read from the
+  version's audit row (`""` when it has none), so the dashboard can show where a value came from.

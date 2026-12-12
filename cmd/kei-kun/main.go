@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -32,13 +33,16 @@ import (
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/status"
 	"github.com/hazptr/kei-kun/internal/webapi"
+	"github.com/hazptr/kei-kun/locales"
 )
 
 // Intents: GuildMembers, MessageContent are privileged (portal toggles); GuildModeration
@@ -250,8 +254,12 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 	mods = append(mods, st, hc, pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
-		// webapi.Provider (none yet). A module replaced by settings.Unavailable isn't listed.
-		var sections []webapi.Provider
+		// webapi.Provider. A module replaced by settings.Unavailable isn't listed.
+		sapi, err := settingsSection(cfg, set, client.Caches)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		sections := []webapi.Provider{sapi}
 		// The access check reads the member and the guild over REST; with shared invalid
 		// (src nil) only the owner and Administrators are staff.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
@@ -282,6 +290,30 @@ type commandsView struct{ m *cmdsync.Module }
 func (v commandsView) CommandsState() (pending, refused bool) {
 	st := v.m.State()
 	return !st.Registered && (st.NotInServer || st.Cause != ""), st.NotInServer
+}
+
+// settingsSection is the dashboard's settings section over the registered groups (every
+// group stays editable, a down module's too), its field errors rendered in each request's
+// Accept-Language through the shipped catalogs.
+func settingsSection(cfg Config, set botSettings, c settingsapi.Cache) (*settingsapi.API, error) {
+	catalog, err := i18n.Load(locales.FS)
+	if err != nil {
+		return nil, fmt.Errorf("load message catalogs: %w", err)
+	}
+	eds := make([]settingsapi.Editor, len(set.groups))
+	for i, g := range set.groups {
+		eds[i] = g
+	}
+	api, err := settingsapi.New(settingsapi.Deps{
+		Groups: eds, Cache: c, GuildID: cfg.GuildID,
+		Printer: func(r *http.Request) settings.Printer {
+			return catalog.Printer(i18n.AcceptLanguage(r.Header.Get("Accept-Language"))...)
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dashboard: %w", err)
+	}
+	return api, nil
 }
 
 // orEmpty is src, or the empty shared group (no staff roles, every log off) when shared is

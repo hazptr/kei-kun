@@ -20,6 +20,7 @@ type row struct {
 	version   int64
 	updatedAt time.Time
 	updatedBy snowflake.ID // 0: the seed, or a CLI write naming nobody
+	via       string       // how the version was written (ViaSeed, ViaCLI, ViaDashboard); "" unknown
 }
 
 // newRow converts the columns every row query returns.
@@ -69,17 +70,27 @@ func toRow(what, grp string, err error, value []byte, version int64, updatedAt t
 	return r, true, nil
 }
 
+// withVia sets the via of a row toRow returned.
+func withVia(via string) func(row, bool, error) (row, bool, error) {
+	return func(r row, ok bool, err error) (row, bool, error) {
+		if ok {
+			r.via = via
+		}
+		return r, ok, err
+	}
+}
+
 // readRow reads a group's row; false when there is none.
 func readRow(ctx context.Context, q db.DBTX, guild snowflake.ID, grp string) (row, bool, error) {
 	r, err := queries.New().GetSettings(ctx, q, queries.GetSettingsParams{GuildID: db.ID64(guild), Grp: grp})
-	return toRow("read", grp, err, r.Value, r.Version, r.UpdatedAt, r.UpdatedBy)
+	return withVia(r.Via)(toRow("read", grp, err, r.Value, r.Version, r.UpdatedAt, r.UpdatedBy))
 }
 
 // lockRow reads a group's row and locks it until the transaction q ends; false when there is
 // none.
 func lockRow(ctx context.Context, q db.DBTX, guild snowflake.ID, grp string) (row, bool, error) {
 	r, err := queries.New().LockSettings(ctx, q, queries.LockSettingsParams{GuildID: db.ID64(guild), Grp: grp})
-	return toRow("lock", grp, err, r.Value, r.Version, r.UpdatedAt, r.UpdatedBy)
+	return withVia(r.Via)(toRow("lock", grp, err, r.Value, r.Version, r.UpdatedAt, r.UpdatedBy))
 }
 
 // seedRow inserts version 1 of a group; false when the row exists already (another process
@@ -90,7 +101,7 @@ func seedRow(ctx context.Context, q db.DBTX, guild snowflake.ID, grp string, val
 		return row{}, false, fmt.Errorf("seed settings group %s: %w", grp, err)
 	}
 	r, err := queries.New().SeedSettings(ctx, q, queries.SeedSettingsParams{GuildID: db.ID64(guild), Grp: grp, Value: doc})
-	return toRow("seed", grp, err, r.Value, r.Version, r.UpdatedAt, r.UpdatedBy)
+	return withVia(ViaSeed)(toRow("seed", grp, err, r.Value, r.Version, r.UpdatedAt, r.UpdatedBy))
 }
 
 // updateRow writes the version after base of a group's row; false when the row isn't at base.

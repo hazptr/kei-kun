@@ -24,6 +24,10 @@ func TestSharedSpec(t *testing.T) {
 		if !i.Optional || i.Shadow {
 			t.Errorf("%s: want optional, no shadow", i.Key)
 		}
+		// Who is staff and where logs go: staff mustn't change them for themselves.
+		if !i.AdminOnly {
+			t.Errorf("%s: every shared field must be AdminOnly", i.Key)
+		}
 		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section)
 	}
 	want := []string{

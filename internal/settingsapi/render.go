@@ -1,0 +1,149 @@
+package settingsapi
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/webapi"
+)
+
+// wireGroup is doc, a document of g, as viewer v sees it: problems rendered by p, channels named
+// only where sees says the viewer may see them.
+func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.Printer, sees channelView,
+) (Group, error) {
+	defaults, err := g.Defaults()
+	if err != nil {
+		return Group{}, fmt.Errorf("defaults of settings group %s: %w", g.Name(), err)
+	}
+	fields := g.Fields()
+	out := Group{
+		Name: g.Name(), Module: g.Module(), Title: g.Title(),
+		Version: doc.Version, UpdatedAt: doc.UpdatedAt, Via: doc.Via, Restart: doc.Restart,
+		Problems: a.fieldErrors(p, fields, doc.Problems, sees),
+		Sections: []Section{},
+	}
+	if doc.UpdatedBy != 0 {
+		out.UpdatedBy = doc.UpdatedBy.String()
+	}
+	for i := range fields {
+		f := &fields[i]
+		def := defaults[f.Key]
+		value, stored := doc.Values[f.Key]
+		if !stored {
+			value = def
+		}
+		field := Field{
+			Key: f.Key, Kind: Kind(f.Kind), Label: f.Label, Help: f.Help,
+			Value: value, Default: def,
+			Stored: stored, IsDefault: settings.SameValue(*f, value, def),
+			Optional: f.Optional, MaxLen: f.MaxLen,
+			ChannelTypes: make([]int, len(f.ChannelTypes)),
+			Shadow:       f.Shadow, AdminOnly: f.AdminOnly, ReadOnly: f.AdminOnly && !v.Admin,
+			Items:    make([]Item, len(f.Items)),
+			MaxItems: f.MaxItems,
+		}
+		field.Choices = wireChoices(f.Choices)
+		for i := range f.Items {
+			it := &f.Items[i]
+			field.Items[i] = Item{Key: it.Key, Kind: Kind(it.Kind), Label: it.Label, Help: it.Help, Choices: wireChoices(it.Choices)}
+		}
+		for i, t := range f.ChannelTypes {
+			field.ChannelTypes[i] = int(t)
+		}
+		// CheckSpec keeps a section's fields together.
+		if n := len(out.Sections); n == 0 || out.Sections[n-1].Title != f.Section {
+			out.Sections = append(out.Sections, Section{Title: f.Section})
+		}
+		s := &out.Sections[len(out.Sections)-1]
+		s.Fields = append(s.Fields, field)
+	}
+	return out, nil
+}
+
+// fieldErrors are problems as the form shows them (webapi.FieldErrors: code the message ID),
+// rendered by p: settings by label, choices by label, roles by name and channels by name where
+// sees allows (else the bare ID), from the cache.
+func (a *API) fieldErrors(p settings.Printer, fields []settings.FieldInfo, problems []core.FieldError, sees channelView,
+) []webapi.FieldError {
+	errs := make([]error, len(problems))
+	for i, e := range problems {
+		errs[i] = e
+	}
+	out := webapi.FieldErrors(errors.Join(errs...), func(e core.FieldError) string {
+		return settings.FormMessageIn(p, fields, e, a.names(sees))
+	})
+	if out == nil {
+		return []webapi.FieldError{}
+	}
+	return out
+}
+
+// names gives a role's name ("@name") and, where sees allows, a channel's ("#name") from the
+// cache; a hidden or unknown channel shows as its ID.
+func (a *API) names(sees channelView) settings.Names {
+	return func(kind settings.Kind, id snowflake.ID) (string, bool) {
+		switch kind {
+		case settings.KindRole, settings.KindRoles:
+			if r, ok := a.cache.Role(a.guildID, id); ok {
+				return "@" + r.Name, true
+			}
+		case settings.KindChannel, settings.KindChannels:
+			if c, ok := a.cache.Channel(id); ok && c.GuildID() == a.guildID && sees(c) {
+				return "#" + c.Name(), true
+			}
+		default:
+		}
+		return "", false
+	}
+}
+
+// channelView reports whether the viewer may see a channel of the guild: the one predicate the
+// pickers, values and messages share.
+type channelView func(c discord.GuildChannel) bool
+
+// channelView is v's: every channel for an Admin; for other staff a channel they have View
+// Channel on, from their cached roles and the channel's overwrites; none when their member isn't
+// cached. A thread has no overwrites of its own, so it goes by its parent: a public thread is
+// seen with its parent, a private one only by those who may also manage threads there (thread
+// membership isn't cached).
+func (a *API) channelView(v webapi.Viewer) channelView {
+	if v.Admin {
+		return func(discord.GuildChannel) bool { return true }
+	}
+	m, ok := a.cache.Member(a.guildID, v.UserID)
+	if !ok {
+		return func(discord.GuildChannel) bool { return false }
+	}
+	return func(c discord.GuildChannel) bool {
+		if !isThread(c.Type()) {
+			return a.cache.MemberPermissionsInChannel(c, m).Has(discord.PermissionViewChannel)
+		}
+		p := c.ParentID()
+		if p == nil {
+			return false
+		}
+		parent, ok := a.cache.Channel(*p)
+		if !ok || parent.GuildID() != a.guildID || isThread(parent.Type()) {
+			return false
+		}
+		perms := a.cache.MemberPermissionsInChannel(parent, m)
+		if c.Type() == discord.ChannelTypeGuildPrivateThread {
+			return perms.Has(discord.PermissionViewChannel, discord.PermissionManageThreads)
+		}
+		return perms.Has(discord.PermissionViewChannel)
+	}
+}
+
+// wireChoices are an enum's choices on the wire ([] for none).
+func wireChoices(cs []settings.Choice) []Choice {
+	out := make([]Choice, len(cs))
+	for i, c := range cs {
+		out[i] = Choice{Value: c.Value, Label: c.Label}
+	}
+	return out
+}

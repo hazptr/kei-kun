@@ -12,3 +12,12 @@ func MsgQuoted(text string) core.Msg {
 		Pattern: "\"{text}\"",
 	}
 }
+
+// MsgSentence: "{text}."
+func MsgSentence(text string) core.Msg {
+	return core.Msg{
+		ID:      "common.sentence",
+		Args:    []core.Arg{{Name: "text", Value: text}},
+		Pattern: "{text}.",
+	}
+}

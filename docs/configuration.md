@@ -222,7 +222,8 @@ or the proxy's Tailscale address, explicitly.
 
 Staff are the server owner, members with Administrator, and members with a role in `staff_roles`;
 nothing else makes a member staff. With no staff roles set, only the owner and Administrators are
-staff. Moderator permissions (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't
+staff. On the dashboard only the owner and Administrators change `staff_roles`; other staff see
+it. Moderator permissions (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't
 count: give moderators a staff role. Every feature uses this one rule (`core.Shared.IsStaff`):
 anti-spam never acts on staff, and only staff can use `/status`. While the stored `shared` group is
 invalid, `/status` still answers the owner and Administrators.
@@ -234,7 +235,9 @@ roles are skipped by that feature the way staff are, but they aren't staff anywh
 ## Log channels
 
 Each category posts to its own variable, or to `LOG_CHANNEL_ID` when that is empty. A category with
-neither is not logged. See [logging.md](logging.md).
+neither is not logged. See [logging.md](logging.md). On the dashboard only the owner and
+Administrators change the four log channels and `ignored_channels` (logged message content could
+otherwise be sent elsewhere, or logging turned off); other staff see them.
 
 | Variable | Setting | Default | Description |
 |---|---|---|---|

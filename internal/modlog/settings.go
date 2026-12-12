@@ -41,8 +41,10 @@ func SettingsSpec() settings.Spec[Settings] {
 		Title:   "Logging",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
+			// Admin-only, like the log channels: staff could otherwise turn logging off for a channel.
 			settings.Channels("ignored_channels", func(s *Settings) *[]snowflake.ID { return &s.IgnoredChannels }, settings.Opts{
 				Label: "Ignored channels", Help: "Edits and deletes here aren't logged or cached.", Section: section,
+				AdminOnly: true,
 			}),
 			settings.Duration(keyMessageCacheTTL, func(s *Settings) *time.Duration { return &s.CacheTTL }, settings.Opts{
 				Label: "Message cache", Help: "How long message content is kept for edit and delete logs.", Section: section,

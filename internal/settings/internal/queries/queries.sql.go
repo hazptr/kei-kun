@@ -11,8 +11,11 @@ import (
 )
 
 const getSettings = `-- name: GetSettings :one
-SELECT value, version, updated_at, updated_by FROM guild_settings
-WHERE guild_id = $1 AND grp = $2
+SELECT s.value, s.version, s.updated_at, s.updated_by,
+       coalesce((SELECT a.via FROM guild_settings_audit a
+                 WHERE a.guild_id = s.guild_id AND a.grp = s.grp AND a.version = s.version), '')::text AS via
+FROM guild_settings s
+WHERE s.guild_id = $1 AND s.grp = $2
 `
 
 type GetSettingsParams struct {
@@ -25,8 +28,10 @@ type GetSettingsRow struct {
 	Version   int64
 	UpdatedAt time.Time
 	UpdatedBy *int64
+	Via       string
 }
 
+// The row, with how its version was written (its audit row's via).
 func (q *Queries) GetSettings(ctx context.Context, db DBTX, arg GetSettingsParams) (GetSettingsRow, error) {
 	row := db.QueryRow(ctx, getSettings, arg.GuildID, arg.Grp)
 	var i GetSettingsRow
@@ -35,6 +40,7 @@ func (q *Queries) GetSettings(ctx context.Context, db DBTX, arg GetSettingsParam
 		&i.Version,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.Via,
 	)
 	return i, err
 }
@@ -130,9 +136,12 @@ func (q *Queries) ListAudit(ctx context.Context, db DBTX, arg ListAuditParams) (
 }
 
 const lockSettings = `-- name: LockSettings :one
-SELECT value, version, updated_at, updated_by FROM guild_settings
-WHERE guild_id = $1 AND grp = $2
-FOR UPDATE
+SELECT s.value, s.version, s.updated_at, s.updated_by,
+       coalesce((SELECT a.via FROM guild_settings_audit a
+                 WHERE a.guild_id = s.guild_id AND a.grp = s.grp AND a.version = s.version), '')::text AS via
+FROM guild_settings s
+WHERE s.guild_id = $1 AND s.grp = $2
+FOR UPDATE OF s
 `
 
 type LockSettingsParams struct {
@@ -145,9 +154,10 @@ type LockSettingsRow struct {
 	Version   int64
 	UpdatedAt time.Time
 	UpdatedBy *int64
+	Via       string
 }
 
-// The row a write patches, locked until the transaction ends.
+// The row a write patches, locked until the transaction ends, with how its version was written.
 func (q *Queries) LockSettings(ctx context.Context, db DBTX, arg LockSettingsParams) (LockSettingsRow, error) {
 	row := db.QueryRow(ctx, lockSettings, arg.GuildID, arg.Grp)
 	var i LockSettingsRow
@@ -156,6 +166,7 @@ func (q *Queries) LockSettings(ctx context.Context, db DBTX, arg LockSettingsPar
 		&i.Version,
 		&i.UpdatedAt,
 		&i.UpdatedBy,
+		&i.Via,
 	)
 	return i, err
 }

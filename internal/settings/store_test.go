@@ -117,7 +117,8 @@ func TestRegisterSeedsOnce(t *testing.T) {
 	if got := audit(t, pool); len(got) != 1 || got[0].version != 1 || got[0].via != ViaSeed || got[0].actor != nil {
 		t.Errorf("audit = %+v, want version 1 by seed", got)
 	}
-	if d := g.Snapshot(); !d.Exists || d.Version != 1 || d.UpdatedBy != 0 || d.UpdatedAt.IsZero() || d.Restart || d.Problems != nil {
+	if d := g.Snapshot(); !d.Exists || d.Version != 1 || d.UpdatedBy != 0 || d.UpdatedAt.IsZero() || d.Restart || d.Problems != nil ||
+		d.Via != ViaSeed {
 		t.Errorf("snapshot = %+v", d)
 	}
 
@@ -296,10 +297,10 @@ func TestConflictInstallsCurrent(t *testing.T) {
 	}
 	// A dashboard save on the old version conflicts and installs what the row holds.
 	d, err := g.Set(t.Context(), Actor{UserID: 1, Via: ViaDashboard}, Patch{BaseVersion: 1, Values: values("count", "9")})
-	if !errors.Is(err, ErrConflict) || d.Version != 2 || string(d.Values["count"]) != "6" || d.UpdatedBy != 0 {
+	if !errors.Is(err, ErrConflict) || d.Version != 2 || string(d.Values["count"]) != "6" || d.UpdatedBy != 0 || d.Via != ViaCLI {
 		t.Fatalf("stale Set: %+v, %v", d, err)
 	}
-	if live.Current().Count != 6 || g.Snapshot().Version != 2 {
+	if live.Current().Count != 6 || g.Snapshot().Version != 2 || g.Snapshot().Via != ViaCLI {
 		t.Errorf("after conflict: live count %d, snapshot version %d", live.Current().Count, g.Snapshot().Version)
 	}
 	if got := audit(t, pool); len(got) != 2 || got[1].via != ViaCLI || got[1].actor != nil {

@@ -8,7 +8,7 @@ with them.
 Status: the server runs (headers, host check, static files, the API's routing and error envelope),
 with Discord sign-in, sessions, access rechecks, CSRF protection, the audit trail and the app's
 shell (sign-in screen, navigation, overview), and first-time setup: adding the bot to the server
-from the sign-in screen.
+from the sign-in screen. The settings section's API is in place; its page comes next.
 
 ## Turning it on
 
@@ -105,8 +105,8 @@ that no longer lists the server, or its removal, counts as out.
 | `/api/status` | What `/status` shows (below). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup` | The only route without a session (below). |
-| `/api/m/<section>/…` | Each section's endpoints. |
-| `/api/…` | The JSON API: every route but `/api/setup` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
+| `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api). |
+| `/api/…` | The JSON API: every route but `/api/setup` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. |
 
@@ -276,6 +276,88 @@ Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api` must come from the dashbo
 token from `/api/me` in `X-CSRF-Token` (a `DELETE` without a body too); otherwise it is refused
 with `403` `csrf`, before anything else about the request is looked at. The server sends
 no CORS headers.
+
+## Settings API
+
+The settings section (`internal/settingsapi`, section `settings`) reads and changes the settings
+groups ([configuration.md](configuration.md)) through the same store as `kei-kun settings`: a save
+is decoded and validated by the group's own rules, written as a new version with its history row
+(the member as author, `via` `dashboard`), and installed for the running bot at once, so modules use
+it from their next event. A module that has been down since start because its stored group was
+invalid stays down until a restart (`restart: true`); the fix is saved meanwhile. A write made with
+`kei-kun settings` reaches the dashboard's view at the next restart, or at the next save attempt of
+that group that gets as far as saving: one refused earlier (`400`, `403`) installs nothing. That
+attempt puts the CLI's version in use for the running bot whatever its answer, whether or not the
+member saves again: a `409` when its `baseVersion` is older, a `422` when it doesn't validate,
+and a `200` when its `baseVersion` already names the CLI's version (the save builds on it).
+The audit row of a refused attempt that did so ends `; installed version 6 (cli)`.
+
+| Route | What |
+|---|---|
+| `GET /api/m/settings/groups` | `{"groups": [group…]}`, in registration order. |
+| `PATCH /api/m/settings/groups/{group}` | Changes one group: `{"baseVersion", "values": {key: value}, "reset": [key]}`. `200` with the group as it is now. |
+| `GET /api/m/settings/guild/channels` | `{"channels": [{"id", "name", "type", "position", "parentId"}]}`: the server's channels from the bot's cache that the viewer may see, threads aside, by position. `type` is Discord's channel type number; `parentId` is the category, `null` for none. |
+| `GET /api/m/settings/guild/roles` | `{"roles": [{"id", "name", "color", "position", "managed"}]}`: the server's roles from the bot's cache, highest first, `@everyone` included. |
+
+A **group** is `name`, `module`, `title`, `version`, `updatedAt`, `updatedBy` (a member ID, `""`
+for the first start or an anonymous CLI write), `via` (how that version was written: `seed`,
+`cli` or `dashboard`; `""` for a version with no history row), `restart`, `problems` (the stored document's, as
+field errors below) and `sections`, each a `title` and its `fields` in the spec's order. A
+**field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
+`default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
+default), `optional`, `maxLen` (strings; `0` none), `choices` (`[{"value", "label"}]`, enums),
+`channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `adminOnly`,
+`readOnly` (this viewer can't change it), and for a records field `items` (each item field's
+`key`, `kind` (`enum` or `duration`), `label`, `help` and `choices`) and `maxItems`.
+
+**Values are JSON**, as the group's document stores them: `bool` a boolean, `int` a number,
+`duration` a string in the CLI's syntax (`"90s"`, `"1h30m"`, `"1w2d"`), `string` a string, `enum`
+a choice's value, `channel` and `role` an ID as a decimal string or `null`, `channels` and `roles`
+an array of IDs (`[]` none), `records` an array of objects with one member per item field (`[]`
+none). The app sends what `value` holds, changed; a duration may be written
+in any form the CLI takes and is stored in its shortest one.
+
+**A change** names the version it was made on (`baseVersion`, the group's `version` when read):
+
+- `values` replace their keys. `null` clears a channel, a role or a list of them; for records and
+  every other kind it is a validation error, never a reset.
+- `reset` lists keys to take their defaults again: the key leaves the document (`stored` false)
+  and follows the default if a later version changes it. A key may not be both set and reset
+  (`400` `bad_request`).
+- A key the group doesn't have is `400` `unknown_setting`.
+- Only the server owner and Administrators may change an `adminOnly` field (today every `shared`
+  one: `staff_roles`, so staff can't make others staff, and the `log_*` channels, so staff can't
+  send logged message content elsewhere or turn the mod log off; and `modlog.ignored_channels`, so
+  staff can't turn logging off for a channel): from other staff a change naming
+  one, set or reset, is `403` `admin_only` and nothing is saved. Every staff member sees its value.
+  Admin status is the session's, rechecked with the access check.
+- A change to values the group already holds (in any form: `"60m"` for a stored `"1h"`) saves
+  nothing: `200`, the same version, no history row.
+- Another save since `baseVersion` is `409` `conflict` ("Conflict."), with the group as it is now
+  in the envelope's `data`; nothing is saved.
+- A group that wouldn't validate is `422` `validation` with every problem in `fields`: `field`
+  is the key (`""` for the group; inside a records value `key.n.field`, `n` from 1, or `key.n`
+  for an item as a whole), `code` the message's catalog ID (`core.above_zero`; `invalid_value`
+  for text from outside the catalog), stable like every code so the app may branch on it,
+  `message` the sentence the form shows, with settings named by label, choices by label and roles and channels by
+  name (`Delete history must be above 0 when Action is Softban.`), rendered in the locale the
+  request's `Accept-Language` names (its first shipped one, else English). Labels, help, titles
+  and choice labels are English until the catalog has them.
+
+**Channels the viewer can't see.** The owner and Administrators see every channel. Other staff
+see a channel when they have View Channel on it, from the bot's cache of their roles and the
+channel's overwrites; a staff member the cache doesn't hold sees none. A thread goes by its
+parent: a public thread is seen with its parent, a private one only by those who may also manage
+threads there (the bot doesn't cache thread membership). A channel they can't see is left out
+of the picker and shown as its bare ID in values and messages, never by name.
+
+The route is a change: CSRF-checked, access rechecked when older than 30 seconds, the default
+body limit and timeout, and a `dashboard_audit` row whose summary names the group and the keys
+(`settings antispam: version 8: dup_window, shadow`, `settings antispam: no change`, `version 9:
+normalised` when only stored forms were rewritten); a refused change names its group and, once
+the body decodes, the keys it tried (`settings shared: staff_roles` on a `403`, `settings
+antispam: bad request`, `settings "nope": no such group`). A body that isn't one JSON value (a
+member given twice too) is refused before the group is read, with no summary.
 
 ## Audit trail
 

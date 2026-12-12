@@ -1,12 +1,19 @@
 -- name: GetSettings :one
-SELECT value, version, updated_at, updated_by FROM guild_settings
-WHERE guild_id = sqlc.arg(guild_id) AND grp = sqlc.arg(grp);
+-- The row, with how its version was written (its audit row's via).
+SELECT s.value, s.version, s.updated_at, s.updated_by,
+       coalesce((SELECT a.via FROM guild_settings_audit a
+                 WHERE a.guild_id = s.guild_id AND a.grp = s.grp AND a.version = s.version), '')::text AS via
+FROM guild_settings s
+WHERE s.guild_id = sqlc.arg(guild_id) AND s.grp = sqlc.arg(grp);
 
 -- name: LockSettings :one
--- The row a write patches, locked until the transaction ends.
-SELECT value, version, updated_at, updated_by FROM guild_settings
-WHERE guild_id = sqlc.arg(guild_id) AND grp = sqlc.arg(grp)
-FOR UPDATE;
+-- The row a write patches, locked until the transaction ends, with how its version was written.
+SELECT s.value, s.version, s.updated_at, s.updated_by,
+       coalesce((SELECT a.via FROM guild_settings_audit a
+                 WHERE a.guild_id = s.guild_id AND a.grp = s.grp AND a.version = s.version), '')::text AS via
+FROM guild_settings s
+WHERE s.guild_id = sqlc.arg(guild_id) AND s.grp = sqlc.arg(grp)
+FOR UPDATE OF s;
 
 -- name: SeedSettings :one
 -- Version 1 of a group, unless another process seeded it first (no row).

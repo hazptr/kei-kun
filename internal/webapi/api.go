@@ -24,8 +24,9 @@ const (
 	CodeRateLimited        = "rate_limited"
 )
 
-// CodeInvalidValue is the code of a field problem that has no more specific one (every
-// core.FieldError today).
+// CodeInvalidValue is the code of a field problem whose message has no ID (text from outside
+// the catalog). Any other field problem's code is its message ID ("core.above_zero"): IDs are
+// stable, so the app may branch on them (ADR 0007 §6).
 const CodeInvalidValue = "invalid_value"
 
 // FieldError is one field's problem on the wire: a stable code and the rendered message.
@@ -47,4 +48,7 @@ type ErrorBody struct {
 	Fields  []FieldError `json:"fields"`
 	// RequestID names the request in the server's log; set for internal errors.
 	RequestID string `json:"requestId,omitzero" tstype:",optional"`
+	// Data is what a section sends with a refusal, typed by the section: the current state on
+	// a conflict.
+	Data any `json:"data,omitzero" tstype:"unknown,optional"`
 }

@@ -64,6 +64,10 @@ type Opts struct {
 	ChannelTypes []discord.ChannelType // picker filter
 	// MaxItems bounds Records, enforced on decode: required, at most maxRecords.
 	MaxItems int
+	// AdminOnly: only the guild owner and Administrators may change it on the dashboard; other
+	// staff see it read-only. For a setting staff mustn't change for themselves: who is staff,
+	// where logs go, what isn't logged.
+	AdminOnly bool
 }
 
 // Kind is a field's value type.
@@ -92,6 +96,7 @@ type FieldInfo struct {
 	MaxLen                    int
 	ChannelTypes              []discord.ChannelType
 	Shadow                    bool        // the module's shadow-mode toggle
+	AdminOnly                 bool        // Opts.AdminOnly
 	Items                     []FieldInfo // Records: the record's fields, in order
 	MaxItems                  int         // Records: the most records the value holds
 }
@@ -212,6 +217,7 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			MaxLen:       o.MaxLen,
 			ChannelTypes: slices.Clone(o.ChannelTypes),
 			MaxItems:     o.MaxItems,
+			AdminOnly:    o.AdminOnly,
 		},
 		ptr:   ptr,
 		codec: c,

@@ -16,3 +16,13 @@ packages:
     include_files: [api.go]
     output_path: web/src/api/gen/dashboard.ts
     type_mappings: *types
+  - path: github.com/hazptr/kei-kun/internal/settingsapi
+    include_files: [api.go]
+    output_path: web/src/api/gen/settingsapi.ts
+    # Typed constant groups (Kind) become a TypeScript union.
+    enum_style: union
+    type_mappings:
+      <<: *types
+      webapi.FieldError: webapi.FieldError
+    frontmatter: |
+      import type * as webapi from "./webapi";
