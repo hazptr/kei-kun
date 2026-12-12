@@ -74,6 +74,15 @@ func msgMore(count int) core.Msg {
 	}
 }
 
+// msgMoreSection: "{count, number} more {section, select, new {new} updated {updated} renamed {renamed} removed {removed} other {changed}}"
+func msgMoreSection(count int, section string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.more_section",
+		Args:    []core.Arg{{Name: "count", Value: count}, {Name: "section", Value: section}},
+		Pattern: "{count, number} more {section, select, new {new} updated {updated} renamed {renamed} removed {removed} other {changed}}",
+	}
+}
+
 // msgName: "**{name}**"
 func msgName(name string) core.Msg {
 	return core.Msg{

@@ -18,6 +18,11 @@
     "description": "Announcement summary: closes a section's list of names when the rest don't fit.",
     "placeholders": { "count": { "type": "int" } }
   },
+  "more_section": "{count, number} more {section, select, new {new} updated {updated} renamed {renamed} removed {removed} other {changed}}",
+  "@more_section": {
+    "description": "Announcement summary: a section whose changes are all left out of the post, in place of its list; other is a fallback that names no kind of change.",
+    "placeholders": { "count": { "type": "int" }, "section": { "type": "String" } }
+  },
   "name": "**{name}**",
   "@name": {
     "description": "Announcement line: the extension's name, as the index gives it.",

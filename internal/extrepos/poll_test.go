@@ -106,7 +106,10 @@ func TestPollOutboxRow(t *testing.T) {
 	if n := h.count(`SELECT count(*) FROM extrepo_packages WHERE version_at = $1`, *f.ChangedAt); n != 2 {
 		t.Errorf("version_at set on %d packages, want the updated and the added one", n)
 	}
-	// A name change without a new code is stored without a post.
+	// A name change without a new code is stored without a post. (Every filter off, so the run
+	// sends the row rather than deleting it as filtered out.)
+	s.Content, s.Languages = ContentAll, ""
+	h.set.set(s)
 	h.serve(testURL, v2Body("Repo",
 		tpkg{id: "alpha", name: "Alpha 2", code: 6, nsfw: true}, pkgBeta3(), tpkg{id: "gamma", name: "Gamma", code: 1}))
 	h.due()
@@ -631,8 +634,8 @@ func TestUpdateFeedGuarded(t *testing.T) {
 	}
 }
 
-// The purge runs once a day: tombstones past a year, sent posts past 30 days, unsent ones past
-// 7 days (health Degraded for an hour after).
+// The purge runs once a day: tombstones past a year, sent posts past 30 days. Unsent ones past
+// 7 days are dropped by every run's send (TestSendDropsAfterSevenDays).
 func TestPollPurgeDaily(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -650,10 +653,6 @@ func TestPollPurgeDaily(t *testing.T) {
 				VALUES ($1, $2, $3, '{"changes":[{}]}', $3, $3)`, []any{testGuild, testURL, now.Add(-sentPostTTL - time.Hour)}},
 			{`INSERT INTO extrepo_posts (guild_id, url, created_at, diff, next_at, sent_at)
 				VALUES ($1, $2, $3, '{"changes":[]}', $3, $3)`, []any{testGuild, testURL, now.Add(-sentPostTTL + 48*time.Hour)}},
-			{`INSERT INTO extrepo_posts (guild_id, url, created_at, diff, next_at)
-				VALUES ($1, $2, $3, '{"changes":[{},{}],"omitted":{"added":3}}', $3)`, []any{testGuild, testURL, now.Add(-unsentPostTTL - time.Hour)}},
-			{`INSERT INTO extrepo_posts (guild_id, url, created_at, diff, next_at)
-				VALUES ($1, $2, $3, '{"changes":[]}', $3)`, []any{testGuild, testURL, now.Add(-unsentPostTTL + 48*time.Hour)}},
 		} {
 			if _, err := h.m.pool.Exec(h.ctx, q.sql, q.args...); err != nil {
 				t.Fatal(err)
@@ -666,18 +665,11 @@ func TestPollPurgeDaily(t *testing.T) {
 	}
 	plant()
 	h.poll(time.Hour) // within a day of the first run's purge: nothing deleted
-	if tb, p := counts(); tb != 1 || p != 4 {
+	if tb, p := counts(); tb != 1 || p != 2 {
 		t.Fatalf("before the day: %d tombstones, %d posts", tb, p)
 	}
 	h.poll(purgeEvery)
-	if tb, p := counts(); tb != 0 || p != 2 {
-		t.Errorf("after the purge: %d tombstones, %d posts, want 0 and 2", tb, p)
-	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded || hl.Fields[0] != (core.Field{Name: "Outbox", Value: "1 unsent post dropped"}) {
-		t.Errorf("health after a drop = %+v", hl)
-	}
-	h.clock.t = h.clock.t.Add(droppedFor)
-	if hl := h.m.Health(h.ctx); hl.State != core.StateOK {
-		t.Errorf("health an hour after = %+v", hl)
+	if tb, p := counts(); tb != 0 || p != 1 {
+		t.Errorf("after the purge: %d tombstones, %d posts, want 0 and 1", tb, p)
 	}
 }

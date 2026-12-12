@@ -1,16 +1,14 @@
 # Extension repositories
 
 Package `internal/extrepos` ([ADR 0010](adr/0010-extension-repository-announcements.md)). The module
-polls Mihon/Tachiyomi extension repository indexes, stores each repository's packages, and writes one
-announcement per publish to an outbox in the transaction that stores the index. Sending the outbox
-to Discord is not implemented yet: rows wait in `extrepo_posts` and the daily purge drops each one
-unsent after 7 days, logged at warn, with health Degraded for an hour after every drop. A
-deployment running this before the sender drops every publish that way, then posts the last
-week's backlog once the sender arrives; deploy the two together.
+polls Mihon/Tachiyomi extension repository indexes, stores each repository's packages, writes one
+announcement per publish to an outbox in the transaction that stores the index, and sends the
+outbox to each repository's channel.
 
 `fetch.go` fetches an index, `index.go` parses it, `diff.go` compares it with the stored packages and
-`render.go` builds the post (all pure but the fetch); `extrepos.go` is the module, its `poll` job and
-its health; `settings.go` its settings; `queries.sql` and `queries.go` own its tables.
+`render.go` builds the post (all pure but the fetch); `send.go` sends the outbox; `extrepos.go` is
+the module, its `poll` job and its health; `settings.go` its settings; `queries.sql` and
+`queries.go` own its tables.
 
 ## Index formats
 
@@ -37,12 +35,12 @@ The `poll` job runs every 30 s:
    (scheme and host lower-cased, the host's trailing dot, port 443 and an empty `?` dropped, an empty
    path made `/`). A new one is due at once; one that left the list
    is deleted with its packages and its unsent posts. A changed URL is a new repository.
-2. **Due repositories are fetched** in settings order, for at most 90 s of fetching per run; the
+2. **The outbox is sent** ([Sending](#sending)): at most 5 messages and 60 s per run.
+3. **Due repositories are fetched** in settings order, for at most 90 s of fetching per run; the
    rest wait for the next run. A fetch cut by that budget, or by the bot stopping, counts nothing
    against the repository.
-3. **Once a day**, tombstones (removed packages) older than 365 days are deleted, sent posts older
-   than 30 days deleted, and unsent posts older than 7 days dropped (logged at warn with their
-   change counts; health Degraded for an hour).
+4. **Once a day**, tombstones (removed packages) older than 365 days and sent posts older than 30
+   days are deleted.
 
 A fetch sends `If-None-Match` with the stored `ETag`, else `If-Modified-Since` with the stored
 `Last-Modified`. Outcomes:
@@ -80,7 +78,44 @@ allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuratio
 |---|---|
 | `extrepo_feeds` | one row per repository: validators, body hash, state, seed, check and change times, next try, failures and last error, repository name, held body's hash, bad-entry counts. A write applies only while the body hash is the one read. |
 | `extrepo_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages |
-| `extrepo_posts` | the outbox: one row per changed index with its changes as JSON, unsent until the send slice. Changes past 2 MiB of JSON (twice the attachment a post can carry) are not stored, only counted by kind (`omitted`). |
+| `extrepo_posts` | the outbox: one row per changed index with its changes as JSON, its attempts, last failure, the channel that failed and next try, then its send time and message. Changes past 2 MiB of JSON (twice the attachment a post can carry) are not stored, only counted by kind (`omitted`). |
+
+## Sending
+
+Each run first drops the posts unsent for 7 days (logged at warn with their change counts; health
+Degraded for an hour), then sends the due posts, at most 5 messages and 60 s per run; a backlog
+drains over several runs.
+
+- **Channel and order.** A post goes to its repository's `channel`, else the default `channel`, as
+  the settings are when it is sent. Posts go out in the order they were written, per channel: a
+  post waiting on its channel holds back that channel's later posts only.
+- **The message**: rendered when sent, from the stored changes and the current `content` and
+  `languages` filters, in the full form, else the summary with `changes.md` attached
+  ([ADR 0010](adr/0010-extension-repository-announcements.md) §9). Changes not stored (`omitted`)
+  are added to the counts, the summary's `and N more` lines and the attachment's last line; a post
+  with omitted changes always uses the summary. Embeds only, pinging nobody. A post whose every
+  change the filters now drop is deleted unsent.
+- **At least once.** Each message carries the nonce `extrepos-<id>` with `enforce_nonce` while it
+  fits Discord's 25 characters, so a repeat inside Discord's nonce window (a few minutes) returns
+  the message already created. A post is marked sent with its message ID; a crash after Discord's
+  answer and before that resends on the next run and gets the same message. Past the window a
+  repeat posts twice.
+
+| Failure | Effect |
+|---|---|
+| Dropped connection, `5xx` (the message may exist) | On the first attempt sent again at once (the same attempt), then 30 s later, with the same nonce; then the channel's backoff. |
+| Timeout (30 s per message, its rate-limit wait included) | As above, without the immediate retry: a rate-limit wait times out the same way. |
+| The run's 60 s ending during a call | The run stops. The post is left as it was, unless it has already had a full call: then the cut call counts as a timeout. |
+| Channel cached as something other than a text or announcement channel (a thread, a forum) | Not sent; the post waits. |
+| Unknown channel (`10003`), Missing Access (`50001`), Missing Permissions (`50013`) | The post waits. An uncached channel is sent to and this decides. |
+| Message refused as invalid (`50035`) | Sent once more in the minimal form (the count lines only); refused again, the post is dropped, logged at warn with its change count. |
+| Other Discord errors (other `400`s included), a `429` past disgo's own waits | The post waits. |
+| Database error | The run fails; the host restarts the job with its backoff. |
+
+A waiting post is tried again after the channel's backoff: a minute, doubling per failed attempt,
+at most an hour. The post keeps the channel that failed; when its repository now posts elsewhere it
+is due at once there, its attempts starting over. A wait is logged at warn on the post's first
+failure and when the kind of failure changes.
 
 ## Settings
 
@@ -97,10 +132,21 @@ Never Down; a third party's outage doesn't fail the bot's health check.
   the URL's host and path), the reason, the failure count when above one and the next try
   (`HTTP 503 (3×), next 20m`).
 - A repository whose bad entries pass 10 % of its index gets a field too (`3 bad entries of 20`).
+- Each channel whose next post waits after a failed attempt gets a field after the repositories:
+  the channel that failed, its unsent posts, the reason, the attempt count when above one and the
+  next try, in seconds under a minute (`<#123>: 2 pending, missing permissions (3×), next 4m`).
 - Unsent posts dropped in the last hour: `Outbox: 2 unsent posts dropped`.
 - The rest are one field: `OK: 3 repositories, 5210 extensions`, with their bad entries if any.
 - The fields, as `/status` joins them with the detail and the host's counters, stay within 1024
-  characters: repositories that don't fit are counted in `and N more` on the last one shown.
+  characters: repositories and channels that don't fit are counted in `and N more` on the last one
+  shown.
 - **Degraded** for an invalid index, a `4xx`, a `Retry-After` wait, a value that couldn't be stored,
-  three failures in a row, bad entries over 10 %, or a drop of unsent posts within the hour; the
-  detail counts the repositories (`1 of 3 repositories failing`).
+  three failures in a row, bad entries over 10 %, a channel that is gone, the wrong type or missing
+  access or permissions, a post failing three attempts in a row, or a drop of unsent posts within
+  the hour; the detail counts the repositories and channels (`1 of 3 repositories failing, 1
+  channel waiting`).
+
+## Permissions
+
+View Channels, Send Messages, Embed Links and Attach Files (the summary's file), in the channels
+posts go to.

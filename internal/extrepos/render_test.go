@@ -44,7 +44,7 @@ func with(p Package, f func(*Package)) Package { f(&p); return p }
 // render renders changes, failing when nothing is posted.
 func render(tb testing.TB, repo Repo, f Filter, changes ...Change) Post {
 	tb.Helper()
-	p, ok := Render(repo, changes, f)
+	p, ok := Render(repo, changes, nil, f)
 	if !ok {
 		tb.Fatal("Render posted nothing")
 	}
@@ -193,7 +193,7 @@ func TestRenderRenamedOrder(t *testing.T) {
 
 func TestRenderUnknownKind(t *testing.T) {
 	t.Parallel()
-	if _, ok := Render(testRepo(), []Change{{Kind: "moved", New: ext("A", "1", 1)}}, Filter{}); ok {
+	if _, ok := Render(testRepo(), []Change{{Kind: "moved", New: ext("A", "1", 1)}}, nil, Filter{}); ok {
 		t.Error("Render posted a change of an unknown kind")
 	}
 }
@@ -225,7 +225,7 @@ func TestRenderFilter(t *testing.T) {
 			t.Parallel()
 			r := newRenderer(nil, language.English, testRepo(), tt.filter)
 			var got []string
-			for _, s := range r.sections(changes) {
+			for _, s := range r.sections(changes, nil) {
 				for i := range s.changes {
 					got = append(got, s.changes[i].shown().Name)
 				}
@@ -235,10 +235,10 @@ func TestRenderFilter(t *testing.T) {
 			}
 		})
 	}
-	if _, ok := Render(testRepo(), []Change{added(nsfw)}, Filter{Content: ContentSafeOnly}); ok {
+	if _, ok := Render(testRepo(), []Change{added(nsfw)}, nil, Filter{Content: ContentSafeOnly}); ok {
 		t.Error("Render posted a change the filter drops")
 	}
-	if _, ok := RenderMinimal(testRepo(), []Change{added(nsfw)}, Filter{Content: ContentSafeOnly}); ok {
+	if _, ok := RenderMinimal(testRepo(), []Change{added(nsfw)}, nil, Filter{Content: ContentSafeOnly}); ok {
 		t.Error("RenderMinimal posted a change the filter drops")
 	}
 	if p := render(t, testRepo(), Filter{Content: ContentHideNSFW}, added(mixed), added(nsfw)); p.Embeds[0].Title != "1 new extension" {
@@ -367,7 +367,7 @@ func worstCase(t *testing.T, chars string) {
 		p := render(t, repo, Filter{}, changes...)
 		checkLimits(t, p)
 		forms[p.Form] = true
-		m, ok := RenderMinimal(repo, changes, Filter{})
+		m, ok := RenderMinimal(repo, changes, nil, Filter{})
 		if !ok || m.Form != FormMinimal || len(m.Embeds) != 1 || m.Embeds[0].Description != countLines(n) {
 			t.Fatalf("minimal: %v %+v", ok, m)
 		}
@@ -436,6 +436,43 @@ func TestRenderAttachmentCut(t *testing.T) {
 	}
 }
 
+// Changes an outbox row didn't store are counted, unfiltered, in the section counts, the
+// summary's "and N more" and the attachment's last line, and force the summary form.
+func TestRenderOmitted(t *testing.T) {
+	t.Parallel()
+	nsfw := with(ext("Hidden", "1.0", 1), func(p *Package) { p.Content = ContentNSFW })
+	changes := []Change{added(ext("Newcomer", "1.0", 1)), added(nsfw), removed(ext("Leaver", "1.0", 1))}
+	omitted := map[ChangeKind]int{Added: 2, Readded: 1, Updated: 4, "moved": 7}
+	p, ok := Render(testRepo(), changes, omitted, Filter{Content: ContentSafeOnly})
+	if !ok {
+		t.Fatal("Render posted nothing")
+	}
+	checkLimits(t, p)
+	if p.Form != FormSummary {
+		t.Fatalf("form %s, want the summary", p.Form)
+	}
+	want := "4 new extensions\n4 extensions updated\n1 extension removed\n\n" +
+		"**New**\nNewcomer\nand 3 more\n\n**Removed**\nLeaver\n\n4 more updated"
+	if d := p.Embeds[0].Description; d != want {
+		t.Errorf("description = %q, want %q", d, want)
+	}
+	file := string(p.Attachment)
+	if !strings.HasPrefix(file, "## 4 new extensions\n**Newcomer** · en · 1.0 · https://") ||
+		!strings.Contains(file, "\n## 1 extension removed\n**Leaver** · en · 1.0\n") ||
+		!strings.HasSuffix(file, "\n… 7 more lines not shown\n") || strings.Contains(file, "updated") {
+		t.Errorf("attachment = %q", file)
+	}
+	m, ok := RenderMinimal(testRepo(), changes, omitted, Filter{Content: ContentSafeOnly})
+	if !ok || m.Embeds[0].Description != "4 new extensions\n4 extensions updated\n1 extension removed" {
+		t.Errorf("minimal = %+v, %v", m.Embeds, ok)
+	}
+	// Every listed change filtered out: the omitted ones still post.
+	if p, ok := Render(testRepo(), []Change{added(nsfw)}, map[ChangeKind]int{Removed: 1}, Filter{Content: ContentSafeOnly}); !ok ||
+		p.Embeds[0].Description != "1 extension removed\n\n1 more removed" || string(p.Attachment) != "… 1 more line not shown\n" {
+		t.Errorf("omitted only = %+v, %q, %v", p.Embeds, p.Attachment, ok)
+	}
+}
+
 func TestCutLines(t *testing.T) {
 	t.Parallel()
 	more := func(n int) string { return fmt.Sprintf("+%d", n) }
@@ -443,18 +480,22 @@ func TestCutLines(t *testing.T) {
 		name     string
 		lines    []string
 		headings []bool
+		extra    int
 		limit    int
 		want     string
 	}{
-		{"fits", []string{"aaa", "bb"}, []bool{false, false}, 7, "aaa\nbb\n"},
-		{"one byte over", []string{"aa", "bbbb"}, []bool{false, false}, 7, "aa\n+1\n"},
-		{"none kept", []string{"aaaaaa", "bb"}, []bool{false, false}, 6, "+2\n"},
-		{"heading at the cut", []string{"#a", "b", "#c", "dddd"}, []bool{true, false, true, false}, 12, "#a\nb\n+2\n"},
+		{"fits", []string{"aaa", "bb"}, []bool{false, false}, 0, 7, "aaa\nbb\n"},
+		{"one byte over", []string{"aa", "bbbb"}, []bool{false, false}, 0, 7, "aa\n+1\n"},
+		{"none kept", []string{"aaaaaa", "bb"}, []bool{false, false}, 0, 6, "+2\n"},
+		{"heading at the cut", []string{"#a", "b", "#c", "dddd"}, []bool{true, false, true, false}, 0, 12, "#a\nb\n+2\n"},
+		{"fits with extra", []string{"aaa", "bb"}, []bool{false, false}, 5, 20, "aaa\nbb\n+5\n"},
+		{"cut with extra", []string{"aa", "bbbb"}, []bool{false, false}, 9, 8, "aa\n+10\n"},
+		{"extra alone", nil, nil, 3, 20, "+3\n"},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := cutLines(tt.lines, tt.headings, tt.limit, more)
+			got := cutLines(tt.lines, tt.headings, tt.extra, tt.limit, more)
 			if string(got) != tt.want || len(got) > tt.limit {
 				t.Errorf("cutLines = %q, want %q", got, tt.want)
 			}
@@ -470,7 +511,7 @@ func TestRenderPseudo(t *testing.T) {
 		for i := range n {
 			changes = append(changes, worst(i)...)
 		}
-		p, _ := r.render(changes)
+		p, _ := r.render(changes, nil)
 		for _, e := range p.Embeds {
 			i18ntest.NoEnglish(t, e.Title, e.Description)
 		}

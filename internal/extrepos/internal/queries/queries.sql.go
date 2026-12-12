@@ -59,6 +59,33 @@ func (q *Queries) CountListed(ctx context.Context, db DBTX, guildID int64) ([]Co
 	return items, nil
 }
 
+const delayPost = `-- name: DelayPost :exec
+UPDATE extrepo_posts
+SET attempts = $3, last_error = $4, next_at = $5, wait_channel = $6
+WHERE guild_id = $1 AND id = $2
+`
+
+type DelayPostParams struct {
+	GuildID     int64
+	ID          int64
+	Attempts    int32
+	LastError   string
+	NextAt      time.Time
+	WaitChannel *int64
+}
+
+func (q *Queries) DelayPost(ctx context.Context, db DBTX, arg DelayPostParams) error {
+	_, err := db.Exec(ctx, delayPost,
+		arg.GuildID,
+		arg.ID,
+		arg.Attempts,
+		arg.LastError,
+		arg.NextAt,
+		arg.WaitChannel,
+	)
+	return err
+}
+
 const deleteFeedsExcept = `-- name: DeleteFeedsExcept :many
 DELETE FROM extrepo_feeds
 WHERE guild_id = $1 AND NOT (url = ANY($2::text[]))
@@ -89,6 +116,20 @@ func (q *Queries) DeleteFeedsExcept(ctx context.Context, db DBTX, arg DeleteFeed
 		return nil, err
 	}
 	return items, nil
+}
+
+const deletePost = `-- name: DeletePost :exec
+DELETE FROM extrepo_posts WHERE guild_id = $1 AND id = $2
+`
+
+type DeletePostParams struct {
+	GuildID int64
+	ID      int64
+}
+
+func (q *Queries) DeletePost(ctx context.Context, db DBTX, arg DeletePostParams) error {
+	_, err := db.Exec(ctx, deletePost, arg.GuildID, arg.ID)
+	return err
 }
 
 const deleteSentPosts = `-- name: DeleteSentPosts :execrows
@@ -290,6 +331,29 @@ func (q *Queries) ListPackages(ctx context.Context, db DBTX, arg ListPackagesPar
 	return items, nil
 }
 
+const markPostSent = `-- name: MarkPostSent :exec
+UPDATE extrepo_posts
+SET sent_at = $3::timestamptz, message_id = $4::bigint, last_error = '', wait_channel = NULL
+WHERE guild_id = $1 AND id = $2 AND sent_at IS NULL
+`
+
+type MarkPostSentParams struct {
+	GuildID   int64
+	ID        int64
+	At        time.Time
+	MessageID int64
+}
+
+func (q *Queries) MarkPostSent(ctx context.Context, db DBTX, arg MarkPostSentParams) error {
+	_, err := db.Exec(ctx, markPostSent,
+		arg.GuildID,
+		arg.ID,
+		arg.At,
+		arg.MessageID,
+	)
+	return err
+}
+
 const markRemoved = `-- name: MarkRemoved :exec
 UPDATE extrepo_packages
 SET removed_at = $3::timestamptz, updated_at = $3::timestamptz
@@ -311,6 +375,22 @@ func (q *Queries) MarkRemoved(ctx context.Context, db DBTX, arg MarkRemovedParam
 		arg.Pkgs,
 	)
 	return err
+}
+
+const postDiff = `-- name: PostDiff :one
+SELECT diff FROM extrepo_posts WHERE guild_id = $1 AND id = $2
+`
+
+type PostDiffParams struct {
+	GuildID int64
+	ID      int64
+}
+
+func (q *Queries) PostDiff(ctx context.Context, db DBTX, arg PostDiffParams) ([]byte, error) {
+	row := db.QueryRow(ctx, postDiff, arg.GuildID, arg.ID)
+	var diff []byte
+	err := row.Scan(&diff)
+	return diff, err
 }
 
 const purgeTombstones = `-- name: PurgeTombstones :execrows
@@ -378,6 +458,54 @@ func (q *Queries) StorePackages(ctx context.Context, db DBTX, arg StorePackagesP
 		arg.Packages,
 	)
 	return err
+}
+
+const unsentHeads = `-- name: UnsentHeads :many
+SELECT DISTINCT ON (url) id, url, next_at, attempts, last_error, wait_channel,
+       count(*) OVER (PARTITION BY url)::int AS pending
+FROM extrepo_posts
+WHERE guild_id = $1 AND sent_at IS NULL
+ORDER BY url, id
+`
+
+type UnsentHeadsRow struct {
+	ID          int64
+	Url         string
+	NextAt      time.Time
+	Attempts    int32
+	LastError   string
+	WaitChannel *int64
+	Pending     int32
+}
+
+// Each repository's oldest unsent row, with its number of unsent rows: a channel's next post is
+// the lowest id among the heads of the repositories posting to it.
+func (q *Queries) UnsentHeads(ctx context.Context, db DBTX, guildID int64) ([]UnsentHeadsRow, error) {
+	rows, err := db.Query(ctx, unsentHeads, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnsentHeadsRow
+	for rows.Next() {
+		var i UnsentHeadsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.NextAt,
+			&i.Attempts,
+			&i.LastError,
+			&i.WaitChannel,
+			&i.Pending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateFeed = `-- name: UpdateFeed :execrows

@@ -428,6 +428,13 @@ func (r *Rest) CreateFollowupMessage(_ snowflake.ID, _ string, mc discord.Messag
 	return &discord.Message{ID: id, Content: mc.Content}, nil
 }
 
+// RequestContext is the context a call's options carry (rest.WithCtx), nil if none, for fakes
+// of other REST interfaces that honour it.
+func RequestContext(opts []rest.RequestOpt) context.Context {
+	_, ctx := inspect(opts)
+	return ctx
+}
+
 // inspect applies request options to a scratch request config and reads back the audit log
 // reason and the context given (nil if none). disgo's config type is unexported, so this goes
 // through reflection; if disgo changes it, this panics in every test that records a call, which

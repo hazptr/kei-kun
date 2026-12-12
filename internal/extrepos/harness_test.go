@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/cache"
+
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -83,14 +86,17 @@ func (s *fakeServer) Fetch(ctx context.Context, rawURL string, v Validators) (Fe
 	return Fetched{Body: body, Hash: sha256.Sum256(body), Validators: Validators{ETag: etag}}, nil
 }
 
-// harness is a module on a test database with a fake server and a hand-moved clock.
+// harness is a module on a test database with a fake server, a fake Discord, real caches and a
+// hand-moved clock.
 type harness struct {
-	t     *testing.T
-	m     *Module
-	srv   *fakeServer
-	clock *clock
-	set   *liveSettings
-	ctx   context.Context //nolint:containedctx // the test's, for the helpers
+	t      *testing.T
+	m      *Module
+	srv    *fakeServer
+	dc     *fakeDiscord
+	caches cache.Caches
+	clock  *clock
+	set    *liveSettings
+	ctx    context.Context //nolint:containedctx // the test's, for the helpers
 }
 
 const testURL = "https://repo.example.org/index.json"
@@ -104,21 +110,23 @@ func newHarness(t *testing.T) *harness {
 			bodies: map[string][]byte{}, err: map[string]error{}, block: map[string]bool{}, tooLarge: map[string]bool{},
 			etag: map[string]string{},
 		},
-		clock: &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
-		set:   &liveSettings{},
-		ctx:   t.Context(),
+		clock:  &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
+		set:    &liveSettings{},
+		caches: discordtest.Caches(),
+		ctx:    t.Context(),
 	}
+	h.dc = &fakeDiscord{clock: h.clock}
 	s := DefaultSettings()
 	s.Channel = 1
 	s.Repositories = []Repository{{URL: testURL, Link: LinkAPK}}
 	h.set.set(s)
-	h.m = New(h.set, pool, testGuild, h.srv, h.clock.now, slog.New(slog.DiscardHandler))
+	h.m = New(h.set, pool, testGuild, h.srv, h.dc, h.caches, h.clock.now, slog.New(slog.DiscardHandler))
 	return h
 }
 
 // restart builds a new module on the same database, as a restart of the bot does.
 func (h *harness) restart() {
-	h.m = New(h.set, h.m.pool, testGuild, h.srv, h.clock.now, slog.New(slog.DiscardHandler))
+	h.m = New(h.set, h.m.pool, testGuild, h.srv, h.dc, h.caches, h.clock.now, slog.New(slog.DiscardHandler))
 }
 
 // poll moves the clock by d, then runs the job once.

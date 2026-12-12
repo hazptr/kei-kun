@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
@@ -106,10 +108,56 @@ func TestHealth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := health(repoList(a, b, c), tc.feeds, counts, tc.dropped, healthNow()); !reflect.DeepEqual(got, tc.want) {
+			if got := health(repoList(a, b, c), tc.feeds, counts, nil, tc.dropped, healthNow()); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("health =\n %+v\nwant\n %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestHealthChannels: a channel whose next post waits after a failed attempt gets a field after
+// the failing repositories; its own problem degrades at once, other failures from the third.
+func TestHealthChannels(t *testing.T) {
+	t.Parallel()
+	const a = "https://a.example/index.json"
+	feeds := []feed{{URL: a, RepoName: "A", Failures: 3, LastError: "HTTP 503", NextAt: at(20 * time.Minute)}}
+	ch := func(id snowflake.ID, attempts int, reason string) chanHead {
+		return chanHead{channel: id, pending: 2, head: head{Attempts: attempts, LastError: reason, NextAt: healthNow().Add(2 * time.Minute)}}
+	}
+	cases := []struct {
+		name   string
+		chans  []chanHead
+		state  core.State
+		detail string
+		fields []core.Field
+	}{
+		{"none waiting", []chanHead{ch(5, 0, "")}, core.StateDegraded, "1 of 1 repository failing", nil},
+		{
+			"own problem",
+			[]chanHead{ch(5, 1, reasonMissingAccess)},
+			core.StateDegraded, "1 of 1 repository failing, 1 channel waiting",
+			[]core.Field{{Name: "<#5>", Value: "2 pending, missing access, next 2m"}},
+		},
+		{
+			"transient",
+			[]chanHead{ch(5, 2, "HTTP 502")},
+			core.StateDegraded, "1 of 1 repository failing",
+			[]core.Field{{Name: "<#5>", Value: "2 pending, HTTP 502 (2×), next 2m"}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := health(repoList(a), feeds, nil, tc.chans, nil, healthNow())
+			want := append([]core.Field{{Name: "A", Value: "HTTP 503 (3×), next 20m"}}, tc.fields...)
+			if got.State != tc.state || got.Detail != tc.detail || !reflect.DeepEqual(got.Fields, want) {
+				t.Errorf("health = %+v", got)
+			}
+		})
+	}
+	// A transient failure alone doesn't degrade.
+	if got := health(nil, nil, nil, []chanHead{ch(5, 1, "HTTP 502")}, nil, healthNow()); got.State != core.StateOK || len(got.Fields) != 1 {
+		t.Errorf("transient alone = %+v", got)
 	}
 }
 
@@ -130,7 +178,14 @@ func TestHealthLimits(t *testing.T) {
 		})
 	}
 	repos = append(repos, repo{url: "https://ok.example/index.json"})
-	h := health(repos, feeds, map[string]int{}, &dropMark{at: healthNow(), posts: 1 << 30}, healthNow())
+	chans := make([]chanHead, 0, maxRepositories)
+	for i := range maxRepositories {
+		chans = append(chans, chanHead{
+			channel: snowflake.ID(1<<63 - 1 - i), pending: 1 << 30,
+			head: head{ID: int64(i), Attempts: 1 << 30, LastError: reasonNotText, NextAt: healthNow().Add(time.Hour)},
+		})
+	}
+	h := health(repos, feeds, map[string]int{}, chans, &dropMark{at: healthNow(), posts: 1 << 30}, healthNow())
 	if h.State != core.StateDegraded || len(h.Fields) < 3 {
 		t.Fatalf("health = %+v", h)
 	}
@@ -151,7 +206,7 @@ func TestHealthLimits(t *testing.T) {
 		t.Errorf("row of %d runes, over %d", n, maxFieldValue-hostStatsRoom)
 	}
 	shown := len(h.Fields) - 2 // Outbox and OK follow the failing ones
-	if last := h.Fields[shown-1].Value; !strings.HasSuffix(last, fmt.Sprintf(" · and %d more", maxRepositories-shown)) {
+	if last := h.Fields[shown-1].Value; !strings.HasSuffix(last, fmt.Sprintf(" · and %d more", 2*maxRepositories-shown)) {
 		t.Errorf("last failing field = %q", last)
 	}
 	if h.Fields[shown].Name != "Outbox" || h.Fields[shown+1].Name != "OK" {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extrepos/internal/queries"
@@ -392,6 +393,83 @@ func dropUnsentPosts(ctx context.Context, q queries.DBTX, guild snowflake.ID, cu
 		out[i] = droppedPost{URL: r.Url, Changes: int(r.Changes)}
 	}
 	return out, nil
+}
+
+// head is a repository's oldest unsent outbox row and its number of unsent rows.
+type head struct {
+	ID        int64
+	URL       string
+	NextAt    time.Time
+	Attempts  int
+	LastError string
+	// WaitChannel is the channel the last failed attempt went to; 0 before any.
+	WaitChannel snowflake.ID
+	Pending     int
+}
+
+// unsentHeads is each repository's oldest unsent row.
+func unsentHeads(ctx context.Context, q queries.DBTX, guild snowflake.ID) ([]head, error) {
+	rows, err := queries.New().UnsentHeads(ctx, q, db.ID64(guild))
+	if err != nil {
+		return nil, fmt.Errorf("list unsent posts: %w", err)
+	}
+	out := make([]head, len(rows))
+	for i, r := range rows {
+		out[i] = head{
+			ID: r.ID, URL: r.Url, NextAt: r.NextAt, Attempts: int(r.Attempts), LastError: r.LastError, Pending: int(r.Pending),
+		}
+		if r.WaitChannel != nil {
+			out[i].WaitChannel = db.FromDB(*r.WaitChannel)
+		}
+	}
+	return out, nil
+}
+
+// readPost reads an outbox row's raw diff; false when the row is gone.
+func readPost(ctx context.Context, q queries.DBTX, guild snowflake.ID, id int64) ([]byte, bool, error) {
+	raw, err := queries.New().PostDiff(ctx, q, queries.PostDiffParams{GuildID: db.ID64(guild), ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read post %d: %w", id, err)
+	}
+	return raw, true, nil
+}
+
+// markSent records a row's message, unless it is already marked sent.
+func markSent(ctx context.Context, q queries.DBTX, guild snowflake.ID, id int64, at time.Time, msg snowflake.ID) error {
+	err := queries.New().MarkPostSent(ctx, q, queries.MarkPostSentParams{
+		GuildID: db.ID64(guild), ID: id, At: at, MessageID: db.ID64(msg),
+	})
+	if err != nil {
+		return fmt.Errorf("mark post %d sent: %w", id, err)
+	}
+	return nil
+}
+
+// delayPost records a failed attempt: the row's attempts, the reason, the next try and the
+// channel it went to.
+func delayPost(ctx context.Context, q queries.DBTX, guild snowflake.ID, id int64, attempts int, reason string,
+	next time.Time, channel snowflake.ID,
+) error {
+	ch := db.ID64(channel)
+	err := queries.New().DelayPost(ctx, q, queries.DelayPostParams{
+		GuildID: db.ID64(guild), ID: id, Attempts: int32(min(attempts, 1<<30)), LastError: reason, NextAt: next, //nolint:gosec // bounded
+		WaitChannel: &ch,
+	})
+	if err != nil {
+		return fmt.Errorf("delay post %d: %w", id, err)
+	}
+	return nil
+}
+
+// deletePost deletes a row unsent.
+func deletePost(ctx context.Context, q queries.DBTX, guild snowflake.ID, id int64) error {
+	if err := queries.New().DeletePost(ctx, q, queries.DeletePostParams{GuildID: db.ID64(guild), ID: id}); err != nil {
+		return fmt.Errorf("delete post %d: %w", id, err)
+	}
+	return nil
 }
 
 func deref(s *string) string {

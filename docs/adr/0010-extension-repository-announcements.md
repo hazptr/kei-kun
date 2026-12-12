@@ -385,7 +385,7 @@ changes:
   the current settings (the record's, else the module's); a row whose repository is gone was deleted
   with it (§4). One message per row.
 - **Delivery is at least once.** The message carries the nonce `extrepos-<id>` with
-  `enforce_nonce` while that is at most 25 characters (an ID below 16 digits); past that it is sent
+  `enforce_nonce` while that is at most 25 characters (an ID of up to 16 digits); past that it is sent
   without a nonce. Discord drops a
   repeat only inside its nonce window (a few minutes). An ambiguous outcome (a timeout, a dropped
   connection, a `5xx`) is retried at once and then after 30 s, inside that window, before the backoff
@@ -448,7 +448,7 @@ limits whether it counts code points or code units.
 | Channel in the cache and not a text or announcement channel (a thread, a forum) | Not sent; the row waits for its channel with backoff from 1 min to 1 h; Degraded (`<#id>: not a text or announcement channel`). |
 | Channel not in the cache | Sent anyway; Discord's answer decides (`10003` below). |
 | Channel gone (`10003`), Missing Access (`50001`), Missing Permissions (`50013`) | The row waits for its channel, retried with backoff from 1 min to 1 h; Degraded (`<#id>: missing permissions`); polling and storing go on. |
-| Message refused as invalid (`400`, `50035` Invalid Form Body) | Permanent: rendered once more in the minimal form (§9) and sent; refused again, the row is dropped, logged at warn with its counts. |
+| Message refused as invalid (`50035` Invalid Form Body) | Permanent: rendered once more in the minimal form (§9) and sent; refused again, the row is dropped, logged at warn with its counts. |
 | Other Discord errors, `429` beyond disgo's own waits | Retried with the channel's backoff (an ambiguous outcome first as in §7); logged at warn. |
 | An outbox row older than 7 days unsent | Deleted, logged at warn with its counts; Degraded for an hour. That hour is kept in memory: a restart clears it, the log keeps the drop. |
 | Database error | The run returns it; the host restarts the job with its backoff. |
@@ -560,14 +560,15 @@ limits whether it counts code points or code units.
   repository's rows and unsent posts deleted; a health test with 10 repositories with maximum-length
   names within 1024 runes per field; `docs/extrepos.md`, `configuration.md`, `architecture.md`; CI
   green.
-- **3d. `extrepos-send`**, after 3b, 3c and `perms-invite`: sending at the start of each run (5 rows
+- **3d. `extrepos-send`** (done 2026-12-12), after 3b, 3c and `perms-invite`: sending at the start of each run (5 rows
   and 60 s per run), the channel resolved from current settings, the channel lookup, nonces with the
   length fallback and the in-window retries, per-channel waiting, the channel-type refusal, the
-  minimal-form retry and drop on `50035`, the 7-day cut, `Permissions`. *Done*: tests with a REST
+  minimal-form retry and drop on `50035` only (any other `400` waits on the channel's backoff), the
+  7-day cut, `Permissions`. *Done*: tests with a REST
   fake that drops a repeated nonce inside its window: a crash between Discord's answer and the row's
   update posting once, a missing channel holding only its own rows and then sending in order, a
   cached thread refused without a call, an uncached channel sent to and its `10003` handled, a
-  `50035` sent once more minimal and then dropped, a backlog of 12 rows sent over three runs; the
+  `50035` sent once more minimal and then dropped, another `400` waiting, a backlog of 12 rows sent over three runs; the
   permissions test; docs; CI green.
 - **4. `extrepos-i18n`**, after 3d and `i18n-bot`: render with `Locales.ForServer`, collation and
   summary budgets measured in the server locale, `en-XA` leftover test. *Done*: a post rendered in a
@@ -699,3 +700,44 @@ Slice 3c settled what §2, §6 and §10 left open, written into them above where
   failed`, `Invalid index`).
 - **Health** shows no per-channel fields until 3d sends.
 
+## Amendment (2026-12-12): sending (`extrepos-send`)
+
+Slice 3d settled what §7, §9 and §10 left open:
+
+- **A run's order** is: repositories matched to the settings, the outbox sent, due repositories
+  fetched, the daily purge. Matching first means a removed repository's rows are deleted before
+  they could be sent (§4).
+- **The 7-day cut runs at the start of every send**, not in the daily purge (3c's amendment), so
+  no row is sent past 7 days. The purge keeps the tombstones and the sent rows.
+- **The nonce fits up to 16 digits**: `extrepos-` is 9 characters, so §7's 25-character rule
+  allows IDs up to 16 digits (corrected in §7, which read "below 16").
+- **The 5 rows per run** count rows that reached Discord, failed or not. A row deleted unsent (the
+  filters drop every change, or its diff doesn't decode, logged at warn) or refused before the call
+  (the channel type) doesn't count; the 60 s bound them: every read and write of the loop but a
+  sent call's outcome runs on the run's budget, checked before each row. Each message has 30 s
+  for its rate-limit wait and its request (disgo's HTTP client caps the request itself at 20 s).
+  A call cut by the run's budget or by the bot stopping leaves the row as it was, unless the row
+  has already had a full call (an earlier attempt, or a failed call in this one): then it counts
+  as a failed attempt with the reason `timeout`. The next run resends it with the same nonce.
+- **The channel's backoff** lives on the channel's next row (`attempts`, `next_at`,
+  `last_error`, and `wait_channel`, migration 00013): only that row is tried, so its wait is the
+  channel's. The n-th failed attempt waits a minute × 2^(n−1), at most an hour. An ambiguous
+  outcome on the row's first attempt is retried at once as part of that attempt (not for a
+  timeout, which a rate-limit wait causes too), then after 30 s; its first backoff is then 2
+  minutes, and the third attempt degrades health. A row whose repository now resolves to another
+  channel than `wait_channel` is due at once there, its attempts starting over; until it is tried
+  health names the channel that failed.
+- **Invalid** is `50035` only; any other `400` waits on the channel's backoff. The minimal-form
+  retry isn't stored: a minimal send that fails for another reason waits, and the next attempt
+  starts from the full form again.
+- **Omitted changes** (3c's amendment) also count in the summary's `and N more` lines and the
+  minimal form's count lines, and force the summary form, so the attachment's last line can carry
+  them. In the summary a section with omitted changes only reads as one line (`4 more updated`),
+  and has no heading in `changes.md`.
+- **Health**: a field per channel whose next row waits after a failed attempt (`<#id>: N pending,
+  <reason> (n×), next 4m`; seconds under a minute), after the repositories and bounded with them. A channel's own problem
+  (gone, the wrong type, missing access or permissions) degrades at once; other failures from the
+  third attempt, as a repository's (§10 left "other Discord errors" open). The detail counts the
+  waiting channels beside the failing repositories.
+- **`Permissions`** is exported and returned by the module; `settings.Unavailable` keeps it, and
+  `requiredPermissions` includes it (the union is unchanged: `logpost` declares the same four).

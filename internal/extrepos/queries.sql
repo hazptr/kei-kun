@@ -88,3 +88,28 @@ DELETE FROM extrepo_posts
 WHERE guild_id = $1 AND sent_at IS NULL AND created_at < sqlc.arg(cutoff)::timestamptz
 RETURNING url, (jsonb_array_length(diff -> 'changes')
     + coalesce((SELECT sum(value::int) FROM jsonb_each_text(diff -> 'omitted')), 0))::int AS changes;
+
+-- name: UnsentHeads :many
+-- Each repository's oldest unsent row, with its number of unsent rows: a channel's next post is
+-- the lowest id among the heads of the repositories posting to it.
+SELECT DISTINCT ON (url) id, url, next_at, attempts, last_error, wait_channel,
+       count(*) OVER (PARTITION BY url)::int AS pending
+FROM extrepo_posts
+WHERE guild_id = $1 AND sent_at IS NULL
+ORDER BY url, id;
+
+-- name: PostDiff :one
+SELECT diff FROM extrepo_posts WHERE guild_id = $1 AND id = $2;
+
+-- name: MarkPostSent :exec
+UPDATE extrepo_posts
+SET sent_at = sqlc.arg(at)::timestamptz, message_id = sqlc.arg(message_id)::bigint, last_error = '', wait_channel = NULL
+WHERE guild_id = $1 AND id = $2 AND sent_at IS NULL;
+
+-- name: DelayPost :exec
+UPDATE extrepo_posts
+SET attempts = $3, last_error = $4, next_at = $5, wait_channel = $6
+WHERE guild_id = $1 AND id = $2;
+
+-- name: DeletePost :exec
+DELETE FROM extrepo_posts WHERE guild_id = $1 AND id = $2;

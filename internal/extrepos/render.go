@@ -85,16 +85,18 @@ type Post struct {
 }
 
 // Render renders changes as one message, the full form when every line fits and the summary
-// otherwise (ADR 0010 §9). False when the filter leaves no change.
-func Render(repo Repo, changes []Change, f Filter) (Post, bool) {
-	return newRenderer(core.Msg.English, language.English, repo, f).render(changes)
+// otherwise (ADR 0010 §9). omitted counts changes by kind that weren't stored (an outbox row's
+// cap): they are added, unfiltered, to the section counts and the attachment's last line, and
+// force the summary form. False when the filter leaves no change and nothing was omitted.
+func Render(repo Repo, changes []Change, omitted map[ChangeKind]int, f Filter) (Post, bool) {
+	return newRenderer(core.Msg.English, language.English, repo, f).render(changes, omitted)
 }
 
 // RenderMinimal renders changes in the minimal form, the retry for a message Discord refused as
-// invalid. False when the filter leaves no change.
-func RenderMinimal(repo Repo, changes []Change, f Filter) (Post, bool) {
+// invalid; omitted as for Render. False when the filter leaves no change and nothing was omitted.
+func RenderMinimal(repo Repo, changes []Change, omitted map[ChangeKind]int, f Filter) (Post, bool) {
 	r := newRenderer(core.Msg.English, language.English, repo, f)
-	secs := r.sections(changes)
+	secs := r.sections(changes, omitted)
 	if secs == nil {
 		return Post{}, false
 	}
@@ -122,15 +124,20 @@ const (
 	secRemoved = "removed"
 )
 
-// section is the changes of one kind a post lists, sorted.
+// section is the changes of one kind a post lists, sorted, and how many of that kind were
+// omitted (not stored, so not listed).
 type section struct {
 	key     string
 	changes []Change
+	omitted int
 }
 
-// sections groups the changes the filter passes into the full form's order, dropping empty
-// sections and changes of an unknown kind; nil when none is left.
-func (r *renderer) sections(changes []Change) []section {
+// count is the section's count: its listed changes and the omitted ones.
+func (s *section) count() int { return len(s.changes) + s.omitted }
+
+// sections groups the changes the filter passes into the full form's order, with the omitted
+// counts, dropping empty sections and changes of an unknown kind; nil when none is left.
+func (r *renderer) sections(changes []Change, omitted map[ChangeKind]int) []section {
 	byKey := map[string][]Change{}
 	for i := range changes {
 		c := &changes[i]
@@ -138,13 +145,28 @@ func (r *renderer) sections(changes []Change) []section {
 			byKey[key] = append(byKey[key], *c)
 		}
 	}
+	skipped := map[string]int{}
+	for kind, n := range omitted {
+		if key := sectionKey(kind); key != "" && n > 0 {
+			skipped[key] += n
+		}
+	}
 	var secs []section
 	for _, key := range []string{secNew, secUpdated, secRenamed, secRemoved} {
-		if cs := byKey[key]; len(cs) > 0 {
-			secs = append(secs, section{key: key, changes: r.sorted(cs)})
+		if cs := byKey[key]; len(cs) > 0 || skipped[key] > 0 {
+			secs = append(secs, section{key: key, changes: r.sorted(cs), omitted: skipped[key]})
 		}
 	}
 	return secs
+}
+
+// omittedCount is how many changes the sections count but don't list.
+func omittedCount(secs []section) int {
+	n := 0
+	for i := range secs {
+		n += secs[i].omitted
+	}
+	return n
 }
 
 func sectionKey(k ChangeKind) string {
@@ -225,8 +247,8 @@ func (f Filter) passLangs(langs []string) bool {
 	})
 }
 
-func (r *renderer) render(changes []Change) (Post, bool) {
-	secs := r.sections(changes)
+func (r *renderer) render(changes []Change, omitted map[ChangeKind]int) (Post, bool) {
+	secs := r.sections(changes, omitted)
 	if secs == nil {
 		return Post{}, false
 	}
@@ -236,8 +258,10 @@ func (r *renderer) render(changes []Change) (Post, bool) {
 			lines[i] = append(lines[i], r.line(&secs[i].changes[j], true))
 		}
 	}
-	if embeds, ok := r.full(secs, lines); ok {
-		return Post{Form: FormFull, Embeds: embeds}, true
+	if omittedCount(secs) == 0 {
+		if embeds, ok := r.full(secs, lines); ok {
+			return Post{Form: FormFull, Embeds: embeds}, true
+		}
 	}
 	return Post{Form: FormSummary, Embeds: []discord.Embed{r.summary(secs)}, Attachment: r.attachment(secs)}, true
 }
@@ -311,12 +335,15 @@ func (r *renderer) reserve(s *section) int {
 // moreLen measures the "and N more" line at the section's count, its longest in English. Slice 4
 // (other locales) must measure the longest plural form instead.
 func (r *renderer) moreLen(s *section) int {
-	return units(r.text(msgMore(len(s.changes))))
+	return units(r.text(msgMore(s.count())))
 }
 
 // names is a section's block of the summary in at most room runes, given room for at least its
 // heading and "and N more" line: the heading, then every name, or as many as fit and the line.
 func (r *renderer) names(s *section, room int) string {
+	if len(s.changes) == 0 {
+		return r.text(msgMoreSection(s.omitted, s.key))
+	}
 	heading := r.text(msgListHeading(s.key))
 	sep := r.text(msgListSep())
 	names := make([]string, len(s.changes))
@@ -324,9 +351,10 @@ func (r *renderer) names(s *section, room int) string {
 		// Escape, not EscapeInline: the first name starts a line.
 		names[i] = r.text(msgValue(discordfmt.Escape(shownName(s.changes[i].shown()))))
 	}
-	all := heading + "\n" + strings.Join(names, sep)
-	if units(all) <= room {
-		return all
+	if s.omitted == 0 {
+		if all := heading + "\n" + strings.Join(names, sep); units(all) <= room {
+			return all
+		}
 	}
 	left := room - units(heading) - 1 - 1 - r.moreLen(s)
 	n, sepLen := 0, units(sep)
@@ -341,19 +369,23 @@ func (r *renderer) names(s *section, room int) string {
 		left -= cost
 		n++
 	}
-	more := r.text(msgMore(len(names) - n))
+	more := r.text(msgMore(s.count() - n))
 	if n == 0 {
 		return heading + "\n" + more
 	}
 	return heading + "\n" + strings.Join(names[:n], sep) + "\n" + more
 }
 
-// attachment is changes.md: each section's heading and lines, links as plain URLs, cut at a line
-// boundary to maxAttachment bytes with a last line counting what was left out.
+// attachment is changes.md: each listed section's heading and lines, links as plain URLs, cut at
+// a line boundary to maxAttachment bytes with a last line counting what was left out, the
+// omitted changes included.
 func (r *renderer) attachment(secs []section) []byte {
 	var lines []string
 	var headings []bool
 	for i := range secs {
+		if len(secs[i].changes) == 0 {
+			continue
+		}
 		lines = append(lines, r.text(msgFileHeading(r.title(&secs[i]))))
 		headings = append(headings, true)
 		for j := range secs[i].changes {
@@ -361,21 +393,22 @@ func (r *renderer) attachment(secs []section) []byte {
 			headings = append(headings, false)
 		}
 	}
-	return cutLines(lines, headings, maxAttachment, func(n int) string { return r.text(msgFileMore(n)) })
+	return cutLines(lines, headings, omittedCount(secs), maxAttachment, func(n int) string { return r.text(msgFileMore(n)) })
 }
 
 // cutLines joins lines, each ended by a newline, into at most limit bytes: all of them when they
-// fit, else as many as fit before the line more(n) renders for the n left out, measured at n =
-// len(lines), never ending on a heading (headings[i]) whose lines were all cut.
-func cutLines(lines []string, headings []bool, limit int, more func(n int) string) []byte {
+// fit and extra is 0, else as many as fit before the line more(n) renders for the n left out
+// plus extra (lines never given), measured at n = len(lines)+extra, never ending on a heading
+// (headings[i]) whose lines were all cut.
+func cutLines(lines []string, headings []bool, extra, limit int, more func(n int) string) []byte {
 	size := 0
 	for _, l := range lines {
 		size += len(l) + 1
 	}
-	if size <= limit {
+	if size <= limit && extra == 0 {
 		return []byte(strings.Join(lines, "\n") + "\n")
 	}
-	left := limit - len(more(len(lines))) - 1
+	left := limit - len(more(len(lines)+extra)) - 1
 	n := 0
 	for ; n < len(lines) && len(lines[n])+1 <= left; n++ {
 		left -= len(lines[n]) + 1
@@ -388,7 +421,7 @@ func cutLines(lines []string, headings []bool, limit int, more func(n int) strin
 		b.WriteString(l)
 		b.WriteByte('\n')
 	}
-	b.WriteString(more(len(lines) - n))
+	b.WriteString(more(len(lines) - n + extra))
 	b.WriteByte('\n')
 	return b.Bytes()
 }
@@ -479,7 +512,7 @@ func (r *renderer) link(c *Change) string {
 
 // title is a section's embed title and count line.
 func (r *renderer) title(s *section) string {
-	return discordfmt.Truncate(r.text(msgSection(s.key, len(s.changes))), maxTitle)
+	return discordfmt.Truncate(r.text(msgSection(s.key, s.count())), maxTitle)
 }
 
 func (r *renderer) countLines(secs []section) string {

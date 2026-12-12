@@ -240,10 +240,10 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		chain = append(chain, as)
 	}
 	if p := set.extrepos.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("extrepos", 0, p))
+		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
 	} else {
 		f := extrepos.NewFetcher(extrepos.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
-		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, time.Now, log))
+		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, client.Rest, client.Caches, time.Now, log))
 	}
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))
