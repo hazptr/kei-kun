@@ -39,7 +39,9 @@ import (
 
 // Config is the host's bootstrap configuration.
 type Config struct {
-	// GuildID is the one guild served; events from others are dropped.
+	// GuildID is the one guild served; events from others are dropped. With 0 (the setup host)
+	// every guild event and interaction is dropped and Register takes only modules without
+	// Listener, Commander, Interactive or Trigger.
 	GuildID snowflake.ID
 	// Intents are the gateway intents the client runs with; Register fails for an event
 	// that needs another.

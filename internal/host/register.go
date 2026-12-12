@@ -36,7 +36,9 @@ type group struct {
 // none of mods, for an invalid or duplicate name, an event the host doesn't support or whose
 // intent isn't in Config.Intents, a command path its Mount doesn't handle, reaches through a
 // shorter path's handler, or an earlier mount already takes, a command route that would take
-// a module's components or modals, and invalid limits or jobs. Call it before Chain and Start.
+// a module's components or modals, invalid limits or jobs, and a Listener, Commander,
+// Interactive or Trigger on a host whose Config.GuildID is 0 (it drops every guild event and
+// interaction). Call it before Chain and Start.
 func (h *Host) Register(mods ...core.Module) error {
 	if h.started || h.stopping || h.chain != nil {
 		return errors.New("register: call before Chain and Start")
@@ -88,6 +90,9 @@ func (h *Host) stage(mod core.Module, names map[string]bool, routes []handler.Ro
 	if names[name] {
 		return staged{}, fmt.Errorf("register %q: name already registered", name)
 	}
+	if err := h.checkGuild(mod); err != nil {
+		return staged{}, fmt.Errorf("register %q: %w", name, err)
+	}
 	m := &module{name: name, mod: mod, log: h.log.With(slog.String("module", name)), timeout: defaultTimeout}
 	s := staged{m: m, shards: h.cfg.Shards}
 	if err := s.limits(); err != nil {
@@ -121,6 +126,27 @@ func checkName(name string) error {
 		}
 	}
 	return nil
+}
+
+// checkGuild refuses a guild-bound capability on a host serving no guild.
+func (h *Host) checkGuild(mod core.Module) error {
+	if h.cfg.GuildID != 0 {
+		return nil
+	}
+	var capability string
+	switch mod.(type) {
+	case core.Listener:
+		capability = "Listener"
+	case core.Commander:
+		capability = "Commander"
+	case core.Interactive:
+		capability = "Interactive"
+	case core.Trigger:
+		capability = "Trigger"
+	default:
+		return nil
+	}
+	return fmt.Errorf("%s needs Config.GuildID: the host drops every guild event and interaction", capability)
 }
 
 // limits applies the module's core.Limits, if it sets any.

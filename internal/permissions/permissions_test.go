@@ -26,6 +26,19 @@ func TestInviteURL(t *testing.T) {
 	}
 }
 
+func TestSetupInviteURL(t *testing.T) {
+	t.Parallel()
+	got := permissions.SetupInviteURL(123456789012345678, 1099511753862)
+	want := "https://discord.com/oauth2/authorize?client_id=123456789012345678&scope=bot+applications.commands" +
+		"&permissions=1099511753862"
+	if got != want {
+		t.Errorf("SetupInviteURL =\n%s\nwant\n%s", got, want)
+	}
+	if strings.Contains(got, "guild_id") || strings.Contains(got, "disable_guild_select") {
+		t.Errorf("SetupInviteURL names a server: %s", got)
+	}
+}
+
 func TestAppIDFromToken(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

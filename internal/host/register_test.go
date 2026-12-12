@@ -2,6 +2,7 @@ package host_test
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -229,6 +230,49 @@ func TestRegisterErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+type interactive struct{ name string }
+
+func (m interactive) Name() string            { return m.name }
+func (interactive) Components(handler.Router) {}
+
+// TestRegisterSetupHost: a host with GuildID 0 drops every guild event and interaction, so it
+// refuses the capabilities that need them and takes jobs and health.
+func TestRegisterSetupHost(t *testing.T) {
+	t.Parallel()
+	noop := func(context.Context) error { return nil }
+	refused := []struct {
+		capability string
+		mod        core.Module
+	}{
+		{"Listener", &listener{name: "l", listen: func(*core.Subscriptions) {}}},
+		{"Commander", cmds("c", slashCmd("ping", func(r handler.Router) { r.SlashCommand("/ping", noopSlash) }))},
+		{"Interactive", interactive{name: "i"}},
+		{"Trigger", passTrigger("t")},
+	}
+	for _, tt := range refused {
+		t.Run(tt.capability, func(t *testing.T) {
+			t.Parallel()
+			h := host.New(host.Config{Intents: allIntents}, slog.New(slog.DiscardHandler))
+			ok := &worker{name: "w", jobs: []core.Job{{Name: "run", Run: noop}}}
+			err := h.Register(ok, tt.mod)
+			if err == nil || !strings.Contains(err.Error(), tt.capability+" needs Config.GuildID") {
+				t.Fatalf("Register = %v, want %s refused", err, tt.capability)
+			}
+			mustRegister(t, h, ok) // the failed call added nothing
+		})
+	}
+
+	h := host.New(host.Config{Intents: allIntents}, slog.New(slog.DiscardHandler))
+	mustRegister(t, h,
+		&worker{name: "w", jobs: []core.Job{{Name: "run", Run: noop}}},
+		&reporter{name: "r", health: func() core.Health { return core.Health{} }},
+		permissioned{name: "p", p: discord.PermissionSendMessages})
+	if err := h.Start(t.Context()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	shutdown(t, h)
 }
 
 func TestRegisterFailureAddsNothing(t *testing.T) {

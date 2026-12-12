@@ -18,10 +18,15 @@ import (
 // slash commands and the permissions p. It grants them on the first invite; afterwards, if the
 // bot's role lacks a permission, edit the bot's role.
 func InviteURL(appID, guildID snowflake.ID, p discord.Permissions) string {
+	return SetupInviteURL(appID, p) + "&guild_id=" + guildID.String() + "&disable_guild_select=true"
+}
+
+// SetupInviteURL is InviteURL without a server: Discord's invite screen asks which one, for a
+// bot not bound to a server yet.
+func SetupInviteURL(appID snowflake.ID, p discord.Permissions) string {
 	// Written out in the order setup.md documents; "+" is the space between the two scopes.
 	return "https://discord.com/oauth2/authorize?client_id=" + appID.String() +
-		"&scope=bot+applications.commands&permissions=" + strconv.FormatInt(int64(p), 10) +
-		"&guild_id=" + guildID.String() + "&disable_guild_select=true"
+		"&scope=bot+applications.commands&permissions=" + strconv.FormatInt(int64(p), 10)
 }
 
 // ErrToken is returned for a token whose first segment isn't an application ID.
