@@ -335,14 +335,15 @@ func TestFieldErrors(t *testing.T) {
 		errors.New("not a field"),
 		errors.Join(core.TextError("group"), core.ErrAboveZero("b")),
 	))
-	got := fmt.Sprint(webapi.FieldErrors(err))
-	if want := "[{a invalid_value bad} { invalid_value group} {b invalid_value must be above 0}]"; got != want {
+	english := core.FieldError.English
+	got := fmt.Sprint(webapi.FieldErrors(err, english))
+	if want := "[{a invalid_value a bad} { invalid_value group} {b invalid_value b must be above 0}]"; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
-	if fe := webapi.FieldErrors(core.ErrText("x", "y")); len(fe) != 1 || fe[0].Field != "x" {
+	if fe := webapi.FieldErrors(core.ErrText("x", "y"), english); len(fe) != 1 || fe[0].Field != "x" {
 		t.Errorf("single: %v", fe)
 	}
-	if fe := webapi.FieldErrors(nil); fe != nil {
+	if fe := webapi.FieldErrors(nil, english); fe != nil {
 		t.Errorf("nil: %v", fe)
 	}
 }

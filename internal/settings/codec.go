@@ -21,14 +21,13 @@ import (
 )
 
 // fieldError is err as a FieldError about key: a FieldError (decode errors are built with
-// key "") keeps its message, any other error's text is an ErrText.
+// key "") keeps its message, about key, any other error's text is an ErrText.
 func fieldError(key string, err error) core.FieldError {
 	var fe core.FieldError
 	if !errors.As(err, &fe) {
 		return core.ErrText(key, err.Error())
 	}
-	fe.Field = key
-	return fe
+	return fe.WithField(key)
 }
 
 // encode writes every field of v into a document.
@@ -77,10 +76,10 @@ func load[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unkn
 	v, unknown, problems = decode(s, doc)
 	failed := make(map[string]bool, len(problems))
 	for _, p := range problems {
-		failed[p.Field] = true
+		failed[p.Field()] = true
 	}
 	for _, p := range fieldErrors(s, v.Validate()) {
-		if p.Field == "" || !failed[p.Field] {
+		if p.Field() == "" || !failed[p.Field()] {
 			problems = append(problems, p)
 		}
 	}
@@ -105,7 +104,7 @@ func fieldErrors[T core.Settings](s Spec[T], err error) []core.FieldError {
 			for _, e := range joined.Unwrap() {
 				walk(e)
 			}
-		case errors.As(err, &fe) && known[fe.Field]:
+		case errors.As(err, &fe) && known[fe.Field()]:
 			out = append(out, fe)
 		default:
 			out = append(out, core.TextError(err.Error()))

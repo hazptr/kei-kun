@@ -210,7 +210,7 @@ func differs[T core.Settings](s Spec[T], stored map[string]json.RawMessage, seed
 	cur, _, problems := decode(s, stored)
 	broken := make(map[string]bool, len(problems))
 	for _, p := range problems {
-		broken[p.Field] = true
+		broken[p.Field()] = true
 	}
 	have, err := encode(s, cur)
 	if err != nil {

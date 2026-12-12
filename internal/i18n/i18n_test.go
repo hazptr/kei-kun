@@ -399,7 +399,7 @@ func TestPrinter(t *testing.T) {
 		{"missing argument", []language.Tag{de}, "antispam.dup_title", "", nil, "Doppelter Spam: {copies} Kopien", "de"},
 		{"Quoted in the outer message's locale", []language.Tag{de}, "host.refused", "", quoted("x{y}"), "Abgelehnt: „x{y}“", "de"},
 		{"Quoted escaped as the CLI", []language.Tag{de}, "host.refused", "", quoted(`a"b`), "Abgelehnt: „a\\\"b“", "de"},
-		{"Quoted in English, byte-identical to core.ArgText", nil, "host.refused", "", quoted(`a"b`), "Refused: " + core.ArgText(core.Quoted(`a"b`)), "en"},
+		{"Quoted in English, byte-identical to core", nil, "host.refused", "", quoted(`a"b`), "Refused: " + core.Msg{ID: "x.q", Pattern: "{q}", Args: []core.Arg{{Name: "q", Value: core.Quoted(`a"b`)}}}.English(), "en"},
 		{"outer falls back to English: Quoted in English too", []language.Tag{de}, "host.denied", "", quoted("x"), `Denied: "x"`, "de"},
 		{"outer from the pattern: Quoted in English", []language.Tag{de}, "status.bad", "Not an ID: {input}", quoted("x"), `Not an ID: "x"`, "de"},
 		{"outer in the server's locale: its quotes", []language.Tag{pl, de}, "host.refused", "", quoted("x"), "Abgelehnt: „x“", "pl"},

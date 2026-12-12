@@ -171,7 +171,7 @@ func TestUnavailable(t *testing.T) {
 	want := core.Health{
 		State:  core.StateDown,
 		Detail: "invalid settings: count: must not be negative; plain",
-		Fields: []core.Field{{Name: "count", Value: "must not be negative"}, {Name: "settings", Value: "plain"}},
+		Fields: []core.Field{{Name: "count", Value: "count must not be negative"}, {Name: "settings", Value: "plain"}},
 	}
 	if h.State != want.State || h.Detail != want.Detail || !slices.Equal(h.Fields, want.Fields) {
 		t.Errorf("Health = %+v, want %+v", h, want)

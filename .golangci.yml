@@ -210,6 +210,17 @@ linters:
           allow:
             - $gostd
             - golang.org/x/text
+        # core is the contract (ADR 0003): beside the standard library it imports disgo for the
+        # types modules share, duration and msgfmt for a message's English (ADR 0007 §3).
+        core-imports:
+          list-mode: strict
+          files: ["**/internal/core/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo
+            - github.com/disgoorg/snowflake
+            - github.com/hazptr/kei-kun/internal/duration
+            - github.com/hazptr/kei-kun/internal/msgfmt
         # Test helpers: fakes and throwaway databases never reach the binary.
         test-only:
           list-mode: lax

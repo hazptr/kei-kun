@@ -70,7 +70,7 @@ func TestSettingsValidate(t *testing.T) {
 			}
 			var joined interface{ Unwrap() []error }
 			var fe core.FieldError
-			if err == nil || !errors.As(err, &joined) || len(joined.Unwrap()) != 1 || !errors.As(err, &fe) || fe.Field != tt.key {
+			if err == nil || !errors.As(err, &joined) || len(joined.Unwrap()) != 1 || !errors.As(err, &fe) || fe.Field() != tt.key {
 				t.Errorf("Validate = %v, want one FieldError for %s", err, tt.key)
 			}
 			if !slices.Contains(keys, tt.key) {

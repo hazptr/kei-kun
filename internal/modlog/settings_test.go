@@ -40,7 +40,7 @@ func TestSettingsValidate(t *testing.T) {
 			t.Errorf("Validate with TTL %v = %v, want valid %v", tt.ttl, err, tt.want)
 		}
 		var fe core.FieldError
-		if err != nil && (!errors.As(err, &fe) || fe.Field != "message_cache_ttl") {
+		if err != nil && (!errors.As(err, &fe) || fe.Field() != "message_cache_ttl") {
 			t.Errorf("Validate = %v, want a FieldError for message_cache_ttl", err)
 		}
 	}

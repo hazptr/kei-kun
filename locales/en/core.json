@@ -1,0 +1,129 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/core",
+  "text": "{text}",
+  "@text": {
+    "description": "Field error about the settings group as a whole, from outside the catalog: an error's text as it is, passed in as an argument and never translated.",
+    "placeholders": { "text": { "type": "String" } }
+  },
+  "field_text": "{field} {text}",
+  "@field_text": {
+    "description": "Field error about one setting, from outside the catalog: the setting, then an error's text as it is, passed in as an argument and never translated.",
+    "placeholders": { "field": { "type": "Ref" }, "text": { "type": "String" } }
+  },
+  "unset": "{field} must be set",
+  "@unset": {
+    "description": "Field error: the setting has no value and needs one.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_bool": "{field} must be true or false",
+  "@not_bool": {
+    "description": "Field error: a stored value isn't a boolean.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_int": "{field} must be a whole number",
+  "@not_int": {
+    "description": "Field error: the value isn't a whole number.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_duration": "{field} must be a duration (30s, 1h30m, 7d)",
+  "@not_duration": {
+    "description": "Field error: the value isn't a duration; the examples are value syntax and stay as written.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_string": "{field} must be a string",
+  "@not_string": {
+    "description": "Field error: a stored value isn't a string.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_id_or_null": "{field} must be an ID as a decimal string, or null",
+  "@not_id_or_null": {
+    "description": "Field error: a stored ID is neither a decimal string nor null.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_id_list": "{field} must be a list of IDs as decimal strings",
+  "@not_id_list": {
+    "description": "Field error: a stored list isn't a list of decimal strings.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "blank": "{field} is blank",
+  "@blank": {
+    "description": "Field error: the text is only white space.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "padded": "{field} starts or ends with whitespace",
+  "@padded": {
+    "description": "Field error: the text starts or ends with white space.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "control": "{field} contains a control character other than newline or tab",
+  "@control": {
+    "description": "Field error: the text holds a control character other than newline or tab.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "too_long": "{field} must be at most {max, plural, one {# character} other {# characters}}",
+  "@too_long": {
+    "description": "Field error: the text is longer than the limit.",
+    "placeholders": { "field": { "type": "Ref" }, "max": { "type": "int" } }
+  },
+  "not_choice": "{field} must be one of {choices}",
+  "@not_choice": {
+    "description": "Field error: the value isn't one of the setting's choices, listed.",
+    "placeholders": { "field": { "type": "Ref" }, "choices": { "type": "Ref" } }
+  },
+  "not_id": "{field} must be an ID, not {input}",
+  "@not_id": {
+    "description": "Field error: the input isn't an ID.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "list_not_id": "{field} contains {input}, not an ID",
+  "@list_not_id": {
+    "description": "Field error: an entry of the list, the input, isn't an ID.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "contains_zero": "{field} contains 0",
+  "@contains_zero": {
+    "description": "Field error: the list holds the ID 0.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "listed_twice": "{field} lists {id} twice",
+  "@listed_twice": {
+    "description": "Field error: the list holds one role or channel twice, by name or ID.",
+    "placeholders": { "field": { "type": "Ref" }, "id": { "type": "ID" } }
+  },
+  "above_zero": "{field} must be above 0",
+  "@above_zero": {
+    "description": "Field error: the number or duration must be above 0.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "at_least": "{field} must be at least {min, number}",
+  "@at_least": {
+    "description": "Field error: a whole number is below its lower bound, a number. The same text as at_least_duration, whose bound is a duration.",
+    "placeholders": { "field": { "type": "Ref" }, "min": { "type": "int" } }
+  },
+  "at_least_duration": "{field} must be at least {min}",
+  "@at_least_duration": {
+    "description": "Field error: a duration is below its lower bound, a duration as written in settings (1d12h). The same text as at_least, whose bound is a number.",
+    "placeholders": { "field": { "type": "Ref" }, "min": { "type": "Duration" } }
+  },
+  "between": "{field} must be between {low, number} and {high, number}",
+  "@between": {
+    "description": "Field error: a whole number is outside its range, both bounds included, numbers. The same text as between_duration, whose bounds are durations.",
+    "placeholders": { "field": { "type": "Ref" }, "low": { "type": "int" }, "high": { "type": "int" } }
+  },
+  "between_duration": "{field} must be between {low} and {high}",
+  "@between_duration": {
+    "description": "Field error: a duration is outside its range, both bounds included, durations as written in settings (1d12h). The same text as between, whose bounds are numbers.",
+    "placeholders": { "field": { "type": "Ref" }, "low": { "type": "Duration" }, "high": { "type": "Duration" } }
+  },
+  "above_zero_when": "{field} must be above 0 when {setting} is {value}",
+  "@above_zero_when": {
+    "description": "Field error: the value must be above 0 while another setting has the value named.",
+    "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" }, "value": { "type": "Ref" } }
+  },
+  "list": "{head}, {tail}",
+  "@list": {
+    "description": "Values in a list, such as the choices of a setting: the first value, then the rest (another list, or the last value). Applied once per comma.",
+    "placeholders": { "head": { "type": "Msg" }, "tail": { "type": "Msg" } }
+  }
+}

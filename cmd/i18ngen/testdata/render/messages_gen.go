@@ -5,14 +5,16 @@ package feat
 import (
 	"time"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"example.com/bot/internal/core"
 )
 
-// msgMixed: "{a} {b} {c} {d} {e} {f}"
-func msgMixed(a, b int, c string, d, e time.Duration, f core.Quoted) core.Msg {
+// msgMixed: "{a} {b} {c} {d} {e} {f} {g}"
+func msgMixed(a, b int, c string, d, e time.Duration, f core.Quoted, g snowflake.ID) core.Msg {
 	return core.Msg{
 		ID:      "feat.mixed",
-		Args:    []core.Arg{{Name: "a", Value: a}, {Name: "b", Value: b}, {Name: "c", Value: c}, {Name: "d", Value: d}, {Name: "e", Value: e}, {Name: "f", Value: f}},
-		Pattern: "{a} {b} {c} {d} {e} {f}",
+		Args:    []core.Arg{{Name: "a", Value: a}, {Name: "b", Value: b}, {Name: "c", Value: c}, {Name: "d", Value: d}, {Name: "e", Value: e}, {Name: "f", Value: f}, {Name: "g", Value: g}},
+		Pattern: "{a} {b} {c} {d} {e} {f} {g}",
 	}
 }

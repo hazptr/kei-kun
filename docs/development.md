@@ -401,15 +401,23 @@ its inverse (every stored value's text parses back to it), which `kei-kun settin
 
 ### Field errors
 
-A problem with a setting is a `core.FieldError`: the key, a message ID and named arguments, built
-with the message's constructor in `internal/core/messages.go` (`core.ErrAboveZero(key)`,
-`core.ErrBetween(key, low, high)`), so no argument can be missing or of the wrong kind. The
-English text of each ID is in one catalog there, with ICU-style `{name}` placeholders; `{field}`
-is the setting itself, the message's subject. Each editor renders the message: the CLI and the
-logs (`err.Error()`) in English with keys and values, the dashboard
-(`settings.FormMessage(fields, err, names)`) with labels, choice labels and role or channel names.
-The IDs are stable so a translation catalog can be keyed by them (ADR 0007); the CLI and the logs
-stay English.
+A problem with a setting is a `core.FieldError`: the key (`Field()`) and a `core.Msg` from
+`core`'s catalog namespace (`Msg()`; `locales/en/core.json`, [Messages](#messages)), built with
+the message's constructor in `internal/core/messages.go` (`core.ErrAboveZero(key)`,
+`core.ErrBetween(key, low, high)`), so no argument can be missing or of the wrong kind. Each
+message's `{field}` placeholder is the setting itself, its subject. Both are unexported:
+`WithField(key)` is the only way to change the key (a decoded value's, or one qualified by its
+group) and changes the subject with it. A group-level problem is `core.TextError(text)`.
+
+Each editor renders the message with the setting in the sentence: the CLI and the logs
+(`err.Error()`) in English with keys and values, `err.English()` the same without the colon (the
+health fields of a group with invalid settings), the dashboard (`settings.FormMessage(fields,
+err, names)`) with labels, choice labels and role or channel names, and a printer
+(`(*i18n.Printer).FieldError(err, name)`) in a locale. All go through `err.Render(name, text)`: a
+`core.Namer` names a setting (`name(key, "")`) or one value of it (a choice, or a role or channel
+ID in decimal) as a `core.Msg`, more than one value joined by `core.list`, and a problem with no
+setting leaves out the subject and the space beside it. The CLI and the logs stay English. An API
+returning field errors takes the renderer (`webapi.FieldErrors(err, message)`).
 
 ```go
 core.ErrAboveZeroWhen(keyDeleteMessages, keyAction, string(ActionSoftban))
@@ -418,18 +426,30 @@ core.ErrAboveZeroWhen(keyDeleteMessages, keyAction, string(ActionSoftban))
 // dashboard: Delete history must be above 0 when Action is Softban.
 core.ErrBetween(keyTimeout, time.Second, maxTimeout)
 // CLI:       duplicate_timeout: must be between 1s and 27d23h59m
+core.ErrTooLong(keyReply, 2000)
+// catalog:   {field} must be at most {max, plural, one {# character} other {# characters}}
+// CLI:       reply: must be at most 2,000 characters
 ```
 
 Argument kinds: `core.KeyRef` (another setting: its key, or its label), `core.ValueRef` (values
 of a setting, an enum's as choice labels on the dashboard), `core.Quoted` (input, shown quoted), a
-`time.Duration` (`duration.Format`), an `int`, a `snowflake.ID` of the setting (a role or channel,
-by name on the dashboard). Reuse a message when one fits. A new one is a `Msg…` constant, its
-English text and its `Err…` constructor; `TestCatalog` checks that every constant has text, that
-each constructor's argument names are its text's placeholders, and that the text starts with
-`{field}`. Write it lowercase, terse, without a final period or an explanation (`{field} must be
-above 0`, `{field} lists {id} twice`). Never put a key, a label or input into the text itself.
-`core.TextError(text)` (group-level) and `core.ErrText(key, text)` pass on an error from outside
-the catalog, untranslated. Tests check both renderings (`antispam`'s `TestSettingsMessages`).
+`time.Duration` (`duration.Format`), an `int` (in a `plural` or `{n, number}`, grouped), a
+`snowflake.ID` of the setting (a role or channel, by name on the dashboard), a `string` for text
+from outside the catalog. Reuse a message when one fits. A new one is a message in `core.json`
+(placeholder types `Ref`, `Quoted`, `Duration`, `int`, `ID`, `String`; `{field}` a `Ref`), then
+`make generate` for its `Msg…` accessor, and an `Err…` constructor calling it with `KeyRef(key)`
+as the field; a bound that may be a number or a duration takes one message per type (`between`,
+`between_duration`) behind one generic constructor, their descriptions naming each other.
+`TestCatalog` checks that every message has a constructor, that each constructor's arguments are
+its pattern's placeholders, and that the pattern starts with `{field}`; `TestCatalogPseudo`
+renders each in `en-XA`. Write it lowercase, terse, without a final period or an explanation
+(`{field} must be above 0`, `{field} lists {id} twice`). Never put a key, a label or input into
+the text itself. `core.TextError(text)` (group-level) and `core.ErrText(key, text)` pass on an
+error from outside the catalog as a `String` argument, untranslated. Tests check the renderings
+(`antispam`'s `TestSettingsMessages`); golden files hold every constructor's English output:
+`internal/settings` (CLI, `English`, dashboard with and without names), `internal/settingscli`
+(`show` and a refused write) and `cmd/kei-kun` (qualified start-up problems), rewritten with
+`GOLDEN_UPDATE=1`.
 
 Labels, help, section titles and choice labels are English strings in the spec for now. Each has
 a stable place to derive a message ID from (`<group>.<key>.label`, `<group>.<key>.help`,
@@ -452,14 +472,23 @@ func msgDupTitle(copies int) core.Msg
 
 Each placeholder's type comes from the message's `"@key"` metadata: `String` → `string`, `int` →
 `int`, `num` → `float64`, `Duration` → `time.Duration`, `Ref` → `core.Ref`, `Quoted` →
-`core.Quoted`, `Msg` → `core.Msg`. A plural or `number` takes `int` or `num`, a `select` takes
-`String`. `Duration`, `Ref` and `Msg` are for `core`'s messages only until the printer renders them.
+`core.Quoted`, `Msg` → `core.Msg`, `ID` → `snowflake.ID`. A plural or `number` takes `int` or
+`num`, a `select` takes `String`. `Duration`, `Ref`, `Msg` and `ID` are for `core`'s messages only
+for now: the printer renders durations, `Ref`s and nested messages in English until settings and
+durations become messages, and an `ID` is a setting's role or channel, which the dashboard names.
 Keys are `[a-z][a-z0-9_]*` parts joined by dots; placeholder names are `[a-z][a-z0-9_]*` and become
-camelCase parameters (`max_len` → `maxLen`; a Go keyword, `core` and `time` get a trailing `_`),
-adjacent ones of one type grouped. Settings messages (keys under `settings.`) and `web-*`
+camelCase parameters (`max_len` → `maxLen`; a Go keyword, `core`, `time` and `snowflake` get a
+trailing `_`), a part that is one of revive's initialisms as Go writes it (`not_id` →
+`MsgNotID`, `user_id` → `userID`, `role_ids` → `roleIDs`), adjacent ones of one type grouped. Settings messages (keys under `settings.`) and `web-*`
 namespaces get no accessor. The generator refuses a catalog whose accessors wouldn't compile: two
 keys or two placeholders giving one name, an accessor name or an imported package name the owner
 already declares.
+
+A `core.Msg` renders in English with `m.English()` (the CLI, the logs, every fallback; `core`
+renders it with `msgfmt`, no catalog loaded) and in a locale with `(*i18n.Printer).Text(m)`.
+`core.Literal(s)` is text from outside the catalog, the same in every locale and never parsed. Text
+from outside the catalog inside a message (an error's text, user content) is a `String`
+argument.
 
 `make generate-check` (`i18ngen -check`) fails when a generated file differs from what the catalogs
 give, and when nothing refers to an accessor: in its owner (for `core` and `common`, anywhere in the

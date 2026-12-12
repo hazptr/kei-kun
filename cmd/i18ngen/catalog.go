@@ -191,15 +191,16 @@ func readMessage(key string, members map[string]jsontext.Value, owner string) (m
 	return msg, errors.Join(errs...)
 }
 
-// newParam is the parameter of the placeholder name of type typ in the owner package. Msg, Ref
-// and Duration arguments only core's messages take for now: the printer renders them from
-// slices 3 and 7 on (ADR 0007, amendments).
+// newParam is the parameter of the placeholder name of type typ in the owner package. Msg, Ref,
+// Duration and ID arguments only core's messages take for now: the printer renders them from
+// slices 3 and 7 on, and an ID is a setting's role or channel, which the dashboard names (ADR
+// 0007, amendments).
 func newParam(name, typ, owner string) (param, error) {
 	goTyp, known := goType(typ)
 	switch {
 	case !known:
 		return param{}, fmt.Errorf("placeholder %s: unknown type %q", name, typ)
-	case owner != corePkg && (typ == "Msg" || typ == "Ref" || typ == "Duration"):
+	case owner != corePkg && (typ == "Msg" || typ == "Ref" || typ == "Duration" || typ == "ID"):
 		return param{}, fmt.Errorf("placeholder %s: type %s is only for %s's messages until the printer renders it", name, typ, corePkg)
 	}
 	p := param{name: name, goName: goParam(name), goType: goTyp}
@@ -226,6 +227,8 @@ func goType(t string) (string, bool) {
 		return "core.Quoted", true
 	case "Msg":
 		return "core.Msg", true
+	case "ID":
+		return "snowflake.ID", true
 	}
 	return "", false
 }
@@ -261,17 +264,18 @@ func kindName(k msgfmt.Kind) string {
 }
 
 // goParam is the parameter for a placeholder: camelCase, with "_" appended to a Go keyword and
-// to the names of the packages a generated file imports (core, time).
+// to the names of the packages a generated file imports (core, time, snowflake).
 func goParam(name string) string {
 	s := camel(name, false)
-	if token.IsKeyword(s) || s == "core" || s == "time" {
+	if token.IsKeyword(s) || s == "core" || s == "time" || s == "snowflake" {
 		s += "_"
 	}
 	return s
 }
 
 // accessorName is the accessor of a message key: "msg" (or "Msg" when exported) and the key's
-// dot- and underscore-separated parts in CamelCase ("dup_title" → msgDupTitle).
+// dot- and underscore-separated parts in CamelCase ("dup_title" → msgDupTitle, "not_id" →
+// MsgNotID).
 func accessorName(key string, exported bool) string {
 	prefix := "msg"
 	if exported {
@@ -280,7 +284,9 @@ func accessorName(key string, exported bool) string {
 	return prefix + camel(strings.ReplaceAll(key, ".", "_"), true)
 }
 
-// camel joins s's underscore-separated parts in camelCase, or CamelCase when upper.
+// camel joins s's underscore-separated parts in camelCase, or CamelCase when upper; a part
+// after the first, or any when upper, that is an initialism is written as Go names write it
+// ("user_id" → userID, "role_ids" → roleIDs).
 func camel(s string, upper bool) string {
 	var b strings.Builder
 	for i, part := range strings.Split(s, "_") {
@@ -288,7 +294,11 @@ func camel(s string, upper bool) string {
 			continue
 		}
 		if i > 0 || upper {
-			part = strings.ToUpper(part[:1]) + part[1:]
+			if word, ok := initialism(part); ok {
+				part = word
+			} else {
+				part = strings.ToUpper(part[:1]) + part[1:]
+			}
 		}
 		b.WriteString(part)
 	}
@@ -296,4 +306,19 @@ func camel(s string, upper bool) string {
 		return s
 	}
 	return b.String()
+}
+
+// initialism is word as Go names write it when it is one of revive's common initialisms
+// (var-naming, revive v1.17.1's commonInitialisms), in capitals ("ids" as "IDs"), and false
+// otherwise.
+func initialism(word string) (string, bool) {
+	switch word {
+	case "acl", "api", "ascii", "cpu", "css", "dns", "eof", "guid", "html", "http", "https", "id",
+		"ip", "json", "lhs", "qps", "ram", "rhs", "rpc", "sla", "smtp", "sql", "ssh", "tcp", "tls",
+		"ttl", "udp", "ui", "uid", "uuid", "uri", "url", "utf8", "vm", "xml", "xmpp", "xsrf", "xss":
+		return strings.ToUpper(word), true
+	case "ids":
+		return "IDs", true
+	}
+	return "", false
 }

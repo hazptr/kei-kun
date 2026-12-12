@@ -28,11 +28,11 @@ func (u unavailable) Health(context.Context) core.Health {
 	fields := make([]core.Field, len(u.problems))
 	for i, p := range u.problems {
 		msgs[i] = p.Error()
-		name := p.Field
+		name := p.Field()
 		if name == "" {
 			name = "settings"
 		}
-		fields[i] = core.Field{Name: name, Value: p.Msg()}
+		fields[i] = core.Field{Name: name, Value: p.English()}
 	}
 	return core.Health{
 		State:  core.StateDown,

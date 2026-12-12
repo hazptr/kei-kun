@@ -808,3 +808,10 @@ Not decided here; each needs its own ADR when it is wanted:
   new leaf shared package (standard library only) for duration text (`Parse`, `Format`), to render
   duration arguments; settings, the CLI, env seeds and anti-spam's alerts use it directly. ADR 0007
   moves rendering for other locales to `internal/i18n`; English stays in `core`.
+- 2026-12-12, `i18n-core-catalog` (ADR 0007): **`core` renders a message's English through
+  `msgfmt`.** The field error catalog moves to `locales/en/core.json` with generated accessors
+  (`messages_gen.go`); `FieldError` is a key and a `Msg`, both unexported, the key changed only by
+  `WithField`, and `core` gains `Msg`, `Arg`, `Literal`, `Namer` and `Msg.English`. `Render`'s
+  plain `{name}` substitution goes: `core` imports **`msgfmt`** (a leaf: the standard library and
+  `x/text`), its one call `msgfmt.FormatEnglish`. Its imports are an allow-list (depguard
+  `core-imports`): the standard library, disgo, snowflake, `duration`, `msgfmt`.

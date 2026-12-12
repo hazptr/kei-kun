@@ -2,11 +2,12 @@ package i18n
 
 import (
 	"slices"
-	"strconv"
+	"time"
 
 	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 )
 
@@ -45,14 +46,34 @@ func (p *Printer) Tag() language.Tag {
 	return p.chain[0].format.Tag()
 }
 
+// Text renders m in the first locale of the chain that has it, as Render does with m's ID,
+// pattern and arguments; a core.Literal is its text as it is in every locale.
+func (p *Printer) Text(m core.Msg) string {
+	if m.ID == "" {
+		return m.Pattern
+	}
+	return p.Render(string(m.ID), m.Pattern, msgArgs(m.Args))
+}
+
+// FieldError renders e's message for an editor (core.FieldError.Render with Text): the setting,
+// every other setting and each value named by name (nil: by key and value as written), a list
+// of values joined by the locale's core.list, a role or channel ID of the setting named when name
+// has a name for it, the result trimmed. Never fails.
+func (p *Printer) FieldError(e core.FieldError, name core.Namer) string {
+	return e.Render(name, p.Text)
+}
+
 // Render renders the message id with args in the first locale of the chain that has it. When
 // none has it, pattern (the English source text, as code carries it) renders in English; when
 // pattern is empty or doesn't parse, the result is pattern, or id when that is empty too.
 // A core.Quoted argument renders as common.quoted, looked up from the locale that supplied the
-// outer message on (English for pattern), its text escaped as core.ArgText escapes it, so
+// outer message on (English for pattern), its text escaped as core.Quoted.Escaped escapes it, so
 // English reads as the CLI does; it is passed on as Rendered, so the pseudo-locale checks the
-// quote pattern as a message and the text as an argument. Never fails; missing and extra
-// arguments render as msgfmt.Locale.Format says.
+// quote pattern as a message and the text as an argument. A nested core.Msg renders from that
+// locale on too, a core.Ref as core.Ref.Msg(nil) names it (keys and values as written, a list
+// joined by core.list), and a time.Duration as duration.Format writes it, the CLI's English,
+// until durations are messages (ADR 0007, i18n-bot). Each is passed on as Rendered. Never fails;
+// missing and extra arguments render as msgfmt.Locale.Format says.
 func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
 	for i, m := range p.chain {
 		if msg, ok := m.byID[id]; ok {
@@ -69,22 +90,30 @@ func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
 	return p.english.Format(msg, p.argText(p.chain[len(p.chain)-1:], args))
 }
 
-// argText is args with each argument that needs a catalog rendered to text in chain: a
-// core.Quoted as common.quoted, passed on as Rendered. args itself is left as it is.
+// argText is args with each argument that needs a catalog rendered to text in chain, passed on
+// as Rendered: a core.Quoted as common.quoted, a nested core.Msg, a core.Ref and a duration.
+// args itself is left as it is.
 func (p *Printer) argText(chain []*messages, args []msgfmt.Arg) []msgfmt.Arg {
 	var out []msgfmt.Arg
+	inner := &Printer{chain: chain, english: p.english}
 	for i, a := range args {
-		q, ok := a.Value.(core.Quoted)
-		if !ok {
+		var text string
+		switch v := a.Value.(type) {
+		case core.Quoted:
+			text = inner.Text(MsgQuoted(v.Escaped()))
+		case core.Msg:
+			text = inner.Text(v)
+		case core.Ref:
+			text = inner.Text(v.Msg(nil))
+		case time.Duration:
+			text = duration.Format(v)
+		default:
 			continue
 		}
 		if out == nil {
 			out = slices.Clone(args)
 		}
-		quoted := strconv.Quote(string(q))
-		m := MsgQuoted(quoted[1 : len(quoted)-1])
-		inner := &Printer{chain: chain, english: p.english}
-		out[i].Value = Rendered(inner.Render(string(m.ID), m.Pattern, msgArgs(m.Args)))
+		out[i].Value = Rendered(text)
 	}
 	if out == nil {
 		return args

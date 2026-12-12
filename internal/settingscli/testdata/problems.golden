@@ -1,0 +1,61 @@
+sample (Sample): version 2, at 2026-12-12 10:04:05 UTC
+  shadow  true   bool      invalid
+  name    hello  string    invalid
+  mode    a      a|b       invalid
+  room    ''     channel   invalid
+  rooms   ''     channels  invalid
+  wait    30s    duration  invalid
+  count   "x"    int       invalid
+  invalid: dependent modules down until fixed and restarted
+    it's {x} <t:1:R>
+    count: bad '{y}'
+    room: must be set
+    shadow: must be true or false
+    count: must be a whole number
+    wait: must be a duration (30s, 1h30m, 7d)
+    name: must be a string
+    room: must be an ID as a decimal string, or null
+    rooms: must be a list of IDs as decimal strings
+    name: is blank
+    name: starts or ends with whitespace
+    name: contains a control character other than newline or tab
+    name: must be at most 2,000 characters
+    mode: must be one of a, b
+    room: must be an ID, not "x\"y"
+    rooms: contains "it's", not an ID
+    rooms: contains 0
+    rooms: lists 4611686018427387904 twice
+    count: must be above 0
+    count: must be at least 10,000
+    wait: must be at least 1s
+    count: must be between 1 and 2,000
+    name: must be at most 1 character
+    wait: must be between 1s and 27d23h59m
+    wait: must be above 0 when mode is b
+
+refused, sample unchanged:
+  it's {x} <t:1:R>
+  count: bad '{y}'
+  room: must be set
+  shadow: must be true or false
+  count: must be a whole number
+  wait: must be a duration (30s, 1h30m, 7d)
+  name: must be a string
+  room: must be an ID as a decimal string, or null
+  rooms: must be a list of IDs as decimal strings
+  name: is blank
+  name: starts or ends with whitespace
+  name: contains a control character other than newline or tab
+  name: must be at most 2,000 characters
+  mode: must be one of a, b
+  room: must be an ID, not "x\"y"
+  rooms: contains "it's", not an ID
+  rooms: contains 0
+  rooms: lists 4611686018427387904 twice
+  count: must be above 0
+  count: must be at least 10,000
+  wait: must be at least 1s
+  count: must be between 1 and 2,000
+  name: must be at most 1 character
+  wait: must be between 1s and 27d23h59m
+  wait: must be above 0 when mode is b

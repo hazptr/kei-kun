@@ -576,3 +576,15 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   document already holds writes no version, `history` never lists a key whose value is only
   written in a new form, and such a value takes the new form at the next write that changes
   something; `Differs` already compared both sides re-encoded.
+- 2026-12-12, `i18n-core-catalog` (ADR 0007): **Field errors are catalog messages.**
+  `core.FieldError` is the key (`Field()`) and a `core.Msg` of `core`'s namespace
+  (`locales/en/core.json`, `Msg()`), both unexported; `WithField(key)` changes the key and the
+  message's `{field}` subject together (decoding, the start-up qualification). `EnglishCatalog`,
+  the `MsgID` constants, `Render(catalog, arg)` and `Msg()`'s subjectless text go. Every editor
+  renders a sentence with the setting in it through `Render(name, text)`, a `core.Namer` naming
+  settings and values (a list joined by `core.list`): `Error()` for the CLI and logs, `English()`
+  for the health fields of an invalid group, `settings.FormMessage` for the dashboard,
+  `(*i18n.Printer).FieldError` per locale; `webapi.FieldErrors(err, message)` takes the
+  renderer. A bound is a number or a duration with one message per type (`between`,
+  `between_duration`); numbers are grouped (`must be at most 2,000 characters`) and
+  `too_long` is a plural (`1 character`).

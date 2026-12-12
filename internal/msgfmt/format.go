@@ -51,6 +51,12 @@ func (l *Locale) Format(m *Message, args []Arg) string {
 	return b.String()
 }
 
+// FormatEnglish renders m with args in English, as NewLocale(language.English).Format does, for
+// a caller that renders English without a catalog or a language tag of its own (core).
+func FormatEnglish(m *Message, args []Arg) string {
+	return NewLocale(language.English).Format(m, args)
+}
+
 // pound is the argument "#" stands for, inside a plural's case.
 type pound struct {
 	name  string

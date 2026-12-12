@@ -638,3 +638,51 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     or add text around it and keep its placeholders, plurals, selects and `#`; the accenting lives
     in `i18n`. `testdata/leftover.json` holds the check's cases for the dashboard's check (slice 8)
     to share.
+- 2026-12-12, `i18n-core-catalog`:
+  - **`core.FieldError` is a key and a `Msg`, both unexported** (§3), not `{Field, ID, Args}`: the
+    message carries its English pattern, so `Error()` renders without a catalog. `Field()` and
+    `Msg()` read them; the `Err…` constructors build them, the message's `{field}` a `Ref` set to
+    `KeyRef(key)`; `WithField(key)` is the only way to change the key and changes the subject with
+    it (decoding, the start-up qualification), so the two never diverge. A group-level problem is
+    `core.text` (`TextError`); `WithField` turns it into `core.field_text`. `Render`,
+    `English(id)`, `EnglishCatalog`, `ArgText` and the `MsgID` constants go; the IDs are
+    `core.<key>` and the accessors `MsgAboveZero`…, today's names.
+  - **Every rendering is a sentence with the setting in it** (§3, §6): `Render(name, text)` with a
+    `core.Namer`, which names a setting (`name(key, "")`) or one value of it (a choice, or a role or
+    channel ID in decimal) as a `Msg` (a `Literal`, or a catalog message such as a label), more
+    than one value joined by `core.list` (`{head}, {tail}`, applied per comma; a translation picks
+    its separator). `Error()` is the CLI's and the logs' English (`count: must be above 0`),
+    `English()` the same without the colon, `(*i18n.Printer).FieldError(e, name)` a locale's.
+    The subjectless `Msg()` (`must be above 0`) goes: a predicate without its subject isn't a
+    sentence in every language. The API's field `message` (422) and the health fields of an
+    invalid group use the sentence: `webapi.FieldErrors(err, message)` takes the renderer, the
+    health fields `English()` until `i18n-bot`. A subject of `""` is left out with the space beside
+    it, wherever a locale puts it.
+  - **`core.list` is `core`'s, not `common`'s** (§5): `core` builds the list (`Ref.Msg`) and can't
+    import `internal/i18n`, which owns `common`, and a `Msg` placeholder is `core`'s only for now.
+  - **A bound has one message per type**: an accessor's parameter has one type, so `at_least` and
+    `between` take `int` and `at_least_duration` and `between_duration` a `Duration`, their
+    descriptions naming each other. `ErrAtLeast` and `ErrBetween` stay generic over `core.Bound`.
+  - **Numbers are localised now**: `too_long` is a plural (`{max, plural, one {# character} other
+    {# characters}}`), `at_least` and `between` take `{n, number}`. English changes on purpose,
+    and only there: `must be at most 1 characters` → `1 character`, and the grouped numbers
+    `2000` → `2,000`, `10000` → `10,000`, `100000` → `100,000`, `1234567` → `1,234,567` in
+    `too_long`, `at_least` and `between` (the goldens' changed lines, CLI, health and dashboard
+    alike). A smaller number, a duration and every other message read as before.
+  - **For `i18n-check` (slice 4)**: a translation may write a plain `int` or `num` placeholder of
+    English as `number` or `plural`; only `select`s and the reverse keep English's kind.
+  - **Placeholder type `ID` → `snowflake.ID`** (§3, §5), `core`'s only for now: a setting's role or
+    channel, which an editor names through the `Namer`. It renders as a plain decimal in every
+    locale. Accessor and parameter names write revive's initialisms as Go does (`not_id_or_null` →
+    `MsgNotIDOrNull`, `user_id` → `userID`, `role_ids` → `roleIDs`), so the constants' names carry
+    over, and `snowflake` is reserved like `core` and `time`.
+  - **The printer** (§3): `Text(m core.Msg)` renders a message (a `Literal`, with ID `""`, as its
+    text, never parsed); `Render(id, pattern, args)` stays beside it. A nested `core.Msg`, a `Ref`
+    (as `Ref.Msg(nil)`) and a duration (`duration.Format`) render first and pass on as
+    `Rendered`, as `i18n-pseudo` asks, until `i18n-bot` makes durations messages. `core.Quoted`'s
+    escaping is `Quoted.Escaped`, used by `core`'s English and `common.quoted` alike.
+    `settings.FormMessage` renders English through its own `Namer` (labels, choice labels, role and
+    channel names) until `i18n-settings` moves it onto a printer.
+  - **`core` imports `msgfmt`** (§3, Consequences), through `msgfmt.FormatEnglish`, and nothing of
+    `x/text`; depguard `core-imports` allows the standard library, disgo, snowflake, `duration` and
+    `msgfmt`.

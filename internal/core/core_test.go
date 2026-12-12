@@ -142,7 +142,7 @@ func TestSharedValidate(t *testing.T) {
 				}
 				return
 			}
-			if !errors.As(err, &fe) || fe.Field != "staff_roles" || err.Error() != tt.want {
+			if !errors.As(err, &fe) || fe.Field() != "staff_roles" || err.Error() != tt.want {
 				t.Errorf("Validate = %v, want %q", err, tt.want)
 			}
 		})
@@ -272,81 +272,115 @@ func TestCheckRoles(t *testing.T) {
 	}
 }
 
+// TestFieldError is both English forms: Error with "key:", English with the key in the sentence;
+// numbers in a plural or number placeholder grouped, durations in settings syntax.
 func TestFieldError(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		err       core.FieldError
-		want, msg string
+		err           core.FieldError
+		want, english string
 	}{
-		{core.ErrAboveZero("dup_window"), "dup_window: must be above 0", "must be above 0"},
+		{core.ErrAboveZero("dup_window"), "dup_window: must be above 0", "dup_window must be above 0"},
 		{core.TextError("group-level"), "group-level", "group-level"},
 		{core.TextError("100% {as} it is"), "100% {as} it is", "100% {as} it is"},
-		{core.ErrText("count", "bad"), "count: bad", "bad"},
+		{core.ErrText("count", "bad"), "count: bad", "count bad"},
 		{
 			core.ErrAboveZeroWhen("delete", "action", "softban"),
-			"delete: must be above 0 when action is softban", "must be above 0 when action is softban",
+			"delete: must be above 0 when action is softban", "delete must be above 0 when action is softban",
 		},
-		{core.ErrNotChoice("mode", "a", "b"), "mode: must be one of a, b", "must be one of a, b"},
-		{core.ErrListNotID("ids", `x"y`), `ids: contains "x\"y", not an ID`, `contains "x\"y", not an ID`},
-		{core.ErrBetween("span", 0, 7*duration.Day), "span: must be between 0 and 1w", "must be between 0 and 1w"},
-		{core.ErrAtLeast("n", 2), "n: must be at least 2", "must be at least 2"},
-		{core.ErrListedTwice("roles", 5), "roles: lists 5 twice", "lists 5 twice"},
-		{core.ErrTooLong("note", 3), "note: must be at most 3 characters", "must be at most 3 characters"},
+		{core.ErrNotChoice("mode", "a", "b", "c"), "mode: must be one of a, b, c", "mode must be one of a, b, c"},
+		{core.ErrListNotID("ids", `x"y`), `ids: contains "x\"y", not an ID`, `ids contains "x\"y", not an ID`},
+		{core.ErrBetween("span", 0, 7*duration.Day), "span: must be between 0 and 1w", "span must be between 0 and 1w"},
+		{core.ErrBetween("n", 1, 2000), "n: must be between 1 and 2,000", "n must be between 1 and 2,000"},
+		{core.ErrAtLeast("n", 10000), "n: must be at least 10,000", "n must be at least 10,000"},
+		{core.ErrListedTwice("roles", 1<<62), "roles: lists 4611686018427387904 twice", "roles lists 4611686018427387904 twice"},
+		{core.ErrTooLong("note", 1), "note: must be at most 1 character", "note must be at most 1 character"},
+		{core.ErrTooLong("note", 2000), "note: must be at most 2,000 characters", "note must be at most 2,000 characters"},
 	}
 	for _, tt := range tests {
 		if got := tt.err.Error(); got != tt.want {
 			t.Errorf("Error() = %q, want %q", got, tt.want)
 		}
-		if got := tt.err.Msg(); got != tt.msg {
-			t.Errorf("Msg() = %q, want %q", got, tt.msg)
+		if got := tt.err.English(); got != tt.english {
+			t.Errorf("English() = %q, want %q", got, tt.english)
 		}
 	}
 }
 
-// TestFieldErrorRender: an editor renders arguments its own way and may bring a catalog, which
-// places the arguments by name; what's missing renders readably, never as a fmt error.
-func TestFieldErrorRender(t *testing.T) {
+// TestFieldErrorWithField: WithField moves the key and the message's subject together, so a
+// qualified key shows in every form; a group-level TextError becomes an ErrText. A problem about
+// no setting renders without a double space wherever the subject sits; the zero FieldError is
+// empty.
+func TestFieldErrorWithField(t *testing.T) {
 	t.Parallel()
-	fe := core.ErrAboveZeroWhen("delete", "action", "softban")
-	arg := func(a core.Arg) (string, bool) {
-		r, ok := a.Value.(core.Ref)
-		if !ok {
-			return "", false
-		}
-		if len(r.Values) == 0 {
-			return "<" + r.Key + ">", true
-		}
-		return "[" + strings.Join(r.Values, "|") + "]", true
+	fe := core.ErrAboveZero("count").WithField("grp.count")
+	if !reflect.DeepEqual(fe, core.ErrAboveZero("grp.count")) {
+		t.Errorf("WithField = %+v, want ErrAboveZero(grp.count)", fe)
 	}
-	if got, want := fe.Render(nil, arg), "<delete> must be above 0 when <action> is [softban]"; got != want {
-		t.Errorf("Render = %q, want %q", got, want)
+	if got, want := fe.Error(), "grp.count: must be above 0"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
 	}
-	other := func(id core.MsgID) string {
-		switch id {
-		case core.MsgAboveZeroWhen:
-			return "if {setting} = {value}: {field} above 0"
-		case core.MsgAboveZero:
-			return "{field} > 0 ({missing})"
-		default:
-			return ""
-		}
+	if got := core.TextError("bad").WithField("grp"); !reflect.DeepEqual(got, core.ErrText("grp", "bad")) {
+		t.Errorf("TextError.WithField = %+v, want ErrText(grp, bad)", got)
 	}
+	middle := core.ErrAboveZeroWhen("", "mode", "b")
 	tests := []struct {
-		err  core.FieldError
-		want string
+		err          core.FieldError
+		cli, english string
 	}{
-		{fe, "if <action> = [softban]: <delete> above 0"},
-		{core.ErrAboveZero("x"), "<x> > 0 ({missing})"},
-		{core.ErrAtLeast("x", 2), "<x> must be at least 2"}, // not in other: English
-		{core.FieldError{Field: "x", ID: "nope", Args: []core.Arg{{Name: "n", Value: 3}}}, "nope (field=<x>, n=3)"},
+		{core.ErrUnset(""), "must be set", "must be set"},
+		{core.FieldError{}, "", ""},
 	}
 	for _, tt := range tests {
-		if got := tt.err.Render(other, arg); got != tt.want {
-			t.Errorf("Render = %q, want %q", got, tt.want)
+		if got := tt.err.Error(); got != tt.cli {
+			t.Errorf("Error() = %q, want %q", got, tt.cli)
+		}
+		if got := tt.err.English(); got != tt.english {
+			t.Errorf("English() = %q, want %q", got, tt.english)
 		}
 	}
-	if got, want := (core.FieldError{ID: "nope"}).Error(), "nope (field=)"; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
+	reorder := func(m core.Msg) string {
+		m.Pattern = "when {setting} is {value}, {field} must be above 0"
+		return m.English()
+	}
+	if got, want := middle.Render(nil, reorder), "when mode is b, must be above 0"; got != want {
+		t.Errorf("Render, subject in the middle = %q, want %q", got, want)
+	}
+}
+
+// TestMsgEnglish: the pattern rendered in English with each argument kind as Msg.English says
+// and numbers plain or localised as the placeholder says; a Literal and a broken pattern as
+// they are written.
+func TestMsgEnglish(t *testing.T) {
+	t.Parallel()
+	inner := core.Msg{ID: "core.inner", Pattern: "it''s {n}", Args: []core.Arg{{Name: "n", Value: 1}}}
+	tests := []struct {
+		msg  core.Msg
+		want string
+	}{
+		{core.Literal("{x} it's '{y}' <t:1:R>"), "{x} it's '{y}' <t:1:R>"},
+		{core.Msg{ID: "core.x", Pattern: "{a"}, "{a"},
+		{core.Msg{ID: "core.x"}, "core.x"},
+		{core.Msg{ID: "core.x", Pattern: "{n} {n, number} {n, plural, one {# item} other {# items}}", Args: []core.Arg{
+			{Name: "n", Value: 1234},
+		}}, "1234 1,234 1,234 items"},
+		{core.Msg{ID: "core.x", Pattern: "{r} {v} {q} {d} {id} {m} {s} {missing}", Args: []core.Arg{
+			{Name: "r", Value: core.KeyRef("k")},
+			{Name: "v", Value: core.ValueRef("k", "a", "b")},
+			{Name: "q", Value: core.Quoted(`x"y`)},
+			{Name: "d", Value: 36 * time.Hour},
+			{Name: "id", Value: snowflake.ID(1 << 62)},
+			{Name: "m", Value: inner},
+			{Name: "s", Value: "<@1>"},
+		}}, `k a, b "x\"y" 1d12h 4611686018427387904 it's 1 <@1> {missing}`},
+		{core.Msg{ID: "core.x", Pattern: "don't '{'x'}' {a, select, b {B} other {O}}", Args: []core.Arg{
+			{Name: "a", Value: "b"},
+		}}, "don't {x} B"},
+	}
+	for _, tt := range tests {
+		if got := tt.msg.English(); got != tt.want {
+			t.Errorf("%q: English() = %q, want %q", tt.msg.Pattern, got, tt.want)
+		}
 	}
 }
 

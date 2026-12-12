@@ -86,7 +86,7 @@ func sampleSpec() Spec[sample] {
 
 // sameProblems reports whether a and b are the same problems: field and English message.
 func sameProblems(a, b []core.FieldError) bool {
-	return slices.EqualFunc(a, b, func(x, y core.FieldError) bool { return x.Field == y.Field && x.Msg() == y.Msg() })
+	return slices.EqualFunc(a, b, func(x, y core.FieldError) bool { return x.Field() == y.Field() && x.Error() == y.Error() })
 }
 
 func choicesAB() []Choice { return []Choice{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}} }
@@ -256,7 +256,7 @@ func TestDecodeErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got, _, problems := decode(s, map[string]json.RawMessage{tt.key: json.RawMessage(tt.raw)})
-			if len(problems) != 1 || problems[0].Field != tt.key || problems[0].Msg() != tt.msg {
+			if len(problems) != 1 || problems[0].Field() != tt.key || problems[0].Error() != tt.key+": "+tt.msg {
 				t.Errorf("problems = %v, want %s: %s", problems, tt.key, tt.msg)
 			}
 			if !reflect.DeepEqual(got, sampleDefault()) {
@@ -326,6 +326,33 @@ func TestLoad(t *testing.T) {
 				t.Errorf("problems = %v, want %v", problems, tt.want)
 			}
 		})
+	}
+}
+
+// TestLoadSubjects: every problem decoding or Validate reports names one setting both ways, its
+// key and its message's subject, so each editor renders the setting it is about: the problem is
+// the one its constructor builds for that key. A decode error comes from a FieldError built with
+// key "" and moved with WithField.
+func TestLoadSubjects(t *testing.T) {
+	t.Parallel()
+	doc := `{"on": 1, "count": "x", "wait": "soon", "name": 5, "mode": "c", "room": "x", "rooms": ["0", "1", "1"], "note": "toolong"}`
+	_, _, problems := load(sampleSpec(), parseDoc(t, doc))
+	if len(problems) < 7 {
+		t.Fatalf("problems = %v, want one per bad value", problems)
+	}
+	for _, p := range problems {
+		if !reflect.DeepEqual(p, p.WithField(p.Field())) {
+			t.Errorf("%s: key and subject differ: %+v", p.Field(), p)
+		}
+	}
+	want := map[string]core.FieldError{
+		"on": core.ErrNotBool("on"), "count": core.ErrNotInt("count"), "wait": core.ErrNotDuration("wait"),
+		"name": core.ErrNotString("name"), "mode": core.ErrNotChoice("mode", "a", "b"),
+	}
+	for _, p := range problems {
+		if w, ok := want[p.Field()]; ok && !reflect.DeepEqual(p, w) {
+			t.Errorf("%s: %+v, want %+v", p.Field(), p, w)
+		}
 	}
 }
 

@@ -507,7 +507,7 @@ func fieldTable(fields []settings.FieldInfo, doc settings.Doc, defaults map[stri
 			raw, note = defaults[f.Key], "default"
 		}
 		text, ok := valueText(f, true, raw)
-		if !ok || slices.ContainsFunc(doc.Problems, func(pr core.FieldError) bool { return pr.Field == f.Key }) {
+		if !ok || slices.ContainsFunc(doc.Problems, func(pr core.FieldError) bool { return pr.Field() == f.Key }) {
 			note = "invalid"
 		}
 		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", f.Key, text, kindText(f), note) // a bytes.Buffer

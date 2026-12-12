@@ -550,3 +550,14 @@ func TestSurround(t *testing.T) {
 		t.Errorf("nil: %q", got)
 	}
 }
+
+func TestFormatEnglishFunc(t *testing.T) {
+	t.Parallel()
+	m, err := Parse("{n, plural, one {# item} other {# items}} {n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := FormatEnglish(m, []Arg{{Name: "n", Value: 2000}}), "2,000 items 2000"; got != want {
+		t.Errorf("FormatEnglish = %q, want %q", got, want)
+	}
+}

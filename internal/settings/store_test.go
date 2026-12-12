@@ -339,7 +339,7 @@ func TestWriteRefused(t *testing.T) {
 	if got := g.Check(Patch{Values: values("count", "2")}); got != nil {
 		t.Errorf("Check of a valid patch = %v", got)
 	}
-	if got := g.Check(Patch{Values: values("nope", "1")}); len(got) != 1 || got[0].Field != "" {
+	if got := g.Check(Patch{Values: values("nope", "1")}); len(got) != 1 || got[0].Field() != "" {
 		t.Errorf("Check of an unknown key = %v", got)
 	}
 }
@@ -813,7 +813,7 @@ func TestRefusedInstallsCurrent(t *testing.T) {
 	}
 	s := g.Snapshot()
 	s.Problems[0] = core.TextError("changed")
-	if g.Snapshot().Problems[0].Msg() != want[0].Msg() {
+	if g.Snapshot().Problems[0].Error() != want[0].Error() {
 		t.Error("Snapshot shares its problems")
 	}
 }

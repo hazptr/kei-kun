@@ -1,0 +1,28 @@
+grp: it's {x} <t:1:R>
+grp:
+grp.count: bad '{y}'
+grp: x
+grp: must be set
+grp.room: must be set
+grp.on: must be true or false
+grp.count: must be a whole number
+grp.wait: must be a duration (30s, 1h30m, 7d)
+grp.name: must be a string
+grp.room: must be an ID as a decimal string, or null
+grp.roles: must be a list of IDs as decimal strings
+grp.name: is blank
+grp.name: starts or ends with whitespace
+grp.name: contains a control character other than newline or tab
+grp.name: must be at most 1 character
+grp.name: must be at most 2,000 characters
+grp.mode: must be one of a, b
+grp.room: must be an ID, not "x\"y"
+grp.roles: contains "it's", not an ID
+grp.roles: contains 0
+grp.roles: lists 5 twice
+grp.count: must be above 0
+grp.count: must be at least 10,000
+grp.wait: must be at least 1s
+grp.count: must be between 1 and 2,000
+grp.wait: must be between 1s and 1h
+grp.wait: must be above 0 when mode is b

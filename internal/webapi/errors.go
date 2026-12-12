@@ -22,20 +22,22 @@ type Error struct {
 func (e *Error) Error() string { return e.Code + ": " + e.Msg }
 
 // FieldErrors returns the core.FieldErrors in err, alone or joined with errors.Join (at any
-// depth), in order; other errors are skipped.
-func FieldErrors(err error) []FieldError {
+// depth), in order, each with its key and message: the setting named in a sentence, as the
+// section's editor renders it (settings.FormMessage, or a printer's FieldError in the viewer's
+// locale). Other errors are skipped.
+func FieldErrors(err error, message func(core.FieldError) string) []FieldError {
 	var joined interface{ Unwrap() []error }
 	if errors.As(err, &joined) {
 		errs := joined.Unwrap()
 		out := make([]FieldError, 0, len(errs))
 		for _, e := range errs {
-			out = append(out, FieldErrors(e)...)
+			out = append(out, FieldErrors(e, message)...)
 		}
 		return out
 	}
 	var fe core.FieldError
 	if errors.As(err, &fe) {
-		return []FieldError{{Field: fe.Field, Code: CodeInvalidValue, Message: fe.Msg()}}
+		return []FieldError{{Field: fe.Field(), Code: CodeInvalidValue, Message: message(fe)}}
 	}
 	return nil
 }

@@ -96,14 +96,16 @@ func TestGolden(t *testing.T) {
 	}
 }
 
-// TestRenderImports is a file importing both time and core, with grouped parameters.
+// TestRenderImports is a file importing time, snowflake and core, in gci's three groups, with
+// grouped parameters.
 func TestRenderImports(t *testing.T) {
 	t.Parallel()
 	p := func(name, typ string) param { return param{name: name, goName: goParam(name), goType: typ} }
 	o := owner{dir: "internal/feat", pkg: "feat", accessors: []accessor{{
 		name: "msgMixed", id: "feat.mixed",
-		msg: message{key: "mixed", pattern: "{a} {b} {c} {d} {e} {f}", params: []param{
+		msg: message{key: "mixed", pattern: "{a} {b} {c} {d} {e} {f} {g}", params: []param{
 			p("a", "int"), p("b", "int"), p("c", "string"), p("d", "time.Duration"), p("e", "time.Duration"), p("f", "core.Quoted"),
+			p("g", "snowflake.ID"),
 		}},
 	}}}
 	src, err := render(o, "example.com/bot")
@@ -111,7 +113,7 @@ func TestRenderImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "testdata/render/messages_gen.go", src)
-	if !bytes.Contains(src, []byte("func msgMixed(a, b int, c string, d, e time.Duration, f core.Quoted) core.Msg")) {
+	if !bytes.Contains(src, []byte("func msgMixed(a, b int, c string, d, e time.Duration, f core.Quoted, g snowflake.ID) core.Msg")) {
 		t.Errorf("parameters not grouped:\n%s", src)
 	}
 }
@@ -156,6 +158,7 @@ func TestGoType(t *testing.T) {
 		"Ref":      "core.Ref",
 		"Quoted":   "core.Quoted",
 		"Msg":      "core.Msg",
+		"ID":       "snowflake.ID",
 	} {
 		if got, ok := goType(typ); !ok || got != want {
 			t.Errorf("goType(%q) = %q, %v; want %q", typ, got, ok, want)
@@ -169,10 +172,10 @@ func TestGoType(t *testing.T) {
 }
 
 // TestKindTypes is the argument types each placeholder kind takes, in core (every type) and in
-// a feature (no Msg, Ref or Duration yet).
+// a feature (no Msg, Ref, Duration or ID yet).
 func TestKindTypes(t *testing.T) {
 	t.Parallel()
-	all := []string{"String", "int", "num", "Duration", "Ref", "Quoted", "Msg"}
+	all := []string{"String", "int", "num", "Duration", "Ref", "Quoted", "Msg", "ID"}
 	tests := []struct {
 		pattern string
 		accepts []string
@@ -188,7 +191,7 @@ func TestKindTypes(t *testing.T) {
 			for _, typ := range all {
 				_, err := readMessage("k", members(t, tt.pattern, typ), owner)
 				want := strings.Contains(" "+strings.Join(tt.accepts, " ")+" ", " "+typ+" ")
-				if owner != corePkg && (typ == "Msg" || typ == "Ref" || typ == "Duration") {
+				if owner != corePkg && (typ == "Msg" || typ == "Ref" || typ == "Duration" || typ == "ID") {
 					want = false
 				}
 				if (err == nil) != want {
@@ -223,6 +226,7 @@ func TestCatalogErrors(t *testing.T) {
 		{"Ref outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "Ref" }`, "reason: placeholder detail: type Ref is only for internal/core's messages"},
 		{"Msg outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "Msg" }`, "type Msg is only for internal/core's messages"},
 		{"Duration outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "Duration" }`, "type Duration is only for internal/core's messages"},
+		{"ID outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "ID" }`, "type ID is only for internal/core's messages"},
 		{"doesn't parse", anti, `"Expired."`, `"Expired {"`, "antispam.json: expired: parse:"},
 		{"no owner", anti, `"@@x-owner": "internal/antispam",`, ``, "antispam.json: @@x-owner must name"},
 		{"owner outside the module", anti, `"internal/antispam"`, `"../antispam"`, "antispam.json: @@x-owner must name"},
@@ -452,12 +456,19 @@ func TestNames(t *testing.T) {
 		{"alert.title", false, "msgAlertTitle"},
 		{"level_2.up", false, "msgLevel2Up"},
 		{"quoted", true, "MsgQuoted"},
+		{"not_id_or_null", true, "MsgNotIDOrNull"},
+		{"list_not_id", true, "MsgListNotID"},
+		{"id.url_api", false, "msgIDURLAPI"},
+		{"idle", false, "msgIdle"},
 	} {
 		if got := accessorName(tt.key, tt.exported); got != tt.want {
 			t.Errorf("accessorName(%q, %v) = %q, want %q", tt.key, tt.exported, got, tt.want)
 		}
 	}
-	for name, want := range map[string]string{"copies": "copies", "max_len": "maxLen", "type": "type_", "core": "core_", "time": "time_", "func": "func_"} {
+	for name, want := range map[string]string{
+		"copies": "copies", "max_len": "maxLen", "type": "type_", "core": "core_", "time": "time_", "func": "func_",
+		"snowflake": "snowflake_", "id": "id", "user_id": "userID", "id_list": "idList", "role_ids": "roleIDs",
+	} {
 		if got := goParam(name); got != want {
 			t.Errorf("goParam(%q) = %q, want %q", name, got, want)
 		}

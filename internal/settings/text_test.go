@@ -83,7 +83,7 @@ func TestParseText(t *testing.T) {
 				return
 			}
 			var fe core.FieldError
-			if !errors.As(err, &fe) || fe.Field != tt.key || fe.Msg() != tt.msg || raw != nil {
+			if !errors.As(err, &fe) || fe.Field() != tt.key || fe.Error() != tt.key+": "+tt.msg || raw != nil {
 				t.Errorf("ParseText(%q) = %s, %v; want a FieldError for %s: %s", tt.in, raw, err, tt.key, tt.msg)
 			}
 		})
@@ -163,7 +163,7 @@ func TestFormatText(t *testing.T) {
 				return
 			}
 			var fe core.FieldError
-			if !errors.As(err, &fe) || fe.Field != tt.key || fe.Msg() != tt.msg || got != "" {
+			if !errors.As(err, &fe) || fe.Field() != tt.key || fe.Error() != tt.key+": "+tt.msg || got != "" {
 				t.Errorf("FormatText(%s) = %q, %v; want a FieldError for %s: %s", tt.raw, got, err, tt.key, tt.msg)
 			}
 		})
