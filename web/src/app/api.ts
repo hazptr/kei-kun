@@ -35,6 +35,8 @@ export class ApiError extends Error {
   readonly code: string;
   readonly fields: readonly FieldError[];
   readonly requestId: string | undefined;
+  /** What the section sent with the refusal (a settings conflict: the group as it is now). */
+  readonly data: unknown;
 
   constructor(status: number, body: ErrorBody) {
     super(body.message);
@@ -43,6 +45,7 @@ export class ApiError extends Error {
     this.code = body.code;
     this.fields = body.fields;
     this.requestId = body.requestId;
+    this.data = body.data;
   }
 
   /** The session is gone (signed out, expired or revoked): the sign-in screen takes over. */
@@ -189,6 +192,9 @@ function envelopeBody(data: unknown): ErrorBody | undefined {
   const body: ErrorBody = { code, message, fields };
   if ("requestId" in e && typeof e.requestId === "string") {
     body.requestId = e.requestId;
+  }
+  if ("data" in e && e.data !== undefined) {
+    body.data = e.data;
   }
   return body;
 }

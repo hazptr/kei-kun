@@ -321,20 +321,20 @@ func TestSettingsSection(t *testing.T) {
 	}
 
 	want := []string{
-		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: version 2: count",
+		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 2: count",
 		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: no change",
 		"601 PATCH /api/m/settings/groups/{group} settings 409 settings things: count",
 		"601 PATCH /api/m/settings/groups/{group} settings 422 settings things: count",
 		"601 PATCH /api/m/settings/groups/{group} settings 422 settings things: count",
 		"601 PATCH /api/m/settings/groups/{group} settings 422 settings things: steps",
 		"601 PATCH /api/m/settings/groups/{group} settings 422 settings things: steps",
-		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: version 3: room",
-		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: version 4: room",
-		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: version 5: count, room",
-		"601 PATCH /api/m/settings/groups/{group} settings 409 settings things: count; installed version 6 (cli)",
+		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 3: room",
+		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 4: room",
+		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 5: count, room",
+		"601 PATCH /api/m/settings/groups/{group} settings 409 settings things: count; installed revision 6 (cli)",
 		"601 PATCH /api/m/settings/groups/{group} settings 403 settings shared: staff_roles",
 		"601 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_mod",
-		"602 PATCH /api/m/settings/groups/{group} settings 200 settings shared: version 2: staff_roles",
+		"602 PATCH /api/m/settings/groups/{group} settings 200 settings shared: revision 2: staff_roles",
 		"602 PATCH /api/m/settings/groups/{group} settings 403 settings shared: staff_roles",
 		"601 PATCH /api/m/settings/groups/{group} settings 401 Access revoked",
 	}

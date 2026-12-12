@@ -124,8 +124,8 @@ type Field struct {
 	AdminOnly bool `json:"adminOnly"`
 	// ReadOnly: this viewer can't change it (AdminOnly, and the viewer isn't one of them).
 	ReadOnly bool `json:"readOnly"`
-	// Items are a records field's item fields, in order (an enum or a duration each); MaxItems
-	// the most items its value holds. Empty and 0 for other kinds.
+	// Items are a records field's item fields, in order (an enum, a duration, a string or a
+	// channel each); MaxItems the most items its value holds. Empty and 0 for other kinds.
 	Items    []Item `json:"items"`
 	MaxItems int    `json:"maxItems"`
 }
@@ -133,10 +133,18 @@ type Field struct {
 // Item is one field of a records field's items.
 type Item struct {
 	Key     string   `json:"key"`
-	Kind    Kind     `json:"kind"` // KindEnum or KindDuration
+	Kind    Kind     `json:"kind"` // KindEnum, KindDuration, KindString or KindChannel
 	Label   string   `json:"label"`
 	Help    string   `json:"help"`
 	Choices []Choice `json:"choices"` // an enum's values, in order
+	// Optional: a string may be "" (unset). A channel is always optional (null).
+	Optional bool `json:"optional"`
+	// MaxLen bounds a string, in characters; 0 is no bound.
+	MaxLen int `json:"maxLen"`
+	// ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.
+	ChannelTypes []int `json:"channelTypes"`
+	// NaturalKey: the field identifies its item, so no two items may hold the same value.
+	NaturalKey bool `json:"naturalKey"`
 }
 
 // Choice is one value of an enum and its label.

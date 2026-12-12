@@ -15,13 +15,13 @@ const (
 	msgSetAndReset    = "Set and reset: %s."   // the key
 
 	// Audit summaries.
-	auditPatch    = "settings %s: %s"             // the group, the keys in the patch
-	auditNoChange = "settings %s: no change"      // the group
-	auditSaved    = "settings %s: version %d: %s" // the group, the new version, the keys changed
-	auditNoGroup  = "settings %q: no such group"  // the {group} the path named
-	auditBadBody  = "settings %s: bad request"    // the group; the body didn't decode
-	// Appended when a refused attempt put another stored version in use: its version and via.
-	auditInstalled = "; installed version %d (%s)"
+	auditPatch    = "settings %s: %s"              // the group, the keys in the patch
+	auditNoChange = "settings %s: no change"       // the group
+	auditSaved    = "settings %s: revision %d: %s" // the group, the new revision, the keys changed
+	auditNoGroup  = "settings %q: no such group"   // the {group} the path named
+	auditBadBody  = "settings %s: bad request"     // the group; the body didn't decode
+	// Appended when a refused attempt put another stored revision in use: its revision and via.
+	auditInstalled = "; installed revision %d (%s)"
 	// auditSaved's keys when the save changed no value in use, only how values are stored.
 	auditNormalised = "normalised"
 )

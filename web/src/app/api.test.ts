@@ -172,6 +172,16 @@ describe("createApi", () => {
     expect(err.signedOut).toBe(false);
   });
 
+  it("keeps the envelope's data (a conflict's current state)", async () => {
+    const body = { error: { code: "conflict", message: "Conflict.", fields: [], data: { v: 7 } } };
+    const err = await failure(createApi(fakeFetch(json(body, 409)).fn).get("/api/m/x"));
+    expect(err.data).toEqual({ v: 7 });
+    const none = await failure(
+      createApi(fakeFetch(json({ error: { code: "x", message: "x" } }, 400)).fn).get("/api/m/x"),
+    );
+    expect(none.data).toBeUndefined();
+  });
+
   it.each([
     ["unauthenticated", 401, { signedOut: true, revoked: false, discordUnavailable: false }],
     ["revoked", 401, { signedOut: true, revoked: true, discordUnavailable: false }],

@@ -165,8 +165,8 @@ export interface Field {
    */
   readOnly: boolean;
   /**
-   * Items are a records field's item fields, in order (an enum or a duration each); MaxItems
-   * the most items its value holds. Empty and 0 for other kinds.
+   * Items are a records field's item fields, in order (an enum, a duration, a string or a
+   * channel each); MaxItems the most items its value holds. Empty and 0 for other kinds.
    */
   items: Item[];
   maxItems: number /* int */;
@@ -176,10 +176,26 @@ export interface Field {
  */
 export interface Item {
   key: string;
-  kind: Kind; // KindEnum or KindDuration
+  kind: Kind; // KindEnum, KindDuration, KindString or KindChannel
   label: string;
   help: string;
   choices: Choice[]; // an enum's values, in order
+  /**
+   * Optional: a string may be "" (unset). A channel is always optional (null).
+   */
+  optional: boolean;
+  /**
+   * MaxLen bounds a string, in characters; 0 is no bound.
+   */
+  maxLen: number /* int */;
+  /**
+   * ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.
+   */
+  channelTypes: number /* int */[];
+  /**
+   * NaturalKey: the field identifies its item, so no two items may hold the same value.
+   */
+  naturalKey: boolean;
 }
 /**
  * Choice is one value of an enum and its label.

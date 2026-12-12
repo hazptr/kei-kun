@@ -73,10 +73,11 @@ one of a group's variables is invalid, none of its variables are compared with t
 ## Settings in the database
 
 - Each group (`shared`, `antispam`, `modlog`) is one JSON document per guild in `guild_settings`, with
-  a version. A key that isn't stored takes its default.
-- Every version is kept in `guild_settings_audit`: who changed it (a staff member; none for the
+  a revision (a number each write raises; the `version` column). A key that isn't stored takes its
+  default.
+- Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
   seed, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`), when, and the
-  document written. The first start's seed is version 1. `kei-kun settings history` lists them.
+  document written. The first start's seed is revision 1. `kei-kun settings history` lists them.
 - **A variable that differs from the stored value** is logged at every start as a warning and
   ignored: `settings: env differs from stored value, ignored`, with the `variable`,
   its `group` and `key`, and a `fix`: the [settings CLI](#settings-cli) command,
@@ -90,7 +91,7 @@ one of a group's variables is invalid, none of its variables are compared with t
   container's health check, with each problem named by group and key (`shared.staff_roles`), and
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
-- Each start logs one `settings loaded` record per group: its `version`, whether it was `seeded` now,
+- Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now,
   whether it is `valid`, and for anti-spam its `shadow` mode.
 - The [settings CLI](#settings-cli) changes a stored group. A development database can also be recreated (`docker compose down
   -v`) to seed again from `.env`; that also recreates development databases made before the store
@@ -122,7 +123,7 @@ with quoted values: `"'https://example.org/index.json' channel=''"`), and as `$'
 string never starts or ends with whitespace (it would be a problem), so nothing is lost. A value
 that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setting knows.
 
-- **`show`** prints every group (or one): its version and the last change (how, by whom, when),
+- **`show`** prints every group (or one): its revision and the last change (how, by whom, when),
   then a row per setting: key, value, type (an enum's values, `ban|softban`; records their item
   form, `warn|timeout|kick|ban duration=duration`, with `max 10` in the note) and a note, `default`
   when the group doesn't store the key (it takes the default and follows it), `invalid` when it has
@@ -146,8 +147,8 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   dashboard shows the same message with labels: `Delete history must be above 0 when Action is
   Softban.`
 - **`reset`** removes keys from the group, so they take their defaults (and follow them when a later
-  version changes them). It also removes a stored key no setting knows.
-- **`history`** lists the group's versions, newest first (20 by default; `--limit` up to 1000): how
+  release changes them). It also removes a stored key no setting knows.
+- **`history`** lists the group's revisions, newest first (20 by default; `--limit` up to 1000): how
   each was written, by whom, when, and the keys it changed (`old -> new`, `(default)` for a key not
   stored); the seed lists what it stored.
 - **`--by <user ID>`** records a Discord user as the change's author (`actor_id`, shown by `show`
@@ -156,7 +157,7 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   the audit trail, not a permission check: whoever can run the command can change any setting.
 - **Applies on restart.** The CLI is another process; the bot reads its settings when it starts
   and doesn't watch the table. If the group changes between the CLI's read and its write, the CLI writes
-  nothing and reports a conflict (`conflict: <group> is now version N; nothing written`).
+  nothing and reports a conflict (`conflict: <group> is now revision N; nothing written`).
 - The CLI never stores a group the bot hasn't: before the bot's first start `show` prints the
   defaults marked `not stored` and `set`/`reset` refuse. With no server bound every command fails
   with `not bound (bot not added yet)`; before the bot's migrations (no tables), with `no binding

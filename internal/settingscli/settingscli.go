@@ -49,7 +49,7 @@ const (
 const (
 	// timeout bounds a command, opening the database included.
 	timeout = time.Minute
-	// historyLimit is how many versions history shows by default.
+	// historyLimit is how many revisions history shows by default.
 	historyLimit = 20
 	// maxHistoryLimit is settings.Group.History's bound.
 	maxHistoryLimit = 1000
@@ -299,7 +299,7 @@ func writeFailure(group string, err error, cur settings.Doc) error {
 	var ve settings.ValidationError
 	switch {
 	case errors.Is(err, settings.ErrConflict):
-		return fmt.Errorf("conflict: %s is now version %d; nothing written",
+		return fmt.Errorf("conflict: %s is now revision %d; nothing written",
 			group, cur.Version)
 	case errors.Is(err, settings.ErrNotSeeded):
 		return notStoredError{group: group}
@@ -375,10 +375,10 @@ func write(ctx context.Context, p *printer, ed Editor, by snowflake.ID, patch se
 		return writeFailure(ed.Name(), err, after)
 	}
 	if after.Version == doc.Version {
-		p.printf("%s unchanged (version %d)\n", ed.Name(), after.Version)
+		p.printf("%s unchanged (revision %d)\n", ed.Name(), after.Version)
 		return nil
 	}
-	p.printf("%s saved: version %d\n", ed.Name(), after.Version)
+	p.printf("%s saved: revision %d\n", ed.Name(), after.Version)
 	for _, key := range changedKeys(fields, doc.Values, after.Values) {
 		f, known := fieldByKey(fields, key)
 		raw, stored := after.Values[key]
@@ -534,7 +534,7 @@ func showHeader(ed Editor, doc settings.Doc, via string) string {
 	if !doc.Exists {
 		return head + "not stored; defaults:"
 	}
-	head += fmt.Sprintf("version %d, ", doc.Version)
+	head += fmt.Sprintf("revision %d, ", doc.Version)
 	if via != "" {
 		head += via + " "
 	}
@@ -544,7 +544,7 @@ func showHeader(ed Editor, doc settings.Doc, via string) string {
 	return head + "at " + doc.UpdatedAt.UTC().Format(timeLayout)
 }
 
-// historyGroup prints up to limit versions of the group, newest first, each with the keys it
+// historyGroup prints up to limit revisions of the group, newest first, each with the keys it
 // changed.
 func historyGroup(ctx context.Context, p *printer, ed Editor, limit int) error {
 	changes, err := ed.History(ctx, 0, limit)
@@ -557,7 +557,7 @@ func historyGroup(ctx context.Context, p *printer, ed Editor, limit int) error {
 	}
 	fields := ed.Fields()
 	for _, c := range changes {
-		p.printf("version %d, %s", c.Version, c.Via)
+		p.printf("revision %d, %s", c.Version, c.Via)
 		if c.ActorID != 0 {
 			p.printf(" by %s", c.ActorID)
 		}

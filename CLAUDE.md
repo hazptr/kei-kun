@@ -35,8 +35,8 @@ no explainer sentences, no instructions where a state will do. Log attribute key
 wording. Docs stay plain and neutral: they describe the bot, not the reader's to-do list.
 
 - Replies to members are sentences and end with a period: `Not staff.`, `Expired.`
-- Titles, labels, fields and CLI lines don't: `Honeypot: banned`, `antispam saved: version 8`.
-- CLI errors and log messages are lowercase: `conflict: antispam is now version 8; nothing written`,
+- Titles, labels, fields and CLI lines don't: `Honeypot: banned`, `antispam saved: revision 8`.
+- CLI errors and log messages are lowercase: `conflict: antispam is now revision 8; nothing written`,
   `settings: env differs from stored value, ignored`.
 - Status lines are `Label: value`: `Shadow mode: on`, `Cached messages: ~12`.
 

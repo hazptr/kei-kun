@@ -67,12 +67,12 @@ func TestRecordsCLI(t *testing.T) {
 	}
 
 	code, out, errOut := run("set", "ladder", "steps", "warn; timeout span=60m")
-	want := "ladder saved: version 2\n  steps = 'warn span=0; timeout span=1h'\n" + RestartHint + "\n"
+	want := "ladder saved: revision 2\n  steps = 'warn span=0; timeout span=1h'\n" + RestartHint + "\n"
 	if code != ExitOK || out != want || errOut != "" {
 		t.Errorf("set = %d, %q, %q; want %q", code, out, errOut, want)
 	}
 	code, out, _ = run("set", "ladder", "steps", "warn span=0;timeout span=1h")
-	if code != ExitOK || out != "ladder unchanged (version 2)\n" {
+	if code != ExitOK || out != "ladder unchanged (revision 2)\n" {
 		t.Errorf("set again = %d, %q", code, out)
 	}
 	code, _, errOut = run("set", "ladder", "steps", "warn; timeout span=x")
@@ -101,7 +101,7 @@ func TestRecordsCLI(t *testing.T) {
 	if code, out, _ = run("show", "ladder"); code != ExitOK || !strings.Contains(out, "  dropped keys: steps.1.note\n") {
 		t.Errorf("show with a dropped key = %d:\n%s", code, out)
 	}
-	if code, out, _ = run("set", "ladder", "shadow", "false"); code != ExitOK || !strings.Contains(out, "ladder saved: version 3\n") {
+	if code, out, _ = run("set", "ladder", "shadow", "false"); code != ExitOK || !strings.Contains(out, "ladder saved: revision 3\n") {
 		t.Errorf("set shadow = %d:\n%s", code, out)
 	}
 	if code, out, _ = run("show", "ladder"); code != ExitOK || strings.Contains(out, "dropped keys") {
@@ -157,12 +157,12 @@ func TestRecordsCLIQuoted(t *testing.T) {
 
 	code, out, errOut := run("set", "feeds", "sources", `'https://example.org/?a=b;c' channel=5 note='a b'; https://example.net/`)
 	text := `'https://example.org/?a=b;c' channel=5 note='a b'; 'https://example.net/' channel='' note=''`
-	want := "feeds saved: version 2\n  sources = \"" + text + "\"\n" + RestartHint + "\n"
+	want := "feeds saved: revision 2\n  sources = \"" + text + "\"\n" + RestartHint + "\n"
 	if code != ExitOK || out != want || errOut != "" {
 		t.Errorf("set = %d, %q, %q; want %q", code, out, errOut, want)
 	}
 	// The text show prints, read back by a shell, is the same value.
-	if code, out, _ = run("set", "feeds", "sources", text); code != ExitOK || out != "feeds unchanged (version 2)\n" {
+	if code, out, _ = run("set", "feeds", "sources", text); code != ExitOK || out != "feeds unchanged (revision 2)\n" {
 		t.Errorf("set again = %d, %q", code, out)
 	}
 	code, _, errOut = run("set", "feeds", "sources", `'https://example.org/ note=x`)
@@ -184,7 +184,7 @@ func TestRecordsCLIQuoted(t *testing.T) {
 	}
 	// A value holding an escaped quote and a backslash prints in single quotes, '\'' for each quote.
 	esc := `'https://example.net/' channel='' note='it\'s \\ x'`
-	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || !strings.Contains(out, "feeds saved: version 3\n") {
+	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || !strings.Contains(out, "feeds saved: revision 3\n") {
 		t.Errorf("set escaped = %d, %q", code, out)
 	}
 	code, out, _ = run("show", "feeds")
@@ -192,7 +192,7 @@ func TestRecordsCLIQuoted(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, "  sources  "+quoted+"  ") {
 		t.Errorf("show escaped = %d:\n%s\nwant %s", code, out, quoted)
 	}
-	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || out != "feeds unchanged (version 3)\n" {
+	if code, out, _ = run("set", "feeds", "sources", esc); code != ExitOK || out != "feeds unchanged (revision 3)\n" {
 		t.Errorf("set escaped again = %d, %q", code, out)
 	}
 	var stored string

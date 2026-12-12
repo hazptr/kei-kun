@@ -7,8 +7,8 @@ with them.
 
 Status: the server runs (headers, host check, static files, the API's routing and error envelope),
 with Discord sign-in, sessions, access rechecks, CSRF protection, the audit trail and the app's
-shell (sign-in screen, navigation, overview), and first-time setup: adding the bot to the server
-from the sign-in screen. The settings section's API is in place; its page comes next.
+shell (sign-in screen, navigation, overview), first-time setup (adding the bot to the server
+from the sign-in screen) and the settings pages.
 
 ## Turning it on
 
@@ -258,6 +258,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   granted by editing the bot's role in *Server Settings → Roles*. Below the banners: the
   gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
   version; then each module's row: state, detail, its fields and its non-zero counters.
+- **Settings** (`/m/settings/<group>`): [below](#settings-pages).
 - **Failures**: the server's message as it is, with the request ID for internal errors, and Retry.
   When the access check can't reach Discord (`503` `discord_unavailable`) the app says "Discord
   unavailable" and keeps the session. A change refused with `403` `csrf` (the session's token
@@ -292,16 +293,16 @@ no CORS headers.
 
 The settings section (`internal/settingsapi`, section `settings`) reads and changes the settings
 groups ([configuration.md](configuration.md)) through the same store as `kei-kun settings`: a save
-is decoded and validated by the group's own rules, written as a new version with its history row
+is decoded and validated by the group's own rules, written as a new revision with its history row
 (the member as author, `via` `dashboard`), and installed for the running bot at once, so modules use
 it from their next event. A module that has been down since start because its stored group was
 invalid stays down until a restart (`restart: true`); the fix is saved meanwhile. A write made with
 `kei-kun settings` reaches the dashboard's view at the next restart, or at the next save attempt of
 that group that gets as far as saving: one refused earlier (`400`, `403`) installs nothing. That
-attempt puts the CLI's version in use for the running bot whatever its answer, whether or not the
+attempt puts the CLI's revision in use for the running bot whatever its answer, whether or not the
 member saves again: a `409` when its `baseVersion` is older, a `422` when it doesn't validate,
-and a `200` when its `baseVersion` already names the CLI's version (the save builds on it).
-The audit row of a refused attempt that did so ends `; installed version 6 (cli)`.
+and a `200` when its `baseVersion` already names the CLI's revision (the save builds on it).
+The audit row of a refused attempt that did so ends `; installed revision 6 (cli)`.
 
 | Route | What |
 |---|---|
@@ -310,16 +311,18 @@ The audit row of a refused attempt that did so ends `; installed version 6 (cli)
 | `GET /api/m/settings/guild/channels` | `{"channels": [{"id", "name", "type", "position", "parentId"}]}`: the server's channels from the bot's cache that the viewer may see, threads aside, by position. `type` is Discord's channel type number; `parentId` is the category, `null` for none. |
 | `GET /api/m/settings/guild/roles` | `{"roles": [{"id", "name", "color", "position", "managed"}]}`: the server's roles from the bot's cache, highest first, `@everyone` included. |
 
-A **group** is `name`, `module`, `title`, `version`, `updatedAt`, `updatedBy` (a member ID, `""`
-for the first start or an anonymous CLI write), `via` (how that version was written: `seed`,
-`cli` or `dashboard`; `""` for a version with no history row), `restart`, `problems` (the stored document's, as
-field errors below) and `sections`, each a `title` and its `fields` in the spec's order. A
+A **group** is `name`, `module`, `title`, `version` (its revision: a number each save raises),
+`updatedAt`, `updatedBy` (a member ID, `""` for the first start or an anonymous CLI write), `via`
+(how that revision was written: `seed`, `cli` or `dashboard`; `""` for a revision with no
+history row), `restart`, `problems` (the stored document's, as field errors below) and `sections`, each a `title` and its `fields` in the spec's order. A
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
 default), `optional`, `maxLen` (strings; `0` none), `choices` (`[{"value", "label"}]`, enums),
 `channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `adminOnly`,
 `readOnly` (this viewer can't change it), and for a records field `items` (each item field's
-`key`, `kind` (`enum` or `duration`), `label`, `help` and `choices`) and `maxItems`.
+`key`, `kind` (`enum`, `duration`, `string` or `channel`), `label`, `help`, `choices`,
+`optional`, `maxLen`, `channelTypes` and `naturalKey`: the field identifies its item, so no two
+items hold the same value) and `maxItems`.
 
 **Values are JSON**, as the group's document stores them: `bool` a boolean, `int` a number,
 `duration` a string in the CLI's syntax (`"90s"`, `"1h30m"`, `"1w2d"`), `string` a string, `enum`
@@ -328,12 +331,12 @@ an array of IDs (`[]` none), `records` an array of objects with one member per i
 none). The app sends what `value` holds, changed; a duration may be written
 in any form the CLI takes and is stored in its shortest one.
 
-**A change** names the version it was made on (`baseVersion`, the group's `version` when read):
+**A change** names the revision it was made on (`baseVersion`, the group's `version` when read):
 
 - `values` replace their keys. `null` clears a channel, a role or a list of them; for records and
   every other kind it is a validation error, never a reset.
 - `reset` lists keys to take their defaults again: the key leaves the document (`stored` false)
-  and follows the default if a later version changes it. A key may not be both set and reset
+  and follows the default if a later release changes it. A key may not be both set and reset
   (`400` `bad_request`).
 - A key the group doesn't have is `400` `unknown_setting`.
 - Only the server owner and Administrators may change an `adminOnly` field (today every `shared`
@@ -343,7 +346,7 @@ in any form the CLI takes and is stored in its shortest one.
   one, set or reset, is `403` `admin_only` and nothing is saved. Every staff member sees its value.
   Admin status is the session's, rechecked with the access check.
 - A change to values the group already holds (in any form: `"60m"` for a stored `"1h"`) saves
-  nothing: `200`, the same version, no history row.
+  nothing: `200`, the same revision, no history row.
 - Another save since `baseVersion` is `409` `conflict` ("Conflict."), with the group as it is now
   in the envelope's `data`; nothing is saved.
 - A group that wouldn't validate is `422` `validation` with every problem in `fields`: `field`
@@ -364,11 +367,75 @@ of the picker and shown as its bare ID in values and messages, never by name.
 
 The route is a change: CSRF-checked, access rechecked when older than 30 seconds, the default
 body limit and timeout, and a `dashboard_audit` row whose summary names the group and the keys
-(`settings antispam: version 8: dup_window, shadow`, `settings antispam: no change`, `version 9:
+(`settings antispam: revision 8: dup_window, shadow`, `settings antispam: no change`, `revision 9:
 normalised` when only stored forms were rewritten); a refused change names its group and, once
 the body decodes, the keys it tried (`settings shared: staff_roles` on a `403`, `settings
 antispam: bad request`, `settings "nope": no such group`). A body that isn't one JSON value (a
 member given twice too) is refused before the group is read, with no summary.
+
+## Settings pages
+
+The Settings entry in the navigation lists every group `GET /api/m/settings/groups` returns, in its
+order; `/m/settings` opens the first. A group's page is its form, generated from the field
+descriptions: the app has no validation rules of its own.
+
+- **Header**: the group's title, its revision ("Revision 7"), how that revision was written
+  (`seed`, `cli`, `dashboard`) and how long ago (`cli · 2 days ago`, the full time on hover).
+  **Show keys** adds each setting's key under its label (kept in the browser where it allows
+  storage); labels name settings everywhere else, problems included.
+- **Banners**: "Restart required" (`restart`); "Invalid: not in use" with the stored document's
+  problems; "Problems: N" after a refused save; "Conflict: revision N saved elsewhere".
+- **Sections**: one card per `section`, its fields in order. Each field shows its label, help
+  (one line), the input, its problems and its state: "Default: <value>" (checked when the value in
+  use is the default), **Reset** where the value in use isn't the default, "Unsaved (was <value>)"
+  for a change not yet saved ("Unsaved" for records), "Unsaved: reset to default" for a reset
+  waiting for Save.
+- **Inputs by kind**: `bool` a switch; `int` a number field (sent as a JSON number, or as typed
+  when it isn't a whole number JavaScript holds exactly, so the server's problem names it);
+  `duration` a text field with its units inside (`m/h/d/w`; screen readers get `e.g. 30m, 1h, 2d,
+  1w`), trimmed when sent; `string` a text field, its length limit in the state line (a longer
+  value is the server's to refuse); `enum` a select over `choices`; `channel` and `role` a button
+  opening a search box over a listbox (on the selected option; arrow keys, Home and End move,
+  Enter picks, typing filters by name or category), with a clear button that returns focus to
+  it; `channels` and `roles` chips with remove buttons and an add button opening a multi-select
+  listbox. Channel pickers offer the channels `GET …/guild/channels` returns for the viewer,
+  filtered by `channelTypes` and grouped by category, each marked by its type's icon; a value the
+  list lacks (a channel the viewer can't see) shows as its bare ID, and "Loading" while the lists
+  load.
+- **Records**: one row per item, in order, each item field its input; per row Move up, Move down
+  and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
+  rows line up in columns under a header naming each item field once, with its help, "Unique"
+  (`naturalKey`), "Optional" and the length limit; strings take the room left. On narrow screens
+  each row stacks its inputs under their own labels. A new item starts with an enum's first
+  choice, a zero duration, an empty string and no channel. All buttons work from the keyboard;
+  focus stays on a moved item, moves to the next item (or Add item) after a removal and to a new
+  item's first input. Problems move with their items and go with a removed one. While a save is
+  in flight items can't be moved or removed.
+- **Admin-only** fields are marked "Admin only". For staff who aren't the owner or an
+  Administrator (`readOnly`) they show the value (lists as chips) without an input, with
+  "Read-only: owner and Administrators only".
+- **Saving**: changes collect in a bar at the bottom ("Unsaved changes: N", **Discard**, **Save**).
+  Save sends one `PATCH` with the revision the changes were made on as `baseVersion` (a refetch
+  meanwhile doesn't move it), changed values in `values` and Reset fields in `reset`. A change
+  typed back to the value in use is dropped, and with every change taken back the stored
+  document's problems show again. The form stays editable while a save is in flight (Discard
+  waits for it); changes made meanwhile stay unsaved on top of the saved revision, and a sent
+  change taken back meanwhile becomes a change back to the value from before the save (a reset
+  when that value wasn't stored). `200`: "Saved: revision N", or "No changes" when the revision
+  didn't move. `422`: each problem shows at its field by path (`key`, `key.n` on every input of
+  item n, `key.n.field` at that input), problems without a field (or with a path the group lacks,
+  or the message alone when there are none) in the summary, and focus moves to the first field
+  with a problem, else the summary; editing a field clears its problems. `409`: "Conflict:
+  revision N saved elsewhere" with how and when it was written; Save stays off until **Reload**,
+  which shows that revision (fetching it when the answer didn't carry it; "Reload failed" with
+  **Retry** when that fails) with every change still applied. Reload never goes back to a revision
+  older than the one the page already holds. A key the other writer changed too is marked
+  "Changed elsewhere: <their value>" with **Use theirs**; Save then goes against the new revision.
+  Nothing is sent again on its own. Any other refusal shows "Not saved" with the server's message.
+- **Leaving** with unsaved changes (another group, another page) asks first: "Unsaved changes",
+  **Leave** or **Stay**; closing or reloading the tab gets the browser's own prompt.
+- Inputs are labelled, help and problems are linked with `aria-describedby`, and inputs with a
+  problem carry `aria-invalid`.
 
 ## Audit trail
 
@@ -427,7 +494,8 @@ generate` writes their TypeScript declarations to `web/src/api/gen/`.
 
 Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.tsx`) exports
 `section`: `name` (the provider's), `routes` (React Router routes relative to `/m/<name>/`) and
-optionally a navigation `icon`. The navigation title is the provider's `Title()`. Pages call the API
+optionally a navigation `icon` and `nav`, a component rendering entries under the section's own
+(the settings section lists its groups there; it calls `onNavigate` when one is followed). The navigation title is the provider's `Title()`. Pages call the API
 through `useApi()` (`get`, `send`) inside TanStack Query; the client adds the CSRF header and turns
 failures into `ApiError`.
 

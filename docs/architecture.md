@@ -527,7 +527,7 @@ settings (`antispam`, `modlog`), each declared next to its `Settings` struct
   keys are stored in canonical form (`"1h30m"`, `"1w"`), and a patch that changes no value (values
   compared decoded, so `"36h0m0s"` and `"1d12h"` are the same) writes nothing.
   A migration that reshapes a group's document rewrites its latest audit row the same way.
-- **Registry.** `settings.Register` (the bot) seeds a missing row once, as version 1 from the seed
+- **Registry.** `settings.Register` (the bot) seeds a missing row once, as revision 1 from the seed
   function or the defaults, then loads the row: the database wins, and the result lists the keys
   where the seed differs from it. An invalid row gives no `Live` and its problems, for that group
   only; `settings.Unavailable` stands in for the module (Down, with the problems). `Describe` (the

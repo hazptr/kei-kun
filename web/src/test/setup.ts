@@ -20,3 +20,10 @@ beforeEach(() => {
     dispatchEvent: () => false,
   });
 });
+
+// jsdom has no ResizeObserver; Radix's switch, checkbox and popover measure with it.
+globalThis.ResizeObserver ??= class {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+};

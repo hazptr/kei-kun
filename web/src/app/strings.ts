@@ -79,6 +79,67 @@ const messages = {
   "overview.copied": "Copied",
   "overview.copyFailed": "Copy failed",
 
+  "settings.showKeys": "Show keys",
+  "settings.revision": "Revision {revision}",
+  "settings.via.seed": "seed",
+  "settings.via.cli": "cli",
+  "settings.via.dashboard": "dashboard",
+  "settings.viaWhen": "{via} · {when}",
+  "settings.restart": "Restart required",
+  "settings.invalid": "Invalid: not in use",
+  "settings.problems": "Problems: {count}",
+  "settings.conflict": "Conflict: revision {revision} saved elsewhere",
+  "settings.conflictUnknown": "Conflict: newer revision saved elsewhere",
+  "settings.reload": "Reload",
+  "settings.reloadFailed": "Reload failed",
+  "settings.changedElsewhere": "Changed elsewhere: {value}",
+  "settings.useTheirs": "Use theirs",
+  "settings.useTheirsField": "Use theirs for {label}",
+  "settings.notSaved": "Not saved",
+  "settings.saved": "Saved: revision {revision}",
+  "settings.noChanges": "No changes",
+  "settings.unsaved": "Unsaved changes: {count}",
+  "settings.save": "Save",
+  "settings.saving": "Saving",
+  "settings.discard": "Discard",
+  "settings.saveBar": "Changes",
+  "settings.leaveTitle": "Unsaved changes",
+  "settings.leave": "Leave",
+  "settings.stay": "Stay",
+  "settings.noGroups": "No settings",
+  "settings.default": "Default: {value}",
+  "settings.reset": "Reset",
+  "settings.resetField": "Reset {label}",
+  "settings.resetQueued": "Unsaved: reset to default",
+  "settings.changed": "Unsaved (was {value})",
+  "settings.changedRecords": "Unsaved",
+  "settings.adminOnly": "Admin only",
+  "settings.readOnly": "Read-only: owner and Administrators only",
+  "settings.on": "On",
+  "settings.off": "Off",
+  "settings.notSet": "Not set",
+  "settings.durationHint": "e.g. 30m, 1h, 2d, 1w",
+  "settings.durationUnits": "m/h/d/w",
+  "settings.maxLen": "Max: {count} characters",
+  "settings.optional": "Optional",
+  "settings.clear": "Clear {label}",
+  "settings.searchRoles": "Search roles",
+  "settings.searchChannels": "Search channels",
+  "settings.noMatches": "No matches",
+  "settings.addRole": "Add role",
+  "settings.addChannel": "Add channel",
+  "settings.remove": "Remove {name}",
+  "settings.pickerFailed": "List unavailable",
+  "settings.items": "Items: {count}",
+  "settings.itemsOf": "Items: {count} / {max}",
+  "settings.item": "Item {n}",
+  "settings.itemField": "{label}, item {n}",
+  "settings.addItem": "Add item",
+  "settings.moveUp": "Move item {n} up",
+  "settings.moveDown": "Move item {n} down",
+  "settings.removeItem": "Remove item {n}",
+  "settings.unique": "Unique",
+
   "module.ok": "OK",
   "module.degraded": "Degraded",
   "module.down": "Down",
@@ -122,6 +183,34 @@ const listFormat = new Intl.ListFormat("en", { style: "short", type: "unit" });
 /** Names joined as a list for a placeholder ("Kick Members, Ban Members"). */
 export function list(items: readonly string[]): string {
   return listFormat.format(items);
+}
+
+// English until ADR 0007's catalogs, where react-intl's formatRelativeTime takes this over with
+// the viewer's locale; every relative time goes through relativeTime.
+const relativeFormat = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const relativeUnits: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365 * 86_400_000],
+  ["month", 30 * 86_400_000],
+  ["week", 7 * 86_400_000],
+  ["day", 86_400_000],
+  ["hour", 3_600_000],
+  ["minute", 60_000],
+];
+
+/** A time relative to `now` (ms) for a placeholder: "2 days ago", "yesterday", "now"; "" when
+ * `iso` doesn't parse. */
+export function relativeTime(iso: string, now: number): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) {
+    return "";
+  }
+  const diff = at - now;
+  for (const [unit, ms] of relativeUnits) {
+    if (Math.abs(diff) >= ms) {
+      return relativeFormat.format(Math.round(diff / ms), unit);
+    }
+  }
+  return relativeFormat.format(0, "minute");
 }
 
 /** The sign-in outcomes: the callback's `?signin=` values (ADR 0006 §6) and a revoked session. */

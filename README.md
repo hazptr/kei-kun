@@ -24,7 +24,7 @@ in Go with Postgres, as one container.
   leaves; nickname, role and server avatar changes; bans, unbans, kicks and timeouts with moderator
   and reason from the audit log.
 - **Dashboard** ([docs](docs/dashboard.md)): a web dashboard with Discord sign-in for staff, showing
-  the bot's status and each module's health.
+  the bot's status and each module's health, and editing every setting.
 - **`/status`** ([docs](docs/operations.md#status)): uptime, gateway latency and the
   health of each module, for staff only.
 
@@ -33,13 +33,14 @@ in Go with Postgres, as one container.
 Requires Docker with Compose and a Discord application with a bot token ([setup](docs/setup.md)).
 
 ```sh
-cp .env.example .env    # set DISCORD_TOKEN, GUILD_ID (first start), POSTGRES_PASSWORD and the channel IDs
+cp .env.example .env    # set DISCORD_TOKEN, GUILD_ID (first start), POSTGRES_PASSWORD and the dashboard
 docker compose up -d --build
 docker compose logs -f kei-kun
 ```
 
-Anti-spam starts in shadow mode. Intents, permissions, settings and going live:
-[docs/setup.md](docs/setup.md).
+Setup continues in the dashboard: adding the bot to the server, then channels, roles and each
+module's settings on its Settings pages ([dashboard](docs/dashboard.md)). Anti-spam starts in
+shadow mode. Intents, permissions and going live: [docs/setup.md](docs/setup.md).
 
 ## Documentation
 

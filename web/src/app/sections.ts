@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { createContext } from "react";
+import { type ComponentType, createContext } from "react";
 import type { RouteObject } from "react-router";
 import type { Section as DashboardSection, Me } from "@/api/gen/dashboard";
 
@@ -15,6 +15,14 @@ export interface Section {
   readonly routes?: RouteObject[];
   /** The navigation entry's icon. */
   readonly icon?: LucideIcon;
+  /** Entries under the section's own (its pages from the API), rendered in its menu item. */
+  readonly nav?: ComponentType<SectionNavProps>;
+}
+
+/** What the shell gives a section's nav entries. */
+export interface SectionNavProps {
+  /** Called when an entry is followed: closes the phone's navigation sheet. */
+  readonly onNavigate: () => void;
 }
 
 const pathPattern = /^\.\.\/sections\/([^/]+)\/routes\.tsx?$/;

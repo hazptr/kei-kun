@@ -235,7 +235,7 @@ func TestShowOutput(t *testing.T) {
 		{"stored", settings.Doc{
 			Exists: true, Version: 3, UpdatedAt: at, UpdatedBy: 42,
 			Values: values(t, `{"shadow": false, "name": "it's \"x\"\nok", "room": "40", "rooms": ["1","2"], "wait": "1m0s"}`),
-		}, []settings.Change{{Version: 3, Via: settings.ViaCLI, ActorID: 42, At: at}}, `sample (Sample): version 3, cli by 42 at 2026-12-12 10:04:05 UTC
+		}, []settings.Change{{Version: 3, Via: settings.ViaCLI, ActorID: 42, At: at}}, `sample (Sample): revision 3, cli by 42 at 2026-12-12 10:04:05 UTC
   shadow  false             bool
   name    $'it\'s "x"\nok'  string
   mode    a                 a|b       default
@@ -250,7 +250,7 @@ func TestShowOutput(t *testing.T) {
 			Problems: []core.FieldError{
 				core.ErrText("count", "must be a whole number"), core.ErrText("room", "must be set with mode b"),
 			},
-		}, []settings.Change{{Version: 1, Via: settings.ViaSeed, At: at}}, `sample (Sample): version 2, at 2026-12-12 10:04:05 UTC
+		}, []settings.Change{{Version: 1, Via: settings.ViaSeed, At: at}}, `sample (Sample): revision 2, at 2026-12-12 10:04:05 UTC
   shadow   true   bool      default
   name     'a b'  string
   mode     b      a|b
@@ -308,17 +308,17 @@ func TestHistoryOutput(t *testing.T) {
 		{Version: 2, Before: seed, After: v2, Via: settings.ViaDashboard, ActorID: 42, At: at.Add(time.Minute)},
 		{Version: 1, After: seed, Via: settings.ViaSeed, At: at},
 	}
-	want := `version 4, cli at 2026-12-12 12:04:05 UTC
+	want := `revision 4, cli at 2026-12-12 12:04:05 UTC
   shadow: false -> true
-version 3, cli at 2026-12-12 11:04:05 UTC
+revision 3, cli at 2026-12-12 11:04:05 UTC
   mode: a -> (default)
   wait: (default) -> 1d12h
   old_key: 1 -> (default)
-version 2, dashboard by 42 at 2026-12-12 10:05:05 UTC
+revision 2, dashboard by 42 at 2026-12-12 10:05:05 UTC
   shadow: true -> false
   room: '' -> 7
   old_key: (default) -> 1
-version 1, seed at 2026-12-12 10:04:05 UTC
+revision 1, seed at 2026-12-12 10:04:05 UTC
   shadow = true
   name = 'hi there'
   mode = a
@@ -340,7 +340,7 @@ func TestShowHeaderWithoutVia(t *testing.T) {
 	ed := newFake(t)
 	ed.doc = settings.Doc{Exists: true, Version: 3, UpdatedAt: at, Values: values(t, `{}`)}
 	ed.hist = []settings.Change{{Version: 4, Via: settings.ViaDashboard, At: at}}
-	if _, out, _ := runOn(t, []string{"show"}, ed); !strings.HasPrefix(out, "sample (Sample): version 3, at 2026-12-12 10:04:05 UTC\n") {
+	if _, out, _ := runOn(t, []string{"show"}, ed); !strings.HasPrefix(out, "sample (Sample): revision 3, at 2026-12-12 10:04:05 UTC\n") {
 		t.Errorf("out:\n%s", out)
 	}
 }
@@ -354,7 +354,7 @@ func TestSetReportsWhatChanged(t *testing.T) {
 	// wait is stored again in its short form: the same value, so not a change.
 	ed.after = settings.Doc{Exists: true, Version: 5, Values: values(t, `{"shadow": false, "wait": "1h"}`)}
 	code, out, _ := runOn(t, []string{"set", "--by", "9", "sample", "shadow", "false", "count", "3"}, ed)
-	want := "sample saved: version 5\n  shadow = false\n  count = 3 (default)\n  old removed\n" +
+	want := "sample saved: revision 5\n  shadow = false\n  count = 3 (default)\n  old removed\n" +
 		RestartHint + "\n"
 	if code != 0 || out != want {
 		t.Errorf("= %d, out %q, want %q", code, out, want)
@@ -400,7 +400,7 @@ func TestWriteFailure(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"conflict", settings.ErrConflict, "conflict: sample is now version 7; nothing written"},
+		{"conflict", settings.ErrConflict, "conflict: sample is now revision 7; nothing written"},
 		{
 			"not seeded", fmt.Errorf("x: %w", settings.ErrNotSeeded),
 			"settings group sample: not stored (bot not started yet)",

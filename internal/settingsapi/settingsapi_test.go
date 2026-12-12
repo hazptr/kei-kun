@@ -39,6 +39,14 @@ type sample struct {
 	Room   snowflake.ID
 	Boss   snowflake.ID
 	Steps  []step
+	Feeds  []feed
+}
+
+// feed is an item of sample's second records field: a string natural key and a channel.
+type feed struct {
+	URL  string
+	Room snowflake.ID
+	Note string
 }
 
 // step is an item of sample's records field.
@@ -83,6 +91,17 @@ func sampleSpec() settings.Spec[sample] {
 					settings.Opts{Label: "Action"}),
 				settings.Duration("span", func(s *step) *time.Duration { return &s.Span }, settings.Opts{Label: "Duration"}),
 			}, settings.Opts{Label: "Steps", Section: "Behaviour", MaxItems: 3}),
+			settings.Records("feeds", func(s *sample) *[]feed { return &s.Feeds }, []settings.Field[feed]{
+				settings.String("url", func(f *feed) *string { return &f.URL }, settings.Opts{
+					Label: "URL", MaxLen: 200, NaturalKey: true,
+				}),
+				settings.Channel("room", func(f *feed) *snowflake.ID { return &f.Room }, settings.Opts{
+					Label: "Channel", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
+				}),
+				settings.String("note", func(f *feed) *string { return &f.Note }, settings.Opts{
+					Label: "Note", Help: "Shown with each post.", Optional: true,
+				}),
+			}, settings.Opts{Label: "Feeds", Section: "Behaviour", MaxItems: 5}),
 		},
 	}
 }
@@ -311,7 +330,7 @@ func TestIndex(t *testing.T) {
 	if want := []string{"Mode", "Limits", "Behaviour"}; !slices.Equal(sections, want) {
 		t.Errorf("sections = %v, want %v", sections, want)
 	}
-	if want := []string{"shadow", "count", "wait", "mode", "boss", "room", "steps"}; !slices.Equal(keys, want) {
+	if want := []string{"shadow", "count", "wait", "mode", "boss", "room", "steps", "feeds"}; !slices.Equal(keys, want) {
 		t.Errorf("keys = %v, want %v", keys, want)
 	}
 	field := func(key string) settingsapi.Field {
@@ -360,9 +379,33 @@ func TestIndex(t *testing.T) {
 		{Key: "action", Kind: settingsapi.KindEnum, Label: "Action", Choices: []settingsapi.Choice{{Value: "warn", Label: "Warning"}, {Value: "ban", Label: "Ban"}}},
 		{Key: "span", Kind: settingsapi.KindDuration, Label: "Duration", Choices: []settingsapi.Choice{}},
 	}
+	for i := range wantItems {
+		wantItems[i].ChannelTypes = []int{}
+	}
 	if f := field("steps"); f.Kind != settingsapi.KindRecords || f.MaxItems != 3 || !reflect.DeepEqual(f.Items, wantItems) ||
 		string(f.Value) != "[]" {
 		t.Errorf("steps = %+v", f)
+	}
+	// A record field's options reach the form: Optional, MaxLen, ChannelTypes, NaturalKey.
+	wantFeeds := []settingsapi.Item{
+		{
+			Key: "url", Kind: settingsapi.KindString, Label: "URL", Choices: []settingsapi.Choice{}, MaxLen: 200,
+			ChannelTypes: []int{}, NaturalKey: true,
+		},
+		{
+			Key: "room", Kind: settingsapi.KindChannel, Label: "Channel", Choices: []settingsapi.Choice{}, Optional: true,
+			ChannelTypes: []int{int(discord.ChannelTypeGuildText), int(discord.ChannelTypeGuildNews)},
+		},
+		{
+			Key: "note", Kind: settingsapi.KindString, Label: "Note", Help: "Shown with each post.",
+			Choices: []settingsapi.Choice{}, Optional: true, ChannelTypes: []int{},
+		},
+	}
+	if f := field("feeds"); f.Kind != settingsapi.KindRecords || f.MaxItems != 5 || !reflect.DeepEqual(f.Items, wantFeeds) {
+		t.Errorf("feeds items = %+v, want %+v", f.Items, wantFeeds)
+	}
+	if !strings.Contains(rec.Body.String(), `"naturalKey":true`) || !strings.Contains(rec.Body.String(), `"maxLen":200`) {
+		t.Errorf("record field options missing on the wire: %s", rec.Body)
 	}
 	if f := field("count"); f.Items == nil || f.MaxItems != 0 {
 		t.Errorf("count = %+v (items must encode as [])", f)
@@ -426,7 +469,7 @@ func TestPatch(t *testing.T) {
 	if got.Version != 5 || got.UpdatedBy != "501" {
 		t.Errorf("group = %+v", got)
 	}
-	if want := "settings sample: version 5: count, wait"; summary != want {
+	if want := "settings sample: revision 5: count, wait"; summary != want {
 		t.Errorf("summary = %q, want %q", summary, want)
 	}
 }
@@ -460,7 +503,7 @@ func TestPatchSummaries(t *testing.T) {
 	}
 	a := newAPI(t, english(t), g)
 	if _, summary := call(t, a, staff, http.MethodPatch, settingsapi.PathGroup, "sample",
-		`{"baseVersion":4,"values":{"wait":"60s"}}`); summary != "settings sample: version 5: normalised" {
+		`{"baseVersion":4,"values":{"wait":"60s"}}`); summary != "settings sample: revision 5: normalised" {
 		t.Errorf("normalised: summary %q", summary)
 	}
 
@@ -469,11 +512,11 @@ func TestPatchSummaries(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"conflict", settings.ErrConflict, "settings sample: count; installed version 6 (cli)"},
+		{"conflict", settings.ErrConflict, "settings sample: count; installed revision 6 (cli)"},
 		{
 			"invalid",
 			settings.ValidationError{Fields: []core.FieldError{core.ErrAboveZero("count")}},
-			"settings sample: count; installed version 6 (cli)",
+			"settings sample: count; installed revision 6 (cli)",
 		},
 	} {
 		g := sampleGroup(t)
@@ -652,7 +695,7 @@ func TestPatchAdmin(t *testing.T) {
 		if rec.Code != http.StatusOK || len(g.calls) != 1 {
 			t.Errorf("admin %v %s: %d %s", tt.v.Admin, tt.body, rec.Code, rec.Body)
 		}
-		if !strings.HasPrefix(summary, "settings "+tt.group+": version 2: ") {
+		if !strings.HasPrefix(summary, "settings "+tt.group+": revision 2: ") {
 			t.Errorf("summary %q", summary)
 		}
 	}

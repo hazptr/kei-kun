@@ -101,6 +101,7 @@ function AppSidebar() {
                 {visibleSections(me).map((s, i) => {
                   const local = bundled.find((b) => b.name === s.name);
                   const Icon = local?.icon ?? Puzzle;
+                  const Nav = local?.nav;
                   return (
                     <NavItem
                       // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
@@ -109,6 +110,7 @@ function AppSidebar() {
                       label={s.title}
                       unavailable={local === undefined}
                       onNavigate={close}
+                      sub={Nav !== undefined && <Nav onNavigate={close} />}
                     >
                       <Icon aria-hidden />
                     </NavItem>
@@ -132,10 +134,12 @@ interface NavItemProps {
   readonly end?: boolean;
   readonly unavailable?: boolean;
   readonly onNavigate: () => void;
+  /** The section's own entries, below its button. */
+  readonly sub?: ReactNode;
   readonly children: ReactNode;
 }
 
-function NavItem({ to, label, end, unavailable, onNavigate, children }: NavItemProps) {
+function NavItem({ to, label, end, unavailable, onNavigate, sub, children }: NavItemProps) {
   const { pathname } = useLocation();
   const active = end === true ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
   return (
@@ -151,6 +155,7 @@ function NavItem({ to, label, end, unavailable, onNavigate, children }: NavItemP
           {t("shell.unavailable")}
         </SidebarMenuBadge>
       )}
+      {sub}
     </SidebarMenuItem>
   );
 }

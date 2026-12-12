@@ -1075,3 +1075,41 @@ the audit wrapper on state-changing routes.
     retried. The last known answer is kept in `localStorage` (`kei-brand`) and shown at once on
     the next load. Once known, the tab icon's link points at the avatar directly, so a change
     shows without the favicon's cache. `index.html`'s title is the same placeholder.
+- 2026-12-12, `d2b-settings-ui` (the settings pages, on §8 as `d2a-settings-api` built it):
+  - **Section navigation** (§2): a section's `routes.tsx` may export `nav`, a component the shell
+    renders under the section's entry (with `onNavigate`, which closes the phone sheet); the
+    settings section lists its groups there, one route each (`/m/settings/<group>`). The shell
+    change is that one slot.
+  - **Client** (§2): `ApiError` keeps the envelope's `data`, so a `409` carries the group as it is
+    now.
+  - **Record item fields on the wire** (§8): `Item` gains `optional`, `maxLen`, `channelTypes` and
+    `naturalKey` (`records-strings` added string and channel item fields; the form needs their
+    options).
+  - **Components**: shadcn `switch`, `popover` and `native-select`, added with its CLI, and
+    `alert-dialog` written in its style (the CLI wanted to overwrite `button.tsx`); Radix
+    primitives from `radix-ui`, no new dependency. Enums use a native select (keyboard and phone
+    pickers for free); role and channel pickers are a popover holding a search combobox over a
+    listbox (`aria-activedescendant`).
+  - **Conflict review cut** (mockup `03b`): no side-by-side review dialog with Mine/Theirs per key
+    and "Save as revision N". Reload moves the draft onto the stored revision and marks each key
+    the other writer changed too ("Changed elsewhere: <value>", **Use theirs**); keeping a value is
+    leaving it, and Save goes against the new revision. Whether the full dialog follows is the
+    maintainer's call.
+  - **"Revision", not "version"** (operator, 2026-12-12): every text a person reads calls a
+    group's numbered save a revision: the pages ("Revision 7", "Saved: revision 7", "Conflict:
+    revision 8 saved elsewhere"), the CLI (`antispam saved: revision 8`), the audit summaries
+    (`settings antispam: revision 8: shadow`, `; installed revision 6 (cli)`) and the docs. Wire
+    fields, columns and identifiers keep `version` (`version`, `baseVersion`); the bot's build
+    version stays a version.
+  - **Saves in flight**: changes made meanwhile stay unsaved on the saved revision; a sent change
+    taken back becomes a change back to the value from before (a reset when it wasn't stored).
+    Records items can't move or go until the answer, since its problems name positions.
+  - **String limits**: shown in the field's state line, not enforced with `maxlength`; the `422`
+    names a longer value.
+  - **Relative times** ("2 days ago") come from one helper in `strings.ts` on
+    `Intl.RelativeTimeFormat`, English until ADR 0007's catalogs, where react-intl's
+    `formatRelativeTime` takes it over.
+  - **Leaving with changes**: React Router's `useBlocker` for navigation in the app, `beforeunload`
+    for the tab.
+  - **No `check` while typing**: §8's debounced `POST …/check` isn't built (d2a); problems come
+    from the save's `422`.

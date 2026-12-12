@@ -147,7 +147,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 		t.Fatalf("show = %d, %q", code, errOut)
 	}
 	for _, want := range []string{
-		"shared (Shared): version 1, seed at ", "\n\nantispam (Anti-spam): version 1, seed at ", "\n\nmodlog (Logging): version 1, seed at ",
+		"shared (Shared): revision 1, seed at ", "\n\nantispam (Anti-spam): revision 1, seed at ", "\n\nmodlog (Logging): revision 1, seed at ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("show lacks %q:\n%s", want, out)
@@ -160,7 +160,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	}
 
 	code, out, errOut = cli(t, get, "set", "--by", "42", "antispam", "shadow", "false", "duplicate_window", "60m")
-	want := "antispam saved: version 2\n  shadow = false\n  duplicate_window = 1h\n" + settingscli.RestartHint + "\n"
+	want := "antispam saved: revision 2\n  shadow = false\n  duplicate_window = 1h\n" + settingscli.RestartHint + "\n"
 	if code != 0 || out != want || errOut != "" {
 		t.Fatalf("set = %d, %q, %q; want %q", code, out, errOut, want)
 	}
@@ -169,12 +169,12 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	}
 
 	// The same value again writes nothing.
-	if code, out, _ = cli(t, get, "set", "antispam", "shadow", "false"); code != 0 || out != "antispam unchanged (version 2)\n" {
+	if code, out, _ = cli(t, get, "set", "antispam", "shadow", "false"); code != 0 || out != "antispam unchanged (revision 2)\n" {
 		t.Errorf("set again = %d, %q", code, out)
 	}
 
 	code, out, _ = cli(t, get, "reset", "antispam", "duplicate_window", "honeypot_action")
-	want = "antispam saved: version 3\n  honeypot_action = ban (default)\n  duplicate_window = 30s (default)\n" +
+	want = "antispam saved: revision 3\n  honeypot_action = ban (default)\n  duplicate_window = 30s (default)\n" +
 		settingscli.RestartHint + "\n"
 	if code != 0 || out != want {
 		t.Errorf("reset = %d, %q; want %q", code, out, want)
@@ -193,18 +193,18 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 
 	code, out, _ = cli(t, get, "history", "antispam")
 	stamp := ` at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\n`
-	re := regexp.MustCompile(`^version 3, cli` + stamp +
+	re := regexp.MustCompile(`^revision 3, cli` + stamp +
 		`  honeypot_action: ban -> \(default\)\n  duplicate_window: 1h -> \(default\)\n` +
-		`version 2, cli by 42` + stamp +
+		`revision 2, cli by 42` + stamp +
 		`  shadow: true -> false\n  duplicate_window: 30s -> 1h\n` +
-		`version 1, seed` + stamp +
+		`revision 1, seed` + stamp +
 		`(  \w+ = .*\n)+$`)
 	if code != 0 || !re.MatchString(out) || !strings.Contains(out, "  honeypot_channel = 40\n") {
 		t.Errorf("history = %d:\n%s", code, out)
 	}
 
 	code, out, _ = cli(t, get, "show", "antispam")
-	if code != 0 || !regexp.MustCompile(`^antispam \(Anti-spam\): version 3, cli`+stamp).MatchString(out) ||
+	if code != 0 || !regexp.MustCompile(`^antispam \(Anti-spam\): revision 3, cli`+stamp).MatchString(out) ||
 		!hasRow(out, "shadow", "false", "bool") || !hasRow(out, "honeypot_action", "ban", `ban\|softban`, "default") {
 		t.Errorf("show antispam = %d:\n%s", code, out)
 	}
@@ -310,7 +310,7 @@ func TestCLIConflict(t *testing.T) {
 		return []settingscli.Editor{racingEditor{Group: g, t: t}}, func() {}, nil
 	}
 	code := settingscli.Run(t.Context(), []string{"set", "antispam", "honeypot_channel", "40"}, open, &out, &errOut)
-	want := "kei-kun settings: conflict: antispam is now version 2; nothing written\n"
+	want := "kei-kun settings: conflict: antispam is now revision 2; nothing written\n"
 	if code != 1 || out.String() != "" || errOut.String() != want {
 		t.Errorf("= %d, %q, %q; want %q", code, out.String(), errOut.String(), want)
 	}

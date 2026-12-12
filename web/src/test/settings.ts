@@ -1,0 +1,200 @@
+import type { Channel, Field, Group, Item, Role } from "@/api/gen/settingsapi";
+
+/** A field of `kind` with every member a test doesn't name at its empty value. */
+export function field(over: Partial<Field> & Pick<Field, "key" | "kind" | "label">): Field {
+  return {
+    help: "",
+    value: null,
+    default: null,
+    stored: true,
+    isDefault: true,
+    optional: false,
+    maxLen: 0,
+    choices: [],
+    channelTypes: [],
+    shadow: false,
+    adminOnly: false,
+    readOnly: false,
+    items: [],
+    maxItems: 0,
+    ...over,
+  };
+}
+
+export function item(over: Partial<Item> & Pick<Item, "key" | "kind" | "label">): Item {
+  return {
+    help: "",
+    choices: [],
+    optional: false,
+    maxLen: 0,
+    channelTypes: [],
+    naturalKey: false,
+    ...over,
+  };
+}
+
+export function group(over: Partial<Group> = {}): Group {
+  return {
+    name: "antispam",
+    module: "antispam",
+    title: "Anti-spam",
+    version: 6,
+    updatedAt: "2026-12-10T09:00:00Z",
+    updatedBy: "",
+    via: "cli",
+    restart: false,
+    problems: [],
+    sections: [],
+    ...over,
+  };
+}
+
+/** A group with one field of every kind but records, in two sections. */
+export function kindsGroup(over: Partial<Group> = {}): Group {
+  return group({
+    sections: [
+      {
+        title: "Mode",
+        fields: [
+          field({
+            key: "shadow",
+            kind: "bool",
+            label: "Shadow mode",
+            help: "Actions logged, not applied.",
+            value: true,
+            default: true,
+            shadow: true,
+          }),
+        ],
+      },
+      {
+        title: "Honeypot",
+        fields: [
+          field({
+            key: "honeypot_channel",
+            kind: "channel",
+            label: "Channel",
+            help: "Any post here triggers the action.",
+            value: "201",
+            isDefault: false,
+            optional: true,
+            channelTypes: [0, 15],
+          }),
+          field({
+            key: "honeypot_action",
+            kind: "enum",
+            label: "Action",
+            value: "ban",
+            default: "ban",
+            choices: [
+              { value: "ban", label: "Ban" },
+              { value: "softban", label: "Softban" },
+            ],
+          }),
+          field({
+            key: "honeypot_delete_messages",
+            kind: "duration",
+            label: "Delete history",
+            value: "1h",
+            default: "1h",
+          }),
+          field({ key: "dup_channels", kind: "int", label: "Channels", value: 3, default: 3 }),
+          field({
+            key: "note",
+            kind: "string",
+            label: "Note",
+            value: "",
+            default: "",
+            optional: true,
+            maxLen: 100,
+          }),
+          field({
+            key: "alert_role",
+            kind: "role",
+            label: "Alert role",
+            value: "301",
+            isDefault: false,
+            optional: true,
+          }),
+          field({
+            key: "exempt_roles",
+            kind: "roles",
+            label: "Exempt roles",
+            value: ["302"],
+            default: [],
+            isDefault: false,
+          }),
+          field({
+            key: "ignored_channels",
+            kind: "channels",
+            label: "Ignored channels",
+            value: ["202", "999"],
+            default: [],
+            isDefault: false,
+          }),
+        ],
+      },
+    ],
+    ...over,
+  });
+}
+
+/** A group with a records field of every item kind. */
+export function recordsGroup(over: Partial<Field> = {}): Group {
+  return group({
+    name: "extrepos",
+    module: "extrepos",
+    title: "Extension repositories",
+    version: 2,
+    via: "dashboard",
+    sections: [
+      {
+        title: "Sources",
+        fields: [
+          field({
+            key: "sources",
+            kind: "records",
+            label: "Sources",
+            help: "Checked hourly.",
+            value: [
+              { url: "https://a.example/index.json", channel: "201", action: "post", every: "1h" },
+              { url: "https://b.example/index.json", channel: null, action: "silent", every: "1d" },
+            ],
+            default: [],
+            isDefault: false,
+            maxItems: 3,
+            items: [
+              item({ key: "url", kind: "string", label: "URL", naturalKey: true, maxLen: 200 }),
+              item({ key: "channel", kind: "channel", label: "Channel", channelTypes: [0, 5] }),
+              item({
+                key: "action",
+                kind: "enum",
+                label: "Action",
+                choices: [
+                  { value: "post", label: "Post" },
+                  { value: "silent", label: "Silent" },
+                ],
+              }),
+              item({ key: "every", kind: "duration", label: "Interval" }),
+            ],
+            ...over,
+          }),
+        ],
+      },
+    ],
+  });
+}
+
+export const channels: Channel[] = [
+  { id: "100", name: "Moderation", type: 4, position: 1, parentId: null },
+  { id: "201", name: "honeypot", type: 0, position: 2, parentId: "100" },
+  { id: "202", name: "general", type: 0, position: 0, parentId: null },
+  { id: "203", name: "voice", type: 2, position: 3, parentId: null },
+  { id: "204", name: "help-forum", type: 15, position: 4, parentId: "100" },
+];
+
+export const roles: Role[] = [
+  { id: "301", name: "Moderator", color: 0x3b82f6, position: 3, managed: false },
+  { id: "302", name: "Trusted", color: 0xa855f7, position: 2, managed: false },
+  { id: "303", name: "Helper", color: 0, position: 1, managed: false },
+];

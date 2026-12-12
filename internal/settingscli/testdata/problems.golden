@@ -1,4 +1,4 @@
-sample (Sample): version 2, at 2026-12-12 10:04:05 UTC
+sample (Sample): revision 2, at 2026-12-12 10:04:05 UTC
   shadow  true   bool      invalid
   name    hello  string    invalid
   mode    a      a|b       invalid

@@ -42,19 +42,20 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 			Value: value, Default: def,
 			Stored: stored, IsDefault: settings.SameValue(*f, value, def),
 			Optional: f.Optional, MaxLen: f.MaxLen,
-			ChannelTypes: make([]int, len(f.ChannelTypes)),
-			Shadow:       f.Shadow, AdminOnly: f.AdminOnly, ReadOnly: f.AdminOnly && !v.Admin,
+			Shadow: f.Shadow, AdminOnly: f.AdminOnly, ReadOnly: f.AdminOnly && !v.Admin,
 			Items:    make([]Item, len(f.Items)),
 			MaxItems: f.MaxItems,
 		}
 		field.Choices = wireChoices(f.Choices)
 		for i := range f.Items {
 			it := &f.Items[i]
-			field.Items[i] = Item{Key: it.Key, Kind: Kind(it.Kind), Label: it.Label, Help: it.Help, Choices: wireChoices(it.Choices)}
+			field.Items[i] = Item{
+				Key: it.Key, Kind: Kind(it.Kind), Label: it.Label, Help: it.Help, Choices: wireChoices(it.Choices),
+				Optional: it.Optional, MaxLen: it.MaxLen, ChannelTypes: wireChannelTypes(it.ChannelTypes),
+				NaturalKey: it.NaturalKey,
+			}
 		}
-		for i, t := range f.ChannelTypes {
-			field.ChannelTypes[i] = int(t)
-		}
+		field.ChannelTypes = wireChannelTypes(f.ChannelTypes)
 		// CheckSpec keeps a section's fields together.
 		if n := len(out.Sections); n == 0 || out.Sections[n-1].Title != f.Section {
 			out.Sections = append(out.Sections, Section{Title: f.Section})
@@ -144,6 +145,15 @@ func wireChoices(cs []settings.Choice) []Choice {
 	out := make([]Choice, len(cs))
 	for i, c := range cs {
 		out[i] = Choice{Value: c.Value, Label: c.Label}
+	}
+	return out
+}
+
+// wireChannelTypes are channel types as Discord's numbers ([] for none).
+func wireChannelTypes(ts []discord.ChannelType) []int {
+	out := make([]int, len(ts))
+	for i, t := range ts {
+		out[i] = int(t)
 	}
 	return out
 }
