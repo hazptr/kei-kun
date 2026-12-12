@@ -4,7 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useApi } from "./api";
-import { BrandMark } from "./brand";
+import { BotAvatar, useBrand } from "./brand";
 import { setupIdlePollMs, setupKey, setupPollMs } from "./query";
 import { Loading, Screen } from "./states";
 import { type SignInOutcome, signInOutcomes, t } from "./strings";
@@ -74,10 +74,11 @@ export function SignInScreen(props: SignInScreenProps) {
 }
 
 function Brand() {
+  const { name } = useBrand();
   return (
     <div className="flex flex-col items-center gap-2 text-center">
-      <BrandMark className="size-12 rounded-xl" />
-      <h1 className="font-semibold text-xl">{t("app.name")}</h1>
+      <BotAvatar className="size-12 text-lg" />
+      <h1 className="font-semibold text-xl">{name}</h1>
       <p className="text-muted-foreground text-sm">{t("app.tagline")}</p>
     </div>
   );

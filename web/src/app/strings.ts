@@ -5,7 +5,7 @@
  * error envelope's `message`) are shown as they come and are not here.
  */
 const messages = {
-  "app.name": "kei-kun",
+  "app.name": "Dashboard",
   "app.tagline": "Staff dashboard",
 
   "signIn.title": "Sign in",

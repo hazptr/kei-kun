@@ -16,6 +16,7 @@ const (
 	PathLogout = "/api/logout"
 	PathStatus = "/api/status"
 	PathSetup  = "/api/setup"
+	PathBrand  = "/api/brand"
 )
 
 // CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
@@ -43,13 +44,23 @@ type Section struct {
 	AdminOnly bool   `json:"adminOnly"` // every route Admin-only
 }
 
-// Setup is GET /api/setup, the one public route: whether the bot is in the server, and while it
+// Setup is GET /api/setup, a public route: whether the bot is in the server, and while it
 // isn't, the link that adds it. The link holds only the application and server IDs and works
 // only for a member with Manage Server on that server.
 type Setup struct {
 	Known     bool   `json:"known"`               // false before the gateway's first READY
 	InServer  bool   `json:"inServer"`            // false while not known
 	InviteURL string `json:"inviteUrl,omitempty"` // only while known and not in the server
+}
+
+// Brand is GET /api/brand, public: the bot's own Discord user, which names the dashboard and
+// gives its logo.
+type Brand struct {
+	Known         bool         `json:"known"`         // false until READY or GET /users/@me answered
+	ID            snowflake.ID `json:"id"`            // 0 while not known
+	Name          string       `json:"name"`          // global name, else username; "" while not known
+	Avatar        string       `json:"avatar"`        // Discord avatar hash; "" none
+	Discriminator string       `json:"discriminator"` // "0" on the new username system; picks the default avatar
 }
 
 // Status is GET /api/status: what /status shows.

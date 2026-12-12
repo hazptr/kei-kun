@@ -11,10 +11,12 @@ const (
 	exchangeCap   = 30 // token exchanges, across all users
 	loginCap      = 60 // sign-ins started, across all clients
 	loginCapPerIP = 10 // sign-ins started from one client address
-	setupCapPerIP = 60 // GET /api/setup from one client address (the app polls every 5 s)
-	// setupAddrs bounds the addresses counted in one window; past it new ones aren't counted (the
-	// route only reads the cache, so it needs no overall cap).
-	setupAddrs = 4096
+	// publicCapPerIP is each public route's limit per client address (the app polls /api/setup
+	// every 5 s).
+	publicCapPerIP = 60
+	// publicAddrs bounds the addresses counted in one window; past it new ones aren't counted (the
+	// public routes only read the cache, so they need no overall cap).
+	publicAddrs = 4096
 	// pruneUsedAt is how many used states are kept before expired ones are pruned.
 	pruneUsedAt = 2048
 )
@@ -65,22 +67,39 @@ func (d *Dashboard) takeLogin(addr string) bool {
 	return true
 }
 
-// takeSetup counts one GET /api/setup from addr against the per-address limit, reporting false
-// and the wait until the window ends when it is spent. The counts go with the window; a window
-// holds at most setupAddrs addresses, and one more is let through uncounted.
+// takeSetup counts one GET /api/setup from addr (takePublic).
 func (d *Dashboard) takeSetup(addr string) (bool, time.Duration) {
+	return d.takePublic(&d.setups, addr)
+}
+
+// takeBrand counts one GET /api/brand from addr (takePublic), apart from /api/setup's count.
+func (d *Dashboard) takeBrand(addr string) (bool, time.Duration) {
+	return d.takePublic(&d.brands, addr)
+}
+
+// addrWindow is one public route's fixed window and its counts per client address.
+type addrWindow struct {
+	fixedWindow
+	byAddr map[string]int
+}
+
+// takePublic counts one request to a public route from addr against the per-address limit
+// in l, reporting false and the wait until the window ends when it is spent. The counts go with
+// the window; a window holds at most publicAddrs addresses, and one more is let through
+// uncounted.
+func (d *Dashboard) takePublic(l *addrWindow, addr string) (bool, time.Duration) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
-	if d.setups.roll(now) {
-		clear(d.setupsByAddr)
+	if l.roll(now) {
+		clear(l.byAddr)
 	}
-	n, counted := d.setupsByAddr[addr]
-	if n >= setupCapPerIP {
-		return false, max(d.setups.start.Add(limitWindow).Sub(now), time.Second)
+	n, counted := l.byAddr[addr]
+	if n >= publicCapPerIP {
+		return false, max(l.start.Add(limitWindow).Sub(now), time.Second)
 	}
-	if counted || len(d.setupsByAddr) < setupAddrs {
-		d.setupsByAddr[addr]++
+	if counted || len(l.byAddr) < publicAddrs {
+		l.byAddr[addr]++
 	}
 	return true, 0
 }

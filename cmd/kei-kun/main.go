@@ -264,8 +264,10 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 		// (src nil) only the owner and Administrators are staff.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: cfg.GuildID, ClientID: client.ApplicationID,
-			Access: dashboard.NewAccess(client.Rest, set.shared.src, cfg.GuildID),
-			Health: h, Gateway: gw, Version: version, Started: started,
+			Access:    dashboard.NewAccess(client.Rest, set.shared.src, cfg.GuildID),
+			SelfCache: client.Caches,
+			SelfREST:  client.Rest,
+			Health:    h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Commands: commandsView{sync},
 		}, sections...)
 		if err != nil {

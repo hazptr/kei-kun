@@ -104,10 +104,11 @@ that no longer lists the server, or its removal, counts as out.
 | `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with `adminOnly`). |
 | `/api/status` | What `/status` shows (below). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
-| `/api/setup` | The only route without a session (below). |
+| `/api/setup`, `/api/brand` | The only routes without a session (below). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api). |
-| `/api/…` | The JSON API: every route but `/api/setup` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
+| `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
+| `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. |
 
 **`/api/status`**: version, start time, the gateway's state and latency, and each module's health
@@ -127,6 +128,12 @@ bot is known not to be in the server. At most 60 requests a minute from one addr
 address counts as its /64), else `429` `rate_limited` with `Retry-After`; no overall limit, as
 the route only reads the cache. The link holds only the application ID and the server ID;
 Discord lets only a member with *Manage Server* on that server use it.
+
+**`/api/brand`**: the bot's own Discord user, `{"known", "id", "name", "avatar",
+"discriminator"}`: `name` is the global name, else the username; `avatar` the hash, `""` without
+one. Read from the gateway's cache on every call, so a new name or avatar shows without a
+restart; before READY from one `GET /users/@me` at start. `known` is false until either answers.
+Limited like `/api/setup`, with its own count.
 
 Every response the dashboard writes carries a Content Security Policy without inline script,
 `nosniff`, frame and referrer restrictions, and HSTS with an `https` base URL (the HTTP server's
@@ -212,6 +219,10 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 
 ## The app
 
+- **Name and logo**: the bot's name and avatar from `/api/brand` on the sign-in and setup screens
+  and in the sidebar (on phones also in the header), and as the page title; its initial while the
+  image loads or fails, "Dashboard" until the bot is known. Checked every 5 seconds until then,
+  then every 5 minutes; the last answer is kept in the browser and shown at once on the next load.
 - **Setup state**, signed out while `/api/setup` reports the bot isn't in the server: "Bot not in
   the server" and **Add to server** (the invite link, in a new tab), no sign-in; "Bot connecting"
   before READY. Checked again every 5 seconds, also while the tab is in the background, until

@@ -43,6 +43,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: bot, changeOrigin: false },
       "/auth": { target: bot, changeOrigin: false },
+      "/favicon.png": { target: bot, changeOrigin: false },
     },
   },
   build: {

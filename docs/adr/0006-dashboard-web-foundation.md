@@ -1048,3 +1048,30 @@ the audit wrapper on state-changing routes.
     names the CLI's version saves on top of it. Applying them only on success would leave the
     running bot behind the row the dashboard shows. The audit row records it (above).
   - **Not built yet**: `POST …/check` and `GET …/history` (a later slice).
+- 2026-12-12, `dashboard-brand` (the bot's name and avatar instead of a fixed name):
+  - **A second public API route** (§3, amends `perms-web`'s "one public API route"): `GET
+    /api/brand` answers `{"known", "id", "name", "avatar", "discriminator"}`, the bot's own user,
+    with the same `public` gate in the dashboard's own routes, so providers still can't register
+    a public route. A route of its own rather than fields on `/api/setup`: the shell needs it
+    signed in, where `/api/setup` isn't asked, and `/api/setup` answers the setup question only.
+    Rate limit as `/api/setup` (60 a minute per client address, at most 4096 addresses a
+    window, no overall cap), counted apart, so the app's setup polling never starves it.
+  - **Source**: the client's self-user cache, set by READY and kept current by USER_UPDATE, read
+    on every call, so a new name or avatar shows without a restart. Before READY, a `self` job
+    makes one `GET /users/@me` at start (skipped when the cache already has it), bounded by the
+    10 s Discord timeout; a failure or timeout is a warning, not retried; a stop is silent. `Deps.SelfCache` and `Deps.SelfREST` are required.
+  - **Why it may be public**: the bot's ID, name and avatar are visible to anyone who sees it in
+    any server, and the sign-in screen needs them before a session exists.
+  - **Favicon** (§3, §9): `GET /favicon.png` in the outer mux is a `302` to the avatar on
+    Discord's CDN at 64 px, Discord's default avatar without one (the discriminator mod 5 on the
+    legacy username system, else `(id >> 22) % 6`), the first default avatar while not known;
+    `Cache-Control: public, max-age=300` (`no-cache` while not known). Not rate-limited: like static files it reads only
+    memory. `index.html` links it, so the tab icon is set before the app runs; the CSP's `img-src`
+    already allows the CDN.
+  - **The app**: the name and avatar on the sign-in and setup screens, in the sidebar (on phones
+    also the header) and as `document.title`; the initial while the image loads or fails;
+    "Dashboard" (`app.name`) only as the placeholder until known, or when the name is empty
+    (the avatar stays). `/api/brand` is asked every 5 s until known, then every 5 minutes, never
+    retried. The last known answer is kept in `localStorage` (`kei-brand`) and shown at once on
+    the next load. Once known, the tab icon's link points at the avatar directly, so a change
+    shows without the favicon's cache. `index.html`'s title is the same placeholder.

@@ -4,6 +4,13 @@ import { ApiError } from "./api";
 export const meKey = ["me"] as const;
 export const statusKey = ["status"] as const;
 export const setupKey = ["setup"] as const;
+export const brandKey = ["brand"] as const;
+
+/** Poll interval of /api/brand while the bot isn't known yet. */
+export const brandPollMs = 5_000;
+
+/** Refetch interval of /api/brand once known (a new name or avatar). */
+export const brandRefetchMs = 300_000;
 
 /** Poll interval of /api/setup while signed out and the bot isn't in the server, its state isn't
  * known yet, or the last call failed. */

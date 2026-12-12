@@ -20,8 +20,8 @@ type ownRoute struct {
 }
 
 // ownRoutes are the dashboard's own API routes (ADR 0006 §3): /api/me and /api/status for
-// staff, sign-out, which needs only the session and CSRF, and /api/setup, public and
-// rate-limited.
+// staff, sign-out, which needs only the session and CSRF, and /api/setup and /api/brand, public
+// and rate-limited.
 func (d *Dashboard) ownRoutes() []ownRoute {
 	return []ownRoute{
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathMe, Kind: webapi.KindRead, Serve: d.me}, d.currentGate},
@@ -31,10 +31,11 @@ func (d *Dashboard) ownRoutes() []ownRoute {
 			func() gate { return d.sessionOnly },
 		},
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathSetup, Kind: webapi.KindRead, Serve: d.setup}, func() gate { return d.public }},
+		{webapi.Endpoint{Method: http.MethodGet, Path: PathBrand, Kind: webapi.KindRead, Serve: d.brand}, func() gate { return d.public }},
 	}
 }
 
-// public is the gate of the public route: no session, no viewer. Its handler applies the rate
+// public is the gate of the public routes: no session, no viewer. Each handler applies the rate
 // limit, which needs the response for Retry-After.
 func (d *Dashboard) public(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.Error) {
 	return webapi.Viewer{}, nil

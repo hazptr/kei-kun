@@ -1,7 +1,9 @@
 import { createContext, useContext } from "react";
 import {
+  type Brand,
   CSRFHeader,
   type Me,
+  PathBrand,
   PathLogout,
   PathMe,
   PathSetup,
@@ -66,6 +68,8 @@ export interface Api {
   status(signal?: AbortSignal): Promise<Status>;
   /** The public setup state: whether the bot is in the server, and the link that adds it. */
   setup(signal?: AbortSignal): Promise<Setup>;
+  /** The public brand: the bot's name and avatar. */
+  brand(signal?: AbortSignal): Promise<Brand>;
   logout(): Promise<void>;
   /** A section's GET under /api/m/<section>/. */
   get<T>(path: string, signal?: AbortSignal): Promise<T>;
@@ -143,6 +147,7 @@ export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)
     me,
     status: (signal) => call<Status>("GET", PathStatus, undefined, signal),
     setup: (signal) => call<Setup>("GET", PathSetup, undefined, signal),
+    brand: (signal) => call<Brand>("GET", PathBrand, undefined, signal),
     async logout() {
       await send<unknown>("POST", PathLogout);
       csrfToken = "";

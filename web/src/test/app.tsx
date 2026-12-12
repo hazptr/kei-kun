@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
-import type { Me, Status } from "@/api/gen/dashboard";
+import type { Brand, Me, Status } from "@/api/gen/dashboard";
 import type { ErrorBody } from "@/api/gen/webapi";
 import { App } from "@/app/App";
 import { type Api, ApiError } from "@/app/api";
@@ -30,6 +30,17 @@ export function status(over: Partial<Status> = {}): Status {
   };
 }
 
+export function brand(over: Partial<Brand> = {}): Brand {
+  return {
+    known: true,
+    id: "1215000000012582914",
+    name: "Helper",
+    avatar: "abc123",
+    discriminator: "0",
+    ...over,
+  };
+}
+
 export const host = {
   handled: 0,
   errors: 0,
@@ -46,14 +57,15 @@ export function apiError(status: number, code: string, message = code): ApiError
 }
 
 /**
- * A fake API: every call answers what `over` gives, else a signed-in member, an empty status and
- * the bot in the server.
+ * A fake API: every call answers what `over` gives, else a signed-in member, an empty status, the
+ * bot in the server and its brand.
  */
 export function fakeApi(over: Partial<Api> = {}): Api {
   return {
     me: () => Promise.resolve(me()),
     status: () => Promise.resolve(status()),
     setup: () => Promise.resolve({ known: true, inServer: true }),
+    brand: () => Promise.resolve(brand()),
     logout: () => Promise.resolve(),
     get: () => Promise.reject(new Error("unexpected get")),
     send: () => Promise.reject(new Error("unexpected send")),
@@ -64,12 +76,14 @@ export function fakeApi(over: Partial<Api> = {}): Api {
 interface RenderOpts {
   readonly path?: string;
   readonly sections?: readonly Section[];
+  /** The app's retry policy; default off. */
+  readonly retry?: boolean;
 }
 
-/** Renders the whole app at `path` with a fake API, a memory router and no retries. */
-export function renderApp(api: Api, { path = "/", sections = [] }: RenderOpts = {}) {
+/** Renders the whole app at `path` with a fake API, a memory router and (by default) no retries. */
+export function renderApp(api: Api, { path = "/", sections = [], retry = false }: RenderOpts = {}) {
   const router = createMemoryRouter(appRoutes(sections), { initialEntries: [path] });
-  const queryClient = createQueryClient({ retry: false });
+  const queryClient = createQueryClient({ retry });
   const user = userEvent.setup();
   const view = render(
     <App api={api} queryClient={queryClient} router={router} sections={sections} />,

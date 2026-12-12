@@ -366,7 +366,7 @@ func TestSweep(t *testing.T) {
 		t.Errorf("sweep log %+v", r)
 	}
 	jobs := h.d.Jobs()
-	if len(jobs) != 2 || jobs[1].Name != "sweep" {
+	if len(jobs) != 3 || jobs[1].Name != "sweep" || jobs[2].Name != "self" {
 		t.Errorf("jobs %+v", jobs)
 	}
 }

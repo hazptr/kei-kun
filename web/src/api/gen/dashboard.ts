@@ -20,6 +20,10 @@ export const PathStatus = "/api/status";
  */
 export const PathSetup = "/api/setup";
 /**
+ * The dashboard's own API routes (ADR 0006 §3).
+ */
+export const PathBrand = "/api/brand";
+/**
  * CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
  */
 export const CSRFHeader = "X-CSRF-Token";
@@ -49,7 +53,7 @@ export interface Section {
   adminOnly: boolean; // every route Admin-only
 }
 /**
- * Setup is GET /api/setup, the one public route: whether the bot is in the server, and while it
+ * Setup is GET /api/setup, a public route: whether the bot is in the server, and while it
  * isn't, the link that adds it. The link holds only the application and server IDs and works
  * only for a member with Manage Server on that server.
  */
@@ -57,6 +61,17 @@ export interface Setup {
   known: boolean; // false before the gateway's first READY
   inServer: boolean; // false while not known
   inviteUrl?: string; // only while known and not in the server
+}
+/**
+ * Brand is GET /api/brand, public: the bot's own Discord user, which names the dashboard and
+ * gives its logo.
+ */
+export interface Brand {
+  known: boolean; // false until READY or GET /users/@me answered
+  id: string; // 0 while not known
+  name: string; // global name, else username; "" while not known
+  avatar: string; // Discord avatar hash; "" none
+  discriminator: string; // "0" on the new username system; picks the default avatar
 }
 /**
  * Status is GET /api/status: what /status shows.

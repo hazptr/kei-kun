@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -40,6 +41,7 @@ func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard
 		Log: log, Now: time.Now, DB: dbtx, GuildID: testGuild, ClientID: testClientID, Access: access,
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
 		Permissions: fakePermissions{},
+		SelfCache:   cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
 	}
 }
 

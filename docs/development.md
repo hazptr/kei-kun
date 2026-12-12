@@ -79,8 +79,8 @@ stage; `go build` and the Go tests never need it. Serving it, the `/api` and `/a
   `kei-kun-web-modules-<hash of the checkout>` (`web/node_modules`, mounted over the checkout's
   empty directory). `docker volume rm` either to start clean. Without pnpm or Docker it fails.
 
-- **Dev loop:** `make dev-web` runs Vite on `127.0.0.1:5173` with hot reload and proxies `/api` and
-  `/auth` to the bot on `127.0.0.1:8080`, keeping the `Host` header. Run the bot with
+- **Dev loop:** `make dev-web` runs Vite on `127.0.0.1:5173` with hot reload and proxies `/api`,
+  `/auth` and `/favicon.png` to the bot on `127.0.0.1:8080`, keeping the `Host` header. Run the bot with
   `DASHBOARD_BASE_URL=http://localhost:5173`, so the redirect URI, cookies and host check all name the
   Vite origin, and open `http://localhost:5173`.
 - **The production path:** `make web-build`, then run the bot with `DASHBOARD_WEB_DIR=$PWD/web/dist`

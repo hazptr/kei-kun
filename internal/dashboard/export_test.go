@@ -24,6 +24,12 @@ func SetGate(d *Dashboard, g func(r *http.Request, k webapi.Kind) (webapi.Viewer
 // /api/oauth2/token and /api/v10/users/@me). Call it before serving.
 func SetDiscord(d *Dashboard, base string) { d.endpoints = discordEndpoints(base) }
 
+// SetSelfTimeout shortens the self job's fetch timeout.
+func SetSelfTimeout(d *Dashboard, t time.Duration) { d.selfTimeout = t }
+
+// FetchSelf runs the self job once.
+func FetchSelf(ctx context.Context, d *Dashboard) error { return d.fetchSelf(ctx) }
+
 // Handler is the server's handler, middleware included.
 func Handler(d *Dashboard) http.Handler { return d.handler }
 

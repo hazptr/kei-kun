@@ -100,7 +100,7 @@ web-test:
 web-build:
 	$(WEB_PNPM) run build
 
-## dev-web: Vite dev server on 127.0.0.1:5173, /api and /auth proxied to the bot on 127.0.0.1:8080
+## dev-web: Vite dev server on 127.0.0.1:5173, /api, /auth and /favicon.png proxied to the bot on 127.0.0.1:8080
 dev-web:
 	$(WEB_PNPM) run dev
 

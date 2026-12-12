@@ -24,7 +24,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { BrandMark } from "./brand";
+import { avatarUrl } from "./avatar";
+import { BotAvatar, useBrand } from "./brand";
 import { SectionsContext, visibleSections } from "./sections";
 import { useSession } from "./session";
 import { errorText } from "./states";
@@ -39,6 +40,7 @@ export function Shell() {
       <SidebarInset>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
+          <BotAvatar className="size-6 text-xs md:hidden" />
           <PageTitle />
         </header>
         <div className="flex-1 p-4 md:p-8">
@@ -66,6 +68,7 @@ function AppSidebar() {
   const { me } = useSession();
   const bundled = useContext(SectionsContext);
   const { isMobile, setOpenMobile } = useSidebar();
+  const { name } = useBrand();
   const close = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -75,8 +78,8 @@ function AppSidebar() {
     <Sidebar>
       <SidebarHeader>
         <div className="flex items-center gap-3 p-2">
-          <BrandMark className="size-8" />
-          <span className="flex-1 font-semibold">{t("app.name")}</span>
+          <BotAvatar className="size-8" />
+          <span className="flex-1 truncate font-semibold">{name}</span>
           {isMobile && (
             <SheetClose asChild>
               <Button variant="ghost" size="icon-sm" aria-label={t("shell.close")}>
@@ -150,13 +153,6 @@ function NavItem({ to, label, end, unavailable, onNavigate, children }: NavItemP
       )}
     </SidebarMenuItem>
   );
-}
-
-/** A Discord CDN avatar URL; "" when the member has none. */
-export function avatarUrl(user: MeUser): string {
-  return user.avatar === ""
-    ? ""
-    : `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64`;
 }
 
 const themeLabels: Readonly<Record<Theme, MessageId>> = {

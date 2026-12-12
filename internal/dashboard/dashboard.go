@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 	"golang.org/x/sync/singleflight"
@@ -75,6 +76,10 @@ type Deps struct {
 	Permissions permissionsReport
 	// Commands is the slash commands' registration for /api/status; nil: none.
 	Commands commandsState
+	// SelfCache (the client's Caches) and SelfREST (its Rest) are required: the bot's own user
+	// for /api/brand and /favicon.png, from the cache, or over REST once before READY.
+	SelfCache selfCache
+	SelfREST  selfREST
 }
 
 // check reports the first missing dependency.
@@ -94,6 +99,8 @@ func (deps Deps) check() error {
 		return errors.New("no health report")
 	case deps.Gateway == nil:
 		return errors.New("no gateway")
+	case deps.SelfCache == nil || deps.SelfREST == nil:
+		return errors.New("no self user source")
 	}
 	return nil
 }
@@ -111,6 +118,11 @@ type Dashboard struct {
 	started time.Time
 	perms   permissionsReport
 	cmds    commandsState
+	// selfCache and selfREST give the bot's own user (self); selfTimeout bounds the one fetch
+	// (tests shorten it).
+	selfCache   selfCache
+	selfREST    selfREST
+	selfTimeout time.Duration
 	// gate decides each /api request; tests replace it (SetGate) to reach routes without a
 	// session.
 	gate gate
@@ -144,9 +156,10 @@ type Dashboard struct {
 	exchanges     fixedWindow          // token exchanges (§6)
 	logins        fixedWindow          // sign-ins started
 	loginsByAddr  map[string]int       // sign-ins started per client address, in logins' window
-	setups        fixedWindow          // GET /api/setup (only its window)
-	setupsByAddr  map[string]int       // GET /api/setup per client address, in setups' window
+	setups        addrWindow           // GET /api/setup per client address
+	brands        addrWindow           // GET /api/brand per client address
 	usedStates    map[string]time.Time // login states a callback used, until they expire
+	fetchedSelf   *discord.User        // the bot's user from GET /users/@me, before READY
 	// backoff blocks client addresses with too many failed sign-ins; addrHashKey keys their
 	// hashes in logs.
 	backoff     *backoff
@@ -188,12 +201,16 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		started:         deps.Started,
 		perms:           deps.Permissions,
 		cmds:            deps.Commands,
+		selfCache:       deps.SelfCache,
+		selfREST:        deps.SelfREST,
+		selfTimeout:     discordTimeout,
 		crossOrigin:     http.NewCrossOriginProtection(),
 		shutdownTimeout: shutdownTimeout,
 		changed:         make(chan struct{}),
 		discordFailed:   map[snowflake.ID]time.Time{},
 		loginsByAddr:    map[string]int{},
-		setupsByAddr:    map[string]int{},
+		setups:          addrWindow{byAddr: map[string]int{}},
+		brands:          addrWindow{byAddr: map[string]int{}},
 		usedStates:      map[string]time.Time{},
 		backoff:         newBackoff(),
 		addrHashKey:     randomKey(),
@@ -219,11 +236,13 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 // Name implements core.Module.
 func (d *Dashboard) Name() string { return "dashboard" }
 
-// Jobs implements core.Worker: serve, and sweep (expired sessions, hourly).
+// Jobs implements core.Worker: serve, sweep (expired sessions, hourly) and self (the bot's user
+// before READY, once).
 func (d *Dashboard) Jobs() []core.Job {
 	return []core.Job{
 		{Name: "serve", Run: d.serve},
 		core.Every("sweep", func() time.Duration { return sweepEvery }, d.sweep),
+		{Name: "self", Run: d.fetchSelf},
 	}
 }
 
