@@ -18,7 +18,7 @@ import (
 type Locale struct {
 	tag     language.Tag
 	printer *message.Printer
-	wrap    func(string) string
+	wrap    func(value any, text string) string
 }
 
 // NewLocale returns the renderer for tag.
@@ -26,10 +26,10 @@ func NewLocale(tag language.Tag) *Locale {
 	return &Locale{tag: tag, printer: message.NewPrinter(tag)}
 }
 
-// WrapArgs returns a copy of l that passes each rendered argument value ("{name}",
-// "{name, number}", "#") through wrap before writing it; text, and the "{name}" shown for a
-// missing argument, are not wrapped.
-func (l *Locale) WrapArgs(wrap func(string) string) *Locale {
+// WrapArgs returns a copy of l that writes each rendered argument ("{name}", "{name, number}",
+// "#") as wrap returns it, given the argument's value and its rendered text; text, and the
+// "{name}" shown for a missing argument, are not wrapped.
+func (l *Locale) WrapArgs(wrap func(value any, text string) string) *Locale {
 	c := *l
 	c.wrap = wrap
 	return &c
@@ -65,13 +65,13 @@ func (l *Locale) write(b *strings.Builder, parts []part, args []Arg, pnd *pound)
 			b.WriteString(p.text)
 		case kindArg:
 			v, ok := lookup(args, p.text)
-			l.writeArg(b, p.text, ok, func() string { return plainText(v) })
+			l.writeArg(b, p.text, v, ok, plainText)
 		case kindNumber:
 			v, ok := lookup(args, p.text)
-			l.writeArg(b, p.text, ok, func() string { return l.numberText(v) })
+			l.writeArg(b, p.text, v, ok, l.numberText)
 		case kindPound:
 			if pnd != nil {
-				l.writeArg(b, pnd.name, pnd.ok, func() string { return l.numberText(pnd.value) })
+				l.writeArg(b, pnd.name, pnd.value, pnd.ok, l.numberText)
 			}
 		case kindPlural:
 			v, ok := lookup(args, p.text)
@@ -84,14 +84,14 @@ func (l *Locale) write(b *strings.Builder, parts []part, args []Arg, pnd *pound)
 }
 
 // writeArg writes an argument's text, wrapped, or "{name}" when it is missing.
-func (l *Locale) writeArg(b *strings.Builder, name string, ok bool, text func() string) {
+func (l *Locale) writeArg(b *strings.Builder, name string, v any, ok bool, text func(any) string) {
 	switch {
 	case !ok:
 		b.WriteString("{" + name + "}")
 	case l.wrap != nil:
-		b.WriteString(l.wrap(text()))
+		b.WriteString(l.wrap(v, text(v)))
 	default:
-		b.WriteString(text())
+		b.WriteString(text(v))
 	}
 }
 

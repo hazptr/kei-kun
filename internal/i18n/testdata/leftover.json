@@ -1,0 +1,264 @@
+[
+ {
+  "name": "pseudo text",
+  "text": "⟦Ŝĥåðöŵ ɱöðé⟧",
+  "want": []
+ },
+ {
+  "name": "empty",
+  "text": "",
+  "want": []
+ },
+ {
+  "name": "white space between messages",
+  "text": "⟦Ŝĥåðöŵ⟧\n⟦ɱöðé⟧ ",
+  "want": []
+ },
+ {
+  "name": "English literal",
+  "text": "Shadow mode: on",
+  "want": [
+   "Shadow",
+   "mode:",
+   "on"
+  ]
+ },
+ {
+  "name": "short words outside a message",
+  "text": "No",
+  "want": [
+   "No"
+  ]
+ },
+ {
+  "name": "a brace outside a message",
+  "text": "{",
+  "want": [
+   "{"
+  ]
+ },
+ {
+  "name": "emoji literal",
+  "text": "✅",
+  "want": [
+   "✅"
+  ]
+ },
+ {
+  "name": "numbers written by code",
+  "text": "42 / 7",
+  "want": [
+   "42",
+   "/",
+   "7"
+  ]
+ },
+ {
+  "name": "missing message: its ID",
+  "text": "antispam.dup_titel",
+  "want": [
+   "antispam.dup_titel"
+  ]
+ },
+ {
+  "name": "missing message: its pattern, arguments wrapped",
+  "text": "Ping: \ue00012\ue001 ms",
+  "want": [
+   "Ping:",
+   "ms"
+  ]
+ },
+ {
+  "name": "literal around a message",
+  "text": "Refused: ⟦\"\ue000x\ue001\"⟧",
+  "want": [
+   "Refused:"
+  ]
+ },
+ {
+  "name": "short runs inside a message",
+  "text": "⟦on, ok, ID⟧",
+  "want": []
+ },
+ {
+  "name": "English inside a message",
+  "text": "⟦Çåŝé \ue00012\ue001⟧ not found",
+  "want": [
+   "not",
+   "found"
+  ]
+ },
+ {
+  "name": "untranslated text inside a message",
+  "text": "⟦Çåŝé \ue00012\ue001: not found.⟧",
+  "want": [
+   "not",
+   "found"
+  ]
+ },
+ {
+  "name": "arguments only",
+  "text": "\ue000Banned user\ue001 \ue0001,500 messages\ue001",
+  "want": []
+ },
+ {
+  "name": "argument values are skipped",
+  "text": "⟦\ue000Spammer\ue001 banned \ue0003\ue001⟧",
+  "want": [
+   "banned"
+  ]
+ },
+ {
+  "name": "nested arguments",
+  "text": "⟦\ue000outer \ue000inner\ue001 still outer\ue001 tail⟧",
+  "want": [
+   "tail"
+  ]
+ },
+ {
+  "name": "unclosed argument",
+  "text": "⟦å⟧ \ue000runs to the end",
+  "want": []
+ },
+ {
+  "name": "stray argument end",
+  "text": "\ue001Text",
+  "want": [
+   "\ufffdText"
+  ]
+ },
+ {
+  "name": "nested message",
+  "text": "⟦Ŵåŕñéð: \ue002⟦Ŝþåɱ⟧\ue003⟧",
+  "want": []
+ },
+ {
+  "name": "nested message that fell back to English",
+  "text": "⟦Ŵåŕñéð: \ue002No\ue003⟧",
+  "want": [
+   "No"
+  ]
+ },
+ {
+  "name": "nested message missing: its ID",
+  "text": "⟦Ŵåŕñéð: \ue002mod.reason_typo\ue003⟧",
+  "want": [
+   "mod.reason_typo"
+  ]
+ },
+ {
+  "name": "markup outside a message",
+  "text": "<t:1700000000:R> <@123> <@!1> <@&2> <#3> <:emoji:4> <a:anim:5> </warn add:6> @everyone @here",
+  "want": []
+ },
+ {
+  "name": "markup with arguments",
+  "text": "<t:\ue0001\ue001:R> <@\ue0007\ue001> <#\ue0008\ue001>",
+  "want": []
+ },
+ {
+  "name": "timestamp styles",
+  "text": "⟦<t:1:t> <t:1:T> <t:1:d> <t:1:D> <t:1:f> <t:1:F> <t:1:R>⟧",
+  "want": []
+ },
+ {
+  "name": "timestamp with an unknown style",
+  "text": "⟦<t:1:Rel>⟧",
+  "want": [
+   "Rel"
+  ]
+ },
+ {
+  "name": "mention of a non-ID",
+  "text": "⟦<@abc> <#general> <@&mods>⟧",
+  "want": [
+   "abc",
+   "general",
+   "mods"
+  ]
+ },
+ {
+  "name": "command mention outside Discord's charset",
+  "text": "⟦</Warn add:6>⟧",
+  "want": [
+   "Warn",
+   "add"
+  ]
+ },
+ {
+  "name": "command mention, lowercase and other scripts",
+  "text": "⟦</warn add:6> </предупредить:7>⟧",
+  "want": []
+ },
+ {
+  "name": "URL",
+  "text": "⟦https://discord.com/channels/1/2 [ļîñķ](https://example.org/path)⟧",
+  "want": []
+ },
+ {
+  "name": "URL ends at ) and *",
+  "text": "⟦**https://example.org**Bold (https://x.org)tail⟧",
+  "want": [
+   "Bold",
+   "tail"
+  ]
+ },
+ {
+  "name": "URL ends at a message mark",
+  "text": "⟦ŝéé https://example.org⟧ More",
+  "want": [
+   "More"
+  ]
+ },
+ {
+  "name": "code",
+  "text": "⟦`shared.locale` ```code block```⟧",
+  "want": []
+ },
+ {
+  "name": "code span may not cross a message",
+  "text": "⟦`å⟧ code` ⟦å⟧",
+  "want": [
+   "code`"
+  ]
+ },
+ {
+  "name": "code outside a message",
+  "text": "`shared.locale`",
+  "want": [
+   "`shared.locale`"
+  ]
+ },
+ {
+  "name": "identifiers and values",
+  "text": "⟦not_found 1d12h 42ms⟧",
+  "want": []
+ },
+ {
+  "name": "underscore emphasis is not an identifier",
+  "text": "⟦_Refused_ __Warning__⟧",
+  "want": [
+   "Refused",
+   "Warning"
+  ]
+ },
+ {
+  "name": "dotted words are prose",
+  "text": "⟦e.g. config.json example.org shared.locale⟧",
+  "want": [
+   "config",
+   "json",
+   "example",
+   "org",
+   "shared",
+   "locale"
+  ]
+ },
+ {
+  "name": "angle brackets that aren't markup",
+  "text": "⟦<bold>⟧",
+  "want": [
+   "bold"
+  ]
+ }
+]

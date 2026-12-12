@@ -9,7 +9,7 @@ import (
 
 // FuzzParse checks that Parse never panics and that whatever parses renders and round-trips: the
 // canonical pattern (String) parses to the same message, prints back unchanged and renders the
-// same text.
+// same text; MapText with the identity gives the same message.
 func FuzzParse(f *testing.F) {
 	for _, s := range []string{
 		"", "plain", "{x}", "{ x , number }", "don't", "it''s", "'{'", "'{x}'", "'", "''", "'''", "a } b",
@@ -38,6 +38,9 @@ func FuzzParse(f *testing.F) {
 		}
 		if again := back.String(); again != canon {
 			t.Fatalf("canonical %q printed again as %q", canon, again)
+		}
+		if same := m.MapText(func(texts []string) []string { return texts }); !reflect.DeepEqual(same, m) {
+			t.Fatalf("MapText with identity changed %q to %q", s, same.String())
 		}
 		names := []string{"x", "n", "k", "a", "v"}
 		argSets := [][]Arg{nil, {}, {}, {}}

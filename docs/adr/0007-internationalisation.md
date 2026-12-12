@@ -606,3 +606,35 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     The text is escaped as `core.ArgText` escapes it (`strconv.Quote` without its outer quotes)
     and put into that locale's `common.quoted`: English output is byte-identical to the CLI's
     (`"a\"b"`), and each locale picks its own quote marks. `core.ArgText` keeps `strconv.Quote`.
+- 2026-12-12, `i18n-pseudo`:
+  - **`en-XA` is `Catalog.Pseudo()`** (§10), a `Printer` outside the chain `Printer(tags...)` builds,
+    so no tag selects it; `internal/i18n/i18ntest` (test-only) wraps it for module tests as
+    `Pseudo(t)` (loaded once per process) and `NoEnglish(t, texts...)` over `i18n.Leftover`.
+  - **Marks, not only sentinels.** Each message is wrapped in `⟦…⟧`; each argument value in
+    `U+E000 … U+E001` (those marks inside a value become `U+FFFD`); a message passed as another's
+    argument (`i18n.Rendered`: the printer passes a `Quoted` rendered through `common.quoted` as one,
+    and slices 3 and 7 do the same for nested `core.Msg`s, `Ref`s and durations) in `U+E002 … U+E003`, so it is
+    checked as a message, not skipped as an argument. `msgfmt.Locale.WrapArgs` passes the wrap the
+    value as well as its text for this.
+  - **What `Leftover` reports.** Outside any `⟦…⟧` (at the top and inside a nested message's marks)
+    every run of text but white space, arguments and Discord markup: a literal, a missing message
+    (the pseudo printer renders its ID or English pattern unmarked), a number or an emoji written by
+    code. Inside `⟦…⟧`, each run of three or more ASCII letters outside the stays-English text.
+    Not caught: English of one or two letters inside a message, anything inside an argument, a
+    nested message passed as a plain string.
+  - **The stays-English text inside a message is one pattern**, used by both the transform and the
+    check: Discord markup (`<@…>`, `<@!…>`, `<@&…>`, `<#…>` and `<t:…>` over digits or an argument,
+    `<t:…>` with its style letter, custom emoji, command mentions in Discord's name charset,
+    `@everyone`, `@here`, URLs up to white space, `<`, `>`, `)` or `*`), code spans and blocks within
+    one message, identifiers joined by `_` (`not_found`; not `_emphasis_`), and values starting
+    with a digit (`1d12h`). Text is matched across a placeholder, so `<@{user}>` stays markup.
+    Dotted words are prose (`e.g.`, `config.json` and `shared.locale` read alike): a key a message
+    quotes goes in a code span or an argument.
+  - **Markup must not span a plural's or select's boundary** (`` `code {n, plural, …}` ``): the
+    transform sees each case on its own. `i18n.MarkupAcrossCases` finds it by rendering every case
+    (`i18n.Variants`) in English and in `en-XA`; the shipped catalog is checked in the `i18n`
+    tests, and `i18n-check` (slice 4) runs the same function.
+  - **`msgfmt` gains `Message.MapText` and `Message.Surround`**, which map a message's literal text
+    or add text around it and keep its placeholders, plurals, selects and `#`; the accenting lives
+    in `i18n`. `testdata/leftover.json` holds the check's cases for the dashboard's check (slice 8)
+    to share.

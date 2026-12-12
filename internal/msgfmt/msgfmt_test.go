@@ -438,10 +438,17 @@ func TestWrapArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	en := NewLocale(language.English)
-	wrapped := en.WrapArgs(func(s string) string { return "[" + s + "]" })
+	var values []any
+	wrapped := en.WrapArgs(func(v any, s string) string {
+		values = append(values, v)
+		return "[" + s + "]"
+	})
 	args := []Arg{a("a", "A"), a("n", 1000), a("k", "x"), a("c", 2)}
 	if got, want := wrapped.Format(m, args), "[A] [1,000] [2] c {missing}"; got != want {
 		t.Errorf("wrapped: %q, want %q", got, want)
+	}
+	if want := []any{"A", 1000, 2}; !reflect.DeepEqual(values, want) {
+		t.Errorf("values passed: %v, want %v", values, want)
 	}
 	if got, want := en.Format(m, args), "A 1,000 2 c {missing}"; got != want {
 		t.Errorf("the original changed: %q, want %q", got, want)
@@ -474,5 +481,72 @@ func TestPlaceholders(t *testing.T) {
 	}
 	if got := plain.Placeholders(); got != nil {
 		t.Fatalf("Placeholders() = %+v, want none", got)
+	}
+}
+
+func TestMapText(t *testing.T) {
+	t.Parallel()
+	m, err := Parse("A {a}{b} '{'c'}' {n, plural, =0 {none} other {# x {k, select, y {y} other {}}}}!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	upper := m.MapText(func(texts []string) []string {
+		calls = append(calls, texts)
+		out := make([]string, len(texts))
+		for i, s := range texts {
+			out[i] = strings.ToUpper(s)
+		}
+		return out
+	})
+	if got, want := upper.String(), "A {a}{b} '{'C'}' {n, plural, =0 {NONE} other {# X {k, select, y {Y} other {}}}}!"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+	wantCalls := [][]string{{"A ", "", " {c} ", "!"}, {"none"}, {"", " x ", ""}, {"y"}, {""}}
+	if !reflect.DeepEqual(calls, wantCalls) {
+		t.Errorf("texts passed: %q, want %q", calls, wantCalls)
+	}
+	if !reflect.DeepEqual(upper.Placeholders(), m.Placeholders()) {
+		t.Errorf("placeholders changed: %+v", upper.Placeholders())
+	}
+	if got := m.String(); got != "A {a}{b} '{'c'}' {n, plural, =0 {none} other {# x {k, select, y {y} other {}}}}!" {
+		t.Errorf("the original changed: %q", got)
+	}
+	short := m.MapText(func([]string) []string { return []string{"<"} })
+	if got, want := short.String(), "<{a}{b}{n, plural, =0 {<} other {<#{k, select, y {<} other {<}}}}"; got != want {
+		t.Errorf("missing results: %q, want %q", got, want)
+	}
+	if got := (*Message)(nil).MapText(func(t []string) []string { return t }).String(); got != "" {
+		t.Errorf("nil: %q", got)
+	}
+}
+
+func TestSurround(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ pattern, want string }{
+		{"", "[]"},
+		{"a", "[a]"},
+		{"{x}", "[{x}]"},
+		{"a {n, plural, other {#}} b", "[a {n, plural, other {#}} b]"},
+		{"'{'", "['{']"},
+	} {
+		m, err := Parse(tt.pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := m.Surround("[", "]")
+		if got := s.String(); got != tt.want {
+			t.Errorf("Surround(%q) = %q, want %q", tt.pattern, got, tt.want)
+		}
+		back, err := Parse(s.String())
+		if err != nil || !reflect.DeepEqual(back, s) {
+			t.Errorf("Surround(%q) doesn't parse back: %v", tt.pattern, err)
+		}
+		if m.String() != tt.pattern && tt.pattern != "'{'" {
+			t.Errorf("the original changed: %q", m.String())
+		}
+	}
+	if got := (*Message)(nil).Surround("a", "").String(); got != "a" {
+		t.Errorf("nil: %q", got)
 	}
 }

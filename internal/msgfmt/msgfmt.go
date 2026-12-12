@@ -194,3 +194,83 @@ func (m *Message) Placeholders() []Placeholder {
 	}
 	return out
 }
+
+// MapText returns a copy of m whose literal text is passed through f, keeping every placeholder,
+// plural, select and "#" as it is. f is called once per sequence of parts (the message, then each
+// case of a plural or select, outermost first) with the texts between that sequence's
+// placeholders: texts[0] before the first, texts[len-1] after the last, "" where two are
+// adjacent, so len(texts) is one more than the placeholders in the sequence. Missing results
+// count as "" and extra ones are ignored.
+func (m *Message) MapText(f func(texts []string) []string) *Message {
+	if m == nil {
+		return &Message{}
+	}
+	return &Message{parts: mapText(m.parts, f)}
+}
+
+// Surround returns a copy of m with before and after added as literal text around it.
+func (m *Message) Surround(before, after string) *Message {
+	var parts []part
+	if m != nil {
+		parts = m.parts
+	}
+	out := make([]part, 0, len(parts)+2)
+	out = appendText(out, before)
+	for _, p := range parts {
+		if p.kind == kindText {
+			out = appendText(out, p.text)
+		} else {
+			out = append(out, p)
+		}
+	}
+	return &Message{parts: appendText(out, after)}
+}
+
+// appendText adds text to parts, joined to a text part that ends them, as Parse would read it.
+func appendText(parts []part, text string) []part {
+	switch {
+	case text == "":
+		return parts
+	case len(parts) > 0 && parts[len(parts)-1].kind == kindText:
+		parts[len(parts)-1].text += text
+		return parts
+	default:
+		return append(parts, part{kind: kindText, text: text})
+	}
+}
+
+func mapText(parts []part, f func([]string) []string) []part {
+	texts := []string{""}
+	for _, p := range parts {
+		if p.kind == kindText {
+			texts[len(texts)-1] += p.text
+		} else {
+			texts = append(texts, "")
+		}
+	}
+	mapped := f(texts)
+	text := func(i int) []part {
+		if i < len(mapped) && mapped[i] != "" {
+			return []part{{kind: kindText, text: mapped[i]}}
+		}
+		return nil
+	}
+	out := text(0)
+	i := 0
+	for _, p := range parts {
+		if p.kind == kindText {
+			continue
+		}
+		if p.cases != nil {
+			cases := make([]branch, len(p.cases))
+			for j, c := range p.cases {
+				cases[j] = branch{key: c.key, exact: c.exact, msg: mapText(c.msg, f)}
+			}
+			p.cases = cases
+		}
+		i++
+		out = append(out, p)
+		out = append(out, text(i)...)
+	}
+	return out
+}

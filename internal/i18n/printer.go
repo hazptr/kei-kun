@@ -50,8 +50,9 @@ func (p *Printer) Tag() language.Tag {
 // pattern is empty or doesn't parse, the result is pattern, or id when that is empty too.
 // A core.Quoted argument renders as common.quoted, looked up from the locale that supplied the
 // outer message on (English for pattern), its text escaped as core.ArgText escapes it, so
-// English reads as the CLI does. Never fails; missing and extra arguments render as
-// msgfmt.Locale.Format says.
+// English reads as the CLI does; it is passed on as Rendered, so the pseudo-locale checks the
+// quote pattern as a message and the text as an argument. Never fails; missing and extra
+// arguments render as msgfmt.Locale.Format says.
 func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
 	for i, m := range p.chain {
 		if msg, ok := m.byID[id]; ok {
@@ -69,7 +70,7 @@ func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
 }
 
 // argText is args with each argument that needs a catalog rendered to text in chain: a
-// core.Quoted as common.quoted. args itself is left as it is.
+// core.Quoted as common.quoted, passed on as Rendered. args itself is left as it is.
 func (p *Printer) argText(chain []*messages, args []msgfmt.Arg) []msgfmt.Arg {
 	var out []msgfmt.Arg
 	for i, a := range args {
@@ -83,7 +84,7 @@ func (p *Printer) argText(chain []*messages, args []msgfmt.Arg) []msgfmt.Arg {
 		quoted := strconv.Quote(string(q))
 		m := MsgQuoted(quoted[1 : len(quoted)-1])
 		inner := &Printer{chain: chain, english: p.english}
-		out[i].Value = inner.Render(string(m.ID), m.Pattern, msgArgs(m.Args))
+		out[i].Value = Rendered(inner.Render(string(m.ID), m.Pattern, msgArgs(m.Args)))
 	}
 	if out == nil {
 		return args

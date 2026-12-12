@@ -518,7 +518,24 @@ through a real host with `Inline: true` against `testdb`, flush the queued log p
 number of error-level log records of every path. Only their `newHarness` knows how a module is built:
 modules take `discordtest.Rest` (through `logpost.New(r, clock, log)` for posts), `client.Caches`, the
 client itself (`ID()`) and the clock like `main` passes the real ones.
-Both helper packages are test-only (depguard rule `test-only`).
+**Translated text** is checked in the pseudo-locale `en-XA` (ADR 0007 §10) with
+`internal/i18n/i18ntest`: render the output (a reply, an embed, a reason) through `i18ntest.Pseudo(t)`
+and pass the texts to `i18ntest.NoEnglish(t, texts...)`. A message comes out accented and marked
+(`⟦Ŝĥåðöŵ ɱöðé⟧`), each argument between sentinels, and a message passed as another's argument as
+`i18n.Rendered`. `NoEnglish` reports:
+
+- outside `⟦…⟧`, any text but white space, arguments and Discord markup (mentions, `<t:…>`, emoji,
+  command mentions, `@everyone`, `@here`, URLs): a literal, a missing message (its ID or English
+  pattern), a number or an emoji written by code, however short;
+- inside `⟦…⟧`, each run of three or more ASCII letters outside Discord markup, code spans,
+  identifiers joined by `_` (`not_found`) and values starting with a digit (`1d12h`).
+
+It doesn't see English of one or two letters inside a message, nor anything inside an argument
+(user content and values), nor a nested message passed as a plain string rather than `Rendered`.
+In a message, markup and code must not span a plural's or select's boundary (`MarkupAcrossCases`,
+checked on the shipped catalog).
+
+These helper packages are test-only (depguard rule `test-only`).
 
 Log posts are queued: a test that checks posts calls `Flush` on its `logpost.Poster` (built without the
 send job) before reading `discordtest.Rest`. Posts flushed together are coalesced as in production.
