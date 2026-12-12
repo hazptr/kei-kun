@@ -63,7 +63,7 @@ type Deps struct {
 	Log     *slog.Logger     // required
 	Now     func() time.Time // nil: time.Now
 	DB      db.DBTX          // required: the pool, for sessions and the audit trail
-	GuildID snowflake.ID     // required: GUILD_ID; sessions belong to it
+	GuildID snowflake.ID     // required: the bound server; sessions belong to it
 	// ClientID is required: the bot's application ID, the OAuth2 client ID.
 	ClientID snowflake.ID
 	Access   Access       // required: the access check (ADR 0006 §7)

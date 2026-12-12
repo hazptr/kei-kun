@@ -58,7 +58,7 @@ func (l *logs) count(entry string) int {
 	return n
 }
 
-const accessWarning = "WARN not in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope"
+const accessWarning = "WARN not in the server or the bot lacks the applications.commands scope"
 
 // env is a module on a fake REST client whose SetGuildCommands fails while fail returns an
 // error, with its waits recorded instead of slept.

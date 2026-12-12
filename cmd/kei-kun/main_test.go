@@ -131,7 +131,8 @@ func TestBuildHost(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
-	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{}, slog.New(logs))
+	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{},
+		boundGuard(t, discordtest.GuildID), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -197,7 +198,7 @@ func TestBuildHostDashboard(t *testing.T) {
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	h, posts, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
-		readyGateway{}, slog.New(&errorCounter{}))
+		readyGateway{}, boundGuard(t, discordtest.GuildID), slog.New(&errorCounter{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +213,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -249,7 +250,7 @@ func TestModulesThroughHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, slog.New(logs))
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, boundGuard(t, discordtest.GuildID), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +401,7 @@ func TestShutdown(t *testing.T) {
 	<-mod.started
 
 	logs := &errorCounter{}
-	shutdown(closers{
+	shutdown(t.Context(), closers{
 		gateway: gatewayStep{o: o, closed: closed}, host: hostStep{o: o, h: h}, posts: postsStep{o: o, p: posts},
 		rest: restStep{o: o}, pool: poolStep{o: o},
 	}, slog.New(logs))

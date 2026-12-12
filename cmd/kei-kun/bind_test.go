@@ -114,31 +114,27 @@ func TestAdopt(t *testing.T) {
 }
 
 // TestAdoptStore adopts GUILD_ID into a real store; the next start reads it back, warned, and
-// an empty database without GUILD_ID doesn't start.
+// an empty database without GUILD_ID is unbound (setup mode).
 func TestAdoptStore(t *testing.T) {
 	t.Parallel()
-	pool := testdb.Pool(t)
+	store := binding.NewStore(testdb.Pool(t))
 	get := env(map[string]string{"GUILD_ID": testGuild.String()})
 	logs := &recorder{}
 	for range 2 {
-		b, err := boundServer(t.Context(), pool, get, slog.New(logs))
-		if want := (binding.Binding{Guild: testGuild, Via: binding.ViaAdopt}); err != nil || b != want {
-			t.Fatalf("boundServer = %+v, %v; want %+v", b, err, want)
+		b, bound, err := adopt(t.Context(), store, get, slog.New(logs))
+		if want := (binding.Binding{Guild: testGuild, Via: binding.ViaAdopt}); err != nil || !bound || b != want {
+			t.Fatalf("adopt = %+v, %v, %v; want %+v", b, bound, err, want)
 		}
 	}
 	got := make([]string, 0, len(logs.recs))
 	for _, r := range logs.recs {
 		got = append(got, r.msg+" "+r.attrs["guild_id"])
 	}
-	want := []string{
-		"binding: adopted GUILD_ID 349436576037732353", "binding: server 349436576037732353",
-		"GUILD_ID: ignored, remove it 349436576037732353", "binding: server 349436576037732353",
-	}
+	want := []string{"binding: adopted GUILD_ID 349436576037732353", "GUILD_ID: ignored, remove it 349436576037732353"}
 	if !slices.Equal(got, want) {
 		t.Errorf("logs %q, want %q", got, want)
 	}
-	if _, err := boundServer(t.Context(), testdb.Pool(t), env(nil), slog.New(slog.DiscardHandler)); !errors.Is(err, errNotBound) ||
-		err.Error() != "not bound: set GUILD_ID" {
-		t.Errorf("unbound = %v", err)
+	if b, bound, err := adopt(t.Context(), binding.NewStore(testdb.Pool(t)), env(nil), slog.New(slog.DiscardHandler)); err != nil || bound {
+		t.Errorf("unbound = %+v, %v, %v; want not bound", b, bound, err)
 	}
 }

@@ -81,9 +81,11 @@ its hostname isn't `DASHBOARD_BASE_URL`'s.
 The bot can be added to its server from the dashboard; `kei-kun invite`
 ([setup.md](setup.md#permissions)) is the command-line alternative.
 
-1. Start the bot with `DISCORD_TOKEN`, `GUILD_ID` and the dashboard configured (above). A bot that
-   isn't in the server yet stays up: it logs one warning with the invite link and registers its
-   commands once it is added.
+1. Start the bot with `DISCORD_TOKEN` and the dashboard configured (above). With no server bound
+   it runs in setup mode, where the dashboard isn't served: it is added through the setup link in
+   the log ([setup.md](setup.md#first-start)), binds, and serves the dashboard from then on. A bound
+   bot that isn't in its server stays up: it logs one warning with the invite link and registers
+   its commands once it is added.
 2. Open the dashboard. The sign-in screen reads "Bot not in the server" and offers only **Add to
    server**.
 3. **Add to server** opens Discord's authorization page in a new tab, for that server only, with

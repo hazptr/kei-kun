@@ -334,7 +334,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	logs := &errorCounter{}
-	h, posts, _, err := buildHost(cfg, testGuild, set, pool, discordtest.Client(&discordtest.Rest{}), readyGateway{}, slog.New(logs))
+	h, posts, _, err := buildHost(cfg, testGuild, set, pool, discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
-	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	if as := rows["antispam"]; as.State != core.StateDown || !slices.Equal(fieldNames(as), []string{"antispam.duplicate_channels"}) {
@@ -438,7 +438,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 	set := defaultSettings()
 	set.shared = group[core.Shared]{problems: []core.FieldError{core.ErrText("shared.staff_roles", "lists 1 twice")}}
 	rows, names := health(t, set, nil)
-	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	for _, m := range []string{"modlog", "antispam", "mod"} {

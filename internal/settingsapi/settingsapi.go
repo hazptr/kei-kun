@@ -53,7 +53,7 @@ type Cache interface {
 type Deps struct {
 	Groups  []Editor     // in registration order
 	Cache   Cache        // required
-	GuildID snowflake.ID // required: GUILD_ID
+	GuildID snowflake.ID // required: the bound server
 	// Printer renders field errors in the request's locale (i18n: the catalog's printer for
 	// its Accept-Language); required.
 	Printer func(r *http.Request) settings.Printer

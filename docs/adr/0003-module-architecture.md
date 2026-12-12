@@ -844,3 +844,15 @@ Not decided here; each needs its own ADR when it is wanted:
   Degraded while the commands aren't registered, with the invite link when the bot isn't in the
   server (ADR 0009). It sets no `Limits`. `main` starts the host (the job idles until a wake),
   calls `Sync`, then opens the gateway, so no wake comes before the start's try.
+- 2026-12-12, `bind-setup` ([ADR 0012](0012-server-binding.md)): **The guild comes from the
+  binding, not the environment** (§1 Settings, §5). `main` reads the stored binding, or waits for
+  it in setup mode, before building anything that takes the guild. `host.Config.GuildID` stays and
+  stays fixed for the host's life. **Two hosts in sequence** (§5): unbound, a setup host
+  (`GuildID` 0) runs the guard, `healthcheck` and the setup dashboard (from `bind-dashboard`) until
+  bound, then shuts down;
+  the full host follows on the same client. `Register` refuses `Listener`, `Commander`,
+  `Interactive` and `Trigger` on a host whose `GuildID` is 0. Shutdown handles exactly one live
+  host. **Two client listeners** (§2, "the host as the client's only listener"): `binding.Guard`,
+  added first, records guild lifecycle events of every guild without blocking; then the host.
+  **One module on two hosts**: `binding.Guard` is registered on the setup host and then the full
+  host, never both at once; its state outlives each job.

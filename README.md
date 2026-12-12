@@ -33,14 +33,15 @@ in Go with Postgres, as one container.
 Requires Docker with Compose and a Discord application with a bot token ([setup](docs/setup.md)).
 
 ```sh
-cp .env.example .env    # set DISCORD_TOKEN, GUILD_ID (first start), POSTGRES_PASSWORD and the dashboard
+cp .env.example .env    # set DISCORD_TOKEN, POSTGRES_PASSWORD and the dashboard
 docker compose up -d --build
-docker compose logs -f kei-kun
+docker compose logs -f kei-kun   # binding: not bound, with the invite_url
 ```
 
-Setup continues in the dashboard: adding the bot to the server, then channels, roles and each
-module's settings on its Settings pages ([dashboard](docs/dashboard.md)). Anti-spam starts in
-shadow mode. Intents, permissions and going live: [docs/setup.md](docs/setup.md).
+Open the `invite_url` and pick the server: the bot binds to it and starts serving it. Setup
+continues in the dashboard: channels, roles and each module's settings on its Settings pages
+([dashboard](docs/dashboard.md)). Anti-spam starts in shadow mode. Intents, permissions and going
+live: [docs/setup.md](docs/setup.md).
 
 ## Documentation
 

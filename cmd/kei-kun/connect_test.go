@@ -87,13 +87,13 @@ func TestConnectNotInGuild(t *testing.T) {
 		t.Errorf("before the first result: pending %v, refused %v; want neither", pending, denied)
 	}
 	gw := &opener{}
-	if err := connect(t.Context(), cs, gw); err != nil {
+	if err := connect(t.Context(), cs, gw, false); err != nil {
 		t.Fatalf("connect = %v, want nil", err)
 	}
 	if !gw.opened {
 		t.Error("gateway not opened")
 	}
-	warns := logs.find(slog.LevelWarn, "not in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope")
+	warns := logs.find(slog.LevelWarn, "not in the server or the bot lacks the applications.commands scope")
 	wantURL := "https://discord.com/oauth2/authorize?client_id=" + discordtest.SelfID.String()
 	if len(warns) != 1 || warns[0]["guild_id"] != discordtest.GuildID.String() ||
 		!strings.HasPrefix(warns[0]["invite_url"], wantURL) {

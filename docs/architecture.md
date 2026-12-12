@@ -16,47 +16,60 @@ On start, `cmd/kei-kun/main.go`:
 3. connects to Postgres, retrying once a second for up to a minute, and applies the embedded goose
    migrations (`internal/db/migrations`) under the schema's migration lock, logging each one applied;
    reads the binding through `adopt`, the only reader of `GUILD_ID` (nothing stored: adopts a set
-   `GUILD_ID`, else exits 1 `not bound: set GUILD_ID`; bound: a different `GUILD_ID` exits 1);
-   then registers the [settings](#settings) groups (`shared`, `antispam`, `modlog`) with the
-   registry for the bound server, seeding a group stored for the first time from its environment
-   variables only when the binding was adopted (a joined server seeds the defaults and warns per
-   seed variable set; an invalid one exits with status 1) and warning about variables that differ
-   from what is stored;
+   `GUILD_ID`, else unbound; bound: a different `GUILD_ID` exits 1);
 4. builds the disgo client: intents Guilds, Guild Members, Guild Messages, Message Content, Guild
    Moderation; caches for guilds, channels, roles and members (members of the bound server are chunked on
-   connect); disgo's message cache is off, `modlog` keeps its own in Postgres; events run synchronously,
-   with the `gwext` handlers (bulk delete, guild cache reconciled on READY and GUILD_DELETE) and no
-   listeners yet;
+   connect, through `binding.Guard.Chunk`); disgo's message cache is off, `modlog` keeps its own in
+   Postgres; events run synchronously, with the `gwext` handlers (bulk delete, guild cache reconciled
+   on READY and GUILD_DELETE); adds the [guard](#server-binding) as its first listener;
+   - **unbound (setup mode)**: builds the setup host (`GuildID` 0) with the guard and `healthcheck`
+     only, logs `binding: not bound` with the setup link (`invite_url`), starts it, opens the gateway
+     and waits for `guard.Bound`; then shuts the setup host down (the handover; one that doesn't
+     drain within 10 s ends the start, exit 1, so two hosts are never live), reads the binding
+     back from the store and goes on with the bound server on the same client and gateway. No settings are loaded and no feature module is
+     built until then. A signal stops the signal context (a second one kills the process), closes
+     the gateway (5 s), shuts the setup host down (10 s), closes the
+     REST client and the pool, and exits 0; a gateway that fails to open shuts the setup host down and
+     exits 1;
+   logs `binding: server` with its `guild_id`, then registers the [settings](#settings) groups
+   (`shared`, `antispam`, `modlog`) with the registry for the bound server, seeding a group stored
+   for the first time from its environment variables only when the binding was adopted (a joined
+   server seeds the defaults and warns per seed variable set; an invalid one exits with status 1) and
+   warning about variables that differ from what is stored;
 5. builds the services (`logpost`, `cases`) and the modules (`modlog`, `antispam`, `mod`, `status`,
    `healthcheck`, `permissions`, `cmdsync`, and `dashboard` when `DASHBOARD_BASE_URL` is set), handing each its live settings and the client's REST API, caches, gateway and
    identity it uses; a module whose settings group (or `shared`) is invalid in the database is
    replaced by `settings.Unavailable` (Down, with the problems, keeping the module's
    [permissions](#permissions)) and left out of the chain;
-6. creates the [host](#the-module-host), registers the modules (`logpost` is one too), declares the
-   message chain (`antispam`) and adds the host as the client's only listener;
+6. creates the full [host](#the-module-host), registers the guard and the modules (`logpost` is one
+   too), declares the message chain (`antispam`) and adds the host as the client's listener after
+   the guard;
 7. starts the host (shards and jobs; this fails for a misdeclared chain), registers the host's slash
    commands as guild commands for the bound server through `cmdsync` (overwriting the set there), and
-   opens the gateway; Discord refusing the commands with Missing Access or Unknown Guild (not in
-   the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope) is one warning
-   with the invite link and the start goes on, any other failure ends it
-   ([Permissions](#permissions));
+   opens the gateway unless setup mode opened it (`ErrGatewayAlreadyConnected` counts as opened);
+   Discord refusing the commands with Missing Access or Unknown Guild (not in the server or the bot
+   lacks the applications.commands scope) is one warning with the invite link and the start goes
+   on, any other failure ends it ([Permissions](#permissions)). A failure in steps 4–7 after a bind
+   in setup mode (no live host) closes the gateway, the REST client and the pool and exits 1; the
+   next start takes the bound path. A signal in these steps is a clean stop;
 8. runs until SIGINT or SIGTERM (a signal while connecting is a clean stop too), then closes the gateway
    (5 s), shuts the host down (10 s to drain the modules), closes `logpost` (5 s to send what the modules
    left), closes the REST client and the pool. Compose allows 25 s (`stop_grace_period`).
 
-`main` holds no commands or handlers and starts no goroutines of its own. `kei-kun healthcheck`
+Exactly one host is live at a time. `main` holds no commands or handlers and starts no goroutines
+of its own: in setup mode it waits on `guard.Bound`. `kei-kun healthcheck`
 runs none of this: it reads the health report and exits ([Health check](#health-check)). Nor does
 `kei-kun settings`: `main` reads `DATABASE_URL`, connects once (`db.Connect`), reads the bound
 server (none: `not bound (bot not added yet)`, exit 1), describes the groups and hands them to
 `settingscli.Run`, the settings CLI ([Settings](#settings)), which never migrates or seeds.
 `kei-kun invite` reads `DISCORD_TOKEN` and the binding (`DATABASE_URL`, one attempt) and prints the
-invite link ([Permissions](#permissions)).
+invite link, or unbound the setup link and `not bound` on stderr ([Permissions](#permissions)).
 
 ## Packages
 
 | Package | Responsibility | Depends on |
 |---|---|---|
-| `cmd/kei-kun` | Process config from the environment (`config.go`), the binding read at start and `GUILD_ID`'s adoption (`bind.go`), the settings groups' env seeds and variable map, applied only to an adopted binding (`seed.go`), registering the groups and handing out their live values (`settings.go`), building the services and modules, wiring the host, process lifecycle; dispatching the `healthcheck`, `settings` and `invite` subcommands (`settingscli.go` opens the database and describes the groups for `settingscli`; `invite.go` prints the invite link for `requiredPermissions`, the union of the modules' declared sets). The only place that knows every feature. | everything below |
+| `cmd/kei-kun` | Process config from the environment (`config.go`), the binding read at start and `GUILD_ID`'s adoption (`bind.go`), the setup mode and the process sequence across the setup and full hosts (`setup.go`), the settings groups' env seeds and variable map, applied only to an adopted binding (`seed.go`), registering the groups and handing out their live values (`settings.go`), building the services and modules, wiring the host, process lifecycle; dispatching the `healthcheck`, `settings` and `invite` subcommands (`settingscli.go` opens the database and describes the groups for `settingscli`; `invite.go` prints the invite link for `requiredPermissions`, the union of the modules' declared sets). The only place that knows every feature. | everything below |
 | `cmd/i18ngen` | The message accessor generator ([Messages](development.md#messages), [ADR 0007](adr/0007-internationalisation.md) §3): reads `locales/en`, writes `messages_gen.go` into each owner package; refuses catalogs whose accessors wouldn't compile; `-check` (in `make generate-check`) fails on stale files and unused accessors. A build tool, not part of the binary. | `msgfmt` |
 | `internal/antispam` | Honeypot channel and cross-channel duplicate detection ([antispam.md](antispam.md)): the chain's first step (`Trigger`), with its mode as health. `decide.go` is pure logic; `recent.go` remembers whom it acted on, so one burst gets one action; `antispam.go` is the module and its side effects; `settings.go` its settings, defaults and spec; `queries.sql` and its wrapper `queries.go` own `honeypot_hits`. | `core`, `settings`, `db`, `cases`, `logpost`, `discordfmt` |
 | `internal/modlog` | Message cache and event logging ([logging.md](logging.md)): a `Listener` (message events keyed by channel, member events by user, audit entries unordered), a `Worker` (the hourly purge) and a `Reporter` (estimated cached rows). `embeds.go` builds embeds (pure); `modlog.go` is the module; `settings.go` its settings, defaults and spec; `queries.sql` and its wrapper `queries.go` own `message_cache`. | `core`, `settings`, `db`, `logpost`, `discordfmt`, `gwext` |
@@ -68,11 +81,11 @@ invite link ([Permissions](#permissions)).
 | `internal/core` | The contract between modules and the host ([ADR 0003](adr/0003-module-architecture.md)): `Module` and its optional capabilities (`Commander`, `Interactive`, `Listener`, `Trigger`, `Worker`, `Reporter`, `Limited`, `Permissioned`), `Command`, `Subscriptions` and `On`, the chain's `Message` and `Verdict`, `Job` and `Every`, health types, settings sources (`Source`, `Fixed` for tests), `Msg` (a catalog message: ID, named arguments, English pattern; built by generated accessors or `Literal`; `Msg.English` renders it in English through `msgfmt`), `FieldError` (a setting's problem by key and a `Msg` of `core`'s catalog namespace, `locales/en/core.json`, whose accessors are in `messages_gen.go`; built by the `Err…` constructors in `messages.go`, its key changed only by `WithField`; `Render` names its settings and values through a `Namer`, joining a list with `core.list`; `Error` its English with keys), and the shared settings group `Shared` with the bot's one staff rule (`Shared.IsStaff` over a `Member`: the guild's owner, Administrators, staff roles; `MemberFromCache` builds the `Member` from the gateway caches through `MemberCache`, failing when the guild or a role isn't cached), `HasAnyRole` and `CheckRoles` for role-list settings, and the permission and hierarchy checks (`permissions.go`): Discord's display names (`PermissionName`, `PermissionNames`), `CachedMember` and `EffectivePermissions` through `RoleCache` (a member's server-wide permissions, failing unless the member, its roles and `@everyone` are cached), `RoleRank` and `HighestRole` (position, then the older ID above), and `BotCanAct` over an `ActTarget` (the bot holds the permission, the target isn't the owner, a member target's highest role is below the bot's). Beyond the contract, only the staff rule, the permission and hierarchy checks, and rendering a message's English text (ADR 0003 amendments, ADR 0007 §3). | disgo, `duration`, `msgfmt` (depguard `core-imports`) |
 | `internal/duration` | Duration text: `Parse` (Go's syntax plus `d` and `w`) and `Format` (whole units, largest first: `1d12h`). A leaf: the standard library only. Settings, the CLI, env seeds, messages and anti-spam's alerts use it. | — |
 | `internal/settings` | Guild settings groups ([ADR 0004](adr/0004-settings-in-database.md), [Settings](#settings)): the field DSL a group's `Spec` is written in, the codec between a group and its JSON document, `ParseText` and `FormatText` for text input and output, `CheckSpec`, `Live` (a `core.Source` whose value is swapped atomically), the spec of `core.Shared`, and the registry and store: `Register`/`Describe`, `Load`, `Write`, `Set`, `History`, `Unavailable`. Owns `guild_settings` and `guild_settings_audit` (`queries.sql`, wrapped in `queries.go`). Imports no feature. | `core`, `db`, disgo, pgx |
-| `internal/host` | Runs modules: registration with its checks, the one disgo listener, per-module shards, the message chain, the interaction router and its error policy, jobs, health, the required permissions (`Permissions`, the union of the modules' `core.Permissioned`), shutdown. Only `cmd/kei-kun` and tests import it (depguard `host-from-main`). | `core`, `gwext`, disgo |
+| `internal/host` | Runs modules: registration with its checks, the modules' disgo listener (after the binding guard), per-module shards, the message chain, the interaction router and its error policy, jobs, health, the required permissions (`Permissions`, the union of the modules' `core.Permissioned`), shutdown. Only `cmd/kei-kun` and tests import it (depguard `host-from-main`). | `core`, `gwext`, disgo |
 | `internal/cases` | Moderation cases ([cases.md](cases.md)), numbered per guild: open, get, a member's history by page, reason edits (who and when, capped at `MaxReason`), what became of an action's DM (pending, sent, failed, off, skipped), sending that DM (`SendDM`, through the client's REST API, rate limited per `DMClass` with a shared and a moderators' reserved bucket and a 40003 cool-off, `dmlimit.go`; `DMEmbed` builds it, `dm.go`), counting a member's recent cases of one source on the database's clock (`CountRecent`, `recent.go`), and each case's mod-log post. Reads and writes run on the `db.DBTX` each call is given, so a caller can commit a case with its own rows. `Post(ctx, caseID, alert)` posts the case and the feature's alert as one message; it reads the case on the pool, so only a committed case is posted, and stores the alert's embeds on the case (`log_extra`) for later edits. The post's bookkeeping (its message, edits built when sent, a deleted post forgotten) runs on the pool. `embed.go` builds the case embed (pure). `messages.go` holds its member-facing strings. Owns `cases` and `case_counters` (`queries.sql`). Not a module. | `core`, `db`, `logpost`, `discordfmt`, disgo |
 | `internal/logpost` | Posting to log channels ([logging.md](logging.md#posting)): a queue of up to 1000 posts and a sender per channel, consecutive embed-only posts coalesced (10 embeds, 6000 characters per message), edits of earlier posts queued in the same order and built when sent (`EnqueueEdit`; a deleted message is reported to the edit's `OnGone`, not counted as a failure), pings nobody unless the post says so, a zero channel is off, failures logged and counted here. A module (`Worker` for its senders' context, `Reporter`); keeps accepting posts after its job ends and drains at `Close`, after the host, still accepting the follow-ups a running sender queues. `Flush` sends synchronously for tests. | `core`, disgo |
 | `internal/permissions` | The bot's server permissions against the required set ([Permissions](#permissions)): `InviteURL` and `SetupInviteURL` (no server), `AppIDFromToken` (the application ID in a bot token's first segment), and the `permissions` module `Check` (health, and `Report` for the dashboard), over core's permission checks. A shared package holding a module, like `logpost`. | `core`, disgo |
-| `internal/binding` | The one server the bot serves ([ADR 0012](adr/0012-server-binding.md)): `Store` (`Load`; `Bind` after a join and `Adopt` of `GUILD_ID`, each storing the binding and its log row in one read committed transaction unless one exists, returning the stored binding and whether the call stored it; `Unbind`, removing the binding only if it names the given server, returning the binding it found). Guild 0 is refused. `queries.sql` and its wrapper `queries.go` own `binding` and `binding_log`. Imported only by `cmd/kei-kun` (depguard `binding-from-main`). | `db`, pgx, disgo's snowflake |
+| `internal/binding` | The one server the bot serves ([ADR 0012](adr/0012-server-binding.md)): `Store` (`Load`; `Bind` after a join and `Adopt` of `GUILD_ID`, each storing the binding and its log row in one read committed transaction unless one exists, returning the stored binding and whether the call stored it; `Unbind`, removing the binding only if it names the given server, returning the binding it found). Guild 0 is refused. `Guard` and `AppCheck`: the client listener and module that binds the first eligible server and leaves the rest ([Server binding](#server-binding)). `queries.sql` and its wrapper `queries.go` own `binding` and `binding_log`. Imported only by `cmd/kei-kun` (depguard `binding-from-main`). | `core`, `db`, pgx, disgo |
 | `internal/discordfmt` | Text for Discord: escaping (`Escape`, and `EscapeInline` for text within a line), code-block quoting, truncation, user lines, timestamps, colours. | — |
 | `internal/redact` | Keeps secrets out of the log: `NewHandler` wraps the process's `slog.Handler` and replaces, in every record's message and attributes (groups included; any other value checked in both its JSON and its `%+v` form), the secret values `cmd/kei-kun` passes in from its configuration (`Config.Secrets`: token, dashboard client secret, database password; each as written, percent-encoded and JSON-escaped; none shorter than `MinSecret`) and, as a backstop (`rules.go`), credential-shaped text: JSON members and `key=value`/`key:value` pairs named for a token, secret or password, `Bot`/`Bearer`/`Basic` values, interaction and webhook tokens in API paths and rate limit bucket hashes, bot-token-shaped strings. Each rule runs only where its literal anchor occurs, so a megabyte gateway payload at debug stays cheap. disgo's debug logs carry the gateway's Identify, REST bodies and paths. A leaf: the standard library only. | — |
 | `internal/discordfmt` | Text for Discord: escaping, code-block quoting, truncation, user lines, timestamps, colours. | — |
@@ -288,7 +301,7 @@ constants, for the CLI, and a test pins the two together.
   bot's role. `permissions.SetupInviteURL` is the same without the server, so Discord's invite screen
   asks for one (unbound, [ADR 0012](adr/0012-server-binding.md) §6).
 - **Commands**: `cmdsync.Sync` at start, one try: Missing Access or Unknown Guild warns once (`not
-  in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope`, `guild_id`,
+  in the server or the bot lacks the applications.commands scope`, `guild_id`,
   `invite_url`), marks the bot not in the server and returns nil, so the gateway opens; any other
   failure ends the start. A `GuildJoin` (added while running, or again after a kick) and every
   `GuildReady` (one idempotent PUT per IDENTIFY, covering a removal or re-add missed while the
@@ -342,8 +355,14 @@ and each restart re-registers the slash commands.
 ## Server binding
 
 The bot serves one server, stored by `binding` ([ADR 0012](adr/0012-server-binding.md)). `binding.Guard`
-binds the first eligible server the bot is added to and leaves every other one. Not wired into `main`
-yet (slice `bind-setup`).
+binds the first eligible server the bot is added to and leaves every other one. `main` builds one
+guard per process, adds it as the client's first listener and registers it on the setup host, then
+on the full host ([Process](#process)).
+
+- **Rule**: the bound server's first `GuildJoin` reaches the guard only: it arrives in setup mode,
+  before the full host exists, as do the server's events between the handover and the full host's
+  start. No module depends on them: `cmdsync.Sync` registers the commands at the full host's start
+  and the guard requests the members.
 
 - **Listener**: a client listener of its own, added before the host. It counts `Ready`s and records
   each server's `GuildJoin`, `GuildReady` and `GuildLeave` in a pending map under a mutex (one entry per

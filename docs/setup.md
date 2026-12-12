@@ -7,8 +7,15 @@ Running it afterwards (health, shutdown, backups, upgrades) is in [operations.md
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an
    application. Creating it under a developer team keeps it from depending on a single account.
-2. **Bot** tab: reset the token and store it as `DISCORD_TOKEN` in `.env`. Turn off *Public Bot*.
-3. Under *Privileged Gateway Intents*, enable:
+   Use an application for this deployment only: any process started with its token leaves every
+   server except its own binding (an unbound one leaves every server it is in), so a development
+   copy run with the production token leaves the production server.
+2. **Installation** tab: set *Install Link* to *None* (Discord refuses to turn off Public Bot
+   while there is one).
+3. **Bot** tab: reset the token and store it as `DISCORD_TOKEN` in `.env`. Turn off *Public Bot*:
+   then only the application's owner or its team can add the bot, and an unbound bot binds only
+   while it is off.
+4. Under *Privileged Gateway Intents*, enable:
 
    | Intent | Used for |
    |---|---|
@@ -22,36 +29,39 @@ Running it afterwards (health, shutdown, backups, upgrades) is in [operations.md
 The bot builds its own invite link from the permissions its modules declare and is added to the
 server through it, from the dashboard or from the command line.
 
-**Dashboard**: configure the dashboard ([dashboard.md](dashboard.md#turning-it-on)) and start the
-bot ([First start](#first-start-and-seeding)) before it is in the server. The dashboard's
-sign-in screen then reads "Bot not in the server" with **Add to server**, which opens the link;
-once the bot has joined, the screen turns into the sign-in
-([dashboard.md](dashboard.md#first-time-setup)).
+**Log**: an unbound bot (setup mode, [First start](#first-start)) logs `binding: not bound` with
+the setup link as `invite_url`.
 
-**Command line**: once the bot has started (the first start stores `GUILD_ID` as the bound
-server),
+**Dashboard**: once the bot is bound, the dashboard's sign-in screen reads "Bot not in the server"
+with **Add to server** while the bot isn't in the bound server; once it has joined, the screen
+turns into the sign-in ([dashboard.md](dashboard.md#first-time-setup)). In setup mode the dashboard
+isn't served.
+
+**Command line**: once the bot has started (it runs the migrations),
 
 ```sh
 docker compose exec kei-kun /kei-kun invite
 ```
 
-prints a link of the form
+prints the bound server's link
 
 ```
-https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot+applications.commands&permissions=<integer>&guild_id=<GUILD_ID>&disable_guild_select=true
+https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot+applications.commands&permissions=<integer>&guild_id=<server ID>&disable_guild_select=true
 ```
+
+or, with no server bound, the setup link (without `guild_id` and `disable_guild_select`: Discord's
+invite screen asks for the server) and `not bound` on stderr.
 
 Opening it as a member with *Manage Server* adds the bot to that server with the scopes `bot` and
 `applications.commands` and the permissions below on the bot's managed role. The command reads the
 application ID from the token (its first segment; for applications created before 2016 the two can
-differ) and the bound server from the database (`DATABASE_URL`, one attempt), with no connection
-to Discord, so it works before the bot has ever joined. With no server bound it fails: `not bound
-(bot not added yet)`. The dashboard builds the same link.
+differ) and the binding from the database (`DATABASE_URL`, one attempt), with no connection to
+Discord, so it works before the bot has ever joined. The dashboard and the log build the same
+links.
 
 The link grants the permissions on first invite; afterwards, if the bot's role lacks a permission,
 edit the bot's role. A bot that starts while Discord refuses its commands stays up and logs one warning, `not in the
-server, GUILD_ID is wrong, or the bot lacks the applications.commands scope`, with `guild_id` and
-`invite_url`; it registers the commands once it is added. Until then the link is in the log and, with the
+server or the bot lacks the applications.commands scope`, with `guild_id` and `invite_url`; it registers the commands once it is added. Until then the link is in the log and, with the
 dashboard on, behind the sign-in screen's Add to server; `/status` needs the commands. The
 `permissions` row of `/status` and the
 dashboard's status compare the bot's server-wide permissions (its roles and `@everyone`;
@@ -87,32 +97,49 @@ role*) or the bot has Mention Everyone; otherwise duplicate-spam alerts are post
 
 ## Configuration
 
-Copy `.env.example` to `.env`. Required: `DISCORD_TOKEN`, `GUILD_ID` and `POSTGRES_PASSWORD`. The
-features need their channels: the log channels (`LOG_CHANNEL_ID` or the per-category variables) and
-`HONEYPOT_CHANNEL_ID`. IDs are copied in Discord with Developer Mode on (right-click → Copy ID).
+Copy `.env.example` to `.env`. Required: `DISCORD_TOKEN` and `POSTGRES_PASSWORD`. The server is
+chosen in Discord's invite screen ([First start](#first-start)), not in `.env`.
 
-Staff are the server owner, members with Administrator and the roles in `STAFF_ROLE_IDS`. Staff can
-use `/status` and are never acted on by anti-spam.
+The features need their channels: the log channels and the honeypot channel, set with the settings
+CLI once the bot is bound ([Settings](#settings)). IDs are copied in Discord with Developer Mode on
+(right-click → Copy ID).
+
+Staff are the server owner, members with Administrator and the roles in the `shared` group's
+`staff_roles`. Staff can use `/status` and are never acted on by anti-spam.
 
 Every variable, its default and its limits: [configuration.md](configuration.md).
 
-## First start and seeding
+## First start
 
 ```sh
 docker compose up -d --build
 docker compose logs -f kei-kun
 ```
 
-On start the bot waits for Postgres, applies the embedded migrations, starts its modules, registers
-the slash commands as guild commands for the bound server and connects to the gateway. The first
-start stores `GUILD_ID` as the bound server; later starts read it from the database
-([configuration.md](configuration.md#server)). A bot that isn't
-in the server yet stays up and registers the commands once it is added
+On start the bot waits for Postgres and applies the embedded migrations. With no server stored it
+runs in **setup mode**: it connects to the gateway, serves no server, and logs `binding: not bound`
+with the setup link (`invite_url`; also `kei-kun invite`). Every server the bot is already in is
+left (`binding: left server`, reason `joined_before_check`).
+
+Open the link and pick the server. The bot binds to the first server it is added to once an
+application check has answered with Public Bot off (`binding: bound`), leaves every other one
+(`other_server`), and starts serving it without a restart: it builds its modules, registers the
+slash commands as guild commands there and logs `binding: server` and `running`. An add made while
+Public Bot is on is left (`public_bot`); one made before the first check answered, or after a
+failed check, is left (`joined_before_check`), and one whose check at the decision fails is left
+(`check_failed`); add the bot again. Later starts read the server from the
+database ([configuration.md](configuration.md#server)).
+
+A bound bot that isn't in its server stays up and registers the commands once it is added
 ([Permissions](#permissions)).
 
-The settings (staff roles, log channels, anti-spam and logging) live in the database. Their variables
-in `.env` seed it on the first start only. After that, editing a seeded variable in `.env` has no
-effect: the stored values apply, a variable that differs is ignored with a warning in the log, and settings are changed with the settings CLI ([configuration.md](configuration.md#settings-cli)):
+## Settings
+
+The settings (staff roles, log channels, anti-spam and logging) live in the database. A server bound
+in setup mode starts from the defaults (shadow mode on, logs off); its variables in `.env` are
+ignored, with a warning each. Settings are changed on the dashboard's Settings pages
+([dashboard.md](dashboard.md)) or with the settings CLI
+([configuration.md](configuration.md#settings-cli)):
 
 ```sh
 docker compose exec kei-kun /kei-kun settings show

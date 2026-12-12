@@ -182,11 +182,17 @@ The bot serves one server, stored in the database (`binding`,
 [ADR 0012](adr/0012-server-binding.md)). Slash commands are registered as guild commands there;
 events from any other guild are ignored. `kei-kun settings` and `kei-kun invite` read it too.
 
-`GUILD_ID` (an ID; `0` is an error) is read only at start:
+With nothing stored the bot starts in **setup mode**: it serves no server and logs `binding: not
+bound` with the setup link (`invite_url`, no server preselected). The first server it is added to
+through that link while Public Bot is off is bound, and the bot starts serving it without a
+restart; every other server is left ([setup.md](setup.md#first-start)).
+
+`GUILD_ID` is no longer a setting. Deployments from before the binding may still have it set; it
+is read only at start (an ID; `0` is an error):
 
 | Stored | `GUILD_ID` | Start |
 |---|---|---|
-| none | unset | exit 1: `not bound: set GUILD_ID` |
+| none | unset | setup mode |
 | none | set | stored (adopted): info `binding: adopted GUILD_ID`; runs |
 | bound | unset | runs |
 | bound, same ID | set | warn `GUILD_ID: ignored, remove it`; runs |

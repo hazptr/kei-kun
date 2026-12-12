@@ -62,8 +62,8 @@ func TestInviteCommandOffline(t *testing.T) {
 	}
 }
 
-// TestInviteCommand: the link names the bound server, whatever GUILD_ID says; unbound or before
-// the migrations, an error.
+// TestInviteCommand: the link names the bound server, whatever GUILD_ID says; unbound, the setup
+// link and `not bound`; before the migrations, an error.
 func TestInviteCommand(t *testing.T) {
 	t.Parallel()
 	pool, bound := migratedDB(t)
@@ -71,7 +71,6 @@ func TestInviteCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, unbound := migratedDB(t)
-	const notBound = "kei-kun invite: not bound (bot not added yet)\n"
 	tests := []struct {
 		name     string
 		url      string
@@ -84,7 +83,12 @@ func TestInviteCommand(t *testing.T) {
 				"&permissions=1099511753862&guild_id=349436576037732353&disable_guild_select=true\n",
 			"",
 		},
-		{"unbound", unbound, 1, "", notBound},
+		{
+			"unbound", unbound, 0,
+			"https://discord.com/oauth2/authorize?client_id=123456789012345678&scope=bot+applications.commands" +
+				"&permissions=1099511753862\n",
+			"not bound\n",
+		},
 		{"no tables", testdb.URL(t), 1, "", "kei-kun invite: no binding table (bot not started yet)\n"},
 	}
 	for _, tt := range tests {

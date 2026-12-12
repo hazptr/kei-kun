@@ -4,7 +4,7 @@ Package `internal/modlog`. It keeps its own message cache in Postgres and
 posts embeds to per-category log channels. Embed builders are in `embeds.go` (pure, unit-tested); event
 handling is in `modlog.go`.
 
-Only events from `GUILD_ID` are handled. Log posts never ping anyone (allowed mentions are empty).
+Only events from the bound server ([configuration.md](configuration.md#server)) are handled. Log posts never ping anyone (allowed mentions are empty).
 
 Message events (create, edit, delete, bulk delete) are handled per channel in gateway order, one at a
 time, so a message's edit or delete always finds what its create cached; member events per user. Its

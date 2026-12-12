@@ -1,6 +1,6 @@
-// Package cmdsync registers the bot's slash commands as guild commands for GUILD_ID: once at
-// start, and again from its job on each of the server's GUILD_CREATEs (every READY, and a join
-// after the bot was added, removed and re-added). A bot whose commands Discord refuses for want
+// Package cmdsync registers the bot's slash commands as guild commands for the bound server:
+// once at start, and again from its job on each of the server's GUILD_CREATEs (every READY, and
+// a join after the bot was added, removed and re-added). A bot whose commands Discord refuses for want
 // of access stays up, logs the invite link and reports Degraded until a registration succeeds.
 package cmdsync
 
@@ -46,7 +46,7 @@ type State struct {
 	// Registered is set once a registration succeeded, until one fails or the bot is removed.
 	Registered bool
 	// NotInServer is set while the last failure was an access refusal or the bot was removed:
-	// it isn't in the server, GUILD_ID is wrong, or it lacks the applications.commands scope.
+	// it isn't in the server or lacks the applications.commands scope.
 	NotInServer bool
 	// Cause is the last failure, terse; empty while Registered or NotInServer.
 	Cause string
@@ -125,7 +125,7 @@ func (m *Module) set(ctx context.Context) error {
 		m.state = State{NotInServer: true}
 		if !m.warned {
 			m.warned = true
-			m.log.WarnContext(ctx, "not in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope",
+			m.log.WarnContext(ctx, "not in the server or the bot lacks the applications.commands scope",
 				slog.Uint64("guild_id", uint64(m.guildID)), slog.String("invite_url", m.invite()))
 		}
 	case ctx.Err() == nil:

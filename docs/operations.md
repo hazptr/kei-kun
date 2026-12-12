@@ -16,8 +16,19 @@ the dashboard's tunnel too ([dashboard.md](dashboard.md#publish-the-dashboard)).
 
 **Upgrading to the binding** ([configuration.md](configuration.md#server)): before the first start
 of a version with the binding, check that `GUILD_ID` is the server the settings are stored under
-(`guild_settings.guild_id`). That start stores `GUILD_ID` as the bound server; a wrong one can only
-be undone with `kei-kun unbind`.
+(`guild_settings.guild_id`), and keep `GUILD_ID` set for that start. That start stores `GUILD_ID`
+as the bound server; a wrong one can only be undone with `kei-kun unbind`. Remove `GUILD_ID` only
+afterwards: a first start without it enters setup mode and leaves the production server.
+
+**One application per deployment.** From this version, any process started with the token leaves
+every server except its own binding: a second deployment, or a development copy run with the
+production token against another database, leaves the production server. Use one application per
+deployment; never run a development copy with the production token.
+
+**Start against the right database.** An existing deployment started without `GUILD_ID` against an
+empty or wrong database (a fresh volume, a mistyped `DATABASE_URL`) finds no binding, runs in setup
+mode and leaves its server (`joined_before_check`). Restore the database first
+([Restore](#restore)); after a correct restore, adding the bot again brings it back.
 
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
@@ -53,8 +64,8 @@ staff get `Not staff.`
 
 The `permissions` row compares the bot's server-wide permissions with the set its modules need,
 from the gateway caches at the time of asking: `OK`; `Degraded` with `Missing: Kick Members, Ban
-Members` and `Invite: <link>`; or `Degraded` with `Not in the server` (READY didn't list it, it
-was removed, or GUILD_ID is wrong), `Server not cached` (still connecting) or `Bot member not
+Members` and `Invite: <link>`; or `Degraded` with `Not in the server` (READY didn't list it, or it
+was removed), `Server not cached` (still connecting) or `Bot member not
 cached`, and the link. The link grants the
 permissions on first invite; afterwards, if the bot's role lacks a permission, edit the bot's role
 ([setup.md](setup.md#permissions)). A timed-out bot keeps only
@@ -64,17 +75,25 @@ permission never makes the container unhealthy.
 The `cmdsync` row is `Degraded` while the slash commands aren't registered: `Commands not
 registered` with the link while the bot isn't in the server, or `Commands not registered: <cause>`
 after another failure. A bot whose commands Discord refuses stays up: the log has one warning, `not in
-the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope`, with
-`invite_url`; with the dashboard on, its sign-in screen offers the same link as Add to server
+the server or the bot lacks the applications.commands scope`, with `invite_url`; with the dashboard on, its sign-in screen offers the same link as Add to server
 ([dashboard.md](dashboard.md#first-time-setup)). The commands are
 registered again whenever the gateway connects and when the bot is added (also after a kick and
 a new invite): three tries over a minute, each logged, the last failure at error.
+
+The `binding` row is never `Down`: `OK` with `Server: <id>`; `Degraded` with `Leaving: <n>
+servers` while leaves of other servers fail (retried every minute). In setup mode, where only
+`binding` and `healthcheck` run, it is `Degraded` with `Not bound`, `Public Bot on` or `Check
+failing: <error>`. Its `Left: <n>` field counts the servers left since start, each logged as
+`binding: left server` with `guild_id`, `guild_name` and `reason`. Setup mode has no `/status`
+and, until the setup dashboard (`bind-dashboard`), no dashboard: its state shows only in the log
+and the container's health probe.
 
 ## Shutdown
 
 `docker compose down` (or `stop`) stops the bot cleanly: it disconnects from the gateway, lets the
 modules finish their current work (up to 10 s), sends the queued log posts and exits, within
-compose's 25-second grace period.
+compose's 25-second grace period. In setup mode it disconnects, stops the guard and the health
+report, and exits.
 
 ## Backups
 

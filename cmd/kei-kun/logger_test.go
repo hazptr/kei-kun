@@ -128,7 +128,7 @@ func TestLoggerRedacts(t *testing.T) {
 				t.Fatal(err)
 			}
 			var buf lockedBuffer
-			client, err := newClient(cfg, testGuild, newLogger(cfg, &buf),
+			client, err := newClient(cfg, bot.MemberChunkingFilterIncludeGuildIDs(testGuild), newLogger(cfg, &buf),
 				bot.WithGatewayConfigOpts(
 					gateway.WithAutoReconnect(false),
 					// Plain frames for the fake; every transport logs what it sends the same way.

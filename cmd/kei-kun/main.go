@@ -1,6 +1,7 @@
 // Command kei-kun runs the Discord bot for one server, the stored binding (ADR 0012): it reads
-// the process configuration, loads the settings from the database (ADR 0004), builds the modules
-// and runs them on the host (ADR 0003). `kei-kun healthcheck` probes a running bot instead (the
+// the process configuration, waits for a server to be bound if none is (setup mode, setup.go),
+// loads the settings from the database (ADR 0004), builds the modules and runs them on the host
+// (ADR 0003). `kei-kun healthcheck` probes a running bot instead (the
 // container's healthcheck), `kei-kun settings` shows and changes the stored settings
 // (settingscli.go), and `kei-kun invite` prints the link that adds the bot with the permissions
 // its modules need (invite.go).
@@ -22,11 +23,13 @@ import (
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/cache"
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/cmdsync"
 	"github.com/hazptr/kei-kun/internal/core"
@@ -149,43 +152,27 @@ func run() error {
 	if migErr := db.Migrate(ctx, pool, log); migErr != nil {
 		return migErr
 	}
-	b, err := boundServer(ctx, pool, os.Getenv, log)
+	store := binding.NewStore(pool)
+	b, bound, err := adopt(ctx, store, os.Getenv, log)
 	if err != nil {
 		return err
 	}
-	set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, log), seedEnv(ctx, b, os.Getenv, log), log)
+	client, guard, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), log)
 	if err != nil {
 		return err
 	}
-
-	client, err := newClient(cfg, b.Guild, log)
-	if err != nil {
-		return err
+	p := process{
+		open: client, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
+		build: fullBuilder(cfg, pool, client, guard, os.Getenv, log),
 	}
-	h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, client, client.Gateway, log)
-	if err != nil {
-		return err
-	}
-	client.AddEventListeners(h)
-	if err := h.Start(ctx); err != nil {
-		return fmt.Errorf("start host: %w", err)
-	}
-	defer shutdown(closers{gateway: client.Gateway, host: h, posts: posts, rest: client.Rest, pool: pool}, log)
-
-	if err := connect(ctx, cs, client); err != nil {
-		if ctx.Err() != nil { // stopped while connecting: a requested stop, not a failure
-			stop()
-			log.Info("shutting down")
-			return nil
+	if !bound {
+		sh, err := newSetupHost(cfg, setupHostDeps{guard: guard, gateway: client.Gateway, appID: client.ApplicationID}, log)
+		if err != nil {
+			return err
 		}
-		return err
+		p.setup = sh
 	}
-
-	log.Info("running")
-	<-ctx.Done()
-	stop() // from here a second signal kills the process
-	log.Info("shutting down")
-	return nil
+	return p.run(ctx, b, stop)
 }
 
 // The start's steps after the host: registering the commands (cmdsync.Module) and opening the
@@ -199,15 +186,19 @@ type (
 	}
 )
 
-// connect registers the host's commands for the guild and opens the gateway. An access refusal
-// isn't an error (cmdsync warns with the invite link and registers the commands on the server's
-// GUILD_CREATE), so the gateway opens; any other registration failure is returned and ends the
-// start.
-func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener) error {
+// connect registers the host's commands for the guild and opens the gateway, unless the setup
+// mode opened it (opened). An access refusal isn't an error (cmdsync warns with the invite link
+// and registers the commands on the server's GUILD_CREATE), so the gateway opens; any other
+// registration failure is returned and ends the start. A gateway already connected counts as
+// opened.
+func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened bool) error {
 	if err := cs.Sync(ctx); err != nil {
 		return err //nolint:wrapcheck // Sync's error names the step
 	}
-	if err := gw.OpenGateway(ctx); err != nil {
+	if opened {
+		return nil
+	}
+	if err := gw.OpenGateway(ctx); err != nil && !errors.Is(err, discord.ErrGatewayAlreadyConnected) {
 		return fmt.Errorf("open gateway: %w", err)
 	}
 	return nil
@@ -219,15 +210,15 @@ type gatewayState interface {
 	Status() gateway.Status
 }
 
-// buildHost builds the services and modules for guild, the bound server, and registers them on
-// a host, which run then adds as the client's only event listener. A module whose settings (its own group or shared) are
-// invalid in the database isn't built: settings.Unavailable stands in for it, Down with the
-// problems, and it is left out of the chain.
+// buildHost builds the services and modules for guild, the bound server, and registers them
+// with the guard on a host, which run then adds as the client's listener after the guard. A
+// module whose settings (its own group or shared) are invalid in the database isn't built:
+// settings.Unavailable stands in for it, Down with the problems, and it is left out of the chain.
 func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, gw gatewayState,
-	log *slog.Logger,
+	guard *binding.Guard, log *slog.Logger,
 ) (*host.Host, *logpost.Poster, *cmdsync.Module, error) {
 	posts := logpost.New(client.Rest, time.Now, log)
-	mods := []core.Module{posts}
+	mods := []core.Module{guard, posts}
 	var chain []core.Trigger
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
@@ -359,43 +350,44 @@ type closers struct {
 // shutdown stops in order: the gateway (no new events), the host (drains the modules within
 // drainTimeout), the log posts the modules left (including those posted while draining), the
 // REST client they went out on, then the pool. Each step has its own budget: the signal context
-// has already ended.
-func shutdown(c closers, log *slog.Logger) {
-	ctx, cancel := context.WithTimeout(context.Background(), gatewayCloseTimeout)
+// (ctx) has already ended.
+func shutdown(ctx context.Context, c closers, log *slog.Logger) {
+	base := context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(base, gatewayCloseTimeout)
 	c.gateway.Close(ctx)
 	cancel()
 
-	ctx, cancel = context.WithTimeout(context.Background(), drainTimeout)
+	ctx, cancel = context.WithTimeout(base, drainTimeout)
 	if err := c.host.Shutdown(ctx); err != nil {
 		log.ErrorContext(ctx, "shut down host", slog.Any("err", err))
 	}
 	cancel()
 
-	ctx, cancel = context.WithTimeout(context.Background(), postsCloseTimeout)
+	ctx, cancel = context.WithTimeout(base, postsCloseTimeout)
 	if err := c.posts.Close(ctx); err != nil {
 		log.ErrorContext(ctx, "close log posts", slog.Any("err", err))
 	}
 	cancel()
 
-	ctx, cancel = context.WithTimeout(context.Background(), restCloseTimeout)
+	ctx, cancel = context.WithTimeout(base, restCloseTimeout)
 	c.rest.Close(ctx)
 	cancel()
 	c.pool.Close() // run's deferred Close, for the paths before the host started, is then a no-op
-	log.Info("stopped")
+	log.InfoContext(base, "stopped")
 }
 
 // newClient builds the disgo client with our intents, caches and gateway handlers, chunking
-// guild's members, then extra (tests point the gateway and REST at fakes). Events run
-// synchronously on the gateway loop: the host, added later as the only listener, queues them
-// without blocking.
-func newClient(cfg Config, guild snowflake.ID, log *slog.Logger, extra ...bot.ConfigOpt) (*bot.Client, error) {
+// the members of the servers chunk admits, then extra (tests point the gateway and REST at
+// fakes). Events run synchronously on the gateway loop: the guard and the host, its listeners,
+// queue them without blocking.
+func newClient(cfg Config, chunk bot.MemberChunkingFilter, log *slog.Logger, extra ...bot.ConfigOpt) (*bot.Client, error) {
 	opts := append([]bot.ConfigOpt{
 		bot.WithLogger(log),
 		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
 		// Members are chunked so leave and nick/role logs have the old state. Messages use
 		// our own Postgres cache instead of disgo's.
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers)),
-		bot.WithMemberChunkingFilter(bot.MemberChunkingFilterIncludeGuildIDs(guild)),
+		bot.WithMemberChunkingFilter(chunk),
 		bot.WithEventManagerConfigOpts(bot.WithGatewayHandlers(gwext.Handlers())),
 	}, extra...)
 	client, err := disgo.New(cfg.Token, opts...)

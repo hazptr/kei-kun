@@ -607,8 +607,9 @@ Every slice's *Done* includes its part of `architecture.md`, `configuration.md`,
 - **3b. `bind-host-invite`**, in parallel with 1, 1b and 2: the `host.Register` refusal for `GuildID` 0;
   `permissions.SetupInviteURL`. *Done*: the `host` and `permissions` tests.
 - **3c. `bind-setup`**, after 2, 3a and 3b: the guard listener and `guard.Chunk`; the setup host
-  without the dashboard (warn record with the setup link); `Bound`; the handover; `connect` on
-  `gateway.Status()`; the failure exits after a bind; setup-mode shutdown; unbound start enters setup
+  without the dashboard (warn record with the setup link); `Bound`; the handover; `connect` with
+  the setup mode's opened flag (`ErrGatewayAlreadyConnected` as success); the failure exits
+  after a bind; setup-mode shutdown; unbound start enters setup
   mode (replacing 3a's exit); the cmdsync wording; `kei-kun invite` unbound prints the setup link
   and `not bound` on stderr (§7; 3a exits 1 `not bound (bot not added yet)`); `GUILD_ID` dropped
   from `.env.example`, `configuration.md`, `setup.md` and `README.md`'s quick start (3a keeps it for

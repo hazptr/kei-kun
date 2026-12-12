@@ -13,10 +13,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/binding"
 )
 
-// The bot serves the server stored in the binding (ADR 0012).
+// The CLI's errors about the binding (ADR 0012).
 var (
-	// errNotBound ends an unbound start: until setup mode, GUILD_ID is the only way to bind.
-	errNotBound = errors.New("not bound: set GUILD_ID")
 	// errCLINotBound is the CLI's: the bot has bound no server yet.
 	errCLINotBound = errors.New("not bound (bot not added yet)")
 	// errNoBindingTable is the CLI's: the bot hasn't run its migrations.
@@ -27,21 +25,6 @@ var (
 type bindingStore interface {
 	Load(ctx context.Context) (binding.Binding, bool, error)
 	Adopt(ctx context.Context, guild snowflake.ID) (binding.Binding, bool, error)
-}
-
-// boundServer is the server this start serves: the binding, adopting GUILD_ID if none is
-// stored; errNotBound without either.
-func boundServer(ctx context.Context, pool *pgxpool.Pool, get func(string) string, log *slog.Logger,
-) (binding.Binding, error) {
-	b, bound, err := adopt(ctx, binding.NewStore(pool), get, log)
-	if err != nil {
-		return binding.Binding{}, err
-	}
-	if !bound {
-		return binding.Binding{}, errNotBound
-	}
-	log.InfoContext(ctx, "binding: server", slog.Uint64("guild_id", uint64(b.Guild)))
-	return b, nil
 }
 
 // adopt is the only reader of GUILD_ID (ADR 0012 §5). With nothing stored it adopts a set

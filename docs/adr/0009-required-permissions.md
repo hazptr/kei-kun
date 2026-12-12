@@ -120,3 +120,15 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
   to `requiredPermissions`; `TestBuildHost` fails if it doesn't.
 - A channel override that denies the bot still fails at use until `perms-channels`.
 - A server that doesn't want a module's actions still grants their permissions.
+
+## Amendments
+
+- 2026-12-12, `bind-setup` ([ADR 0012](0012-server-binding.md)): **Invite link**: two forms,
+  `InviteURL` (bound: `guild_id`, `disable_guild_select=true`) and `SetupInviteURL` (unbound:
+  neither). **`kei-kun invite`** reads `DISCORD_TOKEN` and the binding (`DATABASE_URL`, one 5 s
+  attempt), not `GUILD_ID`; still no Discord call; unbound, it prints the setup link and `not
+  bound` on stderr. **Start**: the cmdsync warning drops "GUILD_ID is wrong": `not in the server or
+  the bot lacks the applications.commands scope`; `docs/operations.md`'s `Not in the server` cause
+  list likewise. **Consequences**: the log is the only place for the link only with the dashboard
+  off, bound or not (from `bind-dashboard`, which serves the setup link; until then setup mode
+  logs it whether or not the dashboard is on).

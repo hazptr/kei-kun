@@ -25,9 +25,9 @@ func requiredPermissions() discord.Permissions {
 }
 
 // inviteCommand runs `kei-kun invite`: it prints the link that adds the bot to the bound server
-// with the required permissions (granted on the first invite). It reads DISCORD_TOKEN (the
-// application ID is its first segment) and the binding (DATABASE_URL, one attempt): no Discord
-// call.
+// with the required permissions (granted on the first invite); unbound, the setup link (any
+// server) and `not bound` on errOut. It reads DISCORD_TOKEN (the application ID is its first
+// segment) and the binding (DATABASE_URL, one attempt): no Discord call.
 func inviteCommand(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer) int {
 	if len(args) > 0 {
 		_, _ = fmt.Fprintf(errOut, "kei-kun invite: unexpected argument %q\nusage: kei-kun invite\n", args[0]) // the exit status is the result
@@ -46,6 +46,11 @@ func inviteCommand(ctx context.Context, args []string, get func(string) string, 
 		return exitFailed
 	}
 	guild, err := inviteGuild(ctx, url)
+	if errors.Is(err, errCLINotBound) {
+		_, _ = fmt.Fprintln(out, permissions.SetupInviteURL(app, requiredPermissions())) // the exit status is the result
+		_, _ = fmt.Fprintln(errOut, "not bound")                                         // the exit status is the result
+		return exitOK
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "kei-kun invite: %v\n", err) // the exit status is the result
 		return exitFailed
