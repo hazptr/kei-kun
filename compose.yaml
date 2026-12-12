@@ -29,6 +29,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    # A hard limit, and a soft one for Go's collector below it so a burst (member chunking, a raid's
+    # log backlog) collects before the kernel kills the process.
+    mem_limit: 512m
     # Process config every start; the settings variables only seed the database on the first start
     # (docs/configuration.md).
     env_file: .env
@@ -39,6 +42,7 @@ services:
       # The dashboard (when DASHBOARD_BASE_URL is set) listens on :8080 inside the container;
       # no port is published.
       DASHBOARD_LISTEN: ":8080"
+      GOMEMLIMIT: 400MiB
     depends_on:
       postgres:
         condition: service_healthy
