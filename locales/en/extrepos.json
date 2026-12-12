@@ -1,0 +1,72 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/extrepos",
+  "section": "{section, select, new {{count, plural, one {# new extension} other {# new extensions}}} updated {{count, plural, one {# extension updated} other {# extensions updated}}} renamed {{count, plural, one {# extension renamed} other {# extensions renamed}}} removed {{count, plural, one {# extension removed} other {# extensions removed}}} other {{count, plural, one {# extension changed} other {# extensions changed}}}}",
+  "@section": {
+    "description": "Announcement embed title of a section, and its count line in the summary; other is a fallback that names no kind of change.",
+    "placeholders": { "section": { "type": "String" }, "count": { "type": "int" } }
+  },
+  "list_heading": "{section, select, new {**New**} updated {**Updated**} renamed {**Renamed**} removed {**Removed**} other {**Changed**}}",
+  "@list_heading": {
+    "description": "Announcement summary: heading of a section's list of extension names; other is a fallback that names no kind of change.",
+    "placeholders": { "section": { "type": "String" } }
+  },
+  "list_sep": ", ",
+  "@list_sep": { "description": "Announcement summary: the separator between two extension names of a list." },
+  "more": "and {count, number} more",
+  "@more": {
+    "description": "Announcement summary: closes a section's list of names when the rest don't fit.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "name": "**{name}**",
+  "@name": {
+    "description": "Announcement line: the extension's name, as the index gives it.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "rename": "**{from}** → **{to}**",
+  "@rename": {
+    "description": "Announcement line: an extension's old and new name.",
+    "placeholders": { "from": { "type": "String" }, "to": { "type": "String" } }
+  },
+  "sep": " · ",
+  "@sep": { "description": "Announcement line: the separator between two parts of a line." },
+  "value": "{value}",
+  "@value": {
+    "description": "Announcement line or summary: a value from the index as it is (a name, a language code, a version). Nothing to translate: keep it as {value}.",
+    "placeholders": { "value": { "type": "String" } }
+  },
+  "version_change": "{from} → {to}",
+  "@version_change": {
+    "description": "Announcement line: an extension's old and new version.",
+    "placeholders": { "from": { "type": "String" }, "to": { "type": "String" } }
+  },
+  "version_code": "{version} ({code})",
+  "@version_code": {
+    "description": "Announcement line: a version with its version code, when two codes share one version.",
+    "placeholders": { "version": { "type": "String" }, "code": { "type": "String" } }
+  },
+  "downgrade": "downgrade",
+  "@downgrade": { "description": "Announcement line: the new version code is lower than the old one." },
+  "nsfw": "18+",
+  "@nsfw": { "description": "Announcement line: the extension is marked NSFW." },
+  "link_apk": "[APK]({url})",
+  "@link_apk": {
+    "description": "Announcement line: a link to the extension's APK file.",
+    "placeholders": { "url": { "type": "String" } }
+  },
+  "link_page": "[Page]({url})",
+  "@link_page": {
+    "description": "Announcement line: a link to the extension's page on the repository's site.",
+    "placeholders": { "url": { "type": "String" } }
+  },
+  "file_heading": "## {title}",
+  "@file_heading": {
+    "description": "Announcement attachment (Markdown): a section's heading; the title is the section's count line.",
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "file_more": "… {count, plural, one {# more line not shown} other {# more lines not shown}}",
+  "@file_more": {
+    "description": "Announcement attachment: last line when the file is cut at its size limit.",
+    "placeholders": { "count": { "type": "int" } }
+  }
+}

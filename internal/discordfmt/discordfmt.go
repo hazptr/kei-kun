@@ -99,13 +99,18 @@ func Quote(s string, limit int) string {
 // brackets of a masked link included, and the markers that only count at the start of a line
 // (headings "#", subtext "-#", lists "-" and "1."), so s shows as typed.
 func Escape(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, ">", `\>`,
-		"[", `\[`, "]", `\]`)
-	lines := strings.Split(r.Replace(s), "\n")
+	lines := strings.Split(EscapeInline(s), "\n")
 	for i, l := range lines {
 		lines[i] = escapeLineStart(l)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// EscapeInline is Escape without the line-start markers: for text placed after other text on a
+// line, where "#", "-" and "1." have no meaning and an escape would only add a backslash.
+func EscapeInline(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, ">", `\>`,
+		"[", `\[`, "]", `\]`).Replace(s)
 }
 
 // escapeLineStart escapes a heading, subtext or list marker at the start of line, after any

@@ -100,6 +100,21 @@ func TestEscape(t *testing.T) {
 	}
 }
 
+func TestEscapeInline(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ name, in, want string }{
+		{"plain", "1.4.1", "1.4.1"},
+		{"markers", "*a*_b_~c~`d`|e|>f[g]", "\\*a\\*\\_b\\_\\~c\\~\\`d\\`\\|e\\|\\>f\\[g\\]"},
+		{"backslash", `\*`, `\\\*`},
+		{"line-start markers stay", "# a\n- b\n1. c", "# a\n- b\n1. c"},
+	}
+	for _, c := range cases {
+		if got := EscapeInline(c.in); got != c.want {
+			t.Errorf("%s: EscapeInline(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+}
+
 func TestUserLine(t *testing.T) {
 	t.Parallel()
 	if got := UserLine(42, ""); got != "<@42> (`42`)" {

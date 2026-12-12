@@ -270,7 +270,8 @@ Text form: `'https://example.org/repo/index.json' channel=123 link=apk page_url=
   separator (Zl, Zp) characters are stripped; the text is trimmed, cut to 100 runes and trimmed
   again before the cut mark. An empty name is stored empty and rendered as the `pkg`. A language
   that doesn't match `[A-Za-z0-9-]{1,20}` is dropped. In a post,
-  names and versions go through `discordfmt.Escape`. A name that reads as a URL may still be
+  names and versions go through `discordfmt.EscapeInline` within a line and `discordfmt.Escape`
+  at a line start. A name that reads as a URL may still be
   auto-linked by Discord's client; accepted, since the message pings nobody and embeds no preview.
 - **Bad entries**: an entry whose `pkg` is missing or fails the rule is skipped (it was never stored,
   so it can't be removed). An entry with a valid `pkg` whose `code` doesn't parse keeps its stored row
@@ -402,24 +403,25 @@ changes:
 ### 9. The message
 
 One message per outbox row: embeds only, `AllowedMentions` empty, rendered in the server locale when
-it is sent. Lengths are counted in runes, as rendered in the server locale.
+it is sent. Lengths are counted in UTF-16 code units, as rendered in the server locale: within Discord's
+limits whether it counts code points or code units.
 
 - **Title**: the repository's name (v2's `name`, else the URL's host and path, cut to 100), as the
   first embed's author line.
 - **Sections in order: New, Updated, Renamed, Removed**, each an embed titled with its count
   (`{count, plural, one {# extension updated} other {# extensions updated}}`), lines sorted by name
-  with the server locale's collation, then `pkg`. A line: `**Name** · lang · 1.6.0 → 1.6.1 ·
-  [APK](url)`; `18+` on NSFW ones when `content` is `all`; names and versions through
-  `discordfmt.Escape` (§3).
-- **The full form** when every line fits one message: at most 10 embeds, 6000 runes across them,
+  with the server locale's collation, then `pkg` (a rename by its old name). A line: `**Name** · lang · 1.6.0 → 1.6.1 ·
+  [APK](url)`; `18+` on NSFW ones when `content` is `all`; names and versions escaped
+  (§3).
+- **The full form** when every line fits one message: at most 10 embeds, 6000 units across them,
   4096 per description, 256 per title. A section longer than one description continues in an
   untitled embed.
 - **The summary form** otherwise, one embed that fits by construction:
   - the description starts with one count line per non-empty section (at most four lines of a
     bounded catalog message), measured as rendered;
   - then a name list per section in the order New, Renamed, Removed, Updated, each name at most 100
-    runes before escaping (at most 200 after): names are added while the description stays within
-    a 3500-rune budget, keeping room for the section's `and N more` line (measured as rendered at
+    runes before escaping (at most 200 units after): names are added while the description stays
+    within a 3500-unit budget, keeping room for the section's `and N more` line (measured as rendered at
     its longest count), which closes a section that ran out of room;
   - nothing else in the embed is variable beyond the 100-character author line, so the embed stays
     under 4096 and 6000;
@@ -617,3 +619,33 @@ and an empty name renders as the `pkg`; the `apk` rule refuses user info, an emp
 the stripped characters; the 20 000 limit counts every entry; a sources array is walked and
 bounded rather than read whole; rename pairing is bounded (two packages per source ID and side,
 20 000 candidate pairs); a rename to a lower code is a downgrade and waits.
+
+## Amendment (2026-12-12): rendering (`extrepos-render`)
+
+Slice 3b settled what §9 left open:
+
+- **A line** is name, language, version, `downgrade`, `18+` and link, joined by ` · ` (each a
+  catalog message). A removal has no link; a rename links the new package. An empty version shows
+  the code; an unchanged version and code (a re-add or rename) show one version, not `X → X`; a
+  name shown as the `pkg` is cut to 100 runes like any name.
+- **Order**: a rename sorts by its old name, a removal by its name, the rest by the new name.
+- **Filters** (§2) are applied by the renderer, to the new package (the old one for a removal);
+  `hide_nsfw` passes `safe` and `mixed`, an unknown `content` value only `safe`. `Render` reports
+  nothing to post when they drop every line; a change of an unknown kind is dropped.
+- **Limits** are counted in UTF-16 code units (§9); the text rule still cuts names at 100 runes.
+- **The summary's name lists**: per section a bold heading line, then the names joined by `, `
+  (a rename by its new name), then `and N more` on its own line when cut. Room for every later
+  section's heading and `and N more` line is reserved before a section's names are added, so the
+  description stays within 3500 units whatever the names.
+- **`changes.md`**: each section's count line as a `##` heading, then its lines; the 1 MiB is
+  bytes, `N` counts every line left out, headings included, and the cut never ends on a heading.
+- **Escaping**: within a line names and versions go through `discordfmt.EscapeInline` (the
+  markdown characters, not the line-start markers, so `1.4.1` stays as it is); the summary's names
+  go through `discordfmt.Escape`, since the first starts a line. `changes.md` keeps the lines'
+  escaping.
+- **The 10-embed limit can't bind first**: four sections, and an untitled embed starts only when
+  two neighbouring descriptions together pass 4096 units, so ten embeds pass 6000 units before
+  they pass ten. It is checked anyway.
+- **For slice 4**: `and N more` and the attachment's last line are measured at the largest
+  count, which is their longest form in English only; other locales must measure the longest
+  plural form.
