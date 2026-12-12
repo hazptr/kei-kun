@@ -36,6 +36,9 @@ services:
       # The password goes in PGPASSWORD (read by pgx), not the URL, so it needs no escaping.
       DATABASE_URL: postgres://keikun@postgres:5432/keikun?sslmode=disable
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # The dashboard (when DASHBOARD_BASE_URL is set) listens on :8080 inside the container;
+      # no port is published.
+      DASHBOARD_LISTEN: ":8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,5 +53,39 @@ services:
       start_period: 2m
       start_interval: 5s
 
+  # Publishes the dashboard through a Cloudflare Tunnel (docs/dashboard.md#publish-the-dashboard).
+  # Off unless the profile is on: COMPOSE_PROFILES=tunnel in .env.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [tunnel]
+    # In the bot's network namespace: it reaches the dashboard on 127.0.0.1:8080 and the bot sees
+    # it as loopback (DASHBOARD_TRUSTED_PROXIES=loopback); no network, subnet or address to pin.
+    # Recreated with the bot, as long as the profile is on.
+    network_mode: service:kei-kun
+    restart: unless-stopped
+    read_only: true
+    mem_limit: 256m
+    # Metrics for the health check, on loopback only.
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:2000 run
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
+    secrets:
+      - tunnel_token
+    depends_on:
+      - kei-kun
+    # Healthy once the connector has a connection to Cloudflare's edge.
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
+
 volumes:
   pgdata:
+
+secrets:
+  # The tunnel's token, in ./tunnel-token (gitignored); only the tunnel profile needs it.
+  tunnel_token:
+    file: ./tunnel-token

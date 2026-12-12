@@ -924,3 +924,24 @@ the audit wrapper on state-changing routes.
     sign-in. A callback without the login cookie, with a tampered one or another state, or from
     a blocked address clears the login cookie and redirects, leaving the session alone: a
     cross-site navigation to `/auth/callback` (a lure page) can't sign staff out.
+- 2026-12-12, `d1e-tunnel` (the reverse proxy and its compose service, out of scope above):
+  - **Compose**: an optional `cloudflared` service (`cloudflare/cloudflared:2026.12.0`, profile
+    `tunnel`, read-only, 256 MB) publishes the dashboard through a Cloudflare Tunnel; no host
+    port. `COMPOSE_PROFILES=tunnel` in `.env` is the documented way to turn it on, so every
+    compose command covers it. `compose.yaml` fixes `DASHBOARD_LISTEN` at `:8080`; the variable
+    is for runs outside compose.
+  - **Network**: `cloudflared` runs in the bot's network namespace (`network_mode:
+    service:kei-kun`), reaches the dashboard on `127.0.0.1:8080` and is trusted as `loopback`
+    with `CF-Connecting-IP`. Rejected: a `tunnel` network with a fixed subnet and address. The
+    bot joins it, so compose creates it with or without the profile, and a pinned subnet can
+    overlap a network Docker already assigned (`172.31.0.0/16` is in Docker's default pools),
+    failing plain `up` for deployments without the tunnel; the bot's dynamic address also takes
+    the subnet's first host address unless an `ip_range` excludes the fixed one. Pinning the
+    default network's subnet has the same overlap. Cost: recreating the bot without the profile
+    strands `cloudflared` in the old namespace (hence `COMPOSE_PROFILES`).
+  - **Token**: a file secret, `./tunnel-token` (gitignored) at `/run/secrets/tunnel_token` via
+    `TUNNEL_TOKEN_FILE`; a bind mount, so it works read-only. Missing, `up` fails only with the
+    profile on. Readable by uid 65532.
+  - **Health**: `cloudflared tunnel ready` against its metrics on `127.0.0.1:2000`.
+  - **Docs**: `dashboard.md#publish-the-dashboard` (tunnel, route, `.env`, redirect URI, the
+    Cloudflare zone settings, the `421` cause). Code unchanged.

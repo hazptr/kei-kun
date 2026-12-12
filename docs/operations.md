@@ -11,7 +11,8 @@ docker compose restart kei-kun   # apply a settings change
 ```
 
 Process configuration (`.env`) is read at every start; settings are read from the database at start
-([configuration.md](configuration.md)).
+([configuration.md](configuration.md)). With `COMPOSE_PROFILES=tunnel` in `.env`, these commands cover
+the dashboard's tunnel too ([dashboard.md](dashboard.md#publish-the-dashboard)).
 
 ## Health
 

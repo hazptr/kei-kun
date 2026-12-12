@@ -23,12 +23,57 @@ DASHBOARD_BASE_URL=http://localhost:8080 DASHBOARD_CLIENT_SECRET=<client secret>
 With the Vite dev server (`make dev-web`, which proxies `/api` and `/auth` to the bot on
 `127.0.0.1:8080`), the base URL is the dev server's origin, `http://localhost:5173`.
 
-Published, the bot listens on the compose network (`DASHBOARD_LISTEN=:8080`) behind a
-TLS-terminating reverse proxy, with an `https` base URL. The proxy must pass the public `Host`
-through: any other host is refused with `421`. The proxy must also be listed in
+Published, the bot listens on the compose network (`compose.yaml` sets `DASHBOARD_LISTEN=:8080`)
+behind a TLS-terminating reverse proxy, with an `https` base URL. The proxy must pass the public
+`Host` through: any other host is refused with `421`. The proxy must also be listed in
 `DASHBOARD_TRUSTED_PROXIES` ([configuration.md](configuration.md#behind-a-reverse-proxy)): only
 then does the client's address come from its header; otherwise every client has the proxy's
 address and the sign-in backoff is off.
+
+## Publish the dashboard
+
+`compose.yaml` has an optional `cloudflared` service (profile `tunnel`) that publishes the dashboard
+through a Cloudflare Tunnel. It shares the bot's network namespace: it reaches the dashboard on
+`127.0.0.1:8080`, and the bot sees it as a loopback peer. With `dash.example.com` as the hostname:
+
+1. **Tunnel**: in Cloudflare Zero Trust, *Networks → Tunnels* (or *Connectors → Cloudflare
+   Tunnels*), create a tunnel (Cloudflared) and save its token, alone, in `tunnel-token` next to
+   `compose.yaml` (gitignored). The container runs as uid 65532 and must be able to read it:
+   `chmod 644 tunnel-token`, or `chown 65532 tunnel-token` with `chmod 400`.
+2. **Route**: on the tunnel, add a published application route (not a private hostname):
+   hostname `dash.example.com`, service type `HTTP`, URL `127.0.0.1:8080`. Leave *HTTP Host
+   Header* empty, so the public host passes through.
+3. **`.env`**:
+
+   ```sh
+   COMPOSE_PROFILES=tunnel
+   DASHBOARD_BASE_URL=https://dash.example.com
+   DASHBOARD_CLIENT_SECRET=<client secret>
+   DASHBOARD_TRUSTED_PROXIES=loopback
+   DASHBOARD_REAL_IP_HEADER=CF-Connecting-IP
+   ```
+
+   `COMPOSE_PROFILES` makes every compose command cover `cloudflared`. Without it, recreating the
+   bot (`docker compose up -d` after an update) leaves `cloudflared` in the old container's
+   namespace, unhealthy and cut off from the dashboard.
+4. **Discord**: add the redirect URI `https://dash.example.com/auth/callback` (Developer Portal,
+   *OAuth2*).
+5. **Zone settings** for the hostname, with a Configuration Rule (*Rules → Configuration Rules*)
+   matching it:
+   - *Email Obfuscation* off: it rewrites HTML; nothing in the dashboard needs it.
+   - *Rocket Loader* off: it rewrites how scripts load; the app doesn't need it.
+   - *Disable Zaraz* and *Disable Real User Monitoring (RUM)* on: their injected scripts are
+     blocked by the CSP, with console errors; the app still works.
+   - *Bot Fight Mode*: it can challenge the app's API calls, which then fail. The free version is
+     zone-wide (*Security → Settings*) and no rule skips it; Super Bot Fight Mode can be skipped
+     for the hostname with a WAF custom rule.
+6. **Start**: `docker compose up -d --build`. With the profile on and no `tunnel-token`, `up` fails
+   naming the file; without the profile nothing needs it. `cloudflared` is healthy once connected
+   to Cloudflare (`cloudflared tunnel ready` against its metrics on `127.0.0.1:2000`).
+
+Publish no host port for the bot: the tunnel needs none, and a published port reaches the
+dashboard around Cloudflare. Every page answering `421`: the route sets an *HTTP Host Header*, or
+its hostname isn't `DASHBOARD_BASE_URL`'s.
 
 ## What it serves
 
