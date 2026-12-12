@@ -339,6 +339,47 @@ Docker only marks the container unhealthy; it doesn't restart it for that. An au
 (autoheal and the like) doesn't help: a Discord outage reads as unhealthy, a restart doesn't cure it,
 and each restart re-registers the slash commands.
 
+## Server binding
+
+The bot serves one server, stored by `binding` ([ADR 0012](adr/0012-server-binding.md)). `binding.Guard`
+binds the first eligible server the bot is added to and leaves every other one. Not wired into `main`
+yet (slice `bind-setup`).
+
+- **Listener**: a client listener of its own, added before the host. It counts `Ready`s and records
+  each server's `GuildJoin`, `GuildReady` and `GuildLeave` in a pending map under a mutex (one entry per
+  server, the latest event wins; a `GuildLeave` removes the server's entry), then wakes the job through
+  a 1-buffered channel. It never blocks and never calls Discord. `GuildUnavailable` is ignored, and
+  `GuildAvailable` of a server it has an entry for; of the bound server it makes the member request
+  due, of another server it counts as a join.
+- **Application check** (`AppCheck`): `GET /applications/@me` on its own `http.Client` (5 s, body
+  capped at 64 KiB, `User-Agent: DiscordBot (<repository>, <version>)`, `Cache-Control: no-cache`, no
+  environment proxy, no redirects), because disgo's REST client returns no headers. A `Date` not in
+  the HTTP format, with an `Age`, more than 5 min off the local clock or before the previous one fails
+  the check. Errors name the status or the transport failure, never the token. A private answer starts
+  `privateSince` at its `Date` plus 3 s if unset, or if the last answered check is more than 90 s old
+  (monotonic or wall clock, whichever is longer); a public answer or a failure clears it. The first
+  failure of a run is a warning. Run while unbound only: at the job's start, every minute,
+  between leaves when a minute has passed, and before each bind.
+- **Job `guard`**: works the pending map on each wake and every minute; its state lives in the guard,
+  so one guard runs on the setup host and then the full host. Started unbound, it decides servers in
+  `JoinedAt` order: one that joined before `privateSince` (or with none) is left without a check
+  (`public_bot` when the last check answered public, else `joined_before_check`); then a fresh check
+  (failed: `check_failed`; public: `public_bot`; a `GuildLeave` meanwhile drops the decision; a new
+  run started by it: `joined_before_check`); then `Store.Bind` (5 s). A store failure is the job's error, the server stays pending. Once bound, every other
+  server the pending map and the caches know is marked `other_server` and the job returns. Started
+  bound, it leaves those (5 s each; skipped if the entry changed since the list was taken; Unknown
+  Guild counts as left, except for a server taken from the caches at the bind; another failure waits
+  for the next minute) and requests the bound server's members after a live `GuildJoin` of it or the
+  bind.
+- **Member request**: `RequestMembersWithQuery` on a goroutine of the guard's, one at a time per
+  gateway session, with the job's context values and no cancel or deadline (disgo's request must never
+  be cut mid-stream). The job's end waits for it up to 5 s. A request of an earlier session never ends;
+  a new session, or a re-add after the bound server's `GuildLeave`, may start another.
+- **`Bound`** waits for the binding, **`State`** is the setup state (`Known`, `PublicBot`, `Bound`),
+  **`Chunk`** is the member chunking filter (the bound server only, an atomic read on the gateway loop).
+- **Health** row `binding`, never Down: OK with `Server`; Degraded `Check failing: <error>`, `Not
+  bound`, `Public Bot on` (unbound) or `Leaving: <n> servers` (bound). Field `Left` counts servers left since start.
+
 ## Database
 
 Postgres 17 (compose and the tests pin one exact version), accessed with pgx v5. The schema lives in

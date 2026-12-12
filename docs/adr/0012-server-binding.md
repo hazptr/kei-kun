@@ -190,30 +190,42 @@ CREATE TABLE binding_log (
   every guild's `Ready`, `GuildJoin`, `GuildReady` and `GuildLeave`. It records each in a pending map
   under a mutex (keyed by guild; the latest event wins; a `GuildLeave` removes the guild's pending
   decision and leave) and wakes the job through a 1-buffered channel. It never blocks, never drops and
-  never calls Discord. `GuildAvailable` and `GuildUnavailable` are ignored: such a guild was in READY
-  and has been decided.
+  never calls Discord. `GuildUnavailable` is ignored, and `GuildAvailable` of a guild the guard has an
+  entry for: such a guild was in READY and has been decided. `GuildAvailable` of the bound server
+  marks the member request due (the member cache refills after an outage); of any other guild it
+  counts as a `GuildJoin`.
 - **Job `guard`** works the pending map (in `JoinedAt` order) on each wake and on a 1-minute tick.
   Registered on the setup host and then on the full host: one instance, never on two hosts at once;
   its state (binding, `privateSince`, pending decisions, pending leaves, member request) lives in the
   guard. A job started unbound decides and leaves until it binds, then returns (done); a job started
   bound handles everything after.
 - **Application check**: `GET /applications/@me` on the guard's own `http.Client` with the bot token,
-  5 s (the REST client returns no headers), `User-Agent: DiscordBot (<repository URL>, <version>)`, the
-  body read capped at 64 KiB. Errors and log records name the status or the transport failure, never
+  5 s (the REST client returns no headers), `User-Agent: DiscordBot (<repository URL>, <version>)`,
+  `Cache-Control: no-cache`, no proxy from the environment, no redirects followed, the body read capped
+  at 64 KiB. The `Date` must be in `http.TimeFormat`, without an `Age` header, within 5 min of the local
+  clock and not before the previous answer's; otherwise the check failed. Errors and log records name the status or the transport failure, never
   the token or the request headers. Read: `bot_public` and the `Date` header. Run while unbound: at the
-  job's start, on every tick, and for each decision that could bind.
-  - Private: `privateSince` is set, if unset, to the answer's `Date` plus 1 s (`Date` has whole
-    seconds; rounding up never admits an earlier join).
+  job's start, on every tick, between leaves once a tick's time has passed since the last check, and
+  for each decision that could bind. A check cut by the job's own context changes nothing.
+  - Private: `privateSince` is set, if unset, to the answer's `Date` plus 3 s (`Date` has whole
+    seconds; rounding up never admits an earlier join). Answered checks more than 90 s apart (a
+    tick plus slack, on the monotonic or the wall clock, whichever is longer, so a suspend counts)
+    end the run: `privateSince` restarts from this answer.
   - Public, or a failed check (network, non-2xx, `429`, a missing or unparsable `Date`): `privateSince`
-    is cleared.
+    is cleared. The first failure of a run of failed checks is a warn record (`binding: application
+    check failed`, `err`), later ones debug.
   - Bound: no checks.
 - **Decision on a guild** (`GuildJoin` or `GuildReady`), unbound, in order:
   1. `privateSince` unset or after `JoinedAt`: leave, no check spent. Reason `public_bot` when the
-     last answer was public, else `joined_before_check`. This covers every server the bot is in when
+     last check answered public, else `joined_before_check`. This covers every server the bot is in when
      setup mode starts.
-  2. Fresh check. Failed: leave, `check_failed`. Public: leave, `public_bot`.
-  3. Private and `JoinedAt` at or after `privateSince`: `Store.Bind`. A store failure returns the
-     job's error; the guild stays pending, nothing is left, the host retries the job with backoff.
+  2. Fresh check. Failed: leave, `check_failed`. Public: leave, `public_bot`. A `GuildLeave` or a
+     newer event of the guild during the check drops this decision.
+  3. Private and `JoinedAt` at or after `privateSince`, read again after the check (which may have
+     started a new run; otherwise leave, `joined_before_check`): `Store.Bind`, 5 s. A store failure
+     returns the
+     job's error (not when the job's context ended); the guild stays pending, nothing is left, the
+     host retries the job with backoff.
      Bound: the binding is set, `Bound` returns, the member request is marked due, and every other
      guild the caches know (cached, unready, unavailable) is marked to leave, `other_server`. The job
      returns.
@@ -221,18 +233,23 @@ CREATE TABLE binding_log (
   `GuildJoin` of the bound server marks the member request due. A `GuildLeave` of the bound server
   keeps the binding: the server is "not in the server" (ADR 0009) and the invite names it again.
 - **Leaving**: `LeaveGuild`, 5 s, from the job. Unbound, at once; bound, on the full host (leaves
-  marked by the setup job resume there). Success, or Unknown Guild (10004): one warn record (`binding:
-  left server`, `guild_id`, `guild_name`, `reason`) and the `Left` count. Another failure stays
-  pending and is retried on the tick.
+  marked by the setup job resume there). Each leave re-checks under the mutex that the guild's entry
+  is still the one listed, so a re-add during the walk isn't left. Success, or Unknown Guild (10004):
+  one warn record (`binding: left server`, `guild_id`, `guild_name`, `reason`) and the `Left` count;
+  Unknown Guild for a guild marked from the caches at the bind (read apart from the gateway loop, it
+  may be gone already) is neither. Another failure stays pending and is retried on the tick.
 - **Member request**: run only by a job started bound, so after the handover, on the full host.
   `client.MemberChunkingManager.RequestMembersWithQuery(ctx, id, "", 0)` on a goroutine the guard owns
-  (`sync.WaitGroup.Go`), at most one at a time, with `context.WithoutCancel` of the job's context and
+  (its own goroutine), at most one at a time, with `context.WithoutCancel` of the job's context and
   no deadline, so no stream is cut. It ends with the last chunk. When the job ends it waits for it up
   to 5 s, then returns; shutdown closes the gateway first, so a stream cut there gets no more chunks
   and its goroutine ends with the process. A request started in an earlier gateway session (the guard
   counts `Ready` events) no longer counts as running, so a new session may start one; the old request's
   goroutine never ends (accepted: at most one per lost session, the next IDENTIFY chunks through
-  disgo's own filter). A failure is a warn record; the next live join or IDENTIFY chunks again.
+  disgo's own filter). The bound server's `GuildLeave` marks a running request stale too, so a re-add
+  starts another. A failure is a warn record; the next live join or IDENTIFY chunks again. It is a raw
+  `go` with a done channel, not `WaitGroup.Go`: a WaitGroup would make every job end wait the full 5 s
+  for a lost session's request, which never ends.
 - **No owner or team check** (E3, E4): with Public Bot off Discord admits only the owner and team as
   adders; a server-owner check refuses administrators who aren't owners.
 - `Bound(ctx) (snowflake.ID, error)`: the bound ID once set; `ctx`'s error if it ends first. A channel,
@@ -240,8 +257,9 @@ CREATE TABLE binding_log (
 - `State() State`: `Known` (a READY seen and a check answered), `PublicBot` (the last answer),
   `Bound` (the ID, 0 unbound).
 - `Chunk(guild snowflake.ID) bool`: the member chunking filter, `guild == bound` (atomic).
-- **Health** row `binding`, never Down: OK with `Server: <id>`; Degraded with `Not bound`, `Public Bot
-  on` or `Leaving: <n> servers`. Field `Left: <n>` (since start).
+- **Health** row `binding`, never Down: OK with `Server: <id>`; Degraded with `Check failing: <error>`
+  (unbound, while checks fail; the error never holds the token), `Not bound`, `Public Bot on` or
+  `Leaving: <n> servers`. Field `Left: <n>` (since start).
 - Log records: `binding: bound` (info, `guild_id`, `guild_name`, `via`), `binding: public bot on`
   (warn, on each change to public), `binding: removed from bound server` (warn).
 
@@ -418,7 +436,7 @@ All three connect once (`db.Connect`, 5 s) and never migrate.
 | Leave fails | pending, retried every minute; `Leaving: <n> servers`. |
 | Public Bot turned on after binding | others can add the bot; each is left (`other_server`). |
 | Bound server removes the bot | binding kept; Degraded rows and the bound invite link, as today. |
-| Bound server unavailable in an outage | nothing: `GuildUnavailable` and `GuildAvailable` are ignored. |
+| Bound server unavailable in an outage | `GuildUnavailable` is ignored; its `GuildAvailable` requests the members again. |
 | `unbind` while the bot runs | it keeps serving the old server until restarted; the CLI says `applies on restart`. |
 | Database restored from a dump | the dump's binding with it. |
 
@@ -504,8 +522,8 @@ Recorded here, applied to ADR 0009 as an amendment by slice 3c.
   - unbound, private, live join after `privateSince`: bound once, `Bound` returns, the job returns,
     other cached guilds marked `other_server`; a job started bound then leaves them and requests
     members once;
-  - `privateSince` is the first private answer's `Date` plus 1 s, not the local clock; a join at
-    `Date` exactly is left, at `Date` + 1 s bound;
+  - `privateSince` is the first private answer's `Date` plus 3 s, not the local clock; a join at
+    `Date` + 2 s is left, at `Date` + 3 s bound;
   - join while public: left (`public_bot`), not bound, `State.PublicBot` true;
   - `JoinedAt` before `privateSince`, and `privateSince` unset after a failed check: left
     (`joined_before_check`) with no check spent; `privateSince` unset after a public answer: left
@@ -517,8 +535,11 @@ Recorded here, applied to ADR 0009 as an amendment by slice 3c.
   - two bindable joins: the earlier `JoinedAt` bound, the other left;
   - several `GuildReady` at setup start: all left, no check spent;
   - bound: another guild's `GuildJoin` and `GuildReady` left; the bound server's live `GuildJoin`
-    requests members; its `GuildLeave` keeps the binding and leaves nothing; `GuildAvailable` and
-    `GuildUnavailable` change nothing;
+    requests members; its `GuildLeave` keeps the binding and leaves nothing; its `GuildUnavailable`
+    changes nothing and its `GuildAvailable` requests members; another guild's `GuildAvailable`
+    counts as a join, unless the guard has an entry for it;
+  - a fresh check after a clock jump that starts a new run: the join is left
+    (`joined_before_check`); the first failed check of a run warns, and health names the failure;
   - leave failure retried on the tick; Unknown Guild counts as left; Degraded while pending;
   - `OnEvent` returns with the job stopped; a burst of 1000 events loses none (pending map) and wakes
     the job once per drain;
