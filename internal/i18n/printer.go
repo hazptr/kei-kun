@@ -1,8 +1,12 @@
 package i18n
 
 import (
+	"slices"
+	"strconv"
+
 	"golang.org/x/text/language"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 )
 
@@ -44,11 +48,14 @@ func (p *Printer) Tag() language.Tag {
 // Render renders the message id with args in the first locale of the chain that has it. When
 // none has it, pattern (the English source text, as code carries it) renders in English; when
 // pattern is empty or doesn't parse, the result is pattern, or id when that is empty too.
-// Never fails; missing and extra arguments render as msgfmt.Locale.Format says.
+// A core.Quoted argument renders as common.quoted, looked up from the locale that supplied the
+// outer message on (English for pattern), its text escaped as core.ArgText escapes it, so
+// English reads as the CLI does. Never fails; missing and extra arguments render as
+// msgfmt.Locale.Format says.
 func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
-	for _, m := range p.chain {
+	for i, m := range p.chain {
 		if msg, ok := m.byID[id]; ok {
-			return m.format.Format(msg, args)
+			return m.format.Format(msg, p.argText(p.chain[i:], args))
 		}
 	}
 	if pattern == "" {
@@ -58,5 +65,36 @@ func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
 	if err != nil {
 		return pattern
 	}
-	return p.english.Format(msg, args)
+	return p.english.Format(msg, p.argText(p.chain[len(p.chain)-1:], args))
+}
+
+// argText is args with each argument that needs a catalog rendered to text in chain: a
+// core.Quoted as common.quoted. args itself is left as it is.
+func (p *Printer) argText(chain []*messages, args []msgfmt.Arg) []msgfmt.Arg {
+	var out []msgfmt.Arg
+	for i, a := range args {
+		q, ok := a.Value.(core.Quoted)
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(args)
+		}
+		quoted := strconv.Quote(string(q))
+		m := MsgQuoted(quoted[1 : len(quoted)-1])
+		inner := &Printer{chain: chain, english: p.english}
+		out[i].Value = inner.Render(string(m.ID), m.Pattern, msgArgs(m.Args))
+	}
+	if out == nil {
+		return args
+	}
+	return out
+}
+
+func msgArgs(args []core.Arg) []msgfmt.Arg {
+	out := make([]msgfmt.Arg, len(args))
+	for i, a := range args {
+		out[i] = msgfmt.Arg{Name: a.Name, Value: a.Value}
+	}
+	return out
 }

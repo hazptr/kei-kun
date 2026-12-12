@@ -9,6 +9,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"golang.org/x/text/language"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 	"github.com/hazptr/kei-kun/locales"
 )
@@ -26,6 +27,8 @@ func fixture() fstest.MapFS {
 			"@@x-owner": "internal/host",
 			"expired": "Expired.",
 			"@expired": {"description": "Reply: the interaction is too old."},
+			"refused": "Refused: {input}",
+			"denied": "Denied: {input}",
 			"error": "Error. Logged."
 		}`),
 		"en/antispam.json": file(`{
@@ -34,7 +37,8 @@ func fixture() fstest.MapFS {
 			"alert.reason": "Posted in {channels}"
 		}`),
 		"de/antispam.json": file(`{"dup_title": "Doppelter Spam: {copies, plural, one {# Kopie} other {# Kopien}}"}`),
-		"de/host.json":     file(`{"expired": "Abgelaufen."}`),
+		"de/host.json":     file(`{"expired": "Abgelaufen.", "refused": "Abgelehnt: {input}"}`),
+		"de/common.json":   file(`{"quoted": "„{text}“"}`),
 		"pl/antispam.json": file(`{"dup_title": "Zduplikowany spam: {copies, plural, one {# kopia} few {# kopie} many {# kopii} other {# kopii}}"}`),
 		"pt-BR/host.json":  file(`{"expired": "Expirou."}`),
 		"fr/host.json":     file(`{"expired": "Expiré."}`),
@@ -65,13 +69,13 @@ func TestLoad(t *testing.T) {
 		t.Fatal("loaded fr, which the manifest doesn't list")
 	}
 	en := c.byTag["en"].byID
-	for _, id := range []string{"host.expired", "host.error", "antispam.dup_title", "antispam.alert.reason"} {
+	for _, id := range []string{"host.expired", "host.error", "host.refused", "host.denied", "antispam.dup_title", "antispam.alert.reason"} {
 		if en[id] == nil {
 			t.Errorf("en has no %s", id)
 		}
 	}
-	if len(en) != 4 {
-		t.Errorf("en has %d messages, want 4 (metadata skipped)", len(en))
+	if len(en) != 6 {
+		t.Errorf("en has %d messages, want 6 (metadata skipped)", len(en))
 	}
 }
 
@@ -368,6 +372,7 @@ func TestPrinter(t *testing.T) {
 	c := load(t)
 	de, pl, en := language.German, language.Polish, language.English
 	copies := func(n int) []msgfmt.Arg { return []msgfmt.Arg{{Name: "copies", Value: n}} }
+	quoted := func(s string) []msgfmt.Arg { return []msgfmt.Arg{{Name: "input", Value: core.Quoted(s)}} }
 	tests := []struct {
 		name          string
 		tags          []language.Tag
@@ -392,6 +397,12 @@ func TestPrinter(t *testing.T) {
 		{"pattern doesn't parse", []language.Tag{de}, "status.ping", "Ping: {n", nil, "Ping: {n", "de"},
 		{"nothing at all: the ID", []language.Tag{de}, "status.ping", "", nil, "status.ping", "de"},
 		{"missing argument", []language.Tag{de}, "antispam.dup_title", "", nil, "Doppelter Spam: {copies} Kopien", "de"},
+		{"Quoted in the outer message's locale", []language.Tag{de}, "host.refused", "", quoted("x{y}"), "Abgelehnt: „x{y}“", "de"},
+		{"Quoted escaped as the CLI", []language.Tag{de}, "host.refused", "", quoted(`a"b`), "Abgelehnt: „a\\\"b“", "de"},
+		{"Quoted in English, byte-identical to core.ArgText", nil, "host.refused", "", quoted(`a"b`), "Refused: " + core.ArgText(core.Quoted(`a"b`)), "en"},
+		{"outer falls back to English: Quoted in English too", []language.Tag{de}, "host.denied", "", quoted("x"), `Denied: "x"`, "de"},
+		{"outer from the pattern: Quoted in English", []language.Tag{de}, "status.bad", "Not an ID: {input}", quoted("x"), `Not an ID: "x"`, "de"},
+		{"outer in the server's locale: its quotes", []language.Tag{pl, de}, "host.refused", "", quoted("x"), "Abgelehnt: „x“", "pl"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

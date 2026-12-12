@@ -18,8 +18,8 @@ To run the bot locally, see [setup.md](setup.md); configuration is in [configura
 
 | Target | Does |
 |---|---|
-| `make generate` | Regenerates the query code (`internal/<package>/internal/queries`) from the `queries.sql` files and the migrations with sqlc ([ADR 0005](adr/0005-generated-queries-with-sqlc.md)), and the dashboard API's TypeScript types (`web/src/api/gen/`) from the `api.go` files `tygo.yaml` lists with tygo ([ADR 0006](adr/0006-dashboard-web-foundation.md) §12). Both run pinned through `go run`; no Node needed. |
-| `make generate-check` | Fails with the diff if the generated query code (`sqlc diff`) or TypeScript types (regenerated into a temporary directory and compared) are stale. CI runs it in the lint job. |
+| `make generate` | Regenerates the query code (`internal/<package>/internal/queries`) from the `queries.sql` files and the migrations with sqlc ([ADR 0005](adr/0005-generated-queries-with-sqlc.md)), the dashboard API's TypeScript types (`web/src/api/gen/`) from the `api.go` files `tygo.yaml` lists with tygo ([ADR 0006](adr/0006-dashboard-web-foundation.md) §12), and the message accessors (`messages_gen.go` in each owner package) from `locales/en` with `cmd/i18ngen` ([Messages](#messages)). All run pinned through `go run`; no Node needed. |
+| `make generate-check` | Fails with the diff if the generated query code (`sqlc diff`) or TypeScript types (regenerated into a temporary directory and compared) are stale; fails if a message accessor file is stale or an accessor is unused (`i18ngen -check`). CI runs it in the lint job. |
 | `make fmt` | Formats everything with gofumpt and gci. |
 | `make fmt-check` | Fails with the diff if anything is unformatted. |
 | `make vet` | `go vet ./...` |
@@ -47,13 +47,15 @@ reviewers check the rest.
 ## Hooks
 
 `make hooks` sets `core.hooksPath` to `scripts/hooks`. The pre-commit hook runs `make generate-check`
-when a `.sql` file, `sqlc.yaml`, generated query code, an `internal/*/api.go`, `tygo.yaml` or a file
-under `web/src/api/gen/` is staged, then, on the staged `.go` files
-only, the format check on those files and golangci-lint on their packages, and, when anything under
-`web/` is staged (deletions too), `biome ci` on the staged files and `tsc --noEmit` on the project
-(it fails if pnpm or `web/node_modules` is missing: run `make web-install`). It checks the files as
-they are in the working tree, so stage what you lint. `git commit --no-verify` skips it; CI runs the
-full checks anyway.
+when a `.sql` file, `sqlc.yaml`, `go.mod`, generated query code, an `internal/*/api.go`, `tygo.yaml`, a
+file under `web/src/api/gen/`, `locales/`, `cmd/i18ngen/` or `internal/msgfmt/`, or a
+`messages_gen.go` is staged (and fails if those inputs or generated files, new ones included, have
+unstaged changes), else `i18ngen -check` when any other `.go` file outside `testdata/` is staged, then,
+on the staged `.go` files outside `testdata/` only, the format check on those files and golangci-lint
+on their packages, and, when anything under `web/` is staged (deletions too), `biome ci` on the
+staged files and `tsc --noEmit` on the project (it fails if pnpm or `web/node_modules` is missing:
+run `make web-install`). It checks the files as they are in the working tree, so stage what you
+lint. `git commit --no-verify` skips it; CI runs the full checks anyway.
 
 ## Web front end
 
@@ -405,6 +407,39 @@ Labels, help, section titles and choice labels are English strings in the spec f
 a stable place to derive a message ID from (`<group>.<key>.label`, `<group>.<key>.help`,
 `<group>.<key>.<value>`, the section from its first field), so moving them to a catalog is
 mechanical.
+
+## Messages
+
+User-facing text is a catalog message ([ADR 0007](adr/0007-internationalisation.md)):
+`locales/en/<namespace>.json`, owned by the package `"@@x-owner"` names. `make generate` runs
+`cmd/i18ngen`, which writes `messages_gen.go` into each owner: one function per message, named
+`msg` and the key in CamelCase (`dup_title` → `msgDupTitle`; `Msg…`, exported, for the shared `core`
+and `common`), its doc comment the English pattern, its parameters the placeholders in pattern
+order, and it returns the `core.Msg`.
+
+```go
+// msgDupTitle: "Duplicate spam: {copies, plural, one {# copy} other {# copies}}"
+func msgDupTitle(copies int) core.Msg
+```
+
+Each placeholder's type comes from the message's `"@key"` metadata: `String` → `string`, `int` →
+`int`, `num` → `float64`, `Duration` → `time.Duration`, `Ref` → `core.Ref`, `Quoted` →
+`core.Quoted`, `Msg` → `core.Msg`. A plural or `number` takes `int` or `num`, a `select` takes
+`String`. `Duration`, `Ref` and `Msg` are for `core`'s messages only until the printer renders them.
+Keys are `[a-z][a-z0-9_]*` parts joined by dots; placeholder names are `[a-z][a-z0-9_]*` and become
+camelCase parameters (`max_len` → `maxLen`; a Go keyword, `core` and `time` get a trailing `_`),
+adjacent ones of one type grouped. Settings messages (keys under `settings.`) and `web-*`
+namespaces get no accessor. The generator refuses a catalog whose accessors wouldn't compile: two
+keys or two placeholders giving one name, an accessor name or an imported package name the owner
+already declares.
+
+`make generate-check` (`i18ngen -check`) fails when a generated file differs from what the catalogs
+give, and when nothing refers to an accessor: in its owner (for `core` and `common`, anywhere in the
+module), counting identifiers that resolve to it, not fields, methods, struct literal keys or
+locals of the same name, and only files the host's default build compiles (no tests, no generated
+files, no `vendor/`, no nested modules). A call to an accessor that doesn't exist is the compiler's
+error. Add a message and its first call together, then `make generate`. `i18ngen` exits 0 when done
+(and for `-h`), 1 on findings, 2 on a usage error.
 
 ## Writing a query
 

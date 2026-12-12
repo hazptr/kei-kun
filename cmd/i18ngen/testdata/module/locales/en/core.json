@@ -1,0 +1,16 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/core",
+  "not_choice": "{field} must be one of {choices}",
+  "@not_choice": {
+    "description": "Field error: the value isn't one of the setting's choices.",
+    "placeholders": { "field": { "type": "Ref" }, "choices": { "type": "Ref" } }
+  },
+  "between": "{field} must be between {low} and {high}",
+  "@between": {
+    "description": "Field error: the value is out of range.",
+    "placeholders": { "field": { "type": "Ref" }, "low": { "type": "Duration" }, "high": { "type": "Duration" } }
+  },
+  "wrapped": "Error: {inner}",
+  "@wrapped": { "description": "Another message, nested.", "placeholders": { "inner": { "type": "Msg" } } }
+}

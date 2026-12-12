@@ -9,16 +9,31 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # Generated code must match its sources: the query code (ADR 0005) the query files, migrations
-# and sqlc.yaml; the API's TypeScript types (ADR 0006 §12) the api.go files and tygo.yaml.
-if git diff --cached --name-only -- '*.sql' sqlc.yaml Makefile '*/internal/queries/*.go' \
-	'internal/*/api.go' tygo.yaml 'web/src/api/gen/*' | grep -q .; then
+# and sqlc.yaml; the API's TypeScript types (ADR 0006 §12) the api.go files and tygo.yaml; the
+# message accessors (ADR 0007 §3) the English catalogs, the generator and the message format.
+generated_checked=
+if git diff --cached --name-only -- '*.sql' sqlc.yaml Makefile go.mod '*/internal/queries/*.go' \
+	'internal/*/api.go' tygo.yaml 'web/src/api/gen/*' 'locales/*' '*/messages_gen.go' \
+	'cmd/i18ngen/*' 'internal/msgfmt/*' | grep -q .; then
 	if ! make -s generate-check; then
 		echo "pre-commit: generate-check failed (see above); run 'make generate' and stage the result" >&2
 		exit 1
 	fi
-	# The check reads the working tree: generated files must also be staged as they are there.
-	if ! git diff --quiet -- '*/internal/queries/*.go' 'web/src/api/gen/*'; then
-		echo "pre-commit: generated files have unstaged changes; stage them" >&2
+	generated_checked=1
+	# The check reads the working tree: its inputs and the generated files must also be staged
+	# as they are there, new generated files included.
+	if ! git diff --quiet -- '*/internal/queries/*.go' 'web/src/api/gen/*' '*/messages_gen.go' 'locales/*' ||
+		git ls-files --others --exclude-standard -- '*/messages_gen.go' | grep -q .; then
+		echo "pre-commit: generated files or catalogs have unstaged changes; stage them" >&2
+		exit 1
+	fi
+fi
+
+# Any Go change can leave a message accessor unused (ADR 0007 §9).
+if [ -z "$generated_checked" ] &&
+	git diff --cached --name-only --diff-filter=ACMRD -- '*.go' ':(exclude,glob)**/testdata/**' | grep -q .; then
+	if ! go run ./cmd/i18ngen -check; then
+		echo "pre-commit: i18ngen -check failed (see above); run 'make generate'; call or remove an unused message" >&2
 		exit 1
 	fi
 fi
@@ -46,7 +61,8 @@ if git diff --cached --name-only -- web/ | grep -q .; then
 	fi
 fi
 
-mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR -- '*.go')
+# testdata is outside the module's packages, as for make lint: fixtures may be other modules.
+mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR -- '*.go' ':(exclude,glob)**/testdata/**')
 if [ ${#files[@]} -eq 0 ]; then
 	exit 0
 fi

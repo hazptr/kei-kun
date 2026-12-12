@@ -23,12 +23,13 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 ## all: Go lint, test and build, then the same for web/ (needs Node and pnpm)
 all: lint test build web-lint web-test web-build
 
-## generate: regenerate the query code (sqlc.yaml) and the API's TypeScript types (tygo.yaml)
+## generate: regenerate the query code (sqlc.yaml), the API's TypeScript types (tygo.yaml) and the message accessors (locales/en)
 generate:
 	$(SQLC) generate
 	$(TYGO) generate
+	go run ./cmd/i18ngen
 
-## generate-check: fail, printing the diff, if the generated query code or TypeScript types are stale, or an api.go is missing from tygo.yaml
+## generate-check: fail, printing the diff, if the generated query code or TypeScript types are stale, or an api.go is missing from tygo.yaml; fail if the message accessors are stale or unused
 generate-check:
 	$(SQLC) diff
 	@missing=0; for f in internal/*/api.go; do \
@@ -42,6 +43,7 @@ generate-check:
 		rm "$$tmp/tygo.yaml" && \
 		diff -ru --label web/src/api/gen web/src/api/gen "$$tmp" || \
 		{ echo "generate-check: web/src/api/gen is stale; run 'make generate'" >&2; exit 1; }
+	go run ./cmd/i18ngen -check
 
 ## fmt: rewrite files with gofumpt and gci (the formatters in .golangci.yml)
 fmt:

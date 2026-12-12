@@ -1,0 +1,6 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "web/src/app",
+  "sign_in": "Sign in",
+  "@sign_in": { "description": "Button." }
+}

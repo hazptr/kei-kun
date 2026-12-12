@@ -1,0 +1,41 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/antispam",
+  "expired": "Expired.",
+  "@expired": { "description": "Reply: the interaction is too old." },
+  "dup_title": "Duplicate spam: {copies, plural, one {# copy} other {# copies}}",
+  "@dup_title": {
+    "description": "Alert title.",
+    "placeholders": { "copies": { "type": "int" } }
+  },
+  "ping": "Ping: {ms, number} ms",
+  "@ping": { "description": "Status line.", "placeholders": { "ms": { "type": "num" } } },
+  "range": "{name}: {low} to {high}, {seen} seen",
+  "@range": {
+    "description": "Several parameters, adjacent ones of one type grouped.",
+    "placeholders": {
+      "name": { "type": "String" }, "low": { "type": "int" }, "high": { "type": "int" }, "seen": { "type": "int" }
+    }
+  },
+  "reason": "{action, select, ban {Banned} other {Timed out}}: {detail}",
+  "@reason": {
+    "description": "Audit-log reason.",
+    "placeholders": { "action": { "type": "String" }, "detail": { "type": "String" } }
+  },
+  "nested": "{who, select, one {{n, plural, one {# alert} other {# alerts}}} other {{n, plural, =0 {none} other {{n, number} alerts}}}}",
+  "@nested": {
+    "description": "A plural inside each case of a select.",
+    "placeholders": { "who": { "type": "String" }, "n": { "type": "int" } }
+  },
+  "alert.title": "{type}: over {max_len, plural, one {# character} other {# characters}}, {type}",
+  "@alert.title": {
+    "description": "Alert title with a keyword and a snake_case placeholder.",
+    "placeholders": { "type": { "type": "String" }, "max_len": { "type": "int" } }
+  },
+  "refused": "Refused: {input}",
+  "@refused": { "description": "Reply.", "placeholders": { "input": { "type": "Quoted" } } },
+  "settings.title": "Anti-spam",
+  "@settings.title": { "description": "Settings group title." },
+  "settings.dup_window.label": "Window",
+  "@settings.dup_window.label": { "description": "Setting label." }
+}

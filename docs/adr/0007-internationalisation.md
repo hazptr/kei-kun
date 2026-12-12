@@ -568,3 +568,41 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
   - **For `i18n-check` (slice 4)**: flag an apostrophe that follows a letter and precedes `{`, `}`,
     `<` or `>` (or `#` in a plural). ICU reads it as the start of quoted text, so an elision such as
     French `l'{item}` swallows the placeholder; the fix is `''`.
+- 2026-12-12, `i18n-gen`:
+  - **`core.Msg` lands with the accessors** (§3, slice 2). Slices 2 and 3 are unordered, and the
+    accessors return `core.Msg`, so slice 2 adds the type as §3 shapes it (`ID`, `Args`, `Pattern`)
+    and nothing else; `English`, `Literal` and the `FieldError` move stay in slice 3. Slice 3's
+    `core.json` gives accessors `MsgAboveZero`…, the names of today's `MsgID` constants, which it
+    replaces (the generator refuses an accessor name its owner already declares).
+  - **Names** (§3, §5): keys are checked against §5 (`[a-z][a-z0-9_]*` parts joined by dots), and
+    placeholder names are `[a-z][a-z0-9_]*`, as `core`'s argument names. The accessor is `msg`
+    (`Msg` for `core` and `common`) and the key's dot- and underscore-separated parts in CamelCase
+    (`alert.title` → `msgAlertTitle`). Parameters are the placeholders in pattern order, camelCase,
+    a Go keyword, `core` or `time` with a trailing `_`, adjacent ones of one type grouped. The doc
+    comment is `// msgX: "<pattern>"`, Go-quoted. An owner of several namespaces gets one
+    `messages_gen.go`.
+  - **The generator refuses what wouldn't compile**: two keys or two placeholders giving one name,
+    an accessor name or an imported package name (`core`, `time`) the owner already declares.
+  - **Types are checked against kinds**: a plural or `number` placeholder takes `int` or `num`, a
+    `select` `String`; a placeholder without a type, a declared one the pattern doesn't use, and an
+    unknown type stop generation (§9's English checks, which slice 4 keeps for `i18n-check`).
+  - **`Msg`, `Ref` and `Duration` are `core`'s only for now**: the printer doesn't render them until
+    slices 3 and 7, so a feature catalog using them is refused; the restriction goes when they do.
+  - **The unused scan runs in `i18ngen -check`**, part of `make generate-check` (§9), and in the
+    pre-commit hook for any staged Go. Generating never fails on use, so a message and its first
+    call can be added in either order. Exported accessors are looked for in the whole module (other
+    packages are why they're exported), unexported ones in the owner. A use is an identifier that
+    resolves to the accessor (per-file parser resolution: not a local, field, method or struct
+    literal key of the same name), in files the host's default build context compiles, outside
+    tests, generated files, `vendor/` and nested modules. A message code calls but the catalog
+    lacks is the compiler's error; the scan doesn't repeat it.
+  - **The web's catalogs wait for `i18n-web`** (§5, §6): `i18ngen` skips `web-*` namespaces until
+    slice 8 adds the simple JSON, `messages.ts` and the TS half of the scan with the build that
+    reads them.
+  - **`Quoted` renders through `common.quoted` with the CLI's escaping** (§7, slice 1's amendment on
+    arguments that need a catalog). The printer finds the outer message first; the `Quoted`
+    argument is rendered from the locale that supplied it on down the chain (English when the
+    outer message falls back to its pattern), so the quote marks match the sentence around them.
+    The text is escaped as `core.ArgText` escapes it (`strconv.Quote` without its outer quotes)
+    and put into that locale's `common.quoted`: English output is byte-identical to the CLI's
+    (`"a\"b"`), and each locale picks its own quote marks. `core.ArgText` keeps `strconv.Quote`.

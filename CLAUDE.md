@@ -57,7 +57,7 @@ wording. Docs stay plain and neutral: they describe the bot, not the reader's to
 
 ```sh
 make fmt       # gofumpt + gci
-make generate  # query code from internal/<pkg>/queries.sql (sqlc, pinned)
+make generate  # query code (sqlc), API types (tygo), message accessors (cmd/i18ngen)
 make lint      # format check, go vet, golangci-lint (pinned)
 make test      # unit tests, -race (DB tests skip)
 make test-db   # all tests against a throwaway Postgres container (compose's version)

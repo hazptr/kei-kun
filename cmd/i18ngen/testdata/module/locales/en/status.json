@@ -1,0 +1,6 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/status",
+  "settings.title": "Status",
+  "@settings.title": { "description": "Settings group title." }
+}

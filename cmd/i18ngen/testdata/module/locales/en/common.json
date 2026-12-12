@@ -1,0 +1,9 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/i18n",
+  "quoted": "\"{text}\"",
+  "@quoted": {
+    "description": "Quoted input.",
+    "placeholders": { "text": { "type": "String" } }
+  }
+}
