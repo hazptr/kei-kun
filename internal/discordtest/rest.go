@@ -33,6 +33,7 @@ const (
 	MethodGetBan        = "GetBan"
 	MethodGetMember     = "GetMember"
 	MethodGetUser       = "GetUser"
+	MethodGetGuild      = "GetGuild"
 	// MethodCreateDMChannel opens a DM channel with a user.
 	MethodCreateDMChannel = "CreateDMChannel"
 	// MethodUpdateInteractionResponse edits an interaction's original response.
@@ -90,6 +91,7 @@ type Rest struct {
 	members map[snowflake.ID]discord.Member
 	users   map[snowflake.ID]discord.User
 	bans    map[snowflake.ID]bool
+	guilds  map[snowflake.ID]discord.RestGuild
 }
 
 // SetBanned makes GetBan find a ban of userID.
@@ -102,8 +104,30 @@ func (r *Rest) SetBanned(userID snowflake.ID) {
 	r.bans[userID] = true
 }
 
-// ErrUnknownMember is what GetMember returns for a user SetMember didn't set.
-var ErrUnknownMember = errors.New("404 Not Found: Unknown Member")
+// ErrUnknownMember is what GetMember returns for a user SetMember didn't set: the 404 Discord
+// answers, as disgo returns it.
+var ErrUnknownMember error = notFound(rest.JSONErrorCodeUnknownMember, "Unknown Member")
+
+// ErrUnknownGuild is what GetGuild returns for a guild SetGuild didn't set, and GetMember once
+// any guild is set (the bot isn't in that one).
+var ErrUnknownGuild error = notFound(rest.JSONErrorCodeUnknownGuild, "Unknown Guild")
+
+func notFound(code rest.JSONErrorCode, msg string) *rest.Error {
+	return &rest.Error{
+		Response: &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found"},
+		Code:     code, Message: msg,
+	}
+}
+
+// SetGuild makes GetGuild return g (its roles with their permissions, and its owner).
+func (r *Rest) SetGuild(g discord.RestGuild) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.guilds == nil {
+		r.guilds = make(map[snowflake.ID]discord.RestGuild)
+	}
+	r.guilds[g.ID] = g
+}
 
 // SetMember makes GetMember return m for its user.
 func (r *Rest) SetMember(m discord.Member) {
@@ -314,19 +338,37 @@ func (r *Rest) GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*d
 	return &discord.Ban{User: discord.User{ID: userID}}, nil
 }
 
-// GetMember records the fetch and returns the member SetMember set, or ErrUnknownMember.
+// GetMember records the fetch and returns the member SetMember set, or ErrUnknownMember. Once
+// SetGuild set a guild, a guild it didn't set is ErrUnknownGuild.
 func (r *Rest) GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error) {
 	if err := r.record(Call{Method: MethodGetMember, GuildID: guildID, UserID: userID}, opts); err != nil {
 		return nil, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, ok := r.guilds[guildID]; r.guilds != nil && !ok {
+		return nil, ErrUnknownGuild
+	}
 	m, ok := r.members[userID]
 	if !ok {
 		return nil, ErrUnknownMember
 	}
 	m.GuildID = guildID
 	return &m, nil
+}
+
+// GetGuild records the fetch and returns the guild SetGuild set, or ErrUnknownGuild.
+func (r *Rest) GetGuild(guildID snowflake.ID, _ bool, opts ...rest.RequestOpt) (*discord.RestGuild, error) {
+	if err := r.record(Call{Method: MethodGetGuild, GuildID: guildID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return nil, ErrUnknownGuild
+	}
+	return &g, nil
 }
 
 // GetUser records the fetch and returns the user SetUser set, or ErrUnknownUser.

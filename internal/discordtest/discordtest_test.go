@@ -3,6 +3,7 @@ package discordtest_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -153,6 +154,43 @@ func TestRestGetMember(t *testing.T) {
 	}
 	if c := r.Calls(); len(c) != 2 || c[1].Method != discordtest.MethodGetMember || c[1].GuildID != 1 || c[1].UserID != 9 {
 		t.Errorf("calls = %+v", c)
+	}
+}
+
+func TestRestGetGuild(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	g := discord.RestGuild{Guild: discord.Guild{ID: 1, OwnerID: 7}, Roles: []discord.Role{{ID: 1, Permissions: discord.PermissionViewChannel}}}
+	r.SetGuild(g)
+
+	got, err := r.GetGuild(1, false)
+	if err != nil || got.OwnerID != 7 || len(got.Roles) != 1 || got.Roles[0].Permissions != discord.PermissionViewChannel {
+		t.Errorf("GetGuild(1) = %+v, %v", got, err)
+	}
+	if _, err := r.GetGuild(2, false); !errors.Is(err, discordtest.ErrUnknownGuild) {
+		t.Errorf("GetGuild of an unknown guild: %v, want ErrUnknownGuild", err)
+	}
+	if c := r.Calls(); len(c) != 2 || c[1].Method != discordtest.MethodGetGuild || c[1].GuildID != 2 {
+		t.Errorf("calls = %+v", c)
+	}
+	r.SetMember(discord.Member{User: discord.User{ID: 7}})
+	if _, err := r.GetMember(2, 7); !errors.Is(err, discordtest.ErrUnknownGuild) {
+		t.Errorf("GetMember in a guild not set: %v, want ErrUnknownGuild", err)
+	}
+	if _, err := r.GetMember(1, 7); err != nil {
+		t.Errorf("GetMember in the guild set: %v", err)
+	}
+}
+
+// TestRestNotFound: the fake's 404s are the *rest.Error disgo returns, so code under test
+// reads them as it reads Discord's.
+func TestRestNotFound(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{discordtest.ErrUnknownMember, discordtest.ErrUnknownGuild} {
+		var re *rest.Error
+		if !errors.As(err, &re) || re.Response == nil || re.Response.StatusCode != http.StatusNotFound {
+			t.Errorf("%v: not a 404 *rest.Error", err)
+		}
 	}
 }
 

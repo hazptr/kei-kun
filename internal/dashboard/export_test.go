@@ -20,6 +20,10 @@ func SetGate(d *Dashboard, g func(r *http.Request, k webapi.Kind) (webapi.Viewer
 	d.gate = g
 }
 
+// SetDiscord points sign-in at a fake Discord at base (its /oauth2/authorize,
+// /api/oauth2/token and /api/v10/users/@me). Call it before serving.
+func SetDiscord(d *Dashboard, base string) { d.endpoints = discordEndpoints(base) }
+
 // Handler is the server's handler, middleware included.
 func Handler(d *Dashboard) http.Handler { return d.handler }
 

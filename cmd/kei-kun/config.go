@@ -149,7 +149,7 @@ func LoadConfig(get func(string) string) (Config, error) {
 		r.errs = append(r.errs, fmt.Errorf("LOG_FORMAT %q: want json or text", c.LogFormat))
 	}
 	dash, err := dashboard.ParseConfig(r.str("DASHBOARD_BASE_URL", ""), r.str("DASHBOARD_LISTEN", ""),
-		r.str("DASHBOARD_WEB_DIR", ""))
+		r.str("DASHBOARD_WEB_DIR", ""), r.get("DASHBOARD_CLIENT_SECRET")) // untrimmed: ParseConfig refuses surrounding whitespace
 	if err != nil {
 		r.errs = append(r.errs, err)
 	}

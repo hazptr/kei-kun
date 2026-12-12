@@ -30,8 +30,11 @@ const (
 	ownWriteTimeout = 5 * time.Second
 )
 
-// callbackRoute is the route sign-ins are audited under.
-const callbackRoute = "/auth/callback"
+// The sign-in routes (ADR 0006 §6); sign-ins are audited under callbackRoute.
+const (
+	loginRoute    = "/auth/login"
+	callbackRoute = "/auth/callback"
+)
 
 // session is the request's signed-in session.
 type session struct {

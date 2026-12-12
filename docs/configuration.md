@@ -161,8 +161,11 @@ Process configuration (bootstrap): the staff dashboard ([dashboard.md](dashboard
 | `DASHBOARD_BASE_URL` | unset: dashboard off | The dashboard's public origin: `https://host[:port]`, or `http://` only for `localhost`, `127.0.0.1` or `[::1]`. No path, query, fragment or user info. It decides cookie security and HSTS, and requests naming any other `Host` are refused (`421`), so a reverse proxy in front must pass the public host through. |
 | `DASHBOARD_LISTEN` | `127.0.0.1:8080` | `host:port` the server listens on. In a container, the address the proxy reaches (`:8080` on the compose network); `compose.yaml` publishes no port. |
 | `DASHBOARD_WEB_DIR` | `/web` | The built single-page app (the image puts it at `/web`). An absolute path. Without an `index.html` there, the API still runs, every page answers `503` and the `dashboard` health row is Degraded. |
+| `DASHBOARD_CLIENT_SECRET` | none | Required when the dashboard is on: the application's OAuth2 client secret (Developer Portal, OAuth2), for Discord sign-in. The client ID is the bot's application ID, read from the token. Never logged. |
 
-The server never reads `X-Forwarded-*` headers: the public side comes from the base URL.
+The server never reads `X-Forwarded-*` headers: the public side comes from the base URL. The
+redirect URI to register is `<DASHBOARD_BASE_URL>/auth/callback` ([dashboard.md](dashboard.md#discord-sign-in)).
+No session, signing or sealing key is configured.
 
 ## Staff
 

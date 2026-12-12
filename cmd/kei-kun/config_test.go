@@ -52,6 +52,7 @@ func TestLoadConfigDashboard(t *testing.T) {
 	t.Parallel()
 	m := base()
 	m["DASHBOARD_BASE_URL"] = "https://dash.example/"
+	m["DASHBOARD_CLIENT_SECRET"] = "test-client-secret"
 	c, err := LoadConfig(env(m))
 	if err != nil {
 		t.Fatal(err)
@@ -264,9 +265,11 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"bad entry in exempt roles", map[string]string{"ANTISPAM_EXEMPT_ROLE_IDS": "1, mods"}, "ANTISPAM_EXEMPT_ROLE_IDS"},
 		{"zero exempt role", map[string]string{"ANTISPAM_EXEMPT_ROLE_IDS": "0"}, "ANTISPAM_EXEMPT_ROLE_IDS"},
 		{"repeated exempt role", map[string]string{"ANTISPAM_EXEMPT_ROLE_IDS": "2 2"}, "exempt_roles"},
-		{"dashboard over http elsewhere", map[string]string{"DASHBOARD_BASE_URL": "http://dash.example"}, "DASHBOARD_BASE_URL"},
-		{"dashboard listen", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_LISTEN": "8080"}, "DASHBOARD_LISTEN"},
-		{"dashboard web dir", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_WEB_DIR": "dist"}, "DASHBOARD_WEB_DIR"},
+		{"dashboard over http elsewhere", map[string]string{"DASHBOARD_BASE_URL": "http://dash.example", "DASHBOARD_CLIENT_SECRET": "s"}, "DASHBOARD_BASE_URL"},
+		{"dashboard listen", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_LISTEN": "8080", "DASHBOARD_CLIENT_SECRET": "s"}, "DASHBOARD_LISTEN"},
+		{"dashboard web dir", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_WEB_DIR": "dist", "DASHBOARD_CLIENT_SECRET": "s"}, "DASHBOARD_WEB_DIR"},
+		{"dashboard without client secret", map[string]string{"DASHBOARD_BASE_URL": "https://d.example"}, "DASHBOARD_CLIENT_SECRET"},
+		{"dashboard client secret padded", map[string]string{"DASHBOARD_BASE_URL": "https://d.example", "DASHBOARD_CLIENT_SECRET": "s "}, "surrounding whitespace"},
 	}
 	for _, c := range cases {
 		m := base()

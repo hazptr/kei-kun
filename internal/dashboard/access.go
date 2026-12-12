@@ -6,10 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -31,13 +35,85 @@ type Staff struct {
 // ErrRefused is an access check's refusal.
 var ErrRefused = errors.New("not dashboard staff")
 
-// AccessUnavailable is the Access of a build without sign-in: no session can exist, so it is
-// never asked; asked anyway, every check fails as Discord unavailable.
-type AccessUnavailable struct{}
+// memberREST is what NewAccess reads from the bot's REST client.
+type memberREST interface {
+	GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
+	GetGuild(guildID snowflake.ID, withCounts bool, opts ...rest.RequestOpt) (*discord.RestGuild, error)
+}
 
-// Check implements Access: it always fails.
-func (AccessUnavailable) Check(context.Context, snowflake.ID) (Staff, error) {
-	return Staff{}, errors.New("access check unavailable")
+// restAccess is the Access of the running bot: the member and the guild from the bot's REST
+// client, so it works with the gateway down, and the staff roles from shared.
+type restAccess struct {
+	rest    memberREST
+	shared  core.Source[core.Shared] // nil: shared is invalid, no staff roles
+	guildID snowflake.ID
+}
+
+// NewAccess returns the access check of ADR 0006 §7 on the bot's REST client: the member
+// (GetMember) and the guild's owner and roles with their permissions (GetGuild), judged by
+// core.Shared.IsStaff with shared's staff roles. A nil shared (the stored group is invalid)
+// leaves only the owner and Administrators in. Not a member (Unknown Member or Unknown User),
+// pending membership screening, or not staff is ErrRefused; any other failure, another 404
+// included, is Discord's. The caller bounds the
+// two calls with ctx.
+func NewAccess(r memberREST, shared core.Source[core.Shared], guildID snowflake.ID) Access {
+	return &restAccess{rest: r, shared: shared, guildID: guildID}
+}
+
+// Check implements Access.
+func (a *restAccess) Check(ctx context.Context, userID snowflake.ID) (Staff, error) {
+	m, err := a.rest.GetMember(a.guildID, userID, rest.WithCtx(ctx))
+	switch {
+	case isUnknownMember(err):
+		return Staff{}, fmt.Errorf("get member: %w", ErrRefused)
+	case err != nil:
+		return Staff{}, fmt.Errorf("get member: %w", err)
+	case m.Pending:
+		return Staff{}, fmt.Errorf("membership screening pending: %w", ErrRefused)
+	}
+	g, err := a.rest.GetGuild(a.guildID, false, rest.WithCtx(ctx))
+	if err != nil {
+		return Staff{}, fmt.Errorf("get guild: %w", err)
+	}
+	cm := core.Member{
+		UserID: userID, RoleIDs: m.RoleIDs, GuildOwnerID: g.OwnerID,
+		Permissions: memberPermissions(a.guildID, g.Roles, m.RoleIDs),
+	}
+	var sh core.Shared
+	if a.shared != nil {
+		sh = a.shared.Current()
+	}
+	if !sh.IsStaff(cm) {
+		return Staff{}, fmt.Errorf("not staff: %w", ErrRefused)
+	}
+	st := Staff{
+		Name:  m.EffectiveName(), // server nickname, else global name, else user name
+		Admin: userID == g.OwnerID || cm.Permissions.Has(discord.PermissionAdministrator),
+	}
+	if m.User.Avatar != nil {
+		st.Avatar = *m.User.Avatar
+	}
+	return st, nil
+}
+
+// memberPermissions is a member's server-wide permissions: those of @everyone (the role whose
+// ID is the guild's) and of each of its roles; channel overwrites aside.
+func memberPermissions(guildID snowflake.ID, roles []discord.Role, memberRoles []snowflake.ID) discord.Permissions {
+	var p discord.Permissions
+	for i := range roles {
+		if roles[i].ID == guildID || slices.Contains(memberRoles, roles[i].ID) {
+			p = p.Add(roles[i].Permissions)
+		}
+	}
+	return p
+}
+
+// isUnknownMember reports whether err is Discord saying the user isn't a member: Unknown
+// Member (10007) or Unknown User (10013). Any other error, another 404 (Unknown Guild: the bot
+// isn't in it) included, is Discord's or the configuration's, never the user's refusal.
+func isUnknownMember(err error) bool {
+	var re *rest.Error
+	return errors.As(err, &re) && (re.Code == rest.JSONErrorCodeUnknownMember || re.Code == rest.JSONErrorCodeUnknownUser)
 }
 
 // Access rechecks (ADR 0006 §7).

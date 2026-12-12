@@ -27,8 +27,14 @@ type Config struct {
 	// WebDir is the directory with the built SPA, an absolute path.
 	WebDir string
 
-	secure bool   // https
-	host   string // BaseURL's host[:port], as the Host header must name it
+	secure       bool   // https
+	host         string // BaseURL's host[:port], as the Host header must name it
+	clientSecret string // the application's OAuth2 client secret; never logged or printed
+}
+
+// String describes c without the client secret, so printing or logging a Config never shows it.
+func (c Config) String() string {
+	return fmt.Sprintf("{BaseURL:%s Listen:%s WebDir:%s}", c.BaseURL, c.Listen, c.WebDir)
 }
 
 // On reports whether the dashboard runs.
@@ -43,13 +49,15 @@ func (c Config) scheme() string {
 }
 
 // ParseConfig validates the dashboard's variables (DASHBOARD_BASE_URL, DASHBOARD_LISTEN,
-// DASHBOARD_WEB_DIR): an empty baseURL is off and the others are then ignored; empty listen and
-// webDir take the defaults. Every problem is reported, each naming its variable.
-func ParseConfig(baseURL, listen, webDir string) (Config, error) {
+// DASHBOARD_WEB_DIR, DASHBOARD_CLIENT_SECRET): an empty baseURL is off and the others are then
+// ignored; empty listen and webDir take the defaults; the client secret is required, untrimmed
+// (surrounding whitespace is an error). Every
+// problem is reported, each naming its variable; none quotes the secret.
+func ParseConfig(baseURL, listen, webDir, clientSecret string) (Config, error) {
 	if baseURL == "" {
 		return Config{}, nil
 	}
-	c := Config{Listen: listen, WebDir: webDir}
+	c := Config{Listen: listen, WebDir: webDir, clientSecret: clientSecret}
 	if c.Listen == "" {
 		c.Listen = DefaultListen
 	}
@@ -72,6 +80,12 @@ func ParseConfig(baseURL, listen, webDir string) (Config, error) {
 		errs = append(errs, fmt.Errorf("DASHBOARD_WEB_DIR %q: want an absolute path", c.WebDir))
 	}
 	c.WebDir = filepath.Clean(c.WebDir)
+	switch {
+	case strings.TrimSpace(c.clientSecret) == "":
+		errs = append(errs, errors.New("DASHBOARD_CLIENT_SECRET is required when the dashboard is on"))
+	case strings.TrimSpace(c.clientSecret) != c.clientSecret:
+		errs = append(errs, errors.New("DASHBOARD_CLIENT_SECRET: surrounding whitespace"))
+	}
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)
 	}

@@ -26,13 +26,15 @@ func Caches() cache.Caches {
 	return c
 }
 
-// Client returns a real bot.Client whose REST client is r and whose caches come from Caches.
+// Client returns a real bot.Client whose REST client is r and whose caches come from Caches;
+// its application ID is SelfID.
 // Pass its Rest, Caches and the client itself (for ID) to the code under test; events built on
 // it and the interaction helpers, which reach the client internally, work too.
 func Client(r *Rest) *bot.Client {
 	return &bot.Client{
-		Logger: slog.New(slog.DiscardHandler),
-		Rest:   r,
-		Caches: Caches(),
+		Logger:        slog.New(slog.DiscardHandler),
+		ApplicationID: SelfID,
+		Rest:          r,
+		Caches:        Caches(),
 	}
 }

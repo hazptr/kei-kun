@@ -27,10 +27,16 @@ import (
 
 const testGuild snowflake.ID = 100
 
+// testSecret is the fake OAuth2 client secret of the tests, and testClientID the application.
+const (
+	testSecret                = "test-client-secret"
+	testClientID snowflake.ID = 4242
+)
+
 // testDeps are the dependencies of a test dashboard on dbtx and access, with the real clock.
 func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard.Deps {
 	return dashboard.Deps{
-		Log: log, Now: time.Now, DB: dbtx, GuildID: testGuild, Access: access,
+		Log: log, Now: time.Now, DB: dbtx, GuildID: testGuild, ClientID: testClientID, Access: access,
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
 	}
 }
@@ -167,7 +173,7 @@ func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*d
 	if opts.listen == "" {
 		opts.listen = "127.0.0.1:0"
 	}
-	cfg, err := dashboard.ParseConfig(opts.baseURL, opts.listen, opts.webDir)
+	cfg, err := dashboard.ParseConfig(opts.baseURL, opts.listen, opts.webDir, testSecret)
 	if err != nil {
 		tb.Fatal(err)
 	}

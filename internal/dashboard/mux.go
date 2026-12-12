@@ -30,8 +30,8 @@ func (d *Dashboard) routes(api http.Handler) (http.Handler, error) {
 	mux := http.NewServeMux()
 	err := errors.Join(
 		register(mux, "/api/", named(api)),
-		register(mux, "GET /auth/login", named(http.HandlerFunc(signInUnavailable))),
-		register(mux, "GET /auth/callback", named(http.HandlerFunc(signInUnavailable))),
+		register(mux, "GET "+loginRoute, named(http.HandlerFunc(d.login))),
+		register(mux, "GET "+callbackRoute, named(http.HandlerFunc(d.callback))),
 		register(mux, "/", named(http.HandlerFunc(d.static))),
 	)
 	if err != nil {
@@ -60,11 +60,6 @@ func named(next http.Handler) http.Handler {
 		stateOf(r).route = r.Pattern
 		next.ServeHTTP(w, r)
 	})
-}
-
-// signInUnavailable answers /auth until sign-in exists.
-func signInUnavailable(w http.ResponseWriter, _ *http.Request) {
-	writeText(w, http.StatusServiceUnavailable, msgSignInUnavailable)
 }
 
 // apiDispatcher serves /api/: an inner ServeMux with one method-less pattern per registered

@@ -234,9 +234,11 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider (none yet). A module replaced by settings.Unavailable isn't listed.
 		var sections []webapi.Provider
-		// Sign-in comes with the access check over REST; until then no session can exist.
+		// The access check reads the member and the guild over REST; with shared invalid
+		// (src nil) only the owner and Administrators are staff.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
-			Log: log, Now: time.Now, DB: pool, GuildID: cfg.GuildID, Access: dashboard.AccessUnavailable{},
+			Log: log, Now: time.Now, DB: pool, GuildID: cfg.GuildID, ClientID: client.ApplicationID,
+			Access: dashboard.NewAccess(client.Rest, set.shared.src, cfg.GuildID),
 			Health: h, Gateway: gw, Version: version, Started: started,
 		}, sections...)
 		if err != nil {

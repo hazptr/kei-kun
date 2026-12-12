@@ -172,6 +172,7 @@ func TestBuildHostDashboard(t *testing.T) {
 	m["DASHBOARD_BASE_URL"] = "http://localhost:8080"
 	m["DASHBOARD_LISTEN"] = "127.0.0.1:0"
 	m["DASHBOARD_WEB_DIR"] = t.TempDir()
+	m["DASHBOARD_CLIENT_SECRET"] = "test-client-secret"
 	cfg, err := LoadConfig(env(m))
 	if err != nil {
 		t.Fatal(err)

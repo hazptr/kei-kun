@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,10 +12,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
+// testSecret is the fake client secret of the tests.
+const testSecret = "test-client-secret"
+
 func TestParseConfig(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, base, listen, web string
+		secret                  string // "": testSecret
 		want                    string // BaseURL; "" with err set
 		secure                  bool
 		err                     string // in the error
@@ -46,11 +51,18 @@ func TestParseConfig(t *testing.T) {
 		{name: "listen port out of range", base: "https://d.example", listen: ":70000", err: "DASHBOARD_LISTEN"},
 		{name: "listen any address", base: "https://d.example", listen: ":8080", want: "https://d.example", secure: true},
 		{name: "relative web dir", base: "https://d.example", web: "web/dist", err: "DASHBOARD_WEB_DIR"},
+		{name: "blank client secret", base: "https://d.example", secret: " ", err: "DASHBOARD_CLIENT_SECRET is required"},
+		{name: "client secret with a trailing newline", base: "https://d.example", secret: "s3cret\n", err: "DASHBOARD_CLIENT_SECRET: surrounding whitespace"},
+		{name: "client secret with a leading space", base: "https://d.example", secret: " s3cret", err: "DASHBOARD_CLIENT_SECRET: surrounding whitespace"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c, err := ParseConfig(tt.base, tt.listen, tt.web)
+			secret := tt.secret
+			if secret == "" {
+				secret = testSecret
+			}
+			c, err := ParseConfig(tt.base, tt.listen, tt.web, secret)
 			if tt.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.err) {
 					t.Errorf("err = %v, want %q", err, tt.err)
@@ -72,15 +84,18 @@ func TestParseConfig(t *testing.T) {
 
 func TestParseConfigDefaults(t *testing.T) {
 	t.Parallel()
-	c, err := ParseConfig("http://localhost:8080", "", "")
+	c, err := ParseConfig("http://localhost:8080", "", "", testSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.Listen != "127.0.0.1:8080" || c.WebDir != "/web" || c.host != "localhost:8080" {
 		t.Errorf("%+v", c)
 	}
-	_, err = ParseConfig("http://dash.example", "x", "rel")
-	for _, v := range []string{"DASHBOARD_BASE_URL", "DASHBOARD_LISTEN", "DASHBOARD_WEB_DIR"} {
+	if strings.Contains(fmt.Sprintf("%v %+v %s", c, c, c), testSecret) {
+		t.Error("printing a Config shows the client secret")
+	}
+	_, err = ParseConfig("http://dash.example", "x", "rel", "")
+	for _, v := range []string{"DASHBOARD_BASE_URL", "DASHBOARD_LISTEN", "DASHBOARD_WEB_DIR", "DASHBOARD_CLIENT_SECRET"} {
 		if err == nil || !strings.Contains(err.Error(), v) {
 			t.Errorf("all errors at once: %v lacks %s", err, v)
 		}
@@ -92,7 +107,7 @@ func TestParseConfigDefaults(t *testing.T) {
 func TestCookieRule(t *testing.T) {
 	t.Parallel()
 	for _, base := range []string{"http://localhost:8080", "https://dash.example"} {
-		c, err := ParseConfig(base, "", "")
+		c, err := ParseConfig(base, "", "", testSecret)
 		if err != nil {
 			t.Fatal(err)
 		}

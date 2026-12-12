@@ -245,7 +245,7 @@ func TestAPINeverRedirects(t *testing.T) {
 
 func TestNewDeps(t *testing.T) {
 	t.Parallel()
-	cfg, err := dashboard.ParseConfig("http://localhost:8080", "", "")
+	cfg, err := dashboard.ParseConfig("http://localhost:8080", "", "", testSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,6 +257,7 @@ func TestNewDeps(t *testing.T) {
 		{"no logger", func(d *dashboard.Deps) { d.Log = nil }},
 		{"no database", func(d *dashboard.Deps) { d.DB = nil }},
 		{"no guild ID", func(d *dashboard.Deps) { d.GuildID = 0 }},
+		{"no application ID", func(d *dashboard.Deps) { d.ClientID = 0 }},
 		{"no access check", func(d *dashboard.Deps) { d.Access = nil }},
 		{"no health report", func(d *dashboard.Deps) { d.Health = nil }},
 		{"no gateway", func(d *dashboard.Deps) { d.Gateway = nil }},

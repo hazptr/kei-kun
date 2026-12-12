@@ -85,7 +85,8 @@ func TestHeaders(t *testing.T) {
 			{"api 404", "GET", "/api/nope", testHost, 404, "no-store"},
 			{"api 500", "GET", "/api/m/things/broken", testHost, 500, "no-store"},
 			{"api panic", "GET", "/api/m/things/panics", testHost, 500, "no-store"},
-			{"auth", "GET", "/auth/login", testHost, 503, "no-store"},
+			{"auth", "GET", "/auth/login", testHost, 303, "no-store"},
+			{"auth callback", "GET", "/auth/callback", testHost, 303, "no-store"},
 			{"wrong host", "GET", "/", "evil.example", 421, ""},
 		} {
 			r := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)
@@ -365,7 +366,7 @@ func TestNewErrors(t *testing.T) {
 		}, "GET /late: registered outside API"},
 	}
 	for _, tt := range tests {
-		cfg, err := dashboard.ParseConfig("http://localhost:8080", "", "")
+		cfg, err := dashboard.ParseConfig("http://localhost:8080", "", "", testSecret)
 		if err != nil {
 			t.Fatal(err)
 		}

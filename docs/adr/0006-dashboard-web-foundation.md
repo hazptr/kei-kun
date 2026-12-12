@@ -811,3 +811,43 @@ the audit wrapper on state-changing routes.
     dashboard's own row leaves out the listen address, the web directory and the listen error.
   - **tygo** (§12): `make generate-check` also fails when an `internal/*/api.go` isn't listed in
     `tygo.yaml`; `webapi`'s envelope types and codes move to its `api.go` to reach the SPA.
+- 2026-12-12, `d1c-oauth` (where the code differs from the text above):
+  - **`next` validation** (§6): the control-character and backslash rule also applies to the
+    decoded path and query, which the listed case `/%0d%0aSet-Cookie:x` needs (its raw form has
+    neither). The decoded path must already be clean (`/.//evil.example`, `/m/./x` and `/m//x`
+    give `/`). A `signin` query key is dropped, so `next` can't put an outcome on the sign-in
+    screen. The query is re-encoded through `url.Values` (keys sorted), and the 2048-byte limit
+    also holds for the re-encoded result, so the sealed cookie stays under 4096 bytes.
+  - **Replay and issuance limits** (§6): a state a callback used is kept in memory until its
+    cookie expires; the same cookie again is `expired` before the exchange cap is touched, so
+    one cookie reaches Discord once. `/auth/login` starts at most 10 sign-ins a minute per client
+    address (the peer address; behind the proxy, the proxy's) and 60 overall, else `303`
+    `/?signin=busy` with no cookie. Many addresses can still keep sign-in `busy`; open sessions
+    are unaffected (documented in `dashboard.md`).
+  - **Callback order and outcomes** (§6): the cookie and state are checked first; only then
+    Discord's `error` parameter: `access_denied` is `cancelled`, any other value is logged (the
+    code only) and `unavailable`. A sixth outcome, `/?signin=unavailable`, covers Discord failing
+    at the exchange, `/users/@me` or the access check (5xx, unreachable, timeout); these mark the
+    same Degraded timestamp as a failed recheck. A `429` from `/users/@me` is `busy` like one from
+    the token endpoint. From the token endpoint a `401` or `invalid_client` is the client's fault
+    (`unavailable`, logged at error, Degraded); any other `4xx` (`invalid_grant`,
+    `invalid_request`) is `expired`, logged at debug, as are the other anonymous refusals. A
+    failure of the dashboard's own storage is a `500` page with the request ID.
+  - **Failed callbacks end the browser's session** (§4, §6): a callback that doesn't sign in
+    (any outcome but a new session, the `500` included) deletes the session row its cookie names
+    and clears the cookie. A refused sign-in also deletes every session of the refused user, as a
+    refused recheck does. The callback's writes (sessions, audit) run on a context of their own
+    with the 5 s write timeout, so a slow Discord or a client that left doesn't lose them.
+  - **Access** (§7): only Discord's Unknown Member (10007) and Unknown User (10013) are a
+    refusal for not being a member; any other error, another 404 such as Unknown Guild (the bot
+    isn't in the guild) included, is Discord unavailable.
+  - **Configuration** (§10): `dashboard.ParseConfig` takes the client secret, read untrimmed;
+    surrounding whitespace is an error. `Config` prints without it. `Deps.ClientID` carries the
+    application ID (`client.ApplicationID`). `AccessUnavailable` is gone; `main` passes
+    `dashboard.NewAccess(rest, shared, guildID)`, with `shared` nil when the stored group is
+    invalid.
+  - **Tests** (§15): `discordtest.Rest` gains `GetGuild`/`SetGuild`, and once a guild is set,
+    `GetMember` in another guild is `ErrUnknownGuild`; its `ErrUnknownMember` and `ErrUnknownGuild`
+    are the `404` `*rest.Error` disgo returns, and `discordtest.Client` has `SelfID` as its
+    application ID. Every sign-in test ends by scanning the logs for the client secret, codes,
+    states, verifiers, tokens and cookie values.

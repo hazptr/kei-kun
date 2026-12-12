@@ -1,9 +1,11 @@
 // Package dashboard is the staff dashboard's server (ADR 0006): a module whose job serves
 // HTTP from the bot's process, with the security headers, host check, request log, timeouts
-// and body limits of every response, the built single-page app from a directory, and the JSON
-// API under /api, where each section a webapi.Provider contributes is mounted behind the
-// access gate. It is an Editor: it imports shared packages only, and only cmd/kei-kun imports
-// it.
+// and body limits of every response, the built single-page app from a directory, Discord
+// sign-in under /auth (OAuth2 with PKCE, golang.org/x/oauth2), sessions, and the JSON API under
+// /api, where each section a webapi.Provider contributes is mounted behind the access gate; the
+// access check reads the member and guild through disgo's REST client (NewAccess). It is an
+// Editor: of this module it imports shared packages only (core, db, webapi), besides disgo,
+// pgx, golang.org/x/oauth2 and golang.org/x/sync, and only cmd/kei-kun imports it.
 //
 // Health is OK or Degraded, never Down: the dashboard never takes the bot's health (or the
 // container's probe) down, and moderation never depends on it.
@@ -46,11 +48,13 @@ type Deps struct {
 	Now     func() time.Time // nil: time.Now
 	DB      db.DBTX          // required: the pool, for sessions and the audit trail
 	GuildID snowflake.ID     // required: GUILD_ID; sessions belong to it
-	Access  Access           // required: the access check (ADR 0006 §7)
-	Health  healthReader     // required: the host's health report
-	Gateway gatewayState     // required: the client's gateway
-	Version string           // the bot's version, for /api/status
-	Started time.Time        // when the process started, for /api/status
+	// ClientID is required: the bot's application ID, the OAuth2 client ID.
+	ClientID snowflake.ID
+	Access   Access       // required: the access check (ADR 0006 §7)
+	Health   healthReader // required: the host's health report
+	Gateway  gatewayState // required: the client's gateway
+	Version  string       // the bot's version, for /api/status
+	Started  time.Time    // when the process started, for /api/status
 }
 
 // check reports the first missing dependency.
@@ -62,6 +66,8 @@ func (deps Deps) check() error {
 		return errors.New("no database")
 	case deps.GuildID == 0:
 		return errors.New("no guild ID")
+	case deps.ClientID == 0:
+		return errors.New("no application ID")
 	case deps.Access == nil:
 		return errors.New("no access check")
 	case deps.Health == nil:
@@ -93,6 +99,12 @@ type Dashboard struct {
 	shutdownTimeout time.Duration
 	handler         http.Handler
 	sections        []*webapi.Section
+	// Sign-in (§6): the client ID, Discord's endpoints (tests replace them), the dashboard's own
+	// HTTP client for them, and the login state's per-process seal.
+	clientID   snowflake.ID
+	endpoints  endpoints
+	httpClient *http.Client
+	seal       *sealer
 
 	mu              sync.Mutex
 	addr            net.Addr  // while serving
@@ -103,6 +115,10 @@ type Dashboard struct {
 	// backoff; an entry goes at the user's next check that works or once it is old.
 	discordFailed map[snowflake.ID]time.Time
 	changed       chan struct{}
+	exchanges     fixedWindow          // token exchanges (§6)
+	logins        fixedWindow          // sign-ins started
+	loginsByAddr  map[string]int       // sign-ins started per client address, in logins' window
+	usedStates    map[string]time.Time // login states a callback used, until they expire
 }
 
 var (
@@ -124,6 +140,10 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
+	seal, err := newSealer()
+	if err != nil {
+		return nil, err
+	}
 	d := &Dashboard{
 		cfg:             cfg,
 		log:             deps.Log.With(slog.String("module", "dashboard")),
@@ -138,6 +158,12 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		shutdownTimeout: shutdownTimeout,
 		changed:         make(chan struct{}),
 		discordFailed:   map[snowflake.ID]time.Time{},
+		loginsByAddr:    map[string]int{},
+		usedStates:      map[string]time.Time{},
+		clientID:        deps.ClientID,
+		endpoints:       discordEndpoints(discordBase),
+		httpClient:      &http.Client{Timeout: discordTimeout},
+		seal:            seal,
 	}
 	d.gate = d.signedIn
 	api, err := d.mountAPI(providers)

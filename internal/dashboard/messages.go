@@ -19,10 +19,9 @@ const (
 	msgInternalWithRequest = "Internal error. Request ID: %s." // the request ID
 
 	// Plain-text pages.
-	msgSignInUnavailable = "Sign-in not available."
-	msgInvalidPath       = "Invalid path."
-	msgNotBuilt          = "Dashboard not built."
-	msgUnknownHost       = "Unknown host."
+	msgInvalidPath = "Invalid path."
+	msgNotBuilt    = "Dashboard not built."
+	msgUnknownHost = "Unknown host."
 
 	// Audit summaries of the dashboard's own rows.
 	auditSignedIn      = "Signed in"

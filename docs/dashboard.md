@@ -6,17 +6,22 @@ single-page app built into a directory of the image
 with them.
 
 Status: the server runs (headers, host check, static files, the API's routing and error envelope),
-with sessions, access rechecks, CSRF protection and the audit trail. Discord sign-in comes next;
-until then no session can be created, so every API route answers `401`.
+with Discord sign-in, sessions, access rechecks, CSRF protection and the audit trail. The app's
+shell and sign-in screen come next.
 
 ## Turning it on
 
-Set `DASHBOARD_BASE_URL` to the origin users open ([configuration.md](configuration.md#dashboard)).
-Unset, the bot opens no port. Locally:
+Set `DASHBOARD_BASE_URL` to the origin users open and `DASHBOARD_CLIENT_SECRET` to the
+application's client secret ([configuration.md](configuration.md#dashboard)). Unset, the bot opens
+no port. Locally:
 
 ```sh
-DASHBOARD_BASE_URL=http://localhost:8080 DASHBOARD_WEB_DIR=$PWD/web/dist ./kei-kun
+DASHBOARD_BASE_URL=http://localhost:8080 DASHBOARD_CLIENT_SECRET=<client secret> \
+  DASHBOARD_WEB_DIR=$PWD/web/dist ./kei-kun
 ```
+
+With the Vite dev server (`make dev-web`, which proxies `/api` and `/auth` to the bot on
+`127.0.0.1:8080`), the base URL is the dev server's origin, `http://localhost:5173`.
 
 Published, the bot listens on the compose network (`DASHBOARD_LISTEN=:8080`) behind a
 TLS-terminating reverse proxy, with an `https` base URL. The proxy must pass the public `Host`
@@ -31,7 +36,7 @@ through: any other host is refused with `421`. The server reads no `X-Forwarded-
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/m/<section>/…` | Each section's endpoints. |
 | `/api/…` | The JSON API: every route needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
-| `/auth/login`, `/auth/callback` | Discord sign-in (not available yet). |
+| `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. |
 
 Every response the dashboard writes carries a Content Security Policy without inline script,
@@ -39,6 +44,50 @@ Every response the dashboard writes carries a Content Security Policy without in
 own answers to malformed requests don't). API, sign-in and error responses are never cached; hashed
 files under `/assets/` are cached for a year; `index.html` and other files are revalidated by
 `ETag`.
+
+## Discord sign-in
+
+Sign-in is Discord OAuth2 (authorization code with PKCE, scope `identify`) for the bot's own
+application: the client ID is the application ID, the secret comes from
+`DASHBOARD_CLIENT_SECRET`.
+
+**Developer Portal**: under the application's *OAuth2* page, add each origin's callback as a
+redirect URI, exactly `<DASHBOARD_BASE_URL>/auth/callback`:
+
+| Run | Redirect URI |
+|---|---|
+| Built app, local | `http://localhost:8080/auth/callback` |
+| Vite dev server (`make dev-web`) | `http://localhost:5173/auth/callback` |
+| Published | `https://<public host>/auth/callback` |
+
+The same page shows the client secret (*Reset Secret* issues a new one).
+
+**Flow**: `/auth/login?next=<path>` redirects to Discord's consent screen (skipped for a user who
+has authorized before); Discord redirects to `/auth/callback`, which reads who the user is, checks
+access, and lands on `next` with a new session. `next` is kept only as a path on the dashboard
+outside `/api` and `/auth` (else `/`). Nothing is stored before the callback: the login's state
+travels in an encrypted HttpOnly cookie (`__Host-kei_login`, `kei_login` on `http`) for 10 minutes,
+under a key the process draws at start. Discord's token is used once, to read the user ID, and
+dropped. A callback that doesn't sign in lands on the app's sign-in screen, `/?signin=<outcome>`:
+
+| Outcome | When |
+|---|---|
+| `cancelled` | The user cancelled on Discord. |
+| `expired` | The login is older than 10 minutes, started before a restart or in another tab since, from another browser, altered, used once already, or Discord refused its code. |
+| `denied` | Not staff (below): not a member, membership screening pending, or no staff role. |
+| `busy` | A sign-in limit was reached (below), or Discord rate-limited the sign-in. |
+| `unavailable` | Discord failed, couldn't be reached, or answered with an error other than a cancel; the health row turns Degraded when it failed. A client secret Discord refuses lands here too, logged at error. |
+
+A callback that doesn't sign in also ends the session the browser still had.
+
+**Limits**: at most 10 sign-ins started per minute from one address and 60 overall, and at
+most 30 codes exchanged with Discord per minute overall; each login cookie reaches Discord once.
+Behind a reverse proxy every client has the proxy's address, so the per-address limit applies to
+all of them together. Someone who can start sign-ins faster than that, from many addresses, or
+through the proxy, can keep new sign-ins `busy` minute after minute; sessions already open are
+unaffected.
+
+Codes, tokens, the state and cookies never appear in logs or responses.
 
 ## Sessions and access
 
@@ -48,7 +97,10 @@ without a request or 7 days after sign-in, whichever comes first, and at sign-ou
 gets a new token. Expired sessions are deleted hourly.
 
 Access is staff only: the server owner, members with Administrator, and members with a role in
-`shared.staff_roles`. It is checked again during the session: before any request when the last
+`shared.staff_roles`; a member still pending membership screening is refused. While the stored
+`shared` group is invalid, only the owner and Administrators get in. The check reads the member and
+the server's roles over the bot's REST API, so it works while the gateway is down. It runs at
+sign-in and again during the session: before any request when the last
 check is more than 5 minutes old, and before a change when it is more than 30 seconds old. A member
 who is no longer staff loses every session at that check (`401` `revoked`); while Discord can't be
 reached the dashboard refuses those requests (`503` `discord_unavailable`, for 10 seconds without
@@ -97,7 +149,7 @@ bot's health check down and moderation never depends on it. It is Degraded when:
   API still runs and every page answers `503` "Dashboard not built." A build placed there later is
   served without a restart;
 - an audit row failed to write in the last 5 minutes;
-- an access check failed on Discord's side in the last 5 minutes.
+- a sign-in or access check failed on Discord's side in the last 5 minutes.
 
 Its fields are the listen address, the web directory and the live sessions (up to 1000, then
 `1000+`).
