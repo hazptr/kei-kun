@@ -1,7 +1,8 @@
 # Architecture
 
 kei-kun is one Go binary (`cmd/kei-kun`) talking to the Discord gateway and REST API through
-[disgo](https://github.com/disgoorg/disgo), with its state in Postgres. It serves one guild (`GUILD_ID`).
+[disgo](https://github.com/disgoorg/disgo), with its state in Postgres. It serves one guild, the stored binding
+([ADR 0012](adr/0012-server-binding.md)).
 Decisions behind this shape are recorded in [adr/](adr/README.md).
 
 ## Process
@@ -14,11 +15,15 @@ On start, `cmd/kei-kun/main.go`:
    [health report](#health-check) left by the previous run;
 3. connects to Postgres, retrying once a second for up to a minute, and applies the embedded goose
    migrations (`internal/db/migrations`) under the schema's migration lock, logging each one applied;
+   reads the binding through `adopt`, the only reader of `GUILD_ID` (nothing stored: adopts a set
+   `GUILD_ID`, else exits 1 `not bound: set GUILD_ID`; bound: a different `GUILD_ID` exits 1);
    then registers the [settings](#settings) groups (`shared`, `antispam`, `modlog`) with the
-   registry, seeding a group stored for the first time from its environment variables (an invalid
-   one exits with status 1) and warning about variables that differ from what is stored;
+   registry for the bound server, seeding a group stored for the first time from its environment
+   variables only when the binding was adopted (a joined server seeds the defaults and warns per
+   seed variable set; an invalid one exits with status 1) and warning about variables that differ
+   from what is stored;
 4. builds the disgo client: intents Guilds, Guild Members, Guild Messages, Message Content, Guild
-   Moderation; caches for guilds, channels, roles and members (members of `GUILD_ID` are chunked on
+   Moderation; caches for guilds, channels, roles and members (members of the bound server are chunked on
    connect); disgo's message cache is off, `modlog` keeps its own in Postgres; events run synchronously,
    with the `gwext` handlers (bulk delete, guild cache reconciled on READY and GUILD_DELETE) and no
    listeners yet;
@@ -30,7 +35,7 @@ On start, `cmd/kei-kun/main.go`:
 6. creates the [host](#the-module-host), registers the modules (`logpost` is one too), declares the
    message chain (`antispam`) and adds the host as the client's only listener;
 7. starts the host (shards and jobs; this fails for a misdeclared chain), registers the host's slash
-   commands as guild commands for `GUILD_ID` through `cmdsync` (overwriting the set there), and
+   commands as guild commands for the bound server through `cmdsync` (overwriting the set there), and
    opens the gateway; Discord refusing the commands with Missing Access or Unknown Guild (not in
    the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope) is one warning
    with the invite link and the start goes on, any other failure ends it
@@ -41,21 +46,22 @@ On start, `cmd/kei-kun/main.go`:
 
 `main` holds no commands or handlers and starts no goroutines of its own. `kei-kun healthcheck`
 runs none of this: it reads the health report and exits ([Health check](#health-check)). Nor does
-`kei-kun settings`: `main` reads `GUILD_ID` and `DATABASE_URL`, connects once (`db.Connect`),
-describes the groups and hands them to `settingscli.Run`, the settings CLI
-([Settings](#settings)), which never migrates or seeds. `kei-kun invite` reads only
-`DISCORD_TOKEN` and `GUILD_ID` and prints the invite link ([Permissions](#permissions)).
+`kei-kun settings`: `main` reads `DATABASE_URL`, connects once (`db.Connect`), reads the bound
+server (none: `not bound (bot not added yet)`, exit 1), describes the groups and hands them to
+`settingscli.Run`, the settings CLI ([Settings](#settings)), which never migrates or seeds.
+`kei-kun invite` reads `DISCORD_TOKEN` and the binding (`DATABASE_URL`, one attempt) and prints the
+invite link ([Permissions](#permissions)).
 
 ## Packages
 
 | Package | Responsibility | Depends on |
 |---|---|---|
-| `cmd/kei-kun` | Process config from the environment (`config.go`), the settings groups' env seeds and variable map (`seed.go`), registering the groups and handing out their live values (`settings.go`), building the services and modules, wiring the host, process lifecycle; dispatching the `healthcheck`, `settings` and `invite` subcommands (`settingscli.go` opens the database and describes the groups for `settingscli`; `invite.go` prints the invite link for `requiredPermissions`, the union of the modules' declared sets). The only place that knows every feature. | everything below |
+| `cmd/kei-kun` | Process config from the environment (`config.go`), the binding read at start and `GUILD_ID`'s adoption (`bind.go`), the settings groups' env seeds and variable map, applied only to an adopted binding (`seed.go`), registering the groups and handing out their live values (`settings.go`), building the services and modules, wiring the host, process lifecycle; dispatching the `healthcheck`, `settings` and `invite` subcommands (`settingscli.go` opens the database and describes the groups for `settingscli`; `invite.go` prints the invite link for `requiredPermissions`, the union of the modules' declared sets). The only place that knows every feature. | everything below |
 | `cmd/i18ngen` | The message accessor generator ([Messages](development.md#messages), [ADR 0007](adr/0007-internationalisation.md) §3): reads `locales/en`, writes `messages_gen.go` into each owner package; refuses catalogs whose accessors wouldn't compile; `-check` (in `make generate-check`) fails on stale files and unused accessors. A build tool, not part of the binary. | `msgfmt` |
 | `internal/antispam` | Honeypot channel and cross-channel duplicate detection ([antispam.md](antispam.md)): the chain's first step (`Trigger`), with its mode as health. `decide.go` is pure logic; `recent.go` remembers whom it acted on, so one burst gets one action; `antispam.go` is the module and its side effects; `settings.go` its settings, defaults and spec; `queries.sql` and its wrapper `queries.go` own `honeypot_hits`. | `core`, `settings`, `db`, `cases`, `logpost`, `discordfmt` |
 | `internal/modlog` | Message cache and event logging ([logging.md](logging.md)): a `Listener` (message events keyed by channel, member events by user, audit entries unordered), a `Worker` (the hourly purge) and a `Reporter` (estimated cached rows). `embeds.go` builds embeds (pure); `modlog.go` is the module; `settings.go` its settings, defaults and spec; `queries.sql` and its wrapper `queries.go` own `message_cache`. | `core`, `settings`, `db`, `logpost`, `discordfmt`, `gwext` |
 | `internal/mod` | The moderation commands ([cases.md](cases.md)): `/case` and `/history` with its page buttons (`Interactive`, custom IDs `/mod/history/<user>/<page>`), `/reason`, `/note` and `/warn` (`actions.go`; a warning's DM is built and sent by `cases`), for staff only (`core.Shared.IsStaff`), answered ephemerally. `history.go` builds the history page (pure). `messages.go` holds every member-facing string. Opens, reads and edits cases through `cases`. The bot's half of the target checks (its permission, the hierarchy) is `core.BotCanAct`; the caller's half uses `core.HighestRole`. | `core`, `cases`, `db`, `logpost`, `discordfmt` |
-| `internal/cmdsync` | The `cmdsync` module: registers the host's slash commands as guild commands for `GUILD_ID`, at start (`Sync`, one try; an access refusal is a warning with the invite link, anything else fatal) and from its job `sync`, which `GuildJoin` and every `GuildReady` wake through a 1-buffered channel (three tries over a minute, on the job's context); `GuildLeave` marks the bot not in the server. Health Degraded while not registered, with the invite link only when not in the server; `State` exposes the same. | `core`, `permissions`, disgo |
+| `internal/cmdsync` | The `cmdsync` module: registers the host's slash commands as guild commands for the bound server, at start (`Sync`, one try; an access refusal is a warning with the invite link, anything else fatal) and from its job `sync`, which `GuildJoin` and every `GuildReady` wake through a 1-buffered channel (three tries over a minute, on the job's context); `GuildLeave` marks the bot not in the server. Health Degraded while not registered, with the invite link only when not in the server; `State` exposes the same. | `core`, `permissions`, disgo |
 | `internal/extrepos` | Extension repository announcements ([ADR 0010](adr/0010-extension-repository-announcements.md)); so far the fetcher and the pure index, diff and render logic. `fetch.go` fetches an index ([ADR 0010](adr/0010-extension-repository-announcements.md) §5). `index.go` reads a v1 (`index.min.json`) or v2 (`index.json`) body as a stream into one package model, applying the pkg, APK link, source, language and text rules, counting bad entries, refusing a body over 32 MiB or 20 000 entries; a sources array is walked, never read whole. `diff.go` compares it with the stored packages: added, re-added, updated, renamed (paired by shared source IDs, bounded), removed; the version code decides, and a diff with a downgrade is flagged to wait. `render.go` builds the post from the changes a filter passes: the full form, else one summary embed with `changes.md` attached (cut to 1 MiB), or the minimal form; limits counted in UTF-16 code units, lines sorted by collation, names and versions escaped, text from `locales/en/extrepos.json`. | `core`, `discordfmt`, disgo, `x/text` |
 | `internal/status` | `/status`, for staff only (`core.Shared.IsStaff`): version, uptime, gateway latency and a line per row of the host's health report. It takes `shared`, or the empty group (owner and Administrators) while `shared` is invalid. | `core`, `discordfmt` |
 | `internal/healthcheck` | The container's health probe ([Health check](#health-check)): a `Worker` writing the gateway state and the modules that are down to a file, and `Check`, which `kei-kun healthcheck` runs on it. | `core`, disgo |
@@ -229,7 +235,7 @@ for a bad or repeated section name, a malformed or repeated path, two handlers f
 path, a registration outside `API`, or a pattern the mux refuses or finds in conflict.
 
 - **Sessions**: a 32-byte random token in the `kei_session` cookie (`__Host-` on `https`), the row
-  in `dashboard_sessions` keyed by its SHA-256 and `GUILD_ID`; 24 h idle (`seen_at` written at most
+  in `dashboard_sessions` keyed by its SHA-256 and the bound server; 24 h idle (`seen_at` written at most
   every 5 minutes), 7 days absolute, a new token at every sign-in (the session the browser still
   sent is deleted). Sign-out deletes the row. A `401` clears a session cookie no live session backs.
 - **Sign-in**: `/auth/login` seals a random state, a PKCE verifier and the checked `next` path into
@@ -267,17 +273,17 @@ Each module that calls Discord declares the server permissions it needs by imple
 Message History, Send Messages, Embed Links, Attach Files), `modlog` (View Channels, View Audit Log),
 `antispam` (View Channels, Manage Messages, Ban Members, Moderate Members) and `mod` (Kick, Ban and
 Moderate Members). Each package exports its set as the constant `Permissions`. The set is fixed, not
-derived from settings, so the invite link doesn't change with them and `kei-kun invite` needs no
-database. The host's `Permissions` is the union over the registered modules; a module replaced by
+derived from settings, so the invite link doesn't change with them and `kei-kun invite` reads
+only the binding from the database. The host's `Permissions` is the union over the registered modules; a module replaced by
 `settings.Unavailable` keeps its set. `cmd/kei-kun`'s `requiredPermissions` is the same union from the
 constants, for the CLI, and a test pins the two together.
 
 - **Per-module rule**: a module declares everything its own calls need, even what another module
   declares too; each package's test pins its constant.
-- **Invite link**: `permissions.InviteURL` for the application ID, `GUILD_ID` and the required set,
+- **Invite link**: `permissions.InviteURL` for the application ID, the bound server and the required set,
   with the scopes `bot` and `applications.commands` and the server preselected. The bot uses the
   client's application ID; `kei-kun invite` reads it from the token's first segment (base64 of the
-  bot user's ID, as disgo does; applications created before 2016 can differ), offline. The link
+  bot user's ID, as disgo does; applications created before 2016 can differ), with no Discord call. The link
   grants the permissions on first invite; afterwards, if the bot's role lacks a permission, edit the
   bot's role. `permissions.SetupInviteURL` is the same without the server, so Discord's invite screen
   asks for one (unbound, [ADR 0012](adr/0012-server-binding.md) §6).

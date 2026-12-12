@@ -14,6 +14,11 @@ Process configuration (`.env`) is read at every start; settings are read from th
 ([configuration.md](configuration.md)). With `COMPOSE_PROFILES=tunnel` in `.env`, these commands cover
 the dashboard's tunnel too ([dashboard.md](dashboard.md#publish-the-dashboard)).
 
+**Upgrading to the binding** ([configuration.md](configuration.md#server)): before the first start
+of a version with the binding, check that `GUILD_ID` is the server the settings are stored under
+(`guild_settings.guild_id`). That start stores `GUILD_ID` as the bound server; a wrong one can only
+be undone with `kei-kun unbind`.
+
 The log is redacted at every level, so `LOG_LEVEL=debug` is safe to enable. `DISCORD_TOKEN`,
 `DASHBOARD_CLIENT_SECRET` and the database password are replaced by `[redacted]` as written,
 percent-encoded or JSON-escaped (a value shorter than 8 characters is not looked for), and so is text

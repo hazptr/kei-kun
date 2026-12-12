@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingscli"
@@ -40,19 +41,19 @@ func TestSettingsCommandOffline(t *testing.T) {
 			"no config",
 			[]string{"settings", "show"},
 			nil, 1, "",
-			"kei-kun settings: config: GUILD_ID is required\nDATABASE_URL is required\n",
+			"kei-kun settings: config: DATABASE_URL is required\n",
 		},
 		{
 			"bad URL",
 			[]string{"settings", "show"},
-			map[string]string{"GUILD_ID": "1", "DATABASE_URL": "postgres://%"},
+			map[string]string{"DATABASE_URL": "postgres://%"},
 			1, "",
 			"kei-kun settings: parse DATABASE_URL: ",
 		},
 		{
 			"database down",
 			[]string{"settings", "show"},
-			map[string]string{"GUILD_ID": "1", "DATABASE_URL": "postgres://x@127.0.0.1:1/x?sslmode=disable"},
+			map[string]string{"DATABASE_URL": "postgres://x@127.0.0.1:1/x?sslmode=disable"},
 			1, "",
 			"kei-kun settings: connect to the database: ",
 		},
@@ -75,9 +76,8 @@ func hasRow(out string, cols ...string) bool {
 	return regexp.MustCompile(`(?m)^  ` + strings.Join(cols, `\s+`) + `$`).MatchString(out)
 }
 
-// cliDB is a migrated test database for the CLI, with its URL; the bot's first start seeds it
-// from vars (nil: seeds nothing).
-func cliDB(t *testing.T, vars map[string]string) (*pgxpool.Pool, func(string) string) {
+// migratedDB is a migrated test database with nothing bound, and its URL.
+func migratedDB(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	dsn := testdb.URL(t)
 	pool, err := db.Open(t.Context(), dsn)
@@ -88,10 +88,21 @@ func cliDB(t *testing.T, vars map[string]string) (*pgxpool.Pool, func(string) st
 	if err := db.Migrate(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
+	return pool, dsn
+}
+
+// cliDB is a migrated test database for the CLI bound to testGuild, with its environment;
+// the bot's first start seeds it from vars (nil: seeds nothing).
+func cliDB(t *testing.T, vars map[string]string) (*pgxpool.Pool, func(string) string) {
+	t.Helper()
+	pool, dsn := migratedDB(t)
+	if _, _, err := binding.NewStore(pool).Adopt(t.Context(), testGuild); err != nil {
+		t.Fatal(err)
+	}
 	if vars != nil {
 		load(t, pool, vars)
 	}
-	return pool, env(map[string]string{"GUILD_ID": testGuild.String(), "DATABASE_URL": dsn})
+	return pool, env(map[string]string{"DATABASE_URL": dsn})
 }
 
 // cli runs `kei-kun settings args…` with get's environment.
@@ -308,8 +319,8 @@ func TestCLIConflict(t *testing.T) {
 	}
 }
 
-// TestCLINotStored: before the bot's first start a group has no row (show prints the defaults,
-// writes are refused), and before its migrations there are no tables at all.
+// TestCLINotStored: a bound server's group with no row yet shows the defaults and refuses
+// writes; with no binding, or before the migrations, every command fails, whatever GUILD_ID says.
 func TestCLINotStored(t *testing.T) {
 	t.Parallel()
 	_, get := cliDB(t, nil)
@@ -328,11 +339,18 @@ func TestCLINotStored(t *testing.T) {
 		t.Errorf("history = %d, %q", code, out)
 	}
 
-	bare := env(map[string]string{"GUILD_ID": testGuild.String(), "DATABASE_URL": testdb.URL(t)})
-	for _, args := range [][]string{{"show"}, {"set", "modlog", "message_cache_ttl", "1h"}, {"history", "modlog"}} {
-		if code, out, errOut := cli(t, bare, args...); code != 1 || out != "" ||
-			errOut != "kei-kun settings: no settings tables (bot not started yet)\n" {
-			t.Errorf("no tables, %v = %d, %q, %q", args, code, out, errOut)
+	_, unbound := migratedDB(t)
+	for _, tt := range []struct {
+		name, url, want string
+	}{
+		{"no tables", testdb.URL(t), "kei-kun settings: no binding table (bot not started yet)\n"},
+		{"unbound", unbound, "kei-kun settings: not bound (bot not added yet)\n"},
+	} {
+		get := env(map[string]string{"DATABASE_URL": tt.url, "GUILD_ID": testGuild.String()})
+		for _, args := range [][]string{{"show"}, {"set", "modlog", "message_cache_ttl", "1h"}, {"history", "modlog"}} {
+			if code, out, errOut := cli(t, get, args...); code != 1 || out != "" || errOut != tt.want {
+				t.Errorf("%s, %v = %d, %q, %q", tt.name, args, code, out, errOut)
+			}
 		}
 	}
 }
@@ -351,7 +369,7 @@ func TestCLIConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.User = url.UserPassword(u.User.Username(), "wrong")
-	wrong := env(map[string]string{"GUILD_ID": testGuild.String(), "DATABASE_URL": u.String()})
+	wrong := env(map[string]string{"DATABASE_URL": u.String()})
 	start := time.Now()
 	code, out, errOut := cli(t, wrong, "show")
 	if code != 1 || out != "" || !strings.HasPrefix(errOut, "kei-kun settings: connect to the database: ") ||

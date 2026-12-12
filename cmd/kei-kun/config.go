@@ -19,10 +19,10 @@ import (
 )
 
 // Config is the process configuration, read from the environment at every start (see
-// .env.example). The settings groups live in the database (ADR 0004).
+// .env.example). The settings groups live in the database (ADR 0004), the server in the binding
+// (ADR 0012; GUILD_ID is read by adopt alone).
 type Config struct {
 	Token       string
-	GuildID     snowflake.ID
 	DatabaseURL string
 	LogLevel    slog.Level
 	LogFormat   string
@@ -150,7 +150,6 @@ func LoadConfig(get func(string) string) (Config, error) {
 	r := &envReader{get: get}
 	c := Config{
 		Token:       r.required("DISCORD_TOKEN"),
-		GuildID:     r.guildID(),
 		DatabaseURL: r.required("DATABASE_URL"),
 		LogFormat:   r.str("LOG_FORMAT", "json"),
 		HealthFile:  r.healthFile(),
@@ -197,20 +196,9 @@ func dbPassword(s string) string {
 	return c.Password
 }
 
-// guildID is GUILD_ID, which is required. id refuses 0 (it names no guild: every event would be
-// dropped as another guild's) and IDs above the database's range.
-func (r *envReader) guildID() snowflake.ID {
-	if r.str("GUILD_ID", "") == "" {
-		r.errs = append(r.errs, errors.New("GUILD_ID is required"))
-		return 0
-	}
-	return r.id("GUILD_ID")
-}
-
-// CLIConfig is what `kei-kun settings` reads from the environment: the guild and the database,
-// as the bot reads them. In the bot's container they are the bot's own.
+// CLIConfig is what `kei-kun settings` reads from the environment: the database, as the bot
+// reads it (in the bot's container, the bot's own). The server is the database's binding.
 type CLIConfig struct {
-	GuildID     snowflake.ID
 	DatabaseURL string
 	// Secrets are the values the log never shows, as in Config.
 	Secrets []string
@@ -219,7 +207,7 @@ type CLIConfig struct {
 // LoadCLIConfig reads the CLI's configuration through get.
 func LoadCLIConfig(get func(string) string) (CLIConfig, error) {
 	r := &envReader{get: get}
-	c := CLIConfig{GuildID: r.guildID(), DatabaseURL: r.required("DATABASE_URL"), Secrets: secrets(get)}
+	c := CLIConfig{DatabaseURL: r.required("DATABASE_URL"), Secrets: secrets(get)}
 	return c, errors.Join(r.errs...)
 }
 

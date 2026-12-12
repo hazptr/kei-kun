@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/modlog"
@@ -333,7 +334,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	logs := &errorCounter{}
-	h, posts, _, err := buildHost(cfg, set, pool, discordtest.Client(&discordtest.Rest{}), readyGateway{}, slog.New(logs))
+	h, posts, _, err := buildHost(cfg, testGuild, set, pool, discordtest.Client(&discordtest.Rest{}), readyGateway{}, slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,5 +470,62 @@ func TestRegisterWithoutSeed(t *testing.T) {
 		if w := logs.at(slog.LevelWarn); len(w) != 0 {
 			t.Errorf("warnings: %+v", w)
 		}
+	}
+}
+
+// TestSeedEnvByBinding: the same environment seeds an adopted server's groups and is ignored
+// for one bound by a join, which seeds the defaults with one warning per variable set.
+func TestSeedEnvByBinding(t *testing.T) {
+	t.Parallel()
+	m := map[string]string{
+		"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "SHADOW_MODE": "false", "MESSAGE_CACHE_TTL": "24h",
+		"STAFF_ROLE_IDS": " ", "DISCORD_TOKEN": "t",
+	}
+	for _, tt := range []struct {
+		name  string
+		via   binding.Via
+		sh    core.Shared
+		as    antispam.Settings
+		ml    modlog.Settings
+		warns []string
+	}{
+		{
+			"adopted", binding.ViaAdopt,
+			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}},
+			func() antispam.Settings { s := antispam.DefaultSettings(); s.Shadow = false; return s }(),
+			modlog.Settings{CacheTTL: 24 * time.Hour},
+			nil,
+		},
+		{
+			"joined", binding.ViaJoin,
+			settings.SharedSpec().Default(), antispam.DefaultSettings(), modlog.DefaultSettings(),
+			[]string{"LOG_CHANNEL_ID", "LOG_CHANNEL_MOD", "SHADOW_MODE", "MESSAGE_CACHE_TTL"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			logs := &recorder{}
+			log := slog.New(logs)
+			get := seedEnv(t.Context(), binding.Binding{Guild: testGuild, Via: tt.via}, env(m), log)
+			set, err := loadSettings(t.Context(), settings.NewRegistry(testdb.Pool(t), testGuild, log), get, log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sh, as, ml := current(t, set)
+			if !reflect.DeepEqual(sh, tt.sh) || !reflect.DeepEqual(as, tt.as) || !reflect.DeepEqual(ml, tt.ml) {
+				t.Errorf("seeded %+v %+v %+v; want %+v %+v %+v", sh, as, ml, tt.sh, tt.as, tt.ml)
+			}
+			var warns []string
+			for _, r := range logs.at(slog.LevelWarn) {
+				if r.msg != "settings: env seed ignored" {
+					t.Errorf("warn %q %v", r.msg, r.attrs)
+					continue
+				}
+				warns = append(warns, r.attrs["variable"])
+			}
+			if !slices.Equal(warns, tt.warns) {
+				t.Errorf("ignored %v, want %v", warns, tt.warns)
+			}
+		})
 	}
 }

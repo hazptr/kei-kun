@@ -666,3 +666,11 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   `\`; unquoted input that parsed before parses the same. The CLI prints a value holding `'` but
   none of `"`, `$`, `` ` ``, `\`, `!`, a newline or a tab in double quotes, so a records value
   with quoted strings stays readable.
+- 2026-12-12, `bind-adopt` ([ADR 0012](0012-server-binding.md)): **The server is the binding.**
+  §3: "another `GUILD_ID` on the same database seeds fresh" reads "another bound server seeds
+  fresh; the previous server's rows stay". §7: `GUILD_ID` leaves the variables the environment
+  keeps (read once, by `adopt`). Env seeds apply only to a binding adopted from `GUILD_ID`; a
+  server bound by a join seeds from the defaults, warning per seed variable set (`settings: env
+  seed ignored`, `variable`). **Admin CLI**: the CLI reads the bound server from `binding` and
+  `DATABASE_URL` from the environment; unbound, every command fails with `not bound (bot not added
+  yet)`.

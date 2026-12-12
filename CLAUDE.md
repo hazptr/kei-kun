@@ -1,7 +1,7 @@
 # kei-kun
 
 A general-purpose, self-hosted Discord bot (moderation, logging, anti-spam), one server per
-deployment (`GUILD_ID`). Go + disgo, Postgres (pgx, goose), one binary in Docker. Overview and quick
+deployment (the stored binding, ADR 0012). Go + disgo, Postgres (pgx, goose), one binary in Docker. Overview and quick
 start: `README.md`; everything else is in `docs/`: setup, operations, architecture, development,
 configuration, code standard, one page per feature, ADRs.
 

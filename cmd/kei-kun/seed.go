@@ -1,23 +1,27 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
-// The settings groups' variables are only their first start's seed (ADR 0004): a group with no
-// row in the database is seeded from them, and from then on the stored value wins. Each seed
-// reads its group's variables through get, an unset one taking the group's default, and
-// reports every bad value at once: those that don't parse by variable, those the group's
-// Validate refuses by setting key.
+// The settings groups' variables are only their first start's seed (ADR 0004), and only for a
+// server adopted from GUILD_ID (seedEnv): a group with no row in the database is seeded from
+// them, and from then on the stored value wins. Each seed reads its group's variables through
+// get, an unset one taking the group's default, and reports every bad value at once: those
+// that don't parse by variable, those the group's Validate refuses by setting key.
 
 // envSetting is a setting the environment seeds: its group and key, and the variables that set
 // it, the first one set taking precedence.
@@ -47,6 +51,34 @@ func envSettings() []envSetting {
 		{"modlog", "ignored_channels", []string{"LOG_IGNORED_CHANNEL_IDS"}},
 		{"modlog", "message_cache_ttl", []string{"MESSAGE_CACHE_TTL"}},
 	}
+}
+
+// seedVariables is every variable a seed reads, once each, in envSettings' order.
+func seedVariables() []string {
+	var out []string
+	for _, s := range envSettings() {
+		for _, v := range s.vars {
+			if !slices.Contains(out, v) {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// seedEnv is the environment the seeds read for b (ADR 0012 §3). Only a binding adopted from
+// GUILD_ID seeds from get: the variables name that server's channels and roles. A server bound
+// by a join seeds from the defaults; each seed variable set gets one warning.
+func seedEnv(ctx context.Context, b binding.Binding, get func(string) string, log *slog.Logger) func(string) string {
+	if b.Via == binding.ViaAdopt {
+		return get
+	}
+	for _, v := range seedVariables() {
+		if strings.TrimSpace(get(v)) != "" {
+			log.WarnContext(ctx, "settings: env seed ignored", slog.String("variable", v))
+		}
+	}
+	return func(string) string { return "" }
 }
 
 // envVariable names the variable that sets group's key in get's environment: the first of its

@@ -1,15 +1,19 @@
 # Configuration
 
-The bot reads two kinds of configuration ([ADR 0004](adr/0004-settings-in-database.md)):
+The bot reads two kinds of configuration ([ADR 0004](adr/0004-settings-in-database.md)), and
+serves the server stored in the database ([Server](#server)):
 
-- **Process configuration** (*Setting* `bootstrap` below, and the required variables): token, guild,
+- **Process configuration** (*Setting* `bootstrap` below, and the required variables): token,
   database, process logging, health file. Read from environment variables at every start
   (`cmd/kei-kun/config.go`); a change takes effect on the next start (`docker compose up -d`).
 - **Settings** (every variable with a group and key in the *Setting* column): staff roles, log
   channels, anti-spam's and logging's settings. They live in the database, one group per document,
-  and the settings CLI edits them there. Their variables only **seed** a group on its
-  first start (`cmd/kei-kun/seed.go`): a group with no stored row is written from them, an unset
-  variable taking the default. From then on the stored value wins and the variable is ignored.
+  and the settings CLI edits them there. Their variables are **legacy**: they only **seed** a
+  group on its first start (`cmd/kei-kun/seed.go`), and only for a server adopted from
+  `GUILD_ID`: a group with no stored row is written from them, an unset variable taking the
+  default. From then on the stored value wins and the variable is ignored. A server bound by a join
+  seeds every group from its defaults, with one warning per seed variable set (`settings: env seed
+  ignored`, `variable`).
 
 With compose, the variables come from `.env` (copy `.env.example`).
 
@@ -94,8 +98,8 @@ one of a group's variables is invalid, none of its variables are compared with t
 
 ## Settings CLI
 
-`kei-kun settings` shows and changes the stored settings. Run it in the bot's container, whose
-environment gives it `GUILD_ID` and `DATABASE_URL` (the only variables it reads):
+`kei-kun settings` shows and changes the stored settings of the bound server. Run it in the bot's
+container, whose environment gives it `DATABASE_URL` (the only variable it reads):
 
 ```sh
 docker compose exec kei-kun /kei-kun settings show [<group>]
@@ -154,8 +158,9 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
   and doesn't watch the table. If the group changes between the CLI's read and its write, the CLI writes
   nothing and reports a conflict (`conflict: <group> is now version N; nothing written`).
 - The CLI never stores a group the bot hasn't: before the bot's first start `show` prints the
-  defaults marked `not stored` and `set`/`reset` refuse; before its migrations ran (no
-  tables) every command reports `no settings tables (bot not started yet)`.
+  defaults marked `not stored` and `set`/`reset` refuse. With no server bound every command fails
+  with `not bound (bot not added yet)`; before the bot's migrations (no tables), with `no binding
+  table (bot not started yet)`.
 - Exit status: `0` done (also for a change that changed nothing); `1` failed or refused, with
   nothing written, except when only printing the result failed after a write (the message then
   says the change was possibly saved); `2` a command line that doesn't parse or names no group
@@ -167,9 +172,29 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
 | Variable | Description |
 |---|---|
 | `DISCORD_TOKEN` | Bot token (Developer Portal → Bot → Reset Token). Its first segment is the application ID, which `kei-kun invite` puts in the invite link ([setup.md](setup.md#permissions)). |
-| `GUILD_ID` | The server the bot serves. Slash commands are registered as guild commands here; events from any other guild are ignored. `0` is an error. |
 | `DATABASE_URL` | Postgres connection URL, e.g. `postgres://keikun@postgres:5432/keikun?sslmode=disable`. Settings it leaves out come from libpq's variables: the password from `PGPASSWORD` (or a password in the URL, percent-encoded). `compose.yaml` sets both, so set them yourself only when running the binary outside compose. |
 | `POSTGRES_PASSWORD` | Read by `compose.yaml` only: the Postgres container's password, passed to the bot as `PGPASSWORD`. Any characters (single-quote it in `.env` if it contains `$`). |
+
+## Server
+
+The bot serves one server, stored in the database (`binding`,
+[ADR 0012](adr/0012-server-binding.md)). Slash commands are registered as guild commands there;
+events from any other guild are ignored. `kei-kun settings` and `kei-kun invite` read it too.
+
+`GUILD_ID` (an ID; `0` is an error) is read only at start:
+
+| Stored | `GUILD_ID` | Start |
+|---|---|---|
+| none | unset | exit 1: `not bound: set GUILD_ID` |
+| none | set | stored (adopted): info `binding: adopted GUILD_ID`; runs |
+| bound | unset | runs |
+| bound, same ID | set | warn `GUILD_ID: ignored, remove it`; runs |
+| bound, other ID | set | exit 1: `GUILD_ID <x> is not the bound server <y>: remove GUILD_ID` |
+
+Each start logs `binding: server` with its `guild_id`.
+
+Before the first start of this version on an existing deployment, check that `GUILD_ID` is the
+server the settings are stored under: the adopted server can only be changed with `kei-kun unbind`.
 
 ## Mode and process
 

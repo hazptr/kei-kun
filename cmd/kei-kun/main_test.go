@@ -130,8 +130,8 @@ func TestBuildHost(t *testing.T) {
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
-	joinGuild(client.Caches, cfg.GuildID, requiredPermissions())
-	h, posts, cs, err := buildHost(cfg, defaultSettings(), testdb.Pool(t), client, readyGateway{}, slog.New(logs))
+	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
+	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{}, slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, posts, _, err := buildHost(cfg, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
 		readyGateway{}, slog.New(&errorCounter{}))
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestModulesThroughHost(t *testing.T) {
 	)
 	m := base()
 	maps.Copy(m, map[string]string{
-		"GUILD_ID": discordtest.GuildID.String(), "SHADOW_MODE": "false", "HONEYPOT_CHANNEL_ID": honeypot.String(),
+		"SHADOW_MODE": "false", "HONEYPOT_CHANNEL_ID": honeypot.String(),
 		"LOG_CHANNEL_MESSAGES": messages.String(), "LOG_CHANNEL_MOD": mod.String(),
 	})
 	cfg, err := LoadConfig(env(m))
@@ -245,11 +245,11 @@ func TestModulesThroughHost(t *testing.T) {
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, cfg.GuildID, slog.New(logs)), env(m), slog.New(logs))
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, slog.New(logs)), env(m), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, posts, _, err := buildHost(cfg, set, pool, c, readyGateway{}, slog.New(logs))
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}

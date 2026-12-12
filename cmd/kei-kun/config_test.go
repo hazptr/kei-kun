@@ -26,7 +26,6 @@ func env(m map[string]string) func(string) string {
 func base() map[string]string {
 	return map[string]string{
 		"DISCORD_TOKEN": "t",
-		"GUILD_ID":      "349436576037732353",
 		"DATABASE_URL":  "postgres://x",
 	}
 }
@@ -65,7 +64,7 @@ func TestLoadConfigSecrets(t *testing.T) {
 }
 
 // TestConfigErrorsQuoteNoValue sets every kind of variable to a secret by mistake: no error
-// quotes it, from the bot's config, the seed readers, invite or the settings CLI.
+// quotes it, from the bot's config, the seed readers, adopt, invite or the settings CLI.
 func TestConfigErrorsQuoteNoValue(t *testing.T) {
 	t.Parallel()
 	const secret = "pasted-secret-value"
@@ -92,6 +91,11 @@ func TestConfigErrorsQuoteNoValue(t *testing.T) {
 	r.integer("DUPLICATE_CHANNELS", 0)
 	r.duration("DUPLICATE_WINDOW", 0)
 	errs = append(errs, errors.Join(r.errs...).Error())
+	if _, _, err := adopt(t.Context(), &fakeBindings{}, env(m), slog.New(slog.DiscardHandler)); err == nil {
+		t.Error("adopt: no error")
+	} else {
+		errs = append(errs, err.Error())
+	}
 	for _, args := range [][]string{{"invite"}, {"settings", "show"}} {
 		var out, errOut strings.Builder
 		if code := command(t.Context(), args, env(m), &out, &errOut, time.Now()); code != exitFailed {
@@ -289,10 +293,6 @@ func TestLoadConfigErrors(t *testing.T) {
 	}{
 		{"token missing", map[string]string{"DISCORD_TOKEN": ""}, "DISCORD_TOKEN"},
 		{"database URL missing", map[string]string{"DATABASE_URL": ""}, "DATABASE_URL"},
-		{"guild missing", map[string]string{"GUILD_ID": ""}, "GUILD_ID"},
-		{"guild not a number", map[string]string{"GUILD_ID": "abc"}, "GUILD_ID"},
-		{"guild zero", map[string]string{"GUILD_ID": "0"}, "GUILD_ID"},
-		{"guild zero, padded", map[string]string{"GUILD_ID": "000"}, "GUILD_ID"},
 		{"relative health file", map[string]string{"HEALTH_FILE": "health.json"}, "HEALTH_FILE"},
 		{"honeypot channel not a number", map[string]string{"HONEYPOT_CHANNEL_ID": "#spam"}, "HONEYPOT_CHANNEL_ID"},
 		{"alert role not a number", map[string]string{"ANTISPAM_ALERT_ROLE_ID": "mods"}, "ANTISPAM_ALERT_ROLE_ID"},
@@ -321,7 +321,6 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"softban without history", map[string]string{"HONEYPOT_ACTION": "softban", "HONEYPOT_DELETE_MESSAGES": "0"}, "honeypot_delete_messages"},
 		{"zero staff role", map[string]string{"STAFF_ROLE_IDS": "1, 0"}, "STAFF_ROLE_IDS"},
 		{"zero log channel", map[string]string{"LOG_CHANNEL_MOD": "0"}, "LOG_CHANNEL_MOD"},
-		{"guild above the ID range", map[string]string{"GUILD_ID": "9223372036854775808"}, "GUILD_ID"},
 		{"honeypot channel above the ID range", map[string]string{"HONEYPOT_CHANNEL_ID": "9223372036854775808"}, "HONEYPOT_CHANNEL_ID"},
 		{"staff role above the ID range", map[string]string{"STAFF_ROLE_IDS": "1 18446744073709551615"}, "STAFF_ROLE_IDS"},
 		{"repeated staff role", map[string]string{"STAFF_ROLE_IDS": "1, 1"}, "staff_roles"},
@@ -365,13 +364,13 @@ func TestLoadConfigAllErrorsAtOnce(t *testing.T) {
 	t.Parallel()
 	m := base()
 	delete(m, "DISCORD_TOKEN")
-	m["GUILD_ID"] = "abc"
+	m["DATABASE_URL"] = ""
 	m["LOG_FORMAT"] = "xml"
 	_, err := LoadConfig(env(m))
 	if err == nil {
 		t.Fatal("want errors")
 	}
-	for _, want := range []string{"DISCORD_TOKEN", "GUILD_ID", "LOG_FORMAT"} {
+	for _, want := range []string{"DISCORD_TOKEN", "DATABASE_URL", "LOG_FORMAT"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %s: %v", want, err)
 		}
@@ -431,7 +430,7 @@ func TestLoadConfigLimits(t *testing.T) {
 		{"two channels", map[string]string{"DUPLICATE_CHANNELS": "2"}},
 		{"text log format, debug level", map[string]string{"LOG_FORMAT": "text", "LOG_LEVEL": "DEBUG"}},
 		{"padded values", map[string]string{"SHADOW_MODE": " 0 ", "STAFF_ROLE_IDS": " 1 ,2 "}},
-		{"largest IDs", map[string]string{"GUILD_ID": "9223372036854775807", "HONEYPOT_CHANNEL_ID": "9223372036854775807"}},
+		{"largest IDs", map[string]string{"HONEYPOT_CHANNEL_ID": "9223372036854775807"}},
 	}
 	for _, c := range cases {
 		m := base()

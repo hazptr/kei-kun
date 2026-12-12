@@ -28,10 +28,11 @@ sign-in screen then reads "Bot not in the server" with **Add to server**, which 
 once the bot has joined, the screen turns into the sign-in
 ([dashboard.md](dashboard.md#first-time-setup)).
 
-**Command line**: with `DISCORD_TOKEN` and `GUILD_ID` in `.env`,
+**Command line**: once the bot has started (the first start stores `GUILD_ID` as the bound
+server),
 
 ```sh
-docker compose run --rm --no-deps kei-kun invite
+docker compose exec kei-kun /kei-kun invite
 ```
 
 prints a link of the form
@@ -43,8 +44,9 @@ https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot+applic
 Opening it as a member with *Manage Server* adds the bot to that server with the scopes `bot` and
 `applications.commands` and the permissions below on the bot's managed role. The command reads the
 application ID from the token (its first segment; for applications created before 2016 the two can
-differ) and needs neither the database nor a connection to Discord, so it works before the bot has
-ever joined. The dashboard builds the same link.
+differ) and the bound server from the database (`DATABASE_URL`, one attempt), with no connection
+to Discord, so it works before the bot has ever joined. With no server bound it fails: `not bound
+(bot not added yet)`. The dashboard builds the same link.
 
 The link grants the permissions on first invite; afterwards, if the bot's role lacks a permission,
 edit the bot's role. A bot that starts while Discord refuses its commands stays up and logs one warning, `not in the
@@ -102,7 +104,9 @@ docker compose logs -f kei-kun
 ```
 
 On start the bot waits for Postgres, applies the embedded migrations, starts its modules, registers
-the slash commands as guild commands for `GUILD_ID` and connects to the gateway. A bot that isn't
+the slash commands as guild commands for the bound server and connects to the gateway. The first
+start stores `GUILD_ID` as the bound server; later starts read it from the database
+([configuration.md](configuration.md#server)). A bot that isn't
 in the server yet stays up and registers the commands once it is added
 ([Permissions](#permissions)).
 

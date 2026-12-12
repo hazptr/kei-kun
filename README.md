@@ -33,7 +33,7 @@ in Go with Postgres, as one container.
 Requires Docker with Compose and a Discord application with a bot token ([setup](docs/setup.md)).
 
 ```sh
-cp .env.example .env    # set DISCORD_TOKEN, GUILD_ID, POSTGRES_PASSWORD and the channel IDs
+cp .env.example .env    # set DISCORD_TOKEN, GUILD_ID (first start), POSTGRES_PASSWORD and the channel IDs
 docker compose up -d --build
 docker compose logs -f kei-kun
 ```

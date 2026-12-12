@@ -1,8 +1,9 @@
-// Command kei-kun runs the Discord bot for one server (GUILD_ID): it reads the process configuration, loads the
-// settings from the database (ADR 0004), builds the modules and runs them on the host (ADR
-// 0003). `kei-kun healthcheck` probes a running bot instead (the container's healthcheck),
-// `kei-kun settings` shows and changes the stored settings (settingscli.go), and `kei-kun invite`
-// prints the link that adds the bot with the permissions its modules need (invite.go).
+// Command kei-kun runs the Discord bot for one server, the stored binding (ADR 0012): it reads
+// the process configuration, loads the settings from the database (ADR 0004), builds the modules
+// and runs them on the host (ADR 0003). `kei-kun healthcheck` probes a running bot instead (the
+// container's healthcheck), `kei-kun settings` shows and changes the stored settings
+// (settingscli.go), and `kei-kun invite` prints the link that adds the bot with the permissions
+// its modules need (invite.go).
 package main
 
 import (
@@ -22,6 +23,7 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
@@ -98,7 +100,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 	case "settings":
 		return settingsCommand(ctx, args[1:], get, out, errOut)
 	case "invite":
-		return inviteCommand(args[1:], get, out, errOut)
+		return inviteCommand(ctx, args[1:], get, out, errOut)
 	case "healthcheck":
 		r := &envReader{get: get}
 		path := r.healthFile()
@@ -127,8 +129,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	log.Info("starting", slog.String("version", version), slog.String("disgo", disgo.Version),
-		slog.Uint64("guild", uint64(cfg.GuildID)))
+	log.Info("starting", slog.String("version", version), slog.String("disgo", disgo.Version))
 	// A report left by the previous run must not count while this one starts. Failing that only
 	// costs the probe (the job can't write there either, so it reads stale); the bot runs on.
 	if clearErr := healthcheck.Clear(cfg.HealthFile); clearErr != nil {
@@ -148,16 +149,20 @@ func run() error {
 	if migErr := db.Migrate(ctx, pool, log); migErr != nil {
 		return migErr
 	}
-	set, err := loadSettings(ctx, settings.NewRegistry(pool, cfg.GuildID, log), os.Getenv, log)
+	b, err := boundServer(ctx, pool, os.Getenv, log)
+	if err != nil {
+		return err
+	}
+	set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, log), seedEnv(ctx, b, os.Getenv, log), log)
 	if err != nil {
 		return err
 	}
 
-	client, err := newClient(cfg, log)
+	client, err := newClient(cfg, b.Guild, log)
 	if err != nil {
 		return err
 	}
-	h, posts, cs, err := buildHost(cfg, set, pool, client, client.Gateway, log)
+	h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, client, client.Gateway, log)
 	if err != nil {
 		return err
 	}
@@ -214,11 +219,11 @@ type gatewayState interface {
 	Status() gateway.Status
 }
 
-// buildHost builds the services and modules and registers them on a host, which run then adds
-// as the client's only event listener. A module whose settings (its own group or shared) are
+// buildHost builds the services and modules for guild, the bound server, and registers them on
+// a host, which run then adds as the client's only event listener. A module whose settings (its own group or shared) are
 // invalid in the database isn't built: settings.Unavailable stands in for it, Down with the
 // problems, and it is left out of the chain.
-func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Client, gw gatewayState,
+func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, gw gatewayState,
 	log *slog.Logger,
 ) (*host.Host, *logpost.Poster, *cmdsync.Module, error) {
 	posts := logpost.New(client.Rest, time.Now, log)
@@ -246,19 +251,19 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 		mods = append(mods, mod.New(pool, cs, client.Rest, set.shared.src, client.Caches, client, time.Now, log))
 	}
 
-	h := host.New(host.Config{GuildID: cfg.GuildID, Intents: intents}, log)
+	h := host.New(host.Config{GuildID: guild, Intents: intents}, log)
 	// /status stays up with an invalid shared group: then only the owner and Administrators are
 	// staff, so the problem can still be seen.
 	started := time.Now()
 	st := status.New(version, started, h, gw, orEmpty(set.shared.src), client.Caches)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
-	pc := permissions.NewCheck(client.ApplicationID, cfg.GuildID, h, client.Caches, client)
-	sync := cmdsync.New(client.Rest, client.ApplicationID, cfg.GuildID, h, log)
+	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
+	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, log)
 	mods = append(mods, st, hc, pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider. A module replaced by settings.Unavailable isn't listed.
-		sapi, err := settingsSection(cfg, set, client.Caches)
+		sapi, err := settingsSection(guild, set, client.Caches)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -266,8 +271,8 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 		// The access check reads the member and the guild over REST; with shared invalid
 		// (src nil) only the owner and Administrators are staff.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
-			Log: log, Now: time.Now, DB: pool, GuildID: cfg.GuildID, ClientID: client.ApplicationID,
-			Access:    dashboard.NewAccess(client.Rest, set.shared.src, cfg.GuildID),
+			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
+			Access:    dashboard.NewAccess(client.Rest, set.shared.src, guild),
 			SelfCache: client.Caches,
 			SelfREST:  client.Rest,
 			Health:    h, Gateway: gw, Version: version, Started: started,
@@ -300,7 +305,7 @@ func (v commandsView) CommandsState() (pending, refused bool) {
 // settingsSection is the dashboard's settings section over the registered groups (every
 // group stays editable, a down module's too), its field errors rendered in each request's
 // Accept-Language through the shipped catalogs.
-func settingsSection(cfg Config, set botSettings, c settingsapi.Cache) (*settingsapi.API, error) {
+func settingsSection(guild snowflake.ID, set botSettings, c settingsapi.Cache) (*settingsapi.API, error) {
 	catalog, err := i18n.Load(locales.FS)
 	if err != nil {
 		return nil, fmt.Errorf("load message catalogs: %w", err)
@@ -310,7 +315,7 @@ func settingsSection(cfg Config, set botSettings, c settingsapi.Cache) (*setting
 		eds[i] = g
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
-		Groups: eds, Cache: c, GuildID: cfg.GuildID,
+		Groups: eds, Cache: c, GuildID: guild,
 		Printer: func(r *http.Request) settings.Printer {
 			return catalog.Printer(i18n.AcceptLanguage(r.Header.Get("Accept-Language"))...)
 		},
@@ -379,17 +384,18 @@ func shutdown(c closers, log *slog.Logger) {
 	log.Info("stopped")
 }
 
-// newClient builds the disgo client with our intents, caches and gateway handlers, then extra
-// (tests point the gateway and REST at fakes). Events run synchronously on the gateway loop:
-// the host, added later as the only listener, queues them without blocking.
-func newClient(cfg Config, log *slog.Logger, extra ...bot.ConfigOpt) (*bot.Client, error) {
+// newClient builds the disgo client with our intents, caches and gateway handlers, chunking
+// guild's members, then extra (tests point the gateway and REST at fakes). Events run
+// synchronously on the gateway loop: the host, added later as the only listener, queues them
+// without blocking.
+func newClient(cfg Config, guild snowflake.ID, log *slog.Logger, extra ...bot.ConfigOpt) (*bot.Client, error) {
 	opts := append([]bot.ConfigOpt{
 		bot.WithLogger(log),
 		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
 		// Members are chunked so leave and nick/role logs have the old state. Messages use
 		// our own Postgres cache instead of disgo's.
 		bot.WithCacheConfigOpts(cache.WithCaches(cache.FlagGuilds, cache.FlagChannels, cache.FlagRoles, cache.FlagMembers)),
-		bot.WithMemberChunkingFilter(bot.MemberChunkingFilterIncludeGuildIDs(cfg.GuildID)),
+		bot.WithMemberChunkingFilter(bot.MemberChunkingFilterIncludeGuildIDs(guild)),
 		bot.WithEventManagerConfigOpts(bot.WithGatewayHandlers(gwext.Handlers())),
 	}, extra...)
 	client, err := disgo.New(cfg.Token, opts...)
