@@ -19,22 +19,52 @@ Running it afterwards (health, shutdown, backups, upgrades) is in [operations.md
 
 ## Permissions
 
-Invite the bot from **Installation** or **OAuth2 → URL Generator** with the scopes `bot` and
-`applications.commands` and these bot permissions:
+The bot builds its own invite link from the permissions its modules declare. With `DISCORD_TOKEN`
+and `GUILD_ID` in `.env`:
 
-| Permission | Used for |
-|---|---|
-| View Channels, Send Messages, Embed Links, Attach Files, Read Message History | log posts and bulk-delete transcripts |
-| Manage Messages | deleting duplicate-spam copies and repeated honeypot messages |
-| Kick Members | `/kick` |
-| Ban Members | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
-| Moderate Members | duplicate-spam timeouts; `/timeout`, `/untimeout` |
-| View Audit Log | moderator and reason of bans, kicks and timeouts |
+```sh
+docker compose run --rm --no-deps kei-kun invite
+```
 
-Permission integer: `1099511753862`.
+prints a link of the form
+
+```
+https://discord.com/oauth2/authorize?client_id=<application ID>&scope=bot+applications.commands&permissions=<integer>&guild_id=<GUILD_ID>&disable_guild_select=true
+```
+
+Opening it as a member with *Manage Server* adds the bot to that server with the scopes `bot` and
+`applications.commands` and the permissions below on the bot's managed role. The command reads the
+application ID from the token (its first segment; for applications created before 2016 the two can
+differ) and needs neither the database nor a connection to Discord, so it works before the bot has
+ever joined.
+
+The link grants the permissions on first invite; afterwards, if the bot's role lacks a permission,
+edit the bot's role. A bot that starts while Discord refuses its commands stays up and logs one warning, `not in the
+server, GUILD_ID is wrong, or the bot lacks the applications.commands scope`, with `guild_id` and
+`invite_url`; it registers the commands once it is added. With no server reachable, the log is the
+only reliable place for the link: `/status` needs the commands, and dashboard sign-in needs the
+server. The `permissions` row of `/status` and the
+dashboard's status compare the bot's server-wide permissions (its roles and `@everyone`;
+Administrator grants all) with the required set: `OK`, or `Degraded` with `Missing: Kick Members,
+Ban Members` and the link ([operations.md](operations.md#status)).
+
+The required set, for reference:
+
+| Permission | Module | Used for |
+|---|---|---|
+| View Channels | `logpost`, `modlog`, `antispam` | log posts; the messages logging caches and anti-spam watches |
+| Send Messages, Embed Links, Attach Files, Read Message History | `logpost` | log posts and bulk-delete transcripts |
+| Manage Messages | `antispam` | deleting duplicate-spam copies and repeated honeypot messages |
+| Kick Members | `mod` | `/kick` |
+| Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
+| Moderate Members | `antispam`, `mod` | duplicate-spam timeouts; `/timeout`, `/untimeout` |
+| View Audit Log | `modlog` | moderator and reason of bans, kicks and timeouts |
+
+Permission integer: `1099511753862`. The set doesn't depend on the settings: a module needs its
+permissions whether or not its actions or shadow mode are on.
 
 The bot also needs to see the honeypot channel and every channel it watches, and to post in the log
-channels; channel overrides that deny these take precedence.
+channels; channel overrides that deny these take precedence and aren't part of the check yet.
 
 ## Role order
 

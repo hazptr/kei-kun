@@ -38,6 +38,14 @@ func supportedEvents() map[reflect.Type]eventInfo {
 		func(e *events.GuildMemberUpdate) snowflake.ID { return e.GuildID })
 	add(t, "GuildAuditLogEntryCreate", gateway.IntentGuildModeration,
 		func(e *events.GuildAuditLogEntryCreate) snowflake.ID { return e.GuildID })
+	// GUILD_CREATE: GuildJoin for a guild the bot was added to while connected, GuildReady for one
+	// in READY's list; GUILD_DELETE for a guild the bot was removed from: GuildLeave.
+	add(t, "GuildJoin", gateway.IntentGuilds,
+		func(e *events.GuildJoin) snowflake.ID { return e.GuildID })
+	add(t, "GuildReady", gateway.IntentGuilds,
+		func(e *events.GuildReady) snowflake.ID { return e.GuildID })
+	add(t, "GuildLeave", gateway.IntentGuilds,
+		func(e *events.GuildLeave) snowflake.ID { return e.GuildID })
 	return t
 }
 

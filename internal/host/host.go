@@ -307,7 +307,22 @@ func capabilities(m core.Module) []string {
 	if _, ok := m.(core.Limited); ok {
 		out = append(out, "limits")
 	}
+	if _, ok := m.(core.Permissioned); ok {
+		out = append(out, "permissions")
+	}
 	return out
+}
+
+// Permissions is the bot's required set: the union of what the registered modules declare
+// (core.Permissioned).
+func (h *Host) Permissions() discord.Permissions {
+	var p discord.Permissions
+	for _, m := range h.mods {
+		if d, ok := m.mod.(core.Permissioned); ok {
+			p = p.Add(d.Permissions())
+		}
+	}
+	return p
 }
 
 // unchained names registered Triggers when no chain was set.

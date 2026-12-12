@@ -1,7 +1,8 @@
 // Command kei-kun runs the Discord bot for one server (GUILD_ID): it reads the process configuration, loads the
 // settings from the database (ADR 0004), builds the modules and runs them on the host (ADR
-// 0003). `kei-kun healthcheck` probes a running bot instead (the container's healthcheck), and
-// `kei-kun settings` shows and changes the stored settings (settingscli.go).
+// 0003). `kei-kun healthcheck` probes a running bot instead (the container's healthcheck),
+// `kei-kun settings` shows and changes the stored settings (settingscli.go), and `kei-kun invite`
+// prints the link that adds the bot with the permissions its modules need (invite.go).
 package main
 
 import (
@@ -20,13 +21,11 @@ import (
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/gateway"
-	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/disgo/rest"
-	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/cmdsync"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -36,6 +35,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
+	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/status"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -86,12 +86,14 @@ func main() {
 
 // command runs the subcommand args name and returns the exit status: 0 done, 1 failed, 2 a
 // command line that doesn't parse. healthcheck writes its result to out, failures included (the
-// probe's output is what Docker keeps); settings writes failures to errOut.
+// probe's output is what Docker keeps); settings and invite write failures to errOut.
 func command(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer, now time.Time,
 ) int {
 	switch args[0] {
 	case "settings":
 		return settingsCommand(ctx, args[1:], get, out, errOut)
+	case "invite":
+		return inviteCommand(args[1:], get, out, errOut)
 	case "healthcheck":
 		r := &envReader{get: get}
 		path := r.healthFile()
@@ -106,7 +108,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		_, _ = fmt.Fprintln(out, "healthy") // the exit status is the result
 		return exitOK
 	default:
-		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: healthcheck, settings)\n", args[0]) // the exit status is the result
+		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: healthcheck, invite, settings)\n", args[0]) // the exit status is the result
 		return exitUsage
 	}
 }
@@ -148,7 +150,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	h, posts, err := buildHost(cfg, set, pool, client, client.Gateway, log)
+	h, posts, cs, err := buildHost(cfg, set, pool, client, client.Gateway, log)
 	if err != nil {
 		return err
 	}
@@ -158,7 +160,7 @@ func run() error {
 	}
 	defer shutdown(closers{gateway: client.Gateway, host: h, posts: posts, rest: client.Rest, pool: pool}, log)
 
-	if err := connect(ctx, client, h, cfg.GuildID); err != nil {
+	if err := connect(ctx, cs, client); err != nil {
 		if ctx.Err() != nil { // stopped while connecting: a requested stop, not a failure
 			stop()
 			log.Info("shutting down")
@@ -174,12 +176,26 @@ func run() error {
 	return nil
 }
 
-// connect registers the host's commands for the guild and opens the gateway.
-func connect(ctx context.Context, client *bot.Client, h *host.Host, guildID snowflake.ID) error {
-	if err := handler.SyncCommands(client, h.Commands(), []snowflake.ID{guildID}, rest.WithCtx(ctx)); err != nil {
-		return fmt.Errorf("register commands: %w", err)
+// The start's steps after the host: registering the commands (cmdsync.Module) and opening the
+// gateway (the client).
+type (
+	commandSyncer interface {
+		Sync(ctx context.Context) error
 	}
-	if err := client.OpenGateway(ctx); err != nil {
+	gatewayOpener interface {
+		OpenGateway(ctx context.Context) error
+	}
+)
+
+// connect registers the host's commands for the guild and opens the gateway. An access refusal
+// isn't an error (cmdsync warns with the invite link and registers the commands on the server's
+// GUILD_CREATE), so the gateway opens; any other registration failure is returned and ends the
+// start.
+func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener) error {
+	if err := cs.Sync(ctx); err != nil {
+		return err //nolint:wrapcheck // Sync's error names the step
+	}
+	if err := gw.OpenGateway(ctx); err != nil {
 		return fmt.Errorf("open gateway: %w", err)
 	}
 	return nil
@@ -197,20 +213,20 @@ type gatewayState interface {
 // problems, and it is left out of the chain.
 func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Client, gw gatewayState,
 	log *slog.Logger,
-) (*host.Host, *logpost.Poster, error) {
+) (*host.Host, *logpost.Poster, *cmdsync.Module, error) {
 	posts := logpost.New(client.Rest, time.Now, log)
 	mods := []core.Module{posts}
 	var chain []core.Trigger
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
 	if p := slices.Concat(set.shared.problems, set.modlog.problems); len(p) > 0 {
-		mods = append(mods, settings.Unavailable("modlog", p))
+		mods = append(mods, settings.Unavailable("modlog", modlog.Permissions, p))
 	} else {
 		mods = append(mods, modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client.Rest, client,
 			time.Now, log))
 	}
 	if p := slices.Concat(set.shared.problems, set.antispam.problems); len(p) > 0 {
-		mods = append(mods, settings.Unavailable("antispam", p))
+		mods = append(mods, settings.Unavailable("antispam", antispam.Permissions, p))
 	} else {
 		as := antispam.New(set.antispam.src, set.shared.src, pool, cs, client.Rest, client.Caches,
 			client, posts, time.Now, log)
@@ -218,7 +234,7 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 		chain = append(chain, as)
 	}
 	if p := set.shared.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("mod", p))
+		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))
 	} else {
 		mods = append(mods, mod.New(pool, cs, client.Rest, set.shared.src, client.Caches, client, time.Now, log))
 	}
@@ -229,7 +245,9 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 	started := time.Now()
 	st := status.New(version, started, h, gw, orEmpty(set.shared.src), client.Caches)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
-	mods = append(mods, st, hc)
+	pc := permissions.NewCheck(client.ApplicationID, cfg.GuildID, h, client.Caches, client)
+	sync := cmdsync.New(client.Rest, client.ApplicationID, cfg.GuildID, h, log)
+	mods = append(mods, st, hc, pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider (none yet). A module replaced by settings.Unavailable isn't listed.
@@ -240,19 +258,20 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 			Log: log, Now: time.Now, DB: pool, GuildID: cfg.GuildID, ClientID: client.ApplicationID,
 			Access: dashboard.NewAccess(client.Rest, set.shared.src, cfg.GuildID),
 			Health: h, Gateway: gw, Version: version, Started: started,
+			Permissions: pc,
 		}, sections...)
 		if err != nil {
-			return nil, nil, fmt.Errorf("dashboard: %w", err)
+			return nil, nil, nil, fmt.Errorf("dashboard: %w", err)
 		}
 		mods = append(mods, d)
 	}
 	if err := h.Register(mods...); err != nil {
-		return nil, nil, fmt.Errorf("register modules: %w", err)
+		return nil, nil, nil, fmt.Errorf("register modules: %w", err)
 	}
 	if err := h.Chain(chain...); err != nil {
-		return nil, nil, fmt.Errorf("chain: %w", err)
+		return nil, nil, nil, fmt.Errorf("chain: %w", err)
 	}
-	return h, posts, nil
+	return h, posts, sync, nil
 }
 
 // orEmpty is src, or the empty shared group (no staff roles, every log off) when shared is

@@ -34,6 +34,8 @@ const (
 	MethodGetMember     = "GetMember"
 	MethodGetUser       = "GetUser"
 	MethodGetGuild      = "GetGuild"
+	// MethodSetGuildCommands replaces an application's commands in a guild.
+	MethodSetGuildCommands = "SetGuildCommands"
 	// MethodCreateDMChannel opens a DM channel with a user.
 	MethodCreateDMChannel = "CreateDMChannel"
 	// MethodUpdateInteractionResponse edits an interaction's original response.
@@ -92,6 +94,7 @@ type Rest struct {
 	users   map[snowflake.ID]discord.User
 	bans    map[snowflake.ID]bool
 	guilds  map[snowflake.ID]discord.RestGuild
+	cmds    map[snowflake.ID][]discord.ApplicationCommandCreate
 }
 
 // SetBanned makes GetBan find a ban of userID.
@@ -449,4 +452,28 @@ func inspect(opts []rest.RequestOpt) (reason string, ctx context.Context) {
 		reason = raw
 	}
 	return reason, ctx
+}
+
+// SetGuildCommands records the overwrite, keeps cmds for GuildCommands and returns no
+// commands. The application ID is ignored.
+func (r *Rest) SetGuildCommands(_, guildID snowflake.ID, cmds []discord.ApplicationCommandCreate,
+	opts ...rest.RequestOpt,
+) ([]discord.ApplicationCommand, error) {
+	if err := r.record(Call{Method: MethodSetGuildCommands, GuildID: guildID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cmds == nil {
+		r.cmds = map[snowflake.ID][]discord.ApplicationCommandCreate{}
+	}
+	r.cmds[guildID] = cmds
+	return []discord.ApplicationCommand{}, nil
+}
+
+// GuildCommands is what the last SetGuildCommands that went through set for guildID.
+func (r *Rest) GuildCommands(guildID snowflake.ID) []discord.ApplicationCommandCreate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cmds[guildID]
 }

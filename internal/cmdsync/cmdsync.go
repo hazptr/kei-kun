@@ -1,0 +1,266 @@
+// Package cmdsync registers the bot's slash commands as guild commands for GUILD_ID: once at
+// start, and again from its job on each of the server's GUILD_CREATEs (every READY, and a join
+// after the bot was added, removed and re-added). A bot whose commands Discord refuses for want
+// of access stays up, logs the invite link and reports Degraded until a registration succeeds.
+package cmdsync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/events"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/permissions"
+)
+
+// retryDelays are the waits between a wake's tries: three tries over a minute.
+func retryDelays() []time.Duration { return []time.Duration{20 * time.Second, 40 * time.Second} }
+
+// Health text.
+const (
+	detailPending = "Commands not registered"
+	fieldInvite   = "Invite"
+)
+
+// setter replaces the application's guild commands (the client's Rest).
+type setter interface {
+	SetGuildCommands(appID, guildID snowflake.ID, cmds []discord.ApplicationCommandCreate,
+		opts ...rest.RequestOpt) ([]discord.ApplicationCommand, error)
+}
+
+// registry is the host's slash commands and required permissions (host.Host).
+type registry interface {
+	Commands() []discord.ApplicationCommandCreate
+	Permissions() discord.Permissions
+}
+
+// State is the commands' registration as last seen.
+type State struct {
+	// Registered is set once a registration succeeded, until one fails or the bot is removed.
+	Registered bool
+	// NotInServer is set while the last failure was an access refusal or the bot was removed:
+	// it isn't in the server, GUILD_ID is wrong, or it lacks the applications.commands scope.
+	NotInServer bool
+	// Cause is the last failure, terse; empty while Registered or NotInServer.
+	Cause string
+}
+
+// Module registers the commands. Create it with New.
+type Module struct {
+	rest    setter
+	appID   snowflake.ID
+	guildID snowflake.ID
+	host    registry
+	log     *slog.Logger
+	// wake asks the job to register the commands, naming the trigger; one wake waits at most.
+	wake chan string
+	// sleep waits between tries; tests replace it.
+	sleep func(ctx context.Context, d time.Duration) error
+
+	mu    sync.Mutex
+	state State
+	// warned is set once the access refusal was logged, until a registration succeeds.
+	warned bool
+}
+
+var (
+	_ core.Listener = (*Module)(nil)
+	_ core.Worker   = (*Module)(nil)
+	_ core.Reporter = (*Module)(nil)
+)
+
+// New returns the module for the application appID in guildID, registering h's commands
+// through r (the client's Rest).
+func New(r setter, appID, guildID snowflake.ID, h registry, log *slog.Logger) *Module {
+	return &Module{
+		rest: r, appID: appID, guildID: guildID, host: h, sleep: sleep,
+		wake: make(chan string, 1),
+		log:  log.With(slog.String("module", "cmdsync")),
+	}
+}
+
+// Name implements core.Module.
+func (m *Module) Name() string { return "cmdsync" }
+
+// State returns the commands' registration as last seen.
+func (m *Module) State() State {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state
+}
+
+// Sync registers the commands at start: one try. A refusal with Missing Access or Unknown Guild
+// returns nil (the bot stays up and registers them on the server's GUILD_CREATE), after one
+// warning with the invite link; any other failure is returned, and ends the start.
+func (m *Module) Sync(ctx context.Context) error {
+	err := m.set(ctx)
+	switch {
+	case err == nil:
+		return nil
+	case NotInGuild(err):
+		return nil
+	default:
+		return fmt.Errorf("register commands: %w", err)
+	}
+}
+
+// set replaces the guild's commands with the host's once and records the outcome, with the
+// warning for the first access refusal.
+func (m *Module) set(ctx context.Context) error {
+	_, err := m.rest.SetGuildCommands(m.appID, m.guildID, m.host.Commands(), rest.WithCtx(ctx))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case err == nil:
+		m.state, m.warned = State{Registered: true}, false
+		return nil
+	case NotInGuild(err):
+		m.state = State{NotInServer: true}
+		if !m.warned {
+			m.warned = true
+			m.log.WarnContext(ctx, "not in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope",
+				slog.Uint64("guild_id", uint64(m.guildID)), slog.String("invite_url", m.invite()))
+		}
+	case ctx.Err() == nil:
+		m.state = State{Cause: cause(err)}
+	}
+	return err //nolint:wrapcheck // the callers wrap or log it
+}
+
+// Jobs implements core.Worker: job sync registers the commands on each wake.
+func (m *Module) Jobs() []core.Job {
+	return []core.Job{{Name: "sync", Run: m.run}}
+}
+
+// run registers the commands on each wake until ctx ends.
+func (m *Module) run(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case trigger := <-m.wake:
+			m.resync(ctx, trigger)
+		}
+	}
+}
+
+// resync registers the commands for a wake (trigger): up to three tries over a minute, each
+// logged. After the last failure the commands stay pending until the next wake; ctx ending
+// stops the tries.
+func (m *Module) resync(ctx context.Context, trigger string) {
+	delays := retryDelays()
+	for try := 1; ; try++ {
+		err := m.set(ctx)
+		switch {
+		case err == nil:
+			m.log.InfoContext(ctx, "commands registered", slog.String("trigger", trigger), slog.Int("try", try))
+			return
+		case ctx.Err() != nil:
+			return
+		case try > len(delays):
+			m.log.ErrorContext(ctx, "register commands failed", slog.String("trigger", trigger),
+				slog.Int("try", try), slog.Any("err", err))
+			return
+		}
+		wait := delays[try-1]
+		m.log.WarnContext(ctx, "register commands failed", slog.String("trigger", trigger), slog.Int("try", try),
+			slog.Duration("retry_in", wait), slog.Any("err", err))
+		if m.sleep(ctx, wait) != nil {
+			return
+		}
+	}
+}
+
+// wakeJob asks the job to register the commands; a wake already waiting covers this one.
+func (m *Module) wakeJob(trigger string) {
+	select {
+	case m.wake <- trigger:
+	default:
+	}
+}
+
+// Listen implements core.Listener, keyed by the guild: a GuildJoin (added while running, or
+// again after a removal) and a GuildReady (each IDENTIFY, covering a removal or re-add missed
+// while the session was lost) wake the job; a GuildLeave (removed from the server) marks the
+// commands not in the server.
+func (m *Module) Listen(s *core.Subscriptions) {
+	core.On(s, func(e *events.GuildJoin) snowflake.ID { return e.GuildID },
+		func(context.Context, *events.GuildJoin) error {
+			m.wakeJob("guild_join")
+			return nil
+		})
+	core.On(s, func(e *events.GuildReady) snowflake.ID { return e.GuildID },
+		func(context.Context, *events.GuildReady) error {
+			m.wakeJob("guild_ready")
+			return nil
+		})
+	core.On(s, func(e *events.GuildLeave) snowflake.ID { return e.GuildID },
+		func(ctx context.Context, _ *events.GuildLeave) error {
+			m.mu.Lock()
+			m.state = State{NotInServer: true}
+			m.mu.Unlock()
+			m.log.WarnContext(ctx, "removed from the server",
+				slog.Uint64("guild_id", uint64(m.guildID)), slog.String("invite_url", m.invite()))
+			return nil
+		})
+}
+
+// Health implements core.Reporter: OK while the commands are registered; otherwise Degraded,
+// with the invite link when the bot isn't in the server, or with the last failure.
+func (m *Module) Health(context.Context) core.Health {
+	st := m.State()
+	switch {
+	case st.Registered:
+		return core.Health{State: core.StateOK}
+	case st.NotInServer:
+		return core.Health{State: core.StateDegraded, Detail: detailPending, Fields: []core.Field{
+			{Name: fieldInvite, Value: m.invite()},
+		}}
+	case st.Cause != "":
+		return core.Health{State: core.StateDegraded, Detail: detailPending + ": " + st.Cause}
+	default:
+		return core.Health{State: core.StateDegraded, Detail: detailPending}
+	}
+}
+
+// invite is the link that adds the bot with the required permissions.
+func (m *Module) invite() string {
+	return permissions.InviteURL(m.appID, m.guildID, m.host.Permissions())
+}
+
+// cause is err in a few words: Discord's message for a REST error, the error otherwise.
+func cause(err error) string {
+	var re *rest.Error
+	if errors.As(err, &re) && re.Message != "" {
+		return re.Message
+	}
+	return err.Error()
+}
+
+// NotInGuild reports whether err is Discord refusing a guild request for want of access:
+// Missing Access or Unknown Guild.
+func NotInGuild(err error) bool {
+	var re *rest.Error
+	return errors.As(err, &re) &&
+		(re.Code == rest.JSONErrorCodeMissingAccess || re.Code == rest.JSONErrorCodeUnknownGuild)
+}
+
+// sleep waits d, or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("wait: %w", ctx.Err())
+	case <-t.C:
+		return nil
+	}
+}

@@ -35,3 +35,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0006](0006-dashboard-web-foundation.md) | Dashboard web foundation: Go JSON API and a React SPA | Accepted |
 | [0007](0007-internationalisation.md) | Internationalisation | Accepted |
 | [0008](0008-antispam-actions-and-escalation.md) | Anti-spam actions and the escalation ladder | Accepted |
+| [0009](0009-required-permissions.md) | Required permissions: declared by modules, invite link and check | Proposed |

@@ -327,3 +327,37 @@ func TestCommandsAndPaths(t *testing.T) {
 		t.Errorf("capability logs = %+v", recs)
 	}
 }
+
+// permissioned is a module declaring permissions.
+type permissioned struct {
+	name string
+	p    discord.Permissions
+}
+
+func (m permissioned) Name() string                     { return m.name }
+func (m permissioned) Permissions() discord.Permissions { return m.p }
+
+// TestPermissions: the required set is the union of what the registered modules declare,
+// overlaps counted once; a module without the capability adds none, and it is logged.
+func TestPermissions(t *testing.T) {
+	t.Parallel()
+	h, logs, _ := newHost(t, host.Config{})
+	if p := h.Permissions(); p != 0 {
+		t.Errorf("empty host: %v", p)
+	}
+	mustRegister(t, h,
+		permissioned{"posts", discord.PermissionViewChannel | discord.PermissionSendMessages},
+		named{"plain"},
+		permissioned{"bans", discord.PermissionViewChannel | discord.PermissionBanMembers},
+		permissioned{"none", 0},
+	)
+	want := discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionBanMembers
+	if p := h.Permissions(); p != want {
+		t.Errorf("Permissions = %d, want %d", p, want)
+	}
+	start(t, h)
+	recs := logs.find(slogInfo, "module registered")
+	if len(recs) != 4 || recs[0].attrs["capabilities"] != "[permissions]" || recs[1].attrs["capabilities"] != "[]" {
+		t.Errorf("capability logs = %+v", recs)
+	}
+}

@@ -115,3 +115,5 @@ generic error reply, and nothing is done.
 
 Moderate Members (`/timeout`, `/untimeout`), Kick Members (`/kick`), Ban Members (`/ban`, `/softban`,
 `/unban`), and the bot's highest role above every role it acts on ([setup.md](setup.md#role-order)).
+They are part of the bot's required set, which the `kei-kun invite` link grants on first invite and the `permissions` row of
+`/status` checks ([setup.md](setup.md#permissions)).

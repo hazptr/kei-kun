@@ -157,6 +157,7 @@ skipped silently.
 | `core.Worker` | `Jobs() []core.Job` | background jobs for the process lifetime (`core.Every` for periodic ones) |
 | `core.Reporter` | `Health(ctx) core.Health` | its row in `/status` and the dashboard (answer within 2 s); `Shadow` set while it runs in shadow mode |
 | `core.Limited` | `Limits() core.Limits` | its call timeout (default 30 s) and shard count (default `host.Config.Shards`) |
+| `core.Permissioned` | `Permissions() discord.Permissions` | the server permissions its own calls need, even those another module declares too; fixed, not from settings; exported as the package's `Permissions` constant, pinned by a test in the package and added to `requiredPermissions` in `cmd/kei-kun` ([architecture.md](architecture.md#permissions)) |
 
 Rules the host relies on:
 

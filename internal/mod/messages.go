@@ -76,11 +76,6 @@ const (
 	msgDeleteInvalid      = "Delete messages: invalid."
 	msgDeleteWholeSeconds = "Delete messages: whole seconds."
 
-	// The permissions the member actions need, as Discord names them.
-	permModerateMembers = "Moderate Members"
-	permKickMembers     = "Kick Members"
-	permBanMembers      = "Ban Members"
-
 	// fieldEnds is the timeout DM's field with the timeout's end.
 	fieldEnds = "Ends"
 )

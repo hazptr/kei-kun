@@ -44,10 +44,28 @@ type Section struct {
 
 // Status is GET /api/status: what /status shows.
 type Status struct {
-	Version   string         `json:"version"`
-	StartedAt time.Time      `json:"startedAt"`
-	Gateway   GatewayStatus  `json:"gateway"`
-	Modules   []ModuleStatus `json:"modules"`
+	Version     string            `json:"version"`
+	StartedAt   time.Time         `json:"startedAt"`
+	Gateway     GatewayStatus     `json:"gateway"`
+	Modules     []ModuleStatus    `json:"modules"`
+	Permissions PermissionsStatus `json:"permissions"`
+}
+
+// PermissionsStatus is the bot's server permissions against the set its modules need. Every
+// viewer gets it whole: the names and the link aren't secret.
+type PermissionsStatus struct {
+	Checked   bool     `json:"checked"`   // false while the bot's member and roles aren't cached
+	Missing   []string `json:"missing"`   // Discord's names of the permissions it lacks; [] when none or unchecked
+	InviteURL string   `json:"inviteUrl"` // grants the required set; "" without a report
+	// Channels is reserved for per-channel checks (ADR 0009 follow-up perms-channels): the
+	// channels a module needs that deny the bot something. Always [] for now.
+	Channels []ChannelPermissions `json:"channels"`
+}
+
+// ChannelPermissions is one channel the bot lacks permissions in.
+type ChannelPermissions struct {
+	ID      snowflake.ID `json:"id"`
+	Missing []string     `json:"missing"` // Discord's names
 }
 
 // GatewayStatus is the gateway's connection.

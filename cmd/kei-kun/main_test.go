@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
@@ -49,7 +50,7 @@ func TestCommand(t *testing.T) {
 		{"stale", []string{"healthcheck"}, `{"at":"2026-12-11T11:58:00Z","gateway":"Ready"}`, 1, "unhealthy: health report stale: 2m0s old\n"},
 		{"gateway down", []string{"healthcheck"}, `{"at":"2026-12-11T11:59:50Z","gateway":"Disconnected"}`, 1, "unhealthy: gateway: Disconnected\n"},
 		{"relative health file", []string{"healthcheck"}, "", 1, "unhealthy: HEALTH_FILE \"rel\": want an absolute path\n"},
-		{"unknown", []string{"serve"}, "", 2, "unknown command \"serve\" (commands: healthcheck, settings)\n"},
+		{"unknown", []string{"serve"}, "", 2, "unknown command \"serve\" (commands: healthcheck, invite, settings)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -128,13 +129,21 @@ func TestBuildHost(t *testing.T) {
 	}
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, posts, err := buildHost(cfg, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
-		readyGateway{}, slog.New(logs))
+	client := discordtest.Client(&discordtest.Rest{})
+	joinGuild(client.Caches, cfg.GuildID, requiredPermissions())
+	h, posts, cs, err := buildHost(cfg, defaultSettings(), testdb.Pool(t), client, readyGateway{}, slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if err := cs.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The CLI's set (no modules built) is the host's, and the one setup.md documents.
+	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 1099511753862 {
+		t.Errorf("Permissions = %d, requiredPermissions = %d, want 1099511753862", p, cli)
 	}
 	created := h.Commands()
 	cmds := make([]string, 0, len(created))
@@ -152,7 +161,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -162,6 +171,15 @@ func TestBuildHost(t *testing.T) {
 	if errs := logs.errors(); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
 	}
+}
+
+// joinGuild caches guildID with the bot (discordtest.SelfID) in it, holding one role with p.
+func joinGuild(c cache.Caches, guildID snowflake.ID, p discord.Permissions) {
+	const botRole snowflake.ID = 1215000000000000100
+	c.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: guildID}})
+	c.AddRole(discord.Role{ID: guildID, GuildID: guildID}) // @everyone
+	c.AddRole(discord.Role{ID: botRole, GuildID: guildID, Permissions: p})
+	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID}, GuildID: guildID, RoleIDs: []snowflake.ID{botRole}})
 }
 
 // TestBuildHostDashboard: with DASHBOARD_BASE_URL set, the dashboard is registered after the
@@ -178,7 +196,7 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, posts, err := buildHost(cfg, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
+	h, posts, _, err := buildHost(cfg, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
 		readyGateway{}, slog.New(&errorCounter{}))
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +212,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"logpost", "modlog", "antispam", "mod", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -231,7 +249,7 @@ func TestModulesThroughHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, posts, err := buildHost(cfg, set, pool, c, readyGateway{}, slog.New(logs))
+	h, posts, _, err := buildHost(cfg, set, pool, c, readyGateway{}, slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}

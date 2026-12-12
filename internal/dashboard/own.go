@@ -76,6 +76,10 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 		}
 		out.Modules = append(out.Modules, m)
 	}
+	if d.perms != nil {
+		p := d.perms.Report()
+		out.Permissions = PermissionsStatus{Checked: p.Checked, Missing: p.Missing, InviteURL: p.InviteURL}
+	}
 	return writeJSON(w, out)
 }
 

@@ -29,12 +29,19 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // healthReader is the host's health report (host.Host), for /api/status.
 type healthReader interface {
 	Health(ctx context.Context) []core.ModuleHealth
+}
+
+// permissionsReport is the bot's permissions against its required set (permissions.Check), for
+// /api/status.
+type permissionsReport interface {
+	Report() permissions.Report
 }
 
 // gatewayState is the gateway's state and latency (the client's gateway), for /api/status.
@@ -56,6 +63,8 @@ type Deps struct {
 	Gateway  gatewayState // required: the client's gateway
 	Version  string       // the bot's version, for /api/status
 	Started  time.Time    // when the process started, for /api/status
+	// Permissions is the bot's permissions report for /api/status (permissions.Check); nil: none.
+	Permissions permissionsReport
 }
 
 // check reports the first missing dependency.
@@ -90,6 +99,7 @@ type Dashboard struct {
 	gateway gatewayState
 	version string
 	started time.Time
+	perms   permissionsReport
 	// gate decides each /api request; tests replace it (SetGate) to reach routes without a
 	// session.
 	gate gate
@@ -163,6 +173,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		gateway:         deps.Gateway,
 		version:         deps.Version,
 		started:         deps.Started,
+		perms:           deps.Permissions,
 		crossOrigin:     http.NewCrossOriginProtection(),
 		shutdownTimeout: shutdownTimeout,
 		changed:         make(chan struct{}),

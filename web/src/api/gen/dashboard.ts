@@ -52,6 +52,28 @@ export interface Status {
   startedAt: string;
   gateway: GatewayStatus;
   modules: ModuleStatus[];
+  permissions: PermissionsStatus;
+}
+/**
+ * PermissionsStatus is the bot's server permissions against the set its modules need. Every
+ * viewer gets it whole: the names and the link aren't secret.
+ */
+export interface PermissionsStatus {
+  checked: boolean; // false while the bot's member and roles aren't cached
+  missing: string[]; // Discord's names of the permissions it lacks; [] when none or unchecked
+  inviteUrl: string; // grants the required set; "" without a report
+  /**
+   * Channels is reserved for per-channel checks (ADR 0009 follow-up perms-channels): the
+   * channels a module needs that deny the bot something. Always [] for now.
+   */
+  channels: ChannelPermissions[];
+}
+/**
+ * ChannelPermissions is one channel the bot lacks permissions in.
+ */
+export interface ChannelPermissions {
+  id: string;
+  missing: string[]; // Discord's names
 }
 /**
  * GatewayStatus is the gateway's connection.

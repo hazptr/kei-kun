@@ -148,7 +148,7 @@ that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setti
 
 | Variable | Description |
 |---|---|
-| `DISCORD_TOKEN` | Bot token (Developer Portal → Bot → Reset Token). |
+| `DISCORD_TOKEN` | Bot token (Developer Portal → Bot → Reset Token). Its first segment is the application ID, which `kei-kun invite` puts in the invite link ([setup.md](setup.md#permissions)). |
 | `GUILD_ID` | The server the bot serves. Slash commands are registered as guild commands here; events from any other guild are ignored. `0` is an error. |
 | `DATABASE_URL` | Postgres connection URL, e.g. `postgres://keikun@postgres:5432/keikun?sslmode=disable`. Settings it leaves out come from libpq's variables: the password from `PGPASSWORD` (or a password in the URL, percent-encoded). `compose.yaml` sets both, so set them yourself only when running the binary outside compose. |
 | `POSTGRES_PASSWORD` | Read by `compose.yaml` only: the Postgres container's password, passed to the bot as `PGPASSWORD`. Any characters (single-quote it in `.env` if it contains `$`). |

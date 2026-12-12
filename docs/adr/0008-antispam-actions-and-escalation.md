@@ -536,7 +536,7 @@ notice caps. Strikes are cases and survive it.
   limit.
 - `antispam.Permissions` (ADR 0009) adds Kick Members (slice 4a-2) and Send Messages and Send
   Messages in Threads (slice 5b, for notices in channels, threads and forum posts). Existing servers
-  re-run `kei-kun invite` to grant them; until then the permissions check reports them missing.
+  edit the bot's role to grant them; until then the permissions check reports them missing.
 - Docs: `antispam.md` (actions, the can-act check, bursts, ladder, DMs, notices, titles, the ping
   limit), `cases.md` (`CountRecent`, DM states, classes and rate limit; the moderator reserve doesn't
   bypass the shared 40003 cool-off), `configuration.md` (keys,
@@ -608,7 +608,7 @@ and `core.Permissioned`. No slice here redoes it; 4a-1 waits for it.
 - **5b. `antispam-notice`**, after 5a: `warn_notice`, the notice in the triggering message's channel,
   thread or forum post with its `AllowedMentions`, the per-channel and module caps, Send Messages and
   Send Messages in Threads in `antispam.Permissions`, a `namedPermissions` row for Send Messages in
-  Threads, `setup.md` and ADR 0009's union, a release note to re-run `kei-kun invite`. *Done*: a
+  Threads, `setup.md` and ADR 0009's union, a release note to edit the bot's role. *Done*: a
   template with `@here` pinging nobody (notice `AllowedMentions` checked); a notice posted in a
   channel, a thread and a forum post; both caps; a notice refused for either permission logged at
   warn; `antispam.Permissions` and the invite integer including both permissions; docs; CI green.

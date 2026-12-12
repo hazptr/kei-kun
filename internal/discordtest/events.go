@@ -91,3 +91,28 @@ func genericMessage(c *bot.Client, m discord.Message) *events.GenericGuildMessag
 		GuildID:      *m.GuildID,
 	}
 }
+
+// GuildJoin returns the GUILD_CREATE event disgo dispatches for a guild the bot is added to
+// while connected.
+func GuildJoin(c *bot.Client, guildID snowflake.ID) *events.GuildJoin {
+	return &events.GuildJoin{
+		GenericGuild: &events.GenericGuild{GenericEvent: events.NewGenericEvent(c, 0, 0), GuildID: guildID},
+		Guild:        discord.CacheGuild{Guild: discord.Guild{ID: guildID}},
+	}
+}
+
+// GuildReady returns the GUILD_CREATE event disgo dispatches for a guild in READY's list.
+func GuildReady(c *bot.Client, guildID snowflake.ID) *events.GuildReady {
+	return &events.GuildReady{
+		GenericGuild: &events.GenericGuild{GenericEvent: events.NewGenericEvent(c, 0, 0), GuildID: guildID},
+		Guild:        discord.CacheGuild{Guild: discord.Guild{ID: guildID}},
+	}
+}
+
+// GuildLeave returns the GUILD_DELETE event disgo dispatches when the bot is removed from a guild.
+func GuildLeave(c *bot.Client, guildID snowflake.ID) *events.GuildLeave {
+	return &events.GuildLeave{
+		GenericGuild: &events.GenericGuild{GenericEvent: events.NewGenericEvent(c, 0, 0), GuildID: guildID},
+		Guild:        discord.CacheGuild{Guild: discord.Guild{ID: guildID}},
+	}
+}

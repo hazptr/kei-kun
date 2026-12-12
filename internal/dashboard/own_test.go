@@ -1,23 +1,25 @@
 package dashboard_test
 
 import (
+	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// TestStatusRoute: /api/status carries the host's rows (shadow mode as a flag) and the gateway,
-// as /status shows them;
-// staff who aren't Administrators get the dashboard's own row without its listen address, web
-// directory or listen error.
+// TestStatusRoute: /api/status carries the host's rows (shadow mode as a flag), the gateway and
+// the permissions report, as /status shows them; staff who aren't Administrators get the
+// dashboard's own row without its listen address, web directory or listen error.
 func TestStatusRoute(t *testing.T) {
 	t.Parallel()
 	const head = `{"version":"test","startedAt":"2023-11-14T22:13:20Z","gateway":{"state":"Ready","latencyMs":42},` +
 		`"modules":[{"module":"antispam","state":"ok","detail":"","shadow":true,"fields":[{"name":"Mode","value":"live"}],` +
 		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}},`
-	const noStats = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}}]}`
+	const noStats = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}}],` +
+		`"permissions":{"checked":true,"missing":["Kick Members"],"inviteUrl":"https://discord.com/oauth2/authorize?x","channels":[]}}`
 	for _, tt := range []struct {
 		admin bool
 		want  string
@@ -51,6 +53,28 @@ func TestMeSections(t *testing.T) {
 		`{"name":"rules","title":"Rules","adminOnly":true},{"name":"things","title":"Things","adminOnly":false},` +
 		`{"name":"empty","title":"Empty","adminOnly":false}]}`
 	if rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestStatusRouteNoPermissions: without a permissions report the field is there, unchecked and
+// empty.
+func TestStatusRouteNoPermissions(t *testing.T) {
+	t.Parallel()
+	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://" + testHost, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	deps.Permissions = nil
+	d, err := dashboard.New(cfg, deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann", Admin: true}))
+	rec := do(t, d, "GET", dashboard.PathStatus, nil)
+	const want = `"permissions":{"checked":false,"missing":[],"inviteUrl":"","channels":[]}}`
+	if rec.Code != http.StatusOK || !strings.HasSuffix(rec.Body.String(), want) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

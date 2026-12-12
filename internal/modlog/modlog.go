@@ -66,10 +66,15 @@ type Module struct {
 }
 
 var (
-	_ core.Listener = (*Module)(nil)
-	_ core.Worker   = (*Module)(nil)
-	_ core.Reporter = (*Module)(nil)
+	_ core.Listener     = (*Module)(nil)
+	_ core.Worker       = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
 )
+
+// Permissions is what logging needs: the messages of the channels it caches and the audit log
+// for who acted and why. Its posts and transcripts need logpost's.
+const Permissions = discord.PermissionViewChannel | discord.PermissionViewAuditLog
 
 // New returns the module. now is the clock.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, posts poster,
@@ -83,6 +88,9 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.D
 
 // Name implements core.Module.
 func (s *Module) Name() string { return "modlog" }
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Listen implements core.Listener. Message events are keyed by channel, so a message's create,
 // edit and delete reach the cache in gateway order; member events by user; audit entries need

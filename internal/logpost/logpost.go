@@ -126,9 +126,15 @@ type Poster struct {
 }
 
 var (
-	_ core.Worker   = (*Poster)(nil)
-	_ core.Reporter = (*Poster)(nil)
+	_ core.Worker       = (*Poster)(nil)
+	_ core.Reporter     = (*Poster)(nil)
+	_ core.Permissioned = (*Poster)(nil)
 )
+
+// Permissions is what posting to log channels needs: seeing a channel and its history,
+// sending, and a post's embeds and files.
+const Permissions = discord.PermissionViewChannel | discord.PermissionReadMessageHistory |
+	discord.PermissionSendMessages | discord.PermissionEmbedLinks | discord.PermissionAttachFiles
 
 // New returns a Poster sending through r (the client's REST API); now is the clock.
 func New(r sender, now func() time.Time, log *slog.Logger) *Poster {
@@ -140,6 +146,9 @@ func New(r sender, now func() time.Time, log *slog.Logger) *Poster {
 
 // Name implements core.Module.
 func (p *Poster) Name() string { return "logpost" }
+
+// Permissions implements core.Permissioned.
+func (*Poster) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker. The one job starts the dispatcher on its context, without the
 // cancellation, and holds until shutdown; the dispatcher and senders outlive it, until Close.

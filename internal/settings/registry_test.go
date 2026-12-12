@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
+
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
@@ -158,10 +160,13 @@ func TestValidationError(t *testing.T) {
 func TestUnavailable(t *testing.T) {
 	t.Parallel()
 	problems := []core.FieldError{core.ErrText("count", "must not be negative"), core.TextError("plain")}
-	m := Unavailable("sample", problems)
+	m := Unavailable("sample", discord.PermissionBanMembers, problems)
 	problems[0] = core.TextError("changed")
 	if m.Name() != "sample" {
 		t.Errorf("Name = %q", m.Name())
+	}
+	if p, ok := m.(core.Permissioned); !ok || p.Permissions() != discord.PermissionBanMembers {
+		t.Errorf("Permissions = %v, want the replaced module's", m)
 	}
 	rep, ok := m.(core.Reporter)
 	if !ok {

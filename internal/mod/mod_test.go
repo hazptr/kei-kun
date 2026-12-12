@@ -80,6 +80,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: ownerID, Name: guildName}})
+	c.Caches.AddRole(discord.Role{ID: discordtest.GuildID, GuildID: discordtest.GuildID}) // @everyone
 	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: discordtest.GuildID, Position: 5})
 	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Position: 3, Permissions: discord.PermissionBanMembers |
 		discord.PermissionModerateMembers | discord.PermissionManageMessages})

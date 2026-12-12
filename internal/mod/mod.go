@@ -53,8 +53,7 @@ type discordREST interface {
 // memberCache answers the staff rule (core.MemberFromCache) and the role hierarchy, which needs
 // the bot's own member (the client's Caches).
 type memberCache interface {
-	core.MemberCache
-	Member(guildID, userID snowflake.ID) (discord.Member, bool)
+	core.RoleCache
 }
 
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
@@ -75,9 +74,14 @@ type Module struct {
 }
 
 var (
-	_ core.Commander   = (*Module)(nil)
-	_ core.Interactive = (*Module)(nil)
+	_ core.Commander    = (*Module)(nil)
+	_ core.Interactive  = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
 )
+
+// Permissions is what the member actions need: /timeout and /untimeout, /kick, and /ban,
+// /softban and /unban (commandPermission).
+const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
 
 // New returns the module, keeping cases and sending members' DMs through cs, on q (the pool),
 // and acting on members through r (the client's Rest). shared and caches answer the staff rule
@@ -95,6 +99,9 @@ func New(q db.DBTX, cs caseStore, r discordREST, shared core.Source[core.Shared]
 
 // Name implements core.Module.
 func (m *Module) Name() string { return "mod" }
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Commands implements core.Commander: /case, /history, /reason, /note, /warn, /timeout,
 // /untimeout, /kick, /ban, /softban and /unban. Discord shows them to everyone in the guild; the

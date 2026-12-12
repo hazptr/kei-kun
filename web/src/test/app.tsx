@@ -24,6 +24,7 @@ export function status(over: Partial<Status> = {}): Status {
     startedAt: "2026-12-09T12:31:00Z",
     gateway: { state: "Ready", latencyMs: 42 },
     modules: [],
+    permissions: { checked: true, missing: [], inviteUrl: "", channels: [] },
     ...over,
   };
 }

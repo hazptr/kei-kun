@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -38,7 +39,15 @@ func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard
 	return dashboard.Deps{
 		Log: log, Now: time.Now, DB: dbtx, GuildID: testGuild, ClientID: testClientID, Access: access,
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
+		Permissions: fakePermissions{},
 	}
+}
+
+// fakePermissions is a permissions report missing one permission.
+type fakePermissions struct{}
+
+func (fakePermissions) Report() permissions.Report {
+	return permissions.Report{Checked: true, Missing: []string{"Kick Members"}, InviteURL: "https://discord.com/oauth2/authorize?x"}
 }
 
 var errNoDB = errors.New("no database in this test")

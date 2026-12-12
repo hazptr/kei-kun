@@ -254,45 +254,32 @@ func (m *Module) banRefusal(ctx context.Context, guildID, target snowflake.ID) (
 	}
 }
 
-// commandPermission is the permission the bot needs for each member action, and its name.
-func commandPermission(cmd string) (discord.Permissions, string) {
+// commandPermission is the permission the bot needs for each member action.
+func commandPermission(cmd string) discord.Permissions {
 	switch cmd {
 	case cmdTimeout, cmdUntimeout:
-		return discord.PermissionModerateMembers, permModerateMembers
+		return discord.PermissionModerateMembers
 	case cmdKick:
-		return discord.PermissionKickMembers, permKickMembers
+		return discord.PermissionKickMembers
 	default:
-		return discord.PermissionBanMembers, permBanMembers
+		return discord.PermissionBanMembers
 	}
 }
 
-// botPermissionRefusal is why the bot can't run cmd, "" if it can: it lacks the command's
-// permission (server-wide, from its cached roles; Administrator grants all).
-func (m *Module) botPermissionRefusal(guildID snowflake.ID, cmd string) (string, error) {
-	bot, err := m.botMember(guildID)
-	if err != nil {
-		return "", err
+// botPermissionRefusal is why the bot can't run cmd on target, "" if it can: it lacks the
+// command's permission (core.BotCanAct: server-wide, from its cached roles; Administrator grants
+// all). The hierarchy was checked with the target's other rules (hierarchyRefusal).
+func (m *Module) botPermissionRefusal(guildID, target snowflake.ID, cmd string) (string, error) {
+	perm := commandPermission(cmd)
+	refusal, err := core.BotCanAct(m.caches, guildID, m.self.ID(), perm, core.ActTarget{ID: target})
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("bot permission: %w", err)
+	case refusal == core.ActLacksPermission:
+		return msgBotLacks(core.PermissionName(perm)), nil
+	default: // the owner was refused with the target's rules, or (unban) isn't a member to act on
+		return "", nil
 	}
-	perm, name := commandPermission(cmd)
-	if !m.caches.MemberPermissions(bot).Has(perm) {
-		return msgBotLacks(name), nil
-	}
-	return "", nil
-}
-
-// botMember is the bot's own member from the cache, its roles checked to be cached.
-func (m *Module) botMember(guildID snowflake.ID) (discord.Member, error) {
-	self := m.self.ID()
-	bot, ok := m.caches.Member(guildID, self)
-	if !ok {
-		return discord.Member{}, fmt.Errorf("bot member %d not cached", self)
-	}
-	for _, r := range bot.RoleIDs {
-		if _, ok := m.caches.Role(guildID, r); !ok {
-			return discord.Member{}, fmt.Errorf("role %d of the bot not cached", r)
-		}
-	}
-	return bot, nil
 }
 
 // prepare checks a member action's own options and builds it; a refusal is the answer.
@@ -324,7 +311,7 @@ func (m *Module) runMember(data discord.SlashCommandInteractionData, e *handler.
 		a, refusal = prep(guildID, reason)
 	}
 	if refusal == "" {
-		if refusal, err = m.botPermissionRefusal(guildID, cmd); err != nil {
+		if refusal, err = m.botPermissionRefusal(guildID, data.Snowflake(opt), cmd); err != nil {
 			return fmt.Errorf("/%s: %w", cmd, err)
 		}
 	}
@@ -515,77 +502,38 @@ func (m *Module) targetRefusal(guildID snowflake.ID, caller *discord.ResolvedMem
 	if !rules.hierarchy {
 		return "", nil
 	}
-	return m.hierarchyRefusal(guildID, g.OwnerID, caller, rm.RoleIDs)
+	return m.hierarchyRefusal(guildID, g.OwnerID, target, caller, rm.RoleIDs)
 }
 
 // hierarchyRefusal is why the role hierarchy keeps a member with roles from being acted on, ""
 // if it doesn't: Discord lets neither the bot nor a moderator act on a member whose highest role
 // is at or above their own. The server owner is above every role.
-func (m *Module) hierarchyRefusal(guildID, ownerID snowflake.ID, caller *discord.ResolvedMember, roles []snowflake.ID,
+func (m *Module) hierarchyRefusal(guildID, ownerID, target snowflake.ID, caller *discord.ResolvedMember,
+	roles []snowflake.ID,
 ) (string, error) {
-	top, err := m.highestRole(guildID, roles)
-	if err != nil {
-		return "", err
-	}
-	bot, err := m.botMember(guildID)
-	if err != nil {
-		return "", err
-	}
-	botTop, err := m.highestRole(guildID, bot.RoleIDs)
-	if err != nil {
-		return "", err
-	}
-	if !top.below(botTop) {
+	refusal, err := core.BotCanAct(m.caches, guildID, m.self.ID(), 0,
+		core.ActTarget{ID: target, Member: true, Roles: roles})
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("hierarchy: %w", err)
+	case refusal == core.ActTargetOwner:
+		return msgNotOwner, nil
+	case refusal != core.ActAllowed:
 		return msgAboveBot, nil
 	}
 	if caller.User.ID == ownerID {
 		return "", nil
 	}
-	callerTop, err := m.highestRole(guildID, caller.RoleIDs)
+	callerTop, err := core.HighestRole(m.caches, guildID, caller.RoleIDs)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("caller: %w", err)
 	}
-	if !top.below(callerTop) {
+	top, err := core.HighestRole(m.caches, guildID, roles)
+	if err != nil {
+		return "", fmt.Errorf("target: %w", err)
+	}
+	if !top.Below(callerTop) {
 		return msgAboveCaller, nil
 	}
 	return "", nil
-}
-
-// roleRank is a role's place in the hierarchy; the zero value is a member without roles, below
-// every role (the @everyone role).
-type roleRank struct {
-	set      bool
-	position int
-	id       snowflake.ID
-}
-
-// below reports whether r is strictly below o. Discord orders roles by position, and roles at
-// the same position by ID, the lower (older) ID above.
-func (r roleRank) below(o roleRank) bool {
-	switch {
-	case !o.set:
-		return false
-	case !r.set:
-		return true
-	case r.position != o.position:
-		return r.position < o.position
-	default:
-		return r.id > o.id
-	}
-}
-
-// highestRole is the rank of the highest of roles; the zero rank for none. A role the cache
-// doesn't hold is an error.
-func (m *Module) highestRole(guildID snowflake.ID, roles []snowflake.ID) (roleRank, error) {
-	var top roleRank
-	for _, id := range roles {
-		r, ok := m.caches.Role(guildID, id)
-		if !ok {
-			return roleRank{}, fmt.Errorf("role %d not cached", id)
-		}
-		if rank := (roleRank{set: true, position: r.Position, id: id}); top.below(rank) {
-			top = rank
-		}
-	}
-	return top, nil
 }

@@ -22,13 +22,18 @@ On start, `cmd/kei-kun/main.go`:
    connect); disgo's message cache is off, `modlog` keeps its own in Postgres; events run synchronously,
    with the `gwext` bulk-delete handler and no listeners yet;
 5. builds the services (`logpost`, `cases`) and the modules (`modlog`, `antispam`, `mod`, `status`,
-   `healthcheck`, and `dashboard` when `DASHBOARD_BASE_URL` is set), handing each its live settings and the client's REST API, caches, gateway and
+   `healthcheck`, `permissions`, `cmdsync`, and `dashboard` when `DASHBOARD_BASE_URL` is set), handing each its live settings and the client's REST API, caches, gateway and
    identity it uses; a module whose settings group (or `shared`) is invalid in the database is
-   replaced by `settings.Unavailable` (Down, with the problems) and left out of the chain;
+   replaced by `settings.Unavailable` (Down, with the problems, keeping the module's
+   [permissions](#permissions)) and left out of the chain;
 6. creates the [host](#the-module-host), registers the modules (`logpost` is one too), declares the
    message chain (`antispam`) and adds the host as the client's only listener;
 7. starts the host (shards and jobs; this fails for a misdeclared chain), registers the host's slash
-   commands as guild commands for `GUILD_ID` (overwriting the set there), and opens the gateway;
+   commands as guild commands for `GUILD_ID` through `cmdsync` (overwriting the set there), and
+   opens the gateway; Discord refusing the commands with Missing Access or Unknown Guild (not in
+   the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope) is one warning
+   with the invite link and the start goes on, any other failure ends it
+   ([Permissions](#permissions));
 8. runs until SIGINT or SIGTERM (a signal while connecting is a clean stop too), then closes the gateway
    (5 s), shuts the host down (10 s to drain the modules), closes `logpost` (5 s to send what the modules
    left), closes the REST client and the pool. Compose allows 25 s (`stop_grace_period`).
@@ -37,31 +42,34 @@ On start, `cmd/kei-kun/main.go`:
 runs none of this: it reads the health report and exits ([Health check](#health-check)). Nor does
 `kei-kun settings`: `main` reads `GUILD_ID` and `DATABASE_URL`, connects once (`db.Connect`),
 describes the groups and hands them to `settingscli.Run`, the settings CLI
-([Settings](#settings)), which never migrates or seeds.
+([Settings](#settings)), which never migrates or seeds. `kei-kun invite` reads only
+`DISCORD_TOKEN` and `GUILD_ID` and prints the invite link ([Permissions](#permissions)).
 
 ## Packages
 
 | Package | Responsibility | Depends on |
 |---|---|---|
-| `cmd/kei-kun` | Process config from the environment (`config.go`), the settings groups' env seeds and variable map (`seed.go`), registering the groups and handing out their live values (`settings.go`), building the services and modules, wiring the host, process lifecycle; dispatching the `healthcheck` and `settings` subcommands (`settingscli.go` opens the database and describes the groups for `settingscli`). The only place that knows every feature. | everything below |
+| `cmd/kei-kun` | Process config from the environment (`config.go`), the settings groups' env seeds and variable map (`seed.go`), registering the groups and handing out their live values (`settings.go`), building the services and modules, wiring the host, process lifecycle; dispatching the `healthcheck`, `settings` and `invite` subcommands (`settingscli.go` opens the database and describes the groups for `settingscli`; `invite.go` prints the invite link for `requiredPermissions`, the union of the modules' declared sets). The only place that knows every feature. | everything below |
 | `cmd/i18ngen` | The message accessor generator ([Messages](development.md#messages), [ADR 0007](adr/0007-internationalisation.md) §3): reads `locales/en`, writes `messages_gen.go` into each owner package; refuses catalogs whose accessors wouldn't compile; `-check` (in `make generate-check`) fails on stale files and unused accessors. A build tool, not part of the binary. | `msgfmt` |
 | `internal/antispam` | Honeypot channel and cross-channel duplicate detection ([antispam.md](antispam.md)): the chain's first step (`Trigger`), with its mode as health. `decide.go` is pure logic; `recent.go` remembers whom it acted on, so one burst gets one action; `antispam.go` is the module and its side effects; `settings.go` its settings, defaults and spec; `queries.sql` and its wrapper `queries.go` own `honeypot_hits`. | `core`, `settings`, `db`, `cases`, `logpost`, `discordfmt` |
 | `internal/modlog` | Message cache and event logging ([logging.md](logging.md)): a `Listener` (message events keyed by channel, member events by user, audit entries unordered), a `Worker` (the hourly purge) and a `Reporter` (estimated cached rows). `embeds.go` builds embeds (pure); `modlog.go` is the module; `settings.go` its settings, defaults and spec; `queries.sql` and its wrapper `queries.go` own `message_cache`. | `core`, `settings`, `db`, `logpost`, `discordfmt`, `gwext` |
-| `internal/mod` | The moderation commands ([cases.md](cases.md)): `/case` and `/history` with its page buttons (`Interactive`, custom IDs `/mod/history/<user>/<page>`), `/reason`, `/note` and `/warn` (`actions.go`; a warning's DM is built and sent by `cases`), for staff only (`core.Shared.IsStaff`), answered ephemerally. `history.go` builds the history page (pure). `messages.go` holds every member-facing string. Opens, reads and edits cases through `cases`. | `core`, `cases`, `db`, `logpost`, `discordfmt` |
+| `internal/mod` | The moderation commands ([cases.md](cases.md)): `/case` and `/history` with its page buttons (`Interactive`, custom IDs `/mod/history/<user>/<page>`), `/reason`, `/note` and `/warn` (`actions.go`; a warning's DM is built and sent by `cases`), for staff only (`core.Shared.IsStaff`), answered ephemerally. `history.go` builds the history page (pure). `messages.go` holds every member-facing string. Opens, reads and edits cases through `cases`. The bot's half of the target checks (its permission, the hierarchy) is `core.BotCanAct`; the caller's half uses `core.HighestRole`. | `core`, `cases`, `db`, `logpost`, `discordfmt` |
+| `internal/cmdsync` | The `cmdsync` module: registers the host's slash commands as guild commands for `GUILD_ID`, at start (`Sync`, one try; an access refusal is a warning with the invite link, anything else fatal) and from its job `sync`, which `GuildJoin` and every `GuildReady` wake through a 1-buffered channel (three tries over a minute, on the job's context); `GuildLeave` marks the bot not in the server. Health Degraded while not registered, with the invite link only when not in the server; `State` exposes the same. | `core`, `permissions`, disgo |
 | `internal/status` | `/status`, for staff only (`core.Shared.IsStaff`): version, uptime, gateway latency and a line per row of the host's health report. It takes `shared`, or the empty group (owner and Administrators) while `shared` is invalid. | `core`, `discordfmt` |
 | `internal/healthcheck` | The container's health probe ([Health check](#health-check)): a `Worker` writing the gateway state and the modules that are down to a file, and `Check`, which `kei-kun healthcheck` runs on it. | `core`, disgo |
-| `internal/core` | The contract between modules and the host ([ADR 0003](adr/0003-module-architecture.md)): `Module` and its optional capabilities (`Commander`, `Interactive`, `Listener`, `Trigger`, `Worker`, `Reporter`), `Command`, `Subscriptions` and `On`, the chain's `Message` and `Verdict`, `Job` and `Every`, health types, settings sources (`Source`, `Fixed` for tests), `Msg` (a catalog message: ID, named arguments, English pattern; built by generated accessors or `Literal`; `Msg.English` renders it in English through `msgfmt`), `FieldError` (a setting's problem by key and a `Msg` of `core`'s catalog namespace, `locales/en/core.json`, whose accessors are in `messages_gen.go`; built by the `Err…` constructors in `messages.go`, its key changed only by `WithField`; `Render` names its settings and values through a `Namer`, joining a list with `core.list`; `Error` its English with keys), and the shared settings group `Shared` with the bot's one staff rule (`Shared.IsStaff` over a `Member`: the guild's owner, Administrators, staff roles; `MemberFromCache` builds the `Member` from the gateway caches through `MemberCache`, failing when the guild or a role isn't cached), `HasAnyRole` and `CheckRoles` for role-list settings. Beyond the contract, only the staff rule and rendering a message's English text (ADR 0003 amendments, ADR 0007 §3). | disgo, `duration`, `msgfmt` (depguard `core-imports`) |
+| `internal/core` | The contract between modules and the host ([ADR 0003](adr/0003-module-architecture.md)): `Module` and its optional capabilities (`Commander`, `Interactive`, `Listener`, `Trigger`, `Worker`, `Reporter`, `Limited`, `Permissioned`), `Command`, `Subscriptions` and `On`, the chain's `Message` and `Verdict`, `Job` and `Every`, health types, settings sources (`Source`, `Fixed` for tests), `Msg` (a catalog message: ID, named arguments, English pattern; built by generated accessors or `Literal`; `Msg.English` renders it in English through `msgfmt`), `FieldError` (a setting's problem by key and a `Msg` of `core`'s catalog namespace, `locales/en/core.json`, whose accessors are in `messages_gen.go`; built by the `Err…` constructors in `messages.go`, its key changed only by `WithField`; `Render` names its settings and values through a `Namer`, joining a list with `core.list`; `Error` its English with keys), and the shared settings group `Shared` with the bot's one staff rule (`Shared.IsStaff` over a `Member`: the guild's owner, Administrators, staff roles; `MemberFromCache` builds the `Member` from the gateway caches through `MemberCache`, failing when the guild or a role isn't cached), `HasAnyRole` and `CheckRoles` for role-list settings, and the permission and hierarchy checks (`permissions.go`): Discord's display names (`PermissionName`, `PermissionNames`), `CachedMember` and `EffectivePermissions` through `RoleCache` (a member's server-wide permissions, failing unless the member, its roles and `@everyone` are cached), `RoleRank` and `HighestRole` (position, then the older ID above), and `BotCanAct` over an `ActTarget` (the bot holds the permission, the target isn't the owner, a member target's highest role is below the bot's). Beyond the contract, only the staff rule, the permission and hierarchy checks, and rendering a message's English text (ADR 0003 amendments, ADR 0007 §3). | disgo, `duration`, `msgfmt` (depguard `core-imports`) |
 | `internal/duration` | Duration text: `Parse` (Go's syntax plus `d` and `w`) and `Format` (whole units, largest first: `1d12h`). A leaf: the standard library only. Settings, the CLI, env seeds, messages and anti-spam's alerts use it. | — |
 | `internal/settings` | Guild settings groups ([ADR 0004](adr/0004-settings-in-database.md), [Settings](#settings)): the field DSL a group's `Spec` is written in, the codec between a group and its JSON document, `ParseText` and `FormatText` for text input and output, `CheckSpec`, `Live` (a `core.Source` whose value is swapped atomically), the spec of `core.Shared`, and the registry and store: `Register`/`Describe`, `Load`, `Write`, `Set`, `History`, `Unavailable`. Owns `guild_settings` and `guild_settings_audit` (`queries.sql`, wrapped in `queries.go`). Imports no feature. | `core`, `db`, disgo, pgx |
-| `internal/host` | Runs modules: registration with its checks, the one disgo listener, per-module shards, the message chain, the interaction router and its error policy, jobs, health, shutdown. Only `cmd/kei-kun` and tests import it (depguard `host-from-main`). | `core`, `gwext`, disgo |
+| `internal/host` | Runs modules: registration with its checks, the one disgo listener, per-module shards, the message chain, the interaction router and its error policy, jobs, health, the required permissions (`Permissions`, the union of the modules' `core.Permissioned`), shutdown. Only `cmd/kei-kun` and tests import it (depguard `host-from-main`). | `core`, `gwext`, disgo |
 | `internal/cases` | Moderation cases ([cases.md](cases.md)), numbered per guild: open, get, a member's history by page, reason edits (who and when, capped at `MaxReason`), what became of an action's DM (pending, sent, failed, off, skipped), sending that DM (`SendDM`, through the client's REST API, rate limited per `DMClass` with a shared and a moderators' reserved bucket and a 40003 cool-off, `dmlimit.go`; `DMEmbed` builds it, `dm.go`), counting a member's recent cases of one source on the database's clock (`CountRecent`, `recent.go`), and each case's mod-log post. Reads and writes run on the `db.DBTX` each call is given, so a caller can commit a case with its own rows. `Post(ctx, caseID, alert)` posts the case and the feature's alert as one message; it reads the case on the pool, so only a committed case is posted, and stores the alert's embeds on the case (`log_extra`) for later edits. The post's bookkeeping (its message, edits built when sent, a deleted post forgotten) runs on the pool. `embed.go` builds the case embed (pure). `messages.go` holds its member-facing strings. Owns `cases` and `case_counters` (`queries.sql`). Not a module. | `core`, `db`, `logpost`, `discordfmt`, disgo |
 | `internal/logpost` | Posting to log channels ([logging.md](logging.md#posting)): a queue of up to 1000 posts and a sender per channel, consecutive embed-only posts coalesced (10 embeds, 6000 characters per message), edits of earlier posts queued in the same order and built when sent (`EnqueueEdit`; a deleted message is reported to the edit's `OnGone`, not counted as a failure), pings nobody unless the post says so, a zero channel is off, failures logged and counted here. A module (`Worker` for its senders' context, `Reporter`); keeps accepting posts after its job ends and drains at `Close`, after the host, still accepting the follow-ups a running sender queues. `Flush` sends synchronously for tests. | `core`, disgo |
+| `internal/permissions` | The bot's server permissions against the required set ([Permissions](#permissions)): `InviteURL`, `AppIDFromToken` (the application ID in a bot token's first segment), and the `permissions` module `Check` (health, and `Report` for the dashboard), over core's permission checks. A shared package holding a module, like `logpost`. | `core`, disgo |
 | `internal/discordfmt` | Text for Discord: escaping, code-block quoting, truncation, user lines, timestamps, colours. | — |
 | `internal/msgfmt` | The ICU MessageFormat 1 subset of [ADR 0007](adr/0007-internationalisation.md) §4, read as FormatJS reads it (checked against a FormatJS corpus): `Parse` (a `*Message`, or an `*Error` with its byte offset, `Unsupported` for valid ICU outside the subset), `Message.String` (the canonical pattern), `Message.Placeholders`, `Message.MapText` and `Message.Surround` (copies with the literal text mapped or added, structure kept), and `Locale.Format`, which renders with CLDR plural rules and number formats and never fails (a missing argument shows as `{name}`); `Locale.WrapArgs` wraps each rendered argument, given its value and text. A leaf: the standard library and `x/text` only (depguard `msgfmt-leaf`). | `x/text` |
 | `internal/i18n` | Message catalogs ([ADR 0007](adr/0007-internationalisation.md)): `Load` reads the manifest and each shipped locale's `<tag>/<namespace>.json` (from `locales.FS` in production) and parses every message; `Match` maps a tag to a shipped locale (itself, then shorter tags, with the `zh` and `no` aliases, never dropping a script), `DiscordTag` each of Discord's client locales to a catalog tag (a hand-written table); `Printer` renders a message (`Text`, a `core.Msg`; `Render`, by ID and pattern) in the first locale of its chain that has it, then English, a `core.Quoted` argument as `common.quoted`, a nested `core.Msg`, a `core.Ref` and a duration rendered first (each passed on as `Rendered`), and a field error with settings and values named by the editor's `core.Namer` (`FieldError`). `Pseudo` is the printer for the test-only pseudo-locale `en-XA` (English accented and wrapped in `⟦…⟧`, every argument between the sentinels `ArgStart`…`ArgEnd`, a `Rendered` nested message between `NestedStart`…`NestedEnd`); `Leftover` lists the text in its output that didn't come from the catalog; `Variants` gives argument sets reaching every plural and select case, and `MarkupAcrossCases` the catalog check that no markup spans a case boundary; `messages_gen.go` holds `common`'s accessors. | `core`, `msgfmt`, `x/text`, disgo |
 | `locales` (repository root) | The catalogs, embedded (`FS`): `locales.json` and `<tag>/<namespace>.json`. | — |
 | `internal/settingscli` | `kei-kun settings` ([configuration.md](configuration.md#settings-cli)): parses the command line and runs `show`, `set`, `reset`, `history` on the groups `cmd/kei-kun` hands it (an `Editor` interface over `*settings.Group`), printing values as shell words. An editor, like `dashboard`: imports shared packages only, imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `settings`, `core`, pgx |
-| `internal/dashboard` | The staff dashboard's server ([dashboard.md](dashboard.md), [ADR 0006](adr/0006-dashboard-web-foundation.md)): its configuration, the `dashboard` module (job `serve`, health: OK or Degraded, never Down), the `http.Server`, the mux of [Dashboard routes](#dashboard), the middleware every response of its handler goes through (recover, security headers and CSP, host check, request log, timeout, body limit), the built SPA from `DASHBOARD_WEB_DIR` with its fallback, the `/api` dispatcher mounting each `webapi.Provider` behind the gate, sessions (`sessions.go`: tokens stored as their SHA-256, idle and absolute expiry, the `sweep` job), Discord sign-in (`oauth.go`, `loginstate.go`), the gate and its access rechecks through the `Access` interface and its REST implementation `NewAccess` (`access.go`), CSRF (`csrf.go`), the audit trail (`audit.go`), its own routes `/api/me`, `/api/status` and `/api/logout` (`own.go`, wire types in `api.go`), its user-facing text (`messages.go`); `queries.sql` and its wrapper `queries.go` own `dashboard_sessions` and `dashboard_audit`. An editor: imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `core`, `webapi`, `db`, disgo's REST types, `golang.org/x/oauth2` |
+| `internal/dashboard` | The staff dashboard's server ([dashboard.md](dashboard.md), [ADR 0006](adr/0006-dashboard-web-foundation.md)): its configuration, the `dashboard` module (job `serve`, health: OK or Degraded, never Down), the `http.Server`, the mux of [Dashboard routes](#dashboard), the middleware every response of its handler goes through (recover, security headers and CSP, host check, request log, timeout, body limit), the built SPA from `DASHBOARD_WEB_DIR` with its fallback, the `/api` dispatcher mounting each `webapi.Provider` behind the gate, sessions (`sessions.go`: tokens stored as their SHA-256, idle and absolute expiry, the `sweep` job), Discord sign-in (`oauth.go`, `loginstate.go`), the gate and its access rechecks through the `Access` interface and its REST implementation `NewAccess` (`access.go`), CSRF (`csrf.go`), the audit trail (`audit.go`), its own routes `/api/me`, `/api/status` (with the `permissions.Report`) and `/api/logout` (`own.go`, wire types in `api.go`), its user-facing text (`messages.go`); `queries.sql` and its wrapper `queries.go` own `dashboard_sessions` and `dashboard_audit`. An editor: imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `core`, `webapi`, `db`, `permissions`, disgo's REST types, `golang.org/x/oauth2` |
 | `internal/webapi` | The contract between the dashboard and the sections that contribute to it: `Provider`, `Router` (`Admin` for routes only the guild owner and Administrators may use), the typed registrations `Get`, `Query`, `Post`, `Patch`, `Delete` and the plain `Raw`, `Collect`, `Error` and `FieldError` (the JSON error envelope; `FieldErrors` renders each field error with the section's renderer; its wire types and codes in `api.go`), `Viewer` (`ViewerOf`, `WithViewer`), `SetAuditSummary` (with `WithAuditSlot`, the request-scoped slot the dashboard reads), and the JSON rules (`encoding/json/v2`: nil slices and maps as `[]` and `{}`, unknown request members refused). No server, auth or SQL; any feature may implement a `Provider`. | `core`, disgo's snowflake |
 | `internal/db` | The pgx pool (`Open`, which waits for Postgres; `Connect`, one attempt for the CLI), embedded migrations (`Migrate`), `DBTX` (pool or transaction), `InTx`, snowflake conversion (`ID64`, `FromDB`). | pgx, goose |
 | `internal/gwext` | Gateway handler override: one bulk-delete event instead of disgo's per-message deletes. | disgo |
@@ -83,9 +91,9 @@ table-tested: `decide.go` and `embeds.go` take no clock (time is a parameter) an
 
 Packages under `internal/` are in one of two layers:
 
-- **Feature packages** (`antispam`, `modlog`, `mod`, `status`, `healthcheck`; later `tags`, …) each own one feature: its
+- **Feature packages** (`antispam`, `modlog`, `mod`, `status`, `healthcheck`, `cmdsync`; later `tags`, …) each own one feature: its
   listeners, commands, jobs and decision logic.
-- **Shared packages** (`core`, `duration`, `settings`, `db`, `cases`, `logpost`, `discordfmt`, `msgfmt`, `i18n`, `gwext`, `testdb`, `discordtest`, `i18ntest`, `casestest`) hold
+- **Shared packages** (`core`, `duration`, `settings`, `db`, `cases`, `logpost`, `permissions`, `discordfmt`, `msgfmt`, `i18n`, `gwext`, `testdb`, `discordtest`, `i18ntest`, `casestest`) hold
   what more than one feature needs. Each is named for what it
   provides; grab-bag names (`util`, `common`, `helpers`, …) are rejected by the linter.
 
@@ -155,7 +163,8 @@ Discord gateway ──> disgo (sync: listeners run on the gateway loop, in order
 Registered today, in this order (the order of `/status`): `logpost` (job `send`, health), `modlog`
 (listener, job `purge`, health), `antispam` (chain step, health, a one-minute timeout), `mod`
 (`/case`, `/history` and its page buttons, `/reason`, `/note`, `/warn`, `/timeout`, `/untimeout`,
-`/kick`, `/ban`, `/softban`, `/unban`), `status` (`/status`), `healthcheck` (job `report`) and, when
+`/kick`, `/ban`, `/softban`, `/unban`), `status` (`/status`), `healthcheck` (job `report`),
+`permissions` (health), `cmdsync` (listener: `GuildJoin`, `GuildReady`, `GuildLeave`; job `sync`; health) and, when
 `DASHBOARD_BASE_URL` is set, `dashboard` (jobs `serve` and `sweep`, health). The chain is `antispam` alone. `modlog` observes `GuildMessageCreate` beside the chain, so
 it caches messages anti-spam drops; anti-spam deleting a copy and `modlog` logging that delete are
 ordered only by Discord.
@@ -190,7 +199,8 @@ exactly four patterns:
 | `/` | The built SPA from `DASHBOARD_WEB_DIR` (opened per request through `os.Root`): files as built, `/assets/` cached for a year with `Last-Modified`, everything else `no-cache` with an `ETag` of size and modification time (no `Last-Modified`, so a rolled-back `index.html` is never a `304`); `index.html` for every other GET path that isn't a file, never for `/api`, `/auth` or a missing asset (`404`), judged on the path with empty and `.` segments removed; dotfiles `404`, `..` `400`, other methods `405`. Without `index.html` every path here is `503` "Dashboard not built." (the health row names the directory). |
 
 The dashboard's own API routes are `GET /api/me` (the viewer, the session's CSRF token, the
-sections), `GET /api/status` (the host's health rows and the gateway, as `/status` shows them) and
+sections), `GET /api/status` (the host's health rows and the gateway, as `/status` shows them, and the
+permissions report: `checked`, `missing`, `inviteUrl`) and
 `POST /api/logout`. A section is a `webapi.Provider` that `main` lists, in navigation order: its
 endpoints mount under `/api/m/<name>/`. Every `/api` route is behind the gate (the session, CSRF on
 every method but `GET` and `HEAD`, then the access recheck when due), the admin-only check (`403`
@@ -233,6 +243,48 @@ path, a registration outside `API`, or a pattern the mux refuses or finds in con
   `/auth/callback`), and a revocation a read found ("Access revoked"). A failed write is logged at
   error and never changes the response. A body refused by its `Content-Length` before the session
   is read has no row.
+
+## Permissions
+
+Each module that calls Discord declares the server permissions it needs by implementing
+`core.Permissioned` ([ADR 0009](adr/0009-required-permissions.md)): `logpost` (View Channels, Read
+Message History, Send Messages, Embed Links, Attach Files), `modlog` (View Channels, View Audit Log),
+`antispam` (View Channels, Manage Messages, Ban Members, Moderate Members) and `mod` (Kick, Ban and
+Moderate Members). Each package exports its set as the constant `Permissions`. The set is fixed, not
+derived from settings, so the invite link doesn't change with them and `kei-kun invite` needs no
+database. The host's `Permissions` is the union over the registered modules; a module replaced by
+`settings.Unavailable` keeps its set. `cmd/kei-kun`'s `requiredPermissions` is the same union from the
+constants, for the CLI, and a test pins the two together.
+
+- **Per-module rule**: a module declares everything its own calls need, even what another module
+  declares too; each package's test pins its constant.
+- **Invite link**: `permissions.InviteURL` for the application ID, `GUILD_ID` and the required set,
+  with the scopes `bot` and `applications.commands` and the server preselected. The bot uses the
+  client's application ID; `kei-kun invite` reads it from the token's first segment (base64 of the
+  bot user's ID, as disgo does; applications created before 2016 can differ), offline. The link
+  grants the permissions on first invite; afterwards, if the bot's role lacks a permission, edit the
+  bot's role.
+- **Commands**: `cmdsync.Sync` at start, one try: Missing Access or Unknown Guild warns once (`not
+  in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope`, `guild_id`,
+  `invite_url`), marks the bot not in the server and returns nil, so the gateway opens; any other
+  failure ends the start. A `GuildJoin` (added while running, or again after a kick) and every
+  `GuildReady` (one idempotent PUT per IDENTIFY, covering a removal or re-add missed while the
+  session was lost) wake the job `sync` through a 1-buffered channel; handlers do nothing else, so
+  none runs long. The job tries three times over a minute, each logged, the last failure at error,
+  then waits for the next wake; its context ends at the start of shutdown, so a wait never holds
+  up the drain. A `GuildLeave` marks the bot not in the server. The `cmdsync` row is OK once
+  registered; otherwise Degraded, `Commands not registered` with the link while not in the server,
+  or `Commands not registered: <cause>` after another failure; `cmdsync.State` exposes the same.
+  With no server reachable the log is the only reliable place for the link.
+- **Check**: the `permissions` module (`permissions.Check`) computes the bot's server-wide
+  permissions from the gateway caches (`@everyone` and the bot's roles, all of them for
+  Administrator or the owner, only View Channels and Read Message History while timed out; channel
+  overwrites aside) on every `Health` and `Report` call, so it follows guild, role and member updates
+  without listening for them, for a few cache reads per `/status`, dashboard status request and
+  health report (every 15 s). OK with nothing missing; Degraded with `Missing` (display names, in a
+  fixed order) and `Invite`, or while the server, the bot's member, its roles or `@everyone` aren't
+  cached. Never Down. `/api/status` carries it unredacted as `permissions`, with `channels` reserved
+  for the per-channel check (follow-up `perms-channels`, ADR 0009).
 
 ## Health check
 

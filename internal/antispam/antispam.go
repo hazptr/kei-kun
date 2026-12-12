@@ -85,10 +85,17 @@ type Module struct {
 }
 
 var (
-	_ core.Trigger  = (*Module)(nil)
-	_ core.Limited  = (*Module)(nil)
-	_ core.Reporter = (*Module)(nil)
+	_ core.Trigger      = (*Module)(nil)
+	_ core.Limited      = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
 )
+
+// Permissions is what anti-spam's actions need: deleting messages, banning and softbanning,
+// timing out. Fixed whatever the settings: switching shadow mode or an action needs no new
+// invite.
+const Permissions = discord.PermissionViewChannel | discord.PermissionManageMessages |
+	discord.PermissionBanMembers | discord.PermissionModerateMembers
 
 // New returns the module. now is the clock.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, cs caseService,
@@ -102,6 +109,9 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.D
 
 // Name implements core.Module.
 func (s *Module) Name() string { return "antispam" }
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Limits implements core.Limited: a ban can wait on Discord's rate limit, so each message gets
 // a minute.

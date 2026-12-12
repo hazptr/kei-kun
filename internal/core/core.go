@@ -1,6 +1,7 @@
 // Package core is the contract between feature modules and the host that runs them
 // (ADR 0003): the Module interface and its optional capabilities, the types they use, and
-// settings sources. It holds no other logic.
+// settings sources. Beyond the contract it holds only the staff rule, the permission and
+// hierarchy checks, and field errors (ADR 0003 amendments).
 //
 // A module implements Name and any of the capabilities below, and asserts each one at
 // compile time, because a capability whose method signature slips is silently skipped:
@@ -83,4 +84,12 @@ type Limits struct {
 // Reporter contributes to /status and the dashboard.
 type Reporter interface {
 	Health(ctx context.Context) Health
+}
+
+// Permissioned declares the server permissions a module needs from Discord (ADR 0009). The
+// bot's required set, which its invite link asks for and its permissions row checks, is the
+// union over the registered modules. The answer is fixed: it doesn't depend on settings, so the
+// invite link stays the same and `kei-kun invite` needs no database.
+type Permissioned interface {
+	Permissions() discord.Permissions
 }

@@ -815,3 +815,32 @@ Not decided here; each needs its own ADR when it is wanted:
   plain `{name}` substitution goes: `core` imports **`msgfmt`** (a leaf: the standard library and
   `x/text`), its one call `msgfmt.FormatEnglish`. Its imports are an allow-list (depguard
   `core-imports`): the standard library, disgo, snowflake, `duration`, `msgfmt`.
+- 2026-12-12, `perms-invite`: **`core` owns permission and hierarchy checks.** The bot's effective
+  server permissions and the role hierarchy were private to `mod`; anti-spam needs them next and
+  can't import `mod`, and the permissions report (ADR 0009) needs them now. Like the staff rule,
+  they move into `core` (`permissions.go`): `PermissionName` and `PermissionNames` (Discord's display
+  names in a fixed order), `RoleCache`, `CachedMember` (fails unless the member, its roles and
+  `@everyone` are cached), `EffectivePermissions`, `RoleRank` with `Below` (position, then the older
+  ID above) and `HighestRole`, and `BotCanAct(c, guild, bot, perm, ActTarget)`: the bot holds `perm`
+  (0 for the hierarchy alone), the target isn't the owner, a member target's highest role is below
+  the bot's; `ActAllowed` or the refusal, an error when something isn't cached. `mod` calls
+  `BotCanAct` for the bot half of its checks (the hierarchy with its other target rules, the
+  permission last), so its refusal order and messages are unchanged.
+- 2026-12-12, `perms-invite`: **`core.Permissioned`, a new optional capability.**
+  `Permissions() discord.Permissions` declares the server permissions a module needs; each feature
+  package exports the set as a constant and pins it in its own test. `host.Permissions` is the union
+  over the registered modules (`settings.Unavailable` declares its module's set too, so a module
+  down for its settings still counts); the invite link and the `permissions` module's report use it
+  (ADR 0009). Like `Limited`, the host only reads it.
+- 2026-12-12, `perms-invite`: **The `cmdsync` module registers the commands, not `main`.** §5's
+  step "sync `h.Commands()`" moves into a module, so it can run again on gateway events: at start
+  `main` calls `cmdsync.Sync` before opening the gateway. A Missing Access or Unknown Guild refusal
+  there is not fatal (a warning with the invite link; the gateway opens and the bot runs Degraded);
+  any other start error is still fatal. `cmdsync` is a `Listener`, a `Worker` and a `Reporter`: the
+  host's event table gains `GuildJoin`, `GuildReady` and `GuildLeave` (intent Guilds, keyed by
+  guild); the first two only wake its job `sync` (a 1-buffered channel), which registers again with
+  three tries over a minute, so the waits run on the job's context, cancelled at the start of
+  shutdown, never on a handler's; `GuildLeave` marks the bot not in the server. Its health row is
+  Degraded while the commands aren't registered, with the invite link when the bot isn't in the
+  server (ADR 0009). It sets no `Limits`. `main` starts the host (the job idles until a wake),
+  calls `Sync`, then opens the gateway, so no wake comes before the start's try.

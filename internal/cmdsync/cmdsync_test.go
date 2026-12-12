@@ -1,0 +1,385 @@
+package cmdsync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/events"
+	"github.com/disgoorg/disgo/rest"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+)
+
+// fakeHost is a host with one command and a required set.
+type fakeHost struct{}
+
+func (fakeHost) Commands() []discord.ApplicationCommandCreate {
+	return []discord.ApplicationCommandCreate{discord.SlashCommandCreate{Name: "status"}}
+}
+func (fakeHost) Permissions() discord.Permissions { return discord.PermissionBanMembers }
+
+// logs records each record's level and message.
+type logs struct {
+	mu  sync.Mutex
+	all []string
+}
+
+func (l *logs) Enabled(context.Context, slog.Level) bool { return true }
+func (l *logs) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	l.all = append(l.all, r.Level.String()+" "+r.Message)
+	l.mu.Unlock()
+	return nil
+}
+func (l *logs) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *logs) WithGroup(string) slog.Handler      { return l }
+
+func (l *logs) count(entry string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, e := range l.all {
+		if e == entry {
+			n++
+		}
+	}
+	return n
+}
+
+const accessWarning = "WARN not in the server, GUILD_ID is wrong, or the bot lacks the applications.commands scope"
+
+// env is a module on a fake REST client whose SetGuildCommands fails while fail returns an
+// error, with its waits recorded instead of slept.
+type env struct {
+	m     *Module
+	r     *discordtest.Rest
+	logs  *logs
+	mu    sync.Mutex
+	fail  []error // the next calls' errors, in order; nil or empty: success
+	waits []time.Duration
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{r: &discordtest.Rest{}, logs: &logs{}}
+	for _, err := range []error{errAccess, errOther} {
+		e.r.FailWhere(discordtest.MethodSetGuildCommands, err, func(discordtest.Call) bool { return e.pop(err) })
+	}
+	e.m = New(e.r, discordtest.SelfID, discordtest.GuildID, fakeHost{}, slog.New(e.logs))
+	e.m.sleep = func(_ context.Context, d time.Duration) error {
+		e.mu.Lock()
+		e.waits = append(e.waits, d)
+		e.mu.Unlock()
+		return nil
+	}
+	return e
+}
+
+// pop reports whether the next queued failure is err, and takes it.
+func (e *env) pop(err error) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.fail) == 0 || !errors.Is(e.fail[0], err) {
+		return false
+	}
+	e.fail = e.fail[1:]
+	return true
+}
+
+func (e *env) failNext(errs ...error) {
+	e.mu.Lock()
+	e.fail = append(e.fail, errs...)
+	e.mu.Unlock()
+}
+
+func (e *env) syncs() int {
+	n := 0
+	calls := e.r.Calls()
+	for i := range calls {
+		if calls[i].Method == discordtest.MethodSetGuildCommands {
+			n++
+		}
+	}
+	return n
+}
+
+// handler returns the subscription's handler for E, run on the test's context.
+func handler[E bot.Event](t *testing.T, m *Module) func(e E) error {
+	t.Helper()
+	s := &core.Subscriptions{}
+	m.Listen(s)
+	for _, sub := range s.List() {
+		if sub.Event == reflect.TypeFor[E]() {
+			return func(e E) error { return sub.Handle(t.Context(), e) }
+		}
+	}
+	t.Fatalf("no handler for %v", reflect.TypeFor[E]())
+	return nil
+}
+
+func (e *env) health(t *testing.T) core.Health {
+	t.Helper()
+	return e.m.Health(t.Context())
+}
+
+// wantHealth checks h: OK, Degraded with the invite link (invite), or Degraded with detail.
+func wantHealth(t *testing.T, h core.Health, want string) {
+	t.Helper()
+	switch want {
+	case "ok":
+		if h.State != core.StateOK || h.Detail != "" || len(h.Fields) != 0 {
+			t.Errorf("Health = %+v, want OK", h)
+		}
+	case "invite":
+		if h.State != core.StateDegraded || h.Detail != "Commands not registered" || len(h.Fields) != 1 ||
+			h.Fields[0].Name != "Invite" || !strings.Contains(h.Fields[0].Value, "&permissions=4&") {
+			t.Errorf("Health = %+v, want Degraded with the invite", h)
+		}
+	default:
+		if h.State != core.StateDegraded || h.Detail != want || len(h.Fields) != 0 {
+			t.Errorf("Health = %+v, want Degraded %q", h, want)
+		}
+	}
+}
+
+var (
+	errAccess = &rest.Error{Code: rest.JSONErrorCodeMissingAccess, Message: "Missing Access"}
+	errOther  = &rest.Error{Code: rest.JSONErrorCodeInvalidFormBody, Message: "Invalid Form Body"}
+)
+
+const detailOther = "Commands not registered: Invalid Form Body"
+
+// startJob runs the module's job until the test ends.
+func (e *env) startJob(t *testing.T) {
+	t.Helper()
+	jobs := e.m.Jobs()
+	if len(jobs) != 1 || jobs[0].Name != "sync" {
+		t.Fatalf("Jobs = %+v, want sync", jobs)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error)
+	go func() { done <- jobs[0].Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("job = %v, want nil", err)
+		}
+	})
+}
+
+func TestSync(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if e.m.Name() != "cmdsync" {
+		t.Errorf("Name = %q", e.m.Name())
+	}
+	wantHealth(t, e.health(t), "Commands not registered")
+	if err := e.m.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if e.syncs() != 1 || len(e.r.GuildCommands(discordtest.GuildID)) != 1 {
+		t.Errorf("syncs = %d, commands = %v", e.syncs(), e.r.GuildCommands(discordtest.GuildID))
+	}
+	if st := e.m.State(); st != (State{Registered: true}) {
+		t.Errorf("State = %+v", st)
+	}
+	wantHealth(t, e.health(t), "ok")
+}
+
+// TestSyncAtStart: an access refusal is no error, warns once over repeated refusals and leaves
+// the bot not in the server; another failure is returned.
+func TestSyncAtStart(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.failNext(errAccess, errAccess, errAccess)
+	for range 3 {
+		if err := e.m.Sync(t.Context()); err != nil {
+			t.Fatalf("refused Sync = %v, want nil", err)
+		}
+	}
+	if n := e.logs.count(accessWarning); n != 1 {
+		t.Errorf("access warnings = %d, want 1", n)
+	}
+	if st := e.m.State(); st != (State{NotInServer: true}) {
+		t.Errorf("State = %+v", st)
+	}
+	wantHealth(t, e.health(t), "invite")
+
+	e2 := newEnv(t)
+	e2.failNext(errOther)
+	if err := e2.m.Sync(t.Context()); err == nil {
+		t.Error("Sync = nil, want the error")
+	}
+	if st := e2.m.State(); st != (State{Cause: "Invalid Form Body"}) {
+		t.Errorf("State = %+v", st)
+	}
+	wantHealth(t, e2.health(t), detailOther)
+}
+
+// TestJoinRetries: a GuildJoin wakes the job, which tries three times over a minute, logging
+// each try; a later try that works ends it.
+func TestJoinRetries(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.startJob(t)
+		e.failNext(errOther)
+		join := handler[*events.GuildJoin](t, e.m)
+		if err := join(discordtest.GuildJoin(nil, discordtest.GuildID)); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if e.syncs() != 2 || !slices.Equal(e.waits, []time.Duration{20 * time.Second}) {
+			t.Errorf("syncs, waits = %d, %v", e.syncs(), e.waits)
+		}
+		if e.logs.count("WARN register commands failed") != 1 || e.logs.count("INFO commands registered") != 1 {
+			t.Errorf("logs = %q", e.logs.all)
+		}
+		wantHealth(t, e.health(t), "ok")
+	})
+}
+
+// TestJoinFailsThenReady: a failure on every try of a GuildJoin is logged and leaves the
+// commands pending with the cause; every GuildReady registers them again.
+func TestJoinFailsThenReady(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.startJob(t)
+		if err := e.m.Sync(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		e.failNext(errOther, errOther, errOther)
+		join := handler[*events.GuildJoin](t, e.m)
+		ready := handler[*events.GuildReady](t, e.m)
+		if err := join(discordtest.GuildJoin(nil, discordtest.GuildID)); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if e.syncs() != 4 || !slices.Equal(e.waits, []time.Duration{20 * time.Second, 40 * time.Second}) {
+			t.Errorf("syncs, waits = %d, %v; want 4, [20s 40s]", e.syncs(), e.waits)
+		}
+		if e.logs.count("WARN register commands failed") != 2 || e.logs.count("ERROR register commands failed") != 1 {
+			t.Errorf("logs = %q", e.logs.all)
+		}
+		wantHealth(t, e.health(t), detailOther)
+		for want := 5; want <= 6; want++ { // registered or not, each READY registers them
+			if err := ready(discordtest.GuildReady(nil, discordtest.GuildID)); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if e.syncs() != want {
+				t.Errorf("syncs = %d, want %d", e.syncs(), want)
+			}
+			wantHealth(t, e.health(t), "ok")
+		}
+	})
+}
+
+// TestKickThenReinvite: a GuildLeave marks the bot not in the server (Degraded, the invite
+// link) without a registration; the re-invite arriving as a GuildReady registers them.
+func TestKickThenReinvite(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.startJob(t)
+		if err := e.m.Sync(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		wantHealth(t, e.health(t), "ok")
+		leave := handler[*events.GuildLeave](t, e.m)
+		ready := handler[*events.GuildReady](t, e.m)
+		if err := leave(discordtest.GuildLeave(nil, discordtest.GuildID)); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if e.logs.count("WARN removed from the server") != 1 || e.syncs() != 1 {
+			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.all)
+		}
+		if st := e.m.State(); st != (State{NotInServer: true}) {
+			t.Errorf("State = %+v", st)
+		}
+		wantHealth(t, e.health(t), "invite")
+		if err := ready(discordtest.GuildReady(nil, discordtest.GuildID)); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if e.syncs() != 2 || e.logs.count("INFO commands registered") != 1 {
+			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.all)
+		}
+		wantHealth(t, e.health(t), "ok")
+	})
+}
+
+// TestWakeCoalesces: wakes while the job is busy leave one more registration, not one each.
+func TestWakeCoalesces(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	join := handler[*events.GuildJoin](t, e.m)
+	for range 3 {
+		if err := join(discordtest.GuildJoin(nil, discordtest.GuildID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(e.m.wake) != 1 {
+		t.Errorf("queued wakes = %d, want 1", len(e.m.wake))
+	}
+}
+
+// TestJobStopsInWait: the job's context ending during a wait between tries ends the job at
+// once, with no error and no failure logged.
+func TestJobStopsInWait(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.m.sleep = sleep
+		e.failNext(errOther)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error)
+		go func() { done <- e.m.Jobs()[0].Run(ctx) }()
+		e.m.wakeJob("guild_join")
+		synctest.Wait() // the job sleeps its 20 s
+		start := time.Now()
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("job = %v, want nil", err)
+		}
+		if d := time.Since(start); d != 0 {
+			t.Errorf("job ended after %v, want at once", d)
+		}
+		if e.syncs() != 1 || e.logs.count("ERROR register commands failed") != 0 {
+			t.Errorf("syncs = %d, logs = %q", e.syncs(), e.logs.all)
+		}
+		wantHealth(t, e.health(t), detailOther)
+	})
+}
+
+func TestNotInGuild(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		err  error
+		want bool
+	}{
+		{&rest.Error{Code: rest.JSONErrorCodeMissingAccess}, true},
+		{fmt.Errorf("wrapped: %w", &rest.Error{Code: rest.JSONErrorCodeUnknownGuild}), true},
+		{&rest.Error{Code: rest.JSONErrorCodeLackPermissionsToPerformAction}, false},
+		{errors.New("plain"), false},
+	}
+	for _, tt := range tests {
+		if got := NotInGuild(tt.err); got != tt.want {
+			t.Errorf("NotInGuild(%v) = %v, want %v", tt.err, got, tt.want)
+		}
+	}
+}

@@ -80,7 +80,7 @@ its hostname isn't `DASHBOARD_BASE_URL`'s.
 | Path | What |
 |---|---|
 | `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with `adminOnly`). |
-| `/api/status` | What `/status` shows: version, start time, the gateway's state and latency, and each module's health row with a `shadow` flag (the dashboard's listen address, web directory and listen error only for the owner and Administrators). |
+| `/api/status` | What `/status` shows: version, start time, the gateway's state and latency, and each module's health row with a `shadow` flag (the dashboard's listen address, web directory and listen error only for the owner and Administrators), and `permissions`: `checked`, the `missing` permissions by Discord's names, the `inviteUrl` that grants them ([setup.md](setup.md#permissions)), and `channels`, reserved for per-channel checks and empty. `permissions` isn't redacted for staff who aren't Administrators: the names and the link aren't secret, and only a member with Manage Server can use the link. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/m/<section>/…` | Each section's endpoints. |
 | `/api/…` | The JSON API: every route needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
