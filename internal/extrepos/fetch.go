@@ -132,15 +132,17 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, v Validators) (Fetch
 	fctx, cancel := context.WithTimeoutCause(ctx, f.timeout, ErrTimeout)
 	defer cancel()
 	out, err := f.fetch(fctx, rawURL, v)
+	// The contexts are checked before a nil error: when the limit closes the connection, the
+	// server can still finish a chunked body in the gap, so a cut body reads as a clean EOF.
 	switch {
-	case err == nil:
-		return out, nil
 	case ctx.Err() != nil:
 		return Fetched{}, fmt.Errorf("fetch: %w", ctx.Err())
 	case errors.Is(context.Cause(fctx), ErrTimeout):
 		return Fetched{}, ErrTimeout
+	case err != nil:
+		return Fetched{}, err
 	}
-	return Fetched{}, err
+	return out, nil
 }
 
 func (f *Fetcher) fetch(ctx context.Context, rawURL string, v Validators) (Fetched, error) {
