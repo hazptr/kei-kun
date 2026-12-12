@@ -147,7 +147,7 @@ func TestRoundTrip(t *testing.T) {
 			if got := string(doc[tt.key]); got != tt.stored {
 				t.Errorf("stored %s = %s, want %s", tt.key, got, tt.stored)
 			}
-			got, unknown, problems := decode(s, roundTripJSON(t, doc))
+			got, unknown, _, problems := decode(s, roundTripJSON(t, doc))
 			if len(unknown) != 0 || len(problems) != 0 {
 				t.Fatalf("unknown %v, problems %v", unknown, problems)
 			}
@@ -193,7 +193,7 @@ func TestDecodeOverlaysDefaults(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, unknown, problems := decode(s, parseDoc(t, tt.doc))
+			got, unknown, _, problems := decode(s, parseDoc(t, tt.doc))
 			want := sampleDefault()
 			tt.want(&want)
 			if len(unknown) != 0 || len(problems) != 0 || !reflect.DeepEqual(got, want) {
@@ -255,7 +255,7 @@ func TestDecodeErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, _, problems := decode(s, map[string]json.RawMessage{tt.key: json.RawMessage(tt.raw)})
+			got, _, _, problems := decode(s, map[string]json.RawMessage{tt.key: json.RawMessage(tt.raw)})
 			if len(problems) != 1 || problems[0].Field() != tt.key || problems[0].Error() != tt.key+": "+tt.msg {
 				t.Errorf("problems = %v, want %s: %s", problems, tt.key, tt.msg)
 			}
@@ -268,7 +268,7 @@ func TestDecodeErrors(t *testing.T) {
 
 func TestDecodeUnknownKeys(t *testing.T) {
 	t.Parallel()
-	got, unknown, problems := decode(sampleSpec(), parseDoc(t, `{"zeta": 1, "count": 4, "mid": [], "alpha": null, "beta": "x"}`))
+	got, unknown, _, problems := decode(sampleSpec(), parseDoc(t, `{"zeta": 1, "count": 4, "mid": [], "alpha": null, "beta": "x"}`))
 	if !slices.Equal(unknown, []string{"alpha", "beta", "mid", "zeta"}) || len(problems) != 0 || got.Count != 4 {
 		t.Errorf("decode = %+v, unknown %v, problems %v", got, unknown, problems)
 	}
@@ -321,7 +321,7 @@ func TestLoad(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			_, _, problems := load(sampleSpec(), parseDoc(t, tt.doc))
+			_, _, _, problems := load(sampleSpec(), parseDoc(t, tt.doc))
 			if !sameProblems(problems, tt.want) {
 				t.Errorf("problems = %v, want %v", problems, tt.want)
 			}
@@ -336,7 +336,7 @@ func TestLoad(t *testing.T) {
 func TestLoadSubjects(t *testing.T) {
 	t.Parallel()
 	doc := `{"on": 1, "count": "x", "wait": "soon", "name": 5, "mode": "c", "room": "x", "rooms": ["0", "1", "1"], "note": "toolong"}`
-	_, _, problems := load(sampleSpec(), parseDoc(t, doc))
+	_, _, _, problems := load(sampleSpec(), parseDoc(t, doc))
 	if len(problems) < 7 {
 		t.Fatalf("problems = %v, want one per bad value", problems)
 	}
@@ -359,11 +359,11 @@ func TestLoadSubjects(t *testing.T) {
 func TestFieldErrorsWrapped(t *testing.T) {
 	t.Parallel()
 	fe := core.ErrText("count", "bad")
-	got := fieldErrors(sampleSpec(), errors.Join(fe, errors.Join(fe, nil)))
+	got := fieldErrors(sampleSpec(), sampleDefault(), errors.Join(fe, errors.Join(fe, nil)))
 	if want := []core.FieldError{fe, fe}; !sameProblems(got, want) {
 		t.Errorf("fieldErrors = %v, want %v", got, want)
 	}
-	if got := fieldErrors(sampleSpec(), nil); got != nil {
+	if got := fieldErrors(sampleSpec(), sampleDefault(), nil); got != nil {
 		t.Errorf("fieldErrors(nil) = %v", got)
 	}
 }

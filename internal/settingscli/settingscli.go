@@ -469,6 +469,9 @@ func showGroup(ctx context.Context, p *printer, ed Editor) error {
 	for line := range strings.Lines(table) {
 		p.printf("%s\n", strings.TrimRight(line, " \n"))
 	}
+	if len(doc.Dropped) > 0 {
+		p.printf("  dropped keys: %s\n", strings.Join(doc.Dropped, ", "))
+	}
 	if len(doc.Problems) > 0 {
 		p.printf("  invalid: dependent modules down until fixed and restarted\n")
 		for _, pr := range doc.Problems {
@@ -495,7 +498,8 @@ func lastChange(ctx context.Context, ed Editor, doc settings.Doc) (settings.Chan
 }
 
 // fieldTable is show's table: a row per field (key, value, type, and "invalid" when it has a
-// problem, else "default" when the document doesn't hold it), then the keys no field knows.
+// problem, else "default" when the document doesn't hold it; a records field's bound, "max 10"),
+// then the keys no field knows.
 func fieldTable(fields []settings.FieldInfo, doc settings.Doc, defaults map[string]json.RawMessage) (string, error) {
 	var table bytes.Buffer
 	tw := tabwriter.NewWriter(&table, 0, 0, 2, ' ', 0)
@@ -507,8 +511,11 @@ func fieldTable(fields []settings.FieldInfo, doc settings.Doc, defaults map[stri
 			raw, note = defaults[f.Key], "default"
 		}
 		text, ok := valueText(f, true, raw)
-		if !ok || slices.ContainsFunc(doc.Problems, func(pr core.FieldError) bool { return pr.Field() == f.Key }) {
+		if !ok || slices.ContainsFunc(doc.Problems, func(pr core.FieldError) bool { return core.SettingKey(pr.Field()) == f.Key }) {
 			note = "invalid"
+		}
+		if f.Kind == settings.KindRecords {
+			note = strings.TrimPrefix(note+", max "+strconv.Itoa(f.MaxItems), ", ")
 		}
 		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", f.Key, text, kindText(f), note) // a bytes.Buffer
 	}
@@ -624,16 +631,28 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// kindText is a field's type: its kind, or an enum's values.
+// kindText is a field's type: its kind, an enum's values, or a records field's item form
+// ("warn|ban duration=duration").
 func kindText(f settings.FieldInfo) string {
-	if f.Kind != settings.KindEnum {
+	switch f.Kind {
+	case settings.KindEnum:
+		values := make([]string, len(f.Choices))
+		for i, c := range f.Choices {
+			values[i] = c.Value
+		}
+		return strings.Join(values, "|")
+	case settings.KindRecords:
+		words := make([]string, len(f.Items))
+		for i := range f.Items {
+			words[i] = kindText(f.Items[i])
+			if i > 0 {
+				words[i] = f.Items[i].Key + "=" + words[i]
+			}
+		}
+		return strings.Join(words, " ")
+	default:
 		return string(f.Kind)
 	}
-	values := make([]string, len(f.Choices))
-	for i, c := range f.Choices {
-		values[i] = c.Value
-	}
-	return strings.Join(values, "|")
 }
 
 func fieldByKey(fields []settings.FieldInfo, key string) (settings.FieldInfo, bool) {

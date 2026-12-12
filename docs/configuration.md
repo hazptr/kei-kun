@@ -20,6 +20,15 @@ With compose, the variables come from `.env` (copy `.env.example`).
 - **IDs** are Discord snowflakes (Developer Mode, right-click → Copy ID). A value that isn't a number is an
   error.
 - **ID lists** are separated by commas, spaces or both: `1, 2 3`.
+- **Records** (a bounded list such as a ladder's steps) are items separated by `;`, each its first
+  field bare and the others `field=value`: `warn duration=0; timeout duration=10m; timeout
+  duration=1d`. On input any field may be named (`duration=1h action=timeout`); a duration left
+  out is `0`, an action (an enum) can't be left out; empty items are skipped; `''` is no items.
+  Values are printed with every field in order. A stored item's key that no field knows is
+  dropped: `show` lists it (`dropped keys: escalation_steps.1.note`), the bot warns at start
+  (`unknown record keys dropped`), and the next write of the group stores the items without it. A
+  problem with one item is named by its position from 1: `escalation_steps.2.duration: must be
+  between 1s and 27d23h59m`, `escalation_steps.2: sets "duration" twice`.
 - **Booleans** accept what Go's `strconv.ParseBool` accepts: `1 t T TRUE true True` and `0 f F FALSE false False`.
 - **Durations** are numbers with units, combined largest first or in any order: `30s`, `90m`,
   `1h30m`, `1d` (24h), `1w` (7d), `1w2d`, `1d12h`. Go's syntax (`ms`, `us`, `ns`, fractions such as
@@ -93,13 +102,15 @@ string never starts or ends with whitespace (it would be a problem), so nothing 
 that doesn't decode is shown as its stored JSON (`"kick"`), as is a key no setting knows.
 
 - **`show`** prints every group (or one): its version and the last change (how, by whom, when),
-  then a row per setting: key, value, type (an enum's values, `ban|softban`) and a note, `default`
+  then a row per setting: key, value, type (an enum's values, `ban|softban`; records their item
+  form, `warn|timeout|kick|ban duration=duration`, with `max 10` in the note) and a note, `default`
   when the group doesn't store the key (it takes the default and follows it), `invalid` when it has
   a problem. A seeded group stores every key, so `default` appears after a `reset` or for settings
   added later. Keys the group stores but no setting knows are listed as `unknown key`. An invalid
   group lists its problems by key; its modules stay down until it is fixed and the bot restarted.
 - **`set`** takes a key and a value per setting, one argument each, in the formats above: `1,2`
-  or `'1 2'` for a list, `''` to unset an ID or a list, `60m` for a duration. Every value is parsed,
+  or `'1 2'` for a list, `''` to unset an ID or a list, `60m` for a duration, `'warn; timeout
+  duration=10m'` for records (the whole list). Every value is parsed,
   then the changed group is checked as a whole (the same rules as a start: `Validate`), and it is
   written only if all of it is valid; otherwise nothing is written and every problem is listed by
   key. Set several keys at once when one rule spans them (`honeypot_action softban

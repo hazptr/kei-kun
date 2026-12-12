@@ -278,7 +278,8 @@ type FieldInfo struct {
   {"action": "timeout", "duration": "10m"}]`. Writes store every record field, canonical (ADR 0004
   amendment `d0-store`). **A key no record field knows is dropped**, logged once per decode: the list
   is always written whole, so unlike a group's unknown key it can't be kept; `antispam.md` and
-  `configuration.md` say so. `null` decodes as empty. More than `MaxItems` records is a decode
+  `configuration.md` say so. A stored `null` decodes as empty; a change to `null` is refused (ADR
+  0004 amendment `settings-records`). More than `MaxItems` records is a decode
   problem on the key (`core.ErrAtMostItems`).
 - **Problems are path-aware**: a record field's problem is named `<key>.<n>.<field>`, `n` from 1
   (`escalation_steps.2.duration: must be between 1s and 27d23h59m`); `core.ItemField(key, n, field)`
@@ -286,7 +287,7 @@ type FieldInfo struct {
   about keys that failed to decode (ADR 0004 amendment `d0-store`) compare by the path's first part,
   so a decode problem in step 2 suppresses `Validate`'s problems about `escalation_steps` and keeps
   the path in what it reports. `settings.FormMessage` renders the path as the setting's label, the
-  step and the record field's label (`Steps: step 2: Duration must be between 1s and 27d23h59m.`, ADR
+  step and the record field's label (`Steps 2: Duration must be between 1s and 27d23h59m.`, ADR
   0007 message `settings.item_field`).
 - **Text form** (`ParseText`, `FormatText`, the CLI): records separated by `;`; in each, the first
   field bare and the others `field=value`. On input, omitted fields take the zero value. **`FormatText`

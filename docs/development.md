@@ -393,11 +393,33 @@ func SettingsSpec() settings.Spec[Settings] {
 Kinds: `Bool`, `Int`, `Duration` (`duration.Parse`: Go's syntax plus `d` and `w`, stored as
 `duration.Format` writes it, whole units largest first, `1d12h`), `String` (`MaxLen` in runes; no control characters but newline
 and tab), `Enum` (a `~string` type and its `settings.Choice` values with labels),
-`Channel`/`Channels` (`ChannelTypes` filters the picker), `Role`/`Roles` (IDs up to 2⁶³−1). IDs and
-lists may always be unset (`null`, empty), meaning off. `Optional` lets a string be `""`; any other
+`Channel`/`Channels` (`ChannelTypes` filters the picker), `Role`/`Roles` (IDs up to 2⁶³−1),
+`Records` (a bounded list of records read and written as one value, such as a ladder's steps).
+IDs and lists may always be unset (`null`, empty), meaning off. `Optional` lets a string be `""`; any other
 string must not be blank nor start or end with whitespace, checked before `Validate` runs. `settings.ParseText` turns trimmed text (a
 CLI argument, a form field) into a value of the field's kind; `""` unsets. `settings.FormatText` is
 its inverse (every stored value's text parses back to it), which `kei-kun settings show` prints.
+
+**Records.** `settings.Records(key, f, fields, opts)` is a list of at most `Opts.MaxItems` (1 to
+25) records of a struct `R`, each of `R`'s leaves one field built with `Enum` or `Duration` over
+`R` with a label (no section, no other option; an enum's values without `;`, `=` or whitespace).
+An item decodes from `R`'s zero value: an omitted duration is 0, an omitted enum is a problem (the
+enum is required). It is for a list with no identity
+per entry that is always written whole; anything staff add, remove or edit one at a time is a
+table. Its text is `warn duration=0; timeout duration=10m`.
+
+```go
+settings.Records("steps", func(s *Settings) *[]Step { return &s.Steps }, []settings.Field[Step]{
+	settings.Enum("action", func(s *Step) *StepAction { return &s.Action }, stepChoices(), settings.Opts{Label: "Action"}),
+	settings.Duration("duration", func(s *Step) *time.Duration { return &s.Duration }, settings.Opts{Label: "Duration"}),
+}, settings.Opts{Label: "Steps", Section: "Escalation", MaxItems: 10})
+```
+
+`Validate` names a problem with one item's field by `core.ItemField(key, n, field)`, `n` from 1
+(`core.ErrBetween(core.ItemField("steps", 2, "duration"), time.Second, maxTimeout)`): the CLI
+shows `steps.2.duration: must be between 1s and 27d23h59m`, the dashboard `Steps 2: Duration must
+be between 1s and 27d23h59m.` One about an item as a whole names `core.Item(key, n)`, one about
+the list the key; a name past the value's last item is group-level.
 
 ### Field errors
 

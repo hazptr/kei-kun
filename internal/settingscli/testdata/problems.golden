@@ -32,6 +32,12 @@ sample (Sample): version 2, at 2026-12-12 10:04:05 UTC
     name: must be at most 1 character
     wait: must be between 1s and 27d23h59m
     wait: must be above 0 when mode is b
+    steps: must be a list of items
+    steps: must have at most 10 items
+    steps.2: contains "10m", not field=value
+    steps.1: has no field "note"
+    steps.2: sets "span" twice
+    steps.2.span: must be between 1s and 27d23h59m
 
 refused, sample unchanged:
   it's {x} <t:1:R>
@@ -59,3 +65,9 @@ refused, sample unchanged:
   name: must be at most 1 character
   wait: must be between 1s and 27d23h59m
   wait: must be above 0 when mode is b
+  steps: must be a list of items
+  steps: must have at most 10 items
+  steps.2: contains "10m", not field=value
+  steps.1: has no field "note"
+  steps.2: sets "span" twice
+  steps.2.span: must be between 1s and 27d23h59m

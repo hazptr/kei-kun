@@ -73,6 +73,19 @@ func (r *Registry) add(g *Group) error {
 	return nil
 }
 
+// maxLoggedKeys bounds the keys one log record lists.
+const maxLoggedKeys = 20
+
+// logDropped warns of the keys a decode of group's document dropped from its records (one log
+// record per decode, at most maxLoggedKeys of them listed, with their count).
+func (r *Registry) logDropped(ctx context.Context, group string, dropped []string) {
+	if len(dropped) == 0 {
+		return
+	}
+	r.log.WarnContext(ctx, "unknown record keys dropped", slog.String("group", group),
+		slog.Any("keys", dropped[:min(len(dropped), maxLoggedKeys)]), slog.Int("count", len(dropped)))
+}
+
 // Describe adds a spec without touching the database: the CLI's way in. The group has no
 // snapshot; use Load and Write.
 func Describe[T core.Settings](r *Registry, s Spec[T]) (*Group, error) {
@@ -141,10 +154,11 @@ func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed
 			return nil, Registered{}, err
 		}
 	}
-	v, unknown, problems := load(s, cur.values)
+	v, unknown, dropped, problems := load(s, cur.values)
 	if len(unknown) > 0 {
 		r.log.WarnContext(ctx, "unknown settings keys ignored", slog.String("group", s.Name), slog.Any("keys", unknown))
 	}
+	r.logDropped(ctx, s.Name, dropped)
 	rep.Problems = problems
 	if len(problems) == 0 {
 		live = newLive(v)
@@ -152,6 +166,7 @@ func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed
 	}
 	g.registered = true
 	doc := g.docOf(cur, problems)
+	doc.Dropped = dropped
 	g.snap.Store(&doc)
 	if err := r.add(g); err != nil {
 		return nil, Registered{}, err
@@ -176,7 +191,7 @@ func seedGroup[T core.Settings](ctx context.Context, r *Registry, s Spec[T], see
 	if err != nil {
 		return row{}, v, false, err
 	}
-	if _, _, problems := load(s, values); len(problems) > 0 {
+	if _, _, _, problems := load(s, values); len(problems) > 0 {
 		return row{}, v, false, fmt.Errorf("seed settings group %s: %w", s.Name, ValidationError{Fields: problems})
 	}
 	err = db.InTx(ctx, r.pool, func(tx pgx.Tx) error {
@@ -207,10 +222,10 @@ func seedGroup[T core.Settings](ctx context.Context, r *Registry, s Spec[T], see
 // are compared encoded, so equal values written differently ("60m", "1h0m0s", "1h") match; a key
 // absent from the document stands for its default, and one that doesn't decode differs.
 func differs[T core.Settings](s Spec[T], stored map[string]json.RawMessage, seed T) ([]string, error) {
-	cur, _, problems := decode(s, stored)
+	cur, _, _, problems := decode(s, stored)
 	broken := make(map[string]bool, len(problems))
 	for _, p := range problems {
-		broken[p.Field()] = true
+		broken[core.SettingKey(p.Field())] = true
 	}
 	have, err := encode(s, cur)
 	if err != nil {

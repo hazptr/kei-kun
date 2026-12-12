@@ -17,9 +17,11 @@ import (
 // ParseText turns a text value (a CLI argument, form input) into a document value by kind: IDs
 // decimal, lists comma- or space-separated, durations as duration.Parse reads them ("90s",
 // "1h30m", "1w2d"), bools as strconv.ParseBool reads them, enums one of the values, strings as
-// they are. The text is trimmed first, strings included (a stored string never starts or ends
-// with whitespace). "" unsets an ID, a list or an Optional string, and is an error for any
-// other kind. Errors are core.FieldErrors naming f.Key.
+// they are, records as Records describes ("warn duration=0; timeout duration=10m", a record
+// field not given taking its zero value). The text is trimmed first, strings included (a
+// stored string never starts or ends with whitespace). "" unsets an ID, a list, a records value
+// or an Optional string, and is an error for any other kind. Errors are core.FieldErrors naming
+// f.Key, or a record field of it (core.ItemField); records report their first problem.
 func ParseText(f FieldInfo, s string) (json.RawMessage, error) {
 	raw, err := parseText(f, s)
 	if err != nil {
@@ -63,6 +65,8 @@ func parseText(f FieldInfo, s string) (json.RawMessage, error) {
 		return parseIDText(s)
 	case KindChannels, KindRoles:
 		return parseIDsText(s)
+	case KindRecords:
+		return parseRecordsText(f, s)
 	default:
 		return nil, fmt.Errorf("unknown kind %q", f.Kind)
 	}
@@ -95,8 +99,9 @@ func parseIDsText(s string) (json.RawMessage, error) {
 // FormatText is ParseText's inverse: a document value as the text ParseText reads back to the
 // same value. IDs are decimal, lists comma-separated without spaces, durations as
 // duration.Format writes them ("1d", "1h30m"), bools "true" or "false", strings as they are
-// (quotes, backslashes, newlines and tabs included); an unset ID or list and an empty string
-// are "". Quoting the text for a shell is the caller's. A value that doesn't decode for f is a
+// (quotes, backslashes, newlines and tabs included), records with every record field in
+// declared order ("warn duration=0; timeout duration=10m"); an unset ID or list, no records and
+// an empty string are "". Quoting the text for a shell is the caller's. A value that doesn't decode for f is a
 // core.FieldError naming f.Key, as decoding the document reports it.
 func FormatText(f FieldInfo, raw json.RawMessage) (string, error) {
 	s, err := formatText(f, raw)
@@ -135,13 +140,16 @@ func formatText(f FieldInfo, raw json.RawMessage) (string, error) {
 			parts[i] = id.String()
 		}
 		return strings.Join(parts, ","), err
+	case KindRecords:
+		return formatRecordsText(f, raw)
 	default:
 		return "", fmt.Errorf("unknown kind %q", f.Kind)
 	}
 }
 
 // SameValue reports whether a and b are the same value of f: equal once decoded, however
-// written ("36h0m0s" and "1d12h", "60m" and "1h"), or, when either doesn't decode for f, the
+// written ("36h0m0s" and "1d12h", "60m" and "1h"; records record by record, in order, keys no
+// record field knows aside), or, when either doesn't decode for f, the
 // same JSON. Writes and editors compare stored values with it, so a value written in an older
 // form is never a change by itself.
 func SameValue(f FieldInfo, a, b json.RawMessage) bool {

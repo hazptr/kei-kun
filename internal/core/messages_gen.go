@@ -44,6 +44,15 @@ func MsgAtLeastDuration(field Ref, min time.Duration) Msg {
 	}
 }
 
+// MsgAtMostItems: "{field} must have at most {max, plural, one {# item} other {# items}}"
+func MsgAtMostItems(field Ref, max int) Msg {
+	return Msg{
+		ID:      "core.at_most_items",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "max", Value: max}},
+		Pattern: "{field} must have at most {max, plural, one {# item} other {# items}}",
+	}
+}
+
 // MsgBetween: "{field} must be between {low, number} and {high, number}"
 func MsgBetween(field Ref, low, high int) Msg {
 	return Msg{
@@ -98,6 +107,24 @@ func MsgFieldText(field Ref, text string) Msg {
 	}
 }
 
+// MsgItem: "{setting} {n}"
+func MsgItem(setting Msg, n int) Msg {
+	return Msg{
+		ID:      "core.item",
+		Args:    []Arg{{Name: "setting", Value: setting}, {Name: "n", Value: n}},
+		Pattern: "{setting} {n}",
+	}
+}
+
+// MsgItemField: "{setting} {n}: {item}"
+func MsgItemField(setting Msg, n int, item Msg) Msg {
+	return Msg{
+		ID:      "core.item_field",
+		Args:    []Arg{{Name: "setting", Value: setting}, {Name: "n", Value: n}, {Name: "item", Value: item}},
+		Pattern: "{setting} {n}: {item}",
+	}
+}
+
 // MsgList: "{head}, {tail}"
 func MsgList(head, tail Msg) Msg {
 	return Msg{
@@ -122,6 +149,24 @@ func MsgListedTwice(field Ref, id snowflake.ID) Msg {
 		ID:      "core.listed_twice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "id", Value: id}},
 		Pattern: "{field} lists {id} twice",
+	}
+}
+
+// MsgNoSuchField: "{field} has no field {input}"
+func MsgNoSuchField(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.no_such_field",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} has no field {input}",
+	}
+}
+
+// MsgNotAssignment: "{field} contains {input}, not field=value"
+func MsgNotAssignment(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.not_assignment",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} contains {input}, not field=value",
 	}
 }
 
@@ -188,6 +233,15 @@ func MsgNotInt(field Ref) Msg {
 	}
 }
 
+// MsgNotRecords: "{field} must be a list of items"
+func MsgNotRecords(field Ref) Msg {
+	return Msg{
+		ID:      "core.not_records",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} must be a list of items",
+	}
+}
+
 // MsgNotString: "{field} must be a string"
 func MsgNotString(field Ref) Msg {
 	return Msg{
@@ -203,6 +257,15 @@ func MsgPadded(field Ref) Msg {
 		ID:      "core.padded",
 		Args:    []Arg{{Name: "field", Value: field}},
 		Pattern: "{field} starts or ends with whitespace",
+	}
+}
+
+// MsgSetTwice: "{field} sets {input} twice"
+func MsgSetTwice(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.set_twice",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} sets {input} twice",
 	}
 }
 

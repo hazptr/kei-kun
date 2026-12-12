@@ -395,3 +395,37 @@ func TestStrings(t *testing.T) {
 		t.Errorf("strings = %v, want %s", got, want)
 	}
 }
+
+// TestItemField: an item's and an item field's names, their parts back, and their setting.
+func TestItemField(t *testing.T) {
+	t.Parallel()
+	if got := core.ItemField("escalation_steps", 2, "duration"); got != "escalation_steps.2.duration" {
+		t.Errorf("ItemField = %q", got)
+	}
+	if got := core.Item("escalation_steps", 2); got != "escalation_steps.2" {
+		t.Errorf("Item = %q", got)
+	}
+	tests := []struct {
+		name, key, field string
+		n                int
+	}{
+		{"steps.2.duration", "steps", "duration", 2},
+		{"steps.10", "steps", "", 10},
+	}
+	for _, tt := range tests {
+		key, n, field, ok := core.SplitItemField(tt.name)
+		if !ok || key != tt.key || n != tt.n || field != tt.field {
+			t.Errorf("SplitItemField(%q) = %q, %d, %q, %v", tt.name, key, n, field, ok)
+		}
+	}
+	for _, bad := range []string{"steps", "steps.0.d", "steps.02", "steps.-1.d", "steps.x.d", ".1.d", "steps.1.", "a.1.b.c"} {
+		if _, _, _, ok := core.SplitItemField(bad); ok {
+			t.Errorf("SplitItemField(%q) ok", bad)
+		}
+	}
+	for name, want := range map[string]string{"steps.2.duration": "steps", "steps.2": "steps", "wait": "wait", "": ""} {
+		if got := core.SettingKey(name); got != want {
+			t.Errorf("SettingKey(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

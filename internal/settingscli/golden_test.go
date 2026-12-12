@@ -24,6 +24,9 @@ func goldenProblems() []core.FieldError {
 		core.ErrListedTwice("rooms", 1<<62), core.ErrAboveZero("count"), core.ErrAtLeast("count", 10000),
 		core.ErrAtLeast("wait", time.Second), core.ErrBetween("count", 1, 2000), core.ErrTooLong("name", 1),
 		core.ErrBetween("wait", time.Second, 28*duration.Day-time.Minute), core.ErrAboveZeroWhen("wait", "mode", "b"),
+		core.ErrNotRecords("steps"), core.ErrAtMostItems("steps", 10), core.ErrNotAssignment(core.Item("steps", 2), "10m"),
+		core.ErrNoSuchField(core.Item("steps", 1), "note"), core.ErrSetTwice(core.Item("steps", 2), "span"),
+		core.ErrBetween(core.ItemField("steps", 2, "span"), time.Second, 28*duration.Day-time.Minute),
 	}
 }
 

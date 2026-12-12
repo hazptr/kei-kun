@@ -18,8 +18,10 @@ type Names func(kind Kind, id snowflake.ID) (string, bool)
 // choice labels, and a role or channel ID of the setting by name when names knows it (names may
 // be nil). It ends with a period unless the message already ends a sentence: "Delete history
 // must be above 0 when Action is Softban." A key or value fields doesn't describe shows as it
-// is. The text is English (core.Msg.English) until the dashboard renders in the viewer's locale
-// (ADR 0007, i18n-settings); the CLI's form is e.Error().
+// is. An item's field is named by the setting's label, the item's position and the field's
+// label: "Steps 2: Duration must be between 1s and 27d23h59m." The text is
+// English (core.Msg.English) until the dashboard renders in the viewer's locale (ADR 0007,
+// i18n-settings); the CLI's form is e.Error().
 func FormMessage(fields []FieldInfo, e core.FieldError, names Names) string {
 	msg := e.Render(formNamer(fields, names), core.Msg.English)
 	if msg == "" || strings.HasSuffix(msg, ".") || strings.HasSuffix(msg, "!") || strings.HasSuffix(msg, "?") {
@@ -28,18 +30,17 @@ func FormMessage(fields []FieldInfo, e core.FieldError, names Names) string {
 	return msg + "."
 }
 
-// formNamer names a setting by its label, a value of an enum by its choice label, and a role or
-// channel ID of a role or channel setting by names; anything fields doesn't describe stays as
-// it is written.
+// formNamer names a setting by its label (an item and an item's field by formLabel), a value of an enum by its choice label, and a
+// role or channel ID of a role or channel setting by names; anything fields doesn't describe
+// stays as it is written.
 func formNamer(fields []FieldInfo, names Names) core.Namer {
 	return func(key, value string) (core.Msg, bool) {
-		i := slices.IndexFunc(fields, func(f FieldInfo) bool { return f.Key == key })
-		if i < 0 {
+		f, ok := lookup(fields, key)
+		if !ok {
 			return core.Msg{}, false
 		}
-		f := fields[i]
 		if value == "" {
-			return core.Literal(f.Label), true
+			return formLabel(fields, key, f), true
 		}
 		if c := slices.IndexFunc(f.Choices, func(c Choice) bool { return c.Value == value }); c >= 0 {
 			return core.Literal(f.Choices[c].Label), true
@@ -56,4 +57,42 @@ func formNamer(fields []FieldInfo, names Names) core.Namer {
 			return core.Msg{}, false
 		}
 	}
+}
+
+// formLabel is the label of the setting name, which f describes: an item's as the setting's
+// label and the item's position ("Steps 2"), an item field's with the field's label too ("Steps
+// 2: Duration").
+func formLabel(fields []FieldInfo, name string, f FieldInfo) core.Msg {
+	key, n, field, isItem := core.SplitItemField(name)
+	switch {
+	case !isItem:
+		return core.Literal(f.Label)
+	case field == "":
+		return core.MsgItem(core.Literal(f.Label), n)
+	}
+	parent, _ := lookup(fields, key)
+	return core.MsgItemField(core.Literal(parent.Label), n, core.Literal(f.Label))
+}
+
+// lookup describes the setting name: a key of fields, an item of a records setting (core.Item,
+// described as the setting) or an item's field (core.ItemField).
+func lookup(fields []FieldInfo, name string) (FieldInfo, bool) {
+	find := func(fields []FieldInfo, key string) (FieldInfo, bool) {
+		if i := slices.IndexFunc(fields, func(f FieldInfo) bool { return f.Key == key }); i >= 0 {
+			return fields[i], true
+		}
+		return FieldInfo{}, false
+	}
+	key, _, item, isItem := core.SplitItemField(name)
+	if !isItem {
+		return find(fields, name)
+	}
+	parent, ok := find(fields, key)
+	switch {
+	case !ok || parent.Kind != KindRecords:
+		return FieldInfo{}, false
+	case item == "":
+		return parent, true
+	}
+	return find(parent.Items, item)
 }

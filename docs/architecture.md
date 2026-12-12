@@ -356,21 +356,27 @@ that keeps one case per action:
 
 ## Settings
 
-A setting is one fixed-shape value per guild (a channel, a role list, a toggle, a limit); records staff
-add and remove are feature data with their own tables. Settings come in groups: `shared`
+A setting is one fixed-shape value per guild (a channel, a role list, a toggle, a limit), or a bounded
+list of records with no identity of their own read and written as one value (a ladder's steps,
+ADR 0004 amendment `settings-records`); records staff add, remove or edit one at a time are feature
+data with their own tables. Settings come in groups: `shared`
 (`core.Shared`: staff roles and log channels, spec in `settings`), and one per module that has
 settings (`antispam`, `modlog`), each declared next to its `Settings` struct
 ([ADR 0004](adr/0004-settings-in-database.md)).
 
 - **Spec.** A group's `settings.Spec` lists one field per leaf of its struct, built with the
   constructors `Bool`, `Int`, `Duration`, `String`, `Enum`, `Channel`, `Channels`, `Role`, `Roles`,
-  `Shadow` and `ExemptRoles` (both with fixed keys), each with a key (`[a-z0-9_]`), an accessor (`func(*T) *V`) and form options (label, help,
+  `Records` (at most `MaxItems` records whose fields are `Enum`s and `Duration`s, described by
+  `FieldInfo.Items`), `Shadow` and `ExemptRoles` (both with fixed keys), each with a key (`[a-z0-9_]`), an accessor (`func(*T) *V`) and form options (label, help,
   section, optional, maximum length, channel types); every field has a section, a section's fields
   listed together. One list drives encoding, decoding, text input
   and, later, the dashboard form. `settings.CheckSpec` checks a spec; each group's tests call it.
 - **Document.** A group is stored as a JSON object: IDs as decimal strings, durations as
   `duration.Format` writes them, whole units largest first (`"30s"`, `"1d12h"`; Go's `"36h0m0s"`
-  still decodes), enums and strings as strings, lists as arrays, an unset ID as `null`. Decoding starts from
+  still decodes), enums and strings as strings, lists as arrays, records as arrays of objects
+  holding every item field (keys no item field knows are dropped: `Doc.Dropped`, logged by
+  `Register` and the write that removes them; a change to `null` is refused), an unset ID as
+  `null`. Decoding starts from
   the defaults, so an absent key takes its default; a value that doesn't decode is a
   `core.FieldError` for its key, as is a blank string that isn't optional or one with whitespace at
   either end (text input is trimmed, so every stored string reads back from its text) (IDs and lists may always
@@ -382,7 +388,10 @@ settings (`antispam`, `modlog`), each declared next to its `Settings` struct
   (`err.Error()`), the dashboard labels, choice labels and role names (`settings.FormMessage`). Any other error is about the group as a whole. Bounds live only in `Validate`. A
   stored document's problems are reported in one list: the values that don't decode, then
   `Validate`'s on the rest (fields that didn't decode keep their defaults for it, and its problems
-  about them are dropped), so one edit can repair everything.
+  about them are dropped), so one edit can repair everything. An item field's problem is named
+  `core.ItemField(key, n, field)` (`escalation_steps.2.duration`), an item's `core.Item(key, n)`;
+  settings compare by the name's first part (`core.SettingKey`), so a problem in one item stands
+  for the whole setting.
 - **Store.** `guild_settings` holds one row per guild and group: the document and a version.
   `guild_settings_audit` keeps every version written, with who (`actor_id`: the staff member, or
   the user a CLI write names with `--by`) and how (`via`: `seed`, `cli`, `dashboard`); a change's old value is the previous version's row (`Group.History` pairs

@@ -121,6 +121,41 @@
     "description": "Field error: the value must be above 0 while another setting has the value named.",
     "placeholders": { "field": { "type": "Ref" }, "setting": { "type": "Ref" }, "value": { "type": "Ref" } }
   },
+  "not_records": "{field} must be a list of items",
+  "@not_records": {
+    "description": "Field error: a records setting's value isn't a list of items (JSON objects), or is null in a change.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "at_most_items": "{field} must have at most {max, plural, one {# item} other {# items}}",
+  "@at_most_items": {
+    "description": "Field error: a list setting holds more items than its limit.",
+    "placeholders": { "field": { "type": "Ref" }, "max": { "type": "int" } }
+  },
+  "not_assignment": "{field} contains {input}, not field=value",
+  "@not_assignment": {
+    "description": "Field error about one item of a records setting: a word of its text is neither the first field's value nor field=value; field=value is value syntax and stays as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "no_such_field": "{field} has no field {input}",
+  "@no_such_field": {
+    "description": "Field error about one item of a records setting: its text names a field items don't have.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "set_twice": "{field} sets {input} twice",
+  "@set_twice": {
+    "description": "Field error about one item of a records setting: it gives one of its fields twice.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "item": "{setting} {n}",
+  "@item": {
+    "description": "The name of one item of a records setting, used as a field error's subject (\"Steps 2 sets …\"): the setting, then the item's position from 1.",
+    "placeholders": { "setting": { "type": "Msg" }, "n": { "type": "int" } }
+  },
+  "item_field": "{setting} {n}: {item}",
+  "@item_field": {
+    "description": "The name of one field of one item of a records setting, used as a field error's subject (\"Steps 2: Duration must be …\"): the setting, the item's position from 1, the item's field.",
+    "placeholders": { "setting": { "type": "Msg" }, "n": { "type": "int" }, "item": { "type": "Msg" } }
+  },
   "list": "{head}, {tail}",
   "@list": {
     "description": "Values in a list, such as the choices of a setting: the first value, then the rest (another list, or the last value). Applied once per comma.",

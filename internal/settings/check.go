@@ -6,13 +6,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // CheckSpec checks a spec: names and keys valid and unique; each field's options fitting its
-// kind; sections (checkSections); every leaf of T reached by exactly one field (by reflection,
-// here only); at most one Shadow field and its default true; and a default that validates and
+// kind (a records field's MaxItems 1 to 25, its record fields checkItems'); sections
+// (checkSections); every leaf of T, and of a record type, reached by exactly one field (by
+// reflection, here only); at most one Shadow field and its default true; and a default that validates and
 // survives encoding and decoding unchanged (checked once the fields are sound). Each group's
 // tests call it.
 func CheckSpec[T core.Settings](s Spec[T]) error {
@@ -68,6 +70,11 @@ func checkFields[T any](fields []Field[T]) []error {
 		}
 		for _, err := range checkOpts(i) {
 			errs = append(errs, fmt.Errorf("key %q: %w", i.Key, err))
+		}
+		if r, ok := f.(interface{ checkRecord() []error }); ok {
+			for _, err := range r.checkRecord() {
+				errs = append(errs, fmt.Errorf("key %q: record: %w", i.Key, err))
+			}
 		}
 	}
 	if shadows > 1 {
@@ -128,14 +135,85 @@ func checkOpts(i FieldInfo) []error {
 		}
 	default:
 	}
-	if i.Kind == KindEnum {
-		errs = append(errs, checkChoices(i.Choices)...)
-	}
+	errs = append(errs, checkKindOpts(i)...)
 	if i.MaxLen != 0 && (i.Kind != KindString || i.MaxLen < 0) {
 		errs = append(errs, errors.New("MaxLen is for strings, and not negative"))
 	}
 	if len(i.ChannelTypes) > 0 && i.Kind != KindChannel && i.Kind != KindChannels {
 		errs = append(errs, errors.New("ChannelTypes are for channels"))
+	}
+	return errs
+}
+
+// checkKindOpts checks the options of the enum and records kinds; MaxItems is for records only.
+func checkKindOpts(i FieldInfo) []error {
+	switch i.Kind {
+	case KindEnum:
+		return checkChoices(i.Choices)
+	case KindRecords:
+		errs := checkItems(i.Items)
+		if i.MaxItems < 1 || i.MaxItems > maxRecords {
+			errs = append(errs, fmt.Errorf("MaxItems %d: want 1 to %d", i.MaxItems, maxRecords))
+		}
+		return errs
+	default:
+		if i.MaxItems != 0 {
+			return []error{errors.New("MaxItems is for records")}
+		}
+		return nil
+	}
+}
+
+// checkItems checks a record's fields: keys valid and unique, each as checkItem.
+func checkItems(items []FieldInfo) []error {
+	if len(items) == 0 {
+		return []error{errors.New("records have no fields")}
+	}
+	var errs []error
+	seen := make(map[string]bool, len(items))
+	for n := range items {
+		key := items[n].Key
+		if seen[key] {
+			errs = append(errs, fmt.Errorf("record field %q: listed twice", key))
+		}
+		seen[key] = true
+		for _, err := range checkItem(&items[n]) {
+			errs = append(errs, fmt.Errorf("record field %q: %w", key, err))
+		}
+	}
+	return errs
+}
+
+// checkItem checks one record field: a valid key, Enum or Duration, a label and nothing else
+// set, an enum's values without ";", "=" or whitespace (the text form's separators).
+func checkItem(i *FieldInfo) []error {
+	var errs []error
+	if !validName(i.Key, '_') {
+		errs = append(errs, errors.New("want [a-z0-9_]+"))
+	}
+	if i.Kind != KindEnum && i.Kind != KindDuration {
+		return append(errs, fmt.Errorf("kind %s: want enum or duration", i.Kind))
+	}
+	if i.Label == "" {
+		errs = append(errs, errors.New("no label"))
+	}
+	if i.Section != "" || i.Optional || i.MaxLen != 0 || len(i.ChannelTypes) > 0 || i.MaxItems != 0 || i.Shadow {
+		errs = append(errs, errors.New("only a label, help and choices apply"))
+	}
+	if i.Kind == KindEnum {
+		errs = append(errs, checkItemChoices(i.Choices)...)
+	}
+	return errs
+}
+
+// checkItemChoices checks a record field's enum values, which the text form keeps apart by ";",
+// "=" and whitespace.
+func checkItemChoices(choices []Choice) []error {
+	errs := checkChoices(choices)
+	for _, c := range choices {
+		if strings.ContainsFunc(c.Value, func(r rune) bool { return r == ';' || r == '=' || unicode.IsSpace(r) }) {
+			errs = append(errs, fmt.Errorf("choice %q: no ';', '=' or whitespace in a record", c.Value))
+		}
 	}
 	return errs
 }
@@ -229,7 +307,7 @@ func checkDefault[T core.Settings](s Spec[T]) []error {
 	if err != nil {
 		return append(errs, err)
 	}
-	got, _, problems := decode(s, doc)
+	got, _, _, problems := decode(s, doc)
 	for _, p := range problems {
 		errs = append(errs, fmt.Errorf("default doesn't decode: %w", p))
 	}

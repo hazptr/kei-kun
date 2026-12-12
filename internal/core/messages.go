@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -210,4 +211,62 @@ func isDuration[N Bound](n N) bool {
 // ErrAboveZeroWhen reports that the value must be above 0 while the other setting is value.
 func ErrAboveZeroWhen(key, setting, value string) FieldError {
 	return FieldError{key, MsgAboveZeroWhen(KeyRef(key), KeyRef(setting), ValueRef(setting, value))}
+}
+
+// Item is the name of item n (from 1) of the records setting key, as a FieldError about the item
+// as a whole names it: "escalation_steps.2". Its first part is the setting.
+func Item(key string, n int) string { return key + "." + strconv.Itoa(n) }
+
+// ItemField is the name of field in item n (from 1) of the records setting key, as a FieldError
+// about it names it: "escalation_steps.2.duration". Its first part is the setting.
+func ItemField(key string, n int, field string) string { return Item(key, n) + "." + field }
+
+// SplitItemField is Item's and ItemField's inverse (field "" for Item's): false when name names
+// no item.
+func SplitItemField(name string) (key string, n int, field string, ok bool) {
+	parts := strings.Split(name, ".")
+	if len(parts) < 2 || len(parts) > 3 || parts[0] == "" || len(parts) == 3 && parts[2] == "" {
+		return "", 0, "", false
+	}
+	n, err := strconv.Atoi(parts[1])
+	if err != nil || n < 1 || strconv.Itoa(n) != parts[1] {
+		return "", 0, "", false
+	}
+	if len(parts) == 3 {
+		field = parts[2]
+	}
+	return parts[0], n, field, true
+}
+
+// SettingKey is the setting a FieldError's Field names: the key itself, or an item's or item
+// field's setting (the name's first part).
+func SettingKey(name string) string {
+	key, _, _ := strings.Cut(name, ".")
+	return key
+}
+
+// ErrNotRecords reports that a records value isn't a list of items (JSON objects), or is null in
+// a change.
+func ErrNotRecords(key string) FieldError { return FieldError{key, MsgNotRecords(KeyRef(key))} }
+
+// ErrAtMostItems reports that the list holds more than most items.
+func ErrAtMostItems(key string, most int) FieldError {
+	return FieldError{key, MsgAtMostItems(KeyRef(key), most)}
+}
+
+// ErrNotAssignment reports that input, a word of an item's text, isn't field=value; name is the
+// item (Item).
+func ErrNotAssignment(name, input string) FieldError {
+	return FieldError{name, MsgNotAssignment(KeyRef(name), Quoted(input))}
+}
+
+// ErrNoSuchField reports that an item names input, which isn't one of its fields; name is the
+// item (Item).
+func ErrNoSuchField(name, input string) FieldError {
+	return FieldError{name, MsgNoSuchField(KeyRef(name), Quoted(input))}
+}
+
+// ErrSetTwice reports that an item sets its field input twice; name is the item (Item).
+func ErrSetTwice(name, input string) FieldError {
+	return FieldError{name, MsgSetTwice(KeyRef(name), Quoted(input))}
 }

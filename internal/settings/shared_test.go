@@ -42,7 +42,7 @@ func TestSharedDecode(t *testing.T) {
 	t.Parallel()
 	doc := parseDoc(t, `{"staff_roles": ["10", "11"], "log_messages": "1", "log_members": "2",
 		"log_member_updates": "3", "log_mod": "4"}`)
-	got, unknown, problems := load(SharedSpec(), doc)
+	got, unknown, _, problems := load(SharedSpec(), doc)
 	want := core.Shared{
 		StaffRoles: []snowflake.ID{10, 11},
 		Logs:       core.LogChannels{Messages: 1, Members: 2, MemberUpdates: 3, Mod: 4},
@@ -50,7 +50,7 @@ func TestSharedDecode(t *testing.T) {
 	if len(unknown) != 0 || len(problems) != 0 || !reflect.DeepEqual(got, want) {
 		t.Errorf("load = %+v, %v, %v; want %+v", got, unknown, problems, want)
 	}
-	if got, _, _ := load(SharedSpec(), nil); !reflect.DeepEqual(got, core.Shared{}) {
+	if got, _, _, _ := load(SharedSpec(), nil); !reflect.DeepEqual(got, core.Shared{}) {
 		t.Errorf("defaults = %+v, want nothing set", got)
 	}
 }
@@ -58,12 +58,12 @@ func TestSharedDecode(t *testing.T) {
 // TestSharedValidateKeys: Validate's errors land on the spec's staff_roles field.
 func TestSharedValidateKeys(t *testing.T) {
 	t.Parallel()
-	_, _, problems := load(SharedSpec(), parseDoc(t, `{"staff_roles": ["5", "5"]}`))
+	_, _, _, problems := load(SharedSpec(), parseDoc(t, `{"staff_roles": ["5", "5"]}`))
 	if len(problems) != 1 || problems[0].Error() != "staff_roles: lists 5 twice" {
 		t.Errorf("problems = %v, want staff_roles: lists 5 twice", problems)
 	}
 	// A zero role can't come from a document (decode refuses it) but can from a value.
-	got := fieldErrors(SharedSpec(), core.Shared{StaffRoles: []snowflake.ID{0}}.Validate())
+	got := fieldErrors(SharedSpec(), core.Shared{}, core.Shared{StaffRoles: []snowflake.ID{0}}.Validate())
 	if want := []core.FieldError{core.ErrText("staff_roles", "contains 0")}; !sameProblems(got, want) {
 		t.Errorf("fieldErrors = %v, want %v", got, want)
 	}

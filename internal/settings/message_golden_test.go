@@ -41,6 +41,13 @@ func goldenErrors() []core.FieldError {
 		core.ErrBetween("wait", 1500*time.Millisecond, time.Hour),
 		core.ErrAboveZeroWhen("wait", "mode", "b"), core.ErrAboveZeroWhen("count", "mode", "z"),
 		core.ErrAboveZeroWhen("gone", "old", "z"),
+		core.ErrNotRecords("steps"), core.ErrAtMostItems("steps", 1), core.ErrAtMostItems("steps", 25),
+		core.ErrNotAssignment(core.Item("steps", 2), "10m"), core.ErrNotAssignment(core.Item("steps", 1), tricky),
+		core.ErrNoSuchField(core.Item("steps", 1), "note"), core.ErrSetTwice(core.Item("steps", 2), "span"),
+		core.ErrBetween(core.ItemField("steps", 2, "span"), time.Second, 28*duration.Day-time.Minute),
+		core.ErrNotChoice(core.ItemField("steps", 1, "action"), "warn", "timeout", "ban"),
+		core.ErrAboveZeroWhen("wait", core.ItemField("steps", 3, "action"), "timeout"),
+		core.ErrAboveZero(core.ItemField("steps", 2, "nope")), core.ErrSetTwice(core.Item("gone", 2), "x"),
 	}
 }
 
@@ -49,7 +56,7 @@ func goldenErrors() []core.FieldError {
 // constructor, against testdata/messages.golden (GOLDEN_UPDATE=1 rewrites it).
 func TestMessagesGolden(t *testing.T) {
 	t.Parallel()
-	fields := sampleFields()
+	fields := append(sampleFields(), stepsInfo())
 	names := func(kind Kind, id snowflake.ID) (string, bool) {
 		switch {
 		case kind == KindRoles && id == 5:

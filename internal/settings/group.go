@@ -84,6 +84,9 @@ type Doc struct {
 	// Restart: the group's module has been down since start, so a valid value applies on the
 	// next restart. Only for groups registered with Register.
 	Restart bool
+	// Dropped are the stored records' keys no record field knows (core.ItemField names): the
+	// next write stores the records without them. Read-only.
+	Dropped []string
 }
 
 // Change is one version of a group, from the audit table.
@@ -127,6 +130,9 @@ type groupImpl interface {
 // evaluation is a document decoded and validated.
 type evaluation struct {
 	problems []core.FieldError
+	// dropped are the records' keys no record field knows (core.ItemField names), which the
+	// decoded value, and so a write, loses.
+	dropped []string
 	// encoded is the decoded value encoded again, every field in its canonical form; nil when
 	// there are problems.
 	encoded map[string]json.RawMessage
@@ -149,15 +155,15 @@ func (t *typed[T]) defaults() (map[string]json.RawMessage, error) {
 func (t *typed[T]) hasLive() bool { return t.live != nil }
 
 func (t *typed[T]) evaluate(doc map[string]json.RawMessage) evaluation {
-	v, _, problems := load(t.spec, doc)
+	v, _, dropped, problems := load(t.spec, doc)
 	if len(problems) > 0 {
-		return evaluation{problems: problems}
+		return evaluation{problems: problems, dropped: dropped}
 	}
 	encoded, err := encode(t.spec, v)
 	if err != nil {
-		return evaluation{problems: []core.FieldError{core.TextError(err.Error())}}
+		return evaluation{problems: []core.FieldError{core.TextError(err.Error())}, dropped: dropped}
 	}
-	ev := evaluation{encoded: encoded}
+	ev := evaluation{encoded: encoded, dropped: dropped}
 	if t.live != nil {
 		live := t.live
 		ev.install = func() { live.install(v) }
@@ -191,10 +197,9 @@ func (g *Group) Title() string { return g.title }
 
 // Fields describes the group's settings in spec order.
 func (g *Group) Fields() []FieldInfo {
-	out := slices.Clone(g.fields)
-	for i := range out {
-		out[i].Choices = slices.Clone(out[i].Choices)
-		out[i].ChannelTypes = slices.Clone(out[i].ChannelTypes)
+	out := make([]FieldInfo, len(g.fields))
+	for i := range g.fields {
+		out[i] = g.fields[i].clone()
 	}
 	return out
 }
@@ -229,7 +234,10 @@ func (g *Group) Load(ctx context.Context) (Doc, error) {
 		}
 		return Doc{Values: values, Restart: g.down()}, nil
 	}
-	return g.docOf(r, g.impl.evaluate(r.values).problems), nil
+	ev := g.impl.evaluate(r.values)
+	doc := g.docOf(r, ev.problems)
+	doc.Dropped = ev.dropped
+	return doc, nil
 }
 
 // Write patches the stored document, decodes and validates the result and commits it as the
@@ -237,7 +245,8 @@ func (g *Group) Load(ctx context.Context) (Doc, error) {
 // bot's live value changes through Set, or on its next start.
 //
 // Each field the document holds is stored in its canonical form (a duration as "1h30m", text as
-// it decodes), unknown keys as they are. A patch that leaves the document as it is writes
+// it decodes, records with every record field and without keys no record field knows, which
+// are logged), unknown keys as they are. A patch that leaves the document as it is writes
 // nothing and returns the current Doc.
 //
 // A stale p.BaseVersion is ErrConflict, returned with the current Doc. A document that doesn't
@@ -261,6 +270,8 @@ type writeResult struct {
 	read    bool
 	doc     Doc
 	install func()
+	// dropped: the records' keys the written version lost (core.ItemField names).
+	dropped []string
 }
 
 func (g *Group) write(ctx context.Context, a Actor, p Patch) (writeResult, error) {
@@ -277,6 +288,7 @@ func (g *Group) write(ctx context.Context, a Actor, p Patch) (writeResult, error
 	if err != nil {
 		return writeResult{}, fmt.Errorf("write settings group %s: %w", g.name, err)
 	}
+	g.reg.logDropped(ctx, g.name, res.dropped)
 	return res, refused
 }
 
@@ -292,12 +304,16 @@ func (g *Group) writeTx(ctx context.Context, tx pgx.Tx, a Actor, p Patch) (res w
 	}
 	ev := g.impl.evaluate(cur.values)
 	res = writeResult{read: true, doc: g.docOf(cur, ev.problems), install: ev.install}
+	res.doc.Dropped = ev.dropped
 	if cur.version != p.BaseVersion {
 		return res, ErrConflict, nil
 	}
 	values, refused := g.applyPatch(cur.values, p)
 	if refused != nil {
 		return res, refused, nil
+	}
+	if problems := g.nullRecords(p); len(problems) > 0 {
+		return res, ValidationError{Fields: problems}, nil
 	}
 	if ev = g.impl.evaluate(values); len(ev.problems) > 0 {
 		return res, ValidationError{Fields: ev.problems}, nil
@@ -320,11 +336,12 @@ func (g *Group) writeTx(ctx context.Context, tx pgx.Tx, a Actor, p Patch) (res w
 	if err := insertAudit(ctx, tx, g.reg.guild, g.name, next, a.Via); err != nil {
 		return writeResult{}, nil, err
 	}
-	return writeResult{read: true, doc: g.docOf(next, nil), install: ev.install}, nil, nil
+	return writeResult{read: true, doc: g.docOf(next, nil), install: ev.install, dropped: ev.dropped}, nil, nil
 }
 
 // sameDocument reports whether a and b hold the same keys with the same values: a known key's
-// compared as SameValue does (decoded), any other as JSON, whitespace aside.
+// compared as SameValue does (decoded; records also by their items' keys, so a value holding
+// keys a write drops is rewritten), any other as JSON, whitespace aside.
 func sameDocument(fields []FieldInfo, a, b map[string]json.RawMessage) bool {
 	if len(a) != len(b) {
 		return false
@@ -335,7 +352,12 @@ func sameDocument(fields []FieldInfo, a, b map[string]json.RawMessage) bool {
 			return false
 		}
 		i := slices.IndexFunc(fields, func(f FieldInfo) bool { return f.Key == key })
-		if i >= 0 && !SameValue(fields[i], av, bv) || i < 0 && !bytes.Equal(compact(av), compact(bv)) {
+		switch {
+		case i >= 0 && fields[i].Kind == KindRecords:
+			if !sameRecords(fields[i], av, bv) {
+				return false
+			}
+		case i >= 0 && !SameValue(fields[i], av, bv) || i < 0 && !bytes.Equal(compact(av), compact(bv)):
 			return false
 		}
 	}
@@ -414,7 +436,22 @@ func (g *Group) Check(p Patch) []core.FieldError {
 	if err != nil {
 		return []core.FieldError{core.TextError(err.Error())}
 	}
+	if problems := g.nullRecords(p); len(problems) > 0 {
+		return problems
+	}
 	return g.impl.evaluate(values).problems
+}
+
+// nullRecords refuses a patch setting a records value to null: a change writes a list, [] for
+// none (a stored null still reads as empty).
+func (g *Group) nullRecords(p Patch) []core.FieldError {
+	var out []core.FieldError
+	for i := range g.fields {
+		if raw, set := p.Values[g.fields[i].Key]; set && g.fields[i].Kind == KindRecords && isNull(raw) {
+			out = append(out, core.ErrNotRecords(g.fields[i].Key))
+		}
+	}
+	return out
 }
 
 // Set is Write, then the install of the row it read: a group registered with Register only.

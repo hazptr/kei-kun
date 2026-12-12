@@ -21,13 +21,30 @@ import (
 )
 
 // fieldError is err as a FieldError about key: a FieldError (decode errors are built with
-// key "") keeps its message, about key, any other error's text is an ErrText.
+// key "") keeps its message, and its name when that is a record field of key (core.ItemField);
+// any other error's text is an ErrText.
 func fieldError(key string, err error) core.FieldError {
 	var fe core.FieldError
 	if !errors.As(err, &fe) {
 		return core.ErrText(key, err.Error())
 	}
+	if core.SettingKey(fe.Field()) == key {
+		return fe
+	}
 	return fe.WithField(key)
+}
+
+// fieldProblems is a field's decode error as FieldErrors about key, joined ones each.
+func fieldProblems(key string, err error) []core.FieldError {
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		out := make([]core.FieldError, 0, len(joined.Unwrap()))
+		for _, e := range joined.Unwrap() {
+			out = append(out, fieldProblems(key, e)...)
+		}
+		return out
+	}
+	return []core.FieldError{fieldError(key, err)}
 }
 
 // encode writes every field of v into a document.
@@ -44,9 +61,10 @@ func encode[T core.Settings](s Spec[T], v T) (map[string]json.RawMessage, error)
 }
 
 // decode overlays doc on the defaults: an absent key keeps its default. It returns the keys no
-// field knows (sorted) and a FieldError per value that doesn't decode; those fields keep their
-// defaults.
-func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown []string, problems []core.FieldError) {
+// field knows (sorted), which writes keep; the records' keys no record field knows
+// (core.ItemField names), which the value loses; and a FieldError per value that doesn't decode
+// (a records value's problems each, named by item); those fields keep their defaults.
+func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown, dropped []string, problems []core.FieldError) {
 	v = s.Default()
 	known := make(map[string]bool, len(s.Fields))
 	for _, f := range s.Fields {
@@ -56,8 +74,10 @@ func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, un
 		if !ok {
 			continue
 		}
-		if err := f.decode(&v, raw); err != nil {
-			problems = append(problems, fieldError(key, err))
+		lost, err := f.decode(&v, raw)
+		dropped = append(dropped, lost...)
+		if err != nil {
+			problems = append(problems, fieldProblems(key, err)...)
 		}
 	}
 	for key := range doc {
@@ -66,32 +86,46 @@ func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, un
 		}
 	}
 	slices.Sort(unknown)
-	return v, unknown, problems
+	return v, unknown, dropped, problems
 }
 
 // load decodes doc and validates the result, so one look shows everything to repair. Fields
-// that don't decode keep their defaults for Validate, and its problems about those keys are
-// dropped: the decode problem stands for them. v is usable only when problems is empty.
-func load[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown []string, problems []core.FieldError) {
-	v, unknown, problems = decode(s, doc)
+// that don't decode keep their defaults for Validate, and its problems about those settings are
+// dropped: the decode problem stands for them. Settings compare by core.SettingKey, so a
+// records value that fails in one item suppresses Validate's problems about any of it, and the
+// decode problem keeps its item's name. v is usable only when problems is empty.
+func load[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown, dropped []string, problems []core.FieldError) {
+	v, unknown, dropped, problems = decode(s, doc)
 	failed := make(map[string]bool, len(problems))
 	for _, p := range problems {
-		failed[p.Field()] = true
+		failed[core.SettingKey(p.Field())] = true
 	}
-	for _, p := range fieldErrors(s, v.Validate()) {
-		if p.Field() == "" || !failed[p.Field()] {
+	for _, p := range fieldErrors(s, v, v.Validate()) {
+		if p.Field() == "" || !failed[core.SettingKey(p.Field())] {
 			problems = append(problems, p)
 		}
 	}
-	return v, unknown, problems
+	return v, unknown, dropped, problems
 }
 
-// fieldErrors flattens a Validate error into FieldErrors. A FieldError naming a key the spec
-// doesn't have, and any other error, become group-level errors (Field "").
-func fieldErrors[T core.Settings](s Spec[T], err error) []core.FieldError {
-	known := make(map[string]bool, len(s.Fields))
-	for _, f := range s.Fields {
-		known[f.Info().Key] = true
+// fieldErrors flattens v's Validate error into FieldErrors. A FieldError naming a key the spec
+// doesn't have (or an item or item field its records setting doesn't, by field or by position
+// in v), and any other error, become group-level errors (Field "").
+func fieldErrors[T core.Settings](s Spec[T], v T, err error) []core.FieldError {
+	infos := make([]FieldInfo, len(s.Fields))
+	counts := make(map[string]int)
+	for i, f := range s.Fields {
+		infos[i] = f.Info()
+		if c, ok := f.(interface{ count(v *T) int }); ok {
+			counts[infos[i].Key] = c.count(&v)
+		}
+	}
+	known := func(name string) bool {
+		if _, ok := lookup(infos, name); !ok {
+			return false
+		}
+		key, n, _, isItem := core.SplitItemField(name)
+		return !isItem || n <= counts[key]
 	}
 	var out []core.FieldError
 	var walk func(err error)
@@ -104,7 +138,7 @@ func fieldErrors[T core.Settings](s Spec[T], err error) []core.FieldError {
 			for _, e := range joined.Unwrap() {
 				walk(e)
 			}
-		case errors.As(err, &fe) && known[fe.Field()]:
+		case errors.As(err, &fe) && known(fe.Field()):
 			out = append(out, fe)
 		default:
 			out = append(out, core.TextError(err.Error()))

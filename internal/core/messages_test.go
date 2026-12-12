@@ -26,6 +26,17 @@ func constructed() []core.FieldError {
 		core.ErrNotChoice("k", "a", "b"), core.ErrNotID("k", "x"), core.ErrListNotID("k", "x"), core.ErrContainsZero("k"),
 		core.ErrListedTwice("k", 1), core.ErrAboveZero("k"), core.ErrAtLeast("k", 1), core.ErrAtLeast("k", time.Second),
 		core.ErrBetween("k", 0, 1), core.ErrBetween("k", 0, time.Hour), core.ErrAboveZeroWhen("k", "s", "v"),
+		core.ErrNotRecords("k"), core.ErrAtMostItems("k", 3), core.ErrNotAssignment("k", "x"),
+		core.ErrNoSuchField("k", "x"), core.ErrSetTwice("k", "x"),
+	}
+}
+
+// names is one message per catalog message that names a setting's item rather than reporting a
+// problem: they are subjects, so they don't start with {field}.
+func names() []core.Msg {
+	return []core.Msg{
+		core.MsgItem(core.Literal("Steps"), 2),
+		core.MsgItemField(core.Literal("Steps"), 2, core.Literal("Duration")),
 	}
 }
 
@@ -88,6 +99,12 @@ func TestCatalog(t *testing.T) {
 		}
 		if strings.HasSuffix(m.Pattern, ".") || m.Pattern != strings.ToLower(m.Pattern[:1])+m.Pattern[1:] {
 			t.Errorf("%s: %q isn't a lowercase phrase without a final period", m.ID, m.Pattern)
+		}
+	}
+	for _, m := range names() {
+		covered[m.ID] = true
+		if catalog[m.ID] != m.Pattern {
+			t.Errorf("%s: pattern %q, catalog %q", m.ID, m.Pattern, catalog[m.ID])
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(catalog)) {

@@ -588,3 +588,39 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   renderer. A bound is a number or a duration with one message per type (`between`,
   `between_duration`); numbers are grouped (`must be at most 2,000 characters`) and
   `too_long` is a plural (`1 character`).
+- 2026-12-12, `settings-records` ([ADR 0008](0008-antispam-actions-and-escalation.md) §4): **§1 is
+  amended: a setting may be a bounded list of records** (items) with no identity of their own,
+  read and written as one value; anything with an identity, an unbounded number of entries, or
+  edits one entry at a time stays feature data in its own table. **`settings.Records[T, R](key,
+  f, fields, o)`** (`KindRecords`) holds at most `Opts.MaxItems` (required, at most 25) items of
+  `R`, each field of `R` an `Enum` or a `Duration` with a label; `FieldInfo.Items` describes them
+  and `FieldInfo.MaxItems` the bound, through `Group.Fields()` like every other kind. **Document**:
+  an array of objects with every item field, canonical. An item decodes from `R`'s zero value: an
+  omitted duration is 0, an omitted enum is a problem (the enum is required). A key given twice in
+  an item is a problem; a key no item field knows is dropped: `Doc.Dropped` lists them
+  (`core.ItemField` names), `Register` and a `Write` that stores the records without them log
+  them (`unknown record keys dropped`, one record per decode, at most 20 keys and their count),
+  and a write rewrites such a value even when nothing else changes (`sameDocument` compares a
+  records value's item keys as well as its values). A stored `null` decodes as empty, but **a
+  change setting `null` is refused** (`not_records`, a `ValidationError`; the dashboard's 422):
+  `[]` is no items. **Problems are path-aware**: an item field's is named `core.ItemField(key, n,
+  field)` (`escalation_steps.2.duration`, `n` from 1), an item's `core.Item(key, n)` (`sets
+  "span" twice`), more than `MaxItems` `core.ErrAtMostItems` on the key; a value's problems are
+  all reported. Decoding, the suppression of `Validate`'s problems, `differs` and `fieldErrors`
+  compare by `core.SettingKey` (the name's first part), so a decode problem in one item suppresses
+  `Validate`'s about the whole setting and keeps its name; a `Validate` problem naming an item
+  field the items don't have, or an item past the value's last, is group-level. **Text form**:
+  items separated by `;`, each its first field bare and the others `field=value` (`warn
+  duration=0; timeout duration=10m`); on input any field may be named, an omitted one takes the
+  zero value, empty items are skipped, a word that isn't `field=value` (an empty name included),
+  an unknown field and a field given twice are problems of that item; the first problem is
+  reported. `FormatText` writes every field in declared order. `CheckSpec` refuses other item
+  field kinds, an enum choice containing `;`, `=` or whitespace, bad or repeated item keys, a leaf
+  of `R` without a field, and `MaxItems` outside 1 to 25 or on another kind. `SameValue` compares
+  items decoded, in order. **`FormMessage`** names an item by the setting's label and its position
+  (`Steps 2 sets "span" twice.`, core's `item`) and an item field with its label too (`Steps 2:
+  Duration must be between 1s and 27d23h59m.`, core's `item_field`). New core messages: `item`,
+  `item_field`, `at_most_items`, `not_records` (`must be a list of items`), `not_assignment`,
+  `no_such_field` and `set_twice`. The CLI shows a records field's type as its item form
+  (`warn|timeout duration=duration`) with `max 10` in the note column, marks it `invalid` for a
+  problem in any item, and lists `dropped keys: …`.

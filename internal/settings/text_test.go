@@ -106,7 +106,7 @@ func TestParseTextDecodes(t *testing.T) {
 		}
 		doc[f.Info().Key] = raw
 	}
-	got, _, problems := load(s, doc)
+	got, _, _, problems := load(s, doc)
 	if len(problems) != 0 {
 		t.Fatal(problems)
 	}

@@ -40,8 +40,10 @@ type Field[T any] interface {
 	Info() FieldInfo
 
 	encode(v *T) (json.RawMessage, error)
-	// decode sets the field from a document value; the error's text is the FieldError message.
-	decode(v *T, raw json.RawMessage) error
+	// decode sets the field from a document value; the error is a FieldError, or several
+	// joined (a records field's, named by core.ItemField). dropped lists the keys of records
+	// no record field knows (core.ItemField names), which the value loses.
+	decode(v *T, raw json.RawMessage) (dropped []string, err error)
 	// target is the pointer the accessor returns, for CheckSpec.
 	target(v *T) any
 }
@@ -60,6 +62,8 @@ type Opts struct {
 	// MaxLen bounds String (runes), enforced on decode; 0 is no bound.
 	MaxLen       int
 	ChannelTypes []discord.ChannelType // picker filter
+	// MaxItems bounds Records, enforced on decode: required, at most maxRecords.
+	MaxItems int
 }
 
 // Kind is a field's value type.
@@ -76,6 +80,7 @@ const (
 	KindChannels Kind = "channels"
 	KindRole     Kind = "role"
 	KindRoles    Kind = "roles"
+	KindRecords  Kind = "records"
 )
 
 // FieldInfo describes a field.
@@ -86,7 +91,23 @@ type FieldInfo struct {
 	Optional                  bool     // may be unset: always for IDs and lists
 	MaxLen                    int
 	ChannelTypes              []discord.ChannelType
-	Shadow                    bool // the module's shadow-mode toggle
+	Shadow                    bool        // the module's shadow-mode toggle
+	Items                     []FieldInfo // Records: the record's fields, in order
+	MaxItems                  int         // Records: the most records the value holds
+}
+
+// clone is i with its own slices, so a caller can't change the field's description.
+func (i FieldInfo) clone() FieldInfo {
+	i.Choices = slices.Clone(i.Choices)
+	i.ChannelTypes = slices.Clone(i.ChannelTypes)
+	if i.Items != nil {
+		items := make([]FieldInfo, len(i.Items))
+		for n := range i.Items {
+			items[n] = i.Items[n].clone()
+		}
+		i.Items = items
+	}
+	return i
 }
 
 // Bool is a true/false setting.
@@ -190,28 +211,24 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			Optional:     o.Optional,
 			MaxLen:       o.MaxLen,
 			ChannelTypes: slices.Clone(o.ChannelTypes),
+			MaxItems:     o.MaxItems,
 		},
 		ptr:   ptr,
 		codec: c,
 	}
 }
 
-func (f field[T, V]) Info() FieldInfo {
-	i := f.info
-	i.Choices = slices.Clone(i.Choices)
-	i.ChannelTypes = slices.Clone(i.ChannelTypes)
-	return i
-}
+func (f field[T, V]) Info() FieldInfo { return f.info.clone() }
 
 func (f field[T, V]) encode(v *T) (json.RawMessage, error) { return f.codec.encode(*f.ptr(v)) }
 
-func (f field[T, V]) decode(v *T, raw json.RawMessage) error {
+func (f field[T, V]) decode(v *T, raw json.RawMessage) ([]string, error) {
 	x, err := f.codec.decode(f.info, raw)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	*f.ptr(v) = x
-	return nil
+	return nil, nil
 }
 
 func (f field[T, V]) target(v *T) any { return f.ptr(v) }
