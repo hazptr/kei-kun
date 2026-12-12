@@ -7,7 +7,7 @@
 - Docker, for `make test-db` and `make docker`.
 - Nothing else to install: `make lint`, `make fmt` and `make generate` build the pinned golangci-lint
   and sqlc with `go run` (cached after the first run; sqlc runs without cgo, so no C compiler).
-- `make hooks` once per clone to enable the pre-commit hook.
+- `make hooks` once per clone to enable the pre-commit and pre-push hooks.
 - Only for the dashboard's front end (`web/`): Node at the version in `web/.node-version` and pnpm
   at the version `web/package.json`'s `packageManager` names
   (`npm install --global --ignore-scripts pnpm@<that version>`), then `make web-install`; or just
@@ -58,6 +58,12 @@ staged files and `tsc --noEmit` on the project through `scripts/web-pnpm` (a loc
 Docker; with a local pnpm and no `web/node_modules` it fails: run `make web-install`; with neither
 pnpm nor Docker it fails). It checks the files as they are in the working tree, so stage what you
 lint. `git commit --no-verify` skips it; CI runs the full checks anyway.
+
+The pre-push hook runs what CI runs before anything leaves the machine: `make generate-check`,
+`make lint`, the full suite with `-race` against a throwaway Postgres (`scripts/test-db.sh`), and,
+when `web/` differs from `origin/main`, `web-install`, `web-lint`, `web-test` and `web-build`. A
+push that only deletes branches skips it. Push a branch only once it passes; CI confirms, it is not
+the test runner. `git push --no-verify` is for commits already checked, such as a rebase onto docs.
 
 ## Web front end
 

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Pre-push: everything CI checks, run locally first, so a pushed branch is expected to pass.
+# generate-check, lint and the full test suite against a throwaway Postgres, then the web
+# checks when web/ differs from origin/main. Installed by `make hooks`.
+# Bypass once with `git push --no-verify` (only for pushes that change no code, e.g. a branch
+# deletion or an already-checked commit).
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+# Nothing to check for deletions only.
+code=
+while read -r _ local_sha _ _; do
+	[ "$local_sha" != 0000000000000000000000000000000000000000 ] && code=1
+done
+[ -n "$code" ] || exit 0
+
+make -s generate-check
+make -s lint
+scripts/test-db.sh -race -count=1 ./...
+
+if ! git diff --quiet origin/main -- web/; then
+	make -s web-install web-lint web-test web-build
+fi
