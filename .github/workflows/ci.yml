@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          # Own cache key: this job's cache also holds the golangci-lint and sqlc builds, which
+          # Own cache key: this job's cache also holds the golangci-lint, sqlc and tygo builds, which
           # change with the pinned versions in the Makefile, not with go.sum alone.
           cache-dependency-path: |
             go.sum
@@ -36,9 +36,10 @@ jobs:
         run: |
           go mod tidy
           git diff --exit-code -- go.mod go.sum
-      # sqlc at the pinned version (ADR 0005): fails if a queries.sql, a migration or sqlc.yaml
-      # changed without `make generate`, or the generated code was edited by hand.
-      - name: generated query code is current
+      # sqlc and tygo at the pinned versions (ADR 0005, ADR 0006 §12): fails if a queries.sql, a
+      # migration, sqlc.yaml, an API's api.go or tygo.yaml changed without `make generate`, or
+      # the generated code was edited by hand.
+      - name: generated code is current
         run: make generate-check
       # fmt-check (gofumpt + gci), go vet, golangci-lint at the pinned version.
       - name: make lint

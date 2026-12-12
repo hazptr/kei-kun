@@ -5,8 +5,9 @@ single-page app built into a directory of the image
 ([ADR 0006](adr/0006-dashboard-web-foundation.md)). It is being built in slices; this page grows
 with them.
 
-Status: the server runs (headers, host check, static files, the API's routing and error envelope).
-Signing in comes next, so every API route answers `401` for now.
+Status: the server runs (headers, host check, static files, the API's routing and error envelope),
+with sessions, access rechecks, CSRF protection and the audit trail. Discord sign-in comes next;
+until then no session can be created, so every API route answers `401`.
 
 ## Turning it on
 
@@ -25,6 +26,10 @@ through: any other host is refused with `421`. The server reads no `X-Forwarded-
 
 | Path | What |
 |---|---|
+| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with `adminOnly`). |
+| `/api/status` | What `/status` shows: version, start time, the gateway's state and latency, and each module's health row (the dashboard's listen address, web directory and listen error only for the owner and Administrators). |
+| `/api/logout` | `POST`: ends the session and clears its cookie. |
+| `/api/m/<section>/…` | Each section's endpoints. |
 | `/api/…` | The JSON API: every route needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (not available yet). |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. |
@@ -34,6 +39,37 @@ Every response the dashboard writes carries a Content Security Policy without in
 own answers to malformed requests don't). API, sign-in and error responses are never cached; hashed
 files under `/assets/` are cached for a year; `index.html` and other files are revalidated by
 `ETag`.
+
+## Sessions and access
+
+Signing in creates a session: a random token in an HttpOnly cookie (`__Host-kei_session` with an
+`https` base URL, `kei_session` on `http`), stored only as its SHA-256. A session ends after 24 hours
+without a request or 7 days after sign-in, whichever comes first, and at sign-out; each sign-in
+gets a new token. Expired sessions are deleted hourly.
+
+Access is staff only: the server owner, members with Administrator, and members with a role in
+`shared.staff_roles`. It is checked again during the session: before any request when the last
+check is more than 5 minutes old, and before a change when it is more than 30 seconds old. A member
+who is no longer staff loses every session at that check (`401` `revoked`); while Discord can't be
+reached the dashboard refuses those requests (`503` `discord_unavailable`, for 10 seconds without
+asking again) and keeps the session.
+Sign-out needs no check. Some routes are for the owner and Administrators only (`403`
+`admin_only`).
+
+Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api` must come from the dashboard's own origin
+(`Sec-Fetch-Site`, else `Origin`), with `Content-Type: application/json`, and carry the session's
+token from `/api/me` in `X-CSRF-Token` (a `DELETE` without a body too); otherwise it is refused
+with `403` `csrf`, before anything else about the request is looked at. The server sends
+no CORS headers.
+
+## Audit trail
+
+Every change made through the dashboard (sections' `Post`, `Patch`, `Delete` and state-changing
+`Raw` routes), every sign-out, sign-in and refused sign-in writes a row to `dashboard_audit`: the
+member, method, route pattern, section, the final status (refusals included; `499` when the client
+left before an answer) and a one-line summary the section sets. A revocation found while reading
+gets a row of its own. Rows are kept. A row that can't be written is logged at error and turns the health
+row Degraded for 5 minutes; the change itself stands. Settings keep their own history as well.
 
 ## Limits
 
@@ -59,20 +95,27 @@ bot's health check down and moderation never depends on it. It is Degraded when:
 - it isn't serving: the port is in use or the server failed (the bot retries with backoff);
 - the app isn't built: `DASHBOARD_WEB_DIR` has no `index.html` (the row names the directory). The
   API still runs and every page answers `503` "Dashboard not built." A build placed there later is
-  served without a restart.
+  served without a restart;
+- an audit row failed to write in the last 5 minutes;
+- an access check failed on Discord's side in the last 5 minutes.
 
-Its fields are the listen address and the web directory.
+Its fields are the listen address, the web directory and the live sessions (up to 1000, then
+`1000+`).
 
 ## Adding a section
 
 A section is a `webapi.Provider` (`internal/webapi`): a name (`[a-z0-9-]`), a title, and `API`,
 which registers endpoints with `webapi.Get`, `Query`, `Post`, `Patch`, `Delete` or `Raw`, on
-`r.Admin()` for those only the server owner and Administrators may use. They mount under
+`r.Admin()` for those only the server owner and Administrators may use. A handler that changes
+something calls `webapi.SetAuditSummary` with a one-line summary for its audit row. They mount under
 `/api/m/<name>/`. Handlers return a value (sent as JSON) or an error: a `*webapi.Error` is shown as
 it is (status, code, message, per-field problems), anything else is a logged `500`. `Get` routes
 answer `HEAD` too. Request bodies
 are decoded refusing unknown fields; responses write empty lists as `[]`, never `null`. Providers
 are listed in `buildHost` (`cmd/kei-kun/main.go`), in navigation order.
+
+The wire types a section declares go in its package's `api.go`, listed in `tygo.yaml`; `make
+generate` writes their TypeScript declarations to `web/src/api/gen/`.
 
 Handlers are tested directly: `httptest.NewRequestWithContext` with `webapi.WithViewer` for the
 signed-in member, no server or Discord.

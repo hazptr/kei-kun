@@ -57,8 +57,8 @@ describes the groups and hands them to `settingscli.Run`, the settings CLI
 | `internal/logpost` | Posting to log channels ([logging.md](logging.md#posting)): a queue of up to 1000 posts and a sender per channel, consecutive embed-only posts coalesced (10 embeds, 6000 characters per message), edits of earlier posts queued in the same order and built when sent (`EnqueueEdit`; a deleted message is reported to the edit's `OnGone`, not counted as a failure), pings nobody unless the post says so, a zero channel is off, failures logged and counted here. A module (`Worker` for its senders' context, `Reporter`); keeps accepting posts after its job ends and drains at `Close`, after the host, still accepting the follow-ups a running sender queues. `Flush` sends synchronously for tests. | `core`, disgo |
 | `internal/discordfmt` | Text for Discord: escaping, code-block quoting, truncation, user lines, timestamps, colours. | — |
 | `internal/settingscli` | `kei-kun settings` ([configuration.md](configuration.md#settings-cli)): parses the command line and runs `show`, `set`, `reset`, `history` on the groups `cmd/kei-kun` hands it (an `Editor` interface over `*settings.Group`), printing values as shell words. An editor, like `dashboard`: imports shared packages only, imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `settings`, `core`, pgx |
-| `internal/dashboard` | The staff dashboard's server ([dashboard.md](dashboard.md), [ADR 0006](adr/0006-dashboard-web-foundation.md)): its configuration, the `dashboard` module (job `serve`, health: OK or Degraded, never Down), the `http.Server`, the mux of [Dashboard routes](#dashboard), the middleware every response of its handler goes through (recover, security headers and CSP, host check, request log, timeout, body limit), the built SPA from `DASHBOARD_WEB_DIR` with its fallback, and the `/api` dispatcher mounting each `webapi.Provider` behind the access gate. An editor: imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `core`, `webapi` |
-| `internal/webapi` | The contract between the dashboard and the sections that contribute to it: `Provider`, `Router` (`Admin` for routes only the guild owner and Administrators may use), the typed registrations `Get`, `Query`, `Post`, `Patch`, `Delete` and the plain `Raw`, `Collect`, `Error` and `FieldError` (the JSON error envelope), `Viewer` (`ViewerOf`, `WithViewer`), and the JSON rules (`encoding/json/v2`: nil slices and maps as `[]` and `{}`, unknown request members refused). No server, auth or SQL; any feature may implement a `Provider`. | `core`, disgo's snowflake |
+| `internal/dashboard` | The staff dashboard's server ([dashboard.md](dashboard.md), [ADR 0006](adr/0006-dashboard-web-foundation.md)): its configuration, the `dashboard` module (job `serve`, health: OK or Degraded, never Down), the `http.Server`, the mux of [Dashboard routes](#dashboard), the middleware every response of its handler goes through (recover, security headers and CSP, host check, request log, timeout, body limit), the built SPA from `DASHBOARD_WEB_DIR` with its fallback, the `/api` dispatcher mounting each `webapi.Provider` behind the gate, sessions (`sessions.go`: tokens stored as their SHA-256, idle and absolute expiry, the `sweep` job), the gate and its access rechecks through the `Access` interface (`access.go`), CSRF (`csrf.go`), the audit trail (`audit.go`), its own routes `/api/me`, `/api/status` and `/api/logout` (`own.go`, wire types in `api.go`), its user-facing text (`messages.go`); `queries.sql` and its wrapper `queries.go` own `dashboard_sessions` and `dashboard_audit`. An editor: imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `core`, `webapi`, `db` |
+| `internal/webapi` | The contract between the dashboard and the sections that contribute to it: `Provider`, `Router` (`Admin` for routes only the guild owner and Administrators may use), the typed registrations `Get`, `Query`, `Post`, `Patch`, `Delete` and the plain `Raw`, `Collect`, `Error` and `FieldError` (the JSON error envelope; its wire types and codes in `api.go`), `Viewer` (`ViewerOf`, `WithViewer`), `SetAuditSummary` (with `WithAuditSlot`, the request-scoped slot the dashboard reads), and the JSON rules (`encoding/json/v2`: nil slices and maps as `[]` and `{}`, unknown request members refused). No server, auth or SQL; any feature may implement a `Provider`. | `core`, disgo's snowflake |
 | `internal/db` | The pgx pool (`Open`, which waits for Postgres; `Connect`, one attempt for the CLI), embedded migrations (`Migrate`), `DBTX` (pool or transaction), `InTx`, snowflake conversion (`ID64`, `FromDB`). | pgx, goose |
 | `internal/gwext` | Gateway handler override: one bulk-delete event instead of disgo's per-message deletes. | disgo |
 | `internal/testdb` | Test helper: an isolated, migrated schema per test (`Pool`, `URL`). Imported by tests only. | `db` |
@@ -149,7 +149,7 @@ Discord gateway ──> disgo (sync: listeners run on the gateway loop, in order
 Registered today, in this order (the order of `/status`): `logpost` (job `send`, health), `modlog`
 (listener, job `purge`, health), `antispam` (chain step, health, a one-minute timeout), `mod`
 (`/case`, `/history` and its page buttons, `/reason`, `/note`, `/warn`), `status` (`/status`), `healthcheck` (job `report`) and, when
-`DASHBOARD_BASE_URL` is set, `dashboard` (job `serve`, health). The chain is `antispam` alone. `modlog` observes `GuildMessageCreate` beside the chain, so
+`DASHBOARD_BASE_URL` is set, `dashboard` (jobs `serve` and `sweep`, health). The chain is `antispam` alone. `modlog` observes `GuildMessageCreate` beside the chain, so
 it caches messages anti-spam drops; anti-spam deleting a copy and `modlog` logging that delete are
 ordered only by Discord.
 
@@ -159,8 +159,11 @@ With `DASHBOARD_BASE_URL` set, the `dashboard` module serves the staff dashboard
 process ([dashboard.md](dashboard.md), [ADR 0006](adr/0006-dashboard-web-foundation.md)). Its job
 `serve` listens on `DASHBOARD_LISTEN` from `Start`, independent of the gateway; when the host shuts
 down it gives requests in flight 5 s, then closes. A listen or serve failure is returned, and the
-host restarts the job with its backoff. Its health row is Degraded, never Down, while it isn't
-serving or the web directory has no `index.html`, so the dashboard never takes the bot's health down.
+host restarts the job with its backoff. Its job `sweep` deletes expired sessions hourly. Its health
+row is Degraded, never Down, while it isn't serving, while the web directory has no `index.html`,
+and for 5 minutes after a failed audit write or an access check Discord failed, so the dashboard
+never takes the bot's health down; its fields are the listen address, the web directory and the
+live sessions (counted up to 1000).
 
 Every response the handler writes goes through, outermost first (`http.Server`'s own answers to
 malformed requests, such as an oversized header, don't): recover (a panic is a logged `500` with a
@@ -179,15 +182,41 @@ exactly four patterns:
 | `GET /auth/login`, `GET /auth/callback` | Sign-in (not available yet: `503`). |
 | `/` | The built SPA from `DASHBOARD_WEB_DIR` (opened per request through `os.Root`): files as built, `/assets/` cached for a year with `Last-Modified`, everything else `no-cache` with an `ETag` of size and modification time (no `Last-Modified`, so a rolled-back `index.html` is never a `304`); `index.html` for every other GET path that isn't a file, never for `/api`, `/auth` or a missing asset (`404`), judged on the path with empty and `.` segments removed; dotfiles `404`, `..` `400`, other methods `405`. Without `index.html` every path here is `503` "Dashboard not built." (the health row names the directory). |
 
-A section is a `webapi.Provider` that `main` lists, in navigation order: its endpoints mount under
-`/api/m/<name>/`, each behind the access gate, the admin-only check (`403` `admin_only`) and the
+The dashboard's own API routes are `GET /api/me` (the viewer, the session's CSRF token, the
+sections), `GET /api/status` (the host's health rows and the gateway, as `/status` shows them) and
+`POST /api/logout`. A section is a `webapi.Provider` that `main` lists, in navigation order: its
+endpoints mount under `/api/m/<name>/`. Every `/api` route is behind the gate (the session, CSRF on
+every method but `GET` and `HEAD`, then the access recheck when due), the admin-only check (`403`
+`admin_only`), for a state-changing route the audit row, and the
 error envelope (`{"error": {"code", "message", "fields": [{"field", "code", "message"}]}}`: a
 stable code and the text rendered by the server, which the app shows as it is; an error that isn't
 a `webapi.Error` is `500` `internal` with the request ID, logged with its cause; a deadline `503`
 `timeout`, logged at warn; a client that went away gets nothing, logged at debug). `dashboard.New` fails, never panics,
 for a bad or repeated section name, a malformed or repeated path, two handlers for one method and
-path, a registration outside `API`, or a pattern the mux refuses or finds in conflict. Until sign-in
-exists the access gate answers `401` `unauthenticated` on every `/api` route.
+path, a registration outside `API`, or a pattern the mux refuses or finds in conflict.
+
+- **Sessions**: a 32-byte random token in the `kei_session` cookie (`__Host-` on `https`), the row
+  in `dashboard_sessions` keyed by its SHA-256 and `GUILD_ID`; 24 h idle (`seen_at` written at most
+  every 5 minutes), 7 days absolute, a new token at every sign-in (the session the browser still
+  sent is deleted). Sign-out deletes the row. A `401` clears a session cookie no live session backs.
+- **Access**: the `Access` interface decides (staff by `core.Shared.IsStaff`; the REST
+  implementation comes with sign-in). A request whose session was checked more than 5 minutes ago,
+  or a state-changing one more than 30 s ago, is rechecked first; `Get` and `Query` never force one,
+  and concurrent checks of one user share one call. Allowed: the name, avatar and admin flag of every
+  session of the user updated. Refused: every session of the user deleted, `401` `revoked`. Discord
+  failing: `503` `discord_unavailable`, the session kept, and the user's next checks answered so
+  for 10 s without asking again. Sign-out checks only the session and CSRF.
+- **CSRF**: `http.CrossOriginProtection`, `Content-Type: application/json` and the `X-CSRF-Token`
+  header equal to the session's token (the SHA-256 of a fixed label and the session token, from
+  `/api/me`), else `403` `csrf`, logged. It runs straight after the session lookup, so a forged
+  request moves no `seen_at`, triggers no access check and writes no audit row.
+- **Audit**: every `Post`, `Patch`, `Delete`, unsafe `Raw` and sign-out writes a `dashboard_audit`
+  row after the handler (user, method, route pattern, section, final status including refusals once
+  the session passed CSRF, `499` when the client went away unanswered, the handler's
+  `SetAuditSummary`), on its own 5 s context; sign-ins and refused sign-ins too (route
+  `/auth/callback`), and a revocation a read found ("Access revoked"). A failed write is logged at
+  error and never changes the response. A body refused by its `Content-Length` before the session
+  is read has no row.
 
 ## Health check
 
@@ -247,6 +276,7 @@ created up front:
 | `00007_levels.sql` | `levels` (slices 10–11) | `xp`, `level_roles` | levels |
 | `00008_modlog.sql` | `modlog` | `message_cache` | content for delete/edit logs, purged after the TTL |
 | `00009_antispam.sql` | `antispam` | `honeypot_hits` | every honeypot message acted on (one per burst), live or shadow |
+| `00010_dashboard.sql` | `dashboard` | `dashboard_sessions`, `dashboard_audit` | signed-in dashboard sessions (keyed by the token's hash), and a row per dashboard change, sign-in and sign-out |
 
 The tables of packages still to come carry rules those packages build on (the migrations' tests in
 `internal/db` pin them):

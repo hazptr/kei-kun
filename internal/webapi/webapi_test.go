@@ -358,3 +358,24 @@ func TestViewerOf(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 }
+
+// TestSetAuditSummary: one line, cut at 500 runes, the last call wins, nothing without a slot.
+func TestSetAuditSummary(t *testing.T) {
+	t.Parallel()
+	ctx, summary := webapi.WithAuditSlot(t.Context())
+	r := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+	webapi.SetAuditSummary(r, "first")
+	webapi.SetAuditSummary(r, "set\na\tb\x00c")
+	if got := summary(); got != "set a b c" {
+		t.Errorf("summary %q", got)
+	}
+	webapi.SetAuditSummary(r, "a\u202eb\u2028c\u2029d\u200be\u00adf\u0085g ok")
+	if got := summary(); got != "a b c d e f g ok" {
+		t.Errorf("summary %q", got)
+	}
+	webapi.SetAuditSummary(r, strings.Repeat("é", 600))
+	if got := []rune(summary()); len(got) != webapi.MaxAuditSummary {
+		t.Errorf("%d runes", len(got))
+	}
+	webapi.SetAuditSummary(httptest.NewRequestWithContext(t.Context(), "POST", "/", nil), "no slot") // no panic
+}

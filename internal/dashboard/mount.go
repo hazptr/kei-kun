@@ -17,23 +17,37 @@ import (
 // sectionPrefix is where a section's endpoints mount: /api/m/<name><path>.
 const sectionPrefix = "/api/m/"
 
-// mountAPI collects each provider's section, in order, and builds the /api dispatcher. It
-// fails for a bad or repeated name, a bad or repeated path, two handlers for one method and
-// path, a registration outside API, and a pattern http.ServeMux refuses or finds in conflict.
-func (d *Dashboard) mountAPI(providers []webapi.Provider) (http.Handler, []*webapi.Section, error) {
+// mountAPI collects each provider's section, in order (d.sections), and builds the /api dispatcher with the
+// dashboard's own routes and the sections'. It fails for a bad or repeated name, a bad or
+// repeated path, two handlers for one method and path, a registration outside API, and a
+// pattern http.ServeMux refuses or finds in conflict.
+func (d *Dashboard) mountAPI(providers []webapi.Provider) (http.Handler, error) {
 	secs := make([]*webapi.Section, 0, len(providers))
 	for _, p := range providers {
 		s, err := webapi.Collect(p)
 		if err != nil {
-			return nil, nil, fmt.Errorf("mount: %w", err)
+			return nil, fmt.Errorf("mount: %w", err)
 		}
 		if slices.ContainsFunc(secs, func(o *webapi.Section) bool { return o.Name == s.Name }) {
-			return nil, nil, fmt.Errorf("mount: section %q twice", s.Name)
+			return nil, fmt.Errorf("mount: section %q twice", s.Name)
 		}
 		secs = append(secs, s)
 	}
+	d.sections = secs // /api/me lists them
 	paths := map[string]*pathRoutes{}
 	var order []string
+	add := func(pattern, section string, e webapi.Endpoint, g func() gate) {
+		p, ok := paths[pattern]
+		if !ok {
+			p = &pathRoutes{byMethod: map[string]http.Handler{}}
+			paths[pattern] = p
+			order = append(order, pattern)
+		}
+		p.byMethod[e.Method] = d.endpoint(section, e, g)
+	}
+	for _, o := range d.ownRoutes() {
+		add(o.e.Path, "", o.e, o.gate)
+	}
 	var errs []error
 	for _, s := range secs {
 		// A provider's API may have registered on another section's kept router.
@@ -41,14 +55,7 @@ func (d *Dashboard) mountAPI(providers []webapi.Provider) (http.Handler, []*weba
 			errs = append(errs, err)
 		}
 		for _, e := range s.Endpoints {
-			pattern := sectionPrefix + s.Name + e.Path
-			p, ok := paths[pattern]
-			if !ok {
-				p = &pathRoutes{byMethod: map[string]http.Handler{}}
-				paths[pattern] = p
-				order = append(order, pattern)
-			}
-			p.byMethod[e.Method] = d.endpoint(s.Name, e)
+			add(sectionPrefix+s.Name+e.Path, s.Name, e, d.currentGate)
 		}
 	}
 	mux := http.NewServeMux()
@@ -63,22 +70,49 @@ func (d *Dashboard) mountAPI(providers []webapi.Provider) (http.Handler, []*weba
 		errs = append(errs, register(mux, pattern, p))
 	}
 	if err := errors.Join(errs...); err != nil {
-		return nil, nil, fmt.Errorf("mount: %w", err)
+		return nil, fmt.Errorf("mount: %w", err)
 	}
-	return &apiDispatcher{mux: mux}, secs, nil
+	return &apiDispatcher{mux: mux}, nil
 }
 
+// currentGate is the gate as it is when a request comes (tests replace it after New).
+func (d *Dashboard) currentGate() gate { return d.gate }
+
 // endpoint wraps e in the rules every /api route gets, in order: its body limit and timeout,
-// the access gate, the admin-only check, then the handler with the error envelope.
-func (d *Dashboard) endpoint(section string, e webapi.Endpoint) http.Handler {
+// for a change the audit row around the rest, the gate g returns (session, access, CSRF), the
+// admin-only check, then the handler with the error envelope. A 401 also clears a session
+// cookie no live session backs.
+func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) http.Handler {
 	limit := e.BodyLimit
 	if limit == 0 {
 		limit = defaultBodyLimit
 	}
+	serve := func(w http.ResponseWriter, r *http.Request) {
+		v, refused := g()(r, e.Kind)
+		if refused != nil {
+			if refused.Status == statusClientClosed { // the client went away: nothing to send
+				return
+			}
+			if refused.Status == http.StatusUnauthorized {
+				d.clearSessionCookie(w, r)
+			}
+			webapi.WriteError(w, refused, requestIDFor(r, refused))
+			return
+		}
+		if st := stateOf(r); st.userID == 0 {
+			st.userID = v.UserID
+		}
+		if e.Admin && !v.Admin {
+			writeAPIError(w, &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly, Msg: msgAdminOnly})
+			return
+		}
+		r = r.WithContext(webapi.WithViewer(r.Context(), v))
+		d.answer(w, r, section, e.Serve(w, r))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > limit {
 			writeAPIError(w, &webapi.Error{
-				Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge, Msg: "Request body too large.",
+				Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge, Msg: msgTooLarge,
 			})
 			return
 		}
@@ -86,18 +120,21 @@ func (d *Dashboard) endpoint(section string, e webapi.Endpoint) http.Handler {
 		ctx, cancel := d.withTimeout(r.Context(), w, e.Timeout)
 		defer cancel()
 		r = r.WithContext(ctx)
-		v, refused := d.gate(r, e.Kind)
-		if refused != nil {
-			writeAPIError(w, refused)
+		stateOf(r).section = section
+		if e.Kind == webapi.KindChange {
+			d.withAudit(w, r, section, serve)
 			return
 		}
-		if e.Admin && !v.Admin {
-			writeAPIError(w, &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly, Msg: "Admin only."})
-			return
-		}
-		r = r.WithContext(webapi.WithViewer(ctx, v))
-		d.answer(w, r, section, e.Serve(w, r))
+		serve(w, r)
 	})
+}
+
+// requestIDFor is the request ID a refusal carries: set for a 500 only.
+func requestIDFor(r *http.Request, e *webapi.Error) string {
+	if e.Status >= http.StatusInternalServerError && e.Code == webapi.CodeInternal {
+		return stateOf(r).id
+	}
+	return ""
 }
 
 // writeGrace is how long past a route's own timeout its connection may still write, so the
@@ -143,14 +180,14 @@ func (d *Dashboard) answer(w http.ResponseWriter, r *http.Request, section strin
 	case errors.Is(err, context.DeadlineExceeded):
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api request timed out", attrs...)
 		webapi.WriteError(w, &webapi.Error{
-			Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout, Msg: "Timed out.",
+			Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout, Msg: msgTimedOut,
 		}, st.id)
 	case errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500:
 		writeAPIError(w, ae)
 	default:
 		d.log.LogAttrs(r.Context(), slog.LevelError, "api request failed", attrs...)
 		webapi.WriteError(w, &webapi.Error{
-			Status: http.StatusInternalServerError, Code: webapi.CodeInternal, Msg: "Internal error.",
+			Status: http.StatusInternalServerError, Code: webapi.CodeInternal, Msg: msgInternal,
 		}, st.id)
 	}
 }

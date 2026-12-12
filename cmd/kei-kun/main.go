@@ -226,14 +226,19 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 	h := host.New(host.Config{GuildID: cfg.GuildID, Intents: intents}, log)
 	// /status stays up with an invalid shared group: then only the owner and Administrators are
 	// staff, so the problem can still be seen.
-	st := status.New(version, time.Now(), h, gw, orEmpty(set.shared.src), client.Caches)
+	started := time.Now()
+	st := status.New(version, started, h, gw, orEmpty(set.shared.src), client.Caches)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
 	mods = append(mods, st, hc)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider (none yet). A module replaced by settings.Unavailable isn't listed.
 		var sections []webapi.Provider
-		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{Log: log, Now: time.Now}, sections...)
+		// Sign-in comes with the access check over REST; until then no session can exist.
+		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
+			Log: log, Now: time.Now, DB: pool, GuildID: cfg.GuildID, Access: dashboard.AccessUnavailable{},
+			Health: h, Gateway: gw, Version: version, Started: started,
+		}, sections...)
 		if err != nil {
 			return nil, nil, fmt.Errorf("dashboard: %w", err)
 		}

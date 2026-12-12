@@ -175,8 +175,17 @@ func TestSignedOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	routes := make([]webapi.Endpoint, 0, 3+len(s.Endpoints))
+	routes = append(routes,
+		webapi.Endpoint{Method: "GET", Path: dashboard.PathMe},
+		webapi.Endpoint{Method: "GET", Path: dashboard.PathStatus},
+		webapi.Endpoint{Method: "POST", Path: dashboard.PathLogout},
+	)
 	for _, e := range s.Endpoints {
-		path := "/api/m/things" + strings.ReplaceAll(e.Path, "{id}", "1")
+		routes = append(routes, webapi.Endpoint{Method: e.Method, Path: "/api/m/things" + strings.ReplaceAll(e.Path, "{id}", "1")})
+	}
+	for _, e := range routes {
+		path := e.Path
 		rec := do(t, d, e.Method, path, strings.NewReader(`{}`))
 		want := `{"error":{"code":"unauthenticated","message":"Not signed in.","fields":[]}}`
 		if rec.Code != http.StatusUnauthorized || rec.Body.String() != want {
@@ -360,7 +369,7 @@ func TestNewErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, err := dashboard.New(cfg, dashboard.Deps{Log: slog.New(slog.DiscardHandler), Now: time.Now}, tt.providers...)
+		d, err := dashboard.New(cfg, testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{}), tt.providers...)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.want)
 		}
@@ -368,7 +377,7 @@ func TestNewErrors(t *testing.T) {
 			t.Errorf("%s: a dashboard with an error", tt.name)
 		}
 	}
-	if _, err := dashboard.New(dashboard.Config{}, dashboard.Deps{Log: slog.New(slog.DiscardHandler), Now: time.Now}); err == nil {
+	if _, err := dashboard.New(dashboard.Config{}, testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})); err == nil {
 		t.Error("off config: no error")
 	}
 }

@@ -450,3 +450,13 @@ func TestMigrateWaitsForLock(t *testing.T) {
 		t.Errorf("Migrate after release: %v", err)
 	}
 }
+
+func TestDashboardSessionsConstraints(t *testing.T) {
+	t.Parallel()
+	const insert = `INSERT INTO dashboard_sessions (token_hash, guild_id, user_id, display_name, admin, checked_at, expires_at) VALUES `
+	runSteps(t, []step{
+		{"32-byte hash", insert + `(decode(repeat('ab', 32), 'hex'), 1, 2, 'n', false, now(), now())`, ""},
+		{"same hash again", insert + `(decode(repeat('ab', 32), 'hex'), 1, 3, 'n', false, now(), now())`, uniqueViolation},
+		{"31-byte hash", insert + `(decode(repeat('ab', 31), 'hex'), 1, 2, 'n', false, now(), now())`, checkViolation},
+	})
+}

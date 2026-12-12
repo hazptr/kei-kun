@@ -1,0 +1,83 @@
+package dashboard
+
+import (
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+)
+
+// The dashboard's own API: paths and wire types. tygo turns this file into
+// web/src/api/gen/dashboard.ts (tygo.yaml); it holds only types and constants that go on the
+// wire.
+
+// The dashboard's own API routes (ADR 0006 §3).
+const (
+	PathMe     = "/api/me"
+	PathLogout = "/api/logout"
+	PathStatus = "/api/status"
+)
+
+// CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
+const CSRFHeader = "X-CSRF-Token"
+
+// Me is GET /api/me: the signed-in viewer, the session's CSRF token and the sections.
+type Me struct {
+	User      MeUser    `json:"user"`
+	CSRFToken string    `json:"csrfToken"`
+	Sections  []Section `json:"sections"`
+}
+
+// MeUser is the signed-in member.
+type MeUser struct {
+	ID     snowflake.ID `json:"id"`
+	Name   string       `json:"name"`
+	Avatar string       `json:"avatar"` // Discord avatar hash; "" none
+	Admin  bool         `json:"admin"`  // the guild owner or a member with Administrator
+}
+
+// Section is one mounted section, in navigation order.
+type Section struct {
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	AdminOnly bool   `json:"adminOnly"` // every route Admin-only
+}
+
+// Status is GET /api/status: what /status shows.
+type Status struct {
+	Version   string         `json:"version"`
+	StartedAt time.Time      `json:"startedAt"`
+	Gateway   GatewayStatus  `json:"gateway"`
+	Modules   []ModuleStatus `json:"modules"`
+}
+
+// GatewayStatus is the gateway's connection.
+type GatewayStatus struct {
+	State     string `json:"state"`     // disgo's gateway status name ("Ready", "Disconnected", …)
+	LatencyMs int64  `json:"latencyMs"` // heartbeat latency
+}
+
+// ModuleStatus is one row of the host's health report.
+type ModuleStatus struct {
+	Module string        `json:"module"`
+	State  string        `json:"state"`  // "ok", "degraded" or "down"
+	Detail string        `json:"detail"` // "" when OK
+	Fields []HealthField `json:"fields"`
+	Host   HostStats     `json:"host"`
+}
+
+// HealthField is one name/value pair of a row.
+type HealthField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// HostStats is what the host counted for a module since start.
+type HostStats struct {
+	Handled     int64 `json:"handled"`
+	Errors      int64 `json:"errors"`
+	Panics      int64 `json:"panics"`
+	Queued      int64 `json:"queued"`
+	Dropped     int64 `json:"dropped"`
+	Discarded   int64 `json:"discarded"`
+	JobRestarts int64 `json:"jobRestarts"`
+}

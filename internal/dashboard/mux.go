@@ -47,7 +47,7 @@ func noAPIRedirects(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isUnder(r.URL.Path, "/api") && (r.URL.Path == "/api" || !isClean(r.URL.Path)) {
 			stateOf(r).route = "/api/"
-			writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: "Not found."})
+			writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound})
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -64,7 +64,7 @@ func named(next http.Handler) http.Handler {
 
 // signInUnavailable answers /auth until sign-in exists.
 func signInUnavailable(w http.ResponseWriter, _ *http.Request) {
-	writeText(w, http.StatusServiceUnavailable, "Sign-in not available.")
+	writeText(w, http.StatusServiceUnavailable, msgSignInUnavailable)
 }
 
 // apiDispatcher serves /api/: an inner ServeMux with one method-less pattern per registered
@@ -77,7 +77,7 @@ type apiDispatcher struct {
 func (a *apiDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// noAPIRedirects has refused unclean paths, so the inner mux never redirects.
 	if _, pattern := a.mux.Handler(r); pattern == "" {
-		writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: "Not found."})
+		writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound})
 		return
 	}
 	a.mux.ServeHTTP(w, r)
@@ -105,7 +105,7 @@ func (p *pathRoutes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.Header().Set("Allow", p.allow)
 		writeAPIError(w, &webapi.Error{
-			Status: http.StatusMethodNotAllowed, Code: webapi.CodeMethodNotAllowed, Msg: "Method not allowed.",
+			Status: http.StatusMethodNotAllowed, Code: webapi.CodeMethodNotAllowed, Msg: msgMethodNotAllowed,
 		})
 		return
 	}

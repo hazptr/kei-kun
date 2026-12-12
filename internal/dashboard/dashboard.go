@@ -20,31 +20,89 @@ import (
 	"sync"
 	"time"
 
+	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/snowflake/v2"
+	"golang.org/x/sync/singleflight"
+
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
+// healthReader is the host's health report (host.Host), for /api/status.
+type healthReader interface {
+	Health(ctx context.Context) []core.ModuleHealth
+}
+
+// gatewayState is the gateway's state and latency (the client's gateway), for /api/status.
+type gatewayState interface {
+	Latency() time.Duration
+	Status() gateway.Status
+}
+
 // Deps are what the dashboard uses from the rest of the process.
 type Deps struct {
-	Log *slog.Logger     // required
-	Now func() time.Time // nil: time.Now
+	Log     *slog.Logger     // required
+	Now     func() time.Time // nil: time.Now
+	DB      db.DBTX          // required: the pool, for sessions and the audit trail
+	GuildID snowflake.ID     // required: GUILD_ID; sessions belong to it
+	Access  Access           // required: the access check (ADR 0006 §7)
+	Health  healthReader     // required: the host's health report
+	Gateway gatewayState     // required: the client's gateway
+	Version string           // the bot's version, for /api/status
+	Started time.Time        // when the process started, for /api/status
+}
+
+// check reports the first missing dependency.
+func (deps Deps) check() error {
+	switch {
+	case deps.Log == nil:
+		return errors.New("no logger")
+	case deps.DB == nil:
+		return errors.New("no database")
+	case deps.GuildID == 0:
+		return errors.New("no guild ID")
+	case deps.Access == nil:
+		return errors.New("no access check")
+	case deps.Health == nil:
+		return errors.New("no health report")
+	case deps.Gateway == nil:
+		return errors.New("no gateway")
+	}
+	return nil
 }
 
 // Dashboard is the dashboard module. Create it with New.
 type Dashboard struct {
-	cfg  Config
-	log  *slog.Logger
-	now  func() time.Time
+	cfg     Config
+	log     *slog.Logger
+	now     func() time.Time
+	store   *store
+	access  Access
+	health  healthReader
+	gateway gatewayState
+	version string
+	started time.Time
+	// gate decides each /api request; tests replace it (SetGate) to reach routes without a
+	// session.
 	gate gate
+	// checks singleflights access checks per user (§7).
+	checks      singleflight.Group
+	crossOrigin *http.CrossOriginProtection
 	// shutdownTimeout is what requests in flight get once the job ends; tests shorten it.
 	shutdownTimeout time.Duration
 	handler         http.Handler
 	sections        []*webapi.Section
 
-	mu      sync.Mutex
-	addr    net.Addr // while serving
-	lastErr error    // why it isn't serving, if it failed
-	changed chan struct{}
+	mu              sync.Mutex
+	addr            net.Addr  // while serving
+	lastErr         error     // why it isn't serving, if it failed
+	auditFailedAt   time.Time // the last failed audit write
+	discordFailedAt time.Time // the last access check Discord failed
+	// discordFailed is when each user's last access check failed on Discord's side, for the
+	// backoff; an entry goes at the user's next check that works or once it is old.
+	discordFailed map[snowflake.ID]time.Time
+	changed       chan struct{}
 }
 
 var (
@@ -53,15 +111,15 @@ var (
 )
 
 // New returns the dashboard for cfg (which must be on), with the providers' sections in
-// navigation order. It fails, never panics, for a bad or repeated section name, a malformed or
-// repeated path, two handlers for one method and path, a registration outside a provider's
-// API, or a pattern http.ServeMux refuses or finds in conflict.
+// navigation order. It fails, never panics, for a missing dependency, a bad or repeated section
+// name, a malformed or repeated path, two handlers for one method and path, a registration
+// outside a provider's API, or a pattern http.ServeMux refuses or finds in conflict.
 func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error) {
 	if !cfg.On() {
 		return nil, errors.New("no base URL")
 	}
-	if deps.Log == nil {
-		return nil, errors.New("no logger")
+	if err := deps.check(); err != nil {
+		return nil, err
 	}
 	if deps.Now == nil {
 		deps.Now = time.Now
@@ -70,11 +128,19 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		cfg:             cfg,
 		log:             deps.Log.With(slog.String("module", "dashboard")),
 		now:             deps.Now,
-		gate:            signedOut,
+		store:           newStore(deps.DB, deps.GuildID),
+		access:          deps.Access,
+		health:          deps.Health,
+		gateway:         deps.Gateway,
+		version:         deps.Version,
+		started:         deps.Started,
+		crossOrigin:     http.NewCrossOriginProtection(),
 		shutdownTimeout: shutdownTimeout,
 		changed:         make(chan struct{}),
+		discordFailed:   map[snowflake.ID]time.Time{},
 	}
-	api, secs, err := d.mountAPI(providers)
+	d.gate = d.signedIn
+	api, err := d.mountAPI(providers)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +148,6 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	if err != nil {
 		return nil, fmt.Errorf("routes: %w", err)
 	}
-	d.sections = secs
 	d.handler = d.middleware(mux)
 	return d, nil
 }
@@ -90,41 +155,74 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 // Name implements core.Module.
 func (d *Dashboard) Name() string { return "dashboard" }
 
-// Jobs implements core.Worker: serve.
+// Jobs implements core.Worker: serve, and sweep (expired sessions, hourly).
 func (d *Dashboard) Jobs() []core.Job {
-	return []core.Job{{Name: "serve", Run: d.serve}}
+	return []core.Job{
+		{Name: "serve", Run: d.serve},
+		core.Every("sweep", func() time.Duration { return sweepEvery }, d.sweep),
+	}
 }
 
-// Health implements core.Reporter: Degraded while not serving (with the listen error) or
-// while the web directory isn't built; never Down.
-func (d *Dashboard) Health(context.Context) core.Health {
+// problemWindow is how long a failed audit write or a failed access check on Discord's side
+// keeps the row Degraded.
+const problemWindow = 5 * time.Minute
+
+// Health implements core.Reporter: Degraded while not serving (with the listen error), while
+// the web directory isn't built, or within 5 minutes of a failed audit write or an access
+// check Discord failed; never Down. Its fields are the listen address, the web directory and
+// the live sessions (counted up to sessionCountCap).
+func (d *Dashboard) Health(ctx context.Context) core.Health {
+	return d.healthReport(ctx, true)
+}
+
+// healthReport is Health; without full it leaves out what only Administrators see on the
+// dashboard (the listen address, the web directory and the listen error), for /api/status.
+func (d *Dashboard) healthReport(ctx context.Context, full bool) core.Health {
 	d.mu.Lock()
-	addr, lastErr := d.addr, d.lastErr
+	addr, lastErr, auditAt, discordAt := d.addr, d.lastErr, d.auditFailedAt, d.discordFailedAt
 	d.mu.Unlock()
+	now := d.now()
 	var problems []string
 	listen := d.cfg.Listen
 	switch {
 	case addr != nil:
 		listen = addr.String()
-	case lastErr != nil:
-		problems = append(problems, "not serving: "+lastErr.Error())
+	case lastErr != nil && full:
+		problems = append(problems, fmt.Sprintf(healthNotServingErr, lastErr))
 	default:
-		problems = append(problems, "not serving")
+		problems = append(problems, healthNotServing)
 	}
 	if root, ok := d.openWeb(); ok {
 		_ = root.Close() // read-only
+	} else if full {
+		problems = append(problems, fmt.Sprintf(healthNotBuilt, d.cfg.WebDir, indexFile))
 	} else {
-		problems = append(problems, "not built: "+d.cfg.WebDir+" has no "+indexFile)
+		problems = append(problems, healthNotBuiltShort)
 	}
-	h := core.Health{Fields: []core.Field{
-		{Name: "Listen", Value: listen},
-		{Name: "Web directory", Value: d.cfg.WebDir},
-	}}
+	if !auditAt.IsZero() && now.Sub(auditAt) < problemWindow {
+		problems = append(problems, healthAuditFailed)
+	}
+	if !discordAt.IsZero() && now.Sub(discordAt) < problemWindow {
+		problems = append(problems, healthDiscordFailed)
+	}
+	var h core.Health
+	if full {
+		h.Fields = append(h.Fields, core.Field{Name: healthFieldListen, Value: listen},
+			core.Field{Name: healthFieldWebDir, Value: d.cfg.WebDir})
+	}
+	h.Fields = append(h.Fields, core.Field{Name: healthFieldSessions, Value: d.sessionCount(ctx, now)})
 	if len(problems) > 0 {
 		h.State = core.StateDegraded
 		h.Detail = strings.Join(problems, "; ")
 	}
 	return h
+}
+
+// noteProblem records when an audit write or a Discord check failed, for Health.
+func (d *Dashboard) noteProblem(at *time.Time) {
+	d.mu.Lock()
+	*at = d.now()
+	d.mu.Unlock()
 }
 
 // setServing records the serving state and wakes whoever waits for a change.

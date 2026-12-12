@@ -2,9 +2,14 @@ package dashboard
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"time"
+
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -51,3 +56,48 @@ func SetShutdownTimeout(d *Dashboard, t time.Duration) { d.shutdownTimeout = t }
 
 // Server is the http.Server the serve job builds on ctx.
 func Server(ctx context.Context, d *Dashboard) *http.Server { return d.newServer(ctx) }
+
+// SignIn starts a session for userID as st, as the OAuth callback does; old is a session
+// cookie the browser still sends (nil: none). It returns the new session cookie.
+func SignIn(ctx context.Context, d *Dashboard, old *http.Cookie, userID snowflake.ID, st Staff,
+) (*http.Cookie, error) {
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, callbackRoute, nil)
+	if old != nil {
+		r.AddCookie(old)
+	}
+	rec := httptest.NewRecorder()
+	if err := d.signIn(ctx, rec, r, userID, st); err != nil {
+		return nil, err
+	}
+	cks := rec.Result().Cookies()
+	if len(cks) != 1 {
+		return nil, fmt.Errorf("sign-in set %d cookies", len(cks))
+	}
+	return cks[0], nil
+}
+
+// SignInRefused records a refused sign-in, as the OAuth callback does.
+func SignInRefused(ctx context.Context, d *Dashboard, userID snowflake.ID) {
+	d.signInRefused(ctx, userID)
+}
+
+// Sweep runs the sweep job once.
+func Sweep(ctx context.Context, d *Dashboard) error { return d.sweep(ctx) }
+
+// CSRFToken is the CSRF token of the session ck holds.
+func CSRFToken(ck *http.Cookie) string {
+	b, err := base64.RawURLEncoding.DecodeString(ck.Value)
+	if err != nil {
+		return ""
+	}
+	return csrfToken(b)
+}
+
+// TokenHash is the key the session ck holds is stored under.
+func TokenHash(ck *http.Cookie) []byte {
+	b, err := base64.RawURLEncoding.DecodeString(ck.Value)
+	if err != nil {
+		return nil
+	}
+	return tokenHash(b)
+}

@@ -780,3 +780,34 @@ the audit wrapper on state-changing routes.
     `ETag` of size and modification time and no `Last-Modified`, so a rollback never gets a `304`.
     The not-built page reads "Dashboard not built." without the directory; the health row names
     it.
+- 2026-12-12, `d1b-sessions` (where the code differs from the text above):
+  - **CSRF order** (§11): CSRF runs straight after the session lookup, before `seen_at` is moved,
+    access is rechecked or the user is named for the audit, so a forged request changes nothing
+    (no touch, no REST call, no audit row; it is logged). The order is session, CSRF, access,
+    admin-only, audit, handler.
+  - **CSRF scope** (§11): the three checks apply to every method but `GET` and `HEAD` (POST, PUT,
+    PATCH, DELETE), `Query` routes included. A body-less `DELETE` still needs `Content-Type:
+    application/json`; the SPA's client sends it on every unsafe call. The `multipart/form-data`
+    allowance for a `Raw` import isn't built: the first import adds it as a `RawOpts` field.
+  - **Sign-out** (§3, §7): `POST /api/logout` checks the session and CSRF only, never access, so a
+    revoked member or a Discord outage never keeps anyone signed in.
+  - **Sign-in** (§4): a sign-in deletes the session the browser still sends, if any, before
+    creating the new one. Sign-ins and refused sign-ins are audited with status `303` (both
+    redirect) and the summary "Signed in" or "Sign-in refused".
+  - **Audit** (§4): rows name the user once the session passed CSRF, so signed-out and forged
+    requests have none. A change whose client went away before anything was written is `499`; a
+    panicking handler `500`. A body refused by its declared `Content-Length` (`413`) is refused
+    before the session is read and has no row; one that overruns the limit while the handler
+    reads it is audited. A revocation found by a read or a `Query` gets a row of its own (status
+    `401`, "Access revoked"); a change carries that summary on its own row.
+    `SetAuditSummary` replaces unprintable characters (controls, format characters such as
+    U+202E and U+200B, line and paragraph separators) with spaces.
+  - **Discord failures** (§7): a user whose check failed on Discord's side gets `503`
+    `discord_unavailable` without a new REST call for 10 s.
+  - **Health** (§13): Degraded for 5 minutes after a failed audit write or an access check
+    Discord failed; the sessions field counts up to 1000 (`1000+`), `unknown` when the count
+    fails. A client gone before its session is read gets nothing and logs at debug, not error.
+  - **`/api/status`** (§3): adds the version and start time. For staff who aren't Admin the
+    dashboard's own row leaves out the listen address, the web directory and the listen error.
+  - **tygo** (§12): `make generate-check` also fails when an `internal/*/api.go` isn't listed in
+    `tygo.yaml`; `webapi`'s envelope types and codes move to its `api.go` to reach the SPA.

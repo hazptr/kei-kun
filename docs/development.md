@@ -18,8 +18,8 @@ To run the bot locally, see [setup.md](setup.md); configuration is in [configura
 
 | Target | Does |
 |---|---|
-| `make generate` | Regenerates the query code (`internal/<package>/internal/queries`) from the `queries.sql` files and the migrations with sqlc ([ADR 0005](adr/0005-generated-queries-with-sqlc.md)). |
-| `make generate-check` | Fails with the diff if the generated query code is stale (`sqlc diff`). CI runs it in the lint job. |
+| `make generate` | Regenerates the query code (`internal/<package>/internal/queries`) from the `queries.sql` files and the migrations with sqlc ([ADR 0005](adr/0005-generated-queries-with-sqlc.md)), and the dashboard API's TypeScript types (`web/src/api/gen/`) from the `api.go` files `tygo.yaml` lists with tygo ([ADR 0006](adr/0006-dashboard-web-foundation.md) §12). Both run pinned through `go run`; no Node needed. |
+| `make generate-check` | Fails with the diff if the generated query code (`sqlc diff`) or TypeScript types (regenerated into a temporary directory and compared) are stale. CI runs it in the lint job. |
 | `make fmt` | Formats everything with gofumpt and gci. |
 | `make fmt-check` | Fails with the diff if anything is unformatted. |
 | `make vet` | `go vet ./...` |
@@ -47,7 +47,8 @@ reviewers check the rest.
 ## Hooks
 
 `make hooks` sets `core.hooksPath` to `scripts/hooks`. The pre-commit hook runs `make generate-check`
-when a `.sql` file, `sqlc.yaml` or generated query code is staged, then, on the staged `.go` files
+when a `.sql` file, `sqlc.yaml`, generated query code, an `internal/*/api.go`, `tygo.yaml` or a file
+under `web/src/api/gen/` is staged, then, on the staged `.go` files
 only, the format check on those files and golangci-lint on their packages, and, when anything under
 `web/` is staged (deletions too), `biome ci` on the staged files and `tsc --noEmit` on the project
 (it fails if pnpm or `web/node_modules` is missing: run `make web-install`). It checks the files as

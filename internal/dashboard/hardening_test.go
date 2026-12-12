@@ -249,10 +249,26 @@ func TestNewDeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, newErr := dashboard.New(cfg, dashboard.Deps{}); newErr == nil || !strings.Contains(newErr.Error(), "no logger") {
-		t.Errorf("nil Log: %v", newErr)
+	full := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	for _, tt := range []struct {
+		want string
+		drop func(d *dashboard.Deps)
+	}{
+		{"no logger", func(d *dashboard.Deps) { d.Log = nil }},
+		{"no database", func(d *dashboard.Deps) { d.DB = nil }},
+		{"no guild ID", func(d *dashboard.Deps) { d.GuildID = 0 }},
+		{"no access check", func(d *dashboard.Deps) { d.Access = nil }},
+		{"no health report", func(d *dashboard.Deps) { d.Health = nil }},
+		{"no gateway", func(d *dashboard.Deps) { d.Gateway = nil }},
+	} {
+		deps := full
+		tt.drop(&deps)
+		if _, newErr := dashboard.New(cfg, deps); newErr == nil || !strings.Contains(newErr.Error(), tt.want) {
+			t.Errorf("%s: %v", tt.want, newErr)
+		}
 	}
-	d, err := dashboard.New(cfg, dashboard.Deps{Log: slog.New(slog.DiscardHandler)})
+	full.Now = nil
+	d, err := dashboard.New(cfg, full)
 	if err != nil {
 		t.Fatal(err)
 	}

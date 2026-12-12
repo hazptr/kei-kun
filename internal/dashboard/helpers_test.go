@@ -2,6 +2,8 @@ package dashboard_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,9 +14,60 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
+
+const testGuild snowflake.ID = 100
+
+// testDeps are the dependencies of a test dashboard on dbtx and access, with the real clock.
+func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard.Deps {
+	return dashboard.Deps{
+		Log: log, Now: time.Now, DB: dbtx, GuildID: testGuild, Access: access,
+		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
+	}
+}
+
+var errNoDB = errors.New("no database in this test")
+
+// noDB is the database of tests that never reach it: every call fails.
+type noDB struct{}
+
+func (noDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, errNoDB
+}
+func (noDB) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, errNoDB }
+func (noDB) QueryRow(context.Context, string, ...any) pgx.Row        { return errRow{} }
+
+type errRow struct{}
+
+func (errRow) Scan(...any) error { return errNoDB }
+
+// fakeHealth is a host's health report with two rows.
+type fakeHealth struct{}
+
+func (fakeHealth) Health(context.Context) []core.ModuleHealth {
+	return []core.ModuleHealth{
+		{Module: "antispam", Health: core.Health{Fields: []core.Field{{Name: "Mode", Value: "live"}}}, Host: core.HostStats{Handled: 3}},
+		{Module: "dashboard", Health: core.Health{
+			State: core.StateDegraded, Detail: "not serving: listen tcp :1: in use",
+			Fields: []core.Field{{Name: "Listen", Value: "127.0.0.1:0"}, {Name: "Web directory", Value: "/srv/web"}},
+		}},
+	}
+}
+
+// fakeGateway is a ready gateway with a 42 ms heartbeat.
+type fakeGateway struct{}
+
+func (fakeGateway) Latency() time.Duration { return 42 * time.Millisecond }
+func (fakeGateway) Status() gateway.Status { return gateway.StatusReady }
 
 const testHost = "localhost:8080"
 
@@ -119,7 +172,7 @@ func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*d
 		tb.Fatal(err)
 	}
 	l := &logs{}
-	d, err := dashboard.New(cfg, dashboard.Deps{Log: slog.New(logHandler{l: l}), Now: time.Now}, providers...)
+	d, err := dashboard.New(cfg, testDeps(slog.New(logHandler{l: l}), noDB{}, &fakeAccess{}), providers...)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -152,4 +205,72 @@ func (p provider) API(r *webapi.Router) { p.api(r) }
 // allow is a gate letting every request through as v.
 func allow(v webapi.Viewer) func(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.Error) {
 	return func(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.Error) { return v, nil }
+}
+
+// fakeAccess is the access check of the tests: it allows everyone as staff (Name "staff-<id>")
+// unless told otherwise, counts its calls, and can hold each call until released.
+type fakeAccess struct {
+	mu      sync.Mutex
+	calls   int
+	refuse  map[snowflake.ID]bool
+	admin   map[snowflake.ID]bool
+	err     error         // returned for everyone (Discord failing)
+	hold    chan struct{} // when set, each call waits for it to close
+	started chan struct{} // when set, each call sends on it first
+}
+
+func (f *fakeAccess) Check(ctx context.Context, id snowflake.ID) (dashboard.Staff, error) {
+	f.mu.Lock()
+	f.calls++
+	refused, admin, err, hold, started := f.refuse[id], f.admin[id], f.err, f.hold, f.started
+	f.mu.Unlock()
+	if started != nil {
+		started <- struct{}{}
+	}
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return dashboard.Staff{}, ctx.Err()
+		}
+	}
+	switch {
+	case err != nil:
+		return dashboard.Staff{}, err
+	case refused:
+		return dashboard.Staff{}, fmt.Errorf("member: %w", dashboard.ErrRefused)
+	}
+	return dashboard.Staff{Name: "staff-" + id.String(), Avatar: "a1b2", Admin: admin}, nil
+}
+
+func (f *fakeAccess) set(fn func(f *fakeAccess)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
+func (f *fakeAccess) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+// clock is a settable clock.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newClock() *clock { return &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)} }
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
 }

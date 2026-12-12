@@ -1,0 +1,49 @@
+package webapi
+
+// The wire types every section shares: the error envelope and its codes. tygo turns this file
+// into web/src/api/gen/webapi.ts (tygo.yaml); it holds only types and constants that go on the
+// wire.
+
+// Error codes of the envelope. A section may add its own; these are the ones the dashboard
+// and the decoding here use.
+const (
+	CodeBadRequest         = "bad_request"
+	CodeUnauthenticated    = "unauthenticated"
+	CodeRevoked            = "revoked"
+	CodeForbidden          = "forbidden"
+	CodeAdminOnly          = "admin_only"
+	CodeCSRF               = "csrf"
+	CodeNotFound           = "not_found"
+	CodeMethodNotAllowed   = "method_not_allowed"
+	CodeConflict           = "conflict"
+	CodeTooLarge           = "too_large"
+	CodeValidation         = "validation"
+	CodeInternal           = "internal"
+	CodeTimeout            = "timeout"
+	CodeDiscordUnavailable = "discord_unavailable"
+)
+
+// CodeInvalidValue is the code of a field problem that has no more specific one (every
+// core.FieldError today).
+const CodeInvalidValue = "invalid_value"
+
+// FieldError is one field's problem on the wire: a stable code and the rendered message.
+type FieldError struct {
+	Field   string `json:"field"` // "" for the whole group
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Envelope is the body of every failed API response: {"error": {...}}.
+type Envelope struct {
+	Error ErrorBody `json:"error"`
+}
+
+// ErrorBody is the envelope's content: Code is the stable ID, Message the rendered text.
+type ErrorBody struct {
+	Code    string       `json:"code"`
+	Message string       `json:"message"`
+	Fields  []FieldError `json:"fields"`
+	// RequestID names the request in the server's log; set for internal errors.
+	RequestID string `json:"requestId,omitzero" tstype:",optional"`
+}

@@ -1,11 +1,14 @@
 package dashboard
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 func TestParseConfig(t *testing.T) {
@@ -200,5 +203,43 @@ func TestCanonicalHost(t *testing.T) {
 		if got := canonicalHost(tt.scheme, tt.in); got != tt.want {
 			t.Errorf("canonicalHost(%s, %s) = %s, want %s", tt.scheme, tt.in, got, tt.want)
 		}
+	}
+}
+
+// TestRecheckDue: reads recheck after 5 minutes, changes after 30 s, queries like reads.
+func TestRecheckDue(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		kind webapi.Kind
+		age  time.Duration
+		want bool
+	}{
+		{webapi.KindRead, 5 * time.Minute, false},
+		{webapi.KindRead, 5*time.Minute + time.Nanosecond, true},
+		{webapi.KindQuery, 4 * time.Minute, false},
+		{webapi.KindQuery, 6 * time.Minute, true},
+		{webapi.KindChange, 30 * time.Second, false},
+		{webapi.KindChange, 31 * time.Second, true},
+		{webapi.KindChange, -time.Minute, false}, // a clock step back
+	} {
+		if got := recheckDue(tt.kind, at, at.Add(tt.age)); got != tt.want {
+			t.Errorf("%s after %v: %v", tt.kind, tt.age, got)
+		}
+	}
+}
+
+// TestCSRFToken: derived from the session token, stable, and unlike it.
+func TestCSRFToken(t *testing.T) {
+	t.Parallel()
+	a, b := make([]byte, tokenBytes), make([]byte, tokenBytes)
+	b[0] = 1
+	ta := csrfToken(a)
+	if ta != csrfToken(a) || ta == csrfToken(b) || len(ta) != 43 {
+		t.Errorf("tokens %q %q", ta, csrfToken(b))
+	}
+	sum := tokenHash(a)
+	if bytes.Equal(sum, a) || len(sum) != 32 {
+		t.Errorf("hash %x", sum)
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -20,11 +22,15 @@ const (
 )
 
 // reqState is what the middleware learns about a request on its way through: its ID, the
-// route that took it (a registered pattern, never the raw path) and the status written.
+// route that took it (a registered pattern, never the raw path), the status written, and
+// under /api the signed-in session and its user.
 type reqState struct {
-	id    string
-	route string
-	w     *statusWriter
+	id      string
+	route   string
+	w       *statusWriter
+	section string       // the /api route's section; "" for the dashboard's own
+	session *session     // the live session, once the gate found it
+	userID  snowflake.ID // the session's user, or the viewer a test gate let through
 }
 
 type stateKey struct{}
@@ -119,11 +125,11 @@ func (d *Dashboard) recoverFrom(r *http.Request, st *reqState) {
 func (d *Dashboard) internalError(w http.ResponseWriter, r *http.Request, id string) {
 	if isUnder(r.URL.Path, "/api") {
 		webapi.WriteError(w, &webapi.Error{
-			Status: http.StatusInternalServerError, Code: webapi.CodeInternal, Msg: "Internal error.",
+			Status: http.StatusInternalServerError, Code: webapi.CodeInternal, Msg: msgInternal,
 		}, id)
 		return
 	}
-	writeText(w, http.StatusInternalServerError, "Internal error. Request ID: "+id+".")
+	writeText(w, http.StatusInternalServerError, fmt.Sprintf(msgInternalWithRequest, id))
 }
 
 // checkHost refuses a Host other than the base URL's with 421: it stops DNS rebinding against
@@ -132,7 +138,7 @@ func (d *Dashboard) checkHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if canonicalHost(d.cfg.scheme(), r.Host) != d.cfg.host {
 			w.Header().Set("Cache-Control", "no-store")
-			writeText(w, http.StatusMisdirectedRequest, "Unknown host.")
+			writeText(w, http.StatusMisdirectedRequest, msgUnknownHost)
 			return
 		}
 		next.ServeHTTP(w, r)

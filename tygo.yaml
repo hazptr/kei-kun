@@ -1,0 +1,18 @@
+# tygo: TypeScript declarations of the dashboard API's wire types (ADR 0006 §12), into
+# web/src/api/gen/. Run `make generate` after editing an api.go listed here; CI fails if the
+# output is stale (`make generate-check`). Each package's api.go holds its wire types and
+# endpoint paths, and only that file is read. A new section adds its package here.
+packages:
+  - path: github.com/hazptr/kei-kun/internal/webapi
+    include_files: [api.go]
+    output_path: web/src/api/gen/webapi.ts
+    # Snowflakes and times are JSON strings; raw JSON is any value.
+    type_mappings: &types
+      snowflake.ID: string
+      time.Time: string
+      json.RawMessage: unknown
+      jsontext.Value: unknown
+  - path: github.com/hazptr/kei-kun/internal/dashboard
+    include_files: [api.go]
+    output_path: web/src/api/gen/dashboard.ts
+    type_mappings: *types

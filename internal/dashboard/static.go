@@ -27,7 +27,7 @@ const (
 func (d *Dashboard) static(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		writeText(w, http.StatusMethodNotAllowed, "Method not allowed.")
+		writeText(w, http.StatusMethodNotAllowed, msgMethodNotAllowed)
 		return
 	}
 	// Classified on the normalised name, so /%2e/api/… or /%2Fauth/… is what /api/… or
@@ -35,11 +35,11 @@ func (d *Dashboard) static(w http.ResponseWriter, r *http.Request) {
 	name, status := staticName(r.URL.Path)
 	switch clean := "/" + name; {
 	case status == http.StatusBadRequest:
-		writeText(w, status, "Invalid path.")
+		writeText(w, status, msgInvalidPath)
 	case status != 0:
-		writeText(w, status, "Not found.")
+		writeText(w, status, msgNotFound)
 	case isUnder(clean, "/api") || isUnder(clean, "/auth"):
-		writeText(w, http.StatusNotFound, "Not found.")
+		writeText(w, http.StatusNotFound, msgNotFound)
 	default:
 		d.serveBuilt(w, r, name, isUnder(clean, "/assets"))
 	}
@@ -50,7 +50,7 @@ func (d *Dashboard) serveBuilt(w http.ResponseWriter, r *http.Request, name stri
 	root, ok := d.openWeb()
 	if !ok {
 		// The page names no path; the health row does (ADR 0006 amendment).
-		writeText(w, http.StatusServiceUnavailable, "Dashboard not built.")
+		writeText(w, http.StatusServiceUnavailable, msgNotBuilt)
 		return
 	}
 	defer func() { _ = root.Close() }() // read-only
@@ -75,7 +75,7 @@ func (d *Dashboard) serveBuilt(w http.ResponseWriter, r *http.Request, name stri
 	if !missing || asset {
 		// A missing asset is 404, never index.html, so a stale page never loads HTML as a
 		// script; a path os.Root refuses (a symlink out of the directory) is 404 too.
-		writeText(w, http.StatusNotFound, "Not found.")
+		writeText(w, http.StatusNotFound, msgNotFound)
 		return
 	}
 	serveFile(w, r, root, indexFile, cacheOther)
@@ -88,13 +88,13 @@ func (d *Dashboard) serveBuilt(w http.ResponseWriter, r *http.Request, name stri
 func serveFile(w http.ResponseWriter, r *http.Request, root *os.Root, name, cache string) {
 	f, err := root.Open(name)
 	if err != nil {
-		writeText(w, http.StatusNotFound, "Not found.")
+		writeText(w, http.StatusNotFound, msgNotFound)
 		return
 	}
 	defer func() { _ = f.Close() }() // read-only
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		writeText(w, http.StatusNotFound, "Not found.")
+		writeText(w, http.StatusNotFound, msgNotFound)
 		return
 	}
 	w.Header().Set("Cache-Control", cache)

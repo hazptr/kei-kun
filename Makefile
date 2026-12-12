@@ -9,6 +9,10 @@ GOLANGCI_LINT := GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci
 # so no C compiler is needed.
 SQLC_VERSION := v1.31.1
 SQLC := GOTOOLCHAIN=$(GO_TOOLCHAIN) CGO_ENABLED=0 go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
+# tygo (ADR 0006 §12): the dashboard API's TypeScript types from the api.go files tygo.yaml
+# lists, built like sqlc; no Node needed.
+TYGO_VERSION := v0.2.21
+TYGO := GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/gzuidhof/tygo@$(TYGO_VERSION)
 
 IMAGE ?= kei-kun
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -19,13 +23,25 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 ## all: Go lint, test and build, then the same for web/ (needs Node and pnpm)
 all: lint test build web-lint web-test web-build
 
-## generate: regenerate the query code from the queries.sql files and the migrations (sqlc.yaml)
+## generate: regenerate the query code (sqlc.yaml) and the API's TypeScript types (tygo.yaml)
 generate:
 	$(SQLC) generate
+	$(TYGO) generate
 
-## generate-check: fail, printing the diff, if the generated query code is stale
+## generate-check: fail, printing the diff, if the generated query code or TypeScript types are stale, or an api.go is missing from tygo.yaml
 generate-check:
 	$(SQLC) diff
+	@missing=0; for f in internal/*/api.go; do \
+		pkg=$$(dirname "$$f"); \
+		grep -qx "  - path: github.com/hazptr/kei-kun/$$pkg" tygo.yaml || \
+			{ echo "generate-check: $$f has wire types but $$pkg is not in tygo.yaml" >&2; missing=1; }; \
+	done; exit $$missing
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+		sed 's|output_path: web/src/api/gen/|output_path: '"$$tmp"'/|' tygo.yaml >"$$tmp/tygo.yaml" && \
+		$(TYGO) generate --config "$$tmp/tygo.yaml" && \
+		rm "$$tmp/tygo.yaml" && \
+		diff -ru --label web/src/api/gen web/src/api/gen "$$tmp" || \
+		{ echo "generate-check: web/src/api/gen is stale; run 'make generate'" >&2; exit 1; }
 
 ## fmt: rewrite files with gofumpt and gci (the formatters in .golangci.yml)
 fmt:
