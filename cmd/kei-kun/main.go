@@ -166,7 +166,9 @@ func run() error {
 		build: fullBuilder(cfg, pool, client, guard, os.Getenv, log),
 	}
 	if !bound {
-		sh, err := newSetupHost(cfg, setupHostDeps{guard: guard, gateway: client.Gateway, appID: client.ApplicationID}, log)
+		sh, err := newSetupHost(cfg, setupHostDeps{
+			guard: guard, gateway: client.Gateway, appID: client.ApplicationID, caches: client.Caches, rest: client.Rest,
+		}, log)
 		if err != nil {
 			return err
 		}

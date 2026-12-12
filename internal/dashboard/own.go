@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"slices"
@@ -20,19 +21,41 @@ type ownRoute struct {
 }
 
 // ownRoutes are the dashboard's own API routes (ADR 0006 §3): /api/me and /api/status for
-// staff, sign-out, which needs only the session and CSRF, and /api/setup and /api/brand, public
-// and rate-limited.
+// staff, sign-out, which needs only the session and CSRF, and the public routes.
 func (d *Dashboard) ownRoutes() []ownRoute {
-	return []ownRoute{
+	return append([]ownRoute{
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathMe, Kind: webapi.KindRead, Serve: d.me}, d.currentGate},
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathStatus, Kind: webapi.KindRead, Serve: d.status}, d.currentGate},
 		{
 			webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Serve: d.logout},
 			func() gate { return d.sessionOnly },
 		},
+	}, d.publicRoutes()...)
+}
+
+// publicRoutes are /api/setup and /api/brand: no session, rate-limited; the setup variant's only
+// API routes.
+func (d *Dashboard) publicRoutes() []ownRoute {
+	return []ownRoute{
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathSetup, Kind: webapi.KindRead, Serve: d.setup}, func() gate { return d.public }},
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathBrand, Kind: webapi.KindRead, Serve: d.brand}, func() gate { return d.public }},
 	}
+}
+
+// unauthenticated answers every other /api path on the setup variant: 401 unauthenticated (no
+// session can exist), clearing a session cookie the browser still sends.
+func (d *Dashboard) unauthenticated(w http.ResponseWriter, r *http.Request) {
+	d.clearSessionCookie(w, r)
+	writeAPIError(w, notSignedIn())
+}
+
+// toRoot answers /auth/login and /auth/callback on the setup variant: the login cookie cleared,
+// 303 to /.
+func (d *Dashboard) toRoot(w http.ResponseWriter, r *http.Request) {
+	if err := setCookie(w, d.cfg.cookie(loginCookie, "", 0)); err != nil {
+		d.log.ErrorContext(r.Context(), "clear login cookie", slog.Any("err", err))
+	}
+	seeOther(w, "/")
 }
 
 // public is the gate of the public routes: no session, no viewer. Each handler applies the rate
@@ -41,22 +64,32 @@ func (d *Dashboard) public(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.E
 	return webapi.Viewer{}, nil
 }
 
-// setup answers GET /api/setup: whether the bot is in the server, from the caches (not known
-// before READY), and the invite link only while it isn't. Without a permissions report the bot
-// counts as in the server. Over the per-address limit: 429 rate_limited with Retry-After.
+// setup answers GET /api/setup (ADR 0012 §4). Unbound (the setup variant): the binding's state,
+// and the setup link only while known and the bot is private. Bound: whether the bot is in the
+// server, from the caches (not known before READY), and the invite link only while it isn't;
+// without a permissions report the bot counts as in the server. Over the per-address limit:
+// 429 rate_limited with Retry-After.
 func (d *Dashboard) setup(w http.ResponseWriter, r *http.Request) error {
 	if ok, wait := d.takeSetup(d.clientOf(r).key); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		return &webapi.Error{Status: http.StatusTooManyRequests, Code: webapi.CodeRateLimited, Msg: msgRateLimited}
 	}
-	out := Setup{Known: true, InServer: true}
+	if d.setupMode() {
+		known, public := d.unbound.SetupState()
+		out := Setup{Known: known, PublicBot: public}
+		if known && !public {
+			out.InviteURL = d.setupInvite
+		}
+		return writeJSON(w, out)
+	}
+	out := Setup{Known: true, Bound: true, InServer: true}
 	if d.perms != nil {
 		p := d.perms.Report()
 		switch p.Server {
 		case permissions.MembershipUnknown:
-			out = Setup{}
+			out = Setup{Bound: true}
 		case permissions.MembershipOut:
-			out = Setup{Known: true, InviteURL: p.InviteURL}
+			out = Setup{Known: true, Bound: true, InviteURL: p.InviteURL}
 		case permissions.MembershipIn:
 		}
 	}

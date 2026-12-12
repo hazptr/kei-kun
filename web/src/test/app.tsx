@@ -64,7 +64,7 @@ export function fakeApi(over: Partial<Api> = {}): Api {
   return {
     me: () => Promise.resolve(me()),
     status: () => Promise.resolve(status()),
-    setup: () => Promise.resolve({ known: true, inServer: true }),
+    setup: () => Promise.resolve({ known: true, bound: true, publicBot: false, inServer: true }),
     brand: () => Promise.resolve(brand()),
     logout: () => Promise.resolve(),
     get: () => Promise.reject(new Error("unexpected get")),

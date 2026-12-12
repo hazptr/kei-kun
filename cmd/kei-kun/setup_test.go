@@ -545,3 +545,79 @@ func TestSetupSequence(t *testing.T) {
 		}
 	}
 }
+
+// TestSetupHostDashboard: with the dashboard on, the setup host carries its setup variant after
+// the guard and healthcheck, and the setup link isn't logged.
+func TestSetupHostDashboard(t *testing.T) {
+	t.Parallel()
+	m := base()
+	m["DASHBOARD_BASE_URL"] = "http://localhost:8080"
+	m["DASHBOARD_LISTEN"] = "127.0.0.1:0"
+	m["DASHBOARD_WEB_DIR"] = t.TempDir()
+	m["DASHBOARD_CLIENT_SECRET"] = "test-client-secret"
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	logs := &records{}
+	log := slog.New(logs)
+	client := discordtest.Client(&discordtest.Rest{})
+	guard, err := binding.NewGuard(binding.GuardDeps{
+		Log: log, Store: noBinds{}, Check: privateCheck{}, Rest: noLeaves{}, Caches: client.Caches, Members: noMembers{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sh, err := newSetupHost(cfg, setupHostDeps{
+		guard: guard, gateway: readyGateway{}, appID: client.ApplicationID, caches: client.Caches, rest: client.Rest,
+	}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := sh.Health(t.Context())
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		names = append(names, row.Module)
+	}
+	if want := []string{"binding", "healthcheck", "dashboard", "router"}; !slices.Equal(names, want) {
+		t.Errorf("health rows = %v, want %v", names, want)
+	}
+	if w := logs.find(slog.LevelWarn, "binding: not bound"); len(w) != 0 {
+		t.Errorf("setup link logged with the dashboard on: %v", w)
+	}
+}
+
+// fixedState is a guard state.
+type fixedState binding.State
+
+func (s fixedState) State() binding.State { return binding.State(s) }
+
+// TestSetupView: unbound, the guard's known and Public Bot; once bound, not known and not
+// public, so the setup dashboard serves no setup link until it closes. A real guard bound and
+// past READY reads the same.
+func TestSetupView(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name                  string
+		st                    binding.State
+		wantKnown, wantPublic bool
+	}{
+		{"not known", binding.State{}, false, false},
+		{"private", binding.State{Known: true}, true, false},
+		{"public", binding.State{Known: true, PublicBot: true}, true, true},
+		{"bound", binding.State{Known: true, Bound: discordtest.GuildID}, false, false},
+	} {
+		if known, public := (setupView{fixedState(tt.st)}).SetupState(); known != tt.wantKnown || public != tt.wantPublic {
+			t.Errorf("%s: known %v public %v, want %v %v", tt.name, known, public, tt.wantKnown, tt.wantPublic)
+		}
+	}
+	g := boundGuard(t, discordtest.GuildID)
+	g.OnEvent(&events.Ready{})
+	if st := g.State(); !st.Known || st.Bound != discordtest.GuildID {
+		t.Fatalf("guard state = %+v", st)
+	}
+	if known, public := (setupView{g}).SetupState(); known || public {
+		t.Errorf("bound guard: known %v public %v", known, public)
+	}
+}

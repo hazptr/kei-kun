@@ -8,10 +8,14 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/cache"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/binding"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/permissions"
@@ -204,22 +208,58 @@ type setupHostDeps struct {
 	guard   *binding.Guard
 	gateway gatewayState
 	appID   snowflake.ID
+	// caches and rest give the setup dashboard the bot's own user.
+	caches cache.Caches
+	rest   rest.Rest
 }
 
-// newSetupHost is the setup host (guild 0): the guard and healthcheck, no feature module. It
-// logs the setup link, the one way to the invite screen without a dashboard.
+// newSetupHost is the setup host (guild 0): the guard, healthcheck and, with the dashboard on,
+// its setup variant; no feature module. Without the dashboard it logs the setup link, the one
+// way to the invite screen then.
 func newSetupHost(cfg Config, d setupHostDeps, log *slog.Logger) (*host.Host, error) {
 	h := host.New(host.Config{Intents: intents}, log)
-	if err := h.Register(d.guard, healthcheck.New(cfg.HealthFile, h, d.gateway, time.Now, log)); err != nil {
+	mods := []core.Module{d.guard, healthcheck.New(cfg.HealthFile, h, d.gateway, time.Now, log)}
+	invite := permissions.SetupInviteURL(d.appID, requiredPermissions())
+	if cfg.Dashboard.On() {
+		sd, err := dashboard.NewSetup(cfg.Dashboard, dashboard.SetupDeps{
+			Log: log, Now: time.Now, State: setupView{d.guard}, InviteURL: invite, SelfCache: d.caches, SelfREST: d.rest,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("dashboard: %w", err)
+		}
+		mods = append(mods, sd)
+	}
+	if err := h.Register(mods...); err != nil {
 		return nil, fmt.Errorf("register setup modules: %w", err)
 	}
-	log.Warn("binding: not bound", slog.String("invite_url", permissions.SetupInviteURL(d.appID, requiredPermissions())))
+	if !cfg.Dashboard.On() {
+		log.Warn("binding: not bound", slog.String("invite_url", invite))
+	}
 	return h, nil
 }
 
 // appChecker is the guard's application check (binding.AppCheck).
 type appChecker interface {
 	Check(ctx context.Context) (binding.Answer, error)
+}
+
+// guardState is the guard's state (binding.Guard).
+type guardState interface {
+	State() binding.State
+}
+
+// setupView gives the setup dashboard the guard's state. Once bound, until the setup server
+// closes at the handover, it reports not known: the app shows the bot connecting and no setup
+// link.
+type setupView struct{ g guardState }
+
+// SetupState implements the dashboard's setupState.
+func (v setupView) SetupState() (known, publicBot bool) {
+	st := v.g.State()
+	if st.Bound != 0 {
+		return false, false
+	}
+	return st.Known, st.PublicBot
 }
 
 // newBot is the disgo client and the binding guard, bound to guild unless it is 0, added as

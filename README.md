@@ -35,10 +35,11 @@ Requires Docker with Compose and a Discord application with a bot token ([setup]
 ```sh
 cp .env.example .env    # set DISCORD_TOKEN, POSTGRES_PASSWORD and the dashboard
 docker compose up -d --build
-docker compose logs -f kei-kun   # binding: not bound, with the invite_url
+docker compose logs -f kei-kun
 ```
 
-Open the `invite_url` and pick the server: the bot binds to it and starts serving it. Setup
+Open the dashboard, **Add to server**, and pick the server (without the dashboard: the
+`invite_url` of the log's `binding: not bound`): the bot binds to it and starts serving it. Setup
 continues in the dashboard: channels, roles and each module's settings on its Settings pages
 ([dashboard](docs/dashboard.md)). Anti-spam starts in shadow mode. Intents, permissions and going
 live: [docs/setup.md](docs/setup.md).

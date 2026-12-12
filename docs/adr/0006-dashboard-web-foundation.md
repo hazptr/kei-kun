@@ -1113,3 +1113,20 @@ the audit wrapper on state-changing routes.
     for the tab.
   - **No `check` while typing**: §8's debounced `POST …/check` isn't built (d2a); problems come
     from the save's `422`.
+- 2026-12-12, `bind-dashboard` ([ADR 0012](0012-server-binding.md) §4; the app's screens follow in
+  `bind-web`):
+  - **Setup variant** (§13): `dashboard.NewSetup` serves the static files, `/favicon.png`,
+    `/api/setup` and `/api/brand` while the bot is unbound; every other `/api` path is `401`
+    `unauthenticated`, and `/auth/login` and `/auth/callback` clear the login cookie and redirect
+    to `/`. Same middleware and per-address limits; no sessions, sweep, access check or token
+    exchange; health without the sessions field. It runs on the setup host; the full dashboard
+    replaces it on the same address once bound, its `serve` retrying with the job's backoff while
+    the port is still in use.
+  - **`/api/setup`** (`perms-web`): gains `bound` and `publicBot`; `inviteUrl` is the setup link
+    while unbound, known and private, and absent while public. Bound, `bound` is true and
+    `publicBot` false.
+  - **Sessions** (§4): found by `token_hash` and the bound server; the sweep deletes expired
+    sessions of every guild (`guild-reads`), so a previous server's sessions don't stay.
+  - **Why the link may be public** (`perms-web`): also covers the setup link: it names the
+    application and the permission set, and a private application can be added only by its owner
+    or team.

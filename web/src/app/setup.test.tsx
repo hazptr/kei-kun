@@ -6,9 +6,15 @@ import { apiError, fakeApi, renderApp } from "@/test/app";
 const invite =
   "https://discord.com/oauth2/authorize?client_id=1&scope=bot+applications.commands&permissions=8&guild_id=2&disable_guild_select=true";
 const signedOut = () => Promise.reject(apiError(401, "unauthenticated"));
-const notInServer: Setup = { known: true, inServer: false, inviteUrl: invite };
-const inServer: Setup = { known: true, inServer: true };
-const unknown: Setup = { known: false, inServer: false };
+const notInServer: Setup = {
+  known: true,
+  bound: true,
+  publicBot: false,
+  inServer: false,
+  inviteUrl: invite,
+};
+const inServer: Setup = { known: true, bound: true, publicBot: false, inServer: true };
+const unknown: Setup = { known: false, bound: true, publicBot: false, inServer: false };
 
 /** Moves fake time on by ms and lets the app settle. */
 function tick(ms: number) {
@@ -34,7 +40,11 @@ describe("sign-in setup state", () => {
 
   it("shows the title without a button when there is no link", async () => {
     renderApp(
-      fakeApi({ me: signedOut, setup: () => Promise.resolve({ known: true, inServer: false }) }),
+      fakeApi({
+        me: signedOut,
+        setup: () =>
+          Promise.resolve({ known: true, bound: true, publicBot: false, inServer: false }),
+      }),
     );
     expect(await screen.findByRole("heading", { name: "Bot not in the server" })).toBeDefined();
     expect(screen.queryByRole("link")).toBeNull();

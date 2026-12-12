@@ -23,15 +23,16 @@ func register(mux *http.ServeMux, pattern string, h http.Handler) (err error) {
 	return nil
 }
 
-// routes is the outer mux (ADR 0006 §3). It holds exactly these patterns, which register
-// without conflict: the catch-all is method-less (a method pattern with a less specific path
-// than a method-less one would conflict) and checks its own method.
-func (d *Dashboard) routes(api http.Handler) (http.Handler, error) {
+// routes is the outer mux (ADR 0006 §3), with login and callback serving /auth. It holds
+// exactly these patterns, which register without conflict: the catch-all is method-less (a
+// method pattern with a less specific path than a method-less one would conflict) and checks
+// its own method.
+func (d *Dashboard) routes(api, login, callback http.Handler) (http.Handler, error) {
 	mux := http.NewServeMux()
 	err := errors.Join(
 		register(mux, "/api/", named(api)),
-		register(mux, "GET "+loginRoute, named(http.HandlerFunc(d.login))),
-		register(mux, "GET "+callbackRoute, named(http.HandlerFunc(d.callback))),
+		register(mux, "GET "+loginRoute, named(login)),
+		register(mux, "GET "+callbackRoute, named(callback)),
 		register(mux, "GET "+faviconRoute, named(http.HandlerFunc(d.favicon))),
 		register(mux, "/", named(http.HandlerFunc(d.static))),
 	)
@@ -65,18 +66,24 @@ func named(next http.Handler) http.Handler {
 
 // apiDispatcher serves /api/: an inner ServeMux with one method-less pattern per registered
 // path, whose handler picks by method. A path nobody registered (the inner mux reports an
-// empty pattern) is 404 not_found; /api/… never reaches the SPA.
+// empty pattern) goes to missing; /api/… never reaches the SPA.
 type apiDispatcher struct {
-	mux *http.ServeMux
+	mux     *http.ServeMux
+	missing http.HandlerFunc
 }
 
 func (a *apiDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// noAPIRedirects has refused unclean paths, so the inner mux never redirects.
 	if _, pattern := a.mux.Handler(r); pattern == "" {
-		writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound})
+		a.missing(w, r)
 		return
 	}
 	a.mux.ServeHTTP(w, r)
+}
+
+// notFound answers an /api path nobody registered on the full dashboard: 404 not_found.
+func notFound(w http.ResponseWriter, _ *http.Request) {
+	writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound})
 }
 
 // isClean reports whether p is as http.ServeMux would leave it: cleaned, keeping a trailing

@@ -82,18 +82,18 @@ a new invite): three tries over a minute, each logged, the last failure at error
 
 The `binding` row is never `Down`: `OK` with `Server: <id>`; `Degraded` with `Leaving: <n>
 servers` while leaves of other servers fail (retried every minute). In setup mode, where only
-`binding` and `healthcheck` run, it is `Degraded` with `Not bound`, `Public Bot on` or `Check
-failing: <error>`. Its `Left: <n>` field counts the servers left since start, each logged as
-`binding: left server` with `guild_id`, `guild_name` and `reason`. Setup mode has no `/status`
-and, until the setup dashboard (`bind-dashboard`), no dashboard: its state shows only in the log
-and the container's health probe.
+`binding`, `healthcheck` and the setup dashboard run, it is `Degraded` with `Not bound`, `Public
+Bot on` or `Check failing: <error>`. Its `Left: <n>` field counts the servers left since start, each logged as
+`binding: left server` with `guild_id`, `guild_name` and `reason`. Setup mode has no `/status`;
+its state shows in the log, the container's health probe and, with the dashboard on, the setup
+dashboard's sign-in screen.
 
 ## Shutdown
 
 `docker compose down` (or `stop`) stops the bot cleanly: it disconnects from the gateway, lets the
 modules finish their current work (up to 10 s), sends the queued log posts and exits, within
-compose's 25-second grace period. In setup mode it disconnects, stops the guard and the health
-report, and exits.
+compose's 25-second grace period. In setup mode it disconnects, stops the guard, the health
+report and the setup dashboard, and exits.
 
 ## Backups
 

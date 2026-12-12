@@ -111,3 +111,20 @@ func TokenHash(ck *http.Cookie) []byte {
 	}
 	return tokenHash(b)
 }
+
+// WaitServing waits until the serve job has an address, through failed listens, or ctx ends.
+func WaitServing(ctx context.Context, d *Dashboard) (net.Addr, error) {
+	for {
+		d.mu.Lock()
+		addr, changed := d.addr, d.changed
+		d.mu.Unlock()
+		if addr != nil {
+			return addr, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		}
+	}
+}

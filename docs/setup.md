@@ -29,13 +29,13 @@ Running it afterwards (health, shutdown, backups, upgrades) is in [operations.md
 The bot builds its own invite link from the permissions its modules declare and is added to the
 server through it, from the dashboard or from the command line.
 
-**Log**: an unbound bot (setup mode, [First start](#first-start)) logs `binding: not bound` with
-the setup link as `invite_url`.
+**Log**: an unbound bot (setup mode, [First start](#first-start)) without the dashboard logs
+`binding: not bound` with the setup link as `invite_url`.
 
 **Dashboard**: once the bot is bound, the dashboard's sign-in screen reads "Bot not in the server"
 with **Add to server** while the bot isn't in the bound server; once it has joined, the screen
-turns into the sign-in ([dashboard.md](dashboard.md#first-time-setup)). In setup mode the dashboard
-isn't served.
+turns into the sign-in ([dashboard.md](dashboard.md#first-time-setup)). In setup mode it serves
+the setup link instead, while Public Bot is off ([dashboard.md](dashboard.md#setup-mode)).
 
 **Command line**: once the bot has started (it runs the migrations),
 
@@ -117,8 +117,9 @@ docker compose logs -f kei-kun
 ```
 
 On start the bot waits for Postgres and applies the embedded migrations. With no server stored it
-runs in **setup mode**: it connects to the gateway, serves no server, and logs `binding: not bound`
-with the setup link (`invite_url`; also `kei-kun invite`). Every server the bot is already in is
+runs in **setup mode**: it connects to the gateway, serves no server, and offers the setup link
+(also `kei-kun invite`): on the dashboard when it is on ([dashboard.md](dashboard.md#setup-mode)),
+else in the log as `binding: not bound` with `invite_url`. Every server the bot is already in is
 left (`binding: left server`, reason `joined_before_check`).
 
 Open the link and pick the server. The bot binds to the first server it is added to once an

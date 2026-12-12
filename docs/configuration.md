@@ -182,8 +182,9 @@ The bot serves one server, stored in the database (`binding`,
 [ADR 0012](adr/0012-server-binding.md)). Slash commands are registered as guild commands there;
 events from any other guild are ignored. `kei-kun settings` and `kei-kun invite` read it too.
 
-With nothing stored the bot starts in **setup mode**: it serves no server and logs `binding: not
-bound` with the setup link (`invite_url`, no server preselected). The first server it is added to
+With nothing stored the bot starts in **setup mode**: it serves no server and offers the setup
+link (no server preselected) on the dashboard, or without the dashboard logs `binding: not bound`
+with it as `invite_url`. The first server it is added to
 through that link while Public Bot is off is bound, and the bot starts serving it without a
 restart; every other server is left ([setup.md](setup.md#first-start)).
 

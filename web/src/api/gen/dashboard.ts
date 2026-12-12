@@ -53,14 +53,22 @@ export interface Section {
   adminOnly: boolean; // every route Admin-only
 }
 /**
- * Setup is GET /api/setup, a public route: whether the bot is in the server, and while it
- * isn't, the link that adds it. The link holds only the application and server IDs and works
- * only for a member with Manage Server on that server.
+ * Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and
+ * the link that adds it. Unbound, the setup link (the application ID and the permissions only)
+ * while known and the bot is private: then only the application's owner or team can use it.
+ * Bound, the server's link while known and out: it works only for a member with Manage Server
+ * there.
  */
 export interface Setup {
-  known: boolean; // false before the gateway's first READY
-  inServer: boolean; // false while not known
-  inviteUrl?: string; // only while known and not in the server
+  /**
+   * Known: unbound, a READY seen and an application check answered; bound, the gateway's first
+   * READY seen.
+   */
+  known: boolean;
+  bound: boolean; // a server is bound; false in setup mode
+  publicBot: boolean; // unbound: the last check said Public Bot on; false when bound
+  inServer: boolean; // false while not known, and while unbound
+  inviteUrl?: string; // unbound: while known and private; bound: while known and out
 }
 /**
  * Brand is GET /api/brand, public: the bot's own Discord user, which names the dashboard and
@@ -85,7 +93,7 @@ export interface Status {
   commands: CommandsStatus;
 }
 /**
- * CommandsStatus is the slash commands' registration for GUILD_ID.
+ * CommandsStatus is the slash commands' registration for the bound server.
  */
 export interface CommandsStatus {
   pending: boolean; // not registered after a result: none before the first one

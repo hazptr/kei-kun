@@ -44,13 +44,19 @@ type Section struct {
 	AdminOnly bool   `json:"adminOnly"` // every route Admin-only
 }
 
-// Setup is GET /api/setup, a public route: whether the bot is in the server, and while it
-// isn't, the link that adds it. The link holds only the application and server IDs and works
-// only for a member with Manage Server on that server.
+// Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and
+// the link that adds it. Unbound, the setup link (the application ID and the permissions only)
+// while known and the bot is private: then only the application's owner or team can use it.
+// Bound, the server's link while known and out: it works only for a member with Manage Server
+// there.
 type Setup struct {
-	Known     bool   `json:"known"`               // false before the gateway's first READY
-	InServer  bool   `json:"inServer"`            // false while not known
-	InviteURL string `json:"inviteUrl,omitempty"` // only while known and not in the server
+	// Known: unbound, a READY seen and an application check answered; bound, the gateway's first
+	// READY seen.
+	Known     bool   `json:"known"`
+	Bound     bool   `json:"bound"`               // a server is bound; false in setup mode
+	PublicBot bool   `json:"publicBot"`           // unbound: the last check said Public Bot on; false when bound
+	InServer  bool   `json:"inServer"`            // false while not known, and while unbound
+	InviteURL string `json:"inviteUrl,omitempty"` // unbound: while known and private; bound: while known and out
 }
 
 // Brand is GET /api/brand, public: the bot's own Discord user, which names the dashboard and
@@ -73,7 +79,7 @@ type Status struct {
 	Commands    CommandsStatus    `json:"commands"`
 }
 
-// CommandsStatus is the slash commands' registration for GUILD_ID.
+// CommandsStatus is the slash commands' registration for the bound server.
 type CommandsStatus struct {
 	Pending bool `json:"pending"` // not registered after a result: none before the first one
 	// Refused is set while pending because Discord refused for want of access (the bot isn't in

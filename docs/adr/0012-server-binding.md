@@ -326,6 +326,13 @@ client address, timeouts) and these routes:
 No sessions, no sweep, no access check, no token exchange. Health as §13 of ADR 0006 without the
 sessions field.
 
+**Amendment (slice 4)**: `/api/brand` (with its per-address limit) and `/favicon.png` are served
+too (the setup screen shows the bot's name and avatar), so `SetupDeps` also takes `SelfCache` and
+`SelfREST` and the variant runs the `self` job. `State` is a consumer-side interface,
+`SetupState() (known, publicBot bool)`, which `main` adapts from `Guard.State`; once bound, until
+the setup server closes at the handover, it reports not known, so no setup link is served. A path the mux would
+redirect stays `404`, as on the full dashboard.
+
 **`GET /api/setup`** gains `bound` and `publicBot`:
 
 ```json
@@ -470,10 +477,11 @@ Recorded here, applied to ADR 0004 as an amendment by slice 3a.
 
 ## Amendment to ADR 0006
 
-Recorded here, applied to ADR 0006 as an amendment by slice 5.
+Recorded here, applied to ADR 0006 as an amendment by slice 4 (the app's screens by slice 5).
 
-- **Setup variant** (§13): `dashboard.NewSetup` serves the static files and `/api/setup` while the
-  bot is unbound (§4 here); every other `/api` route is `401`, `/auth/*` redirects to `/`. It runs on
+- **Setup variant** (§13): `dashboard.NewSetup` serves the static files, `/favicon.png`,
+  `/api/setup` and `/api/brand` while the bot is unbound (§4 here); every other `/api` route is
+  `401`, `/auth/login` and `/auth/callback` redirect to `/`. It runs on
   the setup host; the full dashboard replaces it on the same address once bound.
 - **`/api/setup`** (`perms-web`): gains `bound` and `publicBot`; `inviteUrl` is the setup link while
   unbound and private, and absent while public.
@@ -619,10 +627,11 @@ Every slice's *Done* includes its part of `architecture.md`, `configuration.md`,
   an empty or wrong database leaves its server); a run on a test application: setup mode, an add
   binds without restart.
 - **4. `bind-dashboard`**, after 3c: `dashboard.NewSetup`, its routes, `Setup.Bound` and
-  `Setup.PublicBot`, the setup host's dashboard, tygo types regenerated. *Done*: the `dashboard`
-  tests, the handoff lifecycle test, `generate-check`.
-- **5. `bind-web`**, after 4: the signed-out screens of §4 and their strings. ADR 0006's amendment
-  applied. *Done*: the Vitest tests; `en-XA` leftover check; the manual run of the setup flow through
+  `Setup.PublicBot`, the setup host's dashboard, tygo types regenerated. ADR 0006's amendment
+  applied but for the app's screens. *Done*: the `dashboard` tests, the handoff lifecycle test,
+  `generate-check`.
+- **5. `bind-web`**, after 4: the signed-out screens of §4 and their strings; ADR 0006's
+  amendment gains the app's screens. *Done*: the Vitest tests; `en-XA` leftover check; the manual run of the setup flow through
   the built image recorded in the branch description.
 - **6. `bind-unbind`**, after 3a (useful once 3c lands; before it, the next start exits `not bound`):
   `kei-kun unbind`. *Done*: the `unbind` tests; `operations.md` (moving servers, what stays); the manual unbind and

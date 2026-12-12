@@ -18,10 +18,10 @@ import (
 const sectionPrefix = "/api/m/"
 
 // mountAPI collects each provider's section, in order (d.sections), and builds the /api dispatcher with the
-// dashboard's own routes and the sections'. It fails for a bad or repeated name, a bad or
+// dashboard's own routes (own) and the sections'; missing answers a path none of them has. It fails for a bad or repeated name, a bad or
 // repeated path, two handlers for one method and path, a registration outside API, and a
 // pattern http.ServeMux refuses or finds in conflict.
-func (d *Dashboard) mountAPI(providers []webapi.Provider) (http.Handler, error) {
+func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missing http.HandlerFunc) (http.Handler, error) {
 	secs := make([]*webapi.Section, 0, len(providers))
 	for _, p := range providers {
 		s, err := webapi.Collect(p)
@@ -45,7 +45,7 @@ func (d *Dashboard) mountAPI(providers []webapi.Provider) (http.Handler, error) 
 		}
 		p.byMethod[e.Method] = d.endpoint(section, e, g)
 	}
-	for _, o := range d.ownRoutes() {
+	for _, o := range own {
 		add(o.e.Path, "", o.e, o.gate)
 	}
 	var errs []error
@@ -72,7 +72,7 @@ func (d *Dashboard) mountAPI(providers []webapi.Provider) (http.Handler, error) 
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("mount: %w", err)
 	}
-	return &apiDispatcher{mux: mux}, nil
+	return &apiDispatcher{mux: mux, missing: missing}, nil
 }
 
 // currentGate is the gate as it is when a request comes (tests replace it after New).

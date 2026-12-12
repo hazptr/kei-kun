@@ -64,7 +64,11 @@ describe("brand", () => {
 
   it("shows the bot on the setup screen", async () => {
     renderApp(
-      fakeApi({ me: signedOut, setup: () => Promise.resolve({ known: true, inServer: false }) }),
+      fakeApi({
+        me: signedOut,
+        setup: () =>
+          Promise.resolve({ known: true, bound: true, publicBot: false, inServer: false }),
+      }),
     );
     expect(await screen.findByRole("heading", { name: "Bot not in the server" })).toBeDefined();
     expect(screen.getByRole("heading", { level: 1, name: "Helper" })).toBeDefined();

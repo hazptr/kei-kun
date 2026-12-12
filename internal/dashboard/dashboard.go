@@ -3,7 +3,8 @@
 // and body limits of every response, the built single-page app from a directory, Discord
 // sign-in under /auth (OAuth2 with PKCE, golang.org/x/oauth2), sessions, and the JSON API under
 // /api, where each section a webapi.Provider contributes is mounted behind the access gate; the
-// access check reads the member and guild through disgo's REST client (NewAccess). It is an
+// access check reads the member and guild through disgo's REST client (NewAccess). While no
+// server is bound, NewSetup's variant serves the SPA and the public routes only. It is an
 // Editor: of this module it imports shared packages only (core, db, webapi), besides disgo,
 // pgx, golang.org/x/oauth2 and golang.org/x/sync, and only cmd/kei-kun imports it.
 //
@@ -58,6 +59,13 @@ type gatewayState interface {
 	Status() gateway.Status
 }
 
+// setupState is the binding's state while unbound (binding.Guard, through main), for the setup
+// variant's /api/setup: known once a READY was seen and an application check answered;
+// publicBot the last answer.
+type setupState interface {
+	SetupState() (known, publicBot bool)
+}
+
 // Deps are what the dashboard uses from the rest of the process.
 type Deps struct {
 	Log     *slog.Logger     // required
@@ -105,7 +113,34 @@ func (deps Deps) check() error {
 	return nil
 }
 
-// Dashboard is the dashboard module. Create it with New.
+// SetupDeps are what the setup variant uses from the rest of the process.
+type SetupDeps struct {
+	Log   *slog.Logger     // required
+	Now   func() time.Time // nil: time.Now
+	State setupState       // required: the binding's state
+	// InviteURL is required: the setup link (permissions.SetupInviteURL).
+	InviteURL string
+	// SelfCache and SelfREST are required: the bot's own user, as in Deps.
+	SelfCache selfCache
+	SelfREST  selfREST
+}
+
+// check reports the first missing dependency.
+func (deps SetupDeps) check() error {
+	switch {
+	case deps.Log == nil:
+		return errors.New("no logger")
+	case deps.State == nil:
+		return errors.New("no setup state")
+	case deps.InviteURL == "":
+		return errors.New("no invite URL")
+	case deps.SelfCache == nil || deps.SelfREST == nil:
+		return errors.New("no self user source")
+	}
+	return nil
+}
+
+// Dashboard is the dashboard module. Create it with New, or NewSetup while unbound.
 type Dashboard struct {
 	cfg     Config
 	log     *slog.Logger
@@ -139,6 +174,10 @@ type Dashboard struct {
 	endpoints  endpoints
 	httpClient *http.Client
 	seal       *sealer
+	// unbound is the binding's setup state and setupInvite the setup link: set only on the
+	// setup variant (NewSetup), which has no store, access, health report or gateway.
+	unbound     setupState
+	setupInvite string
 
 	mu              sync.Mutex
 	addr            net.Addr  // while serving
@@ -182,8 +221,63 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	if err := deps.check(); err != nil {
 		return nil, err
 	}
-	if deps.Now == nil {
-		deps.Now = time.Now
+	d, err := newDashboard(cfg, deps.Log, deps.Now, deps.SelfCache, deps.SelfREST)
+	if err != nil {
+		return nil, err
+	}
+	d.store = newStore(deps.DB, deps.GuildID)
+	d.access, d.health, d.gateway = deps.Access, deps.Health, deps.Gateway
+	d.version, d.started = deps.Version, deps.Started
+	d.perms, d.cmds = deps.Permissions, deps.Commands
+	d.clientID = deps.ClientID
+	d.gate = d.signedIn
+	api, err := d.mountAPI(d.ownRoutes(), providers, notFound)
+	if err != nil {
+		return nil, err
+	}
+	mux, err := d.routes(api, http.HandlerFunc(d.login), http.HandlerFunc(d.callback))
+	if err != nil {
+		return nil, fmt.Errorf("routes: %w", err)
+	}
+	d.handler = d.middleware(mux)
+	return d, nil
+}
+
+// NewSetup returns the setup variant for cfg (which must be on), served while no server is bound
+// (ADR 0012 §4): the module dashboard with the static files, /favicon.png, /api/setup and
+// /api/brand, and the same middleware. Every other /api route is 401 unauthenticated and
+// /auth/login and /auth/callback redirect to /. No sessions, no sweep, no access check, no
+// token exchange.
+func NewSetup(cfg Config, deps SetupDeps) (*Dashboard, error) {
+	if !cfg.On() {
+		return nil, errors.New("no base URL")
+	}
+	if err := deps.check(); err != nil {
+		return nil, err
+	}
+	d, err := newDashboard(cfg, deps.Log, deps.Now, deps.SelfCache, deps.SelfREST)
+	if err != nil {
+		return nil, err
+	}
+	d.unbound, d.setupInvite = deps.State, deps.InviteURL
+	api, err := d.mountAPI(d.publicRoutes(), nil, d.unauthenticated)
+	if err != nil {
+		return nil, err
+	}
+	toRoot := http.HandlerFunc(d.toRoot)
+	mux, err := d.routes(api, toRoot, toRoot)
+	if err != nil {
+		return nil, fmt.Errorf("routes: %w", err)
+	}
+	d.handler = d.middleware(mux)
+	return d, nil
+}
+
+// newDashboard is what both variants share: the clock (nil: time.Now), the bot's own user, the
+// limits and the sign-in's seal.
+func newDashboard(cfg Config, log *slog.Logger, now func() time.Time, sc selfCache, sr selfREST) (*Dashboard, error) {
+	if now == nil {
+		now = time.Now
 	}
 	seal, err := newSealer()
 	if err != nil {
@@ -191,18 +285,10 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	}
 	d := &Dashboard{
 		cfg:             cfg,
-		log:             deps.Log.With(slog.String("module", "dashboard")),
-		now:             deps.Now,
-		store:           newStore(deps.DB, deps.GuildID),
-		access:          deps.Access,
-		health:          deps.Health,
-		gateway:         deps.Gateway,
-		version:         deps.Version,
-		started:         deps.Started,
-		perms:           deps.Permissions,
-		cmds:            deps.Commands,
-		selfCache:       deps.SelfCache,
-		selfREST:        deps.SelfREST,
+		log:             log.With(slog.String("module", "dashboard")),
+		now:             now,
+		selfCache:       sc,
+		selfREST:        sr,
 		selfTimeout:     discordTimeout,
 		crossOrigin:     http.NewCrossOriginProtection(),
 		shutdownTimeout: shutdownTimeout,
@@ -214,31 +300,26 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		usedStates:      map[string]time.Time{},
 		backoff:         newBackoff(),
 		addrHashKey:     randomKey(),
-		clientID:        deps.ClientID,
 		endpoints:       discordEndpoints(discordBase),
 		httpClient:      &http.Client{Timeout: discordTimeout},
 		seal:            seal,
 	}
 	d.logProxies()
-	d.gate = d.signedIn
-	api, err := d.mountAPI(providers)
-	if err != nil {
-		return nil, err
-	}
-	mux, err := d.routes(api)
-	if err != nil {
-		return nil, fmt.Errorf("routes: %w", err)
-	}
-	d.handler = d.middleware(mux)
 	return d, nil
 }
+
+// setupMode reports whether d is the setup variant (NewSetup).
+func (d *Dashboard) setupMode() bool { return d.unbound != nil }
 
 // Name implements core.Module.
 func (d *Dashboard) Name() string { return "dashboard" }
 
-// Jobs implements core.Worker: serve, sweep (expired sessions, hourly) and self (the bot's user
-// before READY, once).
+// Jobs implements core.Worker: serve, sweep (expired sessions, hourly; not in setup mode) and
+// self (the bot's user before READY, once).
 func (d *Dashboard) Jobs() []core.Job {
+	if d.setupMode() {
+		return []core.Job{{Name: "serve", Run: d.serve}, {Name: "self", Run: d.fetchSelf}}
+	}
 	return []core.Job{
 		{Name: "serve", Run: d.serve},
 		core.Every("sweep", func() time.Duration { return sweepEvery }, d.sweep),
@@ -253,7 +334,7 @@ const problemWindow = 5 * time.Minute
 // Health implements core.Reporter: Degraded while not serving (with the listen error), while
 // the web directory isn't built, or within 5 minutes of a failed audit write or an access
 // check Discord failed; never Down. Its fields are the listen address, the web directory and
-// the live sessions (counted up to sessionCountCap).
+// the live sessions (counted up to sessionCountCap; not in setup mode).
 func (d *Dashboard) Health(ctx context.Context) core.Health {
 	return d.healthReport(ctx, true)
 }
@@ -298,7 +379,9 @@ func (d *Dashboard) healthReport(ctx context.Context, full bool) core.Health {
 		h.Fields = append(h.Fields, core.Field{Name: healthFieldListen, Value: listen},
 			core.Field{Name: healthFieldWebDir, Value: d.cfg.WebDir})
 	}
-	h.Fields = append(h.Fields, core.Field{Name: healthFieldSessions, Value: d.sessionCount(ctx, now)})
+	if !d.setupMode() {
+		h.Fields = append(h.Fields, core.Field{Name: healthFieldSessions, Value: d.sessionCount(ctx, now)})
+	}
 	if len(problems) > 0 {
 		h.State = core.StateDegraded
 		h.Detail = strings.Join(problems, "; ")

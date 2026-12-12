@@ -82,14 +82,17 @@ The bot can be added to its server from the dashboard; `kei-kun invite`
 ([setup.md](setup.md#permissions)) is the command-line alternative.
 
 1. Start the bot with `DISCORD_TOKEN` and the dashboard configured (above). With no server bound
-   it runs in setup mode, where the dashboard isn't served: it is added through the setup link in
-   the log ([setup.md](setup.md#first-start)), binds, and serves the dashboard from then on. A bound
-   bot that isn't in its server stays up: it logs one warning with the invite link and registers
-   its commands once it is added.
+   it runs in setup mode ([setup.md](setup.md#first-start)) and serves the [setup
+   variant](#setup-mode) on the same address; once a server binds, the full dashboard takes the
+   address over. A bound bot that isn't in its server stays up: it logs one warning with the invite
+   link and registers its commands once it is added.
 2. Open the dashboard. The sign-in screen reads "Bot not in the server" and offers only **Add to
-   server**.
-3. **Add to server** opens Discord's authorization page in a new tab, for that server only, with
-   the permissions the modules need. Authorize it as a member with *Manage Server*.
+   server**. Unbound with Public Bot on, no link is served: the screen reads "Bot not in the
+   server" with no button.
+3. **Add to server** opens Discord's authorization page in a new tab, with the permissions the
+   modules need: unbound, the setup link, where the server is picked (Public Bot must be off; only
+   the application's owner or team can add it); bound, for that server only, as a member with
+   *Manage Server*.
 4. The screen checks every 5 seconds; once the bot has joined it turns into the sign-in, without
    a reload. Sign in.
 
@@ -98,6 +101,17 @@ Whether the bot is in the server comes from its gateway caches. Until the gatewa
 it isn't known: the screen reads "Bot connecting" and checks every 5 seconds. While the server
 is loading or unavailable in an outage the bot counts as in. A READY after a new connection
 that no longer lists the server, or its removal, counts as out.
+
+### Setup mode
+
+While no server is bound the dashboard runs as its setup variant: the built app, `/favicon.png`,
+`/api/setup` and `/api/brand` as below, with the same headers, host check and per-address limits. Every other
+`/api/…` path is `401` `unauthenticated` (a session cookie the browser still sends is cleared);
+`/auth/login` and `/auth/callback` clear the login cookie and redirect to `/`. No sessions, no
+sweep, no Discord sign-in. Once a server binds, the setup server stops (up to 5 s) and the full
+dashboard listens on the same address; a port still in use is retried with backoff. From the
+bind until the setup server stops, `/api/setup` reports `known` false (no setup link). A check in
+between fails, and the app keeps its last answer.
 
 ## What it serves
 
@@ -124,12 +138,19 @@ empty; and `commands`: `pending` once a registration failed (not before the firs
 staff who aren't Administrators: the names and the link aren't secret, and only a member with
 Manage Server can use the link.
 
-**`/api/setup`**: `{"known": bool, "inServer": bool, "inviteUrl"?: string}`. `known` is false
-before the gateway's first READY (`inServer` false then too); `inviteUrl` is there only while the
-bot is known not to be in the server. At most 60 requests a minute from one address (an IPv6
-address counts as its /64), else `429` `rate_limited` with `Retry-After`; no overall limit, as
-the route only reads the cache. The link holds only the application ID and the server ID;
-Discord lets only a member with *Manage Server* on that server use it.
+**`/api/setup`**: `{"known": bool, "bound": bool, "publicBot": bool, "inServer": bool,
+"inviteUrl"?: string}`.
+
+| Mode | `known` | `bound` | `publicBot` | `inServer` | `inviteUrl` |
+|---|---|---|---|---|---|
+| setup | READY seen and an application check answered | false | the last check's Public Bot | false | the setup link, only while known and Public Bot off |
+| bound | READY seen | true | false (not checked) | from the caches; false while not known | the server's link, only while known and out |
+
+At most 60 requests a minute from one address (an IPv6 address counts as its /64), else `429`
+`rate_limited` with `Retry-After`; no overall limit, as the route only reads state in memory. The
+setup link holds the application ID and the permissions: with Public Bot off only the
+application's owner or team can use it, and while Public Bot is on it isn't served. The bound
+link adds the server ID; Discord lets only a member with *Manage Server* on that server use it.
 
 **`/api/brand`**: the bot's own Discord user, `{"known", "id", "name", "avatar",
 "discriminator"}`: `name` is the global name, else the username; `avatar` the hash, `""` without
@@ -477,7 +498,7 @@ bot's health check down and moderation never depends on it. It is Degraded when:
 - a sign-in or access check failed on Discord's side in the last 5 minutes.
 
 Its fields are the listen address, the web directory and the live sessions (up to 1000, then
-`1000+`).
+`1000+`; not in setup mode).
 
 ## Adding a section
 

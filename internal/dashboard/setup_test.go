@@ -68,8 +68,9 @@ type healthRows []core.ModuleHealth
 
 func (h healthRows) Health(context.Context) []core.ModuleHealth { return h }
 
-// TestSetupRoute: GET /api/setup needs no session; it says whether the bot is in the server
-// (not known before READY), carries the invite link only while it isn't, and isn't cached.
+// TestSetupRoute: GET /api/setup on the bound dashboard needs no session; it says bound, never
+// public, whether the bot is in the server (not known before READY), carries the invite link
+// only while it isn't, and isn't cached.
 func TestSetupRoute(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -80,21 +81,21 @@ func TestSetupRoute(t *testing.T) {
 		{
 			"not in the server",
 			dashboard.Deps{Permissions: report{Server: permissions.MembershipOut, InviteURL: testInvite}},
-			`{"known":true,"inServer":false,"inviteUrl":"` + testInvite + `"}`,
+			`{"known":true,"bound":true,"publicBot":false,"inServer":false,"inviteUrl":"` + testInvite + `"}`,
 		},
 		{
 			"in the server",
 			dashboard.Deps{Permissions: report{
 				Server: permissions.MembershipIn, Checked: true, Missing: []string{"Ban Members"}, InviteURL: testInvite,
 			}},
-			`{"known":true,"inServer":true}`,
+			`{"known":true,"bound":true,"publicBot":false,"inServer":true}`,
 		},
 		{
 			"before READY",
 			dashboard.Deps{Permissions: report{Server: permissions.MembershipUnknown, InviteURL: testInvite}},
-			`{"known":false,"inServer":false}`,
+			`{"known":false,"bound":true,"publicBot":false,"inServer":false}`,
 		},
-		{"no report", dashboard.Deps{}, `{"known":true,"inServer":true}`},
+		{"no report", dashboard.Deps{}, `{"known":true,"bound":true,"publicBot":false,"inServer":true}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
