@@ -348,8 +348,8 @@ webhooks):
   followed by a letter, digit or `_`.
 
 **Skipped text**: code blocks and inline code, block quotes (`> ` lines, `>>> ` to the end), spoilers
-(`||…||`), masked links and URLs (Discord already unfurls GitHub links), and channel, role and user
-mentions.
+(`||…||`), masked links and URLs (Discord already unfurls GitHub links), channel, role and user
+mentions, custom emoji (`<:name:id>`, `<a:name:id>`) and timestamps (`<t:…>`).
 
 **Limits**:
 
@@ -433,6 +433,7 @@ type Issues struct {
 }
 
 func Names(name string, sourceNames []string) []string
+func Normalize(s string) string // the words, folded, joined by single spaces
 func New(exts []Extension, ignore []string) *Matcher
 func (m *Matcher) Find(text string) []string // packages named, in order of appearance
 ```
@@ -470,19 +471,30 @@ type IssueFinder interface {
 (v1's `App: Name`), the part after the first `: ` instead; and each source's name. Deduplicated after
 normalising.
 
-**Normalising**: NFKC, case-folded (`x/text/cases.Fold`), split into words at anything that isn't a
-letter or digit. A name is its word sequence; a multi-word name also matches its words joined as one
-word (`Example Scans` matches `examplescans`; `ExampleScans` doesn't match `example scans`).
+**Normalising** (`extmatch.Normalize`; amended in review, 2026-12-12): format characters (`Cf`:
+zero-width spaces and joiners, directional marks, soft hyphens), variation selectors (U+FE00–FE0F,
+U+E0100–E01EF) and U+034F removed; NFKC; case-folded (`x/text/cases.Fold`); accents stripped from
+Latin, Greek and Cyrillic letters (NFD, nonspacing marks after a base letter of those scripts dropped,
+NFC), so `Cafe` matches `Café`; other scripts keep their marks. Split into words: a word starts with a
+letter or digit and continues through letters, digits and marks (Devanagari and Thai vowels are marks);
+anything else separates. A name is its word sequence; a multi-word name also matches its words joined
+as one word (`Example Scans` matches `examplescans`; `ExampleScans` doesn't match `example scans`).
+Names match whole words, so names inside unspaced Chinese, Japanese or Thai text are missed; accepted.
+Callers remove §6's skipped text before matching.
 
 **False-positive controls**:
 
 - **Word boundaries**: a name matches whole words only.
 - **Minimum length**: a name shorter than 4 letters and digits (joined form) is dropped. No dictionary
   of common words: the bot is language-neutral; `hint_ignore` covers the rest.
-- **Ambiguous names**: a name in `hint_ignore`, or one that belongs to more than 3 extensions, is
-  dropped.
-- **Longest match wins**: overlapping matches keep the longest; a shorter name inside a longer matched
-  name doesn't match on its own.
+- **Ambiguous names**: a name whose joined form equals an entry's joined form in `hint_ignore` is
+  dropped (ignoring `Example Scans` or `ExampleScans` drops both); a form that belongs to more than 3
+  extensions is dropped.
+- **Longest match wins**: overlapping matches keep the longest (in letters and digits, then the
+  earliest); a shorter name inside a longer matched name doesn't match on its own.
+- **Blockers**: dropped forms and the forms of `hint_ignore` entries stay in the matcher naming
+  nothing, so they still win their span: four extensions called `Example Scans` and one called
+  `Example` make `example scans is down` name none.
 
 **The catalog job** (`catalog`, every 10 minutes and after a settings change) builds the matcher from
 the catalog and indexes the open issues (not pull requests) of `match` `on` repositories whose rows are
@@ -604,6 +616,8 @@ Not in this ADR; each needs a slice (and an amendment where it adds a seam):
 - **New issue and pull request feeds**: ruled out with generic feeds in ADR 0010's context; the index
   would make them cheap if that changes.
 - **Account linking** (GitHub sign-in on the dashboard): no feature reads a linked account yet.
+- **A per-script minimum length and unspaced-script matching** for Chinese, Japanese and Thai names,
+  which whole words and the 4-character minimum miss (§8).
 
 ## Amendment to ADR 0010
 

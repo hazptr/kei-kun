@@ -216,6 +216,13 @@ linters:
           allow:
             - $gostd
             - golang.org/x/text
+        # Extension name matching is a leaf (ADR 0011 §1): github and extrepos both use it.
+        extmatch-leaf:
+          list-mode: strict
+          files: ["**/internal/extmatch/**"]
+          allow:
+            - $gostd
+            - golang.org/x/text
         # core is the contract (ADR 0003): beside the standard library it imports disgo for the
         # types modules share, duration and msgfmt for a message's English (ADR 0007 §3).
         core-imports:
