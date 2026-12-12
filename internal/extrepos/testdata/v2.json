@@ -1,0 +1,29 @@
+{
+  "name": " Example\tRepo ",
+  "badgeLabel": "Example",
+  "signingKey": "abcdef",
+  "contact": {"website": "https://repo.example.org"},
+  "iconUrl": "https://repo.example.org/icon.png",
+  "extensionList": {
+    "extensions": [
+      {"name": "One", "packageName": "org.example.ext.es.one",
+       "resources": {"apkUrl": "https://repo.example.org/apk/ext-es.one-v1.6.1.apk", "iconUrl": "https://repo.example.org/icon/one.png", "jarUrl": "https://repo.example.org/jar/one.jar"},
+       "extensionLib": "1.6", "versionCode": "106001", "versionName": "1.6.1", "contentWarning": "CONTENT_WARNING_SAFE",
+       "sources": [{"id": "9001", "name": "One", "language": "es", "homeUrl": "https://one.example", "mirrorUrls": []}]},
+      {"name": "Two", "packageName": "org.example.ext.all.two",
+       "resources": {"apkUrl": "http://repo.example.org/apk/two.apk"},
+       "versionCode": 5, "versionName": "1.6.5", "contentWarning": "CONTENT_WARNING_MIXED",
+       "sources": [{"id": "9002", "name": "Two", "language": "en", "homeUrl": "https://two.example"},
+                   {"id": "9003", "name": "Two JP", "language": "ja", "homeUrl": "https://two.example/ja"}]},
+      {"name": "Three", "packageName": "org.example.ext.en.three",
+       "resources": {"apkUrl": "https://repo.example.org/apk/three v2.apk"},
+       "versionCode": "7", "versionName": "1.6.7", "contentWarning": "CONTENT_WARNING_NSFW", "sources": []},
+      {"name": "Four", "packageName": "org.example.ext.en.four",
+       "resources": {"apkUrl": "https://repo.example.org/apk/(four).apk"},
+       "versionCode": "8", "versionName": "1.6.8", "contentWarning": "CONTENT_WARNING_FROM_THE_FUTURE", "futureKey": true},
+      {"name": "Five", "packageName": "org.example.ext.en.five",
+       "resources": "not an object",
+       "versionCode": "1e3", "versionName": "1.6.9", "contentWarning": "CONTENT_WARNING_SAFE"}
+    ]
+  }
+}

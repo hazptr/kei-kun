@@ -1,0 +1,4 @@
+[
+  {"name": "Repository moved", "pkg": "org.example.notice.moved", "apk": "notice-moved-v1.0.apk", "lang": "all", "code": 1, "version": "1.0", "nsfw": 0, "sources": []},
+  {"name": "Update the app", "pkg": "org.example.notice.update", "apk": "notice-update-v1.0.apk", "lang": "all", "code": 1, "version": "1.0", "nsfw": 0, "sources": []}
+]

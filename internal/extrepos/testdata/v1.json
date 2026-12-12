@@ -1,0 +1,20 @@
+[
+  {"name": "Ext: Alpha", "pkg": "org.example.ext.en.alpha", "apk": "ext-en.alpha-v1.4.10.apk", "lang": "en", "code": 10, "version": "1.4.10", "nsfw": 0, "hasReadme": 0, "hasChangelog": 1, "versionId": 3,
+   "sources": [{"name": "Alpha", "lang": "en", "id": "1001", "baseUrl": "https://alpha.example"}]},
+  {"name": "Ext: Beta", "pkg": "org.example.ext.all.beta", "apk": "beta (1).apk", "lang": "all", "code": 3, "version": "1.4.3", "nsfw": 1, "torrent": 1,
+   "sources": [{"name": "Beta", "lang": "es", "id": "2001", "baseUrl": "https://beta.example"},
+               {"name": "Beta", "lang": "pt-BR", "id": "2002", "baseUrl": "https://beta.example/pt"}]},
+  {"name": "\u0007Ext: Gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma gamma", "pkg": "org.example.ext.fr.gamma", "apk": "ext-fr.gamma-v2.0.apk", "lang": "fr", "code": 7, "version": " 2.0\u0000 ", "nsfw": 0,
+   "sources": [{"name": "Gamma", "lang": "en_US!", "id": 3003, "baseUrl": "https://gamma.example/a b"},
+               {"name": "Gamma bad", "lang": "fr", "id": "x", "baseUrl": "https://gamma.example"},
+               7]},
+  {"name": "No pkg", "apk": "none.apk", "lang": "en", "code": 1, "version": "1.0", "nsfw": 0, "sources": []},
+  {"name": "Bad pkg", "pkg": "org.example ext/bad", "apk": "bad.apk", "lang": "en", "code": 1, "version": "1.0", "nsfw": 0, "sources": []},
+  {"name": "Ext: Delta", "pkg": "org.example.ext.en.delta", "apk": "delta.apk", "lang": "en", "code": "abc", "version": "1.0", "nsfw": 0, "sources": []},
+  {"name": "Ext: Alpha old", "pkg": "org.example.ext.en.alpha", "apk": "ext-en.alpha-v1.4.9.apk", "lang": "en", "code": 9, "version": "1.4.9", "nsfw": 0, "sources": []},
+  42,
+  {"name": "Ext: Epsilon", "pkg": "org.example.ext.en.epsilon", "apk": "epsilon.apk", "lang": "en", "code": 1.5, "version": "1.5", "nsfw": 0, "sources": []},
+  {"name": "Ext: Epsilon", "pkg": "org.example.ext.en.epsilon", "apk": "epsilon.apk", "lang": "en", "code": 2, "version": "1.2", "nsfw": 0, "sources": []},
+  {"name": "Ext: Zeta", "pkg": "org.example.ext.en.zeta", "apk": "zeta+x.apk", "lang": "en", "code": 4, "version": "1.4", "nsfw": 0,
+   "sources": [{"name": "Zeta", "lang": "EN", "id": "-6001", "baseUrl": "https://zeta.example"}]}
+]

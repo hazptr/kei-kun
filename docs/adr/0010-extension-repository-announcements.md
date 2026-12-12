@@ -232,9 +232,12 @@ Text form: `'https://example.org/repo/index.json' channel=123 link=apk page_url=
 
 ### 3. Reading an index
 
-- **Format by shape**: a body whose first non-space byte is `[` is v1, `{` with
-  `extensionList.extensions` an array is v2; anything else is invalid (`unsupported format`), which is
-  what `index.pb` reads as.
+- **Format by shape**: a body whose first non-space byte (after a UTF-8 byte order mark, skipped) is
+  `[` is v1, `{` is v2; anything else is invalid (`unsupported format`), which is what `index.pb`
+  reads as. A v2 object with a string `name` and no `extensionList`, or an `extensionList` without
+  `extensions`, is an empty index (protobuf JSON leaves an empty list out); without `name` it is
+  `unsupported format`, so a bare `{}` or an error object is never read as an empty index. An
+  `extensionList` that isn't an object or `extensions` that isn't an array is `unsupported format`.
 - **One package model** for both:
 
 | Field | v1 | v2 |
@@ -244,29 +247,38 @@ Text form: `'https://example.org/repo/index.json' channel=123 link=apk page_url=
 | `code` (int64) | `code` | `versionCode`, parsed |
 | `version` | `version` | `versionName` |
 | `langs` | `lang`, then each source's `lang`, deduplicated | each source's `language`, deduplicated |
-| `content` | `nsfw` 1 → `nsfw`, else `safe` | `contentWarning` → `safe`, `mixed`, `nsfw`; unknown → `safe` |
+| `content` | `nsfw` 1 → `nsfw`, else `safe` | `contentWarning` → `safe`, `mixed`, `nsfw`; unknown (missing, a number, a new name) → `nsfw`, counted as bad |
 | `apk` | index URL's directory + `apk/` + `apk` | `resources.apkUrl` |
 | `sources` | `[{id, name, lang, url: baseUrl}]` | `[{id, name, lang: language, url: homeUrl}]` |
 
-- **Shown language**: the package's one language, or `all` when it lists `all` or several.
-- **Language filter**: a package passes when one of its languages is listed or it is `all`.
+- **Shown language**: the package's one language, or `all` when it lists `all` or several; a package
+  with no language shows no language segment.
+- **Language filter**: a package passes when one of its languages is listed, it is `all`, or it
+  lists none (counted as `all`). Languages are lower-cased at parse.
 - **`pkg`** matches `[A-Za-z0-9_.]{1,200}`, else the entry is bad. In `page_url` it is
   path-escaped.
-- **`apk`**: at most 500 characters, parsed as an absolute `https` URL with a host, and free of
-  whitespace and `(`, `)`, `<`, `>` (v1: the joined URL, from a file name `[A-Za-z0-9._+-]+\.apk`);
-  otherwise the line has no link.
-- **Sources**: at most 500 per package (the rest dropped and counted); a source whose `id` isn't an
-  int64 is dropped.
-- **Text**: names (the repository's too) and versions are trimmed, stripped of control characters
-  and cut to 100 runes; a language that doesn't match `[A-Za-z0-9-]{1,20}` is dropped. In a post,
+- **`apk`**: at most 500 bytes of valid UTF-8, parsed as an absolute `https` URL with a non-empty
+  hostname and no user info, and free of whitespace, the characters the text rule strips, and `(`,
+  `)`, `<`, `>` (v1: the joined URL, from a file name `[A-Za-z0-9._+-]+\.apk`); otherwise the line
+  has no link. A source's URL is kept when it is at most 500 bytes of valid UTF-8 free of
+  whitespace and the stripped characters, else empty.
+- **Sources**: at most 500 per package; a source that isn't an object or whose `id` isn't an int64
+  is dropped. The array is walked one element at a time: past 500 kept or 500 dropped, the rest are
+  skipped unread and counted.
+- **Text**: in names (the repository's too) and versions, whitespace (tabs, line breaks, U+2028 and
+  U+2029 included) becomes one space; control (Cc), format (Cf, except U+200C and U+200D) and
+  separator (Zl, Zp) characters are stripped; the text is trimmed, cut to 100 runes and trimmed
+  again before the cut mark. An empty name is stored empty and rendered as the `pkg`. A language
+  that doesn't match `[A-Za-z0-9-]{1,20}` is dropped. In a post,
   names and versions go through `discordfmt.Escape`. A name that reads as a URL may still be
   auto-linked by Discord's client; accepted, since the message pings nobody and embeds no preview.
 - **Bad entries**: an entry whose `pkg` is missing or fails the rule is skipped (it was never stored,
   so it can't be removed). An entry with a valid `pkg` whose `code` doesn't parse keeps its stored row
   unchanged and isn't counted as removed; a `pkg` not stored yet is skipped. A repeated `pkg` keeps
-  its highest code. Each is counted in health.
+  its highest code. An omitted `versionCode` (protobuf JSON leaves a zero out) is a code that
+  doesn't parse. Each is counted in health.
 - **Limits**: the body is read to at most 32 MiB decompressed and decoded as a stream; more is
-  invalid. At most 20 000 packages.
+  invalid. At most 20 000 entries, bad ones included.
 
 ### 4. Polling
 
@@ -346,14 +358,16 @@ changes:
 |---|---|---|
 | **New** | a `pkg` not stored, or a tombstone listed again | name, language, version (a re-add: old → new) |
 | **Updated** | a listed `pkg` whose `code` differs | name, language, old → new version; a lower code marked as a downgrade |
-| **Renamed** | a new and a removed package in the same publish that share a source ID | old name → new name, old → new version |
+| **Renamed** | a new and a removed package in the same publish that share a source ID | old name → new name, old → new version; a lower code marked as a downgrade |
 | **Removed** | a listed `pkg` missing from the index | name, language, last version |
 
 - **The version code decides**: a changed `version` with the same `code` (and a changed name,
   language, content warning, APK or sources) is stored without a post. The shown version is
   `version`; two codes with the same `version` show `version (code)`.
 - **Renames** pair by shared source ID, one to one, the pair with the most shared IDs first; what
-  doesn't pair stays new or removed.
+  doesn't pair stays new or removed. A source ID listed by more than two packages on one side
+  pairs nothing, and at most 20 000 candidate pairs are considered (new packages in `pkg` order
+  while theirs fit), so pairing stays linear in the sources.
 - **A diff with a downgrade waits one poll**: a body whose changes include any downgrade is not
   applied; its hash goes into `downgrade_hash` and its validators aren't stored, so the next poll
   fetches again. If that poll sees the same body, it is applied whole. Any other outcome clears
@@ -582,7 +596,24 @@ after 1 and the D2 records input; 6 and 7 when asked for.
   window, posts twice. Delivery is at least once.
 - **Source-ID renames can mis-pair** when one publish splits or merges packages; the worst case is
   a renamed line where new and removed lines were right.
+- **A stale body with no code signal**: a CDN serving an older body can remove a package added in the
+  newest publish (posted as removed, then re-added on the next poll), or relist a tombstone at its
+  old code (posted as re-added). Neither lowers a code, so neither waits.
+- **A v2-shaped body with no extensions is an empty index**: one with the repository's `name` and no
+  `extensionList.extensions` removes every package, posted like any removal. Accepted: no shrink
+  guard (Decision). A bare `{}` or an object without `name` is `unsupported format`.
 - **Upstream format drift**: unknown keys are ignored; a missing or malformed required key makes
   entries bad (counted) rather than the whole index invalid.
 - **Outbound fetches of staff-chosen URLs**: bounded by admin-only editing, `https`, the address
   filter, redirects, size and time limits.
+
+## Amendment (2026-12-12): reading an index (`extrepos-index`)
+
+Review of slice 2 settled what §3 and §7 left open, written into them above: a v2 object with its `name` and without
+`extensionList.extensions` is an empty index, one without `name` unsupported; an unknown content warning fails closed as `nsfw`
+and is counted; a package with no language counts as `all` and shows none; languages are
+lower-cased; the text rule also strips format and separator characters and collapses whitespace,
+and an empty name renders as the `pkg`; the `apk` rule refuses user info, an empty hostname and
+the stripped characters; the 20 000 limit counts every entry; a sources array is walked and
+bounded rather than read whole; rename pairing is bounded (two packages per source ID and side,
+20 000 candidate pairs); a rename to a lower code is a downgrade and waits.
