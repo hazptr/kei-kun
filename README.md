@@ -11,6 +11,9 @@ in Go with Postgres, as one container.
 - **Cases** ([docs](docs/cases.md)): every action is a case, numbered per server and posted to the
   mod log in one message with its alert; a reason edit edits that post. `/case` shows one case and
   `/history` a member's cases, for staff only.
+- **Warnings and notes** ([docs](docs/cases.md#commands)): `/warn` opens a warning and DMs the
+  member, recording whether the DM got through; `/note` records a note; `/reason` edits a case's
+  reason. For staff only.
 - **Shadow mode** ([docs](docs/antispam.md#shadow-mode)): anti-spam detects and alerts without
   acting. On by default.
 - **Event logging** ([docs](docs/logging.md)): message edits, deletes and bulk deletes; joins and

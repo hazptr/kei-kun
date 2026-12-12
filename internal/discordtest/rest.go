@@ -5,7 +5,9 @@ package discordtest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -29,6 +31,8 @@ const (
 	MethodUpdateMember  = "UpdateMember"
 	MethodGetMember     = "GetMember"
 	MethodGetUser       = "GetUser"
+	// MethodCreateDMChannel opens a DM channel with a user.
+	MethodCreateDMChannel = "CreateDMChannel"
 	// MethodUpdateInteractionResponse edits an interaction's original response.
 	MethodUpdateInteractionResponse = "UpdateInteractionResponse"
 	// MethodCreateFollowupMessage sends an interaction follow-up.
@@ -306,6 +310,19 @@ func (r *Rest) GetUser(userID snowflake.ID, opts ...rest.RequestOpt) (*discord.U
 		return nil, ErrUnknownUser
 	}
 	return &u, nil
+}
+
+// CreateDMChannel records the call and returns the user's DM channel, whose ID is the user's,
+// so a test finds the DMs it was sent by the user's ID.
+func (r *Rest) CreateDMChannel(userID snowflake.ID, opts ...rest.RequestOpt) (*discord.DMChannel, error) {
+	if err := r.record(Call{Method: MethodCreateDMChannel, UserID: userID}, opts); err != nil {
+		return nil, err
+	}
+	var ch discord.DMChannel
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":1,"recipients":[{"id":"%d"}]}`, userID, userID), &ch); err != nil {
+		return nil, fmt.Errorf("fake DM channel: %w", err)
+	}
+	return &ch, nil
 }
 
 // UpdateInteractionResponse records the edit of the original response.

@@ -172,3 +172,19 @@ func TestRestGetUser(t *testing.T) {
 		t.Errorf("calls = %+v", c)
 	}
 }
+
+func TestRestCreateDMChannel(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	ch, err := r.CreateDMChannel(7)
+	if err != nil || ch.ID() != 7 || len(ch.Recipients) != 1 || ch.Recipients[0].ID != 7 {
+		t.Fatalf("DM channel = %+v, err %v; want channel 7 with user 7", ch, err)
+	}
+	if calls := r.Calls(); len(calls) != 1 || calls[0].Method != discordtest.MethodCreateDMChannel || calls[0].UserID != 7 {
+		t.Errorf("calls = %+v", calls)
+	}
+	r.Fail(discordtest.MethodCreateDMChannel, errors.New("closed"))
+	if _, err := r.CreateDMChannel(8); err == nil {
+		t.Error("failed call returned no error")
+	}
+}

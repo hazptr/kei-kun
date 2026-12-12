@@ -1,9 +1,9 @@
 # Cases
 
-Packages `internal/cases` (the store and the mod-log posts, a shared service) and `internal/mod` (the
-`/case` and `/history` commands). A case records one moderation action on a member: what was done, by
-whom, why, and when it ends. Anti-spam opens one for each ban, softban and timeout it carries out; the
-mod commands will open theirs the same way.
+Packages `internal/cases` (the store, the mod-log posts and the DMs to members, a shared service) and `internal/mod` (the
+`/case`, `/history`, `/reason`, `/note` and `/warn` commands). A case records one moderation action on
+a member: what was done, by whom, why, and when it ends. Anti-spam opens one for each ban, softban and
+timeout it carries out; `/warn` and `/note` open theirs the same way.
 
 ## What a case holds
 
@@ -12,12 +12,13 @@ mod commands will open theirs the same way.
 | Number | Sequential per guild, from 1. Never reused: a case is never deleted. |
 | Action | `warn`, `note`, `timeout`, `untimeout`, `kick`, `ban`, `tempban`, `unban`, `softban`. Shown as `warning`, `note`, `timeout`, `timeout removed`, `kick`, `ban`, `temporary ban`, `unban`, `softban`. |
 | Member, moderator | User IDs. For anti-spam's cases the moderator is the bot. |
-| Reason | Free text; none is allowed. |
+| Reason | Free text, up to 512 characters; none is allowed. |
 | Source | `bot` (a command), `antispam`, or `audit` (an action taken outside the bot, read from the audit log; not opened yet). |
 | Opened, expires | When it was opened; when a timeout or temporary ban ends. |
 | Active | False once the action was undone or ran out (set by later slices). |
 | Mod-log post | The channel and message of its post, once sent. |
 | Reason edit | Who last changed the reason, and when. |
+| DM | What became of the DM the action sends the member: `pending` (not sent yet), `sent`, `failed` (any send error: closed DMs, no shared server, a block, Discord failing), `off` (the moderator chose none) or `skipped` (the bot chose none, for a feature that throttles its DMs; none does yet). Actions that send none have none. It doesn't depend on the action: warnings DM today, other actions may too. |
 
 ## Numbering
 
@@ -39,9 +40,10 @@ Every new case is posted to the mod log channel (`shared.log_mod`) as an embed:
 - title `Case <number>: <action>`, coloured by action (red for bans, orange for kicks and timeouts,
   yellow for warnings, green for lifting one, grey for notes);
 - *Member* and *Moderator* (mention and ID); *Source* for anti-spam and audit-log cases; *Expires* (date
-  and relative time) when set; *Active: No* once undone;
-- *Reason* (Markdown escaped, up to 1024 characters, `None` without one), and *Reason edited* with who
-  and when after an edit;
+  and relative time) when set; *Active: No* once undone; *DM* (`Pending`, `Sent`, `Failed`,
+  `Off` or `Skipped`) for an action that DMs;
+- *Reason* (Markdown escaped, `None` without one), and *Reason edited* with who and when after an
+  edit;
 - the time it was opened.
 
 The feature that opened the case posts it with `Post(ctx, caseID, post)`, where `post` is the feature's
@@ -66,7 +68,7 @@ shutdown budget lasts.
 
 ## Commands
 
-Both are guild commands that everyone in the server sees; only staff (the server owner, members with
+All are guild commands that everyone in the server sees; only staff (the server owner, members with
 Administrator, members with a role in `shared.staff_roles`) get an answer, anyone else gets `Not
 staff.`. Answers are ephemeral: only the member who ran the command sees them.
 
@@ -74,6 +76,28 @@ staff.`. Answers are ephemeral: only the member who ran the command sees them.
 |---|---|
 | `/case <number>` | The case's post as it stands in the mod log (the case embed, then the alert's embeds if any), or `Case <number>: not found.` |
 | `/history <member>` | The member's cases, newest first, ten per page: title `History: <n> cases`, the member, then a line per case (`Case 42: warning`, the date, the reason up to 100 characters), and `Page <p> of <total>`. With more than one page, *Previous* and *Next* buttons turn the page (disabled at either end). |
+| `/reason <case> <reason>` | Sets the case's reason, recording who and when, and edits its post: `Case 42: reason updated.`, or `Case 42: not found.` It doesn't resend or edit a warning's DM. |
+| `/note <member> <text>` | Opens a note with the text as its reason and posts it: `Case 43: note.` The member is told nothing. |
+| `/warn <member> <reason> [dm]` | Opens a warning, DMs the member unless `dm` is false, and posts the case with the DM's fate: `Case 44: warning, DM sent.` (or `DM failed.`, `DM off.`; `DM sent, result not recorded.` when the DM's fate couldn't be stored). |
+
+Reasons (and a note's text) are trimmed of leading and trailing spaces and capped at 512 characters,
+which Discord's client enforces too. One that is empty after trimming (`Reason: empty.`, `Note: empty.`)
+or longer (`Reason: over 512 characters.`, `Note: over 512 characters.`) is refused and nothing is
+written; `/reason` never clears a reason. The cap keeps the escaped reason (escaping at most doubles it) within an embed field's 1024
+characters, in the case post and the DM alike, and it is the most Discord keeps of an audit-log reason.
+
+`/warn` refuses, before anything is written or sent: the moderator themselves (`Not for yourself.`),
+bots (`Not for bots.`), users who aren't members of the server (`Not a member.`) and staff (`Not for
+staff.`, by the same staff rule). `/note` takes anyone, a user who has left included.
+
+The warning DM is one embed: title `Warning · <server>`, the reason as the description and `Case
+<number>` in the footer, the server's name and the reason Markdown-escaped. It mentions nobody.
+`cases` builds and sends every DM to a member about an action (`DMEmbed`, `SendDM`), so all share the
+layout: title `<action> · <server>` (the server's name escaped by `cases`), the caller's body (escaped
+by the caller), the caller's fields, and a footer of `Case <number>` and the caller's footer text,
+joined by ` · `. The case is opened with its DM
+`pending` (or `off`), and the DM's fate is recorded on it before the case is posted, so the post shows
+it from the start.
 
 Reasons in the history are shown on one line: runs of spaces and line breaks become one space before the
 reason is cut to 100 characters.
@@ -91,7 +115,7 @@ invalid.
 ## Required permissions
 
 In the mod log channel: View Channel, Send Messages and Embed Links, as for every log. Editing its own
-posts needs nothing more.
+posts needs nothing more. A warning's DM needs no permission.
 
 ## Failure behaviour
 
@@ -107,12 +131,26 @@ posts needs nothing more.
 - A case whose post was queued but never sent (dropped from a full queue, or left at shutdown) has no
   post.
 - If `Post` can't read the case, it logs an error and posts the alert alone; the case has no post.
-- The commands answer within Discord's three seconds with no deferral: `/case` reads the case once,
-  `/history` counts the member's cases and then reads one page. A failed read, or a member the cache
-  can't apply the staff rule to, gets the bot's generic error reply.
+- `/case`, `/history`, `/reason` and `/note` answer within Discord's three seconds with no deferral:
+  `/case` reads the case once, `/history` counts the member's cases and then reads one page, `/reason`
+  writes once and queues the edit, `/note` writes once and reads the case to post it. `/warn` defers
+  (ephemerally) once its checks pass, since the DM is two Discord calls, and then edits its answer in.
+  A failed read or write, or a member (the caller, or `/warn`'s target) the cache can't apply the staff
+  rule to, gets the bot's generic error reply.
+- A warning DM that fails, for any reason, is recorded as `failed` and the warning stands. Closed DMs
+  and no shared server are logged at info level, other failures at warn.
+- Recording the DM's fate and posting the case run on their own 5 s deadline, after the interaction's
+  own, which the DM may have spent. If the fate can't be recorded, an error is logged, the case stays
+  `pending` (its post shows *DM: Pending*) and the answer says the result wasn't recorded.
+- A bot stopped or crashed while sending leaves the case `pending` in `/case` and, if it was posted,
+  in its post: whether the member got the DM is unknown.
+- A warning whose case can't be opened after the deferral gets the generic error reply, as an edit of
+  the deferred answer; no DM is sent.
+- `/reason` on a case whose post was deleted by hand still sets the reason; the edit finds the post
+  gone and the case forgets it (as above).
 
 ## Shadow mode
 
 Cases record actions that happened, so shadow mode never opens one: anti-spam in shadow mode opens no
 case, and its alert goes out on its own (as does the alert of an action that failed). The commands
-only read and ignore it.
+ignore it: a warning or note given by staff is recorded and sent as usual.

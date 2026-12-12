@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -28,6 +29,7 @@ type New struct {
 	Reason      string // "" stores no reason
 	Source      string // "" means "bot"
 	ExpiresAt   *time.Time
+	DM          DM // DMPending for an action about to DM the member, DMOff if it won't; DMNone sends none
 	Extra       map[string]any
 }
 
@@ -53,9 +55,12 @@ type Case struct {
 	// ReasonEditedBy and ReasonEditedAt are the last reason edit; zero and nil if none.
 	ReasonEditedBy snowflake.ID
 	ReasonEditedAt *time.Time
-	Active         bool
-	AuditEntryID   snowflake.ID // zero unless Source is audit
-	Extra          map[string]any
+	// DM is what became of the DM the action sends the member; DMNone for an action that sends
+	// none. It doesn't depend on the action: any action may DM.
+	DM           DM
+	Active       bool
+	AuditEntryID snowflake.ID // zero unless Source is audit
+	Extra        map[string]any
 }
 
 // Page is one page of a member's cases, newest first: its number (from 1), how many pages and
@@ -65,6 +70,35 @@ type Page struct {
 	Pages  int
 	Total  int
 	Cases  []Case
+}
+
+// DM is what became of the DM an action sends the member.
+type DM string
+
+// What became of a case's DM.
+const (
+	DMNone    DM = ""        // the action sends none
+	DMPending DM = "pending" // not sent yet; left so if the bot stopped while sending
+	DMSent    DM = "sent"    // delivered
+	DMFailed  DM = "failed"  // any send error: closed DMs, no shared server, a block, Discord failing
+	DMOff     DM = "off"     // the moderator chose not to send one
+	DMSkipped DM = "skipped" // the bot chose not to send one (a feature's throttle)
+)
+
+// MaxReason is the most characters a case's reason may have. Escaped for an embed it still fits
+// the Reason field (1024: escaping at most doubles it), and it is the most Discord keeps of an
+// audit log reason.
+const MaxReason = 512
+
+// ErrReasonTooLong is returned for a reason over MaxReason characters.
+var ErrReasonTooLong = errors.New("reason over the length limit")
+
+// CheckReason returns ErrReasonTooLong for a reason over MaxReason characters.
+func CheckReason(reason string) error {
+	if n := utf8.RuneCountInString(reason); n > MaxReason {
+		return fmt.Errorf("%d characters: %w", n, ErrReasonTooLong)
+	}
+	return nil
 }
 
 // ReasonEdit is a new reason for a case, who set it and when.
@@ -83,20 +117,25 @@ type Service struct {
 	pool   db.DBTX
 	shared core.Source[core.Shared]
 	posts  poster
+	dms    dmSender
 	log    *slog.Logger
 }
 
-// NewService returns a Service posting to the mod log of shared through posts. pool is the
-// database pool, for the work done after a post is sent.
-func NewService(pool db.DBTX, shared core.Source[core.Shared], posts poster, log *slog.Logger) *Service {
-	return &Service{pool: pool, shared: shared, posts: posts, log: log.With(slog.String("module", "cases"))}
+// NewService returns a Service posting to the mod log of shared through posts and sending
+// members DMs through dms (the client's Rest). pool is the database pool, for the work done after
+// a post is sent.
+func NewService(pool db.DBTX, shared core.Source[core.Shared], posts poster, dms dmSender, log *slog.Logger) *Service {
+	return &Service{pool: pool, shared: shared, posts: posts, dms: dms, log: log.With(slog.String("module", "cases"))}
 }
 
 // Create opens a case with the guild's next case number. Numbering and insert are one
 // statement (CreateCase in queries.sql), so a rejected case uses up no number, and concurrent
-// cases of one guild get distinct, consecutive numbers. Once q's transaction commits, the
-// caller posts the case (Post).
+// cases of one guild get distinct, consecutive numbers. A reason over MaxReason is
+// ErrReasonTooLong. Once q's transaction commits, the caller posts the case (Post).
 func (s *Service) Create(ctx context.Context, q db.DBTX, c New) (Case, error) {
+	if err := CheckReason(c.Reason); err != nil {
+		return Case{}, fmt.Errorf("create %s case: %w", c.Action, err)
+	}
 	if c.Source == "" {
 		c.Source = "bot"
 	}
@@ -109,7 +148,7 @@ func (s *Service) Create(ctx context.Context, q db.DBTX, c New) (Case, error) {
 	}
 	row, err := queries.New().CreateCase(ctx, q, queries.CreateCaseParams{
 		GuildID: db.ID64(c.GuildID), Action: c.Action, TargetID: db.ID64(c.TargetID), ModeratorID: db.ID64(c.ModeratorID),
-		Reason: optional(c.Reason), Source: c.Source, ExpiresAt: c.ExpiresAt, Extra: extra,
+		Reason: optional(c.Reason), Source: c.Source, ExpiresAt: c.ExpiresAt, Dm: optional(string(c.DM)), Extra: extra,
 	})
 	if err != nil {
 		return Case{}, fmt.Errorf("create %s case: %w", c.Action, err)
@@ -171,10 +210,13 @@ func (s *Service) History(ctx context.Context, q db.DBTX, guildID, targetID snow
 }
 
 // UpdateReason sets the reason of the guild's case number, recording who and when, and returns
-// the case; false if there is none. Once q's transaction commits, the caller brings the case's
-// post up to date (RefreshPost).
+// the case; false if there is none. A reason over MaxReason is ErrReasonTooLong. Once q's
+// transaction commits, the caller brings the case's post up to date (RefreshPost).
 func (s *Service) UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int, e ReasonEdit,
 ) (Case, bool, error) {
+	if err := CheckReason(e.Reason); err != nil {
+		return Case{}, false, fmt.Errorf("update reason of case %d: %w", number, err)
+	}
 	// As in Get.
 	if number < 1 || number > maxNumber {
 		return Case{}, false, nil
@@ -183,6 +225,19 @@ func (s *Service) UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake
 		GuildID: db.ID64(guildID), Number: int32(number), Reason: optional(e.Reason), EditedBy: db.ID64(e.By), EditedAt: e.At,
 	})
 	return found(row, err, fmt.Sprintf("update reason of case %d", number))
+}
+
+// SetDM records what became of the DM the action of case caseID sent the member; DMNone stores
+// none. Call it before posting the case (Post), so the post shows it.
+func (s *Service) SetDM(ctx context.Context, q db.DBTX, caseID int64, dm DM) error {
+	n, err := queries.New().SetCaseDM(ctx, q, queries.SetCaseDMParams{ID: caseID, Dm: optional(string(dm))})
+	if err != nil {
+		return fmt.Errorf("set DM of case id %d: %w", caseID, err)
+	}
+	if n == 0 {
+		return fmt.Errorf("set DM of case id %d: no such case", caseID)
+	}
+	return nil
 }
 
 // setLogMessage records the case's post and the detail embeds it carried, and returns the case
@@ -246,6 +301,9 @@ func fromRow(r queries.Case) (Case, error) {
 	}
 	if r.Reason != nil {
 		c.Reason = *r.Reason
+	}
+	if r.Dm != nil {
+		c.DM = DM(*r.Dm)
 	}
 	if err := json.Unmarshal(r.Extra, &c.Extra); err != nil {
 		return Case{}, fmt.Errorf("decode extra of case %d: %w", r.Number, err)

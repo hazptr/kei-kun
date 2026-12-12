@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -32,32 +33,61 @@ const (
 	modRole   = snowflake.ID(1215000000000000031) // moderation permissions, not a staff role
 	adminRole = snowflake.ID(1215000000000000033)
 	unknown   = snowflake.ID(1215000000000000099) // a role not in the cache
+	modLog    = snowflake.ID(1215000000000000050)
+	guildName = "Some *server*"
 )
+
+// testNow is the tests' clock.
+func testNow() time.Time { return time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC) }
 
 type testEnv struct {
 	host   *host.Host
 	client *bot.Client
+	rest   *discordtest.Rest
 	pool   *pgxpool.Pool
 	svc    *cases.Service
+	posts  *logpost.Poster
 }
 
 // newEnv builds the module on an inline host over a fresh database, with the guild and its roles
-// cached for the staff rule.
+// cached for the staff rule and the mod log on.
 func newEnv(t *testing.T) testEnv {
+	t.Helper()
+	return newEnvWith(t, envOpts{})
+}
+
+// envOpts change the module newEnvWith builds: a store wrapped around the cases service, and the
+// module's log handler.
+type envOpts struct {
+	wrap func(caseStore) caseStore
+	log  slog.Handler
+}
+
+// newEnvWith is newEnv with o.
+func newEnvWith(t *testing.T, o envOpts) testEnv {
 	t.Helper()
 	pool := testdb.Pool(t)
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
-	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: ownerID}})
+	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: ownerID, Name: guildName}})
 	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: discordtest.GuildID})
 	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionBanMembers |
 		discord.PermissionModerateMembers | discord.PermissionManageMessages})
 	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionAdministrator})
 	log := slog.New(slog.DiscardHandler)
-	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}})
-	svc := cases.NewService(pool, shared, nil, log)
+	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}, Logs: core.LogChannels{Mod: modLog}})
+	posts := logpost.New(r, time.Now, log)
+	svc := cases.NewService(pool, shared, posts, r, log)
 	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true}, log)
-	if err := h.Register(New(pool, svc, shared, c.Caches, log)); err != nil {
+	var store caseStore = svc
+	if o.wrap != nil {
+		store = o.wrap(svc)
+	}
+	modLogger := log
+	if o.log != nil {
+		modLogger = slog.New(o.log)
+	}
+	if err := h.Register(New(pool, store, shared, c.Caches, testNow, modLogger)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
@@ -68,7 +98,7 @@ func newEnv(t *testing.T) testEnv {
 			t.Error(err)
 		}
 	})
-	return testEnv{host: h, client: c, pool: pool, svc: svc}
+	return testEnv{host: h, client: c, rest: r, pool: pool, svc: svc, posts: posts}
 }
 
 // openCases opens n warnings about memberID, case i with reason "reason i".
@@ -134,22 +164,26 @@ func ephemeralMessage(t *testing.T, r discordtest.Response) discord.MessageCreat
 
 func TestCommands(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, core.Fixed(core.Shared{}), nil, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, core.Fixed(core.Shared{}), nil, testNow, slog.New(slog.DiscardHandler))
 	if m.Name() != "mod" {
 		t.Errorf("name = %q", m.Name())
 	}
 	cmds := m.Commands()
-	if len(cmds) != 2 || cmds[0].Create.Name != "case" || cmds[1].Create.Name != "history" {
-		t.Fatalf("commands = %+v, want /case and /history", cmds)
-	}
+	names := make([]string, 0, len(cmds))
 	for _, c := range cmds {
+		names = append(names, c.Create.Name)
 		if !c.Create.DefaultMemberPermissions.IsZero() || !reflect.DeepEqual(c.Create.Contexts,
 			[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) {
 			t.Errorf("/%s: permissions %v contexts %v, want no Discord-side gate, guild only", c.Create.Name,
 				c.Create.DefaultMemberPermissions, c.Create.Contexts)
 		}
-		if len(c.Create.Options) != 1 {
-			t.Errorf("/%s options = %+v, want one", c.Create.Name, c.Create.Options)
+	}
+	if want := []string{"case", "history", "reason", "note", "warn"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("commands = %v, want %v", names, want)
+	}
+	for i, n := range []int{1, 1, 2, 2, 3} {
+		if len(cmds[i].Create.Options) != n {
+			t.Errorf("/%s options = %+v, want %d", cmds[i].Create.Name, cmds[i].Create.Options, n)
 		}
 	}
 	if o, ok := cmds[0].Create.Options[0].(discord.ApplicationCommandOptionInt); !ok || !o.Required || o.MinValue == nil || *o.MinValue != 1 {
@@ -158,9 +192,29 @@ func TestCommands(t *testing.T) {
 	if o, ok := cmds[1].Create.Options[0].(discord.ApplicationCommandOptionUser); !ok || !o.Required {
 		t.Errorf("/history option = %+v, want a required user", cmds[1].Create.Options[0])
 	}
+	if o, ok := cmds[2].Create.Options[0].(discord.ApplicationCommandOptionInt); !ok || o.Name != "case" || !o.Required ||
+		o.MinValue == nil || *o.MinValue != 1 {
+		t.Errorf("/reason case = %+v, want a required integer from 1", cmds[2].Create.Options[0])
+	}
+	for _, i := range []int{3, 4} {
+		if o, ok := cmds[i].Create.Options[0].(discord.ApplicationCommandOptionUser); !ok || o.Name != "member" || !o.Required {
+			t.Errorf("/%s member = %+v, want a required user", cmds[i].Create.Name, cmds[i].Create.Options[0])
+		}
+	}
+	// The reason, or the note's text, is capped at cases.MaxReason in Discord's client too.
+	for _, i := range []int{2, 3, 4} {
+		o, ok := cmds[i].Create.Options[1].(discord.ApplicationCommandOptionString)
+		if !ok || !o.Required || o.MinLength == nil || *o.MinLength != 1 || o.MaxLength == nil || *o.MaxLength != cases.MaxReason {
+			t.Errorf("/%s text option = %+v, want a required string of 1 to %d", cmds[i].Create.Name, cmds[i].Create.Options[1],
+				cases.MaxReason)
+		}
+	}
+	if o, ok := cmds[4].Create.Options[2].(discord.ApplicationCommandOptionBool); !ok || o.Name != "dm" || o.Required {
+		t.Errorf("/warn dm = %+v, want an optional boolean", cmds[4].Create.Options[2])
+	}
 }
 
-// TestStaffOnly: /case, /history and the page buttons follow the staff rule. Moderation
+// TestStaffOnly: every command and the page buttons follow the staff rule. Moderation
 // permissions without a staff role are refused; a cache that can't answer the rule gives the
 // host's error reply, never the data.
 func TestStaffOnly(t *testing.T) {
@@ -193,6 +247,15 @@ func TestStaffOnly(t *testing.T) {
 		{"page button", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return pageButton(c, fmt.Sprintf("/mod/history/%d/2", memberID), u, r...)
 		}},
+		{"reason", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
+			return reasonCmd(c, 1, "edited", u, r...)
+		}},
+		{"note", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
+			return noteCmd(c, memberID, "noted", u, r...)
+		}},
+		{"warn", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
+			return warnCmd(c, warnArgs{target: target{id: memberID, member: true}, reason: "rude"}, u, r...)
+		}},
 	}
 	// One database and host for every caller: the cases are only read.
 	e := newEnv(t)
@@ -220,14 +283,21 @@ func TestStaffOnly(t *testing.T) {
 	}
 }
 
-// checkAnswered checks that r is an answer with data: an ephemeral embed, or the page update.
+// checkAnswered checks that r is an answer with data (an ephemeral embed, the page update), a
+// command's ephemeral result ("Case 12: note.") or /warn's ephemeral deferral.
 func checkAnswered(t *testing.T, r discordtest.Response) {
 	t.Helper()
 	if r.Type == discord.InteractionResponseTypeUpdateMessage {
 		return
 	}
-	if mc := ephemeralMessage(t, r); len(mc.Embeds) != 1 {
-		t.Errorf("answer %+v, want the embed", mc)
+	if r.Type == discord.InteractionResponseTypeDeferredCreateMessage {
+		if mc, ok := r.Data.(discord.MessageCreate); !ok || mc.Flags&discord.MessageFlagEphemeral == 0 {
+			t.Errorf("deferral %+v, want an ephemeral one", r)
+		}
+		return
+	}
+	if mc := ephemeralMessage(t, r); len(mc.Embeds) != 1 && !strings.HasPrefix(mc.Content, "Case ") {
+		t.Errorf("answer %+v, want the embed or the result", mc)
 	}
 }
 
@@ -418,7 +488,7 @@ func TestHistoryView(t *testing.T) {
 // the module's own guard behind it.
 func TestStaffFailsClosed(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, core.Fixed(core.Shared{}), discordtest.Caches(), slog.New(slog.DiscardHandler))
+	m := New(nil, nil, core.Fixed(core.Shared{}), discordtest.Caches(), testNow, slog.New(slog.DiscardHandler))
 	guildID := discordtest.GuildID
 	member := &discord.ResolvedMember{Member: discord.Member{User: discord.User{ID: ownerID}}}
 	for _, tt := range []struct {

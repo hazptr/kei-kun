@@ -51,12 +51,12 @@ WITH next AS (
     ON CONFLICT (guild_id) DO UPDATE SET last_number = case_counters.last_number + 1
     RETURNING last_number
 )
-INSERT INTO cases (guild_id, number, action, target_id, moderator_id, reason, source, expires_at, extra)
+INSERT INTO cases (guild_id, number, action, target_id, moderator_id, reason, source, expires_at, dm, extra)
 SELECT $1, next.last_number, $2::text, $3::bigint,
        $4::bigint, $5::text, $6::text,
-       $7::timestamptz, $8::jsonb
+       $7::timestamptz, $8::text, $9::jsonb
 FROM next
-RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, active, audit_entry_id, extra
+RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra
 `
 
 type CreateCaseParams struct {
@@ -67,6 +67,7 @@ type CreateCaseParams struct {
 	Reason      *string
 	Source      string
 	ExpiresAt   *time.Time
+	Dm          *string
 	Extra       []byte
 }
 
@@ -81,6 +82,7 @@ func (q *Queries) CreateCase(ctx context.Context, db DBTX, arg CreateCaseParams)
 		arg.Reason,
 		arg.Source,
 		arg.ExpiresAt,
+		arg.Dm,
 		arg.Extra,
 	)
 	var i Case
@@ -100,6 +102,7 @@ func (q *Queries) CreateCase(ctx context.Context, db DBTX, arg CreateCaseParams)
 		&i.LogExtra,
 		&i.ReasonEditedBy,
 		&i.ReasonEditedAt,
+		&i.Dm,
 		&i.Active,
 		&i.AuditEntryID,
 		&i.Extra,
@@ -108,7 +111,7 @@ func (q *Queries) CreateCase(ctx context.Context, db DBTX, arg CreateCaseParams)
 }
 
 const getCase = `-- name: GetCase :one
-SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, active, audit_entry_id, extra FROM cases WHERE guild_id = $1 AND number = $2
+SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases WHERE guild_id = $1 AND number = $2
 `
 
 type GetCaseParams struct {
@@ -135,6 +138,7 @@ func (q *Queries) GetCase(ctx context.Context, db DBTX, arg GetCaseParams) (Case
 		&i.LogExtra,
 		&i.ReasonEditedBy,
 		&i.ReasonEditedAt,
+		&i.Dm,
 		&i.Active,
 		&i.AuditEntryID,
 		&i.Extra,
@@ -143,7 +147,7 @@ func (q *Queries) GetCase(ctx context.Context, db DBTX, arg GetCaseParams) (Case
 }
 
 const getCaseByID = `-- name: GetCaseByID :one
-SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, active, audit_entry_id, extra FROM cases WHERE id = $1
+SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases WHERE id = $1
 `
 
 func (q *Queries) GetCaseByID(ctx context.Context, db DBTX, id int64) (Case, error) {
@@ -165,6 +169,7 @@ func (q *Queries) GetCaseByID(ctx context.Context, db DBTX, id int64) (Case, err
 		&i.LogExtra,
 		&i.ReasonEditedBy,
 		&i.ReasonEditedAt,
+		&i.Dm,
 		&i.Active,
 		&i.AuditEntryID,
 		&i.Extra,
@@ -173,7 +178,7 @@ func (q *Queries) GetCaseByID(ctx context.Context, db DBTX, id int64) (Case, err
 }
 
 const listTargetCases = `-- name: ListTargetCases :many
-SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, active, audit_entry_id, extra FROM cases
+SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
 WHERE guild_id = $1 AND target_id = $2
 ORDER BY number DESC
 LIMIT $4 OFFSET $3
@@ -217,6 +222,7 @@ func (q *Queries) ListTargetCases(ctx context.Context, db DBTX, arg ListTargetCa
 			&i.LogExtra,
 			&i.ReasonEditedBy,
 			&i.ReasonEditedAt,
+			&i.Dm,
 			&i.Active,
 			&i.AuditEntryID,
 			&i.Extra,
@@ -231,12 +237,29 @@ func (q *Queries) ListTargetCases(ctx context.Context, db DBTX, arg ListTargetCa
 	return items, nil
 }
 
+const setCaseDM = `-- name: SetCaseDM :execrows
+UPDATE cases SET dm = $1::text WHERE id = $2
+`
+
+type SetCaseDMParams struct {
+	Dm *string
+	ID int64
+}
+
+func (q *Queries) SetCaseDM(ctx context.Context, db DBTX, arg SetCaseDMParams) (int64, error) {
+	result, err := db.Exec(ctx, setCaseDM, arg.Dm, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setLogMessage = `-- name: SetLogMessage :one
 UPDATE cases
 SET log_channel_id = $1::bigint, log_message_id = $2::bigint,
     log_extra = $3::jsonb
 WHERE id = $4
-RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, active, audit_entry_id, extra
+RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra
 `
 
 type SetLogMessageParams struct {
@@ -271,6 +294,7 @@ func (q *Queries) SetLogMessage(ctx context.Context, db DBTX, arg SetLogMessageP
 		&i.LogExtra,
 		&i.ReasonEditedBy,
 		&i.ReasonEditedAt,
+		&i.Dm,
 		&i.Active,
 		&i.AuditEntryID,
 		&i.Extra,
@@ -283,7 +307,7 @@ UPDATE cases
 SET reason = $1::text, reason_edited_by = $2::bigint,
     reason_edited_at = $3::timestamptz
 WHERE guild_id = $4 AND number = $5
-RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, active, audit_entry_id, extra
+RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra
 `
 
 type UpdateCaseReasonParams struct {
@@ -319,6 +343,7 @@ func (q *Queries) UpdateCaseReason(ctx context.Context, db DBTX, arg UpdateCaseR
 		&i.LogExtra,
 		&i.ReasonEditedBy,
 		&i.ReasonEditedAt,
+		&i.Dm,
 		&i.Active,
 		&i.AuditEntryID,
 		&i.Extra,

@@ -1,6 +1,7 @@
 package cases_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -64,6 +65,41 @@ func TestEmbed(t *testing.T) {
 			},
 		},
 		{
+			name:  "warning, DM failed",
+			c:     cases.Case{Number: 9, Action: "warn", TargetID: 5, ModeratorID: 6, Reason: "rude", DM: cases.DMFailed, Active: true},
+			title: "Case 9: warning", color: 0xF1C40F,
+			fields: []string{"Member=<@5> (`5`)", "Moderator=<@6> (`6`)", "DM=Failed", "Reason=rude"},
+		},
+		{
+			name: "DM sent, inactive",
+			c: cases.Case{
+				Number: 10, Action: "warn", TargetID: 5, ModeratorID: 6, DM: cases.DMSent, ExpiresAt: &expires,
+			},
+			title: "Case 10: warning", color: 0xF1C40F,
+			fields: []string{
+				"Member=<@5> (`5`)", "Moderator=<@6> (`6`)",
+				fmt.Sprintf("Expires=<t:%d:f> (<t:%d:R>)", expires.Unix(), expires.Unix()), "Active=No", "DM=Sent", "Reason=None",
+			},
+		},
+		{
+			name:  "DM pending",
+			c:     cases.Case{Number: 12, Action: "warn", TargetID: 5, ModeratorID: 6, DM: cases.DMPending, Active: true},
+			title: "Case 12: warning", color: 0xF1C40F,
+			fields: []string{"Member=<@5> (`5`)", "Moderator=<@6> (`6`)", "DM=Pending", "Reason=None"},
+		},
+		{
+			name:  "DM skipped",
+			c:     cases.Case{Number: 13, Action: "timeout", TargetID: 5, ModeratorID: 2, Source: "antispam", DM: cases.DMSkipped, Active: true},
+			title: "Case 13: timeout", color: 0xE67E22,
+			fields: []string{"Member=<@5> (`5`)", "Moderator=<@2> (`2`)", "Source=Anti-spam", "DM=Skipped", "Reason=None"},
+		},
+		{
+			name:  "DM off",
+			c:     cases.Case{Number: 11, Action: "warn", TargetID: 5, ModeratorID: 6, DM: cases.DMOff, Active: true},
+			title: "Case 11: warning", color: 0xF1C40F,
+			fields: []string{"Member=<@5> (`5`)", "Moderator=<@6> (`6`)", "DM=Off", "Reason=None"},
+		},
+		{
 			name:  "from the audit log, no reason",
 			c:     cases.Case{Number: 1, Action: "unban", TargetID: 5, ModeratorID: 6, Source: "audit", Active: true},
 			title: "Case 1: unban", color: 0x2ECC71,
@@ -101,5 +137,29 @@ func TestEmbedLongReason(t *testing.T) {
 	}
 	if got := cases.ReasonText(c, 10); got != "xxxxxxxxx…" {
 		t.Errorf("ReasonText(10) = %q", got)
+	}
+}
+
+// TestReasonCapFitsField: a reason of cases.MaxReason characters shows in full in the Reason
+// field however much escaping it needs; one more character is ErrReasonTooLong.
+func TestReasonCapFitsField(t *testing.T) {
+	t.Parallel()
+	for name, unit := range map[string]string{
+		"markdown": "*", "backslash": `\`, "heading lines": "#\n", "list lines": "-\n", "numbered lines": "1.\n",
+		"multibyte": "é", "brackets": "[",
+	} {
+		reason := []rune(strings.Repeat(unit, cases.MaxReason))[:cases.MaxReason]
+		c := cases.Case{Number: 1, Action: "warn", Reason: string(reason)}
+		got := cases.ReasonText(c, 1024)
+		if strings.HasSuffix(got, "…") || utf8.RuneCountInString(got) > 1024 {
+			t.Errorf("%s: shown as %d runes, cut=%v; want it whole within 1024", name, utf8.RuneCountInString(got),
+				strings.HasSuffix(got, "…"))
+		}
+		if err := cases.CheckReason(string(reason)); err != nil {
+			t.Errorf("%s: %v, want it accepted", name, err)
+		}
+		if err := cases.CheckReason(string(reason) + "x"); !errors.Is(err, cases.ErrReasonTooLong) {
+			t.Errorf("%s + 1: %v, want ErrReasonTooLong", name, err)
+		}
 	}
 }

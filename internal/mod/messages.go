@@ -5,6 +5,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
@@ -24,7 +25,67 @@ const (
 	buttonPrevious = "Previous"
 	buttonNext     = "Next"
 	msgNotStaff    = "Not staff."
+
+	cmdReason     = "reason"
+	cmdReasonDesc = "Set a case's reason"
+	optCase       = "case"
+	optReason     = "reason"
+	optReasonDesc = "Reason"
+	cmdNote       = "note"
+	cmdNoteDesc   = "Add a note about a member"
+	optText       = "text"
+	optTextDesc   = "Note"
+	cmdWarn       = "warn"
+	cmdWarnDesc   = "Warn a member"
+	optDM         = "dm"
+	optDMDesc     = "DM the member (default: on)"
+
+	// Why /warn refuses its target.
+	msgNotSelf        = "Not for yourself."
+	msgNotBot         = "Not for bots."
+	msgNotMember      = "Not a member."
+	msgNotStaffTarget = "Not for staff."
 )
+
+// Empty reasons and notes, after trimming.
+const (
+	msgReasonEmpty = "Reason: empty."
+	msgNoteEmpty   = "Note: empty."
+)
+
+// msgReasonTooLong refuses a reason over maxChars characters.
+func msgReasonTooLong(maxChars int) string {
+	return fmt.Sprintf("Reason: over %d characters.", maxChars)
+}
+
+// msgNoteTooLong refuses a note over maxChars characters.
+func msgNoteTooLong(maxChars int) string { return fmt.Sprintf("Note: over %d characters.", maxChars) }
+
+// msgReasonUpdated answers /reason.
+func msgReasonUpdated(number int) string { return fmt.Sprintf("Case %d: reason updated.", number) }
+
+// msgNoted answers /note.
+func msgNoted(number int) string { return fmt.Sprintf("Case %d: note.", number) }
+
+// msgWarned answers /warn with what became of the DM.
+func msgWarned(number int, dm cases.DM) string {
+	switch dm {
+	case cases.DMSent:
+		return fmt.Sprintf("Case %d: warning, DM sent.", number)
+	case cases.DMFailed:
+		return fmt.Sprintf("Case %d: warning, DM failed.", number)
+	default:
+		return fmt.Sprintf("Case %d: warning, DM off.", number)
+	}
+}
+
+// msgWarnedUnrecorded answers /warn when the DM's fate couldn't be recorded on the case.
+func msgWarnedUnrecorded(number int, dm cases.DM) string {
+	if dm == cases.DMSent {
+		return fmt.Sprintf("Case %d: warning, DM sent, result not recorded.", number)
+	}
+	return fmt.Sprintf("Case %d: warning, DM failed, result not recorded.", number)
+}
 
 // msgCaseNotFound answers /case for a number with no case.
 func msgCaseNotFound(number int) string { return fmt.Sprintf("Case %d: not found.", number) }

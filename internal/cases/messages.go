@@ -18,10 +18,16 @@ const (
 	fieldSource       = "Source"
 	fieldExpires      = "Expires"
 	fieldActive       = "Active"
+	fieldDM           = "DM"
 	fieldReason       = "Reason"
 	fieldReasonEdited = "Reason edited"
 	valueInactive     = "No"
 	valueNoReason     = "None"
+	valueDMPending    = "Pending"
+	valueDMSent       = "Sent"
+	valueDMFailed     = "Failed"
+	valueDMOff        = "Off"
+	valueDMSkipped    = "Skipped"
 	sourceAntispam    = "Anti-spam"
 	sourceAuditLog    = "Audit log"
 )
@@ -42,6 +48,46 @@ func msgTitle(number int, actionLabel string) string {
 // msgExpires is the Expires field: the date and the relative time.
 func msgExpires(at time.Time) string {
 	return fmt.Sprintf("%s (%s)", discordfmt.Full(at), discordfmt.Relative(at))
+}
+
+// msgDMTitle is a DM's title: the action and the server, "Warning · Some server". An action
+// not listed is shown as stored.
+func msgDMTitle(action, server string) string {
+	switch action {
+	case "warn":
+		return fmt.Sprintf("Warning · %s", server)
+	case "timeout":
+		return fmt.Sprintf("Timeout · %s", server)
+	case "untimeout":
+		return fmt.Sprintf("Timeout removed · %s", server)
+	case "kick":
+		return fmt.Sprintf("Kick · %s", server)
+	case "ban":
+		return fmt.Sprintf("Ban · %s", server)
+	case "tempban":
+		return fmt.Sprintf("Temporary ban · %s", server)
+	case "unban":
+		return fmt.Sprintf("Unban · %s", server)
+	case "softban":
+		return fmt.Sprintf("Softban · %s", server)
+	case "note":
+		return fmt.Sprintf("Note · %s", server)
+	default:
+		return fmt.Sprintf("%s · %s", action, server)
+	}
+}
+
+// msgDMFooter is a DM's footer: "Case 42", the caller's footer, both ("Case 42 · <footer>"), or
+// "" for neither.
+func msgDMFooter(number int, footer string) string {
+	switch {
+	case number != 0 && footer != "":
+		return fmt.Sprintf("Case %d · %s", number, footer)
+	case number != 0:
+		return fmt.Sprintf("Case %d", number)
+	default:
+		return footer
+	}
 }
 
 // msgReasonEdited is the Reason edited field: who and when.

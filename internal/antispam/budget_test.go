@@ -35,14 +35,29 @@ func embedChars(embeds []discord.Embed) int {
 }
 
 // biggestCase is the largest case embed an anti-spam alert can travel with: every optional
-// field, the largest number and a 1024-character reason set by a later edit.
+// field, the largest number and the longest reason a later edit can set, escaped to 1024
+// characters.
 func biggestCase() discord.Embed {
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	return cases.Embed(cases.Case{
 		Number: 1<<31 - 1, Action: "untimeout", TargetID: snowflake.ID(1<<63 - 1), ModeratorID: snowflake.ID(1<<63 - 1),
-		Reason: strings.Repeat("*", 2000), Source: "antispam", CreatedAt: at, ExpiresAt: &at,
-		ReasonEditedBy: snowflake.ID(1<<63 - 1), ReasonEditedAt: &at,
+		Reason: strings.Repeat("*", cases.MaxReason), Source: "antispam", CreatedAt: at, ExpiresAt: &at,
+		ReasonEditedBy: snowflake.ID(1<<63 - 1), ReasonEditedAt: &at, DM: cases.DMFailed,
 	})
+}
+
+// TestBiggestCase: the case embed the budget assumes carries every field and the reason in full.
+func TestBiggestCase(t *testing.T) {
+	t.Parallel()
+	e := biggestCase()
+	if len(e.Fields) != 8 {
+		t.Errorf("fields = %d, want all 8", len(e.Fields))
+	}
+	for _, f := range e.Fields {
+		if f.Name == "Reason" && utf8.RuneCountInString(f.Value) != 2*cases.MaxReason {
+			t.Errorf("reason shown as %d runes, want %d", utf8.RuneCountInString(f.Value), 2*cases.MaxReason)
+		}
+	}
 }
 
 // checkFits checks the posted message, and the message a later reason edit would make of it

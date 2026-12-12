@@ -24,6 +24,7 @@ type Case struct {
 	LogExtra       []byte
 	ReasonEditedBy *int64
 	ReasonEditedAt *time.Time
+	Dm             *string
 	Active         bool
 	AuditEntryID   *int64
 	Extra          []byte

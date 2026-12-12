@@ -202,7 +202,7 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 	mods := []core.Module{posts}
 	var chain []core.Trigger
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
-	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, log)
+	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, log)
 	if p := slices.Concat(set.shared.problems, set.modlog.problems); len(p) > 0 {
 		mods = append(mods, settings.Unavailable("modlog", p))
 	} else {
@@ -220,7 +220,7 @@ func buildHost(cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Clie
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", p))
 	} else {
-		mods = append(mods, mod.New(pool, cs, set.shared.src, client.Caches, log))
+		mods = append(mods, mod.New(pool, cs, set.shared.src, client.Caches, time.Now, log))
 	}
 
 	h := host.New(host.Config{GuildID: cfg.GuildID, Intents: intents}, log)

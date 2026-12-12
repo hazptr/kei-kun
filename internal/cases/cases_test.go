@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -57,7 +58,7 @@ func newEnv(tb testing.TB) env {
 	posts := logpost.New(r, time.Now, log)
 	shared := &sharedSource{}
 	shared.setModLog(modLog)
-	return env{pool: pool, svc: cases.NewService(pool, shared, posts, log), rest: r, posts: posts, shared: shared}
+	return env{pool: pool, svc: cases.NewService(pool, shared, posts, r, log), rest: r, posts: posts, shared: shared}
 }
 
 func (e env) create(tb testing.TB, c cases.New) cases.Case {
@@ -606,5 +607,58 @@ func TestCatchUpEditAtShutdown(t *testing.T) {
 	}
 	if edits := editedEmbeds(t, e, modLog, 1); !reflect.DeepEqual(edits[0], cases.Embed(e.get(t, 1))) {
 		t.Errorf("edit = %+v, want the new reason", edits[0])
+	}
+}
+
+// TestReasonCap: Create and UpdateReason refuse a reason over MaxReason characters and write
+// nothing; MaxReason itself is taken.
+func TestReasonCap(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	fits, over := strings.Repeat("é", cases.MaxReason), strings.Repeat("é", cases.MaxReason+1)
+	if _, err := e.svc.Create(t.Context(), e.pool, cases.New{GuildID: 1, Action: "warn", TargetID: 5, ModeratorID: 6, Reason: over}); !errors.Is(err, cases.ErrReasonTooLong) {
+		t.Errorf("create over the cap: %v, want ErrReasonTooLong", err)
+	}
+	c := e.create(t, cases.New{GuildID: 1, Action: "warn", TargetID: 5, ModeratorID: 6, Reason: fits})
+	if c.Number != 1 || c.Reason != fits {
+		t.Errorf("case at the cap: number %d, reason of %d runes", c.Number, len([]rune(c.Reason)))
+	}
+	if _, _, err := e.svc.UpdateReason(t.Context(), e.pool, 1, 1, cases.ReasonEdit{Reason: over, By: 8, At: time.Now()}); !errors.Is(err, cases.ErrReasonTooLong) {
+		t.Errorf("edit over the cap: %v, want ErrReasonTooLong", err)
+	}
+	if got := e.get(t, 1); got.Reason != fits || got.ReasonEditedAt != nil {
+		t.Errorf("case after a refused edit: %+v", got)
+	}
+}
+
+// TestSetDM: a case records what became of its DM; a case without one has DMNone.
+func TestSetDM(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	c := e.create(t, cases.New{GuildID: 1, Action: "warn", TargetID: 5, ModeratorID: 6})
+	if c.DM != cases.DMNone {
+		t.Errorf("new case DM = %q, want none", c.DM)
+	}
+	for _, dm := range []cases.DM{cases.DMPending, cases.DMSent, cases.DMFailed, cases.DMOff, cases.DMSkipped, cases.DMNone} {
+		if err := e.svc.SetDM(t.Context(), e.pool, c.ID, dm); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.get(t, 1); got.DM != dm {
+			t.Errorf("DM = %q, want %q", got.DM, dm)
+		}
+	}
+	var stored *string
+	if err := e.pool.QueryRow(t.Context(), `SELECT dm FROM cases WHERE id = $1`, c.ID).Scan(&stored); err != nil || stored != nil {
+		t.Errorf("DMNone stored as %v (err %v), want NULL", stored, err)
+	}
+	pending := e.create(t, cases.New{GuildID: 1, Action: "warn", TargetID: 5, ModeratorID: 6, DM: cases.DMPending})
+	if pending.DM != cases.DMPending || e.get(t, 2).DM != cases.DMPending {
+		t.Errorf("opened pending: %q", pending.DM)
+	}
+	if err := e.svc.SetDM(t.Context(), e.pool, c.ID, "maybe"); err == nil {
+		t.Error("unknown DM state stored")
+	}
+	if err := e.svc.SetDM(t.Context(), e.pool, c.ID+100, cases.DMSent); err == nil {
+		t.Error("DM of a missing case: no error")
 	}
 }

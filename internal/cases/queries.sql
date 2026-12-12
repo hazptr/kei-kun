@@ -6,10 +6,10 @@ WITH next AS (
     ON CONFLICT (guild_id) DO UPDATE SET last_number = case_counters.last_number + 1
     RETURNING last_number
 )
-INSERT INTO cases (guild_id, number, action, target_id, moderator_id, reason, source, expires_at, extra)
+INSERT INTO cases (guild_id, number, action, target_id, moderator_id, reason, source, expires_at, dm, extra)
 SELECT sqlc.arg(guild_id), next.last_number, sqlc.arg(action)::text, sqlc.arg(target_id)::bigint,
        sqlc.arg(moderator_id)::bigint, sqlc.narg(reason)::text, sqlc.arg(source)::text,
-       sqlc.narg(expires_at)::timestamptz, sqlc.arg(extra)::jsonb
+       sqlc.narg(expires_at)::timestamptz, sqlc.narg(dm)::text, sqlc.arg(extra)::jsonb
 FROM next
 RETURNING *;
 
@@ -48,3 +48,6 @@ RETURNING *;
 -- Forgets a post that is gone from Discord, unless the case has since recorded another.
 UPDATE cases SET log_channel_id = NULL, log_message_id = NULL, log_extra = '[]'::jsonb
 WHERE id = sqlc.arg(id) AND log_message_id = sqlc.arg(log_message_id)::bigint;
+
+-- name: SetCaseDM :execrows
+UPDATE cases SET dm = sqlc.narg(dm)::text WHERE id = sqlc.arg(id);

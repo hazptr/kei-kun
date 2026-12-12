@@ -16,7 +16,7 @@ func TestQueryRecordHoneypotHit(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	ctx := t.Context()
-	svc := cases.NewService(pool, core.Fixed(core.Shared{}), nil, slog.New(slog.DiscardHandler))
+	svc := cases.NewService(pool, core.Fixed(core.Shared{}), nil, nil, slog.New(slog.DiscardHandler))
 	c, err := svc.Create(ctx, pool, cases.New{GuildID: 1, Action: "ban", TargetID: 5, ModeratorID: 6, Source: "antispam"})
 	if err != nil {
 		t.Fatal(err)

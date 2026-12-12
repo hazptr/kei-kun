@@ -31,6 +31,11 @@ CREATE TABLE cases (
     -- The last reason edit: who and when; both NULL until the reason is edited.
     reason_edited_by BIGINT,
     reason_edited_at TIMESTAMPTZ,
+    -- What became of the DM the action sends the member: pending (opened, not yet sent: a crash
+    -- mid-send leaves it so), sent, failed (any send error), off (the moderator chose none) or
+    -- skipped (the bot chose none: a feature's throttle); NULL for an action that sends none. Independent of the action: warnings DM today, and
+    -- timeouts, kicks and bans will too (ADR 0008).
+    dm             TEXT CHECK (dm IN ('pending', 'sent', 'failed', 'off', 'skipped')),
     -- false once the action was undone (unban, untimeout) or expired
     active         BOOLEAN     NOT NULL DEFAULT true,
     -- The audit log entry an 'audit' case was opened from; only those cases carry one. An action

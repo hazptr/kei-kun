@@ -1,5 +1,6 @@
 // Package mod holds the moderation commands: /case shows one case, /history a member's cases a
-// page at a time. Both are for staff only (core.Shared.IsStaff) and answer ephemerally.
+// page at a time, /reason edits a case's reason, /note and /warn open a case about a member (a
+// warning DMs them). All are for staff only (core.Shared.IsStaff) and answer ephemerally.
 package mod
 
 import (
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -18,23 +20,31 @@ import (
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
 // pageSize is how many cases a /history page lists.
 const pageSize = 10
 
-// caseReader reads cases (cases.Service).
-type caseReader interface {
+// caseStore opens, reads and edits cases and keeps their mod-log posts (cases.Service).
+type caseStore interface {
 	Get(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int) (cases.Case, bool, error)
 	History(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, page, size int) (cases.Page, error)
+	Create(ctx context.Context, q db.DBTX, c cases.New) (cases.Case, error)
+	UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int, e cases.ReasonEdit) (cases.Case, bool, error)
+	SetDM(ctx context.Context, q db.DBTX, caseID int64, dm cases.DM) error
+	Post(ctx context.Context, caseID int64, with logpost.Post)
+	RefreshPost(ctx context.Context, c cases.Case)
+	SendDM(ctx context.Context, userID snowflake.ID, embed discord.Embed) cases.DM
 }
 
 // Module is the moderation commands.
 type Module struct {
 	db     db.DBTX
-	cases  caseReader
+	cases  caseStore
 	shared core.Source[core.Shared]
 	caches core.MemberCache
+	now    func() time.Time
 	log    *slog.Logger
 }
 
@@ -43,21 +53,26 @@ var (
 	_ core.Interactive = (*Module)(nil)
 )
 
-// New returns the module, reading cases through cs on q (the pool). shared and caches answer the
-// staff rule (core.Shared.IsStaff, core.MemberFromCache).
-func New(q db.DBTX, cs caseReader, shared core.Source[core.Shared], caches core.MemberCache, log *slog.Logger) *Module {
-	return &Module{db: q, cases: cs, shared: shared, caches: caches, log: log.With(slog.String("module", "mod"))}
+// New returns the module, keeping cases and sending warnings' DMs through cs, on q (the pool). shared and caches answer the staff rule (core.Shared.IsStaff, core.MemberFromCache).
+// now dates reason edits; a case's opening time is the database's clock (cases.Service.Create).
+func New(q db.DBTX, cs caseStore, shared core.Source[core.Shared], caches core.MemberCache,
+	now func() time.Time, log *slog.Logger,
+) *Module {
+	return &Module{
+		db: q, cases: cs, shared: shared, caches: caches, now: now,
+		log: log.With(slog.String("module", "mod")),
+	}
 }
 
 // Name implements core.Module.
 func (m *Module) Name() string { return "mod" }
 
-// Commands implements core.Commander: /case and /history. Discord shows them to everyone in the
-// guild; the handlers answer staff only.
+// Commands implements core.Commander: /case, /history, /reason, /note and /warn. Discord shows
+// them to everyone in the guild; the handlers answer staff only.
 func (m *Module) Commands() []core.Command {
 	guildOnly := []discord.InteractionContextType{discord.InteractionContextTypeGuild}
 	minNumber := 1
-	return []core.Command{
+	return append([]core.Command{
 		{
 			Create: discord.SlashCommandCreate{
 				Name:        cmdCase,
@@ -80,7 +95,7 @@ func (m *Module) Commands() []core.Command {
 			},
 			Mount: func(r handler.Router) { r.SlashCommand("/history", m.slashHistory) },
 		},
-	}
+	}, m.actionCommands()...)
 }
 
 // Components implements core.Interactive: the /history page buttons, custom ID
