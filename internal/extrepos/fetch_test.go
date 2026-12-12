@@ -497,7 +497,9 @@ func TestFetchSlowBodyCut(t *testing.T) {
 		close(flushed)
 		<-r.Context().Done()
 	})
-	f.timeout = 500 * time.Millisecond
+	// The limit covers the TLS handshake too, which can take most of a second on a loaded
+	// runner; 3 s leaves room for the body to start before the cut.
+	f.timeout = 3 * time.Second
 	_, err := f.Fetch(t.Context(), srv.URL, Validators{})
 	if !errors.Is(err, ErrTimeout) {
 		t.Errorf("Fetch error = %v, want ErrTimeout", err)
