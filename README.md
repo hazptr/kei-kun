@@ -23,8 +23,8 @@ in Go with Postgres, as one container.
 - **Event logging** ([docs](docs/logging.md)): message edits, deletes and bulk deletes; joins and
   leaves; nickname, role and server avatar changes; bans, unbans, kicks and timeouts with moderator
   and reason from the audit log.
-- **Settings in the database** ([docs](docs/configuration.md)): seeded from the environment on the
-  first start, versioned with an audit trail, edited with the admin CLI (`kei-kun settings`).
+- **Dashboard** ([docs](docs/dashboard.md)): a web dashboard with Discord sign-in for staff, showing
+  the bot's status and each module's health.
 - **`/status`** ([docs](docs/operations.md#status)): uptime, gateway latency and the
   health of each module, for staff only.
 
@@ -38,7 +38,7 @@ docker compose up -d --build
 docker compose logs -f kei-kun
 ```
 
-Anti-spam starts in shadow mode. Intents, permissions, seeding and going live:
+Anti-spam starts in shadow mode. Intents, permissions, settings and going live:
 [docs/setup.md](docs/setup.md).
 
 ## Documentation
