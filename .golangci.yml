@@ -152,6 +152,11 @@ linters:
         - pattern: ^handler\.(InteractionEvent|CommandEvent|ComponentEvent|AutocompleteEvent|ModalEvent)\.Client$
           pkg: ^github\.com/disgoorg/disgo/handler$
           msg: take what the handler needs through New (consumer-side interfaces), not from the event
+        # Handlers never wait (ADR 0014 §1). A tripwire, not enforcement: a channel, a lock or a
+        # REST call blocks as well and this doesn't see them. Tests may sleep (excluded below).
+        - pattern: ^time\.Sleep$
+          pkg: ^time$
+          msg: handlers never sleep and jobs wait on their context (a timer in a select); see ADR 0014 §1
 
     depguard:
       rules:
@@ -283,6 +288,10 @@ linters:
       # Table-driven tests are long by design; complexity caps target production code.
       - path: _test\.go
         linters: [funlen, gocognit, cyclop, wrapcheck, gosec, unparam]
+      # The time.Sleep ban is for production code (ADR 0014 §2).
+      - path: _test\.go
+        linters: [forbidigo]
+        text: time\.Sleep
 
 formatters:
   enable:

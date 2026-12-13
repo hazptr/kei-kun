@@ -136,6 +136,14 @@ type dbtx interface {
 // module before the host starts.
 func newHarness(tb testing.TB, cfg Config, opts ...func(*Module)) *harness {
 	tb.Helper()
+	h, m, posts := buildHarness(tb, cfg, opts...)
+	h.svc = newDispatcher(tb, cfg.GuildID, m, slog.New(h.logs), posts)
+	return h
+}
+
+// buildHarness builds the module and everything newHarness returns but the dispatcher.
+func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *Module, *logpost.Poster) {
+	tb.Helper()
 	pool := testdb.Pool(tb)
 	r := &discordtest.Rest{}
 	c := discordtest.Client(r)
@@ -165,7 +173,6 @@ func newHarness(tb testing.TB, cfg Config, opts ...func(*Module)) *harness {
 		o(m)
 	}
 	return &harness{
-		svc:    newDispatcher(tb, cfg.GuildID, m, log, posts),
 		rest:   r,
 		gates:  gates,
 		live:   live,
@@ -173,7 +180,7 @@ func newHarness(tb testing.TB, cfg Config, opts ...func(*Module)) *harness {
 		db:     pool,
 		logs:   logs,
 		clock:  tc,
-	}
+	}, m, posts
 }
 
 // dispatcher delivers events the way the bot does: a host with the module as its only chain

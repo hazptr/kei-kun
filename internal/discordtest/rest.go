@@ -45,6 +45,8 @@ const (
 	MethodUpdateInteractionResponse = "UpdateInteractionResponse"
 	// MethodCreateFollowupMessage sends an interaction follow-up.
 	MethodCreateFollowupMessage = "CreateFollowupMessage"
+	// MethodLeaveGuild removes the bot from a guild.
+	MethodLeaveGuild = "LeaveGuild"
 )
 
 // Call is one recorded REST call. Only the fields the method takes are set.
@@ -99,6 +101,7 @@ type Rest struct {
 	bans    map[snowflake.ID]bool
 	guilds  map[snowflake.ID]discord.RestGuild
 	cmds    map[snowflake.ID][]discord.ApplicationCommandCreate
+	forbid  *window
 }
 
 // SetBanned makes GetBan find a ban of userID.
@@ -240,6 +243,7 @@ func (r *Rest) record(c Call, opts []rest.RequestOpt) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, c)
+	r.forbid.check(c)
 	if started, ok := r.blocks[c.Method]; ok && ctx != nil {
 		r.mu.Unlock()
 		started <- struct{}{}
@@ -451,6 +455,11 @@ func (r *Rest) CreateFollowupMessage(_ snowflake.ID, _ string, mc discord.Messag
 	id := r.nextID
 	r.mu.Unlock()
 	return &discord.Message{ID: id, Content: mc.Content}, nil
+}
+
+// LeaveGuild records the leave.
+func (r *Rest) LeaveGuild(guildID snowflake.ID, opts ...rest.RequestOpt) error {
+	return r.record(Call{Method: MethodLeaveGuild, GuildID: guildID}, opts)
 }
 
 // RequestContext is the context a call's options carry (rest.WithCtx), nil if none, for fakes

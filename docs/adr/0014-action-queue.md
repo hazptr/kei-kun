@@ -669,7 +669,7 @@ Slices, one or two commits each, cheapest first.
   are the only ones with statements). *Done*: a `db` test that `Bound` ends at 2 s on an injected
   context; a `modlog` test per handler with a pool that never answers, each returning within the
   bound with its error counted, reads included (an edit's cache lookup); `logging.md` failure
-  behaviour; CI green.
+  behaviour; the rule text in `code-standard.md` and `development.md` names `db.Bound`; CI green.
 - **G9 `shard-bytes`** and **G9b `detector-bound`**, each gate first, right after slice 3: a byte
   bound on the host's shard queues, and a count bound on anti-spam's duplicate `Detector` and
   `recent`. No new module or queue with a memory row lands before both (§7).
@@ -705,14 +705,16 @@ Slices, one or two commits each, cheapest first.
   `actionq` with only the renames and the `key` attribute changed; a hung-database test (a pool that
   never answers) bounding each action's database wait by the bookkeeping context; the
   `make test-scale` heap test of §8; the ban bucket's headers recorded in a live test on the test
-  server; `antispam.md` points to `actionq`, `architecture.md` row, ADR 0008 amendment; CI green.
+  server; `antispam.md` points to `actionq`, `architecture.md` row, ADR 0008 amendment; the rule
+  text in `code-standard.md` and `development.md` names `actionq.Queue.Enqueue`; CI green.
 - **4b. `drainer`**: `core.Drainer`; the host calling `Drain` after its shards, concurrently, also
   after a missed deadline (§6); `actionq.Close` renamed `Drain`; anti-spam implementing `Drainer`;
   `main`'s `actionsCloser` removed. **Visible changes**: the `close antispam actions` error line
   becomes part of the host's `shut down host` error. *Done*: host tests that `Drain` runs after the
   shards, concurrently, with the shutdown context, also when the shards missed the deadline, and that
   `Shutdown` returns by its deadline with a `Drainer` that has work left; `main`'s shutdown tests
-  updated for the removed closer; ADR 0003 amendment; `architecture.md` host section; CI green.
+  updated for the removed closer; ADR 0003 amendment; `architecture.md` host section; the §9
+  checklist in `development.md`; CI green.
 - **5b. `global-pause`**, after 4b: `Config.Global` from `restlimit`, the pause and the drop at
   `Drain` while paused (§4). *Done*: `actionq` tests with an injected clock and a fake
   `GlobalLimit`: workers take nothing while a reset is pending, resume in order when it passes, and

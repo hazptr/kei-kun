@@ -217,6 +217,7 @@ func (g *Guard) Name() string { return "binding" }
 // and has been decided. GuildAvailable of the bound server makes the member request due (the
 // member cache refills after an outage); of another server, it counts as a join.
 func (g *Guard) OnEvent(e bot.Event) {
+	// Each case is sent by the seam test (TestListenerNeverCallsDiscord): a new one goes there too.
 	switch ev := e.(type) {
 	case *events.Ready:
 		g.mu.Lock()

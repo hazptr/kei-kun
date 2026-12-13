@@ -202,6 +202,13 @@ Rules the host relies on:
   `core.Source[core.Shared]`.
 - **Time from a clock.** Take `now func() time.Time` in `New` (`main` passes `time.Now`) and never call
   `time.Now()` in a handler or job, so tests pin every timestamp.
+- **Handlers never wait on Discord.** A handler or chain step reads the event, the caches and its
+  own state, runs its database statements and hands slow work off without blocking (`logpost`, a
+  bounded queue, a 1-buffered wake channel for a job); it never calls REST, makes an HTTP request,
+  sleeps or waits on queued work ([code-standard.md](code-standard.md#concurrency), [ADR
+  0014](adr/0014-action-queue.md) §1). Interactions answer with their own REST calls; jobs do slow
+  I/O. A branch that adds a handler states which queue its side effects use, and the module's seam
+  test covers it ([Testing](#testing)).
 - **Log posts are queued.** Post to log channels through `logpost` (`Enqueue` returns at once; the post
   goes out later, in order, possibly sharing a message with neighbouring embed-only posts). Don't post
   to log channels with REST yourself.
@@ -621,6 +628,30 @@ through a real host with `Inline: true` against `testdb`, flush the queued log p
 number of error-level log records of every path. Only their `newHarness` knows how a module is built:
 modules take `discordtest.Rest` (through `logpost.New(r, clock, log)` for posts), `client.Caches`, the
 client itself (`ID()`) and the clock like `main` passes the real ones.
+
+**The seam test** ([ADR 0014](adr/0014-action-queue.md) §2) holds every module with handlers or
+a chain step to the rule that handlers never call Discord. `r.Forbid(tb, allow...)` on a
+`discordtest.Rest` opens a window that fails the test on any REST call made until the returned
+`done` runs, whichever goroutine makes it; every call is still recorded and goes through. `done`
+also runs at the test's cleanup. It sees only REST wired through that same `discordtest.Rest`: a
+module that posts through `logpost` (built on it) is covered, a fake of another interface isn't.
+It covers synchronous handler calls: a goroutine a handler spawned may call after `done` unseen,
+so the seam relies on the rule that a module starts no goroutines for events, and a test whose
+handlers wake a job calls `synctest.Wait()` before `done()` (a static check, ADR 0014 G7, could
+flag a `go` statement under a handler).
+`discordtest.Allow(method, why)` lets a named exception through, `why` naming it and its ADR
+(anti-spam's: `discordtest.Allow(discordtest.MethodGetMember, "app owner not cached, ADR 0014
+G2")`). The test builds the module with no jobs started (register a wrapper with only the
+listener or chain step, as `modlog`'s and anti-spam's seam tests do), so no log post is sent and
+no queued action runs; sends every event type the module subscribes to and the cache-miss variants
+that reach different code inside the window (the tests of a `Listener` compare
+`core.Subscriptions.List()` with the event types they send, so a new `core.On` fails until it is
+covered); then, after `done()`, runs the queued work (`Flush`, `Close`, the job) and checks it as
+the other tests do. A listener's other slow dependencies (an
+HTTP check, a member request) are fakes whose calls the test checks are zero inside the window.
+A REST call the seam test finds on a handler path is a design question, not a quick fix: it goes
+to a design gate (ADR 0014 §9).
+
 **Translated text** is checked in the pseudo-locale `en-XA` (ADR 0007 §10) with
 `internal/i18n/i18ntest`: render the output (a reply, an embed, a reason) through `i18ntest.Pseudo(t)`
 and pass the texts to `i18ntest.NoEnglish(t, texts...)`. A message comes out accented and marked

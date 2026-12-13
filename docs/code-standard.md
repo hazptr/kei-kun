@@ -172,6 +172,24 @@ log.Error(fmt.Sprintf("could not create case for %d: %v", userID, err))
 
 Checked in review, except where noted:
 
+- **Event handlers and chain steps never wait on Discord, outbound HTTP or another component's slow
+  work** ([ADR 0014](adr/0014-action-queue.md) §1). A handler registered with `core.On` and a
+  `Trigger.OnMessage` may:
+  - read the event, the gateway caches and its own in-memory state;
+  - take a mutex held for the shortest span, never across I/O;
+  - run database statements, reads and writes, on the context it was given;
+  - hand work off without blocking: `logpost.Enqueue`/`EnqueueEdit`, a bounded queue's enqueue
+    (anti-spam's), a non-blocking send on a 1-buffered wake channel (`cmdsync`, `binding.Guard`).
+
+  It may not call Discord REST (any method whose last parameter is `...rest.RequestOpt`), make an
+  outbound HTTP request, sleep, wait on a channel, semaphore or lock held across I/O, or wait for
+  queued work to finish. Side effects that need any of those go on a bounded queue, `logpost` for
+  log posts, or a durable outbox read by a job. Interactions are outside the rule (each runs on its
+  own goroutine under its command's timeout and defers first); jobs are where slow I/O belongs. The
+  one exception today is anti-spam's `GetMember` for a user-installed app's owner the member cache
+  lacks (ADR 0014 G2). A branch that adds a handler states which queue its side effects use. The
+  module's seam test checks it ([development.md](development.md#testing)); `time.Sleep` is banned
+  outside tests (forbidigo), a tripwire only.
 - Every goroutine has an owner that knows how it stops. Background work is a `core.Job`: it takes the
   job context and returns when it is done; the host waits for it. A module starts no goroutines for
   events; the host's shards run its handlers.
@@ -191,6 +209,9 @@ Checked in review, except where noted:
 - Helpers take `testing.TB` as `tb` (review) and call `tb.Helper()` first (thelper).
 - Fakes over mocks (review): a small struct implementing the consumer interface and recording calls,
   not a mocking framework with expectations.
+- Every module with handlers or a chain step has a seam test: its events, every subscribed type
+  and the cache misses that reach different code, sent under `discordtest.Rest.Forbid` with no jobs
+  started (review; [development.md](development.md#testing)).
 - No sleeps and no wall clock (review): time is a parameter (see `antispam.Detector`, the `modlog`
   embed builders' `now`) and modules take a clock (`now func() time.Time`) in `New`; tests pass a fixed
   one, and waits use channels or contexts.
