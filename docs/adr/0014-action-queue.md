@@ -808,13 +808,20 @@ Slices, one or two commits each, cheapest first.
   global reset past the deadline costs at most the running items and keeps the rest queued;
   `antispam.md`; CI green.
 
-Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
+- **G2 `app-member`**, gate first, after 5b: anti-spam's chain step stops fetching the member behind
+  a user-installed app's message; it claims and feeds the detector under the owner's ID at arrival
+  as today and queues the action keyed by owner, and the action fetches the member when it runs
+  (cache first, `GetMember` within 5 s), applying the run-time staff and exemption check it already
+  has; a 404 with code 10007 acts on the owner (operator decision 4: yes); the seam test loses its
+  allowance. No new queue, memory row or shutdown step. *Done* and docs in the G2 amendment.
+
+Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2.
 
 `logpost` is not migrated (§5). Gated follow-ups, each with its own amendment first:
 
-- **G2** move anti-spam's app-member fetch off the chain (and drop the seam test's allowance); G9 raises its priority (5 of the worst app messages fill a chain shard while `GetMember`
-  stalls, measured at implementation).
-- **G3** a pause on consecutive transient failures (5xx, network) and `MaxAge` expiry.
+- **G2** moved up, after 5b (above): G9 raised its priority (5 of the worst app messages fill a
+  chain shard while `GetMember` stalls, measured at implementation).
+- **G3** a pause on consecutive transient failures (5xx, network, G2's member-fetch timeouts) and `MaxAge` expiry.
 - **G4** a per-member cap (`MaxPerKey`) for anti-spam.
 - **G5** a mod-log summary of actions abandoned at shutdown (decision 2).
 - **G6** settings at run time only lessen an item; class read at run (decision 1).
@@ -1596,3 +1603,316 @@ stay the one listed (`user` becomes `key`). G9c's `TestQueue*` tests move with t
   (`memsize`); `antispam.md` *Action queue* (the byte bound, low items, what a drop costs,
   the health fields); `logging.md` (the `protected` and `protected_reason` attributes and both new reasons); an ADR 0008
   amendment; `configuration.md` unchanged (no setting); CI green.
+
+### G2 `app-member`: the app owner's member fetched by the action, not the chain (Accepted 2026-12-13)
+
+**Today.** A message a user-installed app posts counts as its installing member's (the
+`AuthorizingIntegrationOwners` user-install owner, `antispam.md` *Who is checked*). Such a message
+carries no member, so `sender` reads the owner from the member cache and, on a miss, calls
+`GetMember` on the chain step's context (the host's handler timeout, 30 s). The member decides two
+things: whether the owner is skipped (staff by the staff rule, or exempt), and the name the alert and
+the hit row show when the owner isn't the one who clicked. A fetch that fails, a 404 included, makes
+the message unchecked with a warning (`app message sender unknown, not checked`). The seam test
+(`TestChainStepNeverCallsDiscord`) allows the call by name (§2).
+
+**When the cache misses.** Only app messages are affected: a member's own message carries their
+member. The bound server is chunked (`binding.Guard.Chunk`), so every member is in the cache once
+chunking has finished, and a joining member is cached from their join event before their first
+message. A miss therefore means one of two things:
+
+- the owner **isn't a member**: they left, and someone clicks a button on an older message of their
+  app, whose answer Discord still authorises by them; free to set up (post an app message with
+  buttons, leave, have other accounts click);
+- **chunking hasn't finished**: the cache starts empty at every process start, and the member chunks
+  of 50 000 members take seconds to about a minute (an estimate, not measured). A reconnect keeps
+  the cache: disgo v0.20.0's `READY` handler only marks guilds unready and its `GUILD_CREATE`
+  handler adds members without clearing any (`bot/handlers`), so only a restart, or a `GUILD_DELETE`
+  for an unavailable guild (which removes the guild's members until it returns and is chunked
+  again), opens the window.
+
+**What a 404 says** (checked live on the test server, 2026-12-13): `GET /guilds/{g}/members/{u}`
+for a real user not in the server answers 404 with JSON code **10007** (`Unknown Member`); for a user
+ID that doesn't exist, 404 with code **10013** (`Unknown User`).
+
+**What it costs.** The chain is keyed by author, and an app's messages are authored by the app, so
+all of one app's messages share a chain shard. Each miss holds that shard for the fetch: ~0.1 s
+healthy, so ≤ 10 such messages a second for the app and for the one author in eight who hashes with
+it; up to the 30 s handler timeout while `restlimit` holds a global reset; up to the HTTP client's
+20 s if Discord hangs. G9's measurement puts the shard's 3 MiB at 5 of the worst messages (523 KiB
+estimated), so during a stall the next 5 large messages on that shard fill it and every later
+message there, from any author, is dropped unchecked. A non-member owner also costs a 404 per
+message, whether or not anything would be acted on.
+
+**Options.**
+
+1. **Defer the whole check to a lookup queue.** The step parks an uncached owner's message on a
+   second `actionq.Queue` keyed by owner (a coalescing entry per owner, like the delete batches);
+   its item fetches and then runs the check (staff and exemptions, claims, the detector) and
+   enqueues the action. Pros: staff are never observed or claimed, exactly as today. Cons: the
+   decision happens late, so the detector sees the app's copies after the owner's own (a run spread
+   over both is missed once the lookup waits longer than `duplicate_window`, 30 s by default, which a
+   global pause or a stalled route easily exceeds); claims are taken late, so the owner's own
+   messages and the app's race for the honeypot claim; the action is enqueued behind whatever the
+   owner queued meanwhile, out of order; a second queue needs its own `Config`, `Global`, byte bound
+   (it holds whole messages, up to ~523 KiB each), memory row and a drain step ahead of the action
+   queue's inside the 10 s (§6: a `Drainer` never enqueues into another, so the lookups must finish
+   before the action queue closes, or their actions are refused as `shutdown`).
+2. **The same lookup item on anti-spam's own action queue**, keyed by owner. Pros: one queue, in
+   order with the owner's earlier actions. Cons: option 1's late decision and window; an item that
+   enqueues into its own queue is refused once `Drain` has begun; the lookup's class is fixed at
+   enqueue, so a honeypot decided inside it either bypasses the ban cap (if it bans inline) or waits
+   behind every later item (if it re-enqueues).
+3. **Decide in the step as if the owner were checkable, fetch in the action (chosen).** The step
+   takes the claims and feeds the detector under the owner's ID at arrival, as it does after a fetch
+   today, and queues the action keyed by owner; the action fetches the member when it runs, if the
+   cache still lacks them, and applies the staff and exemption check it already repeats at run time
+   (§8 *A settings change mid-backlog*: "a member now exempt or staff" makes an item do less). Pros:
+   no REST on the chain; the claim, the detector and the per-member order are exactly today's; no
+   new queue, memory row or shutdown step; and a message that triggers nothing costs no fetch at
+   all. Cons: an uncached owner who turns out to be staff or exempt has been observed and claimed
+   (invisible to them, below); the fetch happens when the action runs, possibly minutes later in a
+   backlog (covered by decision 4); and an unresolved honeypot item holds a ban slot while it
+   fetches (the stalled-fetch hard case).
+4. **Ask over the gateway** (`RequestMembers` with the owner's ID) instead of REST. Rejected: it is a
+   wait on a chunk response, so it still can't run on the chain, and inside an action it trades one
+   REST call for a gateway rate limit (120 sends a minute shared with presence and chunking) and a
+   correlation wait.
+5. **Never fetch**: an uncached owner is unchecked. Rejected: it turns both miss cases into a hole,
+   app spam from a departed owner and from anyone during the chunking window after a restart.
+
+**Decision: option 3.**
+
+- **`sender` stops fetching.** It returns the owner with the cached member, or with `Member` nil and
+  a new flag `Unresolved` when the cache lacks them; it no longer takes a context or returns an error.
+  The `discordREST` call moves to the action path; the step makes no REST call on any path.
+- **The step on an unresolved owner.** `author` builds a provisional `Author` without
+  `core.MemberFromCache`, which needs the member: bot, webhook and system flags as today; staff if
+  the cached guild's `OwnerID` is the owner (the one staff test that needs no member); otherwise not
+  staff and not exempt. Everything after is today's code: the honeypot decision and claim, the
+  repeat path, the detector's `observe` under the owner's ID, the late-copy path, the enqueue keyed
+  by owner (an unresolved honeypot item is class `ban`, like any), and the verdict (`Drop` once an
+  action is queued, live mode). A message that triggers nothing returns `Pass` and costs nothing.
+- **The action resolves the member when it runs.** `liveSender` becomes `memberNow(ctx, guildID,
+  who) (sender, error)`: the cache now; else the member the message carried; else, for an
+  unresolved owner only, `GetMember` on a context of **`memberFetchTimeout` = 5 s** cut from the
+  action's minute, so a hung member route holds a worker 5 s, not 20 s or the minute. Whichever
+  member it resolves, from the cache or the fetch, fills `who.Member` and, when the owner didn't
+  click (no username yet), `who.User` from the member's user, so the alert and the hit row name the
+  owner either way. A 404 with code 10007 is not an error: `memberNow` returns the sender marked
+  `Gone` (not in the server). `honeypot` and `duplicates` call it where they call `liveSender` now;
+  on an error they **return before `author`** (fail closed: nothing done, claim released).
+- **A delete batch resolves once.** All of a batch's deletes are one member's (the batch is keyed by
+  member), so `deleteAll` calls `memberNow` once, before its loop, if any delete's sender is
+  unresolved, and gives the result to every unresolved delete's `stillDeleted`; deletes whose sender
+  carried a member are checked as today. On an error the unresolved deletes are skipped before
+  `author` (fail closed) and the captured ones still run; one warning per failed batch fetch, naming
+  the first skipped message (`message`) and how many were skipped (`skipped`).
+- **What a fetch result does.**
+  - 200: the member's roles decide. Staff or exempt: the item does nothing and gives its claim back
+    (today's "no longer acted on" path, logged at info); otherwise it acts, unchanged.
+  - **404, code 10007** (`Unknown Member`): the owner isn't in the server. The staff rule (owner of
+    the server, Administrator from roles, a staff role) and the exempt roles all need membership, so
+    the owner is neither, and the item **acts** (operator decision 4): the honeypot bans by ID
+    (Discord bans non-members), lifts the ban again for a softban, and deletes the app's message; a
+    duplicate run **skips the timeout** (a non-member can't be timed out), keeps its claim (settled
+    as after a refused timeout), deletes its copies and alerts with the title `Duplicate spam: copies
+    deleted (not in the server)` and no case (no timeout was made), pinging the alert role as any
+    live run does; a batch's deletes go ahead.
+  - **Any other failure**, other 404s included (10013 `Unknown User`, 10004 `Unknown Guild`), and
+    5xx, network, the 5 s timeout, a bucket wait past it, cancelled at shutdown, a 429 after disgo's
+    retries: the member is unknown, so nothing is done, as today: the claim is released (so the
+    owner's next message acts again), a batch's unresolved deletes are skipped, and the warning
+    `app message sender unknown, not checked` is logged with `message`, `user`, `err` and new
+    `action`. Not counted as `Failed actions`, as the step's warning isn't today.
+- **No memo of fetched members.** Each item that needs the member fetches it; one owner's items run
+  one at a time and hold at most one claim per rule, so an owner costs at most a fetch per action and
+  per batch, and a member who arrives in the cache meanwhile costs none. A cache of fetched members
+  would answer staff checks from roles Discord may have changed since, which the run-time re-check
+  exists to avoid.
+- **The seam test drops its allowance.** `TestChainStepNeverCallsDiscord` opens `Forbid` with no
+  `Allow` and expects no call inside the window; after `Drain`, the `GetMember` of the uncached owner
+  comes before their ban (its post-`Drain` loop admits `GetMember`, in shadow mode too, where the
+  honeypot action still runs and fetches to decide its shadow alert). `discordtest.Allow` stays (its
+  own test covers it) for a future exception, which would need its own gate.
+- **The member route's bucket is shared** with the dashboard's sign-in staff check
+  (`dashboard/access.go`, `GetMember` on the same route): during a raid of departed owners the two
+  wait on each other's bucket. Both are small; noted so neither is read as the other's slowness.
+
+**What staff and members see.**
+
+- **A cached owner** (every member of the server once chunked, the usual case): nothing changes.
+- **An uncached member owner** (the chunking window): the ban, timeout or delete lands as quickly as
+  today in a healthy state: the fetch moves from before the enqueue to the start of the action
+  (~0.1 s either way). In a backlog the fetch happens when the action reaches a worker, by which
+  time chunking has usually finished and the cache answers. Alerts are unchanged.
+- **An owner not in the server** (10007): today nothing happens and the app's message stays up; with
+  G2 the honeypot bans them by ID and deletes the app's message, and a duplicate run deletes its
+  copies under its own title. The alert names them by mention and ID, with a username only if they
+  clicked themselves (Discord's interaction metadata carries the clicker's user, and a departed
+  owner has no member to read it from); the hit row's `user_tag` is empty then.
+- **An uncached owner who is staff or exempt**: as today, nothing is done and no alert is posted, a
+  late copy or repeat included (its batch finds them staff and deletes nothing). Unlike today their
+  app message took a claim and, if it fired, an action slot until the action ran, and the step
+  returned `Drop` for it in live mode. No later chain step reads bot-authored messages (`refs` skips
+  them), so the verdict changes nothing today; a future step that reads app messages must not treat
+  anti-spam's `Pass` or `Drop` as final for them (written into `antispam.md`, below).
+- **Every other member**: a stalled member route no longer stops the chain shard their messages
+  share with an app, so their messages are checked on time.
+
+**Accepted risk: a clicker can get a departed owner banned.** An app message with buttons that
+survives in the honeypot, posted there while its owner was staff or exempt, or while shadow mode was
+on, lets anyone who clicks it after the owner left make the app answer under the owner's
+authorisation; the answer is a honeypot message from a non-member, so the owner is banned by ID.
+Accepted: the owner is no longer in the server, the ban is reversible, and it comes with a case and
+an alert naming the app, so staff see it and can lift it. The same click today, while the owner is
+still a member, already bans them (attribution to the installer, whoever clicked).
+
+**Logs and health.**
+
+- `app message sender unknown, not checked` moves from the chain to the action worker, gains
+  `action` (`honeypot`, `duplicates`, `deletes`; a batch's adds `skipped`), and fires only for
+  messages anti-spam would act on (today: every uncached app message whose fetch fails), never for
+  a 10007.
+- No health field changes. The chain's queue stats stop rising when Discord stalls; a stalled member
+  route shows instead in the action queue's `Oldest queued action` and backlog, where it belongs,
+  and in the warnings.
+- `Failed actions` is unchanged (a failed fetch is not counted, as today).
+
+**Hard cases.**
+
+- **A raid of 1000 posting through user-installed apps, 50 000 members.** Raiders who are members
+  are cached from their join, so the step decides at once and no fetch is made: §8's raid, unchanged
+  (bans at the bucket's ~1 a second, ~16 minutes, drops past the bound). Owners who left (the button
+  trick): the step claims and queues one action per owner at arrival (further messages are repeats,
+  batched); each action makes one `GetMember` (10007, ~0.1 s) and then bans. The member route's
+  bucket is undocumented; at 4 workers its fetches add ~0.1 s to each ban, under the ban bucket's
+  second. If it proves slower than the ban bucket it becomes the bottleneck, and past 5 s of bucket
+  wait its fetches give up (next case); the live test records its headers (Done). Today the same
+  raid holds the app's chain shard for every message.
+- **The same raid with `GetMember` stalled** (Discord hangs the route). The chain is untouched: every
+  message is decided in microseconds, claims and the detector at arrival, no host drop on the app's
+  shard. The cost moves to the ban slots: an unresolved honeypot item is class `ban`, so each
+  stalled fetch holds one of the 3 ban slots for its 5 s and then **gives up** (nothing done, claim
+  released, warning); the 3-per-5 s are give-ups, not bans. Cached raiders' bans share those slots:
+  with heads mixed at random, a slot spends 5 s on an unresolved item and ~1 s on a cached ban, so
+  cached bans run at about **0.5 a second at a 50/50 mix** (3 slots ÷ 3 s average, half of them
+  bans) and **about 0.06 a second at 90 % unresolved** (3 ÷ 4.6 s, a tenth bans), against ~1 a second
+  without the stall. A give-up releases the claim, so the departed owner's next message queues
+  another 5 s hold: while the stall lasts, a posting owner keeps one hold queued. The fourth worker
+  keeps serving non-ban items (unresolved duplicates and batches also take up to 5 s each).
+  **Whether 5 s covers the bucket wait**: the bucket wait counts against the fetch's context (disgo
+  facts above), so a reset past the 5 s returns `DeadlineExceeded` at once, unsent, and a slow
+  bucket turns into give-ups too, not only a hung route; ~0.1 s fetches on a healthy bucket are far
+  inside it. Accepted for G2 because the alternative (no fetch bound, or a longer one) lets a hung
+  route hold the ban slots for the minute. **Follow-ups**: G3's pause on consecutive transient
+  failures counts fetch timeouts with the other transient failures, so a stalled route pauses
+  instead of cycling holds; and `memberFetchTimeout` is revisited once the live test has captured
+  the member route's headers.
+- **A Discord outage or a global 429 held by `restlimit`.** The chain makes no call, so it neither
+  waits in `restlimit`'s `Wait` (up to the 30 s handler timeout today) nor fills a shard. From slice
+  5b the action workers pause with every item, claim and unresolved sender in place; when the reset
+  passes, each item fetches then acts, in the queue's order. A reset recorded while a fetch runs and
+  lying past its 5 s ends that fetch at once: a give-up. A 5xx outage fails each fetch fast: the item
+  does nothing, releases its claim and warns, as the step does today.
+- **A 404 for a member who left.** 10007 acts (above). A successful ban settles the claim as any ban
+  does, so the owner's further app messages within ten minutes are repeats, deleted in one batch
+  whose single fetch gets the same 10007. Because the action acts on 10007, an owner uncached at
+  arrival (the chunking window) who leaves while the action waits is still banned, as today's fetch
+  at arrival would have done. Any other 404 (a user ID that doesn't exist, 10013) is a failure:
+  nothing done, claim released. Declining decision 4 would instead have cost, per departed-owner
+  message that fires, a claim, a ban-class action and a 404 fetch for nothing, and would have lost
+  that chunking-window case.
+- **The member arriving in the cache later.** `memberNow` reads the cache first, so an owner chunked
+  between arrival and run costs no fetch and is checked with their cached roles, and named from
+  their cached user. An owner who was cached at arrival and left before the run is checked with the
+  member captured at arrival, as today.
+- **Shutdown at the 22 s budget.** No new step and no new budget (§6 table unchanged). An unresolved
+  item's fetch is one of its calls, cut like any other at `Drain`'s cut: it returns `Cancelled`, the
+  item does nothing, its claim is released and it is counted as today's cancelled actions are;
+  waiting items are dropped with reason `shutdown`, their claims released (G5 lists the members of
+  protected ones). The 5 s fetch bound keeps a hung route from eating the drain's running time.
+- **Ordering against the same member's other messages and claims.** Unchanged from today's
+  post-fetch behaviour: the claim is taken when the app's message reaches the chain, and the action
+  is keyed by owner, so it runs in enqueue order with the owner's own actions (ADR 0008's dispatch
+  note: the app's shard and the owner's run concurrently, as today). What changes is only that the
+  app's shard no longer waits before taking the claim, so the order of claims follows arrival on the
+  chain more closely than today.
+- **The duplicate detector's window.** Unchanged: the app's copies are observed at arrival under the
+  owner's ID, judged by message time, so a run spread over the owner's own messages and the app's
+  triggers on its third copy as today, however long the action then waits. This is the main reason
+  for option 3 over options 1 and 2. The detector now also holds an uncached staff or exempt owner's
+  app posts (today skipped): bounded by G9b's 100 000 posts, and a run among them triggers an action
+  that does nothing.
+
+**Memory.** No new structure and no §7 row. An unresolved item's `Size` is computed at enqueue as
+today, without the member; the member fetched at run (1–2 KiB) is held only while the item runs,
+uncharged, at most 4 at once.
+
+**What it changes, per module.**
+
+- `antispam` (`antispam.go`): `sender` without the fetch and with `Unresolved`; the provisional
+  `Author` (the guild-owner check by ID) in `author`; `memberNow` with `memberFetchTimeout` and the
+  `Gone` result replacing `liveSender` in `honeypot`, `duplicates` and (once per batch) `deleteAll`,
+  each returning before `author` on its error; the 10007 rule, the duplicate run's skipped timeout
+  and title; the warning's move and its `action` and `skipped` attributes.
+- `antispam` (tests): the seam test without its allowance; `TestUserInstalledApps`'s rows (below).
+- No change to `actionq`, `host`, `restlimit`, `discordtest`, `dashboard` or `main`.
+
+**Done.**
+
+- `TestChainStepNeverCallsDiscord` with no `Allow`: no call in the window, live and shadow; after
+  `Drain`, `GetMember` of the uncached owner before their ban and delete in live mode, and in shadow
+  mode `GetMember` and the shadow alert only (the post-`Drain` loop admits `GetMember`); warnings
+  unchanged (1, the uncached role).
+- `TestUserInstalledApps`: every existing row keeps its calls in order (the `GetMember` now made by
+  the action); "uncached, fetch fails" with a 5xx instead of the harness's 404; new rows:
+  - "uncached, not a member" (10007): `GetMember`, `AddBan`, `DeleteMessage`, `CreateMessage`, the
+    alert naming the owner by mention and ID;
+  - "uncached, unknown user" (10013) and "uncached, other 404" (10004): `GetMember` only, nothing
+    done, claim released, one warning each;
+  - "not a member, softban": `GetMember`, `AddBan`, `DeleteBan`, `DeleteMessage`, `CreateMessage`;
+  - "uncached staff": no action or alert, the claim released, and the step returned `Drop`;
+  - "cached by the time it runs", `by: clicker`: the owner added to the cache before `flush`; no
+    `GetMember`, and the alert's description carries the owner's cached username.
+- `TestUserInstalledAppDuplicates` with the owner uncached: the run triggers on the third copy, one
+  `GetMember`, the owner timed out, the three copies deleted; with the owner not a member (10007):
+  no `UpdateMember`, the copies deleted, the claim kept, the alert titled `Duplicate spam: copies
+  deleted (not in the server)` with no case; with a 5xx from `GetMember`: nothing done (no
+  `author` reached), claim released, one warning.
+- **Uncached staff, duplicates**: an uncached staff owner's app copies trigger a run, then a late
+  copy arrives: no timeout, nothing deleted, the run's claim released, no alert.
+- **Batches**: an uncached owner's two further app messages in the honeypot while their ban waits:
+  one batch, one `GetMember`, both deleted after the ban; a batch mixing a captured delete (the
+  owner's own message) and unresolved ones: one `GetMember`, all deleted; the same batch with a 5xx
+  from `GetMember`: the captured delete runs, the unresolved ones are skipped, one warning naming the
+  first skipped message and the count.
+- **Raid with a stalled fetch** (synctest bubble, the host and the chain built as in the seam test,
+  workers started): cached raiders and departed owners (10007) mixed 50/50, each posting in the
+  honeypot through apps, `GetMember` held at a gate: every message leaves the chain without waiting
+  (chain queue stats back to 0, no host drop); every action queued with its claim; at most 3
+  unresolved honeypot items in flight; each fetch cut at 5 s of bubble time with its claim released
+  and one warning each; the cached raiders' bans over a stretch of bubble time stay within the
+  ~0.5 a second bound (and above zero); a released owner's next message queues a new honeypot
+  action; with the gate opened, every remaining owner banned and their app messages deleted.
+- **Outage**: a fake `GlobalLimit` with a reset pending: the chain unaffected, no `GetMember` until
+  it passes, then fetch then ban per item in order; a 5xx from `GetMember`: nothing done, claim
+  released, warning, the owner's next message acting again.
+- **Shutdown**: `Drain` with an unresolved item whose `GetMember` never answers returns by its
+  deadline; the item does nothing and its claim is released.
+- The live test (`TestLiveBanBucketHeaders`) also records `GetMember`'s rate-limit headers
+  (pending on the test server like the ban's).
+- Docs: `antispam.md` (*Who is checked*: the member read from the cache, else fetched by the action;
+  an owner not in the server acted on, the duplicate title; *Action queue*: the step makes no Discord
+  call, and the chain verdict for an app message isn't final for later steps; *Settings at run
+  time*; *Failure behaviour*: the warning); `code-standard.md` and `development.md` without the
+  exception and with a neutral `Allow` example; this ADR's §1 (no exception since G2), §2 (no
+  allowance) and slice 1's anti-spam list; ADR 0008 amendment (the owner's staff check at run time,
+  the 10007 rule); CI green.
+
+**Operator decision 4 (2026-12-13).** When the owner of a user-installed app's message turns out not
+to be in the server (404, code 10007 `Unknown Member`), anti-spam acts on them: the honeypot bans by
+ID and deletes the app's message, a duplicate run deletes its copies without a timeout. **Decided:
+yes** (the lead's answer, the operator informed), on 10007 only; every other 404 and failure does
+nothing. Today it doesn't act, because a failed fetch can't tell staff apart; 10007 can, since staff
+and exempt members are members. It closes the button trick and keeps the chunking-window owner who
+leaves while their action waits from going unchecked.
