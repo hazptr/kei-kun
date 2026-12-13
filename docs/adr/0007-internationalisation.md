@@ -1269,9 +1269,11 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     printer). `settings`' field-error golden and the `GET /groups` golden were already pinned on
     `main` and stay unchanged; so does core's, `core`'s two duration messages being `value`.
   - **The units** live where both renderers reach them: `duration.Parts` (the two largest
-    non-zero units, `Days` to `Milliseconds`) and `core.Size.Scaled` (the unit and the value
-    rounded to a tenth, moving up when the tenth rounds to 1,024). "Two largest non-zero" is
-    literal: 1 d 0 h 5 min reads `1 d 5 min`. A duration under a millisecond, and a negative
+    non-zero units of `Days` to `Seconds`, truncated, or whole `Milliseconds` alone under a
+    second) and `core.Size.Scaled` (the unit and the value rounded to a tenth, moving up when the
+    tenth rounds to 1,024). "Two largest non-zero" is literal: 1 d 0 h 5 min reads `1 d 5 min`;
+    1 h 5 ms reads `1 h` and 12 s 345 ms `12 s`, so the ping at 1.5 s reads `1 s` (the caller
+    rounds it to the millisecond, nothing more). A duration under a millisecond, and a negative
     one, reads as zero (`0 s`). `core.Size.String` is its English, so fmt prints a size as English
     writes it.
   - **`common`'s messages** are fifteen, not fourteen: `duration.narrow.<unit>` and
@@ -1286,9 +1288,10 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     that falls back to English has English units.
   - **"A `Size` placeholder outside `int`"** is read as a `Size` used anywhere but a plain
     placeholder: `{size, number}` and a plural over it are refused (as for every non-number
-    type), and an `example` value for a `Size` must be an integer of bytes (rendered as English
-    writes it for the limit check). The fixtures cover all three. `web-*` messages take no
-    `Duration`, `Size` or `Msg`: the dashboard formats its own with `Intl`.
+    type), and an `example` value for a `Size` must be an integer of bytes. The limit check
+    renders it explicitly with `core.Size.English`, so limits are measured with English's unit
+    text and digits, the same as `Duration` examples. The fixtures cover all three. `web-*`
+    messages take no `Duration`, `Size` or `Msg`: the dashboard formats its own with `Intl`.
   - **`/status`'s text**: the title, the two field names, the ping (`status.ping`, `{ping}`
     narrow, so the value is a message of its own), the state as one `select` over
     `core.State.String()`, each counter as one message with its count (`Handled: {n}`, `Queued
@@ -1298,3 +1301,8 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     already (`status.state_detail`, `{state}: {detail}`; `status.field`, `{name}: {value}`), so 7b
     only changes those arguments' types. `status.New` takes the picker and `status.Embed` the
     printer.
+  - **The format names** (`value`, `narrow`, `long`) are `i18n.DurationFormats`, which
+    `i18n-check` reads too, so the loader and the gate can't drift apart.
+  - **Long durations are free-standing `common` messages**, so a locale with case can't decline
+    them per sentence; when 7c or 7d need that, a message may carry its own `select` over the
+    unit instead.

@@ -45,7 +45,7 @@ type messages struct {
 	source map[string]string
 	// formats holds, by message ID, the format of each Duration placeholder English declares
 	// (narrow or long; value is the default and isn't held); nil for other locales.
-	formats map[string]map[string]durationFormat
+	formats map[string]map[string]DurationFormat
 }
 
 // Load reads the catalogs from fsys: the manifest locales.json (a list of {"tag", "name"}, which
@@ -134,7 +134,7 @@ func readLocale(fsys fs.FS, tag language.Tag) (*messages, error) {
 	m := &messages{format: msgfmt.NewLocale(tag), byID: map[string]*msgfmt.Message{}}
 	if tag == language.English {
 		m.source = map[string]string{}
-		m.formats = map[string]map[string]durationFormat{}
+		m.formats = map[string]map[string]DurationFormat{}
 	}
 	var errs []error
 	for _, file := range files {
@@ -228,10 +228,10 @@ func (m *messages) readMetadata(namespace, key string, raw jsontext.Value, tag s
 		if p.Type == nil || *p.Type != "Duration" || p.Format == nil {
 			continue
 		}
-		if f := durationFormat(*p.Format); f == formatNarrow || f == formatLong {
+		if f := DurationFormat(*p.Format); f == FormatNarrow || f == FormatLong {
 			id := namespace + "." + key[1:]
 			if m.formats[id] == nil {
-				m.formats[id] = map[string]durationFormat{}
+				m.formats[id] = map[string]DurationFormat{}
 			}
 			m.formats[id][name] = f
 		}

@@ -17,7 +17,7 @@ type Printer struct {
 	chain   []*messages
 	english *msgfmt.Locale
 	// formats are English's Duration formats by message ID (messages.formats).
-	formats map[string]map[string]durationFormat
+	formats map[string]map[string]DurationFormat
 }
 
 // Printer is the printer whose chain is tags, each matched to a shipped locale (Match) and

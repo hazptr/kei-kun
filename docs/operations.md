@@ -74,8 +74,8 @@ such as `Shadow mode: on`, `Cached messages: ~12`, `Handled: 40 · Errors: 2`. M
 staff get `Not staff.` The module's own detail and fields stay as the module writes them (English)
 for now.
 
-The gateway latency is rounded to the millisecond and shown in its two largest units: `42 ms`,
-`1 s 500 ms`. Sizes are binary: bytes under 1 KiB, then KiB, MiB or GiB to one decimal, a whole
+The gateway latency is rounded to the millisecond and shown in its two largest units, in
+milliseconds only under a second: `42 ms`, `1 s`, `1 min 5 s`. Sizes are binary: bytes under 1 KiB, then KiB, MiB or GiB to one decimal, a whole
 number without `.0` (`512 B`, `2.4 KiB`, `19 MiB`). Numbers use the reader's language's digits
 and separators where it has the unit's message.
 

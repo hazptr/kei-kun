@@ -381,7 +381,8 @@ func exampleValue(raw jsontext.Value, typ string) (any, error) {
 			return nil, fmt.Errorf("want an integer for %s", typ)
 		}
 		if typ == "Size" {
-			return core.Size(n), nil // rendered as English writes it
+			// Measured in English's units and digits, as a Duration example is.
+			return core.Size(n).English(), nil
 		}
 		return n, nil
 	case "num":

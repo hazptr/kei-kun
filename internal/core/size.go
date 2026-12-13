@@ -28,15 +28,13 @@ func (s Size) Scaled() (float64, SizeUnit) {
 	if s < 1<<10 {
 		return float64(s), Bytes
 	}
-	v, unit := float64(s), Bytes
-	for unit < GiB {
+	v := float64(s)
+	for unit := KiB; ; unit++ {
 		v /= 1 << 10
-		unit++
 		if r := math.Round(v*10) / 10; r < 1<<10 || unit == GiB {
 			return r, unit
 		}
 	}
-	return v, unit
 }
 
 // English is s as English writes it, the same rule as the catalog's common.size messages with
@@ -44,13 +42,28 @@ func (s Size) Scaled() (float64, SizeUnit) {
 // ".0"). Msg.English renders a Size argument with it.
 func (s Size) English() string {
 	v, unit := s.Scaled()
-	pattern := [...]string{Bytes: "{n, number} B", KiB: "{n, number} KiB", MiB: "{n, number} MiB", GiB: "{n, number} GiB"}[unit]
-	m, err := msgfmt.Parse(pattern)
-	if err != nil {
-		return pattern
-	}
-	return msgfmt.FormatEnglish(m, []msgfmt.Arg{{Name: "n", Value: v}})
+	return msgfmt.FormatEnglish(sizePatterns[unit], []msgfmt.Arg{{Name: "n", Value: v}})
+}
+
+// sizePatterns is English's common.size message of each unit.
+//
+//nolint:gochecknoglobals // parsed once, never written
+var sizePatterns = [...]*msgfmt.Message{
+	Bytes: mustParse("{n, number} B"),
+	KiB:   mustParse("{n, number} KiB"),
+	MiB:   mustParse("{n, number} MiB"),
+	GiB:   mustParse("{n, number} GiB"),
 }
 
 // String is English: a Size printed by fmt reads as English writes it.
 func (s Size) String() string { return s.English() }
+
+// mustParse is pattern parsed: a pattern of this package's own, so a failure is a typo caught by
+// any test that loads the package.
+func mustParse(pattern string) *msgfmt.Message {
+	m, err := msgfmt.Parse(pattern)
+	if err != nil {
+		panic(err) //nolint:forbidigo // a constant pattern that doesn't parse, see above
+	}
+	return m
+}

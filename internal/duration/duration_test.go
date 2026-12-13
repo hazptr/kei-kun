@@ -124,7 +124,8 @@ func TestFormatRoundTrip(t *testing.T) {
 	}
 }
 
-// TestParts: the two largest non-zero units, truncated, at each unit's boundary; days stay days.
+// TestParts: the two largest non-zero units, truncated, at each unit's boundary; milliseconds
+// only under a second; days stay days.
 func TestParts(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -136,12 +137,16 @@ func TestParts(t *testing.T) {
 		{999 * time.Microsecond, nil},
 		{time.Millisecond, []duration.Part{{duration.Milliseconds, 1}}},
 		{999*time.Millisecond + 999*time.Microsecond, []duration.Part{{duration.Milliseconds, 999}}},
-		{time.Second + time.Millisecond, []duration.Part{{duration.Seconds, 1}, {duration.Milliseconds, 1}}},
-		{59*time.Second + 999*time.Millisecond, []duration.Part{{duration.Seconds, 59}, {duration.Milliseconds, 999}}},
+		{time.Second, []duration.Part{{duration.Seconds, 1}}},
+		{time.Second + time.Millisecond, []duration.Part{{duration.Seconds, 1}}},
+		{12*time.Second + 345*time.Millisecond, []duration.Part{{duration.Seconds, 12}}},
+		{59*time.Second + 999*time.Millisecond, []duration.Part{{duration.Seconds, 59}}},
+		{time.Hour + 5*time.Millisecond, []duration.Part{{duration.Hours, 1}}},
 		{time.Minute, []duration.Part{{duration.Minutes, 1}}},
 		{time.Hour + 30*time.Second + 5*time.Millisecond, []duration.Part{{duration.Hours, 1}, {duration.Seconds, 30}}},
 		{23*time.Hour + 59*time.Minute + 59*time.Second, []duration.Part{{duration.Hours, 23}, {duration.Minutes, 59}}},
 		{duration.Day, []duration.Part{{duration.Days, 1}}},
+		{duration.Day + 5*time.Minute, []duration.Part{{duration.Days, 1}, {duration.Minutes, 5}}},
 		{2*duration.Week + 12*time.Hour, []duration.Part{{duration.Days, 14}, {duration.Hours, 12}}},
 		{duration.MaxTimeout, []duration.Part{{duration.Days, 27}, {duration.Hours, 23}}},
 	}

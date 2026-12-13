@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 )
 
@@ -76,10 +77,16 @@ type metadata struct {
 	} `json:"placeholders"`
 }
 
-// The formats a Duration placeholder takes (ADR 0007 §7): value syntax (1d12h) for a duration
-// the reader types back, narrow (1 h 30 min) for fields and health values, long (1 hour 30
-// minutes) for sentences.
-const durationFormats = "value, narrow, long"
+// durationFormats names the formats a Duration placeholder takes (ADR 0007 §7): value syntax
+// (1d12h) for a duration the reader types back, narrow (1 h 30 min) for fields and health
+// values, long (1 hour 30 minutes) for sentences.
+func durationFormats() string {
+	names := make([]string, 0, 3)
+	for _, f := range i18n.DurationFormats() {
+		names = append(names, string(f))
+	}
+	return strings.Join(names, ", ")
+}
 
 func readNamespace(fsys fs.FS, rel, name string) (namespace, error) {
 	data, err := fs.ReadFile(fsys, rel)
@@ -205,9 +212,9 @@ func readMessage(key string, members map[string]jsontext.Value, owner string, we
 func formatProblem(name, typ string, format *string) error {
 	switch {
 	case typ == "Duration" && format == nil:
-		return fmt.Errorf("placeholder %s: a Duration needs a format (%s)", name, durationFormats)
-	case typ == "Duration" && !slices.Contains(strings.Split(durationFormats, ", "), *format):
-		return fmt.Errorf("placeholder %s: unknown format %q (%s)", name, *format, durationFormats)
+		return fmt.Errorf("placeholder %s: a Duration needs a format (%s)", name, durationFormats())
+	case typ == "Duration" && !slices.Contains(i18n.DurationFormats(), i18n.DurationFormat(*format)):
+		return fmt.Errorf("placeholder %s: unknown format %q (%s)", name, *format, durationFormats())
 	case typ != "Duration" && format != nil:
 		return fmt.Errorf("placeholder %s: format is only for a Duration", name)
 	}

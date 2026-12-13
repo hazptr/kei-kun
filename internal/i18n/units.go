@@ -7,20 +7,27 @@ import (
 	"github.com/hazptr/kei-kun/internal/duration"
 )
 
-// durationFormat is how a Duration placeholder renders (ADR 0007 §7), its "format" in English's
-// metadata: value (duration.Format's syntax, the same in every locale), narrow or long.
-type durationFormat string
+// DurationFormat is how a Duration placeholder renders (ADR 0007 §7), its "format" in English's
+// metadata.
+type DurationFormat string
 
+// The formats of a Duration placeholder, in the order i18n-check names them.
 const (
-	formatNarrow durationFormat = "narrow" // common.duration.narrow: "1 h 30 min"
-	formatLong   durationFormat = "long"   // common.duration.long: "1 hour 30 minutes"
+	FormatValue  DurationFormat = "value"  // duration.Format's syntax, the same in every locale: "1h30m"
+	FormatNarrow DurationFormat = "narrow" // common.duration.narrow: "1 h 30 min"
+	FormatLong   DurationFormat = "long"   // common.duration.long: "1 hour 30 minutes"
 )
+
+// DurationFormats is every format a Duration placeholder takes.
+func DurationFormats() []DurationFormat {
+	return []DurationFormat{FormatValue, FormatNarrow, FormatLong}
+}
 
 // duration renders d in format: narrow and long as duration.Parts tells it, each part a
 // common.duration message of the unit, two joined by common.duration.pair, zero (and d under a
 // millisecond, or negative) as 0 seconds; any other format as duration.Format writes it.
-func (p *Printer) duration(d time.Duration, format durationFormat) string {
-	if format != formatNarrow && format != formatLong {
+func (p *Printer) duration(d time.Duration, format DurationFormat) string {
+	if format != FormatNarrow && format != FormatLong {
 		return duration.Format(d)
 	}
 	parts := duration.Parts(d)
@@ -35,9 +42,9 @@ func (p *Printer) duration(d time.Duration, format durationFormat) string {
 }
 
 // unitMsg is the common.duration message of one part in format, narrow or long.
-func unitMsg(part duration.Part, format durationFormat) core.Msg {
+func unitMsg(part duration.Part, format DurationFormat) core.Msg {
 	n := int(part.N)
-	if format == formatLong {
+	if format == FormatLong {
 		return [...]func(int) core.Msg{
 			duration.Days: MsgDurationLongDay, duration.Hours: MsgDurationLongHour,
 			duration.Minutes: MsgDurationLongMinute, duration.Seconds: MsgDurationLongSecond,

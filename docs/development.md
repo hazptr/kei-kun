@@ -671,7 +671,7 @@ with `Intl`.
     settings syntax `duration.Format` writes, `1d12h`, the same in every locale.
 
   Narrow and long show the two largest non-zero units (`duration.Parts`), the rest truncated,
-  under a second in whole milliseconds, zero as `0 s`; round first where the caller wants
+  milliseconds only under a second (`12 s` for 12.345 s), zero as `0 s`; round first where the caller wants
   (`ping.Round(time.Millisecond)`). Each unit is a `common.duration.<format>.<unit>` message, two
   joined by `common.duration.pair`.
 - **`Size`** is bytes (`core.Size(n)`), shown in bytes under 1 KiB, then in the largest binary
@@ -683,6 +683,7 @@ with `Intl`.
 `core.Size.English` does (the `en` printer's rule and units), so the CLI, the logs and
 `healthcheck` read as the `en` printer except in narrow and long durations
 (`TestEnglishAgreesWithPrinter`).
+
 Keys are `[a-z][a-z0-9_]*` parts joined by dots; placeholder names are `[a-z][a-z0-9_]*` and become
 camelCase parameters (`max_len` → `maxLen`; a Go keyword, `core`, `time` and `snowflake` get a
 trailing `_`), a part that is one of revive's initialisms as Go writes it (`not_id` →

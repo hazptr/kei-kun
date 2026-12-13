@@ -171,11 +171,17 @@ type Part struct {
 }
 
 // Parts is d in its two largest non-zero units, largest first, each below the next unit and
-// the rest truncated: "1d 5m" for 1d0h5m30s, "23h 59m" for 23h59m59s, "1s 500ms" for 1.5s,
-// "999ms" for 999.9ms. Days stay days (no weeks). Nil for d under a millisecond, zero or
-// negative.
+// the rest truncated: "1d 5m" for 1d0h5m30s, "23h 59m" for 23h59m59s, "12s" for 12.345s, "1h"
+// for 1h0m0s5ms. Milliseconds only for d under a second: "999ms" for 999.9ms. Days stay days
+// (no weeks). Nil for d under a millisecond, zero or negative.
 func Parts(d time.Duration) []Part {
-	sizes := [...]time.Duration{Day, time.Hour, time.Minute, time.Second, time.Millisecond}
+	if d < time.Second {
+		if d < time.Millisecond {
+			return nil
+		}
+		return []Part{{Unit: Milliseconds, N: int64(d / time.Millisecond)}}
+	}
+	sizes := [...]time.Duration{Day, time.Hour, time.Minute, time.Second}
 	var out []Part
 	for i, size := range sizes {
 		if d < size {

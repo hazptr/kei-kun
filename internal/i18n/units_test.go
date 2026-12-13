@@ -14,7 +14,7 @@ import (
 )
 
 // unitsCatalog is the shipped English common namespace, a test namespace with a message per
-// Duration format (and one of a format the printer doesn't know) and a Size, and a German test
+// Duration format (and one of a format the printer doesn't know, one with none) and a Size, and a German test
 // catalog with the test messages and some of common's duration and size messages: its own pair,
 // narrow minutes, long hours and days, KiB, the last two with German digits.
 func unitsCatalog(t *testing.T) *Catalog {
@@ -34,6 +34,7 @@ func unitsCatalog(t *testing.T) *Catalog {
 			"long": "{d}", "@long": ` + durationMeta("long") + `,
 			"value": "{d}", "@value": ` + durationMeta("value") + `,
 			"odd": "{d}", "@odd": ` + durationMeta("short") + `,
+			"bare": "{d}", "@bare": {"description": "d", "placeholders": {"d": {"type": "Duration"}}},
 			"size": "{s}", "@size": {"description": "d", "placeholders": {"s": {"type": "Size"}}}
 		}`),
 		"de/t.json": file(`{"narrow": "{d}", "long": "{d}", "value": "{d}", "size": "{s}"}`),
@@ -58,9 +59,10 @@ func msgOf(id, name string, v any) core.Msg {
 
 // TestPrinterDuration: a Duration placeholder renders in the format English declares, per unit
 // and at each unit's boundary: narrow and long in the two largest non-zero units, truncated,
-// under a second in whole milliseconds, zero (and less than a millisecond, and negative) as 0
-// seconds; value, and a format the printer doesn't know, as duration.Format writes it. In German
-// each unit and the pair come from its catalog where it has them, from English where not.
+// milliseconds only under a second, zero (and less than a millisecond, and negative) as 0
+// seconds; value, a format the printer doesn't know and none (Load accepts both), as
+// duration.Format writes it. In German each unit and the pair come from its catalog where it
+// has them, from English where not.
 func TestPrinterDuration(t *testing.T) {
 	t.Parallel()
 	c := unitsCatalog(t)
@@ -77,13 +79,15 @@ func TestPrinterDuration(t *testing.T) {
 		{999 * time.Millisecond, "999 ms", "999 milliseconds", "999 ms", "999 milliseconds"},
 		{999*time.Millisecond + 900*time.Microsecond, "999 ms", "999 milliseconds", "999 ms", "999 milliseconds"},
 		{time.Second, "1 s", "1 second", "1 s", "1 second"},
-		{1500 * time.Millisecond, "1 s 500 ms", "1 second 500 milliseconds", "1 s und 500 ms", "1 second und 500 milliseconds"},
+		{1500 * time.Millisecond, "1 s", "1 second", "1 s", "1 second"},
+		{12*time.Second + 345*time.Millisecond, "12 s", "12 seconds", "12 s", "12 seconds"},
 		{59 * time.Second, "59 s", "59 seconds", "59 s", "59 seconds"},
-		{59*time.Second + 999*time.Millisecond, "59 s 999 ms", "59 seconds 999 milliseconds", "59 s und 999 ms", "59 seconds und 999 milliseconds"},
+		{59*time.Second + 999*time.Millisecond, "59 s", "59 seconds", "59 s", "59 seconds"},
 		{time.Minute, "1 min", "1 minute", "1 Min.", "1 minute"},
 		{10 * time.Minute, "10 min", "10 minutes", "10 Min.", "10 minutes"},
 		{90 * time.Minute, "1 h 30 min", "1 hour 30 minutes", "1 h und 30 Min.", "1 Stunde und 30 minutes"},
 		{2 * time.Hour, "2 h", "2 hours", "2 h", "2 Stunden"},
+		{time.Hour + 5*time.Millisecond, "1 h", "1 hour", "1 h", "1 Stunde"},
 		{23*time.Hour + 59*time.Minute, "23 h 59 min", "23 hours 59 minutes", "23 h und 59 Min.", "23 Stunden und 59 minutes"},
 		{23*time.Hour + 59*time.Minute + 59*time.Second, "23 h 59 min", "23 hours 59 minutes", "23 h und 59 Min.", "23 Stunden und 59 minutes"},
 		{duration.Day, "1 d", "1 day", "1 d", "1 Tag"},
@@ -105,6 +109,7 @@ func TestPrinterDuration(t *testing.T) {
 			{en, "en", "t.value", duration.Format(tt.d)},
 			{de, "de", "t.value", duration.Format(tt.d)},
 			{en, "en", "t.odd", duration.Format(tt.d)},
+			{en, "en", "t.bare", duration.Format(tt.d)},
 		} {
 			if got := r.p.Text(msgOf(r.id, "d", tt.d)); got != r.want {
 				t.Errorf("%s: %s(%s) = %q, want %q", r.lang, r.id, tt.d, got, r.want)

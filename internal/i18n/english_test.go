@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/locales"
 )
@@ -33,7 +34,8 @@ type placeholder struct {
 
 // prose reports whether p is a narrow or long duration, which English writes as value.
 func (p placeholder) prose() bool {
-	return p.Type == "Duration" && (p.Format == "narrow" || p.Format == "long")
+	f := i18n.DurationFormat(p.Format)
+	return p.Type == "Duration" && (f == i18n.FormatNarrow || f == i18n.FormatLong)
 }
 
 // shippedMessages are every message of locales/en, settings and web-* ones included.
@@ -62,6 +64,28 @@ func shippedMessages(t *testing.T) []shippedMessage {
 		}
 	}
 	return out
+}
+
+// TestShippedDurationFormats: every shipped Duration placeholder declares a format the printer
+// knows, so none falls back to value unnoticed.
+func TestShippedDurationFormats(t *testing.T) {
+	t.Parallel()
+	n := 0
+	for _, m := range shippedMessages(t) {
+		for _, name := range slices.Sorted(maps.Keys(m.placeholders)) {
+			p := m.placeholders[name]
+			if p.Type != "Duration" {
+				continue
+			}
+			n++
+			if !slices.Contains(i18n.DurationFormats(), i18n.DurationFormat(p.Format)) {
+				t.Errorf("%s: placeholder %s has format %q, want one of %v", m.id, name, p.Format, i18n.DurationFormats())
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no shipped Duration placeholders")
+	}
 }
 
 // placeholders are the placeholders a message's metadata declares; none without metadata.
