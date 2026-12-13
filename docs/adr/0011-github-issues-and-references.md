@@ -439,6 +439,57 @@ as an unlisted channel, with no REST call.
 **Missing permissions**: a reply refused with `50001` or `50013` pauses replies (references, hints and
 `show`) in that channel for 1 h, with the health line `<#id>: missing permissions`.
 
+*Amended in slice 5 (2026-12-13), reconciling §6 with ADR 0014 §1 (handlers and chain steps never
+wait on Discord, outbound HTTP or sleep), and in its review:*
+
+- **Where the work runs.** The chain step reads the message, the settings and the caches (a
+  thread's parent, the staff rule), applies the in-memory limits and, only when they would admit
+  the message, reads which repositories have rows in use (one statement under `db.Bound`, read per
+  message rather than kept from the sync job, so a state just written is seen at once); then it
+  takes the limits and queues the reply on an `actionq` queue keyed by channel (ADR 0014 §5:
+  "tags and auto responses answer from a chain step through an `actionq` keyed by channel"). The
+  queue's worker is "the sender": it resolves each reference (the index, then `Lookup`, up to 5 s
+  each), renders the reply and sends it, with the one retry without `message_reference`. Nothing in
+  §6 required the step to send, so this is a placement, not a change of behaviour. Queue: 2
+  workers, 100 items, 1 MiB estimated (`memsize`), 30 s per item (three lookups and the send); the
+  module is a `core.Drainer`, so the host drains it after its shards with anti-spam's (ADR 0014 §6).
+- **Members' text only**: default messages and replies, not from bots, webhooks or the system. A
+  thread's creation notice (type 18) carries the thread's name and is authored by the member, so
+  other types aren't read.
+- **Limits are taken when the step queues.** A message no limit admits counts against none. The
+  per-member limit cuts a message to the room left (after the per-reference filter, before the
+  channel's slot): a member with 9 references in the window naming `#4 #5` gets `#4`; at the cap,
+  nothing, and nothing is counted. Staff are exempt from the per-member limit only; the per-channel
+  and per-reference limits apply to everyone.
+- **What a reply that went out to no one gives back**: its channel slot and its per-reference
+  entries, unless a later message took their place. That covers a full queue, shutdown dropping
+  it, every reference unresolved, references turned off or the channel paused by the time it runs,
+  a reply waiting longer than 1 minute (skipped: the conversation has moved on), and a send that
+  failed (a `5xx` or a timeout may have landed; a repeat then is the lesser harm than a reference
+  answered by no one for 10 minutes). The per-member count stays: it bounds the live lookups one
+  member can cause. A database error on one reference leaves it out; the rest are sent.
+- **The prefix rule.** The run of letters, digits, marks and `_/-.` before a `#` names a key or
+  alias whole, or nothing (`a#1`, `é#1`, `x/owner/name#1`); keys and aliases match ignoring ASCII
+  case only (no Unicode case mapping, so the Kelvin sign isn't `k`). `-` and `.` aren't in the list
+  of characters that may not precede a reference, so `fixed.#1` and `-#1` are bare references; a
+  backslash (Discord's escape) is added to it, so `\#1` isn't. A mark after the number (a keycap's)
+  ends the reference as a letter would.
+- **The pause** is per channel the reply went to (a thread on its own), checked by the step and
+  again by the worker before it sends. It covers references (and hints, slice 8a), not `/issue
+  search`'s `show`, which is the interaction's response (as the slice 6 amendment of §7 says); the
+  sentence above listing `show` is superseded. Its health line goes once references are off or the
+  channel is no longer listed. The refusals are read through `discorderr`: `MissingPermissions`
+  (`50001`, `50013`) and `UnknownReference` (a `50035` naming `message_reference` with
+  `MESSAGE_REFERENCE_UNKNOWN_MESSAGE`, as captured on a test server on 2026-12-13, or the older
+  `REPLIES_UNKNOWN_MESSAGE`; or a `10008`, the only message a create names being the one it replies
+  to).
+- **`Lookup` honours rows in use** for stored items too (§5.1: "kept, not used"): a repository in
+  `not_found`, `moved`, `issues_disabled` or `private` resolves nothing, so a reply queued before a
+  state change shows none of its items.
+- **Bounds**: the per-reference map holds 10 000 entries, the per-member map 10 000 members, the
+  paused channels 1000; expired entries go first; past a bound a message gets no reply, and a new
+  pause replaces the one ending soonest (architecture.md, Memory budget).
+
 ### 7. `/issue search`
 
 `Commander`, `/issue search`, everyone, ephemeral unless `show` is true:

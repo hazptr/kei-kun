@@ -1,0 +1,253 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discorderr"
+)
+
+// The reply queue's sizes and budgets (docs/github.md#references). A channel gets at most one
+// reply per 10 s, so the queue holds about one item per busy channel.
+const (
+	// replyWorkers is how many replies are worked on at once: each resolves up to 3 references
+	// (a live lookup waits up to 5 s for GitHub) and sends one message.
+	replyWorkers = 2
+	// replyQueueSize and replyQueueBytes bound the waiting replies; past either a reply is
+	// dropped. An item holds a channel, a message and up to 3 references: well under 1 KiB.
+	replyQueueSize  = 100
+	replyQueueBytes = 1 << 20
+	// replyTimeout bounds one reply: 3 live lookups of 5 s at most, then the send and its one
+	// retry without the reference.
+	replyTimeout = 30 * time.Second
+	// replyBookkeeping is the queue's Bookkeeping bound; replies have no bookkeeping of their
+	// own, so it only sets how early Close cuts running replies.
+	replyBookkeeping = 5 * time.Second
+	// replyBacklogDepth and replyBacklogAge make health Degraded.
+	replyBacklogDepth = 50
+	replyBacklogAge   = time.Minute
+	// replyMaxAge is how late a reply may still go out: one queued longer, behind a stalled
+	// queue, is skipped, its limits given back, since the conversation has moved on.
+	replyMaxAge = time.Minute
+)
+
+// replyConfig is the reply queue's configuration.
+func replyConfig() actionq.Config {
+	return actionq.Config{
+		Workers: replyWorkers, MaxItems: replyQueueSize, Timeout: replyTimeout, Bookkeeping: replyBookkeeping,
+		BacklogDepth: replyBacklogDepth, BacklogAge: replyBacklogAge, MaxBytes: replyQueueBytes,
+	}
+}
+
+// discordREST is what the module does on Discord (the client's REST API).
+type discordREST interface {
+	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
+}
+
+// guildCache answers the staff rule (core.MemberFromCache) and a thread's parent (the client's
+// caches).
+type guildCache interface {
+	core.MemberCache
+	GuildThread(channelID snowflake.ID) (discord.GuildThread, bool)
+}
+
+// Discord is what the module needs of Discord for its replies: the shared settings (the staff
+// rule), the REST API and the gateway caches.
+type Discord struct {
+	Shared core.Source[core.Shared]
+	REST   discordREST
+	Caches guildCache
+}
+
+// refJob is a reply to queue: the references of message in channel, admitted at at.
+type refJob struct {
+	channel, message snowflake.ID
+	refs             []refKey
+	at               time.Time
+}
+
+// OnMessage implements core.Trigger: the references step (§6), after every step that answers
+// messages. It never waits on Discord or GitHub (ADR 0014 §1): it skips a message an earlier
+// step claimed, finds the references of a member's message in a reference channel (or a thread
+// under one, its parent from the channel cache only), applies the limits and queues the reply,
+// keyed by channel. It always passes: a reference annotates a message, it doesn't answer it.
+// Its one database read, which repositories have rows in use, runs under db.Bound and only for
+// a message with a reference of a configured repository.
+func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
+	if msg.Claimed != "" {
+		return core.Pass, nil
+	}
+	s := m.settings.Current()
+	e := msg.Event
+	author := e.Message.Author
+	if !m.referencing(&s) || !memberText(&e.Message) || !m.referenceChannel(&s, e.ChannelID) {
+		return core.Pass, nil
+	}
+	confs := configured(&s)
+	refs := findRefs(e.Message.Content, newRefRepos(confs, nil))
+	if len(refs) == 0 {
+		return core.Pass, nil
+	}
+	now := m.now()
+	staff := m.isStaff(e.GuildID, author.ID, e.Message.Member)
+	if !m.limits.mayAdmit(e.ChannelID, author.ID, refs, staff, now, &m.replies) {
+		return core.Pass, nil
+	}
+	inUse, err := m.reposInUse(ctx)
+	if err != nil {
+		return core.Pass, err
+	}
+	refs = findRefs(e.Message.Content, newRefRepos(confs, func(repo string) bool { return inUse[repo] }))
+	refs, ok := m.limits.admit(e.ChannelID, author.ID, refs, staff, now, &m.replies)
+	if !ok {
+		return core.Pass, nil
+	}
+	m.queueReply(ctx, &refJob{channel: e.ChannelID, message: e.Message.ID, refs: refs, at: now})
+	return core.Pass, nil
+}
+
+// memberText reports whether msg is a member's own text: a default message or a reply, not
+// from a bot, a webhook or the system. Other types (a thread's creation notice carries its name
+// as content) aren't read.
+func memberText(msg *discord.Message) bool {
+	return (msg.Type == discord.MessageTypeDefault || msg.Type == discord.MessageTypeReply) &&
+		!msg.Author.Bot && !msg.Author.System && msg.WebhookID == nil
+}
+
+// referencing reports whether references run: on, with channels, repositories and a token
+// (without one every feature answers as if the index were empty, §3).
+func (m *Module) referencing(s *Settings) bool {
+	return s.References && len(s.ReferenceChannels) > 0 && len(s.Repositories) > 0 && m.token != ""
+}
+
+// referenceChannel reports whether ch is one of reference_channels or a thread under one, its
+// parent from the channel cache: an uncached thread counts as an unlisted channel, with no
+// REST call (§6).
+func (m *Module) referenceChannel(s *Settings, ch snowflake.ID) bool {
+	if slices.Contains(s.ReferenceChannels, ch) {
+		return true
+	}
+	if m.discord.Caches == nil {
+		return false
+	}
+	th, ok := m.discord.Caches.GuildThread(ch)
+	return ok && th.ParentID() != nil && slices.Contains(s.ReferenceChannels, *th.ParentID())
+}
+
+// isStaff applies the staff rule to the author from the caches; a guild or role the cache
+// lacks reads as not staff, so the member limit applies.
+func (m *Module) isStaff(guild, user snowflake.ID, member *discord.Member) bool {
+	mem, err := core.MemberFromCache(m.discord.Caches, guild, user, member)
+	return err == nil && m.discord.Shared.Current().IsStaff(mem)
+}
+
+// reposInUse are the stored repositories whose rows are in use, read under db.Bound. It is
+// read per message rather than kept from the sync job: the step asks only once the in-memory
+// limits would admit the message, so it costs one small statement per reply at most, and a state
+// the sync job or a settings change just wrote is seen at once.
+func (m *Module) reposInUse(ctx context.Context) (map[string]bool, error) {
+	ctx, cancel := db.Bound(ctx)
+	defer cancel()
+	rows, err := listRepos(ctx, m.repoDB, m.guild)
+	if err != nil {
+		return nil, fmt.Errorf("references: %w", err)
+	}
+	out := make(map[string]bool, len(rows))
+	for i := range rows {
+		if rows[i].usesRows() {
+			out[rows[i].Repo] = true
+		}
+	}
+	return out, nil
+}
+
+// queueReply queues j's reply, keyed by its channel. Dropped (the queue full, or abandoned at
+// shutdown), it gives back what the limits counted.
+func (m *Module) queueReply(ctx context.Context, j *refJob) {
+	m.queue.Enqueue(ctx, actionq.Item{
+		Key:  j.channel,
+		Name: "references",
+		Run:  func(ctx context.Context) error { return m.reply(ctx, j) },
+		Drop: func() int {
+			m.unsent(j)
+			return 1
+		},
+		Size: m.size(j),
+	})
+}
+
+// unsent gives back what the limits counted for j, whose reply went out to no one.
+func (m *Module) unsent(j *refJob) { m.limits.unsent(j.channel, j.refs, j.at, &m.replies) }
+
+// reply resolves j's references (the index, else the live lookup) and sends what resolved.
+// Nothing resolved, references turned off meanwhile, the channel paused, the reply queued for
+// longer than replyMaxAge, or the send failing sends nothing and gives back what the limits
+// counted. A database error on one reference leaves it out and is returned after the send.
+func (m *Module) reply(ctx context.Context, j *refJob) error {
+	s := m.settings.Current()
+	now := m.now()
+	if !m.referencing(&s) || m.limits.isPaused(j.channel, now) || now.Sub(j.at) > replyMaxAge {
+		m.unsent(j)
+		return nil
+	}
+	refs := make([]Ref, 0, len(j.refs))
+	var errs []error
+	for _, k := range j.refs {
+		ref, ok, err := m.resolve(ctx, k.repo, k.number)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("resolve %s#%d: %w", k.repo, k.number, err))
+		case ok:
+			refs = append(refs, ref)
+		}
+	}
+	if len(refs) > 0 {
+		if err := m.send(ctx, j.channel, ReferenceReply(j.message, refs)); err != nil {
+			if !errors.Is(err, errPaused) {
+				errs = append(errs, err)
+			}
+			refs = nil
+		}
+	}
+	if len(refs) == 0 {
+		m.unsent(j)
+	}
+	return errors.Join(errs...)
+}
+
+// errPaused is send's answer when Discord refused for permissions: nothing went out, and the
+// pause is logged already.
+var errPaused = errors.New("replies paused")
+
+// send posts mc in ch. A reply Discord refuses because the message it replies to is unknown
+// (deleted meanwhile) is sent once more without the reference; no other failure is retried
+// (§6). A refusal for missing access or permissions pauses replies in ch for pauseFor, with a
+// warning and the health line, and returns errPaused; any other failure is returned.
+func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCreate) error {
+	_, err := m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
+	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
+		mc.MessageReference = nil
+		_, err = m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
+	}
+	switch {
+	case err == nil:
+		return nil
+	case discorderr.MissingPermissions(err):
+		m.limits.pause(ch, m.now())
+		m.log.WarnContext(ctx, "replies paused: missing permissions", slog.Uint64("channel", uint64(ch)),
+			slog.Int("code", int(discorderr.Classify(err).Code)))
+		return errPaused
+	}
+	return fmt.Errorf("send reply in %d: %w", ch, err)
+}

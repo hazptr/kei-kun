@@ -4,25 +4,28 @@ import (
 	"context"
 	"log/slog"
 	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/github/internal/queries"
+	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
-// and pull requests kept by the sync job, the live lookup past it, /issue search over it, and
-// the catalog map of open issues by extension with OpenIssues over it; references and hints
-// come with later slices.
+// and pull requests kept by the sync job, the live lookup past it, /issue search over it, the
+// catalog map of open issues by extension with OpenIssues over it, and references; hints come
+// with later slices.
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
@@ -72,23 +75,45 @@ type Module struct {
 	// an item write that changed an open issue, and cleared by the job when it rebuilds.
 	catalog     atomic.Pointer[catalogMap]
 	openChanged atomic.Bool
+
+	limits *refLimits // the references' own limits and the paused channels (§6)
+
+	discord Discord
+	queue   *actionq.Queue    // the references' replies, off the chain, keyed by channel
+	size    func(v any) int64 // estimates what a queued reply holds (a memsize.Sizer)
+	// repoDB is what the step reads the repositories in use from: the pool; tests hang it.
+	repoDB queries.DBTX
+	// resolve is a reply's lookup of one reference: Lookup; tests stub it.
+	resolve func(ctx context.Context, repo string, number int) (Ref, bool, error)
 }
 
 var (
-	_ core.Commander = (*Module)(nil)
-	_ core.Worker    = (*Module)(nil)
-	_ core.Reporter  = (*Module)(nil)
+	_ core.Commander    = (*Module)(nil)
+	_ core.Trigger      = (*Module)(nil)
+	_ core.Worker       = (*Module)(nil)
+	_ core.Drainer      = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
 )
+
+// Permissions is what the module's replies need (§11): seeing the channel, sending in it and in
+// its threads, embeds, and reading the history of the message it replies to. Fixed whatever the
+// settings.
+const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
+	discord.PermissionSendMessagesInThreads | discord.PermissionEmbedLinks | discord.PermissionReadMessageHistory
 
 // New returns the module for guild. client is GitHub's API (NewClient with token); token is
 // the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
-// lists the extensions hints and OpenIssues match (§8; extrepos.NewCatalog). now is the clock.
+// lists the extensions hints and OpenIssues match (§8; extrepos.NewCatalog). dc is Discord, for
+// the references' replies. now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
-	catalog Catalog, now func() time.Time, log *slog.Logger,
+	catalog Catalog, dc Discord, now func() time.Time, log *slog.Logger,
 ) *Module {
-	return &Module{
+	log = log.With(slog.String("module", "github"))
+	m := &Module{
 		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, now: now,
-		log: log.With(slog.String("module", "github")),
+		log: log, discord: dc, queue: actionq.New(replyConfig(), now, log), size: memsize.New().Of,
+		limits: newRefLimits(), repoDB: pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
 		},
@@ -97,24 +122,37 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 		polls:         map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
 		live: newLookups(),
 	}
+	m.resolve = m.Lookup
+	return m
 }
 
 // Name implements core.Module.
 func (*Module) Name() string { return "github" }
 
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
+
 // Jobs implements core.Worker, only with a token (without one the module requests nothing and
-// answers as if the index were empty, §3): the sync job every 30 s, and with a catalog the
-// catalog job (§8), which looks every 10 s for a reason to rebuild the map. With no
-// repositories a sync run requests nothing either.
+// answers as if the index were empty, §3): the sync job every 30 s, the reply queue's workers
+// (`actions`, which outlive it until Drain), and with a catalog the catalog job (§8), which
+// looks every 10 s for a reason to rebuild the map. With no repositories a sync run requests
+// nothing either.
 func (m *Module) Jobs() []core.Job {
 	if m.token == "" {
 		return nil
 	}
-	jobs := []core.Job{core.Every("sync", func() time.Duration { return syncEvery }, m.sync)}
+	jobs := []core.Job{core.Every("sync", func() time.Duration { return syncEvery }, m.sync), m.queue.Job()}
 	if m.catalogSrc != nil {
 		jobs = append(jobs, core.Every("catalog", func() time.Duration { return catalogTick }, m.catalogRun))
 	}
 	return jobs
+}
+
+// Drain implements core.Drainer: it sends the queued replies within ctx and stops the reply
+// queue's workers. If ctx ends first it cancels the running replies, drops what is still queued
+// (counted and logged) and returns an error.
+func (m *Module) Drain(ctx context.Context) error {
+	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
 // Health implements core.Reporter: Off with no repositories; Degraded, No token, with
@@ -150,24 +188,47 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	if r, ok := m.client.Rate(coreResource); ok {
 		rate = &r
 	}
-	h := health(configured(&s), rows, counts, polled, fails, rate, m.now())
+	now := m.now()
+	h := health(configured(&s), rows, counts, polled, fails, rate, now)
 	if n := m.live.givenUpCount(); n > 0 {
 		h.Fields = append(h.Fields, core.Field{Name: "Live lookups given up", Value: strconv.Itoa(n)})
 	}
-	var lead []string
+	var problems []string
 	if rejected {
-		lead = append(lead, "Token rejected")
+		problems = append(problems, "Token rejected")
 	}
 	if p := catalogHealth(m.catalog.Load(), s.Hints, &h); p != "" {
-		lead = append(lead, p)
+		problems = append(problems, p)
 	}
-	if len(lead) > 0 {
+	if h.Detail != "" {
+		problems = append(problems, h.Detail)
+	}
+	if s.References {
+		problems = m.referencesHealth(ctx, &s, now, &h, problems)
+	}
+	if len(problems) > 0 {
 		h.State = core.StateDegraded
-		h.Detail = discordfmt.Truncate(strings.Join(slices.DeleteFunc(append(lead, h.Detail), func(s string) bool {
-			return s == ""
-		}), ", "), maxDetail)
+		h.Detail = discordfmt.Truncate(strings.Join(problems, ", "), maxDetail)
 	}
 	return h
+}
+
+// referencesHealth adds the reply queue's fields to h and returns problems with each paused
+// reference channel and the queue's problem appended.
+func (m *Module) referencesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health,
+	problems []string,
+) []string {
+	for _, ch := range m.limits.pausedChannels(now) {
+		if m.referenceChannel(s, ch) { // a channel no longer listed has nothing to fix
+			problems = append(problems, "<#"+ch.String()+">: missing permissions")
+		}
+	}
+	state, detail, fields := m.queue.Health(ctx)
+	h.Fields = append(h.Fields, fields...)
+	if state != core.StateOK {
+		problems = append(problems, detail)
+	}
+	return problems
 }
 
 // maxDetail bounds the Degraded line: at most 10 repositories' problems.

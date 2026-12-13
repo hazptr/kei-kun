@@ -68,7 +68,7 @@ func newSearchEnv(t *testing.T, token string) *searchEnv {
 	t.Helper()
 	e := &searchEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: newClock()}
 	e.set.set(searchSettings())
-	e.m = New(e.set, e.pool, testGuild, nil, token, nil, e.clk.now, slog.New(slog.DiscardHandler))
+	e.m = New(e.set, e.pool, testGuild, nil, token, nil, Discord{}, e.clk.now, slog.New(slog.DiscardHandler))
 	e.client = discordtest.Client(&discordtest.Rest{})
 	e.host = host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
 		slog.New(slog.DiscardHandler))
@@ -292,7 +292,7 @@ func (e *searchEnv) seedApp() {
 
 func TestSearchCommand(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(searchSettings()), nil, testGuild, nil, "tok", nil, newClock().now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(searchSettings()), nil, testGuild, nil, "tok", nil, Discord{}, newClock().now, slog.New(slog.DiscardHandler))
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "issue" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {

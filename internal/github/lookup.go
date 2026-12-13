@@ -18,10 +18,11 @@ const (
 )
 
 // Lookup is item number of repo (a configured key) for a reference: from the index, else, when
-// the index can't tell, from GitHub (the live lookup, §5). It goes to GitHub only for a
-// repository whose rows are in use, when the number is above the highest the index holds or the
-// index is partial (its backfill capped or not finished), with a token that isn't rejected, under
-// 30 lookups a minute for the module and outside the negative cache. One request, no retry and no
+// the index can't tell, from GitHub (the live lookup, §5). A repository whose rows aren't in use
+// (§5.1) resolves nothing, its stored rows included. It goes to GitHub only when the number is
+// above the highest the index holds or the index is partial (its backfill capped or not
+// finished), with a token that isn't rejected, under 30 lookups a minute for the module and
+// outside the negative cache. One request, no retry and no
 // wait on GitHub's rate limit; a 200 is upserted, a 301, 404 or 410 cached as absent for 10
 // minutes. A second lookup of a number in flight waits for the first and reads its answer from
 // the index. The whole call, database reads and the request's wait for the one in flight
@@ -43,13 +44,16 @@ func (m *Module) Lookup(ctx context.Context, repo string, number int) (Ref, bool
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, m.client.liveTimeout)
 	defer cancel()
+	lr, ok, err := lookupRepo(ctx, m.pool, m.guild, repo)
+	if err != nil || !ok || !lr.row.usesRows() {
+		return m.result(parent, ctx, Ref{}, false, err)
+	}
 	ref, ok, err := m.storedRef(ctx, repo, number)
 	if err != nil || ok {
 		return m.result(parent, ctx, ref, ok, err)
 	}
-	lr, ok, err := lookupRepo(ctx, m.pool, m.guild, repo)
-	if err != nil || !ok || !liveEligible(&lr, number) || m.tokenRejected() {
-		return m.result(parent, ctx, Ref{}, false, err)
+	if !liveEligible(&lr, number) || m.tokenRejected() {
+		return m.result(parent, ctx, Ref{}, false, nil)
 	}
 	key := negKey{repo: repo, number: number}
 	done, leader := m.live.join(key)

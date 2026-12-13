@@ -104,3 +104,59 @@ func TestDefiniteTransient(t *testing.T) {
 		}
 	}
 }
+
+func formErr(errs string) *rest.Error {
+	e := restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody)
+	e.Errors = []byte(errs)
+	return e
+}
+
+func TestUnknownReference(t *testing.T) {
+	t.Parallel()
+	// unknownRef is Discord's answer to a reply to a deleted message, as captured on a test
+	// server on 2026-12-13: 400, code 50035, errors.message_reference._errors[0].code.
+	const unknownRef = `{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"unknown referenced message", fmt.Errorf("send: %w", formErr(unknownRef)), true},
+		{"unknown message", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownMessage), true},
+		{"another form error", formErr(`{"embeds":{"0":{"title":{"_errors":[{"code":"BASE_TYPE_MAX_LENGTH"}]}}}}`), false},
+		{"older code", formErr(`{"message_reference":{"_errors":[{"code":"REPLIES_UNKNOWN_MESSAGE"}]}}`), true},
+		{"another reference error", formErr(`{"message_reference":{"_errors":[{"code":"REPLIES_CANNOT_REFERENCE_SYSTEM_MESSAGE"}]}}`), false},
+		{"the code under another field", formErr(`{"content":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE"}]}}`), false},
+		{"form error without errors", formErr(``), false},
+		{"form error with bad errors", formErr(`[1]`), false},
+		{"missing permissions", restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), false},
+		{"deadline", context.DeadlineExceeded, false},
+	}
+	for _, tt := range tests {
+		if got := UnknownReference(tt.err); got != tt.want {
+			t.Errorf("%s: UnknownReference = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestMissingPermissions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"50001", fmt.Errorf("send: %w", restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess)), true},
+		{"50013", restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), true},
+		{"403 without a code", restErr(http.StatusForbidden, 0), false},
+		{"unknown channel", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), false},
+		{"5xx", restErr(http.StatusInternalServerError, 0), false},
+	}
+	for _, tt := range tests {
+		if got := MissingPermissions(tt.err); got != tt.want {
+			t.Errorf("%s: MissingPermissions = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

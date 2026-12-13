@@ -262,7 +262,7 @@ func TestOpenIssuesNotOK(t *testing.T) {
 		t.Errorf("match off = %q", got)
 	}
 
-	noToken := New(h.set, h.pool, testGuild, h.c, "", h.cat, h.clk.now, h.m.log)
+	noToken := New(h.set, h.pool, testGuild, h.c, "", h.cat, Discord{}, h.clk.now, h.m.log)
 	noToken.catalog.Store(h.m.catalog.Load())
 	if is, ok, err := noToken.OpenIssues(h.ctx, ext(scansPkg)); ok || err != nil {
 		t.Errorf("no token = %v, %v, %v", is, ok, err)

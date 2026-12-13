@@ -5,8 +5,8 @@ an index of the issues and pull requests of the server's public GitHub repositor
 references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
 its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`,
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
-token state (`token.go`) and the catalog map of open issues by extension with `OpenIssues`
-(`catalog.go`) exist; nothing calls the lookup or `OpenIssues` yet.
+token state (`token.go`), the catalog map of open issues by extension with `OpenIssues`
+(`catalog.go`) and references (`refs.go`, `references.go`) exist; nothing calls `OpenIssues` yet.
 
 ## Settings and token
 
@@ -280,7 +280,8 @@ for a repository that isn't configured.
 
 `Lookup` makes an outbound request, so it is for jobs, interactions and queued work, never an event
 handler or chain step ([ADR 0014](adr/0014-action-queue.md) §1): the references step hands it to
-its reply queue.
+its reply queue. A repository whose rows aren't in use resolves nothing, the items it still stores
+included.
 
 ## Token
 
@@ -427,6 +428,77 @@ largest of each column:
 | Hint, 3 lines | 39 | 2087 | none | 2126 |
 
 `TestListBudget` renders the search list with a 40-unit state word: 10 lines in 4095 units.
+
+## References
+
+In `reference_channels` and the threads under them, a member's message naming an issue or pull
+request of a configured repository gets a reply with its compact embed ([Replies](#replies)).
+`references` on, a token and at least one repository are needed; without a token nothing is
+answered. Only members' text is read: default messages and replies, not from bots, webhooks or the
+system (a thread's creation notice carries the thread's name and isn't read).
+
+**Syntax** (`refs.go`, pure): `owner/name#123` (a configured key), `alias#123`, and `#123` for the
+first repository. The number is 1 to 2³¹−1 with no leading
+zero; the reference isn't preceded by a letter, digit, mark, `_`, `/`, `\` (an escape), `&` or `#`,
+nor followed by a letter, digit, mark (a keycap's) or `_`. The run of letters, digits, marks and
+`_/-.` before the `#` is the prefix: it names a key or alias whole or nothing (`a#1`, `é#1` and
+`x/owner/name#1` name nothing; `fixed.#1` and `-#1` are bare references). Keys and aliases match
+ignoring ASCII case only, so no Unicode case mapping (the Kelvin sign) makes text match one. Only repositories
+whose rows are in use (`ok`, `renamed`) count; a reference to any other is ignored and takes no
+place. At most 3 distinct references per message, in order of appearance.
+
+**Skipped text**, removed before the search (each span becomes a space): code blocks and inline
+code, block quotes (`> ` lines, everything after a `>>> ` line), spoilers, masked links, URLs
+(Discord already unfurls GitHub links), user, role and channel mentions, slash-command mentions,
+custom emoji and timestamps.
+
+**Limits**, in memory (a restart forgets them):
+
+| Limit | Bound |
+|---|---|
+| per channel | one reply per 10 s; a thread is its own channel; shared with `/issue search`'s `show` |
+| per reference | the same reference in the same channel once per 10 minutes; the message's other references still go out |
+| per member | 10 references per 10 minutes across channels, a message cut to the room left (9 in the window and `#4 #5` answers `#4`); staff (`core.Shared.IsStaff`, from the caches) are exempt |
+
+A message no limit admits gets no reply and counts against none of them; it isn't queued for later.
+A reply that goes out to no one gives back its channel slot and its per-reference entries (the
+member's count stays): every reference unresolved, dropped by a full queue or at shutdown,
+references off or the channel paused by the time it runs, waiting over 1 minute (skipped), or a
+send that failed. So a typo followed by the right number within 10 s still gets its answer. The maps are bounded (10 000 references, 10 000
+members, 1000 paused channels; expired entries go first; past a bound a message gets no reply, and a
+new pause replaces the one ending soonest).
+
+**The chain step** (`references.go`) runs after every step that answers messages, skips a message an
+earlier step claimed, and always passes: a reference annotates a message, it doesn't answer it. It
+never waits on Discord or GitHub ([ADR 0014](adr/0014-action-queue.md) §1): a thread's parent comes
+from the channel cache only (an uncached thread counts as an unlisted channel, with no REST call);
+its one database read, which repositories have rows in use, runs under `db.Bound` and only once the
+in-memory limits (the channel's slot, the member's cap, the per-reference entries, a pause) would
+admit the message. It takes the limits and queues the reply.
+
+**The reply queue** is an `actionq` queue keyed by channel, its job `actions`: 2 workers, 100
+replies and 1 MiB estimated (each reply sized by `memsize`, well under 1 KiB), 30 s per reply
+(three live lookups of at most 5 s, then the send), Degraded at 50 waiting or the oldest waiting a
+minute. A worker reads the settings again (references turned off meanwhile send nothing), resolves
+each reference from the index and past it through the live lookup (a database error on one leaves
+it out, logged; the rest are sent), renders the reply and sends it. The module is a `core.Drainer`:
+the host drains the queue at shutdown, after its shards, with anti-spam's.
+
+**Sending**: one message, a reply to the member's message without a ping. Discord refusing it
+because the member's message is gone (a `50035` naming `message_reference` with
+`MESSAGE_REFERENCE_UNKNOWN_MESSAGE` or the older `REPLIES_UNKNOWN_MESSAGE`, or a `10008`) sends it once more without the reference; no
+other refusal is retried, and a failed reply is logged (`action failed`, `action=references`) and
+counted in the queue's `Failed actions`.
+
+**Missing permissions**: a reply refused with `50001` or `50013` pauses replies in that channel (a
+thread on its own) for 1 h, logged at warn (`replies paused: missing permissions`, `channel`,
+`code`), once per refusal; health is Degraded with `<#id>: missing permissions` per paused channel
+while references are on and the channel is still listed. `/issue search`'s
+`show` is the interaction's response and isn't paused. The module declares View Channels, Send
+Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
+
+**Health**, while `references` is on: the reply queue's fields (`Queued actions`, `Queued size`,
+`Oldest queued action`, `Dropped actions`, `Failed actions`) and its Degraded texts.
 
 ## Search
 

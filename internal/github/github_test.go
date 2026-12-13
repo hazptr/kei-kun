@@ -23,7 +23,7 @@ func TestHealthOff(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m := New(core.Fixed(tt.s), nil, testGuild, nil, tt.token, nil, newClock().now, slog.New(slog.DiscardHandler))
+			m := New(core.Fixed(tt.s), nil, testGuild, nil, tt.token, nil, Discord{}, newClock().now, slog.New(slog.DiscardHandler))
 			if got := m.Health(t.Context()); got.State != tt.want.State || got.Detail != tt.want.Detail || got.Fields != nil {
 				t.Errorf("Health = %+v, want %+v", got, tt.want)
 			}

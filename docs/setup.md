@@ -75,14 +75,15 @@ The required set, for reference:
 | Permission | Module | Used for |
 |---|---|---|
 | View Channels | `logpost`, `modlog`, `antispam` | log posts; the messages logging caches and anti-spam watches |
-| Send Messages, Embed Links, Attach Files, Read Message History | `logpost` | log posts and bulk-delete transcripts |
+| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github` | log posts and bulk-delete transcripts; replies to issue references |
+| Send Messages in Threads | `github` | replies to issue references in threads |
 | Manage Messages | `antispam` | deleting duplicate-spam copies and repeated honeypot messages |
 | Kick Members | `mod` | `/kick` |
 | Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
 | Moderate Members | `antispam`, `mod` | duplicate-spam timeouts; `/timeout`, `/untimeout` |
 | View Audit Log | `modlog` | moderator and reason of bans, kicks and timeouts |
 
-Permission integer: `1099511753862`. The set doesn't depend on the settings: a module needs its
+Permission integer: `1374389660806`. The set doesn't depend on the settings: a module needs its
 permissions whether or not its actions or shadow mode are on.
 
 The bot also needs to see the honeypot channel and every channel it watches, and to post in the log

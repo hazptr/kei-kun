@@ -9,6 +9,7 @@ package discorderr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -104,4 +105,54 @@ func (f Failure) Transient() bool {
 	case Refused, Cancelled, Other:
 	}
 	return false
+}
+
+// The form errors Discord gives a reply whose referenced message doesn't exist (deleted
+// meanwhile), under message_reference in a 50035's errors: the current code and an older one for
+// the same condition.
+const (
+	unknownReference    = "MESSAGE_REFERENCE_UNKNOWN_MESSAGE"
+	unknownReferenceOld = "REPLIES_UNKNOWN_MESSAGE"
+)
+
+// UnknownReference reports whether Discord refused a message because the message it replies to
+// is unknown: a 50035 (Invalid Form Body) whose errors name message_reference with
+// MESSAGE_REFERENCE_UNKNOWN_MESSAGE (or the older REPLIES_UNKNOWN_MESSAGE), or a 10008 (Unknown Message), the only message a create
+// names being the one it replies to. disgo sends a reply with fail_if_not_exists left to
+// Discord's default, true, so a reply to a message deleted meanwhile fails this way.
+func UnknownReference(err error) bool {
+	var re *rest.Error
+	if !errors.As(err, &re) {
+		return false
+	}
+	switch re.Code {
+	case rest.JSONErrorCodeUnknownMessage:
+		return true
+	case rest.JSONErrorCodeInvalidFormBody:
+	default:
+		return false
+	}
+	var form struct {
+		MessageReference struct {
+			Errors []struct {
+				Code string `json:"code"`
+			} `json:"_errors"`
+		} `json:"message_reference"`
+	}
+	if json.Unmarshal(re.Errors, &form) != nil {
+		return false
+	}
+	for _, e := range form.MessageReference.Errors {
+		if e.Code == unknownReference || e.Code == unknownReferenceOld {
+			return true
+		}
+	}
+	return false
+}
+
+// MissingPermissions reports whether Discord refused a call for the bot's access or
+// permissions in the channel: 50001 (Missing Access) or 50013 (Missing Permissions).
+func MissingPermissions(err error) bool {
+	f := Classify(err)
+	return f.Code == rest.JSONErrorCodeMissingAccess || f.Code == rest.JSONErrorCodeLackPermissionsToPerformAction
 }

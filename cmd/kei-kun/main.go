@@ -212,13 +212,13 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 	return nil
 }
 
-// repoModules builds the modules that follow repositories, extrepos and github, in that order;
-// neither uses shared yet (github takes it in ADR 0011 slice 8a, for its staff rule). A module
-// whose group is invalid is settings.Unavailable.
+// repoModules builds the modules that follow repositories, extrepos and github, in that order,
+// and returns github's chain step (references), nil when it isn't built. github uses shared for
+// its staff rule (the empty group while shared is invalid: the owner and Administrators only). A
+// module whose group is invalid is settings.Unavailable.
 func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
 	log *slog.Logger,
-) []core.Module {
-	var mods []core.Module
+) (mods []core.Module, step core.Trigger) {
 	if p := set.extrepos.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
 	} else {
@@ -226,12 +226,14 @@ func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.
 		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, client.Rest, client.Caches, time.Now, log))
 	}
 	if p := set.github.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("github", 0, p)) // github posts nothing yet: no permissions
+		mods = append(mods, settings.Unavailable("github", github.Permissions, p))
 	} else {
 		gc := github.NewClient(cfg.GitHubToken, version, time.Now)
-		mods = append(mods, github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, extrepos.NewCatalog(pool, guild), time.Now, log))
+		dc := github.Discord{Shared: orEmpty(set.shared.src), REST: client.Rest, Caches: client.Caches}
+		gh := github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, extrepos.NewCatalog(pool, guild), dc, time.Now, log)
+		mods, step = append(mods, gh), gh
 	}
-	return mods
+	return mods, step
 }
 
 // gatewayState is what status and healthcheck read from the client's gateway.
@@ -277,7 +279,11 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		mods = append(mods, as)
 		chain = append(chain, as)
 	}
-	mods = append(mods, repoModules(cfg, guild, set, pool, client, log)...)
+	repoMods, refs := repoModules(cfg, guild, set, pool, client, log)
+	mods = append(mods, repoMods...)
+	if refs != nil { // after every step that answers messages (ADR 0011 §6)
+		chain = append(chain, refs)
+	}
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))
 	} else {
@@ -411,8 +417,9 @@ type closers struct {
 }
 
 // shutdown stops in order: the gateway (no new events), the host, which drains its modules'
-// queues last (anti-spam's actions), within drainTimeout, the log posts the modules left
-// (including those posted while draining), the REST client they went out on, then the pool.
+// queues last (anti-spam's actions, github's replies), within drainTimeout, the log posts the
+// modules left (including those posted while draining), the REST client they went out on, then
+// the pool.
 // Each step has its own budget: the signal context (ctx) has already ended.
 func shutdown(ctx context.Context, c closers, log *slog.Logger) {
 	base := context.WithoutCancel(ctx)
