@@ -977,8 +977,21 @@ and `architecture.md` where it touches them, tests with invented names only (`ex
   `main` passing the module or a literal `nil`, the `/ext` field of §10. *Done*: the field with 0, 1 and
   5 matching issues, absent with a nil finder, `ok` false and an error; the same packages found as hints
   for one fixture; `docs/extrepos.md`.
+  *Built (2026-12-13, `extrepos-issues`), settling what §10 left open:* the field is named `Open
+  issues`, its value the count on the first line and then the lines, each given an even share of
+  the field's 1024 units (a title cut to it, a link that doesn't fit left out with the reference
+  kept, a reference that doesn't fit ending the list), titles cut to 100 runes as hints cut them.
+  GitHub text goes through the helpers `github` used, moved to `discordfmt` (`Inline`, `Defuse`,
+  `SafeLink`, `Cut`, `Units`) so both features render it alike. A rejected token keeps the field
+  (§3: `/ext` keeps serving from the index); it is absent only while no map was built. `/ext`
+  passes the `extmatch.Extension` with its `pkg` alone, not §10's names: the map is keyed by `pkg`
+  and built from the catalog's names, so names sent would go unread. "The same
+  packages as hints" is tested from each side of the seam: in `github`, `OpenIssues` gives the issues
+  `pickIssues` gives a message naming the extension; in `extrepos`, the extension `/ext` asks for is
+  the catalog's, and a matcher-built map over one fixture shows each package its issues.
 - **10. `github-i18n`**, after 5, 6, 8b and `i18n-bot`: server and interaction locales, localised command
-  descriptions. *Done*: `en-XA` leftover tests for embeds, the hint, the list, autocomplete and the
+  descriptions. `/ext`'s `Open issues` field name is translated within 50 UTF-16 units
+  (`extrepos`' `maxIssueName`, part of the 1074 units the answer keeps for the field). *Done*: `en-XA` leftover tests for embeds, the hint, the list, autocomplete and the
   button; `docs/github.md`.
 
 1, 2 and 3 run in parallel; 4a after its settings dependencies; 4b after 2 and 4a; 4c after 4b; 5 after

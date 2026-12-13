@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -142,7 +143,7 @@ func TestParseID(t *testing.T) {
 
 func TestExtCommand(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(DefaultSettings()), nil, testGuild, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(DefaultSettings()), nil, testGuild, nil, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "ext" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {
@@ -191,9 +192,15 @@ func extSettings() Settings {
 
 func newExtEnv(t *testing.T) *extEnv {
 	t.Helper()
+	return newExtEnvWith(t, nil, slog.New(slog.DiscardHandler))
+}
+
+// newExtEnvWith is newExtEnv with issues as /ext's issue finder and log as the module's logger.
+func newExtEnvWith(t *testing.T, issues IssueFinder, log *slog.Logger) *extEnv {
+	t.Helper()
 	e := &extEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: &clock{t: time.Unix(1_766_000_000, 0)}}
 	e.set.set(extSettings())
-	e.m = New(e.set, e.pool, testGuild, nil, nil, nil, e.clk.now, slog.New(slog.DiscardHandler))
+	e.m = New(e.set, e.pool, testGuild, nil, nil, nil, issues, e.clk.now, log)
 	e.client = discordtest.Client(&discordtest.Rest{})
 	e.host = host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
 		slog.New(slog.DiscardHandler))
@@ -331,8 +338,8 @@ func (e *extEnv) choices(o extOpts) []discord.AutocompleteChoiceString {
 		if !ok {
 			e.t.Fatalf("choice %#v, want a string choice", c)
 		}
-		if units(s.Name) > maxChoiceName || len(s.Value) > len(choicePrefix)+19 {
-			e.t.Errorf("choice %q (%d units) value %q over its limits", s.Name, units(s.Name), s.Value)
+		if discordfmt.Units(s.Name) > maxChoiceName || len(s.Value) > len(choicePrefix)+19 {
+			e.t.Errorf("choice %q (%d units) value %q over its limits", s.Name, discordfmt.Units(s.Name), s.Value)
 		}
 		if _, ok := parseID(s.Value); !ok {
 			e.t.Errorf("choice value %q isn't an id", s.Value)
@@ -856,14 +863,14 @@ func TestAnswerLimits(t *testing.T) {
 	for _, text := range []func(core.Msg) string{core.Msg.English, i18ntest.Pseudo(t).Text} {
 		w := worstPackage()
 		em := packageEmbed(text, &w)
-		total := units(em.Title) + units(em.Author.Name)
-		if units(em.Title) > maxTitle || units(em.Author.Name) > maxTitle {
-			t.Errorf("title %d, author %d units", units(em.Title), units(em.Author.Name))
+		total := discordfmt.Units(em.Title) + discordfmt.Units(em.Author.Name)
+		if discordfmt.Units(em.Title) > maxTitle || discordfmt.Units(em.Author.Name) > maxTitle {
+			t.Errorf("title %d, author %d units", discordfmt.Units(em.Title), discordfmt.Units(em.Author.Name))
 		}
 		for _, f := range em.Fields {
-			total += units(f.Name) + units(f.Value)
-			if units(f.Value) > maxField || units(f.Name) > maxTitle {
-				t.Errorf("field %q: %d units", f.Name, units(f.Value))
+			total += discordfmt.Units(f.Name) + discordfmt.Units(f.Value)
+			if discordfmt.Units(f.Value) > maxField || discordfmt.Units(f.Name) > maxTitle {
+				t.Errorf("field %q: %d units", f.Name, discordfmt.Units(f.Value))
 			}
 		}
 		if total > maxAnswerEmbeds-issueRoom || len(em.Fields) > 24 {
@@ -879,8 +886,8 @@ func TestAnswerLimits(t *testing.T) {
 			rows[i] = listedRow{pkg: w.pkg, repoName: w.repo.Name}
 		}
 		l := listEmbed(text, rows, 1_000_000)
-		if units(l.Description) > maxDescription || units(l.Title) > maxTitle {
-			t.Errorf("list: description %d, title %d units", units(l.Description), units(l.Title))
+		if discordfmt.Units(l.Description) > maxDescription || discordfmt.Units(l.Title) > maxTitle {
+			t.Errorf("list: description %d, title %d units", discordfmt.Units(l.Description), discordfmt.Units(l.Title))
 		}
 	}
 }

@@ -7,7 +7,8 @@ its health, its API client (`fetch.go`), its replies (`render.go`), the index (`
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
 token state (`token.go`), the catalog map of open issues by extension with `OpenIssues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
-`hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; nothing calls `OpenIssues` yet.
+`hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; `OpenIssues` feeds `/ext`'s open
+issues field ([extrepos.md](extrepos.md#ext)).
 
 ## Settings and token
 
@@ -345,7 +346,12 @@ the deadline) keeps the published map and the reason to rebuild.
 when there is nothing to search: no token, no map built since the start, no repository with `match`
 `on` whose rows are in use and whose backfill listed a page, or a package the map doesn't hold (past
 the cut, without a name the matcher can use, or listed since the last read). The map follows a
-settings change within the job's next look (10 s).
+settings change within the job's next look (10 s). It never fails: a held package with no issue is a count of 0, and
+a rejected token keeps the published map serving (Token). `/ext` calls it with the answered row's
+`pkg` alone (the lookup is by package; `Names` isn't read), so the issues shown are those a hint
+picks for a message naming that extension (`TestOpenIssuesAsHints`). Readers run while the job
+publishes new maps without a lock (`TestOpenIssuesDuringRebuild`, under `-race`). Measured (`TestScaleCatalog`): on a map of 17 714 extensions
+over 10 × 50 000 open issues, one call takes at most 16 µs.
 
 ## Replies
 

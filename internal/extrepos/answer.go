@@ -11,6 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
 // Bounds of /ext's answers (ADR 0010's lookup amendment), in UTF-16 code units unless named
@@ -24,9 +25,18 @@ const (
 	maxListRepo     = 50   // runes of the repository's name in a list line
 	maxAnswerEmbeds = 6000 // Discord's limit across a message's embeds
 	// issueRoom is what the answer keeps free within maxAnswerEmbeds for the open issues field
-	// a later slice adds (ADR 0011 §10): its name and a full value.
-	issueRoom = 50 + maxField
+	// (ADR 0011 §10), which goes last: its name and a full value.
+	issueRoom     = maxIssueName + maxField
+	maxIssueName  = 50  // of the open issues field's name
+	maxIssues     = 3   // issues the field lists
+	maxIssueTitle = 100 // runes of an issue's title, as hints cut it
+	maxIssueRepo  = 140 // runes of an issue's repository: GitHub's owner (39), "/" and name (100)
+	maxIssueURL   = 200 // bytes of an issue's link; a longer one isn't linked
 )
+
+// githubLink is the prefix of every link the open issues field makes: the issue itself on
+// GitHub, never a URL from its text (ADR 0011's links in GitHub text).
+const githubLink = "https://github.com/"
 
 // Field select keys of the catalog, in the answer's order.
 const (
@@ -36,6 +46,7 @@ const (
 	fieldLibrary  = "library"
 	fieldPackage  = "package"
 	fieldSources  = "sources"
+	fieldIssues   = "issues"
 )
 
 // answer is what /ext found: one package (found), a removed one (removed), a list (list,
@@ -55,6 +66,8 @@ type foundRow struct {
 	pkg       Package
 	repo      Repo
 	versionAt *time.Time // when the bot saw its code published; nil from the seed
+	// issues are the open issues that name the package (ADR 0011 §10); nil leaves the field out.
+	issues *extmatch.Issues
 }
 
 // removedRow is a tombstone: its name, last version and code, repository and removal.
@@ -88,8 +101,8 @@ func answerMessage(text func(core.Msg) string, a *answer) discord.MessageCreate 
 
 // packageEmbed is a package's answer: the repository as author line, the name linking to the
 // line link of the repository's link setting, the icon, and the fields Version, Language,
-// Content, Library, Package and Sources (those with a value). Within Discord's limits by
-// construction, with issueRoom to spare.
+// Content, Library, Package and Sources (those with a value), then Open issues when f has them.
+// Within Discord's limits by construction: issueRoom is kept for the last field.
 func packageEmbed(text func(core.Msg) string, f *foundRow) discord.Embed {
 	r := newRenderer(text, language.English, f.repo, Filter{})
 	p := &f.pkg
@@ -119,7 +132,55 @@ func packageEmbed(text func(core.Msg) string, f *foundRow) discord.Embed {
 	if s := sourceLines(text, p.Sources); s != "" {
 		field(fieldSources, s, false)
 	}
+	if f.issues != nil {
+		field(fieldIssues, issueLines(text, f.issues), false)
+	}
 	return e
+}
+
+// issueLines is the Open issues field (ADR 0011 §10): the count, then a line per issue of the
+// top, at most maxIssues, `[owner/name#123](url) <title>`, while they fit in maxField. Each line
+// gets an even share of what is left; a title is cut to its line's room, a link that doesn't
+// fit is left out (the reference stays), and a reference that doesn't fit ends the list.
+func issueLines(text func(core.Msg) string, is *extmatch.Issues) string {
+	top := is.Top[:min(len(is.Top), maxIssues)]
+	lines := make([]string, 1, 1+len(top))
+	lines[0] = text(msgIssueCount(is.Count))
+	used := discordfmt.Units(lines[0])
+	for i := range top {
+		room := (maxField-used)/(len(top)-i) - 1 // the line break before it
+		line := issueLine(text, &top[i], room)
+		if line == "" {
+			break
+		}
+		lines = append(lines, line)
+		used += 1 + discordfmt.Units(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// issueLine is one issue in at most room UTF-16 units: its reference linked to the issue on
+// GitHub when the link fits and is one a message may make (discordfmt.SafeLink), and its title
+// from GitHub cut to maxIssueTitle runes and to what is left, both through discordfmt.Inline;
+// "" when not even the reference fits.
+func issueLine(text func(core.Msg) string, is *extmatch.Issue, room int) string {
+	// Escape, not EscapeInline: an unlinked reference starts its line.
+	repo := discordfmt.Escape(discordfmt.Defuse(discordfmt.Plain(discordfmt.Truncate(discordfmt.Plain(is.Repo), maxIssueRepo))))
+	ref := text(msgIssueRef(repo, is.Number))
+	if u := discordfmt.SafeLink(is.URL, githubLink, maxIssueURL); u != "" {
+		if linked := text(msgIssueLink(ref, u)); discordfmt.Units(text(msgIssueLine(linked, ""))) < room {
+			ref = linked
+		}
+	}
+	head := discordfmt.Units(text(msgIssueLine(ref, "")))
+	if head >= room {
+		return ""
+	}
+	title := discordfmt.Defuse(discordfmt.Truncate(discordfmt.Plain(is.Title), maxIssueTitle))
+	if title == "" {
+		return ref
+	}
+	return text(msgIssueLine(ref, discordfmt.Cut(title, room-head, discordfmt.EscapeInline)))
 }
 
 // sourceLines is the Sources field: a line per source, at most maxShownSources, while they fit in
@@ -133,14 +194,14 @@ func sourceLines(text func(core.Msg) string, sources []Source) string {
 		lines = append(lines, sourceLine(text, &sources[i]))
 	}
 	if len(lines) == len(sources) {
-		if all := strings.Join(lines, "\n"); units(all) <= maxField {
+		if all := strings.Join(lines, "\n"); discordfmt.Units(all) <= maxField {
 			return all
 		}
 	}
-	room := maxField - 1 - units(text(msgMore(len(sources))))
+	room := maxField - 1 - discordfmt.Units(text(msgMore(len(sources))))
 	n, used := 0, 0
 	for _, l := range lines {
-		cost := units(l)
+		cost := discordfmt.Units(l)
 		if n > 0 {
 			cost++
 		}
@@ -214,7 +275,8 @@ func listEmbed(text func(core.Msg) string, rows []listedRow, total int) discord.
 
 // choiceName is an autocomplete choice's name: `<name> · <lang> · <version> · <repository>`,
 // plain text (Discord shows it as typed), the version cut to maxChoiceVer runes, the
-// repository to maxChoiceRepo units and the name to what is left of maxChoiceName.
+// repository to maxChoiceRepo units and the name to what is left of maxChoiceName (discordfmt.Cut:
+// a room of 1 holds just "…"; the tail always leaves the name far more).
 func choiceName(text func(core.Msg) string, c *choiceRow) string {
 	sep := text(msgSep())
 	var tail string
@@ -226,29 +288,10 @@ func choiceName(text func(core.Msg) string, c *choiceRow) string {
 		version = strconv.FormatInt(c.pkg.Code, 10)
 	}
 	tail += sep + text(msgValue(discordfmt.Truncate(discordfmt.Plain(version), maxChoiceVer)))
-	tail += sep + text(msgValue(cutUnits(discordfmt.Plain(c.repoName), maxChoiceRepo)))
-	name := text(msgValue(cutUnits(discordfmt.Plain(shownName(&c.pkg)), maxChoiceName-units(tail))))
-	return cutUnits(name+tail, maxChoiceName)
+	tail += sep + text(msgValue(discordfmt.Cut(discordfmt.Plain(c.repoName), maxChoiceRepo, asIs)))
+	name := text(msgValue(discordfmt.Cut(discordfmt.Plain(shownName(&c.pkg)), maxChoiceName-discordfmt.Units(tail), asIs)))
+	return discordfmt.Cut(name+tail, maxChoiceName, asIs)
 }
 
-// cutUnits is s in at most room UTF-16 units: whole when it fits, else its longest prefix that
-// fits with "…" after it.
-func cutUnits(s string, room int) string {
-	if units(s) <= room {
-		return s
-	}
-	if room <= 1 {
-		return ""
-	}
-	var b strings.Builder
-	used := 0
-	for _, c := range s {
-		n := units(string(c))
-		if used+n+1 > room {
-			break
-		}
-		b.WriteRune(c)
-		used += n
-	}
-	return b.String() + "…"
-}
+// asIs is discordfmt.Cut's escape for plain text (a choice's name, shown as typed): none.
+func asIs(s string) string { return s }

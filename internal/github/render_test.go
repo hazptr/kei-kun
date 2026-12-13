@@ -292,7 +292,7 @@ func TestLink(t *testing.T) {
 		{"https://gist.github.com/x", false},
 		{"https://github.com/x)[y](https://evil.example", false},
 		{"https://github.com/x y", false},
-		{"https://github.com/x?a=1", false},
+		{"https://github.com/x?a", false},
 		{"https://github.com/x#frag", false},
 		{"https://github.com/x%29", false},
 		{"javascript:alert(1)", false},
@@ -327,8 +327,8 @@ func TestFit(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("fit(%q, %d) = %q, want %q", tt.s, tt.room, got, tt.want)
 		}
-		if units(got) > max(tt.room, 0) {
-			t.Errorf("fit(%q, %d) = %q, %d units", tt.s, tt.room, got, units(got))
+		if discordfmt.Units(got) > max(tt.room, 0) {
+			t.Errorf("fit(%q, %d) = %q, %d units", tt.s, tt.room, got, discordfmt.Units(got))
 		}
 	}
 }
@@ -343,18 +343,18 @@ func measure(m *discord.MessageCreate) sizes {
 	s := sizes{embeds: len(m.Embeds)}
 	for i := range m.Embeds {
 		e := &m.Embeds[i]
-		s.title = max(s.title, units(e.Title))
-		s.description = max(s.description, units(e.Description))
-		n := units(e.Title) + units(e.Description)
+		s.title = max(s.title, discordfmt.Units(e.Title))
+		s.description = max(s.description, discordfmt.Units(e.Description))
+		n := discordfmt.Units(e.Title) + discordfmt.Units(e.Description)
 		if e.Author != nil {
-			s.author = max(s.author, units(e.Author.Name))
-			n += units(e.Author.Name)
+			s.author = max(s.author, discordfmt.Units(e.Author.Name))
+			n += discordfmt.Units(e.Author.Name)
 		}
 		if e.Footer != nil {
-			n += units(e.Footer.Text)
+			n += discordfmt.Units(e.Footer.Text)
 		}
 		for _, f := range e.Fields {
-			n += units(f.Name) + units(f.Value)
+			n += discordfmt.Units(f.Name) + discordfmt.Units(f.Value)
 		}
 		s.total += n
 	}
@@ -463,15 +463,15 @@ func TestListBudget(t *testing.T) {
 		})
 		e := r.list("example-org/app", items, 10)
 		m := message(e)
-		checkLimits(t, fmt.Sprintf("state of %d units", units(tt.state)), &m)
+		checkLimits(t, fmt.Sprintf("state of %d units", discordfmt.Units(tt.state)), &m)
 		lines := 0
 		if e.Description != "" {
 			lines = strings.Count(e.Description, "\n") + 1
 		}
 		if lines != tt.wantLines {
-			t.Errorf("state of %d units: %d lines, want %d", units(tt.state), lines, tt.wantLines)
+			t.Errorf("state of %d units: %d lines, want %d", discordfmt.Units(tt.state), lines, tt.wantLines)
 		}
-		t.Logf("state of %d units: %d lines, description %d/%d", units(tt.state), lines, units(e.Description), limitDescription)
+		t.Logf("state of %d units: %d lines, description %d/%d", discordfmt.Units(tt.state), lines, discordfmt.Units(e.Description), limitDescription)
 	}
 }
 

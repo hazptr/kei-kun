@@ -21,12 +21,12 @@ func msgDowngrade() core.Msg {
 	}
 }
 
-// msgField: "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} other {Details}}"
+// msgField: "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} issues {Open issues} other {Details}}"
 func msgField(field string) core.Msg {
 	return core.Msg{
 		ID:      "extrepos.field",
 		Args:    []core.Arg{{Name: "field", Value: field}},
-		Pattern: "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} other {Details}}",
+		Pattern: "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} issues {Open issues} other {Details}}",
 	}
 }
 
@@ -45,6 +45,42 @@ func msgFileMore(count int) core.Msg {
 		ID:      "extrepos.file_more",
 		Args:    []core.Arg{{Name: "count", Value: count}},
 		Pattern: "… {count, plural, one {# more line not shown} other {# more lines not shown}}",
+	}
+}
+
+// msgIssueCount: "{count, number}"
+func msgIssueCount(count int) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.issue_count",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, number}",
+	}
+}
+
+// msgIssueLine: "{ref} {title}"
+func msgIssueLine(ref, title string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.issue_line",
+		Args:    []core.Arg{{Name: "ref", Value: ref}, {Name: "title", Value: title}},
+		Pattern: "{ref} {title}",
+	}
+}
+
+// msgIssueLink: "[{ref}]({url})"
+func msgIssueLink(ref, url string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.issue_link",
+		Args:    []core.Arg{{Name: "ref", Value: ref}, {Name: "url", Value: url}},
+		Pattern: "[{ref}]({url})",
+	}
+}
+
+// msgIssueRef: "{repo}#{number}"
+func msgIssueRef(repo string, number int) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.issue_ref",
+		Args:    []core.Arg{{Name: "repo", Value: repo}, {Name: "number", Value: number}},
+		Pattern: "{repo}#{number}",
 	}
 }
 

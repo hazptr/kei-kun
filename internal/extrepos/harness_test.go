@@ -120,13 +120,13 @@ func newHarness(t *testing.T) *harness {
 	s.Channel = 1
 	s.Repositories = []Repository{{URL: testURL, Link: LinkAPK}}
 	h.set.set(s)
-	h.m = New(h.set, pool, testGuild, h.srv, h.dc, h.caches, h.clock.now, slog.New(slog.DiscardHandler))
+	h.m = New(h.set, pool, testGuild, h.srv, h.dc, h.caches, nil, h.clock.now, slog.New(slog.DiscardHandler))
 	return h
 }
 
 // restart builds a new module on the same database, as a restart of the bot does.
 func (h *harness) restart() {
-	h.m = New(h.set, h.m.pool, testGuild, h.srv, h.dc, h.caches, h.clock.now, slog.New(slog.DiscardHandler))
+	h.m = New(h.set, h.m.pool, testGuild, h.srv, h.dc, h.caches, nil, h.clock.now, slog.New(slog.DiscardHandler))
 }
 
 // poll moves the clock by d, then runs the job once.

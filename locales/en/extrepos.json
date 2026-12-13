@@ -83,9 +83,9 @@
     "description": "/ext answer: the extension is no longer in the repository; its last version and the date it was removed.",
     "placeholders": { "name": { "type": "String" }, "version": { "type": "String" }, "date": { "type": "String" } }
   },
-  "field": "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} other {Details}}",
+  "field": "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} issues {Open issues} other {Details}}",
   "@field": {
-    "description": "/ext answer: the name of a field of the extension's embed; other is a fallback that names no field.",
+    "description": "/ext answer: the name of a field of the extension's embed (issues: the open GitHub issues that name the extension); other is a fallback that names no field.",
     "placeholders": { "field": { "type": "String" } }
   },
   "content": "{content, select, safe {Safe} mixed {Mixed} other {18+}}",
@@ -107,5 +107,25 @@
   "@matches": {
     "description": "/ext answer: title of the list of extensions that have the name typed.",
     "placeholders": { "count": { "type": "int" } }
+  },
+  "issue_count": "{count, number}",
+  "@issue_count": {
+    "description": "/ext answer: the first line of the open issues field, how many open GitHub issues name the extension (up to 3 of them follow).",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "issue_ref": "{repo}#{number}",
+  "@issue_ref": {
+    "description": "/ext answer: an open issue's repository (owner/name, not translated) and number.",
+    "placeholders": { "repo": { "type": "String" }, "number": { "type": "int" } }
+  },
+  "issue_link": "[{ref}]({url})",
+  "@issue_link": {
+    "description": "/ext answer: a markdown link to an issue on GitHub; keep the markdown as it is.",
+    "placeholders": { "ref": { "type": "String" }, "url": { "type": "String" } }
+  },
+  "issue_line": "{ref} {title}",
+  "@issue_line": {
+    "description": "/ext answer: a line of the open issues field, an issue's repository and number and its title from GitHub.",
+    "placeholders": { "ref": { "type": "String" }, "title": { "type": "String" } }
   }
 }

@@ -11,6 +11,7 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
@@ -64,23 +65,23 @@ func checkLimits(tb testing.TB, p Post) {
 			if n := runes(e.Author.Name); n > maxAuthor {
 				tb.Errorf("embed %d: author %d runes", i, n)
 			}
-			total += units(e.Author.Name)
+			total += discordfmt.Units(e.Author.Name)
 		}
-		if n := units(e.Title); n > maxTitle {
+		if n := discordfmt.Units(e.Title); n > maxTitle {
 			tb.Errorf("embed %d: title %d runes", i, n)
 		}
-		if n := units(e.Description); n > maxDescription {
+		if n := discordfmt.Units(e.Description); n > maxDescription {
 			tb.Errorf("embed %d: description %d runes", i, n)
 		}
-		total += units(e.Title) + units(e.Description)
+		total += discordfmt.Units(e.Title) + discordfmt.Units(e.Description)
 	}
 	if total > maxEmbedsTotal {
 		tb.Errorf("%d runes across embeds", total)
 	}
 	switch p.Form {
 	case FormSummary:
-		if len(p.Embeds) != 1 || units(p.Embeds[0].Description) > summaryBudget {
-			tb.Errorf("summary: %d embeds, description %d runes", len(p.Embeds), units(p.Embeds[0].Description))
+		if len(p.Embeds) != 1 || discordfmt.Units(p.Embeds[0].Description) > summaryBudget {
+			tb.Errorf("summary: %d embeds, description %d runes", len(p.Embeds), discordfmt.Units(p.Embeds[0].Description))
 		}
 		if len(p.Attachment) == 0 || len(p.Attachment) > maxAttachment {
 			tb.Errorf("summary: attachment of %d bytes", len(p.Attachment))

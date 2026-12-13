@@ -241,10 +241,15 @@ func scaleCatalog() []extmatch.Extension {
 	return out
 }
 
+// scaleOpenIssuesBudget bounds one OpenIssues call on the map at its bounds: a lookup in
+// memory, a small part of /ext's 2 s.
+const scaleOpenIssuesBudget = 10 * time.Millisecond
+
 // TestScaleCatalog builds the catalog map over 10 repositories of 50 000 open issues with a
 // catalog of extmatch.MaxCatalog extensions most titles name, and the matcher alone at its bounds in the
 // shapes that cost it most: the rebuild's time and the heap each holds are logged, the heap
-// checked against architecture.md's row (scaleCatalogHeap).
+// checked against architecture.md's row (scaleCatalogHeap); then OpenIssues is timed for every
+// extension the map holds.
 func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap: a parallel test's allocations would count
 	testdb.Scale(t)
 	pool := seedScale(t, true)
@@ -274,6 +279,21 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 	}
 	if took > catalogEvery/2 {
 		t.Errorf("rebuild took %v", took)
+	}
+	// OpenIssues, /ext's read of the map, for every extension it holds.
+	var slowest, all time.Duration
+	for _, p := range c.pkgs {
+		start := time.Now()
+		is, ok, err := m.OpenIssues(t.Context(), extmatch.Extension{Pkg: p})
+		took := time.Since(start)
+		if !ok || err != nil || len(is.Top) > maxTop {
+			t.Fatalf("OpenIssues(%s) = %d issues, %v, %v", p, len(is.Top), ok, err)
+		}
+		slowest, all = max(slowest, took), all+took
+	}
+	t.Logf("OpenIssues: %d extensions, slowest %v, %v in all", len(c.pkgs), slowest, all)
+	if slowest > scaleOpenIssuesBudget {
+		t.Errorf("OpenIssues took %v, budget %v", slowest, scaleOpenIssuesBudget)
 	}
 	runtime.KeepAlive(c)
 	m.catalog.Store(nil)

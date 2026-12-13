@@ -46,7 +46,7 @@ func TestExtreposStatusRow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := extrepos.New(core.Fixed(s), pool, guild, nil, nil, nil, func() time.Time { return now }, slog.New(slog.DiscardHandler))
+	m := extrepos.New(core.Fixed(s), pool, guild, nil, nil, nil, nil, func() time.Time { return now }, slog.New(slog.DiscardHandler))
 	host := core.HostStats{
 		Handled: math.MaxInt64, Errors: math.MaxInt64, Panics: math.MaxInt64, Queued: math.MaxInt64,
 		Dropped: math.MaxInt64, Discarded: math.MaxInt64, JobRestarts: math.MaxInt64,

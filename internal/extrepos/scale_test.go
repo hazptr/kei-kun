@@ -3,17 +3,20 @@ package extrepos
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -305,6 +308,151 @@ func TestScaleExtLookup(t *testing.T) { //nolint:paralleltest // timings: a para
 			if slowest >= scaleExtAnswer {
 				t.Errorf("answer %q took %v, budget %v", q, slowest, scaleExtAnswer)
 			}
+		}
+	}
+}
+
+// The /ext issue field's scale (ADR 0011 §8's bounds): the GitHub module's map holds at most
+// extmatch.MaxCatalog extensions, here with scaleIssues open issues among them, one extension
+// named by scaleIssuesOne of them.
+const (
+	scaleIssues    = 100_000
+	scaleIssuesOne = 50_000
+)
+
+// scaleIssueFinder is the map at its bounds over the catalog's extensions: scaleIssues issues
+// with 256-rune titles the escapes double, scaleIssuesOne of them under the first extension and
+// the rest spread over every extension, each keeping the count and its newest 3.
+func scaleIssueFinder(exts []extmatch.Extension) *fakeFinder {
+	f := &fakeFinder{issues: make(map[string]extmatch.Issues, len(exts))}
+	title := strings.Repeat("*", 128) + strings.Repeat("<@1>", 32)
+	for i := range scaleIssues {
+		p := exts[0].Pkg
+		if i >= scaleIssuesOne {
+			p = exts[i*7919%len(exts)].Pkg
+		}
+		e := f.issues[p]
+		e.Count++
+		if len(e.Top) < maxIssues {
+			e.Top = append(e.Top, issue(scaleIssues-i, title))
+		}
+		f.issues[p] = e
+	}
+	for _, x := range exts {
+		if _, ok := f.issues[x.Pkg]; !ok {
+			f.issues[x.Pkg] = extmatch.Issues{}
+		}
+	}
+	return f
+}
+
+// TestScaleExtIssues times /ext's answers with the open issues field at ADR 0010's scale (10
+// repositories of 20 000 packages) and the GitHub bounds (a map of extmatch.MaxCatalog
+// extensions, scaleIssues open issues): the read, the finder and the rendering together, as
+// slashExt runs them, the slowest of scaleExtRuns alone and of scaleExtClients at once within
+// db.HandlerTimeout; every field within a field's limit. Every timing is logged.
+func TestScaleExtIssues(t *testing.T) { //nolint:paralleltest // timings: a parallel test's load would count
+	testdb.Scale(t)
+	pool, sc := seedScaleExt(t)
+	// The map at its bound: extmatch.MaxCatalog listed packages (the catalog's own read cuts
+	// earlier on these names, at its word bound).
+	rows, err := pool.Query(t.Context(), `SELECT DISTINCT pkg FROM extrepo_packages WHERE removed_at IS NULL ORDER BY pkg LIMIT $1`,
+		extmatch.MaxCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(pkgs) != extmatch.MaxCatalog {
+		t.Fatalf("%d extensions: %v", len(pkgs), err)
+	}
+	exts := make([]extmatch.Extension, len(pkgs))
+	for i, p := range pkgs {
+		exts[i] = extmatch.Extension{Pkg: p}
+	}
+	f := scaleIssueFinder(exts)
+	m := New(nil, pool, testGuild, nil, nil, nil, f, time.Now, slog.New(slog.DiscardHandler))
+	// Choices of the extension with scaleIssuesOne issues, of two others, and of a package the
+	// map doesn't hold (past the catalog's cut): no field.
+	type query struct {
+		id   string
+		held bool
+	}
+	var queries []query
+	for _, c := range []struct {
+		sql  string
+		held bool
+	}{
+		{`SELECT min(id) FROM extrepo_packages WHERE removed_at IS NULL AND pkg = ANY($1) GROUP BY pkg`, true},
+		{`SELECT min(id) FROM extrepo_packages WHERE removed_at IS NULL AND pkg <> ALL($1)`, false},
+	} {
+		rows, err := pool.Query(t.Context(), c.sql, []string{pkgs[0], pkgs[1], pkgs[len(pkgs)-1]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range ids {
+			queries = append(queries, query{choicePrefix + strconv.FormatInt(id, 10), c.held})
+		}
+	}
+	if len(queries) != 4 {
+		t.Fatalf("queries %v", queries)
+	}
+	answer := func(q string) (field string, shown bool, err error) {
+		ctx, cancel := db.Bound(t.Context())
+		defer cancel()
+		var a answer
+		if err := db.Read(ctx, pool, func(tx db.DBTX) error {
+			var err error
+			a, err = lookup(ctx, tx, testGuild, sc, q)
+			return err
+		}); err != nil {
+			return "", false, err
+		}
+		m.addIssues(ctx, &a)
+		mc := answerMessage(core.Msg.English, &a)
+		if len(mc.Embeds) != 1 {
+			return "", false, fmt.Errorf("answer %q: %+v", q, mc)
+		}
+		field, shown = fieldMap(mc.Embeds[0])[msgField(fieldIssues).English()]
+		return field, shown, nil
+	}
+	for _, q := range queries {
+		var slowest time.Duration
+		var field string
+		for range scaleExtRuns {
+			start := time.Now()
+			got, shown, err := answer(q.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shown != q.held {
+				t.Errorf("answer %q: field shown %v, want %v", q.id, shown, q.held)
+			}
+			slowest, field = max(slowest, time.Since(start)), got
+		}
+		took := make(chan time.Duration, scaleExtClients)
+		for range scaleExtClients {
+			go func() {
+				start := time.Now()
+				_, _, _ = answer(q.id) // the timing counts; the answer was checked alone
+				took <- time.Since(start)
+			}()
+		}
+		var conc time.Duration
+		for range scaleExtClients {
+			conc = max(conc, <-took)
+		}
+		count, _, _ := strings.Cut(field, "\n")
+		t.Logf("answer %s: %q open issues, %d units, slowest %v alone, %v with %d at once", q.id, count,
+			discordfmt.Units(field), slowest, conc, scaleExtClients)
+		if discordfmt.Units(field) > maxField {
+			t.Errorf("answer %s: field of %d units", q.id, discordfmt.Units(field))
+		}
+		if slowest >= db.HandlerTimeout || conc >= db.HandlerTimeout {
+			t.Errorf("answer %s took %v (%v with %d at once), budget %v", q.id, slowest, conc, scaleExtClients, db.HandlerTimeout)
 		}
 	}
 }

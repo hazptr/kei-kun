@@ -214,28 +214,32 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 }
 
 // repoModules builds the modules that follow repositories, extrepos and github, in that order,
-// and returns github's chain step (references and hints), nil when it isn't built. github uses
-// shared for its staff rule (exempt from the references' member limit, never hinted; the empty
-// group while shared is invalid: the owner and Administrators only). A module whose group is
-// invalid is settings.Unavailable.
+// and returns github's chain step (references and hints), nil when it isn't built. github is
+// built first: it reads extrepos' catalog (extrepos.NewCatalog, not the module), and extrepos
+// takes it as /ext's issue finder, a literal nil when it isn't built (never a nil pointer in
+// the interface). github uses shared for its staff rule (exempt from the references' member
+// limit, never hinted; the empty group while shared is invalid: the owner and Administrators
+// only). A module whose group is invalid is settings.Unavailable.
 func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
 	global actionq.GlobalLimit, log *slog.Logger,
 ) (mods []core.Module, step core.Trigger) {
-	if p := set.extrepos.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
-	} else {
-		f := extrepos.NewFetcher(extrepos.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
-		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, client.Rest, client.Caches, time.Now, log))
-	}
+	var ghMod core.Module
+	var issues extrepos.IssueFinder
 	if p := set.github.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("github", github.Permissions, p))
+		ghMod = settings.Unavailable("github", github.Permissions, p)
 	} else {
 		gc := github.NewClient(cfg.GitHubToken, version, time.Now)
 		dc := github.Discord{Shared: orEmpty(set.shared.src), REST: client.Rest, Caches: client.Caches, Global: global}
 		gh := github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, extrepos.NewCatalog(pool, guild), dc, time.Now, log)
-		mods, step = append(mods, gh), gh
+		ghMod, step, issues = gh, gh, gh
 	}
-	return mods, step
+	if p := set.extrepos.problems; len(p) > 0 {
+		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
+	} else {
+		f := extrepos.NewFetcher(extrepos.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
+		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, client.Rest, client.Caches, issues, time.Now, log))
+	}
+	return append(mods, ghMod), step
 }
 
 // gatewayState is what status and healthcheck read from the client's gateway.

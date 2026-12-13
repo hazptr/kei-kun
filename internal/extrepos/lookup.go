@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -384,6 +385,7 @@ func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.C
 	if err != nil {
 		return fmt.Errorf("/ext: %w", err)
 	}
+	m.addIssues(ctx, &a)
 	mc := answerMessage(core.Msg.English, &a) // English until the module's i18n slice
 	now, public := m.now(), false
 	switch show := data.Bool(optShow); {
@@ -402,6 +404,25 @@ func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.C
 		return fmt.Errorf("answer /ext: %w", err)
 	}
 	return nil
+}
+
+// addIssues gives a found package its open issues from the finder (ADR 0011 §10), read from
+// the GitHub module's map in memory: none without a finder, when it has nothing to search, or
+// when it fails (logged at warn; the answer goes out without them).
+func (m *Module) addIssues(ctx context.Context, a *answer) {
+	if m.issues == nil || a.found == nil {
+		return
+	}
+	// The map is keyed by pkg (the catalog's names already built it), so the extension goes by
+	// its pkg alone.
+	is, ok, err := m.issues.OpenIssues(ctx, extmatch.Extension{Pkg: a.found.pkg.Pkg})
+	if err != nil {
+		m.log.WarnContext(ctx, "find open issues", slog.String("pkg", a.found.pkg.Pkg), slog.Any("err", err))
+		return
+	}
+	if ok {
+		a.found.issues = &is
+	}
 }
 
 // memberPermissions are the member's permissions in the interaction's channel, as Discord sent

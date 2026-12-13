@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -266,6 +268,132 @@ func TestOpenIssuesNotOK(t *testing.T) {
 	noToken.catalog.Store(h.m.catalog.Load())
 	if is, ok, err := noToken.OpenIssues(h.ctx, ext(scansPkg)); ok || err != nil {
 		t.Errorf("no token = %v, %v, %v", is, ok, err)
+	}
+}
+
+// A rejected token (ADR 0011 §3) stops syncing, not reads: before any index OpenIssues has
+// nothing to search (/ext leaves its field out), and once the map is built it goes on serving
+// it, never an error.
+func TestOpenIssuesTokenRejected(t *testing.T) {
+	t.Parallel()
+	h := newSyncHarness(t)
+	h.cat.set(catalogFixture()...)
+	h.gh.put(appID, ghItem{number: 1, title: "Example Scans blank", updated: at(1)})
+	var rejecting atomic.Bool
+	rejecting.Store(true)
+	h.setHook(func(w http.ResponseWriter, _ *http.Request) bool {
+		if !rejecting.Load() {
+			return false
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		return true
+	})
+	h.run(0)
+	if !h.m.tokenRejected() {
+		t.Fatal("token not rejected")
+	}
+	h.catalog(0)
+	if is, ok, err := h.m.OpenIssues(h.ctx, ext(scansPkg)); ok || err != nil {
+		t.Errorf("rejected before any index = %v, %v, %v", is, ok, err)
+	}
+	rejecting.Store(false)
+	h.run(probeEvery)
+	h.catalog(catalogEvery)
+	if got := h.open(scansPkg); got != "1: example-org/app#1" {
+		t.Fatalf("indexed = %q", got)
+	}
+	rejecting.Store(true)
+	h.gh.put(appID, ghItem{number: 2, title: "Example Scans crash", updated: at(2)})
+	h.run(pollEvery)
+	if !h.m.tokenRejected() {
+		t.Fatal("token not rejected again")
+	}
+	h.catalog(catalogEvery)
+	if got := h.open(scansPkg); got != "1: example-org/app#1" {
+		t.Errorf("rejected after the index = %q, want the map served", got)
+	}
+}
+
+// OpenIssues reads the published map while catalogRun rebuilds and publishes new ones (run
+// under -race): readers take no lock, and every read sees a whole map.
+func TestOpenIssuesDuringRebuild(t *testing.T) {
+	t.Parallel()
+	h := newSyncHarness(t)
+	h.cat.set(catalogFixture()...)
+	h.gh.put(appID, ghItem{number: 1, title: "Example Scans blank", updated: at(1)},
+		ghItem{number: 2, title: "Other Reader crash", updated: at(2)})
+	h.run(0)
+	h.catalog(0)
+	const readers = 4
+	done := make(chan struct{})
+	errs := make(chan string, readers)
+	var wg sync.WaitGroup
+	for range readers {
+		wg.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				for _, p := range []string{scansPkg, readerPkg} {
+					is, ok, err := h.m.OpenIssues(h.ctx, ext(p))
+					if !ok || err != nil || is.Count != 1 || len(is.Top) != 1 {
+						errs <- fmt.Sprintf("%s: %+v, %v, %v", p, is, ok, err)
+						return
+					}
+				}
+			}
+		})
+	}
+	for range 20 {
+		h.catalog(catalogEvery) // the catalog read again: a new map each run
+	}
+	close(done)
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+}
+
+// Over one fixture, OpenIssues gives an extension the same issues a hint picks for a message
+// naming it (ADR 0011 §10: same names and matching as hints): both read the map by package.
+func TestOpenIssuesAsHints(t *testing.T) {
+	t.Parallel()
+	h := newSyncHarness(t)
+	h.cat.set(catalogFixture()...)
+	h.gh.put(appID,
+		ghItem{number: 1, title: "Example Scans: pages blank", updated: at(1)},
+		ghItem{number: 2, title: "Crash on open", body: formBody("Other Reader"), updated: at(2)},
+		ghItem{number: 3, title: "examplescans and Other Reader time out", updated: at(3)},
+		ghItem{number: 4, title: "Example Scans login", updated: at(4)},
+		ghItem{number: 5, title: "Example Scans covers", updated: at(5)},
+	)
+	h.run(0)
+	h.catalog(0)
+	c := h.m.catalog.Load()
+	for _, msg := range []string{"Example Scans is down", "other reader won't load"} {
+		named := c.matcher.Find(hintText(msg, ""))
+		if len(named) != 1 {
+			t.Fatalf("%q names %v", msg, named)
+		}
+		picked := pickIssues(c, named)
+		hinted := make([]string, 0, len(picked))
+		for _, hi := range picked {
+			hinted = append(hinted, fmt.Sprintf("%s#%d", hi.issue.Repo, hi.issue.Number))
+		}
+		is, ok, err := h.m.OpenIssues(h.ctx, ext(named[0]))
+		if !ok || err != nil {
+			t.Fatalf("%s: %v, %v", named[0], ok, err)
+		}
+		shown := make([]string, 0, len(is.Top))
+		for _, it := range is.Top {
+			shown = append(shown, fmt.Sprintf("%s#%d", it.Repo, it.Number))
+		}
+		if !slices.Equal(shown, hinted) || len(shown) == 0 {
+			t.Errorf("%q: /ext shows %v, a hint %v", msg, shown, hinted)
+		}
 	}
 }
 

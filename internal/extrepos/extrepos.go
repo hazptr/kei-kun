@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
 // Polling (ADR 0010 §4) and storage (§6) constants.
@@ -58,6 +59,13 @@ type fetcher interface {
 	Fetch(ctx context.Context, rawURL string, v Validators) (Fetched, error)
 }
 
+// IssueFinder finds the open issues that name an extension (ADR 0011 §8, §10): the GitHub
+// module, which main passes when it is built. /ext passes the extension's pkg alone: the
+// module's map is keyed by pkg. ok is false when it has nothing to search.
+type IssueFinder interface {
+	OpenIssues(ctx context.Context, e extmatch.Extension) (extmatch.Issues, bool, error)
+}
+
 // Module polls the repositories of its settings, stores their indexes, writes one outbox row
 // per changed index and sends the outbox (ADR 0010).
 type Module struct {
@@ -67,6 +75,7 @@ type Module struct {
 	fetch    fetcher
 	rest     poster
 	chans    channelCache
+	issues   IssueFinder // nil without the GitHub module
 	now      func() time.Time
 	log      *slog.Logger
 	// budget is a run's fetching context: ctx bounded by fetchBudget.
@@ -96,12 +105,14 @@ var (
 )
 
 // New returns the module for guild. f fetches indexes (NewFetcher); r sends posts and chans
-// finds channels (the client's REST API and caches); now is the clock.
+// finds channels (the client's REST API and caches); issues finds /ext's open issues, nil
+// without the GitHub module (an untyped nil: a nil pointer in the interface would be called);
+// now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, f fetcher, r poster,
-	chans channelCache, now func() time.Time, log *slog.Logger,
+	chans channelCache, issues IssueFinder, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		settings: settings, pool: pool, guild: guild, fetch: f, rest: r, chans: chans, now: now,
+		settings: settings, pool: pool, guild: guild, fetch: f, rest: r, chans: chans, issues: issues, now: now,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, fetchBudget)
 		},
@@ -117,6 +128,10 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 
 // Name implements core.Module.
 func (*Module) Name() string { return "extrepos" }
+
+// IssueFinder is the finder /ext asks for open issues, as New was given it: nil without one.
+// main's wiring is checked through it.
+func (m *Module) IssueFinder() IssueFinder { return m.issues }
 
 // Jobs implements core.Worker: the poll every 30 s.
 func (m *Module) Jobs() []core.Job {

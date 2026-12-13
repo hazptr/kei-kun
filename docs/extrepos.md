@@ -152,8 +152,25 @@ The embed: the repository's name as author line; the name as title, linking to w
 `<t:…:R>` when the bot saw it published, not for seeded packages), **Language** (`all` for several),
 **Content** (`Safe`, `Mixed`, `18+`), **Library** (when known), **Package** (the `pkg`) and **Sources**
 (up to 10 lines of name, language and a link to the site shown as its host, parentheses and angle
-brackets in the URL percent-encoded, then `and N more`, within one field). Within Discord's limits by construction, with room left for the open issues field ADR 0011
-§10 adds later.
+brackets in the URL percent-encoded, then `and N more`, within one field), then **Open issues**
+(below). Within Discord's limits by construction: the fields before Open issues stay within 6000 −
+1074 units, the room its name (50) and value (1024) take.
+
+**Open issues** (ADR 0011 §10): when the GitHub module is built, `main` passes it to `New` as the
+module's `IssueFinder` (a literal `nil` when it isn't). An answer showing a listed package asks it,
+after the read, by the package's `pkg` (the map was built from the [catalog](#catalog)'s names and is
+keyed by `pkg`, so no names are sent); the module answers from its map in memory, with the issues support hints use for the same package ([github.md](github.md#catalog)), so a
+package two repositories list shows the same issues from either. The field is the count on its first
+line, then up to 3 lines `[owner/name#123](url) <title>`, newest updated first: the title from GitHub
+cut to 100 runes, on one line, `@everyone`, `@here` and every `://` broken and Discord's markdown
+escaped (`discordfmt.Inline`), so it neither pings, links nor formats; the link only to the issue on
+`https://github.com/` (`discordfmt.SafeLink`). Each line gets an even share of the field's 1024 units:
+a title is cut to it, a link that doesn't fit is left out (the reference stays), a reference that
+doesn't fit ends the list. The field is left out when the module isn't built, when it has nothing to
+search (`ok` false: no token, no map yet, no indexed `match` repository, or a package past the
+catalog's cut), and when the call fails (logged at warn; the answer goes out without it). A rejected
+token doesn't remove it: the module keeps serving its map (github.md, Token). Removed packages, lists
+and `Not found.` don't ask.
 
 **`show`** posts the answer in the channel it ran in (any channel or thread) when the member may send
 messages there (Send Messages, or Send Messages in Threads in a thread, from the interaction's
@@ -167,7 +184,13 @@ filters, slowest of 6, on a shared host): autocomplete at most about 0.6 s alone
 once, against the host's 2 s, so about 2.5× headroom. The slow ones are one- and two-letter text (`e`,
 `eu`, `ka`), which scans the listed rows and, for `e` or `eu`, matches every package's namespace; a
 word of three letters or more goes through the trigram index on `search` in milliseconds, unless
-it is common. Answers stay under 0.2 s (20 000 exact matches listed in 0.13 s).
+it is common. Answers stay under 0.2 s (20 000 exact matches listed in 0.13 s). With the open issues field
+(`TestScaleExtIssues`: the same 200 000 packages, a map of 20 000 extensions holding 100 000 open
+issues, 50 000 of them under one extension, titles of 256 runes), an answer takes at most about 1.4 ms
+alone and 10 ms with 8 at once, against the host's 2 s; every field within 1024 units. The finder
+there is an in-memory fake, so these numbers are the read and the rendering; the real `OpenIssues`
+adds at most 16 µs ([github.md](github.md#catalog)), and its readers take no lock
+(`TestOpenIssuesDuringRebuild`).
 
 ## Sending
 

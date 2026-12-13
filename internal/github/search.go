@@ -284,10 +284,10 @@ func (m *Module) itemChoices(ctx context.Context, s *Settings, data discord.Auto
 // characters: 19 digits, "#" and 10).
 func itemChoice(repoID int64, it *Item) discord.AutocompleteChoice {
 	head := msgChoice(msgNumber(it.Number).English(), msgState(state(it)).English(), "").English()
-	title := cut(discordfmt.Plain(it.Title), maxChoiceName-units(head), func(s string) string { return s })
+	title := discordfmt.Cut(discordfmt.Plain(it.Title), maxChoiceName-discordfmt.Units(head), func(s string) string { return s })
 	name := msgChoice(msgNumber(it.Number).English(), msgState(state(it)).English(), title).English()
 	return discord.AutocompleteChoiceString{
-		Name:  cut(name, maxChoiceName, func(s string) string { return s }),
+		Name:  discordfmt.Cut(name, maxChoiceName, func(s string) string { return s }),
 		Value: strconv.FormatInt(repoID, 10) + "#" + strconv.Itoa(it.Number),
 	}
 }
@@ -308,7 +308,7 @@ func repoChoices(confs []Repository, typed string) []discord.AutocompleteChoice 
 			name = msgRepoChoice(c.Repo, c.Alias).English()
 		}
 		choices = append(choices, discord.AutocompleteChoiceString{
-			Name: cut(name, maxChoiceName, func(s string) string { return s }), Value: c.Repo,
+			Name: discordfmt.Cut(name, maxChoiceName, func(s string) string { return s }), Value: c.Repo,
 		})
 	}
 	return choices

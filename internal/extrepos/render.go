@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/disgoorg/disgo/discord"
 	"golang.org/x/text/collate"
@@ -270,14 +269,14 @@ func (r *renderer) render(changes []Change, omitted map[ChangeKind]int) (Post, b
 // continued in untitled embeds past one description. False when they pass a message's limits.
 func (r *renderer) full(secs []section, lines [][]string) ([]discord.Embed, bool) {
 	author := r.author()
-	total := units(author.Name)
+	total := discordfmt.Units(author.Name)
 	var embeds []discord.Embed
 	for i := range secs {
 		title := r.title(&secs[i])
-		total += units(title)
+		total += discordfmt.Units(title)
 		e, n := discord.Embed{Title: title}, 0
 		for _, l := range lines[i] {
-			ln := units(l)
+			ln := discordfmt.Units(l)
 			if n > 0 && n+1+ln > maxDescription {
 				embeds = append(embeds, e)
 				e, n = discord.Embed{}, 0
@@ -306,7 +305,7 @@ func (r *renderer) full(secs []section, lines [][]string) ([]discord.Embed, bool
 // stays within the budget whatever the names.
 func (r *renderer) summary(secs []section) discord.Embed {
 	desc := r.countLines(secs)
-	used := units(desc)
+	used := discordfmt.Units(desc)
 	order := make([]*section, 0, len(secs))
 	for _, key := range []string{secNew, secRenamed, secRemoved, secUpdated} {
 		if i := slices.IndexFunc(secs, func(s section) bool { return s.key == key }); i >= 0 {
@@ -321,7 +320,7 @@ func (r *renderer) summary(secs []section) discord.Embed {
 		reserve -= r.reserve(s)
 		block := r.names(s, summaryBudget-used-2-reserve)
 		desc += "\n\n" + block
-		used += 2 + units(block)
+		used += 2 + discordfmt.Units(block)
 	}
 	return discord.Embed{Author: r.author(), Description: desc}
 }
@@ -329,13 +328,13 @@ func (r *renderer) summary(secs []section) discord.Embed {
 // reserve is the least room a section's block takes: the blank line before it, its heading and
 // its "and N more" line at its longest count.
 func (r *renderer) reserve(s *section) int {
-	return 2 + units(r.text(msgListHeading(s.key))) + 1 + r.moreLen(s)
+	return 2 + discordfmt.Units(r.text(msgListHeading(s.key))) + 1 + r.moreLen(s)
 }
 
 // moreLen measures the "and N more" line at the section's count, its longest in English. Slice 4
 // (other locales) must measure the longest plural form instead.
 func (r *renderer) moreLen(s *section) int {
-	return units(r.text(msgMore(s.count())))
+	return discordfmt.Units(r.text(msgMore(s.count())))
 }
 
 // names is a section's block of the summary in at most room runes, given room for at least its
@@ -352,14 +351,14 @@ func (r *renderer) names(s *section, room int) string {
 		names[i] = r.text(msgValue(discordfmt.Escape(shownName(s.changes[i].shown()))))
 	}
 	if s.omitted == 0 {
-		if all := heading + "\n" + strings.Join(names, sep); units(all) <= room {
+		if all := heading + "\n" + strings.Join(names, sep); discordfmt.Units(all) <= room {
 			return all
 		}
 	}
-	left := room - units(heading) - 1 - 1 - r.moreLen(s)
-	n, sepLen := 0, units(sep)
+	left := room - discordfmt.Units(heading) - 1 - 1 - r.moreLen(s)
+	n, sepLen := 0, discordfmt.Units(sep)
 	for _, name := range names {
-		cost := units(name)
+		cost := discordfmt.Units(name)
 		if n > 0 {
 			cost += sepLen
 		}
@@ -558,14 +557,4 @@ func shownLang(langs []string) string {
 	default:
 		return "all"
 	}
-}
-
-// units is s's length in UTF-16 code units, what Discord's limits count at most: a character
-// outside the BMP is two.
-func units(s string) int {
-	n := 0
-	for _, r := range s {
-		n += utf16.RuneLen(r)
-	}
-	return n
 }

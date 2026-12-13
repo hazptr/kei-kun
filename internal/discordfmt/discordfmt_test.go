@@ -157,3 +157,81 @@ func TestPlain(t *testing.T) {
 		}
 	}
 }
+
+func TestUnits(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]int{"": 0, "abc": 3, "é": 1, "😀": 2, "a😀b": 4} {
+		if got := Units(in); got != want {
+			t.Errorf("Units(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+func TestCut(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		s    string
+		room int
+		want string
+	}{
+		{"abc", 3, "abc"},
+		{"abcd", 3, "ab…"},
+		{"a*b", 4, `a\*b`},
+		{"a*b", 3, "a…"}, // the escape and its * stay together
+		{"😀😀", 3, "😀…"},
+		{"😀😀", 2, "…"},
+		{"e\u0301e\u0301", 3, "e\u0301…"}, // the cut keeps the accent with its letter
+		{"ae\u0301x", 3, "a…"},            // the accent doesn't fit: the letter goes with it
+		{"👨\u200d👩", 4, "…"},              // the joined emoji isn't split
+		{"x", 0, ""},
+	}
+	for _, tc := range cases {
+		got := Cut(tc.s, tc.room, EscapeInline)
+		if got != tc.want {
+			t.Errorf("Cut(%q, %d) = %q, want %q", tc.s, tc.room, got, tc.want)
+		}
+		if Units(got) > max(tc.room, 0) {
+			t.Errorf("Cut(%q, %d) = %q, %d units", tc.s, tc.room, got, Units(got))
+		}
+	}
+}
+
+func TestInline(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ in, want string }{
+		{"Example Scans", "Example Scans"},
+		{"**bold** <@123> @everyone @here", "\\*\\*bold\\*\\* <@123\\> @\u200beveryone @\u200bhere"},
+		{"see https://evil.example/x", "see https:\u200b//evil.example/x"},
+		{"[x](https://evil.example)", "\\[x\\](https:\u200b//evil.example)"},
+		{"a\n# heading", "a # heading"},
+	}
+	for _, tc := range cases {
+		if got := Inline(tc.in); got != tc.want {
+			t.Errorf("Inline(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestSafeLink(t *testing.T) {
+	t.Parallel()
+	const prefix = "https://github.com/"
+	cases := []struct {
+		u    string
+		want bool
+	}{
+		{"https://github.com/example-org/app/issues/1", true},
+		{"https://github.com/", false},
+		{"https://github.com/" + strings.Repeat("a", 200), false},
+		{"http://github.com/example-org/app/issues/1", false},
+		{"https://github.com.evil.example/x", false},
+		{"https://github.com/x)[y](https://evil.example", false},
+		{"https://github.com/x y", false},
+		{"https://github.com/x?a", false},
+		{"javascript:alert(1)", false},
+	}
+	for _, tc := range cases {
+		if got := SafeLink(tc.u, prefix, 200) != ""; got != tc.want {
+			t.Errorf("SafeLink(%q) linked %v, want %v", tc.u, got, tc.want)
+		}
+	}
+}

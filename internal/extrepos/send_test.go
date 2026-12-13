@@ -719,7 +719,7 @@ func TestSendBudget(t *testing.T) {
 	t.Parallel()
 	t.Run("defaults", func(t *testing.T) {
 		t.Parallel()
-		m := New(nil, nil, testGuild, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
+		m := New(nil, nil, testGuild, nil, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
 		b, cancel := m.sendBudget(t.Context())
 		defer cancel()
 		c, cancelCall := m.callCtx(b)
