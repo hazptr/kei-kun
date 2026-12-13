@@ -1,5 +1,6 @@
 .env
 /kei-kun
+/bin/
 /backups/
 /web/node_modules/
 /web/dist/

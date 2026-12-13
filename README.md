@@ -59,7 +59,7 @@ live: [docs/setup.md](docs/setup.md).
 ```sh
 make hooks     # once per clone: pre-commit format and lint
 make generate  # after editing a queries.sql or a migration
-make lint      # format check, go vet, golangci-lint
+make lint      # format check, go vet, golangci-lint, cmd/handlercheck
 make test-db   # all tests against a throwaway Postgres container
 make docker    # production image
 ```

@@ -289,6 +289,24 @@ linters:
           allow:
             - $gostd
             - github.com/disgoorg/disgo/rest
+        # The module's own passes run only as cmd/handlercheck, a build tool: x/tools and the passes
+        # never reach the binary.
+        handlercheck-from-cmd:
+          list-mode: lax
+          files: ["$all", "!**/cmd/handlercheck/**", "!**/internal/handlercheck/**"]
+          deny:
+            - pkg: golang.org/x/tools
+              desc: build tools only (cmd/handlercheck)
+            - pkg: github.com/hazptr/kei-kun/internal/handlercheck$
+              desc: only cmd/handlercheck imports the handler check
+        # The handler check (ADR 0014 §2) is a go/analysis pass: it names the module's packages by
+        # path, never imports them.
+        handlercheck-leaf:
+          list-mode: strict
+          files: ["**/internal/handlercheck/**", "!$test"]
+          allow:
+            - $gostd
+            - golang.org/x/tools
         # core is the contract (ADR 0003): beside the standard library it imports disgo for the
         # types modules share, duration and msgfmt for a message's English (ADR 0007 §3).
         core-imports:

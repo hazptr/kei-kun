@@ -24,7 +24,7 @@ To run the bot locally, see [setup.md](setup.md); configuration is in [configura
 | `make fmt` | Formats everything with gofumpt and gci. |
 | `make fmt-check` | Fails with the diff if anything is unformatted. |
 | `make vet` | `go vet ./...` |
-| `make lint` | `fmt-check`, `vet`, then golangci-lint with `.golangci.yml`. CI runs it too, after checking that `go mod tidy` changes nothing. |
+| `make lint` | `fmt-check`, `vet`, golangci-lint with `.golangci.yml`, then `cmd/handlercheck` as a `go vet` tool (the module's own go/analysis passes, [below](#static-checks)). CI runs it too, after checking that `go mod tidy` changes nothing. |
 | `make test` | `go test -race ./...`. Database tests skip. |
 | `make test-db` | Every test, including database integration tests, against a throwaway Postgres container of the version `compose.yaml` pins (`kei-kun-test-<pid>-<n>`, tmpfs storage, removed afterwards even on failure). Extra `go test` flags: `scripts/test-db.sh -run TestX ./internal/modlog`. |
 | `make test-scale` | The scale tests (`TestScale…`) with `KEIKUN_TEST_SCALE=1`, on the same throwaway container: list plans against tables seeded to production's size and the host's queue bounds on a simulated clock ([below](#testing)). Slow; not part of `make test-db` or CI. |
@@ -45,6 +45,25 @@ To run the bot locally, see [setup.md](setup.md); configuration is in [configura
 
 Every change follows [code-standard.md](code-standard.md). `make lint` enforces the mechanical part;
 reviewers check the rest.
+
+### Static checks
+
+`cmd/handlercheck` runs the checks golangci-lint has no linter for, go/analysis passes over the
+module, as a `go vet` tool: `make lint` builds it into `bin/` (gitignored) and runs
+`go vet -vettool=$PWD/bin/handlercheck ./...` (about 0.25 s warm on the whole repository; go vet
+caches each package's result). Today one pass, `internal/handlercheck`: no event handler, key
+function, chain step, `EventsDropped` or `actionq.Item.Drop` reaches a Discord REST call,
+outbound HTTP, a blocking channel operation, a wait or `time.Sleep` through static calls in the
+module ([ADR 0014](adr/0014-action-queue.md) §2 lists what it flags and doesn't follow). A
+finding names the root and the path, for example
+`core.On handler blocks: (*modlog.Module).onCreate → <-ctx.Done() (ADR 0014 §1)`; the fix is to
+queue the work (`actionq`, `logpost`), not to allow it. `core.On handler unchecked` means the
+handler is given in a form the pass can't follow: pass a literal, a declared function or a
+method value. An exception goes in `handlerAllow` in `cmd/handlercheck/main.go` only after its
+design gate, like the seam test's `discordtest.Allow`; a new queue type goes in its `Enqueue`
+list. A new pass is a package under `internal/` built like `handlercheck` (a constructor returning
+the `*analysis.Analyzer`, tests with `analysistest` on `testdata/src`, a depguard leaf rule) and
+one more entry in `analyzers` in `cmd/handlercheck/main.go`.
 
 ## Hooks
 
@@ -664,8 +683,9 @@ also runs at the test's cleanup. It sees only REST wired through that same `disc
 module that posts through `logpost` (built on it) is covered, a fake of another interface isn't.
 It covers synchronous handler calls: a goroutine a handler spawned may call after `done` unseen,
 so the seam relies on the rule that a module starts no goroutines for events, and a test whose
-handlers wake a job calls `synctest.Wait()` before `done()` (a static check, ADR 0014 G7, could
-flag a `go` statement under a handler).
+handlers wake a job calls `synctest.Wait()` before `done()` (`cmd/handlercheck` follows a `go`
+statement's call like any other, so a spawned blocking call is flagged, but it doesn't flag the
+`go` statement itself).
 `discordtest.Allow(method, why)` lets a named exception through, `why` naming it and its ADR
 (none is allowed today; one would read `discordtest.Allow(discordtest.Method…, "<the exception>,
 ADR <n>")` and need its own design gate). The test builds the module with no jobs started (register a wrapper with only the

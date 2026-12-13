@@ -60,9 +60,11 @@ fmt-check:
 vet:
 	go vet ./...
 
-## lint: fmt-check, go vet and golangci-lint (.golangci.yml, docs/code-standard.md)
+## lint: fmt-check, go vet, golangci-lint (.golangci.yml, docs/code-standard.md) and the module's own passes (cmd/handlercheck, as a go vet tool)
 lint: fmt-check vet
 	$(GOLANGCI_LINT) run
+	go build -o bin/handlercheck ./cmd/handlercheck
+	go vet -vettool=$(CURDIR)/bin/handlercheck ./...
 
 ## test: unit tests with the race detector; database tests skip
 test:
@@ -113,9 +115,10 @@ hooks:
 	git config core.hooksPath scripts/hooks
 	@echo "hooks installed: $$(git config core.hooksPath)"
 
-## clean: remove the built binary and web/dist
+## clean: remove the built binaries (./kei-kun, bin/) and web/dist
 clean:
 	rm -f kei-kun
+	rm -rf bin
 	rm -rf web/dist
 
 ## help: list targets

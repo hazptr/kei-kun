@@ -179,13 +179,41 @@ event: per-channel ordering in the cache is best-effort while the database stall
   that reach different code (§10 lists them per module).
 - **forbidigo bans `time.Sleep`** outside tests. It is a tripwire, not enforcement: nothing uses it
   today, and every other way to block (a channel, a lock, a REST call) is invisible to it.
-- **A static check is feasible but comes later** (G7): a `go/analysis` pass, `cmd/handlercheck`, run
-  by `make lint`. Its roots are the function literals and method values passed to `core.On` and
-  every `OnMessage` of a type implementing `core.Trigger`; it walks static calls inside the module
-  and flags a method whose last parameter is `...rest.RequestOpt` (every disgo REST method and every
-  consumer-side interface over one), an `http.Client` method, or `time.Sleep`. A function value
-  handed to `Enqueue` is not a call, so queued work passes; an allow-list names the exceptions the
-  seam test allows. depguard can't do this: it sees imports per file, not what a handler reaches.
+- **The static check** (G7, built): a `go/analysis` pass, `internal/handlercheck`, run by
+  `cmd/handlercheck` as a `go vet` tool in `make lint` (so in CI's lint job). depguard can't do
+  this: it sees imports per file, not what a handler reaches.
+  - **Roots**, outside test files: the handler and key function passed to `core.On`; every
+    `OnMessage` of a type implementing `core.Trigger`; every `EventsDropped` of a
+    `core.DropObserver` (it may only hand work off, `core`'s contract); every function value
+    assigned to `actionq.Item`'s `Drop`, which `Enqueue` runs on the handler's goroutine when it
+    drops the item. `Config.Report` is not a root: it runs from the queue's timer or `Drain`.
+    Interactions (components, modals, autocomplete) are outside the rule (§1) and not roots. A
+    root given as anything but a function literal, a declared function or a concrete method
+    value (a variable, a call's result, a field, an interface method, a helper's parameter) is
+    reported as unchecked, and so is any use of `core.On` other than a direct call.
+  - **Followed**, within the module and across its packages through facts: static calls of
+    declared functions and concrete methods (method expressions and generic instantiations
+    included), `defer` and `go` calls, literals called in place, function values passed to another
+    call (which may call them), and calls through a variable, local or package-level, of every
+    literal, function, method value and other variable assigned to it in the package. A function
+    value passed to a queue's `Enqueue` (`actionq.Queue.Enqueue`, `logpost.Poster`'s `Enqueue` and
+    `EnqueueEdit`, one list in `cmd/handlercheck`) is queued work, not a call, and a handler passed
+    to `core.On` is registered, not called.
+  - **Flagged**: a method whose last parameter is `...rest.RequestOpt` (every disgo REST method
+    and every consumer-side interface over one); an `http.Client` method, `(*http.Transport).RoundTrip`
+    and any interface method shaped like `Do(*http.Request) (*http.Response, error)`, which
+    `http.RoundTripper.RoundTrip` also is; `net/http`'s `Get`, `Head`, `Post`, `PostForm`;
+    `net.Dial…` and `net.Dialer`'s `Dial…`; `exec.Cmd`'s `Run`, `Output`, `CombinedOutput`, `Wait`;
+    `sync.WaitGroup.Wait`, `sync.Cond.Wait`; `time.Sleep`; `actionq.Queue.Drain`; a channel
+    receive (`<-ctx.Done()`, `time.After`, a timer's `C` included) or send outside a select with
+    a default, a range over a channel, a select without a default.
+  - **Not checked** (review covers them): calls through an interface, a struct field or a
+    function's result; closures returned or stored in a struct (a queued `Run`, `logpost`'s
+    callbacks); a lock held across I/O behind an interface; statements on a context not from
+    `db.Bound` (review only).
+  - **Allow-list**: `handlerAllow` in `cmd/handlercheck`, empty since G2, names the exceptions the
+    seam test allows, each by the function making the call. The binary runs a list of passes, so
+    later checks (G20) join it.
 
 ### 3. Failure classification (`internal/discorderr`) and database bounds
 
@@ -850,7 +878,7 @@ G3a, G3b, G3c.
 - **G5** a mod-log summary of actions abandoned at shutdown (decision 2); slices G5a and G5b above,
   design in the G5 and G17 amendment.
 - **G6** settings at run time only lessen an item; class read at run (decision 1).
-- **G7** `cmd/handlercheck` in `make lint` (§2).
+- **G7** `cmd/handlercheck` in `make lint` (§2), done.
 - **G8** skip a member's queued items made moot by their ban.
 - **G9**, **G9b**, **G9c** moved up, after slice 3 (above).
 - **G10** a database breaker for the action path, if slice 4a's measurement calls for it.

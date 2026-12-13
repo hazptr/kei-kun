@@ -1,7 +1,8 @@
 # Code standard
 
 This is the standard every change to kei-kun meets. Much of it is enforced by `make lint`
-(`.golangci.yml`, golangci-lint v2 at the version pinned in the `Makefile`), the pre-commit hook and CI;
+(`.golangci.yml`, golangci-lint v2 at the version pinned in the `Makefile`, and the module's own
+go/analysis passes in `cmd/handlercheck`), the pre-commit hook and CI;
 a rule followed by a linter name in parentheses is enforced by that linter, everything else is checked
 in review. Reviewers check structure, not just correctness. Why it is this strict:
 [ADR 0002](adr/0002-code-standard-and-lint-gate.md).
@@ -193,8 +194,13 @@ Checked in review, except where noted:
   log posts, or a durable outbox read by a job. Interactions are outside the rule (each runs on its
   own goroutine under its command's timeout and defers first); jobs are where slow I/O belongs. There
   is no exception (since ADR 0014 G2). A branch that adds a handler states which queue its side effects use. The
-  module's seam test checks it ([development.md](development.md#testing)); `time.Sleep` is banned
-  outside tests (forbidigo), a tripwire only.
+  module's seam test checks it ([development.md](development.md#testing)), and so does
+  `cmd/handlercheck` statically: no Discord REST method (or consumer-side interface over one),
+  outbound HTTP or dial, process wait, wait group, blocking channel operation, `time.Sleep` or
+  `actionq.Queue.Drain` reachable from a handler, key function, chain step, `EventsDropped` or
+  `actionq.Item.Drop` through static calls in the module, and every handler given as a literal,
+  declared function or method value so that it can tell (handlercheck; ADR 0014 §2 lists what it
+  doesn't follow). `time.Sleep` is also banned outside tests (forbidigo).
 - Every goroutine has an owner that knows how it stops. Background work is a `core.Job`: it takes the
   job context and returns when it is done; the host waits for it. A module starts no goroutines for
   events; the host's shards run its handlers.

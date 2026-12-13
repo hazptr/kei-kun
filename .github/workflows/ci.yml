@@ -41,7 +41,8 @@ jobs:
       # the generated code was edited by hand.
       - name: generated code is current
         run: make generate-check
-      # fmt-check (gofumpt + gci), go vet, golangci-lint at the pinned version.
+      # fmt-check (gofumpt + gci), go vet, golangci-lint at the pinned version, then the module's
+      # own go/analysis passes (cmd/handlercheck as a go vet tool).
       - name: make lint
         run: make lint
 
