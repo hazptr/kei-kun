@@ -21,17 +21,37 @@ const (
 	pruneUsedAt = 2048
 )
 
-// fixedWindow counts events in a window that starts at the first event after the last one
+// window is a fixed window of limitWindow that starts at the first event after the last one
 // ended (or after the clock stepped back).
-type fixedWindow struct {
+type window struct {
 	start time.Time
-	n     int
 }
 
 // roll starts a new window at now if the current one is over, reporting whether it did.
+func (w *window) roll(now time.Time) bool {
+	if now.Sub(w.start) >= limitWindow || now.Before(w.start) {
+		w.start = now
+		return true
+	}
+	return false
+}
+
+// wait is the time from now until the window ends, at least a second (a Retry-After).
+func (w *window) wait(now time.Time) time.Duration {
+	return max(w.start.Add(limitWindow).Sub(now), time.Second)
+}
+
+// fixedWindow counts events in a window.
+type fixedWindow struct {
+	window
+	n int
+}
+
+// roll starts a new window at now, its count at zero, if the current one is over, reporting
+// whether it did.
 func (f *fixedWindow) roll(now time.Time) bool {
-	if now.Sub(f.start) >= limitWindow || now.Before(f.start) {
-		f.start, f.n = now, 0
+	if f.window.roll(now) {
+		f.n = 0
 		return true
 	}
 	return false
@@ -79,7 +99,7 @@ func (d *Dashboard) takeBrand(addr string) (bool, time.Duration) {
 
 // addrWindow is one public route's fixed window and its counts per client address.
 type addrWindow struct {
-	fixedWindow
+	window
 	byAddr map[string]int
 }
 
@@ -96,7 +116,7 @@ func (d *Dashboard) takePublic(l *addrWindow, addr string) (bool, time.Duration)
 	}
 	n, counted := l.byAddr[addr]
 	if n >= publicCapPerIP {
-		return false, max(l.start.Add(limitWindow).Sub(now), time.Second)
+		return false, l.wait(now)
 	}
 	if counted || len(l.byAddr) < publicAddrs {
 		l.byAddr[addr]++

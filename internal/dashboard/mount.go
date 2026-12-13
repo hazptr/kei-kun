@@ -80,9 +80,9 @@ func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missin
 func (d *Dashboard) currentGate() gate { return d.gate }
 
 // endpoint wraps e in the rules every /api route gets, in order: its body limit and timeout,
-// for a change the audit row around the rest, the gate g returns (session, access, CSRF), the
-// admin-only check, then the handler with the error envelope. A 401 also clears a session
-// cookie no live session backs.
+// for a change the audit row around the rest, the gate g returns (session, CSRF, the per-user
+// rate limit, access), the admin-only check, then the handler with the error envelope. A 401
+// also clears a session cookie no live session backs; a 429 carries Retry-After.
 func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) http.Handler {
 	limit := e.BodyLimit
 	if limit == 0 {
@@ -94,8 +94,11 @@ func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) h
 			if refused.Status == statusClientClosed { // the client went away: nothing to send
 				return
 			}
-			if refused.Status == http.StatusUnauthorized {
+			switch refused.Status {
+			case http.StatusUnauthorized:
 				d.clearSessionCookie(w, r)
+			case http.StatusTooManyRequests:
+				setRetryAfter(w, stateOf(r).retryAfter)
 			}
 			webapi.WriteError(w, refused, requestIDFor(r, refused))
 			return
@@ -121,7 +124,8 @@ func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) h
 		ctx, cancel := d.withTimeout(r.Context(), w, e.Timeout)
 		defer cancel()
 		r = r.WithContext(ctx)
-		stateOf(r).section = section
+		st := stateOf(r)
+		st.section, st.files = section, e.Files
 		if e.Kind == webapi.KindChange {
 			d.withAudit(w, r, section, serve)
 			return

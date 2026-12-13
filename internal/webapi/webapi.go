@@ -72,6 +72,11 @@ type RawOpts struct {
 	Timeout time.Duration
 	// Query marks an unsafe method as a KindQuery (changes nothing) instead of a KindChange.
 	Query bool
+	// Files marks a GET that serves a file (an image a page shows by the dozen): it counts in
+	// the viewer's file bucket (600 a minute) instead of the reads (240), so a page of images
+	// doesn't starve the API calls. Only on a GET (and the HEAD it answers); an explicit Raw
+	// HEAD can't set it and counts as a read.
+	Files bool
 }
 
 // Endpoint is one registered route, as the dashboard mounts it.
@@ -86,6 +91,9 @@ type Endpoint struct {
 	BodyLimit int64
 	// Timeout bounds the request (RawOpts.Timeout); 0 is the dashboard's default.
 	Timeout time.Duration
+	// Files counts the request in the viewer's file bucket instead of the reads
+	// (RawOpts.Files).
+	Files bool
 	// Serve answers the request. A typed endpoint writes nothing when it fails: it returns the
 	// error, and the dashboard writes the envelope (an *Error as it is, anything else as 500).
 	// A Raw endpoint writes its own response and returns nil. Serve itself checks nothing:
@@ -134,6 +142,8 @@ func (r *Router) add(e Endpoint) {
 			strings.Join(methods(), ", ")))
 	case e.BodyLimit < 0 || e.Timeout < 0:
 		r.reg.errs = append(r.reg.errs, fmt.Errorf("%s %s: negative body limit or timeout", e.Method, e.Path))
+	case e.Files && e.Method != http.MethodGet:
+		r.reg.errs = append(r.reg.errs, fmt.Errorf("%s %s: file bucket only on a GET", e.Method, e.Path))
 	default:
 		for _, have := range r.reg.endpoints {
 			if have.Method == e.Method && have.Path == e.Path {

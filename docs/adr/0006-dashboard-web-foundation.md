@@ -1142,3 +1142,6 @@ the audit wrapper on state-changing routes.
     title. It polls every 5 s until bound and in, then every 30 s, and 5 s after any failure.
     From the bind until the full dashboard answers it shows "Bot connecting": the setup server
     reports not known, and a poll failing during the listen handoff keeps that answer.
+- 2026-12-13, `dash-ratelimit`: a `429` from the per-user rate limit gets no audit row (§4), and a
+  failed CSRF check is logged at most once per user and window
+  ([ADR 0013](0013-dashboard-history-and-actions.md) Amendments).

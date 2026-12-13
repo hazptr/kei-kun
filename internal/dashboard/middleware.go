@@ -28,9 +28,12 @@ type reqState struct {
 	id      string
 	route   string
 	w       *statusWriter
-	section string       // the /api route's section; "" for the dashboard's own
-	session *session     // the live session, once the gate found it
-	userID  snowflake.ID // the session's user, or the viewer a test gate let through
+	section string // the /api route's section; "" for the dashboard's own
+	files   bool   // the /api route counts in the file bucket (webapi.RawOpts.Files)
+	// retryAfter is the wait a gate's 429 rate_limited refusal carries, for Retry-After.
+	retryAfter time.Duration
+	session    *session     // the live session, once the gate found it
+	userID     snowflake.ID // the session's user, or the viewer a test gate let through
 }
 
 type stateKey struct{}

@@ -411,9 +411,17 @@ func TestCSRF(t *testing.T) {
 			code = "csrf"
 		}
 		expect(t, tt.name, rec, tt.status, code)
+		h.clock.advance(time.Minute) // a window each: a user's failures log once per window
 	}
 	if n := len(h.logs.find("csrf check failed")); n != 15 {
 		t.Errorf("%d csrf log records, want 15", n)
+	}
+	forged := req{method: "POST", path: "/api/m/things/things", ck: ck, header: map[string]string{dashboard.CSRFHeader: "x"}}
+	for range 3 {
+		expect(t, "forged in one window", h.do(forged), http.StatusForbidden, "csrf")
+	}
+	if n := len(h.logs.find("csrf check failed")); n != 16 {
+		t.Errorf("%d csrf log records after three in one window, want 16", n)
 	}
 	if _, status := h.me(ck); status != http.StatusOK {
 		t.Errorf("session gone after refusals: %d", status)

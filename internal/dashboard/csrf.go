@@ -27,7 +27,8 @@ func csrfToken(token []byte) string {
 // checkCSRF applies the three checks of ADR 0006 §11 to an unsafe request: Go's
 // CrossOriginProtection (Sec-Fetch-Site, else Origin against Host), Content-Type
 // application/json, and the X-CSRF-Token header equal to the session's token (constant time).
-// A failure is 403 csrf, logged at info with the check that failed.
+// A failure is 403 csrf, logged at info with the check that failed, at most once per user in
+// the rate limit's window (a flood of forged requests can't flood the log).
 func (d *Dashboard) checkCSRF(r *http.Request, s *session) *webapi.Error {
 	var failed string
 	switch {
@@ -40,9 +41,17 @@ func (d *Dashboard) checkCSRF(r *http.Request, s *session) *webapi.Error {
 	default:
 		return nil
 	}
+	if !d.limiter.firstCSRF(s.row.userID, d.now()) {
+		return errCSRF()
+	}
 	d.log.InfoContext(r.Context(), "csrf check failed", slog.String("request_id", stateOf(r).id),
 		slog.String("user_id", s.row.userID.String()), slog.String("route", stateOf(r).route),
 		slog.String("check", failed))
+	return errCSRF()
+}
+
+// errCSRF is the 403 csrf refusal.
+func errCSRF() *webapi.Error {
 	return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeCSRF, Msg: msgCSRF}
 }
 

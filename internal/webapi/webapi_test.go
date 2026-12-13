@@ -38,6 +38,7 @@ func TestCollect(t *testing.T) {
 		webapi.Raw(r, http.MethodPost, "/import", http.NotFoundHandler(), webapi.RawOpts{BodyLimit: 1 << 20})
 		webapi.Raw(r, http.MethodPost, "/preview", http.NotFoundHandler(), webapi.RawOpts{Query: true})
 		webapi.Raw(r, http.MethodPut, "/stream", http.NotFoundHandler(), webapi.RawOpts{Timeout: time.Minute})
+		webapi.Raw(r, http.MethodGet, "/files/{id}", http.NotFoundHandler(), webapi.RawOpts{Files: true})
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -46,21 +47,22 @@ func TestCollect(t *testing.T) {
 		t.Errorf("section %q %q", s.Name, s.Title)
 	}
 	want := []string{
-		"GET /cases/{id} read admin=false limit=0 timeout=0s",
-		"POST /cases/search query admin=false limit=0 timeout=0s",
-		"POST /cases change admin=false limit=0 timeout=0s",
-		"PATCH /cases/{id} change admin=true limit=0 timeout=0s",
-		"DELETE /cases/{id} change admin=true limit=0 timeout=0s",
-		"GET /export read admin=false limit=0 timeout=0s",
-		"POST /import change admin=false limit=1048576 timeout=0s",
-		"POST /preview query admin=false limit=0 timeout=0s",
-		"PUT /stream change admin=false limit=0 timeout=1m0s",
+		"GET /cases/{id} read admin=false limit=0 timeout=0s files=false",
+		"POST /cases/search query admin=false limit=0 timeout=0s files=false",
+		"POST /cases change admin=false limit=0 timeout=0s files=false",
+		"PATCH /cases/{id} change admin=true limit=0 timeout=0s files=false",
+		"DELETE /cases/{id} change admin=true limit=0 timeout=0s files=false",
+		"GET /export read admin=false limit=0 timeout=0s files=false",
+		"POST /import change admin=false limit=1048576 timeout=0s files=false",
+		"POST /preview query admin=false limit=0 timeout=0s files=false",
+		"PUT /stream change admin=false limit=0 timeout=1m0s files=false",
+		"GET /files/{id} read admin=false limit=0 timeout=0s files=true",
 	}
 	if len(s.Endpoints) != len(want) {
 		t.Fatalf("%d endpoints, want %d", len(s.Endpoints), len(want))
 	}
 	for i, e := range s.Endpoints {
-		got := fmt.Sprintf("%s %s %s admin=%t limit=%d timeout=%s", e.Method, e.Path, e.Kind, e.Admin, e.BodyLimit, e.Timeout)
+		got := fmt.Sprintf("%s %s %s admin=%t limit=%d timeout=%s files=%t", e.Method, e.Path, e.Kind, e.Admin, e.BodyLimit, e.Timeout, e.Files)
 		if got != want[i] {
 			t.Errorf("endpoint %d = %s, want %s", i, got, want[i])
 		}
@@ -91,6 +93,12 @@ func TestCollectErrors(t *testing.T) {
 		{"negative timeout", provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Raw(r, http.MethodGet, "/x", http.NotFoundHandler(), webapi.RawOpts{Timeout: -1})
 		}}, "negative body limit or timeout"},
+		{"file bucket on a POST", provider{name: "a", title: "T", api: func(r *webapi.Router) {
+			webapi.Raw(r, http.MethodPost, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+		}}, "POST /x: file bucket only on a GET"},
+		{"file bucket on a HEAD", provider{name: "a", title: "T", api: func(r *webapi.Router) {
+			webapi.Raw(r, http.MethodHead, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+		}}, "HEAD /x: file bucket only on a GET"},
 		{"lower-case method", provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Raw(r, "get", "/x", http.NotFoundHandler(), webapi.RawOpts{})
 		}}, "get /x: method not one of GET, HEAD, POST, PUT, PATCH, DELETE"},

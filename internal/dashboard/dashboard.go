@@ -203,6 +203,8 @@ type Dashboard struct {
 	// hashes in logs.
 	backoff     *backoff
 	addrHashKey []byte
+	// limiter counts signed-in requests per user (ADR 0013 §3).
+	limiter *userLimiter
 }
 
 var (
@@ -299,6 +301,7 @@ func newDashboard(cfg Config, log *slog.Logger, now func() time.Time, sc selfCac
 		brands:          addrWindow{byAddr: map[string]int{}},
 		usedStates:      map[string]time.Time{},
 		backoff:         newBackoff(),
+		limiter:         newUserLimiter(),
 		addrHashKey:     randomKey(),
 		endpoints:       discordEndpoints(discordBase),
 		httpClient:      &http.Client{Timeout: discordTimeout},

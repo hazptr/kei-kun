@@ -323,6 +323,18 @@ token from `/api/me` in `X-CSRF-Token` (a `DELETE` without a body too); otherwis
 with `403` `csrf`, before anything else about the request is looked at. The server sends
 no CORS headers.
 
+**Rate limits** ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3): each signed-in member
+gets 240 reads (`GET`, `HEAD`, queries) and 30 changes a minute, and file downloads (`Raw` routes with
+`RawOpts.Files`) 600 a minute apart from the reads, so a page of images doesn't starve the API
+calls. Past one, `429` `rate_limited` with `Retry-After`. The windows are fixed: one starts at the
+first request after the last one ended and holds every member's counts. They're counted in memory
+after CSRF and before the access recheck, so a forged request isn't counted, and a refused one
+moves no `seen_at`, asks Discord nothing and writes no audit row; the first refusal of a
+member and bucket in a window is logged at info. A failed CSRF check is logged at most once per
+member and window too. At most 1,024 members are counted
+per window; past that, further members share one overflow counter with the same limits until the
+window ends. Sign-out isn't limited; sign-in and the public routes keep their own limits.
+
 ## Settings API
 
 The settings section (`internal/settingsapi`, section `settings`) reads and changes the settings
@@ -476,8 +488,8 @@ descriptions: the app has no validation rules of its own.
 
 Every change made through the dashboard (sections' `Post`, `Patch`, `Delete` and state-changing
 `Raw` routes), every sign-out, sign-in and refused sign-in writes a row to `dashboard_audit`: the
-member, method, route pattern, section, the final status (refusals included; `499` when the client
-left before an answer) and a one-line summary the section sets. A revocation found while reading
+member, method, route pattern, section, the final status (refusals included, but not a `429`
+from the rate limit; `499` when the client left before an answer) and a one-line summary the section sets. A revocation found while reading
 gets a row of its own. Rows are kept. A row that can't be written is logged at error and turns the health
 row Degraded for 5 minutes; the change itself stands. Settings keep their own history as well.
 
@@ -490,6 +502,7 @@ row Degraded for 5 minutes; the change itself stands. Settings keep their own hi
 | Reading the request | 15 s (`http.Server` `ReadTimeout`; headers 5 s, at most 16 KB) | `RawOpts.Timeout` |
 | Writing the response | 30 s (`http.Server` `WriteTimeout`) | `RawOpts.Timeout` plus 5 s |
 | Shutdown | 5 s for requests in flight, then their connections close | none |
+| Requests per signed-in member | 240 reads and 30 changes a minute ([rate limits](#sessions-and-access)) | `RawOpts.Files`: 600 file downloads a minute instead of reads |
 
 A `Raw` route with its own timeout gets its connection's read and write deadlines moved through
 `http.ResponseController`, so a long download or import isn't cut at the server's limits. Its

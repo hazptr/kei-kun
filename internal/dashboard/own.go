@@ -4,10 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/permissions"
@@ -71,8 +69,7 @@ func (d *Dashboard) public(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.E
 // 429 rate_limited with Retry-After.
 func (d *Dashboard) setup(w http.ResponseWriter, r *http.Request) error {
 	if ok, wait := d.takeSetup(d.clientOf(r).key); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		return &webapi.Error{Status: http.StatusTooManyRequests, Code: webapi.CodeRateLimited, Msg: msgRateLimited}
+		return rateLimited(w, wait)
 	}
 	if d.setupMode() {
 		known, public := d.unbound.SetupState()

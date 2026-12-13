@@ -4,15 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
-
-	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 const (
@@ -78,8 +75,7 @@ func (d *Dashboard) fetchSelf(parent context.Context) error {
 // shows without a restart. Over the per-address limit: 429 rate_limited with Retry-After.
 func (d *Dashboard) brand(w http.ResponseWriter, r *http.Request) error {
 	if ok, wait := d.takeBrand(d.clientOf(r).key); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		return &webapi.Error{Status: http.StatusTooManyRequests, Code: webapi.CodeRateLimited, Msg: msgRateLimited}
+		return rateLimited(w, wait)
 	}
 	u, ok := d.self()
 	if !ok {

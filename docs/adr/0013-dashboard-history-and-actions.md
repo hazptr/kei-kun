@@ -1249,8 +1249,8 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
 - **2. `hist-people`**, after 1: `internal/people`; `GET /api/members` (ID and member cache; the
   `Departed` interface with a no-op until 9). *Done*: the `people` and member-search unit tests; a
   search over a 50,000-member fake cache returning at most 25 (a benchmark recorded, not asserted).
-- **3. `dash-ratelimit`**, in parallel with 1: the per-user limits. *Done*: the rate-limiter tests;
-  existing dashboard tests green.
+- **3. `dash-ratelimit`** (done 2026-12-13, branch `adr13-ratelimit`; Amendments), in parallel
+  with 1: the per-user limits. *Done*: the rate-limiter tests; existing dashboard tests green.
 - **4. `cases-search`**, after 1 and 2: the cases migration (indexes, `pg_trgm`, the `source`
   `CHECK`), `cases.Search` with `Active`, `SourceDashboard`, the `mod` provider's `GET /cases` and
   `GET /cases/{n}`, wire types in `mod/api.go`, `tygo.yaml`. *Done*: `Search` database tests; the
@@ -1426,3 +1426,22 @@ sections (§13) are amendments with their modules.
     runs the tests named `TestScale…`, one package at a time (`-p 1`: the server's tmpfs is RAM).
   - **`LC_CTYPE` check**: `TestDatabaseLocale` in `db` (the database's `datctype` is a UTF-8 locale
     and its encoding UTF8), not a check at start.
+- 2026-12-13, `dash-ratelimit` (slice 3, where the code adds to the text above):
+  - **One window for everyone**: a fixed minute that starts at the first counted request after the
+    last one ended (or after the clock stepped back), as the public routes' counts; every user's
+    counts and the overflow's go with it. `Retry-After` is the rest of that window, at least 1 s.
+  - **In the gate, after CSRF**: `signedIn` counts the request once its session passed CSRF and
+    before `seen_at`, the access recheck and naming the user for the audit row. A forged request
+    isn't counted against its victim; a refused one asks Discord nothing and writes no
+    `dashboard_audit` row, so the limit bounds the audit writes too (ADR 0006 §4's "refusals
+    audited" excepts the `429`). It is logged instead, at info (`api request rate limited`:
+    user, bucket, route), at most once per user (or the overflow), bucket and window. A request
+    the limit let through counts though a later check (access, admin-only) refuses it.
+  - **CSRF log throttle**: the failed CSRF check's info record is written at most once per user
+    and window, on the limiter's counts, so a flood of forged requests can't flood the log. Sign-out (`sessionOnly`) isn't limited, so nothing keeps anyone
+    signed in; a test gate (`SetGate`) isn't either.
+  - **The file bucket's switch**: `webapi.RawOpts.Files` (copied to `Endpoint.Files`) moves a `Raw`
+    `GET`, and the `HEAD` it answers, from the reads to the file bucket; on any other method the
+    registration fails. Slice 12b sets it on `GET /files/{attachment}`.
+  - **The overflow** counts all three buckets, like a user; a user first seen once 1,024 are counted
+    stays on it until the window ends.

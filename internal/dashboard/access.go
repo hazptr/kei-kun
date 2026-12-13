@@ -137,9 +137,11 @@ func recheckDue(k webapi.Kind, checkedAt, now time.Time) bool {
 }
 
 // signedIn is the dashboard's gate: the request's live session (401 unauthenticated without
-// one), CSRF on every kind but a read, then access rechecked when due (401 revoked when refused,
-// 503 discord_unavailable when Discord fails). CSRF comes straight after the lookup, so a forged
-// request changes nothing: no seen_at, no access check, no audit row.
+// one), CSRF on every kind but a read, the user's rate limit (429 rate_limited, ADR 0013 §3),
+// then access rechecked when due (401 revoked when refused, 503 discord_unavailable when Discord
+// fails). CSRF comes straight after the lookup, so a forged request changes nothing: no count,
+// no seen_at, no access check, no audit row. A request over the limit changes nothing either:
+// no seen_at, no access check, no audit row (so the limit bounds the audit writes too).
 func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *webapi.Error) {
 	s, refused := d.lookup(r)
 	if refused != nil {
@@ -149,6 +151,9 @@ func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *we
 		if refused := d.checkCSRF(r, s); refused != nil {
 			return webapi.Viewer{}, refused
 		}
+	}
+	if refused := d.takeUser(r, s.row.userID, k); refused != nil {
+		return webapi.Viewer{}, refused
 	}
 	d.admit(r, s)
 	if recheckDue(k, s.row.checkedAt, d.now()) {
