@@ -19,6 +19,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -66,11 +67,12 @@ func newEnv(t *testing.T) testEnv {
 	return newEnvWith(t, envOpts{})
 }
 
-// envOpts change the module newEnvWith builds: a store wrapped around the cases service, and the
-// module's log handler.
+// envOpts change the module newEnvWith builds: a store wrapped around the cases service, the
+// module's log handler, and the section's resolver (a fakePeople when nil).
 type envOpts struct {
-	wrap func(caseStore) caseStore
-	log  slog.Handler
+	wrap   func(caseStore) caseStore
+	log    slog.Handler
+	people peopleResolver
 }
 
 // newEnvWith is newEnv with o.
@@ -107,7 +109,13 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.log != nil {
 		modLogger = slog.New(o.log)
 	}
-	m := New(pool, store, r, shared, c.Caches, c, testNow, modLogger)
+	sec := Section{GuildID: discordtest.GuildID, People: o.people, Read: func(ctx context.Context, fn func(q db.DBTX) error) error {
+		return db.Read(ctx, pool, fn)
+	}}
+	if sec.People == nil {
+		sec.People = &fakePeople{}
+	}
+	m := New(pool, store, r, shared, c.Caches, c, sec, testNow, modLogger)
 	if err := h.Register(m); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +205,7 @@ func ephemeralMessage(t *testing.T, r discordtest.Response) discord.MessageCreat
 
 func TestCommands(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, core.Fixed(core.Shared{}), nil, nil, testNow, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, nil, core.Fixed(core.Shared{}), nil, nil, Section{}, testNow, slog.New(slog.DiscardHandler))
 	if m.Name() != "mod" {
 		t.Errorf("name = %q", m.Name())
 	}
@@ -578,7 +586,7 @@ func TestHistoryView(t *testing.T) {
 // the module's own guard behind it.
 func TestStaffFailsClosed(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, core.Fixed(core.Shared{}), discordtest.Caches(), nil, testNow, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, nil, core.Fixed(core.Shared{}), discordtest.Caches(), nil, Section{}, testNow, slog.New(slog.DiscardHandler))
 	guildID := discordtest.GuildID
 	member := &discord.ResolvedMember{Member: discord.Member{User: discord.User{ID: ownerID}}}
 	for _, tt := range []struct {

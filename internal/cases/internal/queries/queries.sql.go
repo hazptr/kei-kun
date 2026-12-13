@@ -10,6 +10,68 @@ import (
 	"time"
 )
 
+const caseFirstNumberFrom = `-- name: CaseFirstNumberFrom :one
+SELECT number FROM cases
+WHERE guild_id = $1 AND created_at >= $2
+ORDER BY created_at, number
+LIMIT 1
+`
+
+type CaseFirstNumberFromParams struct {
+	GuildID int64
+	FromAt  time.Time
+}
+
+// The number of the earliest case opened at or after from_at: a date range's lower bound.
+func (q *Queries) CaseFirstNumberFrom(ctx context.Context, db DBTX, arg CaseFirstNumberFromParams) (int32, error) {
+	row := db.QueryRow(ctx, caseFirstNumberFrom, arg.GuildID, arg.FromAt)
+	var number int32
+	err := row.Scan(&number)
+	return number, err
+}
+
+const caseFirstNumberSince = `-- name: CaseFirstNumberSince :one
+SELECT number FROM cases
+WHERE guild_id = $1
+  AND created_at >= now() - $2::bigint * interval '1 microsecond'
+ORDER BY created_at, number
+LIMIT 1
+`
+
+type CaseFirstNumberSinceParams struct {
+	GuildID      int64
+	WindowMicros int64
+}
+
+// The number of the earliest case opened within the window before now() (the database's clock,
+// the one created_at is written with): the running timeouts' lower bound.
+func (q *Queries) CaseFirstNumberSince(ctx context.Context, db DBTX, arg CaseFirstNumberSinceParams) (int32, error) {
+	row := db.QueryRow(ctx, caseFirstNumberSince, arg.GuildID, arg.WindowMicros)
+	var number int32
+	err := row.Scan(&number)
+	return number, err
+}
+
+const caseLastNumberBefore = `-- name: CaseLastNumberBefore :one
+SELECT number FROM cases
+WHERE guild_id = $1 AND created_at < $2
+ORDER BY created_at DESC, number DESC
+LIMIT 1
+`
+
+type CaseLastNumberBeforeParams struct {
+	GuildID int64
+	ToAt    time.Time
+}
+
+// The number of the latest case opened before to_at: a date range's upper bound.
+func (q *Queries) CaseLastNumberBefore(ctx context.Context, db DBTX, arg CaseLastNumberBeforeParams) (int32, error) {
+	row := db.QueryRow(ctx, caseLastNumberBefore, arg.GuildID, arg.ToAt)
+	var number int32
+	err := row.Scan(&number)
+	return number, err
+}
+
 const clearLogMessage = `-- name: ClearLogMessage :execrows
 UPDATE cases SET log_channel_id = NULL, log_message_id = NULL, log_extra = '[]'::jsonb
 WHERE id = $1 AND log_message_id = $2::bigint
@@ -225,6 +287,433 @@ func (q *Queries) ListTargetCases(ctx context.Context, db DBTX, arg ListTargetCa
 		arg.TargetID,
 		arg.PageOffset,
 		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Case
+	for rows.Next() {
+		var i Case
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.Number,
+			&i.Action,
+			&i.TargetID,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Source,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LogChannelID,
+			&i.LogMessageID,
+			&i.LogExtra,
+			&i.ReasonEditedBy,
+			&i.ReasonEditedAt,
+			&i.Dm,
+			&i.Active,
+			&i.AuditEntryID,
+			&i.Extra,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchCases = `-- name: SearchCases :many
+
+SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
+WHERE guild_id = $1 AND number < $2 AND number >= $3
+  AND ($4::bigint[] IS NULL OR moderator_id = ANY($4::bigint[]))
+  AND ($5::text[] IS NULL OR action = ANY($5::text[]))
+  AND ($6::text[] IS NULL OR source = ANY($6::text[]))
+  AND (NOT $7::boolean OR expires_at > now())
+  AND ($8::timestamptz IS NULL OR created_at >= $8::timestamptz)
+  AND ($9::timestamptz IS NULL OR created_at < $9::timestamptz)
+  AND ($10::text IS NULL OR reason ILIKE $10::text)
+ORDER BY number DESC
+LIMIT $11
+`
+
+type SearchCasesParams struct {
+	GuildID    int64
+	Before     int32
+	After      int32
+	Moderators []int64
+	Actions    []string
+	Sources    []string
+	Active     bool
+	FromAt     *time.Time
+	ToAt       *time.Time
+	Pattern    *string
+	MaxRows    int32
+}
+
+// The dashboard's case search (ADR 0013 §5). Each query walks one index in number order, newest
+// first, between the bounds (after inclusive, before exclusive), and checks the other filters on
+// each row, the date range's times among them (the bounds only narrow the walk); Search picks the
+// query. A filter set (targets, moderators, actions) is walked one
+// value at a time, each walk stopping at a page, and the walks merged: one index scan per value,
+// however many cases the others have.
+// No member, moderator, action or long text: the guild's cases by number.
+func (q *Queries) SearchCases(ctx context.Context, db DBTX, arg SearchCasesParams) ([]Case, error) {
+	rows, err := db.Query(ctx, searchCases,
+		arg.GuildID,
+		arg.Before,
+		arg.After,
+		arg.Moderators,
+		arg.Actions,
+		arg.Sources,
+		arg.Active,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Pattern,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Case
+	for rows.Next() {
+		var i Case
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.Number,
+			&i.Action,
+			&i.TargetID,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Source,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LogChannelID,
+			&i.LogMessageID,
+			&i.LogExtra,
+			&i.ReasonEditedBy,
+			&i.ReasonEditedAt,
+			&i.Dm,
+			&i.Active,
+			&i.AuditEntryID,
+			&i.Extra,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchCasesByAction = `-- name: SearchCasesByAction :many
+SELECT c.id, c.guild_id, c.number, c.action, c.target_id, c.moderator_id, c.reason, c.source, c.created_at, c.expires_at, c.log_channel_id, c.log_message_id, c.log_extra, c.reason_edited_by, c.reason_edited_at, c.dm, c.active, c.audit_entry_id, c.extra FROM unnest($1::text[]) AS a (action)
+CROSS JOIN LATERAL (
+    SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
+    WHERE guild_id = $2 AND cases.action = a.action
+      AND number < $3 AND number >= $4
+      AND ($5::text[] IS NULL OR source = ANY($5::text[]))
+      AND (NOT $6::boolean OR expires_at > now())
+      AND ($7::timestamptz IS NULL OR created_at >= $7::timestamptz)
+      AND ($8::timestamptz IS NULL OR created_at < $8::timestamptz)
+      AND ($9::text IS NULL OR reason ILIKE $9::text)
+    ORDER BY number DESC
+    LIMIT $10
+) c
+ORDER BY c.number DESC
+LIMIT $10
+`
+
+type SearchCasesByActionParams struct {
+	Actions []string
+	GuildID int64
+	Before  int32
+	After   int32
+	Sources []string
+	Active  bool
+	FromAt  *time.Time
+	ToAt    *time.Time
+	Pattern *string
+	MaxRows int32
+}
+
+// Cases of some actions, each action's through cases_action_idx.
+func (q *Queries) SearchCasesByAction(ctx context.Context, db DBTX, arg SearchCasesByActionParams) ([]Case, error) {
+	rows, err := db.Query(ctx, searchCasesByAction,
+		arg.Actions,
+		arg.GuildID,
+		arg.Before,
+		arg.After,
+		arg.Sources,
+		arg.Active,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Pattern,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Case
+	for rows.Next() {
+		var i Case
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.Number,
+			&i.Action,
+			&i.TargetID,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Source,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LogChannelID,
+			&i.LogMessageID,
+			&i.LogExtra,
+			&i.ReasonEditedBy,
+			&i.ReasonEditedAt,
+			&i.Dm,
+			&i.Active,
+			&i.AuditEntryID,
+			&i.Extra,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchCasesByModerator = `-- name: SearchCasesByModerator :many
+SELECT c.id, c.guild_id, c.number, c.action, c.target_id, c.moderator_id, c.reason, c.source, c.created_at, c.expires_at, c.log_channel_id, c.log_message_id, c.log_extra, c.reason_edited_by, c.reason_edited_at, c.dm, c.active, c.audit_entry_id, c.extra FROM unnest($1::bigint[]) AS m (id)
+CROSS JOIN LATERAL (
+    SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
+    WHERE guild_id = $2 AND moderator_id = m.id
+      AND number < $3 AND number >= $4
+      AND ($5::text[] IS NULL OR action = ANY($5::text[]))
+      AND ($6::text[] IS NULL OR source = ANY($6::text[]))
+      AND (NOT $7::boolean OR expires_at > now())
+      AND ($8::timestamptz IS NULL OR created_at >= $8::timestamptz)
+      AND ($9::timestamptz IS NULL OR created_at < $9::timestamptz)
+      AND ($10::text IS NULL OR reason ILIKE $10::text)
+    ORDER BY number DESC
+    LIMIT $11
+) c
+ORDER BY c.number DESC
+LIMIT $11
+`
+
+type SearchCasesByModeratorParams struct {
+	Moderators []int64
+	GuildID    int64
+	Before     int32
+	After      int32
+	Actions    []string
+	Sources    []string
+	Active     bool
+	FromAt     *time.Time
+	ToAt       *time.Time
+	Pattern    *string
+	MaxRows    int32
+}
+
+// Moderators' cases, each moderator's through cases_moderator_idx.
+func (q *Queries) SearchCasesByModerator(ctx context.Context, db DBTX, arg SearchCasesByModeratorParams) ([]Case, error) {
+	rows, err := db.Query(ctx, searchCasesByModerator,
+		arg.Moderators,
+		arg.GuildID,
+		arg.Before,
+		arg.After,
+		arg.Actions,
+		arg.Sources,
+		arg.Active,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Pattern,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Case
+	for rows.Next() {
+		var i Case
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.Number,
+			&i.Action,
+			&i.TargetID,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Source,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LogChannelID,
+			&i.LogMessageID,
+			&i.LogExtra,
+			&i.ReasonEditedBy,
+			&i.ReasonEditedAt,
+			&i.Dm,
+			&i.Active,
+			&i.AuditEntryID,
+			&i.Extra,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchCasesByTarget = `-- name: SearchCasesByTarget :many
+SELECT c.id, c.guild_id, c.number, c.action, c.target_id, c.moderator_id, c.reason, c.source, c.created_at, c.expires_at, c.log_channel_id, c.log_message_id, c.log_extra, c.reason_edited_by, c.reason_edited_at, c.dm, c.active, c.audit_entry_id, c.extra FROM unnest($1::bigint[]) AS t (id)
+CROSS JOIN LATERAL (
+    SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
+    WHERE guild_id = $2 AND target_id = t.id
+      AND number < $3 AND number >= $4
+      AND ($5::bigint[] IS NULL OR moderator_id = ANY($5::bigint[]))
+      AND ($6::text[] IS NULL OR action = ANY($6::text[]))
+      AND ($7::text[] IS NULL OR source = ANY($7::text[]))
+      AND (NOT $8::boolean OR expires_at > now())
+      AND ($9::timestamptz IS NULL OR created_at >= $9::timestamptz)
+      AND ($10::timestamptz IS NULL OR created_at < $10::timestamptz)
+      AND ($11::text IS NULL OR reason ILIKE $11::text)
+    ORDER BY number DESC
+    LIMIT $12
+) c
+ORDER BY c.number DESC
+LIMIT $12
+`
+
+type SearchCasesByTargetParams struct {
+	Targets    []int64
+	GuildID    int64
+	Before     int32
+	After      int32
+	Moderators []int64
+	Actions    []string
+	Sources    []string
+	Active     bool
+	FromAt     *time.Time
+	ToAt       *time.Time
+	Pattern    *string
+	MaxRows    int32
+}
+
+// Members' cases, each member's through cases_target_idx.
+func (q *Queries) SearchCasesByTarget(ctx context.Context, db DBTX, arg SearchCasesByTargetParams) ([]Case, error) {
+	rows, err := db.Query(ctx, searchCasesByTarget,
+		arg.Targets,
+		arg.GuildID,
+		arg.Before,
+		arg.After,
+		arg.Moderators,
+		arg.Actions,
+		arg.Sources,
+		arg.Active,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Pattern,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Case
+	for rows.Next() {
+		var i Case
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.Number,
+			&i.Action,
+			&i.TargetID,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Source,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LogChannelID,
+			&i.LogMessageID,
+			&i.LogExtra,
+			&i.ReasonEditedBy,
+			&i.ReasonEditedAt,
+			&i.Dm,
+			&i.Active,
+			&i.AuditEntryID,
+			&i.Extra,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchCasesByText = `-- name: SearchCasesByText :many
+SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
+WHERE guild_id = $1 AND reason ILIKE $2::text
+  AND number < $3 AND number >= $4
+  AND ($5::bigint[] IS NULL OR moderator_id = ANY($5::bigint[]))
+  AND ($6::text[] IS NULL OR action = ANY($6::text[]))
+  AND ($7::text[] IS NULL OR source = ANY($7::text[]))
+  AND (NOT $8::boolean OR expires_at > now())
+  AND ($9::timestamptz IS NULL OR created_at >= $9::timestamptz)
+  AND ($10::timestamptz IS NULL OR created_at < $10::timestamptz)
+ORDER BY number DESC
+LIMIT $11
+`
+
+type SearchCasesByTextParams struct {
+	GuildID    int64
+	Pattern    string
+	Before     int32
+	After      int32
+	Moderators []int64
+	Actions    []string
+	Sources    []string
+	Active     bool
+	FromAt     *time.Time
+	ToAt       *time.Time
+	MaxRows    int32
+}
+
+// Cases whose reason matches a pattern of three or more characters, through the trigram index.
+func (q *Queries) SearchCasesByText(ctx context.Context, db DBTX, arg SearchCasesByTextParams) ([]Case, error) {
+	rows, err := db.Query(ctx, searchCasesByText,
+		arg.GuildID,
+		arg.Pattern,
+		arg.Before,
+		arg.After,
+		arg.Moderators,
+		arg.Actions,
+		arg.Sources,
+		arg.Active,
+		arg.FromAt,
+		arg.ToAt,
+		arg.MaxRows,
 	)
 	if err != nil {
 		return nil, err

@@ -25,7 +25,6 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -109,17 +108,20 @@ function AppSidebar() {
                 <NavItem to="/" end label={t("shell.overview")} onNavigate={close}>
                   <LayoutDashboard aria-hidden />
                 </NavItem>
-                {visibleSections(me).map((s, i) => {
+                {visibleSections(me).flatMap((s, i) => {
+                  // A section this build has no pages for isn't listed: nothing to open.
                   const local = bundled.find((b) => b.name === s.name);
-                  const Icon = local?.icon ?? Puzzle;
-                  const Nav = local?.nav;
+                  if (local === undefined) {
+                    return [];
+                  }
+                  const Icon = local.icon ?? Puzzle;
+                  const Nav = local.nav;
                   return (
                     <NavItem
                       // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
                       key={`${i}-${s.name}`}
                       to={`/m/${s.name}`}
                       label={s.title}
-                      unavailable={local === undefined}
                       onNavigate={close}
                       sub={Nav !== undefined && <Nav onNavigate={close} />}
                     >
@@ -146,14 +148,13 @@ interface NavItemProps {
   readonly to: string;
   readonly label: string;
   readonly end?: boolean;
-  readonly unavailable?: boolean;
   readonly onNavigate: () => void;
   /** The section's own entries, below its button. */
   readonly sub?: ReactNode;
   readonly children: ReactNode;
 }
 
-function NavItem({ to, label, end, unavailable, onNavigate, sub, children }: NavItemProps) {
+function NavItem({ to, label, end, onNavigate, sub, children }: NavItemProps) {
   const { pathname } = useLocation();
   const active = end === true ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
   return (
@@ -164,11 +165,6 @@ function NavItem({ to, label, end, unavailable, onNavigate, sub, children }: Nav
           <span>{label}</span>
         </NavLink>
       </SidebarMenuButton>
-      {unavailable === true && (
-        <SidebarMenuBadge className="font-normal text-muted-foreground">
-          {t("shell.unavailable")}
-        </SidebarMenuBadge>
-      )}
       {sub}
     </SidebarMenuItem>
   );

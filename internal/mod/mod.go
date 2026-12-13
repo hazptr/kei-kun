@@ -32,6 +32,7 @@ const pageSize = 10
 // caseStore opens, reads and edits cases and keeps their mod-log posts (cases.Service).
 type caseStore interface {
 	Get(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int) (cases.Case, bool, error)
+	Search(ctx context.Context, q db.DBTX, guildID snowflake.ID, f cases.Filter) ([]cases.Case, error)
 	History(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, page, size int) (cases.Page, error)
 	Create(ctx context.Context, q db.DBTX, c cases.New) (cases.Case, error)
 	UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int, e cases.ReasonEdit) (cases.Case, bool, error)
@@ -63,14 +64,15 @@ type identity interface {
 
 // Module is the moderation commands.
 type Module struct {
-	db     db.DBTX
-	cases  caseStore
-	rest   discordREST
-	shared core.Source[core.Shared]
-	caches memberCache
-	self   identity
-	now    func() time.Time
-	log    *slog.Logger
+	db      db.DBTX
+	cases   caseStore
+	rest    discordREST
+	shared  core.Source[core.Shared]
+	caches  memberCache
+	self    identity
+	section Section
+	now     func() time.Time
+	log     *slog.Logger
 }
 
 var (
@@ -86,13 +88,14 @@ const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMe
 // New returns the module, keeping cases and sending members' DMs through cs, on q (the pool),
 // and acting on members through r (the client's Rest). shared and caches answer the staff rule
 // (core.Shared.IsStaff, core.MemberFromCache) and the role hierarchy; self is the bot (the
-// client). now dates reason edits and timeouts; a case's opening time is the database's clock
-// (cases.Service.Create).
+// client). sec serves the dashboard's Moderation section (the zero Section while the module isn't
+// listed as one). now dates reason edits and timeouts; a case's opening time is the database's
+// clock (cases.Service.Create).
 func New(q db.DBTX, cs caseStore, r discordREST, shared core.Source[core.Shared], caches memberCache, self identity,
-	now func() time.Time, log *slog.Logger,
+	sec Section, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		db: q, cases: cs, rest: r, shared: shared, caches: caches, self: self, now: now,
+		db: q, cases: cs, rest: r, shared: shared, caches: caches, self: self, section: sec, now: now,
 		log: log.With(slog.String("module", "mod")),
 	}
 }

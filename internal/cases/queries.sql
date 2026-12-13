@@ -58,3 +58,118 @@ UPDATE cases SET dm = sqlc.narg(dm)::text WHERE id = sqlc.arg(id);
 SELECT count(*)::bigint FROM cases
 WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND source = sqlc.arg(source)
   AND coalesce(expires_at, created_at) > now() - sqlc.arg(window_micros)::bigint * interval '1 microsecond';
+
+-- The dashboard's case search (ADR 0013 §5). Each query walks one index in number order, newest
+-- first, between the bounds (after inclusive, before exclusive), and checks the other filters on
+-- each row, the date range's times among them (the bounds only narrow the walk); Search picks the
+-- query. A filter set (targets, moderators, actions) is walked one
+-- value at a time, each walk stopping at a page, and the walks merged: one index scan per value,
+-- however many cases the others have.
+
+-- name: SearchCases :many
+-- No member, moderator, action or long text: the guild's cases by number.
+SELECT * FROM cases
+WHERE guild_id = sqlc.arg(guild_id) AND number < sqlc.arg(before) AND number >= sqlc.arg(after)
+  AND (sqlc.narg(moderators)::bigint[] IS NULL OR moderator_id = ANY(sqlc.narg(moderators)::bigint[]))
+  AND (sqlc.narg(actions)::text[] IS NULL OR action = ANY(sqlc.narg(actions)::text[]))
+  AND (sqlc.narg(sources)::text[] IS NULL OR source = ANY(sqlc.narg(sources)::text[]))
+  AND (NOT sqlc.arg(active)::boolean OR expires_at > now())
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR created_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(to_at)::timestamptz IS NULL OR created_at < sqlc.narg(to_at)::timestamptz)
+  AND (sqlc.narg(pattern)::text IS NULL OR reason ILIKE sqlc.narg(pattern)::text)
+ORDER BY number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: SearchCasesByTarget :many
+-- Members' cases, each member's through cases_target_idx.
+SELECT c.* FROM unnest(sqlc.arg(targets)::bigint[]) AS t (id)
+CROSS JOIN LATERAL (
+    SELECT * FROM cases
+    WHERE guild_id = sqlc.arg(guild_id) AND target_id = t.id
+      AND number < sqlc.arg(before) AND number >= sqlc.arg(after)
+      AND (sqlc.narg(moderators)::bigint[] IS NULL OR moderator_id = ANY(sqlc.narg(moderators)::bigint[]))
+      AND (sqlc.narg(actions)::text[] IS NULL OR action = ANY(sqlc.narg(actions)::text[]))
+      AND (sqlc.narg(sources)::text[] IS NULL OR source = ANY(sqlc.narg(sources)::text[]))
+      AND (NOT sqlc.arg(active)::boolean OR expires_at > now())
+      AND (sqlc.narg(from_at)::timestamptz IS NULL OR created_at >= sqlc.narg(from_at)::timestamptz)
+      AND (sqlc.narg(to_at)::timestamptz IS NULL OR created_at < sqlc.narg(to_at)::timestamptz)
+      AND (sqlc.narg(pattern)::text IS NULL OR reason ILIKE sqlc.narg(pattern)::text)
+    ORDER BY number DESC
+    LIMIT sqlc.arg(max_rows)
+) c
+ORDER BY c.number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: SearchCasesByModerator :many
+-- Moderators' cases, each moderator's through cases_moderator_idx.
+SELECT c.* FROM unnest(sqlc.arg(moderators)::bigint[]) AS m (id)
+CROSS JOIN LATERAL (
+    SELECT * FROM cases
+    WHERE guild_id = sqlc.arg(guild_id) AND moderator_id = m.id
+      AND number < sqlc.arg(before) AND number >= sqlc.arg(after)
+      AND (sqlc.narg(actions)::text[] IS NULL OR action = ANY(sqlc.narg(actions)::text[]))
+      AND (sqlc.narg(sources)::text[] IS NULL OR source = ANY(sqlc.narg(sources)::text[]))
+      AND (NOT sqlc.arg(active)::boolean OR expires_at > now())
+      AND (sqlc.narg(from_at)::timestamptz IS NULL OR created_at >= sqlc.narg(from_at)::timestamptz)
+      AND (sqlc.narg(to_at)::timestamptz IS NULL OR created_at < sqlc.narg(to_at)::timestamptz)
+      AND (sqlc.narg(pattern)::text IS NULL OR reason ILIKE sqlc.narg(pattern)::text)
+    ORDER BY number DESC
+    LIMIT sqlc.arg(max_rows)
+) c
+ORDER BY c.number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: SearchCasesByAction :many
+-- Cases of some actions, each action's through cases_action_idx.
+SELECT c.* FROM unnest(sqlc.arg(actions)::text[]) AS a (action)
+CROSS JOIN LATERAL (
+    SELECT * FROM cases
+    WHERE guild_id = sqlc.arg(guild_id) AND cases.action = a.action
+      AND number < sqlc.arg(before) AND number >= sqlc.arg(after)
+      AND (sqlc.narg(sources)::text[] IS NULL OR source = ANY(sqlc.narg(sources)::text[]))
+      AND (NOT sqlc.arg(active)::boolean OR expires_at > now())
+      AND (sqlc.narg(from_at)::timestamptz IS NULL OR created_at >= sqlc.narg(from_at)::timestamptz)
+      AND (sqlc.narg(to_at)::timestamptz IS NULL OR created_at < sqlc.narg(to_at)::timestamptz)
+      AND (sqlc.narg(pattern)::text IS NULL OR reason ILIKE sqlc.narg(pattern)::text)
+    ORDER BY number DESC
+    LIMIT sqlc.arg(max_rows)
+) c
+ORDER BY c.number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: SearchCasesByText :many
+-- Cases whose reason matches a pattern of three or more characters, through the trigram index.
+SELECT * FROM cases
+WHERE guild_id = sqlc.arg(guild_id) AND reason ILIKE sqlc.arg(pattern)::text
+  AND number < sqlc.arg(before) AND number >= sqlc.arg(after)
+  AND (sqlc.narg(moderators)::bigint[] IS NULL OR moderator_id = ANY(sqlc.narg(moderators)::bigint[]))
+  AND (sqlc.narg(actions)::text[] IS NULL OR action = ANY(sqlc.narg(actions)::text[]))
+  AND (sqlc.narg(sources)::text[] IS NULL OR source = ANY(sqlc.narg(sources)::text[]))
+  AND (NOT sqlc.arg(active)::boolean OR expires_at > now())
+  AND (sqlc.narg(from_at)::timestamptz IS NULL OR created_at >= sqlc.narg(from_at)::timestamptz)
+  AND (sqlc.narg(to_at)::timestamptz IS NULL OR created_at < sqlc.narg(to_at)::timestamptz)
+ORDER BY number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: CaseFirstNumberFrom :one
+-- The number of the earliest case opened at or after from_at: a date range's lower bound.
+SELECT number FROM cases
+WHERE guild_id = sqlc.arg(guild_id) AND created_at >= sqlc.arg(from_at)
+ORDER BY created_at, number
+LIMIT 1;
+
+-- name: CaseLastNumberBefore :one
+-- The number of the latest case opened before to_at: a date range's upper bound.
+SELECT number FROM cases
+WHERE guild_id = sqlc.arg(guild_id) AND created_at < sqlc.arg(to_at)
+ORDER BY created_at DESC, number DESC
+LIMIT 1;
+
+-- name: CaseFirstNumberSince :one
+-- The number of the earliest case opened within the window before now() (the database's clock,
+-- the one created_at is written with): the running timeouts' lower bound.
+SELECT number FROM cases
+WHERE guild_id = sqlc.arg(guild_id)
+  AND created_at >= now() - sqlc.arg(window_micros)::bigint * interval '1 microsecond'
+ORDER BY created_at, number
+LIMIT 1;

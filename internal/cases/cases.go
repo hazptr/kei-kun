@@ -27,7 +27,7 @@ type New struct {
 	TargetID    snowflake.ID
 	ModeratorID snowflake.ID
 	Reason      string // "" stores no reason
-	Source      string // SourceBot, SourceAntispam or SourceAudit; "" means SourceBot
+	Source      string // one of Sources; "" means SourceBot
 	ExpiresAt   *time.Time
 	DM          DM // DMPending for an action about to DM the member, DMOff if it won't; DMNone sends none
 	Extra       map[string]any
@@ -42,7 +42,7 @@ type Case struct {
 	TargetID    snowflake.ID
 	ModeratorID snowflake.ID
 	Reason      string // "" if none
-	Source      string // SourceBot, SourceAntispam or SourceAudit
+	Source      string // one of Sources
 	CreatedAt   time.Time
 	ExpiresAt   *time.Time
 	// LogChannelID and LogMessageID are the case's post in the mod log; zero until it is sent,
@@ -77,15 +77,18 @@ const (
 	SourceBot      = "bot"      // a moderator's command
 	SourceAntispam = "antispam" // anti-spam acting on its own
 	SourceAudit    = "audit"    // an action taken outside the bot, read from the audit log
+	// SourceDashboard is a staff action taken from the dashboard (ADR 0013 §11); it counts as a
+	// staff action wherever SourceBot does.
+	SourceDashboard = "dashboard"
 )
 
-// ErrUnknownSource is returned for a source other than SourceBot, SourceAntispam and SourceAudit.
+// ErrUnknownSource is returned for a source that isn't one of Sources.
 var ErrUnknownSource = errors.New("unknown case source")
 
 // checkSource returns ErrUnknownSource for a source that isn't one of the Source constants.
 func checkSource(source string) error {
 	switch source {
-	case SourceBot, SourceAntispam, SourceAudit:
+	case SourceBot, SourceAntispam, SourceAudit, SourceDashboard:
 		return nil
 	default:
 		return fmt.Errorf("source %q: %w", source, ErrUnknownSource)
@@ -157,7 +160,7 @@ func NewService(pool db.DBTX, shared core.Source[core.Shared], posts poster, dms
 // Create opens a case with the guild's next case number. Numbering and insert are one
 // statement (CreateCase in queries.sql), so a rejected case uses up no number, and concurrent
 // cases of one guild get distinct, consecutive numbers. A reason over MaxReason is
-// ErrReasonTooLong, a source other than the Source constants ErrUnknownSource. Once q's
+// ErrReasonTooLong, a source other than Sources ErrUnknownSource. Once q's
 // transaction commits, the caller posts the case (Post).
 func (s *Service) Create(ctx context.Context, q db.DBTX, c New) (Case, error) {
 	if err := CheckReason(c.Reason); err != nil {

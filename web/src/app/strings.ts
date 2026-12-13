@@ -42,7 +42,6 @@ const messages = {
   "shell.theme.dark": "Dark",
   "shell.theme.light": "Light",
   "shell.theme.system": "Auto",
-  "shell.unavailable": "Unavailable",
 
   "state.loading": "Loading",
   "state.error": "Error",

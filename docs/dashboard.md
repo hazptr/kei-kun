@@ -124,7 +124,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/members` | The member search (below). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
-| `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api). |
+| `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
@@ -311,7 +311,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   cancelled.
 - **Navigation**: Overview, then the sections `/api/me` lists, in its order; sections marked
   `adminOnly` only for the owner and Administrators. A section the server lists but this build of
-  the app lacks is marked "Unavailable"; a section page the viewer can't open (not listed, or
+  the app has no pages for isn't listed; a section page the viewer can't open (not listed, or
   admin-only) shows "Section unavailable", and a path a section doesn't define "Not found". On
   phones the navigation is a sheet behind the header's button; on wider screens the sidebar
   collapses, and stays collapsed across visits.
@@ -533,6 +533,25 @@ descriptions: the app has no validation rules of its own.
   **Leave** or **Stay**; closing or reloading the tab gets the browser's own prompt.
 - Inputs are labelled, help and problems are linked with `aria-describedby`, and inputs with a
   problem carry `aria-invalid`.
+
+## Moderation
+
+The `mod` module's section, "Moderation", for all staff ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
+§5); listed while the module runs (not while it is down for invalid settings). The app has no pages
+for it yet, so its navigation doesn't list it; the API:
+
+| Route | What |
+|---|---|
+| `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId`, `source`, `createdAt`, `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) and `dm` (`""` for an action that sends none). `people` names the page's members and moderators, as the member search does. |
+| `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do with it now: none yet) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
+
+The list's filters: `member` and `moderator` (IDs), `action` and `source`, each repeatable for a
+set; `active` (`true`: timeouts still running, opened in the last 29 days; `false`); `from` (inclusive) and `to` (exclusive) as
+RFC 3339 times, `from` before `to`; `q`, what the reason contains (1 to 100 characters, `%` and `_`
+literal), without 3 letters or digits in a row (`ab`, `---`) only with a `member` or with `from` and
+`to` at most 90 days apart, else `400` `query_short`; with `before` and `limit`. An unknown parameter, a single one given
+twice or a value that doesn't parse is `400` `bad_request` naming it. A search past the 2 s
+statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](cases.md#searching-cases).
 
 ## Audit trail
 

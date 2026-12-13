@@ -195,7 +195,7 @@ than that shows kicks and bans as separate leaves.
 
 ## Postgres extensions
 
-The schema uses `pg_trgm` (trigram indexes for name search, [ADR 0013](adr/0013-dashboard-history-and-actions.md)
+The schema uses `pg_trgm` (trigram indexes for name and case reason search, [ADR 0013](adr/0013-dashboard-history-and-actions.md)
 §5), in schema `public`: the indexes name its operator class as `public.gin_trgm_ops`. The migration
 that first needs it creates it (`CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public`), which
 the compose image allows; on another Postgres the extension must be installable by the bot's role, or

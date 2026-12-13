@@ -247,8 +247,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	} else {
 		ml := modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client, time.Now,
 			modlog.Pages{GuildID: guild, Read: read, People: ppl}, log)
-		mods = append(mods, ml)
-		pages = append(pages, ml)
+		mods, pages = append(mods, ml), append(pages, ml)
 	}
 	if p := slices.Concat(set.shared.problems, set.antispam.problems); len(p) > 0 {
 		mods = append(mods, settings.Unavailable("antispam", antispam.Permissions, p))
@@ -268,7 +267,9 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))
 	} else {
-		mods = append(mods, mod.New(pool, cs, client.Rest, set.shared.src, client.Caches, client, time.Now, log))
+		m := mod.New(pool, cs, client.Rest, set.shared.src, client.Caches, client,
+			mod.Section{GuildID: guild, People: ppl, Read: read}, time.Now, log)
+		mods, pages = append(mods, m), append(pages, m)
 	}
 
 	h := host.New(host.Config{GuildID: guild, Intents: intents}, log)

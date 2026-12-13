@@ -14,6 +14,16 @@ import (
 // Every member-facing string of the commands, kept here so they can move to message IDs. Command
 // and option names are also the interaction paths and data keys.
 
+// The dashboard's Moderation section: its title and its refusals.
+const (
+	sectionTitle  = "Moderation"
+	msgNotFound   = "Not found."
+	msgBadParam   = "Invalid parameter: %s." // the parameter's name
+	msgBadRange   = "From must be before To."
+	msgBadCursor  = "Invalid cursor."
+	msgQueryShort = "Search needs 3 letters or digits in a row, a member, or a range of at most 90 days."
+)
+
 // Commands and their options.
 const (
 	cmdCase        = "case"

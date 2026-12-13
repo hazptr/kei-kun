@@ -42,3 +42,11 @@ packages:
       people.Person: people.Person
     frontmatter: |
       import type * as people from "./people";
+  - path: github.com/hazptr/kei-kun/internal/mod
+    include_files: [api.go]
+    output_path: web/src/api/gen/mod.ts
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+    frontmatter: |
+      import type * as people from "./people";

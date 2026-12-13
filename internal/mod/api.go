@@ -1,0 +1,76 @@
+package mod
+
+import (
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/people"
+)
+
+// The Moderation section's API (ADR 0013 §5): paths and wire types. tygo turns this file into
+// web/src/api/gen/mod.ts (tygo.yaml); it holds only types and constants that go on the wire.
+
+// The section's routes, under /api/m/mod.
+const (
+	// PathCases is the case list: Cases, newest first. Filters: member and moderator (user IDs),
+	// action and source (each repeated for a set), active (true: timeouts still running), from
+	// (inclusive) and to (exclusive) as RFC 3339 times, q (the reason contains it: 1 to 100
+	// characters; without 3 letters or digits in a row only with a member or a from and to at most
+	// 90 days apart); before (the cursor) and limit.
+	PathCases = "/cases"
+	// PathCase is one case ({n}: its number), Case; 404 not_found without one.
+	PathCase = "/cases/{n}"
+)
+
+// CodeQueryShort is the error code of a q without 3 letters or digits in a row ("ab", "---", "a b")
+// and without a member or a from and to at most 90 days apart (400).
+const CodeQueryShort = "query_short"
+
+// Cases is GET /cases: a webapi.Page of CaseRow (Items, Next) and the people its rows name.
+type Cases struct {
+	Items []CaseRow `json:"items"`
+	Next  string    `json:"next"` // the cursor of the following page (?before=); "" on the last
+	// People names each target and moderator of the page, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// CaseRow is one case of the list.
+type CaseRow struct {
+	Number      int          `json:"number"`
+	Action      string       `json:"action"`
+	TargetID    snowflake.ID `json:"targetId"`
+	ModeratorID snowflake.ID `json:"moderatorId"`
+	Source      string       `json:"source"` // bot, antispam, audit or dashboard
+	CreatedAt   time.Time    `json:"createdAt"`
+	ExpiresAt   *time.Time   `json:"expiresAt" tstype:"string | null,required"` // null when it doesn't expire
+	// Reason is the reason's first 200 characters on one line, ending in "…" when cut; "" none.
+	Reason string `json:"reason"`
+	DM     string `json:"dm"` // pending, sent, failed, off or skipped; "" for an action that sends none
+}
+
+// Case is GET /cases/{n}: the case in full.
+type Case struct {
+	Number      int          `json:"number"`
+	Action      string       `json:"action"`
+	TargetID    snowflake.ID `json:"targetId"`
+	ModeratorID snowflake.ID `json:"moderatorId"`
+	Reason      string       `json:"reason"` // "" none
+	Source      string       `json:"source"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	ExpiresAt   *time.Time   `json:"expiresAt" tstype:"string | null,required"`
+	DM          string       `json:"dm"`
+	// JumpURL links the case's post in the mod log; "" without one.
+	JumpURL string `json:"jumpUrl"`
+	// ReasonEditedBy and ReasonEditedAt are the last reason edit; null if none.
+	ReasonEditedBy *snowflake.ID `json:"reasonEditedBy" tstype:"string | null,required"`
+	ReasonEditedAt *time.Time    `json:"reasonEditedAt" tstype:"string | null,required"`
+	// AuditEntryID is the audit log entry an audit case was opened from; null for other sources.
+	AuditEntryID *snowflake.ID `json:"auditEntryId" tstype:"string | null,required"`
+	// Extra is what the acting feature recorded with the case (anti-spam: honeypot_message_id).
+	Extra map[string]any `json:"extra" tstype:"{ [key: string]: unknown }"`
+	// Actions are what the viewer may do with the case now; none until the case actions exist.
+	Actions []string `json:"actions"`
+	// People names the target, the moderator and the last reason editor, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}

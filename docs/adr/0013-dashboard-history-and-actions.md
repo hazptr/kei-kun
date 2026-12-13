@@ -1257,7 +1257,7 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
   `GET /cases/{n}`, wire types in `mod/api.go`, `tygo.yaml`. *Done*: `Search` database tests; the
   §15.4 plans on 250,000 seeded cases (newest, member, moderator, action, active, date range, text,
   short text with a member, text with dates, a cursor 200 pages deep) under `make test-scale`;
-  handler tests; `TestTableOwners`.
+  handler tests; `TestTableOwners`. **Implemented** (branch `adr13-cases-search`; Amendments).
 - **5. `cases-web`**, after 4: the Moderation section folder, Cases list (filters in the URL, member
   and moderator pickers on `/api/members`, chips, Load more, cards and table), case detail
   (read-only). *Done*: Vitest for the list, filters and detail; phone and desktop screenshots; no CSP
@@ -1432,8 +1432,10 @@ sections (§13) are amendments with their modules.
     trip (`set_config(…, true)` for both). pgx prepares every statement, and after five runs
     Postgres may switch it to a generic plan, which can't see a list's range or pattern: the
     31-day text scan ran serially at 800 ms as a generic plan against about 320 ms as a parallel
-    custom one. History reads are few, so planning each costs little. The scale tests still
-    check the generic plans' shape too.
+    custom one; the case search's generic plan read every match of a common word (52,942 rows)
+    where the custom one read 232 (slice 4). History reads are few, so planning each costs
+    little. Scale tests check the custom plan, which is what production runs; those that
+    already checked the generic plan too keep doing so.
   - **`LC_CTYPE` check**: `TestDatabaseLocale` in `db` (the database's `datctype` is a UTF-8 locale
     and its encoding UTF8), not a check at start.
 - 2026-12-13, `dash-ratelimit` (slice 3, where the code adds to the text above):
@@ -1690,6 +1692,49 @@ sections (§13) are amendments with their modules.
   - **Wiring**: `modlog.New` takes `Pages` (the bound server, `db.Read` on the pool, the `people`
     resolver); `main` builds the resolver before the modules, whether or not the dashboard is
     on (it asks Discord nothing until a page needs a name), and lists `modlog` as a section when
-    it is built, before Settings in the navigation (§2's order). With no page in the app yet,
-    the shell shows the section as unavailable until slice 12. Follow-up: `modlog.New` has ten
+    it is built, before Settings in the navigation (§2's order). The app lists it once slice 12
+    adds its page (slice 4: the shell lists only sections it has pages for). Follow-up: `modlog.New` has ten
     parameters; a `Deps` struct, as `dashboard` and `people` take, would read better.
+- 2026-12-13, `cases-search` (slice 4, where the code adds to the text above):
+  - **Wiring**: `mod.New` takes a `mod.Section` (`GuildID`, `People`, `Read`: `main`'s `db.Read` on
+    the pool), and the module is listed as a section while it runs, after Messages and before
+    Settings; `API` refuses a zero `Section` (the dashboard fails to start). The app lists only
+    sections it has pages for, so Moderation stays out of the navigation until slice 5 (a general
+    rule of the shell: no "Unavailable" entries).
+  - **One query per walked index**, chosen in this order: members (`cases_target_idx`), a text that
+    isn't short (the trigram index), moderators, actions (`Active` is `action = 'timeout'` there),
+    else the `(guild_id, number)` key; every other filter is checked on each row. A set (members,
+    moderators, actions) is walked one value at a time (`unnest` with a `LATERAL` subquery, each
+    stopping at a page) and merged. Sets aren't capped: the dashboard's 16 KiB header limit bounds
+    them (700 members read 2,800 rows, 21 moderators 462). Both number bounds of a date range stay in
+    the query, and the range's times are checked on each row too, so no case opened outside it is
+    returned. The guild is matched with `=`, since every index here leads with it.
+  - **Active's window**: the walk starts at the first case opened in the last 29 days (database
+    clock, through `cases_created_idx`), folded into the lower number bound with a date range's, so
+    every query has it; no case in the window is an empty page. Discord ends a timeout within 28
+    days; the extra day covers the skew between the bot's clock (expiry) and the database's. The
+    bound assumes `Active` covers timeouts only and must go if it ever covers temporary bans. No
+    `CHECK` enforces the 28 days.
+  - **Short text**: a text without a run of 3 letters or digits (`ab`, `---`, `a b`; pg_trgm makes
+    trigrams only from such words, so the index has nothing to look up) needs a member, or both
+    `from` and `to` at most 90 days apart (`from` alone is refused, so the rule needs no clock).
+    `Filter.Check` refuses it before any transaction opens: `400` `query_short`.
+  - **Wire types** (`mod/api.go`, `web/src/api/gen/mod.ts`): `Cases` is `items`, `next` and
+    `people`; `CaseRow`'s reason is its first 200 characters (a base character and its combining
+    marks count as one) with line breaks, tabs and other control spacing as spaces and `…` right
+    after a cut; `Case` carries `jumpUrl` (`""` without a post), nullable `reasonEditedBy`,
+    `reasonEditedAt`, `auditEntryId`, and `extra` as recorded; the `id` and `guild_id` columns stay
+    internal. `active` is left out until something keeps the column up to date (it is never set
+    false). `actions` is `[]` until the action slices (8, 10, 21) add theirs. `voided` (filter, row
+    and detail) waits for slice 21's columns: until then it is an unknown parameter.
+  - **`SourceDashboard`**: the constant, `cases.Sources()` and the widened `CHECK`; the post's
+    `via dashboard` footer comes with the first dashboard action (slice 10). The deployed database
+    had no case violating the new `CHECK` (its `cases_source_check` held only `bot`, `audit`,
+    `antispam`).
+  - **Plans** (`TestScaleCaseSearch`, 250,000 cases after a former server's 50,000; custom plans,
+    inside `db.Read`; rows read): newest, a cursor 200 pages deep, a date range, a moderator and an
+    action 51 each; a member 5, and 5 with a short text, `---` or `a b`; the bounds' lookups 2 each;
+    running timeouts 52, the page past the oldest running timeout 183, the bot's running timeouts
+    105; a rare text 60; a common text (one reason in five) 232; a text with a month's range 60;
+    `source=dashboard` 2,546 (one case in fifty); 9 actions 405; 21 moderators 462; 700 members
+    2,800; `---` over 90 days with no match 27,000 (every case of the range).

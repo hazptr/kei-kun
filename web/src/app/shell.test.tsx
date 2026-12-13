@@ -40,23 +40,23 @@ async function navLabels(): Promise<string[]> {
 }
 
 describe("shell", () => {
-  it("lists Overview, then the sections /api/me names, admin-only ones hidden, Audit last", async () => {
+  it("lists Overview, then the sections /api/me names that this build has, admin-only ones hidden, Audit last", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), { sections: bundled });
-    expect(await navLabels()).toEqual(["Overview", "Settings", "Tags", "Audit"]);
+    expect(await navLabels()).toEqual(["Overview", "Settings", "Audit"]);
     expect(screen.queryByText("Admin")).toBeNull();
   });
 
   it("shows admin-only sections and the Admin badge to an Admin", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(true)) }), { sections: bundled });
-    expect(await navLabels()).toEqual(["Overview", "Settings", "Tags", "Audit log", "Audit"]);
+    expect(await navLabels()).toEqual(["Overview", "Settings", "Audit log", "Audit"]);
     expect(screen.getByText("Admin")).toBeDefined();
   });
 
-  it("marks a section this build doesn't have as unavailable", async () => {
+  it("doesn't list a section this build has no pages for", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), { sections: bundled });
     const nav = await screen.findByRole("navigation", { name: "Navigation" });
-    const tags = within(nav).getByRole("link", { name: "Tags" }).closest("li");
-    expect(tags?.textContent).toContain("Unavailable");
+    expect(within(nav).queryByRole("link", { name: "Tags" })).toBeNull();
+    expect(within(nav).queryByText("Unavailable")).toBeNull();
   });
 
   it("opens a section's page from the navigation", async () => {

@@ -14,7 +14,7 @@ timeout it carries out; the commands open theirs the same way. Every command: [c
 | Action | `warn`, `note`, `timeout`, `untimeout`, `kick`, `ban`, `tempban`, `unban`, `softban`. Shown as `warning`, `note`, `timeout`, `timeout removed`, `kick`, `ban`, `temporary ban`, `unban`, `softban`. |
 | Member, moderator | User IDs. For anti-spam's cases the moderator is the bot; for a command's, the member who ran it. |
 | Reason | Free text, up to 512 characters; none is allowed. |
-| Source | `bot` (a command), `antispam`, or `audit` (an action taken outside the bot, read from the audit log; not opened yet). |
+| Source | `bot` (a command), `antispam`, `audit` (an action taken outside the bot, read from the audit log; not opened yet), or `dashboard` (a staff action from the dashboard; none yet, [ADR 0013](adr/0013-dashboard-history-and-actions.md) §11). |
 | Opened, expires | When it was opened; when a timeout or temporary ban ends. |
 | Active | False once the action was undone or ran out (set by later slices). |
 | Mod-log post | The channel and message of its post, once sent. |
@@ -37,7 +37,7 @@ scheduled unban together); the service never begins one.
 ## Counting recent cases
 
 `CountRecent(ctx, q, guild, member, source, window)` counts a member's cases of one source
-(`cases.SourceBot`, `SourceAntispam`, `SourceAudit`; any other is an error) that end within `window` before now: a case ends when it expires, or when it was
+(one of `cases.Sources()`; any other is an error) that end within `window` before now: a case ends when it expires, or when it was
 opened if it doesn't expire. A timeout counts for the window after it ends, not after it starts.
 Undone cases count too. The window is at least a microsecond. Now is the database's `now()`: the
 start of the transaction the count runs in (of the statement, outside one), the clock a case's
@@ -48,6 +48,39 @@ two shifts a timeout's window by the skew. Anti-spam counts its strikes this way
 Tests move cases in time with `casestest.Age` (`internal/cases/casestest`, test-only), which sets a
 case's opening and expiry relative to the database's `now()`, the start of the transaction; inside
 one transaction that is the instant `CountRecent` compares with.
+
+## Searching cases
+
+`Search(ctx, q, guild, filter)` is the dashboard's case list ([dashboard.md](dashboard.md#moderation)):
+a guild's cases, newest first by number, at most `Limit` (101: a page of 100 and the case that tells
+whether another follows), numbered below `Before` (the cursor; 0 for the newest). Every filter given
+must match; within a set any value does:
+
+| Filter | Matches |
+|---|---|
+| `Targets`, `Moderators` | Cases about any of these members, or by any of these moderators. |
+| `Actions`, `Sources` | Any of these actions (`cases.Actions()`) or sources (`cases.Sources()`); another is an error. |
+| `Active` | Timeouts whose expiry is still ahead of the database's `now()`, among the cases opened in the last 29 days (`ActiveWindow`: Discord ends a timeout within 28 days, plus a day for clock skew). The window assumes timeouts only; it goes if `Active` ever covers temporary bans. |
+| `From`, `To` | Opened at or after `From`, before `To`. |
+| `Text` | The reason contains it, case-insensitively (`%`, `_` and `\` are literal): 1 to 100 characters. A text without 3 letters or digits in a row (`ab`, `---`, `a b`: the trigram index has nothing to look up) needs `Targets` or both `From` and `To` at most 90 days apart, else `ErrTextShort`. |
+
+`Filter.Check` refuses a filter before anything is read. A date range, and `Active`'s window, become
+number bounds first, through the `(guild_id, created_at)` index: the numbers of the earliest case
+opened at or after `From` (or in the window) and the latest opened before `To`. The range's times are
+also checked on each case, so none opened outside it is returned; numbers follow opening times, but
+two cases committed out of order can swap neighbours by milliseconds, and the bounds may then leave
+out the one just past them. Then one index is walked in number order, the other filters checked on
+each case: the members' if `Targets` is set, else the trigram index on the reason for a text that
+isn't short, else the moderators', else the actions' (`Active` walks the timeouts), else the number
+itself. Each member, moderator and action of a set is walked on its own, each walk stopping at a
+page; the sets come from a request URL, which the dashboard's 16 KiB header limit bounds. A query
+reads at most a page from its index, except where the filters it checks on each case skip most of
+them (a source; a short text, within its member's cases or its 90 days; running timeouts, within the
+window) and for a text through the trigram index, which reads every matching case when the planner
+expects few (it walks the numbers instead when it expects a page soon; `db.Read` plans every
+statement for its values, so a common word isn't read whole). Run it inside `db.Read`, whose
+statement timeout bounds it. The plans are checked on 250,000 seeded cases by `TestScaleCaseSearch`
+(`make test-scale`).
 
 ## Mod-log posts
 
