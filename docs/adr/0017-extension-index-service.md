@@ -628,3 +628,55 @@ overview row (generated types through `tygo`); `dashboard.md`.
   row and GitHub's health line say so.
 - **Audit row 2 stays open**: `/ext`'s issue field still reaches into `github`'s map until the
   follow-up.
+
+## As built (slice 1, `extindex-split`)
+
+**The upgrade path was dropped because nothing is deployed** (the maintainer, 2026-12-13). The bot
+has never run against real data, so slice 1 carries nothing over:
+
+- **Migrations are plain**: `00028_extrepos_drop.sql` (`-- owner: extrepos`) drops the three
+  `extrepo_*` tables (its Down recreates them empty); `00029_extindex.sql` creates `extindex_feeds`,
+  `extindex_packages` (search columns `NOT NULL`, no unsearched index), `extindex_changes` and
+  `extindex_state`; `00030_extannounce.sql` creates `extannounce_posts` (`change_id NOT NULL`, no
+  foreign key) and `extannounce_cursor`. Each has an ordinary Down. No `github_*` table is touched.
+  Migration numbers are assigned at merge, not reserved, so these follow main's `00027` directly
+  rather than the `00029`–`00031` of decision 4.
+- **No settings projection, history conversion, `via = 'migration'` or unknown-key carry-over**:
+  `extensions` and `extannounce` are new groups at their defaults, and `extrepos` is simply gone
+  (no archived rows, no CLI moved-group hint). The owner test needs no `-- takes:`; it now counts
+  `CREATE TABLE` in Up sections only, so a Down that restores dropped tables isn't a second owner.
+- **No search-column fill**: every package is written with its search columns, so the poll's
+  batch fill for rows from before `00022` went with the upgrade path.
+- **The nonce prefix is `extannounce-`** (§9 kept `extrepos-` only for rows in flight across an
+  upgrade). It fits Discord's 25 characters for ids up to 13 digits.
+
+**Smaller deviations:**
+
+- `RepoState`'s values are `RepoUnknown`, `RepoPresent` and `RepoRemoved` (`Removed` is already a
+  `ChangeKind`).
+- `extindex.New` also takes the group's problems (`New(src, problems, pool, guild, fetcher, now,
+  log)`), so its health is Down with them while the group is invalid (`src` nil).
+- `Service.Poll` is exported and serialises polls under a lock: the `poll` job calls it, and so do
+  consumers' tests that drive a real index. `TestChangeLogSingleWriter` pins that the log insert is
+  reached only from it.
+- The settings file of `extindex` is `locales/en/extensions.json`: settings message IDs derive from
+  the file name (`<group>.settings.*`), and the group is `extensions`. `extannounce.json` and
+  `extlookup.json` hold the other two namespaces.
+- `extannounce`'s `Validate` uses `core.ErrRequiredWithout("channel", "routes")` for "on needs a
+  channel or a route": `ErrRequiredWhen(…, "true")` put the raw `true` into the translated text.
+- `extindex.BoundFields` is exported: `extannounce` bounds its health row the same way.
+- `extannounce`'s health lists unused routes among the bounded fields (ten 500-character URLs
+  would otherwise pass the 1024-character row).
+- The search columns live in `internal/extindex/internal/search`; `internal/extindex/extindextest`
+  writes and reads exact rows for consumers' tests (`/ext`'s, `extannounce`'s and the scale
+  tests), and `internal/extannounce/extannouncetest` writes outbox rows for `main`'s `/status`
+  test; both denied outside tests. No test touches another module's tables.
+- `Changes` returns the highest purged ID instead of `expired` (`expired` is `purged > after`),
+  and reads the rows before it, so a purge between the two reads shows as an expiry. The handoff
+  moves its cursor to the purged ID when it is past the cursor, also when no row comes back, so an
+  expiry is reported once.
+- While posts are off, `send` sends nothing and deletes the unsent rows, so rows queued before
+  posts were turned off don't go out when they are turned on again (the table's "off, then on"
+  row); health reads `Off, N unsent posts deleted at the next run` until then.
+- `extannounce_posts` has `UNIQUE (guild_id, change_id)`; a repeated handoff of a change set is a
+  no-op.

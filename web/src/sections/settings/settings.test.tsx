@@ -104,7 +104,7 @@ describe("settings nav", () => {
     const links = within(nav)
       .getAllByRole("link")
       .map((a) => a.textContent);
-    expect(links).toEqual(["Overview", "Settings", "Anti-spam", "Extension repositories", "Audit"]);
+    expect(links).toEqual(["Overview", "Settings", "Anti-spam", "Extensions", "Audit"]);
     expect(within(nav).getByRole("link", { name: "Anti-spam" }).dataset.active).toBe("true");
   });
 
@@ -112,8 +112,8 @@ describe("settings nav", () => {
     const { user } = render(settingsApi([kindsGroup(), recordsGroup()]));
     await heading("Anti-spam");
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    await user.click(within(nav).getByRole("link", { name: "Extension repositories" }));
-    await heading("Extension repositories");
+    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
+    await heading("Extensions");
   });
 
   it("shows Not found for a group the API doesn't have", async () => {
@@ -128,24 +128,24 @@ describe("unsaved changes guard", () => {
     await heading("Anti-spam");
     await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    await user.click(within(nav).getByRole("link", { name: "Extension repositories" }));
+    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
     await user.click(within(dialog).getByRole("button", { name: "Stay" }));
     expect(router.state.location.pathname).toBe("/m/settings/antispam");
     expect(screen.getByText("Unsaved changes: 1")).toBeDefined();
 
-    await user.click(within(nav).getByRole("link", { name: "Extension repositories" }));
+    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
     const again = await screen.findByRole("alertdialog", { name: "Unsaved changes" });
     await user.click(within(again).getByRole("button", { name: "Leave" }));
-    await heading("Extension repositories");
+    await heading("Extensions");
   });
 
   it("doesn't ask without changes", async () => {
     const { user } = render(settingsApi([kindsGroup(), recordsGroup()]));
     await heading("Anti-spam");
     const nav = screen.getByRole("navigation", { name: "Navigation" });
-    await user.click(within(nav).getByRole("link", { name: "Extension repositories" }));
-    await heading("Extension repositories");
+    await user.click(within(nav).getByRole("link", { name: "Extensions" }));
+    await heading("Extensions");
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
@@ -502,8 +502,8 @@ describe("admin-only fields", () => {
 describe("records", () => {
   it("edits, adds, moves and removes items, and sends the list", async () => {
     const api = settingsApi([recordsGroup()], () => Promise.resolve(recordsGroup()));
-    const { user } = render(api, "/m/settings/extrepos");
-    await heading("Extension repositories");
+    const { user } = render(api, "/m/settings/extensions");
+    await heading("Extensions");
     expect(screen.getByText("Items: 2 / 3")).toBeDefined();
     const url2 = screen.getByRole("textbox", { name: "URL, item 2" });
     await user.clear(url2);
@@ -541,8 +541,8 @@ describe("records", () => {
   });
 
   it("works from the keyboard", async () => {
-    const { user } = render(settingsApi([recordsGroup()]), "/m/settings/extrepos");
-    await heading("Extension repositories");
+    const { user } = render(settingsApi([recordsGroup()]), "/m/settings/extensions");
+    await heading("Extensions");
     screen.getByRole("button", { name: "Move item 1 down" }).focus();
     await user.keyboard("{Enter}");
     expect(screen.getByRole("textbox", { name: "URL, item 2" })).toHaveProperty(
@@ -580,8 +580,8 @@ describe("records", () => {
       ],
       value: [{ url: "u", channel: null, action: "post", every: "1h", note: "" }],
     });
-    render(settingsApi([withNote]), "/m/settings/extrepos");
-    await heading("Extension repositories");
+    render(settingsApi([withNote]), "/m/settings/extensions");
+    await heading("Extensions");
     // The header (wide screens) holds each field's notes once, under an ID its inputs cite.
     const urlNotes = document.getElementById("setting-sources-items-url-help");
     expect(urlNotes?.textContent).toBe("UniqueMax: 200 charactersThe index file.");
@@ -602,8 +602,8 @@ describe("records", () => {
     const one = recordsGroup({
       value: [{ url: "https://a.example", channel: null, action: "post", every: "1h" }],
     });
-    const { user } = render(settingsApi([one]), "/m/settings/extrepos");
-    await heading("Extension repositories");
+    const { user } = render(settingsApi([one]), "/m/settings/extensions");
+    await heading("Extensions");
     await user.click(screen.getByRole("button", { name: "Remove item 1" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add item" }));
     expect(screen.getByText("Items: 0 / 3")).toBeDefined();
@@ -617,8 +617,8 @@ describe("records", () => {
         { field: "sources.1", code: "y", message: "Item 1 is odd." },
       ],
     };
-    const { user } = render(settingsApi([g]), "/m/settings/extrepos");
-    await heading("Extension repositories");
+    const { user } = render(settingsApi([g]), "/m/settings/extensions");
+    await heading("Extensions");
     const every2 = screen.getByRole("textbox", { name: "Interval, item 2" });
     expect(errorText(every2)).toBe("Interval too short.");
 
@@ -727,8 +727,8 @@ describe("saving", () => {
   it("freezes moving and removing items while a save is in flight", async () => {
     const pending = deferred<Group>();
     const api = settingsApi([recordsGroup()], () => pending.promise);
-    const { user } = render(api, "/m/settings/extrepos");
-    await heading("Extension repositories");
+    const { user } = render(api, "/m/settings/extensions");
+    await heading("Extensions");
     const url = screen.getByRole("textbox", { name: "URL, item 1" });
     await user.type(url, "x");
     expect(screen.getByText("Unsaved")).toBeDefined(); // records: no "(was …)"
@@ -758,8 +758,8 @@ describe("saving", () => {
     const api = settingsApi([recordsGroup()], () =>
       Promise.reject(apiErr(422, { code: "validation", fields })),
     );
-    const { user } = render(api, "/m/settings/extrepos");
-    await heading("Extension repositories");
+    const { user } = render(api, "/m/settings/extensions");
+    await heading("Extensions");
     await user.type(screen.getByRole("textbox", { name: "URL, item 2" }), "x");
     await user.click(saveButton());
 

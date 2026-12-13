@@ -920,3 +920,23 @@ Not decided here; each needs its own ADR when it is wanted:
   `Drain`. The host stays infrastructure: it neither reads settings nor imports `logpost`. `modlog`
   is the first observer: it logs the notice at warn and posts it to the mod log through the `First`
   lane; its `dropnotice.go` is on `logpost`'s allow-list.
+- 2026-12-13, `extindex-split` ([ADR 0017](0017-extension-index-service.md) §1): **features depend
+  only on core, the infrastructure (`host`, `settings`, `db`, `logpost`, …) and shared services,
+  never on each other, data included** (§4). A feature doesn't import another (depguard
+  `features-independent`, unchanged). It doesn't take another feature as a dependency through a
+  consumer interface that `main` satisfies with that feature's module or one of its readers. It
+  doesn't read another feature's tables, outbox, settings or in-memory state. Data that two features
+  need belongs to a shared service: a non-feature package that owns its tables (and its settings
+  group, if it has one) and exports typed calls; features declare consumer interfaces over those
+  calls. A shared service never imports a feature and never calls one (the extension index:
+  depguard `extindex-no-features`). When consumers need to learn about changes, they pull: the
+  service keeps a log and each consumer keeps its own cursor. Infrastructure that shows every
+  module (`status`, `healthcheck`, the dashboard's overview) reads module health through the host,
+  and that is not a dependency on a feature. Review enforces the wiring part; `development.md`'s
+  architecture check asks "does this module read anything another feature owns?".
+  **Known exceptions, tracked** (ADR 0017's audit, rows 2–4), each removed by its follow-up:
+  `extlookup`'s `/ext` takes `github`'s in-memory issue map as its `IssueFinder` (follow-up: a
+  `ghindex` shared service, its own ADR); the dashboard's member search reads the names `modlog`
+  records (follow-up: the names move into `people`); the dashboard's overview reads
+  `cmdsync.Module.State()` (follow-up: `cmdsync` reclassified as infrastructure). No new exception
+  is added without a row there.

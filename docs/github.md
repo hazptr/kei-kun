@@ -8,7 +8,7 @@ its health, its API client (`fetch.go`), its replies (`render.go`), the index (`
 token state (`token.go`), the catalog map of open issues by extension with `OpenIssues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
 `hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; `OpenIssues` feeds `/ext`'s open
-issues field ([extrepos.md](extrepos.md#ext)).
+issues field ([extensions.md](extensions.md#ext)).
 
 ## Settings and token
 
@@ -84,7 +84,7 @@ shorter wait never cuts a longer one short. Every request, the probe included, i
 without being sent. A `403` with neither is a plain `*StatusError` (the caller's backoff applies).
 Below the reserves above, requests are refused until the limit resets.
 
-**Bodies**: gzip is decompressed by the module (shared package `httpbody`, which `extrepos` uses too),
+**Bodies**: gzip is decompressed by the module (shared package `httpbody`, which `extindex` uses too),
 at most 16 MiB decompressed (`ErrTooLarge`; a gzip bomb stops at the cap), and decoded as a stream: an
 issues page item by item. Decoding fails closed: anything after the JSON value but whitespace, a
 repository without `id` or `private`, or an issue whose `number` isn't the one asked for is
@@ -243,8 +243,18 @@ when renamed): its state, items indexed, the backfill's page while it runs or `b
 last completed poll (`synced 3m ago`, in memory) and a failure with its count and next try; then
 `Rate limit: 4210/5000, resets in 12m` once a response reported it, and `Live lookups given up: 3`
 once one was, and `Catalog: cut at 20000 extensions` while the catalog is cut ([Catalog](#catalog)).
-Degraded, `Token rejected` first, while the token is rejected; `Hints: no extensions` while `hints` is
-`on` or `trial` and the last map was built from an empty catalog; and naming each
+Degraded, `Token rejected` first, while the token is rejected; while `hints` is `on` or `trial`
+and hints have nothing to match, a line naming the page that fixes it:
+
+- the `extensions` settings invalid: `Hints: the extension settings are invalid. Fix them in
+  Settings → Extensions.`;
+- no repositories configured: `Hints: no extension repositories. Add one in Settings →
+  Extensions.`;
+- repositories configured but the last map built from an empty catalog: `Hints: no extensions yet
+  (repositories not loaded). See Settings → Extensions.` (that page's health shows each
+  repository's failure);
+
+and naming each
 repository's problem (`example-org/app: private, example-org/ext: failing`) while one is in any state
 but `ok`, fails with a `4xx` or an unstorable page, or fails for the third time in a row. Never Down.
 
@@ -300,9 +310,11 @@ The `catalog` job (`catalog.go`, ADR 0011 §8) keeps the map support hints and `
 extensions of the server's extension repositories, and for each the open issues that name it. Like
 `sync`, it runs only with a token.
 
-**The catalog** is `extrepos.NewCatalog` ([extrepos.md](extrepos.md#catalog)), which `main` builds and
-passes to `github.New` through the module's own `Catalog` interface: every listed package once, its
-names merged across repositories, bounded while it is read. The matcher is `extmatch.New` over it
+**The catalog** is the extension index, `extindex.Service` ([extensions.md](extensions.md#catalog)),
+a shared service `main` passes to `github.New` through the module's own `Catalog` interface
+(`Extensions`, `Configured`): every listed package once, its names merged across repositories,
+bounded while it is read. The repositories are the `extensions` group's (Settings → Extensions);
+the module reads no announcement setting and no other feature's table. The matcher is `extmatch.New` over it
 with `hint_ignore`'s names (word boundaries, the joined form, the 4-character minimum, ignored and
 ambiguous names; ADR 0011 §8).
 
@@ -341,7 +353,7 @@ The new map is built off the event path and published atomically; readers keep t
 and never take a lock, read the database or call GitHub. A failing build (the database, the catalog,
 the deadline) keeps the published map and the reason to rebuild.
 
-**`OpenIssues(ctx, extension)`** implements `extrepos.IssueFinder` (`/ext`'s open issues, ADR 0011
+**`OpenIssues(ctx, extension)`** implements `extlookup.IssueFinder` (`/ext`'s open issues, ADR 0011
 §10): the count and up to 3 issues of the extension's package from the published map. `ok` is false
 when there is nothing to search: no token, no map built since the start, no repository with `match`
 `on` whose rows are in use and whose backfill listed a page, or a package the map doesn't hold (past
@@ -369,7 +381,7 @@ JSON that goes out.
 
 **Text from GitHub** (titles, labels, logins, repository names) goes through, in order:
 
-1. the text rule (`discordfmt.Plain`, `extrepos`' rule moved there): whitespace runs, line breaks
+1. the text rule (`discordfmt.Plain`, the extension index's rule moved there): whitespace runs, line breaks
    included, to one space; control, format and line or paragraph separator characters stripped, the
    zero-width joiner and non-joiner kept. So a title can't start a line of its own (a heading, a list
    item, a forged search row), reorder the text after it (bidirectional overrides) or hide characters;

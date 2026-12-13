@@ -1,15 +1,21 @@
-# Extension repositories
+# Extensions
 
-Package `internal/extrepos` ([ADR 0010](adr/0010-extension-repository-announcements.md)). The module
-polls Mihon/Tachiyomi extension repository indexes, stores each repository's packages, writes one
-announcement per publish to an outbox in the transaction that stores the index, and sends the
-outbox to each repository's channel.
+The extension index is package `internal/extindex`, a shared service
+([ADR 0010](adr/0010-extension-repository-announcements.md),
+[ADR 0017](adr/0017-extension-index-service.md)). It polls Mihon/Tachiyomi extension repository
+indexes, stores each repository's packages, and logs each publish's changes in the transaction that
+stores the index. Features read it through its calls and never touch its tables:
+[`/ext`](#ext) (`internal/extlookup`), [announcements](extannounce.md) (`internal/extannounce`) and
+the GitHub module's support hints ([github.md](github.md#catalog)). It is registered as the module
+`extensions` (a `poll` job and a health row; no commands, no Discord calls, no permissions) and
+never imports a feature (depguard `extindex-no-features`).
 
-`fetch.go` fetches an index, `index.go` parses it, `diff.go` compares it with the stored packages and
-`render.go` builds the post (all pure but the fetch); `send.go` sends the outbox; `extrepos.go` is
-the module, its `poll` job and its health; `settings.go` its settings; `catalog.go` the catalog the
-GitHub module matches; `lookup.go` is [`/ext`](#ext), `answer.go` its answers and `search.go` the
-names it matches (pure); `queries.sql` and `queries.go` own its tables.
+`fetch.go` fetches an index, `index.go` parses it and `diff.go` compares it with the stored packages
+(all pure but the fetch); `model.go` is the model features share (packages, changes, repositories,
+the display filter); `extindex.go` is the service, its `poll` job and its health; `calls.go` the
+calls features make; `settings.go` its settings; `catalog.go` the catalog the GitHub module matches;
+`internal/search` the names `/ext` matches (pure); `queries.sql` and `queries.go` own its tables.
+`extindextest` writes exact rows for consumers' tests.
 
 ## Index formats
 
@@ -30,20 +36,22 @@ angle brackets.
 
 ## Polling
 
-The `poll` job runs every 30 s:
+The `poll` job runs every 30 s, one poll at a time (`Service.Poll` holds a lock, so the change log
+has one sequential writer):
 
 1. **Repositories are matched to the settings.** A repository is identified by its normalised URL
    (scheme and host lower-cased, the host's trailing dot, port 443 and an empty `?` dropped, an empty
-   path made `/`). A new one is due at once; one that left the list
-   is deleted with its packages and its unsent posts. A changed URL is a new repository.
-2. **The outbox is sent** ([Sending](#sending)): at most 5 messages and 60 s per run.
-3. **Due repositories are fetched** in settings order, for at most 90 s of fetching per run; the
+   path made `/`). A new one is due at once; one that left the list is deleted with its packages and
+   its change log rows. A changed URL is a new repository.
+2. **Due repositories are fetched** in settings order, for at most 90 s of fetching per run; the
    rest wait for the next run. A fetch cut by that budget, or by the bot stopping, counts nothing
    against the repository.
-4. **Packages stored without [`/ext`'s search columns](#ext)** (before migration 00022) get them, at
-   most 2000 a run.
-5. **Once a day**, tombstones (removed packages) older than 365 days and sent posts older than 30
-   days are deleted.
+3. **Once a day**, tombstones (removed packages) older than 365 days and change log rows older than
+   7 days (by the database's clock) are deleted.
+
+**While the `extensions` group is invalid** the poll does nothing: no repository is matched, so no
+feed, package or change log row is deleted, and nothing is fetched. The reads go on serving every
+stored repository ([Calls](#calls)). Fixed, the next poll's diff covers everything since.
 
 A fetch sends `If-None-Match` with the stored `ETag`, else `If-Modified-Since` with the stored
 `Last-Modified`. Outcomes:
@@ -51,17 +59,17 @@ A fetch sends `If-None-Match` with the stored `ETag`, else `If-Modified-Since` w
 | Answer | Effect |
 |---|---|
 | `304`, or a `200` whose body hashes (SHA-256) to the stored body | Unchanged; next check after `interval` (±10 %). For a `200` its validators are stored. |
-| A new valid body, first for the repository | **Seed**: every package stored, nothing posted. |
+| A new valid body, first for the repository | **Seed**: every package stored, nothing logged; `seeded_at` set from the database's clock. |
 | A new valid body with a downgrade (a lower version code) | **Held** for one poll: nothing stored, the validators kept, so the next poll fetches it again; seen again, it is applied. A `304`, an equal body, another body or a failure in between clears the hold. |
-| Any other new valid body | **Applied**: changed packages stored, removed ones marked, and, if anything changed, one outbox row, in one transaction with the validators, the hash and the bad-entry counts. |
+| Any other new valid body | **Applied**: changed packages stored, removed ones marked, and, if anything changed, one [change log](#change-log) row, in one transaction with the validators, the hash and the bad-entry counts. |
 | An invalid body | The state becomes `invalid` with that body's validators and hash; packages unchanged; a failure. A `304` or the same body again keeps the state, the failures and the backoff. |
 | Connection, TLS or DNS failure, timeout, `4xx`, `5xx` | A failure. |
 | What the repository served can't be stored (Postgres refuses a value: SQLSTATE class 22) | A failure (`Not storable: SQLSTATE 22021`): nothing of the fetch stored, the next try fetches it again; later repositories and the purge go on. |
 
-**The version code decides**: a package whose code is unchanged is stored without a post, whatever
+**The version code decides**: a package whose code is unchanged is stored without a change, whatever
 else changed. Changes are new, re-added, updated (a lower code marked as a downgrade), renamed
-(paired by shared source IDs) and removed. Filters (`content`, `languages`) apply when a post is
-sent, never to what is stored or queued.
+(paired by shared source IDs) and removed. Filters (`content`, `languages`) apply when a consumer
+shows something, never to what is stored or logged.
 
 **Failures** back off: `interval` × 2^(n−1) after the n-th in a row, capped at 1 h (or `interval`
 when longer), ±10 %. A `429` or `503` with `Retry-After` waits that long instead, at least
@@ -73,21 +81,49 @@ at warn when it starts and when its reason changes; a recovery at info.
 `https`), 30 s per fetch including the body, `User-Agent: kei-kun/<version>`, gzip decompressed by
 the module. An `ETag` or `Last-Modified` over 1 KiB or not all printable ASCII is not stored, so
 that fetch is unconditional next time. Only public addresses are dialled, checked on every connection; private ranges are
-allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuration.md#extension-repositories)).
+allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuration.md#extensions)).
 
 ## Storage
 
 | Table | Holds |
 |---|---|
-| `extrepo_feeds` | one row per repository: validators, body hash, state, seed, check and change times, next try, failures and last error, repository name, held body's hash, bad-entry counts. A write applies only while the body hash is the one read. |
-| `extrepo_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages; `name_key`, `keys` and `search`, the names [`/ext`](#ext) matches, written with the package |
-| `extrepo_posts` | the outbox: one row per changed index with its changes as JSON, its attempts, last failure, the channel that failed and next try, then its send time and message. Changes past 2 MiB of JSON (twice the attachment a post can carry) are not stored, only counted by kind (`omitted`). |
+| `extindex_feeds` | one row per repository: validators, body hash, state, seed (`seeded_at`, the database's clock), check and change times, next try, failures and last error, repository name, held body's hash, bad-entry counts. A write applies only while the body hash is the one read. |
+| `extindex_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages; `name_key`, `keys` and `search`, the names [`/ext`](#ext) matches, written with the package |
+| `extindex_changes` | the [change log](#change-log): one row per changed index, its changes as JSON, `created_at` from the database's clock; deleted with its repository and after 7 days |
+| `extindex_state` | per server, the highest change log ID the purge has deleted (`purged_through`) |
+
+## Change log
+
+Each applied index with changes writes one `extindex_changes` row, in the transaction that stores
+the packages and the feed, so a rolled-back poll leaves no row. Its `diff` holds every change with
+the fields a post shows; changes past 2 MiB of JSON (twice the attachment a post can carry) are not
+stored, only counted by kind (`omitted`). The poll is the only writer (`TestChangeLogSingleWriter`
+pins that `insertChange` is reached only from `Poll`), so IDs commit in order and a consumer's
+cursor by ID skips nothing.
+
+Consumers pull: each keeps its own cursor and calls `Changes(after, limit)` (ADR 0017 §5). Rows go
+with their repository and after 7 days; `Changes` also returns the highest purged ID, which tells
+a consumer whose cursor is below it that it missed some (every ID up to it is gone, so the cursor
+can move there). The rows are read before it, so a purge between the two reads still shows.
+
+## Calls
+
+What features read, each taking a `db.DBTX` where a caller may want its own transaction:
+
+| Call | Returns |
+|---|---|
+| `Configured()` | the number of configured repositories; `valid` false (and 0) while the group is invalid |
+| `Repository(url)` | the repository's state: **Present** (configured, stored and seeded; also its name, link settings and `seeded_at`), **Removed** (the group valid, not configured, its feed deleted by a poll) or **Unknown** (anything else: the group invalid, not seeded yet, or removed but not yet polled). Unknown never deletes anything: consumers hold their rows. |
+| `Filter()` | the display filter (`content`, `languages`); safe extensions only while the group is invalid |
+| `Changes(after, limit)` | the change sets after a cursor, oldest first, and the highest purged ID |
+| `Search`, `Exact`, `Row` | [`/ext`](#ext)'s reads over the configured repositories (every stored one while the group is invalid, with no links), the filter given applied in SQL |
+| `Extensions()` | the [catalog](#catalog) |
 
 ## Catalog
 
-`NewCatalog(pool, guild)` is a reader over `extrepo_packages` for the GitHub module's support hints
-and `/ext` issue field ([github.md](github.md#catalog), ADR 0011 §8). `main` builds it without the
-module and passes it to `github.New`. `Extensions` lists the listed packages of every stored
+`Service.Extensions` is the catalog the GitHub module's support hints and `/ext` issue field match
+([github.md](github.md#catalog), ADR 0011 §8). `main` passes the service to `github.New` as its
+`Catalog`. `Extensions` lists the listed packages of every stored
 repository once each, tombstones left out; an extension's names are `extmatch.Names` of the
 package's name (a v1 `App: Name` by the part after the first `: `) and its sources' names, merged
 across the repositories that list it, spellings that normalise alike kept once, names too short to
@@ -105,8 +141,10 @@ word bound after 0.3 s. It writes nothing.
 
 ## /ext
 
-`/ext <name> [show]` looks up an extension in the stored packages of the configured repositories, for
-everyone ([commands.md](commands.md)). It reads Postgres only: one bounded read
+Package `internal/extlookup`, module `extlookup` (no settings of its own: it uses the `extensions`
+group's repositories and filters through the index's calls). `/ext <name> [show]` looks up an
+extension in the stored packages of the configured repositories, for everyone
+([commands.md](commands.md)). It reads Postgres only: one bounded read
 (`db.Read` under `db.Bound`) before the answer, no request to a repository or to Discord's REST API.
 
 | Option | Kind | Meaning |
@@ -114,7 +152,7 @@ everyone ([commands.md](commands.md)). It reads Postgres only: one bounded read
 | `name` | text, autocomplete, required, at most 100 characters | an extension's name or package |
 | `show` | true or false | post the answer in the channel; default false |
 
-**Names.** Each package stores, with the package (`search.go`): `name_key`, its name (the `pkg` when
+**Names.** Each package stores, with the package (`internal/search`): `name_key`, its name (the `pkg` when
 it has none) as `extmatch.Normalize` folds it (format characters removed, NFKC, case-folded, Latin,
 Greek and Cyrillic accents stripped, words of letters, digits and marks); `keys`, that name and, for a
 v1 `App: Name`, the part after the prefix, each also with its words joined, then the `pkg`
@@ -122,10 +160,10 @@ lower-cased; `search`, the words of those names and their joined forms, then the
 last segment (the rest is a namespace a repository's packages share) and of the source names (each
 also joined) as far as 2 KiB holds. Typed text is folded the same way; NUL characters are removed.
 
-**Autocomplete** (the host's 2 s): the listed packages (no tombstones) of the configured repositories
-that pass the display filters, `content` and `languages`, as posts do, and in which each typed word
-starts a word of a name, a source name or the `pkg`'s last segment (`Café Sc` finds `Example: Café
-Scans`, `cafescans` its joined form), or the typed words joined start one (`manga dex` finds
+**Autocomplete** (the host's 2 s, `extindex.Search`): the listed packages (no tombstones) of the
+configured repositories that pass the display filters, `content` and `languages`, as posts do, and
+in which each typed word starts a word of a name, a source name or the `pkg`'s last segment (`Café
+Sc` finds `Example: Café Scans`, `cafescans` its joined form), or the typed words joined start one (`manga dex` finds
 `MangaDex`), or whose `pkg` starts with the text (`eu.kanade.tachiyomi.extension.de`). Best first: a
 name equal to the text, then a name starting with it, then every word in the name, then the `pkg`
 starting with it, then the rest (source names, the `pkg`'s last segment); within each, by name in the
@@ -157,7 +195,8 @@ brackets in the URL percent-encoded, then `and N more`, within one field), then 
 1074 units, the room its name (50) and value (1024) take.
 
 **Open issues** (ADR 0011 §10): when the GitHub module is built, `main` passes it to `New` as the
-module's `IssueFinder` (a literal `nil` when it isn't). An answer showing a listed package asks it,
+module's `IssueFinder` (a literal `nil` when it isn't); a known exception to the dependency rule
+(ADR 0017 §1, audit row 2). An answer showing a listed package asks it,
 after the read, by the package's `pkg` (the map was built from the [catalog](#catalog)'s names and is
 keyed by `pkg`, so no names are sent); the module answers from its map in memory, with the issues support hints use for the same package ([github.md](github.md#catalog)), so a
 package two repositories list shows the same issues from either. The field is the count on its first
@@ -192,73 +231,32 @@ there is an in-memory fake, so these numbers are the read and the rendering; the
 adds at most 16 µs ([github.md](github.md#catalog)), and its readers take no lock
 (`TestOpenIssuesDuringRebuild`).
 
-## Sending
-
-Each run first drops the posts unsent for 7 days (logged at warn with their change counts; health
-Degraded for an hour), then sends the due posts, at most 5 messages and 60 s per run; a backlog
-drains over several runs.
-
-- **Channel and order.** A post goes to its repository's `channel`, else the default `channel`, as
-  the settings are when it is sent. Posts go out in the order they were written, per channel: a
-  post waiting on its channel holds back that channel's later posts only.
-- **The message**: rendered when sent, from the stored changes and the current `content` and
-  `languages` filters, in the full form, else the summary with `changes.md` attached
-  ([ADR 0010](adr/0010-extension-repository-announcements.md) §9). Changes not stored (`omitted`)
-  are added to the counts, the summary's `and N more` lines and the attachment's last line; a post
-  with omitted changes always uses the summary. Embeds only, pinging nobody. A post whose every
-  change the filters now drop is deleted unsent.
-- **At least once.** Each message carries the nonce `extrepos-<id>` with `enforce_nonce` while it
-  fits Discord's 25 characters, so a repeat inside Discord's nonce window (a few minutes) returns
-  the message already created. A post is marked sent with its message ID; a crash after Discord's
-  answer and before that resends on the next run and gets the same message. Past the window a
-  repeat posts twice.
-
-| Failure | Effect |
-|---|---|
-| Dropped connection, `5xx` (the message may exist) | On the first attempt sent again at once (the same attempt), then 30 s later, with the same nonce; then the channel's backoff. |
-| Timeout (30 s per message, its rate-limit wait included) | As above, without the immediate retry: a rate-limit wait times out the same way. |
-| The run's 60 s ending during a call | The run stops. The post is left as it was, unless it has already had a full call: then the cut call counts as a timeout. |
-| Channel cached as something other than a text or announcement channel (a thread, a forum) | Not sent; the post waits. |
-| Unknown channel (`10003`), Missing Access (`50001`), Missing Permissions (`50013`) | The post waits. An uncached channel is sent to and this decides. |
-| Message refused as invalid (`50035`) | Sent once more in the minimal form (the count lines only); refused again, the post is dropped, logged at warn with its change count. |
-| Other Discord errors (other `400`s included), a `429` past disgo's own waits | The post waits. |
-| Database error | The run fails; the host restarts the job with its backoff. |
-
-A waiting post is tried again after the channel's backoff: a minute, doubling per failed attempt,
-at most an hour. The post keeps the channel that failed; when its repository now posts elsewhere it
-is due at once there, its attempts starting over. A wait is logged at warn on the post's first
-failure and when the kind of failure changes.
-
 ## Settings
 
-Group `extrepos` ([configuration.md](configuration.md#extension-repositories)): `repositories` (admin
-only), `channel`, `content`, `languages`, `interval`. A changed setting applies on the next run once
-it is live: at once from the dashboard, after the next start from the CLI.
+Group `extensions`, Settings → Extensions ([configuration.md](configuration.md#extensions)):
+`repositories` (admin only; URL, link, page URL), `content`, `languages`, `interval`. The filters
+apply to `/ext` and to posts; hints ignore them. A changed setting applies on the next run once it
+is live: at once from the dashboard, after the next start from the CLI.
 
 ## Health
 
-Never Down; a third party's outage doesn't fail the bot's health check.
+A repository's outage is never Down, so it doesn't fail the bot's health check; only invalid
+settings are.
 
+- Invalid settings: **Down**, `invalid settings: <problems>`, a field per problem; the stored data
+  is still served.
 - No repositories: OK, `No repositories`.
 - Each failing or invalid repository gets a field, in settings order: its name (the index's, else
   the URL's host and path), the reason, the failure count when above one and the next try
   (`HTTP 503 (3×), next 20m`).
 - A repository whose bad entries pass 10 % of its index gets a field too (`3 bad entries of 20`).
-- Each channel whose next post waits after a failed attempt gets a field after the repositories:
-  the channel that failed, its unsent posts, the reason, the attempt count when above one and the
-  next try, in seconds under a minute (`<#123>: 2 pending, missing permissions (3×), next 4m`).
-- Unsent posts dropped in the last hour: `Outbox: 2 unsent posts dropped`.
 - The rest are one field: `OK: 3 repositories, 5210 extensions`, with their bad entries if any.
 - The fields, as `/status` joins them with the detail and the host's counters, stay within 1024
-  characters: repositories and channels that don't fit are counted in `and N more` on the last one
-  shown.
+  characters: repositories that don't fit are counted in `and N more` on the last one shown.
 - **Degraded** for an invalid index, a `4xx`, a `Retry-After` wait, a value that couldn't be stored,
-  three failures in a row, bad entries over 10 %, a channel that is gone, the wrong type or missing
-  access or permissions, a post failing three attempts in a row, or a drop of unsent posts within
-  the hour; the detail counts the repositories and channels (`1 of 3 repositories failing, 1
-  channel waiting`).
+  three failures in a row or bad entries over 10 %; the detail counts the repositories
+  (`1 of 3 repositories failing`).
 
 ## Permissions
 
-View Channels, Send Messages, Embed Links and Attach Files (the summary's file), in the channels
-posts go to. `/ext` needs none: its answers are interaction responses.
+None: the index makes no Discord call, and `/ext`'s answers are interaction responses.

@@ -142,9 +142,9 @@ export function kindsGroup(over: Partial<Group> = {}): Group {
 /** A group with a records field of every item kind. */
 export function recordsGroup(over: Partial<Field> = {}): Group {
   return group({
-    name: "extrepos",
-    module: "extrepos",
-    title: "Extension repositories",
+    name: "extensions",
+    module: "extensions",
+    title: "Extensions",
     version: 2,
     via: "dashboard",
     sections: [

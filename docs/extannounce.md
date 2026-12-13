@@ -1,0 +1,128 @@
+# Extension announcements
+
+Package `internal/extannounce`, module `extannounce`
+([ADR 0010](adr/0010-extension-repository-announcements.md),
+[ADR 0017](adr/0017-extension-index-service.md) §5). It posts the [extension index](extensions.md)'s
+changes: it hands the index's change log into its own outbox under its own cursor, then sends the
+outbox to each repository's channel. It reads the index through its calls only (`Changes`,
+`Repository`, `Filter`), never its tables, and is off until an admin turns it on.
+
+`extannounce.go` is the module, its `send` job, the handoff and its health; `send.go` sends the
+outbox; `render.go` builds the post (pure); `settings.go` its settings; `queries.sql` and
+`queries.go` own its tables.
+
+## The send job
+
+Every 30 s:
+
+1. **Handoff.** In one transaction: read the cursor (none: 0), take the next 5 change sets after it
+   (`extindex.Changes`), insert one outbox row per set while posts are on (none while off; a set
+   already in the outbox is skipped, one row per change), and move the cursor to the last set
+   read. The cursor and the rows commit together, so a crash leaves both
+   as they were and the next run reads the same sets again. It repeats while it gets 5, for at most
+   60 s. A row keeps the change's ID and time (`created_at`, the database's clock).
+   - **Off**: the cursor moves on without rows.
+   - **Expired**: when the index has purged change sets past the cursor (kept 7 days, so the module
+     was away longer), it logs `changes expired before they were announced` at warn once and health
+     is Degraded for an hour. The cursor moves past the purged IDs even when nothing newer is
+     logged, so the expiry is reported once.
+2. **Send** ([Sending](#sending)). While posts are off nothing is sent: the unsent posts are
+   deleted instead (logged at info), so turning posts on again posts only what changes from then
+   on. Until that run, health reads `Off, N unsent posts deleted at the next run`.
+3. **Once a day**, sent posts older than 30 days are deleted. A sent row's `diff` is emptied when
+   its message is recorded.
+
+While the module isn't running (its settings invalid, or not built) the change log keeps filling;
+once it runs, the backlog within 7 days is handed off and posted in order.
+
+## Repositories
+
+Before sending, each repository with unsent posts is read from the index (`extindex.Repository`):
+
+| State | Its posts |
+|---|---|
+| **Present** (configured, stored and seeded) | Posts created before the repository's seed (`created_at < seeded_at`: an earlier feed of the same URL, removed and re-added) are deleted unsent, logged at info (`repository re-added`); the rest are sent. |
+| **Removed** (no longer configured, and a poll deleted its feed) | Deleted unsent, logged at info (`repository removed`). |
+| **Unknown** (the `extensions` group invalid, not seeded yet, or removed but not yet polled) | Held, like a post without a channel; only the 7-day cut drops them. |
+
+So a repository removed and re-added before the index polls keeps its feed and its posts post; one
+removed, polled and re-added is a new feed, seeded silently, and its old posts are deleted.
+
+## Sending
+
+After the handoff, each run drops the posts unsent for 7 days (by the database's clock; logged at
+warn with their change counts; health Degraded for an hour), resolves each repository with unsent
+posts ([Repositories](#repositories)), then sends the due posts, at most 5 messages and 60 s per run; a
+backlog drains over several runs.
+
+- **Channel and order.** A post goes to its repository's route, else the default `channel`, as
+  the settings are when it is sent; with neither it waits. Posts go out in the order they were
+  written, per channel: a post waiting on its channel holds back that channel's later posts only.
+- **The message**: rendered when sent, from the stored changes, the repository's name and link
+  settings and the current `content` and `languages` filters (all from the index's calls), in the
+  full form, else the summary with `changes.md` attached
+  ([ADR 0010](adr/0010-extension-repository-announcements.md) §9). Changes not stored (`omitted`)
+  are added to the counts, the summary's `and N more` lines and the attachment's last line; a post
+  with omitted changes always uses the summary. Embeds only, pinging nobody. A post whose every
+  change the filters now drop is deleted unsent.
+- **At least once.** Each message carries the nonce `extannounce-<id>` with `enforce_nonce` while it
+  fits Discord's 25 characters (ids up to 13 digits), so a repeat inside Discord's nonce window (a
+  few minutes) returns the message already created. A post is marked sent with its message ID; a crash after Discord's
+  answer and before that resends on the next run and gets the same message. Past the window a
+  repeat posts twice.
+
+| Failure | Effect |
+|---|---|
+| Dropped connection, `5xx` (the message may exist) | On the first attempt sent again at once (the same attempt), then 30 s later, with the same nonce; then the channel's backoff. |
+| Timeout (30 s per message, its rate-limit wait included) | As above, without the immediate retry: a rate-limit wait times out the same way. |
+| The run's 60 s ending during a call | The run stops. The post is left as it was, unless it has already had a full call: then the cut call counts as a timeout. |
+| Channel cached as something other than a text or announcement channel (a thread, a forum) | Not sent; the post waits. |
+| Unknown channel (`10003`), Missing Access (`50001`), Missing Permissions (`50013`) | The post waits. An uncached channel is sent to and this decides. |
+| Message refused as invalid (`50035`) | Sent once more in the minimal form (the count lines only); refused again, the post is dropped, logged at warn with its change count. |
+| Other Discord errors (other `400`s included), a `429` past disgo's own waits | The post waits. |
+| Database error | The run fails; the host restarts the job with its backoff. |
+
+A waiting post is tried again after the channel's backoff: a minute, doubling per failed attempt,
+at most an hour. The post keeps the channel that failed; when its repository now posts elsewhere it
+is due at once there, its attempts starting over. A wait is logged at warn on the post's first
+failure and when the kind of failure changes.
+
+## Storage
+
+| Table | Holds |
+|---|---|
+| `extannounce_posts` | the outbox: one row per handed-off change set (its `change_id`, unique per server, URL, `created_at` and changes as JSON with `omitted`), its attempts, last failure, the channel that failed and next try, then its send time and message. No foreign key to the index: removal is handled at send. |
+| `extannounce_cursor` | per server, the last change set handed off |
+
+## Settings
+
+Group `extannounce`, Settings → Extension announcements
+([configuration.md](configuration.md#extension-announcements)): `enabled` (default off), `channel`
+(the default), `routes` (per-repository channels). On needs `channel` or a route. A route for a URL
+that is no repository is ignored and shown in health. The repositories, their links and the filters
+are the `extensions` group's ([extensions.md](extensions.md#settings)).
+
+## Health
+
+Never Down.
+
+- Off: OK, `Off`.
+- Each present repository whose posts have no channel (no route, no default): `<repository>: no
+  channel`, Degraded.
+- Each channel whose next post waits after a failed attempt: the channel that failed, its unsent
+  posts, the reason, the attempt count when above one and the next try, in seconds under a minute
+  (`<#123>: 2 pending, missing permissions (3×), next 4m`).
+- Each route whose URL is no repository: `Route not used: <url>` (not Degraded).
+- Unsent posts dropped in the last hour: `Outbox: 2 unsent posts dropped`, Degraded.
+- Change sets expired before they were handed off, in the last hour: Degraded, `Changes expired
+  before they were announced`.
+- The fields, as `/status` joins them with the detail and the host's counters, stay within 1024
+  characters: what doesn't fit is counted in `and N more` on the last one shown.
+- **Degraded** also for a channel that is gone, the wrong type or missing access or permissions,
+  and a post failing three attempts in a row; the detail counts them (`1 repository without a
+  channel, 1 channel waiting`).
+
+## Permissions
+
+View Channels, Send Messages, Embed Links and Attach Files (the summary's file), in the channels
+posts go to (`extannounce.Permissions`).

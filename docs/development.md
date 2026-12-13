@@ -190,6 +190,10 @@ Every feature or fix starts with an architecture check against [architecture.md]
    capabilities)?
 3. Does it need anything new from core (a shared type, a new seam, a schema change outside its own
    tables)?
+4. Does this module read anything another feature owns (its tables, outbox, settings or in-memory
+   state, or the feature itself handed in by `main`)? Features depend only on core, the
+   infrastructure and shared services ([ADR 0003](adr/0003-module-architecture.md) amendment of
+   2026-12-13); data two features need belongs to a shared service such as `extindex`.
 
 If it fits, build it. If it would be cleaner with an architecture change (a new shared abstraction, a
 boundary move, a schema reshaping, a change to the `Module` interface), **stop**: don't work around it

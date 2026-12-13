@@ -20,7 +20,7 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/unban <user> [reason]` | Lifts a user's ban. | [below](#member-actions) |
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | [operations.md](operations.md#status) |
 | `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests; for everyone. | [github.md](github.md#search) |
-| `/ext <name> [show]` | Looks up an extension in the stored extension repositories; for everyone. | [extrepos.md](extrepos.md#ext) |
+| `/ext <name> [show]` | Looks up an extension in the stored extension repositories; for everyone. | [extensions.md](extensions.md#ext) |
 | `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down); for everyone. | [tags.md](tags.md#using-a-tag) |
 | `/tags create\|edit\|delete\|alias\|info\|list\|export` | Manages tags: `info` and `list` for everyone, the rest for tag managers. | [tags.md](tags.md#managing-tags) |
 

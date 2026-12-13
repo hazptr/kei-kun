@@ -72,9 +72,9 @@ one of a group's variables is invalid, none of its variables are compared with t
 
 ## Settings in the database
 
-- Each group (`shared`, `antispam`, `modlog`, `extrepos`, `github`, `tags`, `levels`) is one JSON document per guild in `guild_settings`, with
-  a revision (a number each write raises; the `version` column). A key that isn't stored takes its
-  default.
+- Each group (`shared`, `antispam`, `modlog`, `extensions`, `extannounce`, `github`, `tags`,
+  `levels`) is one JSON document per guild in `guild_settings`, with a revision (a number each
+  write raises; the `version` column). A key that isn't stored takes its default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
   seed, and for the CLI unless `--by` names one), how (`seed`, `cli`, `dashboard`), when, and the
   document written. The first start's seed is revision 1. `kei-kun settings history` lists them.
@@ -368,24 +368,35 @@ The settings have no variables: they start at their defaults and are set on the 
 | `DUPLICATE_TIMEOUT` | `antispam` `duplicate_timeout` | `1h` | `1s` to `27d23h59m` | Length of the timeout: up to a minute under Discord's 28-day maximum, so a clock slightly ahead of Discord's isn't refused. |
 | `ANTISPAM_ALERT_ROLE_ID` | `antispam` `alert_role` | none | ID | Role pinged on duplicate-spam alerts, outside shadow mode only. The ping notifies only if the role is mentionable or the bot has Mention Everyone. |
 
-## Extension repositories
+## Extensions
 
-The `extrepos` group ([extrepos.md](extrepos.md)) has no variables: it starts at its defaults and is
-set with the [settings CLI](#settings-cli) or the dashboard.
+The `extensions` group ([extensions.md](extensions.md), Settings → Extensions) has no variables: it
+starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. `/ext`,
+support hints and announcements all use it.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `extrepos` `repositories` | none | at most 10 records; admin only | The polled indexes, one record each: `url` (the index URL, `https` with a host and no user info or fragment, at most 500 characters; unique after lower-casing the scheme and host and dropping the host's trailing dot, port 443 and an empty `?`, an empty path counting as `/`; stored as typed), `channel` (text or announcement channel; unset: the default `channel`), `link` (`apk`, `page` or `none`: each line's link), `page_url` (`https` URL with a host and no user info, `{pkg}` for the package name required and outside the host, a fragment allowed, no whitespace, invisible characters, `(`, `)`, `<` or `>`, no other `{name}` placeholder; required for `link=page`). Text form: `'https://example.org/repo/index.json' channel=123 link=page page_url='https://example.org/ext/{pkg}'`. Each repository needs its own `channel` or the module's. |
-| `extrepos` `channel` | none | text or announcement channel | The default channel: where posts of repositories without a channel go. |
-| `extrepos` `content` | `all` | `all`, `hide_nsfw`, `safe_only` | `all` lists every extension and marks NSFW ones 18+; `hide_nsfw` leaves NSFW ones out; `safe_only` leaves NSFW and mixed ones out. Posts and `/ext` alike. |
-| `extrepos` `languages` | empty: every language | codes of letters, digits and `-`, at most 20 characters each and 50 codes, separated by spaces or commas; at most 500 characters | Only extensions in one of these languages (or in all or none) are listed, in posts and by `/ext`. |
-| `extrepos` `interval` | `5m` | `1m` to `1d` | How often each repository is checked. |
+| `extensions` `repositories` | none | at most 10 records; admin only | The polled indexes, one record each: `url` (the index URL, `https` with a host and no user info or fragment, at most 500 characters; unique after lower-casing the scheme and host and dropping the host's trailing dot, port 443 and an empty `?`, an empty path counting as `/`; stored as typed), `link` (`apk`, `page` or `none`: each extension's link in posts and `/ext`), `page_url` (`https` URL with a host and no user info, `{pkg}` for the package name required and outside the host, a fragment allowed, no whitespace, invisible characters, `(`, `)`, `<` or `>`, no other `{name}` placeholder; required for `link=page`). Text form: `'https://example.org/repo/index.json' link=page page_url='https://example.org/ext/{pkg}'`. |
+| `extensions` `content` | `all` | `all`, `hide_nsfw`, `safe_only` | `all` lists every extension and marks NSFW ones 18+; `hide_nsfw` leaves NSFW ones out; `safe_only` leaves NSFW and mixed ones out. Posts and `/ext` alike; hints ignore it. |
+| `extensions` `languages` | empty: every language | codes of letters, digits and `-`, at most 20 characters each and 50 codes, separated by spaces or commas; at most 500 characters | Only extensions in one of these languages (or in all or none) are listed, in posts and by `/ext`. |
+| `extensions` `interval` | `5m` | `1m` to `1d` | How often each repository is checked. |
 
 Process configuration:
 
 | Variable | Default | Description |
 |---|---|---|
 | `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` | `false` | `true` lets indexes be fetched from private IPv4 ranges, CGNAT (`100.64.0.0/10`) and IPv6 unique local addresses (`fc00::/7`), for a repository on a private network. Loopback, link-local and the other reserved ranges stay refused. |
+
+## Extension announcements
+
+The `extannounce` group ([extannounce.md](extannounce.md), Settings → Extension announcements) has
+no variables: it starts off and is set with the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `extannounce` `enabled` | `false` | `true`, `false` | Whether the extension index's changes are posted. On needs `channel` or a route. While off, changes are passed over, not kept for later. |
+| `extannounce` `channel` | none | text or announcement channel | The default channel: where posts of repositories without a route go. |
+| `extannounce` `routes` | none | at most 10 records | Per-repository channels, one record each: `url` (a repository's index URL as in `extensions` `repositories`, compared after the same normalising; unique), `channel` (text or announcement channel; required). Text form: `'https://example.org/repo/index.json' channel=123`. A route for a URL that is no repository is ignored and shown in health. |
 
 ## GitHub
 
