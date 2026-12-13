@@ -701,3 +701,150 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
 - 2026-12-12, `bind-web`: the dashboard's `en-XA` check before slice 8 is a test helper,
   `web/src/test/pseudo.ts`, porting `Pseudo`'s transform and `Leftover` and running
   `testdata/leftover.json`; `i18n-web` (slice 8) replaces it with its catalogs' own.
+- 2026-12-13, `i18n-settings` (Accepted 2026-12-13, through the design gate with changes):
+  **slice 6 splits into 6a and 6b, with 6c for what neither covers**, and §3, §5 and §6 are
+  amended where the slice found them short.
+  - **Settings text is a `core.Msg` resolved from an English lookup** (§3, §5). `FieldInfo.Label`,
+    `Help` and `Section`, `Choice.Label` and the group's title become `core.Msg{ID, Pattern}`:
+    the ID derived by the DSL, the pattern the English catalog's. `Opts.Label`, `Opts.Help`,
+    `Spec.Title` and `Choice.Label` go; `Opts.Section` names a section key. The pattern comes from
+    `settings.English` (`func(id core.MsgID) (pattern string, ok bool)`), which
+    `(*i18n.Catalog).English` implements. `settings.NewRegistry` takes it (23 places: the
+    definition and 22 calls, tests included); `Describe` and `Register` resolve a spec's IDs
+    through it and fail on any it lacks, through `CheckSpec`'s existence check
+    (`CheckSpec(s, english)`), so a missing message stops the start and the CLI rather than
+    showing an ID. Module tests call `CheckSpec(spec, i18ntest.English(t))` (new: the shipped
+    English, loaded once per process). The CLI still prints `<group> (<title>)` byte for byte,
+    through `Title().English()`.
+  - **Before resolution**, a bare `Field.Info()` returns the derived IDs with empty patterns
+    (`Msg{ID: id}`), so its `English()` is empty and it is fit only for keys, kinds and options.
+    `settings.Fields(spec, english) ([]FieldInfo, error)` gives resolved `FieldInfo`s without a
+    registry, for the module tests that read labels or choices through `Info()` (11 calls in
+    `antispam`, `extrepos`, `github` and `modlog`).
+  - **Load order and the CLI's failure mode.** `main` loads the catalog once, before
+    `settings.NewRegistry`, and hands the same `*Catalog` to the dashboard; `settingsSection` no
+    longer loads. The CLI loads inside `open`, so usage and `--help` need no catalog; a `Load`
+    error exits 1 with `load message catalogs: <file>: <key>` before the database is reached.
+    `Load` parses every shipped locale (1.5 ms for today's 30 KB English), so a broken
+    translation file also stops the CLI; the shipped catalog is embedded and loaded by `i18n`'s
+    tests and `i18n-check`.
+  - **§3 amended**, the bullet *The CLI and logs* reads: "The CLI and logs use the English forms
+    (`Msg.English()`, `FieldError.Error()`) and build no printer. The CLI loads the catalog for
+    one purpose: the English patterns of settings text (`Catalog.English`), which have no
+    accessors; logs never load it."
+  - **IDs, completed** (§5): a section is `<group>.settings.section.<key>`; a record field is
+    `<group>.settings.<key>.<item>.label`, `.help`, and `<group>.settings.<key>.<item>.<value>`
+    for its choices. Field keys, item keys, section keys and choice values must be key parts
+    (`[a-z][a-z0-9_]*`); item keys, section keys and choice values other than `label`, `help`
+    and `section`; a field key other than `section`; a group not named `settings`. `CheckSpec`
+    refuses each. Section keys `mode` and `exemptions` always resolve under
+    `settings.settings.section.`. Every key and value shipped today fits (`ban`, `softban`,
+    `apk`, `page`, `none`, `all`, `hide_nsfw`, `safe_only`, `on`, `off`, `trial`).
+  - **Renames.** A derived ID changes with its key. Renaming a field key, item key or choice
+    value is already a stored-data and API change needing a migration; the same change renames
+    the messages in `en` and in every locale (§9's extra-key error forces it). Renaming a section
+    key touches only messages. Settings label IDs aren't on the wire.
+  - **The reverse test** (§3, §9) lives in `cmd/kei-kun`, the only package that sees
+    `settingsList`: every `<ns>.settings.*` English message names a title, section, field, item
+    field or choice of a spec in the list (`settings.MessageIDs(spec)`), and the `settings`
+    namespace only `Shadow`'s and `ExemptRoles`' messages.
+  - **`FormMessage` takes the printer** (§3): `FormMessage(p, fields, e, names)` replaces
+    `FormMessage` and `FormMessageIn`; `settings.Printer` gains `Text(core.Msg) string`, and the
+    namer gives the catalog messages of labels and choice labels instead of `Literal`s. Tests
+    that want English pass `catalog.Printer()` (no tags: English).
+  - **One envelope message per site, in its owner's namespace** (§6 amended). §6's "whose message
+    is `webapi.<code>`" reads: "`webapi.<code>` is the default message of a code, used only by an
+    error without wording of its own; an error with its own wording keeps it as a message of the
+    package that writes it, so a code may come with several messages (`bad_request`: `Limit must
+    be 1 to 100.`, `Unknown parameter: x.`)." `webapi.Error.Msg` becomes a `core.Msg` (zero: the
+    code's default), rendered when the envelope is written. Every code in `webapi`'s code list
+    has a `webapi.<code>` message (a test over the list). A code a feature owns (`query_short`,
+    `range_too_long`, `unknown_setting`, `set_and_reset`) has no default, so its `Error` must
+    carry a `Msg`; a test fails on a zero `Msg` with a code outside the list. `Error()` is
+    `code: ` plus the English. Only `code` is wire contract; envelope message IDs may be renamed.
+    `webapi`'s namespace is shared, so its accessors are exported like `core`'s and `common`'s
+    (§3's accessor rule; `i18ngen`'s exported list gains `webapi`), and a feature reuses
+    `webapi.MsgBadCursor`, `webapi.MsgBadParam(name)` and the like instead of repeating the
+    wording. The sites, by each literal's start line (struct literals plus `mod`'s
+    `badRequest`; slice 6's first count of 51 was a loose grep):
+
+    | Package | Sites | Where | Wordings |
+    |---|---|---|---|
+    | `webapi` | 9 | `json.go` 49, 52, 55, 58 (`decodeMessage`: 4 wordings); `list.go` 35, 64, 91, 119, 139 | 11 |
+    | `dashboard` | 22 | `lists.go` 158, 168, 172, 214; `members.go` 59; `mount.go` 110, 118, 190, 197; `ratelimit.go` 181, 191; `own.go` 172; `csrf.go` 55; `access.go` 215, 226; `sessions.go` 196, 210 (the 499, never written), 213; `middleware.go` 130; `mux.go` 52, 86, 110 | 16 |
+    | `settingsapi` | 6 | `settingsapi.go` 131, 177, 179, 213, 220, 230 | 6 |
+    | `mod` | 7 | `section.go` 75, 112, 234, and `badRequest` (334) from 276, 322, 329 | 6 |
+    | `modlog` | 5 | `pages.go` 305, 337, 374, 426, 442 | 5 |
+
+    49 sites, 48 written. `msgInternalWithRequest` is `writeText`'s only, so not counted. Most
+    `dashboard`, `mod` and `modlog` wordings are generic (`Not found.`, `Invalid cursor.`,
+    `Invalid parameter: {name}.`, `From must be before To.`, `At most {limit} values of
+    {name}.`) and become `webapi` messages; the rest stay with their owner (`mod`'s
+    `query_short`, `modlog`'s `range_too_long`, `settingsapi`'s `unknown_setting` and
+    `set_and_reset`).
+  - **`i18n.NewLocales(c)` now, the server locale later** (§3, §6): `NewLocales(c *Catalog)
+    *Locales` with `ForRequest(r) *Printer` = `c.Printer(AcceptLanguage(r.Header.Get(
+    "Accept-Language"))...)`, then English; it replaces `main`'s closure (`d2a-settings-api`'s
+    amendment). Consumers declare their own interface (`ForRequest(*http.Request)` returning
+    what they render with). `i18n-bot` (slice 7) changes it to `NewLocales(c, shared)`, puts
+    `shared.locale` after the request's tags, and adds `ForInteraction` and `ForServer`.
+  - **The slices**, in the order **6a, then 6b, then 7**; 6c after 6b, in any order with 7. Each
+    branch is two commits: the first pins its goldens against today's code, the second changes
+    the code and leaves them unchanged.
+    - **6a `i18n-settings-text`**: the derived IDs and `Opts`/`Spec`/`Choice` changes above; the
+      English settings messages of `shared` and `settings` (owner `internal/settings`, new files)
+      and of `antispam`, `modlog`, `extrepos`, `github` (their files); `settings.English`,
+      `Catalog.English`, `settings.Fields`, `i18ntest.English`; `CheckSpec`'s existence check,
+      its name rules and the reverse test; `FormMessage` over the printer; `settingsapi`'s
+      `GET /groups` rendering title, sections, labels, help and choice labels through the
+      request's printer; the CLI's title through `English()`; the load order above. *Done*:
+      goldens pinned in the branch's first commit, unchanged by the second:
+      `internal/settings/testdata/messages.golden`, `internal/settingscli/testdata/problems.golden`,
+      `cmd/kei-kun/testdata/qualify.golden`, and a new golden of every group's `GET /groups` body
+      in English; an `en-XA` test of `GET /groups` and of a field error through settingsapi
+      (`i18ntest.Pseudo`, `NoEnglish`); a failing fixture for a missing and for an unused
+      settings message; a failing `CheckSpec` case per refused name; a `settingsCommand` test
+      over a broken catalog FS (exit 1, the file named, no database connect); CI green. *Docs*:
+      `development.md` (the settings section's example and the "English strings in the spec for
+      now" paragraph), `architecture.md` (the settings spec, `i18n`'s `English`),
+      `translating.md` if slice 4 has landed (the settings namespaces), and an ADR 0004
+      amendment pointing here.
+    - **6b `i18n-envelope`**: `webapi.Error.Msg` as a `core.Msg`, `locales/en/webapi.json` with
+      the code defaults and the shared wordings, the owners' remaining wordings, `i18n.Locales`
+      with `ForRequest`, and `WriteError` taking the request's printer (the dashboard's mux,
+      mount, middleware and `own.go` get it through a consumer-side `ForRequest` interface).
+      *Done*: goldens pinned in the branch's first commit, unchanged by the second: one table
+      test per package that reaches each inventoried site, the golden's rows equal to the
+      inventory (9, 22 less the unwritten 499, 6, 7, 5), each row the `code`, the English
+      `message` and `Error()`; the code-default test and the zero-`Msg` test above; a `webapi`
+      test rendering a field error and an envelope message in `en-XA`; the dashboard's tests
+      inject a locale picker that returns `i18ntest.Pseudo` and check every envelope with
+      `NoEnglish`, and a separate test shows `Accept-Language: en-XA` answers in English (the
+      pseudo-locale is never selected by a tag); CI green. *Docs*: `dashboard.md` ("English for
+      now" on the envelope), `architecture.md` (the `webapi` row and the envelope paragraph),
+      `development.md` (adding an API error), and an ADR 0006 amendment pointing here.
+    - **6c `i18n-dashboard-text`**: the dashboard's server text that isn't an envelope: the
+      `writeText` pages (invalid path, not built, unknown host, the internal error with its
+      request ID), the audit summaries of the dashboard's own rows (rendered when shown, per
+      viewer, if stored as a code; stored text keeps its language per §1), the dashboard's
+      health strings (details and fields, as `core.Health` becomes messages in slice 7), and
+      `webapi.Section` titles (the navigation headings, `Title()` returning a `core.Msg`
+      rendered per request). *Done*: the English of each unchanged (goldens pinned in the
+      branch's first commit, unchanged by the second); `en-XA` tests over each with
+      `NoEnglish`; CI green. *Docs*: `dashboard.md`, `architecture.md`, `development.md`.
+  - **Conflicts with slice 7.** 6a: slice 7 adds `shared.locale` to `SharedSpec` and its
+    messages to `shared.json`, which 6a creates; landing 6a first means slice 7 writes the field
+    in the new DSL instead of an `Opts.Label` that 6a removes. `shared.locale`'s choices are
+    manifest tags with literal endonym labels: slice 7 adds a literal choice (value any tag,
+    label a `core.Literal`, no derived ID), exempt from the key-part rule. 6a leaves room for it
+    by keeping the choice's label a `core.Msg`. 6b touches `mod` and `modlog` in their dashboard
+    halves only: `mod/section.go` (the 7 sites) and `mod/messages.go` (the six envelope
+    constants go, `query_short` moves to a new `locales/en/mod.json`), `modlog/pages.go` (the 5
+    sites and their constants, `range_too_long` into the existing `modlog.json`). Slice 7 moves
+    the member-facing rest of the same two packages onto the catalog and extends the same files,
+    and extends `i18n.Locales`, which 6b creates; landing 6b first means slice 7 rebases over a
+    handful of call sites and adds to `mod.json` and `Locales` rather than both creating them.
+  - **Noted, not blocking.** `ForRequest` reads the first `Accept-Language` header line only
+    (`Header.Get`), which is all a browser sends. Until slice 8 the SPA sends no header of its
+    own, so the browser's language list picks the locale. The CLI's catalog load costs about
+    1.5 ms per command.
