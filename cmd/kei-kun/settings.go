@@ -12,6 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extrepos"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
@@ -52,15 +53,27 @@ type settingsGroup interface {
 // settingsList is every settings group the bot has, in registration order, with its seed (nil
 // for a group added after ADR 0004: the defaults) and the field of s it fills. A new module's
 // group is one line here and a field in botSettings; the CLI (settingscli.go) describes the same
-// list, so it needs nothing more.
-func settingsList(s *botSettings) []settingsGroup {
+// list, so it needs nothing more. locales are the shipped locales, shared.locale's choices
+// (localeChoices).
+func settingsList(s *botSettings, locales []settings.LiteralChoice) []settingsGroup {
 	return []settingsGroup{
-		&entry[core.Shared]{spec: settings.SharedSpec(), seed: seedShared, dst: &s.shared},
+		&entry[core.Shared]{spec: settings.SharedSpec(locales), seed: seedShared, dst: &s.shared},
 		&entry[antispam.Settings]{spec: antispam.SettingsSpec(), seed: seedAntispam, dst: &s.antispam},
 		&entry[modlog.Settings]{spec: modlog.SettingsSpec(), seed: seedModlog, dst: &s.modlog},
 		&entry[extrepos.Settings]{spec: extrepos.SettingsSpec(), dst: &s.extrepos},
 		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
 	}
+}
+
+// localeChoices are c's shipped locales as shared.locale's choices: each tag with the
+// language's own name (ADR 0007 §2).
+func localeChoices(c *i18n.Catalog) []settings.LiteralChoice {
+	ls := c.Locales()
+	out := make([]settings.LiteralChoice, len(ls))
+	for i, l := range ls {
+		out[i] = settings.LiteralChoice{Value: l.Tag.String(), Label: l.Name}
+	}
+	return out
 }
 
 // entry is a settingsGroup of type T.
@@ -95,10 +108,11 @@ func (e *entry[T]) checkSeed(get func(string) string) error {
 // the decoder too, which refuses nothing the seeds can produce: they bound IDs, and the groups
 // have no strings.) Other errors are the database's. A stored group that is invalid is no
 // error; its group carries the problems instead.
-func loadSettings(ctx context.Context, reg *settings.Registry, get func(string) string, log *slog.Logger,
+func loadSettings(ctx context.Context, reg *settings.Registry, locales []settings.LiteralChoice,
+	get func(string) string, log *slog.Logger,
 ) (botSettings, error) {
 	var s botSettings
-	list := settingsList(&s)
+	list := settingsList(&s, locales)
 	var errs []error
 	for _, g := range list {
 		seedErr := g.checkSeed(get)

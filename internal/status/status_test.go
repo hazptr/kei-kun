@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 const (
@@ -149,7 +150,7 @@ func slashHost(t *testing.T, rows fixedHealth) (*host.Host, *discordtest.Rest, *
 	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionManageMessages})
 	c.Caches.AddRole(discord.Role{ID: plainRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionSendMessages})
 	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionAdministrator})
-	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
 		slog.New(slog.DiscardHandler))
 	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}})
 	m := New("v1", started(), rows, fixedLatency(5*time.Millisecond), shared, c.Caches)

@@ -12,7 +12,8 @@ import (
 )
 
 // CheckSpec checks a spec: names and keys valid and unique, the keys, section keys and choice
-// values message key parts that keep the derived IDs apart (checkKeyPart); each field's
+// values message key parts that keep the derived IDs apart (checkKeyPart; a LiteralEnum's
+// values only non-blank and unique, its labels non-blank); each field's
 // options fitting its kind (a records field's MaxItems 1 to 25, its record fields
 // checkItems'); sections (checkSections); every leaf of T, and of a record type, reached by
 // exactly one field (by reflection, here only); at most one Shadow field and its default true;
@@ -188,6 +189,9 @@ func checkKindFit(i FieldInfo) []error {
 func checkKindOpts(i FieldInfo) []error {
 	switch i.Kind {
 	case KindEnum:
+		if i.literal {
+			return checkLiteralChoices(i.Choices)
+		}
 		return checkChoices(i.Choices)
 	case KindRecords:
 		errs := checkItems(i.Items)
@@ -255,7 +259,9 @@ func checkItem(i *FieldInfo) []error {
 	case i.NaturalKey && i.Optional:
 		errs = append(errs, errors.New("a natural key must be a required field"))
 	}
-	if i.Kind == KindEnum {
+	if i.literal {
+		errs = append(errs, errors.New("a LiteralEnum is a top-level field"))
+	} else if i.Kind == KindEnum {
 		errs = append(errs, checkItemChoices(i.Choices)...)
 	}
 	return errs
@@ -288,6 +294,28 @@ func checkChoices(choices []Choice) []error {
 			errs = append(errs, err)
 		case c.Label.ID != "" || c.Label.Pattern != "" || c.Label.Args != nil:
 			errs = append(errs, fmt.Errorf("choice %q: its label is the catalog's, not the spec's", c.Value))
+		case seen[c.Value]:
+			errs = append(errs, fmt.Errorf("choice %q listed twice", c.Value))
+		}
+		seen[c.Value] = true
+	}
+	return errs
+}
+
+// checkLiteralChoices checks a LiteralEnum's choices, which are exempt from the key-part rule:
+// each value non-blank and listed once, each label non-blank.
+func checkLiteralChoices(choices []Choice) []error {
+	if len(choices) == 0 {
+		return []error{errors.New("enum has no choices")}
+	}
+	var errs []error
+	seen := make(map[string]bool, len(choices))
+	for _, c := range choices {
+		switch {
+		case strings.TrimSpace(c.Value) == "":
+			errs = append(errs, errors.New("choice: blank value"))
+		case strings.TrimSpace(c.Label.Pattern) == "":
+			errs = append(errs, fmt.Errorf("choice %q: blank label", c.Value))
 		case seen[c.Value]:
 			errs = append(errs, fmt.Errorf("choice %q listed twice", c.Value))
 		}

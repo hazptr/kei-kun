@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
@@ -75,7 +76,7 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = settings.Register(t.Context(), reg, settings.SharedSpec(), nil); err != nil {
+	if _, _, err = settings.Register(t.Context(), reg, settings.SharedSpec(shippedLocales(t)), nil); err != nil {
 		t.Fatal(err)
 	}
 	catalog, err := i18n.Load(catalogs)
@@ -89,7 +90,7 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: discordtest.Caches(), GuildID: testGuild,
-		Locales: i18n.NewLocales(catalog),
+		Locales: i18n.NewLocales(catalog, core.Fixed(settings.DefaultShared())),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -393,4 +394,15 @@ func TestSettingsSectionLocale(t *testing.T) {
 			t.Errorf("%q: %s, want %q", tt.lang, rec.Body, tt.want)
 		}
 	}
+}
+
+// shippedLocales are the shipped locales as shared.locale's choices.
+func shippedLocales(tb testing.TB) []settings.LiteralChoice {
+	tb.Helper()
+	ls := i18ntest.Catalog(tb).Locales()
+	out := make([]settings.LiteralChoice, len(ls))
+	for i, l := range ls {
+		out[i] = settings.LiteralChoice{Value: l.Tag.String(), Label: l.Name}
+	}
+	return out
 }

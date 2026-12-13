@@ -12,12 +12,9 @@ import (
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
-)
 
-// Text of the host's own interaction answers.
-const (
-	errorReply    = "Error. Logged."
-	notFoundReply = "Expired."
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
 // ack is how far an interaction has been acknowledged.
@@ -25,7 +22,11 @@ type ack int32
 
 const (
 	ackNone ack = iota
+	// ackDeferredCreate is an ephemeral deferred create, which only the interaction's user sees.
 	ackDeferredCreate
+	// ackDeferredPublic is a deferred create whose response everyone sees (not ephemeral):
+	// the error reply edits it, so it follows the server locale.
+	ackDeferredPublic
 	ackDeferredUpdate
 	ackAnswered
 )
@@ -46,7 +47,7 @@ func (h *Host) setupMux() {
 		ctx, cancel := h.withTimeout(e.Ctx, replyTimeout)
 		defer cancel()
 		e.Ctx = ctx
-		return h.answer(e, ackNone, notFoundReply)
+		return h.answer(e, ackNone, msgExpired())
 	})
 }
 
@@ -110,7 +111,7 @@ func (h *Host) guard(m *module, timeout time.Duration) handler.Middleware {
 			) error {
 				err := respond(t, data, opts...)
 				if err == nil {
-					state.Store(int32(ackOf(t)))
+					state.Store(int32(ackOf(t, data)))
 				}
 				return err
 			}
@@ -127,10 +128,14 @@ func (h *Host) guard(m *module, timeout time.Duration) handler.Middleware {
 	}
 }
 
-func ackOf(t discord.InteractionResponseType) ack {
+// ackOf is the acknowledgement a response of type t with data makes.
+func ackOf(t discord.InteractionResponseType, data discord.InteractionResponseData) ack {
 	switch t {
 	case discord.InteractionResponseTypeDeferredCreateMessage:
-		return ackDeferredCreate
+		if mc, ok := data.(discord.MessageCreate); ok && mc.Flags.Has(discord.MessageFlagEphemeral) {
+			return ackDeferredCreate
+		}
+		return ackDeferredPublic
 	case discord.InteractionResponseTypeDeferredUpdateMessage:
 		return ackDeferredUpdate
 	default:
@@ -144,16 +149,18 @@ func (h *Host) replyError(e *handler.InteractionEvent, m *module, state ack, wha
 	ctx, cancel := h.withTimeout(context.WithoutCancel(e.Ctx), replyTimeout)
 	defer cancel()
 	e.Ctx = ctx
-	if err := h.answer(e, state, errorReply); err != nil {
+	if err := h.answer(e, state, msgError()); err != nil {
 		m.log.ErrorContext(ctx, "error reply failed", slog.String("event", what), slog.Any("err", err))
 	}
 }
 
-// answer sends text in the way the acknowledgement state allows: an ephemeral message when
+// answer sends m in the way the acknowledgement state allows: an ephemeral message when
 // nothing was sent; an edit of the original response after DeferCreateMessage; an ephemeral
 // follow-up after DeferUpdateMessage or an answer, since editing would overwrite the
-// component's message. Autocomplete can only answer choices: none, if not answered yet.
-func (h *Host) answer(e *handler.InteractionEvent, state ack, text string) error {
+// component's message. Autocomplete can only answer choices: none, if not answered yet. m
+// renders in the interaction's locale (ForInteraction), or the server's (ForServer) when it
+// edits a public deferred response.
+func (h *Host) answer(e *handler.InteractionEvent, state ack, m core.Msg) error {
 	var err error
 	switch {
 	case e.Type() == discord.InteractionTypeAutocomplete:
@@ -161,16 +168,23 @@ func (h *Host) answer(e *handler.InteractionEvent, state ack, text string) error
 			err = e.AutocompleteResult([]discord.AutocompleteChoice{})
 		}
 	case state == ackNone:
-		err = e.CreateMessage(discord.NewMessageCreate().WithContent(text).WithEphemeral(true))
+		err = e.CreateMessage(discord.NewMessageCreate().WithContent(h.forInteraction(e).Text(m)).WithEphemeral(true))
 	case state == ackDeferredCreate:
-		_, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(text))
+		_, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(h.forInteraction(e).Text(m)))
+	case state == ackDeferredPublic:
+		_, err = e.UpdateInteractionResponse(discord.NewMessageUpdate().WithContent(h.cfg.Locales.ForServer().Text(m)))
 	default:
-		_, err = e.CreateFollowupMessage(discord.NewMessageCreate().WithContent(text).WithEphemeral(true))
+		_, err = e.CreateFollowupMessage(discord.NewMessageCreate().WithContent(h.forInteraction(e).Text(m)).WithEphemeral(true))
 	}
 	if err != nil {
 		return fmt.Errorf("answer interaction: %w", err)
 	}
 	return nil
+}
+
+// forInteraction is the printer of a reply only e's user sees.
+func (h *Host) forInteraction(e *handler.InteractionEvent) *i18n.Printer {
+	return h.cfg.Locales.ForInteraction(e.Interaction)
 }
 
 // interactionPath is the kind of an interaction and its router path, as handler.Mux computes

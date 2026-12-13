@@ -316,7 +316,7 @@ func TestModulesThroughHost(t *testing.T) {
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), env(m), slog.New(logs))
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), shippedLocales(t), env(m), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +504,7 @@ func TestShutdown(t *testing.T) {
 				posts := logpost.New(sender{Rest: &discordtest.Rest{}, o: o}, time.Now, slog.New(slog.DiscardHandler))
 				closed := make(chan struct{})
 				mod := &drainPoster{o: o, posts: posts, started: make(chan struct{}), closed: closed, drainErr: tt.drainErr}
-				h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuildMessages}, slog.New(slog.DiscardHandler))
+				h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuildMessages}, slog.New(slog.DiscardHandler))
 				if err := h.Register(mod); err != nil {
 					t.Fatal(err)
 				}

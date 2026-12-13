@@ -307,6 +307,21 @@ staff see them.
 [settings CLI](#settings-cli), by the owner and Administrators only. It is how long recorded edits and
 deletes are kept ([logging.md](logging.md#message-log)), `1d` to `90d`.
 
+## Language
+
+| Variable | Setting | Default | Description |
+|---|---|---|---|
+| (none) | `shared` `locale` | `en` | The server's language: one of the shipped locales' tags (`locales/locales.json`), shown on the dashboard by each language's own name. |
+
+The server language is what everyone reads: log posts, alerts, public replies, edits of public
+messages, DMs and the reasons the bot writes to the audit log and cases. It is also the fallback
+after a reader's own language: a member's Discord language for their ephemeral replies, a dashboard
+viewer's browser languages for the dashboard's server text; a message missing in the reader's
+language shows in the server's, then in English. A change applies to the next text the bot renders;
+text already posted or stored keeps its language. Only the owner and Administrators change it on the
+dashboard. While the stored `shared` group is invalid, the server language is English. See
+[ADR 0007](adr/0007-internationalisation.md) §2.
+
 ## Attachment copies
 
 Copies of the files attached to messages in logged channels, kept so a deleted or edited message's

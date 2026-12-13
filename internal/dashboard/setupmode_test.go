@@ -47,7 +47,7 @@ func setupDeps(tb testing.TB, st *bindingState, self cache.SelfUserCache, c *clo
 	tb.Helper()
 	deps := dashboard.SetupDeps{
 		Log: slog.New(slog.DiscardHandler), Now: time.Now, State: st, InviteURL: setupInvite,
-		SelfCache: self, SelfREST: &fakeSelfREST{err: errNoDiscord}, Locales: i18n.NewLocales(i18ntest.Catalog(tb)),
+		SelfCache: self, SelfREST: &fakeSelfREST{err: errNoDiscord}, Locales: i18n.NewLocales(i18ntest.Catalog(tb), core.Fixed(core.Shared{})),
 	}
 	if c != nil {
 		deps.Now = c.Now

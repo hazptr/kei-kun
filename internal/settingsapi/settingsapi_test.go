@@ -326,7 +326,7 @@ func sampleGroup(t *testing.T) *fakeGroup {
 func sharedGroup(t *testing.T) *fakeGroup {
 	t.Helper()
 	return &fakeGroup{
-		Group: describe(t, settings.SharedSpec()),
+		Group: describe(t, settings.SharedSpec(shippedLocales(t))),
 		snap:  settings.Doc{Exists: true, Version: 1, Values: raw("staff_roles", `["21"]`)},
 	}
 }
@@ -460,7 +460,7 @@ func TestIndexAdminOnly(t *testing.T) {
 		g := decode[settingsapi.Index](t, rec).Groups[0]
 		for _, s := range g.Sections {
 			for _, f := range s.Fields {
-				wantAdmin := f.Key == "staff_roles" || strings.HasPrefix(f.Key, "log_")
+				wantAdmin := f.Key == "staff_roles" || strings.HasPrefix(f.Key, "log_") || f.Key == "locale"
 				if f.AdminOnly != wantAdmin || f.ReadOnly != (wantAdmin && tt.readOnly) {
 					t.Errorf("admin %v: %s adminOnly %v readOnly %v", tt.v.Admin, f.Key, f.AdminOnly, f.ReadOnly)
 				}
@@ -927,4 +927,15 @@ func TestNew(t *testing.T) {
 			t.Errorf("New(%+v) accepted", d)
 		}
 	}
+}
+
+// shippedLocales are the shipped locales as shared.locale's choices.
+func shippedLocales(tb testing.TB) []settings.LiteralChoice {
+	tb.Helper()
+	ls := i18ntest.Catalog(tb).Locales()
+	out := make([]settings.LiteralChoice, len(ls))
+	for i, l := range ls {
+		out[i] = settings.LiteralChoice{Value: l.Tag.String(), Label: l.Name}
+	}
+	return out
 }

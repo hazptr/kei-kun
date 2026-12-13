@@ -202,7 +202,7 @@ func newExtEnvWith(t *testing.T, issues IssueFinder, log *slog.Logger) *extEnv {
 	e.set.set(extSettings())
 	e.m = New(e.set, e.pool, testGuild, nil, nil, nil, issues, e.clk.now, log)
 	e.client = discordtest.Client(&discordtest.Rest{})
-	e.host = host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
+	e.host = host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
 		slog.New(slog.DiscardHandler))
 	if err := e.host.Register(commandsOnly{e.m}); err != nil {
 		t.Fatal(err)

@@ -249,7 +249,7 @@ func TestSeedDefaultsMatchSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := settings.SharedSpec().Default(); !reflect.DeepEqual(sh, want) {
+	if want := settings.DefaultShared(); !reflect.DeepEqual(sh, want) {
 		t.Errorf("shared = %+v, want %+v", sh, want)
 	}
 	if want := antispam.DefaultSettings(); !reflect.DeepEqual(as, want) {
@@ -331,7 +331,7 @@ func TestSeedsReadMappedVariables(t *testing.T) {
 		}
 	}
 	read := map[string][]string{}
-	for _, g := range settingsList(&botSettings{}) {
+	for _, g := range settingsList(&botSettings{}, shippedLocales(t)) {
 		get := func(k string) string {
 			if !slices.Contains(read[g.name()], k) {
 				read[g.name()] = append(read[g.name()], k)

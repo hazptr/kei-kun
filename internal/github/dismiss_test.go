@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 // componentsOnly is the module's components alone, so the host runs them without its jobs.
@@ -76,7 +77,7 @@ type pressing struct {
 // pressButton runs p through an inline host with m's components and returns the responses.
 func pressButton(tb testing.TB, m *Module, c *bot.Client, p pressing) *discordtest.Responses {
 	tb.Helper()
-	hst := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
+	hst := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
 		slog.New(slog.DiscardHandler))
 	if err := hst.Register(componentsOnly{m}); err != nil {
 		tb.Fatal(err)

@@ -614,7 +614,7 @@ are owned by `internal/settings`), with IDs the spec's keys derive ([ADR
 | Title | `<group>.settings.title` |
 | Section | `<group>.settings.section.<section>` (`mode`, `exemptions`: `settings.settings.section.<section>`) |
 | Label, help | `<group>.settings.<key>.label`, `.help` (`settings.Shadow`, `settings.ExemptRoles`: `settings.settings.<key>.…`) |
-| Choice | `<group>.settings.<key>.<value>` |
+| Choice | `<group>.settings.<key>.<value>` (none for a `settings.LiteralEnum`) |
 | Record field | `<group>.settings.<key>.<item>.label`, `.help`, `.<value>` |
 
 Every field has a label and help. Keys, item keys, section keys and choice values are key parts
@@ -629,6 +629,13 @@ choices calls `settings.Fields(spec, i18ntest.English(t))`. `cmd/kei-kun`'s
 `settingsList`. Renaming a key renames its messages, in every locale; renaming a section key
 touches only messages. The CLI shows the English title (`Title().English()`); the dashboard
 renders the text in the request's locale.
+
+A `settings.LiteralEnum` is an enum whose choices come from data, not code: each a
+`settings.LiteralChoice` with a value of any form (`pt-BR`) and a label shown as written in every
+locale (a `core.Literal`). Its choices derive no message ID and skip the key-part rule; only its
+label and help are messages. `shared.locale` is one, its choices the shipped locales, each labelled
+by the language's own name (`settings.SharedSpec(locales)`; `main` and the CLI map
+`Catalog.Locales()`).
 
 ## Messages
 
@@ -735,6 +742,25 @@ navigation heading is its provider's `Title()`, a `core.Msg` from its own namesp
 (`section_title`: `msgSectionTitle()`), which `/api/me` renders; the plain-text pages outside
 `/api` are `dashboard.page_*` messages, or `webapi`'s where the wording is the same
 (`webapi.MsgNotFound()`), written by `writeText` with the request's printer.
+
+### Choosing a printer
+
+Every Discord output takes exactly one printer from `i18n.Locales` (ADR 0007 §2), which a module
+declares as a consumer-side interface and its tests fill with `i18ntest.Fixed`:
+
+| Output | Printer |
+|---|---|
+| Ephemeral reply, follow-up or edit; modal; autocomplete choices; the host's error reply on an ephemeral or unsent response | `ForInteraction(i)`: the member's Discord language, the server's, English |
+| Non-ephemeral reply; an edit of a message others see (a component on a public message, the host's error reply on a public deferral); channel, log and alert posts; DMs; audit-log and case reasons and other text stored once rendered | `ForServer()`: the server's language (`shared.locale`), English |
+| Dashboard API responses | `ForRequest(r)`: `Accept-Language`, the server's, English |
+| Command, option and choice descriptions | `Descriptions(m)`, at registration: each Discord locale whose catalog has the message |
+| The CLI, logs, `healthcheck` | `m.English()` |
+
+Visibility is the message's, not the command's. A printer is built per output and not kept: a post
+is rendered when it is built, so a change of `shared.locale` applies from the next one. A test that
+text follows a locale renders with `i18ntest.Translated(t, tag, messages)`, the shipped catalogs plus
+a test locale holding only `messages`, and `i18n.NewLocales(catalog, shared)` over a `core.Source`
+whose `Locale` the test sets.
 
 ## Writing a query
 

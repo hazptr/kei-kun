@@ -14,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 // records captures log records with their attributes.
@@ -73,7 +74,7 @@ func TestConnectNotInGuild(t *testing.T) {
 		func(discordtest.Call) bool { return refused })
 	logs := &records{}
 	log := slog.New(logs)
-	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: intents, Inline: true}, log)
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents, Inline: true}, log)
 	cs := cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, log)
 	if err := h.Register(cs); err != nil {
 		t.Fatal(err)
@@ -128,7 +129,7 @@ func TestShutdownDuringRetry(t *testing.T) {
 	r.Fail(discordtest.MethodSetGuildCommands, &rest.Error{Code: rest.JSONErrorCodeInvalidFormBody})
 	logs := &records{}
 	log := slog.New(logs)
-	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: intents}, log)
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents}, log)
 	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, log)); err != nil {
 		t.Fatal(err)
 	}

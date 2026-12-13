@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/text/language"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/locales"
 )
 
@@ -81,7 +82,7 @@ func TestSentence(t *testing.T) {
 // else English; en-XA, the pseudo-locale, is never picked by a tag.
 func TestLocalesForRequest(t *testing.T) {
 	t.Parallel()
-	l := NewLocales(load(t))
+	l := NewLocales(load(t), core.Fixed(core.Shared{}))
 	for header, want := range map[string]string{
 		"de-AT,en;q=0.5": "Abgelaufen.", "fr, pt-BR;q=0.8": "Expirou.", "fr": "Expired.", "": "Expired.",
 		"en-XA": "Expired.", "en-XA, de;q=0.5": "Expired.",

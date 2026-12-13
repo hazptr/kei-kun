@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/text/language"
+
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 )
 
@@ -49,5 +51,26 @@ func TestNoEnglish(t *testing.T) {
 		if !strings.Contains(literal.errors[i], w) {
 			t.Errorf("error %q doesn't name %s", literal.errors[i], w)
 		}
+	}
+}
+
+// TestTranslated: the test locale is listed last and has only its messages; the rest of its
+// chain falls back to English.
+func TestTranslated(t *testing.T) {
+	t.Parallel()
+	c := Translated(t, "de", map[string]string{"host.expired": "Abgelaufen."})
+	ls := c.Locales()
+	if last := ls[len(ls)-1]; last.Tag.String() != "de" || last.Name != "de" {
+		t.Errorf("last locale %+v, want de", last)
+	}
+	p := c.Printer(language.German)
+	if got := p.Render("host.expired", "", nil); got != "Abgelaufen." {
+		t.Errorf("host.expired = %q", got)
+	}
+	if got := p.Render("host.error", "", nil); got != "Error. Logged." {
+		t.Errorf("host.error = %q, want the English", got)
+	}
+	if _, ok := Catalog(t).Match(language.German); ok {
+		t.Error("Translated changed the shipped catalog")
 	}
 }

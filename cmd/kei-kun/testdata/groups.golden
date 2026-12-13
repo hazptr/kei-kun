@@ -127,6 +127,35 @@
               "maxItems": 0
             }
           ]
+        },
+        {
+          "title": "Language",
+          "fields": [
+            {
+              "key": "locale",
+              "kind": "enum",
+              "label": "Server language",
+              "help": "Posts, alerts and public replies; the fallback for members' own languages.",
+              "value": "en",
+              "default": "en",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "en",
+                  "label": "English"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
         }
       ]
     },

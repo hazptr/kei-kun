@@ -301,7 +301,8 @@ func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *
 	global actionq.GlobalLimit, get func(string) string, log *slog.Logger,
 ) func(ctx context.Context, b binding.Binding) (fullBot, error) {
 	return func(ctx context.Context, b binding.Binding) (fullBot, error) {
-		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), seedEnv(ctx, b, get, log), log)
+		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), localeChoices(catalog),
+			seedEnv(ctx, b, get, log), log)
 		if err != nil {
 			return fullBot{}, err
 		}

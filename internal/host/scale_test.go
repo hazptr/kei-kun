@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -73,7 +74,7 @@ type scaleHost struct {
 func newScaleHost(t *testing.T, modlog, step time.Duration) *scaleHost {
 	t.Helper()
 	l := &logs{}
-	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: allIntents}, slog.New(logHandler{l: l}))
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: allIntents}, slog.New(logHandler{l: l}))
 	sh := &scaleHost{h: h, logs: l, handled: make(map[snowflake.ID]int64)}
 	work := func(ctx context.Context, ch snowflake.ID) error {
 		select {

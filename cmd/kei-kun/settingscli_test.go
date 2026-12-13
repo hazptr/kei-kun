@@ -131,7 +131,7 @@ func stored(t *testing.T, pool *pgxpool.Pool, group string) settings.Doc {
 func cliGroup(t *testing.T, pool *pgxpool.Pool, group string) (*settings.Group, bool) {
 	t.Helper()
 	reg := settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(slog.DiscardHandler))
-	if _, err := describeGroups(reg); err != nil {
+	if _, err := describeGroups(reg, shippedLocales(t)); err != nil {
 		t.Fatal(err)
 	}
 	return reg.Group(group)

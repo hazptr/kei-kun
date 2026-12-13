@@ -261,7 +261,7 @@ func TestEventsDroppedAtShutdown(t *testing.T) {
 		}()
 
 		mod := &dropping{m: m, release: make(chan struct{})}
-		h := host.New(host.Config{GuildID: guildID, Intents: gateway.IntentGuildMessages, Shards: 1, MaxQueue: 1}, log)
+		h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages, Shards: 1, MaxQueue: 1}, log)
 		if err := h.Register(mod); err != nil {
 			t.Fatal(err)
 		}

@@ -1,0 +1,12 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/host",
+  "error": "Error. Logged.",
+  "@error": {
+    "description": "Reply to a command, button or form that failed on the bot's side; the failure is in the bot's log for whoever runs it."
+  },
+  "expired": "Expired.",
+  "@expired": {
+    "description": "Reply to a command, button or form the bot no longer has: a button on an old message, or a command removed since."
+  }
+}

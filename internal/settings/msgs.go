@@ -18,7 +18,7 @@ const builtinNamespace = "settings"
 // <group>.settings.title; each section <group>.settings.section.<key> (sections "mode" and
 // "exemptions" settings.settings.section.<key>); each field's <group>.settings.<key>.label and
 // .help (Shadow's and ExemptRoles' under settings.settings.<key>), an enum's choices
-// <group>.settings.<key>.<value>, and a records field's record fields
+// <group>.settings.<key>.<value> (none for a LiteralEnum's), and a records field's record fields
 // <group>.settings.<key>.<item>.label, .help and .<value>. The English catalog must have each
 // (CheckSpec).
 func MessageIDs[T core.Settings](s Spec[T]) []core.MsgID {
@@ -87,7 +87,9 @@ func (r *resolver) field(base string, info FieldInfo) FieldInfo {
 	info.Label = r.msg(core.MsgID(base + ".label"))
 	info.Help = r.msg(core.MsgID(base + ".help"))
 	for i := range info.Choices {
-		info.Choices[i].Label = r.msg(core.MsgID(base + "." + info.Choices[i].Value))
+		if !info.literal {
+			info.Choices[i].Label = r.msg(core.MsgID(base + "." + info.Choices[i].Value))
+		}
 	}
 	for i := range info.Items {
 		info.Items[i] = r.field(base+"."+info.Items[i].Key, info.Items[i])

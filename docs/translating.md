@@ -9,7 +9,9 @@ the docs are English only.
 
 1. Copy `locales/en/<namespace>.json` to `locales/<tag>/<namespace>.json`. The tag is BCP 47:
    `de`, `fr`, `pt-BR`, `zh-Hans`. A new language also gets an entry in `locales/locales.json`,
-   with its name in its own language: `{ "tag": "de", "name": "Deutsch" }`.
+   with its name in its own language (its endonym): `{ "tag": "de", "name": "Deutsch" }`. The
+   name is the language's label in the server language setting (`shared.locale`), shown as
+   written in every language, so it is never translated.
 2. Translate the values; keep the keys.
 3. Drop the metadata: every `"@key"` object and `"@@x-owner"`. `"@@locale"` becomes the tag.
 4. Run `make i18n-check` (Go only, no Node), fix what it reports, and send the change.

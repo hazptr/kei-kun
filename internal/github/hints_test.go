@@ -27,6 +27,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 // Channels and roles of the hints tests: a text channel and a forum listed, a thread under the
@@ -216,7 +217,7 @@ func lines(s ...string) []string { return s }
 func TestHintsStepNeverCallsDiscord(t *testing.T) {
 	t.Parallel()
 	h := newHintsHarness(t)
-	hst := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuildMessages, Inline: true},
+	hst := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuildMessages, Inline: true},
 		slog.New(slog.DiscardHandler))
 	step := refsStep{h.m}
 	if err := hst.Register(claimer{}, step); err != nil {

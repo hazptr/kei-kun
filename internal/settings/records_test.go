@@ -481,6 +481,8 @@ func TestRecordsCheckSpec(t *testing.T) {
 	}{
 		{"valid", spec(Opts{MaxItems: 25}, action("a"), noteAsEnum, span), ""},
 		{"string field", spec(Opts{MaxItems: 5}, action("a"), note, span), ""},
+		{"literal enum", spec(Opts{MaxItems: 5}, LiteralEnum("action", func(s *badStep) *stepAction { return &s.Action },
+			[]LiteralChoice{{"a", "A"}}, Opts{}), noteAsEnum, span), `record field "action": a LiteralEnum is a top-level field`},
 		{"semicolon", spec(Opts{MaxItems: 5}, action("a;b"), noteAsEnum, span), `record field "action": choice "a;b": no ';', '=' or whitespace`},
 		{"equals", spec(Opts{MaxItems: 5}, action("a=b"), noteAsEnum, span), `choice "a=b": no ';'`},
 		{"space", spec(Opts{MaxItems: 5}, action("a b"), noteAsEnum, span), `choice "a b": no ';'`},

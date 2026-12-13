@@ -14,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 // chainStep is the module as the chain sees it, without its job (no queue worker starts) or its
@@ -76,7 +77,7 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 			cfg := baseConfig()
 			cfg.Shadow = tt.shadow
 			h, m, posts := buildHarness(t, cfg)
-			hst := host.New(host.Config{GuildID: guildID, Intents: gateway.IntentGuildMessages, Inline: true}, slog.New(h.logs))
+			hst := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages, Inline: true}, slog.New(h.logs))
 			step := chainStep{m: m}
 			if err := hst.Register(step); err != nil {
 				t.Fatal(err)

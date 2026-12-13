@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -198,7 +199,7 @@ type dispatcher struct {
 
 func newDispatcher(tb testing.TB, guildID snowflake.ID, m *Module, log *slog.Logger, posts ...*logpost.Poster) *dispatcher {
 	tb.Helper()
-	h := host.New(host.Config{GuildID: guildID, Intents: gateway.IntentGuildMessages, Inline: true}, log)
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages, Inline: true}, log)
 	if err := h.Register(m); err != nil {
 		tb.Fatal(err)
 	}

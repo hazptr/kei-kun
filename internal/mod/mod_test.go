@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -100,7 +101,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}, Logs: core.LogChannels{Mod: modLog}})
 	posts := logpost.New(r, time.Now, log)
 	svc := cases.NewService(pool, shared, posts, r, time.Now, log)
-	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true}, log)
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true}, log)
 	var store caseStore = svc
 	if o.wrap != nil {
 		store = o.wrap(svc)

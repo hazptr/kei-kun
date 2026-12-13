@@ -58,7 +58,7 @@ func unusedSettingsMessages(fsys fs.FS, named map[core.MsgID]bool) ([]core.MsgID
 func TestSettingsMessagesUsed(t *testing.T) {
 	t.Parallel()
 	named := map[core.MsgID]bool{}
-	for _, g := range settingsList(&botSettings{}) {
+	for _, g := range settingsList(&botSettings{}, shippedLocales(t)) {
 		for _, id := range g.messageIDs() {
 			named[id] = true
 		}
@@ -162,7 +162,7 @@ func (g problemGroup) Snapshot() settings.Doc {
 func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 	t.Helper()
 	reg := settings.NewRegistry(nil, discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
-	if _, err := describeGroups(reg); err != nil {
+	if _, err := describeGroups(reg, shippedLocales(t)); err != nil {
 		t.Fatal(err)
 	}
 	problems := map[string][]core.FieldError{
@@ -192,7 +192,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 }
 
 // groupTexts are the rendered texts of an index: titles, sections, labels, help, choice labels
-// and problems.
+// (but shared.locale's, literals) and problems.
 func groupTexts(idx settingsapi.Index) []string {
 	var out []string
 	choices := func(cs []settingsapi.Choice) {
@@ -212,7 +212,9 @@ func groupTexts(idx settingsapi.Index) []string {
 			for k := range s.Fields {
 				f := &s.Fields[k]
 				out = append(out, f.Label, f.Help)
-				choices(f.Choices)
+				if g.Name != "shared" || f.Key != "locale" { // each language's own name, the same in every locale
+					choices(f.Choices)
+				}
 				for n := range f.Items {
 					it := &f.Items[n]
 					out = append(out, it.Label, it.Help)

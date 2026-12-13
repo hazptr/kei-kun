@@ -1223,3 +1223,22 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     Command registration sends each of the 33 descriptions and choice names in up to 30 more
     languages (Discord's 32 codes less the two English ones): at most 33 × 30 × 100 characters,
     about 99 KB per sync, once per `GUILD_CREATE`.
+- 2026-12-13, `i18n-bot-locale` (slice 7a1), as built:
+  - **The host takes `Config.Locales`**, a consumer-side interface (`ForInteraction`, `ForServer`);
+    a guild host's `Start` fails without it, the setup host needs none. The acknowledgement state's
+    flag is a state of its own, `ackDeferredPublic` (a deferred create without the ephemeral flag),
+    whose error reply renders with `ForServer`. `host.error` and `host.expired` are
+    `locales/en/host.json`.
+  - **`shared.locale`** is the last field of `shared`, in its own section `language`, admin-only
+    like the log channels; `settings.DefaultShared()` gives the defaults the spec and the seed share.
+    `Locales` reads the server locale with `language.Make`, so `""` (the stand-in for an invalid
+    `shared`, and the setup host's) matches nothing and the chain goes on to English. A
+    `LiteralEnum` is refused inside a records field.
+  - **`i18ntest.Fixed` gains `ForInteraction` and `ForServer`**, so module tests inject one helper
+    for every picker; `Translated` lists the test locale last with its tag as its name.
+  - **The benchmarks** (`BenchmarkPrinterServer`, `BenchmarkPrinterInteraction`,
+    `BenchmarkRenderPlural` in `internal/i18n`) run through `Locales` over the package's test
+    catalog (four locales) and measure 0.76 µs and 11 allocations (544 B) for `ForServer`, 1.8 µs and
+    24 allocations (1,144 B) for `ForInteraction` with a matched Discord code and a two-tag chain
+    (`de`, then `pt-BR`), and 0.66 µs (472 B) for a plural; `language.Make` of the server tag is
+    0.28 µs of `ForServer`. A raid's 1,000 posts stay around 1 ms of printer building.

@@ -1,12 +1,23 @@
 // Package i18ntest is the shipped catalogs for module tests (ADR 0007): the pseudo-locale check
 // (§10: render a module's output with Pseudo and fail on text that bypassed the catalog with
-// NoEnglish) and English, the patterns settings text resolves from (CheckSpec). Test-only.
+// NoEnglish), English, the patterns settings text resolves from (CheckSpec), and Translated, the
+// shipped catalogs with a partial test locale for tests that text follows the reader's or the
+// server's locale. Test-only.
 package i18ntest
 
 import (
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
+
+	"github.com/disgoorg/disgo/discord"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -70,12 +81,76 @@ func NoEnglish(tb testing.TB, texts ...string) {
 	}
 }
 
-// Fixed is a locale picker (i18n.Locales' ForRequest) that gives every request Printer: what a
-// module's tests inject to render a request's text in English (Catalog(t).Printer()) or en-XA
-// (Pseudo(t)) whatever it asks for.
+// Fixed is a locale picker (i18n.Locales) that gives every output Printer: what a module's
+// tests inject to render its text in English (Catalog(t).Printer()) or en-XA (Pseudo(t))
+// whatever the reader.
 type Fixed struct {
 	Printer *i18n.Printer
 }
 
 // ForRequest is f.Printer.
 func (f Fixed) ForRequest(*http.Request) *i18n.Printer { return f.Printer }
+
+// ForInteraction is f.Printer.
+func (f Fixed) ForInteraction(discord.Interaction) *i18n.Printer { return f.Printer }
+
+// ForServer is f.Printer.
+func (f Fixed) ForServer() *i18n.Printer { return f.Printer }
+
+// Translated is the shipped catalogs (locales.FS) plus a test locale tag, listed last in the
+// manifest with the tag as its name, holding messages (pattern by message ID, "host.error")
+// and nothing else, so every other message falls back to English: for tests that a module's
+// text follows a reader's or the server's locale. tag must be a canonical BCP 47 tag the
+// manifest doesn't list; a message that doesn't parse fails tb.
+func Translated(tb testing.TB, tag string, messages map[string]string) *i18n.Catalog {
+	tb.Helper()
+	fsys := fstest.MapFS{}
+	err := fs.WalkDir(locales.FS, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(locales.FS, p)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", p, err)
+		}
+		fsys[p] = &fstest.MapFile{Data: data}
+		return nil
+	})
+	if err != nil {
+		tb.Fatalf("read catalogs: %v", err)
+	}
+	manifest := make([]map[string]string, 0, 1)
+	if err = json.Unmarshal(fsys["locales.json"].Data, &manifest); err != nil {
+		tb.Fatalf("read manifest: %v", err)
+	}
+	manifest = append(manifest, map[string]string{"tag": tag, "name": tag})
+	byNamespace := map[string]map[string]string{}
+	for _, id := range slices.Sorted(maps.Keys(messages)) {
+		ns, key, ok := strings.Cut(id, ".")
+		if !ok {
+			tb.Fatalf("message ID %q: want <namespace>.<key>", id)
+		}
+		if byNamespace[ns] == nil {
+			byNamespace[ns] = map[string]string{"@@locale": tag}
+		}
+		byNamespace[ns][key] = messages[id]
+	}
+	for ns, file := range byNamespace {
+		fsys[tag+"/"+ns+".json"] = &fstest.MapFile{Data: mustJSON(tb, file)}
+	}
+	fsys["locales.json"] = &fstest.MapFile{Data: mustJSON(tb, manifest)}
+	c, err := i18n.Load(fsys)
+	if err != nil {
+		tb.Fatalf("load catalogs with %s: %v", tag, err)
+	}
+	return c
+}
+
+func mustJSON(tb testing.TB, v any) []byte {
+	tb.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return data
+}

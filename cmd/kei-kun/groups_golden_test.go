@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -24,10 +25,10 @@ import (
 func getGroups(t *testing.T, lang string) []byte {
 	t.Helper()
 	reg := settings.NewRegistry(nil, discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
-	if _, err := describeGroups(reg); err != nil {
+	if _, err := describeGroups(reg, shippedLocales(t)); err != nil {
 		t.Fatal(err)
 	}
-	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, i18n.NewLocales(i18ntest.Catalog(t)), discordtest.Caches())
+	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(settings.DefaultShared())), discordtest.Caches())
 	if err != nil {
 		t.Fatal(err)
 	}

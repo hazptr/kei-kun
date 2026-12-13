@@ -53,7 +53,7 @@ func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Ac
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
 		Permissions: fakePermissions{},
 		SelfCache:   cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
-		People: newPeople(log, memberCache{}, fakeUsers{}), Locales: i18n.NewLocales(i18ntest.Catalog(tb)),
+		People: newPeople(log, memberCache{}, fakeUsers{}), Locales: i18n.NewLocales(i18ntest.Catalog(tb), core.Fixed(core.Shared{})),
 	}
 }
 

@@ -38,6 +38,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
@@ -64,6 +65,16 @@ type Config struct {
 	// interaction goroutines (jobs still run on their own). Tests only: it lets a test drive
 	// the whole path step by step.
 	Inline bool
+	// Locales picks the printer of the host's own interaction replies (i18n.NewLocales):
+	// required for a guild host (Start fails without it); the setup host answers none.
+	Locales locales
+}
+
+// locales picks the printer of an interaction reply (i18n.Locales): ForInteraction for one
+// only its user sees, ForServer for an edit of a message others see.
+type locales interface {
+	ForInteraction(i discord.Interaction) *i18n.Printer
+	ForServer() *i18n.Printer
 }
 
 const (
@@ -202,6 +213,9 @@ func (h *Host) Start(ctx context.Context) error {
 		return errors.New("start: the host was shut down")
 	case h.started:
 		return errors.New("start: already started")
+	}
+	if h.cfg.GuildID != 0 && h.cfg.Locales == nil {
+		return errors.New("start: no locales")
 	}
 	if names := h.unchained(); len(names) > 0 {
 		return fmt.Errorf("start: triggers not in a chain: %s", strings.Join(names, ", "))

@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 // The member of a user-installed app's owner, fetched by the action (ADR 0014 G2), when
@@ -90,7 +91,7 @@ func (g *fetchGate) state() (most int, gaveUp []snowflake.ID, at []time.Time, he
 // production: a step that waited would hold its shard and fill its queue.
 func chainHost(t *testing.T, m *Module) *host.Host {
 	t.Helper()
-	hst := host.New(host.Config{GuildID: guildID, Intents: gateway.IntentGuildMessages}, m.log)
+	hst := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages}, m.log)
 	step := chainStep{m: m}
 	if err := hst.Register(step); err != nil {
 		t.Fatal(err)

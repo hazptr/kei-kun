@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -38,7 +39,7 @@ func TestMessageEventsKeepOrder(t *testing.T) {
 	cfg := baseConfig()
 	m := New(core.Fixed(Settings{CacheTTL: cfg.CacheTTL}), core.Fixed(core.Shared{Logs: cfg.Channels}), pool, posts,
 		c.Caches, c, clock, Pages{}, log)
-	h := host.New(host.Config{GuildID: guildID, Intents: gateway.IntentGuildMessages | gateway.IntentGuildMembers |
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages | gateway.IntentGuildMembers |
 		gateway.IntentGuildModeration}, log)
 	if err := h.Register(listener{m: m}); err != nil {
 		t.Fatal(err)

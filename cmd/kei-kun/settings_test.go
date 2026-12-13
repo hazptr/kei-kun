@@ -30,7 +30,7 @@ import (
 // defaultSettings is every group at its defaults, as fixed sources.
 func defaultSettings() botSettings {
 	return botSettings{
-		shared:   group[core.Shared]{src: core.Fixed(settings.SharedSpec().Default())},
+		shared:   group[core.Shared]{src: core.Fixed(settings.DefaultShared())},
 		antispam: group[antispam.Settings]{src: core.Fixed(antispam.DefaultSettings())},
 		modlog:   group[modlog.Settings]{src: core.Fixed(modlog.DefaultSettings())},
 		extrepos: group[extrepos.Settings]{src: core.Fixed(extrepos.DefaultSettings())},
@@ -88,7 +88,7 @@ func load(t *testing.T, pool *pgxpool.Pool, m map[string]string) (botSettings, *
 	t.Helper()
 	logs := &recorder{}
 	log := slog.New(logs)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), log), env(m), log)
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), log), shippedLocales(t), env(m), log)
 	if err != nil {
 		t.Fatalf("loadSettings: %v", err)
 	}
@@ -121,11 +121,11 @@ func TestSeedEquivalence(t *testing.T) {
 		as   antispam.Settings
 		ml   modlog.Settings
 	}{
-		{"nothing set", nil, core.Shared{}, asDefault, mlDefault},
+		{"nothing set", nil, settings.DefaultShared(), asDefault, mlDefault},
 		{
 			"log channel fallback",
 			map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "STAFF_ROLE_IDS": "10, 11", "SHADOW_MODE": "false"},
-			core.Shared{StaffRoles: []snowflake.ID{10, 11}, Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}},
+			core.Shared{StaffRoles: []snowflake.ID{10, 11}, Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
 			func() antispam.Settings { s := asDefault; s.Shadow = false; return s }(),
 			mlDefault,
 		},
@@ -139,7 +139,7 @@ func TestSeedEquivalence(t *testing.T) {
 				"ANTISPAM_ALERT_ROLE_ID": "41", "ANTISPAM_EXEMPT_ROLE_IDS": "42, 43", "LOG_IGNORED_CHANNEL_IDS": "30 31",
 				"MESSAGE_CACHE_TTL": "24h",
 			},
-			core.Shared{StaffRoles: []snowflake.ID{10}, Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}},
+			core.Shared{StaffRoles: []snowflake.ID{10}, Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}, Locale: "en"},
 			full,
 			withModlog(mlDefault, func(s *modlog.Settings) { s.IgnoredChannels, s.CacheTTL = []snowflake.ID{30, 31}, 24*time.Hour }),
 		},
@@ -278,7 +278,7 @@ func TestInvalidVariablesOnceStored(t *testing.T) {
 	bad := base()
 	maps.Copy(bad, map[string]string{"HONEYPOT_ACTION": "kick", "MESSAGE_CACHE_TTL": "0s"})
 	logs := &recorder{}
-	_, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(logs)), env(bad), slog.New(logs))
+	_, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(logs)), shippedLocales(t), env(bad), slog.New(logs))
 	if err == nil || !strings.Contains(err.Error(), "HONEYPOT_ACTION") || !strings.Contains(err.Error(), "message_cache_ttl") {
 		t.Fatalf("first start with invalid variables: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestInvalidVariablesOnceStored(t *testing.T) {
 	// One bad variable of a later group: still nothing stored, not even the groups before it.
 	one := base()
 	one["DUPLICATE_WINDOW"] = "soon"
-	if _, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(logs)), env(one), slog.New(logs)); err == nil ||
+	if _, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(logs)), shippedLocales(t), env(one), slog.New(logs)); err == nil ||
 		err.Error() != `seed settings group antispam: DUPLICATE_WINDOW: not a duration (like 90s, 10m, 1d)` {
 		t.Fatalf("first start with one invalid variable: %v", err)
 	}
@@ -500,14 +500,14 @@ func TestSeedEnvByBinding(t *testing.T) {
 	}{
 		{
 			"adopted", binding.ViaAdopt,
-			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}},
+			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
 			func() antispam.Settings { s := antispam.DefaultSettings(); s.Shadow = false; return s }(),
 			withModlog(modlog.DefaultSettings(), func(s *modlog.Settings) { s.CacheTTL = 24 * time.Hour }),
 			nil,
 		},
 		{
 			"joined", binding.ViaJoin,
-			settings.SharedSpec().Default(), antispam.DefaultSettings(), modlog.DefaultSettings(),
+			settings.DefaultShared(), antispam.DefaultSettings(), modlog.DefaultSettings(),
 			[]string{"LOG_CHANNEL_ID", "LOG_CHANNEL_MOD", "SHADOW_MODE", "MESSAGE_CACHE_TTL"},
 		},
 	} {
@@ -516,7 +516,7 @@ func TestSeedEnvByBinding(t *testing.T) {
 			logs := &recorder{}
 			log := slog.New(logs)
 			get := seedEnv(t.Context(), binding.Binding{Guild: testGuild, Via: tt.via}, env(m), log)
-			set, err := loadSettings(t.Context(), settings.NewRegistry(testdb.Pool(t), testGuild, i18ntest.English(t), log), get, log)
+			set, err := loadSettings(t.Context(), settings.NewRegistry(testdb.Pool(t), testGuild, i18ntest.English(t), log), shippedLocales(t), get, log)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -543,4 +543,10 @@ func TestSeedEnvByBinding(t *testing.T) {
 func withModlog(d modlog.Settings, f func(*modlog.Settings)) modlog.Settings {
 	f(&d)
 	return d
+}
+
+// shippedLocales are the shipped locales as shared.locale's choices.
+func shippedLocales(tb testing.TB) []settings.LiteralChoice {
+	tb.Helper()
+	return localeChoices(i18ntest.Catalog(tb))
 }

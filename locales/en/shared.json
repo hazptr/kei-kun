@@ -52,5 +52,17 @@
   "settings.log_mod.help": "Bans, unbans, kicks, timeouts, cases and anti-spam alerts.",
   "@settings.log_mod.help": {
     "description": "Settings form: help under the moderation log channel: what it logs."
+  },
+  "settings.section.language": "Language",
+  "@settings.section.language": {
+    "description": "Settings form: heading of the section with the server's language."
+  },
+  "settings.locale.label": "Server language",
+  "@settings.locale.label": {
+    "description": "Settings form: label of the language of the bot's text everyone reads (log posts, alerts, public replies), also used where a member's or viewer's own language isn't available. The choices are each language's name in that language."
+  },
+  "settings.locale.help": "Posts, alerts and public replies; the fallback for members' own languages.",
+  "@settings.locale.help": {
+    "description": "Settings form: help under the server language: what it applies to, and that it stands in when a member's own language has no translation."
   }
 }

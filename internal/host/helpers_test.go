@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 const allIntents = gateway.IntentGuilds | gateway.IntentGuildMessages | gateway.IntentGuildMembers |
@@ -147,13 +148,16 @@ func recordTimeouts(h *host.Host, clk *clock) *timeouts {
 	return ts
 }
 
-// newHost returns a host for the test guild with every intent, its captured logs and fake
-// clock, shut down at the end of the test.
+// newHost returns a host for the test guild with every intent (unless cfg names some), English
+// replies (unless cfg has Locales), its captured logs and fake clock, shut down at the end of the test.
 func newHost(tb testing.TB, cfg host.Config) (*host.Host, *logs, *clock) {
 	tb.Helper()
 	cfg.GuildID = discordtest.GuildID
 	if cfg.Intents == 0 {
 		cfg.Intents = allIntents
+	}
+	if cfg.Locales == nil {
+		cfg.Locales = i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}
 	}
 	l := &logs{}
 	h := host.New(cfg, slog.New(logHandler{l: l}))

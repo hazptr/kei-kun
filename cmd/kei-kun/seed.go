@@ -103,7 +103,7 @@ func envVariable(get func(string) string, group, key string) string {
 // variable or else LOG_CHANNEL_ID.
 func seedShared(get func(string) string) (core.Shared, error) {
 	r := &envReader{get: get}
-	s := settings.SharedSpec().Default()
+	s := settings.DefaultShared()
 	s.StaffRoles = r.ids("STAFF_ROLE_IDS")
 	fallback := r.id("LOG_CHANNEL_ID")
 	pick := func(key string) snowflake.ID {

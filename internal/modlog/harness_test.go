@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -169,7 +170,7 @@ func (l listener) Listen(s *core.Subscriptions) { l.m.Listen(s) }
 func newDispatcher(tb testing.TB, guildID snowflake.ID, m *Module, posts *logpost.Poster, log *slog.Logger) *dispatcher {
 	tb.Helper()
 	intents := gateway.IntentGuildMessages | gateway.IntentGuildMembers | gateway.IntentGuildModeration
-	h := host.New(host.Config{GuildID: guildID, Intents: intents, Inline: true}, log)
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: guildID, Intents: intents, Inline: true}, log)
 	if err := h.Register(listener{m: m}); err != nil {
 		tb.Fatal(err)
 	}

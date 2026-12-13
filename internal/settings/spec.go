@@ -112,6 +112,8 @@ type FieldInfo struct {
 	section string // Opts.Section, the section's key
 	// builtin: Shadow's or ExemptRoles', whose label and help are the settings namespace's.
 	builtin bool
+	// literal: a LiteralEnum, whose choices carry their labels and derive no message ID.
+	literal bool
 }
 
 // clone is i with its own slices, so a caller can't change the field's description.
@@ -160,6 +162,26 @@ type Choice struct {
 func Enum[T any, E ~string](key string, f func(*T) *E, choices []Choice, o Opts) Field[T] {
 	fd := newField(key, KindEnum, f, o, codec[E]{encodeEnum[E], decodeEnum[E]})
 	fd.info.Choices = slices.Clone(choices)
+	return fd
+}
+
+// LiteralChoice is a choice of a LiteralEnum: its value and its label, shown as written in
+// every locale (a language's own name for itself, "Deutsch").
+type LiteralChoice struct {
+	Value, Label string
+}
+
+// LiteralEnum is an enum whose choices come from data rather than code, so their values need
+// not be key parts ("pt-BR") and their labels are core.Literals, the same in every locale, not
+// catalog messages: no message ID is derived from a choice (MessageIDs lists only the field's
+// label and help). A top-level field only.
+func LiteralEnum[T any, E ~string](key string, f func(*T) *E, choices []LiteralChoice, o Opts) Field[T] {
+	fd := newField(key, KindEnum, f, o, codec[E]{encodeEnum[E], decodeEnum[E]})
+	fd.info.Choices = make([]Choice, len(choices))
+	for i, c := range choices {
+		fd.info.Choices[i] = Choice{Value: c.Value, Label: core.Literal(c.Label)}
+	}
+	fd.info.literal = true
 	return fd
 }
 

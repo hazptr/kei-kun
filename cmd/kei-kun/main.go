@@ -180,7 +180,8 @@ func run() error {
 	if !bound {
 		sh, err := newSetupHost(cfg, setupHostDeps{
 			guard: guard, gateway: client.Gateway, appID: client.ApplicationID, caches: client.Caches, rest: client.Rest,
-			locales: i18n.NewLocales(catalog),
+			// Unbound: no settings, so no server locale; requests fall back to English.
+			locales: i18n.NewLocales(catalog, core.Fixed(core.Shared{})),
 		}, log)
 		if err != nil {
 			return err
@@ -305,7 +306,10 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		mods, pages = append(mods, m), append(pages, m)
 	}
 
-	h := host.New(host.Config{GuildID: guild, Intents: intents}, log)
+	// One picker for every reader: the server locale is shared.locale, read per output (English
+	// while shared is invalid).
+	pick := i18n.NewLocales(catalog, orEmpty(set.shared.src))
+	h := host.New(host.Config{GuildID: guild, Intents: intents, Locales: pick}, log)
 	// /status stays up with an invalid shared group: then only the owner and Administrators are
 	// staff, so the problem can still be seen.
 	started := time.Now()
@@ -317,7 +321,6 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider. A module replaced by settings.Unavailable isn't listed.
-		pick := i18n.NewLocales(catalog)
 		sapi, err := settingsSection(guild, set, pick, client.Caches)
 		if err != nil {
 			return nil, nil, nil, err

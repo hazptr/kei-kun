@@ -1,7 +1,6 @@
 package i18n
 
 import (
-	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -59,21 +58,4 @@ func (p *Printer) Sentence(text string) string {
 	}
 	m := MsgSentence(text)
 	return p.Render(string(m.ID), m.Pattern, []msgfmt.Arg{{Name: "text", Value: Rendered(text)}})
-}
-
-// Locales picks the printer for each reader of the server's text (ADR 0007 §2, §6). Create it
-// with NewLocales; safe for concurrent use.
-type Locales struct {
-	c *Catalog
-}
-
-// NewLocales is the locale picker over c.
-func NewLocales(c *Catalog) *Locales {
-	return &Locales{c: c}
-}
-
-// ForRequest is the printer of a dashboard request: the shipped locales its Accept-Language
-// header names (AcceptLanguage), in its order, then English. The pseudo-locale is never picked.
-func (l *Locales) ForRequest(r *http.Request) *Printer {
-	return l.c.Printer(AcceptLanguage(r.Header.Get("Accept-Language"))...)
 }

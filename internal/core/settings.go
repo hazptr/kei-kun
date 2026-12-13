@@ -33,6 +33,10 @@ type Shared struct {
 	// StaffRoles make their members staff (IsStaff), besides the owner and Administrators.
 	StaffRoles []snowflake.ID
 	Logs       LogChannels
+	// Locale is the server's language, a shipped locale's tag ("en", "pt-BR"): the text
+	// everyone reads (posts, public replies, reasons) and the fallback after a reader's own
+	// language (ADR 0007 §2). "" (an invalid stored group's stand-in) is English.
+	Locale string
 }
 
 // LogChannels are the log channels; a zero channel turns that log off.

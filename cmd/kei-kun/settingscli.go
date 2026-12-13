@@ -45,7 +45,7 @@ func settingsCommand(ctx context.Context, args []string, get func(string) string
 		}
 		log := slog.New(redact.NewHandler(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn}),
 			cfg.Secrets...))
-		eds, err := describeGroups(settings.NewRegistry(pool, guild, catalog.English, log))
+		eds, err := describeGroups(settings.NewRegistry(pool, guild, catalog.English, log), localeChoices(catalog))
 		if err != nil {
 			pool.Close()
 			return nil, nil, err
@@ -55,9 +55,10 @@ func settingsCommand(ctx context.Context, args []string, get func(string) string
 	return settingscli.Run(ctx, args, open, out, errOut)
 }
 
-// describeGroups adds every group of settingsList to reg and returns them as editors.
-func describeGroups(reg *settings.Registry) ([]settingscli.Editor, error) {
-	for _, g := range settingsList(&botSettings{}) {
+// describeGroups adds every group of settingsList, with locales shared.locale's choices, to
+// reg and returns them as editors.
+func describeGroups(reg *settings.Registry, locales []settings.LiteralChoice) ([]settingscli.Editor, error) {
+	for _, g := range settingsList(&botSettings{}, locales) {
 		if err := g.describe(reg); err != nil {
 			return nil, err
 		}

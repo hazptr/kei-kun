@@ -21,6 +21,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/binding"
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -576,7 +577,7 @@ func TestSetupHostDashboard(t *testing.T) {
 	}
 	sh, err := newSetupHost(cfg, setupHostDeps{
 		guard: guard, gateway: readyGateway{}, appID: client.ApplicationID, caches: client.Caches, rest: client.Rest,
-		locales: i18n.NewLocales(i18ntest.Catalog(t)),
+		locales: i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(core.Shared{})),
 	}, log)
 	if err != nil {
 		t.Fatal(err)
