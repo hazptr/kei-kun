@@ -2,8 +2,8 @@ package host_test
 
 import (
 	"encoding/json"
-	"fmt"
-	"math/rand/v2"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,15 +12,14 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
-// The estimator's corpus (ADR 0014 G9): gateway payloads at Discord's limits, decoded and
-// wrapped the way disgo dispatches them.
-//
-// The JSON decoder interns strings of up to 256 bytes in a cache that outlives one call, so
-// decoding the same payload twice shares its short strings. Copies that stand for different
-// messages are decoded from payloads generated with different text (payload with its own
-// corp).
+// The estimator's corpus (ADR 0014 G9): gateway payloads at Discord's limits (the message
+// builders in discordtest's corpus, shared with anti-spam's item tests), decoded and wrapped the
+// way disgo dispatches them. Copies that stand for different messages are decoded from payloads
+// generated with different text (payload with its own corp).
 
 // shape is one corpus entry.
 type shape struct {
@@ -42,170 +41,29 @@ func (s shape) build(tb testing.TB) bot.Event {
 	return s.wrap(tb, s.payload(tb, newCorp()))
 }
 
-type obj = map[string]any
-
-const (
-	emoji = "😀" // 4 bytes of UTF-8, one character
-	// mentionChars is what one mention takes of a message's text: "<@" + 19 digits + "> ".
-	mentionChars = 23
-	maxContent   = 4000 // a Nitro member's message
-	maxBotText   = 2000
+type (
+	obj  = discordtest.Obj
+	corp = discordtest.Corpus
 )
 
-func repeatTo(s string, n int) string { return strings.Repeat(s, n) }
-
-// corp builds corpus payloads. Its text is random letters, so no two strings of a payload,
-// or of two payloads, are equal (the decoder would share them).
-type corp struct{ r *rand.Rand }
+const emoji, maxContent = discordtest.Emoji, discordtest.MaxContent
 
 func newCorp() *corp { return newCorpSeed(1) }
 
-func newCorpSeed(seed uint64) *corp {
-	return &corp{r: rand.New(rand.NewPCG(seed, 2))}
-}
+func newCorpSeed(seed uint64) *corp { return discordtest.NewCorpus(seed) }
 
-func (c *corp) ascii(n int) string {
-	b := make([]byte, n)
-	var x uint64
-	for i := range b {
-		if i%8 == 0 {
-			x = c.r.Uint64()
-		}
-		b[i] = 'a' + byte(x%26)
-		x >>= 8
-	}
-	return string(b)
-}
+func id(n int) string { return discordtest.CorpusID(n) }
 
-// id is a realistic snowflake: 19 digits, as its JSON string.
-func id(n int) string { return fmt.Sprint(1_300_000_000_000_000_000 + n) }
-
-func (c *corp) user(n int) obj {
-	return obj{
-		"id": id(n), "username": c.ascii(20), "discriminator": "0", "global_name": c.ascii(24),
-		"avatar": "a_" + c.ascii(32), "banner": c.ascii(32), "accent_color": 16711680, "public_flags": 4194304,
-		"avatar_decoration_data": obj{"asset": "a_" + c.ascii(32), "sku_id": id(n + 1)},
-		"collectibles": obj{"nameplate": obj{
-			"sku_id": id(n + 2), "asset": "nameplates/nameplates/" + c.ascii(20), "label": c.ascii(40), "palette": c.ascii(8),
-		}},
-		"primary_guild": obj{"identity_guild_id": id(n + 3), "identity_enabled": true, "tag": c.ascii(4), "badge": c.ascii(32)},
-	}
-}
-
-func (c *corp) member(roles int) obj {
-	r := make([]string, roles)
-	for i := range r {
-		r[i] = id(10_000 + i)
-	}
-	return obj{
-		"nick": c.ascii(32), "avatar": c.ascii(32), "banner": c.ascii(32), "roles": r,
-		"joined_at": "2024-01-02T03:04:05.123456+00:00", "premium_since": "2024-05-06T07:08:09.123456+00:00",
-		"flags": 2, "pending": false, "communication_disabled_until": nil,
-		"avatar_decoration_data": obj{"asset": c.ascii(34), "sku_id": id(9)},
-	}
-}
-
-func (c *corp) mentions(n int) []obj {
-	out := make([]obj, n)
-	for i := range out {
-		u := c.user(1000 + i)
-		u["member"] = c.member(3) // Discord adds a partial member; disgo drops it
-		out[i] = u
-	}
-	return out
-}
-
-func mentionText(n int) string {
-	var b strings.Builder
-	for i := range n {
-		b.WriteString("<@" + id(1000+i) + "> ")
-	}
-	return b.String()
-}
-
-func (c *corp) attachments(n, alt int) []obj {
-	out := make([]obj, n)
-	for i := range out {
-		a := obj{
-			"id": id(2000 + i), "filename": "IMG_" + c.ascii(60) + ".png", "title": c.ascii(60), "size": 7_654_321,
-			"url":          "https://cdn.discordapp.com/attachments/" + id(1) + "/" + id(2000+i) + "/IMG_" + c.ascii(60) + ".png?ex=" + c.ascii(8) + "&is=" + c.ascii(8) + "&hm=" + c.ascii(64) + "&",
-			"proxy_url":    "https://media.discordapp.net/attachments/" + id(1) + "/" + id(2000+i) + "/IMG_" + c.ascii(60) + ".png?ex=" + c.ascii(8) + "&is=" + c.ascii(8) + "&hm=" + c.ascii(64) + "&",
-			"content_type": "image/png", "width": 4032, "height": 3024, "placeholder": c.ascii(28), "placeholder_version": 1, "flags": 0,
-		}
-		if alt > 0 {
-			a["description"] = c.ascii(alt)
-		}
-		out[i] = a
-	}
-	return out
-}
-
-func (c *corp) embeds(n int) []obj {
-	out := make([]obj, n)
-	for i := range out {
-		fields := make([]obj, 25)
-		for j := range fields {
-			fields[j] = obj{"name": c.ascii(256), "value": c.ascii(1024), "inline": true}
-		}
-		res := func() obj {
-			return obj{"url": "https://example.com/" + c.ascii(200), "proxy_url": "https://images-ext-1.discordapp.net/external/" + c.ascii(200), "width": 1280, "height": 720}
-		}
-		out[i] = obj{
-			"type": "rich", "title": c.ascii(256), "description": c.ascii(4096), "url": "https://example.com/" + c.ascii(100),
-			"timestamp": "2026-12-13T10:00:00.000000+00:00", "color": 5793266,
-			"footer": obj{"text": c.ascii(2048), "icon_url": "https://example.com/" + c.ascii(100), "proxy_icon_url": "https://example.com/" + c.ascii(100)},
-			"image":  res(), "thumbnail": res(), "video": res(),
-			"provider": obj{"name": c.ascii(100), "url": "https://example.com/" + c.ascii(100)},
-			"author":   obj{"name": c.ascii(256), "url": "https://example.com/" + c.ascii(100), "icon_url": "https://example.com/" + c.ascii(100)},
-			"fields":   fields,
-		}
-	}
-	return out
-}
-
-// message is a guild message by a member, with text, mentions and attachments.
-func (c *corp) message(n int, content string, mentioned, atts, alt int) obj {
-	return obj{
-		"id": id(n), "channel_id": id(1), "guild_id": discordtest.GuildID.String(), "type": 0, "flags": 0,
-		"author": c.user(n + 50), "member": c.member(3), "content": content, "timestamp": "2026-12-13T10:00:00.000000+00:00",
-		"edited_timestamp": nil, "tts": false, "mention_everyone": false, "mention_roles": []string{}, "pinned": false,
-		"mentions": c.mentions(mentioned), "attachments": c.attachments(atts, alt), "embeds": []obj{}, "components": []obj{},
-		"nonce": id(n + 7),
-	}
-}
-
-// fullText is a message's text at maxContent characters: mentioned mentions, the rest emoji.
-func (c *corp) fullText(mentioned int) string {
-	return mentionText(mentioned) + repeatTo(emoji, maxContent-mentioned*mentionChars)
-}
-
-func (c *corp) reply(n int, m, referenced obj) obj {
-	m["type"] = 19
-	m["message_reference"] = obj{"type": 0, "message_id": referenced["id"], "channel_id": id(1), "guild_id": discordtest.GuildID.String()}
-	m["referenced_message"] = referenced
-	m["id"] = id(n)
-	return m
-}
-
-func (c *corp) botMessage(n int) obj {
-	m := c.message(n, c.ascii(maxBotText), 0, 0, 0)
-	delete(m, "member")
-	author := c.user(n + 50)
-	author["bot"] = true
-	m["author"] = author
-	return m
-}
-
-func (c *corp) componentsV2(n int) obj {
-	m := c.botMessage(n)
+func componentsV2(c *corp, n int) obj {
+	m := c.BotMessage(n)
 	m["content"] = ""
 	m["flags"] = 1 << 15 // IS_COMPONENTS_V2
 	items := make([]obj, 10)
 	for i := range items {
-		items[i] = obj{"media": obj{"url": "https://example.com/" + c.ascii(200)}, "description": c.ascii(256)}
+		items[i] = obj{"media": obj{"url": "https://example.com/" + c.ASCII(200)}, "description": c.ASCII(256)}
 	}
 	button := func(i int) obj {
-		return obj{"type": 2, "style": 1, "label": c.ascii(80), "custom_id": c.ascii(100), "id": i}
+		return obj{"type": 2, "style": 1, "label": c.ASCII(80), "custom_id": c.ASCII(100), "id": i}
 	}
 	// 40 components in all, the text displays sharing the 4000 characters.
 	inner := make([]obj, 0, 12)
@@ -215,40 +73,40 @@ func (c *corp) componentsV2(n int) obj {
 	for i := range 8 {
 		inner = append(inner, obj{
 			"type": 9, "id": 10 + i*3,
-			"components": []obj{{"type": 10, "id": 11 + i*3, "content": c.ascii(maxContent / 10)}},
-			"accessory":  obj{"type": 11, "id": 12 + i*3, "media": obj{"url": "https://example.com/" + c.ascii(200)}, "description": c.ascii(256)},
+			"components": []obj{{"type": 10, "id": 11 + i*3, "content": c.ASCII(maxContent / 10)}},
+			"accessory":  obj{"type": 11, "id": 12 + i*3, "media": obj{"url": "https://example.com/" + c.ASCII(200)}, "description": c.ASCII(256)},
 		})
 	}
 	inner = append(inner,
-		obj{"type": 10, "id": 40, "content": c.ascii(maxContent / 5)},
+		obj{"type": 10, "id": 40, "content": c.ASCII(maxContent / 5)},
 		obj{"type": 1, "id": 41, "components": []obj{button(42), button(43), button(44), button(45), button(46)}})
 	m["components"] = []obj{{"type": 17, "id": 1, "accent_color": 5793266, "spoiler": false, "components": inner}}
 	return m
 }
 
-func (c *corp) poll(n int) obj {
-	m := c.message(n, "", 0, 0, 0)
+func poll(c *corp, n int) obj {
+	m := c.Message(n, "", 0, 0, 0)
 	answers := make([]obj, 10)
 	counts := make([]obj, 10)
 	for i := range answers {
-		answers[i] = obj{"answer_id": i + 1, "poll_media": obj{"text": c.ascii(55), "emoji": obj{"id": id(3000 + i), "name": c.ascii(32), "animated": true}}}
+		answers[i] = obj{"answer_id": i + 1, "poll_media": obj{"text": c.ASCII(55), "emoji": obj{"id": id(3000 + i), "name": c.ASCII(32), "animated": true}}}
 		counts[i] = obj{"id": i + 1, "count": 1000 + i, "me_voted": false}
 	}
 	m["poll"] = obj{
-		"question": obj{"text": c.ascii(300)}, "answers": answers, "expiry": "2026-12-20T10:00:00.000000+00:00",
+		"question": obj{"text": c.ASCII(300)}, "answers": answers, "expiry": "2026-12-20T10:00:00.000000+00:00",
 		"allow_multiselect": true, "layout_type": 1, "results": obj{"is_finalized": false, "answer_counts": counts},
 	}
 	return m
 }
 
-func (c *corp) forward(n int) obj {
-	m := c.message(n, "", 0, 0, 0)
+func forward(c *corp, n int) obj {
+	m := c.Message(n, "", 0, 0, 0)
 	m["message_reference"] = obj{"type": 1, "message_id": id(n + 1), "channel_id": id(2), "guild_id": discordtest.GuildID.String()}
-	snap := c.message(n+1, c.fullText(90), 90, 10, 1024)
+	snap := c.Message(n+1, c.FullText(90), 90, 10, 1024)
 	for _, k := range []string{"id", "channel_id", "guild_id", "author", "member", "tts", "mention_everyone", "pinned", "nonce"} {
 		delete(snap, k)
 	}
-	snap["embeds"] = c.embeds(2)
+	snap["embeds"] = c.Embeds(2)
 	m["message_snapshots"] = []obj{{"message": snap}}
 	return m
 }
@@ -291,90 +149,76 @@ func createShape(name string, gen func(c *corp) obj) shape {
 }
 
 // The message shapes of the amendment's table, plus the three it adds.
-func (c *corp) typical(n int) obj { return c.message(n, c.ascii(80), 0, 0, 0) }
-
-func (c *corp) raidShape(n int) obj {
-	return c.reply(n, c.message(n, c.fullText(90), 90, 10, 0), c.message(n+1, c.fullText(90), 90, 10, 0))
-}
-
-func (c *corp) altShape(n int) obj {
-	return c.reply(n, c.message(n, c.fullText(90), 90, 10, 1024), c.message(n+1, c.fullText(90), 90, 10, 1024))
-}
-
-func (c *corp) embedShape(n int) obj {
-	ref := c.botMessage(n + 1)
-	ref["embeds"] = c.embeds(10)
-	return c.reply(n, c.message(n, c.fullText(90), 90, 10, 1024), ref)
-}
+func typical(c *corp, n int) obj { return c.Message(n, c.ASCII(80), 0, 0, 0) }
 
 // typicalShape is a typical message (1.8 KiB of heap, 2.4 KiB estimated); the raid reply is a
 // reply with 10 attachments and 90 mentions on both sides (166 KiB of heap, 174 KiB estimated;
 // the amendment's table had ~94 KiB).
 func typicalShape() shape {
-	return createShape("80 characters, member with 3 roles", (*corp).typicalOne)
+	return createShape("80 characters, member with 3 roles", typicalOne)
 }
 
 func raidReplyShape() shape {
-	return createShape("reply, 10 attachments and 90 mentions both sides", (*corp).raidOne)
+	return createShape("reply, 10 attachments and 90 mentions both sides", raidOne)
 }
 
-func (c *corp) typicalOne() obj { return c.typical(1) }
-func (c *corp) raidOne() obj    { return c.raidShape(1) }
+func typicalOne(c *corp) obj { return typical(c, 1) }
+func raidOne(c *corp) obj    { return c.RaidReply(1) }
 
 func messageShapes() []shape {
 	return []shape{
 		typicalShape(),
-		createShape("2000 ASCII characters", func(c *corp) obj { return c.message(1, c.ascii(2000), 0, 0, 0) }),
-		createShape("4000 emoji", func(c *corp) obj { return c.message(1, repeatTo(emoji, maxContent), 0, 0, 0) }),
-		createShape("10 attachments", func(c *corp) obj { return c.message(1, c.ascii(80), 0, 10, 0) }),
-		createShape("100 mentions", func(c *corp) obj { return c.message(1, mentionText(100), 100, 0, 0) }),
+		createShape("2000 ASCII characters", func(c *corp) obj { return c.Message(1, c.ASCII(2000), 0, 0, 0) }),
+		createShape("4000 emoji", func(c *corp) obj { return c.Message(1, strings.Repeat(emoji, maxContent), 0, 0, 0) }),
+		createShape("10 attachments", func(c *corp) obj { return c.Message(1, c.ASCII(80), 0, 10, 0) }),
+		createShape("100 mentions", func(c *corp) obj { return c.Message(1, discordtest.MentionText(100), 100, 0, 0) }),
 		raidReplyShape(),
-		createShape("the same with 1024-character alt text", func(c *corp) obj { return c.altShape(1) }),
-		createShape("reply to a bot message with 10 embeds", func(c *corp) obj { return c.embedShape(1) }),
-		createShape("forward with a snapshot", func(c *corp) obj { return c.forward(1) }),
-		createShape("Components V2 at 4000 characters", func(c *corp) obj { return c.componentsV2(1) }),
-		createShape("poll", func(c *corp) obj { return c.poll(1) }),
+		createShape("the same with 1024-character alt text", func(c *corp) obj { return c.AltReply(1) }),
+		createShape("reply to a bot message with 10 embeds", func(c *corp) obj { return c.EmbedReply(1) }),
+		createShape("forward with a snapshot", func(c *corp) obj { return forward(c, 1) }),
+		createShape("Components V2 at 4000 characters", func(c *corp) obj { return componentsV2(c, 1) }),
+		createShape("poll", func(c *corp) obj { return poll(c, 1) }),
 	}
 }
 
-func (c *corp) fullMember(n int) obj {
-	m := obj{"user": c.user(n)}
-	for k, v := range c.member(250) {
+func fullMember(c *corp, n int) obj {
+	m := obj{"user": c.User(n)}
+	for k, v := range c.Member(250) {
 		m[k] = v
 	}
 	return m
 }
 
-func (c *corp) auditEntry() obj {
+func auditEntry(c *corp) obj {
 	roles := func() []obj {
 		out := make([]obj, 250)
 		for i := range out {
-			out[i] = obj{"id": id(10_000 + i), "name": c.ascii(100)}
+			out[i] = obj{"id": id(10_000 + i), "name": c.ASCII(100)}
 		}
 		return out
 	}
 	return obj{
-		"id": id(4), "user_id": id(5), "target_id": id(6), "action_type": 25, "reason": c.ascii(512),
+		"id": id(4), "user_id": id(5), "target_id": id(6), "action_type": 25, "reason": c.ASCII(512),
 		"changes": []obj{{"key": "$add", "new_value": roles()}, {"key": "$remove", "new_value": roles()}},
 	}
 }
 
-func (c *corp) guild() obj {
+func guild(c *corp) obj {
 	features := make([]string, 60)
 	for i := range features {
-		features[i] = c.ascii(24)
+		features[i] = c.ASCII(24)
 	}
 	welcome := make([]obj, 5)
 	for i := range welcome {
-		welcome[i] = obj{"channel_id": id(i), "description": c.ascii(42), "emoji_id": id(i + 10), "emoji_name": c.ascii(32)}
+		welcome[i] = obj{"channel_id": id(i), "description": c.ASCII(42), "emoji_id": id(i + 10), "emoji_name": c.ASCII(32)}
 	}
 	return obj{
-		"id": discordtest.GuildID.String(), "name": c.ascii(100), "icon": "a_" + c.ascii(32), "splash": c.ascii(32),
-		"discovery_splash": c.ascii(32), "owner_id": id(1), "afk_channel_id": id(2), "afk_timeout": 300,
-		"features": features, "description": c.ascii(120), "banner": "a_" + c.ascii(32), "preferred_locale": "en-US",
-		"vanity_url_code": c.ascii(32), "rules_channel_id": id(3), "system_channel_id": id(4),
+		"id": discordtest.GuildID.String(), "name": c.ASCII(100), "icon": "a_" + c.ASCII(32), "splash": c.ASCII(32),
+		"discovery_splash": c.ASCII(32), "owner_id": id(1), "afk_channel_id": id(2), "afk_timeout": 300,
+		"features": features, "description": c.ASCII(120), "banner": "a_" + c.ASCII(32), "preferred_locale": "en-US",
+		"vanity_url_code": c.ASCII(32), "rules_channel_id": id(3), "system_channel_id": id(4),
 		"public_updates_channel_id": id(5), "safety_alerts_channel_id": id(6),
-		"welcome_screen": obj{"description": c.ascii(140), "welcome_channels": welcome},
+		"welcome_screen": obj{"description": c.ASCII(140), "welcome_channels": welcome},
 		"joined_at":      "2024-01-02T03:04:05.123456+00:00",
 		"incidents_data": obj{"invites_disabled_until": "2026-12-14T10:00:00.000000+00:00", "dms_disabled_until": "2026-12-14T10:00:00.000000+00:00"},
 		"member_count":   50000, "large": true,
@@ -385,7 +229,7 @@ func (c *corp) guild() obj {
 // channels, roles or members.
 func guildShape(event string, wrap func(g discord.CacheGuild) bot.Event) shape {
 	return shape{
-		name: event, event: event, gen: func(c *corp) any { return c.guild() },
+		name: event, event: event, gen: func(c *corp) any { return guild(c) },
 		wrap: func(tb testing.TB, b []byte) bot.Event {
 			tb.Helper()
 			return wrap(decode[discord.CacheGuild](tb, b))
@@ -406,7 +250,7 @@ func worstShapes() []shape {
 	g := discordtest.GuildID
 	return []shape{
 		{
-			"edit of the bot-embed reply", "GuildMessageUpdate", func(c *corp) any { return c.embedShape(1) },
+			"edit of the bot-embed reply", "GuildMessageUpdate", func(c *corp) any { return c.EmbedReply(1) },
 			func(tb testing.TB, b []byte) bot.Event {
 				tb.Helper()
 				return discordtest.GuildMessageUpdate(nil, decodeMessage(tb, b), discord.Message{})
@@ -427,14 +271,14 @@ func worstShapes() []shape {
 			return discordtest.BulkDelete(nil, g, 1, decode[[]snowflake.ID](tb, b)...)
 		}},
 		{
-			"join, 250 roles", "GuildMemberJoin", func(c *corp) any { return c.fullMember(5) },
+			"join, 250 roles", "GuildMemberJoin", func(c *corp) any { return fullMember(c, 5) },
 			func(tb testing.TB, b []byte) bot.Event {
 				tb.Helper()
 				return discordtest.MemberJoin(nil, g, decode[discord.Member](tb, b))
 			},
 		},
 		{
-			"leave, 250 roles cached", "GuildMemberLeave", func(c *corp) any { return obj{"a": c.user(5), "b": c.fullMember(5)} },
+			"leave, 250 roles cached", "GuildMemberLeave", func(c *corp) any { return obj{"a": c.User(5), "b": fullMember(c, 5)} },
 			func(tb testing.TB, b []byte) bot.Event {
 				tb.Helper()
 				p := decode[pair[discord.User, discord.Member]](tb, b)
@@ -443,7 +287,7 @@ func worstShapes() []shape {
 		},
 		{
 			"member update, 250 roles both sides", "GuildMemberUpdate",
-			func(c *corp) any { return obj{"a": c.fullMember(5), "b": c.fullMember(5)} },
+			func(c *corp) any { return obj{"a": fullMember(c, 5), "b": fullMember(c, 5)} },
 			func(tb testing.TB, b []byte) bot.Event {
 				tb.Helper()
 				p := decode[pair[discord.Member, discord.Member]](tb, b)
@@ -451,7 +295,7 @@ func worstShapes() []shape {
 			},
 		},
 		{
-			"audit entry, 250 roles added and removed", "GuildAuditLogEntryCreate", func(c *corp) any { return c.auditEntry() },
+			"audit entry, 250 roles added and removed", "GuildAuditLogEntryCreate", func(c *corp) any { return auditEntry(c) },
 			func(tb testing.TB, b []byte) bot.Event {
 				tb.Helper()
 				return discordtest.AuditLogEntry(nil, g, decode[discord.AuditLogEntry](tb, b))
@@ -476,3 +320,95 @@ func worstShapes() []shape {
 }
 
 func corpus() []shape { return append(messageShapes(), worstShapes()...) }
+
+// measuredHeap is the heap one event of s holds: n decoded copies kept alive, HeapAlloc
+// after GC, divided by n.
+func measuredHeap(tb testing.TB, s shape, n int) float64 {
+	tb.Helper()
+	payloads := make([][]byte, n+1)
+	c := newCorpSeed(7)
+	for i := range payloads {
+		payloads[i] = s.payload(tb, c)
+	}
+	keep := make([]bot.Event, n)
+	var before, after runtime.MemStats
+	// The decoder's state is pooled and survives one collection: a decode of the same size
+	// first, so it is alive on both sides of the measurement instead of on one.
+	s.wrap(tb, payloads[n])
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for i := range keep {
+		keep[i] = s.wrap(tb, payloads[i])
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(keep)
+	runtime.KeepAlive(payloads) // freed in between, they would count against the copies
+	return float64(int64(after.HeapAlloc)-int64(before.HeapAlloc)) / float64(n)
+}
+
+//nolint:paralleltest // measures the heap: a parallel test's allocations would count
+func TestEstimateAgainstHeap(t *testing.T) {
+	size := host.Sizer()
+	for _, s := range corpus() {
+		est := float64(size(s.build(t)))
+		n := min(max(32, int(2<<20/max(est, 1))), 300)
+		heap := measuredHeap(t, s, n)
+		if r := est / heap; r < 0.9 || r > 1.5 {
+			// Memory another goroutine frees meanwhile (an earlier test's hosts winding down,
+			// under -count) skews one measurement: take the median of three.
+			m := []float64{heap, measuredHeap(t, s, n), measuredHeap(t, s, n)}
+			slices.Sort(m)
+			heap = m[1]
+		}
+		ratio := est / heap
+		t.Logf("%-55s %-26s est %9.0f heap %9.0f ratio %.2f", s.name, s.event, est, heap, ratio)
+		if ratio < 0.9 || ratio > 1.5 {
+			t.Errorf("%s: estimate %.0f B, heap %.0f B: ratio %.2f, want 0.9 to 1.5", s.name, est, heap, ratio)
+		}
+	}
+}
+
+// TestEventMaxCoversTheCorpus: each supported event's largest estimate, which Register checks
+// every owner's shards against (so the real registrations can't take an event too big for an
+// empty shard), covers the event's worst instance in the corpus.
+func TestEventMaxCoversTheCorpus(t *testing.T) {
+	t.Parallel()
+	size := host.Sizer()
+	worst := make(map[string]int64)
+	for _, s := range corpus() {
+		worst[s.event] = max(worst[s.event], size(s.build(t)))
+	}
+	for event, limit := range host.EventMax() {
+		if worst[event] == 0 {
+			t.Errorf("no %s in the corpus", event)
+		}
+		if worst[event] > limit {
+			t.Errorf("the worst %s is %d B, past its largest estimate %d B", event, worst[event], limit)
+		}
+		t.Logf("%-25s worst %7.1f KiB of %4d KiB", event, float64(worst[event])/kib, limit/kib)
+	}
+}
+
+// BenchmarkEstimate is the estimate of the raid reply, 166 KiB of heap and 174 KiB estimated
+// at implementation (ADR 0014 G9: under 100 µs); TestScaleEstimateSpeed holds it there.
+func BenchmarkEstimate(b *testing.B) {
+	size := host.Sizer()
+	ev := raidReplyShape().build(b)
+	size(ev) // the type cache
+	b.ReportAllocs()
+	for b.Loop() {
+		size(ev)
+	}
+}
+
+// TestCorpusWithinVisitBudget: every corpus event takes a small part of the visit budget, so
+// the budget cuts no real event's estimate short.
+func TestCorpusWithinVisitBudget(t *testing.T) {
+	t.Parallel()
+	for _, s := range corpus() {
+		if n := host.Visits(s.build(t)); n > memsize.MaxVisits/10 {
+			t.Errorf("%s: %d visits, more than a tenth of the budget (%d)", s.name, n, memsize.MaxVisits)
+		}
+	}
+}

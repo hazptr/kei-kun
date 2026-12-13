@@ -257,6 +257,12 @@ linters:
           files: ["**/internal/addrfilter/**"]
           allow:
             - $gostd
+        # The memory estimate is a leaf (ADR 0014 G9c): the host and anti-spam both use it.
+        memsize-leaf:
+          list-mode: strict
+          files: ["**/internal/memsize/**"]
+          allow:
+            - $gostd
         # The global rate limit is a leaf (ADR 0014 §3a): main wraps disgo's limiter in it.
         restlimit-leaf:
           list-mode: strict

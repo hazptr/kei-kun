@@ -1,25 +1,38 @@
-package host
+// Package memsize estimates the heap a value holds (ADR 0014 G9, G9c): the struct sizes,
+// string lengths and slice capacities reachable from it, interfaces followed to their dynamic
+// type. The host sizes gateway events with it, anti-spam its queued actions. A leaf: the
+// standard library only.
+package memsize
 
 import (
 	"math/bits"
 	"reflect"
 	"sync"
 	"time"
-
-	"github.com/disgoorg/disgo/bot"
 )
 
-// sizer estimates the heap an event holds (ADR 0014 G9): the struct sizes, string lengths and
-// slice capacities reachable from it, interfaces followed to their dynamic type. What a type
-// holds is worked out once per reflect.Type and cached, so an estimate only visits the fields
-// that can reach more memory. Reflection keeps it right when disgo adds a field; a
-// hand-written estimator would silently miss it.
-type sizer struct {
+// Sizer estimates the heap a value holds. What a type holds is worked out once per
+// reflect.Type and cached, so an estimate only visits the fields that can reach more memory.
+// Reflection keeps it right when a dependency adds a field; a hand-written estimator would
+// silently miss it. It is safe for concurrent use.
+type Sizer struct {
 	mu    sync.Mutex // held while working out types; never while sizing
 	types sync.Map   // reflect.Type → *typeInfo, published once complete
+	skip  map[reflect.Type]bool
 }
 
-// typeInfo is what the sizer knows of one type.
+// New returns a Sizer with its own type cache. Values of the skip types, and *time.Location
+// always, count as shared with the rest of the process: their own size only, nothing they
+// reach.
+func New(skip ...reflect.Type) *Sizer {
+	s := &Sizer{skip: map[reflect.Type]bool{reflect.TypeFor[*time.Location](): true}}
+	for _, t := range skip {
+		s.skip[t] = true
+	}
+	return s
+}
+
+// typeInfo is what the Sizer knows of one type.
 type typeInfo struct {
 	size  int64
 	align int64
@@ -40,17 +53,19 @@ type fieldInfo struct {
 	info  *typeInfo
 }
 
-// maxDepth and maxVisits stop a walk that would never end or take too long. Decoded gateway
+// maxDepth and MaxVisits stop a walk that would never end or take too long. Decoded gateway
 // events are trees a few levels deep (a reply's referenced message, a forward's snapshot) of a
-// few thousand nodes (the corpus's largest under 6000, TestCorpusWithinVisitBudget), so
-// neither is reached by an event. They guard the gateway loop against a cycle, and against a
-// diamond or a cycle with fan-out, which the depth bound alone would let visit 2^maxDepth
-// nodes: maxDepth bounds the stack, maxVisits the work of one estimate (about a millisecond).
-// Past either the walk stops and returns what it counted so far, so the estimate errs low
-// only for a value past the budget.
+// few thousand nodes (the host's corpus's largest under 6000, TestCorpusWithinVisitBudget), so
+// neither is reached by an event or an action built from one. They guard against a cycle, and
+// against a diamond or a cycle with fan-out, which the depth bound alone would let visit
+// 2^maxDepth nodes: maxDepth bounds the stack, MaxVisits the work of one estimate (about a
+// millisecond). Past either the walk stops and returns what it counted so far, so the estimate
+// errs low only for a value past the budget. Shared pointers are counted on every path, so
+// sharing below the budget errs high.
 const (
-	maxDepth  = 64
-	maxVisits = 100_000
+	maxDepth = 64
+	// MaxVisits is one estimate's visit budget.
+	MaxVisits = 100_000
 )
 
 // Swiss table layout (internal/runtime/maps): a map header; up to 8 entries in one group
@@ -66,29 +81,41 @@ const (
 	mapCtrlWordSize = 8
 )
 
-// shared reports whether a pointer type leads to memory the event shares with the rest of
-// the process rather than holding: the client every event points at and time zones.
-func shared(t reflect.Type) bool {
-	return t == reflect.TypeFor[*bot.Client]() || t == reflect.TypeFor[*time.Location]()
+// Of estimates the bytes v holds on the heap: a pointer's target and what it reaches, or a
+// value boxed in the interface and what it reaches.
+func (s *Sizer) Of(v any) int64 {
+	return s.of(v, MaxVisits).size
 }
 
-// size estimates the bytes ev holds on the heap.
-func (s *sizer) size(ev any) int64 {
-	v := reflect.ValueOf(ev)
-	if !v.IsValid() {
-		return 0
+// Visits is how many nodes an estimate of v visits without the visit budget, for tests that
+// check a value stays well inside it.
+func (s *Sizer) Visits(v any) int {
+	const unbounded = 1 << 40
+	return unbounded - s.of(v, unbounded).left
+}
+
+type estimate struct {
+	size int64
+	left int
+}
+
+func (s *Sizer) of(v any, budget int) estimate {
+	rv := reflect.ValueOf(v)
+	if !rv.IsValid() {
+		return estimate{left: budget}
 	}
-	ti := s.info(v.Type())
-	w := &walker{s: s, left: maxVisits}
-	if v.Kind() == reflect.Pointer {
-		return w.walk(v, ti, 0)
+	ti := s.info(rv.Type())
+	w := &walker{s: s, left: budget}
+	n := w.walk(rv, ti, 0)
+	if rv.Kind() != reflect.Pointer {
+		n += alloc(ti.size, ti.noscan) // boxed in the interface
 	}
-	return alloc(ti.size, ti.noscan) + w.walk(v, ti, 0) // boxed in the interface
+	return estimate{size: n, left: w.left}
 }
 
 // info returns t's cached information, working it out on first use. Types are published only
 // once complete, so a reader never sees one half built.
-func (s *sizer) info(t reflect.Type) *typeInfo {
+func (s *Sizer) info(t reflect.Type) *typeInfo {
 	if ti, ok := s.cached(t); ok {
 		return ti
 	}
@@ -108,7 +135,7 @@ func (s *sizer) info(t reflect.Type) *typeInfo {
 // build works out t and every type it reaches statically. A recursive type (a message's
 // referenced message) meets itself still in building; it counts as not flat, which only
 // costs a visit.
-func (s *sizer) build(t reflect.Type, building map[reflect.Type]*typeInfo) *typeInfo {
+func (s *Sizer) build(t reflect.Type, building map[reflect.Type]*typeInfo) *typeInfo {
 	if ti, ok := s.cached(t); ok {
 		return ti
 	}
@@ -120,7 +147,7 @@ func (s *sizer) build(t reflect.Type, building map[reflect.Type]*typeInfo) *type
 	switch t.Kind() {
 	case reflect.String, reflect.Interface:
 	case reflect.Pointer:
-		if shared(t) {
+		if s.skip[t] {
 			ti.flat = true
 			break
 		}
@@ -146,7 +173,7 @@ func (s *sizer) build(t reflect.Type, building map[reflect.Type]*typeInfo) *type
 }
 
 // buildFields keeps the struct t's fields that reach more memory.
-func (s *sizer) buildFields(ti *typeInfo, t reflect.Type, building map[reflect.Type]*typeInfo) {
+func (s *Sizer) buildFields(ti *typeInfo, t reflect.Type, building map[reflect.Type]*typeInfo) {
 	ti.noscan = true
 	for i := range t.NumField() {
 		fi := s.build(t.Field(i).Type, building)
@@ -159,7 +186,7 @@ func (s *sizer) buildFields(ti *typeInfo, t reflect.Type, building map[reflect.T
 }
 
 // cached returns t's published information.
-func (s *sizer) cached(t reflect.Type) (*typeInfo, bool) {
+func (s *Sizer) cached(t reflect.Type) (*typeInfo, bool) {
 	v, ok := s.types.Load(t)
 	if !ok {
 		return nil, false
@@ -199,7 +226,7 @@ func alloc(n int64, noscan bool) int64 {
 
 // walker is one estimate's walk: what is left of its visit budget.
 type walker struct {
-	s    *sizer
+	s    *Sizer
 	left int
 }
 

@@ -35,6 +35,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
 // Config is the host's bootstrap configuration.
@@ -156,7 +157,7 @@ func New(cfg Config, log *slog.Logger) *Host {
 		events: supportedEvents(),
 		now:    time.Now,
 		sleep:  sleepCtx,
-		size:   (&sizer{}).size,
+		size:   newSizer().Of,
 
 		withTimeout: context.WithTimeout,
 		subs:        make(map[reflect.Type][]subscriber),
@@ -167,6 +168,10 @@ func New(cfg Config, log *slog.Logger) *Host {
 	h.setupMux()
 	return h
 }
+
+// newSizer is the estimator of an event's bytes (ADR 0014 G9): the client every event points
+// at is shared, not held.
+func newSizer() *memsize.Sizer { return memsize.New(reflect.TypeFor[*bot.Client]()) }
 
 // Commands returns every registered slash command, to sync as guild commands.
 func (h *Host) Commands() []discord.ApplicationCommandCreate {
