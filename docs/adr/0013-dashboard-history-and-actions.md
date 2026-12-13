@@ -235,12 +235,11 @@ answer, in force until he decides; flipping it changes only the places it names.
   timeout, Ban Members to unban), checked at the moment of the action: the command from the
   interaction's resolved permissions, the dashboard from the member cache (§4, §11). No stored
   permissions.
-- **P2. Command picker visibility (pending): unchanged.** No command sets
-  `default_member_permissions`; P1's check refuses whoever lacks the permission. *Flip to
-  "hidden"*: `/timeout`, `/untimeout`, `/kick`, `/ban`, `/softban`, `/unban` set it to their
+- **P2. Command picker visibility: decided, hidden** (operator, 2026-12-13). `/timeout`,
+  `/untimeout`, `/kick`, `/ban`, `/softban`, `/unban` set `default_member_permissions` to their
   required permission, so Discord's picker shows them only to members who have it (server admins
   can widen it under Integrations); `/case`, `/history`, `/reason`, `/note`, `/warn` stay as they
-  are. Its own slice (23), held until the maintainer answers.
+  are. P1's check still refuses whoever lacks the permission. Its own slice (23), after 9.
 - **P3. Attachment copies: decided, yes** (§16).
 - **P4. Voiding cases: decided, Admins may void and un-void** (§17).
 
@@ -1175,7 +1174,7 @@ voided `antispam` case leaves the count, nothing else changes in the ladder.
   non-UTF-8 `LC_CTYPE`, fails its migration or its check. The compose image has both.
 - `mod`'s handlers get thinner: the two-step cores are where the rules live, and a third surface (a
   context menu, say) is one more caller.
-- Commands gain the required-permission check (P1); the picker visibility (P2) waits for an answer.
+- Commands gain the required-permission check (P1), and the member-action commands are hidden in the picker from members without the permission (P2).
 - The dashboard gains per-user rate limits for everyone, not only the new pages.
 - `webapi` gains `Page`, `Cursor`, `Limit` and `ErrTooBroad`; `db` gains `Read`; a new shared package `people`; the dashboard `Deps` gains `BindingLog` and
   `Departed`.
@@ -1349,7 +1348,7 @@ accrue before their pages.
 - **22. `case-void-web`**, after 21 and 5: Void (with its reason) and Un-void on the case page for
   Admins, the Voided badge and filter in the list. *Done*: Vitest (hidden for staff, the dialog, the
   badge); screenshots.
-- **23. `command-visibility`**, held until the maintainer answers P2; after 9: if "hidden",
+- **23. `command-visibility`**, after 9 (P2 decided: hidden):
   `default_member_permissions` on the six member-action commands and `commands.md`. *Done*: the
   registration test pinning the field per command; a note in the release that server admins can
   widen it under Integrations.
@@ -1366,7 +1365,7 @@ accrue before their pages.
   page and its member panel. *Done*: list and detail tests, `case` by number; Vitest; screenshots.
 
 Order: 1, 3, 6 and 7 start together; 6b after 6, 6c after 6b, 6d after 6c; 12b after 6d and 12, 12c after 12b, 12d after 12c;
-21 after 9; 22 after 21 and 5; 23 when P2 is answered; 2 after 1; 4 after 1 and 2; 5 after 4; 8 after 5; 9 after 8;
+21 after 9; 22 after 21 and 5; 23 after 9; 2 after 1; 4 after 1 and 2; 5 after 4; 8 after 5; 9 after 8;
 10 after 9; 11 after 1, 2 and 6; 12 after 11; 13 after 2 and 7; 14 after 5, 10, 12 and 13; 15 after
 1; 16 after 15; 17 after 1 and 14. The scheduled unbans (§9), the leaderboard and the content
 sections (§13) are amendments with their modules.
@@ -1385,7 +1384,7 @@ sections (§13) are amendments with their modules.
 - **`pg_trgm` or a UTF-8 `LC_CTYPE` missing** on a non-standard Postgres: the migration or the check
   fails at start with the reason; `operations.md` names both.
 - **The required-permission check** may refuse staff who use commands today without the matching
-  Discord permission (P1); hiding the commands too waits for P2.
+  Discord permission (P1); the six member-action commands are also hidden from members without it (P2).
 - **No join method**: the gateway gives none; the member page links to Discord for a current
   member's invite, and invite tracking stays a later choice.
 - **Attachment copies**: a disk the budget outgrows (the 2 GB floor pauses downloads), a raid's

@@ -538,7 +538,7 @@ each posts in the honeypot (`ban`) and the same text in five channels.
   post again (a honeypot message, or a duplicate run that re-triggers). A raider who posted once and
   stopped stays in the server until staff act, and nothing tells staff which ones beyond the
   `Dropped actions` count, the warning and the Degraded row: that is what G4's per-member cap and
-  pending decision 2 address.
+  decision 2 address.
 - Each ban's case and alert go to `logpost`, whose mod-log channel coalesces embed-only alerts ten
   to a message.
 - A timeout queued behind a member's successful ban finds the member gone and fails as refused (the
@@ -610,8 +610,7 @@ each posts in the honeypot (`ban`) and the same text in five channels.
   counted at once, with no bookkeeping for the running ones (§6).
 - `logpost` then sends what was queued, the cancelled actions' alerts included, within its 5 s.
   Total at most 22 s.
-- Whether staff should also see a mod-log post listing the members left unhandled is pending
-  decision 2 (G5).
+- Staff also get a mod-log post listing the members left unhandled (decision 2, G5).
 
 **A hung database.**
 
@@ -640,7 +639,7 @@ each posts in the honeypot (`ban`) and the same text in five channels.
   bans, timeouts and deletes (recorded as shadow, the alert says so); an action set to `none`, a
   channel no longer the honeypot, a member now exempt or staff, a log channel unset. An item left
   with nothing to do releases its claim.
-- **Changes that make an item do more** are pending decision 1: today, shadow mode switched *off* turns
+- **Changes that make an item do more** don't apply (decision 1, G6): today, shadow mode switched *off* turns
   actions queued under shadow into live bans, and their class was fixed as non-ban when queued, so
   they also bypass the ban cap.
 - Bounds and caps are constants; changing them needs a restart.
@@ -783,8 +782,8 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
   stalls).
 - **G3** a pause on consecutive transient failures (5xx, network) and `MaxAge` expiry.
 - **G4** a per-member cap (`MaxPerKey`) for anti-spam.
-- **G5** a mod-log summary of actions abandoned at shutdown (pending decision 2).
-- **G6** settings at run time only lessen an item; class read at run (pending decision 1).
+- **G5** a mod-log summary of actions abandoned at shutdown (decision 2).
+- **G6** settings at run time only lessen an item; class read at run (decision 1).
 - **G7** `cmd/handlercheck` in `make lint` (§2).
 - **G8** skip a member's queued items made moot by their ban.
 - **G9**, **G9b**, **G9c** moved up, after slice 3 (above).
@@ -834,20 +833,20 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
   with anti-spam's three bans in disgo's bucket. Accepted: the bucket's order is Discord's.
 - **The static check may be noisy**; it comes after the seam tests, with an allow-list.
 
-### Pending decisions for the operator
+### Operator decisions (2026-12-13)
 
-Both are pending with the operator. Until he answers, each stands as the recommended decision below,
-and neither is implemented before his answer: they are G5 and G6, each gated.
+Both were answered by the operator on 2026-12-13, as recommended. They are G5 and G6, each still gated
+before its code.
 
 1. **Shadow mode switched off while actions wait**: should actions detected under shadow mode act
    live? Today they do, and they bypass the ban cap.
-   - **Pending; recommended decision: no.** They finish as shadow records; only messages after the switch
-     act live. Staff who turn shadow off are judging the bot's future decisions, not approving a
-     batch of past ones they haven't reviewed.
-2. **Actions abandoned at shutdown**: besides the process log, should staff get one mod-log post
-   listing the members whose actions were dropped (IDs as text, no pings, at most 100)?
-   - **Pending; recommended decision: yes.** Otherwise a restart during a raid silently leaves raiders
-     unbanned, and staff never learn which ones.
+   - **Decided: no.** They finish as shadow records; only messages after the switch act live. Staff
+     who turn shadow off are judging the bot's future decisions, not approving a batch of past ones
+     they haven't reviewed.
+2. **Actions abandoned at shutdown**: besides the process log, staff get one mod-log post listing
+   the members whose actions were dropped (IDs as text, no pings, at most 100).
+   - **Decided: yes.** Otherwise a restart during a raid silently leaves raiders unbanned, and staff
+     never learn which ones.
 
 ## Amendments
 
