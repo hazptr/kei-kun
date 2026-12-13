@@ -149,7 +149,8 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	}
 	for _, want := range []string{
 		"shared (Shared): revision 1, seed at ", "\n\nantispam (Anti-spam): revision 1, seed at ", "\n\nmodlog (Logging): revision 1, seed at ",
-		"\n\nextrepos (Extension repositories): revision 1, seed at ", "\n\ngithub (GitHub): revision 1, seed at ",
+		"\n\nextensions (Extensions): revision 1, seed at ",
+		"\n\nextannounce (Extension announcements): revision 1, seed at ", "\n\ngithub (GitHub): revision 1, seed at ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("show lacks %q:\n%s", want, out)
@@ -363,7 +364,7 @@ func TestCLIConnection(t *testing.T) {
 	t.Parallel()
 	_, get := cliDB(t, map[string]string{})
 	if code, _, errOut := cli(t, get, "show", "nosuch"); code != 2 ||
-		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, antispam, modlog, extrepos, github, tags, levels)\nusage:") {
+		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, antispam, modlog, extensions, extannounce, github, tags, levels)\nusage:") {
 		t.Errorf("unknown group = %d, %q", code, errOut)
 	}
 	u, err := url.Parse(get("DATABASE_URL"))

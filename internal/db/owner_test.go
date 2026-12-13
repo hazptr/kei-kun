@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -119,7 +120,10 @@ func readMigrations(tb testing.TB) ([]migration, map[string]string) {
 			continue
 		}
 		migs = append(migs, migration{file: f, owner: string(m[1]), body: string(b)})
-		for _, c := range createTable.FindAllSubmatch(b, -1) {
+		// Tables are created by Up sections; a Down that recreates the tables its Up dropped
+		// restores them for their owner, which the file's owner line names too.
+		up, _, _ := bytes.Cut(b, []byte("-- +goose Down"))
+		for _, c := range createTable.FindAllSubmatch(up, -1) {
 			table := strings.ToLower(string(c[1]))
 			if prev, ok := owners[table]; ok {
 				tb.Errorf("table %s created by %s and %s", table, prev, m[1])
@@ -222,7 +226,7 @@ func TestTableOwners(t *testing.T) {
 	// The scan must see the query files that exist, or it would pass vacuously.
 	for pkg, table := range map[string]string{
 		"modlog": "message_cache", "antispam": "honeypot_hits", "cases": "cases", "dashboard": "dashboard_sessions",
-		"binding": "binding_log",
+		"binding": "binding_log", "extindex": "extindex_packages", "extannounce": "extannounce_posts",
 	} {
 		if !files[pkg][table] {
 			t.Errorf("found no query of %s on %s in its queries.sql; is the scan broken?", pkg, table)

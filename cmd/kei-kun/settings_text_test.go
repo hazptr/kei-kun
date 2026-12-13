@@ -169,11 +169,12 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		"shared":   {core.ErrListedTwice("staff_roles", 5)},
 		"antispam": {core.ErrAboveZeroWhen("honeypot_delete_messages", "honeypot_action", "softban")},
 		// Not a duration: durations render as duration.Format writes them until they are messages.
-		"modlog":   {core.ErrBetween("attachment_max_size", 1, 25)},
-		"extrepos": {core.ErrRequiredWhen(core.ItemField("repositories", 1, "page_url"), core.ItemField("repositories", 1, "link"), "page")},
-		"github":   {core.ErrRequiredWhen("hint_channels", "hints", "trial")},
-		"tags":     {core.ErrForbiddenChar("prefix", " ")},
-		"levels":   {core.ErrAtLeast("xp_max", 15)},
+		"modlog":      {core.ErrBetween("attachment_max_size", 1, 25)},
+		"extensions":  {core.ErrRequiredWhen(core.ItemField("repositories", 1, "page_url"), core.ItemField("repositories", 1, "link"), "page")},
+		"extannounce": {core.ErrRequiredWithout("channel", "routes")},
+		"github":      {core.ErrRequiredWhen("hint_channels", "hints", "trial")},
+		"tags":        {core.ErrForbiddenChar("prefix", " ")},
+		"levels":      {core.ErrAtLeast("xp_max", 15)},
 	}
 	groups := reg.Groups()
 	if names := slices.Sorted(maps.Keys(problems)); len(names) != len(groups) {
@@ -261,6 +262,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Delete history must be above 0 when Action is Softban.",
 		"Largest file must be between 1 and 25.",
 		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",
+		"Default channel must be set when Routes is unset.",
 		"Hint channels must be set when Hints is Trial.",
 		`Prefix must not contain " ".`,
 		"Most XP must be at least 15.",

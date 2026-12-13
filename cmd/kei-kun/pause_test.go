@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
-	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/extannounce"
+	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -66,7 +69,7 @@ func TestBuildHostGlobal(t *testing.T) {
 	}
 }
 
-// TestRepoModulesIssueFinder: repoModules hands the github module to extrepos as /ext's issue
+// TestRepoModulesIssueFinder: repoModules hands the github module to extlookup as /ext's issue
 // finder, and an untyped nil when github's group is invalid (settings.Unavailable stands in).
 func TestRepoModulesIssueFinder(t *testing.T) {
 	t.Parallel()
@@ -76,12 +79,12 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 	}
 	cfg.GitHubToken = "tok"
 	pool, client := testdb.Pool(t), discordtest.Client(&discordtest.Rest{})
-	find := func(mods []core.Module) (*extrepos.Module, *github.Module) {
-		var e *extrepos.Module
+	find := func(mods []core.Module) (*extlookup.Module, *github.Module) {
+		var e *extlookup.Module
 		var g *github.Module
 		for _, m := range mods {
 			switch m := m.(type) {
-			case *extrepos.Module:
+			case *extlookup.Module:
 				e = m
 			case *github.Module:
 				g = m
@@ -105,5 +108,38 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 	}
 	if f := e.IssueFinder(); f != nil {
 		t.Errorf("with github invalid: issue finder %#v, want nil", f)
+	}
+}
+
+// TestRepoModulesIndexAlwaysBuilt: the extension index is built and registered whatever its
+// group's state, ahead of its consumers (ADR 0017 §3); extannounce stands down alone while its
+// own group is invalid, and extlookup never does.
+func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadConfig(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, client := testdb.Pool(t), discordtest.Client(&discordtest.Rest{})
+	set := defaultSettings()
+	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
+	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
+	mods, _ := repoModules(cfg, discordtest.GuildID, set, pool, client, pendingReset{}, slog.New(slog.DiscardHandler))
+	names := make([]string, len(mods))
+	for i, m := range mods {
+		names[i] = m.Name()
+	}
+	if want := []string{"extensions", "extannounce", "extlookup", "github"}; !slices.Equal(names, want) {
+		t.Fatalf("modules %v, want %v", names, want)
+	}
+	idx, ok := mods[0].(*extindex.Service)
+	if !ok {
+		t.Fatalf("first module %T, want the index", mods[0])
+	}
+	if _, ok := mods[1].(*extannounce.Module); ok {
+		t.Errorf("extannounce built with its group invalid")
+	}
+	if h := idx.Health(t.Context()); h.State != core.StateDown {
+		t.Errorf("index health %+v, want Down", h)
 	}
 }

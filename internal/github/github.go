@@ -112,7 +112,7 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessag
 
 // New returns the module for guild. client is GitHub's API (NewClient with token); token is
 // the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
-// lists the extensions hints and OpenIssues match (§8; extrepos.NewCatalog). dc is Discord, for
+// lists the extensions hints and OpenIssues match (§8; extindex.Service). dc is Discord, for
 // the references' replies. now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
 	catalog Catalog, dc Discord, now func() time.Time, log *slog.Logger,
@@ -165,9 +165,9 @@ func (m *Module) Drain(ctx context.Context) error {
 
 // Health implements core.Reporter: Off with no repositories; Degraded, No token, with
 // repositories and no token (§3); otherwise a field per repository, the rate limit, the live
-// lookups given up and a cut catalog, Degraded while the token is rejected, hints run with an
-// empty catalog (Hints: no extensions), or a repository is in any state but ok or is failing.
-// Never Down.
+// lookups given up and a cut catalog, Degraded while the token is rejected, hints run without a
+// catalog to match (invalid extension settings, no repositories, no extensions yet: each naming
+// Settings → Extensions), or a repository is in any state but ok or is failing. Never Down.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	switch {
@@ -205,7 +205,8 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	if rejected {
 		problems = append(problems, "Token rejected")
 	}
-	if p := catalogHealth(m.catalog.Load(), s.Hints, &h); p != "" {
+	n, valid := m.catalogConfigured()
+	if p := catalogHealth(m.catalog.Load(), n, valid, s.Hints, &h); p != "" {
 		problems = append(problems, p)
 	}
 	if h.Detail != "" {
@@ -222,6 +223,15 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.Detail = discordfmt.Truncate(strings.Join(problems, ", "), maxDetail)
 	}
 	return h
+}
+
+// catalogConfigured is the catalog source's repository count and validity; with no source (no
+// catalog job) there is nothing to say of it.
+func (m *Module) catalogConfigured() (n int, valid bool) {
+	if m.catalogSrc == nil {
+		return 1, true
+	}
+	return m.catalogSrc.Configured()
 }
 
 // repliesHealth adds the reply queue's fields to h and returns problems with each paused

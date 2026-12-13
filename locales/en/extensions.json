@@ -1,0 +1,100 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/extindex",
+  "settings.title": "Extensions",
+  "@settings.title": {
+    "description": "Settings form: heading of the settings group for the extension repositories the bot indexes, used by the extension lookup, support hints and announcements."
+  },
+  "settings.section.repositories": "Repositories",
+  "@settings.section.repositories": {
+    "description": "Settings form: heading of the section listing the extension repositories."
+  },
+  "settings.section.filters": "Filters",
+  "@settings.section.filters": {
+    "description": "Settings form: heading of the section about which extensions the lookup and announcements show."
+  },
+  "settings.section.polling": "Polling",
+  "@settings.section.polling": {
+    "description": "Settings form: heading of the section about how often repositories are checked."
+  },
+  "settings.repositories.label": "Repositories",
+  "@settings.repositories.label": {
+    "description": "Settings form: label of the list of extension repositories."
+  },
+  "settings.repositories.help": "Extension index URLs (index.min.json or index.json). Used by /ext, support hints and announcements.",
+  "@settings.repositories.help": {
+    "description": "Settings form: help under the extension repositories. index.min.json and index.json are file names; /ext is a command name."
+  },
+  "settings.repositories.url.label": "URL",
+  "@settings.repositories.url.label": {
+    "description": "Settings form: label of a repository's index URL."
+  },
+  "settings.repositories.url.help": "The index URL (https).",
+  "@settings.repositories.url.help": {
+    "description": "Settings form: help under a repository's index URL."
+  },
+  "settings.repositories.link.label": "Link",
+  "@settings.repositories.link.label": {
+    "description": "Settings form: label of what an extension links to in /ext answers and announcements."
+  },
+  "settings.repositories.link.help": "Each extension's link.",
+  "@settings.repositories.link.help": {
+    "description": "Settings form: help under a repository's link."
+  },
+  "settings.repositories.link.apk": "APK",
+  "@settings.repositories.link.apk": {
+    "description": "Settings form: link choice: the extension's APK file."
+  },
+  "settings.repositories.link.page": "Page",
+  "@settings.repositories.link.page": {
+    "description": "Settings form: link choice: the extension's page, from the page URL."
+  },
+  "settings.repositories.link.none": "None",
+  "@settings.repositories.link.none": {
+    "description": "Settings form: link choice: no link."
+  },
+  "settings.repositories.page_url.label": "Page URL",
+  "@settings.repositories.page_url.label": {
+    "description": "Settings form: label of the URL template of an extension's page."
+  },
+  "settings.repositories.page_url.help": "https URL with '{pkg}' for the package name, for the page link.",
+  "@settings.repositories.page_url.help": {
+    "description": "Settings form: help under a repository's page URL. {pkg} is written as it is; keep the quotes around it."
+  },
+  "settings.content.label": "Content",
+  "@settings.content.label": {
+    "description": "Settings form: label of which extensions /ext and announcements show, by their NSFW flag."
+  },
+  "settings.content.help": "Which extensions /ext and announcements show.",
+  "@settings.content.help": {
+    "description": "Settings form: help under the content filter. /ext is a command name."
+  },
+  "settings.content.all": "All, NSFW marked 18+",
+  "@settings.content.all": {
+    "description": "Settings form: content choice: every extension, NSFW ones marked 18+."
+  },
+  "settings.content.hide_nsfw": "Hide NSFW",
+  "@settings.content.hide_nsfw": {
+    "description": "Settings form: content choice: leave out extensions marked NSFW."
+  },
+  "settings.content.safe_only": "Safe only",
+  "@settings.content.safe_only": {
+    "description": "Settings form: content choice: leave out NSFW extensions and those that are partly NSFW."
+  },
+  "settings.languages.label": "Languages",
+  "@settings.languages.label": {
+    "description": "Settings form: label of the extension languages /ext and announcements show."
+  },
+  "settings.languages.help": "Language codes, separated by spaces or commas; empty: every language.",
+  "@settings.languages.help": {
+    "description": "Settings form: help under the languages."
+  },
+  "settings.interval.label": "Interval",
+  "@settings.interval.label": {
+    "description": "Settings form: label of how often each repository is checked."
+  },
+  "settings.interval.help": "How often each repository is checked.",
+  "@settings.interval.help": {
+    "description": "Settings form: help under the interval."
+  }
+}

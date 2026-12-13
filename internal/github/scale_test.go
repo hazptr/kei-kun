@@ -322,7 +322,7 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 	}
 }
 
-// boundExts is exts bounded as extrepos' catalog bounds what it reads: names charged to an
+// boundExts is exts bounded as extindex's catalog bounds what it reads: names charged to an
 // extmatch.Budget in order, the extension whose name passes a bound left out with every later
 // one.
 func boundExts(exts []extmatch.Extension) ([]extmatch.Extension, bool) {

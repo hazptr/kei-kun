@@ -37,7 +37,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/extannounce"
+	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
@@ -227,32 +229,38 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 	return nil
 }
 
-// repoModules builds the modules that follow repositories, extrepos and github, in that order,
-// and returns github's chain step (references and hints), nil when it isn't built. github is
-// built first: it reads extrepos' catalog (extrepos.NewCatalog, not the module), and extrepos
-// takes it as /ext's issue finder, a literal nil when it isn't built (never a nil pointer in
-// the interface). github uses shared for its staff rule (exempt from the references' member
-// limit, never hinted; the empty group while shared is invalid: the owner and Administrators
-// only). A module whose group is invalid is settings.Unavailable.
+// repoModules builds the extension index and the modules that follow repositories: the index
+// (extindex, a shared service registered as a module), extannounce, extlookup and github, in that
+// order, and returns github's chain step (references and hints), nil when it isn't built. The
+// index is always built, its group valid or not (ADR 0017 §3): github reads it as its catalog,
+// extannounce and extlookup through their own interfaces. github is built before extlookup,
+// which takes it as /ext's issue finder (ADR 0017 §1's known exception), a literal nil when it
+// isn't built (never a nil pointer in the interface). github uses shared for its staff rule
+// (exempt from the references' member limit, never hinted; the empty group while shared is
+// invalid: the owner and Administrators only). A module whose group is invalid is
+// settings.Unavailable.
 func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
 	global actionq.GlobalLimit, log *slog.Logger,
 ) (mods []core.Module, step core.Trigger) {
+	f := extindex.NewFetcher(extindex.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
+	idx := extindex.New(set.extensions.src, set.extensions.problems, pool, guild, f, time.Now, log)
+	mods = append(mods, idx)
+	if p := set.extannounce.problems; len(p) > 0 {
+		mods = append(mods, settings.Unavailable(extannounce.Name, extannounce.Permissions, p))
+	} else {
+		mods = append(mods, extannounce.New(set.extannounce.src, pool, guild, idx, client.Rest, client.Caches, time.Now, log))
+	}
 	var ghMod core.Module
-	var issues extrepos.IssueFinder
+	var issues extlookup.IssueFinder
 	if p := set.github.problems; len(p) > 0 {
 		ghMod = settings.Unavailable("github", github.Permissions, p)
 	} else {
 		gc := github.NewClient(cfg.GitHubToken, version, time.Now)
 		dc := github.Discord{Shared: orEmpty(set.shared.src), REST: client.Rest, Caches: client.Caches, Global: global}
-		gh := github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, extrepos.NewCatalog(pool, guild), dc, time.Now, log)
+		gh := github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, idx, dc, time.Now, log)
 		ghMod, step, issues = gh, gh, gh
 	}
-	if p := set.extrepos.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
-	} else {
-		f := extrepos.NewFetcher(extrepos.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
-		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, client.Rest, client.Caches, issues, time.Now, log))
-	}
+	mods = append(mods, extlookup.New(idx, pool, issues, time.Now, log))
 	return append(mods, ghMod), step
 }
 

@@ -25,6 +25,27 @@ type fakeCatalog struct {
 	calls int
 	// hook, when set, runs first in every call, outside the lock.
 	hook func(ctx context.Context)
+	// noRepos and invalid set Configured: no repository, or invalid settings; else one.
+	noRepos, invalid bool
+}
+
+func (f *fakeCatalog) Configured() (int, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.invalid:
+		return 0, false
+	case f.noRepos:
+		return 0, true
+	default:
+		return 1, true
+	}
+}
+
+func (f *fakeCatalog) configure(noRepos, invalid bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noRepos, f.invalid = noRepos, invalid
 }
 
 func (f *fakeCatalog) Extensions(ctx context.Context) ([]extmatch.Extension, bool, error) {
@@ -500,8 +521,8 @@ func TestCatalogErrorKeepsMap(t *testing.T) {
 	}
 }
 
-// Hints on (or trial) with an empty catalog is Degraded, Hints: no extensions; off, or before
-// the first map, it isn't.
+// Hints on (or trial) with an empty catalog is Degraded with the line naming Settings →
+// Extensions; off, or before the first map, it isn't.
 func TestCatalogHealth(t *testing.T) {
 	t.Parallel()
 	h := newSyncHarness(t)
@@ -514,12 +535,12 @@ func TestCatalogHealth(t *testing.T) {
 	}
 	h.catalog(0)
 	got := h.m.Health(h.ctx)
-	if got.State != core.StateDegraded || got.Detail != "Hints: no extensions" {
+	if got.State != core.StateDegraded || got.Detail != hintsNoExts {
 		t.Errorf("hints on, empty catalog = %+v", got)
 	}
 	s.Hints = HintsTrial
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); got.Detail != "Hints: no extensions" {
+	if got := h.m.Health(h.ctx); got.Detail != hintsNoExts {
 		t.Errorf("hints trial, empty catalog = %+v", got)
 	}
 	s.Hints = HintsOff
@@ -533,6 +554,46 @@ func TestCatalogHealth(t *testing.T) {
 	h.catalog(catalogEvery)
 	if got := h.m.Health(h.ctx); got.State != core.StateOK {
 		t.Errorf("hints on with a catalog = %+v", got)
+	}
+}
+
+// The extension settings invalid, or without a repository, are Degraded at once while hints
+// run, each line naming Settings → Extensions (ADR 0017 §7); off, they aren't.
+func TestCatalogHealthSettings(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name             string
+		noRepos, invalid bool
+		want             string
+	}{
+		{"invalid", false, true, "Hints: the extension settings are invalid. Fix them in Settings → Extensions."},
+		{"no repositories", true, false, "Hints: no extension repositories. Add one in Settings → Extensions."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newSyncHarness(t)
+			h.run(0)
+			h.cat.configure(tt.noRepos, tt.invalid)
+			s := h.set.Current()
+			s.Hints, s.HintChannels = HintsOn, nil
+			h.set.set(s)
+			if got := h.m.Health(h.ctx); got.State != core.StateDegraded || got.Detail != tt.want {
+				t.Errorf("before the first map = %+v, want %q", got, tt.want)
+			}
+			h.cat.set(catalogFixture()...)
+			h.catalog(0)
+			if got := h.m.Health(h.ctx); got.State != core.StateDegraded || got.Detail != tt.want {
+				t.Errorf("with a catalog = %+v, want %q", got, tt.want)
+			}
+			s.Hints = HintsOff
+			h.set.set(s)
+			if got := h.m.Health(h.ctx); got.State != core.StateOK {
+				t.Errorf("hints off = %+v", got)
+			}
+		})
+	}
+	if !strings.Contains(hintsNoExts, "Settings → Extensions") {
+		t.Errorf("%q names no settings page", hintsNoExts)
 	}
 }
 

@@ -25,7 +25,7 @@ func restErr(status int, code rest.JSONErrorCode) *rest.Error {
 }
 
 // TestClassify covers every row of anti-spam's TestRefused and every classifySend case in
-// extrepos, then wrapped errors, a *rest.Error without a response and a typed-nil one.
+// extannounce, then wrapped errors, a *rest.Error without a response and a typed-nil one.
 func TestClassify(t *testing.T) {
 	t.Parallel()
 	opErr := &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}
@@ -46,7 +46,7 @@ func TestClassify(t *testing.T) {
 		{"eof", fmt.Errorf("error doing request in rest client: %w", io.ErrUnexpectedEOF), Failure{Kind: Network}},
 		{"reset text", errors.New("read: connection reset by peer"), Failure{Kind: Other}},
 
-		// extrepos' classifySend cases
+		// extannounce's classifySend cases
 		{"send timeout", fmt.Errorf("send: %w", context.DeadlineExceeded), Failure{Kind: Timeout}},
 		{"connection text", errors.New("connection reset"), Failure{Kind: Other}},
 		{"unknown channel", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), Failure{Kind: Refused, Status: 404, Code: rest.JSONErrorCodeUnknownChannel}},

@@ -449,12 +449,12 @@ func TestCatalogEnglish(t *testing.T) {
 			t.Errorf("English(%q) = %q, true; want not English's", id, got)
 		}
 	}
-	// The shipped catalog: extrepos' page_url help is quoted in the file, unquoted on screen.
+	// The shipped catalog: extensions' page_url help is quoted in the file, unquoted on screen.
 	shipped, err := Load(locales.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const id = "extrepos.settings.repositories.page_url.help"
+	const id = "extensions.settings.repositories.page_url.help"
 	raw, ok := shipped.English(id)
 	if !ok || !strings.Contains(raw, "'{pkg}'") {
 		t.Fatalf("English(%s) = %q, %v; want the quoted placeholder", id, raw, ok)

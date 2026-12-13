@@ -38,11 +38,18 @@ sql:
         out: internal/cases/internal/queries
   - engine: postgresql
     schema: internal/db/migrations
-    queries: internal/extrepos/queries.sql
+    queries: internal/extannounce/queries.sql
     gen:
       go:
         <<: *go
-        out: internal/extrepos/internal/queries
+        out: internal/extannounce/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/extindex/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/extindex/internal/queries
   - engine: postgresql
     schema: internal/db/migrations
     queries: internal/github/queries.sql

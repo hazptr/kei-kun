@@ -192,13 +192,33 @@ linters:
               desc: features don't import each other; move shared code to a shared package
             - pkg: github.com/hazptr/kei-kun/internal/cmdsync$
               desc: features don't import each other; move shared code to a shared package
-            - pkg: github.com/hazptr/kei-kun/internal/extrepos$
+            - pkg: github.com/hazptr/kei-kun/internal/extannounce$
+              desc: features don't import each other; move shared code to a shared package
+            - pkg: github.com/hazptr/kei-kun/internal/extlookup$
               desc: features don't import each other; move shared code to a shared package
             - pkg: github.com/hazptr/kei-kun/internal/github$
               desc: features don't import each other; move shared code to a shared package
             - pkg: github.com/hazptr/kei-kun/internal/tags$
             - pkg: github.com/hazptr/kei-kun/internal/levels$
               desc: features don't import each other; move shared code to a shared package
+        # The extension index is a shared service (ADR 0017 §1): features read it, it never imports
+        # a feature. A strict list, so a new import is a decision.
+        extindex-no-features:
+          list-mode: strict
+          files: ["**/internal/extindex/**", "!**/internal/extindex/extindextest/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/snowflake/v2
+            - github.com/jackc/pgx/v5
+            - github.com/hazptr/kei-kun/internal/addrfilter
+            - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/db
+            - github.com/hazptr/kei-kun/internal/discordfmt
+            - github.com/hazptr/kei-kun/internal/duration
+            - github.com/hazptr/kei-kun/internal/extindex
+            - github.com/hazptr/kei-kun/internal/extmatch
+            - github.com/hazptr/kei-kun/internal/httpbody
+            - github.com/hazptr/kei-kun/internal/settings
         # The host runs modules; only cmd/kei-kun wires it (ADR 0003). Tests may build one.
         host-from-main:
           list-mode: lax
@@ -234,27 +254,27 @@ linters:
           allow:
             - $gostd
             - golang.org/x/text
-        # Extension name matching is a leaf (ADR 0011 §1): github and extrepos both use it.
+        # Extension name matching is a leaf (ADR 0011 §1): github and extindex both use it.
         extmatch-leaf:
           list-mode: strict
           files: ["**/internal/extmatch/**"]
           allow:
             - $gostd
             - golang.org/x/text
-        # The response body reader is a leaf (ADR 0011 §4): extrepos and github both use it.
+        # The response body reader is a leaf (ADR 0011 §4): extindex and github both use it.
         httpbody-leaf:
           list-mode: strict
           files: ["**/internal/httpbody/**"]
           allow:
             - $gostd
-        # Discord failure classification is a leaf (ADR 0014 §3): anti-spam and extrepos both use it.
+        # Discord failure classification is a leaf (ADR 0014 §3): anti-spam and extannounce both use it.
         discorderr-leaf:
           list-mode: strict
           files: ["**/internal/discorderr/**"]
           allow:
             - $gostd
             - github.com/disgoorg/disgo/rest
-        # The dial address filter is a leaf (ADR 0013 amendments): extrepos and modlog both use it.
+        # The dial address filter is a leaf (ADR 0013 amendments): extindex and modlog both use it.
         addrfilter-leaf:
           list-mode: strict
           files: ["**/internal/addrfilter/**"]
@@ -346,6 +366,10 @@ linters:
             - pkg: github.com/hazptr/kei-kun/internal/cases/casestest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/settings/settingstest$
+              desc: test-only package; import it from _test.go files
+            - pkg: github.com/hazptr/kei-kun/internal/extindex/extindextest$
+              desc: test-only package; import it from _test.go files
+            - pkg: github.com/hazptr/kei-kun/internal/extannounce/extannouncetest$
               desc: test-only package; import it from _test.go files
     cyclop:
       max-complexity: 15

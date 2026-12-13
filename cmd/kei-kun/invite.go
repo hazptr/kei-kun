@@ -11,7 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -25,7 +25,7 @@ import (
 // what each module buildHost may register declares (core.Permissioned). TestBuildHost checks
 // it against the host's.
 func requiredPermissions() discord.Permissions {
-	return logpost.Permissions | modlog.Permissions | antispam.Permissions | extrepos.Permissions | github.Permissions |
+	return logpost.Permissions | modlog.Permissions | antispam.Permissions | extannounce.Permissions | github.Permissions |
 		mod.Permissions | tags.Permissions | levels.Permissions
 }
 

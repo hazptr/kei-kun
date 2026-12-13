@@ -1,0 +1,151 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/extlookup",
+  "not_found": "Not found.",
+  "@not_found": {
+    "description": "/ext answer: no listed extension has the name or package typed, or the display filters hide it."
+  },
+  "posted_privately": "Posted privately.",
+  "@posted_privately": {
+    "description": "/ext answer: shown only to the member who asked, though they asked to post it in the channel (the channel's limit, or their permissions there)."
+  },
+  "removed": "**{name}** {version}: removed {date}.",
+  "@removed": {
+    "description": "/ext answer: the extension is no longer in the repository; its last version and the date it was removed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "field": "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} issues {Open issues} other {Details}}",
+  "@field": {
+    "description": "/ext answer: the name of a field of the extension's embed (issues: the open GitHub issues that name the extension); other is a fallback that names no field.",
+    "placeholders": {
+      "field": {
+        "type": "String"
+      }
+    }
+  },
+  "content": "{content, select, safe {Safe} mixed {Mixed} other {18+}}",
+  "@content": {
+    "description": "/ext answer: the extension's content warning: safe, mixed (some NSFW sources) or NSFW (other).",
+    "placeholders": {
+      "content": {
+        "type": "String"
+      }
+    }
+  },
+  "package": "`{pkg}`",
+  "@package": {
+    "description": "/ext answer: the extension's package name, in code style. Nothing to translate: keep it as `{pkg}`.",
+    "placeholders": {
+      "pkg": {
+        "type": "String"
+      }
+    }
+  },
+  "source_link": "[{host}]({url})",
+  "@source_link": {
+    "description": "/ext answer: a link to a source's website, shown as its host name.",
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "matches": "{count, plural, one {# extension} other {# extensions}}",
+  "@matches": {
+    "description": "/ext answer: title of the list of extensions that have the name typed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "issue_count": "{count, number}",
+  "@issue_count": {
+    "description": "/ext answer: the first line of the open issues field, how many open GitHub issues name the extension (up to 3 of them follow).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "issue_ref": "{repo}#{number}",
+  "@issue_ref": {
+    "description": "/ext answer: an open issue's repository (owner/name, not translated) and number.",
+    "placeholders": {
+      "repo": {
+        "type": "String"
+      },
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "issue_link": "[{ref}]({url})",
+  "@issue_link": {
+    "description": "/ext answer: a markdown link to an issue on GitHub; keep the markdown as it is.",
+    "placeholders": {
+      "ref": {
+        "type": "String"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "issue_line": "{ref} {title}",
+  "@issue_line": {
+    "description": "/ext answer: a line of the open issues field, an issue's repository and number and its title from GitHub.",
+    "placeholders": {
+      "ref": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "value": "{value}",
+  "@value": {
+    "description": "Announcement line or summary: a value from the index as it is (a name, a language code, a version). Nothing to translate: keep it as {value}.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "sep": " · ",
+  "@sep": {
+    "description": "Announcement line: the separator between two parts of a line."
+  },
+  "name": "**{name}**",
+  "@name": {
+    "description": "Announcement line: the extension's name, as the index gives it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "more": "and {count, number} more",
+  "@more": {
+    "description": "Announcement summary: closes a section's list of names when the rest don't fit.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+}

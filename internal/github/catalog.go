@@ -15,13 +15,22 @@ import (
 	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
-// Catalog lists the listed extensions of every configured extension repository (ADR 0011 §8):
-// extrepos.NewCatalog, which main builds and passes to New. It bounds what it lists while it
-// reads (extmatch's MaxCatalog, MaxCatalogWords, MaxCatalogBytes); cut reports that it stopped
-// at a bound.
+// Catalog is the extension index (ADR 0011 §8, ADR 0017 §7): extindex.Service, which main
+// builds and passes to New. Extensions lists the listed extensions of every stored repository,
+// bounded while read (extmatch's MaxCatalog, MaxCatalogWords, MaxCatalogBytes); cut reports that
+// it stopped at a bound. Configured is the number of configured repositories; valid is false
+// while the extensions settings are invalid.
 type Catalog interface {
 	Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
+	Configured() (n int, valid bool)
 }
+
+// Hint health lines (ADR 0017 §7): each names the settings page that fixes it.
+const (
+	hintsInvalid = "Hints: the extension settings are invalid. Fix them in Settings → Extensions."
+	hintsNoRepos = "Hints: no extension repositories. Add one in Settings → Extensions."
+	hintsNoExts  = "Hints: no extensions yet (repositories not loaded). See Settings → Extensions."
+)
 
 // The catalog job's schedule and the map's bounds (ADR 0011 §8; docs/architecture.md, Memory
 // budget).
@@ -294,7 +303,7 @@ func insertTop(top []*mapIssue, i int, is *mapIssue) []*mapIssue {
 	return top
 }
 
-// OpenIssues implements extrepos.IssueFinder (ADR 0011 §10): e's open issues, by its package,
+// OpenIssues implements extlookup.IssueFinder (ADR 0011 §10): e's open issues, by its package,
 // from the last map. ok is false when there is nothing to search: no token, no repository with
 // match on and rows in use, no index yet (none of those has listed a page, or no map was built
 // since the start), or a package the map doesn't hold (past the catalog's cut, without a name
@@ -319,20 +328,26 @@ func (m *Module) OpenIssues(_ context.Context, e extmatch.Extension) (is extmatc
 	return is, true, nil
 }
 
-// catalogHealth is the map's part of health: the Degraded line Hints: no extensions while
-// hints run (on or trial) with an empty catalog, and a Catalog field while the catalog is cut
-// at a bound. Nothing before the first build.
-func catalogHealth(c *catalogMap, hints HintMode, h *core.Health) (problem string) {
-	if c == nil {
-		return ""
-	}
-	if c.cut {
+// catalogHealth is the catalog's part of health: while hints run (on or trial), a Degraded line
+// for extension settings that are invalid or hold no repository, or, once a map is built, for an
+// empty catalog; and a Catalog field while the catalog is cut at a bound. n and valid are the
+// catalog's Configured.
+func catalogHealth(c *catalogMap, n int, valid bool, hints HintMode, h *core.Health) (problem string) {
+	if c != nil && c.cut {
 		h.Fields = append(h.Fields, core.Field{Name: "Catalog", Value: "cut at " + strconv.Itoa(len(c.pkgs)) + " extensions"})
 	}
-	if hints != HintsOff && len(c.pkgs) == 0 {
-		return "Hints: no extensions"
+	switch {
+	case hints == HintsOff:
+		return ""
+	case !valid:
+		return hintsInvalid
+	case n == 0:
+		return hintsNoRepos
+	case c != nil && len(c.pkgs) == 0:
+		return hintsNoExts
+	default:
+		return ""
 	}
-	return ""
 }
 
 // cutRunes is s cut to at most n runes.

@@ -10,7 +10,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/extannounce"
+	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels"
@@ -21,13 +22,14 @@ import (
 
 // botSettings are the settings groups as the modules take them.
 type botSettings struct {
-	shared   group[core.Shared]
-	antispam group[antispam.Settings]
-	modlog   group[modlog.Settings]
-	extrepos group[extrepos.Settings]
-	github   group[github.Settings]
-	tags     group[tags.Settings]
-	levels   group[levels.Settings]
+	shared      group[core.Shared]
+	antispam    group[antispam.Settings]
+	modlog      group[modlog.Settings]
+	extensions  group[extindex.Settings]
+	extannounce group[extannounce.Settings]
+	github      group[github.Settings]
+	tags        group[tags.Settings]
+	levels      group[levels.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
 }
@@ -64,7 +66,8 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice) []settingsGr
 		&entry[core.Shared]{spec: settings.SharedSpec(locales), seed: seedShared, dst: &s.shared},
 		&entry[antispam.Settings]{spec: antispam.SettingsSpec(), seed: seedAntispam, dst: &s.antispam},
 		&entry[modlog.Settings]{spec: modlog.SettingsSpec(), seed: seedModlog, dst: &s.modlog},
-		&entry[extrepos.Settings]{spec: extrepos.SettingsSpec(), dst: &s.extrepos},
+		&entry[extindex.Settings]{spec: extindex.SettingsSpec(), dst: &s.extensions},
+		&entry[extannounce.Settings]{spec: extannounce.SettingsSpec(), dst: &s.extannounce},
 		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
 		&entry[tags.Settings]{spec: tags.SettingsSpec(), dst: &s.tags},
 		&entry[levels.Settings]{spec: levels.SettingsSpec(), dst: &s.levels},
