@@ -14,3 +14,11 @@ patch: saved
   summary: "settings sample: revision 5: count, wait"
 patch: saved, normalised
   summary: "settings sample: revision 5: normalised"
+patch: refused, odd key
+  summary: "settings sample: a\"b c d"
+patch: refused, empty
+  summary: "settings sample: "
+patch: saved, revision 12345
+  summary: "settings sample: revision 12345: count, wait"
+patch: saved over a stale base
+  summary: "settings sample: revision 5: mode"

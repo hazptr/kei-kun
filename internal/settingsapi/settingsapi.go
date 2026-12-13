@@ -158,7 +158,8 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 		return Group{}, fmt.Errorf("settings group %s: %w", g.Name(), derr) // a 400 *webapi.Error
 	}
 	// Named first, so a refused attempt is audited with what it tried.
-	tried := strings.Join(patchKeys(req), ", ")
+	keys := patchKeys(req)
+	tried := strings.Join(keys, ", ")
 	a.audit(r, msgAuditPatch(g.Name(), tried, "no", 0, ""))
 	v := webapi.ViewerOf(r)
 	fields := g.Fields()
@@ -195,7 +196,7 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 	if doc.Version == req.BaseVersion {
 		a.audit(r, msgAuditNoChange(g.Name()))
 	} else {
-		changed := patchKeys(req)
+		changed := keys
 		if before.Version == req.BaseVersion {
 			changed = changedKeys(fields, before.Values, doc.Values)
 		}

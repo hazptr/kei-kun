@@ -14,10 +14,12 @@ import (
 )
 
 // auditRow reaches one audit summary of PATCH /groups/{group}: set (nil: never called) is the
-// group's Set, given the group so it can install another stored version as Set does.
+// group's Set, given the group so it can install another stored version as Set does; args are
+// the summary's argument values as the pseudo-locale renders them, in order.
 type auditRow struct {
 	site, group, body string
 	set               func(g *fakeGroup) func(settings.Patch) (settings.Doc, error)
+	args              []string
 }
 
 // auditRows are the section's audit summaries, one row each format and variant.
@@ -32,11 +34,12 @@ func auditRows() []auditRow {
 		}
 	}
 	return []auditRow{
-		{site: "group: no such group", group: "nope", body: `{"baseVersion":1}`},
-		{site: "group: no such group, escaped", group: "a\"b\\c", body: `{"baseVersion":1}`},
-		{site: "patch: bad request", group: "sample", body: `{"baseVersion":"x"}`},
+		{site: "group: no such group", group: "nope", body: `{"baseVersion":1}`, args: []string{"nope"}},
+		{site: "group: no such group, escaped", group: "a\"b\\c", body: `{"baseVersion":1}`, args: []string{`a\"b\\c`}},
+		{site: "patch: bad request", group: "sample", body: `{"baseVersion":"x"}`, args: []string{"sample"}},
 		{
 			site: "patch: refused", group: "sample", body: `{"baseVersion":4,"values":{"count":0},"reset":["wait"]}`,
+			args: []string{"sample", "count, wait"},
 			set: func(*fakeGroup) func(settings.Patch) (settings.Doc, error) {
 				return func(settings.Patch) (settings.Doc, error) {
 					return settings.Doc{}, settings.ValidationError{Fields: []core.FieldError{core.ErrAboveZero("count")}}
@@ -45,6 +48,7 @@ func auditRows() []auditRow {
 		},
 		{
 			site: "patch: refused, another revision installed", group: "sample", body: `{"baseVersion":4,"values":{"count":7}}`,
+			args: []string{"sample", "count", "6", "cli"},
 			set: func(g *fakeGroup) func(settings.Patch) (settings.Doc, error) {
 				return func(settings.Patch) (settings.Doc, error) {
 					g.snap = settings.Doc{Exists: true, Version: 6, Via: settings.ViaCLI, Values: raw("count", "9")}
@@ -54,16 +58,19 @@ func auditRows() []auditRow {
 		},
 		{
 			site: "patch: no change", group: "sample", body: `{"baseVersion":4,"values":{"count":5}}`,
+			args: []string{"sample"},
 			set: func(g *fakeGroup) func(settings.Patch) (settings.Doc, error) {
 				return func(settings.Patch) (settings.Doc, error) { return g.snap, nil }
 			},
 		},
 		{
 			site: "patch: saved", group: "sample", body: `{"baseVersion":4,"values":{"count":7},"reset":["wait"]}`,
-			set: saved,
+			args: []string{"sample", "5", "count, wait"},
+			set:  saved,
 		},
 		{
 			site: "patch: saved, normalised", group: "sample", body: `{"baseVersion":4,"values":{"wait":"60s"}}`,
+			args: []string{"sample", "5"},
 			set: func(g *fakeGroup) func(settings.Patch) (settings.Doc, error) {
 				return func(settings.Patch) (settings.Doc, error) {
 					d := g.snap
@@ -71,6 +78,34 @@ func auditRows() []auditRow {
 					return d, nil
 				}
 			},
+		},
+		{
+			site: "patch: refused, odd key", group: "sample",
+			body: `{"baseVersion":4,"values":{"a\"b\u0001c\ue000d":1}}`,
+			args: []string{"sample", "a\"b c\ufffdd"},
+		},
+		{
+			site: "patch: refused, empty", group: "sample", body: `{"baseVersion":3}`,
+			args: []string{"sample"},
+			set: func(g *fakeGroup) func(settings.Patch) (settings.Doc, error) {
+				return func(settings.Patch) (settings.Doc, error) { return g.snap, settings.ErrConflict }
+			},
+		},
+		{
+			site: "patch: saved, revision 12345", group: "sample", body: `{"baseVersion":4,"values":{"count":7},"reset":["wait"]}`,
+			args: []string{"sample", "12345", "count, wait"},
+			set: func(g *fakeGroup) func(settings.Patch) (settings.Doc, error) {
+				return func(p settings.Patch) (settings.Doc, error) {
+					d, err := saved(g)(p)
+					d.Version = 12345
+					return d, err
+				}
+			},
+		},
+		{
+			site: "patch: saved over a stale base", group: "sample", body: `{"baseVersion":3,"values":{"mode":"b"}}`,
+			args: []string{"sample", "5", "mode"},
+			set:  saved,
 		},
 	}
 }

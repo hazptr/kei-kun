@@ -373,8 +373,7 @@ func TestViewerOf(t *testing.T) {
 	}
 }
 
-// TestSetAuditSummary: one line, private-use characters kept, cut at 500 runes, the last call
-// wins, nothing without a slot.
+// TestSetAuditSummary: one line, cut at 500 runes, the last call wins, nothing without a slot.
 func TestSetAuditSummary(t *testing.T) {
 	t.Parallel()
 	ctx, summary := webapi.WithAuditSlot(t.Context())
@@ -387,10 +386,6 @@ func TestSetAuditSummary(t *testing.T) {
 	webapi.SetAuditSummary(r, "a\u202eb\u2028c\u2029d\u200be\u00adf\u0085g ok")
 	if got := summary(); got != "a b c d e f g ok" {
 		t.Errorf("summary %q", got)
-	}
-	webapi.SetAuditSummary(r, "a\ue000b\ue001\U000F0000")
-	if got := summary(); got != "a\ue000b\ue001\U000F0000" {
-		t.Errorf("private use: summary %q", got)
 	}
 	webapi.SetAuditSummary(r, strings.Repeat("é", 600))
 	if got := []rune(summary()); len(got) != webapi.MaxAuditSummary {

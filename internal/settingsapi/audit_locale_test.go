@@ -2,6 +2,7 @@ package settingsapi_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,7 +11,9 @@ import (
 )
 
 // TestAuditPseudo: each audit summary of the section (the golden's rows), with a locale picker
-// that renders everything in en-XA: the summary comes from the catalog, nothing in English.
+// that renders everything in en-XA: the summary comes from the catalog, nothing in English. The
+// stored summary has lost the argument marks (webapi.SetAuditSummary makes them spaces), so the
+// row's argument values are cut out of it, in order, before the rest is checked.
 func TestAuditPseudo(t *testing.T) {
 	t.Parallel()
 	for _, row := range auditRows() {
@@ -20,7 +23,18 @@ func TestAuditPseudo(t *testing.T) {
 			if !strings.ContainsRune(summary, '⟦') {
 				t.Errorf("%q not rendered by the pseudo-locale", summary)
 			}
-			i18ntest.NoEnglish(t, summary)
+			var text strings.Builder
+			rest := summary
+			for _, arg := range row.args {
+				before, after, ok := strings.Cut(rest, arg)
+				if !ok {
+					t.Fatalf("argument %q not in %q", arg, rest)
+				}
+				text.WriteString(before)
+				rest = after
+			}
+			text.WriteString(rest)
+			i18ntest.NoEnglish(t, text.String())
 		})
 	}
 }
@@ -51,6 +65,10 @@ func TestAuditServerLocale(t *testing.T) {
 		"Einstellungen sample: keine Änderung",
 		"Einstellungen sample: Revision 5: count, wait",
 		"Einstellungen sample: Revision 5: vereinheitlicht",
+		`Einstellungen sample: a"b c d`,
+		"Einstellungen sample: ",
+		"Einstellungen sample: Revision 12345: count, wait",
+		"Einstellungen sample: Revision 5: mode",
 	}
 	rows := auditRows()
 	if len(rows) != len(want) {
@@ -62,7 +80,8 @@ func TestAuditServerLocale(t *testing.T) {
 		}
 	}
 	server.Set("en")
-	if got, want := auditSummary(t, rows[len(rows)-1], l, english), "settings sample: revision 5: normalised"; got != want {
+	i := slices.IndexFunc(rows, func(r auditRow) bool { return r.site == "patch: saved, normalised" })
+	if got, want := auditSummary(t, rows[i], l, english), "settings sample: revision 5: normalised"; got != want {
 		t.Errorf("after the change to en: %q, want %q", got, want)
 	}
 }

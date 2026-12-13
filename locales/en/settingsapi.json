@@ -35,7 +35,7 @@
   },
   "audit_patch": "settings {group}: {keys}{installed, select, yes {; installed revision {revision} ({via})} other {}}",
   "@audit_patch": {
-    "description": "Dashboard audit trail summary, written once in the server's language and kept: a change to a settings group that was refused, named with the settings it tried. group is the group's name (antispam) and keys its setting keys, comma-separated (dup_window, shadow), neither translated. installed is yes when the refused attempt put a newer stored revision of the group in use (one saved elsewhere since); revision is its number and via where it was saved (cli, dashboard), not translated.",
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a change to a settings group that didn't go through, named with the settings it tried. group is the group's name (antispam) and keys its setting keys, comma-separated (dup_window, shadow), neither translated. installed is yes when the attempt put a newer stored revision of the group in use (one saved elsewhere since); revision is its number and via where it was saved (cli, dashboard), not translated.",
     "placeholders": { "group": { "type": "String" }, "keys": { "type": "String" }, "installed": { "type": "String" }, "revision": { "type": "int" }, "via": { "type": "String" } },
     "example": { "group": "antispam", "keys": "dup_window, shadow", "installed": "yes", "revision": 6, "via": "cli" }
   },
