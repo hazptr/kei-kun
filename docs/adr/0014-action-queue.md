@@ -830,14 +830,22 @@ Design and *Done* of all three in the G5 and G17 amendment.
   (cache first, `GetMember` within 5 s), applying the run-time staff and exemption check it already
   has; a 404 with code 10007 acts on the owner (operator decision 4: yes); the seam test loses its
   allowance. No new queue, memory row or shutdown step. *Done* and docs in the G2 amendment.
+- **G3a `max-age`**, **G3b `route-pause`**, **G3c `antispam-pause`**, after G5b, in that order:
+  `Config.MaxAge` with expiry in the queue (`github`'s `replyMaxAge` moved into it); per-route pauses
+  on transient Discord failures with probes (`Item.Routes`, `actionq.Observe`, `Config.Pause`),
+  `github` first; anti-spam's routes. Anti-spam's `MaxAge` waits on operator decision 5 (default
+  0). *Done* and docs in the G3 amendment.
 
-Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2, G5a, then G5b and G17 in either order.
+Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2, G5a, then G5b and G17 in either order, then
+G3a, G3b, G3c.
 
 `logpost` is not migrated (§5). Gated follow-ups, each with its own amendment first:
 
 - **G2** moved up, after 5b (above): G9 raised its priority (5 of the worst app messages fill a
   chain shard while `GetMember` stalls, measured at implementation).
-- **G3** a pause on consecutive transient failures (5xx, network, G2's member-fetch timeouts) and `MaxAge` expiry.
+- **G3** a pause on consecutive transient failures (5xx, network, G2's member-fetch timeouts) and `MaxAge` expiry:
+  per-route pauses with probes, and expiry in the queue; design (Accepted) and slices G3a–G3c in the
+  G3 `transient-pause` amendment.
 - **G4** a per-member cap (`MaxPerKey`) for anti-spam.
 - **G5** a mod-log summary of actions abandoned at shutdown (decision 2); slices G5a and G5b above,
   design in the G5 and G17 amendment.
@@ -2567,3 +2575,495 @@ disgo's helpers and the standard library's walk stay unsafe). G20 does, at the s
   - §10's G15 entry rewritten to Accepted.
 
   CI green.
+
+### G3 `transient-pause`: per-route pauses on transient Discord failures, and `MaxAge` expiry (Accepted 2026-12-13)
+
+**Today.** A queue stops only for a global reset (slice 5b). Every other failure is the item's own:
+a 5xx, a transport failure or a timeout fails the item, which logs it (`action failed`, or for a
+member fetch the warning `app message sender unknown, not checked`), releases its claim and is gone,
+and the next worker takes the next item and fails the same way. So a Discord outage burns the
+backlog: every queued ban fails within seconds, each with its failed alert in `logpost`, and a
+raider is acted on again only if they post again (§8 *A Discord 5xx outage for 5 minutes*). G2's
+stalled member route cycles: each unresolved honeypot item holds a ban slot for its 5 s fetch and
+gives up, its owner's next message queues another, and cached raiders' bans fall to ~0.53 a second
+(`TestRaidStalledFetch`). Expiry exists only inside `github`'s items: `reply` and `hint` skip a job
+older than `replyMaxAge` (1 min) when a worker reaches it, so a stale reply sits in its slot until
+then, through a whole global pause.
+
+The queue can't see why an item failed. `Run` returns a join of every call's error and the database
+errors of its bookkeeping (`honeypot`, `deleteAll`), which `discorderr.Classify` must not be given
+(§3); handled failures return nil (`unknownSender`, a refused delete); `github`'s items also make
+GitHub lookups, which are not Discord's.
+
+#### What counts as transient
+
+A failure is counted per **Discord call**, not per item, by `discorderr.Classify` of that call's
+error:
+
+| Kind | Counts as | Why |
+|---|---|---|
+| `ServerError` (any status ≥ 500) | **transient failure** | Discord is failing; disgo doesn't retry it. |
+| `Network` | **transient failure** | The connection failed (a refused dial, a reset, an unexpected EOF). |
+| `Timeout` | **transient failure**, unless a global reset is pending when it is observed | A hung call (the HTTP client's 20 s timeout classifies as `Timeout`, not `Network`), or a route bucket's wait past the call's deadline (G2's 5 s fetch on a slow member bucket). A global reset's hold also ends in `DeadlineExceeded` (§3a); that one is `restlimit`'s, and the queue is paused for it anyway. |
+| `RateLimited` (429 after disgo's retries) | **an answer**: resets the count | 429s are disgo's retries and `restlimit`'s resets (§3a); a 429 proves Discord is up. |
+| `Refused` (any other 4xx) | **an answer**: resets the count | Discord said no; the same call fails again, but the route works. |
+| `Cancelled` | ignored | Shutdown (`Drain`'s cut). |
+| `Other` | ignored | Nothing known; neither proves Discord down nor up. |
+| nil | **a success**: resets the count, closes a pause | |
+
+Every observation made while `Config.Global.Until()` is pending is ignored: the queue is paused for
+it, and what fails then fails against the reset. An observation made after the item's own context
+(the one `Run` received) has ended is ignored: the item's minute or `Drain`'s cut ended it, and what
+failed then says nothing about the route; a sub-deadline such as `memberNow`'s 5 s still counts.
+Database errors, GitHub calls and anything else an item does are never observed.
+
+#### Options
+
+1. **One breaker per queue**, any Discord call's failure counting. Pros: one counter, no new item
+   field. Cons: the failure domain is wrong both ways. During G2's member stall the cached bans
+   between the fetches succeed and reset the count, so it never trips and the holds go on; when only
+   unresolved items happen to run (3 ban slots on fetches, the fourth on an unresolved batch), it
+   trips and stops the healthy ban route too.
+2. **One breaker per `Class`** (the caps' classes). Cons: classes group by concurrency, not by what
+   fails: an unresolved honeypot item is class `ban` (G2), and its fetch is the call that stalls.
+3. **One breaker per route, named by the module (chosen).** A route is a group of the module's
+   Discord calls that fail together (anti-spam: bans, timeouts, deletes, member fetches). Each call
+   is observed under its route; an item lists the routes its outcome depends on and is held while
+   any of them is paused. Pros: a member stall holds only items that fetch, a ban-route failure only
+   bans; a Discord-wide outage trips every route an item uses. Cons: a new item field and one
+   `Observe` per call site; a full outage loses `After` items per route instead of per queue
+   (numbers below).
+4. **A process-wide breaker in `restlimit`**, from the responses `Unlock` sees. Rejected: disgo
+   calls `Unlock(endpoint, nil)` for a transport failure and a failed check alike, so `Network` and
+   `Timeout` are invisible there; it would hold interactions and `logpost` too, whose failures are
+   cheap and immediate; and a single stalled route would hold every call.
+5. **Classify `Run`'s returned error** in `actionq`. Rejected: joins, database errors, GitHub
+   errors and handled failures returning nil (above).
+6. **Fail fast while a route is open** (calls refused at once) instead of holding. Rejected: the
+   item is lost anyway and releases its claim; holding keeps it, which is the point.
+7. **A failure rate over a window** (say half of the last 20 calls in a minute) instead of a run.
+   Rejected: a partial outage of 30 % should not pause (70 % of bans land), and a run of `After`
+   detects "nothing works" with one counter; a rate needs a sample floor, a window and a threshold
+   to tune, and still trips on the same full outages.
+8. **Synthetic probes** (a module-supplied cheap call per route) instead of item probes. Rejected
+   for now: a call on another endpoint doesn't prove the route (a `GET` proves nothing about
+   `PUT /bans`), and an idle paused route would send one forever; an item probe costs one item per
+   failed probe (~62 an hour per route at the cap, below). Revisit if that cost shows.
+9. **Retry the failed probe item.** Rejected: no retries (§4); an item's side effects may be
+   partial (banned, then the case insert failed).
+
+#### Decision: option 3
+
+```go
+// Route names a group of a module's Discord calls that fail together (one endpoint family).
+type Route string
+
+type PauseConfig struct {
+	After  int           // transient failures in a row on one route that pause it; 0 never pauses
+	Window time.Duration // a failure more than this after the route's previous one counts afresh
+	First  time.Duration // the first pause of a route; doubled after each failed probe
+	Max    time.Duration // the longest pause
+}
+
+type Config struct {
+	// ...
+	Pause  PauseConfig   // G3; the zero value never pauses
+	MaxAge time.Duration // G3; an item waiting longer is expired, not run; 0 never expires
+}
+
+type Item struct {
+	// ...
+	// Routes are the routes Run's outcome depends on; the item is held while any is paused (G3).
+	// Share one slice per combination: the queue never writes it.
+	Routes []Route
+}
+
+// Observe records one Discord call's result under route, for the queue running the item ctx
+// belongs to (ctx or one derived from it); a no-op outside an item. Never blocks.
+func Observe(ctx context.Context, route Route, err error)
+```
+
+`actionq` gains `discorderr` in `actionq-imports` (§4 anticipated it). `Run`'s context carries the
+queue and the running item as a context value; `Bookkeeping` keeps values, but nothing on it calls
+Discord directly (alerts go through `logpost`). An `Observe` after its item finished is ignored. A
+queue tracks at most 16 routes; a 17th name is logged at error once and ignored (routes are module
+constants: anti-spam 4, `github` 1).
+
+**Per route, three states.**
+
+- **Closed.** Each transient failure adds one to the route's run; a failure more than `Window` after
+  the route's previous failure starts a new run at 1; an answer or a success resets it to 0. The run
+  reaching `After` **opens** the route for `First`. Observations come from concurrent workers, so
+  "in a row" is the order they reach the queue's lock.
+- **Open** until its pause ends: a waiting item whose `Routes` include the route is **held**: skipped
+  and left ready, as a head of a class at its cap is (§4), so it keeps its place, its order within
+  its key, its claim and its bytes. Other items run. Items already running are not interrupted.
+  Workers with nothing to take wait until the earliest pause end, a change, or an expiry.
+- **Probing** once the pause ends: the next item taken whose `Routes` include the route, held by no
+  other open route and allowed by the caps, runs as the route's **probe**; one probe per route at a
+  time, the route's other items held meanwhile. The probe's first non-ignored observation on the
+  route decides: a success or an answer **closes** it (run 0, the pause back to `First`); a transient
+  failure **reopens** it for twice the last pause, at most `Max`. A probe that finishes without a
+  non-ignored observation on the route (it found nothing to do: shadow mode, the member cached since,
+  the settings changed; or only ignored ones, such as `Other`) frees the probe; so does a probe that
+  panics. The next such item then probes. An item may probe several routes at once.
+- An observation on an open or probing route **from an item that isn't its probe** (a call outside
+  its `Routes`: a duplicate run's deletes, a batch's unresolved delete, below) closes it on a success
+  or an answer and changes nothing on a failure.
+- **A late probe observation**, made after another item already closed the route, counts as an
+  ordinary closed-state observation (a failure adds to the run, a success resets it); the probe slot
+  was freed when the route closed.
+- A global reset pending stops probes like everything else; route timers run on.
+
+**The pause length.** `First` 5 s, doubling after each failed probe: 5, 10, 20, 40, then `Max` 60 s.
+5 s lets a blip pass with one probe; the cap bounds both the delay after Discord returns (≤ 60 s,
+plus the probe's own call) and the items probes cost in a long outage (~62 an hour per route). A
+longer cap (5 min) costs 12 items an hour but up to 5 minutes of raid time after recovery, about 300
+bans at the bucket's rate; a raid matters more than a dozen items.
+
+**`After` and `Window`.** `After` 5, `Window` 1 min. At a partial 5xx rate *p*, a run of 5 starts
+at a given call with probability (1 − *p*)·*p*⁵: at 30 %, one in ~590 calls, so a route busy at the
+ban bucket's ~1 call a second trips about every 10 minutes and loses ~11 s to it (the 5 s pause and
+a probe, 30 % of probes failing into 10 s and so on: 5 + 0.3·10 + 0.09·20 + 0.027·40 ≈ 11 s), ~2 %
+of its time. `After` 3 would trip every ~53 calls and hold ~20 % of the time; `After` 8 loses three
+more items per route at an outage's onset. `Window` keeps sporadic failures hours apart (a quiet
+server's few actions a day) from adding up to a pause.
+
+**`MaxAge` expiry.** A waiting item older than `MaxAge` (from `Enqueue`) is **expired**: never run,
+its `Drop` called without the queue's lock, its bytes released.
+
+- **When**: a worker taking an item checks the head first and expires stale heads until a fresh one
+  (a key's items are in enqueue order, so its stale ones are a prefix); and while the workers wait
+  (a global pause, every ready head held, or nothing to take), their wait also ends at the oldest
+  waiting item's expiry, and a worker then expires every stale item. So a held or paused item frees
+  its slot at `MaxAge`, not when the pause ends. `Drain` expires stale items too, before it drops
+  the items a pause holds.
+- **Counted apart from drops**: `Expired actions` (shown when `MaxAge` > 0), logged at info at most
+  once a minute (`actions expired`, `expired`, `action` (the last one's name)), **not Degraded**:
+  expiry is the module's chosen policy, and a pause that causes it already shows.
+- **Noted for G5b**: an expired item that is not `Low` and has a `Subject` is noted into the full
+  period with kind **`expired`**, so staff are told whose action expired, as for a drop at the bound.
+  Anti-spam (`MaxAge` 0) never expires anything today; if decision 5 sets one, its notice gains a
+  line for the `expired` part (`msgDroppedExpired`) in G3c. `github` sets no `Subject`.
+
+**Health and logs.**
+
+- Field `Paused routes` (when `Pause.After` > 0): `none`, or per paused route `<route> until <time>`
+  or `<route> probing`, comma-separated, routes in name order.
+- Degraded while any route is **open**, or **probing with items held or a probe running**:
+  `paused: <routes> failing, <n> held, next try <time>` (`probing` instead of the time while every
+  such route probes); after the global `paused: …` and before the drop and backlog texts. A probing
+  route with no item waiting for it and no probe running (nothing has needed it since the pause
+  ended) shows only in `Paused routes`, and the queue reads OK on its account.
+- A route opening logs at warn `actions paused: transient failures`, `route`, `failures` (the run),
+  `err` (the last error), `until`; a failed probe at info, `actions pause extended`, `route`,
+  `tries`, `until`; closing at info, `actions resumed`, `route`, `paused_for`, `tries`, `held` (items
+  held when it closed). At the 60 s cap an hour's outage is ~62 info lines per route, one warn.
+- `Stats` gains `Expired` and `Routes` (each route's state and its observation counts per class),
+  for tests.
+
+**`Drain`.** As for the global pause, items held by an **open** route when `Drain` begins are
+dropped at once, reason `shutdown` (claims released, counted, warned, in G5b's shutdown period):
+they would only fail against a route that failed `After` times in a row. "Held by an open route"
+means every waiting item whose `Routes` include an open route, wherever it stands in its key, not
+only keys' heads; a later item of the same key that needs no open route stays and then runs in
+order. A probing route's items probe and run as usual. A route opening during `Drain`, a failed probe
+reopening it included, drops its held items once a worker comes back for them. `Drain`'s error names the causes: `routes paused (<routes>); <n> actions dropped`, joined
+with `global rate limit` when both. No new step and no budget change (§6).
+
+**G5b's notices.** The full period's `Hold` (G5b: `Config.Global.Until`) becomes the later of that
+and the routes' hold. A route holds **while it is open, and while its probe item is running**; a
+probing route with no probe running doesn't hold (a probe is at most a take away), and a failed probe
+holds again. A route's hold is its pause end while open, and the probe's start plus `Config.Timeout`
+while a probe runs (so a probe that closes the route early can leave the report up to one item
+timeout late), **never later than 10 minutes after the route first opened** (from closed), as
+`restlimit` clamps a reset: a route open for an hour still lets the period report by its tenth
+minute, and again every 10 minutes (dropnote's spacing).
+
+- **No deadlock.** dropnote calls `Hold` under its period lock, and `noteLocked` calls `Period.Note`
+  under `q.mu`, so `Hold` must never take `q.mu`. The latest open-route pause end is kept in an
+  atomic the queue writes under its lock; `Hold` reads only that and `Global.Until()`, never `q.mu`.
+  The atomic holds the computed hold (the later of the routes' holds, each already clamped), written
+  at every route state change.
+- **Why hold.** While a route is open the queue fills with held items and drops at its bound;
+  holding the period lets members who offend again after recovery be admitted and forgotten first,
+  as for the global pause, and in a Discord-wide outage the post's own send would fail.
+- **The hold covers every drop in the full period**, also drops of items that don't use the paused
+  route: the queue has one full period, not one per route. Accepted: during a pause most drops are
+  caused by the held items filling the queue, the delay is bounded at 10 minutes, and per-route
+  periods would split one raid's members over several posts.
+
+**G9c's bounds.** The bounds are unchanged: held items stay charged and counted, so a long pause
+fills the queue to its count or bytes and new items are dropped at the bound, as during a global
+pause. Expired items release their bytes at `MaxAge`.
+
+- **A new failure mode, accepted as a trade-off.** A global pause holds everything, so a full queue
+  loses nothing that could have run. A route pause holds only one route's items, but they still
+  take the shared slots and bytes: one paused route during a raid fills the queue with held items,
+  after which `Low` deletes are refused from 500 items (`low-priority share full`) and every item
+  from 1000 (`queue full`, or `queue bytes full`), items of healthy routes included. A raider's
+  duplicate run is then dropped though its `timeout` route works. The alternatives were worse:
+  expiring or evicting held items loses the work the pause keeps, and a share per route splits a
+  bound sized for one raid. Dropped protected items are counted, warned and noted (G5b), so staff
+  hear of them.
+
+**Per queue.**
+
+| | anti-spam | `github` (references, hints) |
+|---|---|---|
+| Routes, and the calls observed under each | `ban` (`AddBan`, `DeleteBan`), `timeout` (`UpdateMember`), `messages` (`DeleteMessage`, `BulkDeleteMessages`), `member` (`GetMember`) | `send` (`CreateMessage`, its retry without the reference included) |
+| `Item.Routes` | `honeypot` [`ban`], `duplicates` [`timeout`], `deletes` [`messages`], each with `member` first when the sender (a batch: its first delete's) is unresolved | [`send`] |
+| `Pause` | `After` 5, `Window` 1 min, `First` 5 s, `Max` 1 min | the same |
+| `MaxAge` | **0 by default: nothing expires** (decision 5, pending the operator) | `replyMaxAge`, 1 min, moved from `reply` and `hint` into the queue |
+
+- **Anti-spam's `MaxAge` is decision 5**, pending the operator, defaulting to 0 (never expire);
+  the trade-offs are in the decision below. G3a and G3b don't depend on it: they give `actionq` the
+  mechanism and `github` its 1 minute; G3c sets anti-spam's value.
+- **Secondary calls are observed, not listed**: a honeypot item's delete of an app's message, a
+  duplicate run's deletes. Listing them would hold a ban because deletes fail; observing them lets a
+  success close the `messages` route early. A batch whose first delete was resolved but which later
+  gained an unresolved one runs during a `member` pause and fetches: one extra probe, bounded by one
+  batch per member.
+- **Shadow mode**: items are held like any other although a shadow item makes no call (except an
+  unresolved fetch); their shadow alerts come after the route recovers. Accepted: shadow mode is a
+  trial, and the settings are read when the item runs (§8).
+- `github` observes only `CreateMessage`; its GitHub lookups never. A held reply makes no GitHub
+  lookup either (it isn't run), and expires at 1 min like today, now also while held or paused.
+
+#### What staff and members see
+
+- **Healthy Discord**: nothing changes. No route trips without 5 failures in a row; `github`'s
+  replies run within seconds and never expire.
+- **A Discord outage**: after a handful of failures per route, anti-spam stops sending. Queued bans,
+  timeouts and deletes wait with their claims, so a raider's further honeypot messages are repeats
+  (batched behind the ban), not new actions; no failed alerts pile up in the mod log. When Discord
+  returns, within a minute the backlog runs in order. `/status` and the dashboard show Degraded
+  `paused: ban, messages failing, 412 held, next try <time>`. References and hints stop sending and
+  expire after a minute.
+- **One route failing** (member fetches stall): only the items that need it wait; cached raiders are
+  banned at the bucket's rate.
+- **Shutdown during a pause**: held actions are dropped and their members listed in G5b's shutdown
+  notice.
+
+#### Hard cases
+
+- **50 000 members, 100 000 messages a day** (~1.2 a second, peaks of 10). Anti-spam acts a few
+  times an hour, `github` replies a few times a minute: each Discord call costs one `Observe` (a
+  lock, a map lookup, under 1 µs). A sporadic 5xx is one failure followed by successes: no pause.
+  `Window` keeps failures an hour apart from adding up.
+- **A raid filling the queue, Discord healthy.** No transient failure, no pause: §8 unchanged. The
+  ban bucket's wait (3 ban workers at ~1 a second, ~3 s) never reaches an item's minute, so no
+  `Timeout` is observed; route 429s are answers.
+- **A full Discord outage of 1 h, 5xx at once.** Per route, at most `After` + `Workers` − 1 = 8
+  items fail at the onset (5 to trip, up to 3 already running), then probes at 5, 15, 35 and 75 s
+  and every 60 s after: **~62 probe items an hour per route**. Anti-spam with items on all four
+  routes loses at most ~280 items in the hour; in a raid, where items are bans, ~70. Without G3
+  every item queued in that hour fails (each releasing its claim, so a raider is acted on again only
+  if they post again), with a failed alert each. With G3 a raid of 1000 during the outage is held
+  (at most 1000 items, 512 MiB; later ones dropped at the bound, the G5b notice held until the route
+  closes or 10 minutes after it opened), and when Discord returns the next probe (≤ 60 s) succeeds and the backlog runs at the
+  ban rate, ~17 minutes for 1000. **With hung connections** (the 20 s HTTP timeout, a `Timeout`) the
+  onset takes ~40 s (5 bans × 20 s over 3 ban slots, two rounds) and each probe holds its worker 20 s, so probes come every
+  ~80 s (~45 an hour). `github`: at most 5 failed replies (its replies are rare, so likely fewer
+  before the run's `Window` lapses), then replies held and expired at 1 min, unsent and their limits
+  given back.
+- **A partial 5xx rate of 30 %.** Each failed item is lost as today (30 % of attempts). A busy route
+  trips about every 10 minutes and spends ~11 s paused (above): ~2 % of its throughput, against
+  the ~2–8 failed items per trip the pause doesn't save. At 50 % it trips every ~64 calls and holds
+  ~30 % of the time; past ~80 % it behaves as a full outage, as it should. A rate trigger would never
+  pause at 30 %, the same result, with more to tune.
+- **Member-fetch stalls** (G2's raid: cached raiders and departed owners 50/50, `GetMember` hung).
+  About 2.5 of the 3 ban slots are on 5 s fetches, so 5 timeouts arrive within ~10 s and the
+  `member` route opens; up to 3 more fetches are in flight (the other ban slots, and an unresolved
+  batch on the fourth worker): **≤ 8 give-ups** before the pause. Then
+  unresolved items (and their batches, also listing `member`) are held with their claims, so a
+  departed owner's further messages are repeats, not fresh 5 s holds; cached raiders' bans run on
+  all 3 ban slots at the bucket's **~1 a second**, against G2's measured 0.53. Probes take one slot
+  for 5 s at 5, 20, 45 s…, then once a minute. In G2's 30 s stall that is ~10 give-ups against the
+  19 measured (with repeats); in an hour, ~62 more. When the route answers, the probe closes it and
+  the held items fetch (10007) and ban in queue order.
+- **One route paused during a raid** (G9c's trade-off). The `ban` route is open and 1000 honeypot
+  items are held (or 512 MiB of them). A raider's duplicate run is refused at `queue full` though the
+  `timeout` route works, its claim released, counted as a protected drop, noted into the full period
+  (held until the `ban` route stops holding, at most 10 minutes after it opened); deletes were
+  already refused from 500 items at `low-priority share full`. The queue frees slots only as the
+  `ban` route recovers or `Drain` drops the held items. Before G3 the same outage would have failed
+  the 1000 bans within seconds, freeing the slots and losing the bans.
+- **A slow member bucket**, not a hung route: fetches whose bucket wait passes 5 s return `Timeout`
+  unsent, so the same pause holds the unresolved items until a probe gets through: the right outcome,
+  since a fetch past 5 s is a give-up anyway.
+- **A global reset during a route pause.** The global pause wins (workers take nothing);
+  observations of calls held by it are ignored; route timers run on, so a route may be probing when
+  the reset passes, and its probe goes first.
+- **Shutdown mid-pause.** SIGTERM with 400 bans held on an open `ban` route and 50 deletes queued:
+  gateway 5 s; the host's shards; `Drain` with ~9 s left drops the 400 at once (reason `shutdown`,
+  claims released, G5b's shutdown notice listing their members, sent first by `logpost.Close` if the
+  channel route works), runs the 50 deletes until the cut at 4.5 s and returns `drain antispam:
+  routes paused (ban); 400 actions dropped`. With the route probing instead, the probe runs and the
+  rest run if it succeeds. Total within 22 s.
+- **A restart during a long outage.** The new process starts with every route closed: up to 8 items
+  per route fail before it pauses again. Persisting route state was rejected (a restart is rare, and
+  a stale "open" after Discord recovered would hold a healthy queue).
+
+#### Memory
+
+No new §7 row; the total is unchanged. Route state is at most 16 entries of ~100 B per queue. An
+item's `Routes` is a slice header in the `Item` (24 B, inside anti-spam's 512 B `actionOverhead`)
+pointing at a package-level slice per combination, so no allocation per item: 24 KiB at anti-spam's
+1000 items, 2.4 KiB at `github`'s 100. Held items are already charged; expired ones release theirs.
+
+#### What it changes, per module
+
+- `actionq`: `Route`, `PauseConfig`, `Config.Pause`, `Config.MaxAge`, `Item.Routes`, `Observe`; the
+  route states, holding in `nextLocked`, probes, expiry at take and in `wait`; `Health`'s `Paused
+  routes` and `Expired actions` fields and the Degraded text; the logs above; `Drain` dropping items
+  of open routes; the full period's `Hold` (after G5b); `Stats` fields; `invalid` (with `After` > 0:
+  `Window` and `First` above 0, `Max` ≥ `First`; `MaxAge` ≥ 0). `discorderr` in `actionq-imports`.
+- `github`: `MaxAge: replyMaxAge`; `reply` and `hint` lose their own age check; `Routes` on both
+  items; `send` observes each `CreateMessage`; `Pause` set.
+- `antispam`: the four routes and the six `Routes` slices; `Observe` after each of its nine REST call
+  sites (`AddBan`, `DeleteBan`, `UpdateMember`, two `DeleteMessage`s in the actions, `deleteOne`,
+  `BulkDeleteMessages`, `GetMember`); `Pause` set, `MaxAge` 0.
+- No change to `restlimit`, `discorderr`, `host`, `logpost`, `dropnote` or `main`.
+
+**Visible changes**, the complete list: queues pause per route on transient failures, with the new
+field, Degraded text and logs; held items keep their claims; `Drain` drops items of open routes;
+`github`'s stale replies expire while paused or held instead of when a worker reaches them, counted
+in `Expired actions` and logged; an expired protected item with a `Subject` is noted (kind
+`expired`); G5b's notice also waits, at most 10 minutes from a route's opening, for open routes and
+running probes.
+
+#### Slices
+
+- **G3a `max-age`** (`actionq`, `github`), after G5b: `Config.MaxAge`, expiry at take and on the
+  workers' wait, `Expired actions`, `actions expired`; `github` moves `replyMaxAge` into its config.
+- **G3b `route-pause`** (`actionq`, `github` as its first user), after G3a: everything else in
+  `actionq`; `github`'s route.
+- **G3c `antispam-pause`**, after G3b: anti-spam's routes, `Routes` and observations.
+
+#### Done
+
+Slice G3a:
+
+- `actionq`, synctest bubble: an item older than `MaxAge` at take is expired (its `Drop` run once,
+  bytes released, `Expired actions` 1, not run, not Degraded), the key's next fresh item runs; stale
+  items behind a running one expire when reached; with a fake `GlobalLimit` pending for 10 minutes,
+  items expire at their `MaxAge` while paused (slots and bytes freed before the reset passes); with
+  every ready head at its cap, a waiting item still expires on time; `actions expired` at most once
+  a minute with the count; `MaxAge` 0 never expires; `Drain` expires stale items rather than run
+  them; an expired item not `Low` with a `Subject` is noted into the full period with kind
+  `expired` (and reported with it), a `Low` one or one without a `Subject` is not; the G9c accounting invariant extended with
+  expiry; every existing `actionq` test passes unchanged.
+- `github`: a reply and a hint queued over a minute are not sent, their limits given back, now via
+  `Drop`; a reply held by a 10-minute global pause is given back at its minute, not at the reset;
+  the existing tests of the age check updated, each change named.
+- Docs: `github.md` (*References*: expiry by the queue, also while paused; health `Expired
+  actions`), `logging.md` (`actions expired`), `architecture.md` (`actionq` row); CI green.
+
+Slice G3b:
+
+- `actionq`, synctest bubble, a fake `Observe`-ing `Run`:
+  - classification: 5 `ServerError`s in a row open the route; so do `Network` and `Timeout`; 4 then
+    a success, a `Refused` or a `RateLimited` don't (and the run restarts); `Cancelled` and `Other`
+    change nothing; a failure more than `Window` after the previous starts at 1; observations while a
+    fake `GlobalLimit` is pending are ignored, a `Timeout` included; `Observe` on a context outside
+    an item, or after its item finished, does nothing; an observation after the item's own context
+    ended (its `Timeout` passed, or `Drain`'s cut) is ignored, while a `Timeout` from a 5 s
+    sub-deadline derived from it counts;
+  - holding: with route A open, items listing A wait in order (per key and across keys) while items
+    listing only B run; an item listing A and B waits while either is open; a running item is not
+    interrupted; held items keep their bytes and their `Drop` never runs;
+  - probing: at the pause's end exactly one item listing A runs; its success closes A and the held
+    items run in order; its failure reopens A for 10, 20, 40, then 60 s, never more; a probe with no
+    observation on A (or only an `Other` one) frees the probe and the next item probes; **a probe
+    that panics frees the probe** and the next item probes; **a late probe observation** after a
+    non-probe item closed A counts as a closed-state observation (a failure adds 1 to the run, A
+    stays closed); a `Refused` or `RateLimited` result closes it; a non-probe item's success on A closes it, its failure changes nothing; the caps
+    still apply to a probe; a global reset pending starts no probe;
+  - health: `Paused routes` (`none`, `until`, `probing`), the Degraded text with the held count and
+    its order after the global text; Degraded while A is open, and while A probes with an item held
+    or its probe running; **OK with A probing and nothing waiting for it** (A shown only in `Paused
+    routes`); the three log lines with their attributes, one warn per opening;
+  - `Drain`: items of an open route dropped at once with reason `shutdown` and in the shutdown
+    period, the others run; an item listing an open route behind a key's head is dropped too, and
+    the same key's later item listing none runs in order; a probing route's items run; a route
+    opening during `Drain` drops its held items when a worker returns, also when a failed probe
+    reopens it; the error names the routes, joined with the global cause;
+    `Drain` returns by its deadline;
+  - G5b: the full period stays open while a route is open, and while its probe runs, and reports
+    after it closes; a probing route with no probe running doesn't hold; **a route open for an hour
+    lets the period report by 10 minutes after it opened** (then every 10 minutes); **a drop at the
+    bound while a route is open neither deadlocks nor races** (`Hold` reading the atomic while the
+    period's `Note` runs under `q.mu`, `-race`, with the timer firing concurrently);
+  - the 17th route logged once and ignored; `invalid` rows; a race test of `Observe` from many
+    goroutines with workers, probes and `Drain` (`-race`);
+  - **partial outage**: a fake call failing 30 % at random (a fixed seed) for 1000 calls on one route at
+    one a second: pauses at most 1 in 200 calls, time held under 5 %; at 100 % for an hour of
+    bubble time: ≤ 8 items failed at the onset, probes at 5, 15, 35, 75 s then every 60 s ± the
+    probe's call (≤ 63 in the hour), the queue's items kept, all run in order within 61 s of the
+    fake recovering;
+  - every existing `actionq` test passes unchanged.
+- `github`: 5 failed sends (5xx) pause `send`; a reply queued then waits, makes no GitHub lookup and
+  expires at its minute; a successful probe resumes; GitHub lookup failures never pause.
+- Docs: `github.md` (*References*: the pause, `Paused routes`), `logging.md` (the three pause
+  lines), `architecture.md` (`actionq` row; `actionq-imports` gains `discorderr`), `development.md`
+  §9 checklist ("every Discord call an item makes is observed under a route, and the item lists the
+  routes its outcome depends on; `MaxAge` set or 0 with a reason"); this ADR's §4 (*No expiry yet*,
+  the pause in *Added later*) and §8 (*A Discord 5xx outage*); the G5/G17 amendment's hard case *A
+  Discord outage holding REST*, corrected: its "A 5xx outage fails items fast and frees slots" holds
+  only until the routes pause, after which held items fill the queue and drop at the bound; CI green.
+
+Slice G3c:
+
+- A seam test that every REST call an anti-spam item makes is observed: the fake REST counts calls
+  per method inside items, `Stats().Routes` counts observations per route, equal per route over
+  `TestHoneypot`, `TestDuplicates`, `TestDeleteAll*` and `TestUserInstalledApps`.
+- **Outage** (synctest, the host and chain as in the seam test): bans failing with 5xx: ≤ 8 bans
+  fail, the rest held with their claims (a raider's further honeypot messages batched, no new
+  action), no further `AddBan` until the probe, alerts only for the failed ones; recovery: every
+  held ban runs in order within 61 s of bubble time; `Drain` during the pause drops the held bans
+  (G5b's shutdown notice lists them) and runs the deletes.
+- **Stalled fetch** (`TestRaidStalledFetch` extended, 30 s stall, with repeats): ≤ 8 give-ups before
+  the pause, ≤ 11 in all; cached raiders' bans ≥ 0.8 a second once paused; departed owners' repeats batched and
+  held, not re-fetched; with the gate opened, every remaining owner banned in order.
+- **One route paused, queue full**: the `ban` route open with 1000 honeypot items held: a duplicate
+  run's item is dropped at `queue full` (its claim released, a protected drop) and noted into the
+  full period, reported once the `ban` route stops holding (at most 10 minutes after it opened); a
+  delete is refused at `low-priority share full`.
+- **Partial**: 30 % random 5xx on `AddBan` (a fixed seed) for a 300-member raid: bans ≥ 65 % of the raid's members
+  (the 30 % lost as today, under 5 % more to pauses).
+- Shadow mode: held during a pause and alerted after it. `MaxAge` as decision 5 sets it: with the
+  default 0, no item expires after an hour of bubble-time pause; with an expiry, held items expire at
+  it, their claims released and their members in the notice's `expired` part.
+- Docs: `antispam.md` (*Action queue*: a new *Discord failing* bullet: routes, claims held, the
+  probe, health; *Failure behaviour*: a claim kept while its action is held; *Shutdown*), an ADR 0008
+  amendment (actions held per route while Discord fails, claims kept, and decision 5's expiry);
+  CI green.
+
+**Operator decision 5 (pending the operator; default: never expire).** Should anti-spam's queued
+actions expire? G3c ships the default, `MaxAge` 0, unless the operator decides otherwise; G3a and
+G3b don't depend on the answer.
+
+- **Never expire (the default).** A ban, timeout or delete queued while Discord fails still runs when
+  it is back, however late. For: a ban for a honeypot message is as right after an hour as after a
+  second, the raider and their message are still there, and the pause exists to keep this work.
+  Against:
+  - **late timeouts**: a duplicate-spam timeout can run an hour after the offence, when the member
+    may have calmed down, and its alert reads as if it were new;
+  - **double action**: a member staff already banned by hand meanwhile gets a second ban call
+    (Discord accepts it) and a second case and alert (G8's concern, as after any backlog);
+  - **oldest kept, newest dropped**: at the bound the queue keeps the oldest items and drops the new
+    ones, so in a long outage with a raid the latest offences are the ones lost.
+- **Expire after a `MaxAge`** (say 1 h). For: no stale actions; a re-posting raider is acted on
+  again, because the expired item releases its claim and their next message queues a fresh action;
+  staff are told whose action expired (the notice's `expired` part, from G3a). Against: a raider who
+  posted once and stopped stays in the server, and an hour's outage during a raid expires every held
+  ban.
+- **No per-class middle option in this design**: `MaxAge` is per queue, so "bans never, timeouts
+  10 minutes" isn't available. A per-item override (`Item.MaxAge`, 0 meaning the queue's) would be a
+  small extension: the expiry check already looks at each head and the wait already takes the
+  oldest expiry, so it is one field, the per-item value in both places, and their tests; it would
+  join G3c if the operator wants it.
+
+**Recommended: never expire**, the default: the bounds already bound memory, and expiring the items
+a pause holds undoes what the pause keeps; the late timeout and the double case are the costs.
