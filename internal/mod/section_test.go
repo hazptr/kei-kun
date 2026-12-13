@@ -178,8 +178,8 @@ func TestSectionProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Name != "mod" || s.Title != "Moderation" {
-		t.Errorf("section %q %q", s.Name, s.Title)
+	if s.Name != "mod" || s.Title.English() != "Moderation" {
+		t.Errorf("section %q %q", s.Name, s.Title.English())
 	}
 	got := make([]string, 0, len(s.Endpoints))
 	for _, ep := range s.Endpoints {

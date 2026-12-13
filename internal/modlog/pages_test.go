@@ -128,8 +128,8 @@ func TestMessagesSection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sec.Name != "modlog" || sec.Title != "Messages" {
-		t.Errorf("section %q %q", sec.Name, sec.Title)
+	if sec.Name != "modlog" || sec.Title.English() != "Messages" {
+		t.Errorf("section %q %q", sec.Name, sec.Title.English())
 	}
 	got := make([]string, 0, len(sec.Endpoints))
 	for _, e := range sec.Endpoints {

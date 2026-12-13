@@ -900,3 +900,24 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     consumer's interface names `*i18n.Printer` (the dashboard's and `settingsapi`'s `locales`),
     and tests inject `i18ntest.Fixed`. `main` builds one `Locales` for the full dashboard and its
     settings section, and the setup host its own.
+- 2026-12-13, `i18n-dashboard-text` (slice 6c), narrowed before it was built:
+  - **6c covers two parts**: the `writeText` pages (all six wordings: not found and method not
+    allowed, which reuse `webapi.not_found` and `webapi.method_not_allowed`, and invalid path,
+    not built, unknown host and the internal error with its request ID, `dashboard.page_*`), and
+    `webapi.Section` titles (`Provider.Title()` returns a `core.Msg`, each section's
+    `section_title`, rendered per request in `/api/me`). Its goldens are
+    `internal/dashboard/testdata/text.golden` and `cmd/kei-kun/testdata/sections.golden` (the
+    features' titles: `dashboard` may not import `mod` or `modlog`).
+  - **Audit summaries move to slice 7**: the dashboard's four (`Signed in`, `Sign-in refused`,
+    `Signed out`, `Access revoked`) and `settingsapi`'s, built with `Sprintf` from five
+    `settings …` formats (patch, no change, saved with its revision, no such group, bad request),
+    the installed-revision suffix (`; installed revision %d (%s)`) and `normalised` for a save
+    that changed no value in use, are stored rendered in `dashboard_audit.summary` (`TEXT`) and
+    shown as stored. Slice 7 renders them once, at write time, with `ForServer`; storage is
+    unchanged and stored text keeps its language (§1).
+  - **The dashboard's health strings move to slice 7**, with `core.Health`'s change to
+    messages: `Health(ctx)` has no request, so its text can't follow the viewer until `Detail` and
+    `Field.Name` carry a `core.Msg`. Two things there compare or build text that will be
+    translated: `redact` (`own.go`) and `/api/status`'s `permissions.FieldInvite` filter pick
+    fields by `Field.Name`, so they need a key; and `Detail` is several problems joined with
+    `; `, a sentence built from parts (§4), so it needs a list of messages.

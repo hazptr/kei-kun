@@ -12,3 +12,11 @@ func msgQueryShort(days int) core.Msg {
 		Pattern: "Search needs 3 letters or digits in a row, a member, or a range of at most {days, plural, one {# day} other {# days}}.",
 	}
 }
+
+// msgSectionTitle: "Moderation"
+func msgSectionTitle() core.Msg {
+	return core.Msg{
+		ID:      "mod.section_title",
+		Pattern: "Moderation",
+	}
+}

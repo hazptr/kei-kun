@@ -105,5 +105,9 @@
   "settings.attachment_budget.help": "In GB; the oldest copies go first.",
   "@settings.attachment_budget.help": {
     "description": "Settings form: help under the storage budget: the unit, and what goes when it is full."
+  },
+  "section_title": "Messages",
+  "@section_title": {
+    "description": "Dashboard navigation heading of the section listing logged message edits and deletes."
   }
 }

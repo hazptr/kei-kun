@@ -108,9 +108,10 @@ func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 		out.User.Avatar = s.staff.Avatar
 		out.CSRFToken = csrfToken(s.token)
 	}
+	p := d.locales.ForRequest(r)
 	for _, s := range d.sections {
 		out.Sections = append(out.Sections, Section{
-			Name: s.Name, Title: s.Title,
+			Name: s.Name, Title: p.Text(s.Title),
 			AdminOnly: len(s.Endpoints) > 0 && !slices.ContainsFunc(s.Endpoints, func(e webapi.Endpoint) bool { return !e.Admin }),
 		})
 	}

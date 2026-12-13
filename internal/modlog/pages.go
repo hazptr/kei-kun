@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -23,10 +24,9 @@ import (
 
 var _ webapi.Provider = (*Module)(nil)
 
-// The section's user-facing text that isn't a catalog message yet, for translation later (ADR
-// 0007); its refusals are catalog messages (webapi's, and range_too_long in modlog's).
+// Discord's links to a channel and a message (the section's title and refusals are catalog
+// messages: webapi's, and modlog's).
 const (
-	sectionTitle      = "Messages"
 	discordChannelURL = "https://discord.com/channels/%d/%d"    // guild, channel
 	discordMessageURL = "https://discord.com/channels/%d/%d/%d" // guild, channel, message
 )
@@ -60,7 +60,7 @@ type msgCursor struct {
 }
 
 // Title implements webapi.Provider.
-func (*Module) Title() string { return sectionTitle }
+func (*Module) Title() core.Msg { return msgSectionTitle() }
 
 // API implements webapi.Provider: the section's routes, for all staff.
 func (s *Module) API(r *webapi.Router) {

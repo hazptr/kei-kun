@@ -117,7 +117,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 
 | Path | What |
 |---|---|
-| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with `adminOnly`). |
+| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with its title, rendered in the request's `Accept-Language`, and `adminOnly`). |
 | `/api/status` | What `/status` shows (below). |
 | `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)). |
 | `/api/binding` | The binding log, a list; owner and Administrators only (`403` `admin_only` for other staff). |
@@ -128,7 +128,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (English for now: English is the only shipped locale), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
-| anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. |
+| anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. Refusals outside `/api` (not found, method not allowed, invalid path, not built, unknown host, an internal error with its request ID) are one line of plain text, rendered in the request's `Accept-Language` as the envelope's `message` is. |
 
 **`/api/status`**: version, start time, the gateway's state and latency, and each module's health
 row with a `shadow` flag (the dashboard's listen address, web directory and listen error only for
@@ -744,7 +744,7 @@ generate` writes their TypeScript declarations to `web/src/api/gen/`.
 Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.tsx`) exports
 `section`: `name` (the provider's), `routes` (React Router routes relative to `/m/<name>/`) and
 optionally a navigation `icon` and `nav`, a component rendering entries under the section's own
-(the settings section lists its groups there; it calls `onNavigate` when one is followed). The navigation title is the provider's `Title()`. Pages call the API
+(the settings section lists its groups there; it calls `onNavigate` when one is followed). The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API
 through `useApi()` (`get`, `send`) inside TanStack Query; the client adds the CSRF header and turns
 failures into `ApiError`.
 

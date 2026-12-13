@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // Cache-Control of static files (ADR 0006 §9): Vite names /assets/ by content hash, so they
@@ -27,7 +29,7 @@ const (
 func (d *Dashboard) static(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
-		writeText(w, http.StatusMethodNotAllowed, msgMethodNotAllowed)
+		d.writeText(w, r, http.StatusMethodNotAllowed, webapi.MsgMethodNotAllowed())
 		return
 	}
 	// Classified on the normalised name, so /%2e/api/… or /%2Fauth/… is what /api/… or
@@ -35,11 +37,11 @@ func (d *Dashboard) static(w http.ResponseWriter, r *http.Request) {
 	name, status := staticName(r.URL.Path)
 	switch clean := "/" + name; {
 	case status == http.StatusBadRequest:
-		writeText(w, status, msgInvalidPath)
+		d.writeText(w, r, status, msgPageInvalidPath())
 	case status != 0:
-		writeText(w, status, msgNotFound)
+		d.writeText(w, r, status, webapi.MsgNotFound())
 	case isUnder(clean, "/api") || isUnder(clean, "/auth"):
-		writeText(w, http.StatusNotFound, msgNotFound)
+		d.writeText(w, r, http.StatusNotFound, webapi.MsgNotFound())
 	default:
 		d.serveBuilt(w, r, name, isUnder(clean, "/assets"))
 	}
@@ -50,12 +52,12 @@ func (d *Dashboard) serveBuilt(w http.ResponseWriter, r *http.Request, name stri
 	root, ok := d.openWeb()
 	if !ok {
 		// The page names no path; the health row does (ADR 0006 amendment).
-		writeText(w, http.StatusServiceUnavailable, msgNotBuilt)
+		d.writeText(w, r, http.StatusServiceUnavailable, msgPageNotBuilt())
 		return
 	}
 	defer func() { _ = root.Close() }() // read-only
 	if name == "" {
-		serveFile(w, r, root, indexFile, cacheOther)
+		d.serveFile(w, r, root, indexFile, cacheOther)
 		return
 	}
 	f, err := root.Open(name)
@@ -67,7 +69,7 @@ func (d *Dashboard) serveBuilt(w http.ResponseWriter, r *http.Request, name stri
 			if asset {
 				cache = cacheAssets
 			}
-			serveFile(w, r, root, name, cache)
+			d.serveFile(w, r, root, name, cache)
 			return
 		}
 	}
@@ -75,26 +77,26 @@ func (d *Dashboard) serveBuilt(w http.ResponseWriter, r *http.Request, name stri
 	if !missing || asset {
 		// A missing asset is 404, never index.html, so a stale page never loads HTML as a
 		// script; a path os.Root refuses (a symlink out of the directory) is 404 too.
-		writeText(w, http.StatusNotFound, msgNotFound)
+		d.writeText(w, r, http.StatusNotFound, webapi.MsgNotFound())
 		return
 	}
-	serveFile(w, r, root, indexFile, cacheOther)
+	d.serveFile(w, r, root, indexFile, cacheOther)
 }
 
 // serveFile serves name from root as it is on disk, with cache as Cache-Control. A hashed asset
 // keeps Last-Modified; any other file is validated by an ETag of its size and modification
 // time instead, so a rolled-back index.html (an older mtime) is never answered 304 to a browser
 // holding a newer one.
-func serveFile(w http.ResponseWriter, r *http.Request, root *os.Root, name, cache string) {
+func (d *Dashboard) serveFile(w http.ResponseWriter, r *http.Request, root *os.Root, name, cache string) {
 	f, err := root.Open(name)
 	if err != nil {
-		writeText(w, http.StatusNotFound, msgNotFound)
+		d.writeText(w, r, http.StatusNotFound, webapi.MsgNotFound())
 		return
 	}
 	defer func() { _ = f.Close() }() // read-only
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		writeText(w, http.StatusNotFound, msgNotFound)
+		d.writeText(w, r, http.StatusNotFound, webapi.MsgNotFound())
 		return
 	}
 	w.Header().Set("Cache-Control", cache)

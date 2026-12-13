@@ -100,7 +100,7 @@ func New(deps Deps) (*API, error) {
 func (a *API) Name() string { return "settings" }
 
 // Title implements webapi.Provider.
-func (a *API) Title() string { return titleSection }
+func (a *API) Title() core.Msg { return msgSectionTitle() }
 
 // API implements webapi.Provider.
 func (a *API) API(r *webapi.Router) {

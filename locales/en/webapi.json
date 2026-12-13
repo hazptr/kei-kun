@@ -27,11 +27,11 @@
   },
   "not_found": "Not found.",
   "@not_found": {
-    "description": "Dashboard error: the page, item or path asked for doesn't exist."
+    "description": "Dashboard error: the page, item or path asked for doesn't exist. Also the plain-text page outside the app for a missing file or path."
   },
   "method_not_allowed": "Method not allowed.",
   "@method_not_allowed": {
-    "description": "Dashboard error: the path exists but doesn't take this HTTP method (GET, POST and the like)."
+    "description": "Dashboard error: the path exists but doesn't take this HTTP method (GET, POST and the like). Also the plain-text page outside the app for a method other than GET or HEAD."
   },
   "conflict": "Conflict.",
   "@conflict": {

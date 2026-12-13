@@ -56,3 +56,11 @@ func msgRangeTooLong(days int) core.Msg {
 		Pattern: "Date range too long: at most {days, plural, one {# day} other {# days}}.",
 	}
 }
+
+// msgSectionTitle: "Messages"
+func msgSectionTitle() core.Msg {
+	return core.Msg{
+		ID:      "modlog.section_title",
+		Pattern: "Messages",
+	}
+}

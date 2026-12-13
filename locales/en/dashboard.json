@@ -8,5 +8,22 @@
   "search_required": "Search required.",
   "@search_required": {
     "description": "Dashboard error: the member search was sent without search text."
+  },
+  "page_internal": "Internal error. Request ID: {id}.",
+  "@page_internal": {
+    "description": "Dashboard plain-text page (outside the app): the server failed on its side. id is the request ID to look up in the server's log, not translated.",
+    "placeholders": { "id": { "type": "String" } }
+  },
+  "page_invalid_path": "Invalid path.",
+  "@page_invalid_path": {
+    "description": "Dashboard plain-text page (outside the app): the address's path is refused (it climbs out of the folder with .. or holds a NUL)."
+  },
+  "page_not_built": "Dashboard not built.",
+  "@page_not_built": {
+    "description": "Dashboard plain-text page (outside the app): the server has no built web app to serve; whoever runs the bot must build it."
+  },
+  "page_unknown_host": "Unknown host.",
+  "@page_unknown_host": {
+    "description": "Dashboard plain-text page: the address's host name isn't the dashboard's configured one, so the request is refused."
   }
 }

@@ -22,7 +22,7 @@ type provider struct {
 }
 
 func (p provider) Name() string                        { return p.name }
-func (p provider) Title() string                       { return p.title }
+func (p provider) Title() core.Msg                     { return core.Literal(p.title) }
 func (p provider) API(r *webapi.Router)                { p.api(r) }
 func ok(*http.Request) (struct{}, error)               { return struct{}{}, nil }
 func okBody(*http.Request, struct{}) (struct{}, error) { return struct{}{}, nil }
@@ -44,8 +44,8 @@ func TestCollect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Name != "cases" || s.Title != "Cases" {
-		t.Errorf("section %q %q", s.Name, s.Title)
+	if s.Name != "cases" || s.Title.English() != "Cases" {
+		t.Errorf("section %q %q", s.Name, s.Title.English())
 	}
 	want := []string{
 		"GET /cases/{id} read admin=false limit=0 timeout=0s files=false",

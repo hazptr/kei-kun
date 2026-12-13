@@ -12,6 +12,39 @@ func msgBadQuery() core.Msg {
 	}
 }
 
+// msgPageInternal: "Internal error. Request ID: {id}."
+func msgPageInternal(id string) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.page_internal",
+		Args:    []core.Arg{{Name: "id", Value: id}},
+		Pattern: "Internal error. Request ID: {id}.",
+	}
+}
+
+// msgPageInvalidPath: "Invalid path."
+func msgPageInvalidPath() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.page_invalid_path",
+		Pattern: "Invalid path.",
+	}
+}
+
+// msgPageNotBuilt: "Dashboard not built."
+func msgPageNotBuilt() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.page_not_built",
+		Pattern: "Dashboard not built.",
+	}
+}
+
+// msgPageUnknownHost: "Unknown host."
+func msgPageUnknownHost() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.page_unknown_host",
+		Pattern: "Unknown host.",
+	}
+}
+
 // msgSearchRequired: "Search required."
 func msgSearchRequired() core.Msg {
 	return core.Msg{

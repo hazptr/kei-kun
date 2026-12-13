@@ -43,7 +43,7 @@ type peopleResolver interface {
 var _ webapi.Provider = (*Module)(nil)
 
 // Title implements webapi.Provider.
-func (*Module) Title() string { return sectionTitle }
+func (*Module) Title() core.Msg { return msgSectionTitle() }
 
 // API implements webapi.Provider: the case list and a case, for all staff. A module built
 // without its Section can't serve them: listing it is a wiring bug, which fails the dashboard's

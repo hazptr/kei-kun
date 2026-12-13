@@ -240,7 +240,7 @@ type provider struct {
 }
 
 func (p provider) Name() string         { return p.name }
-func (p provider) Title() string        { return p.title }
+func (p provider) Title() core.Msg      { return core.Literal(p.title) }
 func (p provider) API(r *webapi.Router) { p.api(r) }
 
 // allow is a gate letting every request through as v.

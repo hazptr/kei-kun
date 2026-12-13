@@ -16,5 +16,9 @@
     "description": "Dashboard error: a settings change both sets a setting and resets it to its default. key is the setting's key (log_ttl), not translated.",
     "placeholders": { "key": { "type": "String" } },
     "example": { "key": "log_ttl" }
+  },
+  "section_title": "Settings",
+  "@section_title": {
+    "description": "Dashboard navigation heading of the section where staff change the bot's settings."
   }
 }

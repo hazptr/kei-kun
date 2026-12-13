@@ -1,11 +1,9 @@
 package settingsapi
 
-// The section's user-facing text that isn't a catalog message yet (ADR 0007): the navigation
-// heading and the audit summaries. A value goes in through a placeholder; the envelope's
+// The section's user-facing text that isn't a catalog message yet (ADR 0007): the audit
+// summaries. A value goes in through a placeholder; the navigation heading and the envelope's
 // messages are in locales/en/settingsapi.json.
 const (
-	titleSection = "Settings" // the navigation heading
-
 	// Audit summaries.
 	auditPatch    = "settings %s: %s"              // the group, the keys in the patch
 	auditNoChange = "settings %s: no change"       // the group

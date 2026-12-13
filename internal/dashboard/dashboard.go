@@ -110,7 +110,7 @@ type Deps struct {
 	// Departed is what the bot recorded about people who left, for /api/members; nil: none.
 	Departed departed
 	// Locales is required: it picks the printer of each request, which renders its error
-	// envelope (i18n.NewLocales).
+	// envelope, plain-text page and section titles (i18n.NewLocales).
 	Locales locales
 }
 
@@ -196,7 +196,8 @@ type Dashboard struct {
 	selfCache   selfCache
 	selfREST    selfREST
 	selfTimeout time.Duration
-	// locales picks each request's printer, for its error envelope.
+	// locales picks each request's printer, for its error envelope, plain-text page and section
+	// titles.
 	locales locales
 	// gate decides each /api request; tests replace it (SetGate) to reach routes without a
 	// session.

@@ -14,10 +14,6 @@ import (
 // Every member-facing string of the commands, kept here so they can move to message IDs. Command
 // and option names are also the interaction paths and data keys.
 
-// The dashboard's Moderation section: its title (its refusals are catalog messages, webapi's
-// and locales/en/mod.json).
-const sectionTitle = "Moderation"
-
 // Commands and their options.
 const (
 	cmdCase        = "case"

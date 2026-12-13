@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // Provider contributes a dashboard section. main collects providers and hands them to the
@@ -27,8 +29,8 @@ import (
 type Provider interface {
 	// Name is [a-z0-9-] and unique among providers: a module's Name.
 	Name() string
-	// Title is the section's navigation heading.
-	Title() string
+	// Title is the section's navigation heading, rendered per request.
+	Title() core.Msg
 	// API registers the section's endpoints on r. Registrations after it returns are refused.
 	API(r *Router)
 }
@@ -186,7 +188,7 @@ func checkPath(p string) error {
 // Section is a provider's registrations, collected.
 type Section struct {
 	Name      string
-	Title     string
+	Title     core.Msg
 	Endpoints []Endpoint
 	reg       *registry
 }
@@ -218,7 +220,7 @@ func Collect(p Provider) (*Section, error) {
 	if !validName(s.Name) {
 		return nil, fmt.Errorf("section name %q: want [a-z0-9-]+", s.Name)
 	}
-	if strings.TrimSpace(s.Title) == "" {
+	if strings.TrimSpace(s.Title.English()) == "" {
 		return nil, fmt.Errorf("section %q: empty title", s.Name)
 	}
 	if err := runAPI(p, &Router{reg: s.reg}); err != nil {

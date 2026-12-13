@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
@@ -38,8 +39,9 @@ func shippedSections(t *testing.T) []*webapi.Section {
 func TestSectionsGolden(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder
+	english := i18ntest.Catalog(t).Printer()
 	for _, s := range shippedSections(t) {
-		fmt.Fprintf(&b, "%s: %s\n", s.Name, s.Title)
+		fmt.Fprintf(&b, "%s: %s\n", s.Name, english.Text(s.Title))
 	}
 	p := filepath.Join("testdata", "sections.golden")
 	if os.Getenv("GOLDEN_UPDATE") == "1" {
@@ -54,5 +56,19 @@ func TestSectionsGolden(t *testing.T) {
 	}
 	if b.String() != string(want) {
 		t.Errorf("%s differs:\n%s", p, b.String())
+	}
+}
+
+// TestSectionsPseudo: each shipped section's heading comes from the catalog: in en-XA, nothing
+// in English.
+func TestSectionsPseudo(t *testing.T) {
+	t.Parallel()
+	pseudo := i18ntest.Pseudo(t)
+	for _, s := range shippedSections(t) {
+		title := pseudo.Text(s.Title)
+		if !strings.ContainsRune(title, '⟦') {
+			t.Errorf("%s: %q not rendered by the pseudo-locale", s.Name, title)
+		}
+		i18ntest.NoEnglish(t, title)
 	}
 }

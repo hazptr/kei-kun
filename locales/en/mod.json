@@ -6,5 +6,9 @@
     "description": "Dashboard error: the case search text is too short to search with on its own; a member filter or a short date range lets it through. days is the longest such range.",
     "placeholders": { "days": { "type": "int" } },
     "example": { "days": 90 }
+  },
+  "section_title": "Moderation",
+  "@section_title": {
+    "description": "Dashboard navigation heading of the section listing moderation cases (bans, kicks, timeouts, warnings)."
   }
 }

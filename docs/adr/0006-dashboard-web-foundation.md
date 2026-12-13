@@ -1150,3 +1150,6 @@ the audit wrapper on state-changing routes.
   codes in `webapi`'s list have), `WriteError` takes the request's printer, and the dashboard picks
   it with `i18n.Locales.ForRequest` (`Accept-Language`, then English). Only `code` is wire
   contract ([ADR 0007](0007-internationalisation.md) Amendments, `i18n-settings`).
+- 2026-12-13, `i18n-dashboard-text`: `Provider.Title()` (§2) returns a `core.Msg`, which `/api/me`
+  renders per request, and the plain-text pages outside `/api` are catalog messages rendered the
+  same way ([ADR 0007](0007-internationalisation.md) Amendments, `i18n-dashboard-text`).

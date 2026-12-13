@@ -12,6 +12,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -130,7 +131,7 @@ func (d *Dashboard) internalError(w http.ResponseWriter, r *http.Request, id str
 		d.writeError(w, r, &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}, id)
 		return
 	}
-	writeText(w, http.StatusInternalServerError, fmt.Sprintf(msgInternalWithRequest, id))
+	d.writeText(w, r, http.StatusInternalServerError, msgPageInternal(id))
 }
 
 // checkHost refuses a Host other than the base URL's with 421: it stops DNS rebinding against
@@ -139,7 +140,7 @@ func (d *Dashboard) checkHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if canonicalHost(d.cfg.scheme(), r.Host) != d.cfg.host {
 			w.Header().Set("Cache-Control", "no-store")
-			writeText(w, http.StatusMisdirectedRequest, msgUnknownHost)
+			d.writeText(w, r, http.StatusMisdirectedRequest, msgPageUnknownHost())
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -189,11 +190,13 @@ func (d *Dashboard) bodyLimit(next http.Handler) http.Handler {
 	})
 }
 
-// writeText answers outside /api with a plain-text message. It only carries failures (4xx,
-// 5xx), so it is never cached.
-func writeText(w http.ResponseWriter, status int, msg string) {
+// writeText answers outside /api with m as a plain-text page, in the request's locale. It only
+// carries failures (4xx, 5xx), so it is never cached.
+func (d *Dashboard) writeText(w http.ResponseWriter, r *http.Request, status int, m core.Msg) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(msg + "\n")) // a failed write is the client's connection
+	text := d.locales.ForRequest(r).Text(m)
+	// A failed write is the client's connection.
+	_, _ = w.Write([]byte(text + "\n")) //nolint:gosec // the request picks only the locale: catalog text, text/plain, nosniff
 }

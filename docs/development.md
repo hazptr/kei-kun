@@ -730,6 +730,12 @@ i18ntest.Catalog(t).Printer(), e, "")` in English or `i18ntest.Pseudo(t)` in `en
 test injects `Deps.Locales`, `i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}`, and checks each
 message with `i18ntest.NoEnglish`.
 
+The rest of the dashboard's server text is rendered the same way, per request: a section's
+navigation heading is its provider's `Title()`, a `core.Msg` from its own namespace
+(`section_title`: `msgSectionTitle()`), which `/api/me` renders; the plain-text pages outside
+`/api` are `dashboard.page_*` messages, or `webapi`'s where the wording is the same
+(`webapi.MsgNotFound()`), written by `writeText` with the request's printer.
+
 ## Writing a query
 
 Queries are SQL in the owning package's `internal/<package>/queries.sql`; sqlc

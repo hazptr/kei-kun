@@ -12,6 +12,14 @@ func msgInvalid() core.Msg {
 	}
 }
 
+// msgSectionTitle: "Settings"
+func msgSectionTitle() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.section_title",
+		Pattern: "Settings",
+	}
+}
+
 // msgSetAndReset: "Set and reset: {key}."
 func msgSetAndReset(key string) core.Msg {
 	return core.Msg{
