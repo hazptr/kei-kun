@@ -666,7 +666,7 @@ adds its row in the branch that adds it.
 | `people`: normalised member names | 8 MiB, key + value + 64 B per entry | 8 MiB |
 | **Total** | | **~345–395 MiB** |
 
-The top of that total is close to `GOMEMLIMIT` (400 MiB, [operations.md](operations.md)): two rows
+The top of that total is well under `GOMEMLIMIT` (1200 MiB, [operations.md](operations.md)): two rows
 have no byte bound (the host's shard queues, the action queue) and two (the fetches) are transient. The realistic raid peak is lower, but nothing enforces it; the risk
 is garbage-collector thrash near `GOMEMLIMIT` and, past `mem_limit`, an OOM kill mid-raid. ADR 0014
 G9b bounds the duplicate `Detector` and `recent`; G9 (a byte bound on the host's shard queues) and

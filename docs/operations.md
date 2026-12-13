@@ -14,10 +14,15 @@ Process configuration (`.env`) is read at every start; settings are read from th
 ([configuration.md](configuration.md)). With `COMPOSE_PROFILES=tunnel` in `.env`, these commands cover
 the dashboard's tunnel too ([dashboard.md](dashboard.md#publish-the-dashboard)).
 
-**Memory.** `compose.yaml` limits the bot to 512 MB and sets `GOMEMLIMIT=400MiB`, so Go's collector
-runs harder before the limit instead of the kernel killing the process. A 50,000-member server needs
-about 20 MiB for the member cache and peaks near 70 MiB while chunking at start. If you raise
-`mem_limit`, raise `GOMEMLIMIT` with it, keeping it about 100 MiB below.
+**Memory.** `compose.yaml` limits the bot to 1536 MiB and sets `GOMEMLIMIT=1200MiB`, so Go's
+collector runs harder before the limit instead of the kernel killing the process. That covers every
+in-memory bound full at once ([architecture.md](architecture.md#memory-budget)); normal use is a
+few hundred MiB. A 50,000-member server needs about 20 MiB for the member cache and peaks near
+70 MiB while chunking at start. If you change `mem_limit`, change `GOMEMLIMIT` with it, keeping it
+about a fifth below: the gap covers a heap past the soft limit, memory outside Go and kernel memory
+charged to the container (the `/tmp` tmpfs, page cache). Postgres runs alongside without a limit and
+needs a few hundred MiB plus page cache, so the host needs at least **3 GiB** of RAM, **4 GiB**
+recommended.
 
 **Upgrading to the binding** ([configuration.md](configuration.md#server)): before the first start
 of a version with the binding, check that `GUILD_ID` is the server the settings are stored under

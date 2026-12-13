@@ -35,7 +35,7 @@ services:
       - attachments:/data/attachments
     # A hard limit, and a soft one for Go's collector below it so a burst (member chunking, a raid's
     # log backlog) collects before the kernel kills the process.
-    mem_limit: 512m
+    mem_limit: 1536m
     # Process config every start; the settings variables only seed the database on the first start
     # (docs/configuration.md).
     env_file: .env
@@ -48,7 +48,7 @@ services:
       DASHBOARD_LISTEN: ":8080"
       # The attachments volume; unset, attachment copies are off.
       MODLOG_ATTACHMENT_DIR: /data/attachments
-      GOMEMLIMIT: 400MiB
+      GOMEMLIMIT: 1200MiB
     depends_on:
       postgres:
         condition: service_healthy
