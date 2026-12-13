@@ -4,7 +4,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -35,6 +37,27 @@ func serve(tb testing.TB, status int, body, date string, seen func(*http.Request
 	}))
 	tb.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// refusedURL is an http URL on a loopback port held bound but not listening for tb's lifetime:
+// connections to it are refused, and no other listener can take the port over (as one can a
+// closed server's).
+func refusedURL(tb testing.TB) string {
+	tb.Helper()
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { _ = syscall.Close(fd) })
+	if err = syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		tb.Fatal(err)
+	}
+	sa, err := syscall.Getsockname(fd)
+	in4, ok := sa.(*syscall.SockaddrInet4)
+	if err != nil || !ok {
+		tb.Fatalf("bound address %v: %v", sa, err)
+	}
+	return "http://127.0.0.1:" + strconv.Itoa(in4.Port)
 }
 
 func newCheck(url string) *binding.AppCheck {
@@ -81,8 +104,6 @@ func TestAppCheckFails(t *testing.T) {
 	}
 	echoSrv := httptest.NewServer(http.HandlerFunc(echo))
 	t.Cleanup(echoSrv.Close)
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
 	aged := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Date", discordDate)
 		w.Header().Set("Age", "30")
@@ -107,7 +128,7 @@ func TestAppCheckFails(t *testing.T) {
 		{name: "bad Date", url: serve(t, http.StatusOK, `{"bot_public":false}`, "yesterday", nil), want: "date"},
 		{name: "no bot_public", url: serve(t, http.StatusOK, `{"id":"1"}`, discordDate, nil), want: "no bot_public"},
 		{name: "body over 64 KiB", url: serve(t, http.StatusOK, `{"bot_public":false,"x":"`+strings.Repeat("a", 64<<10)+`"}`, discordDate, nil), want: "over 64 KiB"},
-		{name: "transport", url: closed.URL, want: "connect"},
+		{name: "transport", url: refusedURL(t), want: "connect"},
 		{name: "Date not in the HTTP format", url: serve(t, http.StatusOK, `{"bot_public":false}`, "Tuesday, 04-Mar-31 05:06:07 GMT", nil), want: "date"},
 		{name: "Date 6 min ahead", url: serve(t, http.StatusOK, `{"bot_public":false}`, "Tue, 04 Mar 2031 05:12:07 GMT", nil), want: "off the local clock"},
 		{name: "Date 6 min behind", url: serve(t, http.StatusOK, `{"bot_public":false}`, "Tue, 04 Mar 2031 05:00:07 GMT", nil), want: "off the local clock"},
