@@ -210,6 +210,6 @@ func cursorParam(q url.Values) (int64, error) {
 }
 
 // badParam is 400 bad_request naming the parameter.
-func badParam(name string) *webapi.Error {
+func badParam(name string) error {
 	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgBadParam, name)}
 }

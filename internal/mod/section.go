@@ -272,7 +272,7 @@ func parseWho(q url.Values, f *cases.Filter) error {
 const maxIDValues = 100
 
 // tooManyIDs is 400 bad_request: more than MaxFilterIDs values of name.
-func tooManyIDs(name string) *webapi.Error {
+func tooManyIDs(name string) error {
 	return badRequest(fmt.Sprintf(msgTooManyIDs, MaxFilterIDs, name))
 }
 
@@ -325,11 +325,11 @@ func parseRange(q url.Values, f *cases.Filter) error {
 }
 
 // badParam is 400 bad_request naming the parameter.
-func badParam(name string) *webapi.Error {
+func badParam(name string) error {
 	return badRequest(fmt.Sprintf(msgBadParam, name))
 }
 
 // badRequest is 400 bad_request with msg.
-func badRequest(msg string) *webapi.Error {
+func badRequest(msg string) error {
 	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msg}
 }

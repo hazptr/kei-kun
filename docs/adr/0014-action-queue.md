@@ -212,8 +212,8 @@ event: per-channel ordering in the cache is best-effort while the database stall
     callbacks); a lock held across I/O behind an interface; statements on a context not from
     `db.Bound` (review only).
   - **Allow-list**: `handlerAllow` in `cmd/handlercheck`, empty since G2, names the exceptions the
-    seam test allows, each by the function making the call. The binary runs a list of passes, so
-    later checks (G20) join it.
+    seam test allows, each by the function making the call. The binary runs a list of passes;
+    G20's `typednil` is the second.
 
 ### 3. Failure classification (`internal/discorderr`) and database bounds
 
@@ -928,13 +928,21 @@ G3a, G3b, G3c.
   one per statement, halving a honeypot action's hold on a hung database from 10 s to 5 s (§8).
   Trade-off for its gate: a hung case insert then always costs the hit row too, which today gets
   its own 5 s and is usually written.
-- **G20** `typed-nil-source`: a `go/analysis` pass in `make lint`, sharing G7's wiring, that flags a
-  value of a concrete pointer type implementing `error` converted to `error` unless it is a `&T{…}`
-  literal or checked non-nil, and non-test functions whose result is such a type. It covers the ten
-  `errors.As` sites, `rest.IsJSONErrorCode`, the standard-library typed nils, `modlog`'s
-  `Timeout()` and the 21 non-test functions returning `*webapi.Error` (`dashboard` 15,
-  `modlog/pages.go` 3, `mod/section.go` 3), whose callers today only compare the pointer with nil.
-  Until then the code-standard rule (review) is the guard.
+- **G20** `typed-nil-source`, done: `internal/typednil`, a `go/analysis` pass in `cmd/handlercheck`
+  (G7's wiring), flags, outside test files, a value of a concrete pointer type implementing `error`
+  converted to an interface unless it is known non-nil (the address of a literal or variable, a
+  sentinel `var ErrX = &T{…}` never reassigned, or checked against nil on every path, on SSA), and
+  functions whose result is such a type; development.md lists what it doesn't see.
+  It closes, at the source, what the ten `errors.As` sites, `rest.IsJSONErrorCode`, the
+  standard-library typed nils and `modlog`'s `Timeout()` would read. Of the 20 functions returning
+  `*webapi.Error` (`dashboard` 14, `modlog/pages.go` 3, `mod/section.go` 3), the 8 leaf constructors
+  whose results were returned as `error` (`badParam` in each package, `tooManyIDs` in `mod` and
+  `modlog`, `rangeTooLong`, `badRequest`, `rateLimited`) now return `error`; the 12 of the
+  dashboard's access gate (`signedIn`, `sessionOnly`, `public`, `lookup`, `checkCSRF`, `takeUser`,
+  `recheck` and the refusals `errCSRF`, `errRateLimited`, `notSignedIn`, `discordUnavailable`,
+  `storeFailed`, with the `gate` type), whose callers compare the refusal with nil and never convert
+  it, are exempt from the result rule by `cmd/handlercheck`'s one-entry list (`*webapi.Error`); the
+  conversion rule still covers them.
 
 ## Consequences
 
@@ -2565,10 +2573,12 @@ the `*rest.Error`'s fields: `mod/members.go` (two), `logpost`, `cmdsync` (two), 
 `github/dismiss.go`, `antispam.go`'s unknown-message check, `people` and `dashboard/access.go`. Our
 two calls of disgo's `rest.IsJSONErrorCode` (`people.go:300`, `binding/job.go:326`) and disgo's
 `(*rest.Error).Is` panic on a typed nil too. Per-site nil checks can't close the class (`Error()`,
-disgo's helpers and the standard library's walk stay unsafe). G20 does, at the source. Nor are the
-21 non-test functions returning `*webapi.Error` (`dashboard` 15, `modlog/pages.go` 3,
-`mod/section.go` 3): their callers only compare the pointer with nil and never convert it to
-`error`, so no typed nil is built today, but nothing stops one; G20's pass flags them.
+disgo's helpers and the standard library's walk stay unsafe). G20 does, at the source (done:
+`internal/typednil`, §10). Nor are the 20 non-test functions returning `*webapi.Error`
+(`dashboard` 14, `modlog/pages.go` 3, `mod/section.go` 3). G20 found 8 of them, leaf constructors,
+returned as `error`: they now return `error`. The 12 of the dashboard's access gate, whose
+callers compare the refusal with nil and never convert it, are exempt from G20's result rule
+(enforced by `cmd/handlercheck`'s list); converting an unchecked one is still flagged.
 
 **Hard cases.**
 

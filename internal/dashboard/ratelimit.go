@@ -175,10 +175,10 @@ func (d *Dashboard) takeUser(r *http.Request, userID snowflake.ID, k webapi.Kind
 	return errRateLimited()
 }
 
-// rateLimited is errRateLimited with Retry-After set on w (setRetryAfter).
-func rateLimited(w http.ResponseWriter, wait time.Duration) *webapi.Error {
+// rateLimited is the 429 rate_limited refusal with Retry-After set on w (setRetryAfter).
+func rateLimited(w http.ResponseWriter, wait time.Duration) error {
 	setRetryAfter(w, wait)
-	return errRateLimited()
+	return &webapi.Error{Status: http.StatusTooManyRequests, Code: webapi.CodeRateLimited, Msg: msgRateLimited}
 }
 
 // setRetryAfter sets Retry-After on w to wait in whole seconds, rounded up.

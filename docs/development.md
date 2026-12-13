@@ -50,18 +50,50 @@ reviewers check the rest.
 
 `cmd/handlercheck` runs the checks golangci-lint has no linter for, go/analysis passes over the
 module, as a `go vet` tool: `make lint` builds it into `bin/` (gitignored) and runs
-`go vet -vettool=$PWD/bin/handlercheck ./...` (about 0.25 s warm on the whole repository; go vet
-caches each package's result). Today one pass, `internal/handlercheck`: no event handler, key
-function, chain step, `EventsDropped` or `actionq.Item.Drop` reaches a Discord REST call,
-outbound HTTP, a blocking channel operation, a wait or `time.Sleep` through static calls in the
-module ([ADR 0014](adr/0014-action-queue.md) §2 lists what it flags and doesn't follow). A
-finding names the root and the path, for example
+`go vet -vettool=$PWD/bin/handlercheck ./...` (about 0.25–0.45 s warm on the whole repository; go
+vet caches each package's result. Cold, after the binary changes, about 3 s against 2 s with
+`handlercheck` alone, up to 10 s against 4 s on a busy host: `typednil` builds SSA for every
+package). Two passes, below.
+
+`internal/handlercheck`: no event handler, key function, chain step, `EventsDropped` or
+`actionq.Item.Drop` reaches a Discord REST call, outbound HTTP, a blocking channel operation, a wait
+or `time.Sleep` through static calls in the module ([ADR 0014](adr/0014-action-queue.md) §2 lists
+what it flags and doesn't follow). A finding names the root and the path, for example
 `core.On handler blocks: (*modlog.Module).onCreate → <-ctx.Done() (ADR 0014 §1)`; the fix is to
 queue the work (`actionq`, `logpost`), not to allow it. `core.On handler unchecked` means the
-handler is given in a form the pass can't follow: pass a literal, a declared function or a
-method value. An exception goes in `handlerAllow` in `cmd/handlercheck/main.go` only after its
-design gate, like the seam test's `discordtest.Allow`; a new queue type goes in its `Enqueue`
-list. A new pass is a package under `internal/` built like `handlercheck` (a constructor returning
+handler is given in a form the pass can't follow: pass a literal, a declared function or a method
+value. An exception goes in `handlerAllow` in `cmd/handlercheck/main.go` only after its design gate,
+like the seam test's `discordtest.Allow`; a new queue type goes in its `Enqueue` list.
+
+`internal/typednil` ([ADR 0014](adr/0014-action-queue.md) G20) keeps typed nils from being built
+(the [code standard](code-standard.md#errors)'s rule). Outside test files it reports a declared
+function or literal whose result is a concrete error pointer (`*T` implementing `error`, ours or a
+library's like `*url.Error`), and any such value converted to an interface unless it is known
+non-nil there. Any conversion counts: returned or stored as an `error`, given to `errors.Join`,
+`errors.Is` or `fmt.Errorf`, but also a log or format argument, a `panic` value or a comparison with
+an `error`.
+
+Known non-nil is the address of a literal or variable (`&T{…}`, `new(T)`, `&x`), a sentinel (below),
+a value checked against nil on every path to the conversion (`if re != nil { return re }`,
+`if e == nil { return nil }` first), or one set on the nil branch (`if e == nil { e = &T{} }`). A
+call's result, a field, a load through a pointer, a type assertion's value or a receiver is not:
+return `error` from the function, or check the value. An implicit conversion into a local variable
+is reported where the variable is used.
+
+A sentinel is a package-level `var ErrX = &T{…}` that its package never assigns again nor takes the
+address of (`webapi.ErrTooBroad`); other packages may only read it, and an assignment or
+`&webapi.ErrTooBroad` there is reported.
+
+Not seen: a store to a checked variable between the check and the conversion, including one by a
+closure or goroutine that captured it; a type parameter's value converted in generic code; a `*T`
+result on an interface method, function type or field (caught where a value is converted); nil
+slice, map, func or channel error types and nil embedded pointers.
+
+One result type is exempt, `*webapi.Error` (`typedNilConfig` in `cmd/handlercheck/main.go`): the
+dashboard's access gate returns it as a refusal its callers compare with nil and never convert; an
+unchecked one converted to an interface is still reported.
+
+A new pass is a package under `internal/` built like `handlercheck` (a constructor returning
 the `*analysis.Analyzer`, tests with `analysistest` on `testdata/src`, a depguard leaf rule) and
 one more entry in `analyzers` in `cmd/handlercheck/main.go`.
 

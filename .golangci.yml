@@ -295,17 +295,26 @@ linters:
         # never reach the binary.
         handlercheck-from-cmd:
           list-mode: lax
-          files: ["$all", "!**/cmd/handlercheck/**", "!**/internal/handlercheck/**"]
+          files: ["$all", "!**/cmd/handlercheck/**", "!**/internal/handlercheck/**", "!**/internal/typednil/**"]
           deny:
             - pkg: golang.org/x/tools
               desc: build tools only (cmd/handlercheck)
             - pkg: github.com/hazptr/kei-kun/internal/handlercheck$
               desc: only cmd/handlercheck imports the handler check
+            - pkg: github.com/hazptr/kei-kun/internal/typednil$
+              desc: only cmd/handlercheck imports the typed-nil check
         # The handler check (ADR 0014 §2) is a go/analysis pass: it names the module's packages by
         # path, never imports them.
         handlercheck-leaf:
           list-mode: strict
           files: ["**/internal/handlercheck/**", "!$test"]
+          allow:
+            - $gostd
+            - golang.org/x/tools
+        # The typed-nil check (ADR 0014 G20) likewise: a go/analysis pass, a leaf.
+        typednil-leaf:
+          list-mode: strict
+          files: ["**/internal/typednil/**", "!$test"]
           allow:
             - $gostd
             - golang.org/x/tools

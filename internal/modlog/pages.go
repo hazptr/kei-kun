@@ -370,7 +370,7 @@ func (s *Module) clampToRetention(f *logFilter) {
 }
 
 // rangeTooLong is 400 range_too_long naming the longest range, in whole days.
-func rangeTooLong(longest time.Duration) *webapi.Error {
+func rangeTooLong(longest time.Duration) error {
 	return &webapi.Error{
 		Status: http.StatusBadRequest, Code: CodeRangeTooLong,
 		Msg: fmt.Sprintf(msgRangeTooLong, int(longest/(24*time.Hour))),
@@ -422,7 +422,7 @@ func idsParam(q url.Values, name string) ([]snowflake.ID, error) {
 const maxIDValues = 100
 
 // tooManyIDs is 400 bad_request: more than MaxFilterIDs values of name.
-func tooManyIDs(name string) *webapi.Error {
+func tooManyIDs(name string) error {
 	return &webapi.Error{
 		Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgTooManyIDs, MaxFilterIDs, name),
 	}
@@ -438,6 +438,6 @@ func idParam(v, name string) (snowflake.ID, error) {
 }
 
 // badParam is 400 bad_request naming the parameter.
-func badParam(name string) *webapi.Error {
+func badParam(name string) error {
 	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgBadParam, name)}
 }

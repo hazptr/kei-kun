@@ -115,9 +115,10 @@ return fmt.Errorf("failed to upsert message: %v", err)
   means (`modlog`'s `takeMessages` returns the messages decoded before a failure).
 - No `(nil, nil)` (nilnil): "not found" is `(zero, false, nil)` or a sentinel.
 - Never return, store or wrap a nil concrete error pointer as an `error` (a typed nil: `errors.As`
-  matches it and the next field read panics); functions return `error`, not `*T`, unless callers only
-  compare the pointer with nil and never convert it to `error` (the `*webapi.Error` helpers); return a
-  literal `nil` (review; ADR 0014 G20).
+  matches it and the next field read panics); functions return `error`, not `*T`; return a literal
+  `nil`. The one exempt result type is `*webapi.Error`, for the dashboard's access gate, whose callers
+  compare the refusal with nil and never convert it; converting an unchecked one is still flagged
+  (typednil; ADR 0014 G20).
 - No `panic` outside truly impossible states (forbidigo); `main` exits with `os.Exit(1)` after logging.
 
 ## SQL
