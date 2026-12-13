@@ -261,7 +261,7 @@ const metadataMembers = "description, placeholders, x-max, x-discord, example"
 
 func (c *checker) checkEnglishMessage(f englishFile, m *enMessage, web bool) {
 	if web || m.key == "settings" || strings.HasPrefix(m.key, "settings.") {
-		if _, err := readMessage(m.key, f.members, f.owner); err != nil {
+		if _, err := readMessage(m.key, f.members, f.owner, web); err != nil {
 			c.errorf("%s: %s: %w", f.file, m.key, err)
 		}
 	}
@@ -375,10 +375,13 @@ func (m *enMessage) readExample(meta map[string]jsontext.Value) []string {
 // exampleValue is an example's value for a placeholder of type typ.
 func exampleValue(raw jsontext.Value, typ string) (any, error) {
 	switch typ {
-	case "int", "ID":
+	case "int", "ID", "Size":
 		var n int64
 		if json.Unmarshal(raw, &n) != nil {
 			return nil, fmt.Errorf("want an integer for %s", typ)
+		}
+		if typ == "Size" {
+			return core.Size(n), nil // rendered as English writes it
 		}
 		return n, nil
 	case "num":

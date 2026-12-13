@@ -4,6 +4,105 @@ package i18n
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// MsgDurationLongDay: "{n, plural, one {# day} other {# days}}"
+func MsgDurationLongDay(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.long.day",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# day} other {# days}}",
+	}
+}
+
+// MsgDurationLongHour: "{n, plural, one {# hour} other {# hours}}"
+func MsgDurationLongHour(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.long.hour",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# hour} other {# hours}}",
+	}
+}
+
+// MsgDurationLongMillisecond: "{n, plural, one {# millisecond} other {# milliseconds}}"
+func MsgDurationLongMillisecond(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.long.millisecond",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# millisecond} other {# milliseconds}}",
+	}
+}
+
+// MsgDurationLongMinute: "{n, plural, one {# minute} other {# minutes}}"
+func MsgDurationLongMinute(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.long.minute",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# minute} other {# minutes}}",
+	}
+}
+
+// MsgDurationLongSecond: "{n, plural, one {# second} other {# seconds}}"
+func MsgDurationLongSecond(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.long.second",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# second} other {# seconds}}",
+	}
+}
+
+// MsgDurationNarrowDay: "{n, number} d"
+func MsgDurationNarrowDay(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.narrow.day",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} d",
+	}
+}
+
+// MsgDurationNarrowHour: "{n, number} h"
+func MsgDurationNarrowHour(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.narrow.hour",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} h",
+	}
+}
+
+// MsgDurationNarrowMillisecond: "{n, number} ms"
+func MsgDurationNarrowMillisecond(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.narrow.millisecond",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} ms",
+	}
+}
+
+// MsgDurationNarrowMinute: "{n, number} min"
+func MsgDurationNarrowMinute(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.narrow.minute",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} min",
+	}
+}
+
+// MsgDurationNarrowSecond: "{n, number} s"
+func MsgDurationNarrowSecond(n int) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.narrow.second",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} s",
+	}
+}
+
+// MsgDurationPair: "{big} {small}"
+func MsgDurationPair(big, small core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "common.duration.pair",
+		Args:    []core.Arg{{Name: "big", Value: big}, {Name: "small", Value: small}},
+		Pattern: "{big} {small}",
+	}
+}
+
 // MsgQuoted: "\"{text}\""
 func MsgQuoted(text string) core.Msg {
 	return core.Msg{
@@ -19,5 +118,41 @@ func MsgSentence(text string) core.Msg {
 		ID:      "common.sentence",
 		Args:    []core.Arg{{Name: "text", Value: text}},
 		Pattern: "{text}.",
+	}
+}
+
+// MsgSizeByte: "{n, number} B"
+func MsgSizeByte(n float64) core.Msg {
+	return core.Msg{
+		ID:      "common.size.byte",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} B",
+	}
+}
+
+// MsgSizeGib: "{n, number} GiB"
+func MsgSizeGib(n float64) core.Msg {
+	return core.Msg{
+		ID:      "common.size.gib",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} GiB",
+	}
+}
+
+// MsgSizeKib: "{n, number} KiB"
+func MsgSizeKib(n float64) core.Msg {
+	return core.Msg{
+		ID:      "common.size.kib",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} KiB",
+	}
+}
+
+// MsgSizeMib: "{n, number} MiB"
+func MsgSizeMib(n float64) core.Msg {
+	return core.Msg{
+		ID:      "common.size.mib",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number} MiB",
 	}
 }

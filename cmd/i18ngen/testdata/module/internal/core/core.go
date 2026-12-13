@@ -7,6 +7,7 @@ type (
 	MsgID  string
 	Ref    struct{ Key string }
 	Quoted string
+	Size   int64
 	Arg    struct {
 		Name  string
 		Value any

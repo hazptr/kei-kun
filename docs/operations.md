@@ -67,14 +67,21 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 
 ## Status
 
-`/status` in Discord, for staff only, as an ephemeral reply: the version, uptime, gateway latency and
-one field per module with its state (`OK`, `Degraded`, `Down`), any detail, and `Label: value` lines
+`/status` in Discord, for staff only, as an ephemeral reply in the member's Discord language
+(else the server's, `shared.locale`, else English): the version, uptime, gateway latency and one
+field per module with its state (`OK`, `Degraded`, `Down`), any detail, and `Label: value` lines
 such as `Shadow mode: on`, `Cached messages: ~12`, `Handled: 40 · Errors: 2`. Members who aren't
-staff get `Not staff.`
+staff get `Not staff.` The module's own detail and fields stay as the module writes them (English)
+for now.
+
+The gateway latency is rounded to the millisecond and shown in its two largest units: `42 ms`,
+`1 s 500 ms`. Sizes are binary: bytes under 1 KiB, then KiB, MiB or GiB to one decimal, a whole
+number without `.0` (`512 B`, `2.4 KiB`, `19 MiB`). Numbers use the reader's language's digits
+and separators where it has the unit's message.
 
 The last line of a module's field is what the host counted, each shown when nonzero: `Handled`,
 `Errors`, `Panics`, `Queued` (events waiting), `Queued size` (their estimated size, the running
-events included, in KiB under 1 MiB), `Dropped` (events dropped at a full queue), `Dropped protected` (the dropped
+events included), `Dropped` (events dropped at a full queue), `Dropped protected` (the dropped
 deletes, member events, audit entries and guild events among them), `Discarded` (left queued at a
 shutdown that ran out of time) and `Job restarts`. A module that dropped an event in the last
 minute is `Degraded` with `queue full, dropping events`, or `queue full, dropping deletes and member

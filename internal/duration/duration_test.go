@@ -3,6 +3,7 @@ package duration_test
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -119,6 +120,34 @@ func TestFormatRoundTrip(t *testing.T) {
 			if got, err := duration.Parse(text); err != nil || got != v {
 				t.Fatalf("%v -> %q -> %v, %v", v, text, got, err)
 			}
+		}
+	}
+}
+
+// TestParts: the two largest non-zero units, truncated, at each unit's boundary; days stay days.
+func TestParts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		d    time.Duration
+		want []duration.Part
+	}{
+		{0, nil},
+		{-time.Hour, nil},
+		{999 * time.Microsecond, nil},
+		{time.Millisecond, []duration.Part{{duration.Milliseconds, 1}}},
+		{999*time.Millisecond + 999*time.Microsecond, []duration.Part{{duration.Milliseconds, 999}}},
+		{time.Second + time.Millisecond, []duration.Part{{duration.Seconds, 1}, {duration.Milliseconds, 1}}},
+		{59*time.Second + 999*time.Millisecond, []duration.Part{{duration.Seconds, 59}, {duration.Milliseconds, 999}}},
+		{time.Minute, []duration.Part{{duration.Minutes, 1}}},
+		{time.Hour + 30*time.Second + 5*time.Millisecond, []duration.Part{{duration.Hours, 1}, {duration.Seconds, 30}}},
+		{23*time.Hour + 59*time.Minute + 59*time.Second, []duration.Part{{duration.Hours, 23}, {duration.Minutes, 59}}},
+		{duration.Day, []duration.Part{{duration.Days, 1}}},
+		{2*duration.Week + 12*time.Hour, []duration.Part{{duration.Days, 14}, {duration.Hours, 12}}},
+		{duration.MaxTimeout, []duration.Part{{duration.Days, 27}, {duration.Hours, 23}}},
+	}
+	for _, tt := range tests {
+		if got := duration.Parts(tt.d); !slices.Equal(got, tt.want) {
+			t.Errorf("duration.Parts(%s) = %v, want %v", tt.d, got, tt.want)
 		}
 	}
 }

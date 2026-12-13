@@ -71,9 +71,15 @@ func readCatalog(fsys fs.FS) ([]namespace, error) {
 // metadata is the part of a message's "@key" object the generator reads.
 type metadata struct {
 	Placeholders map[string]struct {
-		Type string `json:"type"`
+		Type   string  `json:"type"`
+		Format *string `json:"format"`
 	} `json:"placeholders"`
 }
+
+// The formats a Duration placeholder takes (ADR 0007 §7): value syntax (1d12h) for a duration
+// the reader types back, narrow (1 h 30 min) for fields and health values, long (1 hour 30
+// minutes) for sentences.
+const durationFormats = "value, narrow, long"
 
 func readNamespace(fsys fs.FS, rel, name string) (namespace, error) {
 	data, err := fs.ReadFile(fsys, rel)
@@ -100,7 +106,7 @@ func readNamespace(fsys fs.FS, rel, name string) (namespace, error) {
 		if strings.HasPrefix(key, "settings.") || key == "settings" {
 			continue
 		}
-		msg, err := readMessage(key, members, ns.owner)
+		msg, err := readMessage(key, members, ns.owner, false)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %s: %w", rel, key, err))
 			continue
@@ -135,9 +141,9 @@ func validOwner(owner string) bool {
 		owner != "." && owner != ".." && !strings.HasPrefix(owner, "../")
 }
 
-// readMessage reads the message key of the owner package: its pattern and, from "@key", its
-// placeholders' types.
-func readMessage(key string, members map[string]jsontext.Value, owner string) (message, error) {
+// readMessage reads the message key of the owner package (web: a web-* namespace's): its pattern
+// and, from "@key", its placeholders' types and a Duration's format.
+func readMessage(key string, members map[string]jsontext.Value, owner string, web bool) (message, error) {
 	msg := message{key: key}
 	if err := json.Unmarshal(members[key], &msg.pattern); err != nil {
 		return message{}, fmt.Errorf("not a string: %w", err)
@@ -171,7 +177,10 @@ func readMessage(key string, members map[string]jsontext.Value, owner string) (m
 			continue
 		}
 		used[ph.Name] = true
-		p, err := newParam(ph.Name, decl.Type, owner)
+		if err := formatProblem(ph.Name, decl.Type, decl.Format); err != nil {
+			errs = append(errs, err)
+		}
+		p, err := newParam(ph.Name, decl.Type, owner, web)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -191,17 +200,33 @@ func readMessage(key string, members map[string]jsontext.Value, owner string) (m
 	return msg, errors.Join(errs...)
 }
 
-// newParam is the parameter of the placeholder name of type typ in the owner package. Msg, Ref,
-// Duration and ID arguments only core's messages take for now: the printer renders them from
-// slices 3 and 7 on, and an ID is a setting's role or channel, which the dashboard names (ADR
-// 0007, amendments).
-func newParam(name, typ, owner string) (param, error) {
+// formatProblem is the finding on a placeholder's "format": a Duration needs one of
+// durationFormats, and no other type takes one.
+func formatProblem(name, typ string, format *string) error {
+	switch {
+	case typ == "Duration" && format == nil:
+		return fmt.Errorf("placeholder %s: a Duration needs a format (%s)", name, durationFormats)
+	case typ == "Duration" && !slices.Contains(strings.Split(durationFormats, ", "), *format):
+		return fmt.Errorf("placeholder %s: unknown format %q (%s)", name, *format, durationFormats)
+	case typ != "Duration" && format != nil:
+		return fmt.Errorf("placeholder %s: format is only for a Duration", name)
+	}
+	return nil
+}
+
+// newParam is the parameter of the placeholder name of type typ in the owner package. Ref and
+// ID arguments only core's messages take: a Ref names a setting the editor names, an ID a
+// setting's role or channel, which the dashboard names (ADR 0007, amendments). A web-* message
+// (web) takes no Duration, Size or Msg either: the dashboard formats its own with Intl.
+func newParam(name, typ, owner string, web bool) (param, error) {
 	goTyp, known := goType(typ)
 	switch {
 	case !known:
 		return param{}, fmt.Errorf("placeholder %s: unknown type %q", name, typ)
-	case owner != corePkg && (typ == "Msg" || typ == "Ref" || typ == "Duration" || typ == "ID"):
-		return param{}, fmt.Errorf("placeholder %s: type %s is only for %s's messages until the printer renders it", name, typ, corePkg)
+	case owner != corePkg && (typ == "Ref" || typ == "ID"):
+		return param{}, fmt.Errorf("placeholder %s: type %s is only for %s's messages", name, typ, corePkg)
+	case web && (typ == "Duration" || typ == "Size" || typ == "Msg"):
+		return param{}, fmt.Errorf("placeholder %s: type %s is only for the bot's messages, not the dashboard's", name, typ)
 	}
 	p := param{name: name, goName: goParam(name), goType: goTyp}
 	if p.goName == "_" || p.goName == "" {
@@ -221,6 +246,8 @@ func goType(t string) (string, bool) {
 		return "float64", true
 	case "Duration":
 		return "time.Duration", true
+	case "Size":
+		return "core.Size", true
 	case "Ref":
 		return "core.Ref", true
 	case "Quoted":

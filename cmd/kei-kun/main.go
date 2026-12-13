@@ -313,7 +313,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	// /status stays up with an invalid shared group: then only the owner and Administrators are
 	// staff, so the problem can still be seen.
 	started := time.Now()
-	st := status.New(version, started, h, gw, orEmpty(set.shared.src), client.Caches)
+	st := status.New(version, started, h, gw, orEmpty(set.shared.src), client.Caches, pick)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
 	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
 	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, log)

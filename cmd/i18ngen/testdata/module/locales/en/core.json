@@ -9,7 +9,7 @@
   "between": "{field} must be between {low} and {high}",
   "@between": {
     "description": "Field error: the value is out of range.",
-    "placeholders": { "field": { "type": "Ref" }, "low": { "type": "Duration" }, "high": { "type": "Duration" } }
+    "placeholders": { "field": { "type": "Ref" }, "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
   },
   "wrapped": "Error: {inner}",
   "@wrapped": { "description": "Another message, nested.", "placeholders": { "inner": { "type": "Msg" } } }

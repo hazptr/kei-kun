@@ -1,0 +1,91 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/status",
+  "title": "kei-kun {version}",
+  "@title": {
+    "description": "/status embed title: the bot's name and its version (v1.2, a build hash).",
+    "placeholders": { "version": { "type": "String" } }
+  },
+  "up_since": "Up since",
+  "@up_since": {
+    "description": "/status field name: when the bot started; the value is a relative time Discord renders (in 3 hours)."
+  },
+  "gateway_ping": "Gateway ping",
+  "@gateway_ping": {
+    "description": "/status field name: the latency of the bot's connection to Discord."
+  },
+  "ping": "{ping}",
+  "@ping": {
+    "description": "/status field value: the gateway latency (42 ms).",
+    "placeholders": { "ping": { "type": "Duration", "format": "narrow" } }
+  },
+  "state": "{state, select, ok {OK} degraded {Degraded} down {Down} other {Unknown}}",
+  "@state": {
+    "description": "/status: a module's state, the first line of its row. Degraded is working with losses (events dropped, a dependency slow).",
+    "placeholders": { "state": { "type": "String" } }
+  },
+  "state_detail": "{state}: {detail}",
+  "@state_detail": {
+    "description": "/status: a module's state followed by what is wrong (Degraded: last post failed: …); detail is the module's own text.",
+    "placeholders": { "state": { "type": "Msg" }, "detail": { "type": "String" } }
+  },
+  "field": "{name}: {value}",
+  "@field": {
+    "description": "/status: one figure a module reports about itself (Cached messages: ~12), its name and value the module's own text.",
+    "placeholders": { "name": { "type": "String" }, "value": { "type": "String" } }
+  },
+  "handled": "Handled: {n}",
+  "@handled": {
+    "description": "/status: a count the bot keeps per module: events, commands and other calls the module finished since start, failed ones included.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "errors": "Errors: {n}",
+  "@errors": {
+    "description": "/status: a count the bot keeps per module: calls of the module that failed since start.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "panics": "Panics: {n}",
+  "@panics": {
+    "description": "/status: a count the bot keeps per module: calls of the module that crashed since start.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "queued": "Queued: {n}",
+  "@queued": {
+    "description": "/status: a count the bot keeps per module: events waiting for the module now.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "dropped": "Dropped: {n}",
+  "@dropped": {
+    "description": "/status: a count the bot keeps per module: events dropped since start because the module's queue was full.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "dropped_protected": "Dropped protected: {n}",
+  "@dropped_protected": {
+    "description": "/status: a count the bot keeps per module: of the dropped events, those that weren't new or edited messages (deletes, member events, audit entries).",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "discarded": "Discarded: {n}",
+  "@discarded": {
+    "description": "/status: a count the bot keeps per module: events still queued when the last shutdown ran out of time.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "job_restarts": "Job restarts: {n}",
+  "@job_restarts": {
+    "description": "/status: a count the bot keeps per module: restarts of the module's background jobs after a failure.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "queued_size": "Queued size: {size}",
+  "@queued_size": {
+    "description": "/status: the estimated memory the events waiting for the module take (2.4 KiB, 19 MiB).",
+    "placeholders": { "size": { "type": "Size" } }
+  },
+  "list": "{head} · {tail}",
+  "@list": {
+    "description": "/status: two items of a row's line joined (Handled: 40 · Errors: 2); applied pairwise for more.",
+    "placeholders": { "head": { "type": "Msg" }, "tail": { "type": "Msg" } }
+  },
+  "not_staff": "Not staff.",
+  "@not_staff": {
+    "description": "Reply to /status from a member who isn't staff: only staff may see the bot's status."
+  }
+}

@@ -40,6 +40,24 @@ the module's file (`antispam.json`); `shared.json` holds the shared group's and 
 text every module shares (shadow mode, exempt roles). Translate them like any other message; the
 keys follow the setting keys, so keep them as they are.
 
+## Durations and sizes
+
+`common.json` holds the units every duration and size in prose is built from, so a language
+writes them once:
+
+- `duration.narrow.<unit>` (`day`, `hour`, `minute`, `second`, `millisecond`): the abbreviated
+  form for embed fields, health values and the gateway ping, `{n, number} min` in English.
+- `duration.long.<unit>`: the words for sentences and reasons, a plural (`{n, plural, one {#
+  minute} other {# minutes}}`).
+- `duration.pair`: two units, the larger first (`{big} {small}`: `1 h 30 min`, `1 hour 30
+  minutes`). A duration shows at most two units, the rest dropped; under a second, milliseconds.
+- `size.byte`, `size.kib`, `size.mib`, `size.gib`: an amount of data in binary units (`{n,
+  number} KiB`), `n` with at most one decimal.
+
+A message's placeholder holding a duration or a size renders through these; translate the message
+around it as usual. A duration a member types back (`Duration: 1m to 28d.`, `1d12h` in a settings
+error) stays in that syntax in every language: its English description says so.
+
 ## Register
 
 As terse as English, in the language's own conventions for sentences and labels: replies to

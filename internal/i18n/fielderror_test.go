@@ -127,13 +127,13 @@ func TestPrinterText(t *testing.T) {
 		{core.MsgNotID(core.KeyRef("role"), "x"), "role: „x“ ist keine ID"},
 		{outer, "k: m: nur a"},
 		{core.MsgNotChoice(core.KeyRef("m"), core.ValueRef("m", "a", "b", "c")), "m: nur a / b / c"},
-		// Durations render in settings syntax (duration.Format) in every locale until i18n-bot
-		// makes them messages; that slice changes these two cases.
+		// core's duration bounds are value durations: settings syntax (duration.Format) in
+		// every locale.
 		{core.MsgBetweenDuration(core.KeyRef("w"), time.Second, time.Hour), "w: 1s bis 1h"},
 		{core.MsgAboveZero(core.KeyRef("n")), "n must be above 0"},
 		{core.Msg{ID: "core.nope", Pattern: "{d} {r}", Args: []core.Arg{
 			{Name: "d", Value: 90 * time.Minute}, {Name: "r", Value: core.ValueRef("k", "a", "b")},
-		}}, "1h30m a, b"}, // English throughout: the outer message falls back to its pattern
+		}}, "1h30m a, b"}, // English throughout: the outer message falls back to its pattern, a duration of no declared format to value
 	}
 	for _, tt := range tests {
 		if got := de.Text(tt.msg); got != tt.want {

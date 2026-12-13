@@ -104,7 +104,7 @@
   "at_least_duration": "{field} must be at least {min}",
   "@at_least_duration": {
     "description": "Field error: a duration is below its lower bound, a duration as written in settings (1d12h). The same text as at_least, whose bound is a number.",
-    "placeholders": { "field": { "type": "Ref" }, "min": { "type": "Duration" } }
+    "placeholders": { "field": { "type": "Ref" }, "min": { "type": "Duration", "format": "value" } }
   },
   "between": "{field} must be between {low, number} and {high, number}",
   "@between": {
@@ -114,7 +114,7 @@
   "between_duration": "{field} must be between {low} and {high}",
   "@between_duration": {
     "description": "Field error: a duration is outside its range, both bounds included, durations as written in settings (1d12h). The same text as between, whose bounds are numbers.",
-    "placeholders": { "field": { "type": "Ref" }, "low": { "type": "Duration" }, "high": { "type": "Duration" } }
+    "placeholders": { "field": { "type": "Ref" }, "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
   },
   "above_zero_when": "{field} must be above 0 when {setting} is {value}",
   "@above_zero_when": {

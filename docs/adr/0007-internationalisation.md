@@ -1262,3 +1262,39 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     name is a `Quoted` argument, so it renders through `common.quoted`, escaped as `%q` was. The
     keys stay one `String` argument joined with `, ` (setting keys, value syntax, §1); revisions
     are plain `{revision}`, never grouped.
+- 2026-12-13, `i18n-bot-formats` (slice 7a2), as built:
+  - **The goldens pinned first** are `internal/status/testdata/embed.golden` (the embed over fixed
+    rows, then the ping at each unit's boundary) and `internal/core/testdata/fielderrors.golden`
+    (every constructor and the duration bounds per unit: `Error`, `English` and the shipped `en`
+    printer). `settings`' field-error golden and the `GET /groups` golden were already pinned on
+    `main` and stay unchanged; so does core's, `core`'s two duration messages being `value`.
+  - **The units** live where both renderers reach them: `duration.Parts` (the two largest
+    non-zero units, `Days` to `Milliseconds`) and `core.Size.Scaled` (the unit and the value
+    rounded to a tenth, moving up when the tenth rounds to 1,024). "Two largest non-zero" is
+    literal: 1 d 0 h 5 min reads `1 d 5 min`. A duration under a millisecond, and a negative
+    one, reads as zero (`0 s`). `core.Size.String` is its English, so fmt prints a size as English
+    writes it.
+  - **`common`'s messages** are fifteen, not fourteen: `duration.narrow.<unit>` and
+    `duration.long.<unit>` over `day`, `hour`, `minute`, `second`, `millisecond`,
+    `duration.pair`, and `size.byte`, `size.kib`, `size.mib`, `size.gib` (`n` a `num`). `{n,
+    number}` groups, so a size reads `1,023 B` and `1,023.9 KiB` in English, in every locale's
+    digits where it has the unit's message.
+  - **Formats are read leniently at `Load`** (only `narrow` and `long` are kept; a missing or
+    unknown format renders as `value`): `i18n-check` is the gate, reporting a `Duration` without
+    a format, an unknown one, and a `format` on any other type. A duration inside a message
+    renders from the locale that supplied the message on, as a nested `Msg` does, so a message
+    that falls back to English has English units.
+  - **"A `Size` placeholder outside `int`"** is read as a `Size` used anywhere but a plain
+    placeholder: `{size, number}` and a plural over it are refused (as for every non-number
+    type), and an `example` value for a `Size` must be an integer of bytes (rendered as English
+    writes it for the limit check). The fixtures cover all three. `web-*` messages take no
+    `Duration`, `Size` or `Msg`: the dashboard formats its own with `Intl`.
+  - **`/status`'s text**: the title, the two field names, the ping (`status.ping`, `{ping}`
+    narrow, so the value is a message of its own), the state as one `select` over
+    `core.State.String()`, each counter as one message with its count (`Handled: {n}`, `Queued
+    size: {size}`) rather than a label joined to a value, and `status.list` applied pairwise.
+    The refusal `Not staff.` (`status.not_staff`) moves too, being `/status`'s own reply. The
+    health detail and fields stay the module's strings until 7b, but their joins are messages
+    already (`status.state_detail`, `{state}: {detail}`; `status.field`, `{name}: {value}`), so 7b
+    only changes those arguments' types. `status.New` takes the picker and `status.Embed` the
+    printer.

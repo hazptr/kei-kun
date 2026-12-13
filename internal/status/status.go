@@ -5,7 +5,6 @@ package status
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
 // Discord's limits for one embed: fields, and characters of all its text together.
@@ -33,6 +33,11 @@ type latency interface {
 	Latency() time.Duration
 }
 
+// locales picks the printer of the answer (i18n.Locales): it is ephemeral, so the reader's.
+type locales interface {
+	ForInteraction(i discord.Interaction) *i18n.Printer
+}
+
 // Module is the status command.
 type Module struct {
 	version string
@@ -41,16 +46,17 @@ type Module struct {
 	gateway latency
 	shared  core.Source[core.Shared]
 	caches  core.MemberCache
+	locales locales
 }
 
 var _ core.Commander = (*Module)(nil)
 
 // New returns the module for the bot's version, started at started. shared and caches answer
-// the staff rule (core.Shared.IsStaff, core.MemberFromCache).
+// the staff rule (core.Shared.IsStaff, core.MemberFromCache); l renders the answers.
 func New(version string, started time.Time, h healthReader, gw latency, shared core.Source[core.Shared],
-	caches core.MemberCache,
+	caches core.MemberCache, l locales,
 ) *Module {
-	return &Module{version: version, started: started, health: h, gateway: gw, shared: shared, caches: caches}
+	return &Module{version: version, started: started, health: h, gateway: gw, shared: shared, caches: caches, locales: l}
 }
 
 // Name implements core.Module.
@@ -71,15 +77,17 @@ func (m *Module) Commands() []core.Command {
 
 // slash answers staff only; anyone else gets an ephemeral refusal. For staff it defers first:
 // the health report asks every Reporter, each allowed 2 s. A member the cache can't answer the
-// staff rule for is an error (the host answers it), never let through.
+// staff rule for is an error (the host answers it), never let through. Both answers are
+// ephemeral, in the reader's locale.
 func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	staff, err := m.isStaff(e)
 	if err != nil {
 		return err
 	}
+	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	if !staff {
 		if err := e.CreateMessage(discord.NewMessageCreate().
-			WithContent("Not staff.").WithEphemeral(true)); err != nil {
+			WithContent(p.Text(msgNotStaff())).WithEphemeral(true)); err != nil {
 			return fmt.Errorf("refuse /status: %w", err)
 		}
 		return nil
@@ -87,7 +95,7 @@ func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.Command
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /status: %w", err)
 	}
-	embed := Embed(m.version, m.started, m.gateway.Latency(), m.health.Health(e.Ctx))
+	embed := Embed(p, m.version, m.started, m.gateway.Latency(), m.health.Health(e.Ctx))
 	if _, err := e.UpdateInteractionResponse(discord.NewMessageUpdate().WithEmbeds(embed)); err != nil {
 		return fmt.Errorf("answer /status: %w", err)
 	}
@@ -107,9 +115,10 @@ func (m *Module) isStaff(e *handler.CommandEvent) (bool, error) {
 	return m.shared.Current().IsStaff(mem), nil
 }
 
-// Embed builds the status embed: version, uptime, gateway ping, then a field per health row,
-// as many as fit Discord's limits. The colour is the worst state of any row.
-func Embed(version string, started time.Time, ping time.Duration, rows []core.ModuleHealth) discord.Embed {
+// Embed builds the status embed, rendered by p: version, uptime, gateway ping (to the
+// millisecond), then a field per health row, as many as fit Discord's limits. The colour is the
+// worst state of any row.
+func Embed(p *i18n.Printer, version string, started time.Time, ping time.Duration, rows []core.ModuleHealth) discord.Embed {
 	worst := core.StateOK
 	for i := range rows {
 		worst = max(worst, rows[i].Health.State)
@@ -118,16 +127,16 @@ func Embed(version string, started time.Time, ping time.Duration, rows []core.Mo
 		core.StateOK: discordfmt.ColorBlue, core.StateDegraded: discordfmt.ColorOrange, core.StateDown: discordfmt.ColorRed,
 	}[worst]
 	e := discord.NewEmbed().
-		WithTitle("kei-kun "+version).
+		WithTitle(p.Text(msgTitle(version))).
 		WithColor(color).
-		AddField("Up since", discordfmt.Relative(started), true).
-		AddField("Gateway ping", ping.Round(time.Millisecond).String(), true)
+		AddField(p.Text(msgUpSince()), discordfmt.Relative(started), true).
+		AddField(p.Text(msgGatewayPing()), p.Text(msgPing(ping.Round(time.Millisecond))), true)
 	chars := utf8.RuneCountInString(e.Title)
 	for _, f := range e.Fields {
 		chars += utf8.RuneCountInString(f.Name) + utf8.RuneCountInString(f.Value)
 	}
 	for i := range rows {
-		value := discordfmt.Truncate(rowText(&rows[i]), 1024)
+		value := discordfmt.Truncate(rowText(p, &rows[i]), 1024)
 		chars += utf8.RuneCountInString(rows[i].Module) + utf8.RuneCountInString(value)
 		if len(e.Fields) == maxFields || chars > maxChars {
 			break
@@ -137,63 +146,51 @@ func Embed(version string, started time.Time, ping time.Duration, rows []core.Mo
 	return e
 }
 
-// stateText is a row's state as /status shows it.
-func stateText(s core.State) string {
-	switch s {
-	case core.StateOK:
-		return "OK"
-	case core.StateDegraded:
-		return "Degraded"
-	case core.StateDown:
-		return "Down"
-	default:
-		return "Unknown"
-	}
-}
-
-// rowText is one row: its state and detail (escaped: it may quote an error), its own fields, and what the host counted (zero
-// counts left out).
-func rowText(r *core.ModuleHealth) string {
-	lines := []string{stateText(r.Health.State)}
+// rowText is one row: its state and detail (escaped: it may quote an error), its own fields,
+// and what the host counted (zero counts left out), each line's items joined by status.list.
+func rowText(p *i18n.Printer, r *core.ModuleHealth) string {
+	state := msgState(r.Health.State.String())
 	if r.Health.Detail != "" {
-		lines[0] += ": " + discordfmt.Escape(r.Health.Detail)
+		state = msgStateDetail(state, discordfmt.Escape(r.Health.Detail))
 	}
-	fields := make([]string, 0, len(r.Health.Fields))
+	lines := []string{p.Text(state)}
+	fields := make([]core.Msg, 0, len(r.Health.Fields))
 	for _, f := range r.Health.Fields {
-		fields = append(fields, f.Name+": "+f.Value)
+		fields = append(fields, msgField(f.Name, f.Value))
 	}
-	if len(fields) > 0 {
-		lines = append(lines, strings.Join(fields, " · "))
-	}
-	count := func(n int64) string { return strconv.FormatInt(n, 10) }
-	size := func(n int64) string { // KiB under 1 MiB, so one small event doesn't read as 0.0 MiB
-		if kib := float64(n) / (1 << 10); kib < 1023.95 {
-			return strconv.FormatFloat(kib, 'f', 1, 64) + " KiB"
-		}
-		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MiB"
-	}
-	var stats []string
+	h := r.Host
+	var stats []core.Msg
 	for _, s := range []struct {
-		name   string
-		n      int64
-		format func(int64) string
+		n   int64
+		msg core.Msg
 	}{
-		{"Handled", r.Host.Handled, count},
-		{"Errors", r.Host.Errors, count},
-		{"Panics", r.Host.Panics, count},
-		{"Queued", r.Host.Queued, count},
-		{"Queued size", r.Host.QueuedBytes, size},
-		{"Dropped", r.Host.Dropped, count},
-		{"Dropped protected", r.Host.DroppedProtected, count},
-		{"Discarded", r.Host.Discarded, count},
-		{"Job restarts", r.Host.JobRestarts, count},
+		{h.Handled, msgHandled(int(h.Handled))},
+		{h.Errors, msgErrors(int(h.Errors))},
+		{h.Panics, msgPanics(int(h.Panics))},
+		{h.Queued, msgQueued(int(h.Queued))},
+		{h.QueuedBytes, msgQueuedSize(core.Size(h.QueuedBytes))},
+		{h.Dropped, msgDropped(int(h.Dropped))},
+		{h.DroppedProtected, msgDroppedProtected(int(h.DroppedProtected))},
+		{h.Discarded, msgDiscarded(int(h.Discarded))},
+		{h.JobRestarts, msgJobRestarts(int(h.JobRestarts))},
 	} {
 		if s.n != 0 {
-			stats = append(stats, s.name+": "+s.format(s.n))
+			stats = append(stats, s.msg)
 		}
 	}
-	if len(stats) > 0 {
-		lines = append(lines, strings.Join(stats, " · "))
+	for _, line := range [][]core.Msg{fields, stats} {
+		if len(line) > 0 {
+			lines = append(lines, p.Text(list(line)))
+		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// list is items joined by status.list, pairwise from the end: a · (b · c). items isn't empty.
+func list(items []core.Msg) core.Msg {
+	m := items[len(items)-1]
+	for i := len(items) - 2; i >= 0; i-- {
+		m = msgList(items[i], m)
+	}
+	return m
 }

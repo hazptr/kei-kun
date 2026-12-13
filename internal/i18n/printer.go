@@ -7,7 +7,6 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 )
 
@@ -17,13 +16,16 @@ import (
 type Printer struct {
 	chain   []*messages
 	english *msgfmt.Locale
+	// formats are English's Duration formats by message ID (messages.formats).
+	formats map[string]map[string]durationFormat
 }
 
 // Printer is the printer whose chain is tags, each matched to a shipped locale (Match) and
 // skipped when none is, then English: Printer(reader, server) gives the reader's locale, then
 // the server's, then English (ADR 0007 §2).
 func (c *Catalog) Printer(tags ...language.Tag) *Printer {
-	p := &Printer{english: c.byTag["en"].format}
+	en := c.byTag["en"]
+	p := &Printer{english: en.format, formats: en.formats}
 	seen := map[string]bool{}
 	add := func(tag language.Tag) {
 		key := tag.String()
@@ -66,18 +68,19 @@ func (p *Printer) FieldError(e core.FieldError, name core.Namer) string {
 // Render renders the message id with args in the first locale of the chain that has it. When
 // none has it, pattern (the English source text, as code carries it) renders in English; when
 // pattern is empty or doesn't parse, the result is pattern, or id when that is empty too.
-// A core.Quoted argument renders as common.quoted, looked up from the locale that supplied the
-// outer message on (English for pattern), its text escaped as core.Quoted.Escaped escapes it, so
-// English reads as the CLI does; it is passed on as Rendered, so the pseudo-locale checks the
-// quote pattern as a message and the text as an argument. A nested core.Msg renders from that
-// locale on too, a core.Ref as core.Ref.Msg(nil) names it (keys and values as written, a list
-// joined by core.list), and a time.Duration as duration.Format writes it, the CLI's English,
-// until durations are messages (ADR 0007, i18n-bot). Each is passed on as Rendered. Never fails;
-// missing and extra arguments render as msgfmt.Locale.Format says.
+// Arguments that need a catalog render from the locale that supplied the outer message on
+// (English for pattern), each passed on as Rendered, so the pseudo-locale checks it as a
+// message: a core.Quoted as common.quoted, its text escaped as core.Quoted.Escaped escapes it,
+// so English reads as the CLI does; a nested core.Msg; a core.Ref as core.Ref.Msg(nil) names it
+// (keys and values as written, a list joined by core.list); a time.Duration in its
+// placeholder's format as English's metadata declares it (ADR 0007 §7): narrow and long
+// through common.duration, value (and a placeholder English doesn't declare) as
+// duration.Format writes it; a core.Size through common.size. Never fails; missing and extra
+// arguments render as msgfmt.Locale.Format says.
 func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
 	for i, m := range p.chain {
 		if msg, ok := m.byID[id]; ok {
-			return m.format.Format(msg, p.argText(p.chain[i:], args))
+			return m.format.Format(msg, p.argText(p.chain[i:], id, args))
 		}
 	}
 	if pattern == "" {
@@ -87,15 +90,15 @@ func (p *Printer) Render(id, pattern string, args []msgfmt.Arg) string {
 	if err != nil {
 		return pattern
 	}
-	return p.english.Format(msg, p.argText(p.chain[len(p.chain)-1:], args))
+	return p.english.Format(msg, p.argText(p.chain[len(p.chain)-1:], id, args))
 }
 
-// argText is args with each argument that needs a catalog rendered to text in chain, passed on
-// as Rendered: a core.Quoted as common.quoted, a nested core.Msg, a core.Ref and a duration.
-// args itself is left as it is.
-func (p *Printer) argText(chain []*messages, args []msgfmt.Arg) []msgfmt.Arg {
+// argText is args of the message id with each argument that needs a catalog rendered to text
+// in chain, passed on as Rendered: a core.Quoted as common.quoted, a nested core.Msg, a
+// core.Ref, a duration and a size. args itself is left as it is.
+func (p *Printer) argText(chain []*messages, id string, args []msgfmt.Arg) []msgfmt.Arg {
 	var out []msgfmt.Arg
-	inner := &Printer{chain: chain, english: p.english}
+	inner := &Printer{chain: chain, english: p.english, formats: p.formats}
 	for i, a := range args {
 		var text string
 		switch v := a.Value.(type) {
@@ -106,7 +109,9 @@ func (p *Printer) argText(chain []*messages, args []msgfmt.Arg) []msgfmt.Arg {
 		case core.Ref:
 			text = inner.Text(v.Msg(nil))
 		case time.Duration:
-			text = duration.Format(v)
+			text = inner.duration(v, p.formats[id][a.Name])
+		case core.Size:
+			text = inner.Text(sizeMsg(v))
 		default:
 			continue
 		}

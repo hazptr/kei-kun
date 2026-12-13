@@ -18,9 +18,10 @@ import (
 )
 
 // fixture is a module with one owner per case: an exported shared namespace used from another
-// package (common → internal/i18n), core's own (internal/core: unqualified types, Ref, Duration
-// and Msg arguments, the time import), a feature with grouped parameters, a nested select and
-// plural, keyword and snake_case placeholders, settings messages, and same-named fields,
+// package (common → internal/i18n), core's own (internal/core: unqualified types, Ref, value
+// Duration and Msg arguments, the time import), a feature with grouped parameters, a nested
+// select and plural, keyword and snake_case placeholders, a Size and a long Duration (with a
+// Size example), settings messages, and same-named fields,
 // methods, keys and locals that aren't references (antispam), an owner of settings messages
 // only (status), and a web-* namespace with its owner directory. For the catalog checks it has
 // limits (x-max, an example, a Quoted example, an x-discord message), Discord markup, and
@@ -165,6 +166,7 @@ func TestGoType(t *testing.T) {
 		"int":      "int",
 		"num":      "float64",
 		"Duration": "time.Duration",
+		"Size":     "core.Size",
 		"Ref":      "core.Ref",
 		"Quoted":   "core.Quoted",
 		"Msg":      "core.Msg",
@@ -181,11 +183,11 @@ func TestGoType(t *testing.T) {
 	}
 }
 
-// TestKindTypes is the argument types each placeholder kind takes, in core (every type) and in
-// a feature (no Msg, Ref, Duration or ID yet).
+// TestKindTypes is the argument types each placeholder kind takes, in core (every type), in a
+// feature (no Ref or ID) and in a web-* namespace (no Ref, ID, Duration, Size or Msg either).
 func TestKindTypes(t *testing.T) {
 	t.Parallel()
-	all := []string{"String", "int", "num", "Duration", "Ref", "Quoted", "Msg", "ID"}
+	all := []string{"String", "int", "num", "Duration", "Size", "Ref", "Quoted", "Msg", "ID"}
 	tests := []struct {
 		pattern string
 		accepts []string
@@ -196,14 +198,14 @@ func TestKindTypes(t *testing.T) {
 		{"{x, select, a {A} other {B}}", []string{"String"}},
 		{"{x, select, a {{x}} other {B}}", []string{"String"}},
 	}
-	for _, owner := range []string{corePkg, "internal/antispam"} {
+	refused := map[string][]string{
+		corePkg: nil, "internal/antispam": {"Ref", "ID"}, "web/src": {"Ref", "ID", "Duration", "Size", "Msg"},
+	}
+	for _, owner := range slices.Sorted(maps.Keys(refused)) {
 		for _, tt := range tests {
 			for _, typ := range all {
-				_, err := readMessage("k", members(t, tt.pattern, typ), owner)
-				want := strings.Contains(" "+strings.Join(tt.accepts, " ")+" ", " "+typ+" ")
-				if owner != corePkg && (typ == "Msg" || typ == "Ref" || typ == "Duration" || typ == "ID") {
-					want = false
-				}
+				_, err := readMessage("k", members(t, tt.pattern, typ), owner, owner == "web/src")
+				want := slices.Contains(tt.accepts, typ) && !slices.Contains(refused[owner], typ)
 				if (err == nil) != want {
 					t.Errorf("%s: %s with type %s: err = %v, want accepted %v", owner, tt.pattern, typ, err, want)
 				}
@@ -212,12 +214,17 @@ func TestKindTypes(t *testing.T) {
 	}
 }
 
-// members is a catalog object with the message "k" of pattern, its placeholder x of type typ.
+// members is a catalog object with the message "k" of pattern, its placeholder x of type typ
+// (a Duration with the narrow format).
 func members(t *testing.T, pattern, typ string) map[string]jsontext.Value {
 	t.Helper()
+	format := ""
+	if typ == "Duration" {
+		format = `, "format": "narrow"`
+	}
 	return map[string]jsontext.Value{
 		"k":  jsontext.Value(`"` + pattern + `"`),
-		"@k": jsontext.Value(`{"description": "d", "placeholders": {"x": {"type": "` + typ + `"}}}`),
+		"@k": jsontext.Value(`{"description": "d", "placeholders": {"x": {"type": "` + typ + `"` + format + `}}}`),
 	}
 }
 
@@ -234,8 +241,6 @@ func TestCatalogErrors(t *testing.T) {
 		{"select of a number", anti, `"action": { "type": "String" }`, `"action": { "type": "int" }`, `reason: placeholder action: a select can't take type "int"`},
 		{"unknown type", anti, `"detail": { "type": "String" }`, `"detail": { "type": "Time" }`, `reason: placeholder detail: unknown type "Time"`},
 		{"Ref outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "Ref" }`, "reason: placeholder detail: type Ref is only for internal/core's messages"},
-		{"Msg outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "Msg" }`, "type Msg is only for internal/core's messages"},
-		{"Duration outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "Duration" }`, "type Duration is only for internal/core's messages"},
 		{"ID outside core", anti, `"detail": { "type": "String" }`, `"detail": { "type": "ID" }`, "type ID is only for internal/core's messages"},
 		{"doesn't parse", anti, `"Expired."`, `"Expired {"`, "antispam.json: expired: parse:"},
 		{"no owner", anti, `"@@x-owner": "internal/antispam",`, ``, "antispam.json: @@x-owner must name"},
@@ -517,6 +522,16 @@ func TestCatalogChecks(t *testing.T) {
 		{name: "example of the wrong type", file: en, from: `{ "copies": 3 }`, to: `{ "copies": "three" }`, want: en + ": dup_title: example: copies: want an integer for int"},
 		{name: "example of no placeholder", file: en, from: `{ "copies": 3 }`, to: `{ "copies": 3, "extra": 1 }`, want: en + ": dup_title: example: extra is not a placeholder"},
 		{name: "English over x-max", file: en, from: `"Expired."`, to: `"Expired: the interaction is too old."`, want: en + ": expired: renders 36 characters, over the limit of 32"},
+		{name: "Duration without a format", file: en, from: `"took": { "type": "Duration", "format": "long" }`, to: `"took": { "type": "Duration" }`, want: "slow: placeholder took: a Duration needs a format (value, narrow, long)"},
+		{name: "Duration of an unknown format", file: en, from: `"format": "long"`, to: `"format": "short"`, want: `slow: placeholder took: unknown format "short" (value, narrow, long)`},
+		{name: "format of a Size", file: en, from: `"size": { "type": "Size" }`, to: `"size": { "type": "Size", "format": "narrow" }`, want: "slow: placeholder size: format is only for a Duration"},
+		{name: "Size as a number", file: en, from: `"Queue: {size}, {took}"`, to: `"Queue: {size, number}, {took}"`, want: `slow: placeholder size: a number can't take type "Size"`},
+		{name: "Size as a plural", file: en, from: `"Queue: {size}, {took}"`, to: `"Queue: {size, plural, one {# byte} other {# bytes}}, {took}"`, want: `slow: placeholder size: a plural can't take type "Size"`},
+		{name: "Size example not an integer", file: en, from: `"size": 2458`, to: `"size": 2.5`, want: en + ": slow: example: size: want an integer for Size"},
+		{name: "Size example over x-max as English writes it", file: en, from: `"x-max": 24`, to: `"x-max": 20`, want: en + `: slow: renders 21 characters, over the limit of 20: "Queue: 2.4 KiB, 1 day"`},
+		{name: "web message: Duration", file: web, from: `"Sign in",
+  "@sign_in": { "description": "Button." }`, to: `"Sign in {n}",
+  "@sign_in": { "description": "Button.", "placeholders": { "n": { "type": "Duration", "format": "narrow" } } }`, want: web + ": sign_in: placeholder n: type Duration is only for the bot's messages"},
 		// Translations.
 		{name: "key not in English", file: de, from: `"nested": ""`, to: `"nested": "", "gone": "Weg."`, want: de + ": gone: not in English"},
 		{name: "namespace not in English", add: "locales/de/gone.json", to: `{"x": "y"}`, want: "locales/de/gone.json: no English namespace gone"},
@@ -614,7 +629,7 @@ func TestCoverage(t *testing.T) {
 		t.Fatalf("checkTree: %v", err)
 	}
 	for _, want := range []string{
-		"i18ngen: coverage: de/antispam.json: 9 of 13 translated; missing: alert.title, nested, settings.dup_window.label, settings.title\n",
+		"i18ngen: coverage: de/antispam.json: 9 of 14 translated; missing: alert.title, nested, settings.dup_window.label, settings.title, slow\n",
 		"i18ngen: coverage: de/core.json: none of 3 translated\n",
 		"i18ngen: coverage: fr/common.json: none of 1 translated\n",
 	} {

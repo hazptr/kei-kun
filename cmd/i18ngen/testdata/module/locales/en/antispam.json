@@ -12,6 +12,13 @@
   },
   "ping": "Ping: {ms, number} ms",
   "@ping": { "description": "Status line.", "placeholders": { "ms": { "type": "num" } }, "example": { "ms": 12.5 } },
+  "slow": "Queue: {size}, {took}",
+  "@slow": {
+    "description": "A Size and a long Duration, with a limit.",
+    "placeholders": { "size": { "type": "Size" }, "took": { "type": "Duration", "format": "long" } },
+    "x-max": 24,
+    "example": { "size": 2458, "took": "1 day" }
+  },
   "range": "{name}: {low} to {high}, {seen} seen",
   "@range": {
     "description": "Several parameters, adjacent ones of one type grouped.",

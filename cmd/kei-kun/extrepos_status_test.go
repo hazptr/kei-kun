@@ -13,6 +13,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/status"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -51,7 +52,7 @@ func TestExtreposStatusRow(t *testing.T) {
 		Handled: math.MaxInt64, Errors: math.MaxInt64, Panics: math.MaxInt64, Queued: math.MaxInt64,
 		Dropped: math.MaxInt64, Discarded: math.MaxInt64, JobRestarts: math.MaxInt64,
 	}
-	e := status.Embed("v", now, 0, []core.ModuleHealth{{Module: "extrepos", Health: m.Health(t.Context()), Host: host}})
+	e := status.Embed(i18ntest.Catalog(t).Printer(), "v", now, 0, []core.ModuleHealth{{Module: "extrepos", Health: m.Health(t.Context()), Host: host}})
 	var value string
 	for _, f := range e.Fields {
 		if f.Name == "extrepos" {

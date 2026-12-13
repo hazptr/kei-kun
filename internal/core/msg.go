@@ -26,9 +26,9 @@ type Msg struct {
 
 // Arg is one named argument of a message. Value is one of: a string (shown as it is: text from
 // outside the catalog, user content, a mention, Discord timestamp markup, an ID), an integer or
-// float (a number), a snowflake.ID (a setting's role or channel), a time.Duration, a Ref
-// (another setting, or values of one), a Quoted (text from input), or a Msg (rendered in the same
-// locale).
+// float (a number), a snowflake.ID (a setting's role or channel), a time.Duration, a Size, a
+// Ref (another setting, or values of one), a Quoted (text from input), or a Msg (rendered in the
+// same locale).
 type Arg struct {
 	Name  string
 	Value any
@@ -41,10 +41,11 @@ func Literal(s string) Msg { return Msg{Pattern: s} }
 // English is m in English, the text of the CLI, the logs and every fallback: its pattern
 // rendered by msgfmt in English. A number renders as its placeholder says (plain decimal in
 // "{n}", grouped in "{n, number}" and "#"), a Quoted in Go quotes (Quoted.Escaped), a duration
-// as duration.Format writes it, a Ref by key or values (joined by core.list), a nested Msg as
-// its English, anything else as fmt prints it. A Literal is its text as it is; a pattern that
-// doesn't parse renders as it is written, an empty one as the ID. A placeholder without an
-// argument shows as "{name}". Never fails.
+// as duration.Format writes it whatever its placeholder's format (the CLI's and the logs' value
+// syntax), a Size as Size.English writes it, a Ref by key or values (joined by core.list), a
+// nested Msg as its English, anything else as fmt prints it. A Literal is its text as it is; a
+// pattern that doesn't parse renders as it is written, an empty one as the ID. A placeholder
+// without an argument shows as "{name}". Never fails.
 func (m Msg) English() string {
 	if m.ID == "" {
 		return m.Pattern
@@ -70,6 +71,8 @@ func englishArg(v any) any {
 		return `"` + v.Escaped() + `"`
 	case time.Duration:
 		return duration.Format(v)
+	case Size:
+		return v.English()
 	case Ref:
 		return v.Msg(nil).English()
 	case Msg:

@@ -151,3 +151,41 @@ func Format(d time.Duration) string {
 	}
 	return b.String()
 }
+
+// Unit is a unit a duration is told in, in prose: days down to milliseconds.
+type Unit uint8
+
+// The units of Parts, largest first.
+const (
+	Days Unit = iota
+	Hours
+	Minutes
+	Seconds
+	Milliseconds
+)
+
+// Part is a whole number of one unit.
+type Part struct {
+	Unit Unit
+	N    int64
+}
+
+// Parts is d in its two largest non-zero units, largest first, each below the next unit and
+// the rest truncated: "1d 5m" for 1d0h5m30s, "23h 59m" for 23h59m59s, "1s 500ms" for 1.5s,
+// "999ms" for 999.9ms. Days stay days (no weeks). Nil for d under a millisecond, zero or
+// negative.
+func Parts(d time.Duration) []Part {
+	sizes := [...]time.Duration{Day, time.Hour, time.Minute, time.Second, time.Millisecond}
+	var out []Part
+	for i, size := range sizes {
+		if d < size {
+			continue
+		}
+		out = append(out, Part{Unit: Unit(i), N: int64(d / size)})
+		d %= size
+		if len(out) == 2 {
+			break
+		}
+	}
+	return out
+}

@@ -2,7 +2,11 @@
 // of the same names aren't references.
 package antispam
 
-import "example.com/bot/internal/core"
+import (
+	"time"
+
+	"example.com/bot/internal/core"
+)
 
 func msgHelper() core.Msg { return msgExpired() }
 
@@ -30,5 +34,6 @@ func messages() []core.Msg {
 		msgWarned("1"),
 		msgCommandPing(),
 		msgWarnedCount(2, "1"),
+		msgSlow(2458, time.Hour),
 	}
 }

@@ -43,13 +43,17 @@ type messages struct {
 	byID   map[string]*msgfmt.Message
 	// source holds each English message's pattern as its file writes it; nil for other locales.
 	source map[string]string
+	// formats holds, by message ID, the format of each Duration placeholder English declares
+	// (narrow or long; value is the default and isn't held); nil for other locales.
+	formats map[string]map[string]durationFormat
 }
 
 // Load reads the catalogs from fsys: the manifest locales.json (a list of {"tag", "name"}, which
 // must include "en") and, for each locale it lists, <tag>/<namespace>.json, an object of
 // "key": "message" pairs whose message IDs are "<namespace>.<key>". Members starting with "@" are
 // metadata: "@@locale", when present, names the file's locale, other "@@" members are strings,
-// "@key" is an object whose "description", "x-discord" and placeholder types are strings. An
+// "@key" is an object whose "description", "x-discord", placeholder types and formats are
+// strings; English's Duration formats are read for the printer (ADR 0007 §7). An
 // empty message outside English is a translation not yet made, as if missing. Directories the
 // manifest doesn't list aren't loaded. Every problem found is reported, joined, in file and key
 // order.
@@ -130,6 +134,7 @@ func readLocale(fsys fs.FS, tag language.Tag) (*messages, error) {
 	m := &messages{format: msgfmt.NewLocale(tag), byID: map[string]*msgfmt.Message{}}
 	if tag == language.English {
 		m.source = map[string]string{}
+		m.formats = map[string]map[string]durationFormat{}
 	}
 	var errs []error
 	for _, file := range files {
@@ -159,7 +164,7 @@ func (m *messages) readFile(fsys fs.FS, file, tag string) error {
 	for _, key := range slices.Sorted(maps.Keys(members)) {
 		raw := members[key]
 		if strings.HasPrefix(key, "@") {
-			if err := checkMetadata(key, raw, tag); err != nil {
+			if err := m.readMetadata(namespace, key, raw, tag); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", file, err))
 			}
 			continue
@@ -189,10 +194,12 @@ func (m *messages) readFile(fsys fs.FS, file, tag string) error {
 	return errors.Join(errs...)
 }
 
-// checkMetadata checks the types of a metadata member where the loader expects strings:
-// "@@" attributes ("@@locale" naming tag), and a message's "@key" object with its
-// "description", "x-discord" and placeholder types.
-func checkMetadata(key string, raw jsontext.Value, tag string) error {
+// readMetadata checks the types of a metadata member of namespace where the loader expects
+// strings: "@@" attributes ("@@locale" naming tag), and a message's "@key" object with its
+// "description", "x-discord", placeholder types and formats. In English it keeps the narrow and
+// long formats of the message's Duration placeholders; i18n-check reports a missing or unknown
+// one, which renders as value.
+func (m *messages) readMetadata(namespace, key string, raw jsontext.Value, tag string) error {
 	if strings.HasPrefix(key, "@@") {
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
@@ -207,11 +214,27 @@ func checkMetadata(key string, raw jsontext.Value, tag string) error {
 		Description  *string `json:"description"`
 		Discord      *string `json:"x-discord"`
 		Placeholders map[string]struct {
-			Type *string `json:"type"`
+			Type   *string `json:"type"`
+			Format *string `json:"format"`
 		} `json:"placeholders"`
 	}
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
+	}
+	if m.formats == nil {
+		return nil
+	}
+	for name, p := range meta.Placeholders {
+		if p.Type == nil || *p.Type != "Duration" || p.Format == nil {
+			continue
+		}
+		if f := durationFormat(*p.Format); f == formatNarrow || f == formatLong {
+			id := namespace + "." + key[1:]
+			if m.formats[id] == nil {
+				m.formats[id] = map[string]durationFormat{}
+			}
+			m.formats[id][name] = f
+		}
 	}
 	return nil
 }

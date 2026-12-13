@@ -584,10 +584,10 @@ core.ErrTooLong(keyReply, 2000)
 
 Argument kinds: `core.KeyRef` (another setting: its key, or its label), `core.ValueRef` (values
 of a setting, an enum's as choice labels on the dashboard), `core.Quoted` (input, shown quoted), a
-`time.Duration` (`duration.Format`), an `int` (in a `plural` or `{n, number}`, grouped), a
+`time.Duration` (a `value` duration: `duration.Format`'s syntax in every locale), an `int` (in a `plural` or `{n, number}`, grouped), a
 `snowflake.ID` of the setting (a role or channel, by name on the dashboard), a `string` for text
 from outside the catalog. Reuse a message when one fits. A new one is a message in `core.json`
-(placeholder types `Ref`, `Quoted`, `Duration`, `int`, `ID`, `String`; `{field}` a `Ref`), then
+(placeholder types `Ref`, `Quoted`, `Duration` with `"format": "value"`, `int`, `ID`, `String`; `{field}` a `Ref`), then
 `make generate` for its `Msg…` accessor, and an `Err…` constructor calling it with `KeyRef(key)`
 as the field; a bound that may be a number or a duration takes one message per type (`between`,
 `between_duration`) behind one generic constructor, their descriptions naming each other.
@@ -655,12 +655,34 @@ func msgDupTitle(copies int) core.Msg
 ```
 
 Each placeholder's type comes from the message's `"@key"` metadata: `String` → `string`, `int` →
-`int`, `num` → `float64`, `Duration` → `time.Duration`, `Ref` → `core.Ref`, `Quoted` →
-`core.Quoted`, `Msg` → `core.Msg`, `ID` → `snowflake.ID`. A plural or `number` takes `int` or
-`num`, a `select` takes `String`. `Duration`, `Ref`, `Msg` and `ID` are for `core`'s messages only
-for now: the printer renders durations as `duration.Format` writes them until durations become
-messages (`i18n-bot`), a `Ref` by key or value unless the editor's `core.Namer` names it, and an
-`ID` is a setting's role or channel, which the dashboard names.
+`int`, `num` → `float64`, `Duration` → `time.Duration`, `Size` → `core.Size`, `Ref` → `core.Ref`,
+`Quoted` → `core.Quoted`, `Msg` → `core.Msg`, `ID` → `snowflake.ID`. A plural or `number` takes
+`int` or `num`, a `select` takes `String`; a `Duration`, `Size` or `Msg` is a plain placeholder.
+`Ref` and `ID` are for `core`'s messages only: a `Ref` names a setting by key or value unless the
+editor's `core.Namer` names it, and an `ID` is a setting's role or channel, which the dashboard
+names. `web-*` messages take no `Duration`, `Size` or `Msg` either: the dashboard formats its own
+with `Intl`.
+
+- **`Duration`** needs `"format"` in its placeholder (`{"type": "Duration", "format": "narrow"}`),
+  which the printer reads from English at load:
+  - `narrow` for embed fields, health values and the ping: `1 h 30 min`, `42 ms`;
+  - `long` for reasons and sentences about what happened: `1 hour 30 minutes`;
+  - `value` for a duration the reader types back (a range in a refusal, a settings bound): the
+    settings syntax `duration.Format` writes, `1d12h`, the same in every locale.
+
+  Narrow and long show the two largest non-zero units (`duration.Parts`), the rest truncated,
+  under a second in whole milliseconds, zero as `0 s`; round first where the caller wants
+  (`ping.Round(time.Millisecond)`). Each unit is a `common.duration.<format>.<unit>` message, two
+  joined by `common.duration.pair`.
+- **`Size`** is bytes (`core.Size(n)`), shown in bytes under 1 KiB, then in the largest binary
+  unit to one decimal without `.0` (`512 B`, `2.4 KiB`, `19 MiB`), through `common.size.<unit>`.
+- **`Msg`** is another message, rendered in the same locale from the locale that supplied the
+  outer one on: a list joined pairwise (`status.list`), an action's label.
+
+`m.English()` writes every duration as `duration.Format` does, whatever its format, and a size as
+`core.Size.English` does (the `en` printer's rule and units), so the CLI, the logs and
+`healthcheck` read as the `en` printer except in narrow and long durations
+(`TestEnglishAgreesWithPrinter`).
 Keys are `[a-z][a-z0-9_]*` parts joined by dots; placeholder names are `[a-z][a-z0-9_]*` and become
 camelCase parameters (`max_len` → `maxLen`; a Go keyword, `core`, `time` and `snowflake` get a
 trailing `_`), a part that is one of revive's initialisms as Go writes it (`not_id` →
@@ -695,7 +717,9 @@ It also checks the catalogs (ADR 0007 §9), each finding as `<file>: <key>: <pro
   owner is a directory; `x-max` is a positive integer; `x-discord` is `description` or `choice`,
   its limit Discord's 100 characters (`x-max` may lower it); a message with placeholders and a
   limit has an `example` giving each placeholder a value of its type (a number for `int`, `num`
-  and `ID`, a string otherwise); markup doesn't span a plural's or select's cases
+  and `ID`, an integer of bytes for `Size`, rendered as English writes it, a string otherwise);
+  a `Duration` placeholder has a `format` of `value`, `narrow` or `long`, and no other type has
+  one; markup doesn't span a plural's or select's cases
   (`i18n.MarkupAcrossCases`, as the `i18n` tests).
 - **Translations**: keys, namespaces and metadata (`"@key"`, `"@@x-owner"`) English lacks or
   only English has are findings; missing or empty messages are coverage, printed per locale and

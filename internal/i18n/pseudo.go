@@ -95,7 +95,7 @@ func (c *Catalog) Pseudo() *Printer {
 	for id, msg := range en.byID {
 		m.byID[id] = pseudoMessage(msg)
 	}
-	return &Printer{chain: []*messages{m}, english: format}
+	return &Printer{chain: []*messages{m}, english: format, formats: en.formats}
 }
 
 func wrapArg(value any, text string) string {

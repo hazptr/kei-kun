@@ -10,5 +10,80 @@
   "@sentence": {
     "description": "A text already rendered (a field error on the dashboard), ended as a sentence.",
     "placeholders": { "text": { "type": "String" } }
+  },
+  "duration.narrow.day": "{n, number} d",
+  "@duration.narrow.day": {
+    "description": "A duration in days, abbreviated: in embed fields, health values and the gateway ping, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.narrow.hour": "{n, number} h",
+  "@duration.narrow.hour": {
+    "description": "A duration in hours, abbreviated: in embed fields, health values and the gateway ping, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.narrow.minute": "{n, number} min",
+  "@duration.narrow.minute": {
+    "description": "A duration in minutes, abbreviated: in embed fields, health values and the gateway ping, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.narrow.second": "{n, number} s",
+  "@duration.narrow.second": {
+    "description": "A duration in seconds, abbreviated: in embed fields, health values and the gateway ping, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.narrow.millisecond": "{n, number} ms",
+  "@duration.narrow.millisecond": {
+    "description": "A duration in milliseconds, abbreviated: in embed fields, health values and the gateway ping, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.long.day": "{n, plural, one {# day} other {# days}}",
+  "@duration.long.day": {
+    "description": "A duration in days, in words: in reasons and sentences about what happened, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.long.hour": "{n, plural, one {# hour} other {# hours}}",
+  "@duration.long.hour": {
+    "description": "A duration in hours, in words: in reasons and sentences about what happened, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.long.minute": "{n, plural, one {# minute} other {# minutes}}",
+  "@duration.long.minute": {
+    "description": "A duration in minutes, in words: in reasons and sentences about what happened, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.long.second": "{n, plural, one {# second} other {# seconds}}",
+  "@duration.long.second": {
+    "description": "A duration in seconds, in words: in reasons and sentences about what happened, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.long.millisecond": "{n, plural, one {# millisecond} other {# milliseconds}}",
+  "@duration.long.millisecond": {
+    "description": "A duration in milliseconds, in words: in reasons and sentences about what happened, alone or as one half of duration.pair.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "duration.pair": "{big} {small}",
+  "@duration.pair": {
+    "description": "A duration told in two units, the larger first (1 h 30 min, 1 hour 30 minutes): each half is a duration.narrow or duration.long message.",
+    "placeholders": { "big": { "type": "Msg" }, "small": { "type": "Msg" } }
+  },
+  "size.byte": "{n, number} B",
+  "@size.byte": {
+    "description": "An amount of data in bytes, abbreviated; n is a whole number.",
+    "placeholders": { "n": { "type": "num" } }
+  },
+  "size.kib": "{n, number} KiB",
+  "@size.kib": {
+    "description": "An amount of data in kibibytes (1,024 bytes), abbreviated; n is a number with at most one decimal (2.4).",
+    "placeholders": { "n": { "type": "num" } }
+  },
+  "size.mib": "{n, number} MiB",
+  "@size.mib": {
+    "description": "An amount of data in mebibytes (1,024 KiB), abbreviated; n is a number with at most one decimal (2.4).",
+    "placeholders": { "n": { "type": "num" } }
+  },
+  "size.gib": "{n, number} GiB",
+  "@size.gib": {
+    "description": "An amount of data in gibibytes (1,024 MiB), abbreviated; n is a number with at most one decimal (2.4).",
+    "placeholders": { "n": { "type": "num" } }
   }
 }

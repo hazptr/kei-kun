@@ -18,7 +18,7 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/ban <user> [reason] [delete_messages] [dm]` | Bans a user, member or not. | [below](#member-actions) |
 | `/softban <member> [reason] [delete_messages] [dm]` | Bans and unbans a member, deleting their messages. | [below](#member-actions) |
 | `/unban <user> [reason]` | Lifts a user's ban. | [below](#member-actions) |
-| `/status` | Uptime, gateway latency and each module's health. | [operations.md](operations.md#status) |
+| `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | [operations.md](operations.md#status) |
 | `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests; for everyone. | [github.md](github.md#search) |
 | `/ext <name> [show]` | Looks up an extension in the stored extension repositories; for everyone. | [extrepos.md](extrepos.md#ext) |
 

@@ -2,7 +2,11 @@
 
 package antispam
 
-import "example.com/bot/internal/core"
+import (
+	"time"
+
+	"example.com/bot/internal/core"
+)
 
 // msgAlertTitle: "{type}: over {max_len, plural, one {# character} other {# characters}}, {type}"
 func msgAlertTitle(type_ string, maxLen int) core.Msg {
@@ -80,6 +84,15 @@ func msgRefused(input core.Quoted) core.Msg {
 		ID:      "antispam.refused",
 		Args:    []core.Arg{{Name: "input", Value: input}},
 		Pattern: "Refused: {input}",
+	}
+}
+
+// msgSlow: "Queue: {size}, {took}"
+func msgSlow(size core.Size, took time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "antispam.slow",
+		Args:    []core.Arg{{Name: "size", Value: size}, {Name: "took", Value: took}},
+		Pattern: "Queue: {size}, {took}",
 	}
 }
 

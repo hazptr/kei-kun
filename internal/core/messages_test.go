@@ -122,8 +122,8 @@ func TestCatalog(t *testing.T) {
 // TestCatalogPseudo: every field error renders from the catalog in en-XA. Settings and values
 // are named by catalog messages here (core.text over the key or value, a stand-in for the labels
 // i18n-settings adds), joined by core.list as the printer joins them; text from outside the
-// catalog is an argument. What's left in English is exactly the durations, written in settings
-// syntax until i18n-bot makes them messages: that slice changes this test on purpose.
+// catalog is an argument. What's left in English is exactly the durations: value durations,
+// written in settings syntax in every locale (a member types them back).
 func TestCatalogPseudo(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Pseudo(t)
