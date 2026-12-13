@@ -41,15 +41,27 @@ const (
 	// that long (behind a stalled queue, or held by a global rate limit) is expired, its limits
 	// given back through its Drop, since the conversation has moved on.
 	replyMaxAge = time.Minute
+	// routeSend is the replies' and hints' one route: CreateMessage, the retry without the
+	// reference included.
+	routeSend actionq.Route = "send"
 )
 
-// replyConfig is the reply queue's configuration, paused by global, its items expiring at
-// replyMaxAge.
+// sendRoutes is a reply's and a hint's Item.Routes, one slice for every item.
+var sendRoutes = []actionq.Route{routeSend} //nolint:gochecknoglobals // shared by every item, never written
+
+// replyPause pauses the send route after 5 transient failures in a row within a minute of each
+// other, for 5 s, doubling after each failed probe up to a minute (ADR 0014 G3).
+func replyPause() actionq.PauseConfig {
+	return actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute}
+}
+
+// replyConfig is the reply queue's configuration, paused by global and on transient send
+// failures, its items expiring at replyMaxAge.
 func replyConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: replyWorkers, MaxItems: replyQueueSize, Timeout: replyTimeout, Bookkeeping: replyBookkeeping,
 		BacklogDepth: replyBacklogDepth, BacklogAge: replyBacklogAge, MaxBytes: replyQueueBytes, Global: global,
-		MaxAge: replyMaxAge,
+		MaxAge: replyMaxAge, Pause: replyPause(),
 	}
 }
 
@@ -193,9 +205,10 @@ func (m *Module) reposInUse(ctx context.Context) (map[string]bool, error) {
 // shutdown) or expired (queued over replyMaxAge), it gives back what the limits counted.
 func (m *Module) queueReply(ctx context.Context, j *refJob) {
 	m.queue.Enqueue(ctx, actionq.Item{
-		Key:  j.channel,
-		Name: "references",
-		Run:  func(ctx context.Context) error { return m.reply(ctx, j) },
+		Key:    j.channel,
+		Name:   "references",
+		Routes: sendRoutes,
+		Run:    func(ctx context.Context) error { return m.reply(ctx, j) },
 		Drop: func() int {
 			m.unsent(j)
 			return 1
@@ -249,12 +262,15 @@ var errPaused = errors.New("replies paused")
 // send posts mc in ch and returns the message sent. A reply Discord refuses because the message it replies to is unknown
 // (deleted meanwhile) is sent once more without the reference; no other failure is retried
 // (§6). A refusal for missing access or permissions pauses replies in ch for pauseFor, with a
-// warning and the health line, and returns errPaused; any other failure is returned.
+// warning and the health line, and returns errPaused; any other failure is returned. Each call
+// is observed under the send route, which pauses the queue on transient failures.
 func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCreate) (*discord.Message, error) {
 	sent, err := m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeSend, err)
 	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
 		mc.MessageReference = nil
 		sent, err = m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
+		actionq.Observe(ctx, routeSend, err)
 	}
 	switch {
 	case err == nil:

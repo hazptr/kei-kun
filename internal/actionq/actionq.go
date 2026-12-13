@@ -7,7 +7,9 @@
 // With Config.Report set, the subjects of protected items it drops are collected into periods
 // (dropnote) and reported once per period of drops at a bound, and once at the end of Drain
 // (ADR 0014 G5, G17). With Config.MaxAge set, an item that has waited at least that long is
-// expired rather than run (ADR 0014 G3a).
+// expired rather than run (ADR 0014 G3a). With Config.Pause set, a route whose Discord calls
+// fail transiently in a row is paused: the items that list it are held, keeping their place,
+// until a probe item gets an answer (ADR 0014 G3b).
 package actionq
 
 import (
@@ -19,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -63,6 +66,9 @@ type Config struct {
 	// its bytes are released, and one not Low with a Subject is noted into the full period as
 	// expired. Checked when a worker takes an item and while the workers wait; 0 never expires.
 	MaxAge time.Duration
+	// Pause pauses a route whose calls fail transiently After times in a row; the zero value
+	// never pauses.
+	Pause PauseConfig
 }
 
 // DropReport is one notice: Full for drops at queue full or queue bytes full, Shutdown for
@@ -89,6 +95,9 @@ func (c *Config) invalid() string {
 		return fmt.Sprintf("max bytes %d, want above 0", c.MaxBytes)
 	case c.MaxAge < 0:
 		return fmt.Sprintf("max age %v, want 0 or above", c.MaxAge)
+	}
+	if msg := c.Pause.invalid(); msg != "" {
+		return msg
 	}
 	for class, limit := range c.Caps {
 		if limit >= c.Workers {
@@ -119,8 +128,12 @@ type Item struct {
 	// Subject is whom the item acts for, reported to Config.Report when the item is dropped and
 	// not Low; 0 is not reported.
 	Subject snowflake.ID
+	// Routes are the routes Run's outcome depends on; the item is held while any is paused (G3).
+	// Share one slice per combination: the queue never writes it.
+	Routes []Route
 
 	queuedAt time.Time
+	run      *run // set when a worker takes it
 }
 
 // given drops it and returns how many it gave up.
@@ -185,6 +198,13 @@ type Queue struct {
 	// base is the job's context without its cancellation, for the reports the full period's
 	// timer makes; context.Background() until the job starts.
 	base context.Context //nolint:containedctx // reports from a timer outlive any call's context
+
+	routes     map[Route]*routeState // the routes observed so far, at most maxRoutes
+	routesFull bool                  // a route past maxRoutes was logged
+	routesLeft map[Route]bool        // the open routes whose items Drain dropped (Drain's error)
+	// routeHold is the full period's hold from the routes, in Unix nanoseconds (0: none):
+	// written under q.mu at every route state change, read by hold without it.
+	routeHold atomic.Int64
 }
 
 // New returns a queue; cfg.Workers, cfg.Timeout and cfg.MaxBytes must be above 0, cfg.MaxAge
@@ -200,12 +220,13 @@ func New(cfg Config, now func() time.Time, log *slog.Logger) *Queue {
 		keys: map[snowflake.ID]*keyQueue{}, idle: make(chan struct{}), changed: make(chan struct{}),
 		running: map[Class]int{},
 		base:    context.Background(), // replaced by the job; a report before it has no other context
+		routes:  map[Route]*routeState{}, routesLeft: map[Route]bool{},
 	}
 	close(q.idle)
 	if cfg.Report != nil {
 		full := dropnote.Options{Now: now, OnClose: q.reportFull, Log: log}
-		if cfg.Global != nil {
-			full.Hold = cfg.Global.Until // no report while a global reset pauses the queue
+		if cfg.Global != nil || cfg.Pause.After > 0 {
+			full.Hold = q.hold // no report while a global reset or an open route pauses the queue
 		}
 		q.full = dropnote.NewPeriod(full)
 		q.shutdown = dropnote.NewPeriod(dropnote.Options{Now: now, Log: log})
@@ -361,12 +382,18 @@ func (q *Queue) atCapLocked(c Class) bool {
 }
 
 // nextLocked takes the next item to run: the first ready key's whose head isn't of a class at
-// its cap. q.mu must be held.
+// its cap nor held by a paused route (G3b). A head that lists a probing route with no probe
+// running becomes its probe. q.mu must be held.
 func (q *Queue) nextLocked() (Item, bool) {
+	now := q.now()
 	for i, k := range q.ready {
 		kq := q.keys[k]
 		head := kq.items[0]
 		if q.atCapLocked(head.Class) {
+			continue
+		}
+		held, probes := q.heldLocked(&head, now)
+		if held {
 			continue
 		}
 		q.ready = append(q.ready[:i], q.ready[i+1:]...)
@@ -376,6 +403,10 @@ func (q *Queue) nextLocked() (Item, bool) {
 		q.queued--
 		if head.Class != "" {
 			q.running[head.Class]++
+		}
+		head.run = &run{q: q}
+		if len(probes) > 0 {
+			q.startProbeLocked(head.run, probes, now)
 		}
 		return head, true
 	}
@@ -488,14 +519,19 @@ func (q *Queue) logExpiredLocked(ctx context.Context, now time.Time) {
 	q.loggedAt = now
 }
 
-// wakeLocked is when a waiting worker looks again without a change: the earlier of until (a
-// pending reset, zero if none) and the oldest waiting item's expiry; zero if neither. q.mu must
-// be held.
-func (q *Queue) wakeLocked(until time.Time) time.Time {
-	if q.cfg.MaxAge <= 0 {
-		return until
-	}
+// wakeLocked is when a waiting worker looks again without a change: the earliest of until (a
+// pending reset, zero if none), the end of an open route's pause and the oldest waiting item's
+// expiry; zero if none. q.mu must be held.
+func (q *Queue) wakeLocked(until, now time.Time) time.Time {
 	wake := until
+	for _, rs := range q.routes {
+		if rs.phase == routeOpen && rs.until.After(now) && (wake.IsZero() || rs.until.Before(wake)) {
+			wake = rs.until
+		}
+	}
+	if q.cfg.MaxAge <= 0 {
+		return wake
+	}
 	for _, kq := range q.keys {
 		if len(kq.items) == 0 {
 			continue
@@ -507,10 +543,15 @@ func (q *Queue) wakeLocked(until time.Time) time.Time {
 	return wake
 }
 
-// finish marks it done: its bytes are released and its key's next item becomes ready.
+// finish marks it done: later observations of it are ignored, the probes it held are freed, its
+// bytes are released and its key's next item becomes ready.
 func (q *Queue) finish(it *Item) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if r := it.run; r != nil {
+		r.done = true
+		q.freeProbesLocked(r)
+	}
 	q.releaseLocked(it.Size)
 	kq := q.keys[it.Key]
 	kq.running = false
@@ -618,8 +659,11 @@ func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.Cance
 // returns nil when the cut found nothing waiting: the running items it cancelled were taken, so
 // their failure is theirs to log and count, not a drop. With a global reset pending (at the start
 // or while it runs), what waits is dropped at once instead, the same way: it would only fail
-// against the reset, and the running items finish as usual. The error's count is every item
-// Drain dropped from the queue, those at the pause and at the cut together. With Config.MaxAge,
+// against the reset, and the running items finish as usual. With a route open (at the start or
+// while it runs: a failed probe reopening it too), the waiting items that list it are dropped
+// the same way, wherever they stand in their key; a probing route's items run. The error's count
+// is every item Drain dropped from the queue, those at a pause and at the cut together, its
+// cause the global reset, routes paused (<routes>), or both. With Config.MaxAge,
 // items past it are expired rather than run or dropped, at its start and at the cut too. Last,
 // after its workers have returned, it closes both drop periods and calls Config.Report once with
 // what they held (if anything), on ctx without its cancellation, before it returns.
@@ -639,6 +683,8 @@ func (q *Queue) Drain(ctx context.Context) error {
 	var left []Item
 	if !q.pausedLocked().IsZero() {
 		left = q.takeWaitingLocked(true)
+	} else {
+		left = q.takeHeldLocked(q.now())
 	}
 	q.broadcastLocked()
 	q.mu.Unlock()
@@ -671,8 +717,8 @@ func (q *Queue) Drain(ctx context.Context) error {
 	var err error
 	q.mu.Lock()
 	switch n := q.shutdownLeft; {
-	case n > 0 && q.pauseLeft:
-		err = fmt.Errorf("%w; %d actions dropped", errGlobalLimit, n)
+	case n > 0 && (q.pauseLeft || len(q.routesLeft) > 0):
+		err = fmt.Errorf("%w; %d actions dropped", q.pauseCauseLocked(), n)
 	case n > 0:
 		err = fmt.Errorf("%w; %d actions dropped", context.Cause(ctx), n)
 	}
@@ -781,7 +827,9 @@ func (q *Queue) dropShutdown(ctx context.Context, left []Item) {
 // global reset is pending it takes nothing and waits for the reset to pass or Drain to begin;
 // after Drain began, a pending reset drops what waits. With Config.MaxAge it expires the stale
 // heads before it takes one, every stale item before it waits or drops at the pause, and its
-// wait also ends at the oldest waiting item's expiry.
+// wait also ends at the oldest waiting item's expiry. Items held by a paused route are skipped
+// and its wait ends at the earliest pause end; after Drain began, the items of an open route
+// are dropped.
 func (q *Queue) work(ctx context.Context) {
 	for {
 		q.mu.Lock()
@@ -793,8 +841,7 @@ func (q *Queue) work(ctx context.Context) {
 		if q.expireStaleLocked(ctx, !until.IsZero()) {
 			continue
 		}
-		if !until.IsZero() && q.closed && q.queued > 0 {
-			left := q.takeWaitingLocked(true)
+		if left := q.pausedLeftLocked(until); len(left) > 0 {
 			q.mu.Unlock()
 			q.dropShutdown(ctx, left)
 			continue
@@ -815,10 +862,23 @@ func (q *Queue) work(ctx context.Context) {
 			continue
 		}
 		changed := q.changed
-		wake := q.wakeLocked(until)
+		wake := q.wakeLocked(until, q.now())
 		q.mu.Unlock()
 		q.wait(ctx, changed, wake)
 	}
+}
+
+// pausedLeftLocked takes, once Drain has begun, the waiting items a pause holds, for
+// dropShutdown: every one while a global reset is pending (until), else those of an open route
+// (one opened during Drain). q.mu must be held.
+func (q *Queue) pausedLeftLocked(until time.Time) []Item {
+	switch {
+	case !q.closed || q.queued == 0:
+		return nil
+	case !until.IsZero():
+		return q.takeWaitingLocked(true)
+	}
+	return q.takeHeldLocked(q.now())
 }
 
 // wait returns when ctx ends, changed is closed, or wake passes (if not zero). A reset cleared
@@ -838,8 +898,9 @@ func (q *Queue) wait(ctx context.Context, changed <-chan struct{}, wake time.Tim
 	}
 }
 
-// runOne runs it under its timeout, logging and counting a failure or panic. An item whose
-// context ended before it started (shutdown) is dropped instead.
+// runOne runs it under its timeout, on a context Observe finds it through, logging and counting
+// a failure or panic. An item whose context ended before it started (shutdown) is dropped
+// instead.
 func (q *Queue) runOne(ctx context.Context, it *Item) {
 	if ctx.Err() != nil {
 		n := it.given()
@@ -851,6 +912,11 @@ func (q *Queue) runOne(ctx context.Context, it *Item) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, q.cfg.Timeout)
 	defer cancel()
+	if it.run == nil {
+		it.run = &run{q: q}
+	}
+	it.run.own = ctx
+	ctx = context.WithValue(ctx, runKey{}, it.run)
 	defer func() {
 		if r := recover(); r != nil {
 			q.fail()
@@ -886,6 +952,8 @@ type Stats struct {
 	Reason          string // the last drop's reason
 	ProtectedReason string // the last protected drop's reason
 	Expired         int64  // units of items past Config.MaxAge, never run
+	// Routes is each route observed: its state and its observations by outcome (G3b).
+	Routes map[Route]RouteStats
 }
 
 // Stats returns what the queue has counted; for tests of a module's charges and drops.
@@ -894,14 +962,15 @@ func (q *Queue) Stats() Stats {
 	defer q.mu.Unlock()
 	return Stats{
 		Bytes: q.bytes, Dropped: q.dropped, Protected: q.droppedProt, Reason: q.dropWhy, ProtectedReason: q.protWhy,
-		Expired: q.expired,
+		Expired: q.expired, Routes: q.routeStatsLocked(),
 	}
 }
 
 // Health is the queue's part of its module's health: Degraded while a global reset pauses it,
 // for a minute after a drop (the protected drop's reason while one is that recent), and while
 // the backlog is deep, old or large. Expired items count in their own field and never make it
-// Degraded.
+// Degraded. A paused route makes it Degraded while open, or while probing with items held or a
+// probe running.
 func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -928,16 +997,13 @@ func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 		fields = append(fields, core.Field{Name: "Expired actions", Value: strconv.FormatInt(q.expired, 10)})
 	}
 	until := q.pausedLocked()
-	if q.cfg.Global != nil {
-		paused := "no"
-		if !until.IsZero() {
-			paused = "until " + until.UTC().Format(time.RFC3339)
-		}
-		fields = append(fields, core.Field{Name: "Paused", Value: paused})
-	}
+	fields = append(fields, q.pausedFieldsLocked(until, now)...)
+	routes := q.routesDetailLocked(now)
 	switch {
 	case !until.IsZero():
 		return core.StateDegraded, "paused: global rate limit until " + until.UTC().Format(time.RFC3339), fields
+	case routes != "":
+		return core.StateDegraded, routes, fields
 	case !q.lastProtDrop.IsZero() && now.Sub(q.lastProtDrop) < dropWarnEvery:
 		return core.StateDegraded, "dropping protected actions: " + q.protWhy, fields
 	case !q.lastDrop.IsZero() && now.Sub(q.lastDrop) < dropWarnEvery:
@@ -947,6 +1013,23 @@ func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 			q.queued, sizeText(q.bytes), duration.Format(oldest)), fields
 	}
 	return core.StateOK, "", fields
+}
+
+// pausedFieldsLocked is health's Paused field (with Config.Global; until is the pending reset)
+// and Paused routes field (with Config.Pause). q.mu must be held.
+func (q *Queue) pausedFieldsLocked(until, now time.Time) []core.Field {
+	var fields []core.Field
+	if q.cfg.Global != nil {
+		paused := "no"
+		if !until.IsZero() {
+			paused = "until " + until.UTC().Format(time.RFC3339)
+		}
+		fields = append(fields, core.Field{Name: "Paused", Value: paused})
+	}
+	if q.cfg.Pause.After > 0 {
+		fields = append(fields, core.Field{Name: "Paused routes", Value: q.pausedRoutesLocked(now)})
+	}
+	return fields
 }
 
 // logDueLocked logs the drops and expiries held back once their minute has passed. q.mu must

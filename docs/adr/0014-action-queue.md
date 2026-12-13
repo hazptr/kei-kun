@@ -348,8 +348,8 @@ cut by it is the handler's error, counted by the host as today.
 ### 4. The component (`internal/actionq`)
 
 A shared package (depguard `actionq-imports`, strict: the standard library, `snowflake`, `core`,
-and `duration`, a leaf, for the health text; `discorderr` joins the list when something in
-`actionq` uses it). It is anti-spam's `queue.go` moved, its constants turned into `Config` fields with
+and `duration`, a leaf, for the health text; `dropnote` since G5b and `discorderr` since G3b,
+which classifies the calls a route's pause counts). It is anti-spam's `queue.go` moved, its constants turned into `Config` fields with
 anti-spam's values, its `action` exported as `Item`. Slice 4a adds nothing else; this section states
 what the moved code does, and marks the two later additions.
 
@@ -452,6 +452,13 @@ Added later, each in its own slice:
   passes it to anti-spam's `New` and to github's reply queue (`github.Discord.Global`, into
   `replyConfig`); a reply held past `replyMaxAge` by the pause is skipped when it resumes.
 - **`Drainer` (slice 4b)**: `Close` becomes `Drain`, called by the host (§6).
+- **Expiry and per-route pauses (G3 amendment).** `Config.MaxAge` (G3a) expires an item waiting
+  that long rather than run it. `Config.Pause`, `Item.Routes` and `Observe` (G3b): each Discord
+  call an item makes is observed under a route the module names; a route whose calls fail
+  transiently 5 times in a row is paused, its items held in place with their claims and bytes
+  until one item probes it and gets an answer (5, 10, 20, 40, then 60 s between probes), with the
+  `Paused routes` field, a Degraded text and three log lines; `Drain` drops the items of an open
+  route. `github`'s `send` is the first route; anti-spam's come in G3c.
 
 What it deliberately does not do:
 
@@ -460,8 +467,8 @@ What it deliberately does not do:
   minutes, which memory can't. An item that wants another try enqueues a new one.
 - **No merging.** Anti-spam keeps its open delete batch per member and the batch's `Run` takes it.
   A merge hook comes only when a second module needs one.
-- **No per-key cap, no expiry yet.** Anti-spam's items are bounded per member by claims and
-  batches. The byte bound (`MaxBytes`, `Item.Size`, `Item.Low`, `Charge`/`Release`) is G9c's,
+- **No per-key cap.** Anti-spam's items are bounded per member by claims and
+  batches; expiry (`MaxAge`) came with G3a. The byte bound (`MaxBytes`, `Item.Size`, `Item.Low`, `Charge`/`Release`) is G9c's,
   which lands in anti-spam's queue before slice 4a and moves with it (G9c amendment);
   `MaxPerKey` and `MaxAge` are gated follow-ups (G3, G4).
 - **No settings.** An item reads its module's settings when it runs (§8).
@@ -613,8 +620,14 @@ each posts in the honeypot (`ban`) and the same text in five channels.
   succeed.
 - Health: `Failed actions` climbs; Degraded on backlog or drops. `/status` is an interaction and may
   fail to answer; the dashboard's `/api/status` reads the same health.
-- A pause on consecutive transient failures, which would spare the doomed calls and the failed
-  alerts, is not part of this ADR (G3, gated).
+- A pause on consecutive transient failures, which spares the doomed calls and the failed
+  alerts, is the G3 amendment: once a queue observes its calls under routes (`github`'s `send`
+  since G3b, anti-spam's from G3c), each route stops after 5 transient failures in a row (at most
+  8 items lost at the onset per route, with up to 3 already running), and its queued items wait
+  with their claims instead of failing, so no failed alerts pile up; a probe every 5 s at first,
+  then every minute, lets the backlog run in order within a minute of Discord's return. Held
+  items take the queue's slots and bytes, so a long outage during a raid drops new items at the
+  bound (G3, *G9c's bounds*).
 
 **A 429 storm.** Two branches, by where the reset lands.
 
@@ -2231,8 +2244,12 @@ type DropReport struct {
 - **A raid that keeps dropping for half an hour.** The first report comes after the first quiet
   minute or 10 minutes of drops; later ones every 10 minutes at the soonest, each with the members
   dropped since and not admitted again. At most 6 an hour.
-- **A Discord outage holding REST.** A 5xx outage fails items fast and frees slots: few or no bound
-  drops. A hung REST (each call up to the 20 s HTTP timeout) fills the queue, bound drops open a
+- **A Discord outage holding REST.** A 5xx outage fails items fast and frees slots only until the
+  routes pause (G3b): after 5 transient failures in a row on a route its items are held, filling
+  the queue, and later items drop at the bound; the period's hold then also covers an open route
+  and a running probe, at most 10 minutes after the route first opened, so the post goes out once
+  Discord answers again or by that tenth minute (corrected by G3b; this read "few or no bound
+  drops"). A hung REST (each call up to the 20 s HTTP timeout) fills the queue, bound drops open a
   period, its post is queued `First` and fails when `logpost` sends it (`Failed messages`); the
   warn line has the IDs. **A global reset** (slice 5b's pause) fills the queue too, but the period
   holds until the reset passes (at most 10 minutes per reset), so the post is made when its send
@@ -2750,6 +2767,12 @@ constants: anti-spam 4, `github` 1).
 - **A late probe observation**, made after another item already closed the route, counts as an
   ordinary closed-state observation (a failure adds to the run, a success resets it); the probe slot
   was freed when the route closed.
+- **After its probe failure reopened the route**, the item is no longer its probe: a later call of
+  the same item that succeeds or is answered closes the route as any other item's would (a failure
+  changes nothing). As built (G3b), `github`'s send relies on the related order: its first call
+  refused for an unknown reference is an answer (closing a probing route, or resetting the run),
+  and the retry is observed after it like any other call; so a run of such refusals with failing
+  retries never pauses the route on its own, each refusal resetting the run.
 - A global reset pending stops probes like everything else; route timers run on.
 
 **The pause length.** `First` 5 s, doubling after each failed probe: 5, 10, 20, 40, then `Max` 60 s.
@@ -2948,6 +2971,12 @@ No new §7 row; the total is unchanged. Route state is at most 16 entries of ~10
 item's `Routes` is a slice header in the `Item` (24 B, inside anti-spam's 512 B `actionOverhead`)
 pointing at a package-level slice per combination, so no allocation per item: 24 KiB at anti-spam's
 1000 items, 2.4 KiB at `github`'s 100. Held items are already charged; expired ones release theirs.
+
+As built (G3b): each `Item` also carries an 8 B pointer to its run record, set when a worker takes
+it, and each taken item allocates that record (~40 B: the queue, `Run`'s context, a done flag) and
+one `context.WithValue` (~48 B) for `Observe`; both live only while the item runs, at most
+`Workers` at a time. A route's state keeps the last failure's error only until the opening line
+logs it.
 
 #### What it changes, per module
 

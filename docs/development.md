@@ -251,6 +251,10 @@ review:
 - **Failure classification.** Discord errors go through `discorderr`: what is definitely refused,
   what may have happened, what to keep or release. A typed-nil `*rest.Error` reads as `Other`;
   never build one ([code standard](code-standard.md#errors)).
+- **Routes and expiry.** Every Discord call an item makes is observed under a route
+  (`actionq.Observe`, with that call's own error), and the item lists the routes its outcome
+  depends on (`Item.Routes`, one shared slice per combination); `Config.MaxAge` is set, or 0 with a
+  reason (ADR 0014 G3).
 - **Detached contexts.** Bookkeeping that outlives an item's own context (`actionq.Queue.Bookkeeping`)
   never outlives the drain's deadline.
 - **Shutdown.** A queue is drained by its module's `core.Drainer`, within the host's row of the

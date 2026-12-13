@@ -506,6 +506,19 @@ global rate limit until <time>`. A reply held for a minute expires at its minute
 when the reset passes; the rest are sent when it passes. A shutdown during the reset drops what
 waits (`shutdown`), giving back its limits.
 
+**Discord failing** ([ADR 0014](adr/0014-action-queue.md) G3): every send (`CreateMessage`, its
+retry without the reference included) is observed under the queue's route `send`; GitHub lookups
+never are. 5 sends in a row failing transiently (a 5xx, a transport failure or a timeout, each
+within a minute of the one before; a refusal, a 429 or a success resets the count) pause `send`
+for 5 s: replies and hints are held in order, unrun, so a held reply makes no GitHub lookup, and
+expire at their minute as above. When the pause ends the next reply probes: its send succeeding
+(or Discord answering at all) resumes the rest; failing, it pauses again for 10, 20, 40, then 60 s.
+A pause is logged at warn (`actions paused: transient failures`), each failed probe and the resume
+at info. Health shows `Paused routes` (`none`, `send until <time>` or `send probing`) and is
+Degraded `paused: send failing, <n> held, next try <time>` while `send` is paused, or probing with
+a reply waiting or the probe running. A shutdown while `send` is paused (not probing) drops the
+held replies (`shutdown`), giving back their limits.
+
 **Sending**: one message, a reply to the member's message without a ping. Discord refusing it
 because the member's message is gone (a `50035` naming `message_reference` with
 `MESSAGE_REFERENCE_UNKNOWN_MESSAGE` or the older `REPLIES_UNKNOWN_MESSAGE`, or a `10008`) sends it once more without the reference; no
@@ -521,7 +534,7 @@ Messages, Send Messages in Threads, Embed Links and Read Message History (`githu
 
 **Health**, while `references` is on (or `hints`, which share the queue): the reply queue's fields
 (`Queued actions`, `Queued size`, `Oldest queued action`, `Dropped actions`, `Failed actions`,
-`Expired actions`, `Paused`) and its Degraded texts; expired replies and hints don't make it
+`Expired actions`, `Paused`, `Paused routes`) and its Degraded texts; expired replies and hints don't make it
 Degraded.
 
 ## Support hints

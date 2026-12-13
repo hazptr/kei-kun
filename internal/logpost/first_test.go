@@ -345,15 +345,33 @@ func TestFirstAllowList(t *testing.T) {
 		if !strings.HasSuffix(rel, ".go") || allowed[rel] != "" {
 			return nil
 		}
+		actionq := strings.HasPrefix(rel, "internal/actionq/") // where PauseConfig is unqualified
 		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return err
 		}
+		// actionq.PauseConfig literals (their types elided inside a slice or map of them too) and
+		// their keys, whose First is a route's first pause.
+		pauses := map[ast.Node]bool{}
 		ast.Inspect(f, func(n ast.Node) bool {
 			var at token.Pos
 			switch n := n.(type) {
+			case *ast.CompositeLit:
+				if pauseConfig(n.Type, actionq) || n.Type == nil && pauses[n] {
+					for _, e := range n.Elts {
+						pauses[e] = true
+					}
+				}
+				if pauseConfig(elemType(n.Type), actionq) {
+					for _, e := range n.Elts {
+						if kv, ok := e.(*ast.KeyValueExpr); ok {
+							e = kv.Value
+						}
+						pauses[e] = true
+					}
+				}
 			case *ast.KeyValueExpr:
-				if id, ok := n.Key.(*ast.Ident); ok && id.Name == "First" {
+				if id, ok := n.Key.(*ast.Ident); ok && id.Name == "First" && !pauses[n] {
 					at = n.Pos()
 				}
 			case *ast.UnaryExpr:
@@ -377,4 +395,29 @@ func TestFirstAllowList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("walk: %v", err)
 	}
+}
+
+// elemType is the element type of a slice, array or map type, nil for any other.
+func elemType(typ ast.Expr) ast.Expr {
+	switch typ := typ.(type) {
+	case *ast.ArrayType:
+		return typ.Elt
+	case *ast.MapType:
+		return typ.Value
+	}
+	return nil
+}
+
+// pauseConfig reports whether a composite literal's type is actionq.PauseConfig (ADR 0014 G3),
+// whose First is a route's first pause, not Post.First; set it only in such a literal (a nil
+// type is none). The bare PauseConfig counts only inside actionq (inActionq).
+func pauseConfig(typ ast.Expr, inActionq bool) bool {
+	switch typ := typ.(type) {
+	case *ast.Ident:
+		return inActionq && typ.Name == "PauseConfig"
+	case *ast.SelectorExpr:
+		x, ok := typ.X.(*ast.Ident)
+		return ok && x.Name == "actionq" && typ.Sel.Name == "PauseConfig"
+	}
+	return false
 }

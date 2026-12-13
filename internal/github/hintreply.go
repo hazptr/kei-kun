@@ -163,9 +163,10 @@ func issueNames(issues []hintIssue) string {
 // expired (queued over replyMaxAge), it gives back what the limits counted.
 func (m *Module) queueHint(ctx context.Context, j *hintJob) {
 	m.queue.Enqueue(ctx, actionq.Item{
-		Key:  j.channel,
-		Name: "hints",
-		Run:  func(ctx context.Context) error { return m.hint(ctx, j) },
+		Key:    j.channel,
+		Name:   "hints",
+		Routes: sendRoutes,
+		Run:    func(ctx context.Context) error { return m.hint(ctx, j) },
 		Drop: func() int {
 			m.hintUnsent(j)
 			return 1

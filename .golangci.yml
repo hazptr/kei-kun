@@ -272,7 +272,8 @@ linters:
             - github.com/disgoorg/snowflake
         # The action queue (ADR 0014 §4) is shared by modules with slow side effects: beside the
         # standard library, snowflake for its keys, core for its job and health, duration for
-        # health's text, dropnote for the periods of its drop reports (ADR 0014 G5b).
+        # health's text, dropnote for the periods of its drop reports (ADR 0014 G5b), discorderr
+        # to classify the calls a route's pause counts (ADR 0014 G3b).
         actionq-imports:
           list-mode: strict
           files: ["**/internal/actionq/**", "!$test"]
@@ -280,6 +281,7 @@ linters:
             - $gostd
             - github.com/disgoorg/snowflake
             - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/discorderr
             - github.com/hazptr/kei-kun/internal/dropnote
             - github.com/hazptr/kei-kun/internal/duration
         # The global rate limit is a leaf (ADR 0014 §3a): main wraps disgo's limiter in it.

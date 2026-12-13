@@ -332,6 +332,14 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
   expire) logs the actions it expired at info, at most once a minute: `actions expired` with
   `expired` (the count since the last line) and `action` (the last one's name). An expired action
   is not a drop: it isn't warned about and doesn't make health Degraded.
+- An action queue pauses a route (a group of Discord calls, such as `github`'s `send`) whose calls
+  fail transiently 5 times in a row (ADR 0014 G3): it logs at warn `actions paused: transient
+  failures` with `route`, `failures` (the run that tripped it), `err` (the last failure) and
+  `until` (the pause's end), once per pause; a probe that fails at info `actions pause extended`
+  with `route`, `tries` (probes so far in this pause) and `until`; the route recovering at info
+  `actions resumed` with `route`, `paused_for` (since it paused), `tries` and `held` (actions
+  waiting on it then). An hour's outage is one warning and about 62 info lines per route. A 17th
+  route of one queue logs `action route ignored: too many routes` at error, once (a bug).
 - The members of the bans, softbans and duplicate runs anti-spam dropped are posted to the mod log
   channel ([antispam.md](antispam.md#action-queue)): one post per period of drops at a full queue
   (a minute after the last drop, at least 10 minutes apart, not during a global rate limit) and
