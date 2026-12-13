@@ -429,3 +429,33 @@ func itemURL(name string, number int, isPR bool) string {
 }
 
 func clamp32(n int) int32 { return int32(min(max(n, 0), math.MaxInt32)) }
+
+// threadHints is what a thread's stored hint limits decide on (ADR 0011 §9).
+type threadHints struct {
+	dismissed bool
+	pkgs      []string // the extensions hinted in it, sorted
+	hints     int      // the hints it got
+}
+
+// readThreadHints reads thread's stored hints and dismissal.
+func readThreadHints(ctx context.Context, q queries.DBTX, guild, thread snowflake.ID) (threadHints, error) {
+	r, err := queries.New().HintThread(ctx, q, queries.HintThreadParams{GuildID: db.ID64(guild), ThreadID: db.ID64(thread)})
+	if err != nil {
+		return threadHints{}, fmt.Errorf("read hints of thread %d: %w", thread, err)
+	}
+	return threadHints{dismissed: r.Dismissed, pkgs: r.Pkgs, hints: int(r.Hints)}, nil
+}
+
+// addThreadHints stores the hint message sent in thread at at, one row per extension it named,
+// pkgs[i] shown from the repository repos[i].
+func addThreadHints(ctx context.Context, q queries.DBTX, guild, thread, message snowflake.ID, at time.Time,
+	pkgs, repos []string,
+) error {
+	err := queries.New().AddHintThreads(ctx, q, queries.AddHintThreadsParams{
+		GuildID: db.ID64(guild), ThreadID: db.ID64(thread), HintedAt: at, MessageID: db.ID64(message), Pkgs: pkgs, Repos: repos,
+	})
+	if err != nil {
+		return fmt.Errorf("store hint in thread %d: %w", thread, err)
+	}
+	return nil
+}

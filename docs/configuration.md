@@ -375,8 +375,9 @@ The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md)) has no
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. With no
 repositories the module is off (health `Off`). This version stores the settings, keeps the index of
 the repositories' issues and pull requests ([github.md](github.md#index)), answers `/issue search`
-from it ([github.md](github.md#search)), answers references ([github.md](github.md#references)) and
-reports health; hints come with a later version. Changing a repository's `repo` (after a rename on GitHub, say) counts as
+from it ([github.md](github.md#search)), answers references ([github.md](github.md#references)), gives support hints
+([github.md](github.md#support-hints)) and reports health; the hint's `Dismiss` button comes with a
+later version. Changing a repository's `repo` (after a rename on GitHub, say) counts as
 removing it and adding another: its index is deleted and the new key backfills from the start.
 
 | Setting | Default | Valid | Description |
@@ -385,7 +386,7 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `references` | `false` | | Reply to issue and pull request references in `reference_channels`. |
 | `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on | Where references are answered; threads under them count too. |
 | `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
-| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` logs would-be hints and posts nothing. |
+| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Staff never get a hint. |
 | `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
 | `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint. |
 | `github` `hint_exempt_roles` | empty | at most 25 roles | Members with any of these roles never trigger a hint. |

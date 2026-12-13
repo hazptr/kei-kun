@@ -730,7 +730,7 @@ func TestReferencesHungDatabase(t *testing.T) {
 		c := discordtest.Client(&discordtest.Rest{})
 		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Shared: core.Fixed(core.Shared{}), Caches: c.Caches},
 			time.Now, slog.New(slog.DiscardHandler))
-		m.repoDB = hungDB{}
+		m.stepDB = hungDB{}
 		msg := discord.Message{ID: 1, ChannelID: refsA, Content: "#1", Author: discord.User{ID: member}}
 		start := time.Now()
 		v, err := m.OnMessage(t.Context(), &core.Message{Event: discordtest.GuildMessage(c, msg)})

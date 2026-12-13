@@ -73,6 +73,7 @@ type pkgIssues struct {
 
 // mapIssue is an open issue as the map keeps it: its link is built when read.
 type mapIssue struct {
+	key     string // the configured key, shared by the repository's issues: what hint rows store
 	repo    string // the display name, shared by the repository's issues
 	number  int
 	title   string // cut to maxMapTitle runes
@@ -231,7 +232,7 @@ func (m *Module) mapRepo(ctx context.Context, c *catalogMap, r matchRepo) (n int
 			return n, err
 		}
 		for i := range page {
-			if c.add(r.name, &page[i]) {
+			if c.add(&r, &page[i]) {
 				n++
 			}
 		}
@@ -242,9 +243,9 @@ func (m *Module) mapRepo(ctx context.Context, c *catalogMap, r matchRepo) (n int
 	}
 }
 
-// add lists it, an open issue of the repository named name, under every extension its title or
-// form value names; false when it names none.
-func (c *catalogMap) add(name string, it *openIssue) bool {
+// add lists it, an open issue of r, under every extension its title or form value names; false
+// when it names none.
+func (c *catalogMap) add(r *matchRepo, it *openIssue) bool {
 	pkgs := c.matcher.Find(it.Title)
 	if it.FormValue != "" {
 		for _, p := range c.matcher.Find(it.FormValue) {
@@ -262,7 +263,7 @@ func (c *catalogMap) add(name string, it *openIssue) bool {
 			continue
 		}
 		if is == nil {
-			is = &mapIssue{repo: name, number: it.Number, title: cutRunes(it.Title, maxMapTitle), updated: it.Updated}
+			is = &mapIssue{key: r.key, repo: r.name, number: it.Number, title: cutRunes(it.Title, maxMapTitle), updated: it.Updated}
 		}
 		e.top = insertTop(e.top, at, is)
 	}

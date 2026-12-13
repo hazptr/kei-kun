@@ -163,7 +163,7 @@ func TestCatalogMapTop(t *testing.T) {
 		{Number: 5, Title: "Nothing named", FormValue: "Other Reader", Updated: at(9)},
 		{Number: 6, Title: "Example Scans old", Updated: at(0)},
 	} {
-		c.add("example-org/app", &it)
+		c.add(&matchRepo{key: "example-org/app", name: "example-org/app"}, &it)
 	}
 	got := issuesText(extmatch.Issues{Count: c.byPkg[scansPkg].count, Top: deref(c.byPkg[scansPkg].top)}, true)
 	if want := "5: example-org/app#2 example-org/app#4 example-org/app#3"; got != want {

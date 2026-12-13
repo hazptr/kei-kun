@@ -214,9 +214,10 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 }
 
 // repoModules builds the modules that follow repositories, extrepos and github, in that order,
-// and returns github's chain step (references), nil when it isn't built. github uses shared for
-// its staff rule (the empty group while shared is invalid: the owner and Administrators only). A
-// module whose group is invalid is settings.Unavailable.
+// and returns github's chain step (references and hints), nil when it isn't built. github uses
+// shared for its staff rule (exempt from the references' member limit, never hinted; the empty
+// group while shared is invalid: the owner and Administrators only). A module whose group is
+// invalid is settings.Unavailable.
 func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
 	global actionq.GlobalLimit, log *slog.Logger,
 ) (mods []core.Module, step core.Trigger) {
@@ -283,7 +284,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	}
 	repoMods, refs := repoModules(cfg, guild, set, pool, client, global, log)
 	mods = append(mods, repoMods...)
-	if refs != nil { // after every step that answers messages (ADR 0011 §6)
+	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
 	if p := set.shared.problems; len(p) > 0 {

@@ -1,0 +1,932 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/host"
+)
+
+// Channels and roles of the hints tests: a text channel and a forum listed, a thread under the
+// text channel, forum posts (threads under the forum, named), a thread the cache doesn't hold
+// and a channel not listed.
+const (
+	hintChan      snowflake.ID = 9001
+	hintForum     snowflake.ID = 9002
+	hintChan2     snowflake.ID = 9003
+	hintThread    snowflake.ID = 9011
+	hintPost      snowflake.ID = 9012 // named "Example Scans won't load"
+	hintPost2     snowflake.ID = 9013 // named "Help"
+	hintUncached  snowflake.ID = 9019
+	hintUnlisted  snowflake.ID = 9020
+	staffRole     snowflake.ID = 9101
+	exemptRole    snowflake.ID = 9102
+	plainRole     snowflake.ID = 9103
+	uncachedRole  snowflake.ID = 9104
+	thirdPkg                   = "example.third"
+	fourthPkg                  = "example.fourth"
+	hintTitleText              = "There may already be an issue for this."
+)
+
+// hintsHarness is the module with hints on over the sync harness's index of example-org/app
+// (alias app) and a catalog of four extensions, each with open issues, with Discord faked.
+type hintsHarness struct {
+	*syncHarness
+	rest   *discordtest.Rest
+	client *bot.Client
+	logs   *logBuf
+}
+
+// hintItems are the open issues: Example Scans #5, #2 (by its form field) and #1; Other Reader
+// #3; Third Source #4; Fourth Source #6; and a closed one.
+func hintItems() []ghItem {
+	return []ghItem{
+		{number: 1, title: "Example Scans: pages blank", updated: at(1)},
+		{number: 2, title: "Crash on open", body: formBody("Example Scans"), updated: at(2)},
+		{number: 3, title: "Other Reader timeout", updated: at(3)},
+		{number: 4, title: "Third Source login", updated: at(4)},
+		{number: 5, title: "Example Scans images", updated: at(5)},
+		{number: 6, title: "Fourth Source search", updated: at(6)},
+		{number: 7, title: "Example Scans old", state: "closed", updated: at(7)},
+	}
+}
+
+func newHintsHarness(t *testing.T) *hintsHarness {
+	t.Helper()
+	sh := newSyncHarness(t)
+	s := sh.set.Current()
+	s.Repositories = []Repository{{Repo: appRepo, Alias: "app", Match: MatchOn, FormFields: "Extension name"}}
+	s.Hints, s.HintChannels, s.HintExemptRoles = HintsOn, []snowflake.ID{hintChan, hintForum, hintChan2}, []snowflake.ID{exemptRole}
+	sh.set.set(s)
+	sh.cat.set(ext(scansPkg, "Example Scans"), ext(readerPkg, "Other Reader"), ext(thirdPkg, "Third Source"),
+		ext(fourthPkg, "Fourth Source"))
+	sh.gh.put(appID, hintItems()...)
+	h := &hintsHarness{syncHarness: sh, rest: &discordtest.Rest{}, logs: &logBuf{}}
+	h.client = discordtest.Client(h.rest)
+	h.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
+	for _, r := range []snowflake.ID{staffRole, exemptRole, plainRole} {
+		h.client.Caches.AddRole(discord.Role{ID: r, GuildID: discordtest.GuildID})
+	}
+	h.addThread(hintThread, hintChan, discord.ChannelTypeGuildPublicThread, "Question")
+	h.addThread(hintPost, hintForum, discord.ChannelTypeGuildPublicThread, "Example Scans won't load")
+	h.addThread(hintPost2, hintForum, discord.ChannelTypeGuildPublicThread, "Help")
+	h.build()
+	for range 4 { // the backfill, two items a page
+		h.run(syncEvery)
+	}
+	h.catalog(0)
+	if got := h.open(scansPkg); got != "3: example-org/app#5 example-org/app#2 example-org/app#1" {
+		t.Fatalf("catalog: Example Scans = %q", got)
+	}
+	return h
+}
+
+// build makes the module on the harness's database, as a start of the bot does: its in-memory
+// limits empty, its catalog map not built yet.
+func (h *hintsHarness) build() {
+	dc := Discord{Shared: core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}}), REST: h.rest, Caches: h.client.Caches}
+	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, dc, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
+	h.m.perPage, h.m.minPerPage = 2, 1
+}
+
+// restart builds a new module and its catalog map, as a restart of the bot does.
+func (h *hintsHarness) restart() {
+	h.build()
+	h.catalog(0)
+}
+
+func (h *hintsHarness) addThread(id, parent snowflake.ID, typ discord.ChannelType, name string) {
+	h.t.Helper()
+	var th discord.GuildThread
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":%d,"guild_id":"%d","parent_id":"%d","name":%q}`,
+		id, typ, discordtest.GuildID, parent, name), &th); err != nil {
+		h.t.Fatal(err)
+	}
+	h.client.Caches.AddChannel(th)
+}
+
+// hintMsg is a member's message.
+func hintMsg(id, ch, author snowflake.ID, content string, roles ...snowflake.ID) discord.Message {
+	return discord.Message{
+		ID: id, ChannelID: ch, Content: content, Author: discord.User{ID: author, Username: "someone"},
+		Member: &discord.Member{RoleIDs: roles},
+	}
+}
+
+// step runs the chain step on msg and checks it passed.
+func (h *hintsHarness) step(msg discord.Message) {
+	h.t.Helper()
+	v, err := h.m.OnMessage(h.ctx, &core.Message{Event: discordtest.GuildMessage(h.client, msg)})
+	if v != core.Pass || err != nil {
+		h.t.Fatalf("OnMessage = %v, %v", v, err)
+	}
+}
+
+// post runs the step on msg and then the queued work, the queue's workers not running.
+func (h *hintsHarness) post(msg discord.Message) {
+	h.t.Helper()
+	h.step(msg)
+	h.flush()
+}
+
+// flush runs what the reply queue holds, as Drain does, and makes a new queue for later work.
+func (h *hintsHarness) flush() {
+	h.t.Helper()
+	if err := h.m.queue.Drain(h.ctx); err != nil {
+		h.t.Fatal(err)
+	}
+	h.m.queue = actionq.New(replyConfig(nil), h.clk.now, h.m.log)
+}
+
+// hints are the issues each hint sent in ch showed, as "owner/name#n" lines, one entry per
+// CreateMessage call that went through.
+func (h *hintsHarness) hints(ch snowflake.ID) [][]string {
+	var out [][]string
+	for _, c := range h.rest.Created() {
+		if c.ChannelID == ch {
+			out = append(out, hintLines(c.Message))
+		}
+	}
+	return out
+}
+
+// hintLines are a hint's issues as "owner/name#n", or nil for a message that isn't a hint.
+func hintLines(mc *discord.MessageCreate) []string {
+	if len(mc.Embeds) != 1 || mc.Embeds[0].Title != hintTitleText {
+		return nil
+	}
+	var out []string
+	for l := range strings.SplitSeq(mc.Embeds[0].Description, "\n") {
+		ref, _, _ := strings.Cut(strings.TrimPrefix(l, "["), "]")
+		out = append(out, strings.ReplaceAll(ref, `\`, ""))
+	}
+	return out
+}
+
+// threadRows are the stored hint rows of thread, as "pkg@message".
+func (h *hintsHarness) threadRows(thread snowflake.ID) []string {
+	h.t.Helper()
+	rows, err := h.pool.Query(h.ctx, `SELECT pkg, message_id FROM github_hint_threads WHERE guild_id = $1 AND thread_id = $2
+		ORDER BY pkg`, testGuild, int64(thread))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var pkg string
+		var msg int64
+		if err := rows.Scan(&pkg, &msg); err != nil {
+			h.t.Fatal(err)
+		}
+		out = append(out, fmt.Sprintf("%s@%d", pkg, msg))
+	}
+	return out
+}
+
+func lines(s ...string) []string { return s }
+
+// TestHintsStepNeverCallsDiscord is the seam test of ADR 0014 §2 for hints: with no jobs
+// started, the chain step makes no REST call and no GitHub request on any path (a text channel,
+// a forum post's starter, a thread with its stored limits read, an uncached thread, a claimed
+// message, staff, an exempt role, a message pointing at an issue, an unlisted channel, a bot),
+// and always passes. After the window Drain sends the queued hints, which the test checks.
+func TestHintsStepNeverCallsDiscord(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	hst := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuildMessages, Inline: true},
+		slog.New(slog.DiscardHandler))
+	step := refsStep{h.m}
+	if err := hst.Register(claimer{}, step); err != nil {
+		t.Fatal(err)
+	}
+	if err := hst.Chain(claimer{}, step); err != nil {
+		t.Fatal(err)
+	}
+	if err := hst.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fromBot := hintMsg(9, hintChan2, 1215000000000000301, "Example Scans is broken")
+	fromBot.Author.Bot = true
+	sentBefore := len(h.gh.requests())
+
+	done := h.rest.Forbid(t)
+	for _, m := range []discord.Message{
+		hintMsg(1, hintChan, member, "Example Scans is broken"),
+		hintMsg(hintPost, hintPost, otherMember, "it won't open"),                    // a forum post's starter: its name read
+		hintMsg(3, hintThread, 1215000000000000302, "Other Reader times out"),        // a thread: stored limits read
+		hintMsg(4, hintUncached, 1215000000000000303, "Example Scans is broken"),     // uncached: unlisted
+		hintMsg(5, hintChan2, 1215000000000000304, "claim: Example Scans is broken"), // claimed earlier
+		hintMsg(6, hintChan2, owner, "Example Scans is broken"),                      // staff
+		hintMsg(7, hintChan2, 1215000000000000305, "Example Scans is broken", exemptRole),
+		hintMsg(8, hintChan2, 1215000000000000306, "Example Scans is broken, see #2"), // points at an issue
+		hintMsg(10, hintUnlisted, 1215000000000000307, "Example Scans is broken"),
+		fromBot,
+	} {
+		hst.OnEvent(discordtest.GuildMessage(h.client, m))
+	}
+	done()
+
+	if calls := h.rest.Calls(); len(calls) != 0 {
+		t.Fatalf("REST calls in the chain = %+v", calls)
+	}
+	if got := h.requestsSince(sentBefore); len(got) != 0 {
+		t.Fatalf("GitHub requests in the chain = %v", got)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := hst.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.m.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	scans := lines("example-org/app#5", "example-org/app#2", "example-org/app#1")
+	want := map[snowflake.ID][]string{hintChan: scans, hintPost: scans, hintThread: lines("example-org/app#3")}
+	replyTo := map[snowflake.ID]snowflake.ID{hintChan: 1, hintPost: hintPost, hintThread: 3}
+	created := h.rest.Created()
+	if len(created) != len(want) {
+		t.Fatalf("hints = %+v", created)
+	}
+	for _, c := range created {
+		if got := hintLines(c.Message); !slices.Equal(got, want[c.ChannelID]) {
+			t.Errorf("hint in %d = %v, want %v", c.ChannelID, got, want[c.ChannelID])
+		}
+		ref := c.Message.MessageReference
+		if ref == nil || ref.MessageID == nil || *ref.MessageID != replyTo[c.ChannelID] {
+			t.Errorf("hint in %d refers to %+v, want message %d", c.ChannelID, ref, replyTo[c.ChannelID])
+		}
+		if am := c.Message.AllowedMentions; am == nil || len(am.Parse) != 0 || am.RepliedUser {
+			t.Errorf("hint in %d mentions %+v", c.ChannelID, am)
+		}
+	}
+	if got := h.threadRows(hintThread); len(got) != 1 || !strings.HasPrefix(got[0], readerPkg+"@") {
+		t.Errorf("thread rows = %v", got)
+	}
+	if got := h.threadRows(hintPost); len(got) != 1 || !strings.HasPrefix(got[0], scansPkg+"@") {
+		t.Errorf("forum post rows = %v", got)
+	}
+}
+
+// TestHintsWho: which messages get a hint (§9 steps 1, 2 and the exempt members), each case on
+// fresh in-memory limits and its own channel or thread.
+func TestHintsWho(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.addThread(9031, hintForum, discord.ChannelTypeGuildPublicThread, "Example Scans won't load")
+	h.addThread(9032, hintChan, discord.ChannelTypeGuildPublicThread, "Example Scans")
+	h.addThread(9033, hintForum, discord.ChannelTypeGuildPublicThread, "Other Reader and Third Source")
+	scans := lines("example-org/app#5", "example-org/app#2", "example-org/app#1")
+	tests := []struct {
+		name string
+		msg  discord.Message
+		want []string
+	}{
+		{"named", hintMsg(1, hintChan, member, "Example Scans is broken"), scans},
+		{"form-field issue and title issue, newest first", hintMsg(2, hintChan, member, "examplescans!"), scans},
+		{
+			"two extensions, at most 3 in all", hintMsg(3, hintChan, member, "Other Reader and Third Source fail"),
+			lines("example-org/app#4", "example-org/app#3"),
+		},
+		{
+			"two extensions cut to 3 issues", hintMsg(4, hintChan, member, "Example Scans and Fourth Source fail"),
+			lines("example-org/app#6", "example-org/app#5", "example-org/app#2"),
+		},
+		{"three extensions: a list, no hint", hintMsg(5, hintChan, member, "Example Scans, Other Reader, Third Source"), nil},
+		{"nothing named", hintMsg(6, hintChan, member, "the app crashes"), nil},
+		{"forum starter with its thread name", hintMsg(9031, 9031, member, "help please"), scans},
+		{"forum post's later message: name not read", hintMsg(7, 9031, member, "help please"), nil},
+		{"text-channel thread: name not read", hintMsg(8, 9032, member, "help please"), nil},
+		{
+			"text-channel thread: its messages read", hintMsg(9, 9032, member, "Other Reader times out"),
+			lines("example-org/app#3"),
+		},
+		{"name and message: three extensions", hintMsg(9033, 9033, member, "and Example Scans too"), nil},
+		{"the owner is staff", hintMsg(11, hintChan, owner, "Example Scans is broken"), nil},
+		{"a staff role", hintMsg(12, hintChan, member, "Example Scans is broken", staffRole), nil},
+		{"an exempt role", hintMsg(13, hintChan, member, "Example Scans is broken", plainRole, exemptRole), nil},
+		{"another role is hinted", hintMsg(14, hintChan, member, "Example Scans is broken", plainRole), scans},
+		{"an uncached role: unknown, not hinted", hintMsg(15, hintChan, member, "Example Scans is broken", uncachedRole), nil},
+		{"skipped text isn't read", hintMsg(16, hintChan, member, "`Example Scans` > quoted\n||Example Scans||"), nil},
+	}
+	for _, tt := range tests {
+		h.m.hintLimits = newHintLimits()
+		before := len(h.rest.Created())
+		h.post(tt.msg)
+		var got []string
+		if c := h.rest.Created()[before:]; len(c) == 1 {
+			got = hintLines(c[0].Message)
+		} else if len(c) > 1 {
+			t.Fatalf("%s: %d messages", tt.name, len(c))
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: hint = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestHintsClaimed: a message an earlier step claimed gets no hint and takes no limit.
+func TestHintsClaimed(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	msg := hintMsg(1, hintChan, member, "Example Scans is broken")
+	v, err := h.m.OnMessage(h.ctx, &core.Message{Event: discordtest.GuildMessage(h.client, msg), Claimed: "claimer"})
+	if v != core.Pass || err != nil {
+		t.Fatalf("OnMessage = %v, %v", v, err)
+	}
+	h.flush()
+	if got := h.rest.Created(); len(got) != 0 {
+		t.Fatalf("claimed: %+v", got)
+	}
+	h.post(hintMsg(2, hintChan, member, "Example Scans is broken")) // no limit was taken
+	if got := len(h.hints(hintChan)); got != 1 {
+		t.Errorf("%d hints, want 1", got)
+	}
+}
+
+// TestPointsAtIssue: a message pointing at an issue gets no hint (§9 step 4): a reference of a
+// configured repository, held by the index or not, and a GitHub issue or pull request link of
+// any repository, in the raw content (inside code or a quote too); not an unconfigured
+// repository's reference, or a reference inside code.
+func TestPointsAtIssue(t *testing.T) {
+	t.Parallel()
+	repos := newRefRepos([]Repository{{Repo: appRepo, Alias: "app"}, {Repo: "example-org/extensions"}}, nil)
+	for _, tt := range []struct {
+		content string
+		want    bool
+	}{
+		{"Example Scans, see #123", true},
+		{"Example Scans, see app#123", true},
+		{"Example Scans, see example-org/app#999999", true}, // not held by the index
+		{"Example Scans, see example-org/extensions#4", true},
+		{"Example Scans, see Example-Org/App#4", true},
+		{"https://github.com/other-org/other/issues/12 Example Scans", true},
+		{"Example Scans https://github.com/other-org/other/pull/12", true},
+		{"<https://GitHub.com/other-org/other.js/issues/1>", true},
+		{"```\nhttps://github.com/x/y/issues/1\n``` Example Scans", true},
+		{"> https://github.com/x/y/pull/1\nExample Scans broken", true},
+		{"`https://github.com/x/y/issues/1`", true},
+		{"other-org/other#1 Example Scans", false}, // an unconfigured repository
+		{"`#123` Example Scans", false},            // a reference inside code
+		{"> #123\nExample Scans", false},           // a reference inside a quote
+		{"https://github.com/other-org/other Example Scans", false},
+		{"https://github.com/other-org/other/issues Example Scans", false},
+		{"https://example.com/x/y/issues/1 Example Scans", false},
+		{"Example Scans is broken", false},
+	} {
+		if got := pointsAtIssue(tt.content, repos); got != tt.want {
+			t.Errorf("pointsAtIssue(%q) = %v, want %v", tt.content, got, tt.want)
+		}
+	}
+}
+
+// TestHintsSkipPointing: in the module, a message pointing at an issue gets no hint, while one
+// naming an unconfigured repository's issue does.
+func TestHintsSkipPointing(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	for i, content := range []string{
+		"Example Scans broken, #1",
+		"Example Scans broken, app#99999",
+		"Example Scans broken, example-org/app#3",
+		"Example Scans broken, https://github.com/other-org/other/issues/9",
+		"Example Scans broken, https://github.com/other-org/other/pull/9",
+		"Example Scans broken ```https://github.com/x/y/issues/1```",
+		"> https://github.com/x/y/issues/1\nExample Scans broken",
+	} {
+		h.post(hintMsg(snowflake.ID(i+1), hintChan, snowflake.ID(1215000000000000400+i), content))
+	}
+	if got := h.rest.Created(); len(got) != 0 {
+		t.Fatalf("hints = %+v", got)
+	}
+	h.post(hintMsg(20, hintChan, member, "Example Scans broken, other-org/other#1"))
+	if got := len(h.hints(hintChan)); got != 1 {
+		t.Errorf("unconfigured repository: %d hints, want 1", got)
+	}
+}
+
+// TestHintsWithReferences: in a channel in both lists, a message with a reference gets the
+// reference reply alone.
+func TestHintsWithReferences(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	s := h.set.Current()
+	s.References, s.ReferenceChannels = true, []snowflake.ID{hintChan}
+	h.set.set(s)
+	h.post(hintMsg(1, hintChan, member, "Example Scans: #3"))
+	c := h.rest.Created()
+	if len(c) != 1 || hintLines(c[0].Message) != nil || len(c[0].Message.Embeds) != 1 ||
+		!strings.HasPrefix(c[0].Message.Embeds[0].Title, "#3 ") {
+		t.Fatalf("replies = %+v", c)
+	}
+}
+
+// TestHintLimits applies the in-memory limits on a pinned clock: per member 3 an hour and each
+// extension once per 6 h, per channel one per 2 minutes outside threads; a hint unsent gives
+// back what it took.
+func TestHintLimits(t *testing.T) {
+	t.Parallel()
+	l := newHintLimits()
+	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	const a, b, c = "a.pkg", "b.pkg", "c.pkg"
+	steps := []struct {
+		name   string
+		after  time.Duration
+		ch     snowflake.ID
+		author snowflake.ID
+		thread bool
+		pkgs   []string
+		want   []string // what mayAdmit leaves; admitted when not empty
+	}{
+		{"first", 0, hintChan, member, false, []string{a}, []string{a}},
+		{"channel within 2 minutes", time.Minute, hintChan, otherMember, false, []string{b}, nil},
+		{"another channel", 0, hintChan2, otherMember, false, []string{b}, []string{b}},
+		{"a thread has no channel limit", 0, hintThread, owner, true, []string{a}, []string{a}},
+		{"a thread again", 0, hintThread, 1215000000000000501, true, []string{a}, []string{a}},
+		{"channel at 2 minutes", time.Minute, hintChan, otherMember, false, []string{c}, []string{c}},
+		{"member's extension within 6 h", 2 * time.Minute, hintChan, member, false, []string{a, b}, []string{b}},
+		{"member's third", 2 * time.Minute, hintChan, member, false, []string{c}, []string{c}},
+		{"member at 3 an hour", 2 * time.Minute, hintChan2, member, false, []string{snowflakePkg(1)}, nil},
+		{"member's hour passed", time.Hour, hintChan2, member, false, []string{snowflakePkg(1)}, []string{snowflakePkg(1)}},
+		{"member's extension still within 6 h", 2 * time.Minute, hintChan, member, false, []string{a}, nil},
+		{"member's extension after 6 h", 6 * time.Hour, hintChan, member, false, []string{a}, []string{a}},
+	}
+	now := t0
+	for _, s := range steps {
+		now = now.Add(s.after)
+		got := l.mayAdmit(s.ch, s.author, s.pkgs, s.thread, now)
+		if !slices.Equal(got, s.want) {
+			t.Errorf("%s: mayAdmit = %v, want %v", s.name, got, s.want)
+		}
+		if len(got) > 0 && !l.admit(s.ch, s.author, got, s.thread, now) {
+			t.Errorf("%s: not admitted", s.name)
+		}
+	}
+	// A hint unsent gives back the channel, the member's hour and the extension.
+	now = now.Add(7 * time.Hour)
+	if !l.admit(hintChan, member, []string{b}, false, now) {
+		t.Fatal("not admitted")
+	}
+	l.unsent(hintChan, member, []string{b}, false, now)
+	if got := l.mayAdmit(hintChan, member, []string{b}, false, now); !slices.Equal(got, []string{b}) {
+		t.Errorf("after unsent: %v", got)
+	}
+	// admit refuses what mayAdmit no longer would: the room was taken meanwhile.
+	if !l.admit(hintChan, member, []string{b}, false, now) || l.admit(hintChan, otherMember, []string{c}, false, now) {
+		t.Error("admitted twice in a channel within 2 minutes")
+	}
+}
+
+func snowflakePkg(n int) string { return fmt.Sprintf("pkg.%d", n) }
+
+// TestHintLimitsBounds: the maps stay within their bounds, expired entries dropped first; past
+// a bound a hint is refused.
+func TestHintLimitsBounds(t *testing.T) {
+	t.Parallel()
+	l := newHintLimits()
+	t0 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	for i := range maxHintChannels {
+		if !l.admit(snowflake.ID(100000+i), snowflake.ID(1+i), []string{"p"}, false, t0) {
+			t.Fatalf("admit %d refused", i)
+		}
+	}
+	if l.admit(snowflake.ID(200000), snowflake.ID(5000000), []string{"p"}, false, t0) {
+		t.Error("admitted past the channel bound")
+	}
+	if !l.admit(snowflake.ID(200000), snowflake.ID(5000000), []string{"p"}, false, t0.Add(channelHintEvery)) {
+		t.Error("expired channels not dropped")
+	}
+	if len(l.channels) > maxHintChannels || len(l.members) > maxHintMembers || len(l.memberPkgs) > maxHintMemberPkgs {
+		t.Errorf("maps %d, %d, %d", len(l.channels), len(l.members), len(l.memberPkgs))
+	}
+	l = newHintLimits()
+	for i := range maxHintMembers {
+		if !l.admit(hintThread, snowflake.ID(1+i), []string{"p"}, true, t0) {
+			t.Fatalf("admit %d refused", i)
+		}
+	}
+	if l.admit(hintThread, snowflake.ID(5000000), []string{"q"}, true, t0) {
+		t.Error("admitted past the member bound")
+	}
+	if !l.admit(hintThread, snowflake.ID(5000000), []string{"q"}, true, t0.Add(memberPkgEvery)) {
+		t.Error("expired members not dropped")
+	}
+}
+
+// TestHintsMemberAndChannelLimits: the in-memory limits in the module on a pinned clock.
+func TestHintsMemberAndChannelLimits(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.post(hintMsg(1, hintChan, member, "Example Scans is broken"))
+	h.clk.add(time.Minute)
+	h.post(hintMsg(2, hintChan, otherMember, "Other Reader is broken")) // the channel within 2 minutes
+	h.post(hintMsg(3, hintChan2, member, "Example Scans again"))        // the member's extension within 6 h
+	h.post(hintMsg(4, hintChan2, member, "Other Reader too"))           // another extension: hinted
+	h.clk.add(2 * time.Minute)
+	h.post(hintMsg(5, hintChan, otherMember, "Other Reader is broken")) // 2 minutes on
+	if got := len(h.hints(hintChan)); got != 2 {
+		t.Errorf("%d hints in the channel, want 2", got)
+	}
+	if got := h.hints(hintChan2); len(got) != 1 || !slices.Equal(got[0], lines("example-org/app#3")) {
+		t.Errorf("hints in the second channel = %v", got)
+	}
+	// A restart forgets the in-memory limits.
+	h.restart()
+	h.post(hintMsg(6, hintChan2, member, "Example Scans again"))
+	if got := len(h.hints(hintChan2)); got != 2 {
+		t.Errorf("after a restart: %d hints, want 2", got)
+	}
+}
+
+// TestHintsThreadLimits: in a thread, each extension once and at most 3 hints, stored, so they
+// hold across restarts; a dismissed thread gets none. Several members, so the member limits
+// don't apply.
+func TestHintsThreadLimits(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.post(hintMsg(1, hintThread, 1215000000000000601, "Example Scans is broken"))
+	h.post(hintMsg(2, hintThread, 1215000000000000602, "Example Scans is broken"))        // hinted in the thread already
+	h.post(hintMsg(3, hintThread, 1215000000000000603, "Example Scans and Other Reader")) // Other Reader alone
+	if got := h.hints(hintThread); len(got) != 2 || !slices.Equal(got[1], lines("example-org/app#3")) {
+		t.Fatalf("hints = %v", got)
+	}
+	h.restart()
+	h.post(hintMsg(4, hintThread, 1215000000000000604, "Other Reader is broken")) // stored: not again
+	h.post(hintMsg(5, hintThread, 1215000000000000605, "Third Source is broken")) // the third
+	h.restart()
+	h.post(hintMsg(6, hintThread, 1215000000000000606, "Fourth Source is broken")) // the thread has 3
+	got := h.hints(hintThread)
+	if len(got) != 3 || !slices.Equal(got[2], lines("example-org/app#4")) {
+		t.Fatalf("hints = %v", got)
+	}
+	if rows := h.threadRows(hintThread); len(rows) != 3 {
+		t.Errorf("rows = %v", rows)
+	}
+	// Another thread isn't affected; a dismissed one gets nothing.
+	h.post(hintMsg(7, hintThread+100, 1215000000000000607, "Fourth Source is broken")) // uncached: unlisted
+	h.addThread(9041, hintChan, discord.ChannelTypeGuildPublicThread, "t")
+	h.addThread(9042, hintChan, discord.ChannelTypeGuildPublicThread, "t")
+	if _, err := h.pool.Exec(h.ctx, `INSERT INTO github_hint_dismissals VALUES ($1, 9042, now(), 1)`, testGuild); err != nil {
+		t.Fatal(err)
+	}
+	h.post(hintMsg(8, 9041, 1215000000000000608, "Fourth Source is broken"))
+	h.post(hintMsg(9, 9042, 1215000000000000609, "Fourth Source is broken"))
+	if len(h.hints(9041)) != 1 || len(h.hints(9042)) != 0 {
+		t.Errorf("other thread %v, dismissed thread %v", h.hints(9041), h.hints(9042))
+	}
+}
+
+// TestHintsThreadQueuedTwice: two messages in a thread naming the same extension before the
+// first hint is sent: the second is refused by the worker's own read of the stored limits.
+func TestHintsThreadQueuedTwice(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.step(hintMsg(1, hintThread, 1215000000000000701, "Example Scans is broken"))
+	h.step(hintMsg(2, hintThread, 1215000000000000702, "Example Scans is broken"))
+	h.flush()
+	if got := len(h.hints(hintThread)); got != 1 {
+		t.Errorf("%d hints, want 1", got)
+	}
+	if rows := h.threadRows(hintThread); len(rows) != 1 {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+// TestHintsTrial: trial posts and stores nothing, takes the in-memory limits, logs each
+// would-be hint and shows the last 5 in health, newest first.
+func TestHintsTrial(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	s := h.set.Current()
+	s.Hints = HintsTrial
+	h.set.set(s)
+	if f := fieldValue(h.m.Health(h.ctx), "Would hint"); f != "None yet" {
+		t.Errorf("Would hint = %q", f)
+	}
+	h.post(hintMsg(1, hintThread, 1215000000000000801, "Example Scans is broken"))
+	h.post(hintMsg(2, hintChan, 1215000000000000802, "Other Reader is broken"))
+	h.post(hintMsg(3, hintChan, 1215000000000000803, "Third Source is broken")) // the channel within 2 minutes
+	if got := h.rest.Calls(); len(got) != 0 {
+		t.Fatalf("calls = %+v", got)
+	}
+	if rows := h.threadRows(hintThread); len(rows) != 0 {
+		t.Errorf("rows = %v", rows)
+	}
+	if got := h.m.queue.Stats(); got.Bytes != 0 {
+		t.Errorf("queued: %+v", got)
+	}
+	logs := h.logs.String()
+	if !strings.Contains(logs, `level=INFO msg="would hint" module=github channel=9011 message=1 issues="example-org/app#5 example-org/app#2 example-org/app#1"`) ||
+		strings.Count(logs, `msg="would hint"`) != 2 {
+		t.Errorf("logs = %s", logs)
+	}
+	health := h.m.Health(h.ctx)
+	want := `<#9001>: example-org/app#3; <#9011>: example-org/app#5 example-org/app#2 example-org/app#1`
+	if got := fieldValue(health, "Would hint"); got != want {
+		t.Errorf("Would hint = %q, want %q", got, want)
+	}
+	for i := range 6 {
+		h.post(hintMsg(snowflake.ID(10+i), hintThread, snowflake.ID(1215000000000000810+i), "Fourth Source"))
+	}
+	if got := strings.Count(fieldValue(h.m.Health(h.ctx), "Would hint"), "<#"); got != maxTrialShown {
+		t.Errorf("%d would-be hints shown, want %d", got, maxTrialShown)
+	}
+	if got := fieldValue(h.m.Health(h.ctx), "Hints sent"); got != "0" {
+		t.Errorf("Hints sent = %q", got)
+	}
+}
+
+func fieldValue(h core.Health, name string) string {
+	for _, f := range h.Fields {
+		if f.Name == name {
+			return f.Value
+		}
+	}
+	return ""
+}
+
+// TestHintsUnknownReferencedMessage: a hint refused because the member's message is gone is
+// sent once more without the reference and stored with the message that went out; no other
+// refusal is retried, and a failed hint stores nothing and gives its limits back.
+func TestHintsUnknownReferencedMessage(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	gone := restErr(http.StatusBadRequest, rest.JSONErrorCodeInvalidFormBody,
+		`{"message_reference":{"_errors":[{"code":"MESSAGE_REFERENCE_UNKNOWN_MESSAGE","message":"Unknown message"}]}}`)
+	h.rest.FailWhere(discordtest.MethodCreateMessage, gone, func(c discordtest.Call) bool {
+		return c.ChannelID == hintThread && c.Message.MessageReference != nil
+	})
+	h.post(hintMsg(500, hintThread, member, "Example Scans is broken")) // the fake numbers sent messages from 1
+	calls := h.rest.Created()
+	if len(calls) != 2 || calls[0].Message.MessageReference == nil || calls[1].Message.MessageReference != nil {
+		t.Fatalf("calls = %+v", calls)
+	}
+	if !reflect.DeepEqual(calls[0].Message.Embeds, calls[1].Message.Embeds) || calls[1].Message.AllowedMentions == nil {
+		t.Errorf("the retry differs: %+v", calls[1].Message)
+	}
+	if rows := h.threadRows(hintThread); len(rows) != 1 || rows[0] != scansPkg+"@1" { // the hint, not message 500
+		t.Errorf("rows = %v", rows)
+	}
+	if got := fieldValue(h.m.Health(h.ctx), "Hints sent"); got != "1" {
+		t.Errorf("Hints sent = %q", got)
+	}
+
+	h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""),
+		func(c discordtest.Call) bool { return c.ChannelID == hintChan })
+	before := len(h.rest.Calls())
+	h.post(hintMsg(2, hintChan, otherMember, "Example Scans is broken"))
+	if got := len(h.rest.Calls()) - before; got != 1 {
+		t.Errorf("a 500: %d calls, want 1", got)
+	}
+	if !strings.Contains(h.logs.String(), `msg="action failed" module=github action=hints`) {
+		t.Errorf("logs = %s", h.logs.String())
+	}
+	if got := h.m.hintLimits.mayAdmit(hintChan, otherMember, []string{scansPkg}, false, h.clk.now()); len(got) != 1 {
+		t.Error("a failed hint kept its limits")
+	}
+}
+
+// TestHintsMissingPermissions: a hint refused with 50013 pauses the channel with the health
+// line while hints run; the step then queues nothing there.
+func TestHintsMissingPermissions(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.rest.FailWhere(discordtest.MethodCreateMessage,
+		restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""), func(discordtest.Call) bool { return true })
+	h.post(hintMsg(1, hintChan, member, "Example Scans is broken"))
+	if got := h.m.Health(h.ctx); got.State != core.StateDegraded || !strings.Contains(got.Detail, "<#9001>: missing permissions") {
+		t.Errorf("health = %+v", got)
+	}
+	h.clk.add(channelHintEvery)
+	h.step(hintMsg(2, hintChan, otherMember, "Other Reader is broken"))
+	if got := h.m.queue.Stats(); got.Bytes != 0 {
+		t.Errorf("queued in a paused channel: %+v", got)
+	}
+	s := h.set.Current()
+	s.Hints = HintsOff
+	h.set.set(s)
+	if got := h.m.Health(h.ctx); strings.Contains(got.Detail, "missing permissions") {
+		t.Errorf("hints off: health = %+v", got)
+	}
+}
+
+// TestHintsOffBeforeRun: hints turned off (or to trial) or a stale hint by the time the worker
+// runs send nothing and give the limits back.
+func TestHintsOffBeforeRun(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(h *hintsHarness){
+		"off":   func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsOff; h.set.set(s) },
+		"trial": func(h *hintsHarness) { s := h.set.Current(); s.Hints = HintsTrial; h.set.set(s) },
+		"stale": func(h *hintsHarness) { h.clk.add(replyMaxAge + time.Second) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHintsHarness(t)
+			h.step(hintMsg(1, hintThread, member, "Example Scans is broken"))
+			change(h)
+			h.flush()
+			if got := h.rest.Calls(); len(got) != 0 {
+				t.Errorf("calls = %+v", got)
+			}
+			if rows := h.threadRows(hintThread); len(rows) != 0 {
+				t.Errorf("rows = %v", rows)
+			}
+			if got := h.m.hintLimits.mayAdmit(hintThread, member, []string{scansPkg}, true, h.clk.now()); len(got) != 1 {
+				t.Error("limits kept")
+			}
+		})
+	}
+}
+
+// TestPickIssues: each issue once, newest first across extensions, at most 3; hintedPkgs names
+// the extensions shown and the repository of each one's first issue.
+func TestPickIssues(t *testing.T) {
+	t.Parallel()
+	a := &mapIssue{key: appRepo, repo: "Example-Org/App", number: 1, updated: at(1)}
+	b := &mapIssue{key: appRepo, repo: "Example-Org/App", number: 2, updated: at(5)}
+	c := &mapIssue{key: "example-org/other", repo: "example-org/other", number: 3, updated: at(3)}
+	d := &mapIssue{key: appRepo, repo: "Example-Org/App", number: 4, updated: at(4)}
+	m := &catalogMap{byPkg: map[string]*pkgIssues{
+		scansPkg:  {count: 3, top: []*mapIssue{b, d, a}},
+		readerPkg: {count: 2, top: []*mapIssue{b, c}},
+		thirdPkg:  {},
+	}}
+	got := pickIssues(m, []string{readerPkg, scansPkg})
+	nums := make([]int, 0, len(got))
+	for _, h := range got {
+		nums = append(nums, h.issue.Number)
+	}
+	if !slices.Equal(nums, []int{2, 4, 3}) {
+		t.Fatalf("issues = %v", nums)
+	}
+	if got[0].issue.URL != "https://github.com/Example-Org/App/issues/2" || !slices.Equal(got[0].pkgs, []string{readerPkg, scansPkg}) {
+		t.Errorf("first = %+v", got[0])
+	}
+	pkgs, repos := hintedPkgs(got)
+	if !slices.Equal(pkgs, []string{readerPkg, scansPkg}) || !slices.Equal(repos, []string{appRepo, appRepo}) {
+		t.Errorf("hinted = %v, %v", pkgs, repos)
+	}
+	if got := pickIssues(m, []string{thirdPkg, "unknown"}); len(got) != 0 {
+		t.Errorf("no issues: %+v", got)
+	}
+	if got := hintText("hello `Example Scans`", "Example Scans won't load"); got != "Example Scans won't load\nhello  " {
+		t.Errorf("hintText = %q", got)
+	}
+}
+
+// TestHintsHungDatabase: with a pool that never answers, the step's read of a thread's stored
+// limits gives up at db.HandlerTimeout, the step passes with the error and queues nothing.
+func TestHintsHungDatabase(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := DefaultSettings()
+		s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn}}
+		s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan}
+		c := discordtest.Client(&discordtest.Rest{})
+		c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
+		var th discord.GuildThread
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":%d,"guild_id":"%d","parent_id":"%d","name":"t"}`,
+			hintThread, discord.ChannelTypeGuildPublicThread, discordtest.GuildID, hintChan), &th); err != nil {
+			t.Fatal(err)
+		}
+		c.Caches.AddChannel(th)
+		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Shared: core.Fixed(core.Shared{}), Caches: c.Caches},
+			time.Now, slog.New(slog.DiscardHandler))
+		m.stepDB = hungDB{}
+		issue := &mapIssue{key: appRepo, repo: appRepo, number: 1, title: "Example Scans", updated: at(1)}
+		m.catalog.Store(&catalogMap{
+			matcher: extmatch.New([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), pkgs: []string{scansPkg},
+			byPkg: map[string]*pkgIssues{scansPkg: {count: 1, top: []*mapIssue{issue}}},
+		})
+		msg := hintMsg(1, hintThread, member, "Example Scans is broken")
+		start := time.Now()
+		v, err := m.OnMessage(t.Context(), &core.Message{Event: discordtest.GuildMessage(c, msg)})
+		if v != core.Pass || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("OnMessage = %v, %v", v, err)
+		}
+		if waited := time.Since(start); waited != db.HandlerTimeout {
+			t.Errorf("waited %v, want %v", waited, db.HandlerTimeout)
+		}
+		if got := m.queue.Stats(); got.Bytes != 0 || got.Dropped != 0 {
+			t.Errorf("queued: %+v", got)
+		}
+	})
+}
+
+// TestHintsFailedSendInThread: a hint whose send fails in a thread stores nothing, so the next
+// message naming the extension there is hinted, and its row holds the hint's own ID.
+func TestHintsFailedSendInThread(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	var failed atomic.Bool
+	h.rest.FailWhere(discordtest.MethodCreateMessage, restErr(http.StatusInternalServerError, 0, ""),
+		func(discordtest.Call) bool { return failed.CompareAndSwap(false, true) })
+	h.post(hintMsg(500, hintThread, member, "Example Scans is broken"))
+	if rows := h.threadRows(hintThread); len(rows) != 0 {
+		t.Fatalf("rows after a failed send = %v", rows)
+	}
+	h.post(hintMsg(501, hintThread, otherMember, "Example Scans is broken"))
+	if got := h.rest.Created(); len(got) != 2 || hintLines(got[1].Message) == nil {
+		t.Fatalf("calls = %+v", got)
+	}
+	if rows := h.threadRows(hintThread); len(rows) != 1 || rows[0] != scansPkg+"@1" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+// TestHintsWorkerThreadTotal: a thread at 2 hints with two more queued, for two other
+// extensions, before either is sent: the worker's own read lets only one go out.
+func TestHintsWorkerThreadTotal(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.post(hintMsg(501, hintThread, 1215000000000000901, "Example Scans is broken"))
+	h.post(hintMsg(502, hintThread, 1215000000000000902, "Other Reader is broken"))
+	h.step(hintMsg(503, hintThread, 1215000000000000903, "Third Source is broken"))
+	h.step(hintMsg(504, hintThread, 1215000000000000904, "Fourth Source is broken"))
+	h.flush()
+	got := h.hints(hintThread)
+	if len(got) != 3 || !slices.Equal(got[2], lines("example-org/app#4")) {
+		t.Errorf("hints = %v", got)
+	}
+	if rows := h.threadRows(hintThread); len(rows) != 3 {
+		t.Errorf("rows = %v", rows)
+	}
+	// The one not sent gave its limits back.
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000904, []string{fourthPkg}, true, h.clk.now()); len(got) != 1 {
+		t.Error("the refused hint kept its limits")
+	}
+}
+
+// TestHintsWorkerPaused: two hints queued in one thread; the first is refused with 50013, so the
+// worker sends nothing for the second.
+func TestHintsWorkerPaused(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.rest.FailWhere(discordtest.MethodCreateMessage,
+		restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""), func(discordtest.Call) bool { return true })
+	h.step(hintMsg(501, hintThread, 1215000000000000911, "Example Scans is broken"))
+	h.step(hintMsg(502, hintThread, 1215000000000000912, "Other Reader is broken"))
+	h.flush()
+	if got := h.rest.Calls(); len(got) != 1 {
+		t.Errorf("calls = %+v", got)
+	}
+	if got := h.m.hintLimits.mayAdmit(hintThread, 1215000000000000912, []string{readerPkg}, true, h.clk.now()); len(got) != 1 {
+		t.Error("the paused hint kept its limits")
+	}
+}
+
+// TestHintsDropped: a hint the queue drops (closed at shutdown here; a full queue runs the same
+// Drop) gives its limits back.
+func TestHintsDropped(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	if err := h.m.queue.Drain(h.ctx); err != nil { // closed: Enqueue drops from now on
+		t.Fatal(err)
+	}
+	h.step(hintMsg(501, hintChan, member, "Example Scans is broken"))
+	if got := h.m.queue.Stats(); got.Dropped != 1 {
+		t.Fatalf("queue = %+v", got)
+	}
+	if got := h.m.hintLimits.mayAdmit(hintChan, member, []string{scansPkg}, false, h.clk.now()); len(got) != 1 {
+		t.Error("a dropped hint kept its limits")
+	}
+	if got := h.rest.Calls(); len(got) != 0 {
+		t.Errorf("calls = %+v", got)
+	}
+}
+
+// TestHintsForumNamePointsAtIssue: a forum post whose name already points at an issue gets no
+// hint for its starter.
+func TestHintsForumNamePointsAtIssue(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.addThread(9051, hintForum, discord.ChannelTypeGuildPublicThread, "Example Scans broken, #3")
+	h.addThread(9052, hintForum, discord.ChannelTypeGuildPublicThread, "Example Scans broken")
+	h.post(hintMsg(9051, 9051, member, "it won't load"))
+	h.post(hintMsg(9052, 9052, otherMember, "it won't load"))
+	if len(h.hints(9051)) != 0 || len(h.hints(9052)) != 1 {
+		t.Errorf("hints %v, %v", h.hints(9051), h.hints(9052))
+	}
+}

@@ -6,7 +6,8 @@ references, `/issue search`, support hints and `/ext`'s open issues from it. So 
 its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`,
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
 token state (`token.go`), the catalog map of open issues by extension with `OpenIssues`
-(`catalog.go`) and references (`refs.go`, `references.go`) exist; nothing calls `OpenIssues` yet.
+(`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
+`hintreply.go`) exist; nothing calls `OpenIssues` yet, and the hint's `Dismiss` button comes later.
 
 ## Settings and token
 
@@ -397,7 +398,7 @@ A locked item shows its state like any other: the index doesn't keep `locked`.
 counts the items), the repository as author line, then up to 10 lines `[#123](url) · <state> · <title>`.
 
 **The hint**: title `There may already be an issue for this.`, then up to 3 lines `[owner/name#123](url)
-<title>`. The `Dismiss` button is added by the hint's sender.
+<title>`. The `Dismiss` button is added by the hint's sender (a later slice).
 
 **Links** are made only to `https://github.com/` URLs of at most 200 bytes of letters, digits and `-._/`
 (GitHub's `html_url` always is one), so a link can't break out of its markdown or point elsewhere; any
@@ -504,8 +505,82 @@ while references are on and the channel is still listed. `/issue search`'s
 `show` is the interaction's response and isn't paused. The module declares View Channels, Send
 Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
 
-**Health**, while `references` is on: the reply queue's fields (`Queued actions`, `Queued size`,
-`Oldest queued action`, `Dropped actions`, `Failed actions`, `Paused`) and its Degraded texts.
+**Health**, while `references` is on (or `hints`, which share the queue): the reply queue's fields
+(`Queued actions`, `Queued size`, `Oldest queued action`, `Dropped actions`, `Failed actions`,
+`Paused`) and its Degraded texts.
+
+## Support hints
+
+In `hint_channels` (text and forum channels) and the threads under them, a member who names one or
+two extensions that have open issues gets a reply pointing at them ([The hint](#replies)): `There may
+already be an issue for this.` and up to 3 links. `hints` `on` (or `trial`, below), a token, at least
+one repository and a built catalog map ([Catalog](#catalog)) are needed. Only members' text is read,
+as for references: default messages and replies, not from bots, webhooks or the system.
+
+**Who**: never staff (`core.Shared.IsStaff`, from the caches; a member the staff rule can't be applied
+to, a guild or role the cache lacks, is left alone too) and never a member with any of
+`hint_exempt_roles` (the message's member roles, no REST call).
+
+**What is read** (`hints.go`, pure): the message's content without [References](#references)' skipped
+text; for the first message of a forum post (its ID is the thread's), the post's name before it. A
+thread started from a text-channel message has no such starter, so its messages are read alone.
+
+**Which extensions**: the catalog map's matcher finds the extensions the text names. None, or three
+or more (a list, not a report), gets no hint. Their open issues come from the map: each issue once,
+newest updated first across the extensions, at most 3 in all. None gets no hint.
+
+**Skipped** when an earlier chain step claimed the message, when a limit applies, and when the
+message already points at an issue: any reference to a configured repository (the references'
+syntax, `#123`, `alias#123` and `owner/name#123`, whether or not the index holds the number or the
+repository's rows are in use), or any link to a GitHub issue or pull request
+(`https://github.com/<owner>/<repo>/issues/<n>` or `/pull/<n>`, any repository) anywhere in the raw
+content, inside code or a quote too, or in a forum post's name for its starter. An unconfigured repository's `other/repo#1` doesn't skip. So in
+a channel that is in both lists a message with a reference gets the reference reply alone.
+
+**Limits**:
+
+| Limit | Bound | Kept |
+|---|---|---|
+| per thread and extension | once | stored (`github_hint_threads`), across restarts |
+| per thread | 3 hints in total | stored |
+| a dismissed thread | none | stored (`github_hint_dismissals`, written by `Dismiss`, later) |
+| per member | 3 hints an hour, across channels | in memory |
+| per member and extension | once per 6 h | in memory |
+| per channel, outside threads | one hint per 2 minutes | in memory |
+
+The extensions a hint counts against are those it shows at least one issue for. A thread's hinted
+extensions drop out of a message before its issues are picked, so `Example Scans and Other Reader`
+after a hint about `Example Scans` there is a hint about `Other Reader` alone. A hint that goes out
+to no one (dropped by a full queue or at shutdown, hints no longer `on` or the channel paused by the
+time it runs, waiting over 1 minute, refused by the thread's stored limits when it runs, or a send
+that failed) gives back its in-memory limits unless a later hint took their place. The maps are
+bounded: 10 000 members, 10 000 member-extension entries and 1000 channels; expired entries go first;
+past a bound a message gets no hint. Rows older than 90 days are purged ([Index](#index)).
+
+**The chain step** is the references' step (`OnMessage` gives the message to both; their database
+reads share one `db.Bound`). The hints' part (`hintreply.go`) reads the message, the settings, the
+caches (a thread's parent and name, the staff rule) and the published catalog map (no lock, no
+database), applies the in-memory limits and a pause, and only in a thread whose message they would
+admit, and whose maps have room, reads the thread's stored limits (one statement). Then it takes the limits and queues the hint
+on the reply queue, keyed by channel (a thread is its own key, so a thread's hints run one at a
+time). It never waits on Discord or GitHub ([ADR 0014](adr/0014-action-queue.md) §1).
+
+**The worker** reads the settings again, reads the thread's stored limits again (two messages queued
+before the first hint went out: the second finds the first's rows), drops the issues of extensions
+hinted meanwhile, renders the hint and sends it as the references' replies are sent: without a ping,
+once more without `message_reference` when the member's message is gone, the channel paused on
+`50001` or `50013` (`<#id>: missing permissions` while hints run and the channel is listed). In a
+thread it then stores one row per extension shown with the message that went out, on the queue's
+bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) and stores nothing.
+
+**`trial`** does everything but the post and the stored rows: a would-be hint is checked against
+a thread's stored limits (read, never written, so in a thread nothing it would have hinted counts
+later), takes the in-memory limits, is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
+(`Would hint: <#id>: owner/name#1 owner/name#2; …`, newest first). Nothing is queued.
+
+**Health**, while `hints` is `on` or `trial`: `Hints sent: <n>` since the start; in `trial` the `Would
+hint` field (`None yet` before the first); the reply queue's fields; Degraded with `Hints: no
+extensions` while the last map was built from an empty catalog ([Index](#index)).
 
 ## Search
 

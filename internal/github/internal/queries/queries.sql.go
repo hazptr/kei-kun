@@ -10,6 +10,38 @@ import (
 	"time"
 )
 
+const addHintThreads = `-- name: AddHintThreads :exec
+INSERT INTO github_hint_threads (guild_id, thread_id, pkg, hinted_at, message_id, repo)
+SELECT $1, $2, p.pkg, $3::timestamptz, $4::bigint, q.repo
+FROM unnest($5::text[]) WITH ORDINALITY AS p (pkg, n)
+JOIN unnest($6::text[]) WITH ORDINALITY AS q (repo, n) ON q.n = p.n
+JOIN github_repos r ON r.guild_id = $1 AND r.repo = q.repo
+ON CONFLICT DO NOTHING
+`
+
+type AddHintThreadsParams struct {
+	GuildID   int64
+	ThreadID  int64
+	HintedAt  time.Time
+	MessageID int64
+	Pkgs      []string
+	Repos     []string
+}
+
+// A hint sent in a thread, one row per extension it named (pkgs[i] shown from repos[i]). A
+// repository removed meanwhile gets no row; an extension hinted already keeps its row.
+func (q *Queries) AddHintThreads(ctx context.Context, db DBTX, arg AddHintThreadsParams) error {
+	_, err := db.Exec(ctx, addHintThreads,
+		arg.GuildID,
+		arg.ThreadID,
+		arg.HintedAt,
+		arg.MessageID,
+		arg.Pkgs,
+		arg.Repos,
+	)
+	return err
+}
+
 const addRepos = `-- name: AddRepos :exec
 INSERT INTO github_repos (guild_id, repo)
 SELECT $1, unnest($2::text[])
@@ -245,6 +277,34 @@ func (q *Queries) GetItem(ctx context.Context, db DBTX, arg GetItemParams) (GetI
 		&i.UpdatedAt,
 		&i.ClosedAt,
 	)
+	return i, err
+}
+
+const hintThread = `-- name: HintThread :one
+SELECT EXISTS (SELECT 1 FROM github_hint_dismissals d WHERE d.guild_id = $1 AND d.thread_id = $2) AS dismissed,
+       coalesce((SELECT array_agg(t.pkg ORDER BY t.pkg) FROM github_hint_threads t
+                 WHERE t.guild_id = $1 AND t.thread_id = $2), '{}')::text[] AS pkgs,
+       (SELECT count(DISTINCT t.message_id) FROM github_hint_threads t
+        WHERE t.guild_id = $1 AND t.thread_id = $2)::int AS hints
+`
+
+type HintThreadParams struct {
+	GuildID  int64
+	ThreadID int64
+}
+
+type HintThreadRow struct {
+	Dismissed bool
+	Pkgs      []string
+	Hints     int32
+}
+
+// What a thread's stored hint limits decide on (ADR 0011 §9): whether it was dismissed, the
+// extensions hinted in it, and how many hints it got.
+func (q *Queries) HintThread(ctx context.Context, db DBTX, arg HintThreadParams) (HintThreadRow, error) {
+	row := db.QueryRow(ctx, hintThread, arg.GuildID, arg.ThreadID)
+	var i HintThreadRow
+	err := row.Scan(&i.Dismissed, &i.Pkgs, &i.Hints)
 	return i, err
 }
 

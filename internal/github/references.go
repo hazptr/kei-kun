@@ -79,44 +79,56 @@ type refJob struct {
 	at               time.Time
 }
 
-// OnMessage implements core.Trigger: the references step (§6), after every step that answers
-// messages. It never waits on Discord or GitHub (ADR 0014 §1): it skips a message an earlier
-// step claimed, finds the references of a member's message in a reference channel (or a thread
-// under one, its parent from the channel cache only), applies the limits and queues the reply,
-// keyed by channel. It always passes: a reference annotates a message, it doesn't answer it.
-// Its one database read, which repositories have rows in use, runs under db.Bound and only for
-// a message with a reference of a configured repository.
+// OnMessage implements core.Trigger: the references step (§6) and the support hints (§9), after
+// every step that answers messages. It never waits on Discord or GitHub (ADR 0014 §1): it skips
+// a message an earlier step claimed, then gives the message to references and to hints, which
+// read the settings, the caches and their in-memory state and queue their replies on the reply
+// queue, keyed by channel. Their database reads share one db.Bound. It always passes: a
+// reference or a hint annotates a message, it doesn't answer it. A message pointing at an issue
+// gets no hint, so one with a reference gets the reference reply alone.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	if msg.Claimed != "" {
 		return core.Pass, nil
 	}
+	ctx, cancel := db.Bound(ctx)
+	defer cancel()
 	s := m.settings.Current()
+	err := errors.Join(m.onReferences(ctx, &s, msg), m.onHints(ctx, &s, msg))
+	return core.Pass, err
+}
+
+// onReferences is the references' part of the chain step (§6): it finds the references of a
+// member's message in a reference channel (or a thread under one, its parent from the channel
+// cache only), applies the limits and queues the reply. Its one database read, which
+// repositories have rows in use, runs on ctx (bounded by OnMessage) and only for a message with
+// a reference of a configured repository the in-memory limits would admit.
+func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Message) error {
 	e := msg.Event
 	author := e.Message.Author
-	if !m.referencing(&s) || !memberText(&e.Message) || !m.referenceChannel(&s, e.ChannelID) {
-		return core.Pass, nil
+	if !m.referencing(s) || !memberText(&e.Message) || !m.referenceChannel(s, e.ChannelID) {
+		return nil
 	}
-	confs := configured(&s)
+	confs := configured(s)
 	refs := findRefs(e.Message.Content, newRefRepos(confs, nil))
 	if len(refs) == 0 {
-		return core.Pass, nil
+		return nil
 	}
 	now := m.now()
 	staff := m.isStaff(e.GuildID, author.ID, e.Message.Member)
 	if !m.limits.mayAdmit(e.ChannelID, author.ID, refs, staff, now, &m.replies) {
-		return core.Pass, nil
+		return nil
 	}
 	inUse, err := m.reposInUse(ctx)
 	if err != nil {
-		return core.Pass, err
+		return err
 	}
 	refs = findRefs(e.Message.Content, newRefRepos(confs, func(repo string) bool { return inUse[repo] }))
 	refs, ok := m.limits.admit(e.ChannelID, author.ID, refs, staff, now, &m.replies)
 	if !ok {
-		return core.Pass, nil
+		return nil
 	}
 	m.queueReply(ctx, &refJob{channel: e.ChannelID, message: e.Message.ID, refs: refs, at: now})
-	return core.Pass, nil
+	return nil
 }
 
 // memberText reports whether msg is a member's own text: a default message or a reply, not
@@ -154,14 +166,13 @@ func (m *Module) isStaff(guild, user snowflake.ID, member *discord.Member) bool 
 	return err == nil && m.discord.Shared.Current().IsStaff(mem)
 }
 
-// reposInUse are the stored repositories whose rows are in use, read under db.Bound. It is
+// reposInUse are the stored repositories whose rows are in use, read on ctx, which the chain
+// step bounds with db.Bound. It is
 // read per message rather than kept from the sync job: the step asks only once the in-memory
 // limits would admit the message, so it costs one small statement per reply at most, and a state
 // the sync job or a settings change just wrote is seen at once.
 func (m *Module) reposInUse(ctx context.Context) (map[string]bool, error) {
-	ctx, cancel := db.Bound(ctx)
-	defer cancel()
-	rows, err := listRepos(ctx, m.repoDB, m.guild)
+	rows, err := listRepos(ctx, m.stepDB, m.guild)
 	if err != nil {
 		return nil, fmt.Errorf("references: %w", err)
 	}
@@ -215,7 +226,7 @@ func (m *Module) reply(ctx context.Context, j *refJob) error {
 		}
 	}
 	if len(refs) > 0 {
-		if err := m.send(ctx, j.channel, ReferenceReply(j.message, refs)); err != nil {
+		if _, err := m.send(ctx, j.channel, ReferenceReply(j.message, refs)); err != nil {
 			if !errors.Is(err, errPaused) {
 				errs = append(errs, err)
 			}
@@ -232,24 +243,24 @@ func (m *Module) reply(ctx context.Context, j *refJob) error {
 // pause is logged already.
 var errPaused = errors.New("replies paused")
 
-// send posts mc in ch. A reply Discord refuses because the message it replies to is unknown
+// send posts mc in ch and returns the message sent. A reply Discord refuses because the message it replies to is unknown
 // (deleted meanwhile) is sent once more without the reference; no other failure is retried
 // (§6). A refusal for missing access or permissions pauses replies in ch for pauseFor, with a
 // warning and the health line, and returns errPaused; any other failure is returned.
-func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCreate) error {
-	_, err := m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
+func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCreate) (*discord.Message, error) {
+	sent, err := m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
 	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
 		mc.MessageReference = nil
-		_, err = m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
+		sent, err = m.discord.REST.CreateMessage(ch, mc, rest.WithCtx(ctx))
 	}
 	switch {
 	case err == nil:
-		return nil
+		return sent, nil
 	case discorderr.MissingPermissions(err):
 		m.limits.pause(ch, m.now())
 		m.log.WarnContext(ctx, "replies paused: missing permissions", slog.Uint64("channel", uint64(ch)),
 			slog.Int("code", int(discorderr.Classify(err).Code)))
-		return errPaused
+		return nil, errPaused
 	}
-	return fmt.Errorf("send reply in %d: %w", ch, err)
+	return nil, fmt.Errorf("send reply in %d: %w", ch, err)
 }

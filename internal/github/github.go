@@ -24,8 +24,8 @@ import (
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
 // and pull requests kept by the sync job, the live lookup past it, /issue search over it, the
-// catalog map of open issues by extension with OpenIssues over it, and references; hints come
-// with later slices.
+// catalog map of open issues by extension with OpenIssues over it, references and support hints;
+// the hint's Dismiss button comes with a later slice.
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
@@ -78,11 +78,16 @@ type Module struct {
 
 	limits *refLimits // the references' own limits and the paused channels (§6)
 
+	hintLimits *hintLimits  // the hints' in-memory limits (§9)
+	trial      trialLog     // the last would-be hints in trial
+	hintsSent  atomic.Int64 // hints sent since the start
+
 	discord Discord
-	queue   *actionq.Queue    // the references' replies, off the chain, keyed by channel
+	queue   *actionq.Queue    // the references' replies and the hints, off the chain, keyed by channel
 	size    func(v any) int64 // estimates what a queued reply holds (a memsize.Sizer)
-	// repoDB is what the step reads the repositories in use from: the pool; tests hang it.
-	repoDB queries.DBTX
+	// stepDB is what the chain step reads from (the repositories in use, a thread's stored
+	// hints): the pool; tests hang it.
+	stepDB queries.DBTX
 	// resolve is a reply's lookup of one reference: Lookup; tests stub it.
 	resolve func(ctx context.Context, repo string, number int) (Ref, bool, error)
 }
@@ -113,7 +118,7 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 	m := &Module{
 		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, now: now,
 		log: log, discord: dc, queue: actionq.New(replyConfig(dc.Global), now, log), size: memsize.New().Of,
-		limits: newRefLimits(), repoDB: pool,
+		limits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
 		},
@@ -134,7 +139,7 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker, only with a token (without one the module requests nothing and
 // answers as if the index were empty, §3): the sync job every 30 s, the reply queue's workers
-// (`actions`, which outlive it until Drain), and with a catalog the catalog job (§8), which
+// (references and hints; `actions`, which outlive it until Drain), and with a catalog the catalog job (§8), which
 // looks every 10 s for a reason to rebuild the map. With no repositories a sync run requests
 // nothing either.
 func (m *Module) Jobs() []core.Job {
@@ -203,8 +208,11 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	if h.Detail != "" {
 		problems = append(problems, h.Detail)
 	}
-	if s.References {
-		problems = m.referencesHealth(ctx, &s, now, &h, problems)
+	if s.Hints != HintsOff {
+		m.hintsHealth(&s, &h)
+	}
+	if s.References || s.Hints != HintsOff {
+		problems = m.repliesHealth(ctx, &s, now, &h, problems)
 	}
 	if len(problems) > 0 {
 		h.State = core.StateDegraded
@@ -213,13 +221,14 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	return h
 }
 
-// referencesHealth adds the reply queue's fields to h and returns problems with each paused
-// reference channel and the queue's problem appended.
-func (m *Module) referencesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health,
+// repliesHealth adds the reply queue's fields to h and returns problems with each paused
+// channel where references or hints run and the queue's problem appended.
+func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health,
 	problems []string,
 ) []string {
 	for _, ch := range m.limits.pausedChannels(now) {
-		if m.referenceChannel(s, ch) { // a channel no longer listed has nothing to fix
+		// A channel where neither runs any more has nothing to fix.
+		if (s.References && m.referenceChannel(s, ch)) || (s.Hints != HintsOff && m.listedForHints(s, ch)) {
 			problems = append(problems, "<#"+ch.String()+">: missing permissions")
 		}
 	}
@@ -229,6 +238,27 @@ func (m *Module) referencesHealth(ctx context.Context, s *Settings, now time.Tim
 		problems = append(problems, detail)
 	}
 	return problems
+}
+
+// hintsHealth adds the hints' fields to h: the hints sent since the start and, in trial, the
+// last would-be hints, newest first, separated by semicolons (a row of fields is one line) and
+// cut to maxDetail.
+func (m *Module) hintsHealth(s *Settings, h *core.Health) {
+	h.Fields = append(h.Fields, core.Field{Name: "Hints sent", Value: strconv.FormatInt(m.hintsSent.Load(), 10)})
+	if s.Hints != HintsTrial {
+		return
+	}
+	v := "None yet"
+	if lines := m.trial.lines(); len(lines) > 0 {
+		v = discordfmt.Truncate(strings.Join(lines, "; "), maxDetail)
+	}
+	h.Fields = append(h.Fields, core.Field{Name: "Would hint", Value: v})
+}
+
+// listedForHints reports whether ch is one of hint_channels or a thread under one.
+func (m *Module) listedForHints(s *Settings, ch snowflake.ID) bool {
+	ok, _, _ := m.hintChannel(s, ch)
+	return ok
 }
 
 // maxDetail bounds the Degraded line: at most 10 repositories' problems.

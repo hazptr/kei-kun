@@ -69,7 +69,8 @@ const (
 // HintMode is the support hints' mode.
 type HintMode string
 
-// The hint modes: trial does everything but post and store cooldowns (§2).
+// The hint modes: trial does everything but post and store cooldowns: it reads the stored
+// limits but never writes them (§2).
 const (
 	HintsOff   HintMode = "off"
 	HintsTrial HintMode = "trial"
