@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
@@ -316,12 +318,16 @@ func cdnServerProto(tb testing.TB, h2 bool, h http.HandlerFunc) (*attachmentFetc
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	srv.StartTLS()
 	tb.Cleanup(srv.Close)
-	fd := &fakeDialer{
-		addrs: []netip.Addr{netip.MustParseAddr("162.159.130.233")},
-		conn: func(ctx context.Context) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
-		},
-	}
+	return cdnFetcher(tb, pool, func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	})
+}
+
+// cdnFetcher is a fetcher whose dialer resolves the CDN hosts to a public address (through the
+// real filter) and connects with conn, trusting pool; its retry wait records its argument.
+func cdnFetcher(tb testing.TB, pool *x509.CertPool, conn func(ctx context.Context) (net.Conn, error)) (*attachmentFetcher, *[]time.Duration) {
+	tb.Helper()
+	fd := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("162.159.130.233")}, conn: conn}
 	client := newAttachmentClient(fd.dialer(), &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
 	tb.Cleanup(client.CloseIdleConnections)
 	f := newAttachmentFetcher(client, "test")
@@ -532,22 +538,85 @@ func testCutBody(t *testing.T, h2 bool) {
 	}
 }
 
+// hangUp never answers r: it waits for the client to give up, then drops the connection. A
+// handler that just returned would send an empty 200, which can reach the client as its deadline
+// fires and pass for a download.
+func hangUp(r *http.Request) {
+	<-r.Context().Done()
+	panic(http.ErrAbortHandler) //nolint:forbidigo // no response at all, not an empty one
+}
+
+// TestAttachFetchTimeout runs in a synctest bubble over an in-memory network: each attempt's
+// deadline fires only once its request is held by the handler, whatever the machine's load.
 func TestAttachFetchTimeout(t *testing.T) {
 	t.Parallel()
-	var n atomic.Int32
-	f, waits := cdnServer(t, func(_ http.ResponseWriter, r *http.Request) {
-		n.Add(1)
-		<-r.Context().Done()
+	synctest.Test(t, func(t *testing.T) {
+		var n atomic.Int32
+		f, waits := pipeCDNServer(t, func(_ http.ResponseWriter, r *http.Request) {
+			n.Add(1)
+			hangUp(r)
+		})
+		err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+		if !errors.Is(err, ErrAttachTimeout) || err.Error() != ErrAttachTimeout.Error() {
+			t.Errorf("error = %v, want ErrAttachTimeout", err)
+		}
+		if n.Load() != 2 || len(*waits) != 1 {
+			t.Errorf("%d requests, waits %v; want one retry", n.Load(), *waits)
+		}
 	})
-	f.timeout = 200 * time.Millisecond
-	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
-	if !errors.Is(err, ErrAttachTimeout) || err.Error() != ErrAttachTimeout.Error() {
-		t.Errorf("error = %v, want ErrAttachTimeout", err)
+}
+
+// pipeCDNServer is cdnServer over net.Pipe connections instead of TCP, for synctest bubbles.
+func pipeCDNServer(tb testing.TB, h http.HandlerFunc) (*attachmentFetcher, *[]time.Duration) {
+	tb.Helper()
+	cert, pool := cdnCert(tb)
+	l := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
+	srv := &http.Server{
+		Handler:           h,
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){}, // HTTP/1.1, as cdnServer
+		ErrorLog:          slog.NewLogLogger(slog.DiscardHandler, slog.LevelError),
+		ReadHeaderTimeout: time.Minute,
 	}
-	// The retry's own deadline may pass before its request reaches the handler on a busy machine,
-	// so the count is at least one; the wait shows the retry was made.
-	if n.Load() < 1 || len(*waits) != 1 {
-		t.Errorf("%d requests, waits %v; want one retry", n.Load(), *waits)
+	go func() { _ = srv.ServeTLS(l, "", "") }() // returns ErrServerClosed at cleanup
+	tb.Cleanup(func() { _ = srv.Close() })
+	return cdnFetcher(tb, pool, l.dial)
+}
+
+// pipeListener accepts the server ends of net.Pipe connections made by dial.
+type pipeListener struct {
+	conns chan net.Conn
+	done  chan struct{}
+	once  sync.Once
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *pipeListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(162, 159, 130, 233), Port: attachPort}
+}
+
+func (l *pipeListener) dial(ctx context.Context) (net.Conn, error) {
+	client, server := net.Pipe()
+	select {
+	case l.conns <- server:
+		return client, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-l.done:
+		return nil, net.ErrClosed
 	}
 }
 
@@ -558,7 +627,7 @@ func TestAttachFetchCallerCancel(t *testing.T) {
 	f, waits := cdnServer(t, func(_ http.ResponseWriter, r *http.Request) {
 		n.Add(1)
 		cancel()
-		<-r.Context().Done()
+		hangUp(r)
 	})
 	err := f.Fetch(ctx, cdnURL, 100, &memSink{})
 	if !errors.Is(err, context.Canceled) || n.Load() != 1 || len(*waits) != 0 {
