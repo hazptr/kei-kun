@@ -853,8 +853,10 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2, G5a, then G5b and G17 in ei
 - **G12** counting invalid responses (401, 403, 429) per queue, Degraded at 1 000 in 10 minutes.
 - **G13** `discorderr` in `logpost`'s health (refused versus transient failures).
 - **G14** a per-endpoint reset for route 429s without a bucket header, if the warn log shows them.
-- **G15** a typed-nil `*rest.Error` in an error chain panics in `discorderr.Classify` (and did in
-  `refused` and `classifySend` before it); handling it changes behaviour, so it waits for its own gate.
+- **G15** `typed-nil`, accepted 2026-12-13: a typed-nil `*rest.Error` in an error chain, which
+  panicked in `discorderr.Classify` (and in `refused` and `classifySend` before it), reads as an
+  empty `*rest.Error` (`Other`); `UnknownReference` false. One commit with tests for each caller;
+  design and *Done* in the G15 amendment.
 - **G16** interaction callbacks (and webhooks) not held by a reset recorded from
   `X-RateLimit-Global`: Discord's docs say they may be exempt from the bot's global limit, so
   holding them may be stricter than needed and costs late replies their interaction (§3a, §8). A
@@ -873,6 +875,11 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2, G5a, then G5b and G17 in ei
   one per statement, halving a honeypot action's hold on a hung database from 10 s to 5 s (§8).
   Trade-off for its gate: a hung case insert then always costs the hit row too, which today gets
   its own 5 s and is usually written.
+- **G20** `typed-nil-source`: a `go/analysis` pass in `make lint`, sharing G7's wiring, that flags a
+  value of a concrete pointer type implementing `error` converted to `error` unless it is a `&T{…}`
+  literal or checked non-nil, and non-test functions whose result is such a type. It covers the ten
+  `errors.As` sites, `rest.IsJSONErrorCode`, the standard-library typed nils and `modlog`'s
+  `Timeout()`. Until then the code-standard rule (review) is the guard.
 
 ## Consequences
 
@@ -2408,3 +2415,155 @@ Slice G17 (`core`, `host`, `modlog`), after G5a:
   nothing and still logs; its seam test covers `EventsDropped` under `Forbid` (no REST).
 - Docs: `logging.md` (the notice, the `events missed` warn line), `architecture.md` (host and `core`
   rows), an ADR 0003 amendment (`core.DropObserver`; §2's drop accounting); CI green.
+
+### G15 `typed-nil`: a nil `*rest.Error` in a chain read as an empty one (Accepted 2026-12-13)
+
+**Today.** `Classify` and `UnknownReference` take a `*rest.Error` with `errors.As` and read its
+fields. `errors.As` matches an error interface holding a nil `*rest.Error` (a typed nil): it
+returns true and sets the target to nil, so the next field read panics. `MissingPermissions` and
+`UnknownMember` go through `Classify` and panic with it. Checked with a throwaway test
+(2026-12-13): all four panic on a bare typed nil, one wrapped by `fmt.Errorf("%w")`, one inside
+`errors.Join`, and one returned through an `error` result.
+
+**Where one comes from.** Never from disgo v0.20.0: `rest.Client.Do` returns `newError(...)`, always
+a non-nil pointer, or a fresh `fmt.Errorf`. A real disgo client against an `httptest` server gave a
+non-nil `*rest.Error` for 400, an empty 404, an HTML 403, a 429 after its retries and a 502, and no
+`*rest.Error` for a bad 2xx body, a timeout, a dropped connection or a cancel. `restlimit` wraps only
+the rate limiter, and its errors are fresh. The only source is our own code: a variable of type
+`*rest.Error` (or a helper typed `*rest.Error`, like `discordtest`'s `notFound`) returned or wrapped
+as an `error` while it is nil. No linter we run catches this: `nilnil` and `nilerr` look for other
+patterns, and staticcheck SA4023 flags only a comparison with nil. So a typed nil is a programmer
+error. Today none exists on `main`.
+
+**Other typed nils.** It isn't just `*rest.Error`. The standard library's own chain walk panics on a
+typed nil whose type has `Unwrap`: `Classify` on a nil `*url.Error`, `*net.OpError` or
+`*json.UnmarshalTypeError` panics inside the chain walk of `Classify`'s first `errors.As`, before
+reaching any field of ours; bare or wrapped. A nil `*json.SyntaxError` (no `Unwrap`) reads as
+`Other` without a panic. A nil `net.Error` matches `errors.As` without a panic, but calling
+`Timeout()` on it would panic (`modlog`'s attachment fetch calls it). `discorderr` can't make those
+safe without recovering, and neither can any other `errors.Is` or `errors.As` caller.
+
+**Options.**
+
+1. **Read a typed nil as an empty `*rest.Error` (chosen):** `Kind` `Other`, status 0, code 0, the
+   same as today's row for a `*rest.Error` without a response; `UnknownReference` false. It is one
+   nil check in each of the two functions.
+2. **Skip it and classify the rest of the chain.** `errors.As` stops at the first match, so this
+   needs a hand-written walk of `Unwrap() error` and `Unwrap() []error`. That is more code than the
+   fix, it duplicates the standard library, and it buys nothing: a typed nil carries no information.
+3. **Recover in `Classify`** and return `Other`. It would cover the standard-library typed nils too,
+   but it also hides every other bug inside `Classify` and its helpers. Recovering is the runners'
+   job (the host, `actionq`, `logpost`), not a leaf classifier's.
+4. **Leave the panic** as the signal for a programmer error. Each caller already runs under a
+   recover (`host.run`, `actionq.runOne`), so the process survives, but the panic skips the caller's
+   bookkeeping. Anti-spam then writes no hit row, sends no alert and doesn't delete the app's message
+   (the deferred `release` does give the claim back). Extrepos doesn't record the attempt, so the row
+   gets no backoff and panics again on every send run. A reply is lost without its warning.
+
+**Decision: option 1, `Other`.** It is a programmer error, and `Other` is the class that assumes
+nothing. A typed nil is most often a success returned through a nil pointer, so the call probably
+took effect; `Other` says so.
+
+- Not `Refused`: that class keeps anti-spam's claim and says that the same call would fail again.
+  Nothing of the kind is known.
+- Not `Transient`: a bug doesn't go away; `Transient` would have the G3 pause and retries treat it
+  as an outage.
+- `Other` is "may have taken effect; don't count on a retry". Every caller already handles it,
+  because a `*rest.Error` without a response reads the same way today.
+
+`discorderr` then panics on no chain that the standard library's walk itself survives. That is the
+most a classifier can promise. The standard-library typed nils above stay as they are (G20).
+
+```go
+var re *rest.Error
+if errors.As(err, &re) {
+	if re == nil { // a typed nil: our bug, read as an empty *rest.Error
+		return Failure{Kind: Other}
+	}
+	…
+}
+```
+
+**What it changes, per caller** (each of these panics today). A *bare* typed nil is the error itself;
+a *wrapped* one sits under a `fmt.Errorf("…: %w")`, whose `Error()` prints `<nil>` because fmt
+recovers.
+
+| Caller | With a typed nil, after G15 |
+|---|---|
+| `antispam.refused`, honeypot ban | A wrapper returning a typed nil from `AddBan` most likely returns it bare, so the bare shape is the realistic one. Bare: `refused` reads false, then `honeypotOutcome.errText`'s `banErr.Error()` panics one line later, with the claim given back by the deferred release and no hit row, as today. Wrapped: false, the claim is given back as for a 5xx, the item fails and is counted, and the hit row and alert are written as for any failed ban |
+| `antispam.refused`, duplicates timeout | Bare: a typed nil from `UpdateMember` panics in `dupTimeout`'s `err.Error()` before `refused` is reached, as today. Wrapped: false, and the claim is given back |
+| `antispam.deleteChunk`: bulk delete | not refused: the chunk's error is returned, with no fallback to single deletes |
+| `antispam.memberNow`: `UnknownMember` | false: the fetch error is returned and the action does nothing (fail closed), not `Gone` |
+| `extrepos.classifySend` | `errors.As(err, new(*rest.Error))` still matches, then `Classify` gives `Other`: reason `HTTP 0`, not ambiguous, not invalid. The row waits on the channel backoff (1 min doubling to 1 h) with a `post waiting` warning, like a `*rest.Error` without a response today. If the typed nil hid a success, the post exists and the row is sent again after 1 min, possibly past the nonce window: a duplicate post. Accepted: the same as the existing row for a `*rest.Error` without a response; changing `HTTP 0` to ambiguous is `classifySend`'s own gate |
+| `github` replies' `send`: `UnknownReference`, `MissingPermissions` | both false: no retry without the reference and no pause. The error is returned (`send reply in …: <nil>`) and the worker logs it |
+
+For anti-spam's ban and timeout, G15 changes only the wrapped shape; the bare shape is G20's.
+
+Classification of real errors is unchanged: every existing row keeps its result.
+
+**Not covered here: G20.** There are ten `errors.As(err, &re)` sites outside `discorderr` that read
+the `*rest.Error`'s fields: `mod/members.go` (two), `logpost`, `cmdsync` (two), `cases/dm.go`,
+`github/dismiss.go`, `antispam.go`'s unknown-message check, `people` and `dashboard/access.go`. Our
+two calls of disgo's `rest.IsJSONErrorCode` (`people.go:300`, `binding/job.go:326`) and disgo's
+`(*rest.Error).Is` panic on a typed nil too. Per-site nil checks can't close the class (`Error()`,
+disgo's helpers and the standard library's walk stay unsafe). G20 does, at the source.
+
+**Hard cases.**
+
+- *A raid* (bans at about one a second, thousands queued). disgo produces no typed nil, so nothing
+  changes. A wrapper of ours returning a bare typed nil on every ban still panics per item in
+  `errText` (claim given back, no hit row, `action panicked`), as today; only a wrapped one fails as
+  `Other` with its rows written.
+- *An outage* (5xx, timeouts, dropped connections). These are never typed nils, and their rows are
+  unchanged: `ServerError`, `Timeout` and `Network` keep their meaning for the G3 pause.
+- *Shutdown.* `Cancelled` is unchanged. A chain holding both a typed nil and `context.Canceled`
+  reads as `Other`, not `Cancelled`, because the `*rest.Error` is read first. That is today's order
+  for a real `*rest.Error`, and `actionq` decides `shutdown` drops from the context, not from the
+  class. No step of the 10 s budget changes.
+- *50 000 members, 100 000 messages a day.* `Classify` runs only on a failed call, never per message,
+  and the change adds one pointer comparison to it. No difference.
+
+**Memory.** None: no structure, no §7 row.
+
+**Done.** One commit:
+
+- `discorderr`: `TestClassify` gains rows for a bare typed nil, one wrapped with `%w` and one joined
+  with `context.DeadlineExceeded`, all `{Other, 0, 0}`; a new `TestTypedNilFailure` checks
+  `Definite` and `Transient` false for each, and `MissingPermissions` and `UnknownMember` false;
+  `TestUnknownReference` gains the same three rows, false. A new `TestTypedNilStdlibLimit` asserts,
+  with `recover`, that `Classify` on a wrapped nil `*url.Error` still panics (the documented limit,
+  G20's). Every existing row is unchanged.
+- `antispam`: `TestRefused` gains a row for a wrapped typed nil, false. New tests in
+  `honeypot_test.go`, `duplicates_test.go` and `queue_test.go`:
+  - `TestHoneypotBanTypedNil`: `AddBan` failing with a wrapped typed nil gives the claim back,
+    writes the hit row with error text `…<nil>`, counts the failure, and logs no `action panicked`;
+  - `TestHoneypotBanBareTypedNil` (the limit): `AddBan` failing with a bare typed nil gives the
+    claim back, logs `action panicked` and writes no hit row;
+  - `TestDuplicatesTimeoutTypedNil`: `UpdateMember` failing with a wrapped typed nil gives the
+    claim back and counts the failure;
+  - `TestDuplicatesTimeoutBareTypedNil` (the limit): `UpdateMember` failing with a bare typed nil
+    gives the claim back and logs `action panicked`;
+  - `TestBulkDeleteTypedNil`: `BulkDeleteMessages` failing with a wrapped typed nil returns one
+    error and makes no single deletes.
+
+  `TestUserInstalledApps` gains a case where `GetMember` fails with a wrapped typed nil: the action
+  does nothing and the owner is not `Gone`.
+- `extrepos`: `TestClassifySend` gains a row (reason `HTTP 0`, every flag false); a new
+  `TestSendTypedNil` checks that the row is delayed by `chanWait(1)`, not resent at once.
+- `github`: a new `TestReferencesTypedNil`: a reply send failing with a wrapped typed nil makes one
+  `CreateMessage` call, no pause, and returns the error.
+- `discordtest`: `notFound` returns `error`, not `*rest.Error`. `TestRestNotFound` passes unchanged.
+- `msgfmt`: `parser.errorf` and `unsupported` return `error`, not `*Error`. Every call returns them
+  straight into an `error` result, and `errors.As(err, &*msgfmt.Error)` keeps working, so no
+  exemption is needed. The `msgfmt` tests pass unchanged.
+- Docs:
+  - the `discorderr` package doc and the `Other` comment ("a nil `*rest.Error` included");
+  - §3's `Other` line;
+  - the `discorderr` row in `architecture.md`;
+  - a rule in `code-standard.md`: "never return, store or wrap a nil concrete error pointer as an
+    `error`; functions return `error`, not `*T`; return a literal `nil`" (review; G20);
+  - the *Failure classification* line of the checklist in `development.md` gains "a typed-nil
+    `*rest.Error` reads as `Other`; never build one (code standard)";
+  - §10's G15 entry rewritten to Accepted.
+
+  CI green.
