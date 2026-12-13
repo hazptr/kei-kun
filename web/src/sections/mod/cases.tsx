@@ -1,7 +1,8 @@
 import { Search, XIcon } from "lucide-react";
-import { type FormEvent, memo, type ReactNode, useId, useMemo, useState } from "react";
+import { type FormEvent, memo, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { type CaseRow, type Cases, CodeQueryShort, MaxFilterIDs } from "@/api/gen/mod";
+import type { Person } from "@/api/gen/people";
 import {
   type Chip,
   DayInput,
@@ -54,7 +55,7 @@ export interface CaseLinkState {
 /** /m/mod/cases: the search, the filters and their chips, and the cases. */
 export function CasesPage() {
   const [params, setParams] = useSearchParams();
-  const filters = caseFilters(params);
+  const filters = useMemo(() => caseFilters(params), [params]);
   const isMobile = useIsMobile();
   const path = casesQuery(filters);
   const rangeBad = badRange(filters);
@@ -62,10 +63,16 @@ export function CasesPage() {
   const listed = !rangeBad && !short;
   const query = useList<CaseRow, Cases>(["mod", "cases", path], path, listed, false);
   const pages = query.data?.pages;
-  const pagePeople = useMemo<People>(
-    () => Object.assign({}, ...(pages?.map((p) => p.people) ?? [])),
-    [pages],
-  );
+  // The first page naming a person wins, so Load more keeps the rows' Person objects.
+  const pagePeople = useMemo<People>(() => {
+    const out: Record<string, Person> = {};
+    for (const p of pages ?? []) {
+      for (const [id, person] of Object.entries(p.people)) {
+        out[id] ??= person;
+      }
+    }
+    return out;
+  }, [pages]);
   usePeopleCache(pagePeople);
   // Chips the page doesn't name are looked up once it has answered.
   const names = useNames(
@@ -129,9 +136,9 @@ export function CasesPage() {
       >
         {(items) =>
           isMobile ? (
-            <CaseCards items={items} people={people} search={search} />
+            <CaseCards items={items} people={people} filters={filters} search={search} />
           ) : (
-            <CaseTable items={items} people={people} search={search} />
+            <CaseTable items={items} people={people} filters={filters} search={search} />
           )
         }
       </ListState>
@@ -173,6 +180,7 @@ function SearchBox({
 }) {
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
+  const input = useRef<HTMLInputElement>(null);
   if (value !== seen) {
     // The URL changed elsewhere (back, a link): show it.
     setSeen(value);
@@ -193,6 +201,7 @@ function SearchBox({
           className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         />
         <Input
+          ref={input}
           type="search"
           aria-label={t("mod.search")}
           placeholder={t("mod.search")}
@@ -211,6 +220,8 @@ function SearchBox({
             className="absolute top-1/2 right-1 size-8 -translate-y-1/2 sm:right-1.5 sm:size-6"
             onClick={() => {
               setText("");
+              // The button goes once the text is empty: focus stays in the field.
+              input.current?.focus();
               if (value !== "") {
                 onSearch("");
               }
@@ -336,7 +347,9 @@ function FilterForm({ filters, people, onChange }: FilterFormProps) {
 interface RowsProps {
   readonly items: CaseRow[];
   readonly people: People;
-  /** The list's search (its filters), carried to the case page and into the name links. */
+  /** The list's filters, which the name links narrow. */
+  readonly filters: CaseFilters;
+  /** The list's search (its filters), carried to the case page. */
   readonly search: string;
 }
 
@@ -388,25 +401,24 @@ function Expiry({ at }: { readonly at: string | null }) {
   );
 }
 
-/** A person in a row: a link filtering the list (`search`) by them as member or moderator. */
+/** A person in a row: a link filtering the list (`filters`) by them as member or moderator. */
 function RowPerson({
   id,
-  people,
-  search,
+  person,
+  filters,
   as,
 }: {
   readonly id: string;
-  readonly people: People;
-  readonly search: string;
+  readonly person: Person | undefined;
+  readonly filters: CaseFilters;
   readonly as: "members" | "moderators";
 }) {
-  const filters = caseFilters(new URLSearchParams(search));
   const to = `?${filterSearch({ ...filters, [as]: [id] }).toString()}`;
-  const name = nameOf(people, id);
+  const name = person === undefined || person.name === "" ? id : person.name;
   return (
     <PersonName
       id={id}
-      people={people}
+      person={person}
       to={to}
       linkLabel={t(as === "members" ? "mod.filterMember" : "mod.filterModerator", { name })}
     />
@@ -423,11 +435,13 @@ function Reason({ text, className }: { readonly text: string; readonly className
 
 interface RowProps {
   readonly c: CaseRow;
-  readonly people: People;
+  readonly target: Person | undefined;
+  readonly moderator: Person | undefined;
+  readonly filters: CaseFilters;
   readonly search: string;
 }
 
-const TableRow = memo(function TableRow({ c, people, search }: RowProps) {
+const TableRow = memo(function TableRow({ c, target, moderator, filters, search }: RowProps) {
   return (
     <tr className="border-b align-top last:border-b-0">
       <td className="px-4 py-2">
@@ -440,10 +454,10 @@ const TableRow = memo(function TableRow({ c, people, search }: RowProps) {
         </div>
       </td>
       <td className="px-4 py-2">
-        <RowPerson id={c.targetId} people={people} search={search} as="members" />
+        <RowPerson id={c.targetId} person={target} filters={filters} as="members" />
       </td>
       <td className="px-4 py-2">
-        <RowPerson id={c.moderatorId} people={people} search={search} as="moderators" />
+        <RowPerson id={c.moderatorId} person={moderator} filters={filters} as="moderators" />
       </td>
       <td className="px-4 py-3">
         <Reason text={c.reason} className="line-clamp-2 break-words" />
@@ -455,7 +469,7 @@ const TableRow = memo(function TableRow({ c, people, search }: RowProps) {
   );
 });
 
-function CaseTable({ items, people, search }: RowsProps) {
+function CaseTable({ items, people, filters, search }: RowsProps) {
   return (
     <div className="overflow-x-auto rounded-lg border">
       <table className="w-full table-fixed text-sm">
@@ -479,7 +493,14 @@ function CaseTable({ items, people, search }: RowsProps) {
         </thead>
         <tbody>
           {items.map((c) => (
-            <TableRow key={c.number} c={c} people={people} search={search} />
+            <TableRow
+              key={c.number}
+              c={c}
+              target={people[c.targetId]}
+              moderator={people[c.moderatorId]}
+              filters={filters}
+              search={search}
+            />
           ))}
         </tbody>
       </table>
@@ -488,14 +509,14 @@ function CaseTable({ items, people, search }: RowsProps) {
 }
 
 /** A case on a phone: the whole card opens it; the member and the time keep their own taps. */
-const CaseCard = memo(function CaseCard({ c, people, search }: RowProps) {
+const CaseCard = memo(function CaseCard({ c, target, filters, search }: RowProps) {
   return (
     <li className="relative flex flex-col gap-1 px-4 py-3 hover:bg-muted/40">
       <div className="flex items-center gap-2">
         <CaseLink n={c.number} search={search} card />
         <ActionBadge action={c.action} />
         <span className="min-w-0 flex-1">
-          <RowPerson id={c.targetId} people={people} search={search} as="members" />
+          <RowPerson id={c.targetId} person={target} filters={filters} as="members" />
         </span>
         <When at={c.createdAt} />
       </div>
@@ -507,11 +528,18 @@ const CaseCard = memo(function CaseCard({ c, people, search }: RowProps) {
   );
 });
 
-function CaseCards({ items, people, search }: RowsProps) {
+function CaseCards({ items, people, filters, search }: RowsProps) {
   return (
     <ul className="divide-y rounded-lg border">
       {items.map((c) => (
-        <CaseCard key={c.number} c={c} people={people} search={search} />
+        <CaseCard
+          key={c.number}
+          c={c}
+          target={people[c.targetId]}
+          moderator={people[c.moderatorId]}
+          filters={filters}
+          search={search}
+        />
       ))}
     </ul>
   );

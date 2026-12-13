@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Members } from "@/api/gen/dashboard";
 import type { Case, CaseRow, Cases } from "@/api/gen/mod";
@@ -241,11 +242,34 @@ describe("case list", () => {
     });
     const { user, router } = render(api);
     await screen.findByRole("table");
-    await user.type(screen.getByRole("searchbox", { name: "Search" }), "  spam links {Enter}");
+    const box = screen.getByRole("searchbox", { name: "Search" });
+    await user.type(box, "  spam links {Enter}");
     await waitFor(() => expect(router.state.location.search).toBe("?q=spam+links"));
     await waitFor(() => expect(calls.at(-1)).toBe(`${base}?q=spam+links`));
+    expect(document.activeElement).toBe(box);
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
+    // The button is gone; focus stays in the field rather than dropping to the page.
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("doesn't ask for the loaded pages again when the window regains focus", async () => {
+    const { api, calls } = listApi({
+      [base]: cases([row()], "c1"),
+      [`${base}?before=c1`]: cases([row({ number: 41 })]),
+    });
+    const { user, queryClient } = render(api);
+    queryClient.setDefaultOptions({ queries: { staleTime: 0 } });
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    const before = calls.length;
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    focusManager.setFocused(undefined);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toHaveLength(before);
   });
 
   it("holds back a short search with one line, and says the same for the server's query_short", async () => {
@@ -309,6 +333,79 @@ describe("case list", () => {
     );
     expect(calls.at(-1)).toBe(`${base}?member=${ana}&action=kick&active=true`);
   });
+
+  it("keeps focus in the member search when an option is clicked", async () => {
+    const none = cases([]);
+    const { api } = listApi({
+      [base]: none,
+      [`${base}?member=${ana}`]: none,
+      "/api/members?q=an": { items: [anaP, boP] } satisfies Members,
+    });
+    const { user, router } = render(api);
+    await screen.findByText("No results.");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.click(screen.getByRole("button", { name: "Member Add" }));
+    const box = screen.getByRole("combobox", { name: "Find member" });
+    await user.type(box, "an");
+    await user.click(await screen.findByRole("option", { name: "ana" }));
+    await waitFor(() => expect(router.state.location.search).toBe(`?member=${ana}`));
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("ignores an Enter that confirms a composition, and one before the search settles", async () => {
+    const { api, calls } = listApi({
+      [base]: cases([]),
+      "/api/members?q=an": { items: [anaP] } satisfies Members,
+    });
+    const { user, router } = render(api);
+    await screen.findByText("No results.");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.click(screen.getByRole("button", { name: "Member Add" }));
+    const box = screen.getByRole("combobox", { name: "Find member" });
+    await user.type(box, "an");
+    await screen.findByRole("option", { name: "ana" });
+    // Chrome and Firefox flag the composing Enter; Safari sends keyCode 229 with isComposing false.
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+    // A newer text than the results are for: Enter waits for its search.
+    await user.type(box, "a");
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(router.state.location.search).toBe("");
+    expect(screen.getByRole("option", { name: "ana" }).getAttribute("aria-selected")).toBe("false");
+    expect(calls.filter((c) => c.startsWith(base))).toEqual([base]);
+  });
+
+  it("names a picked member's chip from the picker at once, without a lookup", async () => {
+    const { api, calls } = listApi({
+      [base]: cases([]),
+      "/api/members?q=an": { items: [anaP] } satisfies Members,
+    });
+    // The filtered list never answers: the chip can only be named from the picker.
+    const get = api.get;
+    api.get = <T,>(path: string) => {
+      if (path !== `${base}?member=${ana}`) {
+        return get<T>(path);
+      }
+      calls.push(path);
+      return new Promise<T>(() => {});
+    };
+    const { user, router } = render(api);
+    await screen.findByText("No results.");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.click(screen.getByRole("button", { name: "Member Add" }));
+    await user.type(screen.getByRole("combobox", { name: "Find member" }), "an");
+    await user.click(await screen.findByRole("option", { name: "ana" }));
+    await user.keyboard("{Escape}");
+    expect(router.state.location.search).toBe(`?member=${ana}`);
+    // Named on the first render after the pick: the raw ID never shows.
+    expect(screen.getByRole("button", { name: "Remove Member: ana" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: `Remove Member: ${ana}` })).toBeNull();
+    expect(screen.queryByText(ana)).toBeNull();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toContain(`${base}?member=${ana}`);
+    expect(calls.some((c) => c === `/api/members?q=${ana}`)).toBe(false);
+  });
 });
 
 describe("case list limits", () => {
@@ -340,6 +437,38 @@ describe("case list limits", () => {
     );
     expect(await screen.findByRole("button", { name: "Remove Member: p00" })).toBeDefined();
     expect(screen.getByRole("button", { name: `Remove Member: ${many[5]}` })).toBeDefined();
+  });
+
+  it("spends no lookup on a chip already named, and looks up an ID in both filters once", async () => {
+    const many = snowflakes(7);
+    const calls: string[] = [];
+    const api = fakeApi({
+      me: () =>
+        Promise.resolve(me({ sections: [{ name: "mod", title: "Moderation", adminOnly: false }] })),
+      get: <T,>(path: string) => {
+        calls.push(path);
+        if (path.startsWith("/api/members?q=")) {
+          const id = path.slice("/api/members?q=".length);
+          return Promise.resolve({ items: [person(id, `p${id.slice(-2)}`)] } as T);
+        }
+        return Promise.resolve(cases([]) as T);
+      },
+    });
+    const ids = many.slice(0, 6);
+    const { queryClient } = render(
+      api,
+      `/m/mod/cases?${ids.map((id) => `member=${id}`).join("&")}&moderator=${many[1]}&moderator=${many[6]}`,
+    );
+    // Two chips are named already (a member picked earlier): they don't take lookup slots.
+    for (const id of [many[0], many[2]]) {
+      queryClient.setQueryData(["person", id], person(id as string, "known"));
+    }
+    await screen.findByText("No results.");
+    await waitFor(() => expect(calls.filter((c) => c.startsWith("/api/members"))).toHaveLength(5));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.filter((c) => c.startsWith("/api/members"))).toEqual(
+      [many[1], many[3], many[4], many[5], many[6]].map((id) => `/api/members?q=${id}`),
+    );
   });
 
   it("turns the member search off once a filter holds 25", async () => {
@@ -375,6 +504,7 @@ describe("case list limits", () => {
     await user.type(from, "2026-12-01");
     expect(router.state.location.search).toBe("?q=spam");
     await waitFor(() => expect(router.state.location.search).toBe("?from=2026-12-01&q=spam"));
+    expect(router.state.historyAction).toBe("REPLACE");
     await waitFor(() => expect(calls.filter((c) => c.includes("from="))).toHaveLength(1));
   });
 });

@@ -436,6 +436,20 @@ describe("messages page", () => {
     expect(calls()).toHaveLength(before);
   });
 
+  it("keeps focus in the search field when Clear search removes itself", async () => {
+    const { api } = listApi({
+      [list]: page([]),
+      [messagesQuery({ ...noFilters, q: "nitro" })]: page([]),
+    });
+    const { user, router } = open(api, "/m/modlog/messages?q=nitro");
+    await screen.findByText("No results.");
+    const box = screen.getByRole("searchbox", { name: "Search text" });
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    expect(document.activeElement).toBe(box);
+  });
+
   it("explains a range too long and a search too broad in one line each", async () => {
     const tooLong = messagesQuery({ ...noFilters, from: "2026-01-01" });
     const { api } = listApi({

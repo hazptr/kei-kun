@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Search, XIcon } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router";
 import {
   type Channel,
@@ -215,6 +215,7 @@ function SearchField({
 }) {
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
+  const input = useRef<HTMLInputElement>(null);
   if (value !== seen) {
     // The URL's search changed elsewhere (Clear, the back button): show it.
     setSeen(value);
@@ -234,6 +235,7 @@ function SearchField({
           className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
         />
         <Input
+          ref={input}
           type="search"
           enterKeyHint="search"
           maxLength={100}
@@ -252,6 +254,8 @@ function SearchField({
             className="absolute top-1/2 right-2 -translate-y-1/2"
             onClick={() => {
               setText("");
+              // The button goes once the text is empty: focus stays in the field.
+              input.current?.focus();
               onSearch("");
             }}
           >

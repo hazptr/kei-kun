@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { useApi } from "./api";
 import { personAvatarUrl } from "./avatar";
+import { isId } from "./list";
 import { t } from "./strings";
 
 // How the dashboard shows people (ADR 0013 §3): names and avatars from a list's `people`, chips
@@ -22,8 +23,10 @@ export function personKey(id: string): readonly [string, string] {
   return ["person", id];
 }
 
-// What the member search treats as an ID (17 to 19 digits): only those can be looked up.
-const snowflakePattern = /^[1-9]\d{16,18}$/;
+/** Whether the member search treats `v` as an ID (one of 17 digits or more): only those can be looked up. */
+function lookupable(v: string): boolean {
+  return v.length >= 17 && isId(v);
+}
 
 /** At most how many chips the member search is asked to name. */
 const maxLookups = 5;
@@ -31,13 +34,30 @@ const maxLookups = 5;
 /**
  * Names `ids` for filter chips: from `known` (a page's people), else from the people cache
  * (usePeopleCache, a member picker), else, once `lookUp`, from the member search with the ID as q,
- * for the first maxLookups unnamed IDs only.
+ * for the first maxLookups IDs neither names. Repeats are named once.
  */
-export function useNames(ids: readonly string[], known: People, lookUp: boolean): People {
+export function useNames(given: readonly string[], known: People, lookUp: boolean): People {
   const api = useApi();
+  const queryClient = useQueryClient();
+  const ids = [...new Set(given)];
+  // The IDs this hook has asked about keep their slot once answered, so the answers don't free
+  // slots for further lookups.
+  const asked = useRef(new Set<string>()).current;
   const lookups = new Set(
-    ids.filter((id) => known[id] === undefined && snowflakePattern.test(id)).slice(0, maxLookups),
+    ids
+      .filter(
+        (id) =>
+          known[id] === undefined &&
+          lookupable(id) &&
+          (asked.has(id) || queryClient.getQueryData(personKey(id)) === undefined),
+      )
+      .slice(0, maxLookups),
   );
+  if (lookUp) {
+    for (const id of lookups) {
+      asked.add(id);
+    }
+  }
   const found = useQueries({
     queries: ids.map((id) => ({
       queryKey: personKey(id),
@@ -94,9 +114,11 @@ export function PersonAvatar({
   readonly person: Person | undefined;
   readonly className?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const src = personAvatarUrl(person ?? { id, avatar: "" }, 64);
+  // The URL that failed: another person's avatar gets its own try.
+  const [failed, setFailed] = useState("");
   const base = cn("size-5 shrink-0 rounded-full bg-muted", className);
-  if (failed) {
+  if (failed === src) {
     const name = person?.name ?? "";
     return (
       <span
@@ -109,11 +131,11 @@ export function PersonAvatar({
   }
   return (
     <img
-      src={personAvatarUrl(person ?? { id, avatar: "" }, 64)}
+      src={src}
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setFailed(src)}
       className={cn(base, "object-cover")}
     />
   );
@@ -121,7 +143,8 @@ export function PersonAvatar({
 
 interface PersonProps {
   readonly id: string;
-  readonly people: People;
+  /** Who `id` is, when known. */
+  readonly person: Person | undefined;
   /** Where the name links; plain text without. */
   readonly to?: string;
   /** The link's accessible name, when it says more than the name. */
@@ -130,8 +153,7 @@ interface PersonProps {
 }
 
 /** A person: avatar and name (the ID when unknown, in mono), a link when `to` is given. */
-export function PersonName({ id, people, to, linkLabel, className }: PersonProps) {
-  const person = people[id];
+export function PersonName({ id, person, to, linkLabel, className }: PersonProps) {
   const named = person !== undefined && person.name !== "";
   const label = (
     <span className={cn("truncate", !named && "font-mono text-xs", person?.left && "opacity-70")}>
@@ -302,7 +324,8 @@ function MemberSearch({ listboxId, selected, full, max, onPick }: MemberSearchPr
     document.getElementById(optionId(i))?.scrollIntoView?.({ block: "nearest" });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) {
+    // Safari sends the Enter confirming a composition with isComposing false and keyCode 229.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
       return;
     }
     const last = items.length - 1;
@@ -401,6 +424,8 @@ function MemberSearch({ listboxId, selected, full, max, onPick }: MemberSearchPr
               tabIndex={-1}
               data-active={i === current || undefined}
               onMouseMove={() => setActive(i)}
+              // Focus stays in the combobox.
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(p)}
               className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm data-active:bg-muted aria-selected:font-medium"
             >

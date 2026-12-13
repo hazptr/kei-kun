@@ -30,7 +30,20 @@ describe("case filters", () => {
       q: "spam",
     });
     expect(caseFilters(new URLSearchParams(`q=${"a".repeat(101)}`)).q).toBe("");
+    expect(caseFilters(new URLSearchParams(`q=${"a".repeat(100)}`)).q).toBe("a".repeat(100));
     expect(caseFilters(new URLSearchParams("active=1")).active).toBe(false);
+  });
+
+  it("keeps at most 25 people of each kind", () => {
+    const ids = Array.from({ length: 30 }, (_, i) => String(i + 1));
+    const p = new URLSearchParams();
+    for (const id of ids) {
+      p.append("member", id);
+      p.append("moderator", id);
+    }
+    const f = caseFilters(p);
+    expect(f.members).toEqual(ids.slice(0, 25));
+    expect(f.moderators).toEqual(ids.slice(0, 25));
   });
 
   it("writes the URL back and round-trips", () => {

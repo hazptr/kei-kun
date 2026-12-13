@@ -256,6 +256,7 @@ export function FilterBar({ chips, onClear, clearable, form, children, lead }: F
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
   const canClear = clearable ?? chips.length > 0;
+  const hasLead = lead !== undefined && lead !== null && lead !== false && lead !== "";
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -270,7 +271,7 @@ export function FilterBar({ chips, onClear, clearable, form, children, lead }: F
           {t("list.filters")}
         </Button>
       </div>
-      {(lead !== undefined || chips.length > 0 || canClear) && (
+      {(hasLead || chips.length > 0 || canClear) && (
         <div className="flex flex-wrap items-center gap-2">
           {lead}
           {chips.map((c) => (
