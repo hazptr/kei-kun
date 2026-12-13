@@ -726,3 +726,14 @@ Pardons and the preview panel come later, each with its own amendment or slice.
   are counted apart (`Dropped protected actions`, the warning's `protected` and
   `protected_reason`, Degraded `dropping protected actions: <reason>`). §10's row *Action dropped*
   gains those reasons; what a drop costs is unchanged (nothing done, claim released).
+- 2026-12-13, `actionq` ([ADR 0014](0014-action-queue.md) slice 4a): **the action queue moves into
+  the shared `internal/actionq`**, line for line: its sizes become anti-spam's `actionq.Config`
+  (4 workers, a cap of 3 on class `ban`, 1000 actions, 512 MiB, 1 min per action, 5 s bookkeeping,
+  Degraded at 500 queued or 2 minutes), an action is an `actionq.Item` keyed by member. Nothing
+  here changes but one log attribute: `action failed` and `action panicked` name the member as
+  `key` instead of `user`. Measured with a pool that never answers (`TestHungDatabase`): each
+  statement waits its 5 s bookkeeping bound and the ban stands; a honeypot action's case and hit row
+  run on two bookkeeping contexts, so it holds its worker 10 s, and a duplicate run's case 5 s. The
+  ban bucket then stops being the bottleneck: three ban workers at one ban per ~10 s clear a
+  300-member raid in about 17 minutes in total, against the 5-minute baseline (ADR 0014 §8, G10;
+  G19 would share one context and halve the hold).

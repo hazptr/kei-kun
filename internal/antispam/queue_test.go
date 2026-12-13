@@ -5,31 +5,29 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
 // startQueue runs q's job as the host would. endJob ends the job's context (the start of
 // shutdown) and waits for it to return; cleanup closes the queue.
-func startQueue(tb testing.TB, q *actionQueue) (endJob func()) {
+func startQueue(tb testing.TB, q *actionq.Queue) (endJob func()) {
 	tb.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(tb.Context()))
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		if err := q.run(ctx); err != nil {
+		if err := q.Job().Run(ctx); err != nil {
 			tb.Errorf("run = %v", err)
 		}
 	})
@@ -39,11 +37,18 @@ func startQueue(tb testing.TB, q *actionQueue) (endJob func()) {
 	})
 	tb.Cleanup(func() {
 		endJob()
-		if err := q.close(context.WithoutCancel(tb.Context())); err != nil {
+		if err := q.Close(context.WithoutCancel(tb.Context())); err != nil {
 			tb.Errorf("close = %v", err)
 		}
 	})
 	return endJob
+}
+
+// withActionTimeout gives m's action queue, not yet started, timeout per action.
+func withActionTimeout(m *Module, timeout time.Duration) {
+	cfg := actionConfig(actionQueueBytes)
+	cfg.Timeout = timeout
+	m.queue = actionq.New(cfg, m.now, m.log)
 }
 
 // waitFor receives from ch or fails the test after a generous bound.
@@ -69,357 +74,6 @@ func field(fields []core.Field, name string) string {
 // restErr is the error disgo returns for an HTTP status.
 func restErr(code int) error {
 	return &rest.Error{Response: &http.Response{StatusCode: code, Status: http.StatusText(code)}}
-}
-
-// TestQueueMemberOrder: one member's actions run one at a time in enqueue order, whichever
-// rule queued them; another member's run meanwhile.
-func TestQueueMemberOrder(t *testing.T) {
-	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
-	startQueue(t, q)
-	var (
-		mu    sync.Mutex
-		order []string
-	)
-	note := func(s string) {
-		mu.Lock()
-		defer mu.Unlock()
-		order = append(order, s)
-	}
-	started, release := make(chan struct{}), make(chan struct{})
-	bDone := make(chan struct{})
-	q.enqueue(t.Context(), action{member: 1, name: "honeypot", run: func(context.Context) error {
-		note("a1 start")
-		close(started)
-		<-release
-		note("a1 end")
-		return nil
-	}})
-	q.enqueue(t.Context(), action{member: 1, name: "duplicates", run: func(context.Context) error {
-		note("a2")
-		return nil
-	}})
-	waitFor(t, started, "a1")
-	q.enqueue(t.Context(), action{member: 2, name: "duplicates", run: func(context.Context) error {
-		note("b1")
-		close(bDone)
-		return nil
-	}})
-	waitFor(t, bDone, "b1 while a1 runs")
-	close(release)
-	waitFor(t, q.settled(), "idle queue")
-
-	want := []string{"a1 start", "b1", "a1 end", "a2"}
-	mu.Lock()
-	defer mu.Unlock()
-	if !slices.Equal(order, want) {
-		t.Errorf("order = %v, want %v", order, want)
-	}
-}
-
-// TestQueueBanCap: with bans of many members stuck on the ban bucket, at most workers-1 of
-// them run, so another member's timeout still runs.
-func TestQueueBanCap(t *testing.T) {
-	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
-	startQueue(t, q)
-	var running atomic.Int32
-	started := make(chan struct{}, 16)
-	release := make(chan struct{})
-	const raiders = 8
-	for i := range raiders {
-		q.enqueue(t.Context(), action{member: snowflake.ID(100 + i), ban: true, run: func(context.Context) error {
-			running.Add(1)
-			started <- struct{}{}
-			<-release
-			running.Add(-1)
-			return nil
-		}})
-	}
-	for range maxBanActions {
-		waitFor(t, started, "a ban")
-	}
-	done := make(chan struct{})
-	q.enqueue(t.Context(), action{member: 1, run: func(context.Context) error {
-		close(done)
-		return nil
-	}})
-	waitFor(t, done, "the timeout while bans wait")
-	if n := running.Load(); n != maxBanActions {
-		t.Errorf("bans running = %d, want %d", n, maxBanActions)
-	}
-	close(release)
-	waitFor(t, q.settled(), "idle queue")
-}
-
-// TestQueueOverflow: a full queue drops the newest action, releases its claim and counts what
-// it gave up, warning once; health is Degraded for a minute after a drop, then while the
-// backlog is deep or old.
-func TestQueueOverflow(t *testing.T) {
-	t.Parallel()
-	logs := &logRecorder{}
-	tc := &testClock{t: clock()}
-	q := newActionQueue(tc.now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
-	noop := func(context.Context) error { return nil }
-	for i := range actionQueueSize {
-		q.enqueue(t.Context(), action{member: snowflake.ID(i % 7), run: noop, drop: func() int {
-			t.Error("accepted action dropped")
-			return 1
-		}})
-	}
-	released := 0
-	for range 3 {
-		q.enqueue(t.Context(), action{member: 1, run: noop, drop: func() int { released++; return 1 }})
-	}
-	q.enqueue(t.Context(), action{member: 2, name: "deletes", run: noop, drop: func() int { return 5 }})
-
-	if released != 3 {
-		t.Errorf("released = %d, want the 3 dropped actions' claims", released)
-	}
-	state, detail, fields := q.health(t.Context())
-	wantFields := []core.Field{
-		{Name: "Queued actions", Value: fmt.Sprint(actionQueueSize)},
-		{Name: "Queued size", Value: "0.0 KiB"},
-		{Name: "Oldest queued action", Value: "0"},
-		{Name: "Dropped actions", Value: "8"},
-		{Name: "Dropped protected actions", Value: "8"},
-		{Name: "Failed actions", Value: "0"},
-	}
-	if state != core.StateDegraded || detail != "dropping protected actions: queue full" || !slices.Equal(fields, wantFields) {
-		t.Errorf("health = %v %q %v; want Degraded, queue full, %v", state, detail, fields, wantFields)
-	}
-	if n := logs.count(slog.LevelWarn); n != 1 {
-		t.Errorf("warnings = %d, want 1 for the drops", n)
-	}
-
-	tc.advance(3 * time.Minute)
-	if state, detail, _ := q.health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1000 queued, 0.0 KiB, oldest 3m" {
-		t.Errorf("health 3m on = %v %q, want Degraded by the backlog", state, detail)
-	}
-}
-
-// TestQueueBacklogAge: one action queued for two minutes makes health Degraded.
-func TestQueueBacklogAge(t *testing.T) {
-	t.Parallel()
-	tc := &testClock{t: clock()}
-	q := newActionQueue(tc.now, actionQueueBytes, slog.New(&logRecorder{}))
-	q.enqueue(t.Context(), action{member: 1, run: func(context.Context) error { return nil }})
-	if state, _, _ := q.health(t.Context()); state != core.StateOK {
-		t.Errorf("state = %v, want ok", state)
-	}
-	tc.advance(backlogAge)
-	state, detail, fields := q.health(t.Context())
-	if state != core.StateDegraded || detail != "action backlog: 1 queued, 0.0 KiB, oldest 2m" || field(fields, "Oldest queued action") != "2m" {
-		t.Errorf("health = %v %q %v, want Degraded by age", state, detail, fields)
-	}
-}
-
-// TestQueueFailures: an action's error or panic is logged once at error and counted; the
-// worker goes on with the next action.
-func TestQueueFailures(t *testing.T) {
-	t.Parallel()
-	logs := &logRecorder{}
-	q := newActionQueue(clock, actionQueueBytes, slog.New(logs))
-	startQueue(t, q)
-	ran := make(chan struct{})
-	q.enqueue(t.Context(), action{member: 1, run: func(context.Context) error { return errors.New("403") }})
-	q.enqueue(t.Context(), action{member: 1, run: func(context.Context) error {
-		panic("bug") //nolint:forbidigo // the panic the worker must survive
-	}})
-	q.enqueue(t.Context(), action{member: 1, run: func(ctx context.Context) error {
-		if _, ok := ctx.Deadline(); !ok {
-			t.Error("action without a deadline")
-		}
-		close(ran)
-		return nil
-	}})
-	waitFor(t, ran, "the action after the failures")
-	waitFor(t, q.settled(), "idle queue")
-	if n := logs.errors(); n != 2 {
-		t.Errorf("errors logged = %d, want 2", n)
-	}
-	if _, _, fields := q.health(t.Context()); field(fields, "Failed actions") != "2" {
-		t.Errorf("failed = %s, want 2", field(fields, "Failed actions"))
-	}
-}
-
-// TestQueueShutdownDrains: the workers outlive the job, so actions the shards queue while the
-// host drains still run; close runs what is left and then refuses more.
-func TestQueueShutdownDrains(t *testing.T) {
-	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
-	endJob := startQueue(t, q)
-	var (
-		mu  sync.Mutex
-		ran int
-	)
-	count := func(context.Context) error {
-		mu.Lock()
-		defer mu.Unlock()
-		ran++
-		return nil
-	}
-	hold := make(chan struct{})
-	q.enqueue(t.Context(), action{member: 1, run: func(context.Context) error { <-hold; return nil }})
-	for i := range 5 {
-		q.enqueue(t.Context(), action{member: snowflake.ID(i + 1), run: count})
-	}
-	endJob()
-	q.enqueue(t.Context(), action{member: 1, run: count}) // a chain step while the host drains
-	close(hold)
-	if err := q.close(t.Context()); err != nil {
-		t.Fatalf("close = %v", err)
-	}
-	released := false
-	q.enqueue(t.Context(), action{member: 2, run: count, drop: func() int { released = true; return 1 }})
-	mu.Lock()
-	defer mu.Unlock()
-	if ran != 6 {
-		t.Errorf("ran = %d, want all 6", ran)
-	}
-	if !released {
-		t.Error("action queued after close kept its claim")
-	}
-}
-
-// TestQueueCloseWithoutJob: with the job never started, close runs the queue on its context.
-func TestQueueCloseWithoutJob(t *testing.T) {
-	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
-	var ran atomic.Int32
-	for i := range 10 {
-		q.enqueue(t.Context(), action{member: snowflake.ID(i + 1), run: func(context.Context) error {
-			ran.Add(1)
-			return nil
-		}})
-	}
-	if err := q.close(t.Context()); err != nil {
-		t.Fatalf("close = %v", err)
-	}
-	if n := ran.Load(); n != 10 {
-		t.Errorf("ran = %d, want 10", n)
-	}
-}
-
-// TestQueueShutdownAbandons: when close's context ends first, the running action is cancelled,
-// what is still queued is dropped with its claim released, and close says how many.
-func TestQueueShutdownAbandons(t *testing.T) {
-	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
-	endJob := startQueue(t, q)
-	started := make(chan struct{})
-	var cancelled error
-	q.enqueue(t.Context(), action{member: 1, run: func(ctx context.Context) error {
-		close(started)
-		<-ctx.Done()
-		cancelled = ctx.Err()
-		return nil
-	}})
-	released := 0
-	for range 3 {
-		q.enqueue(t.Context(), action{member: 1, run: func(context.Context) error {
-			t.Error("abandoned action ran")
-			return nil
-		}, drop: func() int { released++; return 1 }})
-	}
-	waitFor(t, started, "the first action")
-	endJob()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
-	defer cancel()
-	err := q.close(ctx)
-	if err == nil || !errors.Is(err, context.DeadlineExceeded) || err.Error() != "close: context deadline exceeded; 3 actions dropped" {
-		t.Errorf("close = %v, want the deadline and 3 dropped", err)
-	}
-	if !errors.Is(cancelled, context.Canceled) {
-		t.Errorf("running action's context = %v, want cancelled", cancelled)
-	}
-	if released != 3 {
-		t.Errorf("released = %d, want the 3 abandoned actions' claims", released)
-	}
-	if _, detail, fields := q.health(t.Context()); field(fields, "Dropped protected actions") != "3" ||
-		detail != "dropping protected actions: shutdown" {
-		t.Errorf("health = %q %v, want 3 dropped at shutdown", detail, fields)
-	}
-	waitFor(t, q.settled(), "idle queue")
-}
-
-// TestQueueCloseBudget: close cancels a running action early enough for its bookkeeping, and
-// cuts bookkeeping that hangs at the deadline, so close returns by it. It runs on synctest's
-// clock, so the budget's split is exact rather than at the scheduler's mercy.
-func TestQueueCloseBudget(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
-		endJob := startQueue(t, q)
-		started := make(chan struct{})
-		var cancelledAt time.Time
-		var bookkeepingErr error
-		q.enqueue(t.Context(), action{member: 1, run: func(ctx context.Context) error {
-			close(started)
-			<-ctx.Done()
-			cancelledAt = time.Now()
-			bctx, cancel := q.bookkeeping(ctx)
-			defer cancel()
-			<-bctx.Done() // a database write that never answers
-			bookkeepingErr = bctx.Err()
-			return nil
-		}})
-		waitFor(t, started, "the action")
-		endJob()
-		const budget = 400 * time.Millisecond
-		ctx, cancel := context.WithTimeout(t.Context(), budget)
-		defer cancel()
-		deadline, _ := ctx.Deadline()
-		if err := q.close(ctx); err != nil {
-			t.Errorf("close = %v, want nil: nothing was left queued", err)
-		}
-		if late := time.Since(deadline); late > 0 {
-			t.Errorf("close returned %v after its deadline", late)
-		}
-		if left := deadline.Sub(cancelledAt); left != budget/2 {
-			t.Errorf("action cancelled %v before the deadline, want half the budget (%v) for bookkeeping", left, budget/2)
-		}
-		if !errors.Is(bookkeepingErr, context.DeadlineExceeded) {
-			t.Errorf("bookkeeping context = %v, want cut at close's deadline", bookkeepingErr)
-		}
-	})
-}
-
-// TestQueueRoundRobin: the workers take members in turn, one action each, however many one
-// member has queued; a member with nothing left is forgotten.
-func TestQueueRoundRobin(t *testing.T) {
-	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{})) // not started: the test takes the actions
-	for i, m := range []snowflake.ID{1, 1, 1, 2, 3} {
-		q.enqueue(t.Context(), action{member: m, name: fmt.Sprintf("%d-%d", m, i), run: func(context.Context) error { return nil }})
-	}
-	next := func() action {
-		t.Helper()
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		a, ok := q.nextLocked()
-		if !ok {
-			t.Fatal("nothing to run")
-		}
-		return a
-	}
-	got := make([]string, 0, 5)
-	a := next()
-	got = append(got, a.name)
-	q.finish(&a)
-	for range 4 {
-		a := next()
-		got = append(got, a.name)
-		q.finish(&a)
-	}
-	if want := []string{"1-0", "2-3", "3-4", "1-1", "1-2"}; !slices.Equal(got, want) {
-		t.Errorf("order = %v, want %v", got, want)
-	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if len(q.members) != 0 || len(q.ready) != 0 || q.pending != 0 {
-		t.Errorf("after all ran: members %v, ready %v, pending %d; want none", q.members, q.ready, q.pending)
-	}
 }
 
 // TestRefused: only a definite refusal keeps a claim.
@@ -619,7 +273,7 @@ func TestClaimRelease(t *testing.T) {
 			t.Parallel()
 			var opts []func(*Module)
 			if tt.err == nil { // only the held rows run out of time
-				opts = append(opts, func(m *Module) { m.queue.timeout = 50 * time.Millisecond })
+				opts = append(opts, func(m *Module) { withActionTimeout(m, 50*time.Millisecond) })
 			}
 			h := newHarness(t, baseConfig(), opts...)
 			if tt.err != nil {
@@ -654,7 +308,7 @@ func TestClaimRelease(t *testing.T) {
 // with the error, and its alert.
 func TestHitAfterBanTimeout(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, baseConfig(), func(m *Module) { m.queue.timeout = 50 * time.Millisecond })
+	h := newHarness(t, baseConfig(), func(m *Module) { withActionTimeout(m, 50*time.Millisecond) })
 	_, open := h.gates.hold(discordtest.MethodAddBan)
 	defer open()
 	h.send(message(1, honeypotCh, spamText))
@@ -749,11 +403,11 @@ func TestShutdownWithHeldBan(t *testing.T) {
 	if hits := h.hits(t); len(hits) != 1 || hits[0].Error == nil {
 		t.Errorf("hits = %+v, want the cancelled ban's", hits)
 	}
-	if _, detail, fields := h.svc.m.queue.health(t.Context()); field(fields, "Dropped actions") != "1" ||
+	if _, detail, fields := h.svc.m.queue.Health(t.Context()); field(fields, "Dropped actions") != "1" ||
 		field(fields, "Dropped protected actions") != "" || detail != "dropping actions: shutdown" {
 		t.Errorf("health = %q %v, want the queued delete dropped at shutdown", detail, fields)
 	}
-	waitFor(t, h.svc.m.queue.settled(), "idle queue")
+	waitFor(t, h.svc.m.queue.Settled(), "idle queue")
 }
 
 // TestDeleteFloodCoalesced: a member flooding the honeypot while their ban waits takes one
@@ -773,7 +427,7 @@ func TestDeleteFloodCoalesced(t *testing.T) {
 	h.svc.host.OnEvent(discordtest.GuildMessage(h.client, messageFrom(flood+1, neighbour, honeypotCh, spamText)))
 	waitFor(t, waiting, "the neighbour's ban at the gate")
 
-	if _, _, fields := h.svc.m.queue.health(t.Context()); field(fields, "Queued actions") != "3" ||
+	if _, _, fields := h.svc.m.queue.Health(t.Context()); field(fields, "Queued actions") != "3" ||
 		field(fields, "Dropped actions") != "0" {
 		t.Errorf("queue = %v, want the 3 delete batches queued, none dropped", fields)
 	}

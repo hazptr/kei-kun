@@ -204,9 +204,9 @@ Rules the host relies on:
   `time.Now()` in a handler or job, so tests pin every timestamp.
 - **Handlers never wait on Discord.** A handler or chain step reads the event, the caches and its
   own state, runs its database statements on one `db.Bound(ctx)` context (`db.HandlerTimeout`, 2 s,
-  for all of one call's statements together) and hands slow work off without blocking (`logpost`, a
-  bounded queue, a 1-buffered wake channel for a job); it never calls REST, makes an HTTP request,
-  sleeps or waits on queued work ([code-standard.md](code-standard.md#concurrency), [ADR
+  for all of one call's statements together) and hands slow work off without blocking (`logpost`,
+  `actionq.Queue.Enqueue`, a 1-buffered wake channel for a job); it never calls REST, makes an HTTP
+  request, sleeps or waits on queued work ([code-standard.md](code-standard.md#concurrency), [ADR
   0014](adr/0014-action-queue.md) §1). Interactions answer with their own REST calls; jobs do slow
   I/O. A branch that adds a handler states which queue its side effects use, and the module's seam
   test covers it ([Testing](#testing)).
@@ -690,6 +690,14 @@ default limits, the real size estimate, decoded copies of the corpus's message s
 that sleep their simulated duration. They check the heap growth (`HeapAlloc` after GC), the
 counters and the warnings, and that the estimate of the raid reply (the corpus's reply with 10 attachments and 90 mentions on both
 sides, ~174 KiB estimated) stays under 100 µs.
+
+**Live tests** (`TestLive…`) talk to Discord with a bot in a test server and skip unless their
+variables are set; they are not part of any target or CI. Anti-spam's `TestLiveBanBucketHeaders`
+bans and unbans one throwaway user (not in the server) three times and logs the ban route's
+rate-limit headers ([ADR 0014](adr/0014-action-queue.md) §8):
+`KEIKUN_TEST_LIVE_TOKEN=<bot token> KEIKUN_TEST_LIVE_GUILD=<server ID>
+KEIKUN_TEST_LIVE_BAN_USER=<user ID> go test -run '^TestLiveBanBucketHeaders$' -count=1 -v
+./internal/antispam/`.
 
 `testdb` creates `pg_trgm` in the test server's `public` schema before the first test schema, as
 production's database has it; migrations name its operator classes schema-qualified

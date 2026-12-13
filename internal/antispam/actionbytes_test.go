@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -29,6 +30,33 @@ import (
 // The byte bound from the module's side (ADR 0014 G9c): what each action is charged, delete
 // batches growing and releasing, and the design raid. These run the module on fakes, without a
 // database, so a raid of a thousand bans fits a synctest bubble.
+
+// releasedTwice counts the action queue's released-twice errors.
+func (l *logRecorder) releasedTwice() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for i := range l.records {
+		if l.records[i].Message == "action queue bytes released twice" {
+			n++
+		}
+	}
+	return n
+}
+
+// queueBytes is the action queue's byte counter.
+func queueBytes(q *actionq.Queue) int64 { return q.Stats().Bytes }
+
+// dropState is what the action queue has counted of its drops.
+type dropState struct {
+	dropped, protected int64
+	why, protWhy       string
+}
+
+func drops(q *actionq.Queue) dropState {
+	st := q.Stats()
+	return dropState{st.Dropped, st.Protected, st.Reason, st.ProtectedReason}
+}
 
 var errNoDB = errors.New("no database in this test")
 
@@ -169,7 +197,7 @@ func TestDeleteBatchCharges(t *testing.T) {
 	}
 	m, logs := fakeModule(r, func(any) int64 { return stub })
 	// The ban, the batch and one more delete fit the low share; the third delete doesn't.
-	m.queue.maxBytes = 2 * (stub + stub + actionOverhead + stubBatchItem + stubDelete + stubDelete/2)
+	m.queue = newActionQueue(m.now, 2*(stub+stub+actionOverhead+stubBatchItem+stubDelete+stubDelete/2), m.log)
 	startQueue(t, m.queue)
 	hit(t, m, 1, userID)
 	waitFor(t, banHeld, "the ban")
@@ -192,7 +220,7 @@ func TestDeleteBatchCharges(t *testing.T) {
 		t.Errorf("bytes during deleteAll = %d, want the batch and its charge, %d", got, want)
 	}
 	close(openBulk)
-	waitFor(t, m.queue.settled(), "idle queue")
+	waitFor(t, m.queue.Settled(), "idle queue")
 	if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
 		t.Errorf("bytes after the batch = %d (released twice %d), want 0", got, logs.releasedTwice())
 	}
@@ -227,7 +255,7 @@ func TestDeleteBatchReleases(t *testing.T) {
 		t.Parallel()
 		m, logs := queueBatch(t)
 		m.shared = panickingShared{}
-		if err := m.queue.close(t.Context()); err != nil {
+		if err := m.queue.Close(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
@@ -242,7 +270,7 @@ func TestDeleteBatchReleases(t *testing.T) {
 		m, logs := queueBatch(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := m.queue.close(ctx); err == nil {
+		if err := m.queue.Close(ctx); err == nil {
 			t.Error("close = nil, want the batch abandoned")
 		}
 		if d := drops(m.queue); d.dropped != 3 || d.protected != 0 || d.why != "shutdown" {
@@ -261,7 +289,7 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	t.Parallel()
 	r := &fakeREST{}
 	m, logs := fakeModule(r, func(any) int64 { return stub })
-	m.queue.maxBytes = 200 * stubBatchItem // the low share refuses some joins
+	m.queue = newActionQueue(m.now, 200*stubBatchItem, m.log) // the low share refuses some joins
 	endJob := startQueue(t, m.queue)
 	var wg sync.WaitGroup
 	for g := range 8 {
@@ -274,7 +302,7 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	endJob()
-	if err := m.queue.close(t.Context()); err != nil {
+	if err := m.queue.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
@@ -364,10 +392,10 @@ func TestRaidBytes(t *testing.T) {
 			if sum(st.low)+sum(st.protected) != 0 || st.peak >= actionQueueBytes {
 				t.Errorf("drops %v %v, peak %d MiB; want none, under 512 MiB", st.low, st.protected, st.peak>>20)
 			}
-			if state, detail, _ := m.queue.health(t.Context()); state != core.StateDegraded || !strings.HasPrefix(detail, "action backlog: ") {
+			if state, detail, _ := m.queue.Health(t.Context()); state != core.StateDegraded || !strings.HasPrefix(detail, "action backlog: ") {
 				t.Errorf("health after the minute = %v %q, want Degraded by the backlog", state, detail)
 			}
-			<-m.queue.settled()
+			<-m.queue.Settled()
 			took := time.Since(start)
 			t.Logf("peak %d MiB, empty after %v", st.peak>>20, took)
 			if took < 990*time.Second || took > 1010*time.Second || queueBytes(m.queue) != 0 || logs.releasedTwice() != 0 {
@@ -425,7 +453,7 @@ func TestOutageBytes(t *testing.T) {
 			m, logs := fakeModule(r, shapeSize(shape))
 			startQueue(t, m.queue)
 			st := raid(t, m, 1200, 1, 10*time.Millisecond)
-			<-m.queue.settled()
+			<-m.queue.Settled()
 			if sum(st.protected) != 0 || queueBytes(m.queue) != 0 || logs.releasedTwice() != 0 {
 				t.Errorf("drops %v, bytes %d; want none and 0", st.protected, queueBytes(m.queue))
 			}
@@ -449,7 +477,7 @@ func TestOutageBytes(t *testing.T) {
 			endJob()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			if err := m.queue.close(ctx); err == nil {
+			if err := m.queue.Close(ctx); err == nil {
 				t.Error("close = nil, want the backlog abandoned")
 			}
 			if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
@@ -485,7 +513,7 @@ func TestWorstItems(t *testing.T) {
 	if deleteRefsCharge != 1536 {
 		t.Errorf("deleteRefsCharge = %d, the ADR's 1536 (two 768 B pendingDelete structs)", deleteRefsCharge)
 	}
-	const low = actionQueueBytes / lowShareDiv
+	const low = actionQueueBytes / 2 // actionq keeps half the bytes from low-priority items
 	items := map[string]int64{
 		"honeypot":   m.sizeOf(msg, who),
 		"duplicates": m.sizeOf(msg, who, v, run),

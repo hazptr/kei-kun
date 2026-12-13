@@ -148,7 +148,8 @@ A message is dropped from the chain once anti-spam decides to act, whatever then
 action (dropped by the queue included). So a ban waiting on Discord's rate limit (all bans in a
 server share one bucket) holds up neither the chain nor anyone else's timeout or deletes. The chain
 step itself makes one Discord call: fetching the member behind a user-installed app's message when
-the member cache lacks them.
+the member cache lacks them. The queue is the shared `actionq` ([ADR 0014](adr/0014-action-queue.md)
+§4, [architecture.md](architecture.md)), keyed by member and configured with the sizes below.
 
 - **Order**: each member's actions (for a user-installed app's message, the installing member's) run
   **in the order they were queued, one at a time**: a member's honeypot action and duplicate action
@@ -205,8 +206,8 @@ the member cache lacks them.
   500 or more are queued, the oldest has waited 2 minutes or 256 MiB is queued (`action backlog: <n>
   queued, <size>, oldest <d>`, the size in KiB under 1 MiB, else MiB).
 - **Failures**: an action's errors are logged together at error level (`action failed`, with the
-  action and the user) and counted (`Failed actions`); a panic is logged (`action panicked`) and
-  counted the same way, and the worker goes on.
+  action and the member as `key`) and counted (`Failed actions`); a panic is logged (`action
+  panicked`) and counted the same way, and the worker goes on.
 - **Shutdown**: the workers outlive the job (`actions`), so actions queued while the host drains
   the chain still run. Once the host has shut down, the queue is closed within what is left of the
   host's 10 s drain: it runs what is queued, then stops. If the drain runs out first, the running

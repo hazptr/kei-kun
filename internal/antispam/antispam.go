@@ -20,6 +20,7 @@ import (
 	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -81,7 +82,7 @@ type Module struct {
 	log      *slog.Logger
 
 	recent *recent
-	queue  *actionQueue      // runs the actions off the chain
+	queue  *actionq.Queue    // runs the actions off the chain
 	size   func(v any) int64 // estimates what an action holds (a memsize.Sizer); tests stub it
 
 	delMu   sync.Mutex
@@ -129,13 +130,15 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker: the job starts the action queue's workers, which outlive it
 // until Close.
-func (s *Module) Jobs() []core.Job { return []core.Job{{Name: "actions", Run: s.queue.run}} }
+func (s *Module) Jobs() []core.Job { return []core.Job{s.queue.Job()} }
 
 // Close runs the queued actions within ctx and stops the workers: call it after the host has
 // shut down and before the log posts are closed, since actions post alerts. If ctx ends first
 // it cancels the running actions, drops what is still queued (counted and logged) and returns
 // an error.
-func (s *Module) Close(ctx context.Context) error { return s.queue.close(ctx) }
+func (s *Module) Close(ctx context.Context) error {
+	return s.queue.Close(ctx) //nolint:wrapcheck // its text is the log line's as before the move; main names what closed
+}
 
 // Health implements core.Reporter: the mode it runs in, the action queue and the detector's
 // posts, Degraded for a minute after an action was dropped, a post was evicted inside the window
@@ -146,7 +149,7 @@ func (s *Module) Health(ctx context.Context) core.Health {
 	if on {
 		shadow = "on"
 	}
-	state, detail, fields := s.queue.health(ctx)
+	state, detail, fields := s.queue.Health(ctx)
 	fields = append([]core.Field{{Name: "Shadow mode", Value: shadow}}, fields...)
 	state, detail, fields = s.boundsHealth(ctx, state, detail, fields)
 	return core.Health{State: state, Detail: detail, Shadow: on, Fields: fields}
@@ -312,14 +315,14 @@ func (s *Module) sizeOf(parts ...any) int64 {
 // queueHoneypot queues the action on a honeypot hit whose claim is token.
 func (s *Module) queueHoneypot(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message, token uint64) {
 	user := who.User.ID
-	s.queue.enqueue(ctx, action{
-		member: user, name: "honeypot", ban: true, // also in shadow mode: it may be off when this runs
-		size: s.sizeOf(m, who),
-		drop: func() int {
+	s.queue.Enqueue(ctx, actionq.Item{
+		Key: user, Name: "honeypot", Class: classBan, // also in shadow mode: it may be off when this runs
+		Size: s.sizeOf(m, who),
+		Drop: func() int {
 			s.recent.releaseHoneypot(user, token)
 			return 1
 		},
-		run: func(ctx context.Context) (err error) {
+		Run: func(ctx context.Context) (err error) {
 			release := true // a panic gives the claim back too
 			defer func() {
 				if release {
@@ -339,13 +342,13 @@ func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who 
 	run dupRun,
 ) {
 	user := who.User.ID
-	s.queue.enqueue(ctx, action{
-		member: user, name: "duplicates", size: s.sizeOf(m, who, v, run),
-		drop: func() int {
+	s.queue.Enqueue(ctx, actionq.Item{
+		Key: user, Name: "duplicates", Size: s.sizeOf(m, who, v, run),
+		Drop: func() int {
 			s.recent.releaseRun(user, run.token)
 			return 1
 		},
-		run: func(ctx context.Context) (err error) {
+		Run: func(ctx context.Context) (err error) {
 			release := true // a panic gives the claim back too
 			defer func() {
 				if release {
@@ -539,7 +542,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 		errs = append(errs, actErr, s.deleteAppMessage(ctx, who, m, act, reason, &out))
 	}
 	log.InfoContext(ctx, "honeypot hit", slog.String("content", text))
-	bctx, cancel := s.queue.bookkeeping(ctx)
+	bctx, cancel := s.queue.Bookkeeping(ctx)
 	defer cancel()
 	if hitErr := recordHoneypotHit(bctx, s.db, hit); hitErr != nil {
 		errs = append(errs, hitErr)
@@ -692,7 +695,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	if !cfg.Shadow {
 		ping = cfg.AlertRoleID
 	}
-	bctx, cancel := s.queue.bookkeeping(ctx)
+	bctx, cancel := s.queue.Bookkeeping(ctx)
 	defer cancel()
 	s.alert(bctx, shared.Logs.Mod, e, ping, out.caseID)
 	return release, errors.Join(out.errs...)
@@ -815,7 +818,7 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 	charge := s.size(d) + deleteRefsCharge
 	s.delMu.Lock()
 	if b := s.deletes[member]; b != nil && len(b.refs) < maxDeleteBatch {
-		if s.queue.charge(ctx, charge, true) { // delMu before the queue's lock, never the reverse
+		if s.queue.Charge(ctx, charge, true) { // delMu before the queue's lock, never the reverse
 			b.refs = append(b.refs, d)
 			b.charged += charge
 		}
@@ -837,16 +840,16 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 		b.charged = 0
 		return b.refs, charged
 	}
-	s.queue.enqueue(ctx, action{
-		member: member, name: "deletes", low: true, size: charge + actionOverhead,
-		drop: func() int {
+	s.queue.Enqueue(ctx, actionq.Item{
+		Key: member, Name: "deletes", Low: true, Size: charge + actionOverhead,
+		Drop: func() int {
 			refs, charged := take()
-			s.queue.release(charged)
+			s.queue.Release(charged)
 			return len(refs)
 		},
-		run: func(ctx context.Context) error {
+		Run: func(ctx context.Context) error {
 			refs, charged := take()
-			defer s.queue.release(charged) // also when deleteAll panics
+			defer s.queue.Release(charged) // also when deleteAll panics
 			return s.deleteAll(ctx, refs)
 		},
 	})
@@ -956,7 +959,7 @@ func unknownMessage(err error) bool {
 
 // createCase opens c on a bookkeeping context.
 func (s *Module) createCase(ctx context.Context, c cases.New) (cases.Case, error) {
-	ctx, cancel := s.queue.bookkeeping(ctx)
+	ctx, cancel := s.queue.Bookkeeping(ctx)
 	defer cancel()
 	return s.cases.Create(ctx, s.db, c) //nolint:wrapcheck // the callers wrap it with the action and member
 }

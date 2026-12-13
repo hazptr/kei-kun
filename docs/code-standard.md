@@ -179,12 +179,13 @@ Checked in review, except where noted:
   - take a mutex held for the shortest span, never across I/O;
   - run database statements, reads and writes, on a context from `db.Bound(ctx)`: one deadline of
     `db.HandlerTimeout` (2 s) for all of one handler call's statements together;
-  - hand work off without blocking: `logpost.Enqueue`/`EnqueueEdit`, a bounded queue's enqueue
-    (anti-spam's), a non-blocking send on a 1-buffered wake channel (`cmdsync`, `binding.Guard`).
+  - hand work off without blocking: `logpost.Enqueue`/`EnqueueEdit`, `actionq.Queue.Enqueue`
+    (anti-spam's actions), a non-blocking send on a 1-buffered wake channel (`cmdsync`,
+    `binding.Guard`).
 
   It may not call Discord REST (any method whose last parameter is `...rest.RequestOpt`), make an
   outbound HTTP request, sleep, wait on a channel, semaphore or lock held across I/O, or wait for
-  queued work to finish. Side effects that need any of those go on a bounded queue, `logpost` for
+  queued work to finish. Side effects that need any of those go on an `actionq` queue, `logpost` for
   log posts, or a durable outbox read by a job. Interactions are outside the rule (each runs on its
   own goroutine under its command's timeout and defers first); jobs are where slow I/O belongs. The
   one exception today is anti-spam's `GetMember` for a user-installed app's owner the member cache

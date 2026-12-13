@@ -1,4 +1,4 @@
-package antispam
+package actionq
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// The action queue's byte bound (ADR 0014 G9c), on synthetic sizes and a shrunk bound.
+// The byte bound (ADR 0014 G9c), on synthetic sizes and a shrunk bound.
 
 func noop(context.Context) error { return nil }
 
@@ -57,7 +57,7 @@ func (l *logRecorder) releasedTwice() int {
 }
 
 // queueBytes is the queue's byte counter.
-func queueBytes(q *actionQueue) int64 {
+func queueBytes(q *Queue) int64 {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return q.bytes
@@ -69,7 +69,7 @@ type dropState struct {
 	why, protWhy       string
 }
 
-func drops(q *actionQueue) dropState {
+func drops(q *Queue) dropState {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return dropState{q.dropped, q.droppedProt, q.dropWhy, q.protWhy}
@@ -84,38 +84,38 @@ func TestQueueBytesBound(t *testing.T) {
 	q := newActionQueue(tc.now, 1000, slog.New(logs)) // not started: nothing leaves the queue
 	kept := func() int { t.Error("queued action dropped"); return 1 }
 	for i := range 4 {
-		q.enqueue(t.Context(), action{member: snowflake.ID(i), low: true, size: 100, run: noop, drop: kept})
+		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i), Low: true, Size: 100, Run: noop, Drop: kept})
 	}
-	q.enqueue(t.Context(), action{member: 9, low: true, size: 101, run: noop}) // 501 > 500
+	q.Enqueue(t.Context(), Item{Key: 9, Low: true, Size: 101, Run: noop}) // 501 > 500
 	if d := drops(q); d.dropped != 1 || d.protected != 0 || d.why != "low-priority share full" {
 		t.Errorf("after a low action past half the bytes: %+v", d)
 	}
-	if !q.charge(t.Context(), 100, true) || q.charge(t.Context(), 1, true) {
+	if !q.Charge(t.Context(), 100, true) || q.Charge(t.Context(), 1, true) {
 		t.Error("low charges: want the first up to half the bytes, then refused")
 	}
 	if d := drops(q); d.dropped != 2 || d.protected != 0 || d.why != "low-priority share full" {
 		t.Errorf("after a refused low charge: %+v", d)
 	}
 	for i := range 4 {
-		q.enqueue(t.Context(), action{member: snowflake.ID(10 + i), size: 100, run: noop, drop: kept})
+		q.Enqueue(t.Context(), Item{Key: snowflake.ID(10 + i), Size: 100, Run: noop, Drop: kept})
 	}
-	if !q.charge(t.Context(), 100, false) {
+	if !q.Charge(t.Context(), 100, false) {
 		t.Error("protected charge refused below the bound")
 	}
 	if got := queueBytes(q); got != 1000 {
 		t.Errorf("bytes = %d, want the bound filled", got)
 	}
 	dropped := 0
-	q.enqueue(t.Context(), action{member: 20, size: 1, run: noop, drop: func() int { dropped++; return 1 }})
-	if q.charge(t.Context(), 1, false) {
+	q.Enqueue(t.Context(), Item{Key: 20, Size: 1, Run: noop, Drop: func() int { dropped++; return 1 }})
+	if q.Charge(t.Context(), 1, false) {
 		t.Error("protected charge past the bound admitted")
 	}
 	if d := drops(q); dropped != 1 || d.dropped != 4 || d.protected != 2 || d.why != "queue bytes full" ||
 		d.protWhy != "queue bytes full" {
 		t.Errorf("at the bound: dropped %d, %+v", dropped, d)
 	}
-	q.enqueue(t.Context(), action{member: 21, run: noop, drop: kept}) // size 0: a slot only
-	state, detail, fields := q.health(t.Context())
+	q.Enqueue(t.Context(), Item{Key: 21, Run: noop, Drop: kept}) // size 0: a slot only
+	state, detail, fields := q.Health(t.Context())
 	want := []core.Field{
 		{Name: "Queued actions", Value: "9"},
 		{Name: "Queued size", Value: "1.0 KiB"},
@@ -133,7 +133,7 @@ func TestQueueBytesBound(t *testing.T) {
 		t.Errorf("warnings = %v, want the first drop's, low", w)
 	}
 	tc.advance(dropWarnEvery)
-	q.health(t.Context())
+	q.Health(t.Context())
 	if w = logs.warnings(); len(w) != 2 || w[1]["dropped"] != "3" || w[1]["protected"] != "2" ||
 		w[1]["reason"] != "queue bytes full" || w[1]["protected_reason"] != "queue bytes full" {
 		t.Errorf("warnings = %v, want the held-back drops with 2 protected", w)
@@ -149,23 +149,23 @@ func TestQueueLowShareSlots(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
 	for i := range actionQueueSize / 2 {
-		q.enqueue(t.Context(), action{member: snowflake.ID(i), size: 1, run: noop})
+		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i), Size: 1, Run: noop})
 	}
-	q.enqueue(t.Context(), action{member: 1, low: true, size: 1, run: noop})
+	q.Enqueue(t.Context(), Item{Key: 1, Low: true, Size: 1, Run: noop})
 	if d := drops(q); d.dropped != 1 || d.protected != 0 || d.why != "low-priority share full" {
 		t.Errorf("low action at 500 waiting: %+v, want refused at the low share", d)
 	}
-	if q.charge(t.Context(), 1, true) {
+	if q.Charge(t.Context(), 1, true) {
 		t.Error("low charge admitted at 500 waiting")
 	}
 	for i := range actionQueueSize / 2 {
-		q.enqueue(t.Context(), action{member: snowflake.ID(i), size: 1, run: noop})
+		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i), Size: 1, Run: noop})
 	}
-	q.enqueue(t.Context(), action{member: 1, size: 1, run: noop})
+	q.Enqueue(t.Context(), Item{Key: 1, Size: 1, Run: noop})
 	if d := drops(q); d.dropped != 3 || d.protected != 1 || d.why != "queue full" || d.protWhy != "queue full" {
 		t.Errorf("protected action at 1000 waiting: %+v, want queue full", d)
 	}
-	if !q.charge(t.Context(), 1, false) {
+	if !q.Charge(t.Context(), 1, false) {
 		t.Error("protected charge refused for the count: a charge takes no slot")
 	}
 }
@@ -178,17 +178,17 @@ func TestQueueProtectedThenLow(t *testing.T) {
 	logs := &logRecorder{}
 	tc := &testClock{t: clock()}
 	q := newActionQueue(tc.now, 1000, slog.New(logs))
-	q.enqueue(t.Context(), action{member: 1, size: 900, run: noop})
-	q.enqueue(t.Context(), action{member: 2, size: 1, low: true, run: noop}) // low, warned at once
+	q.Enqueue(t.Context(), Item{Key: 1, Size: 900, Run: noop})
+	q.Enqueue(t.Context(), Item{Key: 2, Size: 1, Low: true, Run: noop}) // low, warned at once
 	tc.advance(10 * time.Second)
-	q.enqueue(t.Context(), action{member: 3, size: 200, run: noop}) // protected: queue bytes full, held back
+	q.Enqueue(t.Context(), Item{Key: 3, Size: 200, Run: noop}) // protected: queue bytes full, held back
 	tc.advance(10 * time.Second)
-	q.enqueue(t.Context(), action{member: 4, size: 1, low: true, run: noop}) // low again, held back
-	if _, detail, _ := q.health(t.Context()); detail != "dropping protected actions: queue bytes full" {
+	q.Enqueue(t.Context(), Item{Key: 4, Size: 1, Low: true, Run: noop}) // low again, held back
+	if _, detail, _ := q.Health(t.Context()); detail != "dropping protected actions: queue bytes full" {
 		t.Errorf("detail after the later low drop = %q, want the protected drop's", detail)
 	}
 	tc.advance(40 * time.Second) // a minute after the first warning
-	if _, detail, _ := q.health(t.Context()); detail != "dropping protected actions: queue bytes full" {
+	if _, detail, _ := q.Health(t.Context()); detail != "dropping protected actions: queue bytes full" {
 		t.Errorf("detail = %q, want the protected drop's", detail)
 	}
 	w := logs.warnings()
@@ -198,11 +198,11 @@ func TestQueueProtectedThenLow(t *testing.T) {
 		t.Errorf("warnings = %v, want the low drop's, then the held-back pair with the protected drop's reason", w)
 	}
 	tc.advance(11 * time.Second) // the protected drop a minute ago, the last low drop not yet
-	if _, detail, _ := q.health(t.Context()); detail != "dropping actions: low-priority share full" {
+	if _, detail, _ := q.Health(t.Context()); detail != "dropping actions: low-priority share full" {
 		t.Errorf("detail = %q, want the low drop's", detail)
 	}
 	tc.advance(10 * time.Second)
-	if state, detail, _ := q.health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1 queued, 0.9 KiB, oldest 1m21s" {
+	if state, detail, _ := q.Health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1 queued, 0.9 KiB, oldest 1m21s" {
 		t.Errorf("health after the drops = %v %q, want the backlog by age", state, detail)
 	}
 }
@@ -211,12 +211,12 @@ func TestQueueProtectedThenLow(t *testing.T) {
 func TestQueueBytesBacklog(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, 4<<20, slog.New(&logRecorder{}))
-	q.enqueue(t.Context(), action{member: 1, size: 2<<20 - 1, run: noop})
-	if state, _, fields := q.health(t.Context()); state != core.StateOK || field(fields, "Queued size") != "2.0 MiB" {
+	q.Enqueue(t.Context(), Item{Key: 1, Size: 2<<20 - 1, Run: noop})
+	if state, _, fields := q.Health(t.Context()); state != core.StateOK || field(fields, "Queued size") != "2.0 MiB" {
 		t.Errorf("health under half the bound = %v %v, want OK", state, fields)
 	}
-	q.charge(t.Context(), 1, false)
-	if state, detail, _ := q.health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1 queued, 2.0 MiB, oldest 0" {
+	q.Charge(t.Context(), 1, false)
+	if state, detail, _ := q.Health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1 queued, 2.0 MiB, oldest 0" {
 		t.Errorf("health at half the bound = %v %q, want Degraded by size", state, detail)
 	}
 }
@@ -236,11 +236,11 @@ func TestQueueZeroValues(t *testing.T) {
 	}
 	panics("max bytes 0", func() { newActionQueue(clock, 0, slog.New(&logRecorder{})) })
 	q := newActionQueue(clock, 100, slog.New(&logRecorder{}))
-	panics("negative size", func() { q.enqueue(t.Context(), action{member: 1, size: -1, run: noop}) })
-	panics("negative charge", func() { q.charge(t.Context(), -1, false) })
-	panics("negative release", func() { q.release(-1) })
-	q.enqueue(t.Context(), action{member: 1, run: noop})
-	if _, _, fields := q.health(t.Context()); field(fields, "Queued actions") != "1" || field(fields, "Queued size") != "0.0 KiB" {
+	panics("negative size", func() { q.Enqueue(t.Context(), Item{Key: 1, Size: -1, Run: noop}) })
+	panics("negative charge", func() { q.Charge(t.Context(), -1, false) })
+	panics("negative release", func() { q.Release(-1) })
+	q.Enqueue(t.Context(), Item{Key: 1, Run: noop})
+	if _, _, fields := q.Health(t.Context()); field(fields, "Queued actions") != "1" || field(fields, "Queued size") != "0.0 KiB" {
 		t.Errorf("fields = %v, want a slot and no bytes", fields)
 	}
 }
@@ -250,10 +250,10 @@ func TestQueueReleasedTwice(t *testing.T) {
 	t.Parallel()
 	logs := &logRecorder{}
 	q := newActionQueue(clock, 100, slog.New(logs))
-	q.charge(t.Context(), 10, false)
-	q.release(10)
-	q.release(10)
-	q.release(1)
+	q.Charge(t.Context(), 10, false)
+	q.Release(10)
+	q.Release(10)
+	q.Release(1)
 	if got := queueBytes(q); got != 0 {
 		t.Errorf("bytes = %d, want 0", got)
 	}
@@ -266,10 +266,10 @@ func TestQueueReleasedTwice(t *testing.T) {
 func TestQueueChargeAfterClose(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, 100, slog.New(&logRecorder{}))
-	if err := q.close(t.Context()); err != nil {
+	if err := q.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if q.charge(t.Context(), 1, true) {
+	if q.Charge(t.Context(), 1, true) {
 		t.Error("charge admitted after close")
 	}
 	if d := drops(q); d.dropped != 1 || d.why != "shutdown" {
@@ -286,14 +286,14 @@ func TestQueueShutdownBytesFull(t *testing.T) {
 		q := newActionQueue(clock, 10_000, slog.New(logs))
 		endJob := startQueue(t, q)
 		started := make(chan struct{})
-		q.enqueue(t.Context(), action{member: 1, size: 100, run: func(ctx context.Context) error {
+		q.Enqueue(t.Context(), Item{Key: 1, Size: 100, Run: func(ctx context.Context) error {
 			close(started)
 			<-ctx.Done()
 			return ctx.Err()
 		}})
 		waitFor(t, started, "the hung action")
 		for i := range 200 { // behind the hung one: they wait until the cut
-			q.enqueue(t.Context(), action{member: 1, size: 100, low: i%2 == 0, run: noop})
+			q.Enqueue(t.Context(), Item{Key: 1, Size: 100, Low: i%2 == 0, Run: noop})
 		}
 		if got := queueBytes(q); got > 10_000 || got < 9_900 {
 			t.Fatalf("bytes = %d, want the bound nearly full", got)
@@ -302,7 +302,7 @@ func TestQueueShutdownBytesFull(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		deadline, _ := ctx.Deadline()
-		err := q.close(ctx)
+		err := q.Close(ctx)
 		if late := time.Since(deadline); late > 0 {
 			t.Errorf("close returned %v after its deadline", late)
 		}
@@ -358,7 +358,7 @@ func TestQueueByteAccounting(t *testing.T) {
 type accounting struct {
 	t      *testing.T
 	r      *rand.Rand
-	q      *actionQueue
+	q      *Queue
 	live   []*accountedItem // admitted and not known to be done
 	last   atomic.Pointer[accountedItem]
 	manual bool // runs happen on the test's goroutine, so the model is exact inside them
@@ -396,15 +396,15 @@ func (a *accounting) enqueue(member snowflake.ID, low bool, mode int) {
 	}
 	it := &accountedItem{size: size, low: low, mode: mode}
 	before := drops(a.q)
-	a.q.enqueue(a.t.Context(), action{
-		member: member, low: low, size: size,
-		drop: func() int { // as a batch's drop: gives back what it was charged
+	a.q.Enqueue(a.t.Context(), Item{
+		Key: member, Low: low, Size: size,
+		Drop: func() int { // as a batch's drop: gives back what it was charged
 			a.last.Store(it)
-			a.q.release(it.charges)
+			a.q.Release(it.charges)
 			it.charges, it.done = 0, true
 			return 1
 		},
-		run: func(ctx context.Context) error {
+		Run: func(ctx context.Context) error {
 			a.last.Store(it)
 			if a.manual {
 				if got, want := queueBytes(a.q), a.expected(); got != want {
@@ -412,7 +412,7 @@ func (a *accounting) enqueue(member snowflake.ID, low bool, mode int) {
 				}
 			}
 			defer func() { // as a batch's run: also when it panics
-				a.q.release(it.charges)
+				a.q.Release(it.charges)
 				it.charges = 0
 			}()
 			switch it.mode {
@@ -446,7 +446,7 @@ func (a *accounting) charge() {
 	it := waiting[a.r.IntN(len(waiting))]
 	n := a.r.Int64N(512)
 	before := drops(a.q)
-	if a.q.charge(a.t.Context(), n, it.low) {
+	if a.q.Charge(a.t.Context(), n, it.low) {
 		it.charges += n
 	}
 	a.noteDrop(before)
@@ -513,15 +513,15 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		_ = a.q.close(ctx) // the cut's error is expected
-	} else if err := a.q.close(t.Context()); err != nil {
+		_ = a.q.Close(ctx) // the cut's error is expected
+	} else if err := a.q.Close(t.Context()); err != nil {
 		t.Fatalf("close = %v", err)
 	}
 	if got := queueBytes(a.q); got != 0 {
 		t.Errorf("bytes after close = %d, want 0", got)
 	}
 	select {
-	case <-a.q.settled():
+	case <-a.q.Settled():
 	default:
 		t.Error("not settled after close")
 	}

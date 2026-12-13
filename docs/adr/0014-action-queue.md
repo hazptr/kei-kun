@@ -319,8 +319,9 @@ cut by it is the handler's error, counted by the host as today.
 
 ### 4. The component (`internal/actionq`)
 
-A shared package (depguard `actionq-imports`, strict: the standard library, `snowflake`, `core`;
-`discorderr` joins the list when something in `actionq` uses it). It is anti-spam's `queue.go` moved, its constants turned into `Config` fields with
+A shared package (depguard `actionq-imports`, strict: the standard library, `snowflake`, `core`,
+and `duration`, a leaf, for the health text; `discorderr` joins the list when something in
+`actionq` uses it). It is anti-spam's `queue.go` moved, its constants turned into `Config` fields with
 anti-spam's values, its `action` exported as `Item`. Slice 4a adds nothing else; this section states
 what the moved code does, and marks the two later additions.
 
@@ -366,6 +367,7 @@ func (q *Queue) Close(ctx context.Context) error            // Drain from slice 
 func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.CancelFunc)
 func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field)
 func (q *Queue) Settled() <-chan struct{}                   // tests
+func (q *Queue) Stats() Stats                               // tests: bytes, drops and their reasons
 ```
 
 What it does (as anti-spam's queue does today):
@@ -645,13 +647,16 @@ each posts in the honeypot (`ban`) and the same text in five channels.
 - Anti-spam's chain step does no database work, so detection, claims and enqueueing go on.
 - Actions: the bookkeeping context (5 s) bounds an action's hit row, case and alert; following ADR
   0008 §10, a failed case insert leaves the action standing and the alert going alone with
-  *Errors*. Bans still happen, but each action then holds its worker up to 5 s longer: at 3 ban
-  workers, a 300-member raid adds about 300 × 5 s ÷ 3 ≈ 8 minutes on the database's account,
-  Degraded on backlog age throughout. Once the ladder lands, its strike count needs its own short
+  *Errors*. Bans still happen, but each statement waits out its bookkeeping context: a honeypot
+  action's case (`createCase`) and hit row each get their own 5 s, so it holds its worker 10 s
+  (a duplicate run's case 5 s), measured by slice 4a's `TestHungDatabase`. The ban bucket then
+  stops being the bottleneck: 3 ban workers at one ban per ~10 s clear a 300-member raid in about
+  **17 minutes in total**, against the 5-minute baseline (~12 minutes more), Degraded on backlog
+  age throughout. Once the ladder lands, its strike count needs its own short
   bound (its slice's concern; ADR 0008 §10 already takes step 1 on a failed count).
 - A fast-fail breaker (skip the database for a while after a timeout) would restore raid speed; it
-  is a `db` decision with users beyond the queue, so it is G10, designed only if slice 4a's
-  hung-database test shows the 8 minutes matter.
+  is a `db` decision with users beyond the queue, so it is G10, designed only if the measured
+  17 minutes (against 5) matter; G19 halves the hold first.
 
 **A settings change mid-backlog.** An item reads its module's settings when it runs:
 
@@ -777,7 +782,8 @@ Slices, one or two commits each, cheapest first.
   byte tests) move to `actionq` with only the renames and the `key` attribute changed; a hung-database test (a pool that
   never answers) bounding each action's database wait by the bookkeeping context; the
   `make test-scale` heap test of §8; the ban bucket's headers recorded in a live test on the test
-  server; `antispam.md` points to `actionq`, `architecture.md` row, ADR 0008 amendment; the rule
+  server (**pending**: `TestLiveBanBucketHeaders` is written and skips without its variables; the
+  lead runs it on the test server); `antispam.md` points to `actionq`, `architecture.md` row, ADR 0008 amendment; the rule
   text in `code-standard.md` and `development.md` names `actionq.Queue.Enqueue`; CI green.
 - **4b. `drainer`**: `core.Drainer`; the host calling `Drain` after its shards, concurrently, also
   after a missed deadline (§6); `actionq.Close` renamed `Drain`; anti-spam implementing `Drainer`;
@@ -831,6 +837,10 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
   attachment metadata) instead of the whole `discord.Message`: about 30–50 KiB at worst instead of
   ~520 KiB, so the same bound holds about ten times the items. A behaviour-preserving refactor of
   what anti-spam captures; gated because the alert and the delete recheck read the message.
+- **G19** one shared `Bookkeeping` context per anti-spam action (case, hit row, alert) instead of
+  one per statement, halving a honeypot action's hold on a hung database from 10 s to 5 s (§8).
+  Trade-off for its gate: a hung case insert then always costs the hit row too, which today gets
+  its own 5 s and is usually written.
 
 ## Consequences
 
@@ -1516,7 +1526,7 @@ tests size the same worst message as the host's.
 `actionQueueBytes` becomes `Config.MaxBytes` (anti-spam: 512 MiB), the item's `size` and `low`
 become `Item.Size` and `Item.Low`, `charge` and `release` become `Queue.Charge` and
 `Queue.Release`, the ½ share stays a constant. Anti-spam keeps the `memsize.Sizer` and computes the
-sizes, so `actionq`'s imports don't change. The warning's `protected` and `protected_reason`
+sizes, so `actionq` needs no `memsize`; its imports are §4's (`duration` for the health text). The warning's `protected` and `protected_reason`
 attributes, the reasons `queue bytes full` and `low-priority share full`, the health fields and the
 Degraded texts move unchanged; 4a's visible changes
 stay the one listed (`user` becomes `key`). G9c's `TestQueue*` tests move with the others.

@@ -228,7 +228,7 @@ func (d *dispatcher) OnEvent(ev bot.Event) {
 func (d *dispatcher) flush() {
 	d.tb.Helper()
 	select {
-	case <-d.m.queue.settled():
+	case <-d.m.queue.Settled():
 	case <-time.After(30 * time.Second):
 		d.tb.Fatal("action queue not idle after 30s")
 	}

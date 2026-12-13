@@ -5,6 +5,10 @@ import (
 	"time"
 )
 
+// dropWarnEvery spaces the warnings about what a bound forgot; health stays Degraded as long,
+// as for the action queue's drops.
+const dropWarnEvery = time.Minute
+
 // overflow counts what one of anti-spam's memory bounds (the detector's posts, recent's settled
 // claims) forgot early. The warning comes at most once per dropWarnEvery, and health stays
 // Degraded as long after the last one.
