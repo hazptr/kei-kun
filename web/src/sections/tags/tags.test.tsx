@@ -75,7 +75,7 @@ function tagsApi(
   };
   const api = fakeApi({
     me: () =>
-      Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", adminOnly: false }] })),
+      Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }] })),
     get: <T,>(path: string) => {
       calls.push(path);
       return settle<T>(gets[path], path);

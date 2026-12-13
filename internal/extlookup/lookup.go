@@ -111,6 +111,7 @@ func (m *Module) Commands() []core.Command {
 				discord.ApplicationCommandOptionBool{Name: optShow, Description: optShowDesc},
 			},
 		},
+		Caps: map[string]core.CapID{"/" + cmdExt: core.Public},
 		Mount: func(r handler.Router) {
 			r.SlashCommand("/"+cmdExt, m.slashExt)
 			r.Autocomplete("/"+cmdExt, m.autocomplete)

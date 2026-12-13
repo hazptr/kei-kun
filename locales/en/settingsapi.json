@@ -50,5 +50,31 @@
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a change to a settings group was saved as a new revision. group is the group's name (antispam), revision the new revision's number, keys the setting keys whose value changed, comma-separated (dup_window, shadow), not translated. normalised is yes when no value in use changed, only how values are written down (60s stored as 1m).",
     "placeholders": { "group": { "type": "String" }, "revision": { "type": "int" }, "normalised": { "type": "String" }, "keys": { "type": "String" } },
     "example": { "group": "antispam", "revision": 8, "normalised": "no", "keys": "dup_window, shadow" }
+  },
+  "cap_view": "View settings",
+  "@cap_view": {
+    "description": "Capability label (settings.view): read every settings page and its history."
+  },
+  "cap_view_help": "Read every settings page, its history, and the audit page's Settings tab.",
+  "@cap_view_help": {
+    "description": "Capability help (settings.view)."
+  },
+  "cap_group": "Edit {group} settings",
+  "@cap_group": {
+    "description": "Capability label (settings.<group>): change one settings group's unprotected settings; group is the group's title (Anti-spam).",
+    "placeholders": { "group": { "type": "Msg" } }
+  },
+  "cap_group_help": "Change the {group} settings, except protected ones.",
+  "@cap_group_help": {
+    "description": "Capability help (settings.<group>); group is the group's title.",
+    "placeholders": { "group": { "type": "Msg" } }
+  },
+  "cap_protected": "Edit protected settings",
+  "@cap_protected": {
+    "description": "Capability label (settings.protected): change the settings marked protected."
+  },
+  "cap_protected_help": "Change protected settings: log channels, the server language, message log retention and attachment copies, extension repositories.",
+  "@cap_protected_help": {
+    "description": "Capability help (settings.protected)."
   }
 }

@@ -186,11 +186,11 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 		t.Errorf("stored %+v", doc)
 	}
 
-	code, out, _ = cli(t, get, "set", "shared", "staff_roles", "1, 2", "log_mod", "9")
-	if code != 0 || !strings.Contains(out, "  staff_roles = 1,2\n  log_mod = 9\n") {
-		t.Errorf("set shared = %d, %q", code, out)
+	code, out, _ = cli(t, get, "set", "access", "staff_roles", "1, 2", "moderator_roles", "9")
+	if code != 0 || !strings.Contains(out, "  staff_roles = 1,2\n  moderator_roles = 9\n") {
+		t.Errorf("set access = %d, %q", code, out)
 	}
-	if code, out, _ = cli(t, get, "set", "shared", "staff_roles", ""); code != 0 || !strings.Contains(out, "  staff_roles = ''\n") {
+	if code, out, _ = cli(t, get, "set", "access", "staff_roles", ""); code != 0 || !strings.Contains(out, "  staff_roles = ''\n") {
 		t.Errorf("unset staff_roles = %d, %q", code, out)
 	}
 
@@ -364,7 +364,7 @@ func TestCLIConnection(t *testing.T) {
 	t.Parallel()
 	_, get := cliDB(t, map[string]string{})
 	if code, _, errOut := cli(t, get, "show", "nosuch"); code != 2 ||
-		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, antispam, modlog, extensions, extannounce, github, tags, levels)\nusage:") {
+		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, access, antispam, modlog, extensions, extannounce, github, tags, levels)\nusage:") {
 		t.Errorf("unknown group = %d, %q", code, errOut)
 	}
 	u, err := url.Parse(get("DATABASE_URL"))

@@ -120,9 +120,10 @@ type Field struct {
 	ChannelTypes []int `json:"channelTypes"`
 	// Shadow: the module's shadow-mode toggle.
 	Shadow bool `json:"shadow"`
-	// AdminOnly: only the server owner and Administrators may change it.
-	AdminOnly bool `json:"adminOnly"`
-	// ReadOnly: this viewer can't change it (AdminOnly, and the viewer isn't one of them).
+	// Protected: changing it needs settings.protected besides the group's capability.
+	Protected bool `json:"protected"`
+	// ReadOnly: this viewer can't change it (no settings.<group>, or Protected without
+	// settings.protected).
 	ReadOnly bool `json:"readOnly"`
 	// Items are a records field's item fields, in order (an enum, a duration, a string or a
 	// channel each); MaxItems the most items its value holds. Empty and 0 for other kinds.

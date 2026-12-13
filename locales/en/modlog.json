@@ -109,5 +109,13 @@
   "section_title": "Messages",
   "@section_title": {
     "description": "Dashboard navigation heading of the section listing logged message edits and deletes."
+  },
+  "cap_messages": "View logged messages",
+  "@cap_messages": {
+    "description": "Capability label (modlog.messages): read the deleted and edited messages the bot recorded."
+  },
+  "cap_messages_help": "Read recorded deletes and edits, the member page's messages and attachment copies.",
+  "@cap_messages_help": {
+    "description": "Capability help (modlog.messages)."
   }
 }

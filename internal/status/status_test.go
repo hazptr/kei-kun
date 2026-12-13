@@ -16,6 +16,7 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -164,10 +165,11 @@ func slashHostIn(t *testing.T, rows fixedHealth, l pickers) (*host.Host, *discor
 	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionManageMessages})
 	c.Caches.AddRole(discord.Role{ID: plainRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionSendMessages})
 	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionAdministrator})
-	h := host.New(host.Config{Locales: l, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
-		slog.New(slog.DiscardHandler))
-	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}})
-	m := New("v1", started(), rows, fixedLatency(5*time.Millisecond), shared, c.Caches, l)
+	m := New("v1", started(), rows, fixedLatency(5*time.Millisecond), l)
+	h := host.New(host.Config{
+		Locales: l, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
+		Access: accesstest.New(t, accesstest.Roles([]snowflake.ID{staffRole}, nil), m), Members: c.Caches,
+	}, slog.New(slog.DiscardHandler))
 	if err := h.Register(m); err != nil {
 		t.Fatal(err)
 	}
@@ -232,9 +234,9 @@ func TestSlash(t *testing.T) {
 	}
 }
 
-// TestSlashStaffOnly: /status follows the staff rule. Manage Messages without a staff role is
-// refused; a cache that can't answer the rule refuses too, through the host's error reply.
-func TestSlashStaffOnly(t *testing.T) {
+// TestSlashCap: /status is under status.view, Staff by default. Manage Messages without a staff
+// role is refused; a cache that can't answer refuses too, through the host's error reply.
+func TestSlashCap(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
@@ -270,7 +272,7 @@ func TestSlashStaffOnly(t *testing.T) {
 			if resp[0].Type != discord.InteractionResponseTypeCreateMessage || !ok || mc.Flags&discord.MessageFlagEphemeral == 0 {
 				t.Fatalf("response %+v, want an ephemeral message", resp[0])
 			}
-			if refused := mc.Content == "Not staff."; refused == tt.failed {
+			if refused := mc.Content == "Not allowed."; refused == tt.failed {
 				t.Errorf("content = %q, failed = %v", mc.Content, tt.failed)
 			}
 			if len(r.Edits()) != 0 {
@@ -333,7 +335,7 @@ func TestSlashLocale(t *testing.T) {
 	cat := i18ntest.Translated(t, "de", map[string]string{
 		"status.gateway_ping":                "Gateway-Latenz",
 		"status.ping":                        "{ping}",
-		"status.not_staff":                   "Nicht im Team.",
+		"core.not_allowed":                   "Nicht erlaubt.",
 		"common.duration.narrow.millisecond": "{n, number} Millisek.",
 	})
 	shared := i18ntest.NewSharedLocale("en")
@@ -361,7 +363,21 @@ func TestSlashLocale(t *testing.T) {
 	if len(resp) != 1 {
 		t.Fatalf("responses = %+v, want one", resp)
 	}
-	if mc, ok := resp[0].Data.(discord.MessageCreate); !ok || mc.Content != "Nicht im Team." {
+	if mc, ok := resp[0].Data.(discord.MessageCreate); !ok || mc.Content != "Nicht erlaubt." {
 		t.Errorf("responses = %+v, want the refusal in the server's German", resp)
+	}
+}
+
+// TestDeclarations pins the module's capability IDs, defaults and gates: grants are stored by ID.
+func TestDeclarations(t *testing.T) {
+	t.Parallel()
+	m := New("v1", started(), nil, fixedLatency(0), nil)
+	caps := m.Capabilities()
+	if len(caps) != 1 || caps[0].ID != "status.view" || fmt.Sprint(caps[0].Default.Groups) != "[staff]" ||
+		caps[0].Permission != 0 || caps[0].Dangerous || caps[0].Sensitive || caps[0].Locked {
+		t.Errorf("capabilities %+v", caps)
+	}
+	if got := fmt.Sprint(m.Commands()[0].Caps); got != "map[/status:status.view]" {
+		t.Errorf("Caps %s", got)
 	}
 }

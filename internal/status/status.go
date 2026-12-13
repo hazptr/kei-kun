@@ -38,32 +38,47 @@ type locales interface {
 	ForInteraction(i discord.Interaction) *i18n.Printer
 }
 
+// Name is the module's name and its capabilities' prefix.
+const Name = "status"
+
+// CapView is /status.
+const CapView core.CapID = "status.view"
+
+// Capabilities are the module's declarations (ADR 0018 §11).
+func Capabilities() []core.Capability {
+	return []core.Capability{{
+		ID: CapView, Label: msgCapView(), Help: msgCapViewHelp(),
+		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}},
+	}}
+}
+
 // Module is the status command.
 type Module struct {
 	version string
 	started time.Time
 	health  healthReader
 	gateway latency
-	shared  core.Source[core.Shared]
-	caches  core.MemberCache
 	locales locales
 }
 
-var _ core.Commander = (*Module)(nil)
+var (
+	_ core.Commander = (*Module)(nil)
+	_ core.Capable   = (*Module)(nil)
+)
 
-// New returns the module for the bot's version, started at started. shared and caches answer
-// the staff rule (core.Shared.IsStaff, core.MemberFromCache); l renders the answers.
-func New(version string, started time.Time, h healthReader, gw latency, shared core.Source[core.Shared],
-	caches core.MemberCache, l locales,
-) *Module {
-	return &Module{version: version, started: started, health: h, gateway: gw, shared: shared, caches: caches, locales: l}
+// New returns the module for the bot's version, started at started; l renders the answer.
+func New(version string, started time.Time, h healthReader, gw latency, l locales) *Module {
+	return &Module{version: version, started: started, health: h, gateway: gw, locales: l}
 }
 
 // Name implements core.Module.
-func (m *Module) Name() string { return "status" }
+func (m *Module) Name() string { return Name }
 
-// Commands implements core.Commander: /status. Discord shows it to everyone in the guild; the
-// handler answers staff only (core.Shared.IsStaff).
+// Capabilities implements core.Capable.
+func (m *Module) Capabilities() []core.Capability { return Capabilities() }
+
+// Commands implements core.Commander: /status, under status.view (the host's gate refuses
+// anyone else).
 func (m *Module) Commands() []core.Command {
 	return []core.Command{{
 		Create: discord.SlashCommandCreate{
@@ -71,27 +86,15 @@ func (m *Module) Commands() []core.Command {
 			Description: "Bot status",
 			Contexts:    []discord.InteractionContextType{discord.InteractionContextTypeGuild},
 		},
+		Caps:  map[string]core.CapID{"/status": CapView},
 		Mount: func(r handler.Router) { r.SlashCommand("/status", m.slash) },
 	}}
 }
 
-// slash answers staff only; anyone else gets an ephemeral refusal. For staff it defers first:
-// the health report asks every Reporter, each allowed 2 s. A member the cache can't answer the
-// staff rule for is an error (the host answers it), never let through. Both answers are
+// slash defers first: the health report asks every Reporter, each allowed 2 s. The answer is
 // ephemeral, in the reader's locale.
 func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	staff, err := m.isStaff(e)
-	if err != nil {
-		return err
-	}
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	if !staff {
-		if err := e.CreateMessage(discord.NewMessageCreate().
-			WithContent(p.Text(msgNotStaff())).WithEphemeral(true)); err != nil {
-			return fmt.Errorf("refuse /status: %w", err)
-		}
-		return nil
-	}
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /status: %w", err)
 	}
@@ -100,19 +103,6 @@ func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.Command
 		return fmt.Errorf("answer /status: %w", err)
 	}
 	return nil
-}
-
-// isStaff applies the staff rule to the member who ran the command.
-func (m *Module) isStaff(e *handler.CommandEvent) (bool, error) {
-	guildID, member := e.GuildID(), e.Member()
-	if guildID == nil || member == nil {
-		return false, nil
-	}
-	mem, err := core.MemberFromCache(m.caches, *guildID, member.User.ID, &member.Member)
-	if err != nil {
-		return false, fmt.Errorf("/status staff check: %w", err)
-	}
-	return m.shared.Current().IsStaff(mem), nil
 }
 
 // Embed builds the status embed, rendered by p: version, uptime, gateway ping (to the

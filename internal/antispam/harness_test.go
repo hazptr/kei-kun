@@ -166,10 +166,10 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 		HoneypotChannel: cfg.HoneypotChannel, HoneypotAction: cfg.HoneypotAction, HoneypotDeleteSpan: cfg.HoneypotDeleteSpan,
 		Dup: cfg.Dup, DupMinTextLen: cfg.DupMinTextLen, DupTimeout: cfg.DupTimeout, AlertRoleID: cfg.AlertRoleID,
 	}
-	shared := core.Shared{StaffRoles: cfg.StaffRoles, Logs: core.LogChannels{Mod: cfg.AlertChannel}}
+	shared := core.Shared{Logs: core.LogChannels{Mod: cfg.AlertChannel}}
 	gates := &gatedRest{Rest: r}
 	live := &liveSettings{v: settings}
-	m := New(live, core.Fixed(shared), pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
+	m := New(live, core.Fixed(shared), testAccess(cfg.StaffRoles...), pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
 		c.Caches, c, posts, nil, tc.now, log)
 	for _, o := range opts {
 		o(m)
@@ -199,7 +199,7 @@ type dispatcher struct {
 
 func newDispatcher(tb testing.TB, guildID snowflake.ID, m *Module, log *slog.Logger, posts ...*logpost.Poster) *dispatcher {
 	tb.Helper()
-	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages, Inline: true}, log)
+	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages, Inline: true, Access: hostAccess(tb)}, log)
 	if err := h.Register(m); err != nil {
 		tb.Fatal(err)
 	}

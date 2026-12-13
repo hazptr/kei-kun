@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
@@ -34,6 +35,7 @@ import (
 func defaultSettings() botSettings {
 	return botSettings{
 		shared:      group[core.Shared]{src: core.Fixed(settings.DefaultShared())},
+		access:      group[access.Settings]{src: core.Fixed(access.SettingsSpec(0).Default())},
 		antispam:    group[antispam.Settings]{src: core.Fixed(antispam.DefaultSettings())},
 		modlog:      group[modlog.Settings]{src: core.Fixed(modlog.DefaultSettings())},
 		extensions:  group[extindex.Settings]{src: core.Fixed(extindex.DefaultSettings())},
@@ -131,7 +133,7 @@ func TestSeedEquivalence(t *testing.T) {
 		{
 			"log channel fallback",
 			map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "STAFF_ROLE_IDS": "10, 11", "SHADOW_MODE": "false"},
-			core.Shared{StaffRoles: []snowflake.ID{10, 11}, Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
+			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
 			func() antispam.Settings { s := asDefault; s.Shadow = false; return s }(),
 			mlDefault,
 		},
@@ -145,11 +147,13 @@ func TestSeedEquivalence(t *testing.T) {
 				"ANTISPAM_ALERT_ROLE_ID": "41", "ANTISPAM_EXEMPT_ROLE_IDS": "42, 43", "LOG_IGNORED_CHANNEL_IDS": "30 31",
 				"MESSAGE_CACHE_TTL": "24h",
 			},
-			core.Shared{StaffRoles: []snowflake.ID{10}, Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}, Locale: "en"},
+			core.Shared{Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}, Locale: "en"},
 			full,
 			withModlog(mlDefault, func(s *modlog.Settings) { s.IgnoredChannels, s.CacheTTL = []snowflake.ID{30, 31}, 24*time.Hour }),
 		},
 	}
+	// STAFF_ROLE_IDS seeds access.staff_roles.
+	staff := map[string][]snowflake.ID{"log channel fallback": {10, 11}, "every variable": {10}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -159,6 +163,12 @@ func TestSeedEquivalence(t *testing.T) {
 			sh, as, ml := current(t, set)
 			if !reflect.DeepEqual(sh, c.sh) || !reflect.DeepEqual(as, c.as) || !reflect.DeepEqual(ml, c.ml) {
 				t.Errorf("seeded\n%+v\n%+v\n%+v\nwant\n%+v\n%+v\n%+v", sh, as, ml, c.sh, c.as, c.ml)
+			}
+			if set.access.src == nil {
+				t.Fatalf("access down: %+v", set.access.problems)
+			}
+			if got := set.access.src.Current().StaffRoles; !slices.Equal(got, staff[c.name]) {
+				t.Errorf("access.staff_roles = %v, want %v", got, staff[c.name])
 			}
 			if w := logs.at(slog.LevelWarn); len(w) != 0 {
 				t.Errorf("warnings on the first start: %+v", w)
@@ -204,6 +214,7 @@ func TestDatabaseWins(t *testing.T) {
 	}
 	wantLoaded := map[string]map[string]string{
 		"shared":      {"group": "shared", "version": "1", "seeded": "false", "valid": "true"},
+		"access":      {"group": "access", "version": "1", "seeded": "false", "valid": "true"},
 		"antispam":    {"group": "antispam", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
 		"modlog":      {"group": "modlog", "version": "1", "seeded": "false", "valid": "true"},
 		"extensions":  {"group": "extensions", "version": "1", "seeded": "false", "valid": "true"},
@@ -219,7 +230,7 @@ func TestDatabaseWins(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings_audit WHERE via = 'seed'`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 8 {
+	if versions != 9 {
 		t.Errorf("seed versions = %d, want one per group", versions)
 	}
 }
@@ -237,7 +248,7 @@ func TestEnvVariablesSetTheirKeys(t *testing.T) {
 		"MESSAGE_CACHE_TTL": "24h",
 	}
 	want := map[string][]string{ // variable -> "group key", spec order
-		"STAFF_ROLE_IDS":             {"shared staff_roles"},
+		"STAFF_ROLE_IDS":             {"access staff_roles"},
 		"LOG_CHANNEL_ID":             {"shared log_messages", "shared log_members", "shared log_member_updates", "shared log_mod"},
 		"LOG_CHANNEL_MESSAGES":       {"shared log_messages"},
 		"LOG_CHANNEL_MEMBERS":        {"shared log_members"},
@@ -402,7 +413,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
-	if want := []string{"binding", "logpost", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	if as := rows["antispam"]; as.State != core.StateDown || !slices.Equal(fieldNames(as), []string{"antispam.duplicate_channels"}) {
@@ -415,23 +426,23 @@ func TestInvalidStoredGroup(t *testing.T) {
 	}
 
 	// Shared invalid too: the modules using it are down, each listing every group's problems.
-	setStored(t, pool, "shared", `{"staff_roles": ["1", "1"], "log_mod": "x"}`)
+	setStored(t, pool, "shared", `{"log_members": "y", "log_mod": "x"}`)
 	set, _ = load(t, pool, base())
 	if set.shared.src != nil || set.modlog.src == nil {
 		t.Fatalf("shared %+v, modlog %v", set.shared, set.modlog.src)
 	}
 	rows, _ = health(t, set, pool)
-	if ml := rows["modlog"]; ml.State != core.StateDown || !slices.Equal(fieldNames(ml), []string{"shared.log_mod", "shared.staff_roles"}) {
+	if ml := rows["modlog"]; ml.State != core.StateDown || !slices.Equal(fieldNames(ml), []string{"shared.log_members", "shared.log_mod"}) {
 		t.Errorf("modlog health = %+v", ml)
 	}
-	want := []string{"shared.log_mod", "shared.staff_roles", "antispam.duplicate_channels"}
+	want := []string{"shared.log_members", "shared.log_mod", "antispam.duplicate_channels"}
 	if as := rows["antispam"]; as.State != core.StateDown || !slices.Equal(fieldNames(as), want) {
 		t.Errorf("antispam health = %+v", as)
 	}
-	if md := rows["mod"]; md.State != core.StateDown || !slices.Equal(fieldNames(md), []string{"shared.log_mod", "shared.staff_roles"}) {
+	if md := rows["mod"]; md.State != core.StateDown || !slices.Equal(fieldNames(md), []string{"shared.log_members", "shared.log_mod"}) {
 		t.Errorf("mod health = %+v", md)
 	}
-	for _, m := range []string{"logpost", "status"} {
+	for _, m := range []string{"logpost", "access", "tags", "status"} {
 		if rows[m].State != core.StateOK {
 			t.Errorf("%s health = %+v", m, rows[m])
 		}
@@ -474,17 +485,18 @@ func TestQualify(t *testing.T) {
 func TestBuildHostSharedDown(t *testing.T) {
 	t.Parallel()
 	set := defaultSettings()
-	set.shared = group[core.Shared]{problems: []core.FieldError{core.ErrText("shared.staff_roles", "lists 1 twice")}}
-	// extensions doesn't use shared but polls the database: invalid, its poll touches nothing, and
-	// extannounce's stand-in keeps it off the nil pool.
+	set.shared = group[core.Shared]{problems: []core.FieldError{core.ErrText("shared.log_mod", "not a channel")}}
+	// extensions and tags don't use shared but use the database: invalid, extensions' poll
+	// touches nothing, and extannounce's and tags' stand-ins keep them off the nil pool.
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
+	set.tags = group[tags.Settings]{problems: []core.FieldError{core.ErrText("tags.prefix", "x")}}
 	rows, names := health(t, set, nil)
-	if want := []string{"binding", "logpost", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	for _, m := range []string{"modlog", "antispam", "tags", "levels", "mod"} {
-		if h := rows[m]; h.State != core.StateDown || h.Detail != "invalid settings: shared.staff_roles: lists 1 twice" {
+	for _, m := range []string{"modlog", "antispam", "levels", "mod"} {
+		if h := rows[m]; h.State != core.StateDown || h.Detail != "invalid settings: shared.log_mod: not a channel" {
 			t.Errorf("%s health = %+v", m, h)
 		}
 	}

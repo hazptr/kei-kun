@@ -1,0 +1,136 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/access",
+  "settings.title": "Access",
+  "@settings.title": {
+    "description": "Settings group title: who may do what in the bot (role groups, grants, scopes)."
+  },
+  "settings.section.groups": "Groups",
+  "@settings.section.groups": {
+    "description": "Access settings section: the role groups."
+  },
+  "settings.section.overrides": "Overrides",
+  "@settings.section.overrides": {
+    "description": "Access settings section: grants and scopes changed from their defaults."
+  },
+  "settings.staff_roles.label": "Staff roles",
+  "@settings.staff_roles.label": {
+    "description": "Access setting label: the roles of the built-in Staff group."
+  },
+  "settings.staff_roles.help": "Members with any of them are staff, besides the owner, Administrators and Moderators.",
+  "@settings.staff_roles.help": {
+    "description": "Access setting help."
+  },
+  "settings.moderator_roles.label": "Moderator roles",
+  "@settings.moderator_roles.label": {
+    "description": "Access setting label: the roles of the built-in Moderators group."
+  },
+  "settings.moderator_roles.help": "Members with any of them are moderators, and staff.",
+  "@settings.moderator_roles.help": {
+    "description": "Access setting help."
+  },
+  "settings.groups.label": "Custom groups",
+  "@settings.groups.label": {
+    "description": "Access setting label: role groups the server defines."
+  },
+  "settings.groups.help": "Named sets of roles that grants and scopes name.",
+  "@settings.groups.help": {
+    "description": "Access setting help."
+  },
+  "settings.groups.id.label": "ID",
+  "@settings.groups.id.label": {
+    "description": "Access record field label: a custom group's fixed ID."
+  },
+  "settings.groups.id.help": "Fixed at creation: a-z, 0-9 and -.",
+  "@settings.groups.id.help": {
+    "description": "Access record field help; the characters are value syntax."
+  },
+  "settings.groups.name.label": "Name",
+  "@settings.groups.name.label": {
+    "description": "Access record field label: a custom group's display name."
+  },
+  "settings.groups.name.help": "Shown on the Access page.",
+  "@settings.groups.name.help": {
+    "description": "Access record field help."
+  },
+  "settings.groups.roles.label": "Roles",
+  "@settings.groups.roles.label": {
+    "description": "Access record field label: a custom group's roles."
+  },
+  "settings.groups.roles.help": "Members with any of them are in the group.",
+  "@settings.groups.roles.help": {
+    "description": "Access record field help."
+  },
+  "settings.grants.label": "Grants",
+  "@settings.grants.label": {
+    "description": "Access setting label: capabilities whose grant differs from the default."
+  },
+  "settings.grants.help": "Each replaces a capability's default grant.",
+  "@settings.grants.help": {
+    "description": "Access setting help."
+  },
+  "settings.grants.capability.label": "Capability",
+  "@settings.grants.capability.label": {
+    "description": "Access record field label: the capability a grant is for."
+  },
+  "settings.grants.capability.help": "Its ID, as tags.manage.",
+  "@settings.grants.capability.help": {
+    "description": "Access record field help; tags.manage is value syntax."
+  },
+  "settings.grants.groups.label": "Groups",
+  "@settings.grants.groups.label": {
+    "description": "Access record field label: the groups a grant names."
+  },
+  "settings.grants.groups.help": "Group IDs whose members hold it.",
+  "@settings.grants.groups.help": {
+    "description": "Access record field help."
+  },
+  "settings.grants.roles.label": "Roles",
+  "@settings.grants.roles.label": {
+    "description": "Access record field label: the roles a grant names."
+  },
+  "settings.grants.roles.help": "Members with any of them hold it.",
+  "@settings.grants.roles.help": {
+    "description": "Access record field help."
+  },
+  "settings.grants.hand.label": "Discord permission",
+  "@settings.grants.hand.label": {
+    "description": "Access record field label: whether holding the capability's Discord permission grants it."
+  },
+  "settings.grants.hand.help": "Members with the capability's Discord permission hold it.",
+  "@settings.grants.hand.help": {
+    "description": "Access record field help."
+  },
+  "settings.scopes.label": "Scopes",
+  "@settings.scopes.label": {
+    "description": "Access setting label: scopes whose groups differ from the default."
+  },
+  "settings.scopes.help": "Each replaces a scope's default groups.",
+  "@settings.scopes.help": {
+    "description": "Access setting help."
+  },
+  "settings.scopes.scope.label": "Scope",
+  "@settings.scopes.scope.label": {
+    "description": "Access record field label: the scope a record is for."
+  },
+  "settings.scopes.scope.help": "Its ID, as antispam.exempt.",
+  "@settings.scopes.scope.help": {
+    "description": "Access record field help; antispam.exempt is value syntax."
+  },
+  "settings.scopes.groups.label": "Groups",
+  "@settings.scopes.groups.label": {
+    "description": "Access record field label: the groups assigned to a scope."
+  },
+  "settings.scopes.groups.help": "Group IDs whose members it covers.",
+  "@settings.scopes.groups.help": {
+    "description": "Access record field help."
+  },
+  "cap_manage": "Manage access",
+  "@cap_manage": {
+    "description": "Capability label (access.manage): change role groups and grants."
+  },
+  "cap_manage_help": "Change role groups and grants, and remove stale or ignored records.",
+  "@cap_manage_help": {
+    "description": "Capability help (access.manage)."
+  }
+}

@@ -344,10 +344,10 @@ func TestMemberActionDMStates(t *testing.T) {
 	}
 }
 
-// TestMemberActionRefusals: the caller themselves, bots, staff, the owner, non-members (except
-// for /ban) and members whose highest role is at or above the bot's or the caller's are refused
-// with a terse answer before anything is deferred, written or sent; the owner may act on any
-// role below the bot's. A non-staff caller is refused too.
+// TestMemberActionRefusals: the caller themselves, bots, members in mod.protected, the owner,
+// non-members (except for /ban) and members whose highest role is at or above the bot's or the
+// caller's are refused with a terse answer before anything is deferred, written or sent; the
+// owner may act on any role below the bot's. A caller without the capability is refused too.
 func TestMemberActionRefusals(t *testing.T) {
 	t.Parallel()
 	type refusal struct {
@@ -365,8 +365,8 @@ func TestMemberActionRefusals(t *testing.T) {
 		plain("bot", target{id: botID, bot: true, member: true}, "Not for bots."),
 		plain("system user", target{id: botID, system: true}, "Not for bots."),
 		plain("owner", target{id: ownerID, member: true}, "Not for the server owner."),
-		plain("staff role", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}, "Not for staff."),
-		plain("administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}, "Not for staff."),
+		plain("staff role", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}, "Protected member."),
+		plain("administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}, "Protected member."),
 		plain("role above the bot's", target{id: memberID, member: true, roles: []snowflake.ID{highRole}}, "Role not below the bot's."),
 		plain("role at the bot's", target{id: memberID, member: true, roles: []snowflake.ID{botRole}}, "Role not below the bot's."),
 		plain("role above the caller's", target{id: memberID, member: true, roles: []snowflake.ID{midRole}}, "Role not below yours."),
@@ -382,7 +382,6 @@ func TestMemberActionRefusals(t *testing.T) {
 			name: "owner over a role above the bot's", target: target{id: memberID, member: true, roles: []snowflake.ID{highRole}},
 			caller: ownerID, want: "Role not below the bot's.",
 		},
-		{name: "caller not staff", target: target{id: memberID, member: true}, caller: staffID, roles: []snowflake.ID{modRole}, want: "Not staff."},
 		// The highest role counts, wherever it is in the list, for the target and the caller.
 		plain("target's highest in the middle", target{id: memberID, member: true, roles: []snowflake.ID{modRole, highRole, midRole}},
 			"Role not below the bot's."),
@@ -424,6 +423,23 @@ func TestMemberActionRefusals(t *testing.T) {
 		} else {
 			rows = append(rows, plain("not a member", target{id: memberID}, "Not a member."))
 		}
+		// Without the capability: no grant (modRole lacks Kick Members), or a Moderator without
+		// the Discord permission.
+		noGrant := refusal{
+			name: "caller without a grant", target: target{id: memberID, member: true}, caller: staffID,
+			want: "Not allowed.",
+		}
+		if cmd == "kick" {
+			noGrant.roles = []snowflake.ID{modRole}
+		}
+		missing := map[string]string{"timeout": "Moderate Members", "untimeout": "Moderate Members", "kick": "Kick Members"}[cmd]
+		if missing == "" {
+			missing = "Ban Members"
+		}
+		rows = append(rows, noGrant, refusal{
+			name: "moderator without the permission", target: target{id: memberID, member: true}, caller: staffID,
+			roles: []snowflake.ID{bareMod}, want: "Missing: " + missing + ".",
+		})
 		for _, tt := range rows {
 			t.Run(cmd+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()

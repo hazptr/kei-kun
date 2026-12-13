@@ -10,13 +10,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// maxRecords is the most a Records field's Opts.MaxItems may allow (CheckSpec).
-const maxRecords = 25
+// maxRecords is the most a Records field's Opts.MaxItems may allow (CheckSpec): the access
+// group's grants, one per capability, of at most 128 (ADR 0018 §1).
+const maxRecords = 128
 
 // Records is a list of at most o.MaxItems records of R, read and written as one value (ADR
 // 0008 §4): a bounded list with no identity per record, unless one record field is its natural
-// key (Opts.NaturalKey, ADR 0010 §2). fields describe R; each is Enum, Duration, String or
-// Channel (CheckSpec). A record decodes from R's zero value: a record field it doesn't hold
+// key (Opts.NaturalKey, ADR 0010 §2). fields describe R; each is Enum, Duration, String,
+// Channel, Bool, Roles or Names (CheckSpec). A record decodes from R's zero value: a record field it doesn't hold
 // takes the zero value ("" for a string, null for a channel), so a record without an enum's
 // value or a required string's is a problem.
 //
@@ -239,6 +240,8 @@ func zeroValue(k Kind) json.RawMessage {
 		return json.RawMessage(`"0"`)
 	case KindEnum, KindString:
 		return json.RawMessage(`""`)
+	case KindBool:
+		return json.RawMessage(`false`)
 	default:
 		return json.RawMessage(`null`)
 	}

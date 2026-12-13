@@ -366,13 +366,23 @@ func (m *Module) leaderboardCommand() core.Command {
 				discord.ApplicationCommandOptionBool{Name: optPublic, Description: publicDesc, DescriptionLocalizations: publicLoc},
 			},
 		},
+		Caps:  map[string]core.CapID{"/" + cmdLeaderboard: core.Public},
 		Mount: func(r handler.Router) { r.SlashCommand("/"+cmdLeaderboard, m.slashLeaderboard) },
 	}
 }
 
+// lbPattern is the page buttons' pattern under the module's mount.
+const lbPattern = lbPath + "/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}"
+
 // Components implements core.Interactive: the leaderboard's page buttons (lbID).
 func (m *Module) Components(r handler.Router) {
-	r.ButtonComponent(lbPath+"/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}", m.leaderboardPage)
+	r.ButtonComponent(lbPattern, m.leaderboardPage)
+}
+
+// ComponentCaps implements core.Interactive: the page buttons are public at the gate; the
+// handler answers only the member who ran the command.
+func (*Module) ComponentCaps() map[string]core.CapID {
+	return map[string]core.CapID{lbPattern: core.Public}
 }
 
 // slashLeaderboard answers /leaderboard [public] (ADR 0015 §9) with the first page: one read, no

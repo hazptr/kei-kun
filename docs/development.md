@@ -220,8 +220,10 @@ skipped silently.
 
 | Capability | Method | For |
 |---|---|---|
-| `core.Commander` | `Commands() []core.Command` | top-level slash commands; `Mount` registers every full path of `Create` and its autocomplete |
-| `core.Interactive` | `Components(r handler.Router)` | buttons, selects and modals, mounted under `/<name>`: a pattern `/again` matches the custom ID `/<name>/again` |
+| `core.Commander` | `Commands() []core.Command` | top-level slash commands; `Mount` registers every full path of `Create` and its autocomplete (never the router's `Mount` or `With`); `Caps` names each full path's capability or `core.Public` |
+| `core.Interactive` | `Components(r handler.Router)`, `ComponentCaps() map[string]core.CapID` | buttons, selects and modals, mounted under `/<name>`: a pattern `/again` matches the custom ID `/<name>/again`; `ComponentCaps` names each pattern's capability or `core.Public` |
+| `core.Capable` | `Capabilities() []core.Capability` | the capabilities it declares ([access.md](access.md)); static, listed in `staticModules` in `cmd/kei-kun` |
+| `core.Scoped` | `Scopes() []core.Scope` | the scopes it declares; static, like `Capabilities` |
 | `core.Listener` | `Listen(s *core.Subscriptions)` | gateway events through `core.On(s, key, handler)` |
 | `core.Trigger` | `OnMessage(ctx, *core.Message) (core.Verdict, error)` | a step of the message chain (`main` declares the order) |
 | `core.Worker` | `Jobs() []core.Job` | background jobs for the process lifetime (`core.Every` for periodic ones) |
@@ -470,18 +472,22 @@ comes with section `mode`, which holds nothing else and comes first; `settings.E
 `exemptions`, which comes last (`CheckSpec` enforces both), as anti-spam does (Mode, Honeypot,
 Duplicate messages, Alerts, Exemptions).
 
-**Staff and exempt roles.** There is one staff rule for the whole bot, `core.Shared.IsStaff`: the
-guild's owner, members with Administrator and members with a role in `shared.staff_roles`. Never
-write another (no permission-based "moderator" checks in a feature). A feature that acts on members
-(anti-spam now; levels, auto responses and the like later) that should leave some members alone
-gets its own exempt roles, the same way anti-spam does:
+**Access, scopes and exempt roles.** Who may do what is the access service
+([access.md](access.md), [ADR 0018](adr/0018-access-control.md)): a feature declares capabilities
+and scopes (`core.Capable`, `core.Scoped`), names one in `Command.Caps`, `ComponentCaps` and every
+dashboard route's `r.Need`, and asks `In(member, scope)` through a consumer interface where a scope
+applies; `Can` only where a check depends on data. Never read roles or permissions to decide access
+in a feature (no permission-based "moderator" checks); tests build a real service with
+`accesstest`. A feature that acts on members (anti-spam now; levels, auto responses and the like
+later) and should leave some members alone declares a scope (Staff by default) and its own exempt roles
+beside it, the same way anti-spam does:
 
 - an `ExemptRoles []snowflake.ID` field, listed with `settings.ExemptRoles(...)` (key
   `exempt_roles`, the `settings` namespace's label and help, default empty);
 - `Validate` starts from `core.CheckRoles("exempt_roles", s.ExemptRoles)` (zero or repeated IDs);
-- at check time the member is skipped when `shared.IsStaff(member)` or
+- at check time the member is skipped when `In(member, <scope>)` or
   `core.HasAnyRole(member.RoleIDs, cfg.ExemptRoles)`. Exempt roles skip only that feature and never
-  make a member staff;
+  put a member in a group;
 - if the group has an env seed, a `<FEATURE>_EXEMPT_ROLE_IDS` variable (`ANTISPAM_EXEMPT_ROLE_IDS`),
   in `envSettings` and `docs/configuration.md`; a group without one gets none.
 

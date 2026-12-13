@@ -42,7 +42,7 @@ func ParseHoneypotAction(s string) (Action, error) {
 type Author struct {
 	Bot    bool // bot account or webhook
 	System bool // Discord system message
-	Staff  bool // core.Shared.IsStaff: the owner, Administrators, staff roles
+	Staff  bool // the owner, an Administrator, or in antispam.exempt (Staff by default)
 	Exempt bool // holds one of anti-spam's exempt roles
 }
 

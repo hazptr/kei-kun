@@ -36,6 +36,9 @@ func NewRegistry(pool *pgxpool.Pool, guild snowflake.ID, english English, log *s
 	return &Registry{pool: pool, guild: guild, english: english, log: log}
 }
 
+// Guild is the server whose settings the registry holds.
+func (r *Registry) Guild() snowflake.ID { return r.guild }
+
 // Groups returns the groups in the order they were added.
 func (r *Registry) Groups() []*Group {
 	r.mu.Lock()
@@ -99,6 +102,21 @@ func Describe[T core.Settings](r *Registry, s Spec[T]) (*Group, error) {
 		return nil, err
 	}
 	return g, nil
+}
+
+// Read decodes s's stored document without seeding, registering or installing it: a CLI's typed
+// read. A missing row is the defaults. problems are the document's decode and Validate problems;
+// with any, v isn't usable.
+func Read[T core.Settings](ctx context.Context, r *Registry, s Spec[T]) (v T, problems []core.FieldError, err error) {
+	if cerr := CheckSpec(s, r.english); cerr != nil {
+		return v, nil, cerr
+	}
+	cur, ok, err := readRow(ctx, r.pool, r.guild, s.Name)
+	if err != nil || !ok {
+		return s.Default(), nil, err
+	}
+	v, _, _, _, problems = loadAs(s, cur.values, true)
+	return v, problems, nil
 }
 
 // Registered is what Register found besides the live value.

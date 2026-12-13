@@ -240,8 +240,9 @@ func TestRegisterErrors(t *testing.T) {
 
 type interactive struct{ name string }
 
-func (m interactive) Name() string            { return m.name }
-func (interactive) Components(handler.Router) {}
+func (m interactive) Name() string                       { return m.name }
+func (interactive) Components(handler.Router)            {}
+func (interactive) ComponentCaps() map[string]core.CapID { return nil }
 
 // TestRegisterSetupHost: a host with GuildID 0 drops every guild event and interaction, so it
 // refuses the capabilities that need them and takes jobs and health.

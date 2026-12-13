@@ -31,6 +31,22 @@ func msgAliasesFull(max int) core.Msg {
 	}
 }
 
+// msgCapManage: "Manage tags"
+func msgCapManage() core.Msg {
+	return core.Msg{
+		ID:      "tags.cap_manage",
+		Pattern: "Manage tags",
+	}
+}
+
+// msgCapManageHelp: "Create, edit, delete, alias, export and import tags, by command or on the dashboard."
+func msgCapManageHelp() core.Msg {
+	return core.Msg{
+		ID:      "tags.cap_manage_help",
+		Pattern: "Create, edit, delete, alias, export and import tags, by command or on the dashboard.",
+	}
+}
+
 // msgCmdTag: "Post a tag"
 func msgCmdTag() core.Msg {
 	return core.Msg{
@@ -239,14 +255,6 @@ func msgListTitle() core.Msg {
 	}
 }
 
-// msgMemberUnknown: "Member not cached."
-func msgMemberUnknown() core.Msg {
-	return core.Msg{
-		ID:      "tags.member_unknown",
-		Pattern: "Member not cached.",
-	}
-}
-
 // msgModalCreate: "New tag"
 func msgModalCreate() core.Msg {
 	return core.Msg{
@@ -321,14 +329,6 @@ func msgNotFound(name core.Quoted) core.Msg {
 		ID:      "tags.not_found",
 		Args:    []core.Arg{{Name: "name", Value: name}},
 		Pattern: "No tag: {name}.",
-	}
-}
-
-// msgNotManager: "Not allowed."
-func msgNotManager() core.Msg {
-	return core.Msg{
-		ID:      "tags.not_manager",
-		Pattern: "Not allowed.",
 	}
 }
 

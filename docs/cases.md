@@ -117,9 +117,11 @@ shutdown budget lasts.
 
 ## Commands
 
-All are guild commands that everyone in the server sees; only staff (the server owner, members with
-Administrator, members with a role in `shared.staff_roles`) get an answer, anyone else gets `Not
-staff.`. Answers are ephemeral: only the member who ran the command sees them.
+All are guild commands that everyone in the server sees, each gated on a capability
+([access.md](access.md#catalog)): `/case` and `/history` on `mod.cases.view` and `/reason` on
+`mod.cases.edit` (Staff by default), `/warn` and `/note` on `mod.warn` (Moderators by default), the
+member actions on `mod.timeout`, `mod.kick` and `mod.ban` ([commands.md](commands.md)). Anyone else
+gets `Not allowed.` Answers are ephemeral: only the member who ran the command sees them.
 
 | Command | Answer |
 |---|---|
@@ -138,7 +140,8 @@ characters, in the case post and the DM alike, and it is the most Discord keeps 
 
 `/warn` refuses, before anything is written or sent: the moderator themselves (`Not for yourself.`),
 bots (`Not for bots.`), the server owner (`Not for the server owner.`), users who aren't members of
-the server (`Not a member.`) and staff (`Not for staff.`, by the same staff rule). The member actions
+the server (`Not a member.`) and members in the `mod.protected` scope (`Protected member.`; Staff
+by default, changed with `access.manage`). The member actions
 refuse the same targets and also apply the role hierarchy ([commands.md](commands.md#refusals)).
 `/note` takes anyone, a user who has left included.
 
@@ -156,8 +159,8 @@ number, and the case is opened with the DM's fate already known.
 Reasons in the history are shown on one line: runs of spaces and line breaks become one space before the
 reason is cut to 100 characters.
 
-The page buttons check the staff rule again: the ephemeral page stays on the screen of a member who has
-since lost the staff role, and its buttons would otherwise keep working for them. A page past the last
+The page buttons check `mod.cases.view` again on each press: the ephemeral page stays on the screen
+of a member who has since lost it, and its buttons would otherwise keep working for them. A page past the last
 (only a crafted ID, since cases are never removed) shows the last page.
 
 ## Member DMs
@@ -193,8 +196,8 @@ open cases yet.
 
 ## Configuration
 
-Cases use the shared settings only: `shared.log_mod` for the posts and `shared.staff_roles` for the
-commands ([configuration.md](configuration.md)). The `mod` module is down while the shared group is
+Cases use the shared settings only: `shared.log_mod` for the posts ([configuration.md](configuration.md));
+who may use the commands and who they can't target is the `access` group ([access.md](access.md)). The `mod` module is down while the shared group is
 invalid.
 
 ## Required permissions
@@ -222,8 +225,8 @@ Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ba
   `/case` reads the case once, `/history` counts the member's cases and then reads one page, `/reason`
   writes once and queues the edit, `/note` writes once and reads the case to post it. `/warn` defers
   (ephemerally) once its checks pass, since the DM is two Discord calls, and then edits its answer in.
-  A failed read or write, or a member (the caller, or `/warn`'s target) the cache can't apply the staff
-  rule to, gets the bot's generic error reply.
+  A failed read or write, or a member (the caller, or `/warn`'s target) the cache can't resolve, gets
+  the bot's generic error reply.
 - A warning DM that fails, for any reason, is recorded as `failed` and the warning stands. Closed DMs
   and no shared server are logged at info level, other failures at warn. A 40003 also starts the DM
   cool-off ([Member DMs](#member-dms)).
@@ -244,4 +247,4 @@ Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ba
 
 Cases record actions that happened, so shadow mode never opens one: anti-spam in shadow mode opens no
 case, and its alert goes out on its own (as does the alert of an action that failed). The commands
-ignore it: a warning, note, timeout, kick or ban given by staff is carried out and recorded as usual.
+ignore it: a warning, note, timeout, kick or ban given with the commands is carried out and recorded as usual.

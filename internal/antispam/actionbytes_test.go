@@ -224,8 +224,7 @@ func fakeModuleClient(r *fakeREST, size func(any) int64) (*Module, *logRecorder,
 		HoneypotChannel: honeypotCh, HoneypotAction: ActionBan, HoneypotDeleteSpan: time.Hour,
 		Dup: DupConfig{Channels: 3, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
-	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}})
-	m := New(settings, shared, nopDB{}, nopCases{}, r, c.Caches, c, nopPoster{}, nil, time.Now, slog.New(logs))
+	m := New(settings, core.Fixed(core.Shared{}), testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c, nopPoster{}, nil, time.Now, slog.New(logs))
 	if size != nil {
 		m.size = size
 	}
@@ -305,11 +304,11 @@ func TestDeleteBatchCharges(t *testing.T) {
 	}
 }
 
-// panickingShared is a shared settings source that panics, so deleteAll does.
-type panickingShared struct{}
+// panickingSettings is a settings source that panics, so deleteAll does.
+type panickingSettings struct{}
 
-func (panickingShared) Current() core.Shared {
-	panic("shared settings") //nolint:forbidigo // the panic deleteAll must survive
+func (panickingSettings) Current() Settings {
+	panic("settings") //nolint:forbidigo // the panic deleteAll must survive
 }
 
 // TestDeleteBatchReleases: a batch's charges are released once when deleteAll panics and once
@@ -330,7 +329,7 @@ func TestDeleteBatchReleases(t *testing.T) {
 	t.Run("deleteAll panics", func(t *testing.T) {
 		t.Parallel()
 		m, logs := queueBatch(t)
-		m.shared = panickingShared{}
+		m.settings = panickingSettings{}
 		if err := m.queue.Drain(t.Context()); err != nil {
 			t.Fatal(err)
 		}

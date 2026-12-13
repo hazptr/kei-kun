@@ -110,26 +110,26 @@ func SettingsSpec() settings.Spec[Settings] {
 		Fields: []settings.Field[Settings]{
 			// Admin-only, like the log channels: staff could otherwise turn logging off for a channel.
 			settings.Channels("ignored_channels", func(s *Settings) *[]snowflake.ID { return &s.IgnoredChannels }, settings.Opts{
-				Section: section, AdminOnly: true,
+				Section: section, Protected: true,
 			}),
 			settings.Duration(keyMessageCacheTTL, func(s *Settings) *time.Duration { return &s.CacheTTL }, settings.Opts{Section: section}),
 			// Admin-only, like ignored_channels: it decides how long deleted content stays readable.
 			settings.Duration(keyMessageLogTTL, func(s *Settings) *time.Duration { return &s.LogTTL }, settings.Opts{
-				Section: section, AdminOnly: true,
+				Section: section, Protected: true,
 			}),
 			// Admin-only: it decides how long a person's history is kept.
 			settings.Duration(keyMemberEventsTTL, func(s *Settings) *time.Duration { return &s.MemberEventsTTL }, settings.Opts{
-				Section: "member_history", AdminOnly: true,
+				Section: "member_history", Protected: true,
 			}),
 			// Admin-only, like the log: they decide what deleted content stays viewable, and the disk.
 			settings.Bool("attachment_copies", func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
-				Section: attachments, AdminOnly: true,
+				Section: attachments, Protected: true,
 			}),
 			settings.Int(keyAttachMaxSize, func(s *Settings) *int { return &s.AttachmentMaxSize }, settings.Opts{
-				Section: attachments, AdminOnly: true,
+				Section: attachments, Protected: true,
 			}),
 			settings.Int(keyAttachBudget, func(s *Settings) *int { return &s.AttachmentBudget }, settings.Opts{
-				Section: attachments, AdminOnly: true,
+				Section: attachments, Protected: true,
 			}),
 		},
 	}

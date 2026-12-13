@@ -22,6 +22,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 		return Group{}, fmt.Errorf("defaults of settings group %s: %w", g.Name(), err)
 	}
 	fields := g.Fields()
+	edits := v.Can(CapGroup(g.Name()))
 	out := Group{
 		Name: g.Name(), Module: g.Module(), Title: p.Text(g.Title()),
 		Version: doc.Version, UpdatedAt: doc.UpdatedAt, Via: doc.Via, Restart: doc.Restart,
@@ -43,7 +44,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 			Value: value, Default: def,
 			Stored: stored, IsDefault: settings.SameValue(*f, value, def),
 			Optional: f.Optional, MaxLen: f.MaxLen,
-			Shadow: f.Shadow, AdminOnly: f.AdminOnly, ReadOnly: f.AdminOnly && !v.Admin,
+			Shadow: f.Shadow, Protected: f.Protected, ReadOnly: !edits || f.Protected && !v.Can(CapProtected),
 			Items:    make([]Item, len(f.Items)),
 			MaxItems: f.MaxItems,
 		}
@@ -109,19 +110,17 @@ func (a *API) names(sees channelView) settings.Names {
 // pickers, values and messages share.
 type channelView func(c discord.GuildChannel) bool
 
-// channelView is v's: every channel for an Admin; for other staff a channel they have View
-// Channel on, from their cached roles and the channel's overwrites; none when their member isn't
-// cached. A thread has no overwrites of its own, so it goes by its parent: a public thread is
+// channelView is v's: every channel for the owner or an Administrator; for another viewer a
+// channel they have View Channel on, from the session member's roles (as of its last access
+// check), the cached roles' permissions and the channel's overwrites. A thread has no overwrites
+// of its own, so it goes by its parent: a public thread is
 // seen with its parent, a private one only by those who may also manage threads there (thread
 // membership isn't cached).
 func (a *API) channelView(v webapi.Viewer) channelView {
-	if v.Admin {
+	if v.Member.OwnerOrAdmin() {
 		return func(discord.GuildChannel) bool { return true }
 	}
-	m, ok := a.cache.Member(a.guildID, v.UserID)
-	if !ok {
-		return func(discord.GuildChannel) bool { return false }
-	}
+	m := discord.Member{User: discord.User{ID: v.UserID}, GuildID: a.guildID, RoleIDs: v.Member.RoleIDs}
 	return func(c discord.GuildChannel) bool {
 		if !isThread(c.Type()) {
 			return a.cache.MemberPermissionsInChannel(c, m).Has(discord.PermissionViewChannel)

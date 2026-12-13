@@ -17,7 +17,7 @@ describe("sign-in screen", () => {
   });
 
   it.each([
-    ["denied", "Not staff"],
+    ["denied", "No dashboard access"],
     ["cancelled", "Sign-in cancelled"],
     ["expired", "Sign-in expired"],
     ["busy", "Sign-in rate limited"],

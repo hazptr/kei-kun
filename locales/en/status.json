@@ -84,8 +84,12 @@
     "description": "/status: two items of a row's line joined (Handled: 40 · Errors: 2); applied pairwise for more.",
     "placeholders": { "head": { "type": "Msg" }, "tail": { "type": "Msg" } }
   },
-  "not_staff": "Not staff.",
-  "@not_staff": {
-    "description": "Reply to /status from a member who isn't staff: only staff may see the bot's status."
+  "cap_view": "View bot status",
+  "@cap_view": {
+    "description": "Capability label (status.view): the /status command."
+  },
+  "cap_view_help": "Run /status: version, uptime, gateway ping and each module's health.",
+  "@cap_view_help": {
+    "description": "Capability help (status.view)."
   }
 }

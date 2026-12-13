@@ -79,10 +79,11 @@ func (q *Queries) CountSessions(ctx context.Context, db DBTX, arg CountSessionsP
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO dashboard_sessions (token_hash, guild_id, user_id, display_name, avatar, admin, created_at, seen_at,
-                                checked_at, expires_at)
+INSERT INTO dashboard_sessions (token_hash, guild_id, user_id, display_name, avatar, admin, role_ids, permissions, owner,
+                                created_at, seen_at, checked_at, expires_at)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $7, $7, $8)
+        $6, $7::bigint[], $8, $9, $10,
+        $10, $10, $11)
 `
 
 type CreateSessionParams struct {
@@ -92,6 +93,9 @@ type CreateSessionParams struct {
 	DisplayName string
 	Avatar      *string
 	Admin       bool
+	RoleIds     []int64
+	Permissions int64
+	Owner       bool
 	Now         time.Time
 	ExpiresAt   time.Time
 }
@@ -104,6 +108,9 @@ func (q *Queries) CreateSession(ctx context.Context, db DBTX, arg CreateSessionP
 		arg.DisplayName,
 		arg.Avatar,
 		arg.Admin,
+		arg.RoleIds,
+		arg.Permissions,
+		arg.Owner,
 		arg.Now,
 		arg.ExpiresAt,
 	)
@@ -142,7 +149,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, db DBTX, arg DeleteUse
 }
 
 const getSession = `-- name: GetSession :one
-SELECT user_id, display_name, avatar, admin, created_at, seen_at, checked_at, expires_at
+SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, created_at, seen_at, checked_at, expires_at
 FROM dashboard_sessions
 WHERE token_hash = $1 AND guild_id = $2
   AND expires_at > $3 AND seen_at > $4
@@ -160,6 +167,9 @@ type GetSessionRow struct {
 	DisplayName string
 	Avatar      *string
 	Admin       bool
+	RoleIds     []int64
+	Permissions int64
+	Owner       bool
 	CreatedAt   time.Time
 	SeenAt      time.Time
 	CheckedAt   time.Time
@@ -180,6 +190,9 @@ func (q *Queries) GetSession(ctx context.Context, db DBTX, arg GetSessionParams)
 		&i.DisplayName,
 		&i.Avatar,
 		&i.Admin,
+		&i.RoleIds,
+		&i.Permissions,
+		&i.Owner,
 		&i.CreatedAt,
 		&i.SeenAt,
 		&i.CheckedAt,
@@ -358,8 +371,9 @@ func (q *Queries) ListAuditByUser(ctx context.Context, db DBTX, arg ListAuditByU
 const recordCheck = `-- name: RecordCheck :exec
 UPDATE dashboard_sessions
 SET checked_at = $1, admin = $2, display_name = $3,
-    avatar = $4
-WHERE guild_id = $5 AND user_id = $6
+    avatar = $4, role_ids = $5::bigint[], permissions = $6,
+    owner = $7
+WHERE guild_id = $8 AND user_id = $9
 `
 
 type RecordCheckParams struct {
@@ -367,6 +381,9 @@ type RecordCheckParams struct {
 	Admin       bool
 	DisplayName string
 	Avatar      *string
+	RoleIds     []int64
+	Permissions int64
+	Owner       bool
 	GuildID     int64
 	UserID      int64
 }
@@ -378,6 +395,9 @@ func (q *Queries) RecordCheck(ctx context.Context, db DBTX, arg RecordCheckParam
 		arg.Admin,
 		arg.DisplayName,
 		arg.Avatar,
+		arg.RoleIds,
+		arg.Permissions,
+		arg.Owner,
 		arg.GuildID,
 		arg.UserID,
 	)

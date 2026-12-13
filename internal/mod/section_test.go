@@ -165,7 +165,7 @@ func seedSection(t *testing.T, e testEnv) []cases.Case {
 // TestSectionUnwired: a module built without its Section can't be listed as a section.
 func TestSectionUnwired(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, core.Fixed(core.Shared{}), nil, nil, Section{}, testNow, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, nil, nil, nil, nil, Section{}, testNow, slog.New(slog.DiscardHandler))
 	if _, err := webapi.Collect(m); err == nil || !strings.Contains(err.Error(), "without its Section") {
 		t.Errorf("collect: %v", err)
 	}
@@ -178,14 +178,14 @@ func TestSectionProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Name != "mod" || s.Title.English() != "Moderation" {
+	if s.Name != "mod" || s.Title.English() != "Moderation" || s.Cap != "mod.cases.view" {
 		t.Errorf("section %q %q", s.Name, s.Title.English())
 	}
 	got := make([]string, 0, len(s.Endpoints))
 	for _, ep := range s.Endpoints {
-		got = append(got, ep.Method+" "+ep.Path+" "+ep.Kind.String()+" admin="+strconv.FormatBool(ep.Admin))
+		got = append(got, ep.Method+" "+ep.Path+" "+ep.Kind.String()+" "+string(ep.Cap))
 	}
-	want := []string{"GET /cases read admin=false", "GET /cases/{n} read admin=false"}
+	want := []string{"GET /cases read mod.cases.view", "GET /cases/{n} read mod.cases.view"}
 	if !slices.Equal(got, want) {
 		t.Errorf("endpoints %q, want %q", got, want)
 	}

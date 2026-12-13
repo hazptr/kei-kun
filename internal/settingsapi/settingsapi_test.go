@@ -80,7 +80,7 @@ func sampleSpec() settings.Spec[sample] {
 				[]settings.Choice{{Value: "a"}, {Value: "b"}},
 				settings.Opts{Section: "behaviour"}),
 			settings.Role("boss", func(s *sample) *snowflake.ID { return &s.Boss }, settings.Opts{
-				Section: "behaviour", AdminOnly: true,
+				Section: "behaviour", Protected: true,
 			}),
 			settings.Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, settings.Opts{
 				Section:      "behaviour",
@@ -326,9 +326,24 @@ type errorBody struct {
 	} `json:"error"`
 }
 
-// The viewers: staff, and an Admin (the owner or Administrator).
+// The viewers: staff (role 21, every settings capability but settings.protected), and an Admin
+// (Administrator, every settings capability).
 func viewers() (staff, admin webapi.Viewer) {
-	return webapi.Viewer{UserID: 501, Name: "staff"}, webapi.Viewer{UserID: 502, Name: "admin", Admin: true}
+	editor := []core.CapID{settingsapi.CapView, settingsapi.CapGroup("sample"), settingsapi.CapGroup("shared")}
+	staff = viewer(501, []snowflake.ID{21}, 0, editor...)
+	admin = viewer(502, nil, discord.PermissionAdministrator, slices.Concat(editor, []core.CapID{settingsapi.CapProtected})...)
+	admin.Name, admin.Admin = "admin", true
+	return staff, admin
+}
+
+// viewer is a viewer whose session member is user with roles and perms, holding caps.
+func viewer(user snowflake.ID, roles []snowflake.ID, perms discord.Permissions, caps ...core.CapID) webapi.Viewer {
+	caps = slices.Clone(caps)
+	slices.Sort(caps)
+	return webapi.Viewer{
+		UserID: user, Name: "staff", Caps: caps,
+		Member: core.Member{UserID: user, RoleIDs: roles, Permissions: perms},
+	}
 }
 
 func sampleGroup(t *testing.T) *fakeGroup {
@@ -346,7 +361,7 @@ func sharedGroup(t *testing.T) *fakeGroup {
 	t.Helper()
 	return &fakeGroup{
 		Group: describe(t, settings.SharedSpec(i18ntest.ShippedLocales[settings.LiteralChoice](t))),
-		snap:  settings.Doc{Exists: true, Version: 1, Values: raw("staff_roles", `["21"]`)},
+		snap:  settings.Doc{Exists: true, Version: 1, Values: raw("log_mod", `"12"`)},
 	}
 }
 
@@ -465,27 +480,73 @@ func TestIndex(t *testing.T) {
 	}
 }
 
-// TestIndexAdminOnly: staff see every shared field (staff_roles and the log channels) read-only,
-// Admins can change them.
-func TestIndexAdminOnly(t *testing.T) {
+// TestIndexProtected: every shared field is protected; a viewer without settings.protected sees
+// them read-only, values shown, one with it can change them, and one without the group's
+// capability sees every field read-only.
+func TestIndexProtected(t *testing.T) {
 	t.Parallel()
 	staff, admin := viewers()
-	a := newAPI(t, english(t), sharedGroup(t))
+	reader := viewer(503, nil, 0, settingsapi.CapView)
+	a := newAPI(t, english(t), sharedGroup(t), sampleGroup(t))
 	for _, tt := range []struct {
-		v        webapi.Viewer
-		readOnly bool
-	}{{staff, true}, {admin, false}} {
+		name                string
+		v                   webapi.Viewer
+		protectedReadOnly   bool
+		unprotectedReadOnly bool
+	}{{"staff", staff, true, false}, {"admin", admin, false, false}, {"reader", reader, true, true}} {
 		rec, _ := call(t, a, tt.v, http.MethodGet, settingsapi.PathGroups, "", "")
-		g := decode[settingsapi.Index](t, rec).Groups[0]
-		for _, s := range g.Sections {
-			for _, f := range s.Fields {
-				wantAdmin := f.Key == "staff_roles" || strings.HasPrefix(f.Key, "log_") || f.Key == "locale"
-				if f.AdminOnly != wantAdmin || f.ReadOnly != (wantAdmin && tt.readOnly) {
-					t.Errorf("admin %v: %s adminOnly %v readOnly %v", tt.v.Admin, f.Key, f.AdminOnly, f.ReadOnly)
+		for _, g := range decode[settingsapi.Index](t, rec).Groups {
+			for _, s := range g.Sections {
+				for _, f := range s.Fields {
+					protected := g.Name == "shared" || f.Key == "boss"
+					want := tt.unprotectedReadOnly || protected && tt.protectedReadOnly
+					if f.Protected != protected || f.ReadOnly != want {
+						t.Errorf("%s: %s.%s protected %v readOnly %v", tt.name, g.Name, f.Key, f.Protected, f.ReadOnly)
+					}
+					if f.Key == "log_mod" && string(f.Value) != `"12"` {
+						t.Errorf("%s: log_mod value %s, want it shown", tt.name, f.Value)
+					}
 				}
-				if f.Key == "staff_roles" && string(f.Value) != `["21"]` {
-					t.Errorf("staff_roles value %s, want it shown", f.Value)
-				}
+			}
+		}
+	}
+}
+
+// renamed is a group under another name.
+type renamed struct {
+	*fakeGroup
+	name string
+}
+
+func (r renamed) Name() string { return r.name }
+
+// TestAccessGroupExcluded: the access group is never served (ADR 0018 §8): not in the index,
+// 404 to a PATCH, and no settings.access capability.
+func TestAccessGroupExcluded(t *testing.T) {
+	t.Parallel()
+	inner := sampleGroup(t)
+	inner.set = func(settings.Patch) (settings.Doc, error) {
+		return settings.Doc{}, errors.New("Set must not be called")
+	}
+	acc := renamed{fakeGroup: inner, name: "access"}
+	a := newAPI(t, english(t), sampleGroup(t), acc)
+	_, admin := viewers()
+	admin.Caps = append(admin.Caps, "settings.access")
+	slices.Sort(admin.Caps)
+	rec, _ := call(t, a, admin, http.MethodGet, settingsapi.PathGroups, "", "")
+	for _, g := range decode[settingsapi.Index](t, rec).Groups {
+		if g.Name == "access" {
+			t.Error("index lists the access group")
+		}
+	}
+	rec, _ = call(t, a, admin, http.MethodPatch, settingsapi.PathGroup, "access", `{"baseVersion":4,"values":{"count":4}}`)
+	if body := decode[errorBody](t, rec); rec.Code != http.StatusNotFound || body.Error.Code != webapi.CodeNotFound {
+		t.Errorf("PATCH access = %d %s", rec.Code, rec.Body)
+	}
+	for _, caps := range [][]core.Capability{a.Capabilities(), settingsapi.Capabilities([]settingsapi.Editor{acc})} {
+		for _, c := range caps {
+			if c.ID == "settings.access" {
+				t.Errorf("capabilities declare %s", c.ID)
 			}
 		}
 	}
@@ -687,12 +748,13 @@ func TestPatchRefused(t *testing.T) {
 		{"unknown key", "sample", `{"baseVersion":4,"values":{"gone":1}}`, staff, 400, settingsapi.CodeUnknownSetting},
 		{"unknown reset key", "sample", `{"baseVersion":4,"reset":["gone"]}`, staff, 400, settingsapi.CodeUnknownSetting},
 		{"set and reset", "sample", `{"baseVersion":4,"values":{"count":1},"reset":["count"]}`, staff, 400, webapi.CodeBadRequest},
-		{"admin-only value", "shared", `{"baseVersion":1,"values":{"staff_roles":["5"]}}`, staff, 403, webapi.CodeAdminOnly},
-		{"admin-only reset", "shared", `{"baseVersion":1,"reset":["staff_roles"]}`, staff, 403, webapi.CodeAdminOnly},
+		{"protected value", "shared", `{"baseVersion":1,"values":{"locale":"en"}}`, staff, 403, webapi.CodeMissingCapability},
+		{"protected reset", "shared", `{"baseVersion":1,"reset":["log_mod"]}`, staff, 403, webapi.CodeMissingCapability},
+		{"no group capability", "sample", `{"baseVersion":4,"values":{"count":4}}`, viewer(503, nil, 0, settingsapi.CapView), 403, webapi.CodeMissingCapability},
 		{"unknown member", "sample", `{"baseVersion":4,"value":{}}`, staff, 400, webapi.CodeBadRequest},
-		{"admin-only riding along", "sample", `{"baseVersion":4,"values":{"count":4,"boss":"5"}}`, staff, 403, webapi.CodeAdminOnly},
-		{"admin-only reset riding along", "sample", `{"baseVersion":4,"values":{"count":4},"reset":["boss"]}`, staff, 403, webapi.CodeAdminOnly},
-		{"shared log channel", "shared", `{"baseVersion":1,"values":{"log_mod":"12"}}`, staff, 403, webapi.CodeAdminOnly},
+		{"protected riding along", "sample", `{"baseVersion":4,"values":{"count":4,"boss":"5"}}`, staff, 403, webapi.CodeMissingCapability},
+		{"protected reset riding along", "sample", `{"baseVersion":4,"values":{"count":4},"reset":["boss"]}`, staff, 403, webapi.CodeMissingCapability},
+		{"shared log channel", "shared", `{"baseVersion":1,"values":{"log_mod":"12"}}`, staff, 403, webapi.CodeMissingCapability},
 		{"duplicate key", "sample", `{"baseVersion":4,"values":{"count":1,"count":2}}`, staff, 400, webapi.CodeBadRequest},
 		{"duplicate member", "sample", `{"baseVersion":4,"baseVersion":5}`, staff, 400, webapi.CodeBadRequest},
 		{"member in another case", "sample", `{"BaseVersion":4}`, staff, 400, webapi.CodeBadRequest},
@@ -719,8 +781,8 @@ func TestPatchRefused(t *testing.T) {
 	}
 }
 
-// TestPatchAdmin: an Admin may change admin-only fields (every shared one included), and staff
-// a group's others.
+// TestPatchAdmin: a viewer with settings.protected may change protected fields (every shared one
+// included), and staff a group's others.
 func TestPatchAdmin(t *testing.T) {
 	t.Parallel()
 	staff, admin := viewers()
@@ -729,7 +791,7 @@ func TestPatchAdmin(t *testing.T) {
 		shared      bool
 		body, group string
 	}{
-		{admin, true, `{"baseVersion":1,"values":{"staff_roles":["5"],"log_mod":"12"}}`, "shared"},
+		{admin, true, `{"baseVersion":1,"values":{"log_members":"5","log_mod":"12"}}`, "shared"},
 		{admin, false, `{"baseVersion":1,"values":{"boss":"5"}}`, "sample"},
 		{staff, false, `{"baseVersion":1,"values":{"count":4},"reset":["wait"]}`, "sample"},
 	} {
@@ -752,7 +814,7 @@ func TestPatchAdmin(t *testing.T) {
 }
 
 // TestPatchNamesHidden: a channel in a problem is named only when the viewer may see it, else
-// shown as its ID; an Admin sees every one, a member who isn't cached none.
+// shown as its ID; an Admin sees every one, a member without roles what @everyone sees.
 func TestPatchNamesHidden(t *testing.T) {
 	t.Parallel()
 	staff, admin := viewers()
@@ -762,14 +824,14 @@ func TestPatchNamesHidden(t *testing.T) {
 			core.ErrListedTwice("room", 12), core.ErrListedTwice("room", 11),
 		}}
 	}
-	uncached := webapi.Viewer{UserID: 999}
+	uncached := viewer(999, nil, 0, settingsapi.CapView, settingsapi.CapGroup("sample"))
 	for _, tt := range []struct {
 		v    webapi.Viewer
 		want []string
 	}{
 		{admin, []string{"Room lists #general twice.", "Room lists #rules twice."}},
 		{staff, []string{"Room lists #general twice.", "Room lists 11 twice."}},
-		{uncached, []string{"Room lists 12 twice.", "Room lists 11 twice."}},
+		{uncached, []string{"Room lists #general twice.", "Room lists 11 twice."}}, // @everyone's view
 	} {
 		a := newAPI(t, english(t), g)
 		rec, _ := call(t, a, tt.v, http.MethodPatch, settingsapi.PathGroup, "sample", `{"baseVersion":4,"values":{"room":"12"}}`)
@@ -784,10 +846,11 @@ func TestPatchNamesHidden(t *testing.T) {
 	}
 }
 
-// TestChannelView: which channels a viewer who isn't an Admin sees named, on disgo's real cache:
-// overwrites (an @everyone deny lifted by a role allow), the owner, a timed-out member (View
-// Channel kept, Manage Threads lost), and threads, which go by their parent; a private thread
-// needs Manage Threads there too.
+// TestChannelView: which channels a viewer who isn't an Admin sees named, from the session
+// member's roles on disgo's real cache: overwrites (an @everyone deny lifted by a role allow),
+// the owner (through the session's owner flag), and threads, which go by their parent; a private
+// thread needs Manage Threads there too. The session carries no timeout, so a timed-out member
+// sees what their roles allow.
 func TestChannelView(t *testing.T) {
 	t.Parallel()
 	c := testCache(t)
@@ -830,12 +893,16 @@ func TestChannelView(t *testing.T) {
 	}{
 		{"staff (Mods)", 501, []snowflake.ID{12, 13, 30, 31}},
 		{"no role", 503, []snowflake.ID{12, 13, 31}},
-		{"timed out", 504, []snowflake.ID{12, 13, 30, 31}},
+		{"timed out", 504, []snowflake.ID{12, 13, 16, 30, 31}},
 		{"thread mods", 505, []snowflake.ID{12, 13, 16, 31}},
 		{"owner", 900, ids},
-		{"not cached", 999, nil},
 	} {
-		rec, _ := call(t, a, webapi.Viewer{UserID: tt.user}, http.MethodPatch, settingsapi.PathGroup, "sample",
+		roles := map[snowflake.ID][]snowflake.ID{501: {21}, 504: {21, 24}, 505: {24}}[tt.user]
+		v := viewer(tt.user, roles, 0, settingsapi.CapView, settingsapi.CapGroup("sample"))
+		if tt.user == 900 {
+			v.Member.GuildOwnerID = 900
+		}
+		rec, _ := call(t, a, v, http.MethodPatch, settingsapi.PathGroup, "sample",
 			`{"baseVersion":4,"values":{"count":1}}`)
 		body := decode[errorBody](t, rec)
 		var named []snowflake.ID
@@ -854,21 +921,21 @@ func TestChannelView(t *testing.T) {
 func TestPatchNames(t *testing.T) {
 	t.Parallel()
 	_, admin := viewers()
-	g := sharedGroup(t)
+	g := sampleGroup(t)
 	g.set = func(settings.Patch) (settings.Doc, error) {
 		return settings.Doc{}, settings.ValidationError{Fields: []core.FieldError{
-			core.ErrListedTwice("staff_roles", 21), core.ErrListedTwice("staff_roles", 404),
+			core.ErrListedTwice("boss", 21), core.ErrListedTwice("boss", 404),
 		}}
 	}
 	a := newAPI(t, english(t), g)
-	rec, _ := call(t, a, admin, http.MethodPatch, settingsapi.PathGroup, "shared",
-		`{"baseVersion":1,"values":{"staff_roles":["21","21"]}}`)
+	rec, _ := call(t, a, admin, http.MethodPatch, settingsapi.PathGroup, "sample",
+		`{"baseVersion":4,"values":{"boss":"21"}}`)
 	body := decode[errorBody](t, rec)
 	msgs := make([]string, 0, len(body.Error.Fields))
 	for _, f := range body.Error.Fields {
 		msgs = append(msgs, f.Message)
 	}
-	if want := []string{"Staff roles lists @Mods twice.", "Staff roles lists 404 twice."}; !slices.Equal(msgs, want) {
+	if want := []string{"Boss lists @Mods twice.", "Boss lists 404 twice."}; !slices.Equal(msgs, want) {
 		t.Errorf("messages %q, want %q", msgs, want)
 	}
 }
@@ -886,8 +953,8 @@ func TestChannelsRoles(t *testing.T) {
 		want []settingsapi.Channel
 	}{
 		{admin, []settingsapi.Channel{category, rules, general}},
-		{staff, []settingsapi.Channel{category, general}},     // no View Channel on rules
-		{webapi.Viewer{UserID: 999}, []settingsapi.Channel{}}, // not cached: none
+		{staff, []settingsapi.Channel{category, general}},                                    // no View Channel on rules
+		{viewer(999, nil, 0, settingsapi.CapView), []settingsapi.Channel{category, general}}, // no roles: @everyone's view
 	} {
 		rec, _ := call(t, a, tt.v, http.MethodGet, settingsapi.PathChannels, "", "")
 		if chs := decode[settingsapi.Channels](t, rec).Channels; !reflect.DeepEqual(chs, tt.want) {
@@ -909,8 +976,9 @@ func TestChannelsRoles(t *testing.T) {
 	}
 }
 
-// TestRoutes: every route is staff-level (none Admin-only: the admin rule is per field), and
-// the patch is a change (CSRF, recheck within 30 s, audited) with the default limits.
+// TestRoutes: every route needs settings.view (the section's capability; the group and
+// protected rules are per field), and the patch is a change (CSRF, recheck within 30 s, audited)
+// with the default limits.
 func TestRoutes(t *testing.T) {
 	t.Parallel()
 	s, err := webapi.Collect(newAPI(t, english(t)))
@@ -919,7 +987,7 @@ func TestRoutes(t *testing.T) {
 	}
 	got := map[string]webapi.Kind{}
 	for _, e := range s.Endpoints {
-		if e.Admin || e.BodyLimit != 0 || e.Timeout != 0 {
+		if e.Cap != settingsapi.CapView || e.BodyLimit != 0 || e.Timeout != 0 {
 			t.Errorf("%s %s: %+v", e.Method, e.Path, e)
 		}
 		got[e.Method+" "+e.Path] = e.Kind

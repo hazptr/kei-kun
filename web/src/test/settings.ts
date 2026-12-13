@@ -13,7 +13,7 @@ export function field(over: Partial<Field> & Pick<Field, "key" | "kind" | "label
     choices: [],
     channelTypes: [],
     shadow: false,
-    adminOnly: false,
+    protected: false,
     readOnly: false,
     items: [],
     maxItems: 0,

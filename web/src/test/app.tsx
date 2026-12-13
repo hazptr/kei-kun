@@ -9,9 +9,13 @@ import { createQueryClient } from "@/app/query";
 import { appRoutes } from "@/app/routes";
 import type { Section } from "@/app/sections";
 
+/** Every staff member's capabilities; an Admin also holds dashboard.setup. */
+const staffCaps = ["dashboard.audit", "dashboard.health", "dashboard.use"];
+
 export function me(over: Partial<Me> = {}, user: Partial<Me["user"]> = {}): Me {
   return {
     user: { id: "100", name: "Rowan", avatar: "", admin: false, ...user },
+    caps: user.admin === true ? [...staffCaps, "dashboard.setup"] : staffCaps,
     csrfToken: "tok",
     sections: [],
     ...over,

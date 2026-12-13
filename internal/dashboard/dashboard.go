@@ -93,11 +93,13 @@ type Deps struct {
 	GuildID    snowflake.ID // required: the bound server; sessions belong to it
 	// ClientID is required: the bot's application ID, the OAuth2 client ID.
 	ClientID snowflake.ID
-	Access   Access       // required: the access check (ADR 0006 §7)
-	Health   healthReader // required: the host's health report
-	Gateway  gatewayState // required: the client's gateway
-	Version  string       // the bot's version, for /api/status
-	Started  time.Time    // when the process started, for /api/status
+	Access   Access // required: the access check (ADR 0006 §7)
+	// Caps is required: the access service, which every request's capabilities come from.
+	Caps    capChecker
+	Health  healthReader // required: the host's health report
+	Gateway gatewayState // required: the client's gateway
+	Version string       // the bot's version, for /api/status
+	Started time.Time    // when the process started, for /api/status
 	// Permissions is the bot's permissions report for /api/status and /api/setup
 	// (permissions.Check); nil: none, and /api/setup reports the bot in the server.
 	Permissions permissionsReport
@@ -132,6 +134,8 @@ func (deps Deps) check() error {
 		return errors.New("no application ID")
 	case deps.Access == nil:
 		return errors.New("no access check")
+	case deps.Caps == nil:
+		return errors.New("no access service")
 	case deps.Health == nil:
 		return errors.New("no health report")
 	case deps.Gateway == nil:
@@ -185,6 +189,7 @@ type Dashboard struct {
 	read    func(ctx context.Context, fn func(q db.DBTX) error) error
 	binding bindingLog
 	access  Access
+	caps    capChecker // nil on the setup variant
 	health  healthReader
 	gateway gatewayState
 	version string
@@ -212,6 +217,7 @@ type Dashboard struct {
 	shutdownTimeout time.Duration
 	handler         http.Handler
 	sections        []*webapi.Section
+	gates           []RouteGate // Routes
 	// Sign-in (§6): the client ID, Discord's endpoints (tests replace them), the dashboard's own
 	// HTTP client for them, and the login state's per-process seal.
 	clientID   snowflake.ID
@@ -254,12 +260,15 @@ type Dashboard struct {
 var (
 	_ core.Worker   = (*Dashboard)(nil)
 	_ core.Reporter = (*Dashboard)(nil)
+	_ core.Capable  = (*Dashboard)(nil)
 )
 
 // New returns the dashboard for cfg (which must be on), with the providers' sections in
 // navigation order. It fails, never panics, for a missing dependency, a bad or repeated section
 // name, a malformed or repeated path, two handlers for one method and path, a registration
-// outside a provider's API, or a pattern http.ServeMux refuses or finds in conflict.
+// outside a provider's API, a route without a capability (outside Need, or under core.Public)
+// or under one nobody declared, a section Cap likewise, or a pattern http.ServeMux refuses or
+// finds in conflict.
 func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error) {
 	if !cfg.On() {
 		return nil, errors.New("no base URL")
@@ -273,7 +282,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	}
 	d.store = newStore(deps.DB, deps.GuildID)
 	d.read, d.binding = deps.Read, deps.BindingLog
-	d.access, d.health, d.gateway = deps.Access, deps.Health, deps.Gateway
+	d.access, d.caps, d.health, d.gateway = deps.Access, deps.Caps, deps.Health, deps.Gateway
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.cmds = deps.Permissions, deps.Commands
 	d.clientID = deps.ClientID

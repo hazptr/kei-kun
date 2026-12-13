@@ -33,6 +33,9 @@ type componentsOnly struct{ m *Module }
 
 func (componentsOnly) Name() string                  { return "github" }
 func (c componentsOnly) Components(r handler.Router) { c.m.Components(r) }
+func (c componentsOnly) ComponentCaps() map[string]core.CapID {
+	return c.m.ComponentCaps()
+}
 
 // sentHint is the last hint sent in ch: its message and its Dismiss button's custom ID.
 func (h *hintsHarness) sentHint(ch snowflake.ID) (snowflake.ID, string) {
@@ -77,7 +80,10 @@ type pressing struct {
 // pressButton runs p through an inline host with m's components and returns the responses.
 func pressButton(tb testing.TB, m *Module, c *bot.Client, p pressing) *discordtest.Responses {
 	tb.Helper()
-	hst := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
+	hst := host.New(host.Config{
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
+		Access: hostAccess(tb), Members: c.Caches,
+	},
 		slog.New(slog.DiscardHandler))
 	if err := hst.Register(componentsOnly{m}); err != nil {
 		tb.Fatal(err)
@@ -398,7 +404,7 @@ func TestDismissWriteHangs(t *testing.T) {
 		s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan}
 		r := &discordtest.Rest{}
 		c := discordtest.Client(r)
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Shared: core.Fixed(core.Shared{}), REST: r, Caches: c.Caches},
+		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
 			time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		id := dismissID(member, hintThread)

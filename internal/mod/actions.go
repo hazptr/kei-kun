@@ -38,6 +38,7 @@ func (m *Module) actionCommands() []core.Command {
 					text(optReason, optReasonDesc),
 				},
 			},
+			Caps:  map[string]core.CapID{"/reason": CapCasesEdit},
 			Mount: func(r handler.Router) { r.SlashCommand("/reason", m.slashReason) },
 		},
 		{
@@ -47,6 +48,7 @@ func (m *Module) actionCommands() []core.Command {
 				Contexts:    guildOnly,
 				Options:     []discord.ApplicationCommandOption{member, text(optText, optTextDesc)},
 			},
+			Caps:  map[string]core.CapID{"/note": CapWarn},
 			Mount: func(r handler.Router) { r.SlashCommand("/note", m.slashNote) },
 		},
 		{
@@ -59,6 +61,7 @@ func (m *Module) actionCommands() []core.Command {
 					discord.ApplicationCommandOptionBool{Name: optDM, Description: optDMDesc},
 				},
 			},
+			Caps:  map[string]core.CapID{"/warn": CapWarn},
 			Mount: func(r handler.Router) { r.SlashCommand("/warn", m.slashWarn) },
 		},
 	}
@@ -69,12 +72,9 @@ func (m *Module) actionCommands() []core.Command {
 // defer. A case whose post is gone still gets the new reason; the edit finds the post missing
 // and the case forgets it (cases.Service.RefreshPost).
 func (m *Module) slashReason(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, ok, err := m.staff(e.GuildID(), e.Member())
+	guildID, err := guildOf(e.GuildID())
 	if err != nil {
 		return fmt.Errorf("/reason: %w", err)
-	}
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /reason")
 	}
 	reason := strings.TrimSpace(data.String(optReason))
 	if refusal := textRefusal(reason, msgReasonEmpty, msgReasonTooLong); refusal != "" {
@@ -97,12 +97,9 @@ func (m *Module) slashReason(data discord.SlashCommandInteractionData, e *handle
 // slashNote answers /note <member> <text>: a note case, posted to the mod log. Nothing is sent to
 // the member. One database write and one read come before the answer, so it doesn't defer.
 func (m *Module) slashNote(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, ok, err := m.staff(e.GuildID(), e.Member())
+	guildID, err := guildOf(e.GuildID())
 	if err != nil {
 		return fmt.Errorf("/note: %w", err)
-	}
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /note")
 	}
 	text := strings.TrimSpace(data.String(optText))
 	if refusal := textRefusal(text, msgNoteEmpty, msgNoteTooLong); refusal != "" {
@@ -122,15 +119,12 @@ func (m *Module) slashNote(data discord.SlashCommandInteractionData, e *handler.
 // slashWarn answers /warn <member> <reason> [dm]: a warning case, and unless dm is false a DM to
 // the member with the server, the reason and the case number. The case is opened with its DM
 // pending, and what became of it is recorded before the case is posted, so the post shows it.
-// Staff, bots and the moderator themselves are refused, as are an empty or over-long reason.
+// Members in mod.protected, bots and the moderator themselves are refused, as are an empty or over-long reason.
 // It defers once the checks pass: the DM is two Discord calls.
 func (m *Module) slashWarn(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, ok, err := m.staff(e.GuildID(), e.Member())
+	guildID, err := guildOf(e.GuildID())
 	if err != nil {
 		return fmt.Errorf("/warn: %w", err)
-	}
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /warn")
 	}
 	moderator := e.Member().User.ID
 	refusal, err := m.targetRefusal(guildID, e.Member(), data, optMember, targetRules{member: true})

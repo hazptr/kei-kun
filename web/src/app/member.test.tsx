@@ -117,8 +117,8 @@ const messages: Messages = {
 };
 
 const both: Me["sections"] = [
-  { name: "modlog", title: "Messages", adminOnly: false },
-  { name: "mod", title: "Moderation", adminOnly: false },
+  { name: "modlog", title: "Messages", cap: "dashboard.use" },
+  { name: "mod", title: "Moderation", cap: "dashboard.use" },
 ];
 
 /** A fake API answering GETs from `answers` by path, recording each path asked. */
@@ -271,7 +271,7 @@ describe("member page", () => {
 
   it("leaves out the panels of a section the viewer doesn't have", async () => {
     const { api, calls } = memberApi(all, [
-      { name: "modlog", title: "Messages", adminOnly: false },
+      { name: "modlog", title: "Messages", cap: "dashboard.use" },
     ]);
     open(api);
     const tl = await screen.findByRole("region", { name: "Timeline" });
@@ -284,7 +284,9 @@ describe("member page", () => {
   });
 
   it("names the person by ID without the Messages section", async () => {
-    const { api, calls } = memberApi(all, [{ name: "mod", title: "Moderation", adminOnly: false }]);
+    const { api, calls } = memberApi(all, [
+      { name: "mod", title: "Moderation", cap: "dashboard.use" },
+    ]);
     open(api);
     const cs = await screen.findByRole("region", { name: "Cases" });
     await within(cs).findByText("Spam links");
@@ -314,7 +316,7 @@ describe("member page", () => {
     };
     const { api } = memberApi(all, [
       ...both,
-      { name: "broken", title: "Broken", adminOnly: false },
+      { name: "broken", title: "Broken", cap: "dashboard.use" },
     ]);
     open(api, `/members/${ana}`, [modlogSection, broken]);
     await within(await screen.findByRole("region", { name: "Timeline" })).findByText("Banned");

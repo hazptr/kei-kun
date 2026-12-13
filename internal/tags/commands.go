@@ -12,7 +12,6 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
-	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -50,7 +49,8 @@ const (
 )
 
 // Commands implements core.Commander: /tag for everyone, and /tags, whose create, edit,
-// delete, alias and export are for managers (the cores check) and info and list for everyone.
+// delete, alias and export are under tags.manage (their name autocomplete too) and info and list
+// for everyone.
 // A command with subcommands takes no option of its own, so posting and managing are two.
 func (m *Module) Commands() []core.Command {
 	guildOnly := []discord.InteractionContextType{discord.InteractionContextTypeGuild}
@@ -73,6 +73,7 @@ func (m *Module) Commands() []core.Command {
 				Name: cmdTag, Description: msgCmdTag().English(), DescriptionLocalizations: m.locales.Descriptions(msgCmdTag()),
 				Contexts: guildOnly, Options: []discord.ApplicationCommandOption{tagged},
 			},
+			Caps: map[string]core.CapID{"/" + cmdTag: core.Public},
 			Mount: func(r handler.Router) {
 				r.SlashCommand("/"+cmdTag, m.slashTag)
 				r.Autocomplete("/"+cmdTag, m.autocomplete)
@@ -95,6 +96,11 @@ func (m *Module) Commands() []core.Command {
 					sub(subExport, msgSubExport()),
 				},
 			},
+			Caps: map[string]core.CapID{
+				"/tags/" + subInfo: core.Public, "/tags/" + subList: core.Public,
+				"/tags/" + subCreate: CapManage, "/tags/" + subEdit: CapManage, "/tags/" + subDelete: CapManage,
+				"/tags/" + subAlias: CapManage, "/tags/" + subExport: CapManage,
+			},
 			Mount: func(r handler.Router) {
 				r.SlashCommand("/tags/"+subCreate, m.slashCreate)
 				r.SlashCommand("/tags/"+subEdit, m.slashEdit)
@@ -116,6 +122,12 @@ func (m *Module) Commands() []core.Command {
 func (m *Module) Components(r handler.Router) {
 	r.Modal("/"+subCreate, m.modalCreate)
 	r.Modal("/"+subEdit+"/{id}/{since}", m.modalEdit)
+}
+
+// ComponentCaps implements core.Interactive: both modals are tags.manage, checked again on
+// submit.
+func (*Module) ComponentCaps() map[string]core.CapID {
+	return map[string]core.CapID{"/" + subCreate: CapManage, "/" + subEdit + "/{id}/{since}": CapManage}
 }
 
 // autocomplete offers up to 25 names (primary and aliases) starting with, then containing, the
@@ -196,30 +208,15 @@ func isThread(t discord.ChannelType) bool {
 		t == discord.ChannelTypeGuildNewsThread
 }
 
-// actor is the member who used an interaction, as the cores take them: their roles and
-// server-wide permissions from the caches. Outside a guild it is the zero Actor, which no rule
-// lets manage; a member the cache can't answer for is an error (the host answers it).
-func (m *Module) actor(guildID *snowflake.ID, member *discord.ResolvedMember) (Actor, error) {
-	if guildID == nil || member == nil {
-		return Actor{Via: ViaCommand}, nil
-	}
-	mem, err := core.MemberFromCache(m.caches, *guildID, member.User.ID, &member.Member)
-	if err != nil {
-		return Actor{}, fmt.Errorf("manager check: %w", err)
-	}
-	return Actor{ID: member.User.ID, Member: mem, Via: ViaCommand}, nil
+// actor is the member who used an interaction, as the cores take them. The host's gate already
+// checked tags.manage for the paths that change tags.
+func actor(user discord.User) Actor {
+	return Actor{ID: user.ID, Via: ViaCommand}
 }
 
-// slashCreate answers /tags create [name]: managers get the modal, the name filled in.
+// slashCreate answers /tags create [name]: the modal, the name filled in.
 func (m *Module) slashCreate(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	a, err := m.actor(e.GuildID(), e.Member())
-	if err != nil {
-		return fmt.Errorf("/tags create: %w", err)
-	}
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	if !m.mayManage(&a) {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotManager())), "refuse /tags create")
-	}
 	nameIn := discord.NewShortTextInput(inputName).WithRequired(true).WithMaxLength(MaxName).
 		WithValue(strings.TrimSpace(data.String(optName)))
 	bodyIn := discord.NewParagraphTextInput(inputBody).WithRequired(true).WithMaxLength(MaxContent)
@@ -233,10 +230,7 @@ func (m *Module) slashCreate(data discord.SlashCommandInteractionData, e *handle
 
 // modalCreate creates the tag the create modal names.
 func (m *Module) modalCreate(e *handler.ModalEvent) error {
-	a, err := m.actor(e.GuildID(), e.Member())
-	if err != nil {
-		return fmt.Errorf("create tag: %w", err)
-	}
+	a := actor(e.User())
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
@@ -246,16 +240,9 @@ func (m *Module) modalCreate(e *handler.ModalEvent) error {
 	})
 }
 
-// slashEdit answers /tags edit <name>: managers get the modal with the current body.
+// slashEdit answers /tags edit <name>: the modal with the current body.
 func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	a, err := m.actor(e.GuildID(), e.Member())
-	if err != nil {
-		return fmt.Errorf("/tags edit: %w", err)
-	}
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	if !m.mayManage(&a) {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotManager())), "refuse /tags edit")
-	}
 	t, ok, err := m.find(data.String(optName))
 	if err != nil {
 		return fmt.Errorf("/tags edit: %w", err)
@@ -290,10 +277,7 @@ func (m *Module) modalEdit(e *handler.ModalEvent) error {
 	if err != nil {
 		return fmt.Errorf("edit tag: version %q: %w", e.Vars["since"], err)
 	}
-	a, err := m.actor(e.GuildID(), e.Member())
-	if err != nil {
-		return fmt.Errorf("edit tag: %w", err)
-	}
+	a := actor(e.User())
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
@@ -306,10 +290,7 @@ func (m *Module) modalEdit(e *handler.ModalEvent) error {
 // slashDelete answers /tags delete <name>: an alias's name removes the alias, a primary name
 // deletes the tag with its aliases.
 func (m *Module) slashDelete(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	a, err := m.actor(e.GuildID(), e.Member())
-	if err != nil {
-		return fmt.Errorf("/tags delete: %w", err)
-	}
+	a := actor(e.User())
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	typed := cleanName(data.String(optName))
 	t, ok, err := m.find(typed)
@@ -317,9 +298,6 @@ func (m *Module) slashDelete(data discord.SlashCommandInteractionData, e *handle
 		return fmt.Errorf("/tags delete: %w", err)
 	}
 	if !ok {
-		if !m.mayManage(&a) {
-			return reply(e.CreateMessage, ephemeral(p.Text(msgNotManager())), "refuse /tags delete")
-		}
 		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tags delete")
 	}
 	ctx, cancel := db.Bound(e.Ctx)
@@ -338,19 +316,13 @@ func (m *Module) slashDelete(data discord.SlashCommandInteractionData, e *handle
 
 // slashAlias answers /tags alias <name> <alias>.
 func (m *Module) slashAlias(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	a, err := m.actor(e.GuildID(), e.Member())
-	if err != nil {
-		return fmt.Errorf("/tags alias: %w", err)
-	}
+	a := actor(e.User())
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	t, ok, err := m.find(data.String(optName))
 	if err != nil {
 		return fmt.Errorf("/tags alias: %w", err)
 	}
 	if !ok {
-		if !m.mayManage(&a) {
-			return reply(e.CreateMessage, ephemeral(p.Text(msgNotManager())), "refuse /tags alias")
-		}
 		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags alias")
 	}
 	ctx, cancel := db.Bound(e.Ctx)
@@ -483,25 +455,18 @@ func listText(p *i18n.Printer, names []string) string {
 	return b.String()
 }
 
-// slashExport answers /tags export, for managers: every tag as a JSON file of the import shape
+// slashExport answers /tags export: every tag as a JSON file of the import shape
 // (docs/tags.md), ephemeral; a file over Discord's attachment limit isn't sent, the answer
 // says so. It defers: the file may be a few MiB.
 func (m *Module) slashExport(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	a, err := m.actor(e.GuildID(), e.Member())
-	if err != nil {
-		return fmt.Errorf("/tags export: %w", err)
-	}
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	if !m.mayManage(&a) {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotManager())), "refuse /tags export")
-	}
-	if err = e.DeferCreateMessage(true); err != nil {
+	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /tags export: %w", err)
 	}
 	var rows []stored
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
-	if err = m.read(ctx, func(q db.DBTX) error {
+	if err := m.read(ctx, func(q db.DBTX) error {
 		var readErr error
 		rows, readErr = allTags(ctx, q, m.guild)
 		return readErr

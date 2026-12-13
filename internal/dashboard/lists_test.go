@@ -341,7 +341,7 @@ func TestBindingList(t *testing.T) {
 	rec := do(t, staff, http.MethodGet, dashboard.PathBinding, nil)
 	var env webapi.Envelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || rec.Code != http.StatusForbidden ||
-		env.Error.Code != "admin_only" {
+		env.Error.Code != "missing_capability" {
 		t.Errorf("staff: %d %s", rec.Code, rec.Body)
 	}
 	if rec := do(t, admin, http.MethodGet, dashboard.PathBinding+"?user=1", nil); rec.Code != http.StatusBadRequest {

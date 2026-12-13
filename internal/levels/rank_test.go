@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -39,6 +40,9 @@ type rankCommand struct{ m *Module }
 func (r rankCommand) Name() string                 { return r.m.Name() }
 func (r rankCommand) Commands() []core.Command     { return r.m.Commands() }
 func (r rankCommand) Components(rt handler.Router) { r.m.Components(rt) }
+func (r rankCommand) ComponentCaps() map[string]core.CapID {
+	return r.m.ComponentCaps()
+}
 
 // rankEnv runs /rank through a real host.
 type rankEnv struct {
@@ -54,6 +58,7 @@ func newRankEnv(t *testing.T, h *harness) *rankEnv {
 	hst := host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID,
 		Intents: gateway.IntentGuilds, Inline: true,
+		Access: accesstest.New(t, accesstest.Roles(nil, nil)), Members: h.client.Caches,
 	}, slog.New(slog.DiscardHandler))
 	if err := hst.Register(rankCommand{m: h.m}); err != nil {
 		t.Fatal(err)

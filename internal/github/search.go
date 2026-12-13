@@ -76,6 +76,7 @@ func (m *Module) Commands() []core.Command {
 				},
 			}},
 		},
+		Caps: map[string]core.CapID{"/issue/search": core.Public},
 		Mount: func(r handler.Router) {
 			r.SlashCommand("/issue/search", m.slashSearch)
 			r.Autocomplete("/issue/search", m.autocomplete)

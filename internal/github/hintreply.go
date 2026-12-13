@@ -126,27 +126,26 @@ func (m *Module) hintable(s *Settings, msg *core.Message) (text string, thread, 
 		return "", false, false
 	}
 	// A guild message from a member carries its member, roles included; without one (never
-	// expected) the member has no roles to exempt them, and the staff rule below reads it as a
-	// member without roles.
+	// expected) the member has no roles to exempt them, and the scope below reads it as a member
+	// without roles.
 	if e.Message.Member != nil && core.HasAnyRole(e.Message.Member.RoleIDs, s.HintExemptRoles) {
 		return "", false, false
 	}
 	if !thread || e.Message.ID != e.ChannelID {
 		name = ""
 	}
-	if !m.notStaff(e.GuildID, e.Message.Author.ID, e.Message.Member) ||
+	if m.hintExempt(e.GuildID, e.Message.Author.ID, e.Message.Member) ||
 		pointsAtIssue(name+"\n"+e.Message.Content, newRefRepos(configured(s), nil)) {
 		return "", false, false
 	}
 	return hintText(e.Message.Content, name), thread, true
 }
 
-// notStaff applies the staff rule to the author from the caches: true only when the rule can be
-// applied and finds a member who isn't staff. A guild or role the cache lacks leaves the member
-// unknown, and an unknown member isn't hinted (core.MemberFromCache: callers don't act).
-func (m *Module) notStaff(guild, user snowflake.ID, member *discord.Member) bool {
-	mem, err := core.MemberFromCache(m.discord.Caches, guild, user, member)
-	return err == nil && !m.discord.Shared.Current().IsStaff(mem)
+// hintExempt reports whether the author is in github.hint_exempt, from the caches. A guild or
+// role the cache lacks reads as in no scope (ADR 0018 §9: an exemption is never granted to a
+// member the rule can't be applied to), so the hint is sent; the miss is counted.
+func (m *Module) hintExempt(guild, user snowflake.ID, member *discord.Member) bool {
+	return m.inScope(guild, user, member, ScopeHintExempt)
 }
 
 // issueNames are issues as `owner/name#123`, separated by spaces.

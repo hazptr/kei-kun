@@ -322,7 +322,7 @@ func TestWarnDMSkipped(t *testing.T) {
 
 // TestWarnRefusesTarget: staff (a staff role, Administrator, the owner), bots, the moderator
 // themselves and users who aren't members aren't warned: a terse refusal, no deferral, no case,
-// no DM. A target the cache can't apply the staff rule to gets the error reply.
+// no DM. A target the cache can't resolve for mod.protected gets the error reply.
 func TestWarnRefusesTarget(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -331,8 +331,8 @@ func TestWarnRefusesTarget(t *testing.T) {
 		want   string
 	}{
 		{"self", target{id: staffID, member: true, roles: []snowflake.ID{staffRole}}, "Not for yourself."},
-		{"staff role", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}, "Not for staff."},
-		{"administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}, "Not for staff."},
+		{"staff role", target{id: memberID, member: true, roles: []snowflake.ID{staffRole}}, "Protected member."},
+		{"administrator", target{id: memberID, member: true, roles: []snowflake.ID{adminRole}}, "Protected member."},
 		{"owner", target{id: ownerID, member: true}, "Not for the server owner."},
 		{"bot", target{id: botID, bot: true, member: true}, "Not for bots."},
 		{"system user", target{id: botID, system: true, member: true}, "Not for bots."},

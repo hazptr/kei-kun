@@ -82,7 +82,7 @@ type guildCache interface {
 // rule), the REST API, the gateway caches and the global rate limit, which pauses the replies
 // while its reset is pending (the client's restlimit.Limiter; nil never pauses).
 type Discord struct {
-	Shared core.Source[core.Shared]
+	Access accessChecker
 	REST   discordREST
 	Caches guildCache
 	Global actionq.GlobalLimit
@@ -130,7 +130,7 @@ func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Messag
 		return nil
 	}
 	now := m.now()
-	staff := m.isStaff(e.GuildID, author.ID, e.Message.Member)
+	staff := m.limitExempt(e.GuildID, author.ID, e.Message.Member)
 	if !m.limits.mayAdmit(e.ChannelID, author.ID, refs, staff, now, &m.replies) {
 		return nil
 	}
@@ -175,11 +175,21 @@ func (m *Module) referenceChannel(s *Settings, ch snowflake.ID) bool {
 	return ok && th.ParentID() != nil && slices.Contains(s.ReferenceChannels, *th.ParentID())
 }
 
-// isStaff applies the staff rule to the author from the caches; a guild or role the cache
-// lacks reads as not staff, so the member limit applies.
-func (m *Module) isStaff(guild, user snowflake.ID, member *discord.Member) bool {
+// limitExempt reports whether the author is in github.reference_limit_exempt, from the caches; a
+// guild or role the cache lacks reads as in no scope, so the member limit applies.
+func (m *Module) limitExempt(guild, user snowflake.ID, member *discord.Member) bool {
+	return m.inScope(guild, user, member, ScopeReferenceLimitExempt)
+}
+
+// inScope reports whether the author is in scope, from the caches; a member the cache can't
+// resolve is in none, counted in scopeMisses.
+func (m *Module) inScope(guild, user snowflake.ID, member *discord.Member, scope core.ScopeID) bool {
 	mem, err := core.MemberFromCache(m.discord.Caches, guild, user, member)
-	return err == nil && m.discord.Shared.Current().IsStaff(mem)
+	if err != nil {
+		m.scopeMisses.Add(1)
+		return false
+	}
+	return m.discord.Access.In(mem, scope)
 }
 
 // reposInUse are the stored repositories whose rows are in use, read on ctx, which the chain

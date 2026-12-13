@@ -107,7 +107,7 @@ func newHintsHarness(t *testing.T) *hintsHarness {
 // build makes the module on the harness's database, as a start of the bot does: its in-memory
 // limits empty, its catalog map not built yet.
 func (h *hintsHarness) build() {
-	dc := Discord{Shared: core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}}), REST: h.rest, Caches: h.client.Caches}
+	dc := Discord{Access: testAccess(h.t, staffRole), REST: h.rest, Caches: h.client.Caches}
 	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, dc, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
 	h.m.perPage, h.m.minPerPage = 2, 1
 }
@@ -329,7 +329,7 @@ func TestHintsWho(t *testing.T) {
 		{"a staff role", hintMsg(12, hintChan, member, "Example Scans is broken", staffRole), nil},
 		{"an exempt role", hintMsg(13, hintChan, member, "Example Scans is broken", plainRole, exemptRole), nil},
 		{"another role is hinted", hintMsg(14, hintChan, member, "Example Scans is broken", plainRole), scans},
-		{"an uncached role: unknown, not hinted", hintMsg(15, hintChan, member, "Example Scans is broken", uncachedRole), nil},
+		{"an uncached role: in no scope, hinted", hintMsg(15, hintChan, member, "Example Scans is broken", uncachedRole), scans},
 		{"skipped text isn't read", hintMsg(16, hintChan, member, "`Example Scans` > quoted\n||Example Scans||"), nil},
 	}
 	for _, tt := range tests {
@@ -345,6 +345,9 @@ func TestHintsWho(t *testing.T) {
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: hint = %v, want %v", tt.name, got, tt.want)
 		}
+	}
+	if v := healthField(h.m.Health(t.Context()), "Scope cache misses"); v == "0" || v == "" {
+		t.Errorf("Scope cache misses = %q, want the uncached role's", v)
 	}
 }
 
@@ -818,7 +821,7 @@ func TestHintsHungDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.Caches.AddChannel(th)
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Shared: core.Fixed(core.Shared{}), Caches: c.Caches},
+		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Access: testAccess(t), Caches: c.Caches},
 			time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		issue := &mapIssue{key: appRepo, repo: appRepo, number: 1, title: "Example Scans", updated: at(1)}

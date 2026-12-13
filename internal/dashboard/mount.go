@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -20,43 +21,43 @@ const sectionPrefix = "/api/m/"
 
 // mountAPI collects each provider's section, in order (d.sections), and builds the /api dispatcher with the
 // dashboard's own routes (own) and the sections'; missing answers a path none of them has. It fails for a bad or repeated name, a bad or
-// repeated path, two handlers for one method and path, a registration outside API, and a
-// pattern http.ServeMux refuses or finds in conflict.
+// repeated path, two handlers for one method and path, a registration outside API or outside
+// Need, a capability nobody declared (a section's, a route's, or an own route's that is neither
+// a capability nor a marker), and a pattern http.ServeMux refuses or finds in conflict.
 func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missing http.HandlerFunc) (http.Handler, error) {
-	secs := make([]*webapi.Section, 0, len(providers))
-	for _, p := range providers {
-		s, err := webapi.Collect(p)
-		if err != nil {
-			return nil, fmt.Errorf("mount: %w", err)
-		}
-		if slices.ContainsFunc(secs, func(o *webapi.Section) bool { return o.Name == s.Name }) {
-			return nil, fmt.Errorf("mount: section %q twice", s.Name)
-		}
-		secs = append(secs, s)
+	secs, err := collectSections(providers)
+	if err != nil {
+		return nil, err
 	}
 	d.sections = secs // /api/me lists them
+	d.gates = []RouteGate{
+		{Method: http.MethodGet, Path: loginRoute, Cap: webapi.Public},
+		{Method: http.MethodGet, Path: callbackRoute, Cap: CapUse}, // admitSignIn
+	}
 	paths := map[string]*pathRoutes{}
 	var order []string
-	add := func(pattern, section string, e webapi.Endpoint, g func() gate) {
+	var errs []error
+	add := func(pattern string, s *webapi.Section, e webapi.Endpoint, g func() gate) {
 		p, ok := paths[pattern]
 		if !ok {
 			p = &pathRoutes{byMethod: map[string]http.Handler{}, refuse: d.writeAPIError}
 			paths[pattern] = p
 			order = append(order, pattern)
 		}
-		p.byMethod[e.Method] = d.endpoint(section, e, g)
+		p.byMethod[e.Method] = d.endpoint(s, e, g)
 	}
 	for _, o := range own {
-		add(o.e.Path, "", o.e, o.gate)
-	}
-	var errs []error
-	for _, s := range secs {
-		// A provider's API may have registered on another section's kept router.
-		if err := s.Err(); err != nil {
+		if err := d.checkOwnCap(o.e); err != nil {
 			errs = append(errs, err)
 		}
+		add(o.e.Path, nil, o.e, d.ownGate(o))
+		d.gates = append(d.gates, RouteGate{Method: o.e.Method, Path: o.e.Path, Cap: o.e.Cap})
+	}
+	for _, s := range secs {
+		errs = append(errs, d.checkSection(s))
 		for _, e := range s.Endpoints {
-			add(sectionPrefix+s.Name+e.Path, s.Name, e, d.currentGate)
+			add(sectionPrefix+s.Name+e.Path, s, e, d.currentGate)
+			d.gates = append(d.gates, RouteGate{Method: e.Method, Path: sectionPrefix + s.Name + e.Path, Section: s.Cap, Cap: e.Cap})
 		}
 	}
 	mux := http.NewServeMux()
@@ -76,14 +77,103 @@ func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missin
 	return &apiDispatcher{mux: mux, missing: missing}, nil
 }
 
+// collectSections collects each provider's section, in order; a name twice fails.
+func collectSections(providers []webapi.Provider) ([]*webapi.Section, error) {
+	secs := make([]*webapi.Section, 0, len(providers))
+	for _, p := range providers {
+		s, err := webapi.Collect(p)
+		if err != nil {
+			return nil, fmt.Errorf("mount: %w", err)
+		}
+		if slices.ContainsFunc(secs, func(o *webapi.Section) bool { return o.Name == s.Name }) {
+			return nil, fmt.Errorf("mount: section %q twice", s.Name)
+		}
+		secs = append(secs, s)
+	}
+	return secs, nil
+}
+
+// checkSection fails a section with a registration problem (a provider's API may have
+// registered on another section's kept router) or a capability nobody declared.
+func (d *Dashboard) checkSection(s *webapi.Section) error {
+	errs := []error{s.Err()}
+	if !d.declared(s.Cap) {
+		errs = append(errs, fmt.Errorf("section %q: Cap %s: nobody declared it", s.Name, s.Cap))
+	}
+	for _, e := range s.Endpoints {
+		if !d.declared(e.Cap) {
+			errs = append(errs, fmt.Errorf("section %q: %s %s: Need(%s): nobody declared it", s.Name, e.Method, e.Path, e.Cap))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RouteGate is one dashboard route and what it needs: its section's capability ("" for the
+// dashboard's own routes and sign-in) and its own, a capability or webapi.Public or
+// webapi.SessionOnly.
+type RouteGate struct {
+	Method, Path string
+	Section, Cap core.CapID
+}
+
+// Routes are the gates of every route the dashboard serves, sign-in first, then its own /api
+// routes and each section's, in mount order: what the registration test walks.
+func (d *Dashboard) Routes() []RouteGate { return slices.Clone(d.gates) }
+
 // currentGate is the gate as it is when a request comes (tests replace it after New).
 func (d *Dashboard) currentGate() gate { return d.gate }
 
-// endpoint wraps e in the rules every /api route gets, in order: its body limit and timeout,
-// for a change the audit row around the rest, the gate g returns (session, CSRF, the per-user
-// rate limit, access), the admin-only check, then the handler with the error envelope. A 401
+// declared reports whether c is a capability the access service knows; none is on the setup
+// variant, which has no access service.
+func (d *Dashboard) declared(c core.CapID) bool {
+	return d.caps != nil && c != "" && d.caps.Declared(c)
+}
+
+// checkOwnCap fails an own route whose Cap is empty, core.Public, or a capability nobody declared.
+func (d *Dashboard) checkOwnCap(e webapi.Endpoint) error {
+	if e.Cap == webapi.Public || e.Cap == webapi.SessionOnly || d.declared(e.Cap) {
+		return nil
+	}
+	return fmt.Errorf("%s %s: Cap %q: want a declared capability, webapi.Public or webapi.SessionOnly",
+		e.Method, e.Path, e.Cap)
+}
+
+// ownGate is the gate of an own route, by its Cap: Public, the public gate (no session); a
+// sign-out, the session and CSRF only; any other, the dashboard's gate.
+func (d *Dashboard) ownGate(o ownRoute) func() gate {
+	switch {
+	case o.e.Cap == webapi.Public:
+		return func() gate { return d.public }
+	case o.signOut:
+		return func() gate { return d.sessionOnly }
+	default:
+		return d.currentGate
+	}
+}
+
+// need is the refusal for a viewer who lacks c: 403 missing_capability naming its label; nil
+// when the viewer holds it, or c is a marker (the gate already decided).
+func (d *Dashboard) need(v webapi.Viewer, c core.CapID) *webapi.Error {
+	if c == webapi.Public || c == webapi.SessionOnly || v.Can(c) {
+		return nil
+	}
+	label, ok := d.caps.Label(c)
+	if !ok { // mountAPI checked every capability is declared
+		label = core.Literal(string(c))
+	}
+	return webapi.ErrMissingCapability(c, label)
+}
+
+// endpoint wraps e, a route of section s (nil for an own route), in the rules every /api route
+// gets, in order: its body limit and timeout, for a change the audit row around the rest, the
+// gate g returns (session, CSRF, the per-user rate limit, access), the section's capability and
+// then the route's (403 missing_capability), then the handler with the error envelope. A 401
 // also clears a session cookie no live session backs; a 429 carries Retry-After.
-func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) http.Handler {
+func (d *Dashboard) endpoint(s *webapi.Section, e webapi.Endpoint, g func() gate) http.Handler {
+	section, caps := "", []core.CapID{e.Cap}
+	if s != nil {
+		section, caps = s.Name, []core.CapID{s.Cap, e.Cap}
+	}
 	limit := e.BodyLimit
 	if limit == 0 {
 		limit = defaultBodyLimit
@@ -91,24 +181,17 @@ func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) h
 	serve := func(w http.ResponseWriter, r *http.Request) {
 		v, refused := g()(r, e.Kind)
 		if refused != nil {
-			if refused.Status == statusClientClosed { // the client went away: nothing to send
-				return
-			}
-			switch refused.Status {
-			case http.StatusUnauthorized:
-				d.clearSessionCookie(w, r)
-			case http.StatusTooManyRequests:
-				setRetryAfter(w, stateOf(r).retryAfter)
-			}
-			d.writeError(w, r, refused, requestIDFor(r, refused))
+			d.writeRefusal(w, r, refused)
 			return
 		}
 		if st := stateOf(r); st.userID == 0 {
 			st.userID = v.UserID
 		}
-		if e.Admin && !v.Admin {
-			d.writeAPIError(w, r, &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly})
-			return
+		for _, c := range caps {
+			if refused := d.need(v, c); refused != nil {
+				d.writeAPIError(w, r, refused)
+				return
+			}
 		}
 		r = r.WithContext(webapi.WithViewer(r.Context(), v))
 		d.answer(w, r, section, e.Serve(w, r))
@@ -130,6 +213,20 @@ func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) h
 		}
 		serve(w, r)
 	})
+}
+
+// writeRefusal answers a gate's refusal: nothing when the client went away, the session cookie
+// cleared on a 401, Retry-After on a 429.
+func (d *Dashboard) writeRefusal(w http.ResponseWriter, r *http.Request, refused *webapi.Error) {
+	switch refused.Status {
+	case statusClientClosed: // the client went away: nothing to send
+		return
+	case http.StatusUnauthorized:
+		d.clearSessionCookie(w, r)
+	case http.StatusTooManyRequests:
+		setRetryAfter(w, stateOf(r).retryAfter)
+	}
+	d.writeError(w, r, refused, requestIDFor(r, refused))
 }
 
 // requestIDFor is the request ID a refusal carries: set for a 500 only.

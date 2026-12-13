@@ -104,15 +104,16 @@ sent and when the row was written.
 Each is written by the statement that changes the cache (one statement per event, no transaction
 around two), so a row never exists without its cache change or the other way round.
 
-**Retention**: `modlog` `message_log_ttl`, default 30 days, 1 to 90 days, changed by the owner and
-Administrators only. The hourly `purge` job finds the first row recorded at or after the cutoff
+**Retention**: `modlog` `message_log_ttl`, default 30 days, 1 to 90 days, protected on the dashboard
+(`settings.protected`, the owner and Administrators by default). The hourly `purge` job finds the first row recorded at or after the cutoff
 (on the `at` index), then deletes the rows below it by primary key in batches of 5,000 with a 100 ms
 pause between them, until a batch deletes fewer or the bot shuts down. Each batch is
 `id = ANY(ARRAY(…))`, not `IN (…)`, so it stays on the primary key however large the backlog
 (`TestScalePurgePlans`, run with `KEIKUN_TEST_SCALE=1`). About 0.15 GB at 30 days on
 100,000 messages a day.
 
-The dashboard reads it through the Messages section's API ([dashboard.md](dashboard.md#messages-api));
+The dashboard reads it through the Messages section's API ([dashboard.md](dashboard.md#messages-api)),
+under the capability `modlog.messages` (Staff by default, sensitive; [access.md](access.md#catalog));
 its page is a later change.
 
 ## Members
@@ -157,7 +158,7 @@ synchronised ([operations.md](operations.md#clock)). A leave handled more than 6
 reconnect backlog) shows as a separate leave. People who joined before the bot ran have no `joined` row.
 Join method (the invite used) isn't recorded: the gateway doesn't say.
 
-Rows are kept for `member_events_ttl` (default 3 years, `30d` to `3650d`, admin-only;
+Rows are kept for `member_events_ttl` (default 3 years, `30d` to `3650d`, protected;
 [configuration.md](configuration.md#log-channels)). The hourly `purge` job finds the first row recorded
 since the cutoff once, then deletes the rows below its ID in batches of 5,000 by primary key, each its
 own statement, with a 100 ms pause between full batches, until a batch comes up short or the bot shuts

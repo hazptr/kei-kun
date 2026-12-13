@@ -112,8 +112,6 @@ func TestEnvelopesPseudo(t *testing.T) {
 		viewer          snowflake.ID
 	}{
 		{http.MethodPost, PathTags, nil, CreateTag{Name: "cf", Content: "x"}, staffID},
-		{http.MethodPost, PathTags, nil, CreateTag{Name: "n", Content: "x"}, memberID},
-		{http.MethodPatch, PathTag, idVar(id), EditTag{Content: "y"}, uncached},
 		{http.MethodPatch, PathTag, idVar(id), EditTag{Content: ""}, staffID},
 		{http.MethodPost, PathAliases, idVar(id), AddAlias{Alias: "a b"}, staffID},
 	} {

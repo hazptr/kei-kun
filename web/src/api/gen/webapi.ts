@@ -27,7 +27,7 @@ export const CodeForbidden = "forbidden";
  * Error codes of the envelope. A section may add its own; these are the ones the dashboard
  * and the decoding here use.
  */
-export const CodeAdminOnly = "admin_only";
+export const CodeMissingCapability = "missing_capability";
 /**
  * Error codes of the envelope. A section may add its own; these are the ones the dashboard
  * and the decoding here use.
@@ -124,6 +124,13 @@ export interface ErrorBody {
    * a conflict.
    */
   data?: unknown;
+}
+/**
+ * MissingCapability is the data of a 403 missing_capability: the capability the request needs
+ * (ADR 0018), which the app may show or branch on.
+ */
+export interface MissingCapability {
+  capability: string;
 }
 /**
  * Page is one page of a list, newest first unless the endpoint says otherwise (ADR 0013 §3).

@@ -18,52 +18,62 @@ import (
 // provider is a test Provider whose API is api.
 type provider struct {
 	name, title string
+	cap         core.CapID // "" is webapi.CapUse
 	api         func(r *webapi.Router)
 }
 
-func (p provider) Name() string                        { return p.name }
-func (p provider) Title() core.Msg                     { return core.Literal(p.title) }
-func (p provider) API(r *webapi.Router)                { p.api(r) }
+func (p provider) Name() string    { return p.name }
+func (p provider) Title() core.Msg { return core.Literal(p.title) }
+func (p provider) Cap() core.CapID {
+	if p.cap == "" {
+		return webapi.CapUse
+	}
+	return p.cap
+}
+func (p provider) API(r *webapi.Router) { p.api(r) }
+
+const capEdit core.CapID = "cases.edit"
+
 func ok(*http.Request) (struct{}, error)               { return struct{}{}, nil }
 func okBody(*http.Request, struct{}) (struct{}, error) { return struct{}{}, nil }
 
 func TestCollect(t *testing.T) {
 	t.Parallel()
 	s, err := webapi.Collect(provider{name: "cases", title: "Cases", api: func(r *webapi.Router) {
-		webapi.Get(r, "/cases/{id}", ok)
-		webapi.Query(r, "/cases/search", okBody)
-		webapi.Post(r, "/cases", okBody)
-		webapi.Patch(r.Admin(), "/cases/{id}", okBody)
-		webapi.Delete(r.Admin(), "/cases/{id}", ok)
-		webapi.Raw(r, http.MethodGet, "/export", http.NotFoundHandler(), webapi.RawOpts{})
-		webapi.Raw(r, http.MethodPost, "/import", http.NotFoundHandler(), webapi.RawOpts{BodyLimit: 1 << 20})
-		webapi.Raw(r, http.MethodPost, "/preview", http.NotFoundHandler(), webapi.RawOpts{Query: true})
-		webapi.Raw(r, http.MethodPut, "/stream", http.NotFoundHandler(), webapi.RawOpts{Timeout: time.Minute})
-		webapi.Raw(r, http.MethodGet, "/files/{id}", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+		webapi.Get(r.Need(webapi.CapUse), "/cases/{id}", ok)
+		webapi.Query(r.Need(webapi.CapUse), "/cases/search", okBody)
+		webapi.Post(r.Need(webapi.CapUse), "/cases", okBody)
+		webapi.Patch(r.Need(capEdit), "/cases/{id}", okBody)
+		webapi.Delete(r.Need(capEdit), "/cases/{id}", ok)
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/export", http.NotFoundHandler(), webapi.RawOpts{})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/import", http.NotFoundHandler(), webapi.RawOpts{BodyLimit: 1 << 20})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/preview", http.NotFoundHandler(), webapi.RawOpts{Query: true})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodPut, "/stream", http.NotFoundHandler(), webapi.RawOpts{Timeout: time.Minute})
+		webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/files/{id}", http.NotFoundHandler(), webapi.RawOpts{Files: true})
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Name != "cases" || s.Title.English() != "Cases" {
+	if s.Name != "cases" || s.Title.English() != "Cases" || s.Cap != webapi.CapUse {
 		t.Errorf("section %q %q", s.Name, s.Title.English())
 	}
 	want := []string{
-		"GET /cases/{id} read admin=false limit=0 timeout=0s files=false",
-		"POST /cases/search query admin=false limit=0 timeout=0s files=false",
-		"POST /cases change admin=false limit=0 timeout=0s files=false",
-		"PATCH /cases/{id} change admin=true limit=0 timeout=0s files=false",
-		"DELETE /cases/{id} change admin=true limit=0 timeout=0s files=false",
-		"GET /export read admin=false limit=0 timeout=0s files=false",
-		"POST /import change admin=false limit=1048576 timeout=0s files=false",
-		"POST /preview query admin=false limit=0 timeout=0s files=false",
-		"PUT /stream change admin=false limit=0 timeout=1m0s files=false",
-		"GET /files/{id} read admin=false limit=0 timeout=0s files=true",
+		"GET /cases/{id} read cap=dashboard.use limit=0 timeout=0s files=false",
+		"POST /cases/search query cap=dashboard.use limit=0 timeout=0s files=false",
+		"POST /cases change cap=dashboard.use limit=0 timeout=0s files=false",
+		"PATCH /cases/{id} change cap=cases.edit limit=0 timeout=0s files=false",
+		"DELETE /cases/{id} change cap=cases.edit limit=0 timeout=0s files=false",
+		"GET /export read cap=dashboard.use limit=0 timeout=0s files=false",
+		"POST /import change cap=dashboard.use limit=1048576 timeout=0s files=false",
+		"POST /preview query cap=dashboard.use limit=0 timeout=0s files=false",
+		"PUT /stream change cap=dashboard.use limit=0 timeout=1m0s files=false",
+		"GET /files/{id} read cap=dashboard.use limit=0 timeout=0s files=true",
 	}
 	if len(s.Endpoints) != len(want) {
 		t.Fatalf("%d endpoints, want %d", len(s.Endpoints), len(want))
 	}
 	for i, e := range s.Endpoints {
-		got := fmt.Sprintf("%s %s %s admin=%t limit=%d timeout=%s files=%t", e.Method, e.Path, e.Kind, e.Admin, e.BodyLimit, e.Timeout, e.Files)
+		got := fmt.Sprintf("%s %s %s cap=%s limit=%d timeout=%s files=%t", e.Method, e.Path, e.Kind, e.Cap, e.BodyLimit, e.Timeout, e.Files)
 		if got != want[i] {
 			t.Errorf("endpoint %d = %s, want %s", i, got, want[i])
 		}
@@ -84,27 +94,56 @@ func TestCollectErrors(t *testing.T) {
 		{"API panics", provider{name: "a", title: "T", api: func(*webapi.Router) {
 			panic("boom") //nolint:forbidigo // the panic under test
 		}}, "API panicked: boom"},
+		{"route outside Need", provider{name: "a", title: "T", api: func(r *webapi.Router) {
+			webapi.Get(r, "/read", ok)
+			webapi.Post(r, "/write", okBody)
+			webapi.Raw(r, http.MethodGet, "/raw", http.NotFoundHandler(), webapi.RawOpts{})
+		}}, "GET /read: registered outside Need\nPOST /write: registered outside Need\nGET /raw: registered outside Need"},
+		{"Need(core.Public)", provider{name: "a", title: "T", api: func(r *webapi.Router) {
+			webapi.Get(r.Need(core.Public), "/x", ok)
+		}}, "GET /x: a section route needs a capability, not public"},
+		{"Need(webapi.Public)", provider{name: "a", title: "T", api: func(r *webapi.Router) {
+			webapi.Get(r.Need(webapi.Public), "/x", ok)
+		}}, "a section route needs a capability"},
+		{"Need(webapi.SessionOnly)", provider{name: "a", title: "T", api: func(r *webapi.Router) {
+			webapi.Get(r.Need(webapi.SessionOnly), "/x", ok)
+		}}, "a section route needs a capability"},
+		{
+			"section Cap core.Public",
+			provider{name: "a", title: "T", cap: core.Public, api: func(*webapi.Router) {}},
+			`section "a": Cap "public": want a capability`,
+		},
+		{
+			"section Cap webapi.Public",
+			provider{name: "a", title: "T", cap: webapi.Public, api: func(*webapi.Router) {}},
+			"want a capability",
+		},
+		{
+			"section Cap SessionOnly",
+			provider{name: "a", title: "T", cap: webapi.SessionOnly, api: func(*webapi.Router) {}},
+			"want a capability",
+		},
 		{"duplicate method and path", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Get(r, "/x", ok)
-			webapi.Get(r.Admin(), "/x", ok)
+			webapi.Get(r.Need(webapi.CapUse), "/x", ok)
+			webapi.Get(r.Need(capEdit), "/x", ok)
 		}}, "GET /x: registered twice"},
 		{"negative body limit", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r, http.MethodPost, "/x", http.NotFoundHandler(), webapi.RawOpts{BodyLimit: -1})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/x", http.NotFoundHandler(), webapi.RawOpts{BodyLimit: -1})
 		}}, "negative body limit or timeout"},
 		{"negative timeout", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r, http.MethodGet, "/x", http.NotFoundHandler(), webapi.RawOpts{Timeout: -1})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/x", http.NotFoundHandler(), webapi.RawOpts{Timeout: -1})
 		}}, "negative body limit or timeout"},
 		{"file bucket on a POST", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r, http.MethodPost, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodPost, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
 		}}, "POST /x: file bucket only on a GET"},
 		{"file bucket on a HEAD", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r, http.MethodHead, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodHead, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
 		}}, "HEAD /x: file bucket only on a GET"},
 		{"lower-case method", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r, "get", "/x", http.NotFoundHandler(), webapi.RawOpts{})
+			webapi.Raw(r.Need(webapi.CapUse), "get", "/x", http.NotFoundHandler(), webapi.RawOpts{})
 		}}, "get /x: method not one of GET, HEAD, POST, PUT, PATCH, DELETE"},
 		{"unknown method", provider{name: "a", title: "T", api: func(r *webapi.Router) {
-			webapi.Raw(r, "PROPFIND", "/x", http.NotFoundHandler(), webapi.RawOpts{})
+			webapi.Raw(r.Need(webapi.CapUse), "PROPFIND", "/x", http.NotFoundHandler(), webapi.RawOpts{})
 		}}, "PROPFIND /x: method not one of"},
 	}
 	for _, tt := range tests {
@@ -124,7 +163,7 @@ func TestCollectErrors(t *testing.T) {
 func TestCollectBadPaths(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{"", "/", "x", "/x/", "//x", "/a//b", "/a/./b", "/a/../b", "/a?b", "/a#b", "/a b", "/a%2fb", "/a\\b", "/a\x00"} {
-		s, err := webapi.Collect(provider{name: "a", title: "T", api: func(r *webapi.Router) { webapi.Get(r, path, ok) }})
+		s, err := webapi.Collect(provider{name: "a", title: "T", api: func(r *webapi.Router) { webapi.Get(r.Need(webapi.CapUse), path, ok) }})
 		if err == nil || !strings.Contains(err.Error(), "GET "+path+":") || s != nil {
 			t.Errorf("path %q: %v", path, err)
 		}
@@ -172,7 +211,7 @@ type item struct {
 func TestTypedHandlers(t *testing.T) {
 	t.Parallel()
 	get := endpoint(t, func(r *webapi.Router) {
-		webapi.Get(r, "/items/{id}", func(r *http.Request) (item, error) {
+		webapi.Get(r.Need(webapi.CapUse), "/items/{id}", func(r *http.Request) (item, error) {
 			return item{ID: r.PathValue("id") + " for " + webapi.ViewerOf(r).Name}, nil
 		})
 	})
@@ -194,7 +233,7 @@ func TestTypedHandlers(t *testing.T) {
 	}
 
 	post := endpoint(t, func(r *webapi.Router) {
-		webapi.Post(r, "/items", func(_ *http.Request, in item) (item, error) {
+		webapi.Post(r.Need(webapi.CapUse), "/items", func(_ *http.Request, in item) (item, error) {
 			in.Tags = append(in.Tags, "saved")
 			return in, nil
 		})
@@ -212,7 +251,7 @@ func TestHandlerErrors(t *testing.T) {
 	t.Parallel()
 	conflict := &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: core.Literal("Changed meanwhile.")}
 	e := endpoint(t, func(r *webapi.Router) {
-		webapi.Delete(r, "/x", func(*http.Request) (struct{}, error) { return struct{}{}, fmt.Errorf("delete: %w", conflict) })
+		webapi.Delete(r.Need(webapi.CapUse), "/x", func(*http.Request) (struct{}, error) { return struct{}{}, fmt.Errorf("delete: %w", conflict) })
 	})
 	rec := httptest.NewRecorder()
 	err := e.Serve(rec, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/x", nil))
@@ -364,11 +403,12 @@ func TestFieldErrors(t *testing.T) {
 func TestViewerOf(t *testing.T) {
 	t.Parallel()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-	if v := webapi.ViewerOf(r); v != (webapi.Viewer{}) {
+	if v := webapi.ViewerOf(r); v.UserID != 0 || v.Caps != nil || v.Admin {
 		t.Errorf("no viewer: %+v", v)
 	}
-	want := webapi.Viewer{UserID: 1, Name: "a", Admin: true}
-	if v := webapi.ViewerOf(r.WithContext(webapi.WithViewer(r.Context(), want))); v != want {
+	want := webapi.Viewer{UserID: 1, Name: "a", Admin: true, Caps: []core.CapID{"a.x", "b.y"}}
+	v := webapi.ViewerOf(r.WithContext(webapi.WithViewer(r.Context(), want)))
+	if fmt.Sprint(v) != fmt.Sprint(want) || !v.Can("a.x") || !v.Can("b.y") || v.Can("a.y") || v.Can("") {
 		t.Errorf("%+v", v)
 	}
 }

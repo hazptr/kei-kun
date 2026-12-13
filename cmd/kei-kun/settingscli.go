@@ -58,15 +58,24 @@ func settingsCommand(ctx context.Context, args []string, get func(string) string
 // describeGroups adds every group of settingsList, with locales shared.locale's choices, to
 // reg and returns them as editors.
 func describeGroups(reg *settings.Registry, locales []settings.LiteralChoice) ([]settingscli.Editor, error) {
-	for _, g := range settingsList(&botSettings{}, locales) {
-		if err := g.describe(reg); err != nil {
-			return nil, err
-		}
+	groups, err := describedGroups(reg, locales)
+	if err != nil {
+		return nil, err
 	}
-	groups := reg.Groups()
 	eds := make([]settingscli.Editor, len(groups))
 	for i, g := range groups {
 		eds[i] = g
 	}
 	return eds, nil
+}
+
+// describedGroups adds every group of settingsList to reg without touching the database and
+// returns them.
+func describedGroups(reg *settings.Registry, locales []settings.LiteralChoice) ([]*settings.Group, error) {
+	for _, g := range settingsList(&botSettings{}, locales, reg.Guild()) {
+		if err := g.describe(reg); err != nil {
+			return nil, err
+		}
+	}
+	return reg.Groups(), nil
 }

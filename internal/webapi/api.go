@@ -11,7 +11,7 @@ const (
 	CodeUnauthenticated    = "unauthenticated"
 	CodeRevoked            = "revoked"
 	CodeForbidden          = "forbidden"
-	CodeAdminOnly          = "admin_only"
+	CodeMissingCapability  = "missing_capability"
 	CodeCSRF               = "csrf"
 	CodeNotFound           = "not_found"
 	CodeMethodNotAllowed   = "method_not_allowed"
@@ -53,6 +53,12 @@ type ErrorBody struct {
 	// Data is what a section sends with a refusal, typed by the section: the current state on
 	// a conflict.
 	Data any `json:"data,omitzero" tstype:"unknown,optional"`
+}
+
+// MissingCapability is the data of a 403 missing_capability: the capability the request needs
+// (ADR 0018), which the app may show or branch on.
+type MissingCapability struct {
+	Capability string `json:"capability"`
 }
 
 // Page is one page of a list, newest first unless the endpoint says otherwise (ADR 0013 §3).

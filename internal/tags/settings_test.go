@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
-	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -19,7 +18,7 @@ func TestSettingsSpec(t *testing.T) {
 	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
 		t.Fatal(err)
 	}
-	if d := DefaultSettings(); !d.Shadow || d.Prefix != "!" || d.Cooldown != 5*time.Second || d.ManagerRoles != nil {
+	if d := DefaultSettings(); !d.Shadow || d.Prefix != "!" || d.Cooldown != 5*time.Second {
 		t.Errorf("defaults = %+v", d)
 	}
 	if err := DefaultSettings().Validate(); err != nil {
@@ -44,8 +43,6 @@ func TestSettingsValidate(t *testing.T) {
 		{"cooldown of 10m", func(s *Settings) { s.Cooldown = maxCooldown }, ""},
 		{"cooldown over 10m", func(s *Settings) { s.Cooldown = maxCooldown + time.Second }, keyCooldown},
 		{"negative cooldown", func(s *Settings) { s.Cooldown = -time.Second }, keyCooldown},
-		{"manager role", func(s *Settings) { s.ManagerRoles = []snowflake.ID{mgrRole} }, ""},
-		{"manager role twice", func(s *Settings) { s.ManagerRoles = []snowflake.ID{mgrRole, mgrRole} }, keyManagerRoles},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -117,5 +117,21 @@
   "settings.alert_role.help": "Pinged on duplicate-spam alerts.",
   "@settings.alert_role.help": {
     "description": "Settings form: help under the alert role."
+  },
+  "cap_hits": "View honeypot hits",
+  "@cap_hits": {
+    "description": "Capability label (antispam.hits): read the honeypot's hits."
+  },
+  "cap_hits_help": "Read honeypot hits, their content and attachment copies.",
+  "@cap_hits_help": {
+    "description": "Capability help (antispam.hits)."
+  },
+  "scope_exempt": "Anti-spam exempt",
+  "@scope_exempt": {
+    "description": "Scope label (antispam.exempt): members every anti-spam rule skips."
+  },
+  "scope_exempt_help": "Every anti-spam rule skips them.",
+  "@scope_exempt_help": {
+    "description": "Scope help (antispam.exempt)."
   }
 }

@@ -20,8 +20,8 @@ func TestSettingsSpec(t *testing.T) {
 	fields := SettingsSpec().Fields
 	for _, f := range fields {
 		info := f.Info()
-		if info.AdminOnly != (info.Key == keyRepositories) {
-			t.Errorf("%s: AdminOnly = %v", info.Key, info.AdminOnly)
+		if info.Protected != (info.Key == keyRepositories) {
+			t.Errorf("%s: Protected = %v", info.Key, info.Protected)
 		}
 	}
 	info := fields[0].Info()

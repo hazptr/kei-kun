@@ -57,7 +57,7 @@ function render(path: string) {
   return renderApp(
     fakeApi({
       me: () =>
-        Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", adminOnly: false }] })),
+        Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }] })),
       get: <T,>(p: string) => Promise.resolve((p.endsWith("/5") ? tag : list) as T),
     }),
     { path, sections: [section] },

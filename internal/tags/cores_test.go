@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/disgoorg/snowflake/v2"
-
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
@@ -134,40 +132,6 @@ func TestTagsFull(t *testing.T) {
 	if e.m.index.get().tags != MaxTags {
 		t.Errorf("%d tags indexed", e.m.index.get().tags)
 	}
-}
-
-func TestManagerRule(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	ctx := t.Context()
-	may := func(user snowflake.ID) bool {
-		a := e.actor(user)
-		return e.m.mayManage(&a)
-	}
-	check := func(when string, want map[snowflake.ID]bool) {
-		t.Helper()
-		for user, w := range want {
-			if got := may(user); got != w {
-				t.Errorf("%s: mayManage(%d) = %v, want %v", when, user, got, w)
-			}
-		}
-	}
-	check("no manager roles", map[snowflake.ID]bool{ownerID: true, staffID: true, modID: true, managerID: false, memberID: false})
-	e.set.change(func(s *Settings) { s.ManagerRoles = []snowflake.ID{mgrRole} })
-	check("manager roles", map[snowflake.ID]bool{ownerID: true, staffID: true, modID: false, managerID: true, memberID: false})
-	// Every change refuses a member who may not manage, before any read.
-	id := e.create("cf", "x", "c")
-	a := e.actor(memberID)
-	_, refusal, err := e.m.PrepareCreate(ctx, a, "new", "x")
-	wantRefusal(t, "PrepareCreate", refusal, err, msgNotManager())
-	_, refusal, err = e.m.PrepareEdit(ctx, a, id, "y", time.Time{})
-	wantRefusal(t, "PrepareEdit", refusal, err, msgNotManager())
-	_, refusal, err = e.m.PrepareDelete(ctx, a, id)
-	wantRefusal(t, "PrepareDelete", refusal, err, msgNotManager())
-	_, refusal, err = e.m.PrepareAlias(ctx, a, id, "z")
-	wantRefusal(t, "PrepareAlias", refusal, err, msgNotManager())
-	_, refusal, err = e.m.PrepareUnalias(ctx, a, id, "c")
-	wantRefusal(t, "PrepareUnalias", refusal, err, msgNotManager())
 }
 
 func TestEditAndDelete(t *testing.T) {

@@ -377,7 +377,7 @@ describe("sign-in setup state", () => {
   it("keeps the callback's outcome on the sign-in when the bot is in the server", async () => {
     renderApp(fakeApi({ me: signedOut }), { path: "/?signin=denied" });
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("Not staff")).toBeDefined();
+    expect(within(alert).getByText("No dashboard access")).toBeDefined();
   });
 
   it("isn't asked while signed in", async () => {

@@ -4,6 +4,22 @@ package modlog
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgCapMessages: "View logged messages"
+func msgCapMessages() core.Msg {
+	return core.Msg{
+		ID:      "modlog.cap_messages",
+		Pattern: "View logged messages",
+	}
+}
+
+// msgCapMessagesHelp: "Read recorded deletes and edits, the member page's messages and attachment copies."
+func msgCapMessagesHelp() core.Msg {
+	return core.Msg{
+		ID:      "modlog.cap_messages_help",
+		Pattern: "Read recorded deletes and edits, the member page's messages and attachment copies.",
+	}
+}
+
 // msgMissedDiscarded: "{count, plural, one {at least # event of any kind not handled at shutdown} other {at least # events of any kind not handled at shutdown}}"
 func msgMissedDiscarded(count int) core.Msg {
 	return core.Msg{

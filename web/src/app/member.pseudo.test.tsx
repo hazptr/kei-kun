@@ -70,8 +70,8 @@ describe("member page in en-XA", () => {
           Promise.resolve(
             me({
               sections: [
-                { name: "modlog", title: "Messages", adminOnly: false },
-                { name: "mod", title: "Moderation", adminOnly: false },
+                { name: "modlog", title: "Messages", cap: "dashboard.use" },
+                { name: "mod", title: "Moderation", cap: "dashboard.use" },
               ],
             }),
           ),

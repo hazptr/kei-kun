@@ -1,31 +1,34 @@
 # Commands
 
-Every slash command the bot registers. All are guild commands that everyone in the server sees. All
-but `/issue search`, `/ext`, `/tag`, `/tags`, `/rank` and `/leaderboard` answer staff only (the server owner, members with Administrator, members with a
-role in `shared.staff_roles`); anyone else gets `Not staff.`. Answers are ephemeral: only the member
+Every slash command the bot registers. All are guild commands that everyone in the server sees.
+Each is gated on a capability ([access.md](access.md)), checked before it runs, or is public:
+`/issue search`, `/ext`, `/tag`, `/tags info`, `/tags list`, `/rank` and `/leaderboard` answer everyone. A member
+without the capability gets `Not allowed.`, or `Missing: <permission>.` when they hold it but lack
+its required Discord permission (`Missing: Ban Members.`). Answers are ephemeral: only the member
 who ran the command sees them, except an `/issue search` or `/ext` answer posted with `show` and a
 `/rank` or `/leaderboard` answer posted with `public`.
 
-| Command | What it does | Docs |
-|---|---|---|
-| `/case <number>` | Shows one case. | [cases.md](cases.md#commands) |
-| `/history <member>` | Lists a member's cases, ten per page. | [cases.md](cases.md#commands) |
-| `/reason <case> <reason>` | Sets a case's reason and edits its post. | [cases.md](cases.md#commands) |
-| `/note <member> <text>` | Records a note about a member. | [cases.md](cases.md#commands) |
-| `/warn <member> <reason> [dm]` | Warns a member and DMs them. | [cases.md](cases.md#commands) |
-| `/timeout <member> <duration> [reason] [dm]` | Times a member out. | [below](#member-actions) |
-| `/untimeout <member> [reason]` | Removes a member's timeout. | [below](#member-actions) |
-| `/kick <member> [reason] [dm]` | Kicks a member. | [below](#member-actions) |
-| `/ban <user> [reason] [delete_messages] [dm]` | Bans a user, member or not. | [below](#member-actions) |
-| `/softban <member> [reason] [delete_messages] [dm]` | Bans and unbans a member, deleting their messages. | [below](#member-actions) |
-| `/unban <user> [reason]` | Lifts a user's ban. | [below](#member-actions) |
-| `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | [operations.md](operations.md#status) |
-| `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests; for everyone. | [github.md](github.md#search) |
-| `/ext <name> [show]` | Looks up an extension in the stored extension repositories; for everyone. | [extensions.md](extensions.md#ext) |
-| `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down); for everyone. | [tags.md](tags.md#using-a-tag) |
-| `/tags create\|edit\|delete\|alias\|info\|list\|export` | Manages tags: `info` and `list` for everyone, the rest for tag managers. | [tags.md](tags.md#managing-tags) |
-| `/rank [member] [public]` | Shows a member's level, rank and XP; for everyone. | [levels.md](levels.md#rank) |
-| `/leaderboard [public]` | Lists the members by XP, ten per page with page buttons; for everyone. | [levels.md](levels.md#leaderboard) |
+| Command | What it does | Capability | Docs |
+|---|---|---|---|
+| `/case <number>` | Shows one case. | `mod.cases.view` | [cases.md](cases.md#commands) |
+| `/history <member>` | Lists a member's cases, ten per page. | `mod.cases.view` | [cases.md](cases.md#commands) |
+| `/reason <case> <reason>` | Sets a case's reason and edits its post. | `mod.cases.edit` | [cases.md](cases.md#commands) |
+| `/note <member> <text>` | Records a note about a member. | `mod.warn` | [cases.md](cases.md#commands) |
+| `/warn <member> <reason> [dm]` | Warns a member and DMs them. | `mod.warn` | [cases.md](cases.md#commands) |
+| `/timeout <member> <duration> [reason] [dm]` | Times a member out. | `mod.timeout` | [below](#member-actions) |
+| `/untimeout <member> [reason]` | Removes a member's timeout. | `mod.timeout` | [below](#member-actions) |
+| `/kick <member> [reason] [dm]` | Kicks a member. | `mod.kick` | [below](#member-actions) |
+| `/ban <user> [reason] [delete_messages] [dm]` | Bans a user, member or not. | `mod.ban` | [below](#member-actions) |
+| `/softban <member> [reason] [delete_messages] [dm]` | Bans and unbans a member, deleting their messages. | `mod.ban` | [below](#member-actions) |
+| `/unban <user> [reason]` | Lifts a user's ban. | `mod.ban` | [below](#member-actions) |
+| `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | `status.view` | [operations.md](operations.md#status) |
+| `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests. | public | [github.md](github.md#search) |
+| `/ext <name> [show]` | Looks up an extension in the stored extension repositories. | public | [extensions.md](extensions.md#ext) |
+| `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down). | public | [tags.md](tags.md#using-a-tag) |
+| `/tags create\|edit\|delete\|alias\|export` | Manages tags. | `tags.manage` | [tags.md](tags.md#managing-tags) |
+| `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |
+| `/rank [member] [public]` | Shows a member's level, rank and XP. | public | [levels.md](levels.md#rank) |
+| `/leaderboard [public]` | Lists the members by XP, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
 
 ## Member actions
 
@@ -70,7 +73,7 @@ entries by the bot, so each action has one case and one mod-log post
 
 ### Refusals
 
-Checked before anything is deferred, sent or written, in this order (after the staff rule):
+Checked before anything is deferred, sent or written, in this order (after the capability):
 
 | Target | Answer |
 |---|---|
@@ -78,11 +81,12 @@ Checked before anything is deferred, sent or written, in this order (after the s
 | A bot or system user | `Not for bots.` |
 | The server owner | `Not for the server owner.` |
 | A user who isn't a member (all but `/ban` and `/unban`) | `Not a member.` |
-| Staff, by the staff rule | `Not for staff.` |
+| A member in the `mod.protected` scope (Staff by default) | `Protected member.` |
 | A member whose highest role is at or above the bot's | `Role not below the bot's.` |
 | A member whose highest role is at or above the moderator's (not checked for the server owner) | `Role not below yours.` |
 
-`/ban` of a user who isn't a member checks only the first three. `/unban` checks none: its user isn't
+A target the member cache can't resolve for the scope is an error (the bot's generic error
+reply), never acted on. `/ban` of a user who isn't a member checks only the first three. `/unban` checks none: its user isn't
 a member. Then the options: a reason over 512 characters (`Reason: over 512 characters.`), a
 duration that isn't one (`Duration: invalid.`) or out of range (`Duration: 1s to 27d23h59m.`), a
 `delete_messages` that isn't a duration (`Delete messages: invalid.`), out of range (`Delete

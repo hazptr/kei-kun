@@ -48,8 +48,8 @@ func codeMsg(code string) (core.Msg, bool) {
 		return MsgRevoked(), true
 	case CodeForbidden:
 		return MsgForbidden(), true
-	case CodeAdminOnly:
-		return MsgAdminOnly(), true
+	case CodeMissingCapability:
+		return MsgMissingCapability(), true
 	case CodeCSRF:
 		return MsgCsrf(), true
 	case CodeNotFound:
@@ -76,6 +76,15 @@ func codeMsg(code string) (core.Msg, bool) {
 		return MsgTooBroad(), true
 	}
 	return core.Msg{}, false
+}
+
+// ErrMissingCapability is the refusal of a viewer without capability c: 403 missing_capability,
+// its message naming label (the capability's), its data naming c.
+func ErrMissingCapability(c core.CapID, label core.Msg) *Error {
+	return &Error{
+		Status: http.StatusForbidden, Code: CodeMissingCapability, Msg: MsgNeedsCapability(label),
+		Data: MissingCapability{Capability: string(c)},
+	}
 }
 
 // FieldErrors returns the core.FieldErrors in err, alone or joined with errors.Join (at any

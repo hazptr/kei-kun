@@ -4,6 +4,22 @@ package antispam
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgCapHits: "View honeypot hits"
+func msgCapHits() core.Msg {
+	return core.Msg{
+		ID:      "antispam.cap_hits",
+		Pattern: "View honeypot hits",
+	}
+}
+
+// msgCapHitsHelp: "Read honeypot hits, their content and attachment copies."
+func msgCapHitsHelp() core.Msg {
+	return core.Msg{
+		ID:      "antispam.cap_hits_help",
+		Pattern: "Read honeypot hits, their content and attachment copies.",
+	}
+}
+
 // msgDroppedExpired: "{full, select, yes {Anti-spam's queue was full, and actions expired, from {since} to {last}.} other {Anti-spam's actions expired from {since} to {last}.}} An action for each member below was dropped; they may still be in the server."
 func msgDroppedExpired(full, since, last string) core.Msg {
 	return core.Msg{
@@ -54,5 +70,21 @@ func msgDroppedTitle(n int) core.Msg {
 		ID:      "antispam.dropped_title",
 		Args:    []core.Arg{{Name: "n", Value: n}},
 		Pattern: "{n, plural, one {Actions dropped for # member} other {Actions dropped for # members}}",
+	}
+}
+
+// msgScopeExempt: "Anti-spam exempt"
+func msgScopeExempt() core.Msg {
+	return core.Msg{
+		ID:      "antispam.scope_exempt",
+		Pattern: "Anti-spam exempt",
+	}
+}
+
+// msgScopeExemptHelp: "Every anti-spam rule skips them."
+func msgScopeExemptHelp() core.Msg {
+	return core.Msg{
+		ID:      "antispam.scope_exempt_help",
+		Pattern: "Every anti-spam rule skips them.",
 	}
 }

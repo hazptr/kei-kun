@@ -5,35 +5,36 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// ownRoute is one of the dashboard's own /api routes and the gate it goes through.
+// ownRoute is one of the dashboard's own /api routes. Its Cap picks its gate (ownGate):
+// webapi.Public the public one, any other the dashboard's, or for sign-out (signOut) the
+// session and CSRF only.
 type ownRoute struct {
-	e    webapi.Endpoint
-	gate func() gate
+	e       webapi.Endpoint
+	signOut bool
 }
 
-// ownRoutes are the dashboard's own API routes (ADR 0006 §3): /api/me, /api/status and
-// /api/audit and /api/members (ADR 0013 §3) for staff, /api/binding for Admins, sign-out,
-// which needs only the session and CSRF, and the public routes.
+// ownRoutes are the dashboard's own API routes (ADR 0006 §3, ADR 0018 §1), each with its Cap:
+// /api/me and sign-out for any live session, /api/status, /api/audit, /api/binding and
+// /api/members (ADR 0013 §3) under their capabilities, and the public routes.
 func (d *Dashboard) ownRoutes() []ownRoute {
+	read := func(path string, c core.CapID, serve func(http.ResponseWriter, *http.Request) error) ownRoute {
+		return ownRoute{e: webapi.Endpoint{Method: http.MethodGet, Path: path, Kind: webapi.KindRead, Cap: c, Serve: serve}}
+	}
 	return append([]ownRoute{
-		{webapi.Endpoint{Method: http.MethodGet, Path: PathMe, Kind: webapi.KindRead, Serve: d.me}, d.currentGate},
-		{webapi.Endpoint{Method: http.MethodGet, Path: PathStatus, Kind: webapi.KindRead, Serve: d.status}, d.currentGate},
-		{webapi.Endpoint{Method: http.MethodGet, Path: PathAudit, Kind: webapi.KindRead, Serve: d.auditList}, d.currentGate},
+		read(PathMe, webapi.SessionOnly, d.me),
+		read(PathStatus, CapHealth, d.status),
+		read(PathAudit, CapAudit, d.auditList),
+		read(PathBinding, CapSetup, d.bindingList),
+		read(PathMembers, CapUse, d.members),
 		{
-			webapi.Endpoint{Method: http.MethodGet, Path: PathBinding, Kind: webapi.KindRead, Admin: true, Serve: d.bindingList},
-			d.currentGate,
-		},
-		{webapi.Endpoint{Method: http.MethodGet, Path: PathMembers, Kind: webapi.KindRead, Serve: d.members}, d.currentGate},
-		{
-			webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Serve: d.logout},
-			func() gate { return d.sessionOnly },
+			e:       webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Cap: webapi.SessionOnly, Serve: d.logout},
+			signOut: true,
 		},
 	}, d.publicRoutes()...)
 }
@@ -42,8 +43,8 @@ func (d *Dashboard) ownRoutes() []ownRoute {
 // API routes.
 func (d *Dashboard) publicRoutes() []ownRoute {
 	return []ownRoute{
-		{webapi.Endpoint{Method: http.MethodGet, Path: PathSetup, Kind: webapi.KindRead, Serve: d.setup}, func() gate { return d.public }},
-		{webapi.Endpoint{Method: http.MethodGet, Path: PathBrand, Kind: webapi.KindRead, Serve: d.brand}, func() gate { return d.public }},
+		{e: webapi.Endpoint{Method: http.MethodGet, Path: PathSetup, Kind: webapi.KindRead, Cap: webapi.Public, Serve: d.setup}},
+		{e: webapi.Endpoint{Method: http.MethodGet, Path: PathBrand, Kind: webapi.KindRead, Cap: webapi.Public, Serve: d.brand}},
 	}
 }
 
@@ -100,29 +101,34 @@ func (d *Dashboard) setup(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, out)
 }
 
-// me answers GET /api/me.
+// me answers GET /api/me: the viewer, their capabilities, and the sections they may view.
 func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 	v := webapi.ViewerOf(r)
-	out := Me{User: MeUser{ID: v.UserID, Name: v.Name, Admin: v.Admin}, Sections: make([]Section, 0, len(d.sections))}
+	out := Me{
+		User: MeUser{ID: v.UserID, Name: v.Name, Admin: v.Admin}, Caps: make([]string, len(v.Caps)),
+		Sections: make([]Section, 0, len(d.sections)),
+	}
+	for i, c := range v.Caps {
+		out.Caps[i] = string(c)
+	}
 	if s := stateOf(r).session; s != nil {
 		out.User.Avatar = s.staff.Avatar
 		out.CSRFToken = csrfToken(s.token)
 	}
 	p := d.locales.ForRequest(r)
 	for _, s := range d.sections {
-		out.Sections = append(out.Sections, Section{
-			Name: s.Name, Title: p.Text(s.Title),
-			AdminOnly: len(s.Endpoints) > 0 && !slices.ContainsFunc(s.Endpoints, func(e webapi.Endpoint) bool { return !e.Admin }),
-		})
+		if v.Can(s.Cap) {
+			out.Sections = append(out.Sections, Section{Name: s.Name, Title: p.Text(s.Title), Cap: string(s.Cap)})
+		}
 	}
 	return writeJSON(w, out)
 }
 
 // status answers GET /api/status: the host's health rows and the gateway, as /status shows
-// them; for staff who aren't Administrators the dashboard's own row leaves out the listen
+// them; for a viewer without dashboard.setup the dashboard's own row leaves out the listen
 // address, the web directory and the listen error.
 func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
-	admin := webapi.ViewerOf(r).Admin
+	setup := webapi.ViewerOf(r).Can(CapSetup)
 	rows := d.health.Health(r.Context())
 	out := Status{
 		Version: d.version, StartedAt: d.started,
@@ -133,7 +139,7 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 	}
 	for i := range rows {
 		row := &rows[i]
-		if row.Module == d.Name() && !admin {
+		if row.Module == d.Name() && !setup {
 			d.redact(r.Context(), &row.Health)
 		}
 		m := ModuleStatus{

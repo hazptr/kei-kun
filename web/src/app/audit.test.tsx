@@ -25,7 +25,7 @@ function page<T>(items: T[], next = ""): Page<T> {
 }
 
 const sectionsMe = (admin: boolean): Me =>
-  me({ sections: [{ name: "mod", title: "Moderation", adminOnly: false }] }, { admin });
+  me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }, { admin });
 
 /** A fake API answering GETs from `pages` by path, recording each path asked. */
 function listApi(pages: Record<string, unknown>, admin = false) {

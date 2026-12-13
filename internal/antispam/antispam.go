@@ -73,6 +73,7 @@ type poster interface {
 type Module struct {
 	settings core.Source[Settings]
 	shared   core.Source[core.Shared]
+	access   scopeChecker
 	db       db.DBTX
 	cases    caseService
 	rest     discordREST
@@ -103,6 +104,8 @@ var (
 	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
+	_ core.Capable      = (*Module)(nil)
+	_ core.Scoped       = (*Module)(nil)
 )
 
 // Permissions is what anti-spam's actions need: deleting messages, banning and softbanning,
@@ -111,16 +114,16 @@ var (
 const Permissions = discord.PermissionViewChannel | discord.PermissionManageMessages |
 	discord.PermissionBanMembers | discord.PermissionModerateMembers
 
-// New returns the module. global pauses its actions while a global rate-limit reset is
-// pending (main's restlimit.Limiter; nil never pauses). now is the clock.
-func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, cs caseService,
-	r discordREST, caches guildCache, self identity, posts poster, global actionq.GlobalLimit, now func() time.Time,
-	log *slog.Logger,
+// New returns the module. acc answers antispam.exempt. global pauses its actions while a global
+// rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
+func New(settings core.Source[Settings], shared core.Source[core.Shared], acc scopeChecker, q db.DBTX,
+	cs caseService, r discordREST, caches guildCache, self identity, posts poster, global actionq.GlobalLimit,
+	now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
 	dupCfg := settings.Current().Dup
 	s := &Module{
-		settings: settings, shared: shared, db: q, cases: cs, rest: r, caches: caches, self: self, posts: posts,
+		settings: settings, shared: shared, access: acc, db: q, cases: cs, rest: r, caches: caches, self: self, posts: posts,
 		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
 		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg,
 	}
@@ -243,9 +246,8 @@ func (s *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 // check runs the honeypot and the duplicate detector, queues what either does, and reports
 // whether either fired.
 func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessageCreate) bool {
-	shared := s.shared.Current()
 	who := s.sender(e.GuildID, e.Message)
-	author, err := s.author(e.GuildID, e.Message, who, shared, cfg.ExemptRoles)
+	author, err := s.author(e.GuildID, e.Message, who, cfg.ExemptRoles)
 	if err != nil {
 		// Without the guild's owner or the member's roles, staff can't be told apart either.
 		s.log.WarnContext(ctx, "sender's roles not cached, not checked", slog.Uint64("message", uint64(e.MessageID)),
@@ -460,13 +462,12 @@ func attachmentInfo(a *discord.Attachment) AttachmentInfo {
 	return info
 }
 
-// author describes who for the checks: staff by the bot's staff rule, exempt by anti-spam's
-// exempt roles. An error means the cache can't answer the staff rule for a member who isn't
-// skipped anyway (bots, system messages). An app's owner without a member (Unresolved, or Gone)
-// is provisional: staff only if they own the server (the one staff test needing no member),
-// never exempt.
-func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender, shared core.Shared,
-	exemptRoles []snowflake.ID,
+// author describes who for the checks: staff when the owner, an Administrator or in
+// antispam.exempt, exempt by anti-spam's exempt roles. An error means the cache can't resolve a
+// member who isn't skipped anyway (bots, system messages): anti-spam never acts on an author it
+// can't resolve (ADR 0018 §9). An app's owner without a member (Unresolved, or Gone) is
+// provisional: staff only if they own the server (the one test needing no member), never exempt.
+func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender, exemptRoles []snowflake.ID,
 ) (Author, error) {
 	a := Author{
 		Bot:    who.User.Bot || who.User.System || (who.App == 0 && m.WebhookID != nil),
@@ -487,7 +488,8 @@ func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender, sha
 	if err != nil {
 		return Author{}, fmt.Errorf("staff check of %d: %w", who.User.ID, err)
 	}
-	a.Staff, a.Exempt = shared.IsStaff(mem), core.HasAnyRole(mem.RoleIDs, exemptRoles)
+	a.Staff = mem.OwnerOrAdmin() || s.access.In(mem, ScopeExempt)
+	a.Exempt = core.HasAnyRole(mem.RoleIDs, exemptRoles)
 	return a, nil
 }
 
@@ -529,7 +531,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	if err != nil {
 		return true, s.unknownSender(ctx, "honeypot", m.ID, who.User.ID, err)
 	}
-	author, err := s.author(guildID, m, who, shared, cfg.ExemptRoles)
+	author, err := s.author(guildID, m, who, cfg.ExemptRoles)
 	if err != nil {
 		s.log.WarnContext(ctx, "sender's roles not cached, not checked", slog.Uint64("message", uint64(m.ID)),
 			slog.Uint64("user", uint64(who.User.ID)), slog.Any("err", err))
@@ -683,7 +685,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	if err != nil {
 		return true, s.unknownSender(ctx, "duplicates", m.ID, who.User.ID, err)
 	}
-	author, err := s.author(guildID, m, who, shared, cfg.ExemptRoles)
+	author, err := s.author(guildID, m, who, cfg.ExemptRoles)
 	if err != nil || author.Skipped() {
 		s.log.InfoContext(ctx, "duplicate spam no longer acted on", slog.Uint64("user", uint64(who.User.ID)),
 			slog.Any("err", err))
@@ -910,11 +912,11 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 // stillDeleted reports whether d is still to be deleted with the settings as they are now and
 // who, d's sender as resolved now: not in shadow mode, the member not exempt or staff since, and
 // a honeypot repeat still in the honeypot with an action.
-func (s *Module) stillDeleted(cfg Settings, shared core.Shared, d *pendingDelete, who sender) bool {
+func (s *Module) stillDeleted(cfg Settings, d *pendingDelete, who sender) bool {
 	if cfg.Shadow {
 		return false
 	}
-	author, err := s.author(d.guildID, d.msg, who, shared, cfg.ExemptRoles)
+	author, err := s.author(d.guildID, d.msg, who, cfg.ExemptRoles)
 	if err != nil || author.Skipped() {
 		return false
 	}
@@ -930,7 +932,7 @@ func (s *Module) stillDeleted(cfg Settings, shared core.Shared, d *pendingDelete
 // couldn't resolve is resolved once for the batch; if that fails, their deletes are skipped
 // (one warning) and the others still run.
 func (s *Module) deleteAll(ctx context.Context, refs []pendingDelete) error {
-	cfg, shared := s.settings.Current(), s.shared.Current()
+	cfg := s.settings.Current()
 	if cfg.Shadow {
 		return nil
 	}
@@ -948,7 +950,7 @@ func (s *Module) deleteAll(ctx context.Context, refs []pendingDelete) error {
 	cutoff := s.now().Add(-bulkDeleteMaxAge)
 	for i := range refs {
 		d := refs[i]
-		if seen[d.msg.ID] || !ok[i] || !s.stillDeleted(cfg, shared, &d, senders[i]) {
+		if seen[d.msg.ID] || !ok[i] || !s.stillDeleted(cfg, &d, senders[i]) {
 			continue
 		}
 		seen[d.msg.ID] = true

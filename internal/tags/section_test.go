@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -191,28 +193,47 @@ func TestSectionChanges(t *testing.T) {
 	}
 }
 
-func TestSectionPermissions(t *testing.T) {
+// TestSectionCaps: the section is every staff member's (dashboard.use) to read; each change is
+// tags.manage. The dashboard enforces both (ADR 0018 §8).
+func TestSectionCaps(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	id := e.create("cf", "x")
-	body := errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "n", Content: "x"}, memberID), http.StatusForbidden, webapi.CodeForbidden)
-	if body.Message != english(msgNotManager()) {
-		t.Errorf("forbidden message %q", body.Message)
+	s, err := webapi.Collect(e.m)
+	if err != nil {
+		t.Fatal(err)
 	}
-	errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, memberID), http.StatusForbidden, webapi.CodeForbidden)
-	errorOf(t, e.serve(http.MethodDelete, PathTag, idVar(id), "", nil, memberID), http.StatusForbidden, webapi.CodeForbidden)
-	errorOf(t, e.serve(http.MethodPost, PathAliases, idVar(id), "", AddAlias{Alias: "z"}, memberID), http.StatusForbidden, webapi.CodeForbidden)
-	// A viewer the member cache doesn't hold changes nothing.
-	body = errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, uncached), http.StatusServiceUnavailable, CodeMemberUnknown)
-	if body.Message != english(msgMemberUnknown()) {
-		t.Errorf("member unknown message %q", body.Message)
+	got := make([]string, 0, len(s.Endpoints))
+	for _, ep := range s.Endpoints {
+		got = append(got, ep.Method+" "+ep.Path+" "+string(ep.Cap))
 	}
-	// The manager roles setting applies to the dashboard too.
-	e.set.change(func(s *Settings) { s.ManagerRoles = []snowflake.ID{mgrRole} })
-	errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, modID), http.StatusForbidden, webapi.CodeForbidden)
-	decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, managerID), http.StatusOK)
-	if tag, _ := e.tag(id); tag.Content != "y" {
-		t.Errorf("content %q", tag.Content)
+	want := []string{
+		"GET /tags dashboard.use", "POST /tags tags.manage", "GET /tags/{id} dashboard.use", "PATCH /tags/{id} tags.manage",
+		"DELETE /tags/{id} tags.manage", "POST /tags/{id}/aliases tags.manage", "DELETE /tags/{id}/aliases/{name} tags.manage",
+	}
+	if s.Cap != webapi.CapUse || !slices.Equal(got, want) {
+		t.Errorf("section %s, endpoints %q, want %q", s.Cap, got, want)
+	}
+}
+
+// TestDeclarations pins the module's capability and gates: grants are stored by ID.
+func TestDeclarations(t *testing.T) {
+	t.Parallel()
+	c := Capabilities()
+	if len(c) != 1 || c[0].ID != "tags.manage" || fmt.Sprint(c[0].Default) != "{[staff] [] true}" ||
+		c[0].Permission != discord.PermissionManageMessages || c[0].Required || c[0].Dangerous || c[0].Sensitive {
+		t.Errorf("capabilities %+v", c)
+	}
+	e := newEnv(t)
+	caps := map[string]core.CapID{}
+	for _, cmd := range e.m.Commands() {
+		maps.Copy(caps, cmd.Caps)
+	}
+	if got := fmt.Sprint(caps); got != "map[/tag:public /tags/alias:tags.manage /tags/create:tags.manage "+
+		"/tags/delete:tags.manage /tags/edit:tags.manage /tags/export:tags.manage /tags/info:public /tags/list:public]" {
+		t.Errorf("Caps %s", got)
+	}
+	if got := fmt.Sprint(e.m.ComponentCaps()); got != "map[/create:tags.manage /edit/{id}/{since}:tags.manage]" {
+		t.Errorf("ComponentCaps %s", got)
 	}
 }
 

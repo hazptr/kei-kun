@@ -3,15 +3,31 @@ package webapi
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // Viewer is the signed-in staff member a request is for.
 type Viewer struct {
 	UserID snowflake.ID
 	Name   string
-	Admin  bool // the guild owner or a member with Administrator
+	// Admin: the guild owner or a member with Administrator. A display fact; no check reads it.
+	Admin bool
+	// Member is the session's member (roles, server-wide permissions, owner) as of its last
+	// access check.
+	Member core.Member
+	// Caps are the capabilities the viewer holds at this request, sorted.
+	Caps []core.CapID
+}
+
+// Can reports whether the viewer holds c, for a check that depends on data (what a case offers
+// this viewer); a route's own gate is its Need.
+func (v Viewer) Can(c core.CapID) bool {
+	_, ok := slices.BinarySearch(v.Caps, c)
+	return ok
 }
 
 type viewerKey struct{}

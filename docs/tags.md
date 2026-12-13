@@ -2,7 +2,7 @@
 
 Package `internal/tags` ([ADR 0016](adr/0016-tags.md)). A tag is a stored text a member posts by
 name: `!cf` in a message, or `/tag cf`. Tags have aliases, an owner, a uses counter and four
-placeholders. Managers change them with `/tags` or in the dashboard's Tags section, and a one-time
+placeholders. Holders of `tags.manage` change them with `/tags` or in the dashboard's Tags section, and a one-time
 import reads the old bot's export.
 
 ## Using a tag
@@ -50,15 +50,17 @@ answers it) and gets no reply. `/tag` during the cooldown answers ephemerally.
 
 | Command | Who | What |
 |---|---|---|
-| `/tags create [name]` | managers | Opens a modal for the name and body. |
-| `/tags edit <name>` | managers | Opens a modal with the current body. |
-| `/tags delete <name>` | managers | An alias's name removes that alias; a primary name deletes the tag and its aliases. |
-| `/tags alias <name> <alias>` | managers | Adds an alias, at most 10 per tag. |
+| `/tags create [name]` | `tags.manage` | Opens a modal for the name and body. |
+| `/tags edit <name>` | `tags.manage` | Opens a modal with the current body. |
+| `/tags delete <name>` | `tags.manage` | An alias's name removes that alias; a primary name deletes the tag and its aliases. |
+| `/tags alias <name> <alias>` | `tags.manage` | Adds an alias, at most 10 per tag. |
 | `/tags info <name>` | everyone | Names, owner, uses, created and updated, and whether the body needs review. Ephemeral. |
 | `/tags list` | everyone | Every primary name in order, as many as fit, then "and N more". Ephemeral. |
-| `/tags export` | managers | The tags as `tags.json` in the [import shape](#import), ephemeral. An export imports back unchanged. A file over Discord's 10 MiB attachment limit isn't sent; the answer says so. |
+| `/tags export` | `tags.manage` | The tags as `tags.json` in the [import shape](#import), ephemeral. An export imports back unchanged. A file over Discord's 10 MiB attachment limit isn't sent; the answer says so. |
 
-Every answer is ephemeral. The name and alias options autocomplete.
+Every answer is ephemeral. The name and alias options autocomplete; under the `tags.manage`
+subcommands only for holders (others get no choices). Without the capability a subcommand answers
+`Not allowed.`
 
 **Editing**: the edit modal remembers when the body it shows was last changed. If someone else
 saved the tag in between, the save is refused ("Tag changed since you opened it") and nothing is
@@ -71,23 +73,24 @@ can't be a dashboard address).
 
 **Limits**: 1,000 tags per server, 10 aliases per tag, 2,000 UTF-16 units per body.
 
-**Managers** are staff (the owner, members with Administrator, members with a `shared.staff_roles`
-role), plus members with a role in `tags.manager_roles`. While that list is empty, members with
-Manage Messages (server-wide) are managers instead. The rule is checked from the member cache at
-each change, in the commands and in the dashboard alike.
+**Who manages tags** is the capability `tags.manage` ([access.md](access.md#catalog)): by default
+Staff, and by hand members whose server-wide permissions hold Manage Messages. Granting it to
+groups or roles with the hand grant off limits it to them. The host checks it before each
+command, autocomplete and modal submit, and the dashboard before each change.
 
 ## Dashboard
 
-The Tags section, for all staff, has three pages:
+The Tags section, under `dashboard.use`, has three pages:
 
 - **Tags** (`/m/tags`): search names, aliases and bodies. Each row shows the name, its aliases,
   the start of the body, uses and when it was last changed. An imported tag still using template
   syntax shows "Needs review".
 - **New tag** (`/m/tags/new`): name and body.
-- **Tag** (`/m/tags/<id>`): the whole tag. Managers can edit the body, add and remove aliases, and
+- **Tag** (`/m/tags/<id>`): the whole tag. Holders of `tags.manage` can edit the body, add and remove aliases, and
   delete the tag.
 
-Changes go through the same checks as the commands.
+Reading needs `dashboard.use`; every change needs `tags.manage` and goes through the same checks as
+the commands.
 
 | Route | What |
 |---|---|
@@ -101,10 +104,9 @@ Changes go through the same checks as the commands.
 
 Errors on a change:
 
-- `403` `forbidden`: the viewer isn't a manager.
+- `403` `missing_capability`: the viewer doesn't hold `tags.manage`.
 - `409` `refused`: the change was refused, with the reason as the message (a name taken or
   invalid, a limit reached, the tag gone).
-- `503` `member_unknown`: the member cache doesn't hold the viewer.
 
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `tag cf: edit`.
 
@@ -117,7 +119,6 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
   calls since the previous Info line, and each call at Debug. The commands work in shadow mode.
 - `prefix` (`!`): up to 5 characters with no white space. Empty turns the prefix form off.
 - `cooldown` (`5s`): from 0 to 10 minutes.
-- `manager_roles` (empty): see [Managers](#managing-tags).
 
 ## Import
 

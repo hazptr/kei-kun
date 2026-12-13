@@ -41,8 +41,8 @@ func TestCSRFNoSideEffects(t *testing.T) {
 	}
 }
 
-// TestStaleAdmin: an Administrator who lost Administrator is refused an admin-only change at
-// the recheck 31 s on, not served by the flag the session was signed in with.
+// TestStaleAdmin: an Administrator who lost Administrator is refused a dashboard.setup change at
+// the recheck 31 s on, not served by the member the session was signed in with.
 func TestStaleAdmin(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "", things())
@@ -50,7 +50,7 @@ func TestStaleAdmin(t *testing.T) {
 	expect(t, "admin patch", h.do(req{method: "PATCH", path: "/api/m/things/things/1", ck: ck}), http.StatusOK, "")
 	h.clock.advance(31 * time.Second) // the fake answers non-admin
 	expect(t, "patch after losing admin", h.do(req{method: "PATCH", path: "/api/m/things/things/1", ck: ck}),
-		http.StatusForbidden, "admin_only")
+		http.StatusForbidden, "missing_capability")
 	if n := h.access.callCount(); n != 1 {
 		t.Errorf("%d checks", n)
 	}

@@ -120,21 +120,21 @@ func listPage(tb testing.TB, m *Module, query string) Messages {
 	return page
 }
 
-// TestMessagesSection pins the section: its name and title, and two reads for every staff
-// member (ADR 0013 §4: no route narrowed to Admins or by channel).
+// TestMessagesSection pins the section: its name, title and capability, and its reads, each
+// under modlog.messages (ADR 0018 §11; no route narrowed by channel).
 func TestMessagesSection(t *testing.T) {
 	t.Parallel()
 	sec, err := webapi.Collect(pagesModule(t, nil, DefaultSettings(), &fakeNamer{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sec.Name != "modlog" || sec.Title.English() != "Messages" {
+	if sec.Name != "modlog" || sec.Title.English() != "Messages" || sec.Cap != "modlog.messages" {
 		t.Errorf("section %q %q", sec.Name, sec.Title.English())
 	}
 	got := make([]string, 0, len(sec.Endpoints))
 	for _, e := range sec.Endpoints {
-		if e.Admin || e.Kind != webapi.KindRead {
-			t.Errorf("%s %s: admin %v, kind %v", e.Method, e.Path, e.Admin, e.Kind)
+		if e.Cap != "modlog.messages" || e.Kind != webapi.KindRead {
+			t.Errorf("%s %s: cap %v, kind %v", e.Method, e.Path, e.Cap, e.Kind)
 		}
 		got = append(got, e.Method+" "+e.Path)
 	}
@@ -789,5 +789,15 @@ func TestMessagesFromAndThreads(t *testing.T) {
 	}
 	if empty := listPage(t, m, "q=nothing"); empty.Threads == nil || len(empty.Threads) != 0 {
 		t.Errorf("empty page threads %v, want {}", empty.Threads)
+	}
+}
+
+// TestDeclarations pins the module's capability: grants are stored by ID.
+func TestDeclarations(t *testing.T) {
+	t.Parallel()
+	c := Capabilities()
+	if len(c) != 1 || c[0].ID != "modlog.messages" || fmt.Sprint(c[0].Default) != "{[staff] [] false}" || !c[0].Sensitive ||
+		c[0].Dangerous || c[0].Permission != 0 {
+		t.Errorf("capabilities %+v", c)
 	}
 }

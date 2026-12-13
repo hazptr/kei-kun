@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
@@ -27,11 +26,11 @@ const (
 	ViaDashboard Via = "dashboard"
 )
 
-// Actor is who changes tags, as either surface knows them at the moment of the change.
+// Actor is who changes tags, and through which surface. Both surfaces gate the changes on
+// tags.manage before a core runs (the host's gate, the route's Need), so the cores trust it.
 type Actor struct {
-	ID     snowflake.ID
-	Member core.Member // roles and server-wide permissions, for the manager rule
-	Via    Via
+	ID  snowflake.ID
+	Via Via
 }
 
 // op is what a Prepared does.
@@ -64,24 +63,9 @@ type Outcome struct {
 	Alias string
 }
 
-// mayManage is the manager rule (ADR 0016): staff, or a member with a manager role, or with
-// Manage Messages while no manager role is set.
-func (m *Module) mayManage(a *Actor) bool {
-	if m.shared.Current().IsStaff(a.Member) {
-		return true
-	}
-	if roles := m.settings.Current().ManagerRoles; len(roles) > 0 {
-		return core.HasAnyRole(a.Member.RoleIDs, roles)
-	}
-	return a.Member.Permissions.Has(discord.PermissionManageMessages)
-}
-
 // PrepareCreate checks a new tag named name with body content. Its one read (the tag count and
 // the name) runs on ctx.
 func (m *Module) PrepareCreate(ctx context.Context, a Actor, name, content string) (Prepared, core.Msg, error) {
-	if !m.mayManage(&a) {
-		return Prepared{}, msgNotManager(), nil
-	}
 	name, content = cleanName(name), cleanContent(content)
 	if r := nameRefusal(name); refused(r) {
 		return Prepared{}, r, nil
@@ -115,9 +99,6 @@ func (m *Module) PrepareCreate(ctx context.Context, a Actor, name, content strin
 // started from was last changed: a tag changed after it is refused as stale, here and in Run.
 func (m *Module) PrepareEdit(ctx context.Context, a Actor, id int64, content string, since time.Time,
 ) (Prepared, core.Msg, error) {
-	if !m.mayManage(&a) {
-		return Prepared{}, msgNotManager(), nil
-	}
 	content = cleanContent(content)
 	if r := contentRefusal(content); refused(r) {
 		return Prepared{}, r, nil
@@ -134,9 +115,6 @@ func (m *Module) PrepareEdit(ctx context.Context, a Actor, id int64, content str
 
 // PrepareDelete checks deleting tag id with its aliases.
 func (m *Module) PrepareDelete(ctx context.Context, a Actor, id int64) (Prepared, core.Msg, error) {
-	if !m.mayManage(&a) {
-		return Prepared{}, msgNotManager(), nil
-	}
 	t, refusal, err := m.existing(ctx, id)
 	if err != nil || refused(refusal) {
 		return Prepared{}, refusal, err
@@ -146,9 +124,6 @@ func (m *Module) PrepareDelete(ctx context.Context, a Actor, id int64) (Prepared
 
 // PrepareAlias checks giving tag id the alias alias.
 func (m *Module) PrepareAlias(ctx context.Context, a Actor, id int64, alias string) (Prepared, core.Msg, error) {
-	if !m.mayManage(&a) {
-		return Prepared{}, msgNotManager(), nil
-	}
 	alias = cleanName(alias)
 	if r := nameRefusal(alias); refused(r) {
 		return Prepared{}, r, nil
@@ -183,9 +158,6 @@ func (m *Module) PrepareAlias(ctx context.Context, a Actor, id int64, alias stri
 // PrepareUnalias checks removing the alias alias from tag id; the tag's primary name is no
 // alias.
 func (m *Module) PrepareUnalias(ctx context.Context, a Actor, id int64, alias string) (Prepared, core.Msg, error) {
-	if !m.mayManage(&a) {
-		return Prepared{}, msgNotManager(), nil
-	}
 	alias = cleanName(alias)
 	var (
 		t       stored

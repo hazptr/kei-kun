@@ -112,7 +112,7 @@ export const sections: readonly Section[] = discoverSections(
 /** The bundle's sections, given to the shell (a test passes its own). */
 export const SectionsContext = createContext<readonly Section[]>([]);
 
-/** The sections the viewer may open, in the server's order: admin-only ones only for an Admin. */
+/** The sections the viewer may open, in the server's order: those whose capability they hold. */
 export function visibleSections(me: Me): DashboardSection[] {
-  return me.sections.filter((s) => !s.adminOnly || me.user.admin);
+  return me.sections.filter((s) => me.caps.includes(s.cap));
 }

@@ -17,9 +17,14 @@
   "@forbidden": {
     "description": "Dashboard error: the signed-in user may not do this, with no more specific reason."
   },
-  "admin_only": "Admin only.",
-  "@admin_only": {
-    "description": "Dashboard error: only the server owner and Administrators may do this; the user is other staff."
+  "missing_capability": "Not allowed.",
+  "@missing_capability": {
+    "description": "Dashboard error: the signed-in user lacks the capability this needs, with no capability named."
+  },
+  "needs_capability": "Needs {capability}.",
+  "@needs_capability": {
+    "description": "Dashboard error: the signed-in user lacks a capability this page or action needs; {capability} is its label from the Access page (\"Manage tags\").",
+    "placeholders": { "capability": { "type": "Msg" } }
   },
   "csrf": "Request refused.",
   "@csrf": {

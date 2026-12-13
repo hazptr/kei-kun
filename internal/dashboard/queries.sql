@@ -1,12 +1,13 @@
 -- name: CreateSession :exec
-INSERT INTO dashboard_sessions (token_hash, guild_id, user_id, display_name, avatar, admin, created_at, seen_at,
-                                checked_at, expires_at)
+INSERT INTO dashboard_sessions (token_hash, guild_id, user_id, display_name, avatar, admin, role_ids, permissions, owner,
+                                created_at, seen_at, checked_at, expires_at)
 VALUES (sqlc.arg(token_hash), sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(display_name), sqlc.narg(avatar),
-        sqlc.arg(admin), sqlc.arg(now), sqlc.arg(now), sqlc.arg(now), sqlc.arg(expires_at));
+        sqlc.arg(admin), sqlc.arg(role_ids)::bigint[], sqlc.arg(permissions), sqlc.arg(owner), sqlc.arg(now),
+        sqlc.arg(now), sqlc.arg(now), sqlc.arg(expires_at));
 
 -- name: GetSession :one
 -- A live session: before its absolute end and seen since idle_since.
-SELECT user_id, display_name, avatar, admin, created_at, seen_at, checked_at, expires_at
+SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, created_at, seen_at, checked_at, expires_at
 FROM dashboard_sessions
 WHERE token_hash = sqlc.arg(token_hash) AND guild_id = sqlc.arg(guild_id)
   AND expires_at > sqlc.arg(now) AND seen_at > sqlc.arg(idle_since);
@@ -20,7 +21,8 @@ WHERE token_hash = sqlc.arg(token_hash) AND guild_id = sqlc.arg(guild_id) AND se
 -- An allowed access check, on every session of the user.
 UPDATE dashboard_sessions
 SET checked_at = sqlc.arg(checked_at), admin = sqlc.arg(admin), display_name = sqlc.arg(display_name),
-    avatar = sqlc.narg(avatar)
+    avatar = sqlc.narg(avatar), role_ids = sqlc.arg(role_ids)::bigint[], permissions = sqlc.arg(permissions),
+    owner = sqlc.arg(owner)
 WHERE guild_id = sqlc.arg(guild_id) AND user_id = sqlc.arg(user_id);
 
 -- name: DeleteSession :exec

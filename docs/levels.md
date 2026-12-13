@@ -270,9 +270,13 @@ off.
 
 ## Commands
 
+The module declares the capabilities `levels.xp` (changing XP) and `levels.rewards` (managing role
+rewards, Manage Roles required), Staff by default ([access.md](access.md#catalog)); no command or
+dashboard route uses them yet.
+
 ### /rank
 
-`/rank [member] [public]`, for everyone: a member's level, rank and XP. `member` defaults to the
+`/rank [member] [public]`, for everyone (`core.Public`): a member's level, rank and XP. `member` defaults to the
 member who ran it.
 
 The answer is an embed: the member's display name (their server nickname, else their name) and
@@ -300,7 +304,7 @@ bar and `Max level`), and the fields *Level*, *Rank*
 
 ### /leaderboard
 
-`/leaderboard [public]`, for everyone: the members in the server with XP, most first, ten a page.
+`/leaderboard [public]`, for everyone (`core.Public`, its page buttons too): the members in the server with XP, most first, ten a page.
 
 The answer is the message's text: the heading *Leaderboard*, then a line per member, `#<rank>
 <mention> · Level <level> · <xp> XP`, and the buttons *Previous* and *Next*, each disabled when

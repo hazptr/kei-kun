@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -40,8 +41,10 @@ func newCmdEnv(t *testing.T, opts ...envOpts) *cmdEnv {
 	if len(opts) > 0 && opts[0].printer != nil {
 		p = opts[0].printer
 	}
-	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: p}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds | gateway.IntentGuildMessages, Inline: true},
-		slog.New(slog.DiscardHandler))
+	h := host.New(host.Config{
+		Locales: i18ntest.Fixed{Printer: p}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds | gateway.IntentGuildMessages,
+		Inline: true, Access: accesstest.Live(t, e.doc, e.m), Members: e.client.Caches,
+	}, slog.New(slog.DiscardHandler))
 	if err := h.Register(e.m); err != nil {
 		t.Fatal(err)
 	}
@@ -251,12 +254,46 @@ func TestAutocomplete(t *testing.T) {
 	if res, _ := r.Data.(discord.AutocompleteResult); len(res.Choices) != 3 {
 		t.Errorf("info choices %+v", res.Choices)
 	}
+	// Under a path gated on tags.manage, names are offered to managers only.
+	edit := fmt.Sprintf(`{"type":1,"id":"4","name":"tags","options":[{"type":1,"name":"edit","options":[%s]}]}`, opt(optName, "", true))
+	r = only(t, e.run(4, edit, memberID, permsSend, chanA))
+	if res, ok := r.Data.(discord.AutocompleteResult); !ok || len(res.Choices) != 0 {
+		t.Errorf("edit choices for a member %+v, want none", r.Data)
+	}
+	r = only(t, e.run(4, edit, modID, permsSend, chanA))
+	if res, _ := r.Data.(discord.AutocompleteResult); len(res.Choices) != 3 {
+		t.Errorf("edit choices for a manager %+v", res.Choices)
+	}
+}
+
+// notAllowed is the host gate's refusal.
+const notAllowed = "Not allowed."
+
+// TestManageCapability: tags.manage is Staff and, by hand, Manage Messages; an override naming a
+// manager role with the hand grant off is ADR 0016's manager roles. The gate refuses the rest,
+// before the handler.
+func TestManageCapability(t *testing.T) {
+	t.Parallel()
+	e := newCmdEnv(t)
+	check := func(when string, want map[snowflake.ID]bool) {
+		t.Helper()
+		for user, w := range want {
+			r := only(t, e.sub("create", user))
+			mc, _ := r.Data.(discord.MessageCreate)
+			if got := r.Type != discord.InteractionResponseTypeCreateMessage || mc.Content != notAllowed; got != w {
+				t.Errorf("%s: %d may manage = %v, want %v", when, user, !w, w)
+			}
+		}
+	}
+	check("default", map[snowflake.ID]bool{ownerID: true, staffID: true, modID: true, managerID: false, memberID: false})
+	e.doc.Set(managers())
+	check("manager roles", map[snowflake.ID]bool{ownerID: true, staffID: true, modID: false, managerID: true, memberID: false})
 }
 
 func TestCreateByModal(t *testing.T) {
 	t.Parallel()
 	e := newCmdEnv(t)
-	if got := private(t, e.sub("create", memberID)); got != english(msgNotManager()) {
+	if got := private(t, e.sub("create", memberID)); got != notAllowed {
 		t.Errorf("member create = %q", got)
 	}
 	r := only(t, e.sub("create", modID, opt(optName, " cf ", false)))
@@ -281,8 +318,8 @@ func TestCreateByModal(t *testing.T) {
 	if got := private(t, e.modal("/tags/create", modID, [2]string{inputName, "CF"}, [2]string{inputBody, "x"})); got != english(msgNameTaken(core.Quoted("CF"))) {
 		t.Errorf("duplicate answer %q", got)
 	}
-	// The manager rule is checked again at the submit.
-	if got := private(t, e.modal("/tags/create", memberID, [2]string{inputName, "new"}, [2]string{inputBody, "x"})); got != english(msgNotManager()) {
+	// tags.manage is checked again at the submit.
+	if got := private(t, e.modal("/tags/create", memberID, [2]string{inputName, "new"}, [2]string{inputBody, "x"})); got != notAllowed {
 		t.Errorf("member submit %q", got)
 	}
 }
@@ -291,7 +328,7 @@ func TestEditByModal(t *testing.T) {
 	t.Parallel()
 	e := newCmdEnv(t)
 	id := e.create("cf", "old body", "cloudflare")
-	if got := private(t, e.sub("edit", memberID, opt(optName, "cf", false))); got != english(msgNotManager()) {
+	if got := private(t, e.sub("edit", memberID, opt(optName, "cf", false))); got != notAllowed {
 		t.Errorf("member edit = %q", got)
 	}
 	if got := private(t, e.sub("edit", staffID, opt(optName, "nope", false))); got != english(msgNotFound(core.Quoted("nope"))) {
@@ -329,7 +366,7 @@ func TestDeleteAndAlias(t *testing.T) {
 	t.Parallel()
 	e := newCmdEnv(t)
 	id := e.create("cf", "x")
-	if got := private(t, e.sub("alias", memberID, opt(optName, "cf", false), opt(optAlias, "c", false))); got != english(msgNotManager()) {
+	if got := private(t, e.sub("alias", memberID, opt(optName, "cf", false), opt(optAlias, "c", false))); got != notAllowed {
 		t.Errorf("member alias %q", got)
 	}
 	if got := private(t, e.sub("alias", modID, opt(optName, "cf", false), opt(optAlias, "Cloudflare", false))); got != english(msgAliasAdded(core.Quoted("Cloudflare"), core.Quoted("cf"))) {
@@ -338,10 +375,10 @@ func TestDeleteAndAlias(t *testing.T) {
 	if got := private(t, e.sub("alias", modID, opt(optName, "nope", false), opt(optAlias, "x", false))); got != english(msgNotFound(core.Quoted("nope"))) {
 		t.Errorf("alias of unknown %q", got)
 	}
-	if got := private(t, e.sub("delete", memberID, opt(optName, "cf", false))); got != english(msgNotManager()) {
+	if got := private(t, e.sub("delete", memberID, opt(optName, "cf", false))); got != notAllowed {
 		t.Errorf("member delete %q", got)
 	}
-	if got := private(t, e.sub("delete", memberID, opt(optName, "nope", false))); got != english(msgNotManager()) {
+	if got := private(t, e.sub("delete", memberID, opt(optName, "nope", false))); got != notAllowed {
 		t.Errorf("member delete unknown %q", got)
 	}
 	// An alias's name removes the alias; the primary name the tag.
@@ -423,7 +460,7 @@ func TestListText(t *testing.T) {
 func TestExport(t *testing.T) {
 	t.Parallel()
 	e := newCmdEnv(t)
-	if got := private(t, e.sub("export", memberID)); got != english(msgNotManager()) {
+	if got := private(t, e.sub("export", memberID)); got != notAllowed {
 		t.Errorf("member export %q", got)
 	}
 	e.create("cf", "Cloudflare", "cloudflare")

@@ -32,7 +32,9 @@ func constructed() []core.FieldError {
 		core.ErrRequiredWhen("k", "s", "v"), core.ErrRequiredWithout("k", "s"), core.ErrUnknownPlaceholder("k", "{x}"),
 		core.ErrNotHTTPSURL("k"), core.ErrNotPageURL("k", "{x}"), core.ErrForbiddenChar("k", "("), core.ErrNotLanguage("k", "x"),
 		core.ErrNotGitHubRepo("k"), core.ErrEmptyEntry("k"), core.ErrEntryTooLong("k", 3), core.ErrEntryTwice("k", "x"),
-		core.ErrNotLowercase("k"), core.ErrLeadingChar("k", "-"),
+		core.ErrNotLowercase("k"), core.ErrLeadingChar("k", "-"), core.ErrBuiltinGroup("k", "x"), core.ErrHoldsEveryone("k"),
+		core.ErrNotNameList("k"), core.ErrListNotName("k", "x"), core.ErrNameTwice("k", "x"), core.ErrUndefinedGroup("k", "x"),
+		core.ErrNotGroupID("k", "x"), core.ErrNotAccessID("k", "x"),
 	}
 }
 
@@ -43,6 +45,12 @@ func names() []core.Msg {
 		core.MsgItem(core.Literal("Steps"), 2),
 		core.MsgItemField(core.Literal("Steps"), 2, core.Literal("Duration")),
 	}
+}
+
+// replies is one message per catalog message that answers an interaction (the host's access
+// refusals): whole sentences, not about a setting.
+func replies() []core.Msg {
+	return []core.Msg{core.MsgNotAllowed(), core.MsgMissingPermission("Ban Members")}
 }
 
 // TestCatalog: every message of core's namespace (locales/en/core.json) has a constructor, and
@@ -106,7 +114,7 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("%s: %q isn't a lowercase phrase without a final period", m.ID, m.Pattern)
 		}
 	}
-	for _, m := range names() {
+	for _, m := range slices.Concat(names(), replies()) {
 		covered[m.ID] = true
 		if catalog[m.ID] != m.Pattern {
 			t.Errorf("%s: pattern %q, catalog %q", m.ID, m.Pattern, catalog[m.ID])

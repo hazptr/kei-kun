@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -36,6 +38,7 @@ const (
 	modRole   = snowflake.ID(1215000000000000031) // moderation permissions, not a staff role
 	adminRole = snowflake.ID(1215000000000000033)
 	unknown   = snowflake.ID(1215000000000000099) // a role not in the cache
+	bareMod   = snowflake.ID(1215000000000000038) // in Moderators, without Discord's moderation permissions
 	modLog    = snowflake.ID(1215000000000000050)
 	botRole   = snowflake.ID(1215000000000000034) // the bot's highest role
 	highRole  = snowflake.ID(1215000000000000035) // above the bot's
@@ -84,7 +87,8 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	c := discordtest.Client(r)
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: ownerID, Name: guildName}})
 	c.Caches.AddRole(discord.Role{ID: discordtest.GuildID, GuildID: discordtest.GuildID}) // @everyone
-	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: discordtest.GuildID, Position: 5})
+	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: discordtest.GuildID, Position: 5, Permissions: botPermissions})
+	c.Caches.AddRole(discord.Role{ID: bareMod, GuildID: discordtest.GuildID, Position: 4})
 	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Position: 3, Permissions: discord.PermissionBanMembers |
 		discord.PermissionModerateMembers | discord.PermissionManageMessages})
 	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: discordtest.GuildID, Position: 8, Permissions: discord.PermissionAdministrator})
@@ -98,10 +102,14 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 		RoleIDs: []snowflake.ID{botRole},
 	})
 	log := slog.New(slog.DiscardHandler)
-	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}, Logs: core.LogChannels{Mod: modLog}})
+	shared := core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})
 	posts := logpost.New(r, time.Now, log)
 	svc := cases.NewService(pool, shared, posts, r, time.Now, log)
-	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true}, log)
+	acc := testAccess(t)
+	h := host.New(host.Config{
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID,
+		Intents: gateway.IntentGuilds, Inline: true, Access: acc, Members: c.Caches,
+	}, log)
 	var store caseStore = svc
 	if o.wrap != nil {
 		store = o.wrap(svc)
@@ -116,7 +124,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if sec.People == nil {
 		sec.People = &fakePeople{}
 	}
-	m := New(pool, store, r, shared, c.Caches, c, sec, testNow, modLogger)
+	m := New(pool, store, r, acc, c.Caches, c, sec, testNow, modLogger)
 	if err := h.Register(m); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +214,7 @@ func ephemeralMessage(t *testing.T, r discordtest.Response) discord.MessageCreat
 
 func TestCommands(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, core.Fixed(core.Shared{}), nil, nil, Section{}, testNow, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, nil, nil, nil, nil, Section{}, testNow, slog.New(slog.DiscardHandler))
 	if m.Name() != "mod" {
 		t.Errorf("name = %q", m.Name())
 	}
@@ -298,67 +306,79 @@ func checkMemberCommands(t *testing.T, cmds []core.Command) {
 	}
 }
 
-// TestStaffOnly: every command and the page buttons follow the staff rule. Moderation
-// permissions without a staff role are refused; a cache that can't answer the rule gives the
-// host's error reply, never the data.
-func TestStaffOnly(t *testing.T) {
+// TestGates: every command and the page buttons are gated on their capability (ADR 0018 §11).
+// Staff read and edit cases; Moderators (staffRole is in both) warn, note and act; Discord's
+// moderation permissions grant the actions they mirror by hand; a Moderator without one is told
+// which; a cache that can't resolve the caller gives the host's error reply, never the data.
+func TestGates(t *testing.T) {
 	t.Parallel()
-	callers := []struct {
-		name    string
-		user    snowflake.ID
-		roles   []snowflake.ID
-		allowed bool
-		failed  bool
-	}{
-		{name: "staff role", user: staffID, roles: []snowflake.ID{staffRole}, allowed: true},
-		{name: "owner", user: ownerID, allowed: true},
-		{name: "administrator", user: staffID, roles: []snowflake.ID{adminRole}, allowed: true},
-		{name: "moderation permissions without a staff role", user: staffID, roles: []snowflake.ID{modRole}},
-		{name: "no roles", user: staffID},
-		{name: "role not cached", user: staffID, roles: []snowflake.ID{staffRole, unknown}, failed: true},
+	const ok, refused, failed = "ok", "Not allowed.", "error"
+	type caller struct {
+		name  string
+		user  snowflake.ID
+		roles []snowflake.ID
+	}
+	callers := []caller{
+		{"staff and moderator role", staffID, []snowflake.ID{staffRole}},
+		{"owner", ownerID, nil},
+		{"administrator", staffID, []snowflake.ID{adminRole}},
+		{"moderation permissions by hand", staffID, []snowflake.ID{modRole}},
+		{"moderator without the permissions", staffID, []snowflake.ID{bareMod}},
+		{"no roles", staffID, nil},
+		{"role not cached", staffID, []snowflake.ID{staffRole, unknown}},
 	}
 	type send func(c *bot.Client, user snowflake.ID, roles ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses)
 	type use struct {
 		name string
 		send send
+		want []string // per caller, in order
+	}
+	reads := []string{ok, ok, ok, refused, ok, refused, failed}
+	action := func(missing string, byHand bool) []string {
+		hand := refused
+		if byHand {
+			hand = ok
+		}
+		return []string{ok, ok, ok, hand, "Missing: " + missing + ".", refused, failed}
 	}
 	uses := []use{
 		{"case", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return caseCmd(c, 1, u, r...)
-		}},
+		}, reads},
 		{"history", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return historyCmd(c, memberID, u, r...)
-		}},
+		}, reads},
 		{"page button", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return pageButton(c, fmt.Sprintf("/mod/history/%d/2", memberID), u, r...)
-		}},
+		}, reads},
 		{"reason", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return reasonCmd(c, 1, "edited", u, r...)
-		}},
+		}, reads},
 		{"note", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return noteCmd(c, memberID, "noted", u, r...)
-		}},
+		}, reads},
 		{"warn", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
 			return warnCmd(c, warnArgs{target: target{id: memberID, member: true}, reason: "rude"}, u, r...)
-		}},
-		{"timeout", memberAction("timeout")},
-		{"untimeout", memberAction("untimeout")},
-		{"kick", memberAction("kick")},
-		{"ban", memberAction("ban")},
-		{"softban", memberAction("softban")},
-		{"unban", memberAction("unban")},
+		}, reads},
+		{"timeout", memberAction("timeout"), action("Moderate Members", true)},
+		{"untimeout", memberAction("untimeout"), action("Moderate Members", true)},
+		{"kick", memberAction("kick"), action("Kick Members", false)},
+		{"ban", memberAction("ban"), action("Ban Members", true)},
+		{"softban", memberAction("softban"), action("Ban Members", true)},
+		{"unban", memberAction("unban"), action("Ban Members", true)},
 	}
 	// One database and host for every caller: cases are read or added, never edited.
 	e := newEnv(t)
 	e.openCases(t, 11)
 	for _, use := range uses {
-		for _, tt := range callers {
+		for i, tt := range callers {
+			want := use.want[i]
 			t.Run(use.name+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
 				ev, got := use.send(e.client, tt.user, tt.roles...)
 				e.host.OnEvent(ev)
 				r := one(t, got)
-				if tt.allowed {
+				if want == ok {
 					checkAnswered(t, r)
 					return
 				}
@@ -366,8 +386,14 @@ func TestStaffOnly(t *testing.T) {
 				if len(mc.Embeds) != 0 || len(mc.Components) != 0 {
 					t.Errorf("refusal carries data: %+v", mc)
 				}
-				if refused := mc.Content == "Not staff."; refused == tt.failed {
-					t.Errorf("content = %q, failed = %v", mc.Content, tt.failed)
+				if want == failed {
+					if mc.Content != "Error. Logged." {
+						t.Errorf("content = %q, want the error reply", mc.Content)
+					}
+					return
+				}
+				if mc.Content != want {
+					t.Errorf("content = %q, want %q", mc.Content, want)
 				}
 			})
 		}
@@ -582,25 +608,55 @@ func TestHistoryView(t *testing.T) {
 	}
 }
 
-// TestStaffFailsClosed: an interaction without a guild (a DM) or without member data is refused,
-// never treated as staff. The host already drops interactions from outside the guild; this is
-// the module's own guard behind it.
-func TestStaffFailsClosed(t *testing.T) {
+// testAccess is a real access service over the module's declarations: staffRole is Staff's and
+// Moderators' role, bareMod Moderators' only.
+func testAccess(tb testing.TB) *accesstest.Access {
+	tb.Helper()
+	return accesstest.New(tb, accesstest.Roles([]snowflake.ID{staffRole}, []snowflake.ID{staffRole, bareMod}),
+		accesstest.Declaring("mod", Capabilities(), Scopes()),
+		accesstest.Declaring("access", []core.Capability{{
+			ID: "access.manage", Label: msgCapWarn(), Help: msgCapWarnHelp(), Locked: true,
+		}}, nil))
+}
+
+// TestDeclarations pins the module's IDs, defaults and gates: grants are stored by ID.
+func TestDeclarations(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, core.Fixed(core.Shared{}), discordtest.Caches(), nil, Section{}, testNow, slog.New(slog.DiscardHandler))
-	guildID := discordtest.GuildID
-	member := &discord.ResolvedMember{Member: discord.Member{User: discord.User{ID: ownerID}}}
-	for _, tt := range []struct {
-		name   string
-		guild  *snowflake.ID
-		member *discord.ResolvedMember
-	}{
-		{"DM", nil, member},
-		{"no member", &guildID, nil},
-		{"neither", nil, nil},
-	} {
-		if g, ok, err := m.staff(tt.guild, tt.member); ok || err != nil || g != 0 {
-			t.Errorf("%s: guild %d ok=%v err=%v, want refused", tt.name, g, ok, err)
-		}
+	var got []string
+	for _, c := range Capabilities() {
+		got = append(got, fmt.Sprintf("%s %v perm=%d req=%t danger=%t sens=%t", c.ID, c.Default, c.Permission, c.Required,
+			c.Dangerous, c.Sensitive))
+	}
+	want := []string{
+		"mod.cases.view {[staff] [] false} perm=0 req=false danger=false sens=true",
+		"mod.cases.edit {[staff] [] false} perm=0 req=false danger=false sens=false",
+		"mod.cases.void {[] [] false} perm=0 req=false danger=true sens=false",
+		"mod.warn {[moderators] [] false} perm=0 req=false danger=false sens=false",
+		fmt.Sprintf("mod.timeout {[moderators] [] true} perm=%d req=true danger=false sens=false", discord.PermissionModerateMembers),
+		fmt.Sprintf("mod.kick {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionKickMembers),
+		fmt.Sprintf("mod.ban {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionBanMembers),
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("capabilities\n got %v\nwant %v", got, want)
+	}
+	if sc := Scopes(); len(sc) != 1 || sc[0].ID != "mod.protected" || fmt.Sprint(sc[0].Default) != "[staff]" ||
+		sc[0].Editor != "access.manage" {
+		t.Errorf("scopes %+v", sc)
+	}
+	m := &Module{}
+	caps := map[string]core.CapID{}
+	for _, c := range m.Commands() {
+		maps.Copy(caps, c.Caps)
+	}
+	if got := fmt.Sprint(caps); got != "map[/ban:mod.ban /case:mod.cases.view /history:mod.cases.view /kick:mod.kick "+
+		"/note:mod.warn /reason:mod.cases.edit /softban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
+		"/untimeout:mod.timeout /warn:mod.warn]" {
+		t.Errorf("Caps %s", got)
+	}
+	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/history/{user}/{page}:mod.cases.view]" {
+		t.Errorf("ComponentCaps %s", got)
+	}
+	if m.Cap() != CapCasesView {
+		t.Errorf("section cap %s", m.Cap())
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -137,7 +138,10 @@ func newExtEnvWith(t *testing.T, issues IssueFinder, log *slog.Logger) *extEnv {
 	e.idx = extindex.New(e.set, nil, e.pool, testGuild, nil, e.clk.now, slog.New(slog.DiscardHandler))
 	e.m = New(e.idx, e.pool, issues, e.clk.now, log)
 	e.client = discordtest.Client(&discordtest.Rest{})
-	e.host = host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
+	e.host = host.New(host.Config{
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
+		Access: accesstest.New(t, accesstest.Roles(nil, nil)), Members: e.client.Caches,
+	},
 		slog.New(slog.DiscardHandler))
 	if err := e.host.Register(commandsOnly{e.m}); err != nil {
 		t.Fatal(err)

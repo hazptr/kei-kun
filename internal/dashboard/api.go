@@ -27,12 +27,21 @@ const (
 	PathMembers = "/api/members"
 )
 
+// The dashboard's own capabilities besides CapUse (ADR 0018 §11), as Me.Caps lists them.
+const (
+	CapHealth = "dashboard.health" // the Overview's status
+	CapAudit  = "dashboard.audit"  // the audit page's dashboard log
+	CapSetup  = "dashboard.setup"  // the binding log, the setup sections
+)
+
 // CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
 const CSRFHeader = "X-CSRF-Token"
 
-// Me is GET /api/me: the signed-in viewer, the session's CSRF token and the sections.
+// Me is GET /api/me: the signed-in viewer, the capabilities they hold (sorted), the session's
+// CSRF token and the sections they may view.
 type Me struct {
 	User      MeUser    `json:"user"`
+	Caps      []string  `json:"caps"`
 	CSRFToken string    `json:"csrfToken"`
 	Sections  []Section `json:"sections"`
 }
@@ -42,14 +51,14 @@ type MeUser struct {
 	ID     snowflake.ID `json:"id"`
 	Name   string       `json:"name"`
 	Avatar string       `json:"avatar"` // Discord avatar hash; "" none
-	Admin  bool         `json:"admin"`  // the guild owner or a member with Administrator
+	Admin  bool         `json:"admin"`  // the guild owner or a member with Administrator; display only
 }
 
 // Section is one mounted section, in navigation order.
 type Section struct {
-	Name      string `json:"name"`
-	Title     string `json:"title"`
-	AdminOnly bool   `json:"adminOnly"` // every route Admin-only
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	Cap   string `json:"cap"` // the capability that views it
 }
 
 // Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and

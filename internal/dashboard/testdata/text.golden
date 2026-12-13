@@ -15,4 +15,4 @@ middleware.go internalError: outside /api
 middleware.go checkHost: unknown host
   text: 421 text/plain; charset=utf-8 "Unknown host.\n"
 own.go me: settings section
-  me: 200 {"user":{"id":"4","name":"root","avatar":"","admin":true},"csrfToken":"","sections":[{"name":"settings","title":"Settings","adminOnly":false}]}
+  me: 200 {"user":{"id":"4","name":"root","avatar":"","admin":true},"caps":["dashboard.use","settings.view"],"csrfToken":"","sections":[{"name":"settings","title":"Settings","cap":"settings.view"}]}

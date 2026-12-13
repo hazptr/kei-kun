@@ -359,9 +359,9 @@ func TestRecordsCheckSpecOptions(t *testing.T) {
 			name(Opts{MaxLen: 10, NaturalKey: true}), room(Opts{ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildNews}}),
 			mode(Opts{}), comment(Opts{Optional: true, MaxLen: 5}),
 		}, ""},
-		{"section", []Field[optRecord]{name(Opts{Section: "x"}), room(Opts{}), mode(Opts{}), comment(Opts{})}, `record field "name": no Section, MaxItems or AdminOnly on a record field`},
-		{"admin only", []Field[optRecord]{name(Opts{}), room(Opts{}), mode(Opts{AdminOnly: true}), comment(Opts{})}, `record field "mode": no Section, MaxItems or AdminOnly`},
-		{"max items", []Field[optRecord]{name(Opts{}), room(Opts{MaxItems: 2}), mode(Opts{}), comment(Opts{})}, `record field "room": no Section, MaxItems or AdminOnly`},
+		{"section", []Field[optRecord]{name(Opts{Section: "x"}), room(Opts{}), mode(Opts{}), comment(Opts{})}, `record field "name": no Section, MaxItems or Protected on a record field`},
+		{"protected", []Field[optRecord]{name(Opts{}), room(Opts{}), mode(Opts{Protected: true}), comment(Opts{})}, `record field "mode": no Section, MaxItems or Protected`},
+		{"max items", []Field[optRecord]{name(Opts{}), room(Opts{MaxItems: 2}), mode(Opts{}), comment(Opts{})}, `record field "room": no Section, MaxItems or Protected`},
 		{"MaxLen on a channel", []Field[optRecord]{name(Opts{}), room(Opts{MaxLen: 3}), mode(Opts{}), comment(Opts{})}, `record field "room": MaxLen is for strings`},
 		{"MaxLen on an enum", []Field[optRecord]{name(Opts{}), room(Opts{}), mode(Opts{MaxLen: 3}), comment(Opts{})}, `record field "mode": MaxLen is for strings`},
 		{"negative MaxLen", []Field[optRecord]{name(Opts{MaxLen: -1}), room(Opts{}), mode(Opts{}), comment(Opts{})}, `record field "name": MaxLen is for strings, and not negative`},
@@ -370,17 +370,11 @@ func TestRecordsCheckSpecOptions(t *testing.T) {
 		}, `record field "name": ChannelTypes are for channels`},
 		{"optional enum", []Field[optRecord]{name(Opts{}), room(Opts{}), mode(Opts{Optional: true}), comment(Opts{})}, `record field "mode": enum can't be optional`},
 		{"optional natural key", []Field[optRecord]{name(Opts{Optional: true, NaturalKey: true}), room(Opts{}), mode(Opts{}), comment(Opts{})}, `record field "name": a natural key must be a required field`},
-		{"channel natural key", []Field[optRecord]{name(Opts{}), room(Opts{NaturalKey: true}), mode(Opts{}), comment(Opts{})}, `record field "room": a natural key must be a required field, not a channel`},
+		{"channel natural key", []Field[optRecord]{name(Opts{}), room(Opts{NaturalKey: true}), mode(Opts{}), comment(Opts{})}, `record field "room": a natural key must be a required enum, duration or string`},
 		{"two natural keys", []Field[optRecord]{name(Opts{NaturalKey: true}), room(Opts{}), mode(Opts{NaturalKey: true}), comment(Opts{})}, "2 natural keys, want at most one"},
 		{"int field", []Field[optRecord]{
 			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Int("wait", func(*optRecord) *int { return new(int) }, Opts{}),
-		}, `record field "wait": kind int: want enum, duration, string or channel`},
-		{"bool field", []Field[optRecord]{
-			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Bool("flag", func(*optRecord) *bool { return new(bool) }, Opts{}),
-		}, `record field "flag": kind bool: want enum, duration, string or channel`},
-		{"roles field", []Field[optRecord]{
-			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Roles("roles", func(*optRecord) *[]snowflake.ID { return new([]snowflake.ID) }, Opts{}),
-		}, `record field "roles": kind roles: want enum, duration, string or channel`},
+		}, `record field "wait": kind int: want enum, duration, string, channel, bool, roles or names`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

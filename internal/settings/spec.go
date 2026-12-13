@@ -21,7 +21,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// Spec describes one settings group. Its text (the title, sections, labels, help and choice
+// Spec describes one settings group. A field of T tagged `settings:"-"` is bootstrap
+// configuration its Default sets (the bound guild, for a Validate that needs it): no field
+// reaches it, it is never stored, and decoding keeps Default's value. Its text (the title, sections, labels, help and choice
 // labels) is not in the spec: each is a catalog message whose ID the group's name and the keys
 // derive (MessageIDs), resolved from the English catalog when the group is added (English).
 type Spec[T core.Settings] struct {
@@ -65,10 +67,10 @@ type Opts struct {
 	ChannelTypes []discord.ChannelType // picker filter
 	// MaxItems bounds Records, enforced on decode: required, at most maxRecords.
 	MaxItems int
-	// AdminOnly: only the guild owner and Administrators may change it on the dashboard; other
-	// staff see it read-only. For a setting staff mustn't change for themselves: who is staff,
-	// where logs go, what isn't logged.
-	AdminOnly bool
+	// Protected: changing it on the dashboard needs settings.protected besides the group's
+	// settings capability (ADR 0018 §8); others see it read-only. For a setting staff mustn't
+	// change for themselves: where logs go, what isn't logged.
+	Protected bool
 	// NaturalKey marks a required record field as its records' identity (ADR 0010 §2): at most
 	// one per Records. The group's Validate keeps it unique, compared normalised; feature state
 	// may be keyed by it.
@@ -95,6 +97,7 @@ const (
 	KindChannels Kind = "channels"
 	KindRole     Kind = "role"
 	KindRoles    Kind = "roles"
+	KindNames    Kind = "names"
 	KindRecords  Kind = "records"
 )
 
@@ -110,7 +113,7 @@ type FieldInfo struct {
 	MaxLen               int
 	ChannelTypes         []discord.ChannelType
 	Shadow               bool        // the module's shadow-mode toggle
-	AdminOnly            bool        // Opts.AdminOnly
+	Protected            bool        // Opts.Protected
 	Items                []FieldInfo // Records: the record's fields, in order
 	MaxItems             int         // Records: the most records the value holds
 	NaturalKey           bool        // a record field: its records' identity
@@ -213,6 +216,12 @@ func Roles[T any](key string, f func(*T) *[]snowflake.ID, o Opts) Field[T] {
 	return newField(key, KindRoles, f, nullable(o), codec[[]snowflake.ID]{encodeIDs, decodeIDs})
 }
 
+// NameList is a list of names, each [a-z0-9_.-], 1 to maxName characters (group IDs, ADR 0018); empty
+// is unset.
+func NameList[T any](key string, f func(*T) *[]string, o Opts) Field[T] {
+	return newField(key, KindNames, f, nullable(o), codec[[]string]{encodeNames, decodeNames})
+}
+
 // nullable marks an ID or list field optional, as those always are.
 func nullable(o Opts) Opts {
 	o.Optional = true
@@ -231,8 +240,8 @@ func Shadow[T any](f func(*T) *bool) Field[T] {
 
 // ExemptRoles is a feature's exempt roles: key "exempt_roles", section "exemptions", the
 // settings namespace's label and help (settings.settings.exempt_roles.label, .help). Members
-// with any of them are skipped by the feature the way staff are, without becoming staff
-// (core.Shared.IsStaff). The group's Validate checks the list with core.CheckRoles.
+// with any of them are skipped by the feature beside its scope (ADR 0018), without becoming staff.
+// The group's Validate checks the list with core.CheckRoles.
 func ExemptRoles[T any](f func(*T) *[]snowflake.ID) Field[T] {
 	fd := newField("exempt_roles", KindRoles, f, nullable(Opts{Section: sectionExemptions}),
 		codec[[]snowflake.ID]{encodeIDs, decodeIDs})
@@ -262,7 +271,7 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			MaxLen:       o.MaxLen,
 			ChannelTypes: slices.Clone(o.ChannelTypes),
 			MaxItems:     o.MaxItems,
-			AdminOnly:    o.AdminOnly,
+			Protected:    o.Protected,
 			NaturalKey:   o.NaturalKey,
 
 			staleAsDefault: o.StaleAsDefault,

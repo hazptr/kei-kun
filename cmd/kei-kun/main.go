@@ -4,8 +4,9 @@
 // (ADR 0003). `kei-kun healthcheck` probes a running bot instead (the
 // container's healthcheck), `kei-kun settings` shows and changes the stored settings
 // (settingscli.go), `kei-kun invite` prints the link that adds the bot with the permissions
-// its modules need (invite.go), `kei-kun tags import` imports tags (tagscli.go) and `kei-kun
-// levels resync` queues role syncs (levelscli.go).
+// its modules need (invite.go), `kei-kun tags import` imports tags (tagscli.go), `kei-kun
+// levels resync` queues role syncs (levelscli.go) and `kei-kun access check` explains a member's
+// access (accesscli.go).
 package main
 
 import (
@@ -29,6 +30,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/binding"
@@ -110,6 +112,8 @@ func main() {
 func command(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer, now time.Time,
 ) int {
 	switch args[0] {
+	case "access":
+		return accessCommand(ctx, args[1:], get, out, errOut)
 	case "settings":
 		return settingsCommand(ctx, args[1:], get, locales.FS, out, errOut)
 	case "invite":
@@ -132,7 +136,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		_, _ = fmt.Fprintln(out, "healthy") // the exit status is the result
 		return exitOK
 	default:
-		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: healthcheck, invite, levels, settings, tags)\n", args[0]) // the exit status is the result
+		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: access, healthcheck, invite, levels, settings, tags)\n", args[0]) // the exit status is the result
 		return exitUsage
 	}
 }
@@ -235,28 +239,26 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 // index is always built, its group valid or not (ADR 0017 §3): github reads it as its catalog,
 // extannounce and extlookup through their own interfaces. github is built before extlookup,
 // which takes it as /ext's issue finder (ADR 0017 §1's known exception), a literal nil when it
-// isn't built (never a nil pointer in the interface). github uses shared for its staff rule
-// (exempt from the references' member limit, never hinted; the empty group while shared is
-// invalid: the owner and Administrators only). A module whose group is invalid is
-// settings.Unavailable.
+// isn't built (never a nil pointer in the interface). github asks acc for dismissals and its
+// scopes. A module whose group is invalid is settings.Unavailable.
 func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	global actionq.GlobalLimit, log *slog.Logger,
+	acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
 ) (mods []core.Module, step core.Trigger) {
 	f := extindex.NewFetcher(extindex.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
 	idx := extindex.New(set.extensions.src, set.extensions.problems, pool, guild, f, time.Now, log)
 	mods = append(mods, idx)
 	if p := set.extannounce.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable(extannounce.Name, extannounce.Permissions, p))
+		mods = append(mods, unavailable(extannounce.Name, p))
 	} else {
 		mods = append(mods, extannounce.New(set.extannounce.src, pool, guild, idx, client.Rest, client.Caches, time.Now, log))
 	}
 	var ghMod core.Module
 	var issues extlookup.IssueFinder
 	if p := set.github.problems; len(p) > 0 {
-		ghMod = settings.Unavailable("github", github.Permissions, p)
+		ghMod = unavailable("github", p)
 	} else {
 		gc := github.NewClient(cfg.GitHubToken, version, time.Now)
-		dc := github.Discord{Shared: orEmpty(set.shared.src), REST: client.Rest, Caches: client.Caches, Global: global}
+		dc := github.Discord{Access: acc, REST: client.Rest, Caches: client.Caches, Global: global}
 		gh := github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, idx, dc, time.Now, log)
 		ghMod, step, issues = gh, gh, gh
 	}
@@ -265,16 +267,16 @@ func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.
 }
 
 // tagsModule builds the tags module with its chain step and dashboard section, or
-// settings.Unavailable alone while its group or shared (the manager rule's staff) is invalid.
+// settings.Unavailable alone while its group is invalid.
 func tagsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, pick *i18n.Locales,
 	ppl *people.Resolver, global actionq.GlobalLimit, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider) {
-	if p := slices.Concat(set.shared.problems, set.tags.problems); len(p) > 0 {
-		return settings.Unavailable("tags", tags.Permissions, p), nil, nil
+	if p := set.tags.problems; len(p) > 0 {
+		return unavailable("tags", p), nil, nil
 	}
 	t := tags.New(tags.Deps{
-		Settings: set.tags.src, Shared: set.shared.src, Pool: pool, GuildID: guild, REST: client.Rest,
-		Caches: client.Caches, Locales: pick, People: ppl, Global: global, Now: time.Now, Log: log,
+		Settings: set.tags.src, Pool: pool, GuildID: guild, REST: client.Rest,
+		Locales: pick, People: ppl, Global: global, Now: time.Now, Log: log,
 	})
 	return t, []core.Trigger{t}, []webapi.Provider{t}
 }
@@ -287,7 +289,7 @@ func levelsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, clien
 	pick *i18n.Locales, global actionq.GlobalLimit, log *slog.Logger,
 ) (core.Module, []core.Trigger) {
 	if p := slices.Concat(set.shared.problems, set.levels.problems); len(p) > 0 {
-		return settings.Unavailable("levels", levels.Permissions, p), nil
+		return unavailable("levels", p), nil
 	}
 	lv := levels.New(set.levels.src, set.shared.src, pool, guild, client.Caches, client.Rest, client, posts, pick, global,
 		time.Now, log)
@@ -309,7 +311,11 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	client *bot.Client, gw gatewayState, guard *binding.Guard, global actionq.GlobalLimit, log *slog.Logger,
 ) (*host.Host, *logpost.Poster, *cmdsync.Module, error) {
 	posts := logpost.New(client.Rest, time.Now, log)
-	mods := []core.Module{guard, posts}
+	acc, err := newAccess(catalog, guild, set, log)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	mods := []core.Module{guard, posts, acc}
 	var chain []core.Trigger
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
@@ -324,16 +330,16 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2), settings last.
 	var pages []webapi.Provider
 	if p := slices.Concat(set.shared.problems, set.modlog.problems); len(p) > 0 {
-		mods = append(mods, settings.Unavailable("modlog", modlog.Permissions, p))
+		mods = append(mods, unavailable("modlog", p))
 	} else {
 		ml := modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client, time.Now,
 			modlog.Pages{GuildID: guild, Read: read, People: ppl, Cases: cs}, log)
 		mods, pages = append(mods, ml), append(pages, ml)
 	}
 	if p := slices.Concat(set.shared.problems, set.antispam.problems); len(p) > 0 {
-		mods = append(mods, settings.Unavailable("antispam", antispam.Permissions, p))
+		mods = append(mods, unavailable("antispam", p))
 	} else {
-		as := antispam.New(set.antispam.src, set.shared.src, pool, cs, client.Rest, client.Caches,
+		as := antispam.New(set.antispam.src, set.shared.src, acc, pool, cs, client.Rest, client.Caches,
 			client, posts, global, time.Now, log)
 		mods = append(mods, as)
 		chain = append(chain, as)
@@ -344,27 +350,19 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
 	tagsMod, tagsStep, tagsPages := tagsModule(guild, set, pool, client, pick, ppl, global, log)
 	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
-	repoMods, refs := repoModules(cfg, guild, set, pool, client, global, log)
+	repoMods, refs := repoModules(cfg, guild, set, pool, client, acc, global, log)
 	mods = append(mods, repoMods...)
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
 	lvMod, lvStep := levelsModule(guild, set, pool, client, posts, pick, global, log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
-	if p := set.shared.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))
-	} else {
-		m := mod.New(pool, cs, client.Rest, set.shared.src, client.Caches, client,
-			mod.Section{GuildID: guild, People: ppl, Read: read}, time.Now, log)
-		mods, pages = append(mods, m), append(pages, m)
-	}
-	pages = append(pages, tagsPages...)
+	modMod, modPages := modModule(set, pool, cs, client, acc, mod.Section{GuildID: guild, People: ppl, Read: read}, log)
+	mods, pages = append(mods, modMod), slices.Concat(pages, modPages, tagsPages)
 
-	h := host.New(host.Config{GuildID: guild, Intents: intents, Locales: pick}, log)
-	// /status stays up with an invalid shared group: then only the owner and Administrators are
-	// staff, so the problem can still be seen.
+	h := host.New(host.Config{GuildID: guild, Intents: intents, Locales: pick, Access: acc, Members: client.Caches}, log)
 	started := time.Now()
-	st := status.New(version, started, h, gw, orEmpty(set.shared.src), client.Caches, pick)
+	st := status.New(version, started, h, gw, pick)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
 	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
 	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, log)
@@ -377,13 +375,13 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			return nil, nil, nil, err
 		}
 		pages = append(pages, sapi)
-		// The access check reads the member and the guild over REST; with shared invalid
-		// (src nil) only the owner and Administrators are staff.
+		// The access check reads the member and the guild over REST; acc decides what they hold.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
 			Read:       read,
 			BindingLog: bindingLogView{binding.NewStore(pool)},
-			Access:     dashboard.NewAccess(client.Rest, set.shared.src, guild),
+			Access:     dashboard.NewAccess(client.Rest, guild),
+			Caps:       acc,
 			SelfCache:  client.Caches,
 			SelfREST:   client.Rest,
 			Health:     h, Gateway: gw, Version: version, Started: started,
@@ -402,6 +400,89 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		return nil, nil, nil, fmt.Errorf("chain: %w", err)
 	}
 	return h, posts, sync, nil
+}
+
+// accessCatalog is every declarer's static declarations (ADR 0018 §1, §11), in the catalog's
+// order: the dashboard, the feature modules (staticModules), the settings API over every
+// settings group (described, the access group left out) and the access service. The host fails
+// a registered module whose declarations aren't here.
+func accessCatalog(catalog *i18n.Catalog, guild snowflake.ID) (*access.Catalog, error) {
+	groups, err := describedGroups(settings.NewRegistry(nil, guild, catalog.English, slog.New(slog.DiscardHandler)),
+		localeChoices(catalog))
+	if err != nil {
+		return nil, err
+	}
+	ds := []access.Declarer{{Name: "dashboard", Caps: dashboard.Capabilities()}}
+	for _, m := range staticModules() {
+		if len(m.st.Capabilities)+len(m.st.Scopes) > 0 {
+			ds = append(ds, access.Declarer{Name: m.name, Caps: m.st.Capabilities, Scopes: m.st.Scopes})
+		}
+	}
+	ds = append(ds,
+		access.Declarer{Name: "settings", Caps: settingsapi.Capabilities(groups)},
+		access.Declarer{Name: access.Name, Caps: access.Capabilities()},
+	)
+	cat, err := access.NewCatalog(ds...)
+	if err != nil {
+		return nil, fmt.Errorf("access catalog: %w", err)
+	}
+	return cat, nil
+}
+
+// staticModule is a module's static declarations: its permissions and access.
+type staticModule struct {
+	name string
+	st   settings.Static
+}
+
+// modModule is the mod module and its dashboard section, or its stand-in while shared is
+// invalid (it opens cases).
+func modModule(set botSettings, pool *pgxpool.Pool, cs *cases.Service, client *bot.Client,
+	acc *access.Service, sec mod.Section, log *slog.Logger,
+) (core.Module, []webapi.Provider) {
+	if p := set.shared.problems; len(p) > 0 {
+		return unavailable("mod", p), nil
+	}
+	m := mod.New(pool, cs, client.Rest, acc, client.Caches, client, sec, time.Now, log)
+	return m, []webapi.Provider{m}
+}
+
+// staticModules are the feature modules' static declarations, in the catalog's order: the
+// catalog's, and what settings.Unavailable keeps while a module is down.
+func staticModules() []staticModule {
+	return []staticModule{
+		{status.Name, settings.Static{Capabilities: status.Capabilities()}},
+		{"mod", settings.Static{Permissions: mod.Permissions, Capabilities: mod.Capabilities(), Scopes: mod.Scopes()}},
+		{"modlog", settings.Static{Permissions: modlog.Permissions, Capabilities: modlog.Capabilities()}},
+		{"antispam", settings.Static{
+			Permissions: antispam.Permissions, Capabilities: antispam.Capabilities(), Scopes: antispam.Scopes(),
+		}},
+		{"tags", settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},
+		{"levels", settings.Static{Permissions: levels.Permissions, Capabilities: levels.Capabilities()}},
+		{"github", settings.Static{Permissions: github.Permissions, Capabilities: github.Capabilities(), Scopes: github.Scopes()}},
+		{extannounce.Name, settings.Static{Permissions: extannounce.Permissions}},
+	}
+}
+
+// unavailable is settings.Unavailable for the feature module name, with its static
+// declarations (none for a name staticModules lacks: TestBuildHostSharedDown's permissions and
+// TestEveryRouteGated's catalog check catch it).
+func unavailable(name string, problems []core.FieldError) core.Module {
+	var st settings.Static
+	if i := slices.IndexFunc(staticModules(), func(m staticModule) bool { return m.name == name }); i >= 0 {
+		st = staticModules()[i].st
+	}
+	return settings.Unavailable(name, st, problems)
+}
+
+// newAccess is the access service over the static catalog and the access group (ADR 0018); with
+// its group invalid only the owner and Administrators pass.
+func newAccess(catalog *i18n.Catalog, guild snowflake.ID, set botSettings, log *slog.Logger) (*access.Service, error) {
+	cat, err := accessCatalog(catalog, guild)
+	if err != nil {
+		return nil, err
+	}
+	return access.New(cat, set.access.src, set.access.problems, log), nil
 }
 
 // bindingLogView gives the dashboard the binding's log.
@@ -448,7 +529,7 @@ func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c 
 	return api, nil
 }
 
-// orEmpty is src, or the empty shared group (no staff roles, every log off) when shared is
+// orEmpty is src, or the empty shared group (every log off, English) when shared is
 // invalid and src is nil.
 func orEmpty(src core.Source[core.Shared]) core.Source[core.Shared] {
 	if src == nil {

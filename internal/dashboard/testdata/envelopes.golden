@@ -8,8 +8,8 @@ lists.go badParam
   envelope: 400 {"error":{"code":"bad_request","message":"Invalid parameter: user.","fields":[]}}
 members.go members: no search
   envelope: 400 {"error":{"code":"bad_request","message":"Search required.","fields":[]}}
-mount.go endpoint: admin only
-  envelope: 403 {"error":{"code":"admin_only","message":"Admin only.","fields":[]}}
+mount.go endpoint: missing capability
+  envelope: 403 {"error":{"code":"missing_capability","message":"Needs View setup.","fields":[],"data":{"capability":"dashboard.setup"}}}
 mount.go endpoint: body too large
   envelope: 413 {"error":{"code":"too_large","message":"Request body too large.","fields":[]}}
 mount.go answer: timed out

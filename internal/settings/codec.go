@@ -347,6 +347,43 @@ func decodeIDs(_ FieldInfo, raw json.RawMessage) ([]snowflake.ID, error) {
 	return ids, nil
 }
 
+// maxName bounds one name of a Names list.
+const maxName = 64
+
+func encodeNames(names []string) (json.RawMessage, error) {
+	if names == nil {
+		names = []string{}
+	}
+	return encodeJSON(names)
+}
+
+// decodeNames reads a list of names; an empty one or null is nil (unset), as for IDs.
+func decodeNames(_ FieldInfo, raw json.RawMessage) ([]string, error) {
+	if isNull(raw) {
+		return nil, nil
+	}
+	ss, err := unmarshal[[]string](raw, core.ErrNotNameList(""))
+	if err != nil || len(ss) == 0 {
+		return nil, err
+	}
+	for _, s := range ss {
+		if err := checkName(s); err != nil {
+			return nil, err
+		}
+	}
+	return ss, nil
+}
+
+// checkName accepts a name of a Names list: [a-z0-9_.-], 1 to maxName characters.
+func checkName(s string) error {
+	if s == "" || len(s) > maxName || strings.ContainsFunc(s, func(c rune) bool {
+		return (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '.'
+	}) {
+		return core.ErrListNotName("", s)
+	}
+	return nil
+}
+
 // parseID reads a decimal ID, one of a list when inList. 0 isn't one (unset is null, or a
 // shorter list), nor is anything above math.MaxInt64, which the database's BIGINT can't hold.
 func parseID(s string, inList bool) (snowflake.ID, error) {

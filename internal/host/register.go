@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"strings"
 
@@ -24,6 +25,7 @@ type staged struct {
 	cmds       []discord.ApplicationCommandCreate
 	routes     []handler.Router
 	groups     []group
+	gates      []Gate
 }
 
 // group is one command's router group, the module that owns it and what its Mount
@@ -35,7 +37,10 @@ type group struct {
 }
 
 // Register adds modules: their subscriptions, commands, components and jobs. It fails, adding
-// none of mods, for an invalid or duplicate name, an event the host doesn't support or whose
+// none of mods, for a command path or component pattern without a gate entry, a gate entry
+// gating nothing, an undeclared capability, overlapping entries with different capabilities, a
+// Mount or With under a command's Mount or a module's Components (ADR 0018 §1), a core.Capable
+// module whose capabilities the access service doesn't know, an invalid or duplicate name, an event the host doesn't support or whose
 // intent isn't in Config.Intents, a command path its Mount doesn't handle, reaches through a
 // shorter path's handler, or an earlier mount already takes, a command route that would take
 // a module's components or modals, invalid limits or jobs, shards whose part of the queue bytes
@@ -68,7 +73,8 @@ func (h *Host) Register(mods ...core.Module) error {
 	if err := checkCaptures(groups, names); err != nil {
 		return err
 	}
-	for _, s := range all {
+	for i := range all {
+		s := &all[i]
 		h.observe(s.m)
 		h.mods = append(h.mods, s.m)
 		for _, sub := range s.subs {
@@ -80,6 +86,7 @@ func (h *Host) Register(mods ...core.Module) error {
 			h.routes = append(h.routes, r)
 		}
 		h.groups = append(h.groups, s.groups...)
+		h.gates = append(h.gates, s.gates...)
 	}
 	return nil
 }
@@ -103,6 +110,9 @@ func (h *Host) stage(mod core.Module, names map[string]bool, routes []handler.Ro
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
 	if err := h.stageListener(&s); err != nil {
+		return staged{}, fmt.Errorf("register %q: %w", name, err)
+	}
+	if err := h.checkDeclared(mod); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
 	if err := h.stageCommands(&s, routes); err != nil {
@@ -223,31 +233,50 @@ func (h *Host) stageCommands(s *staged, routes []handler.Route) error {
 	}
 	all := c.Commands()
 	for i := range all {
-		cmd := &all[i]
-		if cmd.Mount == nil || cmd.Timeout < 0 {
-			return fmt.Errorf("command %q: nil Mount or negative timeout", cmd.Create.Name)
-		}
-		timeout := cmd.Timeout
-		if timeout == 0 {
-			timeout = defaultTimeout
-		}
-		g := handler.New()
-		g.Use(h.guard(s.m, timeout))
-		var rec []recorded
-		if err := mount(func() { cmd.Mount(&recorder{Router: g, routes: &rec}) }); err != nil {
-			return fmt.Errorf("command %q: %w", cmd.Create.Name, err)
-		}
-		for _, p := range commandPaths(cmd.Create) {
-			if err := checkPath(p, g, rec, routes); err != nil {
-				return err
-			}
+		g, err := h.stageCommand(s, &all[i], routes)
+		if err != nil {
+			return err
 		}
 		routes = append(routes, g)
-		s.routes = append(s.routes, g)
-		s.groups = append(s.groups, group{owner: s.m.name, r: g, rec: rec})
-		s.cmds = append(s.cmds, cmd.Create)
 	}
 	return nil
+}
+
+// stageCommand stages one command of s's module: its checks, its group with the guard and the
+// gate, its gates. routes are the routes staged before it.
+func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route) (*handler.Mux, error) {
+	if cmd.Mount == nil || cmd.Timeout < 0 {
+		return nil, fmt.Errorf("command %q: nil Mount or negative timeout", cmd.Create.Name)
+	}
+	timeout := cmd.Timeout
+	if timeout == 0 {
+		timeout = defaultTimeout
+	}
+	if h.cfg.Access == nil || h.cfg.Members == nil {
+		return nil, errNoAccess
+	}
+	paths := commandPaths(cmd.Create)
+	if err := h.checkCaps("command /"+cmd.Create.Name+" Caps", cmd.Caps, paths); err != nil {
+		return nil, err
+	}
+	g := handler.New()
+	g.Use(h.guard(s.m, timeout), h.gate(s.m, "", maps.Clone(cmd.Caps)))
+	var rec []recorded
+	if err := mount(func() { cmd.Mount(&recorder{Router: g, routes: &rec}) }); err != nil {
+		return nil, fmt.Errorf("command %q: %w", cmd.Create.Name, err)
+	}
+	for _, p := range paths {
+		if err := checkPath(p, g, rec, routes); err != nil {
+			return nil, err
+		}
+	}
+	s.routes = append(s.routes, g)
+	for _, p := range paths {
+		s.gates = append(s.gates, Gate{Module: s.m.name, Kind: GateCommand, Key: p, Cap: cmd.Caps[p]})
+	}
+	s.groups = append(s.groups, group{owner: s.m.name, r: g, rec: rec})
+	s.cmds = append(s.cmds, cmd.Create)
+	return g, nil
 }
 
 func checkPath(p string, g *handler.Mux, rec []recorded, routes []handler.Route) error {
@@ -258,7 +287,7 @@ func checkPath(p string, g *handler.Mux, rec []recorded, routes []handler.Route)
 		if !r.slash || !matches(r.pattern, p) {
 			continue
 		}
-		if !r.opaque && len(splitPath(r.pattern)) != len(splitPath(p)) {
+		if len(splitPath(r.pattern)) != len(splitPath(p)) {
 			return fmt.Errorf("command path %s reaches the handler for %s; register longer paths first", p, r.pattern)
 		}
 		break
@@ -330,12 +359,11 @@ func takesComponent(r handler.Route, p string) bool {
 	return false
 }
 
-// recorded is one route a command's Mount registered.
+// recorded is one route a command's Mount or a module's Components registered.
 type recorded struct {
 	pattern   string // full pattern, with the prefixes of enclosing Routes
 	slash     bool   // can take a slash command
 	component bool   // can take a component or modal
-	opaque    bool   // a mounted router: what it matches isn't known
 }
 
 // recorder wraps the router handed to a Mount and records, in order, every route it
@@ -408,10 +436,21 @@ func (r *recorder) Group(fn func(r handler.Router)) {
 	r.Router.Group(func(sub handler.Router) { fn(r.child(sub, "")) })
 }
 
-// Mount records an opaque route and mounts router.
-func (r *recorder) Mount(pattern string, router handler.Router) {
-	*r.routes = append(*r.routes, recorded{pattern: r.prefix + pattern, slash: true, opaque: true})
-	r.Router.Mount(pattern, router)
+// Mount is refused: a mounted router hides its patterns from the gate's completeness check
+// (ADR 0018 §1). mount turns the panic into Register's error.
+func (r *recorder) Mount(pattern string, _ handler.Router) {
+	panic(fmt.Sprintf("Mount(%q): refused, register each pattern so its gate can be checked", r.prefix+pattern)) //nolint:forbidigo // mount turns it into Register's error
+}
+
+// With is refused, as Mount: disgo's With returns a router the recorder doesn't wrap.
+func (r *recorder) With(...handler.Middleware) handler.Router {
+	panic(fmt.Sprintf("With under %q: refused, register each pattern so its gate can be checked", r.prefix+"/")) //nolint:forbidigo // mount turns it into Register's error
+}
+
+// Autocomplete records the pattern and registers h.
+func (r *recorder) Autocomplete(pattern string, h handler.AutocompleteHandler) {
+	r.note(pattern, false, false)
+	r.Router.Autocomplete(pattern, h)
 }
 
 // matches reports whether path matches pattern the way handler.Mux does: by prefix, part by
@@ -437,23 +476,48 @@ func splitPath(p string) []string {
 	return strings.Split(strings.TrimPrefix(p, "/"), "/")
 }
 
-// stageComponents mounts the module's components under "/<name>" with its timeout.
+// componentsOnly is a module with Components but without ComponentCaps: no core.Interactive,
+// which the host would otherwise skip silently, leaving its custom IDs unanswered.
+type componentsOnly interface {
+	Components(r handler.Router)
+}
+
+// stageComponents mounts the module's components under "/<name>" with its timeout and the gate
+// of its ComponentCaps, which must cover exactly the patterns Components registers.
 func (h *Host) stageComponents(s *staged) error {
 	in, ok := s.m.mod.(core.Interactive)
 	if !ok {
+		if _, half := s.m.mod.(componentsOnly); half {
+			return errors.New("components without ComponentCaps")
+		}
 		return nil
 	}
+	if h.cfg.Access == nil || h.cfg.Members == nil {
+		return errNoAccess
+	}
+	caps := maps.Clone(in.ComponentCaps())
+	var rec []recorded
 	g := handler.New()
 	err := mount(func() {
 		g.Route("/"+s.m.name, func(r handler.Router) {
-			r.Use(h.guard(s.m, s.m.timeout))
-			in.Components(r)
+			r.Use(h.guard(s.m, s.m.timeout), h.gate(s.m, "/"+s.m.name, caps))
+			in.Components(&recorder{Router: r, routes: &rec})
 		})
 	})
 	if err != nil {
 		return fmt.Errorf("components: %w", err)
 	}
+	patterns := make([]string, len(rec))
+	for i, r := range rec {
+		patterns[i] = r.pattern
+	}
+	if err := h.checkCaps("ComponentCaps", caps, patterns); err != nil {
+		return err
+	}
 	s.routes = append(s.routes, g)
+	for _, p := range patterns {
+		s.gates = append(s.gates, Gate{Module: s.m.name, Kind: GateComponent, Key: "/" + s.m.name + p, Cap: caps[p]})
+	}
 	return nil
 }
 

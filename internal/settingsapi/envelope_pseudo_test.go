@@ -31,7 +31,7 @@ func TestEnvelopesPseudo(t *testing.T) {
 		{"sample", `{"baseVersion":4,"values":{"count":0}}`, invalid},
 		{"sample", `{"baseVersion":4,"values":{"gone":1}}`, nil},
 		{"sample", `{"baseVersion":4,"values":{"count":1},"reset":["count"]}`, nil},
-		{"shared", `{"baseVersion":1,"values":{"staff_roles":["5"]}}`, nil},
+		{"shared", `{"baseVersion":1,"values":{"log_mod":"5"}}`, nil},
 	} {
 		s, sh := sampleGroup(t), sharedGroup(t)
 		s.set = row.set

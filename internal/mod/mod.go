@@ -1,8 +1,8 @@
 // Package mod holds the moderation commands: /case shows one case, /history a member's cases a
 // page at a time, /reason edits a case's reason, /note and /warn open a case about a member (a
 // warning DMs them), and /timeout, /untimeout, /kick, /ban, /softban and /unban act on a member
-// through Discord and open the action's case. All are for staff only (core.Shared.IsStaff) and
-// answer ephemerally.
+// through Discord and open the action's case. Each is gated on a capability (ADR 0018: the
+// host's gate checks it before the handler runs) and answers ephemerally.
 package mod
 
 import (
@@ -51,8 +51,8 @@ type discordREST interface {
 	GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error)
 }
 
-// memberCache answers the staff rule (core.MemberFromCache) and the role hierarchy, which needs
-// the bot's own member (the client's Caches).
+// memberCache resolves a target for mod.protected (core.MemberFromCache) and answers the role
+// hierarchy, which needs the bot's own member (the client's Caches).
 type memberCache interface {
 	core.RoleCache
 }
@@ -67,7 +67,7 @@ type Module struct {
 	db      db.DBTX
 	cases   caseStore
 	rest    discordREST
-	shared  core.Source[core.Shared]
+	access  scopeChecker
 	caches  memberCache
 	self    identity
 	section Section
@@ -79,6 +79,8 @@ var (
 	_ core.Commander    = (*Module)(nil)
 	_ core.Interactive  = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
+	_ core.Capable      = (*Module)(nil)
+	_ core.Scoped       = (*Module)(nil)
 )
 
 // Permissions is what the member actions need: /timeout and /untimeout, /kick, and /ban,
@@ -86,16 +88,15 @@ var (
 const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
 
 // New returns the module, keeping cases and sending members' DMs through cs, on q (the pool),
-// and acting on members through r (the client's Rest). shared and caches answer the staff rule
-// (core.Shared.IsStaff, core.MemberFromCache) and the role hierarchy; self is the bot (the
-// client). sec serves the dashboard's Moderation section (the zero Section while the module isn't
+// and acting on members through r (the client's Rest). acc answers mod.protected for a target
+// caches resolve; caches answer the role hierarchy too; self is the bot (the client). sec serves the dashboard's Moderation section (the zero Section while the module isn't
 // listed as one). now dates reason edits and timeouts; a case's opening time is the database's
 // clock (cases.Service.Create).
-func New(q db.DBTX, cs caseStore, r discordREST, shared core.Source[core.Shared], caches memberCache, self identity,
+func New(q db.DBTX, cs caseStore, r discordREST, acc scopeChecker, caches memberCache, self identity,
 	sec Section, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		db: q, cases: cs, rest: r, shared: shared, caches: caches, self: self, section: sec, now: now,
+		db: q, cases: cs, rest: r, access: acc, caches: caches, self: self, section: sec, now: now,
 		log: log.With(slog.String("module", "mod")),
 	}
 }
@@ -107,8 +108,7 @@ func (m *Module) Name() string { return "mod" }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Commands implements core.Commander: /case, /history, /reason, /note, /warn, /timeout,
-// /untimeout, /kick, /ban, /softban and /unban. Discord shows them to everyone in the guild; the
-// handlers answer staff only.
+// /untimeout, /kick, /ban, /softban and /unban, each under its capability.
 func (m *Module) Commands() []core.Command {
 	guildOnly := []discord.InteractionContextType{discord.InteractionContextTypeGuild}
 	minNumber := 1
@@ -122,6 +122,7 @@ func (m *Module) Commands() []core.Command {
 					Name: optNumber, Description: optNumberDesc, Required: true, MinValue: &minNumber,
 				}},
 			},
+			Caps:  map[string]core.CapID{"/case": CapCasesView},
 			Mount: func(r handler.Router) { r.SlashCommand("/case", m.slashCase) },
 		},
 		{
@@ -133,6 +134,7 @@ func (m *Module) Commands() []core.Command {
 					Name: optMember, Description: optMemberDesc, Required: true,
 				}},
 			},
+			Caps:  map[string]core.CapID{"/history": CapCasesView},
 			Mount: func(r handler.Router) { r.SlashCommand("/history", m.slashHistory) },
 		},
 	}, slices.Concat(m.actionCommands(), m.memberCommands())...)
@@ -144,15 +146,18 @@ func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent("/history/{user}/{page}", m.historyPage)
 }
 
+// ComponentCaps implements core.Interactive: a page button is mod.cases.view, checked on each
+// press (the ephemeral message outlives the role that opened it).
+func (*Module) ComponentCaps() map[string]core.CapID {
+	return map[string]core.CapID{"/history/{user}/{page}": CapCasesView}
+}
+
 // slashCase answers /case <number>: the case's embed, or that there is no such case. One bounded
 // database read comes before the answer, so it doesn't defer.
 func (m *Module) slashCase(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, ok, err := m.staff(e.GuildID(), e.Member())
+	guildID, err := guildOf(e.GuildID())
 	if err != nil {
 		return fmt.Errorf("/case: %w", err)
-	}
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /case")
 	}
 	number := data.Int(optNumber)
 	c, found, err := m.cases.Get(e.Ctx, m.db, guildID, number)
@@ -168,12 +173,9 @@ func (m *Module) slashCase(data discord.SlashCommandInteractionData, e *handler.
 
 // slashHistory answers /history <member> with the first page of the member's cases.
 func (m *Module) slashHistory(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, ok, err := m.staff(e.GuildID(), e.Member())
+	guildID, err := guildOf(e.GuildID())
 	if err != nil {
 		return fmt.Errorf("/history: %w", err)
-	}
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /history")
 	}
 	target := data.Snowflake(optMember)
 	view, err := m.history(e.Ctx, guildID, target, 1)
@@ -184,16 +186,11 @@ func (m *Module) slashHistory(data discord.SlashCommandInteractionData, e *handl
 	return answer(e.CreateMessage, mc, "answer /history")
 }
 
-// historyPage turns the /history message to another page. The staff rule is checked again: the
-// ephemeral message outlives a member's staff role, so a member demoted since could still press
-// its buttons.
+// historyPage turns the /history message to another page.
 func (m *Module) historyPage(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	guildID, ok, err := m.staff(e.GuildID(), e.Member())
+	guildID, err := guildOf(e.GuildID())
 	if err != nil {
 		return fmt.Errorf("/history page: %w", err)
-	}
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /history page")
 	}
 	target, err := snowflake.Parse(e.Vars["user"])
 	if err != nil {
@@ -237,18 +234,12 @@ func parsePage(s string) (int, error) {
 	return n, nil
 }
 
-// staff applies the staff rule to the member who used an interaction and returns the guild. An
-// interaction outside a guild is refused; a member the cache can't answer the rule for is an
-// error (the host answers it), never let through.
-func (m *Module) staff(guildID *snowflake.ID, member *discord.ResolvedMember) (snowflake.ID, bool, error) {
-	if guildID == nil || member == nil {
-		return 0, false, nil
+// guildOf is the interaction's guild: the gate let only a member through, so there is one.
+func guildOf(id *snowflake.ID) (snowflake.ID, error) {
+	if id == nil {
+		return 0, errors.New("not in a guild")
 	}
-	mem, err := core.MemberFromCache(m.caches, *guildID, member.User.ID, &member.Member)
-	if err != nil {
-		return 0, false, fmt.Errorf("staff check: %w", err)
-	}
-	return *guildID, m.shared.Current().IsStaff(mem), nil
+	return *id, nil
 }
 
 func ephemeral(content string) discord.MessageCreate {

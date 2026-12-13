@@ -186,75 +186,107 @@
   cli:     "k: must not start with \"-\""
   english: "k must not start with \"-\""
   printer: "k must not start with \"-\""
-47 core.at_least_duration
+47 core.builtin_group
+  cli:     "k: is \"x\", a built-in group"
+  english: "k is \"x\", a built-in group"
+  printer: "k is \"x\", a built-in group"
+48 core.holds_everyone
+  cli:     "k: holds @everyone"
+  english: "k holds @everyone"
+  printer: "k holds @everyone"
+49 core.not_name_list
+  cli:     "k: must be a list of names as strings"
+  english: "k must be a list of names as strings"
+  printer: "k must be a list of names as strings"
+50 core.list_not_name
+  cli:     "k: contains \"x\", not a name (a-z, 0-9, -, _ and .)"
+  english: "k contains \"x\", not a name (a-z, 0-9, -, _ and .)"
+  printer: "k contains \"x\", not a name (a-z, 0-9, -, _ and .)"
+51 core.name_twice
+  cli:     "k: lists \"x\" twice"
+  english: "k lists \"x\" twice"
+  printer: "k lists \"x\" twice"
+52 core.undefined_group
+  cli:     "k: names \"x\", no group"
+  english: "k names \"x\", no group"
+  printer: "k names \"x\", no group"
+53 core.not_group_id
+  cli:     "k: must be 1 to 32 of a-z, 0-9 and -, not \"x\""
+  english: "k must be 1 to 32 of a-z, 0-9 and -, not \"x\""
+  printer: "k must be 1 to 32 of a-z, 0-9 and -, not \"x\""
+54 core.not_access_id
+  cli:     "k: must be an ID of a-z, 0-9, _ and ., not \"x\""
+  english: "k must be an ID of a-z, 0-9, _ and ., not \"x\""
+  printer: "k must be an ID of a-z, 0-9, _ and ., not \"x\""
+55 core.at_least_duration
   cli:     "wait: must be at least 0"
   english: "wait must be at least 0"
   printer: "wait must be at least 0"
-48 core.between_duration
+56 core.between_duration
   cli:     "wait: must be between 0 and 1h"
   english: "wait must be between 0 and 1h"
   printer: "wait must be between 0 and 1h"
-49 core.at_least_duration
+57 core.at_least_duration
   cli:     "wait: must be at least 999ms"
   english: "wait must be at least 999ms"
   printer: "wait must be at least 999ms"
-50 core.between_duration
+58 core.between_duration
   cli:     "wait: must be between 999ms and 1h999ms"
   english: "wait must be between 999ms and 1h999ms"
   printer: "wait must be between 999ms and 1h999ms"
-51 core.at_least_duration
+59 core.at_least_duration
   cli:     "wait: must be at least 1s500ms"
   english: "wait must be at least 1s500ms"
   printer: "wait must be at least 1s500ms"
-52 core.between_duration
+60 core.between_duration
   cli:     "wait: must be between 1s500ms and 1h1s500ms"
   english: "wait must be between 1s500ms and 1h1s500ms"
   printer: "wait must be between 1s500ms and 1h1s500ms"
-53 core.at_least_duration
+61 core.at_least_duration
   cli:     "wait: must be at least 59s"
   english: "wait must be at least 59s"
   printer: "wait must be at least 59s"
-54 core.between_duration
+62 core.between_duration
   cli:     "wait: must be between 59s and 1h59s"
   english: "wait must be between 59s and 1h59s"
   printer: "wait must be between 59s and 1h59s"
-55 core.at_least_duration
+63 core.at_least_duration
   cli:     "wait: must be at least 1h30m"
   english: "wait must be at least 1h30m"
   printer: "wait must be at least 1h30m"
-56 core.between_duration
+64 core.between_duration
   cli:     "wait: must be between 1h30m and 2h30m"
   english: "wait must be between 1h30m and 2h30m"
   printer: "wait must be between 1h30m and 2h30m"
-57 core.at_least_duration
+65 core.at_least_duration
   cli:     "wait: must be at least 23h59m"
   english: "wait must be at least 23h59m"
   printer: "wait must be at least 23h59m"
-58 core.between_duration
+66 core.between_duration
   cli:     "wait: must be between 23h59m and 1d59m"
   english: "wait must be between 23h59m and 1d59m"
   printer: "wait must be between 23h59m and 1d59m"
-59 core.at_least_duration
+67 core.at_least_duration
   cli:     "wait: must be at least 1d"
   english: "wait must be at least 1d"
   printer: "wait must be at least 1d"
-60 core.between_duration
+68 core.between_duration
   cli:     "wait: must be between 1d and 1d1h"
   english: "wait must be between 1d and 1d1h"
   printer: "wait must be between 1d and 1d1h"
-61 core.at_least_duration
+69 core.at_least_duration
   cli:     "wait: must be at least 1w"
   english: "wait must be at least 1w"
   printer: "wait must be at least 1w"
-62 core.between_duration
+70 core.between_duration
   cli:     "wait: must be between 1w and 1w1h"
   english: "wait must be between 1w and 1w1h"
   printer: "wait must be between 1w and 1w1h"
-63 core.at_least_duration
+71 core.at_least_duration
   cli:     "wait: must be at least 27d23h59m"
   english: "wait must be at least 27d23h59m"
   printer: "wait must be at least 27d23h59m"
-64 core.between_duration
+72 core.between_duration
   cli:     "wait: must be between 27d23h59m and 4w59m"
   english: "wait must be between 27d23h59m and 4w59m"
   printer: "wait must be between 27d23h59m and 4w59m"

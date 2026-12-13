@@ -45,15 +45,19 @@ var _ webapi.Provider = (*Module)(nil)
 // Title implements webapi.Provider.
 func (*Module) Title() core.Msg { return msgSectionTitle() }
 
-// API implements webapi.Provider: the case list and a case, for all staff. A module built
+// Cap implements webapi.Provider: the section is mod.cases.view.
+func (*Module) Cap() core.CapID { return CapCasesView }
+
+// API implements webapi.Provider: the case list and a case, under mod.cases.view. A module built
 // without its Section can't serve them: listing it is a wiring bug, which fails the dashboard's
 // start (webapi.Collect turns the panic into an error).
 func (m *Module) API(r *webapi.Router) {
 	if m.section.GuildID == 0 || m.section.People == nil || m.section.Read == nil {
 		panic("mod: listed as a dashboard section without its Section") //nolint:forbidigo // a wiring bug, see above
 	}
-	webapi.Get(r, PathCases, m.listCases)
-	webapi.Get(r, PathCase, m.getCase)
+	view := r.Need(CapCasesView)
+	webapi.Get(view, PathCases, m.listCases)
+	webapi.Get(view, PathCase, m.getCase)
 }
 
 // caseCursor is the case list's position: the last case's number.

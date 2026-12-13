@@ -940,3 +940,10 @@ Not decided here; each needs its own ADR when it is wanted:
   records (follow-up: the names move into `people`); the dashboard's overview reads
   `cmdsync.Module.State()` (follow-up: `cmdsync` reclassified as infrastructure). No new exception
   is added without a row there.
+- 2026-12-13, `access-core` ([ADR 0018](0018-access-control.md) slice 1): **the host gates every
+  interaction.** `core` gains the access declarations and two optional capabilities, `core.Capable`
+  and `core.Scoped`; `Command.Caps` and `Interactive.ComponentCaps` name a capability or
+  `core.Public` for every command path and component pattern, and the host's gate middleware checks
+  them at dispatch, closed by default (`Register` fails for an ungated path or pattern, an
+  undeclared capability, overlapping keys with different capabilities, or `Mount`/`With` under a
+  module's router). `Shared.IsStaff` and the staff roles leave `core`.

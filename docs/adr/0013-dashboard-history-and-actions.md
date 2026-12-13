@@ -1865,3 +1865,9 @@ sections (§13) are amendments with their modules.
     when they land.
   - **Phones**: `useIsMobile` starts from the window's width instead of false, so a phone mounts
     the tabs directly instead of mounting the desktop columns (and every panel's fetch) first.
+- 2026-12-13, `access-core` ([ADR 0018](0018-access-control.md) slice 1): **`missing_capability`
+  replaces `admin_only`.** A section's `Cap` is required on every route of the section, and
+  `/api/me` lists `caps` and each section's `cap` instead of `adminOnly`; the Admin-only routes name
+  capabilities instead (Binding `dashboard.setup`; void `mod.cases.void`, Remove file under
+  `modlog.messages`, when they land), and the separate member-cache read with its `503
+  member_unknown` goes: permissions are checked on the session's member.

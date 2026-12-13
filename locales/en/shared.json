@@ -5,21 +5,9 @@
   "@settings.title": {
     "description": "Settings form: heading of the group of settings several modules use (staff roles, log channels)."
   },
-  "settings.section.staff": "Staff",
-  "@settings.section.staff": {
-    "description": "Settings form: heading of the section with the staff roles."
-  },
   "settings.section.log_channels": "Log channels",
   "@settings.section.log_channels": {
     "description": "Settings form: heading of the section with the channels each log posts to."
-  },
-  "settings.staff_roles.label": "Staff roles",
-  "@settings.staff_roles.label": {
-    "description": "Settings form: label of the roles whose members count as staff."
-  },
-  "settings.staff_roles.help": "Count as staff, besides the server owner and Administrators.",
-  "@settings.staff_roles.help": {
-    "description": "Settings form: help under the staff roles. Administrators is Discord's permission."
   },
   "settings.log_messages.label": "Messages",
   "@settings.log_messages.label": {

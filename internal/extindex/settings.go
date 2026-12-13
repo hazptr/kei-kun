@@ -81,7 +81,7 @@ func SettingsSpec() settings.Spec[Settings] {
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Records(keyRepositories, func(s *Settings) *[]Repository { return &s.Repositories }, record, settings.Opts{
-				Section: repos, MaxItems: maxRepositories, AdminOnly: true,
+				Section: repos, MaxItems: maxRepositories, Protected: true,
 			}),
 			settings.Enum("content", func(s *Settings) *ContentFilter { return &s.Content }, []settings.Choice{
 				{Value: string(ContentAll)}, {Value: string(ContentHideNSFW)}, {Value: string(ContentSafeOnly)},

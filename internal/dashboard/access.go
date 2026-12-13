@@ -17,10 +17,11 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// Access is the access check (ADR 0006 §7): whether a Discord user may use the dashboard now,
-// by core.Shared.IsStaff. It returns ErrRefused (wrapped or not) for a user who may not (not a
-// member, pending membership screening, not staff); any other error means the check couldn't
-// be made (Discord failing), and the dashboard fails closed.
+// Access is the access check (ADR 0006 §7, ADR 0018 §8): the Discord member a user is now. It
+// returns ErrRefused (wrapped or not) for a user who isn't one (not a member, pending membership
+// screening); any other error means the check couldn't be made (Discord failing), and the
+// dashboard fails closed. Whether the member may use the dashboard is dashboard.use, which the
+// dashboard asks the access service.
 type Access interface {
 	Check(ctx context.Context, userID snowflake.ID) (Staff, error)
 }
@@ -29,7 +30,29 @@ type Access interface {
 type Staff struct {
 	Name   string // server nickname, else global name, else user name
 	Avatar string // Discord avatar hash; "" none
-	Admin  bool   // the guild owner or a member with Administrator
+	Admin  bool   // the guild owner or a member with Administrator; a display fact
+	// RoleIDs, Permissions (server-wide) and Owner are the member capabilities are checked on.
+	RoleIDs     []snowflake.ID
+	Permissions discord.Permissions
+	Owner       bool
+}
+
+// Member is the core.Member of userID that st describes: the owner gets GuildOwnerID, so Check
+// passes them without an Administrator role.
+func (st Staff) Member(userID snowflake.ID) core.Member {
+	m := core.Member{UserID: userID, RoleIDs: st.RoleIDs, Permissions: st.Permissions}
+	if st.Owner {
+		m.GuildOwnerID = userID
+	}
+	return m
+}
+
+// capChecker is the access service (access.Service): the capabilities a member holds.
+type capChecker interface {
+	Check(m core.Member, c core.CapID) (ok bool, missing discord.Permissions)
+	Caps(m core.Member) []core.CapID
+	Declared(c core.CapID) bool
+	Label(c core.CapID) (core.Msg, bool)
 }
 
 // ErrRefused is an access check's refusal.
@@ -42,22 +65,18 @@ type memberREST interface {
 }
 
 // restAccess is the Access of the running bot: the member and the guild from the bot's REST
-// client, so it works with the gateway down, and the staff roles from shared.
+// client, so it works with the gateway down.
 type restAccess struct {
 	rest    memberREST
-	shared  core.Source[core.Shared] // nil: shared is invalid, no staff roles
 	guildID snowflake.ID
 }
 
 // NewAccess returns the access check of ADR 0006 §7 on the bot's REST client: the member
-// (GetMember) and the guild's owner and roles with their permissions (GetGuild), judged by
-// core.Shared.IsStaff with shared's staff roles. A nil shared (the stored group is invalid)
-// leaves only the owner and Administrators in. Not a member (Unknown Member or Unknown User),
-// pending membership screening, or not staff is ErrRefused; any other failure, another 404
-// included, is Discord's. The caller bounds the
-// two calls with ctx.
-func NewAccess(r memberREST, shared core.Source[core.Shared], guildID snowflake.ID) Access {
-	return &restAccess{rest: r, shared: shared, guildID: guildID}
+// (GetMember) and the guild's owner and roles with their permissions (GetGuild). Not a member
+// (Unknown Member or Unknown User) or pending membership screening is ErrRefused; any other
+// failure, another 404 included, is Discord's. The caller bounds the two calls with ctx.
+func NewAccess(r memberREST, guildID snowflake.ID) Access {
+	return &restAccess{rest: r, guildID: guildID}
 }
 
 // Check implements Access.
@@ -75,21 +94,13 @@ func (a *restAccess) Check(ctx context.Context, userID snowflake.ID) (Staff, err
 	if err != nil {
 		return Staff{}, fmt.Errorf("get guild: %w", err)
 	}
-	cm := core.Member{
-		UserID: userID, RoleIDs: m.RoleIDs, GuildOwnerID: g.OwnerID,
-		Permissions: memberPermissions(a.guildID, g.Roles, m.RoleIDs),
-	}
-	var sh core.Shared
-	if a.shared != nil {
-		sh = a.shared.Current()
-	}
-	if !sh.IsStaff(cm) {
-		return Staff{}, fmt.Errorf("not staff: %w", ErrRefused)
-	}
 	st := Staff{
-		Name:  m.EffectiveName(), // server nickname, else global name, else user name
-		Admin: userID == g.OwnerID || cm.Permissions.Has(discord.PermissionAdministrator),
+		Name:        m.EffectiveName(), // server nickname, else global name, else user name
+		RoleIDs:     m.RoleIDs,
+		Permissions: memberPermissions(a.guildID, g.Roles, m.RoleIDs),
+		Owner:       userID == g.OwnerID,
 	}
+	st.Admin = st.Owner || st.Permissions.Has(discord.PermissionAdministrator)
 	if m.User.Avatar != nil {
 		st.Avatar = *m.User.Avatar
 	}
@@ -163,7 +174,41 @@ func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *we
 		}
 		s.staff = st
 	}
-	return webapi.Viewer{UserID: s.row.userID, Name: s.staff.Name, Admin: s.staff.Admin}, nil
+	v := d.viewer(s)
+	if !v.Can(webapi.CapUse) {
+		// dashboard.use taken away since the session's last check: the grant applies now.
+		return webapi.Viewer{}, d.revoke(r, k, s.row.userID)
+	}
+	return v, nil
+}
+
+// viewer is the request's viewer on session s: the session's member and the capabilities it
+// holds under the access document in force now.
+func (d *Dashboard) viewer(s *session) webapi.Viewer {
+	m := s.staff.Member(s.row.userID)
+	return webapi.Viewer{UserID: s.row.userID, Name: s.staff.Name, Admin: s.staff.Admin, Member: m, Caps: d.caps.Caps(m)}
+}
+
+// revoke ends every session of userID, whose member lost dashboard.use, and answers 401 revoked:
+// audited on a change's own row, else on a row of its own.
+func (d *Dashboard) revoke(r *http.Request, k webapi.Kind, userID snowflake.ID) *webapi.Error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), ownWriteTimeout)
+	defer cancel()
+	n, err := d.store.deleteUserSessions(ctx, userID)
+	if err != nil {
+		return d.storeFailed(r, "revoke sessions", err)
+	}
+	d.log.InfoContext(ctx, "access revoked", slog.String("user_id", userID.String()), slog.Int64("sessions", n))
+	summary := d.serverText(msgAuditRevoked())
+	if k == webapi.KindChange {
+		webapi.SetAuditSummary(r, summary)
+	} else {
+		d.audit(ctx, auditEntry{
+			userID: userID, method: r.Method, route: stateOf(r).route, section: stateOf(r).section,
+			status: http.StatusUnauthorized, summary: summary, at: d.now(),
+		})
+	}
+	return &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeRevoked}
 }
 
 // sessionOnly is the gate of sign-out: the session and CSRF, no access check, so a member
@@ -177,7 +222,7 @@ func (d *Dashboard) sessionOnly(r *http.Request, _ webapi.Kind) (webapi.Viewer, 
 		return webapi.Viewer{}, refused
 	}
 	stateOf(r).userID = s.row.userID
-	return webapi.Viewer{UserID: s.row.userID, Name: s.staff.Name, Admin: s.staff.Admin}, nil
+	return d.viewer(s), nil
 }
 
 // errDiscord marks an access check that failed on Discord's side.
@@ -242,11 +287,24 @@ func (d *Dashboard) discordBackingOff(userID snowflake.ID) bool {
 	return false
 }
 
-// checkAccess asks Access about userID and stores the outcome: allowed, the check on every
+// askAccess is the access check of userID: Access's member, refused (ErrRefused) unless it
+// holds dashboard.use.
+func (d *Dashboard) askAccess(ctx context.Context, userID snowflake.ID) (Staff, error) {
+	st, err := d.access.Check(ctx, userID)
+	if err != nil {
+		return Staff{}, err //nolint:wrapcheck // Access names the step; callers test ErrRefused
+	}
+	if ok, _ := d.caps.Check(st.Member(userID), webapi.CapUse); !ok {
+		return Staff{}, fmt.Errorf("no %s: %w", webapi.CapUse, ErrRefused)
+	}
+	return st, nil
+}
+
+// checkAccess asks about userID (askAccess) and stores the outcome: allowed, the check on every
 // session of the user; refused, every session of the user deleted (ErrRefused); Discord
 // failing, nothing changed and the health row Degraded (errDiscord).
 func (d *Dashboard) checkAccess(ctx context.Context, userID snowflake.ID) (Staff, error) {
-	st, err := d.access.Check(ctx, userID)
+	st, err := d.askAccess(ctx, userID)
 	switch {
 	case errors.Is(err, ErrRefused):
 		n, delErr := d.store.deleteUserSessions(ctx, userID)

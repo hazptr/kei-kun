@@ -180,7 +180,7 @@ func (d *Dashboard) callback(w http.ResponseWriter, r *http.Request) {
 func (d *Dashboard) admitSignIn(w http.ResponseWriter, r *http.Request, c *client, userID snowflake.ID, next string) {
 	ctx, cancel := context.WithTimeout(r.Context(), checkTimeout)
 	defer cancel()
-	st, err := d.access.Check(ctx, userID)
+	st, err := d.askAccess(ctx, userID)
 	wctx, wcancel := context.WithTimeout(context.WithoutCancel(r.Context()), ownWriteTimeout)
 	defer wcancel()
 	switch {

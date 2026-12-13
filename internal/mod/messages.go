@@ -26,7 +26,6 @@ const (
 	optMemberDesc  = "Member"
 	buttonPrevious = "Previous"
 	buttonNext     = "Next"
-	msgNotStaff    = "Not staff."
 
 	cmdReason     = "reason"
 	cmdReasonDesc = "Set a case's reason"
@@ -61,15 +60,15 @@ const (
 	optReasonOptDesc  = "Reason, also in the audit log"
 
 	// Why a command refuses its target.
-	msgNotSelf        = "Not for yourself."
-	msgNotBot         = "Not for bots."
-	msgNotMember      = "Not a member."
-	msgNotStaffTarget = "Not for staff."
-	msgNotOwner       = "Not for the server owner."
-	msgAboveBot       = "Role not below the bot's."
-	msgAboveCaller    = "Role not below yours."
-	msgNotTimedOut    = "Not timed out."
-	msgAlreadyBanned  = "Already banned."
+	msgNotSelf         = "Not for yourself."
+	msgNotBot          = "Not for bots."
+	msgNotMember       = "Not a member."
+	msgProtectedTarget = "Protected member."
+	msgNotOwner        = "Not for the server owner."
+	msgAboveBot        = "Role not below the bot's."
+	msgAboveCaller     = "Role not below yours."
+	msgNotTimedOut     = "Not timed out."
+	msgAlreadyBanned   = "Already banned."
 
 	// Invalid durations.
 	msgDurationInvalid    = "Duration: invalid."

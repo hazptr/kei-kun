@@ -24,7 +24,10 @@ function settingsApi(
   const api = fakeApi({
     me: () =>
       Promise.resolve(
-        me({ sections: [{ name: "settings", title: "Settings", adminOnly: false }] }, { admin }),
+        me(
+          { sections: [{ name: "settings", title: "Settings", cap: "dashboard.use" }] },
+          { admin },
+        ),
       ),
     get: <T,>(path: string) => {
       const data: Record<string, unknown> = {
@@ -453,7 +456,7 @@ describe("pickers by keyboard", () => {
   });
 });
 
-describe("admin-only fields", () => {
+describe("protected fields", () => {
   const shared = () =>
     group({
       name: "shared",
@@ -469,7 +472,7 @@ describe("admin-only fields", () => {
               value: ["301"],
               default: [],
               isDefault: false,
-              adminOnly: true,
+              protected: true,
               readOnly: true,
             }),
           ],
@@ -480,22 +483,22 @@ describe("admin-only fields", () => {
   it("shows them read-only as chips with the reason, without input or Reset", async () => {
     render(settingsApi([shared()], undefined, false), "/m/settings/shared");
     await heading("Staff & logging");
-    expect(screen.getByText("Admin only")).toBeDefined();
+    expect(screen.getByText("Protected")).toBeDefined();
     const box = screen.getByRole("group", { name: "Staff roles" });
     expect(box.getAttribute("aria-describedby")).toBe("setting-staff_roles-readonly");
-    expect(screen.getByText("Read-only: owner and Administrators only")).toBeDefined();
+    expect(screen.getByText("Read-only")).toBeDefined();
     expect(await within(box).findByText("Moderator")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Add role" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Reset/ })).toBeNull();
   });
 
-  it("are editable for an Admin", async () => {
+  it("are editable with the capabilities", async () => {
     const g = withField(shared(), "staff_roles", { readOnly: false });
     render(settingsApi([g]), "/m/settings/shared");
     await heading("Staff & logging");
-    expect(screen.getByText("Admin only")).toBeDefined();
+    expect(screen.getByText("Protected")).toBeDefined();
     expect(screen.getByRole("button", { name: "Add role" })).toBeDefined();
-    expect(screen.queryByText("Read-only: owner and Administrators only")).toBeNull();
+    expect(screen.queryByText("Read-only")).toBeNull();
   });
 });
 
@@ -977,14 +980,16 @@ describe("saving", () => {
 
   it("shows another refusal with the server's message", async () => {
     const api = settingsApi([kindsGroup()], () =>
-      Promise.reject(apiErr(403, { code: "admin_only", message: "Admin only." })),
+      Promise.reject(
+        apiErr(403, { code: "missing_capability", message: "Needs Change protected settings." }),
+      ),
     );
     const { user } = render(api);
     await heading("Anti-spam");
     await user.click(screen.getByRole("switch", { name: "Shadow mode" }));
     await user.click(saveButton());
     expect(await screen.findByText("Not saved")).toBeDefined();
-    expect(screen.getAllByText("Admin only.")).not.toHaveLength(0);
+    expect(screen.getAllByText("Needs Change protected settings.")).not.toHaveLength(0);
   });
 
   it("shows a stored group's problems and the restart flag", async () => {

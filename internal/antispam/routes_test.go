@@ -133,7 +133,7 @@ func routeModule(r discordREST) (*Module, *logRecorder, *bot.Client, *recordingP
 	live := &liveSettings{v: m.settings.Current()}
 	posts := &recordingPoster{}
 	m.settings, m.posts = live, posts
-	m.shared = core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}, Logs: core.LogChannels{Mod: alertCh}})
+	m.shared = core.Fixed(core.Shared{Logs: core.LogChannels{Mod: alertCh}})
 	return m, logs, c, posts, live
 }
 

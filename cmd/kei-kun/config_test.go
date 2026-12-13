@@ -221,9 +221,10 @@ func TestLoadConfigDashboard(t *testing.T) {
 // seedAll runs every group's seed on m.
 func seedAll(m map[string]string) (core.Shared, antispam.Settings, modlog.Settings, error) {
 	sh, errShared := seedShared(env(m))
+	_, errAccess := seedAccess(testGuild)(env(m))
 	as, errAntispam := seedAntispam(env(m))
 	ml, errModlog := seedModlog(env(m))
-	return sh, as, ml, errors.Join(errShared, errAntispam, errModlog)
+	return sh, as, ml, errors.Join(errShared, errAccess, errAntispam, errModlog)
 }
 
 // leaves flattens joined errors.
@@ -275,8 +276,12 @@ func TestSeedLogChannelFallback(t *testing.T) {
 	if l := sh.Logs; l.Messages != 1 || l.Members != 1 || l.MemberUpdates != 1 || l.Mod != 2 {
 		t.Errorf("logs: %+v", l)
 	}
-	if len(sh.StaffRoles) != 2 || as.Shadow {
-		t.Errorf("staff %v shadow %v", sh.StaffRoles, as.Shadow)
+	ac, err := seedAccess(testGuild)(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ac.StaffRoles) != 2 || as.Shadow {
+		t.Errorf("staff %v shadow %v", ac.StaffRoles, as.Shadow)
 	}
 }
 
@@ -332,7 +337,7 @@ func TestSeedsReadMappedVariables(t *testing.T) {
 		}
 	}
 	read := map[string][]string{}
-	for _, g := range settingsList(&botSettings{}, i18ntest.ShippedLocales[settings.LiteralChoice](t)) {
+	for _, g := range settingsList(&botSettings{}, i18ntest.ShippedLocales[settings.LiteralChoice](t), testGuild) {
 		get := func(k string) string {
 			if !slices.Contains(read[g.name()], k) {
 				read[g.name()] = append(read[g.name()], k)

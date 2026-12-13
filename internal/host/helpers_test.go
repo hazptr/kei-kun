@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -159,6 +160,12 @@ func newHost(tb testing.TB, cfg host.Config) (*host.Host, *logs, *clock) {
 	if cfg.Locales == nil {
 		cfg.Locales = i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}
 	}
+	if cfg.Access == nil {
+		cfg.Access = allowAll{}
+	}
+	if cfg.Members == nil {
+		cfg.Members = newMemberCache()
+	}
 	l := &logs{}
 	h := host.New(cfg, slog.New(logHandler{l: l}))
 	c := newClock()
@@ -271,17 +278,38 @@ func (m *trigger) OnMessage(ctx context.Context, msg *core.Message) (core.Verdic
 	return m.on(ctx, msg)
 }
 
+// commander is a module with commands and components. Commands without Caps and components
+// without componentCaps are gated core.Public throughout, so tests about routing needn't name
+// gates; the gate tests set them.
 type commander struct {
-	name       string
-	cmds       []core.Command
-	components func(r handler.Router)
-	timeout    time.Duration
+	name          string
+	cmds          []core.Command
+	components    func(r handler.Router)
+	componentCaps map[string]core.CapID
+	timeout       time.Duration
 }
 
-func (m *commander) Name() string                { return m.name }
-func (m *commander) Commands() []core.Command    { return m.cmds }
-func (m *commander) Components(r handler.Router) { m.components(r) }
-func (m *commander) Limits() core.Limits         { return core.Limits{Timeout: m.timeout} }
+func (m *commander) Name() string             { return m.name }
+func (m *commander) Commands() []core.Command { return publicCaps(m.cmds) }
+func (m *commander) Components(r handler.Router) {
+	if m.components != nil {
+		m.components(r)
+	}
+}
+func (m *commander) Limits() core.Limits { return core.Limits{Timeout: m.timeout} }
+
+func (m *commander) ComponentCaps() map[string]core.CapID {
+	if m.componentCaps != nil {
+		return m.componentCaps
+	}
+	rec := &patterns{Router: handler.New()}
+	m.Components(rec)
+	out := map[string]core.CapID{}
+	for _, p := range *rec.all() {
+		out[p] = core.Public
+	}
+	return out
+}
 
 type commandsOnly struct {
 	name string
@@ -289,7 +317,138 @@ type commandsOnly struct {
 }
 
 func (m *commandsOnly) Name() string             { return m.name }
-func (m *commandsOnly) Commands() []core.Command { return m.cmds }
+func (m *commandsOnly) Commands() []core.Command { return publicCaps(m.cmds) }
+
+// publicCaps gives each command without Caps a core.Public entry for each of its paths.
+func publicCaps(cmds []core.Command) []core.Command {
+	out := slices.Clone(cmds)
+	for i := range out {
+		if out[i].Caps == nil {
+			out[i].Caps = map[string]core.CapID{}
+			for _, p := range paths(out[i].Create) {
+				out[i].Caps[p] = core.Public
+			}
+		}
+	}
+	return out
+}
+
+// paths are a command's full paths, as the host derives them.
+func paths(c discord.SlashCommandCreate) []string {
+	base := "/" + c.Name
+	var out []string
+	for _, o := range c.Options {
+		switch o := o.(type) {
+		case discord.ApplicationCommandOptionSubCommand:
+			out = append(out, base+"/"+o.Name)
+		case discord.ApplicationCommandOptionSubCommandGroup:
+			for _, sub := range o.Options {
+				out = append(out, base+"/"+o.Name+"/"+sub.Name)
+			}
+		default:
+		}
+	}
+	if len(out) == 0 {
+		out = []string{base}
+	}
+	return out
+}
+
+// patterns records the component patterns registered on it, for ComponentCaps.
+type patterns struct {
+	handler.Router
+	prefix string
+	list   *[]string
+}
+
+func (p *patterns) all() *[]string {
+	if p.list == nil {
+		p.list = &[]string{}
+	}
+	return p.list
+}
+func (p *patterns) note(pattern string) { *p.all() = append(*p.all(), p.prefix+pattern) }
+func (p *patterns) Component(pattern string, h handler.ComponentHandler) {
+	p.note(pattern)
+	p.Router.Component(pattern, h)
+}
+
+func (p *patterns) ButtonComponent(pattern string, h handler.ButtonComponentHandler) {
+	p.note(pattern)
+	p.Router.ButtonComponent(pattern, h)
+}
+
+func (p *patterns) SelectMenuComponent(pattern string, h handler.SelectMenuComponentHandler) {
+	p.note(pattern)
+	p.Router.SelectMenuComponent(pattern, h)
+}
+
+func (p *patterns) Modal(pattern string, h handler.ModalHandler) {
+	p.note(pattern)
+	p.Router.Modal(pattern, h)
+}
+
+func (p *patterns) Interaction(pattern string, h handler.InteractionHandler) {
+	p.note(pattern)
+	p.Router.Interaction(pattern, h)
+}
+
+func (p *patterns) Command(pattern string, h handler.CommandHandler) {
+	p.note(pattern)
+	p.Router.Command(pattern, h)
+}
+
+func (p *patterns) SlashCommand(pattern string, h handler.SlashCommandHandler) {
+	p.note(pattern)
+	p.Router.SlashCommand(pattern, h)
+}
+
+func (p *patterns) Route(pattern string, fn func(r handler.Router)) handler.Router {
+	return p.Router.Route(pattern, func(sub handler.Router) {
+		fn(&patterns{Router: sub, prefix: p.prefix + pattern, list: p.all()})
+	})
+}
+
+func (p *patterns) Group(fn func(r handler.Router)) {
+	p.Router.Group(func(sub handler.Router) { fn(&patterns{Router: sub, prefix: p.prefix, list: p.all()}) })
+}
+
+// allowAll is an access service that declares every capability and grants it to everyone.
+type allowAll struct{}
+
+func (allowAll) Check(core.Member, core.CapID) (bool, discord.Permissions) { return true, 0 }
+func (allowAll) Declared(core.CapID) bool                                  { return true }
+
+// memberCache is a gateway cache holding the test guild (owner discordtest.OwnerID... none) and
+// the roles it is given, each with its permissions.
+type memberCache struct {
+	owner snowflake.ID
+	roles map[snowflake.ID]discord.Permissions
+}
+
+func newMemberCache() *memberCache {
+	return &memberCache{roles: map[snowflake.ID]discord.Permissions{}}
+}
+
+func (c *memberCache) Guild(id snowflake.ID) (discord.CacheGuild, bool) {
+	if id != discordtest.GuildID {
+		return discord.CacheGuild{}, false
+	}
+	return discord.CacheGuild{Guild: discord.Guild{ID: id, OwnerID: c.owner}}, true
+}
+
+func (c *memberCache) Role(_, id snowflake.ID) (discord.Role, bool) {
+	p, ok := c.roles[id]
+	return discord.Role{ID: id, Permissions: p}, ok
+}
+
+func (c *memberCache) MemberPermissions(m discord.Member) discord.Permissions {
+	var p discord.Permissions
+	for _, r := range m.RoleIDs {
+		p = p.Add(c.roles[r])
+	}
+	return p
+}
 
 type worker struct {
 	name string

@@ -253,5 +253,21 @@
   "not_allowed": "Not allowed.",
   "@not_allowed": {
     "description": "Answer to a /leaderboard page button pressed by anyone but the member who ran the command."
+  },
+  "cap_xp": "Change XP",
+  "@cap_xp": {
+    "description": "Capability label (levels.xp): set, add or remove a member's XP."
+  },
+  "cap_xp_help": "Set, add or remove a member's XP with /xp.",
+  "@cap_xp_help": {
+    "description": "Capability help (levels.xp)."
+  },
+  "cap_rewards": "Manage role rewards",
+  "@cap_rewards": {
+    "description": "Capability label (levels.rewards): add and remove the roles members get at a level."
+  },
+  "cap_rewards_help": "Add and remove role rewards; also needs Manage Roles.",
+  "@cap_rewards_help": {
+    "description": "Capability help (levels.rewards)."
   }
 }

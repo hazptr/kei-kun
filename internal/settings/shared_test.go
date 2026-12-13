@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/disgoorg/snowflake/v2"
-
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -29,15 +27,14 @@ func TestSharedSpec(t *testing.T) {
 		if (!i.Optional && i.Kind != KindEnum) || i.Shadow {
 			t.Errorf("%s: want optional, no shadow", i.Key)
 		}
-		// Who is staff, where logs go and their language: staff mustn't change them for
-		// themselves.
-		if !i.AdminOnly {
-			t.Errorf("%s: every shared field must be AdminOnly", i.Key)
+		// Where logs go and their language: staff mustn't change them for themselves.
+		if !i.Protected {
+			t.Errorf("%s: every shared field must be Protected", i.Key)
 		}
 		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section.English())
 	}
 	want := []string{
-		"staff_roles roles Staff", "log_messages channel Log channels", "log_members channel Log channels",
+		"log_messages channel Log channels", "log_members channel Log channels",
 		"log_member_updates channel Log channels", "log_mod channel Log channels", "locale enum Language",
 	}
 	if !slices.Equal(got, want) {
@@ -50,13 +47,12 @@ func TestSharedSpec(t *testing.T) {
 
 func TestSharedDecode(t *testing.T) {
 	t.Parallel()
-	doc := parseDoc(t, `{"staff_roles": ["10", "11"], "log_messages": "1", "log_members": "2",
+	doc := parseDoc(t, `{"log_messages": "1", "log_members": "2",
 		"log_member_updates": "3", "log_mod": "4"}`)
 	got, unknown, _, problems := load(SharedSpec(i18ntest.ShippedLocales[LiteralChoice](t)), doc)
 	want := core.Shared{
-		StaffRoles: []snowflake.ID{10, 11},
-		Logs:       core.LogChannels{Messages: 1, Members: 2, MemberUpdates: 3, Mod: 4},
-		Locale:     "en",
+		Logs:   core.LogChannels{Messages: 1, Members: 2, MemberUpdates: 3, Mod: 4},
+		Locale: "en",
 	}
 	if len(unknown) != 0 || len(problems) != 0 || !reflect.DeepEqual(got, want) {
 		t.Errorf("load = %+v, %v, %v; want %+v", got, unknown, problems, want)
@@ -97,20 +93,6 @@ func TestSharedLocale(t *testing.T) {
 	ids := MessageIDs(s)
 	if want := []core.MsgID{"shared.settings.section.language", "shared.settings.locale.label", "shared.settings.locale.help"}; !slices.Equal(ids[len(ids)-3:], want) {
 		t.Errorf("MessageIDs end %v, want %v", ids[len(ids)-3:], want)
-	}
-}
-
-// TestSharedValidateKeys: Validate's errors land on the spec's staff_roles field.
-func TestSharedValidateKeys(t *testing.T) {
-	t.Parallel()
-	_, _, _, problems := load(SharedSpec(i18ntest.ShippedLocales[LiteralChoice](t)), parseDoc(t, `{"staff_roles": ["5", "5"]}`))
-	if len(problems) != 1 || problems[0].Error() != "staff_roles: lists 5 twice" {
-		t.Errorf("problems = %v, want staff_roles: lists 5 twice", problems)
-	}
-	// A zero role can't come from a document (decode refuses it) but can from a value.
-	got := fieldErrors(SharedSpec(i18ntest.ShippedLocales[LiteralChoice](t)), core.Shared{}, core.Shared{StaffRoles: []snowflake.ID{0}}.Validate())
-	if want := []core.FieldError{core.ErrText("staff_roles", "contains 0")}; !sameProblems(got, want) {
-		t.Errorf("fieldErrors = %v, want %v", got, want)
 	}
 }
 
@@ -160,9 +142,9 @@ func TestSharedLocaleStale(t *testing.T) {
 	if got := g.Check(Patch{Values: values("locale", `"de"`)}); !sameProblems(got, want) {
 		t.Errorf("Check de = %v", got)
 	}
-	d, err := g.Set(ctx, a, Patch{BaseVersion: 1, Values: values("staff_roles", `["5"]`)})
+	d, err := g.Set(ctx, a, Patch{BaseVersion: 1, Values: values("log_mod", `"5"`)})
 	if err != nil || d.Version != 2 || string(d.Values["locale"]) != `"de"` || live.Current().Locale != "en" {
-		t.Errorf("Set staff_roles: %+v, %v; live %+v", d, err, live.Current())
+		t.Errorf("Set log_mod: %+v, %v; live %+v", d, err, live.Current())
 	}
 	if d, err := g.Set(ctx, a, Patch{BaseVersion: 2, Values: values("locale", `"en"`)}); err != nil || d.Version != 3 {
 		t.Errorf("Set en: %+v, %v", d, err)

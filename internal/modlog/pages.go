@@ -20,7 +20,8 @@ import (
 )
 
 // The Messages section (ADR 0013 §6): the recorded deletes and edits, and the logged channels for
-// its filter. Every staff member sees every logged channel (§4): no route narrows by viewer.
+// its filter. Every holder of modlog.messages sees every logged channel (§4): no route narrows by
+// viewer.
 
 var _ webapi.Provider = (*Module)(nil)
 
@@ -64,11 +65,15 @@ type msgCursor struct {
 // Title implements webapi.Provider.
 func (*Module) Title() core.Msg { return msgSectionTitle() }
 
-// API implements webapi.Provider: the section's routes, for all staff.
+// Cap implements webapi.Provider: the section is modlog.messages.
+func (*Module) Cap() core.CapID { return CapMessages }
+
+// API implements webapi.Provider: the section's routes, under modlog.messages.
 func (s *Module) API(r *webapi.Router) {
-	webapi.Get(r, PathMessages, s.messages)
-	webapi.Get(r, PathChannels, s.channels)
-	webapi.Get(r, PathPerson, s.profile)
+	read := r.Need(CapMessages)
+	webapi.Get(read, PathMessages, s.messages)
+	webapi.Get(read, PathChannels, s.channels)
+	webapi.Get(read, PathPerson, s.profile)
 }
 
 // messages answers GET /messages: a page of the recorded deletes and edits, newest first, and

@@ -1,0 +1,277 @@
+package access
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
+
+// capBits is a set of capabilities by catalog index.
+type capBits [maxCaps / 64]uint64
+
+func (b *capBits) set(i int)     { b[i/64] |= 1 << (i % 64) }
+func (b capBits) has(i int) bool { return b[i/64]&(1<<(i%64)) != 0 }
+
+// The built-in groups' bits.
+const (
+	staffBit     = 0
+	moderatorBit = 1
+)
+
+// roleEntry is what one role holds: the capabilities it is granted (through its groups too)
+// and the groups it is in.
+type roleEntry struct {
+	caps   capBits
+	groups uint64
+}
+
+// Record is an override record the service doesn't apply, and why: stale (its capability or
+// scope is declared by nothing running) or ignored (it breaks a declaration rule). Its
+// capability or scope runs on its default.
+type Record struct {
+	Kind   string // "grant" or "scope"
+	ID     string // the capability or scope
+	Stale  bool
+	Reason string // for an ignored record: "names @everyone", "locked", "hand without a permission"
+}
+
+// String is the record as the health row and the CLI name it.
+func (r Record) String() string {
+	if r.Stale {
+		return fmt.Sprintf("%s %s: stale", r.Kind, r.ID)
+	}
+	return fmt.Sprintf("%s %s ignored: %s", r.Kind, r.ID, r.Reason)
+}
+
+// snapshot is the access document resolved against the catalog (ADR 0018 §9): read-only once
+// built, swapped whole.
+type snapshot struct {
+	// from is the document it was built from, for telling a new one (settings.Live installs
+	// each write decoded fresh, so a change shows as new backing arrays).
+	from Settings
+	// invalid: the document failed its document rules, or none is stored validly; the defaults
+	// apply with every group role empty and hand grants ignored.
+	invalid bool
+	// problem is the first document problem, when invalid.
+	problem string
+	roles   map[snowflake.ID]roleEntry
+	// hand are the capabilities a hand grant gives, each to the holders of its Permission.
+	hand capBits
+	// scopes are each scope's groups, by catalog index.
+	scopes []uint64
+	// groups maps the defined group IDs to their bits.
+	groups map[core.GroupID]int
+	// skipped are the records not applied.
+	skipped []Record
+}
+
+// fallback is the snapshot of an invalid document: the owner and Administrators only (ADR
+// 0018 §7). Scopes resolve through Staff, which is then the owner and Administrators alone.
+func fallback(c *Catalog, problem string) *snapshot {
+	s := &snapshot{invalid: true, problem: problem, roles: map[snowflake.ID]roleEntry{}, groups: builtinBits()}
+	s.scopes = make([]uint64, len(c.scopes))
+	for i := range c.scopes {
+		s.scopes[i] = s.groupSet(c.scopes[i].Default)
+	}
+	return s
+}
+
+func builtinBits() map[core.GroupID]int {
+	return map[core.GroupID]int{core.GroupStaff: staffBit, core.GroupModerators: moderatorBit}
+}
+
+// build resolves a valid document doc for guild against c: group roles, the grant in force for
+// each capability (its override unless the record is stale or ignored, else its default), and
+// each scope's groups. A document failing Validate gives the fallback.
+func build(c *Catalog, doc Settings) *snapshot {
+	if err := doc.Validate(); err != nil {
+		s := fallback(c, err.Error())
+		s.from = doc
+		return s
+	}
+	s := &snapshot{from: doc, roles: map[snowflake.ID]roleEntry{}, groups: builtinBits()}
+	members := map[core.GroupID][]snowflake.ID{
+		// Moderators are staff (§3): their roles are Staff's too.
+		core.GroupStaff:      slices.Concat(doc.StaffRoles, doc.ModeratorRoles),
+		core.GroupModerators: doc.ModeratorRoles,
+	}
+	for _, r := range doc.StaffRoles {
+		s.addGroup(r, staffBit)
+	}
+	for _, r := range doc.ModeratorRoles {
+		s.addGroup(r, staffBit)
+		s.addGroup(r, moderatorBit)
+	}
+	for i, g := range doc.Groups {
+		bit := builtinGroups + i
+		s.groups[core.GroupID(g.ID)] = bit
+		members[core.GroupID(g.ID)] = g.Roles
+		for _, r := range g.Roles {
+			s.addGroup(r, bit)
+		}
+	}
+	s.applyGrants(c, s.overrides(c, doc, members), members)
+	s.applyScopes(c, doc)
+	return s
+}
+
+// applyGrants grants each unlocked capability by its override in grants, else its default.
+func (s *snapshot) applyGrants(c *Catalog, grants map[core.CapID]core.Grant, members map[core.GroupID][]snowflake.ID) {
+	for i := range c.caps {
+		cp := &c.caps[i]
+		if cp.Locked {
+			continue
+		}
+		g, ok := grants[cp.ID]
+		if !ok {
+			g = cp.Default
+		}
+		for _, grp := range g.Groups {
+			for _, r := range members[grp] {
+				s.grant(r, i)
+			}
+		}
+		for _, r := range g.Roles {
+			s.grant(r, i)
+		}
+		if g.Hand {
+			s.hand.set(i)
+		}
+	}
+}
+
+// applyScopes resolves each scope's groups: its override in doc, else its default; a record for
+// an undeclared scope is stale.
+func (s *snapshot) applyScopes(c *Catalog, doc Settings) {
+	scopes := map[core.ScopeID][]core.GroupID{}
+	for _, r := range doc.Scopes {
+		if _, ok := c.scopeIdx[core.ScopeID(r.Scope)]; !ok {
+			s.skipped = append(s.skipped, Record{Kind: "scope", ID: r.Scope, Stale: true})
+			continue
+		}
+		scopes[core.ScopeID(r.Scope)] = groupIDs(r.Groups)
+	}
+	s.scopes = make([]uint64, len(c.scopes))
+	for i := range c.scopes {
+		groups, ok := scopes[c.scopes[i].ID]
+		if !ok {
+			groups = c.scopes[i].Default
+		}
+		s.scopes[i] = s.groupSet(groups)
+	}
+}
+
+// overrides judges each grant record by the declaration rules and returns those that apply.
+func (s *snapshot) overrides(c *Catalog, doc Settings, members map[core.GroupID][]snowflake.ID) map[core.CapID]core.Grant {
+	out := map[core.CapID]core.Grant{}
+	for _, r := range doc.Grants {
+		cp, ok := c.Capability(core.CapID(r.Capability))
+		g := core.Grant{Groups: groupIDs(r.Groups), Roles: r.Roles, Hand: r.Hand}
+		var reason string
+		switch {
+		case !ok:
+			s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Stale: true})
+			continue
+		case cp.Locked:
+			reason = "locked"
+		case r.Hand && cp.Permission == 0:
+			reason = "hand without a permission"
+		case (cp.Dangerous || cp.Sensitive) && namesEveryone(g, members, doc.guild):
+			reason = "names @everyone"
+		default:
+			out[cp.ID] = g
+			continue
+		}
+		s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Reason: reason})
+	}
+	return out
+}
+
+// namesEveryone reports whether grant g, expanded to roles (its own and its groups'), holds
+// @everyone (the role whose ID is the guild's).
+func namesEveryone(g core.Grant, members map[core.GroupID][]snowflake.ID, guild snowflake.ID) bool {
+	if guild == 0 {
+		return false
+	}
+	if slices.Contains(g.Roles, guild) {
+		return true
+	}
+	for _, grp := range g.Groups {
+		if slices.Contains(members[grp], guild) {
+			return true
+		}
+	}
+	return false
+}
+
+func groupIDs(ss []string) []core.GroupID {
+	out := make([]core.GroupID, len(ss))
+	for i, s := range ss {
+		out[i] = core.GroupID(s)
+	}
+	return out
+}
+
+func (s *snapshot) addGroup(r snowflake.ID, bit int) {
+	e := s.roles[r]
+	e.groups |= 1 << bit
+	s.roles[r] = e
+}
+
+func (s *snapshot) grant(r snowflake.ID, i int) {
+	e := s.roles[r]
+	e.caps.set(i)
+	s.roles[r] = e
+}
+
+// groupSet is the bits of the defined groups among groups; an undefined one adds nothing.
+func (s *snapshot) groupSet(groups []core.GroupID) uint64 {
+	var out uint64
+	for _, g := range groups {
+		if bit, ok := s.groups[g]; ok {
+			out |= 1 << bit
+		}
+	}
+	return out
+}
+
+// check is Check's steps 2 to 5 for the capability at index i.
+func (s *snapshot) check(cp *core.Capability, i int, m *core.Member) (bool, discord.Permissions) {
+	if m.OwnerOrAdmin() {
+		return true, 0
+	}
+	if cp.Locked {
+		return false, 0
+	}
+	granted := !s.invalid && s.hand.has(i) && m.Permissions.Has(cp.Permission)
+	for _, r := range m.RoleIDs {
+		if granted {
+			break
+		}
+		granted = s.roles[r].caps.has(i)
+	}
+	switch {
+	case !granted:
+		return false, 0
+	case cp.Required && !m.Permissions.Has(cp.Permission):
+		return false, cp.Permission
+	}
+	return true, 0
+}
+
+// memberGroups is the set of groups m is in: its roles', and Staff for the owner and
+// Administrators.
+func (s *snapshot) memberGroups(m *core.Member) uint64 {
+	var g uint64
+	if m.OwnerOrAdmin() {
+		g |= 1 << staffBit
+	}
+	for _, r := range m.RoleIDs {
+		g |= s.roles[r].groups
+	}
+	return g
+}

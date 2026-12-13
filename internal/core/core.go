@@ -1,6 +1,6 @@
 // Package core is the contract between feature modules and the host that runs them
 // (ADR 0003): the Module interface and its optional capabilities, the types they use, and
-// settings sources. Beyond the contract it holds only the staff rule, the permission and
+// settings sources. Beyond the contract it holds only the access declarations, the permission and
 // hierarchy checks, and field errors (ADR 0003 amendments).
 //
 // A module implements Name and any of the capabilities below, and asserts each one at
@@ -37,15 +37,28 @@ type Command struct {
 	// Mount registers one handler per full path of Create ("/tag", "/tag/create", …) and
 	// its autocomplete, nothing else: components and modals go in Components. The host fails
 	// registration unless each path reaches the handler registered for exactly that path, no
-	// earlier command or module takes it, and no route takes a module's components. The host fails registration unless each path matches here and in no
-	// earlier command or module.
+	// earlier command or module takes it, and no route takes a module's components. Mount
+	// may not use the router's Mount or With: the host must see every pattern.
 	Mount func(r handler.Router)
+	// Caps gates every full command path ("/tags/create") on a capability, or marks it
+	// Public; the host checks it before the handler runs, for the command and its
+	// autocomplete (ADR 0018 §1). Register fails for a path with no entry, a key that is none
+	// of the command's paths, and a capability nobody declared.
+	Caps map[string]CapID
 }
 
 // Interactive owns components and modals. The host mounts it under "/<name>", so its custom
 // IDs are "/<name>/…" by construction and a pattern "/again" matches "/<name>/again".
 type Interactive interface {
+	// Components registers the module's components and modals; it may not use the router's
+	// Mount or With.
 	Components(r handler.Router)
+	// ComponentCaps gates every pattern Components registers (buttons, select menus,
+	// modals), keyed by the pattern as registered below the module's "/<name>" mount
+	// ("/edit/{id}/{since}"), on a capability or Public. Register fails for a pattern with no
+	// entry, an entry matching no pattern, an undeclared capability, and two entries that
+	// overlap as prefixes with different capabilities.
+	ComponentCaps() map[string]CapID
 }
 
 // Listener subscribes to gateway events with On. A module that is also a Trigger gets each

@@ -71,6 +71,7 @@ func (m *Module) memberCommands() []core.Command {
 	command := func(name, desc string, h handler.SlashCommandHandler, opts ...discord.ApplicationCommandOption) core.Command {
 		return core.Command{
 			Create: discord.SlashCommandCreate{Name: name, Description: desc, Contexts: guildOnly, Options: opts},
+			Caps:   map[string]core.CapID{"/" + name: memberCap(name)},
 			Mount:  func(r handler.Router) { r.SlashCommand("/"+name, h) },
 		}
 	}
@@ -285,18 +286,16 @@ func (m *Module) botPermissionRefusal(guildID, target snowflake.ID, cmd string) 
 // prepare checks a member action's own options and builds it; a refusal is the answer.
 type prepare func(guildID snowflake.ID, reason string) (memberAct, string)
 
-// runMember runs a member action command: the staff rule, the target's checks, the reason,
+// runMember runs a member action command (its capability checked by the host's gate): the
+// target's checks, the reason,
 // the command's own options (prep) and the bot's permission, all before anything is sent; then
 // the deferral and the action (act).
 func (m *Module) runMember(data discord.SlashCommandInteractionData, e *handler.CommandEvent, cmd, opt string,
 	rules targetRules, prep prepare,
 ) error {
-	guildID, ok, err := m.staff(e.GuildID(), e.Member())
+	guildID, err := guildOf(e.GuildID())
 	if err != nil {
 		return fmt.Errorf("/%s: %w", cmd, err)
-	}
-	if !ok {
-		return answer(e.CreateMessage, ephemeral(msgNotStaff), "refuse /"+cmd)
 	}
 	refusal, err := m.targetRefusal(guildID, e.Member(), data, opt, rules)
 	if err != nil {
@@ -462,9 +461,9 @@ type targetRules struct {
 
 // targetRefusal is why a command refuses its target (the user option opt), "" if it doesn't: the
 // caller themselves, a bot, the server owner, a user who isn't a member when rules.member is
-// set, staff, and with rules.hierarchy a member whose highest role is at or above the bot's or
+// set, a member in mod.protected, and with rules.hierarchy a member whose highest role is at or above the bot's or
 // (unless the caller is the owner) the caller's. A target the cache can't apply the rules to is
-// an error, never acted on.
+// an error, never acted on (ADR 0018 §9: mod.protected fails closed by not acting).
 func (m *Module) targetRefusal(guildID snowflake.ID, caller *discord.ResolvedMember,
 	data discord.SlashCommandInteractionData, opt string, rules targetRules,
 ) (string, error) {
@@ -494,10 +493,10 @@ func (m *Module) targetRefusal(guildID snowflake.ID, caller *discord.ResolvedMem
 	}
 	mem, err := core.MemberFromCache(m.caches, guildID, target, &rm.Member)
 	if err != nil {
-		return "", fmt.Errorf("staff check of %d: %w", target, err)
+		return "", fmt.Errorf("protected check of %d: %w", target, err)
 	}
-	if m.shared.Current().IsStaff(mem) {
-		return msgNotStaffTarget, nil
+	if m.access.In(mem, ScopeProtected) {
+		return msgProtectedTarget, nil
 	}
 	if !rules.hierarchy {
 		return "", nil

@@ -58,7 +58,7 @@ func unusedSettingsMessages(fsys fs.FS, named map[core.MsgID]bool) ([]core.MsgID
 func TestSettingsMessagesUsed(t *testing.T) {
 	t.Parallel()
 	named := map[core.MsgID]bool{}
-	for _, g := range settingsList(&botSettings{}, i18ntest.ShippedLocales[settings.LiteralChoice](t)) {
+	for _, g := range settingsList(&botSettings{}, i18ntest.ShippedLocales[settings.LiteralChoice](t), testGuild) {
 		for _, id := range g.messageIDs() {
 			named[id] = true
 		}
@@ -166,7 +166,8 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		t.Fatal(err)
 	}
 	problems := map[string][]core.FieldError{
-		"shared":   {core.ErrListedTwice("staff_roles", 5)},
+		"shared":   {core.ErrBetween("log_mod", 1, 2)},
+		"access":   {core.ErrListedTwice("staff_roles", 5)},
 		"antispam": {core.ErrAboveZeroWhen("honeypot_delete_messages", "honeypot_action", "softban")},
 		// Not a duration: durations render as duration.Format writes them until they are messages.
 		"modlog":      {core.ErrBetween("attachment_max_size", 1, 25)},
@@ -258,7 +259,7 @@ func TestGroupsPseudo(t *testing.T) {
 		}
 	}
 	want := []string{
-		"Staff roles lists 5 twice.",
+		"Mod actions must be between 1 and 2.",
 		"Delete history must be above 0 when Action is Softban.",
 		"Largest file must be between 1 and 25.",
 		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",

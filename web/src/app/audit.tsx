@@ -7,6 +7,7 @@ import {
   BindingBound,
   type BindingEntry,
   BindingUnbound,
+  CapSetup,
   PathAudit,
   PathBinding,
 } from "@/api/gen/dashboard";
@@ -33,11 +34,12 @@ import { useSession } from "./session";
 import { type MessageId, t } from "./strings";
 
 // The audit page (ADR 0013 §10): the dashboard's audit trail for staff, the binding log for
-// Admins. Its filters live in the URL.
+// holders of dashboard.setup. Its filters live in the URL.
 
-/** The page: title, the tabs (Binding for Admins only) and the open tab. */
+/** The page: title, the tabs (Binding with dashboard.setup only) and the open tab. */
 export function AuditPage() {
   const { me } = useSession();
+  const binding = me.caps.includes(CapSetup);
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <h1 className="font-semibold text-2xl">{t("audit.title")}</h1>
@@ -45,13 +47,13 @@ export function AuditPage() {
         aria-label={t("audit.tabs")}
         className={cn(
           "grid w-full rounded-lg bg-muted p-1 sm:w-fit",
-          me.user.admin ? "grid-cols-2 sm:min-w-80" : "grid-cols-1 sm:min-w-40",
+          binding ? "grid-cols-2 sm:min-w-80" : "grid-cols-1 sm:min-w-40",
         )}
       >
         <Tab to="/audit" end>
           {t("audit.dashboard")}
         </Tab>
-        {me.user.admin && <Tab to="/audit/binding">{t("audit.binding")}</Tab>}
+        {binding && <Tab to="/audit/binding">{t("audit.binding")}</Tab>}
       </nav>
       <Outlet />
     </div>
@@ -394,10 +396,10 @@ function actionLabel(action: string): string {
   return id === undefined ? action : t(id);
 }
 
-/** The binding tab, for Admins: every bind, adoption and unbind. */
+/** The binding tab, with dashboard.setup: every bind, adoption and unbind. */
 export function BindingAudit() {
   const { me } = useSession();
-  return me.user.admin ? <BindingList /> : <Navigate to="/audit" replace />;
+  return me.caps.includes(CapSetup) ? <BindingList /> : <Navigate to="/audit" replace />;
 }
 
 function BindingList() {

@@ -26,7 +26,7 @@ exceptions:
   started and the server's members aren't all loaded yet), the message is checked as the server owner's
   if they own the server, else as a member without roles, and its action, if it triggers one, reads the
   cache again when it runs and otherwise fetches the member from Discord (within 5 s), then applies the
-  staff rule and the exempt roles to them. Discord answering that they **aren't in the server** (404,
+  staff test and the exempt roles to them. Discord answering that they **aren't in the server** (404,
   code 10007) means they are neither staff nor exempt, so the action goes ahead: the honeypot bans them
   by ID (and lifts it for a softban) and deletes the app's message, and a duplicate run deletes the
   copies without a timeout (a non-member can't be timed out), titled `Duplicate spam: copies deleted (not
@@ -45,15 +45,16 @@ exceptions:
 It skips a message entirely, with neither check, when the sender is:
 
 - a bot, a webhook, or Discord's system user, or the message is a system message (joins, boosts, pins…);
-- **staff**, by the bot's one staff rule ([configuration.md](configuration.md#staff)): the server
-  owner (from the guild cache), a member whose server-wide permissions (from the cached roles)
-  include Administrator, or one with a role in `shared.staff_roles`. Moderator permissions alone
-  (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't make a member staff, so
-  anti-spam acts on a moderator without a staff role like on anyone else;
+- **staff**: the server owner (from the guild cache), a member whose server-wide permissions (from
+  the cached roles) include Administrator, or a member in the scope `antispam.exempt`
+  ([access.md](access.md#catalog); Staff by default, its groups changed with `settings.antispam`).
+  The owner and Administrators are skipped whatever the scope holds. Moderator permissions alone
+  (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't put a member in a group, so
+  anti-spam acts on a moderator outside the scope like on anyone else;
 - **exempt**: holds a role in anti-spam's `exempt_roles` (`ANTISPAM_EXEMPT_ROLE_IDS`): members
-  who aren't staff but are never checked, such as trusted regulars.
+  outside the scope who are never checked either, such as trusted regulars.
 
-If the guild or one of the sender's roles isn't in the cache, anti-spam can't apply the staff rule:
+If the guild or one of the sender's roles isn't in the cache, anti-spam can't resolve the sender:
 the message is not checked and a warning is logged (`sender's roles not cached, not checked`). Bots,
 webhooks and system messages are skipped before that.
 
@@ -307,12 +308,20 @@ are handled as in live mode (one alert per burst, late copies only logged), so t
 live mode would do. Going live: [setup.md](setup.md#going-live). Event logging ([logging.md](logging.md)) is not
 affected by shadow mode.
 
+## Access
+
+Declared ([access.md](access.md#catalog)): the scope `antispam.exempt` (skipped by every rule;
+Staff by default, edited with `settings.antispam`) and the capability `antispam.hits` (reading
+honeypot hits; Staff, sensitive), which no dashboard route serves yet. `exempt_roles` still works
+beside the scope.
+
 ## Configuration
 
 `HONEYPOT_CHANNEL_ID`, `HONEYPOT_ACTION`, `HONEYPOT_DELETE_MESSAGES`, `DUPLICATE_CHANNELS`,
 `DUPLICATE_WINDOW`, `DUPLICATE_MIN_TEXT_LENGTH`, `DUPLICATE_TIMEOUT`, `ANTISPAM_ALERT_ROLE_ID`,
-`ANTISPAM_EXEMPT_ROLE_IDS`, `STAFF_ROLE_IDS`, `SHADOW_MODE`; alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). These variables
-seed the `antispam` and `shared` settings groups on the first start; after that the database holds
+`ANTISPAM_EXEMPT_ROLE_IDS`, `SHADOW_MODE`; alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). These variables
+seed the `antispam` and `shared` settings groups on the first start (`STAFF_ROLE_IDS` seeds the
+`access` group's Staff, which `antispam.exempt` names by default); after that the database holds
 them. Details and limits: [configuration.md](configuration.md).
 
 ## Required permissions
@@ -327,7 +336,7 @@ them. Details and limits: [configuration.md](configuration.md).
 | Mention Everyone, or a mentionable alert role | the alert ping; without either, Discord sends the alert without pinging |
 
 Gateway intents: Guild Messages, Message Content (privileged), Guild Members (privileged, for the member
-cache used by the staff check). Role hierarchy: Discord refuses to ban or time out anyone whose highest
+cache used to resolve senders). Role hierarchy: Discord refuses to ban or time out anyone whose highest
 role is at or above the bot's.
 
 ## Failure behaviour

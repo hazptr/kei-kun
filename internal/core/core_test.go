@@ -119,71 +119,27 @@ func TestFixed(t *testing.T) {
 	}
 }
 
-func TestSharedValidate(t *testing.T) {
+// TestOwnerOrAdmin: the owner (with or without Administrator) and Administrators pass;
+// moderator permissions don't, nor anyone while the owner is unknown.
+func TestOwnerOrAdmin(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		s    core.Shared
-		want string // the FieldError's text; "" means valid
-	}{
-		{name: "empty", s: core.Shared{}},
-		{name: "roles", s: core.Shared{StaffRoles: []snowflake.ID{1, 2}}},
-		{name: "zero role", s: core.Shared{StaffRoles: []snowflake.ID{0}}, want: "staff_roles: contains 0"},
-		{name: "repeated role", s: core.Shared{StaffRoles: []snowflake.ID{1, 1}}, want: "staff_roles: lists 1 twice"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			err := tt.s.Validate()
-			var fe core.FieldError
-			if tt.want == "" {
-				if err != nil {
-					t.Errorf("Validate = %v, want nil", err)
-				}
-				return
-			}
-			if !errors.As(err, &fe) || fe.Field() != "staff_roles" || err.Error() != tt.want {
-				t.Errorf("Validate = %v, want %q", err, tt.want)
-			}
-		})
-	}
-}
-
-// TestIsStaff: the owner, Administrators and staff-role members are staff; moderator
-// permissions and other roles (an exempt role included) are not.
-func TestIsStaff(t *testing.T) {
-	t.Parallel()
-	const (
-		owner      = snowflake.ID(10)
-		user       = snowflake.ID(20)
-		staffRole  = snowflake.ID(100)
-		otherStaff = snowflake.ID(101)
-		plainRole  = snowflake.ID(200)
-		exemptRole = snowflake.ID(300)
-	)
-	shared := core.Shared{StaffRoles: []snowflake.ID{staffRole, otherStaff}}
-	plain := discord.PermissionSendMessages | discord.PermissionViewChannel
+	const owner, user = snowflake.ID(10), snowflake.ID(20)
 	moderator := discord.PermissionManageGuild | discord.PermissionBanMembers | discord.PermissionKickMembers |
 		discord.PermissionModerateMembers | discord.PermissionManageMessages
 	tests := []struct {
-		name   string
-		shared core.Shared
-		m      core.Member
-		want   bool
+		name string
+		m    core.Member
+		want bool
 	}{
-		{"owner", shared, core.Member{UserID: owner, GuildOwnerID: owner, Permissions: plain}, true},
-		{"owner, no staff roles set", core.Shared{}, core.Member{UserID: owner, GuildOwnerID: owner}, true},
-		{"administrator", core.Shared{}, core.Member{UserID: user, GuildOwnerID: owner, Permissions: discord.PermissionAdministrator}, true},
-		{"staff role", shared, core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{plainRole, otherStaff}, Permissions: plain}, true},
-		{"plain member", shared, core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{plainRole}, Permissions: plain}, false},
-		{"exempt role", shared, core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{exemptRole}, Permissions: plain}, false},
-		{"moderator permissions", shared, core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{plainRole}, Permissions: moderator}, false},
-		{"staff role not configured", core.Shared{}, core.Member{UserID: user, GuildOwnerID: owner, RoleIDs: []snowflake.ID{staffRole}}, false},
-		{"owner unknown", shared, core.Member{}, false},
+		{"owner without permissions", core.Member{UserID: owner, GuildOwnerID: owner}, true},
+		{"administrator", core.Member{UserID: user, GuildOwnerID: owner, Permissions: discord.PermissionAdministrator}, true},
+		{"moderator permissions", core.Member{UserID: user, GuildOwnerID: owner, Permissions: moderator}, false},
+		{"owner unknown", core.Member{UserID: user}, false},
+		{"zero member", core.Member{}, false},
 	}
 	for _, tt := range tests {
-		if got := tt.shared.IsStaff(tt.m); got != tt.want {
-			t.Errorf("%s: IsStaff = %v, want %v", tt.name, got, tt.want)
+		if got := tt.m.OwnerOrAdmin(); got != tt.want {
+			t.Errorf("%s: OwnerOrAdmin = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }

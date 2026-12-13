@@ -4,14 +4,6 @@ package webapi
 
 import "github.com/hazptr/kei-kun/internal/core"
 
-// MsgAdminOnly: "Admin only."
-func MsgAdminOnly() core.Msg {
-	return core.Msg{
-		ID:      "webapi.admin_only",
-		Pattern: "Admin only.",
-	}
-}
-
 // MsgBadCursor: "Invalid cursor."
 func MsgBadCursor() core.Msg {
 	return core.Msg{
@@ -132,6 +124,23 @@ func MsgMethodNotAllowed() core.Msg {
 	return core.Msg{
 		ID:      "webapi.method_not_allowed",
 		Pattern: "Method not allowed.",
+	}
+}
+
+// MsgMissingCapability: "Not allowed."
+func MsgMissingCapability() core.Msg {
+	return core.Msg{
+		ID:      "webapi.missing_capability",
+		Pattern: "Not allowed.",
+	}
+}
+
+// MsgNeedsCapability: "Needs {capability}."
+func MsgNeedsCapability(capability core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "webapi.needs_capability",
+		Args:    []core.Arg{{Name: "capability", Value: capability}},
+		Pattern: "Needs {capability}.",
 	}
 }
 

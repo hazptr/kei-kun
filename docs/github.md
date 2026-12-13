@@ -15,6 +15,9 @@ issues field ([extensions.md](extensions.md#ext)).
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match` and
 `form_fields`), `references` and `reference_channels`, `search`, `hints`, `hint_channels`,
 `hint_ignore` and `hint_exempt_roles`. Keys, defaults and limits: [configuration.md](configuration.md#github).
+Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
+`github.hint_exempt` and `github.reference_limit_exempt`, all Staff by default, the scopes edited
+with `settings.github`; `hint_exempt_roles` still works beside its scope. `/issue search` is public.
 `repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
 default for a bare `#123` and for search. A channel list is required while its feature is on
 (`hints` `trial` counts as on).
@@ -25,7 +28,9 @@ error at start ([setup.md](setup.md#github-token)).
 
 **Health**: `Off` with no repositories; Degraded, `No token`, with repositories and no token (the
 module then requests nothing, and its `sync` job isn't registered); otherwise one field per
-repository and the rate limit ([Index](#index)).
+repository and the rate limit ([Index](#index)). While references or hints are on, `Scope cache
+misses`: the authors the member cache couldn't resolve for a scope since the start; such an author
+is in no scope, so hints and the reference limit apply to them.
 
 ## Fetching
 
@@ -479,7 +484,7 @@ custom emoji and timestamps.
 |---|---|
 | per channel | one reply per 10 s; a thread is its own channel; shared with `/issue search`'s `show` |
 | per reference | the same reference in the same channel once per 10 minutes; the message's other references still go out |
-| per member | 10 references per 10 minutes across channels, a message cut to the room left (9 in the window and `#4 #5` answers `#4`); staff (`core.Shared.IsStaff`, from the caches) are exempt |
+| per member | 10 references per 10 minutes across channels, a message cut to the room left (9 in the window and `#4 #5` answers `#4`); members in `github.reference_limit_exempt` (from the caches; a member the cache can't resolve is in no scope) are exempt |
 
 A message no limit admits gets no reply and counts against none of them; it isn't queued for later.
 A reply that goes out to no one gives back its channel slot and its per-reference entries (the
@@ -557,9 +562,9 @@ already be an issue for this.` and up to 3 links. `hints` `on` (or `trial`, belo
 one repository and a built catalog map ([Catalog](#catalog)) are needed. Only members' text is read,
 as for references: default messages and replies, not from bots, webhooks or the system.
 
-**Who**: never staff (`core.Shared.IsStaff`, from the caches; a member the staff rule can't be applied
-to, a guild or role the cache lacks, is left alone too) and never a member with any of
-`hint_exempt_roles` (the message's member roles, no REST call).
+**Who**: never a member in `github.hint_exempt` (from the caches; a member the cache can't resolve,
+a guild or role the cache lacks, is in no scope, so is hinted and counted in `Scope cache misses`)
+and never a member with any of `hint_exempt_roles` (the message's member roles, no REST call).
 
 **What is read** (`hints.go`, pure): the message's content without [References](#references)' skipped
 text; for the first message of a forum post (its ID is the thread's), the post's name before it. A
@@ -599,7 +604,7 @@ past a bound a message gets no hint. Rows older than 90 days are purged ([Index]
 
 **The chain step** is the references' step (`OnMessage` gives the message to both; their database
 reads share one `db.Bound`). The hints' part (`hintreply.go`) reads the message, the settings, the
-caches (a thread's parent and name, the staff rule) and the published catalog map (no lock, no
+caches (a thread's parent and name, the author's scope) and the published catalog map (no lock, no
 database), applies the in-memory limits and a pause, and only in a thread whose message they would
 admit, and whose maps have room, reads the thread's stored limits (one statement). Then it takes the limits and queues the hint
 on the reply queue, keyed by channel (a thread is its own key, so a thread's hints run one at a
@@ -625,24 +630,24 @@ extensions` while the last map was built from an empty catalog ([Index](#index))
 ### Dismiss
 
 The hint's `Dismiss` button (`dismiss.go`, the module's `core.Interactive`, routed at
-`/github/dismiss/{author}/{thread}`):
+`/github/dismiss/{author}/{thread}`; `core.Public` at the gate, the handler checks the presser):
 
 | Pressed by | Answer |
 |---|---|
 | the member named in the custom ID | the hint deleted; in a thread, the thread stored as dismissed |
-| staff (`core.Shared.IsStaff`, from the caches) | the same; the row names the staff member |
+| a holder of `github.dismiss` (from the caches) | the same; the row names them |
 | anyone else | `Not allowed.`, ephemeral, nothing changed |
 
 **In a thread** the press stores the thread in `github_hint_dismissals` (`dismissed_by` the presser; a
 second press keeps the first row): no more hints there, for any extension, since "not this" from the
-member or staff is about the bot in that thread. The step and the worker read the row with the
+member or a holder of `github.dismiss` is about the bot in that thread. The step and the worker read the row with the
 thread's other stored limits. **Outside a thread** the press only deletes the hint; the channel's
 limits go on as before. A thread listed in `hint_channels` itself counts as a channel, not a thread
 under one: its hints carry thread ID `0` and a press stores no row.
 
 **Order**: a custom ID the pressed message doesn't carry as a button is an error that changes nothing
-(Discord sends only a message's own); then the presser is checked from the interaction and the caches (a member the staff rule can't
-be applied to, a guild or role the cache lacks, is an error the host answers, never let through);
+(Discord sends only a message's own); then the presser is checked from the interaction and the caches (a member the cache can't
+resolve, a guild or role the cache lacks, is an error the host answers, never let through);
 in a thread the row is written (one statement under `db.Bound`) before anything is answered, so a
 failed write leaves the hint and answers the host's ephemeral error. Then the press defers
 (`DeferUpdateMessage`: the delete is a Discord call, [ADR 0003](adr/0003-module-architecture.md)) and

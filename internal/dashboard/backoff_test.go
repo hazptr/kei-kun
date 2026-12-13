@@ -97,7 +97,7 @@ const (
 // address.
 func TestBackoffEndToEnd(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	for i := range 5 {
 		lands(t, fmt.Sprint("refused code ", i+1), e.refusedCode(abuser, nil), "/?signin=expired")
 	}
@@ -129,7 +129,7 @@ func TestBackoffEndToEnd(t *testing.T) {
 // Needs the database for the sign-ins.
 func TestBackoffSuccessClears(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess()})
 	fail := func(n int) {
 		t.Helper()
 		for i := range n {
@@ -157,7 +157,7 @@ func TestBackoffSuccessClears(t *testing.T) {
 // without the login cookie, with another state or a tampered cookie, and subresource loads.
 func TestBackoffNotCounted(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	const n = 6
 	withCookie := func(name, want string, query func(code, state string) string, hdr http.Header) {
 		t.Helper()
@@ -227,7 +227,7 @@ func TestBackoffUnusableHeader(t *testing.T) {
 // callback never ends the session the browser sends.
 func TestBackoffLure(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	const staff = bystander
 	sess := &http.Cookie{Name: "kei_session", Value: "c2Vzc2lvbi10b2tlbi1vZi10aGUtc3RhZmYtbWVtYmVy"}
 	image := http.Header{"Sec-Fetch-Dest": {"image"}, "Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"no-cors"}}
@@ -265,7 +265,7 @@ func TestBackoffLure(t *testing.T) {
 // and the health row is Degraded. Trusting a proxy turns it on.
 func TestBackoffOffWithoutProxies(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffAccess()})
 	for range 10 {
 		lands(t, "failure", e.verifiedFail(abuser, nil), "/?signin=expired")
 	}
@@ -281,7 +281,7 @@ func TestBackoffOffWithoutProxies(t *testing.T) {
 		t.Errorf("health %q", h.Detail)
 	}
 
-	on := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffShared(), proxies: "loopback", header: "CF-Connecting-IP"})
+	on := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffAccess(), proxies: "loopback", header: "CF-Connecting-IP"})
 	if rs := on.logs.find("sign-in backoff off: trusted proxies not set"); len(rs) != 0 {
 		t.Errorf("warned with trusted proxies: %+v", rs)
 	}
@@ -298,7 +298,7 @@ func TestBackoffOffWithoutProxies(t *testing.T) {
 // whoever is behind it, so its failures never count.
 func TestBackoffLocalPeer(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	for _, peer := range []string{"127.0.0.1:41000", "[::1]:41000", "172.18.0.2:41000", "[fd12::2]:41000"} {
 		for range 10 {
 			lands(t, peer, e.verifiedFail(peer, nil), "/?signin=expired")
@@ -311,7 +311,7 @@ func TestBackoffLocalPeer(t *testing.T) {
 // the /64 is one client; blocked callbacks reach neither Discord nor the exchange cap.
 func TestBackoffExpiredCounts(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	const addr = "[2001:db8:1:2::7]:5000"
 	ck, loc := e.login("")
 	_, state := e.discord.authorize(loc, staffID)
@@ -345,7 +345,7 @@ func (e *oauthEnv) callbackFresh(code string) *httptest.ResponseRecorder {
 // backoff; a peer outside the trusted range can't name another client.
 func TestBackoffBehindProxy(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffShared(), proxies: "loopback", header: "cf-connecting-ip"})
+	e := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffAccess(), proxies: "loopback", header: "cf-connecting-ip"})
 	const proxy = "127.0.0.1:41000"
 	bad := http.Header{"Cf-Connecting-Ip": {"198.51.100.7"}}
 	good := http.Header{"Cf-Connecting-Ip": {"203.0.113.9"}}
@@ -362,7 +362,7 @@ func TestBackoffBehindProxy(t *testing.T) {
 // address ends blocked and the block is logged once.
 func TestBackoffConcurrent(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	type login struct {
 		ck    *http.Cookie
 		state string

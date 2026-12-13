@@ -38,9 +38,11 @@ func patchError(t *testing.T, a *settingsapi.API, v webapi.Viewer, group, body s
 func TestEnvelopesGolden(t *testing.T) {
 	t.Parallel()
 	staff, _ := viewers()
+	reader := viewer(503, nil, 0, settingsapi.CapView)
 	rows := []struct {
 		site, group, body string
 		set               func(settings.Patch) (settings.Doc, error)
+		viewer            *webapi.Viewer // nil: staff
 	}{
 		{site: "settingsapi.go group: no such group", group: "nope", body: `{"baseVersion":1}`},
 		{
@@ -59,14 +61,19 @@ func TestEnvelopesGolden(t *testing.T) {
 		},
 		{site: "settingsapi.go checkKeys: unknown setting", group: "sample", body: `{"baseVersion":4,"values":{"gone":1}}`},
 		{site: "settingsapi.go checkKeys: set and reset", group: "sample", body: `{"baseVersion":4,"values":{"count":1},"reset":["count"]}`},
-		{site: "settingsapi.go checkKeys: admin only", group: "shared", body: `{"baseVersion":1,"values":{"staff_roles":["5"]}}`},
+		{site: "settingsapi.go checkKeys: protected", group: "shared", body: `{"baseVersion":1,"values":{"log_mod":"5"}}`},
+		{site: "settingsapi.go checkKeys: group", group: "sample", body: `{"baseVersion":4,"values":{"count":4}}`, viewer: &reader},
 	}
 	var b strings.Builder
 	for _, row := range rows {
 		s, sh := sampleGroup(t), sharedGroup(t)
 		s.set = row.set
 		a := newAPI(t, english(t), s, sh)
-		ae := patchError(t, a, staff, row.group, row.body)
+		v := staff
+		if row.viewer != nil {
+			v = *row.viewer
+		}
+		ae := patchError(t, a, v, row.group, row.body)
 		rec := httptest.NewRecorder()
 		writeEnvelope(rec, ae)
 		fmt.Fprintf(&b, "%s\n  error:    %q\n  envelope: %d %s\n", row.site, ae.Error(), rec.Code, rec.Body)

@@ -19,7 +19,7 @@ func limited() provider {
 			webapi.SetAuditSummary(r, "changed")
 			return "", nil
 		})
-		webapi.Post(r.Admin(), "/admin", func(*http.Request, struct{}) (string, error) { return "", nil })
+		webapi.Post(r.Need(dashboard.CapSetup), "/admin", func(*http.Request, struct{}) (string, error) { return "", nil })
 		webapi.Raw(r, http.MethodGet, "/file", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 			webapi.RawOpts{Files: true})
 	}}

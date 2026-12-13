@@ -41,5 +41,37 @@
   "audit_revoked": "Access revoked",
   "@audit_revoked": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a signed-in member is no longer staff, found when the dashboard checked again, so their sessions were ended."
+  },
+  "cap_use": "Use the dashboard",
+  "@cap_use": {
+    "description": "Capability label (dashboard.use): sign in to the dashboard and read its staff pages."
+  },
+  "cap_use_help": "Sign in; see the overview, member search, member pages, tag and leaderboard lists, and who may do what.",
+  "@cap_use_help": {
+    "description": "Capability help (dashboard.use)."
+  },
+  "cap_health": "View health",
+  "@cap_health": {
+    "description": "Capability label (dashboard.health): the overview's health rows."
+  },
+  "cap_health_help": "See each module's health on the overview.",
+  "@cap_health_help": {
+    "description": "Capability help (dashboard.health)."
+  },
+  "cap_audit": "View dashboard audit",
+  "@cap_audit": {
+    "description": "Capability label (dashboard.audit): the audit page's Dashboard tab."
+  },
+  "cap_audit_help": "See who did what on the dashboard: the audit page's Dashboard tab.",
+  "@cap_audit_help": {
+    "description": "Capability help (dashboard.audit)."
+  },
+  "cap_setup": "View setup",
+  "@cap_setup": {
+    "description": "Capability label (dashboard.setup): binding history and deployment details."
+  },
+  "cap_setup_help": "See the binding history and the deployment details on the overview: listen address, web folder, listen error.",
+  "@cap_setup_help": {
+    "description": "Capability help (dashboard.setup)."
   }
 }

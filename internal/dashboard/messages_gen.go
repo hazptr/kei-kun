@@ -44,6 +44,70 @@ func msgBadQuery() core.Msg {
 	}
 }
 
+// msgCapAudit: "View dashboard audit"
+func msgCapAudit() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_audit",
+		Pattern: "View dashboard audit",
+	}
+}
+
+// msgCapAuditHelp: "See who did what on the dashboard: the audit page's Dashboard tab."
+func msgCapAuditHelp() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_audit_help",
+		Pattern: "See who did what on the dashboard: the audit page's Dashboard tab.",
+	}
+}
+
+// msgCapHealth: "View health"
+func msgCapHealth() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_health",
+		Pattern: "View health",
+	}
+}
+
+// msgCapHealthHelp: "See each module's health on the overview."
+func msgCapHealthHelp() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_health_help",
+		Pattern: "See each module's health on the overview.",
+	}
+}
+
+// msgCapSetup: "View setup"
+func msgCapSetup() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_setup",
+		Pattern: "View setup",
+	}
+}
+
+// msgCapSetupHelp: "See the binding history and the deployment details on the overview: listen address, web folder, listen error."
+func msgCapSetupHelp() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_setup_help",
+		Pattern: "See the binding history and the deployment details on the overview: listen address, web folder, listen error.",
+	}
+}
+
+// msgCapUse: "Use the dashboard"
+func msgCapUse() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_use",
+		Pattern: "Use the dashboard",
+	}
+}
+
+// msgCapUseHelp: "Sign in; see the overview, member search, member pages, tag and leaderboard lists, and who may do what."
+func msgCapUseHelp() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.cap_use_help",
+		Pattern: "Sign in; see the overview, member search, member pages, tag and leaderboard lists, and who may do what.",
+	}
+}
+
 // msgPageInternal: "Internal error. Request ID: {id}."
 func msgPageInternal(id string) core.Msg {
 	return core.Msg{

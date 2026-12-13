@@ -49,6 +49,56 @@ func msgAuditSaved(group string, revision int, normalised, keys string) core.Msg
 	}
 }
 
+// msgCapGroup: "Edit {group} settings"
+func msgCapGroup(group core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.cap_group",
+		Args:    []core.Arg{{Name: "group", Value: group}},
+		Pattern: "Edit {group} settings",
+	}
+}
+
+// msgCapGroupHelp: "Change the {group} settings, except protected ones."
+func msgCapGroupHelp(group core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.cap_group_help",
+		Args:    []core.Arg{{Name: "group", Value: group}},
+		Pattern: "Change the {group} settings, except protected ones.",
+	}
+}
+
+// msgCapProtected: "Edit protected settings"
+func msgCapProtected() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.cap_protected",
+		Pattern: "Edit protected settings",
+	}
+}
+
+// msgCapProtectedHelp: "Change protected settings: log channels, the server language, message log retention and attachment copies, extension repositories."
+func msgCapProtectedHelp() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.cap_protected_help",
+		Pattern: "Change protected settings: log channels, the server language, message log retention and attachment copies, extension repositories.",
+	}
+}
+
+// msgCapView: "View settings"
+func msgCapView() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.cap_view",
+		Pattern: "View settings",
+	}
+}
+
+// msgCapViewHelp: "Read every settings page, its history, and the audit page's Settings tab."
+func msgCapViewHelp() core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.cap_view_help",
+		Pattern: "Read every settings page, its history, and the audit page's Settings tab.",
+	}
+}
+
 // msgInvalid: "Invalid settings."
 func msgInvalid() core.Msg {
 	return core.Msg{

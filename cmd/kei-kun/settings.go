@@ -8,6 +8,9 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extannounce"
@@ -23,6 +26,7 @@ import (
 // botSettings are the settings groups as the modules take them.
 type botSettings struct {
 	shared      group[core.Shared]
+	access      group[access.Settings]
 	antispam    group[antispam.Settings]
 	modlog      group[modlog.Settings]
 	extensions  group[extindex.Settings]
@@ -60,10 +64,11 @@ type settingsGroup interface {
 // for a group added after ADR 0004: the defaults) and the field of s it fills. A new module's
 // group is one line here and a field in botSettings; the CLI (settingscli.go) describes the same
 // list, so it needs nothing more. locales are the shipped locales, shared.locale's choices
-// (localeChoices).
-func settingsList(s *botSettings, locales []settings.LiteralChoice) []settingsGroup {
+// (localeChoices); guild is the bound server (the access group's @everyone).
+func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowflake.ID) []settingsGroup {
 	return []settingsGroup{
 		&entry[core.Shared]{spec: settings.SharedSpec(locales), seed: seedShared, dst: &s.shared},
+		&entry[access.Settings]{spec: access.SettingsSpec(guild), seed: seedAccess(guild), dst: &s.access},
 		&entry[antispam.Settings]{spec: antispam.SettingsSpec(), seed: seedAntispam, dst: &s.antispam},
 		&entry[modlog.Settings]{spec: modlog.SettingsSpec(), seed: seedModlog, dst: &s.modlog},
 		&entry[extindex.Settings]{spec: extindex.SettingsSpec(), dst: &s.extensions},
@@ -122,7 +127,7 @@ func loadSettings(ctx context.Context, reg *settings.Registry, locales []setting
 	get func(string) string, log *slog.Logger,
 ) (botSettings, error) {
 	var s botSettings
-	list := settingsList(&s, locales)
+	list := settingsList(&s, locales, reg.Guild())
 	var errs []error
 	for _, g := range list {
 		seedErr := g.checkSeed(get)

@@ -46,6 +46,55 @@
     "description": "Field error: a stored list isn't a list of decimal strings.",
     "placeholders": { "field": { "type": "Ref" } }
   },
+  "not_name_list": "{field} must be a list of names as strings",
+  "@not_name_list": {
+    "description": "Field error: a stored list isn't a list of strings (names: group IDs).",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "list_not_name": "{field} contains {input}, not a name (a-z, 0-9, -, _ and .)",
+  "@list_not_name": {
+    "description": "Field error: an entry of the list, the input, isn't a name: lower-case letters, digits, hyphens, underscores and dots, at most 64; the characters are value syntax and stay as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "undefined_group": "{field} names {group}, no group",
+  "@undefined_group": {
+    "description": "Field error (access settings): a grant or scope names a role group ID that no group has; group is the ID as written.",
+    "placeholders": { "field": { "type": "Ref" }, "group": { "type": "Quoted" } }
+  },
+  "holds_everyone": "{field} holds @everyone",
+  "@holds_everyone": {
+    "description": "Field error (access settings): the Staff or Moderators roles include @everyone, the role every member has; @everyone stays as written.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_group_id": "{field} must be 1 to 32 of a-z, 0-9 and -, not {input}",
+  "@not_group_id": {
+    "description": "Field error (access settings): a custom group's ID isn't 1 to 32 lower-case letters, digits or hyphens; the characters are value syntax and stay as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "builtin_group": "{field} is {input}, a built-in group",
+  "@builtin_group": {
+    "description": "Field error (access settings): a custom group takes the ID of a built-in group (staff, moderators).",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "not_access_id": "{field} must be an ID of a-z, 0-9, _ and ., not {input}",
+  "@not_access_id": {
+    "description": "Field error (access settings): a grant's capability or a scope record's scope isn't written as an ID (tags.manage); the characters are value syntax and stay as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "name_twice": "{field} lists {name} twice",
+  "@name_twice": {
+    "description": "Field error: a list of names (role group IDs) holds one twice; name is the ID as written.",
+    "placeholders": { "field": { "type": "Ref" }, "name": { "type": "Quoted" } }
+  },
+  "not_allowed": "Not allowed.",
+  "@not_allowed": {
+    "description": "Ephemeral reply to a command, button or form the member's access doesn't cover (a capability they don't hold)."
+  },
+  "missing_permission": "Missing: {permission}.",
+  "@missing_permission": {
+    "description": "Ephemeral reply when the member holds the bot's grant for an action but lacks the Discord permission it also needs (Ban Members); permission is Discord's name for it, in English.",
+    "placeholders": { "permission": { "type": "String" } }
+  },
   "blank": "{field} is blank",
   "@blank": {
     "description": "Field error: the text is only white space.",

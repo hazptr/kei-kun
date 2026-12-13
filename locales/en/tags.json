@@ -88,14 +88,6 @@
       }
     }
   },
-  "not_manager": "Not allowed.",
-  "@not_manager": {
-    "description": "Refusal: the member may not create, edit or delete tags."
-  },
-  "member_unknown": "Member not cached.",
-  "@member_unknown": {
-    "description": "Dashboard refusal: the viewer's roles aren't known to the bot yet, so nothing is changed."
-  },
   "created": "Created {name}.",
   "@created": {
     "description": "Answer: the tag was created.",
@@ -341,10 +333,6 @@
   "@settings.section.calls": {
     "description": "Settings section: tags called in a message with the prefix."
   },
-  "settings.section.managers": "Managers",
-  "@settings.section.managers": {
-    "description": "Settings section: who manages tags."
-  },
   "settings.prefix.label": "Prefix",
   "@settings.prefix.label": {
     "description": "Settings label."
@@ -361,12 +349,12 @@
   "@settings.cooldown.help": {
     "description": "Settings help."
   },
-  "settings.manager_roles.label": "Manager roles",
-  "@settings.manager_roles.label": {
-    "description": "Settings label."
+  "cap_manage": "Manage tags",
+  "@cap_manage": {
+    "description": "Capability label (tags.manage): create, edit, delete and alias tags."
   },
-  "settings.manager_roles.help": "May create, edit and delete tags, besides staff; empty: members with Manage Messages.",
-  "@settings.manager_roles.help": {
-    "description": "Settings help."
+  "cap_manage_help": "Create, edit, delete, alias, export and import tags, by command or on the dashboard.",
+  "@cap_manage_help": {
+    "description": "Capability help (tags.manage)."
   }
 }

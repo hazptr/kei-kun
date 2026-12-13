@@ -1019,3 +1019,10 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   show in the server under the bot's name. Every `://` in GitHub text is broken before escaping, so no
   URL in it links; the only links a reply makes are to the item itself, on `https://github.com/`
   (amended in the slice 3 review, 2026-12-13).
+
+## Amendments
+
+- 2026-12-13, `access-core` ([ADR 0018](0018-access-control.md) slice 1): **scopes replace the staff
+  rule.** Dismissing someone else's hint needs `github.dismiss`; the staff exemptions become the
+  scopes `github.hint_exempt` and `github.reference_limit_exempt` (Staff by default), and an author
+  the cache can't resolve is in no scope, so hinted and counted (`Scope cache misses`).

@@ -61,7 +61,7 @@ With compose, the variables come from `.env` (copy `.env.example`).
 
 Invalid process values are reported all at once, and the bot exits with status 1 before connecting
 to anything. Settings variables are read once the database is reached, and each group
-is checked by its owner (the shared group, `core.Shared`: staff roles and log channels; anti-spam's,
+is checked by its owner (the shared group, `core.Shared`: log channels and language; access's, `access.Settings`: staff roles; anti-spam's,
 `antispam.Settings`; logging's, `modlog.Settings`): a value that doesn't parse is reported by its
 variable, one that parses but breaks a group's rule by the setting's key. An ID must be from 1 to
 9223372036854775807; leave the variable empty for none. On a group's first start an invalid
@@ -88,7 +88,7 @@ one of a group's variables is invalid, none of its variables are compared with t
   variables (or remove it) to silence the warning.
 - **A stored group that doesn't decode or validate** stops only the modules using it: its own module,
   or for `shared` both `modlog` and `antispam`. Such a module is shown as down in `/status` and the
-  container's health check, with each problem named by group and key (`shared.staff_roles`), and
+  container's health check, with each problem named by group and key (`shared.log_mod`), and
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
 - Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now,
@@ -269,28 +269,23 @@ or the proxy's Tailscale address, explicitly.
 
 | Variable | Setting | Default | Description |
 |---|---|---|---|
-| `STAFF_ROLE_IDS` | `shared` `staff_roles` | none | Roles whose members count as staff. A zero or repeated ID is an error. |
+| `STAFF_ROLE_IDS` | `access` `staff_roles` | none | The Staff group's roles ([access](access.md)). A zero or repeated ID, or the server's ID (@everyone), is an error. |
 
-Staff are the server owner, members with Administrator, and members with a role in `staff_roles`;
-nothing else makes a member staff. With no staff roles set, only the owner and Administrators are
-staff. On the dashboard only the owner and Administrators change `staff_roles`; other staff see
-it. Moderator permissions (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't
-count: give moderators a staff role. Every feature uses this one rule (`core.Shared.IsStaff`):
-anti-spam never acts on staff, and only staff can use `/status`. While the stored `shared` group is
-invalid, `/status` still answers the owner and Administrators.
+`STAFF_ROLE_IDS` seeds the Staff group on the first start; afterwards the `access` group is the
+source ([access](access.md)). Moderators, custom groups and who holds what are set there too. With
+no staff roles, only the owner and Administrators are staff.
 
 Features that act on members also have their own `exempt_roles` setting: members with any of those
-roles are skipped by that feature the way staff are, but they aren't staff anywhere else (anti-spam:
-`ANTISPAM_EXEMPT_ROLE_IDS` below).
+roles are skipped by that feature beside its scope (anti-spam: `ANTISPAM_EXEMPT_ROLE_IDS` below).
 
 ## Log channels
 
 Each category posts to its own variable, or to `LOG_CHANNEL_ID` when that is empty. A category with
-neither is not logged. See [logging.md](logging.md). On the dashboard only the owner and
-Administrators change the four log channels, `ignored_channels`, `message_log_ttl` and
-`member_events_ttl` (logged message content could otherwise be sent elsewhere, logging turned off,
-or deleted content or member history dropped early); other
-staff see them.
+neither is not logged. See [logging.md](logging.md). On the dashboard the four log channels,
+`ignored_channels`, `message_log_ttl` and `member_events_ttl` are protected (logged message content
+could otherwise be sent elsewhere, logging turned off, or deleted content or member history dropped
+early): changing them needs `settings.protected`, the owner and Administrators by default
+([access](access.md)); other staff see them.
 
 | Variable | Setting | Default | Description |
 |---|---|---|---|
@@ -301,10 +296,10 @@ staff see them.
 | `LOG_CHANNEL_MOD` | `shared` `log_mod` | `LOG_CHANNEL_ID` | Bans, unbans, kicks and timeouts from the audit log, anti-spam alerts, and case posts ([cases.md](cases.md)). |
 | `LOG_IGNORED_CHANNEL_IDS` | `modlog` `ignored_channels` | none | Channels whose message edits and deletes are not logged or recorded, and whose messages aren't cached; their threads and forum posts too. The log channels themselves are always ignored. |
 | `MESSAGE_CACHE_TTL` | `modlog` `message_cache_ttl` | `1w` | How long message content stays in the cache that delete and edit logs read from ([logging.md](logging.md#message-cache)). Must be above `0`. |
-| (none) | `modlog` `member_events_ttl` | `1095d` (3 years) | How long each person's joins, leaves, kicks, bans and name changes are kept ([logging.md](logging.md#member-history)). `30d` to `3650d`. Only the owner and Administrators change it on the dashboard. |
+| (none) | `modlog` `member_events_ttl` | `1095d` (3 years) | How long each person's joins, leaves, kicks, bans and name changes are kept ([logging.md](logging.md#member-history)). `30d` to `3650d`. Protected on the dashboard. |
 
 `modlog` `message_log_ttl` has no variable: it starts at `30d` and is set on the dashboard or with the
-[settings CLI](#settings-cli), by the owner and Administrators only. It is how long recorded edits and
+[settings CLI](#settings-cli); protected on the dashboard. It is how long recorded edits and
 deletes are kept ([logging.md](logging.md#message-log)), `1d` to `90d`.
 
 ## Language
@@ -320,8 +315,8 @@ reader's own language: a member's Discord language for the replies only they see
 translated, a DM the bot sends because of their own command or button), a dashboard viewer's
 browser languages for the dashboard's server text; a message missing in the reader's language
 shows in the server's, then in English. A change applies to the next text the bot renders; text
-already posted or stored keeps its language. Only the owner and Administrators change it on the
-dashboard, to one of the shipped languages. While the stored `shared` group is invalid the server
+already posted or stored keeps its language. It is protected on the dashboard, and takes one of
+the shipped languages. While the stored `shared` group is invalid the server
 language is English, and so is a stored language that a later version no longer ships: the bot
 logs a warning at start and keeps running. See [ADR 0007](adr/0007-internationalisation.md) §2.
 
@@ -336,7 +331,7 @@ files stay viewable after Discord drops them ([ADR 0013](adr/0013-dashboard-hist
 | `MODLOG_ATTACHMENT_DIR` | none (compose: `/data/attachments`) | The directory the copies live in: an absolute path, anything else is an error. Unset, missing or not a directory: copies off. An empty directory (a `lost+found` aside) gets the marker file `.kei-kun-attachments` on the first start; a non-empty one without it is refused and left untouched, so a wrong mount never loses other files. The bot's user (uid 65532 in the image) must be able to write it. |
 
 The settings have no variables: they start at their defaults and are set on the dashboard or with the
-[settings CLI](#settings-cli), by the owner and Administrators only.
+[settings CLI](#settings-cli); protected on the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
@@ -376,7 +371,7 @@ support hints and announcements all use it.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `extensions` `repositories` | none | at most 10 records; admin only | The polled indexes, one record each: `url` (the index URL, `https` with a host and no user info or fragment, at most 500 characters; unique after lower-casing the scheme and host and dropping the host's trailing dot, port 443 and an empty `?`, an empty path counting as `/`; stored as typed), `link` (`apk`, `page` or `none`: each extension's link in posts and `/ext`), `page_url` (`https` URL with a host and no user info, `{pkg}` for the package name required and outside the host, a fragment allowed, no whitespace, invisible characters, `(`, `)`, `<` or `>`, no other `{name}` placeholder; required for `link=page`). Text form: `'https://example.org/repo/index.json' link=page page_url='https://example.org/ext/{pkg}'`. |
+| `extensions` `repositories` | none | at most 10 records; protected | The polled indexes, one record each: `url` (the index URL, `https` with a host and no user info or fragment, at most 500 characters; unique after lower-casing the scheme and host and dropping the host's trailing dot, port 443 and an empty `?`, an empty path counting as `/`; stored as typed), `link` (`apk`, `page` or `none`: each extension's link in posts and `/ext`), `page_url` (`https` URL with a host and no user info, `{pkg}` for the package name required and outside the host, a fragment allowed, no whitespace, invisible characters, `(`, `)`, `<` or `>`, no other `{name}` placeholder; required for `link=page`). Text form: `'https://example.org/repo/index.json' link=page page_url='https://example.org/ext/{pkg}'`. |
 | `extensions` `content` | `all` | `all`, `hide_nsfw`, `safe_only` | `all` lists every extension and marks NSFW ones 18+; `hide_nsfw` leaves NSFW ones out; `safe_only` leaves NSFW and mixed ones out. Posts and `/ext` alike; hints ignore it. |
 | `extensions` `languages` | empty: every language | codes of letters, digits and `-`, at most 20 characters each and 50 codes, separated by spaces or commas; at most 500 characters | Only extensions in one of these languages (or in all or none) are listed, in posts and by `/ext`. |
 | `extensions` `interval` | `5m` | `1m` to `1d` | How often each repository is checked. |
@@ -437,7 +432,6 @@ with the [settings CLI](#settings-cli) or the dashboard.
 | `tags` `shadow` | `true` | | Prefix calls are logged (`would answer tag`) and get no reply; the commands work. |
 | `tags` `prefix` | `!` | at most 5 characters, no white space; empty: off | Starts a tag call in a message (`!cf`). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
-| `tags` `manager_roles` | empty | at most 25 roles | Members with any of these roles manage tags, besides staff; empty: members with Manage Messages. |
 
 ## Levels
 

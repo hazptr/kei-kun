@@ -21,6 +21,38 @@ func msgBot() core.Msg {
 	}
 }
 
+// msgCapRewards: "Manage role rewards"
+func msgCapRewards() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_rewards",
+		Pattern: "Manage role rewards",
+	}
+}
+
+// msgCapRewardsHelp: "Add and remove role rewards; also needs Manage Roles."
+func msgCapRewardsHelp() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_rewards_help",
+		Pattern: "Add and remove role rewards; also needs Manage Roles.",
+	}
+}
+
+// msgCapXp: "Change XP"
+func msgCapXp() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_xp",
+		Pattern: "Change XP",
+	}
+}
+
+// msgCapXpHelp: "Set, add or remove a member's XP with /xp."
+func msgCapXpHelp() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_xp_help",
+		Pattern: "Set, add or remove a member's XP with /xp.",
+	}
+}
+
 // msgCmdLeaderboard: "Show the members with the most XP"
 func msgCmdLeaderboard() core.Msg {
 	return core.Msg{

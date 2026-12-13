@@ -6,10 +6,15 @@
 //
 // A provider registers in API and nowhere else:
 //
+//	func (m *Module) Cap() core.CapID { return CapViewCases }
+//
 //	func (m *Module) API(r *webapi.Router) {
-//		webapi.Get(r, "/cases/{id}", m.getCase)
-//		webapi.Patch(r.Admin(), "/rules", m.setRules)
+//		webapi.Get(r.Need(CapViewCases), "/cases/{id}", m.getCase)
+//		webapi.Patch(r.Need(CapEditRules), "/rules", m.setRules)
 //	}
+//
+// Every route names a capability (ADR 0018 §1): one registered on the bare router, or under
+// core.Public or a marker, fails Collect, so none ships ungated by omission.
 package webapi
 
 import (
@@ -31,9 +36,25 @@ type Provider interface {
 	Name() string
 	// Title is the section's navigation heading, rendered per request.
 	Title() core.Msg
+	// Cap is the section's view capability: required on every route of the section, before the
+	// route's own; CapUse when every staff member may view it.
+	Cap() core.CapID
 	// API registers the section's endpoints on r. Registrations after it returns are refused.
 	API(r *Router)
 }
+
+// The dashboard route markers (ADR 0018 §1), for the dashboard's own routes only: no
+// capability, on purpose. They can't collide with a capability ID, which has no "-".
+const (
+	// Public is a route with no session (sign-in, setup, brand).
+	Public core.CapID = "-public"
+	// SessionOnly is a route for any live session, with no capability of its own (me, logout).
+	SessionOnly core.CapID = "-session"
+)
+
+// CapUse is the dashboard's sign-in capability (dashboard.use), here so that a section open to
+// every staff member names it without importing the dashboard.
+const CapUse core.CapID = "dashboard.use"
 
 // Kind is what an endpoint does, which decides the rules the dashboard applies to it.
 type Kind int
@@ -86,9 +107,11 @@ type Endpoint struct {
 	// Method is the HTTP method, upper case.
 	Method string
 	// Path is relative to the section ("/cases/{id}"), in http.ServeMux pattern syntax.
-	Path  string
-	Kind  Kind
-	Admin bool // only for an Admin viewer (the guild owner or Administrator)
+	Path string
+	Kind Kind
+	// Cap is the capability the route needs besides its section's: a capability, or for the
+	// dashboard's own routes Public or SessionOnly. Never empty once collected.
+	Cap core.CapID
 	// BodyLimit is the request body's limit in bytes; 0 is the dashboard's default.
 	BodyLimit int64
 	// Timeout bounds the request (RawOpts.Timeout); 0 is the dashboard's default.
@@ -99,7 +122,7 @@ type Endpoint struct {
 	// Serve answers the request. A typed endpoint writes nothing when it fails: it returns the
 	// error, and the dashboard writes the envelope (an *Error as it is, anything else as 500).
 	// A Raw endpoint writes its own response and returns nil. Serve itself checks nothing:
-	// sign-in, access, admin-only, CSRF and audit are the dashboard's, around it, so only the
+	// sign-in, capabilities, CSRF and audit are the dashboard's, around it, so only the
 	// dashboard (or a test) calls it.
 	Serve func(w http.ResponseWriter, r *http.Request) error
 }
@@ -107,8 +130,8 @@ type Endpoint struct {
 // Router collects a provider's endpoints. Only the dashboard creates one (through Collect); a
 // registration on a zero Router is dropped.
 type Router struct {
-	reg   *registry
-	admin bool
+	reg *registry
+	cap core.CapID
 }
 
 // registry is what a provider's routers share: the endpoints, the problems found, and whether
@@ -120,18 +143,19 @@ type registry struct {
 	errs      []error
 }
 
-// Admin returns a router whose routes require an Admin viewer (the guild owner or a member
-// with Administrator); the dashboard answers others 403 admin_only.
-func (r *Router) Admin() *Router {
-	return &Router{reg: r.reg, admin: true}
+// Need returns a router whose routes require c, besides the section's capability; the
+// dashboard answers a viewer without it 403 missing_capability. c is a declared capability:
+// core.Public, a marker or "" fails Collect, an undeclared one dashboard.New.
+func (r *Router) Need(c core.CapID) *Router {
+	return &Router{reg: r.reg, cap: c}
 }
 
 func (r *Router) add(e Endpoint) {
 	if r.reg == nil {
 		return
 	}
-	e.Admin = r.admin
-	err := checkPath(e.Path)
+	e.Cap = r.cap
+	err := checkEndpoint(&e)
 	r.reg.mu.Lock()
 	defer r.reg.mu.Unlock()
 	switch {
@@ -139,13 +163,6 @@ func (r *Router) add(e Endpoint) {
 		r.reg.errs = append(r.reg.errs, fmt.Errorf("%s %s: registered outside API", e.Method, e.Path))
 	case err != nil:
 		r.reg.errs = append(r.reg.errs, fmt.Errorf("%s %s: %w", e.Method, e.Path, err))
-	case !slices.Contains(methods(), e.Method):
-		r.reg.errs = append(r.reg.errs, fmt.Errorf("%s %s: method not one of %s", e.Method, e.Path,
-			strings.Join(methods(), ", ")))
-	case e.BodyLimit < 0 || e.Timeout < 0:
-		r.reg.errs = append(r.reg.errs, fmt.Errorf("%s %s: negative body limit or timeout", e.Method, e.Path))
-	case e.Files && e.Method != http.MethodGet:
-		r.reg.errs = append(r.reg.errs, fmt.Errorf("%s %s: file bucket only on a GET", e.Method, e.Path))
 	default:
 		for _, have := range r.reg.endpoints {
 			if have.Method == e.Method && have.Path == e.Path {
@@ -155,6 +172,26 @@ func (r *Router) add(e Endpoint) {
 		}
 		r.reg.endpoints = append(r.reg.endpoints, e)
 	}
+}
+
+// checkEndpoint checks one endpoint on its own: path, capability, method, limits.
+func checkEndpoint(e *Endpoint) error {
+	if err := checkPath(e.Path); err != nil {
+		return err
+	}
+	switch {
+	case e.Cap == "":
+		return errors.New("registered outside Need")
+	case e.Cap == core.Public || e.Cap == Public || e.Cap == SessionOnly:
+		return fmt.Errorf("a section route needs a capability, not %s", e.Cap)
+	case !slices.Contains(methods(), e.Method):
+		return fmt.Errorf("method not one of %s", strings.Join(methods(), ", "))
+	case e.BodyLimit < 0 || e.Timeout < 0:
+		return errors.New("negative body limit or timeout")
+	case e.Files && e.Method != http.MethodGet:
+		return errors.New("file bucket only on a GET")
+	}
+	return nil
 }
 
 // methods are the methods an endpoint may have.
@@ -187,8 +224,10 @@ func checkPath(p string) error {
 
 // Section is a provider's registrations, collected.
 type Section struct {
-	Name      string
-	Title     core.Msg
+	Name  string
+	Title core.Msg
+	// Cap is the section's view capability (Provider.Cap).
+	Cap       core.CapID
 	Endpoints []Endpoint
 	reg       *registry
 }
@@ -212,13 +251,16 @@ func validName(s string) bool {
 	})
 }
 
-// Collect runs p's API and returns its section. It fails for a bad name or title, a panic in
-// API, and any bad registration (Section.Err). It only collects: the endpoints it returns bypass
+// Collect runs p's API and returns its section. It fails for a bad name, title or Cap, a panic
+// in API, and any bad registration (Section.Err), a route outside Need included. It only collects: the endpoints it returns bypass
 // sign-in and access until the dashboard mounts them behind its gate.
 func Collect(p Provider) (*Section, error) {
-	s := &Section{Name: p.Name(), Title: p.Title(), reg: &registry{open: true}}
+	s := &Section{Name: p.Name(), Title: p.Title(), Cap: p.Cap(), reg: &registry{open: true}}
 	if !validName(s.Name) {
 		return nil, fmt.Errorf("section name %q: want [a-z0-9-]+", s.Name)
+	}
+	if s.Cap == "" || s.Cap == core.Public || s.Cap == Public || s.Cap == SessionOnly {
+		return nil, fmt.Errorf("section %q: Cap %q: want a capability", s.Name, s.Cap)
 	}
 	if strings.TrimSpace(s.Title.English()) == "" {
 		return nil, fmt.Errorf("section %q: empty title", s.Name)

@@ -103,8 +103,8 @@ func TestSettingsSpec(t *testing.T) {
 		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section.English())
 		// Staff can't turn logging off, shorten how long deleted content or member history is kept, or
 		// change what attachment copies keep.
-		if want := i.Key != "message_cache_ttl"; i.AdminOnly != want {
-			t.Errorf("%s: adminOnly %v, want %v", i.Key, i.AdminOnly, want)
+		if want := i.Key != "message_cache_ttl"; i.Protected != want {
+			t.Errorf("%s: adminOnly %v, want %v", i.Key, i.Protected, want)
 		}
 		if i.Shadow {
 			t.Errorf("%s: modlog only observes, it has no shadow mode", i.Key)

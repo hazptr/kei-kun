@@ -92,7 +92,7 @@ func newRefsHarness(t *testing.T) *refsHarness {
 		t.Fatal(err)
 	}
 	h.client.Caches.AddChannel(th)
-	dc := Discord{Shared: core.Fixed(core.Shared{}), REST: h.rest, Caches: h.client.Caches}
+	dc := Discord{Access: testAccess(t), REST: h.rest, Caches: h.client.Caches}
 	h.m = New(sh.set, sh.pool, testGuild, sh.c, "tok", nil, dc, sh.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
 	return h
 }
@@ -755,7 +755,7 @@ func TestReferencesHungDatabase(t *testing.T) {
 		s.Repositories = []Repository{{Repo: appRepo, Match: MatchOff}}
 		s.References, s.ReferenceChannels = true, []snowflake.ID{refsA}
 		c := discordtest.Client(&discordtest.Rest{})
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Shared: core.Fixed(core.Shared{}), Caches: c.Caches},
+		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Access: testAccess(t), Caches: c.Caches},
 			time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		msg := discord.Message{ID: 1, ChannelID: refsA, Content: "#1", Author: discord.User{ID: member}}

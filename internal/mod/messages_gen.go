@@ -4,12 +4,140 @@ package mod
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgCapBan: "Ban members"
+func msgCapBan() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_ban",
+		Pattern: "Ban members",
+	}
+}
+
+// msgCapBanHelp: "Ban, softban and unban with /ban, /softban and /unban."
+func msgCapBanHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_ban_help",
+		Pattern: "Ban, softban and unban with /ban, /softban and /unban.",
+	}
+}
+
+// msgCapCasesEdit: "Edit case reasons"
+func msgCapCasesEdit() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_cases_edit",
+		Pattern: "Edit case reasons",
+	}
+}
+
+// msgCapCasesEditHelp: "Change a case's reason with /reason or on its page."
+func msgCapCasesEditHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_cases_edit_help",
+		Pattern: "Change a case's reason with /reason or on its page.",
+	}
+}
+
+// msgCapCasesView: "View cases"
+func msgCapCasesView() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_cases_view",
+		Pattern: "View cases",
+	}
+}
+
+// msgCapCasesViewHelp: "Read moderation cases: /case, /history, the Moderation pages and the member page's cases."
+func msgCapCasesViewHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_cases_view_help",
+		Pattern: "Read moderation cases: /case, /history, the Moderation pages and the member page's cases.",
+	}
+}
+
+// msgCapCasesVoid: "Void cases"
+func msgCapCasesVoid() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_cases_void",
+		Pattern: "Void cases",
+	}
+}
+
+// msgCapCasesVoidHelp: "Void a case or undo the void."
+func msgCapCasesVoidHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_cases_void_help",
+		Pattern: "Void a case or undo the void.",
+	}
+}
+
+// msgCapKick: "Kick members"
+func msgCapKick() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_kick",
+		Pattern: "Kick members",
+	}
+}
+
+// msgCapKickHelp: "Kick members with /kick."
+func msgCapKickHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_kick_help",
+		Pattern: "Kick members with /kick.",
+	}
+}
+
+// msgCapTimeout: "Time out members"
+func msgCapTimeout() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_timeout",
+		Pattern: "Time out members",
+	}
+}
+
+// msgCapTimeoutHelp: "Time members out and lift timeouts with /timeout and /untimeout."
+func msgCapTimeoutHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_timeout_help",
+		Pattern: "Time members out and lift timeouts with /timeout and /untimeout.",
+	}
+}
+
+// msgCapWarn: "Warn and note"
+func msgCapWarn() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_warn",
+		Pattern: "Warn and note",
+	}
+}
+
+// msgCapWarnHelp: "Warn a member or add a note about them with /warn and /note."
+func msgCapWarnHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_warn_help",
+		Pattern: "Warn a member or add a note about them with /warn and /note.",
+	}
+}
+
 // msgQueryShort: "Search needs 3 letters or digits in a row, a member, or a range of at most {days, plural, one {# day} other {# days}}."
 func msgQueryShort(days int) core.Msg {
 	return core.Msg{
 		ID:      "mod.query_short",
 		Args:    []core.Arg{{Name: "days", Value: days}},
 		Pattern: "Search needs 3 letters or digits in a row, a member, or a range of at most {days, plural, one {# day} other {# days}}.",
+	}
+}
+
+// msgScopeProtected: "Protected"
+func msgScopeProtected() core.Msg {
+	return core.Msg{
+		ID:      "mod.scope_protected",
+		Pattern: "Protected",
+	}
+}
+
+// msgScopeProtectedHelp: "The moderation commands can't warn, note, time out, kick or ban them."
+func msgScopeProtectedHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.scope_protected_help",
+		Pattern: "The moderation commands can't warn, note, time out, kick or ban them.",
 	}
 }
 

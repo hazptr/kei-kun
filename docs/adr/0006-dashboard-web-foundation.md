@@ -1153,3 +1153,9 @@ the audit wrapper on state-changing routes.
 - 2026-12-13, `i18n-dashboard-text`: `Provider.Title()` (§2) returns a `core.Msg`, which `/api/me`
   renders per request, and the plain-text pages outside `/api` are catalog messages rendered the
   same way ([ADR 0007](0007-internationalisation.md) Amendments, `i18n-dashboard-text`).
+- 2026-12-13, `access-core` ([ADR 0018](0018-access-control.md) slice 1): **capabilities replace the
+  staff and Admin gates.** Sign-in and every request need `dashboard.use`; each section names its
+  view capability and each route its own (`Router.Need`, `Endpoint.Cap`, `webapi.Public`,
+  `webapi.SessionOnly`), refused `403` `missing_capability`; `Router.Admin` and `admin_only` go, and
+  `Viewer.Admin` is a display fact only. `dashboard_sessions` gains `role_ids`, `permissions` and
+  `owner` (migration 00031), the member each request computes capabilities on.

@@ -110,8 +110,8 @@ The features need their channels: the log channels and the honeypot channel, set
 CLI once the bot is bound ([Settings](#settings)). IDs are copied in Discord with Developer Mode on
 (right-click → Copy ID).
 
-Staff are the server owner, members with Administrator and the roles in the `shared` group's
-`staff_roles`. Staff can use `/status` and are never acted on by anti-spam.
+Who may use what is the `access` settings group ([Access](#access), [access.md](access.md)); the
+server owner and members with Administrator hold everything.
 
 Every variable, its default and its limits: [configuration.md](configuration.md).
 
@@ -161,7 +161,7 @@ A bound bot that isn't in its server stays up and registers the commands once it
 
 ## Settings
 
-The settings (staff roles, log channels, anti-spam and logging) live in the database. A server bound
+The settings (access groups, log channels, anti-spam and logging) live in the database. A server bound
 in setup mode starts from the defaults (shadow mode on, logs off); its variables in `.env` are
 ignored, with a warning each. Settings are changed on the dashboard's Settings pages
 ([dashboard.md](dashboard.md)) or with the settings CLI
@@ -172,6 +172,24 @@ docker compose exec kei-kun /kei-kun settings show
 docker compose exec kei-kun /kei-kun settings set <group> <key> <value>
 docker compose restart kei-kun
 ```
+
+## Access
+
+On a fresh install only the server owner and Administrators are staff, and the Moderators group is
+empty. Fill both on the first run with the CLI, then restart
+([access.md](access.md#the-access-settings-group)):
+
+```sh
+docker compose exec kei-kun /kei-kun settings set access staff_roles '<role ID> <role ID>' moderator_roles '<role ID>'
+docker compose restart kei-kun
+docker compose exec kei-kun /kei-kun access check <user ID>
+```
+
+Staff hold the dashboard, `/status`, the case commands and the settings, and are skipped by
+anti-spam and protected from the mod commands; Moderators are staff and also warn, note, time out,
+kick and ban (the last three also by hand: whoever Discord lets do it). Until Moderators has roles,
+only the owner and Administrators can `/warn` and `/note`. `access check` prints what a member
+holds and why.
 
 ## Going live
 

@@ -96,7 +96,7 @@ The bot can be added to its server from the dashboard; `kei-kun invite`
 4. The screen checks every 5 seconds. Once the server binds it reads "Bot connecting" until the
    full dashboard answers, then turns into the sign-in, without a reload. Sign in.
 
-Sign-in needs the bot in the server because the staff check reads the member through the bot.
+Sign-in needs the bot in the server because the access check reads the member through the bot.
 Whether the bot is in the server comes from its gateway caches. Until the gateway's first READY
 it isn't known: the screen reads "Bot connecting" and checks every 5 seconds. While the server
 is loading or unavailable in an outage the bot counts as in. A READY after a new connection
@@ -117,28 +117,28 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 
 | Path | What |
 |---|---|
-| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with its title, rendered in the request's `Accept-Language`, and `adminOnly`). |
-| `/api/status` | What `/status` shows (below). |
-| `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)). |
-| `/api/binding` | The binding log, a list; owner and Administrators only (`403` `admin_only` for other staff). |
-| `/api/members` | The member search (below). |
+| `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner, for display), `caps` (the capabilities they hold, sorted; [access.md](access.md)), the session's CSRF token, and the sections they may view in navigation order (each with its title, rendered in the request's `Accept-Language`, and `cap`, its view capability). Any live session. |
+| `/api/status` | What `/status` shows (below); `dashboard.health`. |
+| `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)); `dashboard.audit`. |
+| `/api/binding` | The binding log, a list; `dashboard.setup`, the owner and Administrators by default. |
+| `/api/members` | The member search (below); `dashboard.use`. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
-| `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
+| `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. Refusals outside `/api` (not found, method not allowed, invalid path, not built, unknown host, an internal error with its request ID) are one line of plain text, rendered in the request's `Accept-Language` as the envelope's `message` is. |
 
 **`/api/status`**: version, start time, the gateway's state and latency, and each module's health
-row with a `shadow` flag (the dashboard's listen address, web directory and listen error only for
-the owner and Administrators; the invite link never as a row's field); `permissions`:
+row with a `shadow` flag (the dashboard's listen address, web directory and listen error only with
+`dashboard.setup`; the invite link never as a row's field); `permissions`:
 `inServer`, `checked`, the `missing` permissions by Discord's names, the `inviteUrl` that grants
 them ([setup.md](setup.md#permissions)), and `channels`, reserved for per-channel checks and
 empty; and `commands`: `pending` once a registration failed (not before the first result),
 `refused` when Discord refused for want of access (the bot isn't in the server or lacks the
 `applications.commands` scope), which the invite link fixes. `permissions` isn't redacted for
-staff who aren't Administrators: the names and the link aren't secret, and only a member with
+viewers without `dashboard.setup`: the names and the link aren't secret, and only a member with
 Manage Server can use the link.
 
 **`/api/members?q=`**: finds people for the header's search and every member filter, never a
@@ -233,7 +233,7 @@ dropped. A callback that doesn't sign in lands on the app's sign-in screen, `/?s
 |---|---|
 | `cancelled` | The user cancelled on Discord. |
 | `expired` | The login is older than 10 minutes, started before a restart or in another tab since, from another browser, altered, used once already, or Discord refused its code. |
-| `denied` | Not staff (below): not a member, membership screening pending, or no staff role. |
+| `denied` | No access (below): not a member, membership screening pending, or no `dashboard.use`. |
 | `busy` | A sign-in limit was reached (below), or Discord rate-limited the sign-in. |
 | `unavailable` | Discord failed, couldn't be reached, or answered with an error other than a cancel; the health row turns Degraded when it failed. A client secret Discord refuses lands here too, logged at error. |
 | `blocked` | Too many failed sign-ins from this address (below). |
@@ -305,15 +305,15 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   or the sign-in when there is none, and checks again in 5 seconds.
 - **Sign-in screen**, whenever there is no session: a button to `/auth/login?next=<the page>`
   (path, query and fragment), and the outcome `/auth/login` or the callback reported in
-  `?signin=`, which the app then drops from the address: `denied` "Not staff", `cancelled`
+  `?signin=`, which the app then drops from the address: `denied` "No dashboard access", `cancelled`
   "Sign-in cancelled", `expired` "Sign-in expired", `busy` "Sign-in rate limited", `unavailable`
   "Discord unavailable", `blocked` "Sign-in blocked. Try again later.". A session revoked while the app is open shows "Access revoked". Any
   `401` from the API returns here and drops every cached response; calls still in flight are
   cancelled.
-- **Navigation**: Overview, then the sections `/api/me` lists, in its order; sections marked
-  `adminOnly` only for the owner and Administrators. A section the server lists but this build of
-  the app has no pages for isn't listed; a section page the viewer can't open (not listed, or
-  admin-only) shows "Section unavailable", and a path a section doesn't define "Not found". On
+- **Navigation**: Overview, then the sections `/api/me` lists, in its order, each only when `caps`
+  holds its `cap`. A section the server lists but this build of the app has no pages for isn't
+  listed; a section page the viewer can't open (not listed, or without its capability) shows
+  "Section unavailable", and a path a section doesn't define "Not found". On
   phones the navigation is a sheet behind the header's button; on wider screens the sidebar
   collapses, and stays collapsed across visits.
 - **Footer**: the member's avatar and name, an "Admin" badge for the owner and Administrators, the
@@ -368,8 +368,8 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   of To's day (or now), so a 31-day range across a clock change is an hour longer or shorter,
   and may be refused. The list isn't refetched when the window regains focus.
 - **Audit** (`/audit`, last in the navigation): the [audit trail](#audit-trail) in tabs,
-  **Dashboard** for all staff and **Binding** for the owner and Administrators (absent for other
-  staff, and its path goes to Dashboard).
+  **Dashboard** and **Binding**, the latter only with `dashboard.setup` (absent otherwise, and its
+  path goes to Dashboard).
 - **Lists** (the audit's tabs, the case list, and the history pages to come): newest first,
   **Load more** at the end while there is a next page, a table from `md` up and one card per row
   on phones (Messages is a chat log on both). Filters live
@@ -392,17 +392,27 @@ Signing in creates a session: a random token in an HttpOnly cookie (`__Host-kei_
 without a request or 7 days after sign-in, whichever comes first, and at sign-out; each sign-in
 gets a new token. Expired sessions are deleted hourly.
 
-Access is staff only: the server owner, members with Administrator, and members with a role in
-`shared.staff_roles`; a member still pending membership screening is refused. While the stored
-`shared` group is invalid, only the owner and Administrators get in. The check reads the member and
-the server's roles over the bot's REST API, so it works while the gateway is down. It runs at
+Access is by capability ([access.md](access.md)): signing in and every request need `dashboard.use`
+(Staff by default); a member still pending membership screening is refused. The access check reads
+the member and the server's roles over the bot's REST API, so it works while the gateway is down,
+and stores the member's roles, server-wide permissions and whether they own the server on the
+session. Each request computes the viewer's capabilities from that member and the access document
+in force: a grant change applies at the next request, and a viewer who lost `dashboard.use` loses
+every session then (`401` `revoked`). It runs at
 sign-in and again during the session: before any request when the last
 check is more than 5 minutes old, and before a change when it is more than 30 seconds old. A member
-who is no longer staff loses every session at that check (`401` `revoked`); while Discord can't be
+without `dashboard.use` at that check loses every session (`401` `revoked`); a role change reaches
+the session's capabilities there; while Discord can't be
 reached the dashboard refuses those requests (`503` `discord_unavailable`, for 10 seconds without
 asking again) and keeps the session.
-Sign-out needs no check. Some routes are for the owner and Administrators only (`403`
-`admin_only`).
+Sign-out needs no check.
+
+Each section names the capability that views it, required on every route of the section, and
+each route may need one more: Moderation `mod.cases.view`, Messages `modlog.messages`, Settings
+`settings.view`, Tags `dashboard.use` (changes `tags.manage`). A viewer without one is refused
+`403` `missing_capability` (`Needs <label>.`, `data` `{"capability": "<id>"}`), and `/api/me`
+doesn't list a section they can't view. A required Discord permission is checked on the session's
+member too, as of its last access check.
 
 Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api` must come from the dashboard's own origin
 (`Sec-Fetch-Site`, else `Origin`), with `Content-Type: application/json`, and carry the session's
@@ -451,8 +461,9 @@ history row), `restart`, `problems` (the stored document's, as field errors belo
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
 default), `optional`, `maxLen` (strings; `0` none), `choices` (`[{"value", "label"}]`, enums),
-`channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `adminOnly`,
-`readOnly` (this viewer can't change it), and for a records field `items` (each item field's
+`channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `protected`,
+`readOnly` (this viewer can't change it: no `settings.<group>`, or a protected field without
+`settings.protected`), and for a records field `items` (each item field's
 `key`, `kind` (`enum`, `duration`, `string` or `channel`), `label`, `help`, `choices`,
 `optional`, `maxLen`, `channelTypes` and `naturalKey`: the field identifies its item, so no two
 items hold the same value) and `maxItems`. Titles, section titles, labels, help and choice labels are rendered in
@@ -473,13 +484,17 @@ in any form the CLI takes and is stored in its shortest one.
   and follows the default if a later release changes it. A key may not be both set and reset
   (`400` `bad_request`).
 - A key the group doesn't have is `400` `unknown_setting`.
-- Only the server owner and Administrators may change an `adminOnly` field (today every `shared`
-  one: `staff_roles`, so staff can't make others staff, and the `log_*` channels, so staff can't
-  send logged message content elsewhere or turn the mod log off; `modlog.ignored_channels`, so
-  staff can't turn logging off for a channel; and `modlog.message_log_ttl`, so staff can't shorten
-  how long deleted content is kept): from other staff a change naming
-  one, set or reset, is `403` `admin_only` and nothing is saved. Every staff member sees its value.
-  Admin status is the session's, rechecked with the access check.
+- Every route needs `settings.view`; a change needs `settings.<group>` (`settings.antispam`), and
+  one naming a `protected` field, set or reset, `settings.protected` too (the owner and
+  Administrators by default). Protected: every `shared` field (the `log_*` channels, so logged
+  message content can't be sent elsewhere or the mod log turned off; the language), `modlog`'s
+  `ignored_channels`, retention and attachment copies, and `extensions.repositories`. Without the
+  capability the change is `403` `missing_capability` and nothing is saved. Every viewer with
+  `settings.view` sees the value. Capabilities come from the session's member, rechecked with the
+  access check.
+- The `access` group isn't served here: the index doesn't list it and
+  `/api/m/settings/groups/access` is `404`, so a settings capability never changes who holds what
+  ([access.md](access.md#the-access-settings-group)).
 - A change to values the group already holds (in any form: `"60m"` for a stored `"1h"`) saves
   nothing: `200`, the same revision, no history row.
 - Another save since `baseVersion` is `409` `conflict` ("Conflict."), with the group as it is now
@@ -492,9 +507,9 @@ in any form the CLI takes and is stored in its shortest one.
   name (`Delete history must be above 0 when Action is Softban.`), rendered in the locale the
   request's `Accept-Language` names (its first shipped one, else the server language, else English).
 
-**Channels the viewer can't see.** The owner and Administrators see every channel. Other staff
-see a channel when they have View Channel on it, from the bot's cache of their roles and the
-channel's overwrites; a staff member the cache doesn't hold sees none. A thread goes by its
+**Channels the viewer can't see.** The owner and Administrators see every channel. Other viewers
+see a channel when they have View Channel on it, from the session member's roles (as of its last
+access check), the cached roles' permissions and the channel's overwrites. A thread goes by its
 parent: a public thread is seen with its parent, a private one only by those who may also manage
 threads there (the bot doesn't cache thread membership). A channel they can't see is left out
 of the picker and shown as its bare ID in values and messages, never by name.
@@ -503,7 +518,7 @@ The route is a change: CSRF-checked, access rechecked when older than 30 seconds
 body limit and timeout, and a `dashboard_audit` row whose summary names the group and the keys
 (`settings antispam: revision 8: dup_window, shadow`, `settings antispam: no change`, `revision 9:
 normalised` when only stored forms were rewritten); a refused change names its group and, once
-the body decodes, the keys it tried (`settings shared: staff_roles` on a `403`, `settings
+the body decodes, the keys it tried (`settings shared: log_mod` on a `403`, `settings
 antispam: bad request`, `settings "nope": no such group`). A body that isn't one JSON value (a
 member given twice too) is refused before the group is read, with no summary.
 
@@ -545,9 +560,8 @@ descriptions: the app has no validation rules of its own.
   focus stays on a moved item, moves to the next item (or Add item) after a removal and to a new
   item's first input. Problems move with their items and go with a removed one. While a save is
   in flight items can't be moved or removed.
-- **Admin-only** fields are marked "Admin only". For staff who aren't the owner or an
-  Administrator (`readOnly`) they show the value (lists as chips) without an input, with
-  "Read-only: owner and Administrators only".
+- **Protected** fields are marked "Protected". A field the viewer can't change (`readOnly`)
+  shows the value (lists as chips) without an input, with "Read-only".
 - **Saving**: changes collect in a bar at the bottom ("Unsaved changes: N", **Discard**, **Save**).
   Save sends one `PATCH` with the revision the changes were made on as `baseVersion` (a refetch
   meanwhile doesn't move it), changed values in `values` and Reset fields in `reset`. A change
@@ -573,7 +587,7 @@ descriptions: the app has no validation rules of its own.
 
 ## Member page
 
-`/members/<id>` ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §8), for all staff: one
+`/members/<id>` ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §8), with `dashboard.use`: one
 person's history, members and people who left alike, built from the panels of the sections the
 viewer has. A section missing from `/api/me` adds nothing; each panel loads, fails and retries on
 its own ("Panel failed" with Retry when one throws). An ID the API wouldn't take says "Not found".
@@ -591,7 +605,7 @@ other panels in the right one; on phones the header comes first, then a tab per 
 Home and End move between them), only the open one loaded. Anti-spam hits and active timeouts
 aren't panels yet: their endpoints don't exist.
 
-The header and timeline read `GET /api/m/modlog/people/{id}` (all staff): `person` (the member
+The header and timeline read `GET /api/m/modlog/people/{id}` (`modlog.messages`): `person` (the member
 cache, else the person's newest recorded names, else `people`; `left` when not in the server),
 `inServer`, `left` (not in the server, and `member_events` holds a row of them other than a ban or
 an unban; a member the cache hasn't loaded yet, after a start, reads as not in the server: nothing
@@ -614,7 +628,7 @@ row containing it, about 190 ms at 750,000 rows (`TestScaleMemberEvents`).
 
 ## Moderation
 
-The `mod` module's section, "Moderation", for all staff ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
+The `mod` module's section, "Moderation", under `mod.cases.view` ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
 §5); listed while the module runs (not while it is down for invalid settings), with **Cases** under
 it in the navigation (`/m/mod` opens it).
 
@@ -661,8 +675,8 @@ statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](
 
 ## Tags
 
-The `tags` module's section, "Tags", for all staff: the list with search, a new tag, and a tag's
-page, where managers edit the body, add and remove aliases and delete it. Pages, API and errors:
+The `tags` module's section, "Tags", under `dashboard.use`: the list with search, a new tag, and a tag's
+page, where holders of `tags.manage` edit the body, add and remove aliases and delete it. Pages, API and errors:
 [tags.md](tags.md#dashboard).
 
 ## Audit trail
@@ -677,7 +691,7 @@ rows written before summaries were translated stay English. Group names, setting
 revisions in it read the same in every language. A row that can't be written is logged at error and turns the health
 row Degraded for 5 minutes; the change itself stands. Settings keep their own history as well.
 
-The Audit page's **Dashboard** tab reads it through `GET /api/audit`, for all staff: rows (`id`,
+The Audit page's **Dashboard** tab reads it through `GET /api/audit`, under `dashboard.audit`: rows (`id`,
 `userId`, `method`, `route`, `section`, `status`, `summary`, `at`) in `items`, newest first, keyset
 on `id`, with `next` and `people` (the page's members, named as the member search names them). Filters, each at most once: `user` (an ID), `section` (a section's
 name), `failed` (`true`: status `400` and above; `false`), `from` (inclusive) and `to`
@@ -691,7 +705,7 @@ its method and route, its section ("–" for the dashboard's own), its status an
 takes a member's ID. The app's
 **To** day includes that whole day.
 
-The **Binding** tab reads `GET /api/binding` (owner and Administrators): every bind, adoption and
+The **Binding** tab reads `GET /api/binding` (`dashboard.setup`, the owner and Administrators by default): every bind, adoption and
 unbind of the bound server in `binding_log` (`id`, `at`, `action`: `bound`, `adopted` or
 `unbound`, `guildId`), newest first, keyset on `id`, with `before` and `limit`. A server bound
 before keeps its rows, unread while another is bound.
@@ -699,7 +713,7 @@ before keeps its rows, unread while another is bound.
 ## Messages API
 
 The Messages section (`modlog`) serves the recorded deletes and edits ([logging.md](logging.md#message-log))
-to every staff member, for every logged channel, private ones included. The control is
+to every holder of `modlog.messages`, for every logged channel, private ones included. The control is
 `modlog.ignored_channels` ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §4): an ignored
 channel is never recorded, and its rows recorded before it was ignored are hidden from every list
 while it stays ignored (threads and forum posts with it), as are the rows of a channel made a log
@@ -771,9 +785,14 @@ Its fields are the listen address, the web directory and the live sessions (up t
 
 ## Adding a section
 
-A section is a `webapi.Provider` (`internal/webapi`): a name (`[a-z0-9-]`), a title, and `API`,
-which registers endpoints with `webapi.Get`, `Query`, `Post`, `Patch`, `Delete` or `Raw`, on
-`r.Admin()` for those only the server owner and Administrators may use. A handler that changes
+A section is a `webapi.Provider` (`internal/webapi`): a name (`[a-z0-9-]`), a title, `Cap()` (the
+capability that views it, required on every route of the section; `webapi.CapUse` when every staff
+member may view it), and `API`, which registers endpoints with `webapi.Get`, `Query`, `Post`,
+`Patch`, `Delete` or `Raw`, each on `r.Need(cap)`, the capability the route needs besides the
+section's (the section's own when it needs no more). A route outside `Need`, or a capability nobody
+declared, fails `dashboard.New`; the module declares its capabilities (`core.Capable`,
+[access.md](access.md)). A check that depends on data (what a row offers this viewer) uses
+`Viewer.Can`. A handler that changes
 something calls `webapi.SetAuditSummary` with a one-line summary for its audit row. They mount under
 `/api/m/<name>/`. Handlers return a value (sent as JSON) or an error: a `*webapi.Error` is shown as
 it is (status, code, message, per-field problems), anything else is a logged `500`. `Get` routes
@@ -819,7 +838,7 @@ Before a dashboard release, against a test server and a real application, once t
 `make dev-web` and once through the built directory (`make web-build`,
 `DASHBOARD_WEB_DIR=$PWD/web/dist`):
 
-1. Sign in as staff, as an Administrator and as a member who isn't staff ("Not staff"); cancel
+1. Sign in as staff, as an Administrator and as a member without `dashboard.use` ("No dashboard access"); cancel
    Discord's consent screen ("Sign-in cancelled"); sign out.
 2. Open the overview and a section on a phone-sized window and a desktop one; switch the theme.
 3. On every screen the browser console shows no Content Security Policy violation.

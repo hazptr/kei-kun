@@ -13,6 +13,22 @@ func msgAuthor(login string) core.Msg {
 	}
 }
 
+// msgCapDismiss: "Dismiss hints"
+func msgCapDismiss() core.Msg {
+	return core.Msg{
+		ID:      "github.cap_dismiss",
+		Pattern: "Dismiss hints",
+	}
+}
+
+// msgCapDismissHelp: "Dismiss a support hint someone else got; its author always may."
+func msgCapDismissHelp() core.Msg {
+	return core.Msg{
+		ID:      "github.cap_dismiss_help",
+		Pattern: "Dismiss a support hint someone else got; its author always may.",
+	}
+}
+
 // msgChoice: "{number} · {state} · {title}"
 func msgChoice(number, state, title string) core.Msg {
 	return core.Msg{
@@ -129,6 +145,38 @@ func msgRepoNumber(repo string, number int) core.Msg {
 		ID:      "github.repo_number",
 		Args:    []core.Arg{{Name: "repo", Value: repo}, {Name: "number", Value: number}},
 		Pattern: "{repo}#{number}",
+	}
+}
+
+// msgScopeHintExempt: "No support hints"
+func msgScopeHintExempt() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_hint_exempt",
+		Pattern: "No support hints",
+	}
+}
+
+// msgScopeHintExemptHelp: "Their messages never trigger a support hint."
+func msgScopeHintExemptHelp() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_hint_exempt_help",
+		Pattern: "Their messages never trigger a support hint.",
+	}
+}
+
+// msgScopeReferenceLimitExempt: "No reference limit"
+func msgScopeReferenceLimitExempt() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_reference_limit_exempt",
+		Pattern: "No reference limit",
+	}
+}
+
+// msgScopeReferenceLimitExemptHelp: "Their issue and pull request references aren't counted against the per-member limit."
+func msgScopeReferenceLimitExemptHelp() core.Msg {
+	return core.Msg{
+		ID:      "github.scope_reference_limit_exempt_help",
+		Pattern: "Their issue and pull request references aren't counted against the per-member limit.",
 	}
 }
 

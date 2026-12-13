@@ -155,6 +155,7 @@ func (m *Module) Commands() []core.Command {
 				discord.ApplicationCommandOptionBool{Name: optPublic, Description: publicDesc, DescriptionLocalizations: publicLoc},
 			},
 		},
+		Caps:  map[string]core.CapID{"/" + cmdRank: core.Public},
 		Mount: func(r handler.Router) { r.SlashCommand("/"+cmdRank, m.slashRank) },
 	}, m.leaderboardCommand()}
 }

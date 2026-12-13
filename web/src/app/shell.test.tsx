@@ -7,9 +7,9 @@ const sectionsMe = (admin: boolean) =>
   me(
     {
       sections: [
-        { name: "settings", title: "Settings", adminOnly: false },
-        { name: "tags", title: "Tags", adminOnly: false },
-        { name: "audit", title: "Audit log", adminOnly: true },
+        { name: "settings", title: "Settings", cap: "dashboard.use" },
+        { name: "tags", title: "Tags", cap: "dashboard.use" },
+        { name: "audit", title: "Audit log", cap: "dashboard.setup" },
       ],
     },
     { admin },
@@ -90,7 +90,7 @@ describe("shell", () => {
   ])("answers %s with Not found", async (_, path) => {
     const m = me({
       sections: [
-        { name: "tags-empty", title: "Empty", adminOnly: false },
+        { name: "tags-empty", title: "Empty", cap: "dashboard.use" },
         ...sectionsMe(false).sections,
       ],
     });

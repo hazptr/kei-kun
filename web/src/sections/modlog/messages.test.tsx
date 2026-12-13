@@ -75,7 +75,9 @@ function listApi(answers: Record<string, unknown>) {
   const calls: string[] = [];
   const api = fakeApi({
     me: () =>
-      Promise.resolve(me({ sections: [{ name: "modlog", title: "Messages", adminOnly: false }] })),
+      Promise.resolve(
+        me({ sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }] }),
+      ),
     get: <T,>(path: string) => {
       calls.push(path);
       const v =

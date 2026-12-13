@@ -35,7 +35,7 @@ func things() provider {
 			return []thing{q}, nil
 		})
 		webapi.Post(r, "/things", func(_ *http.Request, in thing) (thing, error) { return in, nil })
-		webapi.Patch(r.Admin(), "/things/{id}", func(r *http.Request, in thing) (thing, error) {
+		webapi.Patch(r.Need(dashboard.CapSetup), "/things/{id}", func(r *http.Request, in thing) (thing, error) {
 			in.ID = r.PathValue("id")
 			return in, nil
 		})
@@ -225,7 +225,7 @@ func TestAPIRouting(t *testing.T) {
 		},
 		{
 			"admin route, not admin", d, "PATCH", "/api/m/things/things/7", `{}`, 403,
-			`{"error":{"code":"admin_only","message":"Admin only.","fields":[]}}`, "",
+			`{"error":{"code":"missing_capability","message":"Needs View setup.","fields":[],"data":{"capability":"dashboard.setup"}}}`, "",
 		},
 		{"admin route, admin", admin, "PATCH", "/api/m/things/things/7", `{}`, 200, `{"id":"7","viewer":"","tags":[]}`, ""},
 		{

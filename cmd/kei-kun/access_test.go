@@ -1,0 +1,251 @@
+package main
+
+import (
+	"io"
+	"log/slog"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/access"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/webapi"
+)
+
+// testAccess is the access service over the real catalog and the default document for guild.
+func testAccess(t *testing.T, guild snowflake.ID) *access.Service {
+	t.Helper()
+	cat, err := accessCatalog(i18ntest.Catalog(t), guild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return access.New(cat, core.Fixed(access.SettingsSpec(guild).Default()), nil, slog.New(slog.DiscardHandler))
+}
+
+func TestParseAccessArgs(t *testing.T) {
+	t.Parallel()
+	if u, err := parseAccessArgs([]string{"check", "1215000000000000020"}); err != nil || u != 1215000000000000020 {
+		t.Errorf("check = %d, %v", u, err)
+	}
+	for _, bad := range [][]string{nil, {"grant"}, {"check"}, {"check", "x"}, {"check", "0"}, {"check", "1", "2"}} {
+		if _, err := parseAccessArgs(bad); err == nil {
+			t.Errorf("parse %q succeeded", bad)
+		}
+	}
+}
+
+func TestAccessCommandOffline(t *testing.T) {
+	t.Parallel()
+	run := func(args ...string) (int, string) {
+		var o, e strings.Builder
+		code := command(t.Context(), append([]string{"access"}, args...), env(map[string]string{}), &o, &e, time.Now())
+		return code, e.String()
+	}
+	if code, errOut := run(); code != exitUsage || !strings.Contains(errOut, accessUsage) {
+		t.Errorf("no args: %d %q", code, errOut)
+	}
+	if code, errOut := run("check", "1"); code != exitFailed || !strings.HasPrefix(errOut, "kei-kun access: config: ") {
+		t.Errorf("no config: %d %q", code, errOut)
+	}
+}
+
+// TestAccessCheck: `kei-kun access check` answers from the stored document and the member's
+// REST read: a staff role's capabilities and scopes, the owner without an Administrator role
+// holding everything, a hand grant missing its permission, and an invalid document leaving the
+// owner and Administrators only, hand grants ignored.
+func TestAccessCheck(t *testing.T) {
+	t.Parallel()
+	const (
+		staffRole snowflake.ID = 1215000000000000301
+		owner     snowflake.ID = 1215000000000000101
+		staffer   snowflake.ID = 1215000000000000102
+		banner    snowflake.ID = 1215000000000000103
+		banRole   snowflake.ID = 1215000000000000302
+	)
+	pool, _ := cliDB(t, base())
+	r := &discordtest.Rest{}
+	r.SetGuild(discord.RestGuild{Guild: discord.Guild{ID: testGuild, OwnerID: owner}, Roles: []discord.Role{
+		{ID: testGuild}, {ID: staffRole}, {ID: banRole, Permissions: discord.PermissionBanMembers},
+	}})
+	for _, m := range []struct {
+		id    snowflake.ID
+		roles []snowflake.ID
+	}{{owner, nil}, {staffer, []snowflake.ID{staffRole}}, {banner, []snowflake.ID{banRole}}} {
+		r.SetMember(discord.Member{User: discord.User{ID: m.id, Username: "u"}, RoleIDs: m.roles})
+	}
+	check := func(user snowflake.ID) string {
+		t.Helper()
+		var b strings.Builder
+		if err := accessCheck(t.Context(), pool, r, i18ntest.Catalog(t), user, &b); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	setStored(t, pool, "access", `{"staff_roles": ["1215000000000000301"]}`)
+	for _, c := range []struct {
+		user      snowflake.ID
+		has, lack []string
+	}{
+		{
+			staffer,
+			[]string{
+				"(u): member, roles 1215000000000000301\n", "groups: staff\n", "  yes  dashboard.use\n",
+				"  yes  status.view\n", "  in   antispam.exempt\n", "  in   mod.protected\n",
+			},
+			[]string{"  yes  access.manage\n", "  yes  mod.ban\n", "  yes  dashboard.setup\n"},
+		},
+		{owner, []string{": owner, roles none\n", "groups: staff\n", "  yes  access.manage\n", "  yes  mod.ban\n"}, nil},
+		{
+			banner,
+			[]string{"groups: none\n", "  yes  mod.ban\n", "  no   mod.kick\n", "  out  mod.protected\n"},
+			[]string{"  yes  dashboard.use\n"},
+		},
+	} {
+		out := check(c.user)
+		for _, s := range c.has {
+			if !strings.Contains(out, s) {
+				t.Errorf("check %d lacks %q:\n%s", c.user, s, out)
+			}
+		}
+		for _, s := range c.lack {
+			if strings.Contains(out, s) {
+				t.Errorf("check %d has %q:\n%s", c.user, s, out)
+			}
+		}
+	}
+
+	// Invalid: a group role repeated. Staff is the owner and Administrators alone, and holding
+	// Ban Members no longer grants mod.ban.
+	setStored(t, pool, "access", `{"staff_roles": ["1215000000000000301", "1215000000000000301"]}`)
+	if out := check(staffer); !strings.Contains(out, "access settings invalid, owner and Administrators only: staff_roles") ||
+		!strings.Contains(out, "groups: none\n") || strings.Contains(out, "  yes  ") {
+		t.Errorf("invalid document, staff member:\n%s", out)
+	}
+	if out := check(banner); !strings.Contains(out, "  no   mod.ban\n") {
+		t.Errorf("invalid document, hand grant applied:\n%s", out)
+	}
+	if out := check(owner); !strings.Contains(out, "  yes  access.manage\n") {
+		t.Errorf("invalid document, owner refused:\n%s", out)
+	}
+	if err := accessCheck(t.Context(), pool, r, i18ntest.Catalog(t), 1215000000000000199, io.Discard); err == nil ||
+		!strings.Contains(err.Error(), "member 1215000000000000199") {
+		t.Errorf("not a member: %v", err)
+	}
+}
+
+// TestEveryRouteGated walks every route of the real module set, the dashboard on: each command
+// path and component pattern names a declared capability or core.Public, each dashboard route a
+// declared capability or a marker (webapi.Public, webapi.SessionOnly), under a declared section
+// capability; the open ones are exactly those listed here. Each registered module's declarations
+// are the catalog's (staticModules matches the modules).
+func TestEveryRouteGated(t *testing.T) {
+	t.Parallel()
+	m := base()
+	m["DASHBOARD_BASE_URL"] = "http://localhost:8080"
+	m["DASHBOARD_LISTEN"] = "127.0.0.1:0"
+	m["DASHBOARD_WEB_DIR"] = t.TempDir()
+	m["DASHBOARD_CLIENT_SECRET"] = "test-client-secret"
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	h, _, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t),
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := testAccess(t, discordtest.GuildID).Catalog()
+	declarers := map[string]access.Declarer{}
+	for _, d := range cat.Declarers() {
+		declarers[d.Name] = d
+	}
+
+	var open []string
+	for _, g := range h.Gates() {
+		switch {
+		case g.Cap == core.Public:
+			open = append(open, string(g.Kind)+" "+g.Key)
+		case !cat.Declared(g.Cap):
+			t.Errorf("%s %s of %s: %q isn't declared", g.Kind, g.Key, g.Module, g.Cap)
+		}
+	}
+	wantOpen := []string{
+		"command /tag", "command /tags/info", "command /tags/list", "command /ext", "command /issue/search",
+		"component /github/dismiss/{author}/{thread}", "command /rank", "command /leaderboard",
+		"component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}",
+	}
+	slices.Sort(open)
+	slices.Sort(wantOpen)
+	if !slices.Equal(open, wantOpen) {
+		t.Errorf("open commands and components = %v, want %v", open, wantOpen)
+	}
+
+	var d *dashboard.Dashboard
+	for _, mod := range h.Modules() {
+		if dd, ok := mod.(*dashboard.Dashboard); ok {
+			d = dd
+		}
+		c, capable := mod.(core.Capable)
+		s, scoped := mod.(core.Scoped)
+		if !capable && !scoped {
+			continue
+		}
+		got, want := access.Of(mod), declarers[mod.Name()]
+		if capable && !reflect.DeepEqual(ids(c.Capabilities()), ids(want.Caps)) || scoped && len(s.Scopes()) != len(want.Scopes) {
+			t.Errorf("module %s declares %+v, the catalog holds %+v", mod.Name(), got, want)
+		}
+	}
+	if d == nil {
+		t.Fatal("no dashboard registered")
+	}
+	var unguarded []string
+	paths := map[string]bool{}
+	for _, r := range d.Routes() {
+		paths[r.Path] = true
+		if r.Section != "" && !cat.Declared(r.Section) {
+			t.Errorf("%s %s: section capability %q isn't declared", r.Method, r.Path, r.Section)
+		}
+		switch {
+		case r.Cap == webapi.Public || r.Cap == webapi.SessionOnly:
+			unguarded = append(unguarded, r.Method+" "+r.Path+" "+string(r.Cap))
+		case !cat.Declared(r.Cap):
+			t.Errorf("%s %s: %q isn't declared", r.Method, r.Path, r.Cap)
+		}
+	}
+	wantUnguarded := []string{
+		"GET /auth/login -public", "GET /api/me -session", "POST /api/logout -session",
+		"GET /api/setup -public", "GET /api/brand -public",
+	}
+	slices.Sort(unguarded)
+	slices.Sort(wantUnguarded)
+	if !slices.Equal(unguarded, wantUnguarded) {
+		t.Errorf("routes without a capability = %v, want %v", unguarded, wantUnguarded)
+	}
+	for _, p := range []string{
+		"/auth/login", "/auth/callback", dashboard.PathMe, dashboard.PathStatus, dashboard.PathAudit,
+		dashboard.PathBinding, dashboard.PathMembers, dashboard.PathLogout, dashboard.PathSetup, dashboard.PathBrand,
+	} {
+		if !paths[p] {
+			t.Errorf("own route %s not walked", p)
+		}
+	}
+}
+
+func ids(caps []core.Capability) []core.CapID {
+	out := make([]core.CapID, len(caps))
+	for i := range caps {
+		out[i] = caps[i].ID
+	}
+	return out
+}

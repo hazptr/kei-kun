@@ -92,7 +92,7 @@ func envelopeRows() []envelopeRow {
 			d, _ := listDashboard(t, nil, staff, over)
 			return do(t, d, http.MethodGet, dashboard.PathMembers, nil)
 		}},
-		{"mount.go endpoint: admin only", func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
+		{"mount.go endpoint: missing capability", func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
 			t.Helper()
 			d, _ := listDashboard(t, nil, staff, over)
 			return do(t, d, http.MethodGet, dashboard.PathBinding, nil)

@@ -20,10 +20,16 @@ func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent("/dismiss/{author}/{thread}", m.dismiss)
 }
 
+// ComponentCaps implements core.Interactive: Dismiss is public at the gate; the handler lets
+// the hint's author press it and asks github.dismiss of anyone else (mayDismiss).
+func (*Module) ComponentCaps() map[string]core.CapID {
+	return map[string]core.CapID{"/dismiss/{author}/{thread}": core.Public}
+}
+
 // dismiss answers a press of a hint's Dismiss button (§9). A custom ID the pressed message
 // doesn't carry is an error (Discord shouldn't send one). The author named in the custom ID or
-// staff (core.Shared.IsStaff, from the caches; a member the rule can't be applied to is an
-// error the host answers, never let through) may press it; anyone else gets Not allowed.
+// a holder of github.dismiss (from the caches; a member the cache can't resolve is an error the
+// host answers, never let through) may press it; anyone else gets Not allowed.
 // ephemerally. In a thread the press first stores the thread as dismissed (one bounded write,
 // before any answer), so no more hints come there for any extension; outside a thread it only
 // deletes the hint. Then it defers (the delete is a Discord call, ADR 0003) and deletes the
@@ -72,12 +78,21 @@ func hasButton(msg *discord.Message, customID string) bool {
 	return false
 }
 
-// mayDismiss reports whether the presser is author or staff.
+// mayDismiss reports whether the presser is author or holds github.dismiss: the one check
+// conditional on data (ADR 0018 §1).
 func (m *Module) mayDismiss(e *handler.ComponentEvent, author snowflake.ID) (bool, error) {
 	if e.User().ID == author {
 		return true, nil
 	}
-	return m.staffPress(e)
+	guild, member := e.GuildID(), e.Member()
+	if guild == nil || member == nil {
+		return false, nil
+	}
+	mem, err := core.MemberFromCache(m.discord.Caches, *guild, member.User.ID, &member.Member)
+	if err != nil {
+		return false, fmt.Errorf("dismiss check: %w", err)
+	}
+	return m.discord.Access.Can(mem, CapDismiss), nil
 }
 
 // deleteHint deletes the hint msg, counting it; one already deleted answers Done. as an
@@ -95,19 +110,6 @@ func (m *Module) deleteHint(e *handler.ComponentEvent, msg *discord.Message) err
 		return fmt.Errorf("answer dismiss: %w", err)
 	}
 	return nil
-}
-
-// staffPress applies the staff rule to the member who pressed, from the caches.
-func (m *Module) staffPress(e *handler.ComponentEvent) (bool, error) {
-	guild, member := e.GuildID(), e.Member()
-	if guild == nil || member == nil {
-		return false, nil
-	}
-	mem, err := core.MemberFromCache(m.discord.Caches, *guild, member.User.ID, &member.Member)
-	if err != nil {
-		return false, fmt.Errorf("staff check: %w", err)
-	}
-	return m.discord.Shared.Current().IsStaff(mem), nil
 }
 
 // parseDismiss reads a Dismiss custom ID's author and thread: decimal snowflakes, the author

@@ -67,11 +67,11 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 
 ## Status
 
-`/status` in Discord, for staff only, as an ephemeral reply in the member's Discord language
+`/status` in Discord, under `status.view` (Staff by default; [access.md](access.md)), as an ephemeral reply in the member's Discord language
 (else the server's, `shared.locale`, else English): the version, uptime, gateway latency and one
 field per module with its state (`OK`, `Degraded`, `Down`), any detail, and `Label: value` lines
-such as `Shadow mode: on`, `Cached messages: ~12`, `Handled: 40 · Errors: 2`. Members who aren't
-staff get `Not staff.` The module's own detail and fields stay as the module writes them (English)
+such as `Shadow mode: on`, `Cached messages: ~12`, `Handled: 40 · Errors: 2`. Members without
+the capability get `Not allowed.` The module's own detail and fields stay as the module writes them (English)
 for now.
 
 The gateway latency is rounded to the millisecond and shown in its two largest units, in

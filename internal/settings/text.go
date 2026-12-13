@@ -51,13 +51,12 @@ func parseText(f FieldInfo, s string) (json.RawMessage, error) {
 			return nil, core.ErrNotDuration("")
 		}
 		return encodeDuration(d)
-	case KindString:
-		if err := checkString(f, s); err != nil {
-			return nil, err
+	case KindString, KindEnum:
+		check := checkString
+		if f.Kind == KindEnum {
+			check = checkEnum
 		}
-		return encodeJSON(s)
-	case KindEnum:
-		if err := checkEnum(f, s); err != nil {
+		if err := check(f, s); err != nil {
 			return nil, err
 		}
 		return encodeJSON(s)
@@ -65,6 +64,8 @@ func parseText(f FieldInfo, s string) (json.RawMessage, error) {
 		return parseIDText(s)
 	case KindChannels, KindRoles:
 		return parseIDsText(s)
+	case KindNames:
+		return parseNamesText(s)
 	case KindRecords:
 		return parseRecordsText(f, s)
 	default:
@@ -94,6 +95,16 @@ func parseIDsText(s string) (json.RawMessage, error) {
 		ids[i] = id
 	}
 	return encodeIDs(ids)
+}
+
+func parseNamesText(s string) (json.RawMessage, error) {
+	parts := strings.FieldsFunc(s, func(c rune) bool { return c == ',' || unicode.IsSpace(c) })
+	for _, p := range parts {
+		if err := checkName(p); err != nil {
+			return nil, err
+		}
+	}
+	return encodeNames(parts)
 }
 
 // FormatText is ParseText's inverse: a document value as the text ParseText reads back to the
@@ -141,6 +152,9 @@ func formatText(f FieldInfo, raw json.RawMessage) (string, error) {
 			parts[i] = id.String()
 		}
 		return strings.Join(parts, ","), err
+	case KindNames:
+		names, err := decodeNames(f, raw)
+		return strings.Join(names, ","), err
 	case KindRecords:
 		return formatRecordsText(f, raw)
 	default:

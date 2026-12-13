@@ -239,7 +239,7 @@ func checkItems(items []FieldInfo) []error {
 }
 
 // checkItem checks one record field: its key a key part other than label, help and section;
-// Enum, Duration, String or Channel; no option but Optional, MaxLen and ChannelTypes, each on
+// Enum, Duration, String, Channel, Bool, Roles or Names; no option but Optional, MaxLen and ChannelTypes, each on
 // the kinds it fits; an enum's values without ";", "=" or whitespace; a natural key required
 // (so never a Channel).
 func checkItem(i *FieldInfo) []error {
@@ -248,19 +248,16 @@ func checkItem(i *FieldInfo) []error {
 		errs = append(errs, err)
 	}
 	switch i.Kind {
-	case KindEnum, KindDuration, KindString, KindChannel:
+	case KindEnum, KindDuration, KindString, KindChannel, KindBool, KindRoles, KindNames:
 	default:
-		return append(errs, fmt.Errorf("kind %s: want enum, duration, string or channel", i.Kind))
+		return append(errs, fmt.Errorf("kind %s: want enum, duration, string, channel, bool, roles or names", i.Kind))
 	}
-	if i.section != "" || i.MaxItems != 0 || i.AdminOnly || i.Shadow {
-		errs = append(errs, errors.New("no Section, MaxItems or AdminOnly on a record field"))
+	if i.section != "" || i.MaxItems != 0 || i.Protected || i.Shadow {
+		errs = append(errs, errors.New("no Section, MaxItems or Protected on a record field"))
 	}
 	errs = append(errs, checkKindFit(*i)...)
-	switch {
-	case i.NaturalKey && i.Kind == KindChannel:
-		errs = append(errs, errors.New("a natural key must be a required field, not a channel"))
-	case i.NaturalKey && i.Optional:
-		errs = append(errs, errors.New("a natural key must be a required field"))
+	if err := checkNaturalKey(i); err != nil {
+		errs = append(errs, err)
 	}
 	if i.literal {
 		errs = append(errs, errors.New("a LiteralEnum is a top-level field"))
@@ -268,6 +265,19 @@ func checkItem(i *FieldInfo) []error {
 		errs = append(errs, checkItemChoices(i.Choices)...)
 	}
 	return errs
+}
+
+// checkNaturalKey checks a natural key is a required enum, duration or string.
+func checkNaturalKey(i *FieldInfo) error {
+	switch {
+	case !i.NaturalKey:
+		return nil
+	case i.Kind != KindEnum && i.Kind != KindDuration && i.Kind != KindString:
+		return errors.New("a natural key must be a required enum, duration or string")
+	case i.Optional:
+		return errors.New("a natural key must be a required field")
+	}
+	return nil
 }
 
 // checkItemChoices checks a record field's enum values, which the text form keeps apart by ";",
@@ -337,6 +347,9 @@ type leaf struct {
 func leaves(t reflect.Type, offset uintptr, prefix string, out []leaf) []leaf {
 	for i := range t.NumField() {
 		f := t.Field(i)
+		if f.Tag.Get("settings") == "-" {
+			continue // bootstrap configuration the spec's Default sets, never stored
+		}
 		if f.Type.Kind() == reflect.Struct {
 			out = leaves(f.Type, offset+f.Offset, prefix+f.Name+".", out)
 			continue

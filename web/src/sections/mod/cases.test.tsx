@@ -67,7 +67,9 @@ function listApi(pages: Record<string, unknown>) {
   const calls: string[] = [];
   const api = fakeApi({
     me: () =>
-      Promise.resolve(me({ sections: [{ name: "mod", title: "Moderation", adminOnly: false }] })),
+      Promise.resolve(
+        me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
+      ),
     get: <T,>(path: string) => {
       calls.push(path);
       const v = pages[path];
@@ -420,7 +422,9 @@ describe("case list limits", () => {
     const calls: string[] = [];
     const api = fakeApi({
       me: () =>
-        Promise.resolve(me({ sections: [{ name: "mod", title: "Moderation", adminOnly: false }] })),
+        Promise.resolve(
+          me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
+        ),
       get: <T,>(path: string) => {
         calls.push(path);
         if (path.startsWith("/api/members?q=")) {
@@ -447,7 +451,9 @@ describe("case list limits", () => {
     const calls: string[] = [];
     const api = fakeApi({
       me: () =>
-        Promise.resolve(me({ sections: [{ name: "mod", title: "Moderation", adminOnly: false }] })),
+        Promise.resolve(
+          me({ sections: [{ name: "mod", title: "Moderation", cap: "dashboard.use" }] }),
+        ),
       get: <T,>(path: string) => {
         calls.push(path);
         if (path.startsWith("/api/members?q=")) {

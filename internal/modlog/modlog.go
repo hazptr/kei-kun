@@ -75,6 +75,7 @@ var (
 	_ core.Worker       = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
+	_ core.Capable      = (*Module)(nil)
 )
 
 // Permissions is what logging needs: the messages of the channels it caches and the audit log

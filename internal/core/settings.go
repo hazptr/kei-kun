@@ -1,8 +1,6 @@
 package core
 
 import (
-	"errors"
-
 	"github.com/disgoorg/snowflake/v2"
 )
 
@@ -30,9 +28,7 @@ func (f fixed[T]) Current() T { return f.v }
 // Shared is the settings group several modules and services use. The guild ID is bootstrap
 // configuration, not a setting.
 type Shared struct {
-	// StaffRoles make their members staff (IsStaff), besides the owner and Administrators.
-	StaffRoles []snowflake.ID
-	Logs       LogChannels
+	Logs LogChannels
 	// Locale is the server's language, a shipped locale's tag ("en", "pt-BR"): the text
 	// everyone reads (posts, public replies, reasons) and the fallback after a reader's own
 	// language (ADR 0007 §2). "" (an invalid stored group's stand-in) is English.
@@ -47,10 +43,8 @@ type LogChannels struct {
 	Mod           snowflake.ID // bans, unbans, kicks, timeouts, cases and anti-spam alerts
 }
 
-// Validate reports zero or repeated staff roles.
-func (s Shared) Validate() error {
-	return errors.Join(CheckRoles("staff_roles", s.StaffRoles)...)
-}
+// Validate accepts every value: the log channels and the locale are checked on decode.
+func (Shared) Validate() error { return nil }
 
 // CheckRoles reports zero or repeated IDs in the role list under key, as FieldErrors. Every
 // role-list setting's Validate uses it (exempt_roles included).

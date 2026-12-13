@@ -2,10 +2,12 @@ package levels
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -90,4 +92,24 @@ func unjoin(err error) []error {
 		return j.Unwrap()
 	}
 	return []error{err}
+}
+
+// TestDeclarations pins the module's capabilities: grants are stored by ID.
+func TestDeclarations(t *testing.T) {
+	t.Parallel()
+	caps := Capabilities()
+	got := make([]string, 0, len(caps))
+	for _, c := range caps {
+		got = append(got, fmt.Sprintf("%s %v perm=%d req=%t", c.ID, c.Default, c.Permission, c.Required))
+	}
+	want := []string{
+		"levels.xp {[staff] [] false} perm=0 req=false",
+		fmt.Sprintf("levels.rewards {[staff] [] false} perm=%d req=true", discord.PermissionManageRoles),
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("capabilities %v, want %v", got, want)
+	}
+	if got := fmt.Sprint((*Module)(nil).ComponentCaps()); got != "map[/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public]" {
+		t.Errorf("ComponentCaps %s", got)
+	}
 }

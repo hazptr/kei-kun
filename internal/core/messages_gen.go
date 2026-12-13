@@ -89,6 +89,15 @@ func MsgBlank(field Ref) Msg {
 	}
 }
 
+// MsgBuiltinGroup: "{field} is {input}, a built-in group"
+func MsgBuiltinGroup(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.builtin_group",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} is {input}, a built-in group",
+	}
+}
+
 // MsgContainsZero: "{field} contains 0"
 func MsgContainsZero(field Ref) Msg {
 	return Msg{
@@ -161,6 +170,15 @@ func MsgForbiddenChar(field Ref, input Quoted) Msg {
 	}
 }
 
+// MsgHoldsEveryone: "{field} holds @everyone"
+func MsgHoldsEveryone(field Ref) Msg {
+	return Msg{
+		ID:      "core.holds_everyone",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} holds @everyone",
+	}
+}
+
 // MsgItem: "{setting} {n}"
 func MsgItem(setting Msg, n int) Msg {
 	return Msg{
@@ -206,12 +224,39 @@ func MsgListNotID(field Ref, input Quoted) Msg {
 	}
 }
 
+// MsgListNotName: "{field} contains {input}, not a name (a-z, 0-9, -, _ and .)"
+func MsgListNotName(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.list_not_name",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} contains {input}, not a name (a-z, 0-9, -, _ and .)",
+	}
+}
+
 // MsgListedTwice: "{field} lists {id} twice"
 func MsgListedTwice(field Ref, id snowflake.ID) Msg {
 	return Msg{
 		ID:      "core.listed_twice",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "id", Value: id}},
 		Pattern: "{field} lists {id} twice",
+	}
+}
+
+// MsgMissingPermission: "Missing: {permission}."
+func MsgMissingPermission(permission string) Msg {
+	return Msg{
+		ID:      "core.missing_permission",
+		Args:    []Arg{{Name: "permission", Value: permission}},
+		Pattern: "Missing: {permission}.",
+	}
+}
+
+// MsgNameTwice: "{field} lists {name} twice"
+func MsgNameTwice(field Ref, name Quoted) Msg {
+	return Msg{
+		ID:      "core.name_twice",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "name", Value: name}},
+		Pattern: "{field} lists {name} twice",
 	}
 }
 
@@ -230,6 +275,23 @@ func MsgNoSuchField(field Ref, input Quoted) Msg {
 		ID:      "core.no_such_field",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
 		Pattern: "{field} has no field {input}",
+	}
+}
+
+// MsgNotAccessID: "{field} must be an ID of a-z, 0-9, _ and ., not {input}"
+func MsgNotAccessID(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.not_access_id",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} must be an ID of a-z, 0-9, _ and ., not {input}",
+	}
+}
+
+// MsgNotAllowed: "Not allowed."
+func MsgNotAllowed() Msg {
+	return Msg{
+		ID:      "core.not_allowed",
+		Pattern: "Not allowed.",
 	}
 }
 
@@ -275,6 +337,15 @@ func MsgNotGithubRepo(field Ref) Msg {
 		ID:      "core.not_github_repo",
 		Args:    []Arg{{Name: "field", Value: field}},
 		Pattern: "{field} must be a GitHub repository as owner/name",
+	}
+}
+
+// MsgNotGroupID: "{field} must be 1 to 32 of a-z, 0-9 and -, not {input}"
+func MsgNotGroupID(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.not_group_id",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} must be 1 to 32 of a-z, 0-9 and -, not {input}",
 	}
 }
 
@@ -338,6 +409,15 @@ func MsgNotLowercase(field Ref) Msg {
 		ID:      "core.not_lowercase",
 		Args:    []Arg{{Name: "field", Value: field}},
 		Pattern: "{field} must be lower case",
+	}
+}
+
+// MsgNotNameList: "{field} must be a list of names as strings"
+func MsgNotNameList(field Ref) Msg {
+	return Msg{
+		ID:      "core.not_name_list",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} must be a list of names as strings",
 	}
 }
 
@@ -428,6 +508,15 @@ func MsgTooLong(field Ref, max int) Msg {
 		ID:      "core.too_long",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "max", Value: max}},
 		Pattern: "{field} must be at most {max, plural, one {# character} other {# characters}}",
+	}
+}
+
+// MsgUndefinedGroup: "{field} names {group}, no group"
+func MsgUndefinedGroup(field Ref, group Quoted) Msg {
+	return Msg{
+		ID:      "core.undefined_group",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "group", Value: group}},
+		Pattern: "{field} names {group}, no group",
 	}
 }
 

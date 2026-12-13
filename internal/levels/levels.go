@@ -166,6 +166,7 @@ var (
 	_ core.Permissioned = (*Module)(nil)
 	_ core.Commander    = (*Module)(nil)
 	_ core.Interactive  = (*Module)(nil)
+	_ core.Capable      = (*Module)(nil)
 )
 
 // Permissions is what the module needs (ADR 0009): seeing a channel and sending in it and its

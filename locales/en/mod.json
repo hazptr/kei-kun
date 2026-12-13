@@ -10,5 +10,69 @@
   "section_title": "Moderation",
   "@section_title": {
     "description": "Dashboard navigation heading of the section listing moderation cases (bans, kicks, timeouts, warnings)."
+  },
+  "cap_cases_view": "View cases",
+  "@cap_cases_view": {
+    "description": "Capability label (mod.cases.view): read moderation cases."
+  },
+  "cap_cases_view_help": "Read moderation cases: /case, /history, the Moderation pages and the member page's cases.",
+  "@cap_cases_view_help": {
+    "description": "Capability help (mod.cases.view)."
+  },
+  "cap_cases_edit": "Edit case reasons",
+  "@cap_cases_edit": {
+    "description": "Capability label (mod.cases.edit): change a case's reason."
+  },
+  "cap_cases_edit_help": "Change a case's reason with /reason or on its page.",
+  "@cap_cases_edit_help": {
+    "description": "Capability help (mod.cases.edit)."
+  },
+  "cap_cases_void": "Void cases",
+  "@cap_cases_void": {
+    "description": "Capability label (mod.cases.void): void and un-void moderation cases."
+  },
+  "cap_cases_void_help": "Void a case or undo the void.",
+  "@cap_cases_void_help": {
+    "description": "Capability help (mod.cases.void)."
+  },
+  "cap_warn": "Warn and note",
+  "@cap_warn": {
+    "description": "Capability label (mod.warn): the /warn and /note commands."
+  },
+  "cap_warn_help": "Warn a member or add a note about them with /warn and /note.",
+  "@cap_warn_help": {
+    "description": "Capability help (mod.warn)."
+  },
+  "cap_timeout": "Time out members",
+  "@cap_timeout": {
+    "description": "Capability label (mod.timeout): the /timeout and /untimeout commands."
+  },
+  "cap_timeout_help": "Time members out and lift timeouts with /timeout and /untimeout.",
+  "@cap_timeout_help": {
+    "description": "Capability help (mod.timeout)."
+  },
+  "cap_kick": "Kick members",
+  "@cap_kick": {
+    "description": "Capability label (mod.kick): the /kick command."
+  },
+  "cap_kick_help": "Kick members with /kick.",
+  "@cap_kick_help": {
+    "description": "Capability help (mod.kick)."
+  },
+  "cap_ban": "Ban members",
+  "@cap_ban": {
+    "description": "Capability label (mod.ban): the /ban, /softban and /unban commands."
+  },
+  "cap_ban_help": "Ban, softban and unban with /ban, /softban and /unban.",
+  "@cap_ban_help": {
+    "description": "Capability help (mod.ban)."
+  },
+  "scope_protected": "Protected",
+  "@scope_protected": {
+    "description": "Scope label (mod.protected): members the moderation commands can't act on."
+  },
+  "scope_protected_help": "The moderation commands can't warn, note, time out, kick or ban them.",
+  "@scope_protected_help": {
+    "description": "Scope help (mod.protected)."
   }
 }

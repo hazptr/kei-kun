@@ -22,7 +22,7 @@ import (
 
 // The dashboard's Tags section (ADR 0016, ADR 0013 §13): the list and a tag, read inside
 // db.Read; create, edit, delete and aliases through the commands' cores, with the viewer as the
-// actor (Via dashboard), their roles read from the member cache at the request.
+// actor (Via dashboard). Reading is dashboard.use, changing tags.manage, each route's Need.
 
 // maxPreview is how many characters of a body a list row carries.
 const maxPreview = 200
@@ -32,20 +32,24 @@ var _ webapi.Provider = (*Module)(nil)
 // Title implements webapi.Provider.
 func (*Module) Title() core.Msg { return msgSectionTitle() }
 
-// API implements webapi.Provider: the list and a tag for all staff, and the changes, which the
-// cores check. A module built without People can't name owners: listing it is a wiring bug,
+// Cap implements webapi.Provider: every staff member may view the section (dashboard.use).
+func (*Module) Cap() core.CapID { return webapi.CapUse }
+
+// API implements webapi.Provider: the list and a tag under dashboard.use, the changes under
+// tags.manage. A module built without People can't name owners: listing it is a wiring bug,
 // which fails the dashboard's start (webapi.Collect turns the panic into an error).
 func (m *Module) API(r *webapi.Router) {
 	if m.people == nil {
 		panic("tags: listed as a dashboard section without People") //nolint:forbidigo // a wiring bug, see above
 	}
-	webapi.Get(r, PathTags, m.listTags)
-	webapi.Post(r, PathTags, m.createTag)
-	webapi.Get(r, PathTag, m.getTag)
-	webapi.Patch(r, PathTag, m.editTag)
-	webapi.Delete(r, PathTag, m.deleteTag)
-	webapi.Post(r, PathAliases, m.addAlias)
-	webapi.Delete(r, PathAlias, m.removeAlias)
+	all, w := r.Need(webapi.CapUse), r.Need(CapManage)
+	webapi.Get(all, PathTags, m.listTags)
+	webapi.Post(w, PathTags, m.createTag)
+	webapi.Get(all, PathTag, m.getTag)
+	webapi.Patch(w, PathTag, m.editTag)
+	webapi.Delete(w, PathTag, m.deleteTag)
+	webapi.Post(w, PathAliases, m.addAlias)
+	webapi.Delete(w, PathAlias, m.removeAlias)
 }
 
 // tagCursor is the list's position: the last row's primary name.
@@ -231,8 +235,7 @@ func (m *Module) removeAlias(r *http.Request) (Tag, error) {
 }
 
 // run carries out a prepared change for the dashboard, then reloads the index (a page has no
-// 3 s deadline, so before answering): the manager rule's refusal is 403
-// forbidden, any other refusal 409 refused, both with the refusal as the message.
+// 3 s deadline, so before answering): a refusal is 409 refused, its message the refusal.
 func (m *Module) run(r *http.Request, prep Prepared, refusal core.Msg, err error, what string) (Outcome, error) {
 	if err == nil && !refused(refusal) {
 		var out Outcome
@@ -242,11 +245,8 @@ func (m *Module) run(r *http.Request, prep Prepared, refusal core.Msg, err error
 			return out, nil
 		}
 	}
-	switch {
-	case err != nil:
+	if err != nil {
 		return Outcome{}, fmt.Errorf("%s: %w", what, err)
-	case refusal.ID == msgNotManager().ID:
-		return Outcome{}, &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeForbidden, Msg: refusal}
 	}
 	return Outcome{}, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: refusal}
 }
@@ -255,23 +255,13 @@ func (m *Module) run(r *http.Request, prep Prepared, refusal core.Msg, err error
 // through.
 var errNoViewer = errors.New("no viewer")
 
-// viewer is the request's viewer as the cores' actor: their roles and server-wide permissions
-// from the member cache now (ADR 0013 §11). A viewer the cache doesn't hold is 503
-// member_unknown.
+// viewer is the request's viewer as the cores' actor; the route's Need checked tags.manage.
 func (m *Module) viewer(r *http.Request) (Actor, error) {
 	v := webapi.ViewerOf(r)
 	if v.UserID == 0 {
 		return Actor{}, errNoViewer
 	}
-	cached, err := core.CachedMember(m.caches, m.guild, v.UserID)
-	if err != nil {
-		return Actor{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeMemberUnknown, Msg: msgMemberUnknown()}
-	}
-	mem, err := core.MemberFromCache(m.caches, m.guild, v.UserID, &cached)
-	if err != nil {
-		return Actor{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeMemberUnknown, Msg: msgMemberUnknown()}
-	}
-	return Actor{ID: v.UserID, Member: mem, Via: ViaDashboard}, nil
+	return Actor{ID: v.UserID, Via: ViaDashboard}, nil
 }
 
 // pathID reads {id}: a positive decimal; anything else is 404.

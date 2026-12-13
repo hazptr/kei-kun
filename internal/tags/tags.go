@@ -40,12 +40,6 @@ type discordREST interface {
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 
-// guildCache answers the staff and manager rules (core.MemberFromCache, core.CachedMember for
-// the dashboard's viewer) from the gateway caches (the client's Caches).
-type guildCache interface {
-	core.RoleCache
-}
-
 // locales picks each output's printer (i18n.Locales).
 type locales interface {
 	ForInteraction(i discord.Interaction) *i18n.Printer
@@ -62,11 +56,9 @@ type peopleResolver interface {
 // Deps are the module's dependencies.
 type Deps struct {
 	Settings core.Source[Settings]
-	Shared   core.Source[core.Shared]
 	Pool     *pgxpool.Pool
 	GuildID  snowflake.ID // the bound server
 	REST     discordREST
-	Caches   guildCache
 	Locales  locales
 	People   peopleResolver // the dashboard's names; nil without the dashboard
 	// Global pauses the reply queue while a global rate-limit reset is pending (main's
@@ -79,12 +71,10 @@ type Deps struct {
 // Module is the tags module.
 type Module struct {
 	settings core.Source[Settings]
-	shared   core.Source[core.Shared]
 	pool     *pgxpool.Pool
 	reader   func(ctx context.Context, fn func(q db.DBTX) error) error
 	guild    snowflake.ID
 	rest     discordREST
-	caches   guildCache
 	locales  locales
 	people   peopleResolver
 	index    *index
@@ -104,6 +94,7 @@ var (
 	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
+	_ core.Capable      = (*Module)(nil)
 )
 
 // New returns the module.
@@ -112,8 +103,8 @@ func New(d Deps) *Module {
 	pool := d.Pool
 	read := func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
 	return &Module{
-		settings: d.Settings, shared: d.Shared, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST,
-		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
+		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST,
+		locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
 		cool: &cooldowns{}, queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
 		now: d.Now, log: log,
 	}

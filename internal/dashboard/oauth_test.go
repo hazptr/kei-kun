@@ -19,7 +19,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -190,6 +190,7 @@ type oauthEnv struct {
 	wrap    func(dashboard.Access) dashboard.Access
 	proxies string
 	header  string
+	caps    *accesstest.Access // the access service every restart uses
 
 	mu    sync.Mutex
 	seen  []string // every cookie value set or sent
@@ -198,7 +199,8 @@ type oauthEnv struct {
 
 type oauthOpts struct {
 	db      bool                                    // a test database; else every store call fails
-	shared  core.Source[core.Shared]                // nil: shared invalid
+	shared  *accesstest.Doc                         // the access document; nil: staffAccess
+	invalid bool                                    // no valid access document: owner and Administrators only
 	baseURL string                                  // "": http://localhost:8080
 	wrap    func(dashboard.Access) dashboard.Access // wraps the access check
 	proxies string                                  // DASHBOARD_TRUSTED_PROXIES
@@ -219,7 +221,14 @@ func newOAuthEnv(t *testing.T, o oauthOpts) *oauthEnv {
 	}
 	e := &oauthEnv{harness: h, rest: accessGuild(), base: o.baseURL, wrap: o.wrap, proxies: o.proxies, header: o.header}
 	e.discord = newFakeDiscord(t, o.baseURL)
-	e.d = e.restart(dbtx, o.shared)
+	e.caps = testCaps(t, staffAccess())
+	switch {
+	case o.invalid:
+		e.caps = accesstest.Invalid(t, accesstest.Declaring("dashboard", dashboard.Capabilities(), nil))
+	case o.shared != nil:
+		e.caps = testCaps(t, o.shared)
+	}
+	e.d = e.restart(dbtx)
 	t.Cleanup(e.checkLogs)
 	return e
 }
@@ -249,7 +258,7 @@ func (e *oauthEnv) checkLogs() {
 }
 
 // restart builds a new dashboard on the same Discord, database and clock: a new process.
-func (e *oauthEnv) restart(dbtx db.DBTX, shared core.Source[core.Shared]) *dashboard.Dashboard {
+func (e *oauthEnv) restart(dbtx db.DBTX) *dashboard.Dashboard {
 	e.t.Helper()
 	cfg, err := dashboard.ParseConfig(dashboard.Vars{
 		BaseURL: e.base, Listen: "127.0.0.1:0", WebDir: fixture(e.t),
@@ -258,12 +267,12 @@ func (e *oauthEnv) restart(dbtx db.DBTX, shared core.Source[core.Shared]) *dashb
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	access := dashboard.NewAccess(e.rest, shared, testGuild)
+	access := dashboard.NewAccess(e.rest, testGuild)
 	if e.wrap != nil {
 		access = e.wrap(access)
 	}
 	deps := testDeps(e.t, slog.New(logHandler{l: e.logs}), dbtx, access)
-	deps.Now = e.clock.Now
+	deps.Now, deps.Caps = e.clock.Now, e.caps
 	d, err := dashboard.New(cfg, deps)
 	if err != nil {
 		e.t.Fatal(err)
@@ -451,7 +460,7 @@ func TestLoginLimited(t *testing.T) {
 // and Administrator.
 func TestSignIn(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess()})
 	ck, loc := e.login("/m/settings?group=antispam#top")
 	code, state := e.discord.authorize(loc, staffID)
 	resp := e.callback(code, state, ck)
@@ -493,7 +502,7 @@ func TestSignIn(t *testing.T) {
 // callback is expired and the second signs in.
 func TestTwoLoginsOneBrowser(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess()})
 	_, locA := e.login("/m/a")
 	ckB, locB := e.login("/m/b")
 	codeA, stateA := e.discord.authorize(locA, staffID)
@@ -509,7 +518,7 @@ func TestTwoLoginsOneBrowser(t *testing.T) {
 // refused: no session, every session they had deleted, the refusal audited.
 func TestSignInRefused(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess()})
 	old, err := dashboard.SignIn(t.Context(), e.d, nil, memberID, dashboard.Staff{Name: "was staff"})
 	if err != nil {
 		t.Fatal(err)
@@ -543,7 +552,7 @@ func TestSignInRefused(t *testing.T) {
 // belongs to: row deleted, cookie cleared.
 func TestFailedCallbackDropsSession(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess()})
 	for _, tt := range []struct {
 		name string
 		run  func(sess *http.Cookie) *httptest.ResponseRecorder
@@ -587,7 +596,7 @@ func TestSignInSlowDiscord(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared(), wrap: func(a dashboard.Access) dashboard.Access {
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess(), wrap: func(a dashboard.Access) dashboard.Access {
 		return cancelling{Access: a, cancel: cancel}
 	}})
 	e.discord.set(func(f *fakeDiscord) { f.tokenDelay = 200 * time.Millisecond })
@@ -616,11 +625,11 @@ func (c cancelling) Check(ctx context.Context, id snowflake.ID) (dashboard.Staff
 	return st, err
 }
 
-// TestSignInInvalidShared: with the shared settings invalid, the owner and Administrators
-// still sign in; a staff role counts for nothing.
-func TestSignInInvalidShared(t *testing.T) {
+// TestSignInInvalidAccess: with no valid access document, the owner (without an Administrator
+// role) and Administrators still sign in; a staff role counts for nothing.
+func TestSignInInvalidAccess(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true})
+	e := newOAuthEnv(t, oauthOpts{db: true, invalid: true})
 	for _, tt := range []struct {
 		user snowflake.ID
 		want string
@@ -633,7 +642,7 @@ func TestSignInInvalidShared(t *testing.T) {
 // without reaching Discord, and the code under a fresh login is refused by Discord.
 func TestSignInReplay(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess()})
 	ck, loc := e.login("")
 	code, state := e.discord.authorize(loc, staffID)
 	lands(t, "first", e.callback(code, state, ck), "/")
@@ -654,7 +663,7 @@ func TestSignInReplay(t *testing.T) {
 // callback reaches Discord.
 func TestReplayLockout(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	ck, loc := e.login("")
 	_, state := e.discord.authorize(loc, staffID)
 	for i := range 40 {
@@ -676,7 +685,7 @@ func TestReplayLockout(t *testing.T) {
 // code of another login (its challenge isn't this verifier's).
 func TestCallbackRefusals(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	for _, tt := range []struct {
 		name string
 		req  func(code, state string, ck *http.Cookie) (string, *http.Cookie)
@@ -753,10 +762,10 @@ func TestCallbackRefusals(t *testing.T) {
 // TestCallbackAcrossRestart: a login started before a restart doesn't open in the new process.
 func TestCallbackAcrossRestart(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	ck, loc := e.login("/m/settings")
 	code, state := e.discord.authorize(loc, staffID)
-	e.d = e.restart(noDB{}, staffShared())
+	e.d = e.restart(noDB{})
 	lands(t, "after restart", e.callback(code, state, ck), "/?signin=expired")
 	if token, _ := e.discord.calls(); token != 0 {
 		t.Errorf("token endpoint called")
@@ -767,7 +776,7 @@ func TestCallbackAcrossRestart(t *testing.T) {
 // the next minute exchanges again.
 func TestExchangeCapEndToEnd(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+	e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 	try := func() *httptest.ResponseRecorder {
 		ck, loc := e.login("")
 		_, state := e.discord.authorize(loc, staffID)
@@ -819,7 +828,7 @@ func TestSignInDiscordFailing(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			e := newOAuthEnv(t, oauthOpts{shared: staffShared()})
+			e := newOAuthEnv(t, oauthOpts{shared: staffAccess()})
 			ck, loc := e.login("")
 			code, state := e.discord.authorize(loc, staffID)
 			tt.setup(e)
@@ -850,8 +859,8 @@ func TestSignInDiscordFailing(t *testing.T) {
 // cookie and lands on expired, but leaves the session valid: a lure page can't sign staff out.
 func TestUnverifiedCallbackKeepsSession(t *testing.T) {
 	t.Parallel()
-	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffShared()})
-	sess, err := dashboard.SignIn(t.Context(), e.d, nil, staffID, dashboard.Staff{Name: "staff"})
+	e := newOAuthEnv(t, oauthOpts{db: true, shared: staffAccess()})
+	sess, err := dashboard.SignIn(t.Context(), e.d, nil, staffID, dashboard.Staff{Name: "staff", RoleIDs: []snowflake.ID{staffRole}})
 	if err != nil {
 		t.Fatal(err)
 	}

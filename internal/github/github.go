@@ -83,6 +83,9 @@ type Module struct {
 	hintsSent  atomic.Int64 // hints sent since the start
 	// hintsDismissed counts the hints Dismiss deleted since the start.
 	hintsDismissed atomic.Int64
+	// scopeMisses counts the authors the cache couldn't resolve for a scope since the start: they
+	// are in no scope, so hints and the reference limit apply (ADR 0018 §9).
+	scopeMisses atomic.Int64
 
 	discord Discord
 	queue   *actionq.Queue    // the references' replies and the hints, off the chain, keyed by channel
@@ -102,6 +105,8 @@ var (
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
 	_ core.Interactive  = (*Module)(nil)
+	_ core.Capable      = (*Module)(nil)
+	_ core.Scoped       = (*Module)(nil)
 )
 
 // Permissions is what the module's replies need (§11): seeing the channel, sending in it and in
@@ -216,6 +221,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		m.hintsHealth(&s, &h)
 	}
 	if s.References || s.Hints != HintsOff {
+		h.Fields = append(h.Fields, core.Field{Name: "Scope cache misses", Value: strconv.FormatInt(m.scopeMisses.Load(), 10)})
 		problems = m.repliesHealth(ctx, &s, now, &h, problems)
 	}
 	if len(problems) > 0 {

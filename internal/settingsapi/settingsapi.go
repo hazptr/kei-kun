@@ -40,14 +40,12 @@ type Editor interface {
 }
 
 // Cache is what the section reads from the bot's gateway caches (the client's Caches): channels
-// and roles, and the viewer's member with their permissions in a channel, for which channels
-// they may see.
+// and roles, and a member's permissions in a channel, for which channels the viewer may see.
 type Cache interface {
 	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 	Role(guildID, roleID snowflake.ID) (discord.Role, bool)
-	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
@@ -60,7 +58,7 @@ type locales interface {
 
 // Deps are what the section uses.
 type Deps struct {
-	Groups  []Editor     // in registration order
+	Groups  []Editor     // in registration order; the access group is left out
 	Cache   Cache        // required
 	GuildID snowflake.ID // required: the bound server
 	// Locales picks the printer of each request, which renders the groups' text and field errors,
@@ -88,14 +86,16 @@ func New(deps Deps) (*API, error) {
 	case deps.Locales == nil:
 		return nil, errors.New("settingsapi: no locales")
 	}
+	groups := make([]Editor, 0, len(deps.Groups))
 	for _, g := range deps.Groups {
 		if g == nil {
 			return nil, errors.New("settingsapi: nil group")
 		}
+		if g.Name() != accessGroup {
+			groups = append(groups, g)
+		}
 	}
-	return &API{
-		groups: slices.Clone(deps.Groups), cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales,
-	}, nil
+	return &API{groups: groups, cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales}, nil
 }
 
 // Name implements webapi.Provider: the section mounts under /api/m/settings.
@@ -104,12 +104,20 @@ func (a *API) Name() string { return "settings" }
 // Title implements webapi.Provider.
 func (a *API) Title() core.Msg { return msgSectionTitle() }
 
-// API implements webapi.Provider.
+// Cap implements webapi.Provider: settings.view.
+func (a *API) Cap() core.CapID { return CapView }
+
+// Capabilities implements core.Capable: Capabilities of the section's groups.
+func (a *API) Capabilities() []core.Capability { return Capabilities(a.groups) }
+
+// API implements webapi.Provider. Every route is under settings.view; a PATCH checks the group's
+// capability, and settings.protected for a protected key, itself (checkKeys).
 func (a *API) API(r *webapi.Router) {
-	webapi.Get(r, PathGroups, a.index)
-	webapi.Patch(r, PathGroup, a.patch)
-	webapi.Get(r, PathChannels, a.channels)
-	webapi.Get(r, PathRoles, a.roles)
+	view := r.Need(CapView)
+	webapi.Get(view, PathGroups, a.index)
+	webapi.Patch(view, PathGroup, a.patch)
+	webapi.Get(view, PathChannels, a.channels)
+	webapi.Get(view, PathRoles, a.roles)
 }
 
 // index answers GET /groups.
@@ -141,7 +149,7 @@ func (a *API) group(r *http.Request) (Editor, error) {
 }
 
 // patch answers PATCH /groups/{group}: the change is checked for keys the group doesn't have
-// and for admin-only keys, then saved with Set, which validates the document, writes it with
+// and for the capabilities it needs (the group's, settings.protected for a protected key), then saved with Set, which validates the document, writes it with
 // its history row (the viewer as author, via dashboard) and installs it for the running bot.
 // 200 with the group as it is now (unchanged, same version, when the change changes nothing);
 // 409 conflict with the group as it is now in the envelope's data; 422 validation with every
@@ -163,7 +171,10 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 	a.audit(r, msgAuditPatch(g.Name(), tried, "no", 0, ""))
 	v := webapi.ViewerOf(r)
 	fields := g.Fields()
-	if refused := checkKeys(fields, req, v); refused != nil {
+	if refused := checkKeys(fields, req); refused != nil {
+		return Group{}, refused
+	}
+	if refused := a.checkKeyCaps(g, fields, keys, v); refused != nil {
 		return Group{}, refused
 	}
 	p := a.locales.ForRequest(r)
@@ -216,16 +227,10 @@ func (a *API) audit(r *http.Request, m core.Msg) {
 }
 
 // checkKeys refuses a patch naming a key the group has no field for (400 unknown_setting; a
-// stored key no field knows can't be reset here), a key both set and reset (400), or an
-// admin-only key from a viewer who isn't Admin (403 admin_only).
-func checkKeys(fields []settings.FieldInfo, req Patch, v webapi.Viewer) error {
-	byKey := make(map[string]*settings.FieldInfo, len(fields))
-	for i := range fields {
-		byKey[fields[i].Key] = &fields[i]
-	}
-	keys := patchKeys(req)
-	for _, key := range keys {
-		if _, ok := byKey[key]; !ok {
+// stored key no field knows can't be reset here) or a key both set and reset (400).
+func checkKeys(fields []settings.FieldInfo, req Patch) error {
+	for _, key := range patchKeys(req) {
+		if !slices.ContainsFunc(fields, func(f settings.FieldInfo) bool { return f.Key == key }) {
 			return &webapi.Error{
 				Status: http.StatusBadRequest, Code: CodeUnknownSetting, Msg: msgUnknownSetting(key),
 			}
@@ -238,12 +243,18 @@ func checkKeys(fields []settings.FieldInfo, req Patch, v webapi.Viewer) error {
 			}
 		}
 	}
-	if v.Admin {
-		return nil
+	return nil
+}
+
+// checkKeyCaps refuses a viewer without the group's capability, or without CapProtected for a
+// protected key among keys (all of them fields, checkKeys saw to it).
+func (a *API) checkKeyCaps(g Editor, fields []settings.FieldInfo, keys []string, v webapi.Viewer) *webapi.Error {
+	if !v.Can(CapGroup(g.Name())) {
+		return a.missing(CapGroup(g.Name()))
 	}
-	for _, key := range keys {
-		if byKey[key].AdminOnly {
-			return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly}
+	for i := range fields {
+		if fields[i].Protected && slices.Contains(keys, fields[i].Key) && !v.Can(CapProtected) {
+			return a.missing(CapProtected)
 		}
 	}
 	return nil

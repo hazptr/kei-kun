@@ -73,10 +73,10 @@ export function FieldRow(p: FieldRowProps) {
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <FieldLabel field={field} />
-          {field.adminOnly && (
+          {field.protected && (
             <Badge variant="outline">
               <Lock aria-hidden />
-              {t("settings.adminOnly")}
+              {t("settings.protected")}
             </Badge>
           )}
         </div>

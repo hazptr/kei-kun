@@ -219,6 +219,14 @@ linters:
             - github.com/hazptr/kei-kun/internal/extmatch
             - github.com/hazptr/kei-kun/internal/httpbody
             - github.com/hazptr/kei-kun/internal/settings
+        # The access service is consumed through interfaces (ADR 0018): only cmd/kei-kun builds
+        # it; features declare capabilities and scopes in core terms. Tests use accesstest.
+        access-consumers:
+          list-mode: lax
+          files: ["**/internal/**", "!**/internal/access/**"]
+          deny:
+            - pkg: github.com/hazptr/kei-kun/internal/access$
+              desc: only cmd/kei-kun imports the access service; take a consumer interface (tests use accesstest)
         # The host runs modules; only cmd/kei-kun wires it (ADR 0003). Tests may build one.
         host-from-main:
           list-mode: lax

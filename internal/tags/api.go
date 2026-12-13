@@ -26,15 +26,9 @@ const (
 	PathAlias = "/tags/{id}/aliases/{name}"
 )
 
-// Error codes the section adds to webapi's.
-const (
-	// CodeRefused is a change the rules refuse (a name taken or invalid, a cap reached, the tag
-	// gone): 409, its message the refusal.
-	CodeRefused = "refused"
-	// CodeMemberUnknown is a viewer the member cache doesn't hold: nothing is changed without
-	// their roles (503).
-	CodeMemberUnknown = "member_unknown"
-)
+// CodeRefused is the error code the section adds to webapi's: a change the rules refuse (a name
+// taken or invalid, a cap reached, the tag gone), 409, its message the refusal.
+const CodeRefused = "refused"
 
 // Limits of a tag, shared with the app's forms.
 const (

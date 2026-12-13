@@ -169,13 +169,21 @@ func TestValidationError(t *testing.T) {
 func TestUnavailable(t *testing.T) {
 	t.Parallel()
 	problems := []core.FieldError{core.ErrText("count", "must not be negative"), core.TextError("plain")}
-	m := Unavailable("sample", discord.PermissionBanMembers, problems)
+	caps := []core.Capability{{ID: "sample.use"}}
+	scopes := []core.Scope{{ID: "sample.exempt"}}
+	m := Unavailable("sample", Static{Permissions: discord.PermissionBanMembers, Capabilities: caps, Scopes: scopes}, problems)
 	problems[0] = core.TextError("changed")
 	if m.Name() != "sample" {
 		t.Errorf("Name = %q", m.Name())
 	}
 	if p, ok := m.(core.Permissioned); !ok || p.Permissions() != discord.PermissionBanMembers {
 		t.Errorf("Permissions = %v, want the replaced module's", m)
+	}
+	if c, ok := m.(core.Capable); !ok || len(c.Capabilities()) != 1 || c.Capabilities()[0].ID != "sample.use" {
+		t.Errorf("Capabilities = %v, want the replaced module's", m)
+	}
+	if sc, ok := m.(core.Scoped); !ok || len(sc.Scopes()) != 1 || sc.Scopes()[0].ID != "sample.exempt" {
+		t.Errorf("Scopes = %v, want the replaced module's", m)
 	}
 	rep, ok := m.(core.Reporter)
 	if !ok {

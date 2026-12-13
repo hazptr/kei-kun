@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -121,6 +122,8 @@ type env struct {
 	clk    *clock
 	logs   *logBuf
 	people *fakePeople
+	// doc is the access document the host's gate reads (newCmdEnv).
+	doc *accesstest.Doc
 	// envelope renders the section's error envelopes; English when nil.
 	envelope webapi.Printer
 }
@@ -158,9 +161,9 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 		t: t, pool: pool, rest: r, client: c, clk: newClock(), logs: &logBuf{}, people: &fakePeople{},
 		set: newSettable(Settings{Prefix: "!", Cooldown: 5 * time.Second}),
 	}
-	shared := core.Shared{StaffRoles: []snowflake.ID{staffRole}}
+	e.doc = accesstest.NewDoc(accesstest.Roles([]snowflake.ID{staffRole}, nil))
 	e.m = New(Deps{
-		Settings: e.set, Shared: core.Fixed(shared), Pool: pool, GuildID: g, REST: r, Caches: c.Caches,
+		Settings: e.set, Pool: pool, GuildID: g, REST: r,
 		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Now: e.clk.now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
@@ -205,18 +208,17 @@ func (e *env) settle() {
 	}
 }
 
-// actor is user as the cores take them, their roles and permissions from the cache.
+// actor is user as the cores take them: the gates in front of them checked tags.manage.
 func (e *env) actor(user snowflake.ID) Actor {
-	e.t.Helper()
-	mem, err := core.CachedMember(e.client.Caches, discordtest.GuildID, user)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	m, err := core.MemberFromCache(e.client.Caches, discordtest.GuildID, user, &mem)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return Actor{ID: user, Member: m, Via: ViaCommand}
+	return Actor{ID: user, Via: ViaCommand}
+}
+
+// managers is the access document whose tags.manage is Staff and mgrRole, the hand grant off:
+// ADR 0016's "a manager role set".
+func managers() accesstest.Settings {
+	doc := accesstest.Roles([]snowflake.ID{staffRole}, nil)
+	doc.Grants = []accesstest.GrantRecord{{Capability: string(CapManage), Groups: []string{"staff"}, Roles: []snowflake.ID{mgrRole}}}
+	return doc
 }
 
 // create makes a tag as staff, with aliases, and returns its ID.

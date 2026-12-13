@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
@@ -28,14 +29,34 @@ func newStore(dbtx db.DBTX, guildID snowflake.ID) *store {
 
 // sessionRow is a session as stored.
 type sessionRow struct {
-	userID    snowflake.ID
-	name      string
-	avatar    string // "" none
-	admin     bool
-	createdAt time.Time
-	seenAt    time.Time
-	checkedAt time.Time
-	expiresAt time.Time
+	userID snowflake.ID
+	name   string
+	avatar string // "" none
+	admin  bool
+	// roleIDs, permissions and owner are the member as of the last check.
+	roleIDs     []snowflake.ID
+	permissions discord.Permissions
+	owner       bool
+	createdAt   time.Time
+	seenAt      time.Time
+	checkedAt   time.Time
+	expiresAt   time.Time
+}
+
+func ids64(ids []snowflake.ID) []int64 {
+	out := make([]int64, len(ids))
+	for i, id := range ids {
+		out[i] = db.ID64(id)
+	}
+	return out
+}
+
+func fromIDs64(ids []int64) []snowflake.ID {
+	out := make([]snowflake.ID, len(ids))
+	for i, id := range ids {
+		out[i] = db.FromDB(id)
+	}
+	return out
 }
 
 func optional(s string) *string {
@@ -57,7 +78,8 @@ func (s *store) createSession(ctx context.Context, hash []byte, userID snowflake
 ) error {
 	err := s.q.CreateSession(ctx, s.db, queries.CreateSessionParams{
 		TokenHash: hash, GuildID: db.ID64(s.guildID), UserID: db.ID64(userID), DisplayName: st.Name,
-		Avatar: optional(st.Avatar), Admin: st.Admin, Now: now, ExpiresAt: expires,
+		Avatar: optional(st.Avatar), Admin: st.Admin, RoleIds: ids64(st.RoleIDs), Permissions: int64(st.Permissions),
+		Owner: st.Owner, Now: now, ExpiresAt: expires,
 	})
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
@@ -80,6 +102,7 @@ func (s *store) liveSession(ctx context.Context, hash []byte, now, idleSince tim
 	}
 	return sessionRow{
 		userID: db.FromDB(r.UserID), name: r.DisplayName, avatar: deref(r.Avatar), admin: r.Admin,
+		roleIDs: fromIDs64(r.RoleIds), permissions: discord.Permissions(r.Permissions), owner: r.Owner,
 		createdAt: r.CreatedAt, seenAt: r.SeenAt, checkedAt: r.CheckedAt, expiresAt: r.ExpiresAt,
 	}, true, nil
 }
@@ -99,6 +122,7 @@ func (s *store) touchSession(ctx context.Context, hash []byte, now, seenBefore t
 func (s *store) recordCheck(ctx context.Context, userID snowflake.ID, st Staff, at time.Time) error {
 	err := s.q.RecordCheck(ctx, s.db, queries.RecordCheckParams{
 		CheckedAt: at, Admin: st.Admin, DisplayName: st.Name, Avatar: optional(st.Avatar),
+		RoleIds: ids64(st.RoleIDs), Permissions: int64(st.Permissions), Owner: st.Owner,
 		GuildID: db.ID64(s.guildID), UserID: db.ID64(userID),
 	})
 	if err != nil {

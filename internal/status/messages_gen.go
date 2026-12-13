@@ -8,6 +8,22 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
+// msgCapView: "View bot status"
+func msgCapView() core.Msg {
+	return core.Msg{
+		ID:      "status.cap_view",
+		Pattern: "View bot status",
+	}
+}
+
+// msgCapViewHelp: "Run /status: version, uptime, gateway ping and each module's health."
+func msgCapViewHelp() core.Msg {
+	return core.Msg{
+		ID:      "status.cap_view_help",
+		Pattern: "Run /status: version, uptime, gateway ping and each module's health.",
+	}
+}
+
 // msgDiscarded: "Discarded: {n}"
 func msgDiscarded(n int) core.Msg {
 	return core.Msg{
@@ -85,14 +101,6 @@ func msgList(head, tail core.Msg) core.Msg {
 		ID:      "status.list",
 		Args:    []core.Arg{{Name: "head", Value: head}, {Name: "tail", Value: tail}},
 		Pattern: "{head} · {tail}",
-	}
-}
-
-// msgNotStaff: "Not staff."
-func msgNotStaff() core.Msg {
-	return core.Msg{
-		ID:      "status.not_staff",
-		Pattern: "Not staff.",
 	}
 }
 

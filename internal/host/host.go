@@ -68,6 +68,11 @@ type Config struct {
 	// Locales picks the printer of the host's own interaction replies (i18n.NewLocales):
 	// required for a guild host (Start fails without it); the setup host answers none.
 	Locales locales
+	// Access answers the gates of command paths and component patterns (access.Service, ADR
+	// 0018 §1); Members resolves an interaction's member for it (the client's Caches). Register
+	// fails for a module with commands, components or capabilities without them.
+	Access  accessChecker
+	Members core.MemberCache
 }
 
 // locales picks the printer of an interaction reply (i18n.Locales): ForInteraction for one
@@ -116,6 +121,7 @@ type Host struct {
 	cmds     []discord.ApplicationCommandCreate
 	routes   []handler.Route // mounted on mux, in order, for the route check
 	groups   []group         // the command groups among routes
+	gates    []Gate          // every command path's and component pattern's gate
 	mux      *handler.Mux
 	chain    *chain
 	running  running

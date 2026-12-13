@@ -10,6 +10,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
@@ -33,7 +34,7 @@ type envSetting struct {
 // envSettings maps each seeded setting to its variables (docs/configuration.md lists the same).
 func envSettings() []envSetting {
 	return []envSetting{
-		{"shared", "staff_roles", []string{"STAFF_ROLE_IDS"}},
+		{"access", "staff_roles", []string{"STAFF_ROLE_IDS"}},
 		{"shared", "log_messages", []string{"LOG_CHANNEL_MESSAGES", "LOG_CHANNEL_ID"}},
 		{"shared", "log_members", []string{"LOG_CHANNEL_MEMBERS", "LOG_CHANNEL_ID"}},
 		{"shared", "log_member_updates", []string{"LOG_CHANNEL_MEMBER_UPDATES", "LOG_CHANNEL_ID"}},
@@ -99,12 +100,22 @@ func envVariable(get func(string) string, group, key string) string {
 	return ""
 }
 
-// seedShared reads the shared group: staff roles, and the log channels, each from its own
-// variable or else LOG_CHANNEL_ID.
+// seedAccess reads the access group for guild: Staff's roles.
+func seedAccess(guild snowflake.ID) func(get func(string) string) (access.Settings, error) {
+	return func(get func(string) string) (access.Settings, error) {
+		r := &envReader{get: get}
+		s := access.SettingsSpec(guild).Default()
+		s.StaffRoles = r.ids("STAFF_ROLE_IDS")
+		r.validate(s)
+		return s, errors.Join(r.errs...)
+	}
+}
+
+// seedShared reads the shared group: the log channels, each from its own variable or else
+// LOG_CHANNEL_ID.
 func seedShared(get func(string) string) (core.Shared, error) {
 	r := &envReader{get: get}
 	s := settings.DefaultShared()
-	s.StaffRoles = r.ids("STAFF_ROLE_IDS")
 	fallback := r.id("LOG_CHANNEL_ID")
 	pick := func(key string) snowflake.ID {
 		if id := r.id(key); id != 0 {

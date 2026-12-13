@@ -143,8 +143,8 @@ word bound after 0.3 s. It writes nothing.
 
 Package `internal/extlookup`, module `extlookup` (no settings of its own: it uses the `extensions`
 group's repositories and filters through the index's calls). `/ext <name> [show]` looks up an
-extension in the stored packages of the configured repositories, for everyone
-([commands.md](commands.md)). It reads Postgres only: one bounded read
+extension in the stored packages of the configured repositories, for everyone (`core.Public`, its
+autocomplete too; [commands.md](commands.md)). It reads Postgres only: one bounded read
 (`db.Read` under `db.Bound`) before the answer, no request to a repository or to Discord's REST API.
 
 | Option | Kind | Meaning |
@@ -234,7 +234,7 @@ adds at most 16 µs ([github.md](github.md#catalog)), and its readers take no lo
 ## Settings
 
 Group `extensions`, Settings → Extensions ([configuration.md](configuration.md#extensions)):
-`repositories` (admin only; URL, link, page URL), `content`, `languages`, `interval`. The filters
+`repositories` (protected: changing it on the dashboard needs `settings.protected`; URL, link, page URL), `content`, `languages`, `interval`. The filters
 apply to `/ext` and to posts; hints ignore them. A changed setting applies on the next run once it
 is live: at once from the dashboard, after the next start from the CLI.
 

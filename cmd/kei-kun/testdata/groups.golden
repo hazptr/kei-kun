@@ -12,30 +12,6 @@
       "problems": [],
       "sections": [
         {
-          "title": "Staff",
-          "fields": [
-            {
-              "key": "staff_roles",
-              "kind": "roles",
-              "label": "Staff roles",
-              "help": "Count as staff, besides the server owner and Administrators.",
-              "value": [],
-              "default": [],
-              "stored": false,
-              "isDefault": true,
-              "optional": true,
-              "maxLen": 0,
-              "choices": [],
-              "channelTypes": [],
-              "shadow": false,
-              "adminOnly": true,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0
-            }
-          ]
-        },
-        {
           "title": "Log channels",
           "fields": [
             {
@@ -55,7 +31,7 @@
                 5
               ],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -77,7 +53,7 @@
                 5
               ],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -99,7 +75,7 @@
                 5
               ],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -121,7 +97,7 @@
                 5
               ],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -150,7 +126,7 @@
               ],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -187,7 +163,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": true,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -214,7 +190,7 @@
                 15
               ],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -242,7 +218,7 @@
               ],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -261,7 +237,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -285,7 +261,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -304,7 +280,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -323,7 +299,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -342,7 +318,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -366,7 +342,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -390,7 +366,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -427,7 +403,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -446,7 +422,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -465,7 +441,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -489,7 +465,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -513,7 +489,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -532,7 +508,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -551,7 +527,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -588,7 +564,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": true,
+              "protected": true,
               "readOnly": false,
               "items": [
                 {
@@ -672,7 +648,7 @@
               ],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -691,7 +667,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -715,7 +691,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -752,7 +728,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -774,7 +750,7 @@
                 5
               ],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -798,7 +774,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [
                 {
@@ -861,7 +837,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [
                 {
@@ -939,7 +915,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -962,7 +938,7 @@
                 15
               ],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -986,7 +962,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1023,7 +999,7 @@
               ],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1045,7 +1021,7 @@
                 15
               ],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1064,7 +1040,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1083,7 +1059,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1120,7 +1096,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": true,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1144,7 +1120,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1163,31 +1139,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0
-            }
-          ]
-        },
-        {
-          "title": "Managers",
-          "fields": [
-            {
-              "key": "manager_roles",
-              "kind": "roles",
-              "label": "Manager roles",
-              "help": "May create, edit and delete tags, besides staff; empty: members with Manage Messages.",
-              "value": [],
-              "default": [],
-              "stored": false,
-              "isDefault": true,
-              "optional": true,
-              "maxLen": 0,
-              "choices": [],
-              "channelTypes": [],
-              "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1224,7 +1176,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": true,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1248,7 +1200,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1267,7 +1219,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1286,7 +1238,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1305,7 +1257,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1338,7 +1290,7 @@
               ],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1375,7 +1327,7 @@
               ],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1397,7 +1349,7 @@
                 5
               ],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1427,7 +1379,7 @@
                 13
               ],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0
@@ -1446,7 +1398,7 @@
               "choices": [],
               "channelTypes": [],
               "shadow": false,
-              "adminOnly": false,
+              "protected": false,
               "readOnly": false,
               "items": [],
               "maxItems": 0

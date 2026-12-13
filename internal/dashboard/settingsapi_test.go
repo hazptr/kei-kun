@@ -13,6 +13,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -99,9 +100,10 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, logs: &logs{}, pool: pool, clock: newClock(), access: &fakeAccess{}, host: testHost}
+	h := &harness{t: t, logs: &logs{}, pool: pool, clock: newClock(), access: &fakeAccess{}, doc: staffDoc(), host: testHost}
 	deps := testDeps(t, slog.New(logHandler{l: h.logs}), pool, h.access)
 	deps.Now = h.clock.Now
+	deps.Caps = testCaps(t, h.doc, accesstest.Declaring("settings", settingsapi.Capabilities(eds), nil))
 	if h.d, err = dashboard.New(cfg, deps, api); err != nil {
 		t.Fatal(err)
 	}
@@ -194,8 +196,8 @@ func TestSettingsSection(t *testing.T) {
 		idx.Groups[0].Via != "seed" {
 		t.Fatalf("index = %+v", idx)
 	}
-	for _, key := range []string{"staff_roles", "log_mod"} {
-		if f := field(t, idx.Groups[1], key); !f.AdminOnly || !f.ReadOnly {
+	for _, key := range []string{"log_members", "log_mod"} {
+		if f := field(t, idx.Groups[1], key); !f.Protected || !f.ReadOnly {
 			t.Errorf("%s for staff = %+v, want read-only", key, f)
 		}
 	}
@@ -294,11 +296,11 @@ func TestSettingsSection(t *testing.T) {
 		t.Errorf("live count after the attempt = %d, want the CLI's 4", got)
 	}
 
-	// Shared fields: Admin-only. Staff are refused (audited with what they tried); an Admin saves.
-	patch("staff grants staff", sharedPath, `{"baseVersion":1,"values":{"staff_roles":["9"]}}`, 403, webapi.CodeAdminOnly)
-	patch("staff moves a log", sharedPath, `{"baseVersion":1,"values":{"log_mod":"9"}}`, 403, webapi.CodeAdminOnly)
-	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":1,"values":{"staff_roles":["9"]}}`})
-	expect(t, "admin grants staff", rec, 200, "")
+	// Shared fields: protected. Staff are refused (audited with what they tried); an Admin saves.
+	patch("staff moves members", sharedPath, `{"baseVersion":1,"values":{"log_members":"9"}}`, 403, webapi.CodeMissingCapability)
+	patch("staff moves a log", sharedPath, `{"baseVersion":1,"values":{"log_mod":"9"}}`, 403, webapi.CodeMissingCapability)
+	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":1,"values":{"log_members":"9"}}`})
+	expect(t, "admin moves members", rec, 200, "")
 	if want := []string{"1 0 seed", "2 602 dashboard"}; !slices.Equal(h.history("shared"), want) {
 		t.Errorf("shared history = %v, want %v", h.history("shared"), want)
 	}
@@ -306,8 +308,8 @@ func TestSettingsSection(t *testing.T) {
 	// No longer an Admin: once the change's recheck (older than 30 s) says so, refused.
 	h.access.set(func(f *fakeAccess) { f.admin = map[snowflake.ID]bool{} })
 	h.clock.advance(31 * time.Second)
-	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":2,"values":{"staff_roles":[]}}`})
-	expect(t, "demoted admin", rec, 403, webapi.CodeAdminOnly)
+	rec = h.do(req{method: http.MethodPatch, path: sharedPath, ck: adminCk, body: `{"baseVersion":2,"values":{"log_members":"10"}}`})
+	expect(t, "demoted admin", rec, 403, webapi.CodeMissingCapability)
 	if len(h.history("shared")) != 2 {
 		t.Error("a demoted Admin's patch was saved")
 	}
@@ -332,10 +334,10 @@ func TestSettingsSection(t *testing.T) {
 		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 4: room",
 		"601 PATCH /api/m/settings/groups/{group} settings 200 settings things: revision 5: count, room",
 		"601 PATCH /api/m/settings/groups/{group} settings 409 settings things: count; installed revision 6 (cli)",
-		"601 PATCH /api/m/settings/groups/{group} settings 403 settings shared: staff_roles",
+		"601 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_members",
 		"601 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_mod",
-		"602 PATCH /api/m/settings/groups/{group} settings 200 settings shared: revision 2: staff_roles",
-		"602 PATCH /api/m/settings/groups/{group} settings 403 settings shared: staff_roles",
+		"602 PATCH /api/m/settings/groups/{group} settings 200 settings shared: revision 2: log_members",
+		"602 PATCH /api/m/settings/groups/{group} settings 403 settings shared: log_members",
 		"601 PATCH /api/m/settings/groups/{group} settings 401 Access revoked",
 	}
 	var got []string

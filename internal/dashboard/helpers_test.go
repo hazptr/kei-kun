@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/cache"
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -38,9 +40,27 @@ const (
 	testClientID snowflake.ID = 4242
 )
 
+// testStaffRole is the Staff role of the test access document, which fakeAccess gives every
+// member it lets in who isn't an Admin.
+const testStaffRole snowflake.ID = 21
+
+// testCaps is the real access service over the dashboard's declarations (and extra's), with
+// testStaffRole as Staff's role, the document replaceable through doc.
+func testCaps(tb testing.TB, doc *accesstest.Doc, extra ...core.Module) *accesstest.Access {
+	tb.Helper()
+	mods := append([]core.Module{accesstest.Declaring("dashboard", dashboard.Capabilities(), nil)}, extra...)
+	return accesstest.Live(tb, doc, mods...)
+}
+
+// staffDoc is the test access document: testStaffRole is Staff.
+func staffDoc() *accesstest.Doc {
+	return accesstest.NewDoc(accesstest.Roles([]snowflake.ID{testStaffRole}, nil))
+}
+
 // testDeps are the dependencies of a test dashboard on dbtx and access, with the real clock: its
 // reads run in db.Read on a pool, else straight on dbtx; the binding log is empty; requests
-// render in their Accept-Language over the shipped catalogs.
+// render in their Accept-Language over the shipped catalogs; capabilities come from the real
+// access service over staffDoc.
 func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard.Deps {
 	tb.Helper()
 	read := func(_ context.Context, fn func(q db.DBTX) error) error { return fn(dbtx) }
@@ -49,7 +69,7 @@ func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Ac
 	}
 	return dashboard.Deps{
 		Log: log, Now: time.Now, DB: dbtx, Read: read, BindingLog: noBindingLog{}, GuildID: testGuild,
-		ClientID: testClientID, Access: access,
+		ClientID: testClientID, Access: access, Caps: testCaps(tb, staffDoc()),
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
 		Permissions: fakePermissions{},
 		SelfCache:   cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
@@ -233,37 +253,55 @@ func do(tb testing.TB, d *dashboard.Dashboard, method, target string, body io.Re
 	return rec
 }
 
-// provider is a test section.
+// provider is a test section: its routes need dashboard.use unless they Need another capability,
+// and so does the section unless cap names another.
 type provider struct {
 	name, title string
+	cap         core.CapID
 	api         func(r *webapi.Router)
 }
 
-func (p provider) Name() string         { return p.name }
-func (p provider) Title() core.Msg      { return core.Literal(p.title) }
-func (p provider) API(r *webapi.Router) { p.api(r) }
+func (p provider) Name() string    { return p.name }
+func (p provider) Title() core.Msg { return core.Literal(p.title) }
+func (p provider) Cap() core.CapID {
+	if p.cap == "" {
+		return webapi.CapUse
+	}
+	return p.cap
+}
+func (p provider) API(r *webapi.Router) { p.api(r.Need(webapi.CapUse)) }
 
-// allow is a gate letting every request through as v.
+// allow is a gate letting every request through as v; a v without Caps holds Staff's default
+// capabilities, and an Admin every dashboard capability.
 func allow(v webapi.Viewer) func(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.Error) {
+	if v.Caps == nil {
+		v.Caps = []core.CapID{dashboard.CapAudit, dashboard.CapHealth, dashboard.CapUse}
+		if v.Admin {
+			v.Caps = []core.CapID{dashboard.CapAudit, dashboard.CapHealth, dashboard.CapSetup, dashboard.CapUse}
+		}
+	}
 	return func(*http.Request, webapi.Kind) (webapi.Viewer, *webapi.Error) { return v, nil }
 }
 
-// fakeAccess is the access check of the tests: it allows everyone as staff (Name "staff-<id>")
-// unless told otherwise, counts its calls, and can hold each call until released.
+// fakeAccess is the access check of the tests: it lets everyone in as a member with testStaffRole
+// (Name "staff-<id>"), an Admin with Administrator and no role, or a member with roles of their
+// own, unless told otherwise; it counts its calls, and can hold each call until released.
 type fakeAccess struct {
 	mu      sync.Mutex
 	calls   int
 	refuse  map[snowflake.ID]bool
 	admin   map[snowflake.ID]bool
-	err     error         // returned for everyone (Discord failing)
-	hold    chan struct{} // when set, each call waits for it to close
-	started chan struct{} // when set, each call sends on it first
+	roles   map[snowflake.ID][]snowflake.ID // instead of testStaffRole
+	err     error                           // returned for everyone (Discord failing)
+	hold    chan struct{}                   // when set, each call waits for it to close
+	started chan struct{}                   // when set, each call sends on it first
 }
 
 func (f *fakeAccess) Check(ctx context.Context, id snowflake.ID) (dashboard.Staff, error) {
 	f.mu.Lock()
 	f.calls++
 	refused, admin, err, hold, started := f.refuse[id], f.admin[id], f.err, f.hold, f.started
+	roles, own := f.roles[id]
 	f.mu.Unlock()
 	if started != nil {
 		started <- struct{}{}
@@ -281,7 +319,14 @@ func (f *fakeAccess) Check(ctx context.Context, id snowflake.ID) (dashboard.Staf
 	case refused:
 		return dashboard.Staff{}, fmt.Errorf("member: %w", dashboard.ErrRefused)
 	}
-	return dashboard.Staff{Name: "staff-" + id.String(), Avatar: "a1b2", Admin: admin}, nil
+	st := dashboard.Staff{Name: "staff-" + id.String(), Avatar: "a1b2", Admin: admin, RoleIDs: []snowflake.ID{testStaffRole}}
+	switch {
+	case admin:
+		st.RoleIDs, st.Permissions = nil, discord.PermissionAdministrator
+	case own:
+		st.RoleIDs = roles
+	}
+	return st, nil
 }
 
 func (f *fakeAccess) set(fn func(f *fakeAccess)) {

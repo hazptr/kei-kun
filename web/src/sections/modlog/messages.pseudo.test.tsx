@@ -74,7 +74,7 @@ describe("messages page in en-XA", () => {
       fakeApi({
         me: () =>
           Promise.resolve(
-            me({ sections: [{ name: "modlog", title: "Messages", adminOnly: false }] }),
+            me({ sections: [{ name: "modlog", title: "Messages", cap: "dashboard.use" }] }),
           ),
         get: <T,>(path: string) =>
           Promise.resolve(

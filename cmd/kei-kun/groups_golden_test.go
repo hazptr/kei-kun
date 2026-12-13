@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -35,7 +36,7 @@ func getGroups(t *testing.T, lang string) []byte {
 	return serveGroups(t, api, lang)
 }
 
-// serveGroups serves GET /groups of api to an Admin with the Accept-Language header lang.
+// serveGroups serves GET /groups of api to a viewer holding every settings capability with the Accept-Language header lang.
 func serveGroups(t *testing.T, api *settingsapi.API, lang string) []byte {
 	t.Helper()
 	s, err := webapi.Collect(api)
@@ -46,7 +47,13 @@ func serveGroups(t *testing.T, api *settingsapi.API, lang string) []byte {
 		if e.Method != http.MethodGet || e.Path != settingsapi.PathGroups {
 			continue
 		}
-		ctx := webapi.WithViewer(t.Context(), webapi.Viewer{UserID: 502, Name: "admin", Admin: true})
+		all := api.Capabilities()
+		caps := make([]core.CapID, len(all))
+		for i := range all {
+			caps[i] = all[i].ID
+		}
+		slices.Sort(caps)
+		ctx := webapi.WithViewer(t.Context(), webapi.Viewer{UserID: 502, Name: "admin", Admin: true, Caps: caps})
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/x", nil)
 		if lang != "" {
 			r.Header.Set("Accept-Language", lang)

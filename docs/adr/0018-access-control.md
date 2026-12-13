@@ -533,7 +533,7 @@ running:
 - The access check (ADR 0006 §7) returns the member (roles, server-wide permissions, owner) from the
   same two REST calls; sign-in and every request require `dashboard.use`. Refused: sessions deleted,
   `401 revoked`, as today.
-- **Migration `00032_dashboard_session_member.sql`** (owner `dashboard`): `dashboard_sessions` gains
+- **Migration `00031_dashboard_session_member.sql`** (owner `dashboard`): `dashboard_sessions` gains
   `role_ids BIGINT[] NOT NULL DEFAULT '{}'`, `permissions BIGINT NOT NULL DEFAULT 0` and
   `owner BOOLEAN NOT NULL DEFAULT false`, written by each check. **The session carries the owner**:
   the owner may hold no Administrator role, so `permissions` alone would refuse them; the request's
@@ -938,7 +938,7 @@ staff and Admin rules converted at once):
   `Endpoint.Cap` with `webapi.SessionOnly` and `webapi.Public`, `missing_capability`,
   `dashboard.New` failing for any ungated route, reads and the dashboard's own routes included;
   section caps enforced on every route of the section; the start-up failures for misused `Public`.
-- Dashboard: the gate on `dashboard.use`, migration `00032` (`role_ids`, `permissions`, `owner`),
+- Dashboard: the gate on `dashboard.use`, migration `00031` (`role_ids`, `permissions`, `owner`),
   `/api/me` `caps` and `Section.cap`, `dashboard.health` for the Overview, `channelView` on the
   session member, `antispam`'s honeypot file route.
 - Settings API: generated capabilities, `Opts.Protected`, `access` excluded (404, no

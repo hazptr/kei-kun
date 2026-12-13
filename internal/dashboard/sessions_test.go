@@ -12,14 +12,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -34,6 +37,7 @@ type harness struct {
 	pool   *pgxpool.Pool
 	clock  *clock
 	access *fakeAccess
+	doc    *accesstest.Doc // the access document in force
 	host   string
 }
 
@@ -52,10 +56,10 @@ func newHarnessWith(t *testing.T, baseURL string, over func(*dashboard.Deps), pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}}
+	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}, doc: staffDoc()}
 	h.host = strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")
 	deps := testDeps(t, slog.New(logHandler{l: h.logs}), h.pool, h.access)
-	deps.Now = h.clock.Now
+	deps.Now, deps.Caps = h.clock.Now, testCaps(t, h.doc)
 	if over != nil {
 		over(&deps)
 	}
@@ -66,9 +70,14 @@ func newHarnessWith(t *testing.T, baseURL string, over func(*dashboard.Deps), pr
 	return h
 }
 
+// signIn signs user in as a member with testStaffRole, or an Administrator without roles.
 func (h *harness) signIn(user snowflake.ID, admin bool) *http.Cookie {
 	h.t.Helper()
-	ck, err := dashboard.SignIn(h.t.Context(), h.d, nil, user, dashboard.Staff{Name: "signed-" + user.String(), Avatar: "av", Admin: admin})
+	st := dashboard.Staff{Name: "signed-" + user.String(), Avatar: "av", Admin: admin, RoleIDs: []snowflake.ID{testStaffRole}}
+	if admin {
+		st.RoleIDs, st.Permissions = nil, discord.PermissionAdministrator
+	}
+	ck, err := dashboard.SignIn(h.t.Context(), h.d, nil, user, st)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -257,7 +266,7 @@ func TestSession(t *testing.T) {
 			me.CSRFToken != dashboard.CSRFToken(ck) || me.CSRFToken == "" || strings.Contains(me.CSRFToken, ck.Value) {
 			t.Errorf("%s: me %+v", base, me)
 		}
-		if len(me.Sections) != 1 || me.Sections[0] != (dashboard.Section{Name: "things", Title: "Things"}) {
+		if len(me.Sections) != 1 || me.Sections[0] != (dashboard.Section{Name: "things", Title: "Things", Cap: string(dashboard.CapUse)}) {
 			t.Errorf("%s: sections %+v", base, me.Sections)
 		}
 		if got := fieldOf(health(h), "Sessions"); got != "1" {
@@ -324,7 +333,7 @@ func TestSessionRotation(t *testing.T) {
 	h := newHarness(t, "")
 	first := h.signIn(3, false)
 	other := h.signIn(3, false) // another browser
-	second, err := dashboard.SignIn(t.Context(), h.d, first, 3, dashboard.Staff{Name: "n"})
+	second, err := dashboard.SignIn(t.Context(), h.d, first, 3, dashboard.Staff{Name: "n", RoleIDs: []snowflake.ID{testStaffRole}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,23 +580,88 @@ func TestRecheckDiscordDown(t *testing.T) {
 	}
 }
 
-// TestAdminOnly: admin-only routes refuse a session whose member isn't the owner or an
-// Administrator, and admit one that is.
-func TestAdminOnly(t *testing.T) {
+// TestCapabilities: a route's capability and its section's are both enforced, 403
+// missing_capability naming the capability; /api/me lists the viewer's capabilities and only
+// the sections whose capability they hold. dashboard.setup has no default grant: the owner and
+// Administrators only.
+func TestCapabilities(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, "", things(), provider{name: "rules", title: "Rules", api: func(r *webapi.Router) {
-		webapi.Get(r.Admin(), "/rules", func(*http.Request) ([]string, error) { return nil, nil })
+	h := newHarness(t, "", things(), provider{name: "rules", title: "Rules", cap: dashboard.CapSetup, api: func(r *webapi.Router) {
+		webapi.Get(r, "/rules", func(*http.Request) ([]string, error) { return nil, nil })
 	}})
 	staff := h.signIn(20, false)
 	admin := h.signIn(21, true)
-	expect(t, "staff patch", h.do(req{method: "PATCH", path: "/api/m/things/things/1", ck: staff}), http.StatusForbidden, "admin_only")
-	expect(t, "staff get", h.do(req{method: "GET", path: "/api/m/rules/rules", ck: staff}), http.StatusForbidden, "admin_only")
-	expect(t, "admin patch", h.do(req{method: "PATCH", path: "/api/m/things/things/1", ck: admin}), http.StatusOK, "")
-	expect(t, "admin get", h.do(req{method: "GET", path: "/api/m/rules/rules", ck: admin}), http.StatusOK, "")
+	for _, tt := range []struct {
+		name, method, path string
+	}{{"route capability", "PATCH", "/api/m/things/things/1"}, {"section capability", "GET", "/api/m/rules/rules"}} {
+		rec := h.do(req{method: tt.method, path: tt.path, ck: staff})
+		expect(t, "staff "+tt.name, rec, http.StatusForbidden, "missing_capability")
+		if !strings.Contains(rec.Body.String(), `"data":{"capability":"dashboard.setup"}`) {
+			t.Errorf("staff %s: %s", tt.name, rec.Body)
+		}
+		expect(t, "admin "+tt.name, h.do(req{method: tt.method, path: tt.path, ck: admin}), http.StatusOK, "")
+	}
 	me, _ := h.me(staff)
-	want := []dashboard.Section{{Name: "things", Title: "Things"}, {Name: "rules", Title: "Rules", AdminOnly: true}}
-	if fmt.Sprint(me.Sections) != fmt.Sprint(want) || me.User.Admin {
-		t.Errorf("me %+v", me)
+	want := []dashboard.Section{{Name: "things", Title: "Things", Cap: string(dashboard.CapUse)}}
+	if fmt.Sprint(me.Sections) != fmt.Sprint(want) || me.User.Admin ||
+		!slices.Equal(me.Caps, []string{"dashboard.audit", "dashboard.health", "dashboard.use"}) {
+		t.Errorf("staff me %+v", me)
+	}
+	me, _ = h.me(admin)
+	if len(me.Sections) != 2 || !slices.Contains(me.Caps, string(dashboard.CapSetup)) || !me.User.Admin {
+		t.Errorf("admin me %+v", me)
+	}
+}
+
+// TestSessionMember: the session stores the member's roles, permissions and owner flag from each
+// access check; a grant change applies at the next request, and a role change at the next
+// recheck, both revoking the session once dashboard.use is gone.
+func TestSessionMember(t *testing.T) {
+	t.Parallel()
+	const lostRole snowflake.ID = 99
+	h := newHarness(t, "", things())
+	h.access.set(func(f *fakeAccess) { f.admin = map[snowflake.ID]bool{31: true} })
+	stored := func(user snowflake.ID) (roles []int64, perms int64, owner bool) {
+		t.Helper()
+		if err := h.pool.QueryRow(t.Context(), `SELECT role_ids, permissions, owner FROM dashboard_sessions WHERE user_id = $1`,
+			int64(user)).Scan(&roles, &perms, &owner); err != nil {
+			t.Fatal(err)
+		}
+		return roles, perms, owner
+	}
+	admin := h.signIn(31, true)
+	if roles, perms, owner := stored(31); len(roles) != 0 || perms != int64(discord.PermissionAdministrator) || owner {
+		t.Errorf("admin stored %v %d %v", roles, perms, owner)
+	}
+
+	// A role change in Discord applies at the next recheck, which stores it.
+	ck := h.signIn(30, false)
+	if roles, _, _ := stored(30); !slices.Equal(roles, []int64{int64(testStaffRole)}) {
+		t.Errorf("stored roles %v", roles)
+	}
+	h.access.set(func(f *fakeAccess) { f.roles = map[snowflake.ID][]snowflake.ID{30: {lostRole}} })
+	if _, status := h.me(ck); status != http.StatusOK {
+		t.Errorf("before the recheck: %d", status)
+	}
+	h.clock.advance(5*time.Minute + time.Second)
+	expect(t, "after the recheck", h.do(req{method: "GET", path: dashboard.PathMe, ck: ck}), http.StatusUnauthorized, "revoked")
+
+	// A session holding a role that is no longer Staff is refused at once.
+	h.doc.Set(accesstest.Roles([]snowflake.ID{lostRole}, nil))
+	ck = h.signIn(30, false)
+	if _, status := h.me(ck); status != http.StatusUnauthorized {
+		t.Errorf("signed in with testStaffRole, no longer Staff: %d", status)
+	}
+	h.doc.Set(accesstest.Roles([]snowflake.ID{testStaffRole}, nil))
+	ck = h.signIn(30, false)
+	if _, status := h.me(ck); status != http.StatusOK {
+		t.Errorf("staff again: %d", status)
+	}
+	// A grant change applies at once, without a recheck.
+	h.doc.Set(accesstest.Roles(nil, nil))
+	expect(t, "grant removed", h.do(req{method: "GET", path: dashboard.PathMe, ck: ck}), http.StatusUnauthorized, "revoked")
+	if _, status := h.me(admin); status != http.StatusOK {
+		t.Errorf("admin after the grant change: %d", status)
 	}
 }
 
@@ -606,7 +680,7 @@ func TestAuditRows(t *testing.T) {
 			webapi.SetAuditSummary(r, "created thing\nwith a newline")
 			return "", nil
 		})
-		webapi.Patch(r.Admin(), "/things/{id}", func(*http.Request, struct{}) (string, error) { return "", nil })
+		webapi.Patch(r.Need(dashboard.CapSetup), "/things/{id}", func(*http.Request, struct{}) (string, error) { return "", nil })
 		webapi.Delete(r, "/things/{id}", func(r *http.Request) (string, error) {
 			webapi.SetAuditSummary(r, "delete "+r.PathValue("id"))
 			return "", &webapi.Error{Status: 409, Code: webapi.CodeConflict}

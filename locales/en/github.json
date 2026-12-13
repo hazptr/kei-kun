@@ -50,7 +50,7 @@
   "dismiss": "Dismiss",
   "@dismiss": { "description": "Support hint: the button that deletes the hint (and in a thread stops further hints there)." },
   "not_allowed": "Not allowed.",
-  "@not_allowed": { "description": "Support hint: the answer to a Dismiss press by someone other than the member the hint answered or staff." },
+  "@not_allowed": { "description": "Support hint: the answer to a Dismiss press by someone other than the member the hint answered, without the Dismiss hints capability." },
   "done": "Done.",
   "@done": { "description": "Support hint: the answer to a Dismiss press when the hint was already deleted." },
   "off": "Off.",
@@ -204,5 +204,29 @@
   "settings.hint_exempt_roles.help": "Members with any of these roles never trigger a hint.",
   "@settings.hint_exempt_roles.help": {
     "description": "Settings form: help under the hint exempt roles."
+  },
+  "cap_dismiss": "Dismiss hints",
+  "@cap_dismiss": {
+    "description": "Capability label (github.dismiss): delete a support hint another member got."
+  },
+  "cap_dismiss_help": "Dismiss a support hint someone else got; its author always may.",
+  "@cap_dismiss_help": {
+    "description": "Capability help (github.dismiss)."
+  },
+  "scope_hint_exempt": "No support hints",
+  "@scope_hint_exempt": {
+    "description": "Scope label (github.hint_exempt): members whose messages never get a support hint."
+  },
+  "scope_hint_exempt_help": "Their messages never trigger a support hint.",
+  "@scope_hint_exempt_help": {
+    "description": "Scope help (github.hint_exempt)."
+  },
+  "scope_reference_limit_exempt": "No reference limit",
+  "@scope_reference_limit_exempt": {
+    "description": "Scope label (github.reference_limit_exempt): members not counted against the per-member reference limit."
+  },
+  "scope_reference_limit_exempt_help": "Their issue and pull request references aren't counted against the per-member limit.",
+  "@scope_reference_limit_exempt_help": {
+    "description": "Scope help (github.reference_limit_exempt)."
   }
 }

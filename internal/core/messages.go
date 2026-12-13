@@ -146,6 +146,43 @@ func ErrNotIDOrNull(key string) FieldError { return FieldError{key, MsgNotIDOrNu
 // ErrNotIDList reports that a stored list isn't a list of decimal strings.
 func ErrNotIDList(key string) FieldError { return FieldError{key, MsgNotIDList(KeyRef(key))} }
 
+// ErrNotNameList reports that a stored list isn't a list of strings.
+func ErrNotNameList(key string) FieldError { return FieldError{key, MsgNotNameList(KeyRef(key))} }
+
+// ErrListNotName reports that an entry of the list, input, isn't a name.
+func ErrListNotName(key, input string) FieldError {
+	return FieldError{key, MsgListNotName(KeyRef(key), Quoted(input))}
+}
+
+// ErrUndefinedGroup reports that the setting names group, which no group of the access
+// settings has.
+func ErrUndefinedGroup(key, group string) FieldError {
+	return FieldError{key, MsgUndefinedGroup(KeyRef(key), Quoted(group))}
+}
+
+// ErrHoldsEveryone reports that a role list holds @everyone (the role whose ID is the guild's).
+func ErrHoldsEveryone(key string) FieldError { return FieldError{key, MsgHoldsEveryone(KeyRef(key))} }
+
+// ErrNotGroupID reports that input isn't a custom group's ID: [a-z0-9-], 1 to 32.
+func ErrNotGroupID(key, input string) FieldError {
+	return FieldError{key, MsgNotGroupID(KeyRef(key), Quoted(input))}
+}
+
+// ErrBuiltinGroup reports that a custom group takes a built-in group's ID.
+func ErrBuiltinGroup(key, input string) FieldError {
+	return FieldError{key, MsgBuiltinGroup(KeyRef(key), Quoted(input))}
+}
+
+// ErrNotAccessID reports that input isn't written as a capability or scope ID: [a-z0-9_.].
+func ErrNotAccessID(key, input string) FieldError {
+	return FieldError{key, MsgNotAccessID(KeyRef(key), Quoted(input))}
+}
+
+// ErrNameTwice reports that a list of names holds name twice.
+func ErrNameTwice(key, name string) FieldError {
+	return FieldError{key, MsgNameTwice(KeyRef(key), Quoted(name))}
+}
+
 // ErrBlank reports that the text is only whitespace.
 func ErrBlank(key string) FieldError { return FieldError{key, MsgBlank(KeyRef(key))} }
 

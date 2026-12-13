@@ -157,11 +157,12 @@ export interface Field {
    */
   shadow: boolean;
   /**
-   * AdminOnly: only the server owner and Administrators may change it.
+   * Protected: changing it needs settings.protected besides the group's capability.
    */
-  adminOnly: boolean;
+  protected: boolean;
   /**
-   * ReadOnly: this viewer can't change it (AdminOnly, and the viewer isn't one of them).
+   * ReadOnly: this viewer can't change it (no settings.<group>, or Protected without
+   * settings.protected).
    */
   readOnly: boolean;
   /**

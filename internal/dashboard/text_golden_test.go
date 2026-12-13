@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -72,8 +74,16 @@ func (titleOnly) API(*webapi.Router) {}
 // and title (features' sections are pinned in cmd/kei-kun, which may import them).
 func meSections(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
 	t.Helper()
-	d, _ := newDashboard(t, options{over: over}, titleOnly{&settingsapi.API{}})
-	dashboard.SetGate(d, allow(webapi.Viewer{UserID: 4, Name: "root", Admin: true}))
+	withSettings := func(deps *dashboard.Deps) {
+		deps.Caps = testCaps(t, staffDoc(), accesstest.Declaring("settings", settingsapi.Capabilities[settingsapi.Editor](nil), nil))
+		if over != nil {
+			over(deps)
+		}
+	}
+	d, _ := newDashboard(t, options{over: withSettings}, titleOnly{&settingsapi.API{}})
+	dashboard.SetGate(d, allow(webapi.Viewer{
+		UserID: 4, Name: "root", Admin: true, Caps: []core.CapID{dashboard.CapUse, settingsapi.CapView},
+	}))
 	return do(t, d, http.MethodGet, dashboard.PathMe, nil)
 }
 

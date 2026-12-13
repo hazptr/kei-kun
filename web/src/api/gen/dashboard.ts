@@ -38,14 +38,28 @@ export const PathBinding = "/api/binding";
  */
 export const PathMembers = "/api/members";
 /**
+ * The dashboard's own capabilities besides CapUse (ADR 0018 §11), as Me.Caps lists them.
+ */
+export const CapHealth = "dashboard.health"; // the Overview's status
+/**
+ * The dashboard's own capabilities besides CapUse (ADR 0018 §11), as Me.Caps lists them.
+ */
+export const CapAudit = "dashboard.audit"; // the audit page's dashboard log
+/**
+ * The dashboard's own capabilities besides CapUse (ADR 0018 §11), as Me.Caps lists them.
+ */
+export const CapSetup = "dashboard.setup"; // the binding log, the setup sections
+/**
  * CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
  */
 export const CSRFHeader = "X-CSRF-Token";
 /**
- * Me is GET /api/me: the signed-in viewer, the session's CSRF token and the sections.
+ * Me is GET /api/me: the signed-in viewer, the capabilities they hold (sorted), the session's
+ * CSRF token and the sections they may view.
  */
 export interface Me {
   user: MeUser;
+  caps: string[];
   csrfToken: string;
   sections: Section[];
 }
@@ -56,7 +70,7 @@ export interface MeUser {
   id: string;
   name: string;
   avatar: string; // Discord avatar hash; "" none
-  admin: boolean; // the guild owner or a member with Administrator
+  admin: boolean; // the guild owner or a member with Administrator; display only
 }
 /**
  * Section is one mounted section, in navigation order.
@@ -64,7 +78,7 @@ export interface MeUser {
 export interface Section {
   name: string;
   title: string;
-  adminOnly: boolean; // every route Admin-only
+  cap: string; // the capability that views it
 }
 /**
  * Setup is GET /api/setup, a public route: whether a server is bound and the bot is in it, and

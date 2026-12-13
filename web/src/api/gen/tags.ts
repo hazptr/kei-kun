@@ -24,15 +24,10 @@ export const PathAliases = "/tags/{id}/aliases";
  */
 export const PathAlias = "/tags/{id}/aliases/{name}";
 /**
- * CodeRefused is a change the rules refuse (a name taken or invalid, a cap reached, the tag
- * gone): 409, its message the refusal.
+ * CodeRefused is the error code the section adds to webapi's: a change the rules refuse (a name
+ * taken or invalid, a cap reached, the tag gone), 409, its message the refusal.
  */
 export const CodeRefused = "refused";
-/**
- * CodeMemberUnknown is a viewer the member cache doesn't hold: nothing is changed without
- * their roles (503).
- */
-export const CodeMemberUnknown = "member_unknown";
 /**
  * MaxName is a name's length in characters (a primary name or an alias).
  */
