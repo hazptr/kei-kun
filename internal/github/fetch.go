@@ -320,6 +320,19 @@ func (c *Client) IssuesURL(repo string, q url.Values) (string, error) {
 	return c.repoURL(repo, "/issues", q)
 }
 
+// IDIssuesURL is the URL of the issues list of the repository with GitHub ID repoID, with q as
+// its query: the sync job's first pages once the check stored the ID, so a name taken over by
+// another repository between checks can't feed it another repository's items (§4).
+func (c *Client) IDIssuesURL(repoID int64, q url.Values) (string, error) {
+	if repoID <= 0 {
+		return "", ErrURL
+	}
+	u := *c.base
+	u.Path = "/repositories/" + strconv.FormatInt(repoID, 10) + "/issues"
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
 // Issues requests one page of an issues list: rawURL is IssuesURL's or a stored Next. etag,
 // when set, makes it conditional. repoID is the repository's stored ID, zero when none: it
 // decides the 301 and the paging check.

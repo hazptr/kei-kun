@@ -45,6 +45,13 @@ sql:
         out: internal/extrepos/internal/queries
   - engine: postgresql
     schema: internal/db/migrations
+    queries: internal/github/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/github/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
     queries: internal/modlog/queries.sql
     gen:
       go:

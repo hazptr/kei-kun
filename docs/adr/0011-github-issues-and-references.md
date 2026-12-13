@@ -248,6 +248,11 @@ live lookups in a `retry-after` window, a `403` without limit headers, and the s
   `/repos/{owner}/{name}` and its query, at most once, `Authorization` kept. Any other target, or any
   `301` before a `repo_id` is stored, isn't followed (§5, `renamed`). Other redirects (`302`, `307`)
   are never followed: plain failures, like any other `4xx`.
+- **Listing by ID** (amended in the slice 4b review, 2026-12-13): once the check (§5.1) has stored a
+  repository's `repo_id`, the sync job lists its issues at `/repositories/{repo_id}/issues`, not by
+  name, so a repository that takes the configured name between daily checks can't write its items
+  into the index; the check, by name, sees the other `id` and starts over (§5.1). A `404` or `301`
+  there asks for the check. The paging check accepts that path's own `rel="next"` links.
 - **Headers**: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`,
   `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: kei-kun/<version>`, `Accept-Encoding: gzip`
   (decompressed by the module).
@@ -291,7 +296,8 @@ due repositories round robin from settings order):
    |---|---|---|
    | `200`, public, name as configured | `ok` | used |
    | `200`, `private: true` | `private`, Degraded `<repo>: private` | deleted at once |
-   | `200`, another `full_name`, or a `301` before a `repo_id` is stored | `renamed`, Degraded `<repo>: renamed to <full_name>` (or `moved`) | used; syncing goes on through the stored-ID redirect |
+   | `200`, another `full_name` | `renamed`, Degraded `<repo>: renamed to <full_name>` | used; syncing goes on by the stored ID |
+   | a `301` not followed (before a `repo_id` is stored, or to another ID) | `moved`, Degraded `<repo>: moved` | kept, not used; deleted after 7 days in the state |
    | `404` | `not_found`, Degraded `<repo>: not found` | kept, not used; deleted after 7 days in the state |
    | issues list `410` | `issues_disabled`, Degraded `<repo>: issues disabled` | kept, not used; deleted after 7 days in the state |
    | another `id` under the same name | `ok` | dropped; the backfill starts over |
@@ -299,20 +305,37 @@ due repositories round robin from settings order):
    **Why keep for 7 days and not use.** GitHub answers `404` for a repository that went private as for
    a deleted one, so its rows stop feeding references, search, hints and `/ext` at once: the private
    rule holds from the first `404`. A mistaken deletion or visibility flip undone within the week
-   resumes from the stored `since` instead of a backfill of up to 500 pages. After 7 days the rows,
+   resumes from the stored `since` instead of a backfill of up to 500 pages. `moved` is treated the
+   same (amended in the slice 4b review, 2026-12-13): its target isn't the stored repository, so its
+   rows can't be kept current. After 7 days the rows,
    the repository row's sync state and the hint rows of that repository's issues are deleted.
 2. **Backfill** (once): `state=all&sort=updated&direction=desc&per_page=100`, following `rel="next"`
    across runs (the cursor stored), at most 500 pages (50 000 items; older ones are left out). The
    highest `updated_at` on the first page becomes `since`. An item updated during the backfill moves to
    the front, which the incremental poll catches (its `updated_at` is past `since`); the items behind
    it shift down a place, so a page boundary can repeat an item but never skip one.
+
+   *Amended in the slice 4b review (2026-12-13):* a cursor GitHub refuses (a `400` or `422` to it, a
+   `404` to it after the check found the repository that run, or a `rel="next"` the paging check
+   refuses) restarts the backfill from page 1 once, keeping `since` and the stored items, with the
+   marker `backfill_restarted` set; a second refusal with the marker set ends the backfill as capped
+   (the incremental poll runs; the open resync and live lookups of §5 cover the rest). A backfill
+   that never listed a page has no `since` to poll from: a second refusal there is an ordinary
+   failure with its backoff, and the backfill stays (not capped), so a huge repository is never
+   walked from the epoch without the 500-page cap. The marker clears when a backfill ends. A page over 16 MiB (§4) is asked for again with `per_page` halved,
+   down to 10, before it counts as a failure; this applies to every issues list of the job.
 3. **Incremental** (every 2 minutes, once backfilled), keyset paging: request
    `state=all&since=<since>&sort=updated&direction=asc&per_page=100`, the first page conditional;
    upsert each item; set `since` to the last item's `updated_at`. A full page asks again with the new
    `since` (`since` is inclusive, so the boundary item repeats; an equal upsert writes nothing). While a
    full page's last `updated_at` equals the `since` it was requested with, the poll follows `rel="next"`
    instead, page after page, so a burst of equal timestamps can't loop; the first page whose last
-   `updated_at` is later goes back to asking with the new `since`. A short page ends the poll.
+   `updated_at` is later goes back to asking with the new `since`. A short page ends the poll, and so
+   does a full page ending on its `since` with no `rel="next"`. The first page's `ETag` is kept only
+   when that page is also the last and `since` didn't move (amended in the slice 4b review,
+   2026-12-13): an `ETag` of a first page with pages after it would answer `304` to later polls and
+   hide updates past a burst. A page the database refuses for its data is the repository's failure
+   (backoff), not the run's.
 4. **Open resync** (daily, ±1 h jitter, and at once after a record's `form_fields` change; during a
    backfill, once it finishes): `state=open`, every page, upserting each item it lists. The
    repository's `form_fields` is recorded as parsed only when a resync completes, so an interrupted
@@ -599,7 +622,10 @@ hints (§8), without the hint's limits or the "1 or 2 extensions" rule.
 
 - **`github_repos`** `(guild_id, repo)`: `repo_id BIGINT`, `full_name`, `state` (`ok`, `private`,
   `renamed`, `moved`, `not_found`, `issues_disabled`), `state_since`, `checked_at`, `backfill_cursor`
-  (null when done), `since TIMESTAMPTZ`, `etag` (of the incremental first page), `form_fields` (as
+  (null when done), `backfill_pages`, `backfill_capped` (ended with pages left: the cap, or a cursor
+  refused twice), `backfill_restarted` (the refused-cursor marker, §5.2) (amended in the slice 4b
+  review, 2026-12-13: the cap counts pages across runs and the opaque cursor can't), `since
+  TIMESTAMPTZ`, `etag` (of the incremental first page), `form_fields` (as
   last parsed, to detect a change), `resynced_at`, `next_at`, `failures`, `last_error`.
 - **`github_items`** `(guild_id, repo, number)`: `is_pr`, `title`, `form_value`, `state` (`open`,
   `closed`), `state_reason`, `merged`, `draft`, `author`, `labels TEXT[]`, `comments`, `created_at`,
@@ -634,7 +660,8 @@ translated. Command and option descriptions and choice names are localised (ADR 
 
 - `Token rejected` or `No token` when so;
 - per repository `<repo>: <state>`, items indexed, last sync, next try;
-- the rate limit (`Rate limit: 4210/5000, resets <t:…:R>`);
+- the rate limit (`Rate limit: 4210/5000, resets in 12m`: health text uses durations, as `extrepos`'
+  does, since the dashboard shows it as plain text; amended in the slice 4b review, 2026-12-13);
 - `<#id>: missing permissions` per paused channel (§6);
 - `Hints: no extensions` when on with an empty catalog; hints sent and dismissed; in `trial` the last 5
   would-be hints;
@@ -795,13 +822,18 @@ and `architecture.md` where it touches them, tests with invented names only (`ex
   `full_name` (§6 amendment), tested with a renamed repository; `docs/github.md` (index, states).
 - **4c. `github-sync-upkeep`**, after 4b: the open resync with confirmations, the `form_fields` change
   (recorded when a resync completes, deferred during a backfill), the live lookup with its range rule,
-  limits and negative cache, the `token_rejected` state and its probe. *Done*: `testdb` tests for a
+  limits and negative cache, the `token_rejected` state and its probe, and an in-place rename of a
+  repository's key (amended in the slice 4b review, 2026-12-13: before `DeleteReposExcept`, a removed
+  row in `renamed` whose stored `full_name` case-folds to a newly added key is renamed in place, its
+  items and hint rows following through `ON UPDATE CASCADE` on the two foreign keys, instead of a new
+  backfill). *Done*: `testdb` tests for a
   resync deletion confirmed by `404` and an absent item restored by `200`, a `form_fields` change
   re-parsing open items, an interrupted resync running again, a change during a backfill resyncing after
   it; live lookups above the highest number, below it only in a capped repository, none for a missing
   number in an uncapped one, giving up on `429` without waiting, the 30-a-minute limit and the negative
   cache bound; `401` stopping syncs and live lookups, the probe resuming them, reads going on;
-  `docs/github.md` (resync, live lookup, token).
+  a removed `renamed` repository re-added under its `full_name` renamed in place without a request
+  for its items; `docs/github.md` (resync, live lookup, token).
 - **5. `github-refs`**, after 3 and 4c: `refs.go`, the chain step (`Pass`, claimed messages skipped,
   cache-only thread parents), limits, the live-lookup path, the `50013` pause, `Permissions`. *Done*:
   table tests over code blocks, quotes, spoilers, masked links, mentions, `&#123;`, `a#1`, leading zeros,

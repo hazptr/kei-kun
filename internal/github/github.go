@@ -2,32 +2,84 @@ package github
 
 import (
 	"context"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/duration"
 )
 
-// Module is the GitHub module (ADR 0011). This slice holds its settings and health; the index,
-// references, search and hints come with later slices.
+// Module is the GitHub module (ADR 0011): so far its settings, its health and the index of
+// issues and pull requests kept by the sync job; references, search and hints come with later
+// slices.
 type Module struct {
 	settings core.Source[Settings]
+	pool     *pgxpool.Pool
+	guild    snowflake.ID
+	client   *Client
 	// token is GITHUB_TOKEN (or GITHUB_TOKEN_FILE's content); "" none. Never logged.
 	token string
+	now   func() time.Time
+	log   *slog.Logger
+	// budget is a run's requesting context: ctx bounded by runBudget.
+	budget func(ctx context.Context) (context.Context, context.CancelFunc)
+	// perPage and maxPages are the constants of the same names; tests shrink them.
+	perPage, maxPages int
+	// minPerPage is the smallest per_page a page over 16 MiB is asked for again with.
+	minPerPage int
+
+	// start rotates the round robin; purged is the last hint purge. The sync job's only.
+	start  int
+	purged time.Time
+
+	mu    sync.Mutex
+	polls map[string]pollMark // by repository; read by health
 }
 
-var _ core.Reporter = (*Module)(nil)
+var (
+	_ core.Worker   = (*Module)(nil)
+	_ core.Reporter = (*Module)(nil)
+)
 
-// New returns the module. token is the GitHub token, "" when none is configured: the module
-// then requests nothing (§3).
-func New(settings core.Source[Settings], token string) *Module {
-	return &Module{settings: settings, token: token}
+// New returns the module for guild. client is GitHub's API (NewClient with token); token is
+// the GitHub token, "" when none is configured: the module then requests nothing (§3). now is
+// the clock.
+func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
+	now func() time.Time, log *slog.Logger,
+) *Module {
+	return &Module{
+		settings: settings, pool: pool, guild: guild, client: client, token: token, now: now,
+		log: log.With(slog.String("module", "github")),
+		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, runBudget)
+		},
+		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, polls: map[string]pollMark{},
+	}
 }
 
 // Name implements core.Module.
 func (*Module) Name() string { return "github" }
 
+// Jobs implements core.Worker: the sync job every 30 s, only with a token (without one the
+// module requests nothing, §3). With no repositories a run requests nothing either.
+func (m *Module) Jobs() []core.Job {
+	if m.token == "" {
+		return nil
+	}
+	return []core.Job{core.Every("sync", func() time.Duration { return syncEvery }, m.sync)}
+}
+
 // Health implements core.Reporter: Off with no repositories; Degraded, No token, with
-// repositories and no token (§3).
-func (m *Module) Health(context.Context) core.Health {
+// repositories and no token (§3); otherwise a field per repository and the rate limit, Degraded
+// while a repository is in any state but ok or is failing. Never Down.
+func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	switch {
 	case len(s.Repositories) == 0:
@@ -35,5 +87,156 @@ func (m *Module) Health(context.Context) core.Health {
 	case m.token == "":
 		return core.Health{State: core.StateDegraded, Detail: "No token"}
 	}
-	return core.Health{}
+	rows, err := listRepos(ctx, m.pool, m.guild)
+	if err != nil {
+		return core.Health{State: core.StateDegraded, Detail: err.Error()}
+	}
+	counts, err := countItems(ctx, m.pool, m.guild)
+	if err != nil {
+		return core.Health{State: core.StateDegraded, Detail: err.Error()}
+	}
+	m.mu.Lock()
+	polled := make(map[string]time.Time, len(m.polls))
+	for repo, p := range m.polls {
+		polled[repo] = p.polled
+	}
+	m.mu.Unlock()
+	var rate *Rate
+	if r, ok := m.client.Rate(coreResource); ok {
+		rate = &r
+	}
+	return health(configured(&s), rows, counts, polled, rate, m.now())
+}
+
+// maxDetail bounds the Degraded line: at most 10 repositories' problems.
+const maxDetail = 500
+
+// health is the module's health: a field per configured repository in settings order (its
+// state, items indexed, the backfill while it runs, the last poll, a failure and its next try),
+// then the rate limit; Degraded, naming each repository's problem, while one is in any state but
+// ok, failing with a 4xx, or failing for the third time in a row.
+func health(confs []Repository, rows []repoRow, counts map[string]int, polled map[string]time.Time, rate *Rate,
+	now time.Time,
+) core.Health {
+	byRepo := make(map[string]*repoRow, len(rows))
+	for i := range rows {
+		byRepo[rows[i].Repo] = &rows[i]
+	}
+	var h core.Health
+	var problems []string
+	for _, c := range confs {
+		r := byRepo[c.Repo]
+		if r == nil { // added on the next run
+			h.Fields = append(h.Fields, core.Field{Name: c.Repo, Value: "Not checked"})
+			continue
+		}
+		name := discordfmt.Escape(healthName(r))
+		value, problem := repoHealth(r, counts[r.Repo], polled[r.Repo], now)
+		h.Fields = append(h.Fields, core.Field{Name: name, Value: value})
+		if problem != "" {
+			problems = append(problems, name+": "+problem)
+		}
+	}
+	if rate != nil {
+		v := strconv.Itoa(rate.Remaining) + "/" + strconv.Itoa(rate.Limit)
+		if d := rate.Reset.Sub(now).Round(time.Minute); d > 0 {
+			v += ", resets in " + duration.Format(d)
+		}
+		h.Fields = append(h.Fields, core.Field{Name: "Rate limit", Value: v})
+	}
+	if len(problems) > 0 {
+		h.State = core.StateDegraded
+		h.Detail = discordfmt.Truncate(strings.Join(problems, ", "), maxDetail)
+	}
+	return h
+}
+
+// healthName is how health names a repository: GitHub's casing while the name is the
+// configured one, the configured key otherwise (a renamed repository's new name is its state).
+func healthName(r *repoRow) string {
+	if r.FullName != "" && strings.EqualFold(r.FullName, r.Repo) {
+		return r.FullName
+	}
+	return r.Repo
+}
+
+// repoHealth is r's health value and its problem for the Degraded line, "" when it has none.
+func repoHealth(r *repoRow, items int, polled, now time.Time) (value, problem string) {
+	word := stateWord(r)
+	parts := []string{word, plural(items, "item", "items")}
+	if r.State != stateOK || r.CheckedAt == nil {
+		parts[0] = strings.ToUpper(word[:1]) + word[1:]
+	}
+	if r.State != stateOK {
+		problem = word
+	}
+	switch {
+	case r.Since != nil && r.Cursor != "":
+		parts = append(parts, "backfill page "+strconv.Itoa(r.Pages+1))
+	case r.Capped:
+		parts = append(parts, "backfill capped")
+	}
+	if !polled.IsZero() {
+		parts = append(parts, "synced "+ago(now.Sub(polled)))
+	}
+	if r.Failures > 0 {
+		parts = append(parts, failureText(r, now)...)
+		if problem == "" && (strings.HasPrefix(r.LastError, "HTTP 4") || r.LastError == ErrTokenRejected.Error() ||
+			failureKind(r.LastError) == unstorableReason || r.Failures >= degradedAfter) {
+			problem = "failing"
+		}
+	}
+	return strings.Join(parts, ", "), problem
+}
+
+// failureText is a failing repository's last error, how many in a row, and its next try.
+func failureText(r *repoRow, now time.Time) []string {
+	reason := discordfmt.Escape(r.LastError)
+	if r.Failures > 1 {
+		reason += " (" + strconv.Itoa(r.Failures) + "×)"
+	}
+	next := "due"
+	if r.NextAt != nil {
+		if d := r.NextAt.Sub(now).Round(time.Minute); d > 0 {
+			next = "next " + duration.Format(d)
+		}
+	}
+	return []string{reason, next}
+}
+
+// degradedAfter is the failures in a row from which a server or connection failure degrades
+// health; a 4xx, a 401 (until slice 4c's token state) or a page the database refused degrades it
+// at once.
+const degradedAfter = 3
+
+// stateWord is r's state as health shows it.
+func stateWord(r *repoRow) string {
+	switch {
+	case r.CheckedAt == nil && r.RepoID == 0:
+		return "not checked"
+	case r.State == stateRenamed:
+		return "renamed to " + discordfmt.Escape(r.FullName)
+	case r.State == stateNotFound:
+		return "not found"
+	case r.State == stateIssuesDisabled:
+		return "issues disabled"
+	case r.State == stateOK:
+		return "OK"
+	}
+	return string(r.State) // private, moved
+}
+
+// ago is d as health shows a past time: under a minute "just now", else rounded to minutes.
+func ago(d time.Duration) string {
+	if d < time.Minute {
+		return "just now"
+	}
+	return duration.Format(d.Round(time.Minute)) + " ago"
+}
+
+func plural(n int, one, other string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + other
 }

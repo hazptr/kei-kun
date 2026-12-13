@@ -373,8 +373,10 @@ Process configuration:
 
 The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md)) has no seed variables: it
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. With no
-repositories the module is off (health `Off`). This version stores the settings and reports health;
-references, search and hints come with later versions.
+repositories the module is off (health `Off`). This version stores the settings, keeps the index of
+the repositories' issues and pull requests ([github.md](github.md#index)) and reports health;
+references, search and hints come with later versions. Changing a repository's `repo` (after a rename on GitHub, say) counts as
+removing it and adding another: its index is deleted and the new key backfills from the start.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|

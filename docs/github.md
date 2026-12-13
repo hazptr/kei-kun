@@ -1,9 +1,10 @@
 # GitHub
 
-Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module will keep
-an index of the issues and pull requests of the server's public GitHub repositories and serve
+Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module keeps
+an index of the issues and pull requests of the server's public GitHub repositories and will serve
 references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
-its health, its API client (`fetch.go`) and its replies (`render.go`) exist; nothing is wired yet.
+its health, its API client (`fetch.go`), its replies (`render.go`) and the index (`sync.go`) exist;
+nothing reads the index yet.
 
 ## Settings and token
 
@@ -19,7 +20,8 @@ once at start, trimmed), printable ASCII only, never a setting and never logged;
 error at start ([setup.md](setup.md#github-token)).
 
 **Health**: `Off` with no repositories; Degraded, `No token`, with repositories and no token (the
-module then requests nothing); otherwise OK.
+module then requests nothing, and its `sync` job isn't registered); otherwise one field per
+repository and the rate limit ([Index](#index)).
 
 ## Fetching
 
@@ -103,6 +105,98 @@ and health:
 
 When the caller's own context ends first, the error wraps its `context.Canceled` or
 `context.DeadlineExceeded` instead: the caller's budget ran out, not GitHub.
+
+## Index
+
+The `sync` job (`sync.go`, registered only with a token) keeps `github_items`: every issue and pull
+request of each configured repository, with its title, state, labels, author, comment count, dates and
+one issue-form answer (`form_value`); never the body. `github_repos` holds each repository's progress.
+A run every 30 s brings the stored repositories in line with the settings (a removed one's row goes
+with its items and hint rows), applies the 7-day rule, then gives each due repository one request in
+turn, round robin from settings order (starting one further along each run), until 60 s of requests
+are spent or none has work left. Each request is one step:
+
+1. **The check** (`GET /repos/{repo}`) on first sight, daily, and hourly in any state but `ok` and
+   `renamed`; also at once when an issues list answers `404` or a `301` that isn't followed (once a
+   run), so a repository that went away is told apart from one that moved.
+2. **The backfill**, once: `state=all&sort=updated&direction=desc&per_page=100`, one page a step,
+   following `rel="next"` (stored as `backfill_cursor`, so it goes on across runs and restarts), at
+   most 500 pages (`backfill_capped`: older items are left out). The highest `updated_at` of the first
+   page becomes `since`; an empty repository's `since` is the Unix epoch. A cursor GitHub refuses (a
+   `400` or `422` to it, a `404` to it after that run's check found the repository, or a `rel="next"`
+   the paging check refuses) restarts the backfill from page 1 once (`backfill_restarted`, `since`
+   and the stored items kept); a second refusal ends it as capped, and the poll takes over, except
+   when no page was ever listed: there is no `since` to poll from, so that refusal is an ordinary
+   failure with its backoff and the backfill stays. The marker clears when a backfill ends.
+3. **The incremental poll**, every 2 minutes once backfilled: keyset paging on
+   `state=all&since=<since>&sort=updated&direction=asc&per_page=100`. Each item is upserted and `since`
+   moves to the last item's `updated_at`. A full page asks again with the new `since` (`since` is
+   inclusive, so the boundary item repeats, and an upsert equal to the stored row writes nothing);
+   while a full page ends on the `since` it was asked with, the poll follows `rel="next"` instead, so a
+   burst of one `updated_at` can't loop; a short page ends the poll, as does a full page ending on its
+   `since` with no `rel="next"`. The first page is conditional on the `ETag` stored for it, kept only
+   when that page was also the last and `since` didn't move (an `ETag` of a first page with pages
+   after it would answer `304` and hide updates past a burst): a quiet repository is a free `304`
+   that writes nothing. The poll's schedule and a `rel="next"` being
+   followed are kept in memory; a restart polls at once.
+
+Once the check has stored a repository's ID, its issues are listed at
+`/repositories/{repo_id}/issues`, not by name: a repository that takes the configured name between
+daily checks can't write into the index; the check sees its other ID and starts over. A page over
+16 MiB is asked for again with `per_page` halved, down to 10, before it counts as a failure. A page
+listing one number twice is stored once (the latest updated).
+
+**Changing a repository's key** in the settings (after a rename on GitHub, say) is a removal and an
+addition: the old key's rows go and the new key backfills from the start.
+
+**States** (`github_repos.state`), set by the check and the issues list:
+
+| Outcome | State | Rows | Health |
+|---|---|---|---|
+| `200`, public, `full_name` the configured name (ignoring case) | `ok` | used | `OK` |
+| `200`, `private: true` | `private` | deleted at once, with the sync progress | Degraded `<repo>: private` |
+| `200` with another `full_name` (through the stored-ID redirect) | `renamed` | used; syncing goes on by the stored ID | Degraded `<repo>: renamed to <full_name>` |
+| `301` not followed (before an ID is stored, or to another ID) | `moved` | kept, not used | Degraded `<repo>: moved` |
+| `404` | `not_found` | kept, not used | Degraded `<repo>: not found` |
+| issues list `410` | `issues_disabled` | kept, not used | Degraded `<repo>: issues disabled` |
+| `200` with another `id` under the name | `ok` or `renamed` | deleted; the backfill starts over | |
+
+In `issues_disabled` the hourly check is followed by one issues list, which decides; a `200` there
+moves the repository back to `ok` (or `renamed`). **The 7-day rule**: a repository in `not_found`,
+`issues_disabled` or `moved` for 7 days (from `state_since`, which a repeated outcome doesn't move) loses its
+items, the hint rows of its issues and its sync progress; back within the week, it resumes from the
+stored `since` without a backfill. Readers use rows only in `ok` and `renamed`.
+
+**Item links** are built from the stored `full_name` as the check found it, not the configured key:
+`https://github.com/<full_name>/issues/<n>`, `/pull/<n>` for a pull request, so a renamed repository
+names and links its current name. `github_items` keeps no URL.
+
+**Form fields** (`formfield.go`, pure): with `form_fields` set, each item's body is read at upsert for
+the answer of the first configured label it has a heading for: line endings made `\n`, a heading is a
+line `### <label>` outside a fenced code block (```` ``` ```` or `~~~`, up to three spaces indented,
+closed by the same marker), labels compared after trimming, NFKC and case folding; the answer is the
+lines up to the next line starting `### ` outside a fence, or the end, trimmed, `_No response_` as
+empty, control characters removed (line breaks and tabs made spaces), cut to 300 runes. Only the first
+64 KiB of a body are read, cut back to a rune boundary. A body edit changes `updated_at`, so the
+incremental poll re-parses it.
+
+**Failures** (connection, timeout, `5xx`, other `4xx`): per repository, 2 min × 2^(n−1) after the n-th
+failure in a row, capped at 1 h, ±10 % jitter, stored on the row (`next_at`, `failures`,
+`last_error`), so a restart keeps it. Logged at warn on the first failure and when its kind changes,
+at info on recovery. A page the database refuses for its data (SQLSTATE classes 21 to 23) is the
+repository's failure (`Not storable: SQLSTATE <code>`), not the run's. Not failures of the repository, ending the run with nothing recorded: the run's
+budget running out, GitHub's rate limit or a reserve (the client holds every request until then), and
+a request that timed out waiting behind a live lookup (`ErrQueued`). A `401` counts as a failure for
+now; the module-wide `token_rejected` state comes with slice 4c.
+
+**Purge**: hint and dismissal rows older than 90 days are deleted once a day.
+
+**Health**, with repositories and a token: a field per repository, named by its `full_name` (its key
+when renamed): its state, items indexed, the backfill's page while it runs or `backfill capped`, the
+last completed poll (`synced 3m ago`, in memory) and a failure with its count and next try; then
+`Rate limit: 4210/5000, resets in 12m` once a response reported it. Degraded, naming each
+repository's problem (`example-org/app: private, example-org/ext: failing`), while one is in any state
+but `ok`, fails with a `4xx`, a `401` or an unstorable page, or fails for the third time in a row. Never Down.
 
 ## Replies
 

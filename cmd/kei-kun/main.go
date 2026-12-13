@@ -228,7 +228,8 @@ func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.
 	if p := set.github.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("github", 0, p)) // github posts nothing yet: no permissions
 	} else {
-		mods = append(mods, github.New(set.github.src, cfg.GitHubToken))
+		gc := github.NewClient(cfg.GitHubToken, version, time.Now)
+		mods = append(mods, github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, time.Now, log))
 	}
 	return mods
 }

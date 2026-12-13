@@ -1072,3 +1072,24 @@ func TestTokenNotInErrors(t *testing.T) {
 		t.Errorf("connection refused: err = %v", err)
 	}
 }
+
+func TestIDIssuesURL(t *testing.T) {
+	t.Parallel()
+	f := newFake(t, func(_ *fake, w http.ResponseWriter, r *http.Request, base string) {
+		if r.URL.Query().Get("after") == "" {
+			w.Header().Set("Link", "<"+base+`/repositories/5/issues?after=x>; rel="next"`)
+		}
+		_, _ = io.WriteString(w, "[]")
+	})
+	if _, err := f.c.IDIssuesURL(0, nil); !errors.Is(err, ErrURL) {
+		t.Errorf("IDIssuesURL(0) = %v, want ErrURL", err)
+	}
+	u, err := f.c.IDIssuesURL(5, url.Values{"per_page": {"100"}})
+	if err != nil || u != f.url("/repositories/5/issues?per_page=100") {
+		t.Fatalf("IDIssuesURL = %q, %v", u, err)
+	}
+	page, err := f.c.Issues(t.Context(), u, "", 5)
+	if err != nil || page.Next != f.url("/repositories/5/issues?after=x") {
+		t.Errorf("Issues = %+v, %v", page, err)
+	}
+}
