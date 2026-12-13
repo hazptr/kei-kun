@@ -1050,8 +1050,12 @@ func TestResyncFailureForgotten(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return true
 	})
-	// Failures at about 0, 2, 6, 14 and 30 minutes: the next try about half an hour away.
-	for range 35 {
+	// Failures at about 0, 2, 6, 14 and 30 minutes, each wait jittered ±10 %: run until the fifth,
+	// so the next try is about half an hour away whatever the jitter.
+	for i := 0; h.resyncFailures(appRepo) < 5; i++ {
+		if i == 60 {
+			t.Fatalf("%d resync failures after an hour", h.resyncFailures(appRepo))
+		}
 		h.run(time.Minute)
 	}
 	if next := h.m.resyncNext(appRepo); !next.After(h.clk.now().Add(5 * time.Minute)) {
@@ -1190,4 +1194,11 @@ func TestLookupDedupe(t *testing.T) {
 	if got := h.m.live.givenUpCount(); got != 0 {
 		t.Errorf("given up %d", got)
 	}
+}
+
+// resyncFailures is how many times in a row repo's open resync failed.
+func (h *syncHarness) resyncFailures(repo string) int {
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	return h.m.resyncFails[repo].n
 }
