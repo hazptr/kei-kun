@@ -639,7 +639,8 @@ each posts in the honeypot (`ban`) and the same text in five channels.
   counted at once, with no bookkeeping for the running ones (§6).
 - `logpost` then sends what was queued, the cancelled actions' alerts included, within its 5 s.
   Total at most 22 s.
-- Staff also get a mod-log post listing the members left unhandled (decision 2, G5).
+- Staff also get a mod-log post listing the members left unhandled (decision 2, G5): enqueued by
+  `Drain` before it returns and sent first by `logpost.Close` (the G5 and G17 amendment).
 
 **A hung database.**
 
@@ -807,6 +808,20 @@ Slices, one or two commits each, cheapest first.
   counted) while with none pending they run; health Degraded `paused`; an anti-spam test where a
   global reset past the deadline costs at most the running items and keeps the rest queued;
   `antispam.md`; CI green.
+- **G5a `drop-notes`**, gate first, after 5b, behaviour-neutral: `internal/dropnote` (a period of
+  drops closed after a quiet minute or 10 minutes, reports at least 10 minutes apart, an optional
+  hold, deduplicated subjects with `Forget`, 100 listed of up to 10 000 held) and `logpost`'s
+  `Post.First` lane (4 per channel, `first lane full`, an allow-list test), with the ADR 0003 §3
+  amendment. Nothing uses either yet.
+- **G5b `unhandled-members`**, after G5a: `actionq.Item.Subject`, `Config.Report` and `DropReport`
+  (subjects forgotten on admission, no report while a global reset is pending, both periods closed
+  at the end of `Drain`); anti-spam's subjects, warn line and mod-log post, for its protected items
+  dropped at shutdown (G5) and at `queue full` and `queue bytes full` (G17's queue half).
+- **G17 `drop-notices`**, after G5a: `core.DropObserver`, a `dropnote` period per observing owner in
+  the host, closed at shutdown before `Drain` with the owner's discard count, and `modlog`'s post of
+  the protected events missed per type and span.
+
+Design and *Done* of all three in the G5 and G17 amendment.
 
 - **G2 `app-member`**, gate first, after 5b: anti-spam's chain step stops fetching the member behind
   a user-installed app's message; it claims and feeds the detector under the owner's ID at arrival
@@ -815,7 +830,7 @@ Slices, one or two commits each, cheapest first.
   has; a 404 with code 10007 acts on the owner (operator decision 4: yes); the seam test loses its
   allowance. No new queue, memory row or shutdown step. *Done* and docs in the G2 amendment.
 
-Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2.
+Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2, G5a, then G5b and G17 in either order.
 
 `logpost` is not migrated (§5). Gated follow-ups, each with its own amendment first:
 
@@ -823,7 +838,8 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2.
   chain shard while `GetMember` stalls, measured at implementation).
 - **G3** a pause on consecutive transient failures (5xx, network, G2's member-fetch timeouts) and `MaxAge` expiry.
 - **G4** a per-member cap (`MaxPerKey`) for anti-spam.
-- **G5** a mod-log summary of actions abandoned at shutdown (decision 2).
+- **G5** a mod-log summary of actions abandoned at shutdown (decision 2); slices G5a and G5b above,
+  design in the G5 and G17 amendment.
 - **G6** settings at run time only lessen an item; class read at run (decision 1).
 - **G7** `cmd/handlercheck` in `make lint` (§2).
 - **G8** skip a member's queued items made moot by their ban.
@@ -846,7 +862,8 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b, G2.
   sharing G5's mechanism. Decided yes; its own gated slice, which doesn't block G9. It also
   covers the action queue's protected drops (G9c), at both `queue full` and `queue bytes full`: one
   post per Degraded period listing the members left unhandled in G5's format (IDs as text, at most
-  100, no pings). G9c only counts those drops; G17 adds capturing the dropped members' IDs.
+  100, no pings). G9c only counts those drops; G17 adds capturing the dropped members' IDs. The
+  queue half ships in slice G5b, the host half in slice G17 (above; the G5 and G17 amendment).
 - **G18** anti-spam items keep only what their run reads (IDs, channel, author, member, content and
   attachment metadata) instead of the whole `discord.Message`: about 30–50 KiB at worst instead of
   ~520 KiB, so the same bound holds about ten times the items. A behaviour-preserving refactor of
@@ -1916,3 +1933,461 @@ yes** (the lead's answer, the operator informed), on 10007 only; every other 404
 nothing. Today it doesn't act, because a failed fetch can't tell staff apart; 10007 can, since staff
 and exempt members are members. It closes the button trick and keeps the chunking-window owner who
 leaves while their action waits from going unchecked.
+
+### G5 `unhandled-at-shutdown` and G17 `drop-notices`: mod-log notices of dropped protected work (Accepted 2026-12-13)
+
+Both are decided yes (decision 2 for G5; the G17 entry of §10). They share one mechanism, so they
+are one amendment in three parts: the mechanism (A), the action queues' notices, which are G5 and
+the queue half of G17 (B), and the host's notice of protected events it dropped or discarded, the
+other half of G17 (C). Round 2 folds in the gate's decisions: members admitted again are taken off
+the list and the text says what is known (an action was dropped, the member may still be in the
+server); reports at least 10 minutes apart; no report while a global reset pauses the queue; both
+periods closed at the end of `Drain`; G5 split into G5a and G5b.
+
+**Today.** Every drop of protected work is counted, logged at warn once a minute and makes health
+Degraded for a minute, but nothing says *who* was left unhandled. `actionq` calls the item's `Drop`
+(which releases a claim and returns units) and counts the units, protected apart; the warning carries
+counts and reasons only. The member an anti-spam item acts on is its `Key`, but that is the
+ordering key, and `github`'s reply queue keys by channel. The host's `counters.drop` counts protected
+events per owner with no record of which event types. In G9c's measured raid staff learn from
+`/status` that 526 protected actions were dropped, not which ~175 raiders they belonged to.
+
+#### A. The mechanism: `internal/dropnote`
+
+A new leaf package (the standard library and `snowflake` only; depguard `dropnote-leaf`), so that
+the period, the dedupe, the spacing and the bounds are written and tested once and `actionq` stays
+generic.
+
+```go
+type Options struct {
+	Now     func() time.Time
+	OnClose func(Report)      // nil: no timer, only Close ends a period
+	Hold    func() time.Time  // optional: no close before this (actionq: the pending global reset)
+	Log     *slog.Logger      // a panic in OnClose
+}
+
+func NewPeriod(o Options) *Period
+
+// Note records units dropped of kind (an event name, a drop reason), for subject (0: none).
+// It takes the period's own lock and never blocks; the first Note of a period arms its timer.
+func (p *Period) Note(kind string, units int64, subject snowflake.ID)
+
+// Forget takes subject off the open period: a later item for it was admitted.
+func (p *Period) Forget(subject snowflake.ID)
+
+// Close ends an open period now, whatever the spacing or Hold, and returns its report, false
+// if none was open. A timer armed for it then reports nothing. For shutdown.
+func (p *Period) Close() (Report, bool)
+
+type Report struct {
+	Since, Last time.Time        // the period's first and last drop
+	Subjects    []snowflake.ID   // the first 100 subjects still held, in the order first dropped
+	Distinct    int              // subjects still held, at most 10 000
+	Capped      bool             // a subject went unstored at the cap: Distinct is a lower bound
+	Units       map[string]int64 // units dropped per kind, subjects or not, forgotten ones included
+}
+```
+
+- **When a period closes.** It opens at the first `Note` with none open. Its close time is the
+  latest of three: **one minute after its last `Note`** (`dropWarnEvery`, the minute health stays
+  Degraded after a drop) or **10 minutes after it opened**, whichever is earlier; **10 minutes after
+  the previous report** of this `Period` (none for the first); and `Hold()`, when set and in the
+  future. Until then it stays open and keeps collecting. So **reports are at least 10 minutes
+  apart**, at most 6 in any hour, however the drops are spaced: drops 61 s apart give a report at
+  the first quiet minute, then one every 10 minutes holding everything since. `Close` ignores all
+  three. A `Note` after a close opens the next period.
+- **The timer.** Armed once at open for the close time as then known; when it fires it recomputes
+  the close time under the lock and closes the period if that has passed, else re-arms for it. A
+  drop costs no timer reset, only the lock and a map write. Each period carries a sequence number
+  and the timer is armed for one; a timer that fires for a period already closed (by `Close`, or a
+  previous firing) and finds a newer period open does nothing to it, so a stale timer never closes
+  a reopened period early. Times come from `Now`; the timer from the runtime, as `actionq`'s pause
+  does (synctest makes both one clock in tests).
+- **Dedupe and bounds.** Subjects are held in a map from ID to the order first dropped, at most
+  **10 000**; a report sorts them by that order and lists the first **100**. Past 10 000 a new
+  subject is not stored and `Capped` is set (for the rest of the period, since a forgotten slot
+  doesn't tell whether the unstored one came back). `Forget` deletes a held subject; a period
+  whose subjects were all forgotten still reports, with none (the module posts nothing for it, B).
+  Why distinct members rather than units: in G9c's measured raid, 526 protected units were dropped
+  for about 175 raiders (each raider's later messages retry the ban once its claim is released);
+  "and 426 more" would be wrong by a factor of five. A subject dropped in two periods is listed in
+  both.
+- **Memory.** One open period holds at most 10 000 entries in a `map[snowflake.ID]uint32`, about
+  300 KiB in Go's maps, plus a few kinds; the Done caps it at 512 KiB. A closed period's map is
+  handed to the report and replaced, not kept.
+- `OnClose` runs on the timer's goroutine without the lock; it must not block (§1's rule: it may
+  only enqueue). A panic in it is recovered and logged (`drop report panicked`), so a module's bug
+  can't kill the process from a timer.
+
+**`logpost` gains `Post.First`** (G5a; an ADR 0003 §3 amendment and the package doc). A drop
+notice at shutdown is enqueued last of all: after the cut, after the cancelled items' bookkeeping has
+posted their alerts. In a ban raid the mod-log channel runs near its rate (case posts carry
+`OnPosted`, so each is its own message, at the ban bucket's ~1 a second), and `logpost.Close`'s 5 s
+sends only a handful of messages at a channel's rate limit (about 5 per 5 s in practice; Discord
+doesn't document it): behind even a short backlog the notice would be discarded, in exactly the
+case it exists for.
+
+- `First` queues the post **ahead of the channel's waiting posts**, behind the message being sent
+  and behind earlier `First` posts (FIFO among them). It is never coalesced (`coalescable` is false
+  for it).
+- It is admitted **past the count and byte bounds**, up to **4** waiting `First` posts per channel;
+  a fifth is dropped with its own reason, **`first lane full`** (counted, warned), so it doesn't
+  read as an ordinary full queue. The lane's extra memory is at most 4 posts of ~5 KiB per channel.
+  Four covers today's writers to the mod-log channel at shutdown (anti-spam's notice, `modlog`'s);
+  a coming queue that reports to the same channel (tags, sticky) revisits the number in its slice.
+- **Only drop-notice code sets it**, enforced by a test that scans the module's Go files for
+  `First:` and `.First =` outside `logpost` and an allow-list (anti-spam's and `modlog`'s notice
+  files); a new writer is a reviewed change to that list.
+- Trade-off, stated: at shutdown the notice goes before the cancelled items' alerts, which may be
+  discarded at `logpost`'s deadline in its place. The notice names every member left; an alert
+  gives one action's detail. `Enqueue` still never blocks.
+
+#### B. The action queues (G5b: G5, and G17 for `queue full` and `queue bytes full`)
+
+**Who is captured, and where.** `actionq.Item` gains
+
+```go
+	// Subject is whom the item acts for, reported to Config.Report when the item is dropped and
+	// not Low; 0 is not reported.
+	Subject snowflake.ID
+```
+
+and `Config` gains
+
+```go
+	// Report, if set, gets the subjects of protected items the queue dropped: when a period of
+	// drops at a bound closes, and once at the end of Drain. Called without the queue's lock; it
+	// must not block (Drain calls it synchronously). nil records nothing.
+	Report func(ctx context.Context, r DropReport)
+```
+
+```go
+// DropReport is one notice: Full for drops at queue full or queue bytes full, Shutdown for
+// drops by Drain. Outside Drain only Full is set.
+type DropReport struct {
+	Full, Shutdown dropnote.Report
+}
+```
+
+- **Why a field and not the module's `Drop`.** `Drop` doesn't know why it runs (a full queue or
+  shutdown), runs for low items too, and returns units, not members; capturing there would mean
+  every module writing its own bounded set, period and timer. **Why not `Key`**: it is the ordering
+  key, a channel for `github` and for the coming tags and sticky queues; `Subject` is explicit and
+  opt-in, and for anti-spam it equals `Key`. `actionq` gains the `dropnote` import (depguard
+  `actionq-imports`), nothing Discord-specific.
+- **What is recorded.** When `Report` is set, an item that is **not `Low`** with a nonzero
+  `Subject` is noted where it is dropped, after its `Drop` ran: at `Enqueue` with reason `queue full`
+  or `queue bytes full` into the queue's **full** period (kind = the reason; its `Hold` is
+  `Config.Global.Until`, below, and unset when `Global` is nil); at `Enqueue` after close, in `runOne` for an item whose context
+  ended before it started, and in `dropShutdown` (the cut and the pause at `Drain`) into its
+  **shutdown** period (kind `shutdown`, no `OnClose`: only `Drain` closes it). `low-priority share
+  full` never reaches a protected item; a refused `Charge` has no item and so no subject (anti-spam's
+  charges are all low).
+- **Members admitted again are taken off.** When `Enqueue` admits a non-`Low` item with a nonzero
+  `Subject`, the queue calls the full period's `Forget(subject)`: a later offence by the same member
+  was queued, so the dropped action is no longer the only one for them. No cache read: admission is
+  the queue's own fact. The admitted item may still fail or be dropped at shutdown (then it is in
+  the shutdown list), so the post never claims the members are unhandled, only that an action for
+  each was dropped (below). The shutdown period is not touched: nothing is admitted after close.
+- **No report while a global reset pauses the queue.** The full period's `Hold` returns
+  `Config.Global.Until()`, so a period whose quiet minute passes during a pause stays open until
+  the reset passes, and the timer re-arms for it. During the pause the items that do get in are
+  waiting, not acting, and the post's own send would wait on the same reset in `logpost`; after it,
+  members who offend again are admitted and forgotten. Bounded: `restlimit` clamps a reset to 10
+  minutes, and a period's memory to its 10 000 entries however long it stays open.
+- **When it is reported.** A full period that closes while the queue runs calls `Report` with
+  `Full` set, on the period's goroutine, with the job's context without its cancellation
+  (`context.Background()` before the job started). **`Drain` closes both periods at its end**,
+  after its last drop and after its workers have returned, and calls `Report` once with whatever
+  they hold, on `context.WithoutCancel(ctx)`, **before it returns**: `logpost.Enqueue` refuses a
+  cancelled context, and `Drain`'s own may have ended. Closing the full period at the end, not when
+  `Drain` begins, catches a bound drop whose refusal was decided before `closed` was set but noted
+  after (`Enqueue` releases the lock between `refusedLocked` and `dropLocked`). A full period that
+  the timer closes during `Drain` reports on its own, and `Drain`'s report holds only what came
+  after: each drop is in exactly one report. Nothing recorded, no call. A blocking `Report` stalls
+  `Drain`, which the host gives up on 500 ms past its deadline, naming it.
+- **A drop after `Drain` reported** (an `Enqueue` after `Drain` returned: a handler the host gave up on
+  after a missed deadline can still enqueue) is not noted: the queue logs it at warn, `action dropped after
+  drop report`, with `key`, `subject` and `reason`, besides counting it as today.
+- **Items cancelled at the cut are not listed.** They ran: their Discord call may or may not have
+  landed, and each already gets its own alert from its bookkeeping (`failed`, the error). At most
+  `Workers` (4) of them.
+- **`github`'s reply queue sets no `Subject` and no `Report`.** Its items aren't `Low`, so `actionq`
+  counts their drops as protected (the queue's admission sense) and Health reads `dropping protected
+  actions` for it; but a dropped reply is one unanswered `#123`, nothing staff should act on. No
+  notice. (The wording quirk is not this amendment's.)
+
+**Anti-spam.** `queueHoneypot` and `queueDuplicates` set `Subject: user` (the same member as `Key`);
+`deletes` sets none (low, and a dropped delete leaves one message, mostly removed by the ban).
+`Config.Report` is the module's `reportDropped`, which:
+
+- logs at warn, every time and first, a line per part with subjects: `members with dropped
+  actions`, `reason` (`queue full`/`queue bytes full`, or `shutdown`), `members` (`Distinct`, with
+  `+` when `Capped`), `ids` (the listed IDs, space-separated), `since`, `last`. The operator log is
+  the record that survives every failure below;
+- reads `shared.Logs.Mod` **at post time**; zero posts nothing;
+- enqueues **one post** with one embed per part that still has subjects (`Full`, then
+  `Shutdown`; none, no post), `Content` empty, `AllowedMentions` set to the empty value, and
+  `First` set.
+
+**The post.**
+
+- Title, per embed: `msgDroppedTitle(n)`, `{n, plural, one {Actions dropped for # member} other
+  {Actions dropped for # members}}` (n = `Distinct`).
+- First line, per part: `msgDroppedFull(since, last)`, `Anti-spam's queue was full from {since} to
+  {last}. An action for each member below was dropped; they may still be in the server.`, or
+  `msgDroppedShutdown()`, `The bot shut down with these actions waiting. An action for each member
+  below was dropped; they may still be in the server.` `{since}` and `{last}` are Discord timestamp
+  markup (`<t:…:f>`) passed as strings (ADR 0007 §4: `<…>` is literal text, and times are never
+  formatted inside a message).
+- The wording is true in every case: a member who was banned by hand, left, or was acted on by a
+  later item that failed is still a member an action was dropped for; and in shadow mode, where a
+  dropped item would only have recorded the detection, "an action was dropped" stays right. The post
+  doesn't name the action (ban, softban, timeout): an action reads its settings when it runs (§8).
+- The IDs, as text, one per line, in a code block built in code (no message: IDs and markup aren't
+  translated). Never `<@id>`: a mention would render a name but is what decision 2 rules out.
+- When `Distinct` exceeds the listed: `msgDroppedMore(n)`, `{n, plural, one {…and # more} other
+  {…and # more}}`, or with `Capped` `msgDroppedMoreThan(n)`, `{n, plural, one {…and more than #
+  more} other {…and more than # more}}`.
+- Size: 100 IDs of at most 20 digits and their newlines are 2100 characters; an embed's text stays
+  under ~2500 of the description's 4096, two embeds under ~5000 of a message's 6000 (Done, also in
+  `en-XA`).
+- i18n: the messages go into `locales/en/antispam.json` (a new namespace file, owner
+  `internal/antispam`) with `i18ngen` accessors, rendered with `.English()` until `i18n-bot` gives
+  the module `ForServer()`; then the server locale, like every mod-log post (ADR 0007 §2).
+
+**Hard cases.**
+
+- **A raid of 1000 at 50 000 members** (G9c's measured shape: two repeats each at 523 KiB). Bans
+  drop at `queue bytes full` from about 47 s for ~175 raiders, 526 units. A raider whose later
+  message is admitted (a slot freed by a finished ban) is forgotten; the rest stay. About a minute
+  after the last drop the period closes and one post lists up to 100 of those left with `…and N
+  more`, sent as the mod-log channel's next message, ahead of any alerts waiting there, while the
+  ban backlog runs on for its ~16 minutes. The warn line carries the IDs and the count. A raid of
+  20 000 distinct raiders caps the map at 10 000 (~300 KiB) and reads `…and more than N more`.
+- **A raid that keeps dropping for half an hour.** The first report comes after the first quiet
+  minute or 10 minutes of drops; later ones every 10 minutes at the soonest, each with the members
+  dropped since and not admitted again. At most 6 an hour.
+- **A Discord outage holding REST.** A 5xx outage fails items fast and frees slots: few or no bound
+  drops. A hung REST (each call up to the 20 s HTTP timeout) fills the queue, bound drops open a
+  period, its post is queued `First` and fails when `logpost` sends it (`Failed messages`); the
+  warn line has the IDs. **A global reset** (slice 5b's pause) fills the queue too, but the period
+  holds until the reset passes (at most 10 minutes per reset), so the post is made when its send
+  can go out; members who offend again after the pause are admitted and forgotten first. No retry:
+  `logpost` doesn't retry (§4).
+- **Shutdown at the 22 s budget.** No new step and no new budget (§6's table is unchanged):
+  building the report and the post is microseconds inside `Drain`, which already returns by the
+  deadline. The gateway closes (5 s); the host's 10 s run the shards, then `Drain` cuts at `deadline
+  − min(5 s, remaining/2)`, drops what waits (noted), lets bookkeeping run to the deadline, closes
+  both periods, calls `Report` and returns; `logpost.Close` (5 s) sends the `First` notice right after
+  the message in flight, so it goes out unless REST fails or the channel's bucket reset lies past
+  `Close`'s deadline (then `restlimit` or disgo returns `DeadlineExceeded` unsent and it is
+  discarded, counted). The 10-minute spacing doesn't apply: `Close` ignores it. **With the host's
+  deadline missed** (shards stuck on a hung database), `Drain` runs with no time: everything waiting
+  is dropped at once, and the notice is still enqueued (on a context without cancellation) and sent
+  in `logpost`'s 5 s, since REST is usually fine when the database hangs. **With a global reset
+  pending at `Drain`**, the waiting items are dropped and listed, but the notice's send waits on the
+  same reset and is discarded unless the reset ends inside `Close`'s 5 s: lost, the warn line only.
+  A `Drainer` given up on as stuck never reaches `Report`: no notice, and the host's error names it.
+- **Shutdown because the gateway or REST is down.** The bot stops only on a signal; an orchestrator
+  restarting it during an outage gets the same path. A gateway-only outage leaves REST working: the
+  notice goes out. With REST or the network down, **the notice is lost**: `logpost` fails or
+  discards it, counted, and only the warn line keeps the IDs. An OOM kill or SIGKILL runs no
+  `Drain`: no notice and no warn line, and the queue's contents are gone (§8).
+- **The mod-log channel unset or unwritable.** Unset: no post, the warn line only. Unwritable
+  (deleted, or Send Messages or Embed Links missing): `logpost` fails the send, counted in `Failed
+  messages` and Degraded `last message failed`; ADR 0009's permissions row names a missing
+  permission. The channel is read at post time, so a channel set during the period gets the post.
+- **`logpost` full or dropping.** `First` posts pass the channel's bounds (up to 4 waiting), so a
+  full mod-log queue doesn't drop the notice. A fifth waiting `First` post (`first lane full`), a
+  cancelled context or a closed `Poster` drops it, counted in `Dropped posts` and warned; none
+  happens on these paths (the report's context is never cancelled, and `Drain` runs before `Close`).
+- **A restart loop.** Queues live in memory: each process reports only what it dropped itself, so a
+  restart posts at most one shutdown notice, and none when nothing was dropped (the common case: the
+  queue drains within the budget). A loop during a raid posts once per restart, each listing the
+  members that process dropped; the same IDs recur only if those members offended again and were
+  dropped again, which staff should hear. The 10-minute spacing is per process, so it doesn't hold
+  across restarts; compose's restart backoff bounds the rate. Deduping across restarts would need a
+  database row and would hide new drops; rejected.
+
+#### C. The host's protected events (G17)
+
+**What the notice lists.** The host's protected drops are events, not members: message deletes,
+bulk deletes, member joins, leaves and updates, audit-log entries (and `cmdsync`'s guild events). A
+dropped delete costs a delete log, a dropped leave a leave log and a member history row, a dropped
+audit entry a mod action's log and name. The keys don't make a member list: `modlog` keys deletes by
+channel and member and audit events by user, so a list of keys would mix channels and users, and an
+audit entry's target isn't always a member. What staff can act on is **what was missed and when**:
+Discord's own audit log for that span has the bans, kicks and role changes, and `/status` shows the
+counts. So the notice lists **the dropped protected events per type, with the span**, and no IDs.
+
+- **Recording.** Each owner whose module implements the new capability gets one `dropnote.Period`
+  (subjects 0, kind = the event's name from `supportedEvents`, no `Hold`); `push`, on a protected
+  drop, calls `Note(name, 1, 0)` after `counters.drop`. Content drops are not noted (they cost a
+  cache row, not moderation). That puts one more lock and map increment on the gateway loop, only
+  on the drop path; the Done benchmarks it under 1 µs. Owners without the capability (the chain,
+  which takes only content; `cmdsync`, whose guild events matter to nobody in the mod log) record
+  nothing. Reports are spaced 10 minutes apart like the queue's.
+- **Events discarded at shutdown**, consistent with B listing what shutdown dropped: when the host
+  misses its deadline it discards what its shards still hold, counted per owner (`discarded`). A
+  shard item is a closure and its size, with no class or type, so the discard can't say which were
+  protected or what they were, and adding both to every queued event would cost a field per event
+  for a case that needs a handler hung past the host's 10 s. So the shutdown notice carries the
+  owner's discard count as one untyped line.
+- **The capability** (`core`; an ADR 0003 amendment):
+
+  ```go
+  // DropObserver is told when the host dropped protected events meant for it (ADR 0014 G17):
+  // once per period of drops, from a goroutine of the host's, never the gateway loop, and once
+  // at shutdown. Like a handler it may only hand work off (§1).
+  type DropObserver interface {
+  	EventsDropped(ctx context.Context, d EventDrops)
+  }
+
+  type EventDrops struct {
+  	Since, Last time.Time
+  	Events      map[string]int64 // supportedEvents name → protected events dropped
+  	Discarded   int64            // at shutdown only: events of any type discarded unhandled
+  }
+  ```
+
+  The host calls it under `recover` (a panic logged, `drop notice panicked`) on
+  `context.WithoutCancel(h.base)`. The host stays infrastructure: it neither reads settings nor
+  imports `logpost` (ADR 0003).
+- **Shutdown.** After its shards have returned (or been discarded at the deadline) and **before**
+  `Drain`, `Shutdown` closes each observing owner's period and calls the observer synchronously
+  with what it holds and the discard count, if either is nonzero, so the notice is in `logpost`
+  before it closes. Microseconds; no budget row. **A blocking observer stalls `Shutdown` before
+  `Drain`** and so every queue's drain: the rule above forbids it, `modlog`'s seam test pins that
+  `EventsDropped` makes no REST call, and its body is a settings read and an enqueue.
+- **`modlog` implements it.** `EventsDropped` reads `shared.Logs.Mod` and enqueues one `First`
+  post: title `msgMissedTitle(n)`, `{n, plural, one {# event missed} other {# events missed}}`;
+  first line, omitted when only `Discarded` is set (no span), `msgMissedSpan(since, last)`, `The bot couldn't keep up from {since} to {last}: these
+  events are not in the logs. The server's audit log has the moderation actions of that time.`
+  (`<t:…:f>` markup); then a line per type with a nonzero count, `msgMissedEvent(event, n)`, a
+  `select` over the event names (`GuildMessageDelete` → `Message deletions`,
+  `GuildMessageDeleteBulk` → `Bulk deletions`, `GuildMemberJoin` → `Member joins`,
+  `GuildMemberLeave` → `Member leaves`, `GuildMemberUpdate` → `Member updates`,
+  `GuildAuditLogEntryCreate` → `Audit log entries`, other → the name) and the count; at shutdown,
+  `msgMissedDiscarded(n)`, `{n, plural, one {at least # event of any kind not handled at shutdown}
+  other {at least # events of any kind not handled at shutdown}}` (a lower bound: shards coming free
+  after the call keep discarding). The G17 Done covers a discard-only notice. Messages in `locales/en/modlog.json` (a new
+  namespace file), English until `i18n-bot`. `AllowedMentions` empty, `Content` empty. It also logs
+  at warn: `events missed`, `since`, `last`, `discarded`, and one attribute per event name with its
+  count.
+
+**Hard cases.**
+
+- **A raid at full speed.** G9 keeps protected events in the reserve, so `modlog` drops them only
+  when a shard's reserve is full too: in practice under a database outage. When it happens, one post
+  per period, at least 10 minutes apart, with at most six lines.
+- **A database outage.** Handlers return at `db.Bound`'s 2 s, shards fill, and past the reserve
+  protected events drop. The notice goes out (REST is up) and says which logs are missing for the
+  span; the logs themselves are lost, as G9 states. A shutdown during it may also discard events,
+  counted in the shutdown notice's untyped line.
+- **A Discord outage.** No events arrive while the gateway is down; after a resume burst, any
+  protected drops are noticed as above. Under a REST outage the post fails like any other, counted;
+  the warn line keeps the counts.
+- **The mod-log channel unset or unwritable, `logpost` full, a restart loop**: as in B.
+
+#### Memory rows for §7
+
+| Structure | Bound | Worst case (estimate) |
+|---|---|---|
+| Drop notices (`dropnote`): anti-spam's full and shutdown periods; one per observing owner in the host (`modlog`) | 10 000 subjects a period (100 listed), counts per kind; the host's periods hold counts only | ≤ 1 MiB (two periods ≤ 512 KiB each, measured in Done); ~0 normally |
+| `logpost`: the `First` lane | 4 waiting posts per channel past its bounds, ~5 KiB each | < 128 KiB over 5 channels |
+
+The total rises by about 1 MiB: **~994–1044 MiB** at every bound full, under `GOMEMLIMIT`
+(1200 MiB) by 156–206 MiB.
+
+#### What it changes, per module
+
+- `dropnote` (new, G5a): `Period`, `Options`, `Report`.
+- `logpost` (G5a): `Post.First`, its lane and the `first lane full` reason. No behaviour change for
+  posts without it.
+- `actionq` (G5b): `Item.Subject`, `Config.Report`, `DropReport`; the two periods, `Forget` on
+  admission, `Hold` from `Config.Global`; `Drain` closes them and calls `Report` before returning;
+  the warn line for a drop after the report. Admission, counts, warnings, health and the cut are
+  unchanged.
+- `antispam` (G5b): `Subject` on `honeypot` and `duplicates`; `reportDropped` (the warn line and the
+  post); `locales/en/antispam.json`.
+- `core` (G17): `DropObserver`, `EventDrops`.
+- `host` (G17): a period per observing owner, `Note` on protected drops, the observer called at
+  shutdown before `Drain` with the discard count.
+- `modlog` (G17): `EventsDropped`, its post and warn line; `locales/en/modlog.json`.
+- `github`, `cmdsync`, the chain: nothing.
+
+#### Done
+
+Slice G5a (`dropnote`, `logpost`), behaviour-neutral (nothing sets `First` or builds a `Period`
+yet):
+
+- `dropnote`, in a synctest bubble: a period opens on the first `Note` and reports once a minute
+  after the last; drops 50 s apart keep it open until the 10-minute cap; **drops 61 s apart for an
+  hour give a report at the first quiet minute and then at least 10 minutes apart, at most 6 in the
+  hour, every drop in exactly one report**; a `Hold` in the future keeps a period open past its
+  quiet minute and the timer re-arms for it; subjects deduplicated, listed in first-drop order, the
+  first 100 kept, `Distinct` exact to 10 000 and `Capped` past it; `Forget` removes a held subject
+  (the 101st then listed), a period whose subjects were all forgotten reports none with its units;
+  `Units` per kind, subject 0 counted there only; `Close` returns the open report regardless of
+  spacing and `Hold`, and its timer then reports nothing; **after `Close` and a new `Note`, the old
+  period's timer firing doesn't close the new period early**; `Close` with none open returns false;
+  a race test of `Note`, `Forget`, the timer and `Close` reporting each period exactly once
+  (`-race`); a panicking `OnClose` recovered and logged; heap of a period at 10 000 subjects
+  ≤ 512 KiB.
+- `logpost`: a `First` post goes ahead of waiting posts, behind the one in flight and behind earlier
+  `First` posts; never coalesced; admitted with the channel at 1000 posts and at 16 MiB, up to 4
+  waiting, the fifth dropped with reason `first lane full`; the allow-list test (only `logpost` and
+  the listed notice files set `First`); every existing `logpost` test passes unchanged.
+- Docs: the `logpost` package doc and an ADR 0003 §3 amendment (`First`, its bound, who may set it);
+  `architecture.md` (the `dropnote` row, `logpost`'s row, the memory table and total); CI green.
+
+Slice G5b (`actionq`, `antispam`), after G5a:
+
+- `actionq`, in a synctest bubble (the period timers run on the runtime clock): a protected item
+  with a `Subject` dropped at `queue full` and at `queue bytes full` is reported in `Full` once its
+  period closes; a `Low` item, a refused `Charge`, an item without `Subject`, and any item with
+  `Report` nil are not; a dropped subject whose later item is admitted is not reported; with a fake
+  `GlobalLimit` pending, the full period stays open past its quiet minute and reports after the
+  reset passes; `shutdown` drops from the cut, from the pause at `Drain`, from `runOne` after the
+  context ended and from `Enqueue` after close are reported in `Shutdown`; `Drain` closes both
+  periods at its end and calls `Report` once, after its last drop and before it returns, on a
+  context that isn't cancelled even when `Drain`'s has ended; a bound drop whose refusal raced
+  `Drain`'s start (refusal decided, lock released, `closed` set, then noted) is in `Drain`'s report;
+  **the full period's timer firing during `Drain` reports each subject once**, in either the timer's
+  report or `Drain`'s; no call when nothing was recorded; a drop after `Drain` reported logs `action
+  dropped after drop report` and calls nothing; items cancelled at the cut are not listed; `Drain`
+  still returns by its deadline; every existing `actionq` test passes unchanged.
+- `antispam`: `honeypot` and `duplicates` items carry the member as `Subject`, `deletes` none; a
+  report posts one `First` message to `shared.Logs.Mod` read at post time, embeds only, `Content`
+  empty, `AllowedMentions` empty, no `<@` anywhere, the IDs one per line in a code block, at most
+  100, `…and N more` and the capped form; both parts as two embeds at shutdown, a part with no
+  subjects left omitted and no post when neither has any; `Logs.Mod` zero posts nothing and still
+  logs the warn line with the IDs; the worst case (100 IDs of 20 digits, both parts, also rendered
+  in `en-XA`) under 4096 characters an embed and 6000 a message; G9c's raid test at 523 KiB with two
+  repeats extended: one post after the period closes, `Distinct` equal to the raiders dropped and
+  not admitted again (not the 526 units); `TestShutdownAbandons` extended: the notice is in
+  `logpost` when `Drain` returns, and with a fake channel sending one message a second and 50 posts
+  waiting, `logpost.Close` sends it as the first message after the one in flight; the seam test
+  unchanged (the report path makes no REST call).
+- Docs: `antispam.md` *Action queue* (what staff get, when, and when it is lost) and *Failure
+  behaviour*; `logging.md` (the post's shape, the `members with dropped actions` and `action dropped
+  after drop report` warn lines); `architecture.md` (`actionq`'s row); an ADR 0008 amendment
+  (anti-spam's notices); the §9 checklist in `development.md` gains "a drop that leaves moderation
+  undone names its subject (`Item.Subject`)"; `configuration.md` unchanged (no setting); CI green.
+
+Slice G17 (`core`, `host`, `modlog`), after G5a:
+
+- `host`, in a synctest bubble with a blocking handler: protected drops for an owner implementing
+  `DropObserver` are reported per period with per-type counts and the span, at least 10 minutes
+  apart; content drops are not; an owner without the capability records nothing; the observer runs
+  on a goroutine other than the gateway loop; `Shutdown` closes open periods and calls observers
+  after the shards and before `Drain` (ordering checked against a `Drainer`), with the discard count
+  after a missed deadline and not at all when there is nothing; a panicking observer is recovered
+  and logged; a benchmark of the protected drop path with the period stays under 1 µs; every
+  existing host test passes unchanged.
+- `modlog`: `EventsDropped` posts one `First` message to `shared.Logs.Mod`, embeds only, no
+  mentions, a line per nonzero type, the span, the discard line at shutdown; `Logs.Mod` zero posts
+  nothing and still logs; its seam test covers `EventsDropped` under `Forbid` (no REST).
+- Docs: `logging.md` (the notice, the `events missed` warn line), `architecture.md` (host and `core`
+  rows), an ADR 0003 amendment (`core.DropObserver`; §2's drop accounting); CI green.
