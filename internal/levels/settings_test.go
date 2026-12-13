@@ -21,8 +21,9 @@ func TestSettingsSpec(t *testing.T) {
 	if err := DefaultSettings().Validate(); err != nil {
 		t.Errorf("defaults: %v", err)
 	}
-	if d := DefaultSettings(); d.Enabled || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 {
-		t.Errorf("defaults = %+v, want off, 60s, 15–25", d)
+	if d := DefaultSettings(); d.Enabled || !d.Shadow || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 ||
+		d.Announce != AnnounceOff || d.AnnounceChannel != 0 {
+		t.Errorf("defaults = %+v, want off, in shadow, 60s, 15–25, no announcements", d)
 	}
 }
 
@@ -55,6 +56,10 @@ func TestValidate(t *testing.T) {
 		{name: "channels many", edit: func(s *Settings) { s.ExemptChannels = ids(26) }, want: []string{keyExemptChannels}},
 		{name: "role twice", edit: func(s *Settings) { s.ExemptRoles = []snowflake.ID{5, 5} }, want: []string{keyExemptRoles}},
 		{name: "roles many", edit: func(s *Settings) { s.ExemptRoles = ids(26) }, want: []string{keyExemptRoles}},
+		{name: "announce here", edit: func(s *Settings) { s.Announce = AnnounceHere }},
+		{name: "announce channel", edit: func(s *Settings) { s.Announce, s.AnnounceChannel = AnnounceChannel, 5 }},
+		{name: "announce channel unset", edit: func(s *Settings) { s.Announce = AnnounceChannel }, want: []string{keyAnnounceChan}},
+		{name: "announce channel kept while off", edit: func(s *Settings) { s.AnnounceChannel = 5 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

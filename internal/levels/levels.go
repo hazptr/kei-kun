@@ -4,7 +4,7 @@
 // counts every batch exactly once, Drain writes the last batch at shutdown, and the members whose
 // XP was dropped are posted to the mod log. Members who leave keep their XP, marked left by the
 // leave handler and back by the join handler, and a job corrects the marks against the member
-// cache.
+// cache. The flush's level-ups are announced (slice L5).
 package levels
 
 import (
@@ -18,14 +18,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
 // poster queues posts to log channels (logpost.Poster).
@@ -51,6 +54,7 @@ type Module struct {
 	shared   core.Source[core.Shared]
 	db       flushDB
 	caches   channelCache
+	rest     discordREST
 	posts    poster
 	locales  serverLocale
 	now      func() time.Time
@@ -75,6 +79,17 @@ type Module struct {
 	pendingLeft map[snowflake.ID]struct{}
 
 	buf *buffer
+
+	// queue sends the announcements, keyed by channel; size estimates what an item holds.
+	queue  *actionq.Queue
+	size   func(v any) int64
+	limits *announceLimits
+	// announced, announceDropped and wouldAnnounce count members since the start: announced,
+	// dropped (a limit, a pause, the queue, a failed send) and logged in shadow mode.
+	announced, announceDropped, wouldAnnounce atomic.Int64
+	// unknownChannel is the channel a send last found unknown (Discord's 10003), until a send
+	// there succeeds; 0 none.
+	unknownChannel atomic.Uint64
 
 	// notRecorded collects the members the buffer refused (kindNotRecorded); lost those whose
 	// XP Drain could not write (kindLost).
@@ -115,13 +130,21 @@ type Module struct {
 }
 
 var (
-	_ core.Trigger  = (*Module)(nil)
-	_ core.Listener = (*Module)(nil)
-	_ core.Limited  = (*Module)(nil)
-	_ core.Worker   = (*Module)(nil)
-	_ core.Drainer  = (*Module)(nil)
-	_ core.Reporter = (*Module)(nil)
+	_ core.Trigger      = (*Module)(nil)
+	_ core.Listener     = (*Module)(nil)
+	_ core.Limited      = (*Module)(nil)
+	_ core.Worker       = (*Module)(nil)
+	_ core.Drainer      = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
 )
+
+// Permissions is what the module needs (ADR 0009): seeing a channel and sending in it and its
+// threads, for the level-up announcements (§16). Fixed whatever the settings.
+const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // deps are what newModule builds the module from; New fills them for production.
 type deps struct {
@@ -131,8 +154,10 @@ type deps struct {
 	db       flushDB
 	members  membersDB
 	caches   gatewayCaches
+	rest     discordREST
 	posts    poster
 	locales  serverLocale
+	global   actionq.GlobalLimit
 	now      func() time.Time
 	log      *slog.Logger
 	seed     uint64 // the awards' random source
@@ -141,26 +166,32 @@ type deps struct {
 }
 
 // New returns the module for guild. shared names the mod log channel the drop notices go to;
-// caches answer a thread's parent and the cached members; posts queues the notices, rendered by
-// locales for the server.
-// now is the clock (time.Now): its readings' monotonic part times cooldowns, eviction and health.
+// caches answer a thread's parent, whether the announcement channel exists and the cached
+// members; rest sends the announcements, paused by global (the client's restlimit.Limiter) while
+// its reset is pending; posts queues the notices; locales render both for the server. now is the
+// clock (time.Now): its readings' monotonic part times cooldowns, eviction, the announcement
+// limits and health.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], pool *pgxpool.Pool, guild snowflake.ID,
-	caches gatewayCaches, posts poster, locales serverLocale, now func() time.Time, log *slog.Logger,
+	caches gatewayCaches, rest discordREST, posts poster, locales serverLocale, global actionq.GlobalLimit,
+	now func() time.Time, log *slog.Logger,
 ) *Module {
 	return newModule(deps{
 		settings: settings, shared: shared, guild: guild, db: pgFlush{pool: pool, guild: guild},
-		members: pgMembers{pool: pool, guild: guild}, caches: caches, posts: posts, locales: locales, now: now, log: log,
+		members: pgMembers{pool: pool, guild: guild}, caches: caches, rest: rest, posts: posts, locales: locales,
+		global: global, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
 }
 
 func newModule(d deps) *Module {
+	log := d.log.With(slog.String("module", "levels"))
 	m := &Module{
 		settings: d.settings, shared: d.shared, guild: d.guild, db: d.db, members: d.members, caches: d.caches,
 		memberCache: d.caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1),
-		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, posts: d.posts,
-		locales: d.locales, now: d.now, log: d.log.With(slog.String("module", "levels")), start: d.now(),
+		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, rest: d.rest,
+		posts: d.posts, locales: d.locales, now: d.now, log: log, start: d.now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1),
+		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)
@@ -209,14 +240,15 @@ func (m *Module) OnMessage(_ context.Context, msg *core.Message) (core.Verdict, 
 	return core.Pass, nil
 }
 
-// Jobs implements core.Worker: the flush job, every flushEvery, and reconcile (members.go).
+// Jobs implements core.Worker: the flush job, every flushEvery, reconcile (members.go) and the
+// announcement queue's workers (`actions`, which outlive it until Drain).
 func (m *Module) Jobs() []core.Job {
 	every := core.Every("flush", func() time.Duration { return flushEvery }, m.flush)
 	return []core.Job{{Name: every.Name, Run: func(ctx context.Context) error {
 		base := context.WithoutCancel(ctx)
 		m.base.Store(&base)
 		return every.Run(ctx)
-	}}, {Name: "reconcile", Run: m.reconcileJob}}
+	}}, {Name: "reconcile", Run: m.reconcileJob}, m.queue.Job()}
 }
 
 // queueBytes bounds what the module's shards hold: member events are ~8 KiB at most, so 512 KiB a
@@ -234,12 +266,14 @@ const degradedFor = time.Minute
 // in channels the cache lacked and those the bound refused; Degraded once flushes have failed for
 // a minute (XP not saved for <age>), for a minute after a refusal (Buffer full), and while the
 // last reconcile was skipped for a partial member cache (Reconcile skipped: <cached>/<count>
-// members cached). Off while disabled, unless Degraded. Never Down.
+// members cached). While enabled with announcements on, their counts and queue, Degraded by a
+// missing announcement channel, a channel paused for permissions or the queue (announceHealth).
+// Off while disabled, unless Degraded. Never Down.
 //
 // Unsaved members is approximate while a batch is kept: the larger of the kept batch's members and
 // the buffer's members with unsaved counts, so a member in both counts once, and the count is a
 // lower bound (exact when one of the two is empty). Telling the overlap apart would walk both.
-func (m *Module) Health(_ context.Context) core.Health {
+func (m *Module) Health(ctx context.Context) core.Health {
 	now := m.mono()
 	unsaved := max(m.buf.unsavedMembers(), int(m.keptRows.Load()))
 	m.mu.Lock()
@@ -269,10 +303,14 @@ func (m *Module) Health(_ context.Context) core.Health {
 	if skipped.count != 0 {
 		problems = append(problems, fmt.Sprintf("Reconcile skipped: %d/%d members cached", skipped.cached, skipped.count))
 	}
+	s := m.settings.Current()
+	if s.Enabled {
+		problems = m.announceHealth(ctx, &s, now, &h, problems)
+	}
 	switch {
 	case len(problems) > 0:
-		h.State, h.Detail = core.StateDegraded, strings.Join(problems, ", ")
-	case !m.settings.Current().Enabled:
+		h.State, h.Detail = core.StateDegraded, truncateDetail(strings.Join(problems, ", "))
+	case !s.Enabled:
 		h.Detail = "Off"
 	}
 	return h

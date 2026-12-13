@@ -1,9 +1,10 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1 and L2) counts XP: the chain step, the buffer of
-unsaved XP, the flush to the database, the last flush at shutdown, health and the notices of
-dropped XP; and it keeps track of members who leave and rejoin. Role rewards, announcements,
+levels on a fixed curve. This version (slices L1, L2 and L5) counts XP and announces level-ups:
+the chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown,
+the level-up announcements, health and the notices of dropped XP; and it keeps track of members
+who leave and rejoin. Role rewards,
 `/rank`, `/leaderboard`, `/xp`, the dashboard pages and the Amari import come in later slices.
 
 ## Earning XP
@@ -45,11 +46,14 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 
 | Key | Default | Meaning |
 |---|---|---|
+| `shadow` | `true` | Announcements are logged and counted, not sent. XP is counted either way. |
 | `enabled` | `false` | Count XP. Off: nothing is counted; what is already counted is still saved. |
 | `cooldown` | `1m` | Least time between two awards to one member, 10 s to 1 h. |
 | `xp_min`, `xp_max` | 15, 25 | An award's range, each 1 to 1000, `xp_min` ≤ `xp_max`. |
 | `exempt_channels` | empty | No-XP channels (text, announcement, forum, voice, stage), at most 25; their threads too. |
 | `exempt_roles` | empty | No-XP roles, at most 25. |
+| `announce` | `off` | Level-up announcements: `off`, `here` (where the member chatted) or `channel` ([Announcements](#announcements)). |
+| `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
 
 ## Saving XP
 
@@ -90,6 +94,39 @@ bound is reached only if more than 100,000 distinct members post while flushes f
 batch (settled first, as above) and a final batch from the buffer in one transaction, cut at
 `deadline − min(5 s, remaining/2)` of the host's shutdown budget. Typically one statement of a few
 hundred rows.
+
+## Announcements
+
+With `announce` on, a member whose level rises through XP they earned is announced: `{member}
+reached level {level}!`, in the server's language, with the member's mention.
+
+- **What is announced**: the level-ups a flush that landed finds. The flush's statement returns each
+  member's XP after it; a member is announced when that XP less the batch's own award is at a lower
+  level, once per flush at the level reached (crossing two levels in one flush is one line). Only
+  the batch's delta counts, so XP set by another writer (`/xp`, the import) and full syncs
+  (`resync`) never announce. Level-ups found by the last flush at shutdown are not announced, nor
+  those of a failed batch that turns out to have landed (a courtesy, not owed); a failed batch the
+  next run writes announces then.
+- **Where**: `here` posts in the channel of the member's last award in the flushed batch, a thread
+  included (not necessarily the award that crossed the level); `channel` posts in
+  `announce_channel`. Members for one channel in one flush are one message, a line each, at most 10
+  lines; the rest are dropped and counted. A flush that also writes a failed earlier batch
+  announces both at once, each member once at the higher level. An announcement still queued when
+  levels is disabled, the mode changes or `announce_channel` changes is dropped and counted.
+- **Pings**: only the members announced (`allowed_mentions` lists them as users: no `@everyone`,
+  no roles, no replied user).
+- **Limits**: one message per channel per 10 s, in memory (1,000 channels, the oldest evicted);
+  a message over it is dropped and counted. Messages go out on their own action queue (route
+  `announce`; 1 worker, 200 items, 256 KiB, 10 s each), paused by the global rate limit and after 5
+  transient failures in a minute (5 s, doubling to a minute). An announcement waiting over a minute
+  is stale and dropped. At shutdown the queue sends what waits until its cut, beside the last
+  flush.
+- **Shadow mode** logs `would announce` with the channel and the members, counts them and sends
+  nothing. The limits apply as if sent, so the count is what would have gone out.
+- **Failures**: a send refused for missing access or permissions pauses that channel for an hour
+  (logged at warn, shown in health); level-ups there meanwhile are dropped. In `channel` mode a
+  channel missing from the cache sends nothing, and one Discord answers Unknown Channel shows as
+  missing until a send there succeeds. Every dropped member is counted, never retried.
 
 ## What a crash or an outage loses
 
@@ -155,6 +192,13 @@ at warn, at most once a minute with the count since the last), `Buffer full` for
 the bound refused a message, and `Reconcile skipped: <cached>/<count> members cached` while the
 last reconcile was skipped for a partial member cache. `Off` while `enabled` is off. Never Down.
 
+While enabled with `announce` on: `Announced` and `Announcements dropped` (members since the
+start), `Would announce` in shadow mode, and the announcement queue's fields. Degraded with
+`Announcement channel missing` (`channel` mode: the channel absent from the cache, or answered
+Unknown Channel), `<#channel>: missing permissions` for each channel paused for permissions where
+announcements still go (in `here` mode it so shows only while members level up there), and the
+queue's backlog or paused route.
+
 ## Storage
 
 `levels_flush (guild_id, seq)`, migration `00025_levels_engine.sql`: the flush's commit marker.
@@ -162,7 +206,14 @@ XP goes to `xp` (`00007_levels.sql`), which the module owns. Migration `00026_le
 adds `xp.left_at` and replaces the leaderboard index with `xp_rank_idx (guild_id, xp DESC, user_id)
 WHERE left_at IS NULL AND xp > 0`: the rows any list shows, in the leaderboard's order.
 
+## Permissions
+
+View Channel, Send Messages and Send Messages in Threads, for the announcements.
+
 ## Memory
+
+The announcement queue holds at most 200 items and 256 KiB estimated (an item ~1 KiB: 10 lines and
+their IDs), its channel limit and paused channels 1,000 channels each: ≤ 0.5 MiB, ~0 normally.
 
 Measured at the bound (`TestScaleBufferMemory`): the buffer at 100,000 members 5.0 MiB, a batch of
 100,000 rows 3.05 MiB; a kept batch and the final one coexist only in `Drain`, ~11 MiB in all. A few

@@ -19,6 +19,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
@@ -36,6 +37,8 @@ const (
 	member1  = snowflake.ID(1215000000000000101)
 	member2  = snowflake.ID(1215000000000000102)
 	member3  = snowflake.ID(1215000000000000103)
+	member4  = snowflake.ID(1215000000000000104)
+	member5  = snowflake.ID(1215000000000000105)
 )
 
 // errDown is a failed transaction.
@@ -113,7 +116,7 @@ func (f *fakeDB) inTx(ctx context.Context, fn func(tx flushTx) error) error {
 	if ft == faultBump {
 		f.hasRow, f.seq = true, f.seq+10
 	}
-	tx := &fakeTx{hasRow: f.hasRow, seq: f.seq, failAdd: ft == faultAddXP}
+	tx := &fakeTx{db: f, hasRow: f.hasRow, seq: f.seq, failAdd: ft == faultAddXP}
 	f.mu.Unlock()
 	switch ft {
 	case faultBefore:
@@ -148,6 +151,8 @@ func (f *fakeDB) inTx(ctx context.Context, fn func(tx flushTx) error) error {
 
 // fakeTx stages one transaction.
 type fakeTx struct {
+	db      *fakeDB
+	staged  map[snowflake.ID]int64 // XP this transaction added, per member
 	hasRow  bool
 	failAdd bool
 	seq     int64
@@ -178,19 +183,38 @@ func (t *fakeTx) advance(ctx context.Context, n int64) (bool, error) {
 	return true, nil
 }
 
-func (t *fakeTx) addXP(ctx context.Context, rows []row) error {
+func (t *fakeTx) addXP(ctx context.Context, rows []row) ([]stored, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if t.failAdd {
-		return errDown
+		return nil, errDown
 	}
 	if !slices.IsSortedFunc(rows, func(a, b row) int { return cmp.Compare(a.user, b.user) }) {
-		return errors.New("rows not sorted by user")
+		return nil, errors.New("rows not sorted by user")
 	}
+	if t.staged == nil {
+		t.staged = map[snowflake.ID]int64{}
+	}
+	out := make([]stored, 0, len(rows))
+	t.db.mu.Lock()
+	for i := len(rows) - 1; i >= 0; i-- { // the database returns rows in no particular order
+		r := &rows[i]
+		base := t.db.xp[r.user]
+		t.staged[r.user] = min(base+t.staged[r.user]+int64(r.xp), MaxXP) - base
+		out = append(out, stored{user: r.user, xp: base + t.staged[r.user]})
+	}
+	t.db.mu.Unlock()
 	t.rows = append(t.rows, rows...)
 	t.adds += (len(rows) + upsertRows - 1) / upsertRows
-	return nil
+	return out, nil
+}
+
+// setXP sets user's stored XP, as /xp or the import would.
+func (f *fakeDB) setXP(user snowflake.ID, xp int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.xp[user] = xp
 }
 
 // fakePosts records the posts queued to log channels.
@@ -255,6 +279,29 @@ type harness struct {
 	client  *bot.Client
 	rest    *discordtest.Rest
 	set     *liveSettings
+	global  *fakeGlobal
+}
+
+// fakeGlobal is the global rate limit, its reset set by the test.
+type fakeGlobal struct {
+	mu    sync.Mutex
+	until time.Time
+}
+
+// Until is the reset, or zero once it has passed, as restlimit.Limiter's.
+func (g *fakeGlobal) Until() time.Time {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !time.Now().Before(g.until) {
+		return time.Time{}
+	}
+	return g.until
+}
+
+func (g *fakeGlobal) set(until time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.until = until
 }
 
 // liveSettings is a settings source the test changes.
@@ -269,6 +316,13 @@ func (l *liveSettings) Current() Settings {
 	return l.s
 }
 
+// update changes the settings with fn.
+func (l *liveSettings) update(fn func(s *Settings)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	fn(&l.s)
+}
+
 // enabled are the defaults with levels on, forum exempt and quiet a no-XP role.
 func enabled() Settings {
 	s := DefaultSettings()
@@ -280,7 +334,16 @@ func enabled() Settings {
 
 func newHarness(t *testing.T, s Settings, now func() time.Time, maxEntries int) *harness {
 	t.Helper()
-	h := &harness{db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s}}
+	return newHarnessIn(t, s, now, maxEntries, i18ntest.Catalog(t).Printer())
+}
+
+// newHarnessIn is newHarness with the server's printer p.
+func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int, p *i18n.Printer) *harness {
+	t.Helper()
+	h := &harness{
+		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s},
+		global: &fakeGlobal{},
+	}
 	h.rest = &discordtest.Rest{}
 	h.client = discordtest.Client(h.rest)
 	addThread(t, h.client, thread, forum)
@@ -290,9 +353,9 @@ func newHarness(t *testing.T, s Settings, now func() time.Time, maxEntries int) 
 	addChannel(t, h.client, forum)
 	h.m = newModule(deps{
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
-		guild: discordtest.GuildID, db: h.db, members: h.members, caches: h.client.Caches, posts: h.posts,
-		locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, now: now, log: slog.New(h.logs), seed: 1,
-		maxHeld: maxEntries, pageSize: reconcilePage,
+		guild: discordtest.GuildID, db: h.db, members: h.members, caches: h.client.Caches, rest: h.rest,
+		posts: h.posts, locales: i18ntest.Fixed{Printer: p}, global: h.global, now: now, log: slog.New(h.logs),
+		seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h
 }

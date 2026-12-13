@@ -432,16 +432,20 @@ with the [settings CLI](#settings-cli) or the dashboard.
 
 The `levels` group ([levels.md](levels.md), [ADR 0015](adr/0015-levels.md)) has no seed variables:
 it starts at its defaults (off) and is set with the [settings CLI](#settings-cli) or the dashboard.
-This version counts and saves XP ([levels.md](levels.md#earning-xp)) and reports health.
+This version counts and saves XP ([levels.md](levels.md#earning-xp)), announces level-ups
+([levels.md](levels.md#announcements)) and reports health.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
+| `levels` `shadow` | `true` | | Level-up announcements are logged (`would announce`) and counted, not sent. XP is counted either way. |
 | `levels` `enabled` | `false` | | Count XP for members' messages. Off: nothing is counted; what is already counted is still saved. |
 | `levels` `cooldown` | `1m` | `10s` to `1h` | Least time between two awards to one member. |
 | `levels` `xp_min` | `15` | `1` to `1000` | Smallest award; each award is a random whole number from `xp_min` to `xp_max`. |
 | `levels` `xp_max` | `25` | `1` to `1000`, at least `xp_min` | Largest award. |
 | `levels` `exempt_channels` | empty | at most 25 text, announcement, forum, voice or stage channels | Messages there earn no XP, nor in their threads. |
 | `levels` `exempt_roles` | empty | at most 25 roles | Members with any of these roles earn no XP. Staff earn like anyone. |
+| `levels` `announce` | `off` | `off`, `here`, `channel` | Level-up announcements: none, in the channel (or thread) where the member's award reached the level, or in `announce_channel`. Each pings only the member. |
+| `levels` `announce_channel` | none | a text or announcement channel; required when `announce` is `channel` | Where level-ups are posted in `channel` mode. |
 
 ## Tests only
 

@@ -19,6 +19,8 @@ const (
 	keyXPMax          = "xp_max"
 	keyExemptChannels = "exempt_channels"
 	keyExemptRoles    = "exempt_roles"
+	keyAnnounce       = "announce"
+	keyAnnounceChan   = "announce_channel"
 )
 
 // Bounds of the settings (ADR 0015 §2).
@@ -31,8 +33,24 @@ const (
 	maxRoles    = 25
 )
 
-// Settings are the module's settings (slice L1's part of ADR 0015 §2).
+// AnnounceMode is where level-ups are announced (ADR 0015 §16).
+type AnnounceMode string
+
+// The announcement modes.
+const (
+	// AnnounceOff announces nothing.
+	AnnounceOff AnnounceMode = "off"
+	// AnnounceHere announces in the channel of the member's last award in the batch, a thread
+	// included (not necessarily the award that crossed the level).
+	AnnounceHere AnnounceMode = "here"
+	// AnnounceChannel announces in announce_channel.
+	AnnounceChannel AnnounceMode = "channel"
+)
+
+// Settings are the module's settings (slices L1 and L5 of ADR 0015 §2).
 type Settings struct {
+	// Shadow logs the announcements and sends none; XP is counted either way.
+	Shadow bool
 	// Enabled off: no XP counted.
 	Enabled bool
 	// Cooldown is the least time between two awards to one member.
@@ -43,11 +61,16 @@ type Settings struct {
 	ExemptChannels []snowflake.ID
 	// ExemptRoles: a member with any of them earns no XP. Staff earn like anyone.
 	ExemptRoles []snowflake.ID
+	// Announce is where level-ups are announced.
+	Announce AnnounceMode
+	// AnnounceChannel is where they are announced in AnnounceChannel mode; 0 unset.
+	AnnounceChannel snowflake.ID
 }
 
-// DefaultSettings are the defaults: off, one award of 15–25 XP per member per minute.
+// DefaultSettings are the defaults: off, in shadow, one award of 15–25 XP per member per minute,
+// no announcements.
 func DefaultSettings() Settings {
-	return Settings{Cooldown: time.Minute, XPMin: 15, XPMax: 25}
+	return Settings{Shadow: true, Cooldown: time.Minute, XPMin: 15, XPMax: 25, Announce: AnnounceOff}
 }
 
 // exemptChannelTypes are the channels exempt_channels takes: those members post in, threads
@@ -63,16 +86,23 @@ func exemptChannelTypes() []discord.ChannelType {
 // exemptions section rather than settings.ExemptRoles, whose shared help says members are skipped
 // like staff: staff earn XP here (ADR 0015 §2).
 func SettingsSpec() settings.Spec[Settings] {
-	const earning, exemptions = "earning", "exemptions"
+	const earning, announcements, exemptions = "earning", "announcements", "exemptions"
 	return settings.Spec[Settings]{
 		Name:    "levels",
 		Module:  "levels",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
+			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.Bool(keyEnabled, func(s *Settings) *bool { return &s.Enabled }, settings.Opts{Section: earning}),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning}),
+			settings.Enum(keyAnnounce, func(s *Settings) *AnnounceMode { return &s.Announce }, []settings.Choice{
+				{Value: string(AnnounceOff)}, {Value: string(AnnounceHere)}, {Value: string(AnnounceChannel)},
+			}, settings.Opts{Section: announcements}),
+			settings.Channel(keyAnnounceChan, func(s *Settings) *snowflake.ID { return &s.AnnounceChannel }, settings.Opts{
+				Section: announcements, ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
+			}),
 			settings.Channels(keyExemptChannels, func(s *Settings) *[]snowflake.ID { return &s.ExemptChannels }, settings.Opts{
 				Section: exemptions, ChannelTypes: exemptChannelTypes(),
 			}),
@@ -95,6 +125,9 @@ func (s Settings) Validate() error {
 		errs = append(errs, core.ErrBetween(keyXPMax, minAward, maxAward))
 	case s.XPMax < s.XPMin:
 		errs = append(errs, core.ErrAtLeast(keyXPMax, s.XPMin))
+	}
+	if s.Announce == AnnounceChannel && s.AnnounceChannel == 0 {
+		errs = append(errs, core.ErrRequiredWhen(keyAnnounceChan, keyAnnounce, string(AnnounceChannel)))
 	}
 	errs = append(errs, core.CheckRoles(keyExemptChannels, s.ExemptChannels)...)
 	if len(s.ExemptChannels) > maxChannels {

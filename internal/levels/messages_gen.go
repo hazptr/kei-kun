@@ -4,6 +4,15 @@ package levels
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgAnnounce: "{member} reached level {level, number}!"
+func msgAnnounce(member string, level int) core.Msg {
+	return core.Msg{
+		ID:      "levels.announce",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "level", Value: level}},
+		Pattern: "{member} reached level {level, number}!",
+	}
+}
+
 // msgLost: "The bot shut down without saving XP. The members below lost their latest XP."
 func msgLost() core.Msg {
 	return core.Msg{

@@ -270,14 +270,15 @@ func tagsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client 
 
 // levelsModule builds the levels module and returns it as its chain step too, which sees every
 // message anti-spam lets through (ADR 0015 §1); settings.Unavailable alone when its group or
-// shared (the mod log its drop notices go to) is invalid.
+// shared (the mod log its drop notices go to) is invalid. global pauses its announcements.
 func levelsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, posts *logpost.Poster,
-	pick *i18n.Locales, log *slog.Logger,
+	pick *i18n.Locales, global actionq.GlobalLimit, log *slog.Logger,
 ) (core.Module, []core.Trigger) {
 	if p := slices.Concat(set.shared.problems, set.levels.problems); len(p) > 0 {
-		return settings.Unavailable("levels", 0, p), nil
+		return settings.Unavailable("levels", levels.Permissions, p), nil
 	}
-	lv := levels.New(set.levels.src, set.shared.src, pool, guild, client.Caches, posts, pick, time.Now, log)
+	lv := levels.New(set.levels.src, set.shared.src, pool, guild, client.Caches, client.Rest, posts, pick, global,
+		time.Now, log)
 	return lv, []core.Trigger{lv}
 }
 
@@ -336,7 +337,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
-	lvMod, lvStep := levelsModule(guild, set, pool, client, posts, pick, log) // the chain's last step (ADR 0015 §1)
+	lvMod, lvStep := levelsModule(guild, set, pool, client, posts, pick, global, log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))

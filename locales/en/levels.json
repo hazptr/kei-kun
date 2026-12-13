@@ -30,6 +30,11 @@
     "description": "Mod-log notice, after the list of member IDs: at least this many more members are not listed (too many to count).",
     "placeholders": { "n": { "type": "int" } }
   },
+  "announce": "{member} reached level {level, number}!",
+  "@announce": {
+    "description": "Level-up announcement, one line per member, posted where the server chose (the channel the member chatted in, or a set channel). member is the member's mention, which pings them; keep it as it is.",
+    "placeholders": { "member": { "type": "String" }, "level": { "type": "int" } }
+  },
   "settings.title": "Levels",
   "@settings.title": {
     "description": "Settings form: heading of the levels settings group (members earn XP for chatting and reach levels)."
@@ -69,6 +74,38 @@
   "settings.xp_max.help": "Largest award.",
   "@settings.xp_max.help": {
     "description": "Settings form: help under the most XP of an award."
+  },
+  "settings.section.announcements": "Announcements",
+  "@settings.section.announcements": {
+    "description": "Settings form: heading of the section about posting a message when a member reaches a new level."
+  },
+  "settings.announce.label": "Level-up announcements",
+  "@settings.announce.label": {
+    "description": "Settings form: label of where the bot posts a message when a member reaches a new level."
+  },
+  "settings.announce.help": "Where a member reaching a new level is announced.",
+  "@settings.announce.help": {
+    "description": "Settings form: help under the level-up announcements choice."
+  },
+  "settings.announce.off": "Off",
+  "@settings.announce.off": {
+    "description": "Settings form: level-up announcements choice: none are posted."
+  },
+  "settings.announce.here": "Where they chat",
+  "@settings.announce.here": {
+    "description": "Settings form: level-up announcements choice: in the channel (or thread) where the member's message reached the level."
+  },
+  "settings.announce.channel": "Set channel",
+  "@settings.announce.channel": {
+    "description": "Settings form: level-up announcements choice: in the channel set below."
+  },
+  "settings.announce_channel.label": "Announcement channel",
+  "@settings.announce_channel.label": {
+    "description": "Settings form: label of the channel level-ups are posted in when that choice is made."
+  },
+  "settings.announce_channel.help": "Level-ups are posted here when announcements go to a set channel.",
+  "@settings.announce_channel.help": {
+    "description": "Settings form: help under the announcement channel."
   },
   "settings.exempt_channels.label": "No-XP channels",
   "@settings.exempt_channels.label": {

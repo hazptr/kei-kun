@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extrepos"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
@@ -25,7 +26,7 @@ import (
 // it against the host's.
 func requiredPermissions() discord.Permissions {
 	return logpost.Permissions | modlog.Permissions | antispam.Permissions | extrepos.Permissions | github.Permissions |
-		mod.Permissions | tags.Permissions
+		mod.Permissions | tags.Permissions | levels.Permissions
 }
 
 // inviteCommand runs `kei-kun invite`: it prints the link that adds the bot to the bound server

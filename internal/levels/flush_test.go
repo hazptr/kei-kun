@@ -17,21 +17,30 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
-// startJobs runs the module's flush job until the returned stop, which waits for it.
+// startJobs runs the module's flush and announcement jobs until the returned stop, which waits
+// for them.
 func startJobs(t *testing.T, m *Module) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	flush := job(t, m, "flush")
+	var wg sync.WaitGroup
+	for _, j := range []core.Job{job(t, m, "flush"), job(t, m, "actions")} {
+		wg.Go(func() {
+			if err := j.Run(ctx); err != nil {
+				t.Errorf("%s job: %v", j.Name, err)
+			}
+		})
+	}
 	go func() {
-		defer close(done)
-		if err := flush.Run(ctx); err != nil {
-			t.Errorf("flush job: %v", err)
-		}
+		wg.Wait()
+		close(done)
 	}()
 	return func() {
 		cancel()
 		<-done
+		if err := m.queue.Drain(context.WithoutCancel(ctx)); err != nil { // stops the queue's workers
+			t.Errorf("announcement queue drain: %v", err)
+		}
 	}
 }
 

@@ -75,8 +75,8 @@ The required set, for reference:
 | Permission | Module | Used for |
 |---|---|---|
 | View Channels | `logpost`, `modlog`, `antispam` | log posts; the messages logging caches and anti-spam watches |
-| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github` | log posts and bulk-delete transcripts; replies to issue references |
-| Send Messages in Threads | `github` | replies to issue references in threads |
+| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `levels` (Send Messages) | log posts and bulk-delete transcripts; replies to issue references; level-up announcements |
+| Send Messages in Threads | `github`, `levels` | replies to issue references in threads; level-up announcements in threads |
 | Manage Messages | `antispam` | deleting duplicate-spam copies and repeated honeypot messages |
 | Kick Members | `mod` | `/kick` |
 | Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/softban`, `/unban` |

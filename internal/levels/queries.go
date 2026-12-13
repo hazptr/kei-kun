@@ -30,8 +30,15 @@ type flushTx interface {
 	lockSeq(ctx context.Context) (int64, error)
 	// advance moves seq from n - 1 to n; false when the row read anything else (no row matched).
 	advance(ctx context.Context, n int64) (bool, error)
-	// addXP adds rows (sorted by user) to the members' xp rows, upsertRows per statement.
-	addXP(ctx context.Context, rows []row) error
+	// addXP adds rows (sorted by user) to the members' xp rows, upsertRows per statement, and
+	// returns each member's XP after it, in no particular order.
+	addXP(ctx context.Context, rows []row) ([]stored, error)
+}
+
+// stored is a member's XP as a batch's statement left it.
+type stored struct {
+	user snowflake.ID
+	xp   int64
 }
 
 // pgFlush is flushDB over the pool, for guild.
@@ -71,7 +78,8 @@ func (t pgFlushTx) advance(ctx context.Context, n int64) (bool, error) {
 	return got == 1, nil
 }
 
-func (t pgFlushTx) addXP(ctx context.Context, rows []row) error {
+func (t pgFlushTx) addXP(ctx context.Context, rows []row) ([]stored, error) {
+	out := make([]stored, 0, len(rows))
 	for len(rows) > 0 {
 		part := rows[:min(len(rows), upsertRows)]
 		rows = rows[len(part):]
@@ -84,11 +92,15 @@ func (t pgFlushTx) addXP(ctx context.Context, rows []row) error {
 			p.UserIds[i], p.Xps[i] = db.ID64(part[i].user), int64(part[i].xp)
 			p.Msgs[i], p.LastMs[i] = int64(part[i].msgs), part[i].last
 		}
-		if err := queries.New().AddXP(ctx, t.q, p); err != nil {
-			return fmt.Errorf("add xp: %w", err)
+		got, err := queries.New().AddXP(ctx, t.q, p)
+		if err != nil {
+			return nil, fmt.Errorf("add xp: %w", err)
+		}
+		for i := range got {
+			out = append(out, stored{user: db.FromDB(got[i].UserID), xp: got[i].Xp})
 		}
 	}
-	return nil
+	return out, nil
 }
 
 // pgMembers is membersDB over the pool, for guild: each call one statement.

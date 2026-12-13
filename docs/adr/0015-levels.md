@@ -719,6 +719,25 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
    a missing configured channel and a permissions refusal shown in health, the refused channel paused;
    `MaxAge` expiring a late item.
    *Docs*: `levels.md` (*Announcements*), architecture.md (memory row), configuration.md.
+   *As built* (2026-12-13):
+   - **`shadow` comes with L5**, not L3: announcements are the first thing it governs. Its spec and
+     default are §2's; L3 reuses it for role changes.
+   - **`Permissioned` comes with L5** too, as View Channel, Send Messages and Send Messages in
+     Threads (the announcements' needs; ADR 0003: levels doesn't lean on another module
+     declaring them). The union is unchanged; L3 adds Manage Roles to the same constant.
+   - **The level-up test** is §5's `Level(new − d) < Level(new)` on the returned XP. At the cap
+     `new − d` is a lower bound of the XP before; it can't cross a level short of a delta of
+     millions. `/xp`, the import and `resync` don't exist yet: nothing but the flush's run calls
+     the announcer, and a test sets stored XP behind the buffer's back to show only the batch's own
+     delta announces.
+   - **A kept batch the next run writes** (its commit hadn't landed) announces its level-ups then;
+     §5 step 4 only names the landed case, which loses them.
+   - **Shadow takes the limits** (10 lines, the channel limit, paused channels) before logging, so
+     `Would announce` counts what would have been sent.
+   - **A configured channel missing from the cache** is not tried: its members count as dropped
+     and health shows it missing. Unknown Channel from a send marks it missing until a send there
+     succeeds. Health's announcement fields and problems show only while `enabled` and `announce`
+     are on.
 6. **L6 `levels-rank`**, after L2: `/rank`, `RankView`, `RankRenderer`, `EmbedRenderer`, the
    public channel limit.
    *Done*: renderer golden per locale (`en`, `en-XA`); unsaved XP shown; rank with ties; bot and

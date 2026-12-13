@@ -9,7 +9,7 @@ import (
 	"context"
 )
 
-const addXP = `-- name: AddXP :exec
+const addXP = `-- name: AddXP :many
 INSERT INTO xp AS x (guild_id, user_id, xp, messages, last_award_at)
 SELECT $1::bigint, u.user_id, LEAST(($2::bigint[])[u.n], $3::bigint),
        ($4::bigint[])[u.n],
@@ -20,6 +20,7 @@ ON CONFLICT (guild_id, user_id) DO UPDATE
 SET xp            = LEAST(x.xp + EXCLUDED.xp, $3::bigint),
     messages      = x.messages + EXCLUDED.messages,
     last_award_at = GREATEST(x.last_award_at, EXCLUDED.last_award_at)
+RETURNING x.user_id, x.xp
 `
 
 type AddXPParams struct {
@@ -31,10 +32,16 @@ type AddXPParams struct {
 	UserIds []int64
 }
 
+type AddXPRow struct {
+	UserID int64
+	Xp     int64
+}
+
 // One batch's rows, sorted by user_id: each member's XP, capped at max_xp, messages and last award
-// (unix milliseconds, 0: none in memory) added to their row.
-func (q *Queries) AddXP(ctx context.Context, db DBTX, arg AddXPParams) error {
-	_, err := db.Exec(ctx, addXP,
+// (unix milliseconds, 0: none in memory) added to their row. Returns each member's new XP, from
+// which the flush finds the level-ups.
+func (q *Queries) AddXP(ctx context.Context, db DBTX, arg AddXPParams) ([]AddXPRow, error) {
+	rows, err := db.Query(ctx, addXP,
 		arg.GuildID,
 		arg.Xps,
 		arg.MaxXp,
@@ -42,7 +49,22 @@ func (q *Queries) AddXP(ctx context.Context, db DBTX, arg AddXPParams) error {
 		arg.LastMs,
 		arg.UserIds,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AddXPRow
+	for rows.Next() {
+		var i AddXPRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const advanceFlushSeq = `-- name: AdvanceFlushSeq :execrows

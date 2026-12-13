@@ -1,11 +1,15 @@
 package levels
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
+
+	"github.com/disgoorg/snowflake/v2"
 )
 
 // The flush (ADR 0015 §5): every flushEvery the job moves the buffer's unsaved counts into a
@@ -16,6 +20,9 @@ import (
 // counts zero times. A kept batch whose number isn't known to be right (the seq didn't load, or
 // a conditional advance matched nothing and no reload numbered it again) is kept unnumbered
 // (n = 0): never judged landed, numbered on the seq read in the transaction that writes it.
+//
+// A write returns the members whose level rose, which the job's runs hand to the announcements
+// (§16) once it committed; Drain's are dropped, and so are a kept batch's found to have landed.
 
 const (
 	// flushEvery is the flush job's interval: a crash loses at most this much XP.
@@ -46,59 +53,72 @@ func (m *Module) acquire(ctx context.Context) bool {
 func (m *Module) release() { <-m.sem }
 
 // flush is the flush job's run. A failure is logged and kept for the next run, never returned:
-// the job keeps its interval. After a run that wrote everything it marks the pending leaves.
+// the job keeps its interval. After a run that wrote everything it marks the pending leaves. Last
+// it announces once, both batches' level-ups merged (the channel limit would refuse a second
+// message), the settled batch's even when the buffer's write failed.
 func (m *Module) flush(ctx context.Context) error {
 	if !m.acquire(ctx) {
 		return nil
 	}
 	defer m.release()
-	if err := m.flushOnce(ctx); err != nil {
-		if ctx.Err() != nil { // shutdown: Drain writes what is kept
-			m.log.DebugContext(ctx, "flush cancelled", slog.Any("err", err))
-			return nil
-		}
+	ups, err := m.flushOnce(ctx)
+	switch {
+	case err == nil:
+		m.mu.Lock()
+		m.lastFlush, m.failingSince = m.mono(), time.Time{}
+		m.mu.Unlock()
+		m.markPendingLeft(ctx)
+	case ctx.Err() != nil: // shutdown: Drain writes what is kept
+		m.log.DebugContext(ctx, "flush cancelled", slog.Any("err", err))
+	default:
 		m.failed(ctx, err)
-		return nil
 	}
-	m.mu.Lock()
-	m.lastFlush, m.failingSince = m.mono(), time.Time{}
-	m.mu.Unlock()
-	m.markPendingLeft(ctx)
+	m.announce(ctx, ups)
 	return nil
 }
 
-// flushOnce settles a kept batch, then writes the buffer's batch. A kept batch is settled in its
-// own transaction before the buffer's is taken, so a failed run never leaves two batches of
-// unknown fate: what the buffer holds meanwhile stays there, under its bound. The batch is taken
-// before the seq is loaded, so whatever it holds is numbered on a loaded seq or kept unnumbered.
-func (m *Module) flushOnce(ctx context.Context) error {
+// flushOnce settles a kept batch, then writes the buffer's batch, and returns the level-ups of
+// both, merged. A kept batch is settled in its own transaction before the buffer's is taken, so a
+// failed run never leaves two batches of unknown fate: what the buffer holds meanwhile stays
+// there, under its bound.
+func (m *Module) flushOnce(ctx context.Context) ([]levelUp, error) {
+	var settled []levelUp
 	if m.kept != nil {
-		if err := m.settle(ctx); err != nil {
-			return err
+		ups, err := m.settle(ctx)
+		if err != nil {
+			return nil, err
 		}
+		settled = ups
 	}
+	ups, err := m.flushBuffer(ctx)
+	return mergeUps(settled, ups), err
+}
+
+// flushBuffer writes the buffer's batch and returns its level-ups. The batch is taken before the
+// seq is loaded, so whatever it holds is numbered on a loaded seq or kept unnumbered.
+func (m *Module) flushBuffer(ctx context.Context) ([]levelUp, error) {
 	if m.testBeforeTake != nil {
 		m.testBeforeTake()
 	}
 	now := m.mono()
 	b := m.buf.take(now.UnixMilli(), m.now().UnixMilli(), m.settings.Current().Cooldown.Milliseconds())
 	if len(b.rows) == 0 {
-		return nil
+		return nil, nil
 	}
 	if !m.seqLoaded {
 		if err := m.loadSeq(ctx); err != nil {
 			m.keep(b)
-			return err
+			return nil, err
 		}
 	}
 	b.n = m.seq + 1
-	err := m.write(ctx, b)
+	ups, err := m.write(ctx, b)
 	if errors.Is(err, errSeqMismatch) {
 		m.log.ErrorContext(ctx, "flush sequence mismatch", slog.Int64("seq", b.n-1))
 		b.n = 0
 		if err = m.loadSeq(ctx); err == nil {
 			b.n = m.seq + 1
-			if err = m.write(ctx, b); errors.Is(err, errSeqMismatch) {
+			if ups, err = m.write(ctx, b); errors.Is(err, errSeqMismatch) {
 				m.log.ErrorContext(ctx, "flush sequence mismatch", slog.Int64("seq", b.n-1))
 				b.n = 0
 			}
@@ -106,10 +126,41 @@ func (m *Module) flushOnce(ctx context.Context) error {
 	}
 	if err != nil {
 		m.keep(b)
-		return err
+		return nil, err
 	}
 	m.seq = b.n
-	return nil
+	return ups, nil
+}
+
+// mergeUps merges the level-ups of an earlier and a later batch, both in user order, into one
+// list in user order: a member in both once, at the higher level, in the later batch's channel.
+func mergeUps(earlier, later []levelUp) []levelUp {
+	if len(earlier) == 0 {
+		return later
+	}
+	if len(later) == 0 {
+		return earlier
+	}
+	out := make([]levelUp, 0, len(earlier)+len(later))
+	i, j := 0, 0
+	for i < len(earlier) && j < len(later) {
+		a, b := earlier[i], later[j]
+		switch {
+		case a.user < b.user:
+			out = append(out, a)
+			i++
+		case b.user < a.user:
+			out = append(out, b)
+			j++
+		default:
+			b.level = max(a.level, b.level)
+			out = append(out, b)
+			i++
+			j++
+		}
+	}
+	out = append(out, earlier[i:]...)
+	return append(out, later[j:]...)
 }
 
 // loadSeq reads the stored seq, creating the row with 0 when missing: the process's first flush
@@ -130,75 +181,121 @@ func (m *Module) loadSeq(ctx context.Context) error {
 	return nil
 }
 
-// write writes b as batch b.n: errSeqMismatch when the row didn't read b.n - 1.
-func (m *Module) write(ctx context.Context, b *batch) error {
+// write writes b as batch b.n and returns its level-ups: errSeqMismatch when the row didn't
+// read b.n - 1.
+func (m *Module) write(ctx context.Context, b *batch) ([]levelUp, error) {
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
-	err := m.db.inTx(ctx, func(tx flushTx) error { return writeBatch(ctx, tx, b) })
+	var ups []levelUp
+	err := m.db.inTx(ctx, func(tx flushTx) error {
+		var err error
+		ups, err = writeBatch(ctx, tx, b)
+		return err
+	})
 	if err != nil {
-		return fmt.Errorf("flush batch %d: %w", b.n, err)
+		return nil, fmt.Errorf("flush batch %d: %w", b.n, err)
 	}
-	return nil
+	return ups, nil
 }
 
-// writeBatch advances the seq to b.n and adds b's rows.
-func writeBatch(ctx context.Context, tx flushTx, b *batch) error {
+// writeBatch advances the seq to b.n, adds b's rows and returns its level-ups.
+func writeBatch(ctx context.Context, tx flushTx, b *batch) ([]levelUp, error) {
 	ok, err := tx.advance(ctx, b.n)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !ok {
-		return errSeqMismatch
+		return nil, errSeqMismatch
 	}
-	return tx.addXP(ctx, b.rows)
+	got, err := tx.addXP(ctx, b.rows)
+	if err != nil {
+		return nil, err
+	}
+	return levelUps(b.rows, got), nil
+}
+
+// levelUp is a member whose level a batch raised: the level reached and the channel of their
+// last award in the batch.
+type levelUp struct {
+	user, ch snowflake.ID
+	level    int
+}
+
+// levelUps are the members of rows (sorted by user) whose XP after the batch, got, is at a higher
+// level than before it, got less the row's XP (ADR 0015 §5), in user order, each once at the
+// level reached. Only the batch's own delta counts: XP another writer set (/xp, the import)
+// raises no level here. At the cap the XP before is a lower bound, which can't cross a level
+// short of a delta of millions. got is sorted in place.
+func levelUps(rows []row, got []stored) []levelUp {
+	slices.SortFunc(got, func(a, b stored) int { return cmp.Compare(a.user, b.user) })
+	var out []levelUp
+	i := 0
+	for _, g := range got {
+		for i < len(rows) && rows[i].user < g.user {
+			i++
+		}
+		if i == len(rows) {
+			break
+		}
+		if r := &rows[i]; r.user == g.user && r.xp > 0 {
+			if l := Level(g.xp); Level(g.xp-int64(r.xp)) < l {
+				out = append(out, levelUp{user: r.user, ch: r.ch, level: l})
+			}
+		}
+	}
+	return out
 }
 
 // settle resolves the kept batch against the stored seq in one transaction: seq = N, it landed
 // and is dropped; seq = N - 1, it is written as N; any other seq isn't this process's (a restore,
 // a second instance), so the mismatch is logged and the batch renumbered on it and written, which
 // counts it once in the database it now writes to. An unnumbered batch is numbered seq + 1 and
-// written. On an error it stays kept, under the number it was last tried with.
-func (m *Module) settle(ctx context.Context) error {
+// written. On an error it stays kept, under the number it was last tried with. It returns the
+// level-ups of a batch it wrote; one that had landed has none (its announcements are lost).
+func (m *Module) settle(ctx context.Context) ([]levelUp, error) {
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
 	k := m.kept
 	landed := false
+	var ups []levelUp
 	err := m.db.inTx(ctx, func(tx flushTx) error {
 		var err error
-		landed, err = m.settleIn(ctx, tx, k)
+		landed, ups, err = m.settleIn(ctx, tx, k)
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("settle batch %d: %w", k.n, err)
+		return nil, fmt.Errorf("settle batch %d: %w", k.n, err)
 	}
 	if landed {
 		m.log.InfoContext(ctx, "flush batch had landed", slog.Int64("seq", k.n))
 	}
 	m.seq, m.seqLoaded = k.n, true
 	m.keep(nil)
-	return nil
+	return ups, nil
 }
 
 // settleIn settles k inside tx: whether it had landed; else it is written (numbered on the
-// stored seq when unnumbered, renumbered first on a sequence not its own).
-func (m *Module) settleIn(ctx context.Context, tx flushTx, k *batch) (landed bool, err error) {
+// stored seq when unnumbered, renumbered first on a sequence not its own), with its level-ups.
+func (m *Module) settleIn(ctx context.Context, tx flushTx, k *batch) (landed bool, ups []levelUp, err error) {
 	seq, err := tx.lockSeq(ctx)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if k.n == 0 {
 		k.n = seq + 1
-		return false, writeBatch(ctx, tx, k)
+		ups, err = writeBatch(ctx, tx, k)
+		return false, ups, err
 	}
 	switch seq {
 	case k.n:
-		return true, nil
+		return true, nil, nil
 	case k.n - 1:
 	default:
 		m.log.ErrorContext(ctx, "flush sequence mismatch", slog.Int64("seq", seq), slog.Int64("batch", k.n))
 		k.n = seq + 1
 	}
-	return false, writeBatch(ctx, tx, k)
+	ups, err = writeBatch(ctx, tx, k)
+	return false, ups, err
 }
 
 // keep sets the kept batch (nil: none).
@@ -228,19 +325,27 @@ func (m *Module) failed(ctx context.Context, err error) {
 	m.failures, m.warned = 0, now
 }
 
-// Drain implements core.Drainer (ADR 0015 §5): after the host's shards, so no message arrives any
-// more, it writes the kept batch (settled first: dropped when it landed) and a final batch from
-// the buffer in one transaction, cut at deadline − min(5 s, remaining/2). If that fails or the
-// cut passes, every member of the batches not written is noted into the shutdown period. Last it
-// closes both drop periods and posts their notice before returning, so logpost.Close sends it.
+// Drain implements core.Drainer (ADR 0015 §5, §16): after the host's shards, so no message
+// arrives any more, it writes the kept batch (settled first: dropped when it landed) and a final
+// batch from the buffer in one transaction, cut at deadline − min(5 s, remaining/2), while the
+// announcement queue sends what waits until its own cut, beside it. Level-ups the last flush finds
+// are not announced. If the flush fails or its cut passes, every member of the batches not
+// written is noted into the shutdown period. Last it closes both drop periods and posts their
+// notice before returning, so logpost.Close sends it.
 func (m *Module) Drain(ctx context.Context) error {
 	post := context.WithoutCancel(ctx) // logpost refuses a cancelled context
+	queued := make(chan error, 1)
+	go func() { queued <- m.queue.Drain(ctx) }() // ends by ctx's deadline, the queue's cut
+	flushCtx := ctx
 	if d, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, d.Add(-min(drainGrace, time.Until(d)/2)))
+		flushCtx, cancel = context.WithDeadline(ctx, d.Add(-min(drainGrace, time.Until(d)/2)))
 		defer cancel()
 	}
-	err := m.drain(ctx)
+	err := m.drain(flushCtx)
+	if qerr := <-queued; qerr != nil {
+		err = errors.Join(err, fmt.Errorf("announcements: %w", qerr))
+	}
 	var parts []dropPart
 	if r, ok := m.notRecorded.Close(); ok {
 		parts = append(parts, dropPart{r: r})
@@ -274,7 +379,7 @@ func (m *Module) drain(ctx context.Context) error {
 			return err
 		}
 		if k != nil {
-			if landed, err = m.settleIn(ctx, tx, k); err != nil {
+			if landed, _, err = m.settleIn(ctx, tx, k); err != nil {
 				return err
 			}
 			seq = k.n
@@ -283,7 +388,8 @@ func (m *Module) drain(ctx context.Context) error {
 			return nil
 		}
 		final.n = seq + 1
-		return writeBatch(ctx, tx, final)
+		_, err = writeBatch(ctx, tx, final) // Drain announces nothing (§5)
+		return err
 	})
 	if err != nil {
 		if k != nil && !landed {

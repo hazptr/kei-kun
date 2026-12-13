@@ -104,18 +104,35 @@ func TestFlushQueries(t *testing.T) {
 
 // TestAddXP: rows insert, then add up; XP is capped; the last award only moves forward and 0
 // leaves it unset; batches past upsertRows take several statements; other guilds' rows stay.
+// Each statement returns every member's XP after it.
 func TestAddXP(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	f := pgFlush{pool: pool, guild: discordtest.GuildID}
 	t1 := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	ms := func(t time.Time) int64 { return t.UnixMilli() }
-	add := func(rows ...row) {
+	add := func(rows ...row) map[snowflake.ID]int64 {
 		t.Helper()
-		inTx(t, f, func(ctx context.Context, tx flushTx) error { return tx.addXP(ctx, rows) })
+		var got []stored
+		inTx(t, f, func(ctx context.Context, tx flushTx) error {
+			var err error
+			got, err = tx.addXP(ctx, rows)
+			return err
+		})
+		out := make(map[snowflake.ID]int64, len(got))
+		for _, g := range got {
+			out[g.user] = g.xp
+		}
+		if len(out) != len(rows) || len(got) != len(rows) {
+			t.Errorf("addXP returned %d rows (%d members), want %d", len(got), len(out), len(rows))
+		}
+		return out
 	}
 	add(row{user: member1, last: ms(t1), xp: 20, msgs: 3}, row{user: member2, msgs: 1})
-	add(row{user: member1, last: ms(t1.Add(-time.Hour)), xp: 15, msgs: 1}, row{user: member2, last: ms(t1), xp: 25, msgs: 2})
+	got := add(row{user: member1, last: ms(t1.Add(-time.Hour)), xp: 15, msgs: 1}, row{user: member2, last: ms(t1), xp: 25, msgs: 2})
+	if got[member1] != 35 || got[member2] != 25 {
+		t.Errorf("returned %v, want member 1 at 35, member 2 at 25", got)
+	}
 	if r, _ := storedXP(t, pool, discordtest.GuildID, member1); r.xp != 35 || r.messages != 4 || r.last == nil || !r.last.Equal(t1) {
 		t.Errorf("member 1 = %+v, want 35 XP, 4 messages, last %v (not moved back)", r, t1)
 	}
@@ -125,7 +142,10 @@ func TestAddXP(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE xp SET xp = $1 WHERE user_id = $2`, MaxXP-10, db.ID64(member1)); err != nil {
 		t.Fatal(err)
 	}
-	add(row{user: member1, xp: 25, msgs: 1}, row{user: member3, xp: 1000, msgs: 1})
+	if got := add(row{user: member1, xp: 25, msgs: 1}, row{user: member3, xp: 1000, msgs: 1}); got[member1] != MaxXP ||
+		got[member3] != 1000 {
+		t.Errorf("returned %v, want member 1 at the cap, member 3 at 1000", got)
+	}
 	if r, _ := storedXP(t, pool, discordtest.GuildID, member1); r.xp != MaxXP {
 		t.Errorf("member 1 XP = %d, want the cap", r.xp)
 	}
@@ -155,7 +175,7 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 	h.m = newModule(deps{
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		guild: guild, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild},
-		caches: h.client.Caches, posts: h.posts,
+		caches: h.client.Caches, rest: h.rest, posts: h.posts, global: h.global,
 		locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, now: clk.now, log: slog.New(h.logs),
 		seed: 1, maxHeld: maxHeld, pageSize: reconcilePage,
 	})

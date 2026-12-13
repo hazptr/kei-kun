@@ -207,7 +207,7 @@ func TestDatabaseWins(t *testing.T) {
 		"extrepos": {"group": "extrepos", "version": "1", "seeded": "false", "valid": "true"},
 		"github":   {"group": "github", "version": "1", "seeded": "false", "valid": "true"},
 		"tags":     {"group": "tags", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
-		"levels":   {"group": "levels", "version": "1", "seeded": "false", "valid": "true"},
+		"levels":   {"group": "levels", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
 	}
 	if !reflect.DeepEqual(loaded, wantLoaded) {
 		t.Errorf("settings loaded records = %v, want %v", loaded, wantLoaded)
