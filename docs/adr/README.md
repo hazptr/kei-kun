@@ -41,4 +41,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0012](0012-server-binding.md) | Server binding: first-time setup without GUILD_ID | Accepted |
 | [0013](0013-dashboard-history-and-actions.md) | Dashboard history and actions | Accepted |
 | [0014](0014-action-queue.md) | A shared action queue, and event handlers never wait on Discord | Accepted |
-| [0015](0015-levels.md) | Levels: XP, role rewards, /rank and /leaderboard | Proposed |
+| [0015](0015-levels.md) | Levels: XP, role rewards, /rank and /leaderboard | Accepted (2026-12-13) |

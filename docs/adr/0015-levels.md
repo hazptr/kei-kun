@@ -1,6 +1,6 @@
 # 0015. Levels: XP, role rewards, /rank and /leaderboard
 
-- Status: Proposed
+- Status: Accepted (2026-12-13)
 - Date: 2026-12-13
 - Deciders: the maintainer
 
@@ -15,7 +15,7 @@ then removes Amari. Nothing of levels is built. What exists:
   role_id, level > 0)` keyed by role. The level is derived from `xp`, never stored. ADR 0013 §1
   lists both as "table only".
 - **The module's shape**, ADR 0003 §1: a chain step, a `Worker` and a `Commander`. The chain is
-  declared in `main` (today `antispam`, then `github`'s references); levels is last. A `Drop`
+  declared in `main` (today `antispam`, then `github`'s references); levels is last (§1). A `Drop`
   stops the chain, so spam that anti-spam acts on never reaches later steps; shadow mode never drops.
   Decided with the maintainer (ADR 0003): a tag-claimed message fires no auto response **but earns
   XP**.
@@ -39,7 +39,7 @@ tens of MiB at most. The host's shutdown budget is fully allotted (22 s of compo
 **Product defaults** come from the plan (MEE6's model, which Amari users know): one award per member
 per 60 s, 15–25 XP at random, the curve `5L² + 50L + 100`, no-XP channels and roles, rewards that
 stack or replace, `/rank`, `/leaderboard`, `/xp` for staff. Those that are product choices are in
-*Open questions* with the default in force until the maintainer decides.
+*Open questions*, decided by the operator on 2026-12-13.
 
 ## Options
 
@@ -80,7 +80,7 @@ stack or replace, `/rank`, `/leaderboard`, `/xp` for staff. Those that are produ
 2. **`dashboard_audit`**: records dashboard requests only; `/xp` and the import are not requests.
 3. **A table of the module's own, `xp_changes`** (chosen), plus a mod-log post for `/xp`.
 
-**E. How Amari's XP maps to ours** (an open question, 2 recommended).
+**E. How Amari's XP maps to ours** (Q14, decided: 2).
 
 1. **Raw XP, levels recomputed**: if Amari's curve differs from ours, members' levels change at
    cutover and their reward roles no longer match their level.
@@ -91,40 +91,46 @@ stack or replace, `/rank`, `/leaderboard`, `/xp` for staff. Those that are produ
 
 ## Decision
 
-A2, B3, C1, D3, E2 (pending the maintainer). Each section below is what code is checked against.
+A2, B3, C1, D3, E2. Each section below is what code is checked against.
 
 ### 1. The module (`internal/levels`)
 
-One module, `levels`, with these capabilities:
+One module, `levels`, with these capabilities. Its chain step is appended in `buildHost` after
+`github`'s references step, the last one there: anti-spam runs first and drops what it acts on, and
+references always passes, so levels sees every message anti-spam lets through, with or without a
+reference reply.
 
 | Capability | What |
 |---|---|
 | `Trigger` | `OnMessage`, last in `main`'s chain: decides an award in memory (§4), always `Pass` |
 | `Listener` | `GuildMemberJoin` and `GuildMemberLeave`, keyed by user (§6, §7) |
-| `Worker` | jobs `flush` (§5), `rolesync` and the role queue's `actions` (§7), `reconcile` (§6) |
+| `Worker` | jobs `flush` (§5), `rolesync` and the role queue's `actions` (§7), `reconcile` (§6), the announcement queue's `actions` (§16) |
 | `Commander` | `/rank`, `/leaderboard`, `/xp` (§8–§10) |
 | `Interactive` | the leaderboard's page buttons, `/levels/lb/…` (§9) |
-| `Drainer` | the last flush and the role queue's `Drain`, concurrently (§5, §7) |
-| `Reporter` | health (§5, §7) |
-| `Permissioned` | Manage Roles (ADR 0009); the union and `setup.md` change with slice L2 |
+| `Drainer` | the last flush, the role queue's and the announcement queue's `Drain`, concurrently (§5, §7, §16) |
+| `Reporter` | health (§5, §6, §7, §16) |
+| `Permissioned` | Manage Roles (ADR 0009); the union and `setup.md` change with slice L3 |
 | `webapi.Provider` | section `levels` (§11) |
 
 It imports `core`, `settings`, `db`, `actionq`, `dropnote`, `discorderr`, `discordfmt`, `i18n`,
 `logpost`, `memsize`, `webapi`, disgo, pgx; never another feature. Files follow the module layout
 (development.md): `curve.go` and `award.go` pure, `buffer.go` the map, `flush.go`, `roles.go`,
-`rank.go`, `leaderboard.go`, `xpcmd.go`, `api.go`, `settings.go`, `queries.sql` with `queries.go`.
+`members.go`, `rank.go`, `leaderboard.go`, `xpcmd.go`, `announce.go`, `api.go`, `settings.go`,
+`queries.sql` with `queries.go`; the CLI commands (§7, §12) in `cli.go`.
 
 ### 2. Settings (group `levels`)
 
 | Key | Kind | Default | Rule |
 |---|---|---|---|
 | `enabled` | Bool | `false` | off: no XP counted, no syncs; the commands answer `Off.` |
-| `shadow` | Shadow | `true` | role changes are logged, not made (§7); XP is counted either way |
+| `shadow` | Shadow | `true` | role changes and announcements are logged, not made (§7, §16); XP is counted either way |
 | `cooldown` | Duration | `60s` | 10 s to 1 h |
 | `xp_min`, `xp_max` | Int | 15, 25 | 1 to 1000, `xp_min` ≤ `xp_max` |
 | `exempt_channels` | Channels | empty | no-XP channels (text, announcement, forum, voice, stage); their threads inherit (§4) |
 | `exempt_roles` | Roles | empty | no-XP roles (`core.CheckRoles`), the product stance's per-group `exempt_roles` |
 | `reward_mode` | Enum `stack`, `replace` | `stack` | §7 |
+| `announce` | Enum `off`, `here`, `channel` | `off` | level-up announcements (§16) |
+| `announce_channel` | Channel | none | text or announcement channel; required when `announce` is `channel` |
 
 The curve is code, not a setting: changing it would move every member's level and break the
 import's mapping. Staff earn XP like anyone; `exempt_roles` is how a server opts a role out.
@@ -156,15 +162,16 @@ import's mapping. Staff earn XP like anyone; `exempt_roles` is how a server opts
 5. **Roles**: any of the message member's roles (from the event) in `exempt_roles` → nothing.
 6. Under the buffer's mutex (§5): `messages += 1`; if `now − last ≥ cooldown`, add a uniform random
    integer in `[xp_min, xp_max]` (`math/rand/v2`, the module's own source, seeded per process) to
-   the member's unsaved XP and set `last = now`.
+   the member's unsaved XP and set `last = now` and `ch` to the message's channel (§16).
 
 Cost per message: a settings snapshot, at most two set lookups, one cache read for threads, one
 mutex for a map write; well under 10 µs, no allocation for a member already in the map.
 
 ### 5. The buffer and the flush
 
-**The buffer** is one `map[snowflake.ID]entry` behind a mutex, `entry{last int64 (unix ms); xp, msgs
-int32}` (16 B). It holds a member while they have unsaved counts or an award inside the cooldown.
+**The buffer** is one `map[snowflake.ID]entry` behind a mutex, `entry{last int64 (unix ms); ch
+snowflake.ID (the channel of the last award, for §16's `here`); xp, msgs int32}` (24 B). It holds a
+member while they have unsaved counts or an award inside the cooldown.
 
 - **Bound: 100,000 entries** (twice the server). Past it, a message from a member not already held
   counts nothing: the drop is counted, the module is Degraded for a minute, and the member is noted
@@ -173,35 +180,50 @@ int32}` (16 B). It holds a member while they have unsaved counts or an award ins
   distinct author, so the bound is reached only if more than 100,000 distinct members post before a
   flush succeeds: twice the server, so in practice only by a database outage spanning a stream of
   new accounts (hard case 3).
-- **Memory**: Go's swiss-table maps at 24 B a slot plus control bytes and load factor, doubled while
-  growing: ≤ ~8 MiB at the bound, measured in slice L1's scale test (its *Done*). Normally a few
+- **Memory**: Go's swiss-table maps at 32 B a slot plus control bytes and load factor, doubled while
+  growing: ≤ ~10 MiB at the bound, measured in slice L1's scale test (its *Done*). Normally a few
   thousand entries, ~0.3 MiB.
 - **Eviction** at each flush: entries with nothing unsaved and `last` older than the cooldown go.
 
 **The flush** (job `flush`, `core.Every` 10 s):
 
-1. Under the mutex, move every entry's unsaved `xp` and `msgs` into a batch (zeroing them in the map),
-   assign the batch the next sequence number, release the mutex. Batch: ≤ 100,000 rows of 32 B,
-   ≤ 3.2 MiB.
-2. One transaction, 15 s timeout: per 5,000 rows one upsert through `unnest` (`xp = LEAST(xp.xp +
-   d, cap)`, `messages = messages + m`, `last_award_at = GREATEST(…)`), `RETURNING user_id, xp`; the
-   level-ups (`Level(new − d) < Level(new)` crossing a level that has a reward) upsert their
-   `level_role_syncs` rows (§7); `UPDATE levels_flush SET seq = $batch`. Commit.
-3. **On success** the batch is gone and the flush wakes `rolesync` if it queued a sync.
+The sequence: the process's first flush loads `seq` from the guild's `levels_flush` row, creating
+it with `seq = 0` when missing (`INSERT … ON CONFLICT DO NOTHING`, then `SELECT`), and numbers its
+batches from `seq + 1`. A restart so continues the stored sequence; a fresh database starts at 1.
+
+1. Under the mutex, move every entry's unsaved `xp` and `msgs` (and its `last` and `ch`) into a batch
+   (zeroing them in the map), assign the batch the next sequence number `N`, release the mutex. The
+   batch is sorted by `user_id`, the order every multi-row writer locks `xp` rows in (§12). Batch:
+   ≤ 100,000 rows of 40 B, ≤ 4 MiB.
+2. One transaction, 15 s timeout: first `UPDATE levels_flush SET seq = N WHERE guild_id = $g AND seq
+   = N − 1` (it locks the row, so flushes serialise); then per 5,000 rows one upsert through `unnest`
+   (`xp = LEAST(xp.xp + d, cap)`, `messages = messages + m`, `last_award_at = GREATEST(…)`),
+   `RETURNING user_id, xp`; the level-ups (`Level(new − d) < Level(new)` crossing a level that has a
+   reward) upsert their `level_role_syncs` rows (§7). Commit. Batch `N` has **landed** when the row
+   reads `seq = N`.
+3. **On success** the batch is gone; the flush wakes `rolesync` if it queued a sync and hands its
+   level-ups to the announcements (§16).
 4. **On failure** the batch is kept aside (one at most; new awards keep merging into the map) and the
-   next run first reads `levels_flush.seq`: at or past the batch's number, the commit happened (a
-   timed-out commit may still land, ADR 0014 §1) and the batch is discarded; else it is written again,
-   then the map's newer batch. So an ambiguous commit never counts twice and a failed one never
-   counts zero times.
+   next run first reads `levels_flush.seq`: `seq = N`, the commit happened (a timed-out commit may
+   still land, ADR 0014 §1) and the kept batch is discarded (its announcements with it); `seq = N −
+   1`, it is written again as in step 2; then the map's newer batch as `N + 1`. So an ambiguous commit
+   never counts twice and a failed one never counts zero times. The conditional `UPDATE` matching no
+   row (any other `seq`) means the sequence isn't this process's: one process per guild (ADR 0001)
+   makes that a database restore or a second instance. The transaction rolls back, `flush sequence
+   mismatch` is logged at error, the flush reloads `seq` and renumbers the batch on it, which
+   counts it once in the database it now writes to.
 5. Health: `Unsaved members`, `Last flush`, and Degraded `XP not saved for <age>` once a flush has
    failed for a minute; `flush failed` logged at warn once a minute with the count.
 
 **Drain** (shutdown, after the host's shards, so no message arrives any more): the kept batch and a
 final batch from the map are written as one flush with the `Drain` context (the host's deadline,
-cut at `deadline − min(5 s, remaining/2)` like the queues). Typically a few hundred rows: one
-statement, tens of milliseconds. If it fails or the cut passes, every member in the lost batches is
-noted into a shutdown period (kind `xp lost at shutdown`) and its report posted to the mod log before
-`Drain` returns, so `logpost.Close` sends it. No new shutdown budget.
+cut at `deadline − min(5 s, remaining/2)` like the queues). A kept batch goes through step 4's check
+first: discarded when `seq = N`, else written with its `WHERE seq = N − 1` before the final batch
+takes `N + 1`, both in the one transaction. Typically a few hundred rows: one statement, tens of
+milliseconds. Level-ups found in `Drain` are not announced (the announcement queue is draining
+beside it). If it fails or the cut passes, every member in the lost batches is noted into a
+shutdown period (kind `xp lost at shutdown`) and its report posted to the mod log before `Drain`
+returns, so `logpost.Close` sends it. No new shutdown budget.
 
 **What a crash loses**: the unsaved XP of the last ≤ 10 s, at most one award (≤ 25 XP) per member
 awarded in that window; during a database outage, everything since it began (hard case 3).
@@ -211,7 +233,10 @@ cooldown after a restart (≤ 25 XP each, once per restart). Accepted: persistin
 
 ### 6. Storage
 
-`xp` keeps its shape and gains (migration `00025_levels_engine.sql`, owner `levels`, slice L1):
+`levels_flush (guild_id PRIMARY KEY, seq BIGINT NOT NULL)`, the flush's commit marker (§5), is
+migration `00025_levels_engine.sql` (owner `levels`, slice L1).
+
+`xp` keeps its shape and gains (migration `00026_levels_members.sql`, owner `levels`, slice L2):
 
 - `left_at TIMESTAMPTZ` (NULL while in the server). `GuildMemberJoin` clears it, `GuildMemberLeave`
   sets it: one `UPDATE` by primary key each, under `db.Bound`, touching no row for a member who never
@@ -219,17 +244,26 @@ cooldown after a restart (≤ 25 XP each, once per restart). Accepted: persistin
 - `xp_leaderboard_idx` replaced by `xp_rank_idx ON xp (guild_id, xp DESC, user_id) WHERE left_at
   IS NULL AND xp > 0`: the leaderboard's keyset (ADR 0013 §13's index, narrowed to the rows any list
   shows) and the rank counts (§8, §9).
-- `levels_flush (guild_id PRIMARY KEY, seq BIGINT NOT NULL)`, the flush's commit marker (§5).
 - **Job `reconcile`**, hourly and 2 minutes after the member cache is chunked: walks `xp` by primary
   key in pages of 1,000 and corrects `left_at` against the member cache (leaves missed while the bot
   was down, and imported rows). 50 pages for 50,000 rows; skipped while the guild isn't cached.
+  - **A partial cache skips the run**: when the cache holds fewer than **95%** of the guild's
+    `MemberCount` (from the gateway's guild, kept current by joins and leaves), the run is skipped,
+    logged at warn and shown in health (`Reconcile skipped: <cached>/<count> members cached`). The
+    drift between the two is a handful of members; a cache that stopped chunking part-way is short by
+    thousands, and walking it would mark them as left. 95% leaves room for the drift and refuses
+    any gap of more than 2,500 at 50,000 members.
+  - **Clearing `left_at`** for a member whose XP reaches the lowest rewarded level queues a full sync
+    (§7) in the same statement, as the rejoin handler does, so a member who rejoined while the bot was
+    down gets their rewards back (from slice L3, which brings the table).
 
-`level_role_syncs` (migration `00026_levels_roles.sql`, slice L2): `(guild_id, user_id) PRIMARY KEY,
+`level_role_syncs` (migration `00027_levels_roles.sql`, slice L3): `(guild_id, user_id) PRIMARY KEY,
 from_level INTEGER` (NULL: full sync), `next_at TIMESTAMPTZ NOT NULL`, `attempts INTEGER NOT NULL`,
-index `(guild_id, next_at)`. At most one row per member; merging keeps the lower `from_level`, NULL
-winning.
+`gen BIGINT NOT NULL DEFAULT 0`, index `(guild_id, next_at)`. At most one row per member; a merge
+(an upsert onto an existing row) keeps the lower `from_level`, NULL winning, makes the row due now
+(`next_at = now`, `attempts = 0`) and bumps `gen` by one.
 
-`xp_changes` (migration `00027_levels_changes.sql`, slice L5): `id BIGINT GENERATED ALWAYS AS
+`xp_changes` (migration `00028_levels_changes.sql`, slice L8): `id BIGINT GENERATED ALWAYS AS
 IDENTITY`, `guild_id`, `user_id`, `actor_id` (NULL: the CLI without `--by`), `via TEXT CHECK (via IN
 ('command', 'cli', 'import'))`, `old_xp`, `new_xp`, `reason TEXT` (≤ 512 runes), `at`; index
 `(guild_id, user_id, id DESC)`. Kept, like the audits: a few rows a day, plus at most one per member
@@ -250,8 +284,17 @@ unsaved), not from the level the row was queued with:
   are not re-added, so **a reward role staff took away by hand stays away** until a full sync.
 - **Full** (`from_level` NULL): makes the member's reward roles exactly the set above, adding and
   removing. Queued by a rejoin (one statement under `db.Bound` in the join handler: insert a row if
-  the member's stored XP reaches the lowest rewarded level), by `/xp` when the level changes, and by
-  nothing else. A member's level going down through `/xp` removes rewards above it.
+  the member's stored XP reaches the lowest rewarded level), by `reconcile` clearing `left_at` (§6),
+  by `/xp` when the level changes, by `kei-kun levels resync`, and by nothing else. A member's level
+  going down through `/xp` removes rewards above it.
+
+**`kei-kun levels resync [--member <id>]`**: an admin CLI command like the import (§12): it queues a
+full sync for every member in the server (`left_at` NULL) whose stored XP reaches the lowest rewarded
+level, or for the one member given, by merging rows into `level_role_syncs` in pages of 1,000 by
+`user_id`, and prints the count. The running bot's `rolesync` takes them within 30 s. An item whose
+member already holds the right roles makes no call, so a resync of 50,000 members costs Discord only
+the changes. It is the back-fill: after the shadow period and the import at cutover (§12), and when
+staff add a reward that members already passed (Q5).
 
 **The path.** The flush or the handler writes the row. Job `rolesync` (every 30 s, woken by the
 flush) reads up to 100 due rows (`next_at ≤ now`) not already queued (an in-memory set, bounded by
@@ -261,6 +304,13 @@ the row), computes the change, and calls `AddMemberRole`/`RemoveMemberRole` per 
 audit-log reason `Level {level} reward` (server locale), each observed under route `roles`. Then, on
 the bookkeeping context: done, or every remaining call refused → the row is deleted; a transient
 failure → `attempts + 1`, `next_at` 1 minute doubling to 1 hour.
+
+**The generation.** `rolesync` reads each row's `gen` with it and the item carries it. Every write the
+item makes to its row is conditional on it: the delete is `DELETE … WHERE guild_id = $g AND user_id =
+$u AND gen = $read`, the back-off `UPDATE` the same. A merge while the item ran (a level-up flushed,
+`/xp`, a rejoin) bumped `gen`, so the write matches nothing and the merged row stays due; the next
+`rolesync` runs it with the merged `from_level`. Without it, the item would delete a sync it never
+ran.
 
 **The queue** (`actionq`): 2 workers, 1,000 items, 1 MiB estimated (an item is ~200 B), timeout
 30 s, `MaxAge` 0 (the row outlives any drop), `Global` from `main`, `Pause` on route `roles` with
@@ -280,11 +330,12 @@ start.
   automatically: staff see what they configured.
 - **Missing Manage Roles**: every call refused; ADR 0009's check already shows it missing.
 - **Shadow mode**: the worker computes the change, logs `would sync roles` at info with the member and
-  the roles, counts `Would sync` in health with the last 5, and deletes the row. No mod-log post: a
-  level-up is not moderation, and a post per level-up would bury the mod log (a deviation from
+  the roles, counts `Would sync` in health with the last 5, and deletes the row (under its `gen`).
+  What shadow skipped is caught up by `levels resync` once shadow is off (§12's cutover). No
+  mod-log post: a level-up is not moderation, and a post per level-up would bury the mod log (a deviation from
   architecture.md's grey-alert rule, stated here).
 - **Rewards changed later** (a role added at level 10): members already past level 10 get it at their
-  next full sync only. No back-fill (*Open questions*, Q5).
+  next full sync; staff run `levels resync` to give it to all of them now (Q5).
 - **Level-up while `roles` is paused** (G3) or a global reset is pending: items wait in the queue,
   later rows wait in the table (`rolesync` stops taking rows while the queue holds 1,000); when the
   route closes they run in order. A shutdown during the pause drops the waiting items and keeps
@@ -335,7 +386,8 @@ type RankRenderer interface {
   first row's `(xp, user_id)` and reads the ten before it in reverse; its first row's rank is
   `count(xp > x) + 1` and ordinal that plus `count(xp = x AND user_id < u)`: two index-only counts.
   The first page reads from the top.
-- Custom IDs: `/levels/lb/<n|p>/<invoker>/<xp>/<user>/<rank>/<ordinal>`, base 36, ≤ 80 characters.
+- Custom IDs: `/levels/lb/<n|p>/<invoker>/<xp>/<user>/<rank>/<ordinal>`, base 36, ≤ 100 characters
+  (Discord's limit; about 60 at the largest values).
   Only the invoker may page (others: `Not allowed.`, ephemeral, as `github`'s Dismiss); the press
   answers `UpdateMessage` after one `db.Read`. A page past the end shows the last page.
 - XP changing between pages may skip or repeat a member: a cursor is a position (ADR 0013 §3).
@@ -354,6 +406,8 @@ type RankRenderer interface {
   insert the `xp_changes` row, and on a level change queue a full sync. **Interplay with the
   buffer**: `set` first takes the member's unsaved XP out of the map (and puts it back if the
   transaction fails), so a set is exact; `add` and `remove` leave it, so awards in flight still count.
+  A batch the flush already took out of the map and is committing is not in the map, so a `set` can be
+  off by that batch's delta for the member, a window of milliseconds.
 - Answer (ephemeral, `ForInteraction`): `XP: {old} → {new} (level {lold} → {lnew})`. Mod-log post
   (`ForServer`, through `logpost`): member, moderator, old and new XP and level, reason.
 
@@ -388,27 +442,46 @@ edit.
 - **Fetch**: Amari's guild leaderboard for the bound server, page by page, one request at a time,
   honouring `429` and `Retry-After`, 30 s per request, at most 200,000 rows, bodies capped through
   `httpbody`. Endpoint, page size, fields and limits are **unverified** here (Amari's docs were down
-  while this was written): slice L7's first step reads the docs and one page with the key and records
+  while this was written): slice L10's first step reads the docs and one page with the key and records
   them in `docs/levels.md`. The importer needs per member the user ID, the XP and the level.
 - **Curve check**: the importer carries Amari's curve as a function (from its docs) and refuses to
   write unless every row's level matches that curve at its XP; the mismatches are listed. If Amari's
   curve is MEE6's, E1 and E2 give the same result.
+- **No documented curve**: the importer derives the thresholds from the fetched rows: `cumA(ℓ)` is
+  the lowest XP among members at level `ℓ`, used only when the levels are consistent (every level's
+  highest XP below the next level's lowest) and `ℓ + 1` is held by someone; a level without a next
+  threshold (the top level, a gap) maps with progress 0. When the rows aren't consistent, every
+  member maps with progress 0: `ours = cum(ℓ)`, their level kept, their progress through it dropped.
+  L10 records in `docs/levels.md` which of the three held (documented curve, derived, progress 0).
 - **Mapping** (E2): `ours = cum(ℓ) + ⌊(exp − cumA(ℓ)) × need(ℓ) / needA(ℓ)⌋`, ℓ the Amari level,
   clamped to the cap. `--map raw` gives E1.
-- **Write**: one transaction; rows whose XP differs are upserted (`messages`, `left_at` untouched;
+- **Refused twice**: a writing run is refused while `xp_changes` holds rows with `via = 'import'`,
+  unless `--replace` is given; the dry run prints that count.
+- **Write**: one transaction; the rows to change are locked with `SELECT … FOR UPDATE` sorted by
+  `user_id`, the order the flush writes its batch in (§5), so the two never deadlock; rows whose XP
+  differs are upserted (`messages`, `left_at` untouched;
   new rows get `left_at` NULL and `reconcile` corrects them within the hour), one `xp_changes` row
   each (`via 'import'`, actor `--by`, reason `Amari import`). Members we hold that Amari lacks are left
   alone. No syncs are queued: Amari already granted the roles.
-- **Idempotent**: a second run with the same data writes nothing. A flush committing between rows
-  adds its delta on top of the imported value, which is right (those awards came after Amari's
+- **Idempotent**: a second run (with `--replace`) with the same data writes nothing. A flush
+  committing between rows adds its delta on top of the imported value, which is right (those awards came after Amari's
   snapshot).
 - **`--dry-run`**: the same in a `READ ONLY` transaction: rows fetched, to insert, to change,
-  unchanged, curve mismatches, the level histogram before and after, the top 20 with old and new XP.
-  Exit 0, nothing written.
-- **Cutover**: rewards configured as Amari's, levels `enabled` and in shadow; stop Amari's leveling;
-  dry run; import; shadow off. XP kei-kun counted before the import is replaced (Amari counted the
-  same messages); awards between stopping Amari and the import are lost (minutes, ≤ 25 XP a minute
-  per active member).
+  unchanged, curve mismatches (or which threshold source holds), the count of earlier imported rows,
+  the level histogram before and after, the top 20 with old and new XP. Exit 0, nothing written.
+- **Cutover**, in this order:
+  1. rewards configured as Amari's; levels `enabled`, in shadow, counting beside Amari;
+  2. shadow off, while Amari still runs, so a member is never without a bot granting roles; both
+     grant the same roles for a few minutes (adding a held role is a no-op);
+  3. stop Amari's leveling;
+  4. dry run, then the import;
+  5. `kei-kun levels resync`: full syncs for every member, which catch up what shadow logged and
+     skipped and match roles to the imported levels.
+
+  XP kei-kun counted before the import is replaced (Amari counted the same messages); awards between
+  stopping Amari and the import are lost (minutes, ≤ 25 XP a minute per active member). In `replace`
+  mode, step 2's level-ups from kei-kun's own lower counts can add a lower reward for those minutes;
+  step 5 takes it away.
 
 ### 13. i18n
 
@@ -427,13 +500,15 @@ edit.
 1. **Scale: 50,000 members, 100,000 messages a day** (~1.2 a second, bursts of 50). Per message:
    one mutex and one map write, no statement, no allocation for a held member. Per 10 s: one flush
    statement of at most the members active in those 10 s (~12 rows on average, a few hundred in a
-   burst), 8,640 transactions a day. Memory ≤ ~11 MiB at the bound (§5), ~0.3 MiB in practice.
+   burst), 8,640 transactions a day. Memory ≤ ~18 MiB at the bound (§5, §15), ~0.3 MiB in practice.
    Awards ≤ messages, and with the cooldown at most one per member a minute.
 2. **Raid: 1,000 joins, then spam.** Joins: 1,000 join handlers, each one `UPDATE` matching no row
    (new accounts) plus the rejoin check, ~1 ms each over the shards; no sync queued. Spam:
-   anti-spam's honeypot `Drop`s each message; a duplicate run passes its first two copies and drops
-   from the third (30 s window), so a raider earns **at most one award (≤ 25 XP)** before detection,
-   and reaches level 1 (100 XP) only after four cooldowns of undetected posting. 1,000 raiders add
+   anti-spam's honeypot `Drop`s each message; its duplicate check is cross-channel: a run passes its
+   copies in the first two channels and drops from the third (30 s window), so a raider spreading
+   copies earns **at most one award (≤ 25 XP)** before detection, and reaches level 1 (100 XP) only
+   after four cooldowns of undetected posting. A flood in one channel is no duplicate run: only the
+   cooldown limits it, one award per member per cooldown however many messages. 1,000 raiders add
    ≤ 1,000 map entries (~64 KiB) and ≤ 25,000 XP spread over rows that drop off the leaderboard when
    they are banned (`left_at`). In anti-spam's shadow mode nothing is dropped; the same arithmetic
    holds with the cooldown as the only limit.
@@ -458,123 +533,200 @@ edit.
 
 ### 15. Memory and shutdown rows
 
-architecture.md's *Memory budget* gains (slices L1, L2, L4):
+architecture.md's *Memory budget* gains (slices L1, L3, L5, L6):
 
 | Structure | Bound | Worst case (estimate) |
 |---|---|---|
-| Levels: the buffer (cooldowns, unsaved XP) and one kept batch | 100,000 members; a batch of ≤ 100,000 rows | ≤ ~11 MiB (map ≤ ~8 MiB, batch 3.2 MiB); ~0.3 MiB normally |
+| Levels: the buffer (cooldowns, unsaved XP, last channel), the kept batch and the new batch, which coexist while a failed flush is retried | 100,000 members; two batches of ≤ 100,000 rows | ≤ ~18 MiB (map ≤ ~10 MiB, two batches of 4 MiB); ~0.3 MiB normally |
 | Levels: the role queue, running items included | 1,000 items and 1 MiB estimated | ≤ 1.2 MiB (estimate at 0.9×); ~0 normally |
 | Levels: the drop periods (not recorded, lost at shutdown) | 10,000 subjects each | ≤ 1 MiB; ~0 normally |
 | Levels: the public answers' channel limit | 1,000 channels | < 1 MiB |
+| Levels: the announcement queue, running items included, its channel limit and paused channels | 200 items and 256 KiB estimated; 1,000 channels each | ≤ 0.5 MiB; ~0 normally |
 
-About 14 MiB in all: the total becomes ~1012–1062 MiB, still under `GOMEMLIMIT` by ~138 MiB. The
+About 22 MiB in all: the total becomes ~1020–1070 MiB, still under `GOMEMLIMIT` by ~130 MiB. The
 shutdown table is unchanged (levels drains inside the host's step).
+
+### 16. Level-up announcements
+
+Setting `announce` (§2): `off` (the default), `here` (in the channel of the award that crossed the
+level, `entry.ch`, a thread included) or `channel` (in `announce_channel`).
+
+- **What is announced**: a level gained by earning, found by a flush that landed (§5, step 3): one
+  announcement per member per flush, at their new level (a member crossing two levels in one flush
+  gets one). `/xp`, the import and `resync` announce nothing: staff changed it, or the member already
+  had the level. A kept batch discarded as landed (§5, step 4) loses its announcements: they are a
+  courtesy, not owed, and never durable.
+- **Text**: catalog message `levels.announce`, `ForServer` (everyone in the channel reads it):
+  `{member} reached level {level, number}!`, plain content with the member's mention, so it renders
+  and pings. Several members for one channel in one flush are one message, a line each, at most 10
+  lines; the rest are dropped and counted.
+- **Mentions**: `AllowedMentions{Users: [the members announced]}`, no roles, no `@everyone`, no
+  replied user. The member is pinged, nobody else: the announcement is addressed to them, Amari and
+  MEE6 ping them, and in `channel` mode the ping is how they learn of it. It pings at most once per
+  level, rarer as levels grow (`need` rises), so it stays quiet; pinging nobody would make `channel`
+  mode a list nobody notices.
+- **Burst limit**: one message per channel per 10 s, in memory (1,000 channels, oldest evicted, as
+  github's reply limit). With the flush every 10 s that is one message per channel per flush; a
+  channel still over its limit drops the message and counts it (`Announcements dropped`). A
+  thousand level-ups at once (none expected: the import announces nothing) cost one message per
+  channel.
+- **Posting**: on an `actionq` queue of its own, as `github`'s replies: they are messages in members'
+  channels, not log posts, and `logpost` is for log channels (unbounded age, 16 MiB queues). 1
+  worker, 200 items, 256 KiB estimated, timeout 10 s, `MaxAge` 1 minute (an announcement later than
+  that is stale), key the channel, route `announce` paused as `github`'s replies (5 transient
+  failures in a minute, 5 s doubling to a minute), `Global` from `main`, no `Report` (a dropped
+  announcement is counted, not noted). `Drain` sends what waits until the cut.
+- **Shadow**: the announcement is logged (`would announce`) and counted, not sent, so nothing doubles
+  Amari's announcements during the shadow period.
+- **Health**: `Announced` and `Announcements dropped` counts. Degraded with `Announcement channel
+  missing` when `announce` is `channel` and the channel is absent from the cache or the send answers
+  Unknown Channel (`10003`); and `<#channel>: missing permissions` for a channel whose send was
+  refused for permissions (`discorderr.MissingPermissions`), which pauses announcements to that
+  channel for an hour, as `github`'s replies do (`pauseFor`). A `here` channel with no permission
+  so shows only while members level up in it.
 
 ## Consequences
 
 - Levels runs beside Amari from shadow mode on, counting XP; the import replaces those counts at
-  cutover and Amari is removed (rollout step 4).
-- The chain gains its last step; `main` registers the group, the module, the provider, and adds
-  Manage Roles to the union (ADR 0009: `setup.md`, the invite link, `TestBuildHost`).
+  cutover, `levels resync` matches the roles, and Amari is removed (rollout step 4).
+- The chain gains its last step, after `github`'s references; `main` registers the group, the
+  module, the provider, and adds Manage Roles to the union (ADR 0009: `setup.md`, the invite link,
+  `TestBuildHost`).
 - `dropnote` gains two kinds (`xp not recorded`, `xp lost at shutdown`).
 - A crash costs ≤ 10 s of XP; an outage's XP waits in memory, bounded by members.
-- Reward roles stay correct across restarts and pauses (the table), but a reward added later reaches
-  existing members only at their next full sync (Q5).
+- Reward roles stay correct across restarts and pauses (the table, its `gen`); a reward added later
+  reaches existing members at their next full sync, or at once through `levels resync` (Q5).
+- Two admin CLI commands: `kei-kun levels resync` and `kei-kun levels import-amari`.
 
 ### Slices (one or two commits each)
 
 Every slice: unit tests for the pure parts, integration tests against Postgres for its queries, its
 catalog messages and `en-XA` test from the first commit, the seam test (ADR 0014 §2) for any handler
 or chain step it adds, `docs/levels.md` grown with it, CI green, a review per slice. Migrations on
-`main` today: `00001`–`00022`; `00023` (`member-page`) and `00024` (`tags`) are reserved; levels
-takes **`00025`–`00027`**, renumbered at merge if another branch lands first.
+`main` today: `00001`–`00022`; `00023` (`member-page`) and `00024` (`tags`) are reserved. Levels
+takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `00026` (L2), `00027`
+(L3), `00028` (L8)**, renumbered at merge if another branch lands first.
 
-1. **L1 `levels-engine`** (migration `00025`): the package, settings and spec, the curve, the chain
-   step, the buffer, the flush with its sequence, `Drain`, the join and leave handlers, `reconcile`,
+1. **L1 `levels-engine`** (migration `00025`: `levels_flush`): the package, settings and spec, the
+   curve, the chain step, the buffer (its entry with `ch`), the flush with its sequence, `Drain`,
    health, the drop notices.
    *Done*: curve tests (§3); award tests (bots, webhooks, system messages, exempt channels and roles,
    a thread under an exempt parent, a thread missing from the cache, claimed messages, the cooldown
    at `cooldown − 1 ms` and `cooldown`, `enabled` off); the seam test (no REST, no statement in
    `OnMessage`); synctest: a flush per 10 s, a failed flush kept and written once, a timed-out commit
-   that landed not written twice (a fake that commits then errors), the bound refusing a new member
-   and noting it, eviction; `Drain` writes the last batch and notes members when the database is
-   down; a scale test of 100,000 held members measuring the map against the estimate, and 1,000
-   messages a second for 10 s with no allocation for held members; join/leave and `reconcile`
-   against Postgres.
+   that landed not written twice (a fake that commits then errors), a conditional `UPDATE` matching no
+   row logged and renumbered, the bound refusing a new member and noting it, eviction; **restart**:
+   a new process on a database whose row reads `seq = 41` numbers its first batch 42 and lands it,
+   and on an empty database creates the row and lands batch 1; `Drain` checks the kept batch's `seq`
+   (discarded when landed, else written before the final batch) and notes members when the database
+   is down; a scale test of 100,000 held members measuring the map against the estimate, and 1,000
+   messages a second for 10 s with no allocation for held members.
    *Docs*: `docs/levels.md` (earning XP, the curve, settings, failure behaviour, what a crash loses),
    architecture.md (package row, the memory row, the chain), configuration.md (the group).
-2. **L2 `levels-roles`** (migration `00026`), after L1: `level_role_syncs`, the flush's level-up rows,
-   `rolesync`, the queue on route `roles`, the two sync kinds, rejoin, shadow, Manage Roles.
+2. **L2 `levels-members`** (migration `00026`: `left_at`, `xp_rank_idx`), after L1: the join and
+   leave handlers, `reconcile` with its partial-cache skip.
+   *Done*: join and leave against Postgres (no row touched for a member who never earned);
+   `reconcile` setting and clearing `left_at` across pages; skipped at 94% of `MemberCount` and run
+   at 95%, health showing the skip; the seam test for both handlers.
+   *Docs*: `levels.md` (*Leaving and rejoining*), architecture.md.
+3. **L3 `levels-roles`** (migration `00027`: `level_role_syncs`), after L2: the flush's level-up rows,
+   `rolesync`, the queue on route `roles`, the two sync kinds, rejoin and `reconcile` queuing full
+   syncs, `gen`, shadow, Manage Roles, `kei-kun levels resync`.
    *Done*: stack and replace tables (level-up from each level, two roles on one level, a removed
    lower role not re-added by a level-up and re-added by a full sync, level down); the worker skips a
    role above the bot, managed or deleted and goes on; `10007` deletes the row; a transient failure
-   backs off; a paused route holds items and `Drain` keeps their rows; shadow logs and calls nothing;
-   a rejoin queues a full sync only when a reward is reached; `TestBuildHost` and the permission pin.
-   *Docs*: `levels.md` (*Role rewards*), `setup.md` (Manage Roles, the bot's role above the reward
-   roles), architecture.md (memory row).
-3. **L3 `levels-rank`**, after L1: `/rank`, `RankView`, `RankRenderer`, `EmbedRenderer`, the
+   backs off; a merge while an item runs leaves the row due and the item's delete and back-off match
+   nothing; a paused route holds items and `Drain` keeps their rows; shadow logs and calls nothing; a
+   rejoin, and `reconcile` clearing `left_at`, queue a full sync only when a reward is reached;
+   `resync` for all and for one member, an item for a member already right making no call;
+   `TestBuildHost` and the permission pin.
+   *Docs*: `levels.md` (*Role rewards*, `resync`), `setup.md` (Manage Roles, the bot's role above the
+   reward roles), architecture.md (memory row).
+4. **L4 `levels-rewards`**, right after L3: the `webapi.Provider` (section `levels`, nav *Rewards*),
+   the three rewards routes of §11 and the Rewards page, so rewards can be configured before the
+   rest of the dashboard.
+   *Done*: the rewards routes with their permission and refusal tests (`@everyone`, managed, above
+   the bot or the viewer, duplicate, the 100 cap), the states `ok`, `above_bot`, `managed`,
+   `deleted`, the audit summaries, Vitest for the page in `en-XA`.
+   *Docs*: `levels.md` (*Dashboard*: rewards), `dashboard.md`.
+5. **L5 `levels-announce`**, after L1: §16, the settings `announce` and `announce_channel`, the
+   queue on route `announce`.
+   *Done*: off sends nothing; `here` posts in the award's channel (a thread included), `channel` in
+   the configured one; a member crossing two levels in one flush announced once at the new level;
+   several members in one channel in one message, capped at 10 lines; the channel limit dropping and
+   counting; `AllowedMentions` holding only the announced members; the message in the server locale
+   (`en`, `en-XA`); shadow logging and sending nothing; `/xp`, import and `resync` announcing nothing;
+   a missing configured channel and a permissions refusal shown in health, the refused channel paused;
+   `MaxAge` expiring a late item.
+   *Docs*: `levels.md` (*Announcements*), architecture.md (memory row), configuration.md.
+6. **L6 `levels-rank`**, after L2: `/rank`, `RankView`, `RankRenderer`, `EmbedRenderer`, the
    public channel limit.
    *Done*: renderer golden per locale (`en`, `en-XA`); unsaved XP shown; rank with ties; bot and
    no-row answers; ephemeral uses the interaction's locale, public the server's; the limit.
    *Docs*: `levels.md` (*Commands*).
-4. **L4 `levels-leaderboard`**, after L3: `/leaderboard`, its buttons.
+7. **L7 `levels-leaderboard`**, after L6: `/leaderboard`, its buttons.
    *Done*: ranks across pages with a tie spanning a page boundary, *Previous* from inside a tie
    matching *Next*'s ranks, the last page, a non-invoker press refused, custom IDs ≤ 100 characters
    at the largest values, plans by shape at 250,000 rows.
    *Docs*: `levels.md`.
-5. **L5 `levels-xp`** (migration `00027`), after L2: `/xp`, `xp_changes`, the mod-log post.
+8. **L8 `levels-xp`** (migration `00028`: `xp_changes`), after L3: `/xp`, the mod-log post.
    *Done*: set, add, remove with clamping; `set` taking unsaved XP and restoring it on failure; a
    level change queues a full sync, none otherwise; the `xp_changes` row; refusals for non-staff and
    bots; the post in the server locale.
    *Docs*: `levels.md`.
-6. **L6 `levels-dashboard`**, after L4, L5 and `member-page`: the provider, the leaderboard page,
-   the Rewards page, the member panel.
-   *Done*: the §11 table's routes with their permission and refusal tests, the cursor's ranks
-   continuing across *Load more*, the audit summaries, Vitest for the pages in `en-XA`, the plans.
+9. **L9 `levels-dashboard`**, after L4, L7, L8 and `member-page`: the leaderboard page and the member
+   panel on L4's provider.
+   *Done*: the leaderboard and member routes of §11 with their permission tests, the cursor's ranks
+   continuing across *Load more*, Vitest for the pages in `en-XA`, the plans.
    *Docs*: `levels.md` (*Dashboard*), `dashboard.md`.
-7. **L7 `levels-import`**, after L5: Amari's API verified and recorded, the CLI command.
-   *Done*: against a fake Amari server: paging, `429` with `Retry-After`, the row and body caps, a
-   curve mismatch refusing to write, both mappings, idempotency (a second run writes nothing), the dry
-   run writing nothing, the key never in output or logs.
-   *Docs*: `levels.md` (*Importing from Amari*, the cutover steps), configuration.md (the key).
+10. **L10 `levels-import`**, after L8: Amari's API verified and recorded, the CLI command.
+    *Done*: against a fake Amari server: paging, `429` with `Retry-After`, the row and body caps, a
+    curve mismatch refusing to write, thresholds derived from consistent rows, progress 0 for
+    inconsistent ones and for a level without a next threshold, both mappings, a second writing run
+    refused without `--replace` and writing nothing with it, the dry run writing nothing and printing
+    the earlier import count, rows locked in `user_id` order, the key never in output or logs.
+    *Docs*: `levels.md` (*Importing from Amari*, the threshold source used, the cutover steps),
+    configuration.md (the key).
 
-L3 may run beside L2.
+L5 and L6 may run beside L3 and L4.
 
 ### Risks
 
-- **Amari's API is unverified**: endpoint, paging, rate limits and curve. L7's first step settles
-  them; if Amari exposes no levels or XP for every member, the import shrinks to what it exposes.
+- **Amari's API is unverified**: endpoint, paging, rate limits and curve. L10's first step settles
+  them; if Amari exposes no levels or XP for every member, the import shrinks to what it exposes;
+  without a documented curve the thresholds are derived or progress is dropped (§12).
 - **Gaming by chatting**: the cooldown caps XP at one award a minute; low-effort messages earn like
   any other, as with Amari and MEE6.
 - **The buffer's estimate** is a guess until L1's scale test measures it.
-- **Late rewards**: a reward added after members passed its level isn't granted until Q5 is decided.
+- **A resync of every member** runs at Discord's role rate: minutes to hours when many members need
+  a change, nothing when roles already match.
 
-### Open questions (Default, operator to confirm)
+### Open questions (decided by the operator, 2026-12-13)
 
-- **Q1. The award**: one per member per 60 s, 15–25 XP at random. Default, operator to confirm.
-- **Q2. The curve**: `5L² + 50L + 100` (MEE6). Default, operator to confirm.
+- **Q1. The award**: one per member per 60 s, 15–25 XP at random. Decided: the default.
+- **Q2. The curve**: `5L² + 50L + 100` (MEE6). Decided: the default.
 - **Q3. Threads inherit** their parent's no-XP status, and a thread missing from the cache earns
-  nothing. Default, operator to confirm.
-- **Q4. Tag-claimed messages earn XP** (ADR 0003, as the plan says). Default, operator to confirm.
-- **Q5. Back-fill when a reward is added**: none; members get it at their next full sync. A later
-  "Apply to members" button would queue full syncs for every member at or past the level (at
-  Discord's role rate, minutes to hours). Recommended: none now. Default, operator to confirm.
-- **Q6. Reward mode** default `stack`. Default, operator to confirm.
+  nothing. Decided: the default.
+- **Q4. Tag-claimed messages earn XP** (ADR 0003, as the plan says). Decided: the default.
+- **Q5. Back-fill when a reward is added**: decided: `kei-kun levels resync` (§7) is the back-fill,
+  run by staff after adding a reward and at cutover; no dashboard button now.
+- **Q6. Reward mode**: decided: rewards stack (`stack`, the default).
 - **Q7. Hand-removed reward roles stay removed** on level-ups, re-added by a full sync (rejoin,
-  `/xp`). Default, operator to confirm.
-- **Q8. Re-apply on rejoin**: yes. Default, operator to confirm.
-- **Q9. Answers ephemeral by default**, `public` option, one public answer per channel per 30 s.
-  Default, operator to confirm.
+  `/xp`, `resync`). Decided: the default.
+- **Q8. Re-apply on rejoin**: yes. Decided: the default.
+- **Q9. Answers**: decided: private (ephemeral) by default, with the `public` option; one public
+  answer per channel per 30 s.
 - **Q10. The leaderboard lists members in the server only**; XP kept on leave and back on rejoin.
-  Default, operator to confirm.
+  Decided: the default.
 - **Q11. `/xp` for all staff** (the staff rule, no extra permission), each edit in `xp_changes` and
-  the mod log. Default, operator to confirm.
-- **Q12. Levels off by default** (`enabled` false) for a new server. Default, operator to confirm.
-- **Q13. No level-up announcements** in this ADR (Amari's "you reached level N"); a later amendment
-  with a channel setting, off by default. Default, operator to confirm.
-- **Q14. Amari mapping**: preserve levels (E2), so members keep their level and reward roles match;
-  raw XP as `--map raw`. Recommended: E2. Default, operator to confirm.
+  the mod log. Decided: the default.
+- **Q12. Levels off by default** (`enabled` false) for a new server. Decided: the default.
+- **Q13. Level-up announcements**: decided: in scope (§16, slice L5), setting `announce` with three
+  modes: `off` (the default), `here` (the channel where the level-up happened) or `channel` (a
+  configured one).
+- **Q14. Amari mapping**: decided: each member keeps their level (E2, the default); raw XP as `--map
+  raw`.
 - **Q15. Shadow mode posts nothing** to the mod log for skipped role changes (logged and counted
-  instead). Default, operator to confirm.
+  instead). Decided: the default.
 
 ## Amendments
