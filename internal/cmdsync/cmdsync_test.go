@@ -383,3 +383,11 @@ func TestNotInGuild(t *testing.T) {
 		}
 	}
 }
+
+// TestLimits pins the queue byte budget ADR 0014 G9 gives the module: 512 KiB a shard.
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	if got := (&Module{}).Limits(); got != (core.Limits{QueueBytes: 4 << 20}) {
+		t.Errorf("Limits() = %+v, want QueueBytes 4 MiB and the host's other defaults", got)
+	}
+}

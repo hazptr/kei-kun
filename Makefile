@@ -72,7 +72,7 @@ test:
 test-db:
 	scripts/test-db.sh -race -count=1 ./...
 
-## test-scale: the scale tests (TestScale*: list plans on tables seeded to production size, ADR 0013 §15.4) against a throwaway Postgres container; slow
+## test-scale: the scale tests (TestScale*: list plans on tables seeded to production size, ADR 0013 §15.4; the host's queue bounds on a simulated clock, ADR 0014 G9) against a throwaway Postgres container; slow
 test-scale:
 	KEIKUN_TEST_SCALE=1 scripts/test-db.sh -count=1 -p 1 -timeout=60m -run='^TestScale' -v ./...
 

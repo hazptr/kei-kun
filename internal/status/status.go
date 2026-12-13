@@ -5,6 +5,7 @@ package status
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -164,21 +165,31 @@ func rowText(r *core.ModuleHealth) string {
 	if len(fields) > 0 {
 		lines = append(lines, strings.Join(fields, " · "))
 	}
+	count := func(n int64) string { return strconv.FormatInt(n, 10) }
+	size := func(n int64) string { // KiB under 1 MiB, so one small event doesn't read as 0.0 MiB
+		if kib := float64(n) / (1 << 10); kib < 1023.95 {
+			return strconv.FormatFloat(kib, 'f', 1, 64) + " KiB"
+		}
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MiB"
+	}
 	var stats []string
 	for _, s := range []struct {
-		name string
-		n    int64
+		name   string
+		n      int64
+		format func(int64) string
 	}{
-		{"Handled", r.Host.Handled},
-		{"Errors", r.Host.Errors},
-		{"Panics", r.Host.Panics},
-		{"Queued", r.Host.Queued},
-		{"Dropped", r.Host.Dropped},
-		{"Discarded", r.Host.Discarded},
-		{"Job restarts", r.Host.JobRestarts},
+		{"Handled", r.Host.Handled, count},
+		{"Errors", r.Host.Errors, count},
+		{"Panics", r.Host.Panics, count},
+		{"Queued", r.Host.Queued, count},
+		{"Queued size", r.Host.QueuedBytes, size},
+		{"Dropped", r.Host.Dropped, count},
+		{"Dropped protected", r.Host.DroppedProtected, count},
+		{"Discarded", r.Host.Discarded, count},
+		{"Job restarts", r.Host.JobRestarts, count},
 	} {
 		if s.n != 0 {
-			stats = append(stats, fmt.Sprintf("%s: %d", s.name, s.n))
+			stats = append(stats, s.name+": "+s.format(s.n))
 		}
 	}
 	if len(stats) > 0 {

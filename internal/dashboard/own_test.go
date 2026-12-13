@@ -17,8 +17,8 @@ func TestStatusRoute(t *testing.T) {
 	t.Parallel()
 	const head = `{"version":"test","startedAt":"2023-11-14T22:13:20Z","gateway":{"state":"Ready","latencyMs":42},` +
 		`"modules":[{"module":"antispam","state":"ok","detail":"","shadow":true,"fields":[{"name":"Mode","value":"live"}],` +
-		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}},`
-	const noStats = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"dropped":0,"discarded":0,"jobRestarts":0}}],` +
+		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"queuedBytes":2048,"dropped":0,"droppedProtected":1,"discarded":0,"jobRestarts":0}},`
+	const noStats = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"queuedBytes":0,"dropped":0,"droppedProtected":0,"discarded":0,"jobRestarts":0}}],` +
 		`"permissions":{"inServer":true,"checked":true,"missing":["Kick Members"],"inviteUrl":"https://discord.com/oauth2/authorize?x","channels":[]},` +
 		`"commands":{"pending":false,"refused":false}}`
 	for _, tt := range []struct {

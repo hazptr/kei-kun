@@ -276,3 +276,15 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
   are logged together, once.
 - A failed purge of any table (message cache, message log, member history) is logged, except during
   shutdown; the tables after it are still purged and the next run tries again.
+- Events wait in a bounded queue per channel or user group ([ADR 0014](adr/0014-action-queue.md) G9):
+  at most 10 000 events and 24 MiB of estimated size for the module, split over 8 queues. When a
+  queue is full the incoming event is dropped, never one already waiting, so the order holds.
+  Message creates and edits stop at three quarters of a queue (937 events, 2.25 MiB), keeping the
+  rest for deletes, bulk deletes, member events and audit entries; under pressure the module loses
+  creates and edits first. A dropped create or edit costs a cache row: the message's later edit or
+  delete is posted as uncached, as for a message older than the bot. A dropped protected event
+  costs a delete log, a member history row or a parked action's name. Drops are counted in
+  `/status` (`Dropped`, `Dropped protected`) and warned at most once a minute (`queue full, events
+  dropped` with `dropped`, the count since the last warning, and `protected`, how many of them were
+  protected events); the row is Degraded for a minute after a drop, with `queue full, dropping
+  deletes and member events` after a protected one.

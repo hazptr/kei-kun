@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
 
@@ -16,12 +17,13 @@ import (
 
 // staged is one module checked by Register but not yet committed.
 type staged struct {
-	m      *module
-	shards int
-	subs   []core.Subscription
-	cmds   []discord.ApplicationCommandCreate
-	routes []handler.Router
-	groups []group
+	m          *module
+	shards     int
+	queueBytes int64
+	subs       []core.Subscription
+	cmds       []discord.ApplicationCommandCreate
+	routes     []handler.Router
+	groups     []group
 }
 
 // group is one command's router group, the module that owns it and what its Mount
@@ -36,7 +38,8 @@ type group struct {
 // none of mods, for an invalid or duplicate name, an event the host doesn't support or whose
 // intent isn't in Config.Intents, a command path its Mount doesn't handle, reaches through a
 // shorter path's handler, or an earlier mount already takes, a command route that would take
-// a module's components or modals, invalid limits or jobs, and a Listener, Commander,
+// a module's components or modals, invalid limits or jobs, shards whose part of the queue bytes
+// can't admit the largest estimate of an event the module subscribes to, and a Listener, Commander,
 // Interactive or Trigger on a host whose Config.GuildID is 0 (it drops every guild event and
 // interaction). Call it before Chain and Start.
 func (h *Host) Register(mods ...core.Module) error {
@@ -94,7 +97,7 @@ func (h *Host) stage(mod core.Module, names map[string]bool, routes []handler.Ro
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
 	m := &module{name: name, mod: mod, log: h.log.With(slog.String("module", name)), timeout: defaultTimeout}
-	s := staged{m: m, shards: h.cfg.Shards}
+	s := staged{m: m, shards: h.cfg.Shards, queueBytes: h.cfg.MaxQueueBytes}
 	if err := s.limits(); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
@@ -156,14 +159,17 @@ func (s *staged) limits() error {
 		return nil
 	}
 	lim := l.Limits()
-	if lim.Timeout < 0 || lim.Shards < 0 {
-		return errors.New("negative timeout or shards")
+	if lim.Timeout < 0 || lim.Shards < 0 || lim.QueueBytes < 0 {
+		return errors.New("negative timeout, shards or queue bytes")
 	}
 	if lim.Timeout > 0 {
 		s.m.timeout = lim.Timeout
 	}
 	if lim.Shards > 0 {
 		s.shards = lim.Shards
+	}
+	if lim.QueueBytes > 0 {
+		s.queueBytes = lim.QueueBytes
 	}
 	return nil
 }
@@ -175,6 +181,8 @@ func (h *Host) stageListener(s *staged) error {
 	}
 	subs := &core.Subscriptions{}
 	l.Listen(subs)
+	classes := make(map[class]bool)
+	var infos []eventInfo
 	for _, sub := range subs.List() {
 		info, ok := h.events[sub.Event]
 		switch {
@@ -185,10 +193,19 @@ func (h *Host) stageListener(s *staged) error {
 		case sub.Handle == nil:
 			return fmt.Errorf("event %s: nil handler", info.name)
 		}
+		classes[info.class] = true
+		infos = append(infos, info)
 	}
 	s.subs = subs.List()
-	if len(s.subs) > 0 {
-		s.m.shards = newShards(s.shards, h.cfg.MaxQueue, &s.m.c)
+	if len(s.subs) == 0 {
+		return nil
+	}
+	// Subscribed to both classes, content keeps a quarter of each shard free.
+	s.m.shards = newShards(s.shards, h.cfg.MaxQueue, s.queueBytes, len(classes) == 2, &s.m.c)
+	for _, info := range infos {
+		if err := s.m.shards.admits(info); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -491,7 +508,8 @@ func commandPaths(c discord.SlashCommandCreate) []string {
 
 // Chain sets the message chain: steps run in order for each guild message, sharded by author.
 // It fails unless every step is a registered module, none repeats, every registered Trigger
-// is a step, and the client receives guild messages. Call it once, after Register and before
+// is a step, the client receives guild messages, and a shard admits the largest message create.
+// Call it once, after Register and before
 // Start.
 func (h *Host) Chain(steps ...core.Trigger) error {
 	if h.started || h.chain != nil {
@@ -518,7 +536,12 @@ func (h *Host) Chain(steps ...core.Trigger) error {
 			return fmt.Errorf("chain: trigger %q is not in the chain", m.name)
 		}
 	}
-	c.shards = newShards(h.cfg.Shards, h.cfg.MaxQueue, &c.c)
+	c.shards = newShards(h.cfg.Shards, h.cfg.MaxQueue, h.cfg.MaxQueueBytes, false, &c.c) // creates only
+	if len(steps) > 0 {
+		if err := c.shards.admits(h.events[reflect.TypeFor[*events.GuildMessageCreate]()]); err != nil {
+			return fmt.Errorf("chain: %w", err)
+		}
+	}
 	h.chain = c
 	return nil
 }

@@ -77,6 +77,12 @@ func TestRegisterErrors(t *testing.T) {
 				func(context.Context, *events.GuildMessageCreate) error { return nil })},
 			want: "negative",
 		},
+		{
+			name: "negative queue bytes",
+			mods: []core.Module{onMessagesLimited("neg", core.Limits{QueueBytes: -1},
+				func(context.Context, *events.GuildMessageCreate) error { return nil })},
+			want: "negative",
+		},
 		{name: "nil mount", mods: []core.Module{cmds("c", slashCmd("ping", nil))}, want: "nil Mount"},
 		{
 			name: "mount panics on a bad pattern",

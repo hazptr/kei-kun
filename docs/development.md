@@ -27,7 +27,7 @@ To run the bot locally, see [setup.md](setup.md); configuration is in [configura
 | `make lint` | `fmt-check`, `vet`, then golangci-lint with `.golangci.yml`. CI runs it too, after checking that `go mod tidy` changes nothing. |
 | `make test` | `go test -race ./...`. Database tests skip. |
 | `make test-db` | Every test, including database integration tests, against a throwaway Postgres container of the version `compose.yaml` pins (`kei-kun-test-<pid>-<n>`, tmpfs storage, removed afterwards even on failure). Extra `go test` flags: `scripts/test-db.sh -run TestX ./internal/modlog`. |
-| `make test-scale` | The scale tests (`TestScale…`) with `KEIKUN_TEST_SCALE=1`, on the same throwaway container: list plans against tables seeded to production's size ([below](#testing)). Slow; not part of `make test-db` or CI. |
+| `make test-scale` | The scale tests (`TestScale…`) with `KEIKUN_TEST_SCALE=1`, on the same throwaway container: list plans against tables seeded to production's size and the host's queue bounds on a simulated clock ([below](#testing)). Slow; not part of `make test-db` or CI. |
 | `make build` | Static binary `./kei-kun` with the version from `git describe`. |
 | `make docker` | The production image, tagged `kei-kun:<version>` and `:latest`. Its first stage builds the SPA into `/web`. |
 | `make web-install` | Installs `web/`'s dependencies from the lockfile (`pnpm install --frozen-lockfile`). |
@@ -682,6 +682,14 @@ pgx's cached statements may switch to; inside a `db.Read`), `Plan.JSON` for the 
 description. Each list's slice carries its own; `testdb`'s `TestScaleKeyset` is the pattern. The
 throwaway server keeps its data in RAM (tmpfs), so `make test-scale` runs one package at a time
 (`-p 1`).
+
+The host's scale tests ([ADR 0014](adr/0014-action-queue.md) G9) run under the same target without
+a database: the hard cases of the shard byte bound (a raid, a gateway resume, a database outage,
+shutdown with full queues, one hot channel) on a simulated clock (`testing/synctest`), with the
+default limits, the real size estimate, decoded copies of the corpus's message shapes and handlers
+that sleep their simulated duration. They check the heap growth (`HeapAlloc` after GC), the
+counters and the warnings, and that the estimate of the raid reply (the corpus's reply with 10 attachments and 90 mentions on both
+sides, ~174 KiB estimated) stays under 100 µs.
 
 `testdb` creates `pg_trgm` in the test server's `public` schema before the first test schema, as
 production's database has it; migrations name its operator classes schema-qualified

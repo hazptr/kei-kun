@@ -219,10 +219,27 @@ const counters: readonly (readonly [keyof HostStats, MessageId])[] = [
   ["errors", "counter.errors"],
   ["panics", "counter.panics"],
   ["queued", "counter.queued"],
+  ["queuedBytes", "counter.queuedBytes"],
   ["dropped", "counter.dropped"],
+  ["droppedProtected", "counter.droppedProtected"],
   ["discarded", "counter.discarded"],
   ["jobRestarts", "counter.jobRestarts"],
 ];
+
+/** A counter's value; the queue's estimated bytes with one decimal, in KiB under 1 MiB so one
+ * small event doesn't read as 0.0 MiB. */
+function counterValue(k: keyof HostStats, n: number): number | string {
+  if (k !== "queuedBytes") {
+    return n;
+  }
+  const oneDecimal = (v: number) =>
+    v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const kib = n / 1024;
+  if (kib < 1023.95) {
+    return t("counter.kib", { value: oneDecimal(kib) });
+  }
+  return t("counter.mib", { value: oneDecimal(n / 1048576) });
+}
 
 function ModuleRow({ module: m }: { readonly module: ModuleStatus }) {
   const tone = moduleTone(m.state);
@@ -246,7 +263,9 @@ function ModuleRow({ module: m }: { readonly module: ModuleStatus }) {
             </span>
           ))}
           {shown.map(([k, label]) => (
-            <span key={`c-${k}`}>{t("overview.field", { name: t(label), value: m.host[k] })}</span>
+            <span key={`c-${k}`}>
+              {t("overview.field", { name: t(label), value: counterValue(k, m.host[k]) })}
+            </span>
           ))}
         </p>
       )}

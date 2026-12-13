@@ -79,6 +79,11 @@ type Limits struct {
 	// Shards is the number of goroutines for the module's subscriptions, overriding
 	// host.Config.Shards.
 	Shards int
+	// QueueBytes bounds the estimated size of the events the module's shards hold, the
+	// running ones included, split evenly over its shards; it overrides
+	// host.Config.MaxQueueBytes. Registering fails when a shard's part can't hold the largest
+	// estimate of an event the module subscribes to.
+	QueueBytes int64
 }
 
 // Reporter contributes to /status and the dashboard.

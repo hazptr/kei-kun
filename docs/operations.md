@@ -72,6 +72,16 @@ one field per module with its state (`OK`, `Degraded`, `Down`), any detail, and 
 such as `Shadow mode: on`, `Cached messages: ~12`, `Handled: 40 · Errors: 2`. Members who aren't
 staff get `Not staff.`
 
+The last line of a module's field is what the host counted, each shown when nonzero: `Handled`,
+`Errors`, `Panics`, `Queued` (events waiting), `Queued size` (their estimated size, the running
+events included, in KiB under 1 MiB), `Dropped` (events dropped at a full queue), `Dropped protected` (the dropped
+deletes, member events, audit entries and guild events among them), `Discarded` (left queued at a
+shutdown that ran out of time) and `Job restarts`. A module that dropped an event in the last
+minute is `Degraded` with `queue full, dropping events`, or `queue full, dropping deletes and member
+events` after a protected drop (`queue full, dropping protected events` for `cmdsync`, which has
+only guild events) ([architecture.md](architecture.md#the-module-host)). The dashboard's
+overview shows the same counters.
+
 The `permissions` row compares the bot's server-wide permissions with the set its modules need,
 from the gateway caches at the time of asking: `OK`; `Degraded` with `Missing: Kick Members, Ban
 Members` and `Invite: <link>`; or `Degraded` with `Not in the server` (READY didn't list it, or it

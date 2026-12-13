@@ -74,6 +74,7 @@ var (
 	_ core.Listener = (*Module)(nil)
 	_ core.Worker   = (*Module)(nil)
 	_ core.Reporter = (*Module)(nil)
+	_ core.Limited  = (*Module)(nil)
 )
 
 // New returns the module for the application appID in guildID, registering h's commands
@@ -211,6 +212,14 @@ func (m *Module) Listen(s *core.Subscriptions) {
 			return nil
 		})
 }
+
+// queueBytes bounds what the module's shards hold: its guild events are ~5 KiB at most
+// (disgo's CacheGuild, without channels, roles or members), so 512 KiB a shard at 8 shards
+// (ADR 0014 G9).
+const queueBytes = 4 << 20
+
+// Limits implements core.Limited.
+func (m *Module) Limits() core.Limits { return core.Limits{QueueBytes: queueBytes} }
 
 // Health implements core.Reporter: OK while the commands are registered; otherwise Degraded,
 // with the invite link when the bot isn't in the server, or with the last failure.

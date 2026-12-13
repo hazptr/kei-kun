@@ -53,8 +53,14 @@ type HostStats struct {
 	Panics int64
 	// Queued is the number of events waiting in the module's shards now.
 	Queued int64
+	// QueuedBytes is the estimated size of the events the module's shards hold now, the
+	// running ones included.
+	QueuedBytes int64
 	// Dropped counts events dropped because a shard's queue was full.
 	Dropped int64
+	// DroppedProtected counts the dropped events that weren't message creates or edits:
+	// deletes, member events, audit entries and guild events.
+	DroppedProtected int64
 	// Discarded counts events still queued when shutdown ran out of time.
 	Discarded int64
 	// JobRestarts counts job restarts after an error or panic.

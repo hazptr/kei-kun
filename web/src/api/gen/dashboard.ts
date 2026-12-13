@@ -180,7 +180,13 @@ export interface HostStats {
   errors: number /* int64 */;
   panics: number /* int64 */;
   queued: number /* int64 */;
+  queuedBytes: number /* int64 */; // estimated size of what the module's shards hold
   dropped: number /* int64 */;
+  /**
+   * DroppedProtected counts the dropped deletes, member events, audit entries and guild
+   * events.
+   */
+  droppedProtected: number /* int64 */;
   discarded: number /* int64 */;
   jobRestarts: number /* int64 */;
 }

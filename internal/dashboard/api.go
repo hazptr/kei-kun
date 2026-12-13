@@ -148,9 +148,13 @@ type HostStats struct {
 	Errors      int64 `json:"errors"`
 	Panics      int64 `json:"panics"`
 	Queued      int64 `json:"queued"`
+	QueuedBytes int64 `json:"queuedBytes"` // estimated size of what the module's shards hold
 	Dropped     int64 `json:"dropped"`
-	Discarded   int64 `json:"discarded"`
-	JobRestarts int64 `json:"jobRestarts"`
+	// DroppedProtected counts the dropped deletes, member events, audit entries and guild
+	// events.
+	DroppedProtected int64 `json:"droppedProtected"`
+	Discarded        int64 `json:"discarded"`
+	JobRestarts      int64 `json:"jobRestarts"`
 }
 
 // AuditEntry is one row of GET /api/audit: a dashboard change, sign-in, sign-out or refusal.

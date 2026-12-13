@@ -104,7 +104,7 @@ every user of the pool has returned or been cut by its own budget.
 | `internal/core` | The contract between modules and the host ([ADR 0003](adr/0003-module-architecture.md)): `Module` and its optional capabilities (`Commander`, `Interactive`, `Listener`, `Trigger`, `Worker`, `Reporter`, `Limited`, `Permissioned`), `Command`, `Subscriptions` and `On`, the chain's `Message` and `Verdict`, `Job` and `Every`, health types, settings sources (`Source`, `Fixed` for tests), `Msg` (a catalog message: ID, named arguments, English pattern; built by generated accessors or `Literal`; `Msg.English` renders it in English through `msgfmt`), `FieldError` (a setting's problem by key and a `Msg` of `core`'s catalog namespace, `locales/en/core.json`, whose accessors are in `messages_gen.go`; built by the `Err…` constructors in `messages.go`, its key changed only by `WithField`; `Render` names its settings and values through a `Namer`, joining a list with `core.list`; `Error` its English with keys), and the shared settings group `Shared` with the bot's one staff rule (`Shared.IsStaff` over a `Member`: the guild's owner, Administrators, staff roles; `MemberFromCache` builds the `Member` from the gateway caches through `MemberCache`, failing when the guild or a role isn't cached), `HasAnyRole` and `CheckRoles` for role-list settings, and the permission and hierarchy checks (`permissions.go`): Discord's display names (`PermissionName`, `PermissionNames`), `CachedMember` and `EffectivePermissions` through `RoleCache` (a member's server-wide permissions, failing unless the member, its roles and `@everyone` are cached), `RoleRank` and `HighestRole` (position, then the older ID above), and `BotCanAct` over an `ActTarget` (the bot holds the permission, the target isn't the owner, a member target's highest role is below the bot's). Beyond the contract, only the staff rule, the permission and hierarchy checks, and rendering a message's English text (ADR 0003 amendments, ADR 0007 §3). | disgo, `duration`, `msgfmt` (depguard `core-imports`) |
 | `internal/duration` | Duration text: `Parse` (Go's syntax plus `d` and `w`) and `Format` (whole units, largest first: `1d12h`). A leaf: the standard library only. Settings, the CLI, env seeds, messages and anti-spam's alerts use it. | — |
 | `internal/settings` | Guild settings groups ([ADR 0004](adr/0004-settings-in-database.md), [Settings](#settings)): the field DSL a group's `Spec` is written in, the codec between a group and its JSON document, `ParseText` and `FormatText` for text input and output, `CheckSpec`, `Live` (a `core.Source` whose value is swapped atomically), the spec of `core.Shared`, and the registry and store: `Register`/`Describe`, `Load`, `Write`, `Set`, `History`, `Unavailable`. Owns `guild_settings` and `guild_settings_audit` (`queries.sql`, wrapped in `queries.go`). Imports no feature. | `core`, `db`, disgo, pgx |
-| `internal/host` | Runs modules: registration with its checks, the modules' disgo listener (after the binding guard), per-module shards, the message chain, the interaction router and its error policy, jobs, health, the required permissions (`Permissions`, the union of the modules' `core.Permissioned`), shutdown. Only `cmd/kei-kun` and tests import it (depguard `host-from-main`). | `core`, `gwext`, disgo |
+| `internal/host` | Runs modules: registration with its checks, the modules' disgo listener (after the binding guard), per-module shards bounded by count and estimated bytes (`size.go`, the event size walker), the message chain, the interaction router and its error policy, jobs, health, the required permissions (`Permissions`, the union of the modules' `core.Permissioned`), shutdown. Only `cmd/kei-kun` and tests import it (depguard `host-from-main`). | `core`, `gwext`, disgo |
 | `internal/cases` | Moderation cases ([cases.md](cases.md)), numbered per guild: open, get, a member's history by page, reason edits (who and when, capped at `MaxReason`), what became of an action's DM (pending, sent, failed, off, skipped), sending that DM (`SendDM`, through the client's REST API, rate limited per `DMClass` with a shared and a moderators' reserved bucket and a 40003 cool-off, `dmlimit.go`; `DMEmbed` builds it, `dm.go`), counting a member's recent cases of one source on the database's clock (`CountRecent`, `recent.go`), the dashboard's case search (`Search`, `search.go`: keyset pages by number, a date range as number bounds, one index walked per query), and each case's mod-log post. Reads and writes run on the `db.DBTX` each call is given, so a caller can commit a case with its own rows. `Post(ctx, caseID, alert)` posts the case and the feature's alert as one message; it reads the case on the pool, so only a committed case is posted, and stores the alert's embeds on the case (`log_extra`) for later edits. The post's bookkeeping (its message, edits built when sent, a deleted post forgotten) runs on the pool. `embed.go` builds the case embed (pure). `messages.go` holds its member-facing strings. Owns `cases` and `case_counters` (`queries.sql`). Not a module. | `core`, `db`, `logpost`, `discordfmt`, disgo |
 | `internal/logpost` | Posting to log channels ([logging.md](logging.md#posting)): a queue of up to 1000 posts and 16 MiB (approximate size, files included; past either the new post is dropped and counted) and a sender per channel, consecutive embed-only posts coalesced (10 embeds, 6000 characters per message), edits of earlier posts queued in the same order and built when sent (`EnqueueEdit`; a deleted message is reported to the edit's `OnGone`, not counted as a failure), pings nobody unless the post says so, a zero channel is off, failures logged and counted here. A module (`Worker` for its senders' context, `Reporter`); keeps accepting posts after its job ends and drains at `Close`, after the host, still accepting the follow-ups a running sender queues. `Flush` sends synchronously for tests. | `core`, disgo |
 | `internal/permissions` | The bot's server permissions against the required set ([Permissions](#permissions)): `InviteURL` and `SetupInviteURL` (no server), `AppIDFromToken` (the application ID in a bot token's first segment), and the `permissions` module `Check` (health, and `Report` for the dashboard), over core's permission checks. A shared package holding a module, like `logpost`. | `core`, disgo |
@@ -177,12 +177,38 @@ Discord gateway ──> disgo (sync: listeners run on the gateway loop, in order
 ```
 
 - **Shards.** Each module with subscriptions has `Shards` goroutines (default 8, per module with
-  `core.Limited`), each with a FIFO of `MaxQueue / Shards` (default 10 000 per module, never more
-  shards than that). Events with the same non-zero key go to the same shard, picked by a mixing hash so
-  real snowflakes spread, and run in gateway order, one at a time; a zero or nil key goes round-robin
-  to the next shard with room. A full queue drops the event for that module only, counts it, warns at
-  most once a minute (drops in between are logged a minute later or at shutdown), and the module
-  reports Degraded for a minute after the last drop.
+  `core.Limited`), each with a FIFO of `MaxQueue / Shards` events (default 10 000 per module, never
+  more shards than that) and `MaxQueueBytes / Shards` of estimated event size (default 24 MiB per
+  module, 3 MiB a shard; `core.Limits.QueueBytes` per module: `cmdsync` declares 4 MiB). Events with
+  the same non-zero key go to the same shard, picked by a mixing hash so real snowflakes spread, and
+  run in gateway order, one at a time; a zero or nil key goes round-robin to the next shard that
+  admits it. A full queue drops the event for that module only, counts it, warns at most once a
+  minute (drops in between are logged a minute later or at shutdown), and the module reports
+  Degraded for a minute after the last drop.
+- **The byte bound** ([ADR 0014](adr/0014-action-queue.md) G9). Each event is sized once in
+  `enqueue`, only when it is the bound server's and has a subscriber, by a reflective walker
+  (`size.go`): struct sizes, string lengths and slice capacities rounded to Go's size classes,
+  interfaces followed to their dynamic type, maps by their Swiss-table layout, the client and time
+  zones skipped as shared; what a type holds is cached per `reflect.Type`. A walk stops at 64
+  levels and 100 000 visits (a cycle or a diamond; the corpus's largest event takes under 6000),
+  returning what it counted. The size is charged to each owner that queues the event
+  (a create shared by `modlog` and the chain counts for both) when pushed and released when the
+  task returns or is discarded, so a shard's bytes include its running event. Admission adds the
+  size to the shard's counter and takes it back if that passes the limit, so concurrent pushers
+  can't pass it together. Each row of the supported events table has a class: **content**
+  (`GuildMessageCreate`, `GuildMessageUpdate`) or **protected** (every other row). For a module
+  subscribed to both classes a content event is admitted only while its shard holds fewer than
+  ¾ of its slots (937 of 1250) and its bytes stay within ¾ of its budget (2.25 MiB); a protected
+  event may use the whole shard. An owner of one class (the chain, `cmdsync`) uses all of it. At
+  the bound the incoming event is dropped, never a queued one, which would reorder the key's
+  history. `HostStats` carries `QueuedBytes` and `DroppedProtected`; the warning carries
+  `protected`, the protected drops since the last one; after a protected drop the Degraded detail
+  is `queue full, dropping deletes and member events`, or `queue full, dropping protected events`
+  for an owner of protected events alone. The estimate lies within 0.9–1.5× the measured heap over
+  a corpus at Discord's limits (`TestEstimateAgainstHeap`). Each row also carries the event's
+  largest estimate, above its worst corpus instance (`TestEventMaxCoversTheCorpus`); `Register`
+  and `Chain` refuse an owner whose empty shard can't admit an event it takes at that size (for
+  content in a two-class owner, ¾ of the shard), so no event is too big to queue at all.
 - **Contexts.** `Start(ctx)` derives the module context from `ctx` without its cancellation; each call
   gets a timeout from it, starting when the shard picks the event up (`core.Limits.Timeout`, default
   30 s). A handler's database statements together get `db.HandlerTimeout` (2 s) inside that, through
@@ -222,7 +248,8 @@ Registered today, in this order (the order of `/status`): `logpost` (job `send`,
 (job `poll`, health), `mod`
 (`/case`, `/history` and its page buttons, `/reason`, `/note`, `/warn`, `/timeout`, `/untimeout`,
 `/kick`, `/ban`, `/softban`, `/unban`), `status` (`/status`), `healthcheck` (job `report`),
-`permissions` (health), `cmdsync` (listener: `GuildJoin`, `GuildReady`, `GuildLeave`; job `sync`; health) and, when
+`permissions` (health), `cmdsync` (listener: `GuildJoin`, `GuildReady`, `GuildLeave`; job `sync`; health;
+limits: 4 MiB of queue) and, when
 `DASHBOARD_BASE_URL` is set, `dashboard` (jobs `serve`, `sweep` and `self`, health). The chain is `antispam` alone. `modlog` observes `GuildMessageCreate` beside the chain, so
 it caches messages anti-spam drops; anti-spam deleting a copy and `modlog` logging that delete are
 ordered only by Discord.
@@ -649,10 +676,10 @@ adds its row in the branch that adds it.
 
 | Structure | Bound | Worst case (estimate) |
 |---|---|---|
-| Host: `modlog`'s shard queues | 10 000 events per module, over all its subscriptions; message events shared by pointer with the chain | ~80 MiB (~8 KiB per message event) |
-| Host: the chain's shard queues | 10 000 | shares `modlog`'s message events; ~0 extra |
-| Host: other modules' shard queues (`cmdsync`) | 10 000 | small events, except `GuildReady` carrying the guild; < 5 MiB |
-| Host: in flight | 8 shards per subscriber and the chain, each one event; interactions | < 5 MiB |
+| Host: `modlog`'s shard queues, running events included | 10 000 events and 24 MiB estimated (3 MiB per shard, ¼ kept for protected events) | ≤ 26.7 MiB (estimate at 0.9×) |
+| Host: the chain's shard queues, running events included | 10 000 events and 24 MiB estimated | ≤ 26.7 MiB beyond `modlog`'s (shares its creates) |
+| Host: `cmdsync`'s shard queues | 10 000 events and 4 MiB (512 KiB per shard) | ≤ 4.5 MiB |
+| Host: interactions in flight | one goroutine each, under their command's timeout | < 5 MiB |
 | Anti-spam: the action queue | 1000 items, each a closure over one message (content, embeds, attachments' metadata, member) | ~16 MiB; **count only** |
 | Anti-spam: in flight | 4 running actions | < 1 MiB |
 | Anti-spam: the duplicate `Detector` | 100 000 posts, keys as 8-byte hashes | ~22 MiB (per post with 11 keys: ring slot 16 B, post 56 B, keys 96 B, user entry ~72 B); ~1 MiB normally |
@@ -664,14 +691,15 @@ adds its row in the branch that adds it.
 | disgo caches (guilds, channels, roles, 50 000 members) | the server's size | ~50–100 MiB |
 | `people`: lookup LRU ([ADR 0013](adr/0013-dashboard-history-and-actions.md) `hist-people`) | 5000 people | ~1 MiB |
 | `people`: normalised member names | 8 MiB, key + value + 64 B per entry | 8 MiB |
-| **Total** | | **~345–395 MiB** |
+| **Total** | | **~320–370 MiB** |
 
-The top of that total is well under `GOMEMLIMIT` (1200 MiB, [operations.md](operations.md)): two rows
-have no byte bound (the host's shard queues, the action queue) and two (the fetches) are transient. The realistic raid peak is lower, but nothing enforces it; the risk
-is garbage-collector thrash near `GOMEMLIMIT` and, past `mem_limit`, an OOM kill mid-raid. ADR 0014
-G9b bounds the duplicate `Detector` and `recent`; G9 (a byte bound on the host's shard queues) and
-G9c (the action queue) bound the other two, and no new module or queue that adds a row lands before
-both.
+The top of that total is well under `GOMEMLIMIT` (1200 MiB, [operations.md](operations.md)): one row
+has no byte bound (the action queue) and two (the fetches) are transient. The realistic raid peak is
+lower, but nothing enforces it; the risk is garbage-collector thrash near `GOMEMLIMIT` and, past
+`mem_limit`, an OOM kill mid-raid. The host's shard queues are bounded by bytes since ADR 0014 G9 (an
+estimate, at least 0.9× the heap, so 24 MiB holds at most ~26.7 MiB), the duplicate `Detector` and
+`recent` by count since G9b; G9c bounds the action queue, and no new module or queue that adds a row
+lands before it.
 
 ## Adding a feature slice
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
 )
@@ -12,14 +13,15 @@ import (
 // Health returns a row per module, in registration order, then the chain's row (with a
 // chain) and the router's. A row holds the module's own report (OK for a module that isn't a
 // Reporter, which gets 2 s to answer) and what the host measured. A module that dropped events
-// in the last minute is at least Degraded; a call running for 10 s or more is shown as a field.
+// in the last minute is at least Degraded (its detail naming deletes and member events after
+// a protected drop); a call running for 10 s or more is shown as a field.
 func (h *Host) Health(ctx context.Context) []core.ModuleHealth {
 	now := h.now()
 	long := h.running.long(now)
 	out := make([]core.ModuleHealth, 0, len(h.mods)+2)
 	for _, m := range h.mods {
 		flushDrops(&m.c, m.log, now, false)
-		mh := core.ModuleHealth{Module: m.name, Host: m.c.stats(m.shards.queued())}
+		mh := core.ModuleHealth{Module: m.name, Host: m.c.stats(m.shards)}
 		if r, ok := m.mod.(core.Reporter); ok {
 			mh.Health = h.report(ctx, m, r)
 		}
@@ -29,17 +31,13 @@ func (h *Host) Health(ctx context.Context) []core.ModuleHealth {
 				Value: fmt.Sprintf("%s for %d s", c.what, int64(now.Sub(c.since).Seconds())),
 			})
 		}
-		if m.c.dropping(now) {
-			degrade(&mh.Health)
-		}
+		degrade(&mh.Health, &m.c, m.shards, now)
 		out = append(out, mh)
 	}
 	if h.chain != nil {
 		flushDrops(&h.chain.c, h.chain.log, now, false)
-		mh := core.ModuleHealth{Module: chainName, Host: h.chain.c.stats(h.chain.shards.queued())}
-		if h.chain.c.dropping(now) {
-			degrade(&mh.Health)
-		}
+		mh := core.ModuleHealth{Module: chainName, Host: h.chain.c.stats(h.chain.shards)}
+		degrade(&mh.Health, &h.chain.c, h.chain.shards, now)
 		out = append(out, mh)
 	}
 	out = append(out, core.ModuleHealth{Module: routerName, Health: core.Health{Fields: []core.Field{
@@ -62,9 +60,24 @@ func (h *Host) report(ctx context.Context, m *module, r core.Reporter) (hl core.
 	return r.Health(ctx)
 }
 
-func degrade(hl *core.Health) {
+// degrade makes hl at least Degraded for a minute after a drop; after a protected drop the
+// detail names what is being lost: deletes and member events for an owner of both classes,
+// whose content gave them the reserve, protected events for an owner of protected ones alone
+// (cmdsync's guild events).
+func degrade(hl *core.Health, c *counters, s *shards, now time.Time) {
+	dropped, prot := c.dropping(now)
+	if !dropped {
+		return
+	}
 	hl.State = max(hl.State, core.StateDegraded)
-	if hl.Detail == "" {
-		hl.Detail = "queue full, dropping events"
+	if hl.Detail != "" {
+		return
+	}
+	hl.Detail = "queue full, dropping events"
+	switch {
+	case prot && s != nil && s.reserve:
+		hl.Detail = "queue full, dropping deletes and member events"
+	case prot:
+		hl.Detail = "queue full, dropping protected events"
 	}
 }

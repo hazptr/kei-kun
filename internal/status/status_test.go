@@ -43,6 +43,13 @@ func TestEmbed(t *testing.T) {
 		Host:   core.HostStats{Dropped: 3, JobRestarts: 1},
 	}
 	down := core.ModuleHealth{Module: "x", Health: core.Health{State: core.StateDown, Detail: "gone"}}
+	full := core.ModuleHealth{
+		Module: "modlog",
+		Health: core.Health{State: core.StateDegraded, Detail: "queue full, dropping deletes and member events"},
+		Host:   core.HostStats{Queued: 7496, QueuedBytes: 19 << 20, Dropped: 120, DroppedProtected: 4},
+	}
+	small := core.ModuleHealth{Module: "modlog", Host: core.HostStats{Queued: 1, QueuedBytes: 2458}}
+	edge := core.ModuleHealth{Module: "chain", Host: core.HostStats{Queued: 400, QueuedBytes: 1<<20 - 1}}
 	tests := []struct {
 		name   string
 		rows   []core.ModuleHealth
@@ -59,6 +66,12 @@ func TestEmbed(t *testing.T) {
 		{name: "down wins", rows: []core.ModuleHealth{degraded, down}, color: colorRed, fields: []string{
 			`logpost=Degraded: last post failed: 403 \*Missing\* Access` + "\nDropped: 3 · Job restarts: 1",
 			"x=Down: gone",
+		}},
+		{name: "queue bytes and protected drops", rows: []core.ModuleHealth{full}, color: colorOrange, fields: []string{
+			"modlog=Degraded: queue full, dropping deletes and member events\nQueued: 7496 · Queued size: 19.0 MiB · Dropped: 120 · Dropped protected: 4",
+		}},
+		{name: "queue bytes under a MiB in KiB", rows: []core.ModuleHealth{small, edge}, color: colorBlue, fields: []string{
+			"modlog=OK\nQueued: 1 · Queued size: 2.4 KiB", "chain=OK\nQueued: 400 · Queued size: 1.0 MiB",
 		}},
 	}
 	for _, tt := range tests {

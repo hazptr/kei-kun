@@ -276,7 +276,11 @@ const messages = {
   "counter.errors": "Errors",
   "counter.panics": "Panics",
   "counter.queued": "Queued",
+  "counter.queuedBytes": "Queued size",
+  "counter.kib": "{value} KiB",
+  "counter.mib": "{value} MiB",
   "counter.dropped": "Dropped",
+  "counter.droppedProtected": "Dropped protected",
   "counter.discarded": "Discarded",
   "counter.jobRestarts": "Job restarts",
 } as const;

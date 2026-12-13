@@ -52,6 +52,10 @@ type Config struct {
 	// MaxQueue bounds the events waiting per module, split evenly over its shards (never more
 	// shards than MaxQueue); 0 means 10 000.
 	MaxQueue int
+	// MaxQueueBytes bounds the estimated size of the events a module's shards hold, the
+	// running ones included, split evenly over its shards; 0 means 24 MiB. A module overrides
+	// it with core.Limited.
+	MaxQueueBytes int64
 	// Inline runs each event and interaction to completion inside OnEvent, without shard or
 	// interaction goroutines (jobs still run on their own). Tests only: it lets a test drive
 	// the whole path step by step.
@@ -61,7 +65,10 @@ type Config struct {
 const (
 	defaultShards   = 8
 	defaultMaxQueue = 10_000
-	defaultTimeout  = 30 * time.Second
+	// defaultMaxQueueBytes is 3 MiB a shard at 8 shards: the estimate is at least 0.9× the
+	// heap, so an owner holds at most ~26.7 MiB (ADR 0014 G9).
+	defaultMaxQueueBytes = 24 << 20
+	defaultTimeout       = 30 * time.Second
 	// Discord shows nothing past 3 s; 2 s leaves room for the answer itself.
 	autocompleteTimeout = 2 * time.Second
 	replyTimeout        = 5 * time.Second
@@ -95,6 +102,8 @@ type Host struct {
 	chain    *chain
 	running  running
 	notFound atomic.Int64
+	// size estimates the heap an event holds; tests replace it to count the calls.
+	size func(ev any) int64
 
 	mu         sync.RWMutex // started and stopping; held while sending, so Shutdown can close queues
 	started    bool
@@ -138,12 +147,16 @@ func New(cfg Config, log *slog.Logger) *Host {
 	if cfg.MaxQueue <= 0 {
 		cfg.MaxQueue = defaultMaxQueue
 	}
+	if cfg.MaxQueueBytes <= 0 {
+		cfg.MaxQueueBytes = defaultMaxQueueBytes
+	}
 	h := &Host{
 		cfg:    cfg,
 		log:    log,
 		events: supportedEvents(),
 		now:    time.Now,
 		sleep:  sleepCtx,
+		size:   (&sizer{}).size,
 
 		withTimeout: context.WithTimeout,
 		subs:        make(map[reflect.Type][]subscriber),
@@ -218,7 +231,8 @@ func (h *Host) OnEvent(ev bot.Event) {
 }
 
 // enqueue queues ev for its subscribers and the chain, or with Config.Inline returns the
-// calls for OnEvent to run once the lock is released.
+// calls for OnEvent to run once the lock is released. The event's size is estimated once, at
+// the first push, and charged to every owner that queues it.
 func (h *Host) enqueue(ev bot.Event, t reflect.Type, info eventInfo) []task {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -226,6 +240,13 @@ func (h *Host) enqueue(ev bot.Event, t reflect.Type, info eventInfo) []task {
 		return nil
 	}
 	var inline []task
+	size := int64(-1)
+	sized := func() int64 {
+		if size < 0 {
+			size = h.size(ev)
+		}
+		return size
+	}
 	for _, s := range h.subs[t] {
 		run := s.m.task(h, info.name, s.sub, ev)
 		if h.cfg.Inline {
@@ -233,7 +254,7 @@ func (h *Host) enqueue(ev bot.Event, t reflect.Type, info eventInfo) []task {
 			continue
 		}
 		if k, ok := h.key(s, info.name, ev); ok {
-			h.push(s.m.shards, &s.m.c, s.m.log, k, run)
+			h.push(s.m.shards, &s.m.c, s.m.log, k, item{t: run, size: sized()}, info.class)
 		}
 	}
 	if mc, ok := ev.(*events.GuildMessageCreate); ok && h.chain != nil {
@@ -241,7 +262,7 @@ func (h *Host) enqueue(ev bot.Event, t reflect.Type, info eventInfo) []task {
 		if h.cfg.Inline {
 			inline = append(inline, run)
 		} else {
-			h.push(h.chain.shards, &h.chain.c, h.chain.log, mc.Message.Author.ID, run)
+			h.push(h.chain.shards, &h.chain.c, h.chain.log, mc.Message.Author.ID, item{t: run, size: sized()}, info.class)
 		}
 	}
 	return inline
@@ -264,26 +285,31 @@ func (h *Host) key(s subscriber, event string, ev bot.Event) (k snowflake.ID, ok
 	return s.sub.Key(ev), true
 }
 
-// push queues t without blocking. A full queue drops the event: counted, and warned at most
-// once a minute with the number dropped since the last warning. Drops not yet warned about
-// are logged by the first successful push a minute after the last warning, by Health, or at
-// Shutdown.
-func (h *Host) push(s *shards, c *counters, log *slog.Logger, k snowflake.ID, t task) {
-	if s.push(k, t) {
+// push queues it without blocking. A full queue (no slot, or no room for the event's bytes)
+// drops the incoming event, never a queued one, which would reorder the key's history:
+// counted, and warned at most once a minute with the number dropped since the last warning
+// and how many of them were protected. Drops not yet warned about are logged by the first
+// successful push a minute after the last warning, by Health, or at Shutdown.
+func (h *Host) push(s *shards, c *counters, log *slog.Logger, k snowflake.ID, it item, cl class) {
+	if s.push(k, it, cl) {
 		if c.pending.Load() {
 			flushDrops(c, log, h.now(), false)
 		}
 		return
 	}
-	if n, warn := c.drop(h.now()); warn {
-		log.Warn("queue full, events dropped", slog.Int64("dropped", n))
+	if d, warn := c.drop(h.now(), cl); warn {
+		warnDrops(log, d)
 	}
 }
 
 func flushDrops(c *counters, log *slog.Logger, now time.Time, force bool) {
-	if n := c.flush(now, force); n > 0 {
-		log.Warn("queue full, events dropped", slog.Int64("dropped", n))
+	if d := c.flush(now, force); d.all > 0 {
+		warnDrops(log, d)
 	}
+}
+
+func warnDrops(log *slog.Logger, d drops) {
+	log.Warn("queue full, events dropped", slog.Int64("dropped", d.all), slog.Int64("protected", d.protected))
 }
 
 func capabilities(m core.Module) []string {

@@ -141,7 +141,8 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 			Fields: make([]HealthField, 0, len(row.Health.Fields)),
 			Host: HostStats{
 				Handled: row.Host.Handled, Errors: row.Host.Errors, Panics: row.Host.Panics, Queued: row.Host.Queued,
-				Dropped: row.Host.Dropped, Discarded: row.Host.Discarded, JobRestarts: row.Host.JobRestarts,
+				QueuedBytes: row.Host.QueuedBytes, Dropped: row.Host.Dropped, DroppedProtected: row.Host.DroppedProtected,
+				Discarded: row.Host.Discarded, JobRestarts: row.Host.JobRestarts,
 			},
 		}
 		for _, f := range row.Health.Fields {

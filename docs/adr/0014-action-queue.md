@@ -799,8 +799,8 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
 
 `logpost` is not migrated (§5). Gated follow-ups, each with its own amendment first:
 
-- **G2** move anti-spam's app-member fetch off the chain (and drop the seam test's allowance); G9 raises its priority (about 13 large app messages fill a chain shard while `GetMember`
-  stalls).
+- **G2** move anti-spam's app-member fetch off the chain (and drop the seam test's allowance); G9 raises its priority (5 of the worst app messages fill a chain shard while `GetMember`
+  stalls, measured at implementation).
 - **G3** a pause on consecutive transient failures (5xx, network) and `MaxAge` expiry.
 - **G4** a per-member cap (`MaxPerKey`) for anti-spam.
 - **G5** a mod-log summary of actions abandoned at shutdown (decision 2).
@@ -905,23 +905,35 @@ shape, `HeapAlloc` delta after GC):
 | 4000 emoji (Nitro limit, 4 bytes each) | 17 KiB |
 | 10 attachments | 9.4 KiB |
 | 100 mentions, short text | 22 KiB |
-| a member's reply, 10 attachments and 90 mentions on both sides, the rest of the text emoji | **~94 KiB** |
+| a member's reply, 10 attachments and 90 mentions on both sides, the rest of the text emoji (the **raid reply**) | **~94 KiB** |
 | the same with 1024-character alt text on every attachment | **~175 KiB** |
 | a member's reply to a bot message with 10 embeds | **~303 KiB** |
 
 (Mentions take ~22 characters of the text each, so 90 mentions leave room for fewer emoji; the
-shapes above count both from one text.) §7's ~8 KiB per event is a typical mix, not a bound: 10 000
-slots of the 94 KiB shape are ~920 MiB, past `mem_limit`. Updates carry the full message too and
+shapes above count both from one text.)
+
+**Measured at implementation (2026-12-13).** The corpus test (`TestEstimateAgainstHeap`, same
+method) puts the larger shapes well above the table: per message, heap / estimate, the raid reply
+**166 / 174 KiB**, with alt text **186 / 194 KiB**, the reply to a bot message with 10 embeds
+**500 / 523 KiB**, a typical message **1.8 / 2.4 KiB**, 2000 ASCII characters 3.7 / 4.3 KiB. The
+bounds below are unchanged; what they hold is: a `modlog` shard's 2.25 MiB of content holds ~13
+raid replies (not ~24) or 4 of the worst; a chain shard's 3 MiB fills with 5 of the worst (not
+~10), so G2's exploit is twice as cheap; typical messages meet the count and the byte bound at
+nearly the same point (937 slots against ~981 messages); 2000-character ASCII messages stop at
+~540 a shard, on the bytes. The figures below are the measured ones.
+
+§7's ~8 KiB per event is a typical mix, not a bound: 10 000
+slots of the raid reply are ~1.6 GiB, past `mem_limit`. Updates carry the full message too and
 aren't shared with the chain. One brake exists: the gateway goroutine decodes only about **600
-messages a second** of the 94 KiB shape (1.6 ms each), so large messages can't arrive faster than
-that; 1 KiB messages arrive at thousands a second.
+messages a second** of the raid reply (1.6 ms each), so large messages can't arrive faster than
+that; typical messages arrive at thousands a second.
 
 **Decision.** Each shard gets a byte budget beside its slot count, split from the owner's budget the
 way the count is split today:
 
 - `host.Config.MaxQueueBytes`, default **24 MiB** per owner, so **3 MiB per shard** at 8 shards;
   `core.Limits.QueueBytes` overrides it per module, as `Shards` does. `cmdsync` declares 4 MiB
-  (**512 KiB per shard**; its guild events are ~1 KiB, since `GuildJoin`, `GuildReady` and
+  (**512 KiB per shard**; its guild events are ~5 KiB, since `GuildJoin`, `GuildReady` and
   `GuildLeave` carry `discord.CacheGuild`, without channels, roles or members). The chain uses the
   default.
 - **Per shard, not per owner**, for the reason the count is: one hot key (a channel for `modlog`, an
@@ -937,7 +949,7 @@ way the count is split today:
   `reflect.Type` (which fields hold strings, slices, maps, pointers or interfaces), adding the
   struct sizes, string lengths and slice capacities it reaches, interfaces (components, thread
   channels, interaction metadata) followed to their dynamic type. Measured by the reviewer: 1 µs for
-  a 2000-character message, 35 µs for the 94 KiB shape, against 56 µs and 1.6 ms to decode them;
+  a 2000-character message, 35 µs for the raid reply, against 56 µs and 1.6 ms to decode them;
   0.93–1.15× the measured heap on nine shapes. It runs once per event in `enqueue`, not per
   subscriber, and only for an event of the bound server with at least one subscriber. Rejected:
   disgo's raw events (an extra copy of every payload; JSON size is not heap size) and a hand-written
@@ -964,33 +976,35 @@ way the count is split today:
 **Drop accounting.**
 
 - `counters` gains `droppedProtected`. `core.HostStats` gains `QueuedBytes` (the estimate) and
-  `DroppedProtected`; `/status` shows them in the module's stats line when nonzero (`Queued MiB`,
+  `DroppedProtected`; `/status` shows them in the module's stats line when nonzero (`Queued size`,
   `Dropped protected`), and the dashboard API's `HostStats` gains `queuedBytes` and
   `droppedProtected`, shown beside Queued and Dropped.
 - The warning keeps its text and rate (`queue full, events dropped`, first drop then once a minute)
   and gains `protected` (protected drops since the last warning) beside `dropped`.
 - Health: Degraded for a minute after any drop, as today. After a protected drop the detail reads
   `queue full, dropping deletes and member events` for that minute instead of `queue full, dropping
-  events`. Staff get a mod-log notice of protected drops from G17 (decided, its own slice).
+  events` (`queue full, dropping protected events` for an owner of protected events alone, such as
+  `cmdsync`; added at implementation). Staff get a mod-log notice of protected drops from G17 (decided, its own slice).
 
 **Hard cases.**
 
 - **A raid at full speed.** Large messages arrive at most ~600 a second (the decode). `modlog`
   writes a row in 1–2 ms at a healthy database, 4000–8000 a second over 8 shards, so it keeps up; it
   backs up only when it is slower than arrivals, and then each shard holds at most 2.25 MiB of content
-  (~24 messages of 94 KiB) and drops the rest, counted, Degraded, memory flat at ≤ 26.7 MiB. Typical
-  1 KiB raid messages arrive faster but bind on the count first (937 slots, ~1 MiB a shard).
+  (~13 raid replies, or 4 of the worst message) and drops the rest, counted, Degraded, memory flat at
+  ≤ 26.7 MiB. Typical raid messages arrive faster and meet the count and the bytes at nearly the same
+  point (937 slots, ~981 messages of 2.4 KiB estimated); 2000-character ones stop at ~540 a shard.
   Anti-spam's deletes of the raid arrive as protected events and use the reserve. The chain decides
   in at most ~0.4 ms per message (G9b's normaliser bound) and its shards stay near empty.
 - **A gateway resume burst.** Discord replays what was missed, in order, as fast as disgo decodes
-  it. After a 5-minute drop at peak (10 a second) that is ~3000 events: at 1 KiB, 3 MiB over all
-  shards, admitted whole; during a raid of 94 KiB messages they take ~5 s to decode while the shards
+  it. After a 5-minute drop at peak (10 a second) that is ~3000 events: typical ones, at most ~7 MiB over all
+  shards, admitted whole; during a raid of raid replies they take ~5 s to decode while the shards
   drain, and content past a shard's 2.25 MiB is dropped and counted while the replayed deletes, leaves
-  and audit entries are kept. A new session brings one ~1 KiB `GuildReady` to `cmdsync`.
+  and audit entries are kept. A new session brings one ~5 KiB `GuildReady` to `cmdsync`.
 - **A database outage.** Each `modlog` handler returns at `db.Bound`'s 2 s, so 8 shards drain 4
   events a second. At the design load (1.2 a second on average, peaks of 10) the backlog grows by up
   to 6 a second and the count binds first (content stops at 937 slots per shard, 7496 in all, after
-  ~21 minutes at peak, ~7.5 MiB at 1 KiB); in a raid the bytes bind within seconds. Memory stays
+  ~21 minutes at peak, ~17 MiB of typical messages); in a raid the bytes bind within seconds. Memory stays
   ≤ 26.7 MiB for `modlog`; the chain, a separate owner with no database work, is untouched and
   anti-spam keeps acting. Protected events drop only once a shard's reserve is full too, and then
   their loss is mostly moot: the handler would have failed against the database anyway.
@@ -1003,8 +1017,8 @@ way the count is split today:
   channels that hash to it (one in eight), while the other seven admit everything. Spread over many
   channels, the whole 24 MiB is usable. The chain keys by author, so a hot channel of many authors
   spreads. **G2 gets cheaper to exploit**: a user-installed app (one author ID, one chain shard)
-  whose owners aren't cached holds its shard in `GetMember`, and about 10 messages of 303 KiB now
-  fill that shard's 3 MiB, so later messages from every author on that shard drop unchecked, not
+  whose owners aren't cached holds its shard in `GetMember`, and 5 of the worst messages (523 KiB
+  estimated, measured at implementation; the gate's ~10 of 303 KiB) now fill that shard's 3 MiB, so later messages from every author on that shard drop unchecked, not
   only the app's. Other shards are unaffected; G2's
   priority rises (§10).
 
@@ -1035,11 +1049,13 @@ The total with G9b's rows is under G9b.
 - An estimator test over a corpus (each shape of the table above, a forward with a snapshot, a bot
   message with Components V2 at 4000 characters, a poll, and the worst instance of each event type
   of `supportedEvents`): the estimate lies between 0.9× and 1.5× the measured heap per event
-  (decoded copies, `HeapAlloc` after GC); a benchmark keeps the 94 KiB shape under 100 µs.
+  (decoded copies, `HeapAlloc` after GC); a benchmark keeps the raid reply under 100 µs.
 - Each owner's subscribed events, at their worst corpus size, fit that owner's limit for their
   class: `cmdsync`'s guild events its 512 KiB per shard; the chain's creates its 3 MiB; `modlog`'s
   creates and updates its 2.25 MiB content limit, the real constraint (a worst message event is
-  about 450 KiB in the corpus).
+  about 523 KiB estimated in the corpus, 500 KiB of heap). Implemented as a largest estimate per
+  supported event, above its worst corpus instance, which `Register` and `Chain` check every owner
+  against, so the real registrations are what is checked.
 - Host tests on an injected clock with a handler that blocks: content stops at 937 slots and 2.25 MiB,
   protected events fill to 1250 and 3 MiB, a one-class owner uses everything, an event larger than
   what is left is dropped, bytes are released after the task and on discard (`QueuedBytes` back to
@@ -1047,11 +1063,11 @@ The total with G9b's rows is under G9b.
   computed for another guild's event or an unsubscribed type, the warning's `protected` count, the
   Degraded detail, the new stats in `/status` and the API.
 - Scale tests (`make test-scale`, in a synctest bubble with handlers that sleep their simulated
-  duration): **raid**, 36 000 creates of the 94 KiB shape (600 a second for a minute) and 180 000 of
-  1 KiB (3000 a second) plus 20 000 deletes into a `modlog`-shaped owner whose handler takes 10 ms:
+  duration): **raid**, 36 000 creates of the raid reply (600 a second for a minute) and 180 000
+  typical ones (3000 a second) plus 20 000 deletes into a `modlog`-shaped owner whose handler takes 10 ms:
   heap growth ≤ 30 MiB, no protected drop, content drops counted, at most one warning a minute; the
   chain owner beside it admits every create; **resume**, 3000 typical events in one burst with no
-  handler progress: none dropped, then 3000 of the 94 KiB shape: content dropped past 2.25 MiB a
+  handler progress: none dropped, then 3000 raid replies: content dropped past 2.25 MiB a
   shard, protected none; **outage**, a handler that blocks 2 s, 10 events a second for an hour of
   bubble time: memory flat, the chain unaffected; **shutdown**, full queues and a hung handler:
   `Shutdown` returns by its deadline with every discard counted and `QueuedBytes` 0; **hot key**,

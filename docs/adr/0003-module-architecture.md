@@ -868,3 +868,15 @@ Not decided here; each needs its own ADR when it is wanted:
   log names a target gone from the member cache from a bounded in-memory list of recent leaves
   instead of fetching the user, and parks a ban or kick whose leave hasn't come yet for up to 5 s
   (a `settle` job), so no REST call holds up the shard.
+- 2026-12-13, ADR 0014 G9 `shard-bytes`: **The queue bound is a count and bytes, with a reserve**
+  (§2). Each shard is bounded by `MaxQueue / Shards` events and by `MaxQueueBytes / Shards` of
+  estimated event size (`host.Config.MaxQueueBytes`, default 24 MiB per module;
+  `core.Limits.QueueBytes` per module, `cmdsync` 4 MiB), the running event included: the size is
+  charged at push and released when the task returns or is discarded. The host estimates it once per
+  event with a reflective walker. Each supported event has a class, content (message creates and
+  edits) or protected (the rest); for a module subscribed to both, content stops at ¾ of a shard's
+  slots and bytes, keeping the rest for protected events. A full shard drops the incoming event,
+  never a queued one. `Register` refuses a module whose shards can't admit, empty, the largest
+  estimate of an event it subscribes to. `HostStats` gains `QueuedBytes` and `DroppedProtected`, the drop warning a
+  `protected` count, and after a protected drop the Degraded detail names deletes and member
+  events.

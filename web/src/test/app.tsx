@@ -46,7 +46,9 @@ export const host = {
   errors: 0,
   panics: 0,
   queued: 0,
+  queuedBytes: 0,
   dropped: 0,
+  droppedProtected: 0,
   discarded: 0,
   jobRestarts: 0,
 };

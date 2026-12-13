@@ -20,7 +20,13 @@ const modules: ModuleStatus[] = [
     detail: "queue full",
     shadow: false,
     fields: [],
-    host: { ...host, handled: 3, errors: 2 },
+    host: {
+      ...host,
+      handled: 3,
+      errors: 2,
+      queuedBytes: 3 * 1048576 + 104858,
+      droppedProtected: 4,
+    },
   },
   {
     module: "tags",
@@ -52,7 +58,46 @@ describe("overview", () => {
     expect(within(log as HTMLElement).getByText("Degraded")).toBeDefined();
     expect(log?.textContent).toContain("queue full");
     expect(log?.textContent).toContain("Errors: 2");
+    expect(log?.textContent).toContain(`Queued size: ${(3.1).toLocaleString()} MiB`);
+    expect(log?.textContent).toContain("Dropped protected: 4");
     expect(within(tags as HTMLElement).getByText("Down")).toBeDefined();
+  });
+
+  it("shows a small queue's bytes in KiB", async () => {
+    const small: ModuleStatus[] = [
+      {
+        module: "a",
+        state: "ok",
+        detail: "",
+        shadow: false,
+        fields: [],
+        host: { ...host, queued: 1, queuedBytes: 2458 },
+      },
+      {
+        module: "b",
+        state: "ok",
+        detail: "",
+        shadow: false,
+        fields: [],
+        host: { ...host, queued: 1, queuedBytes: 300 },
+      },
+      {
+        module: "c",
+        state: "ok",
+        detail: "",
+        shadow: false,
+        fields: [],
+        host: { ...host, queued: 9, queuedBytes: 1048575 },
+      },
+    ];
+    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: small })) }));
+    await screen.findByRole("list", { name: "Modules" });
+    const [a, b, c] = rows();
+    expect(a?.textContent).toContain(`Queued size: ${(2.4).toLocaleString()} KiB`);
+    expect(b?.textContent).toContain(`Queued size: ${(0.3).toLocaleString()} KiB`);
+    expect(c?.textContent).toContain(
+      `Queued size: ${(1).toLocaleString(undefined, { minimumFractionDigits: 1 })} MiB`,
+    );
   });
 
   it("raises banners for shadow mode and down modules", async () => {

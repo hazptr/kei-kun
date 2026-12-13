@@ -20,22 +20,61 @@ import (
 // task is one queued call; it reads the module context from the host when it runs.
 type task func()
 
-// shards is one owner's shard goroutines, each with a bounded FIFO.
-type shards struct {
-	queues []chan task
-	rr     atomic.Uint64
-	c      *counters
+// item is a queued task and the estimated size of its event, charged to its shard until the
+// task returns or is discarded.
+type item struct {
+	t    task
+	size int64
 }
 
-// newShards makes n shards sharing maxQueue: never more shards than maxQueue, so the total
-// stays within it.
-func newShards(n, maxQueue int, c *counters) *shards {
+// shards is one owner's shard goroutines, each with a FIFO bounded by a count and by the
+// estimated bytes of the events it holds, the running one included (ADR 0014 G9).
+type shards struct {
+	queues []chan item
+	bytes  []atomic.Int64 // per shard: what its queue and running task hold
+	rr     atomic.Uint64
+	c      *counters
+	// What a protected event may take of one shard: every slot and byte.
+	budget int64
+	// What a content event may take: with reserve (an owner subscribed to both classes),
+	// three quarters of the slots and bytes; otherwise all of them.
+	contentSlots  int
+	contentBudget int64
+	reserve       bool // subscribed to both classes
+}
+
+// newShards makes n shards sharing maxQueue events and maxBytes: never more shards than
+// maxQueue, so the total stays within it. With reserve, content events keep a quarter of each
+// shard free for protected ones.
+func newShards(n, maxQueue int, maxBytes int64, reserve bool, c *counters) *shards {
 	n = max(1, min(n, maxQueue))
-	s := &shards{queues: make([]chan task, n), c: c}
+	slots := maxQueue / n
+	s := &shards{
+		queues: make([]chan item, n), bytes: make([]atomic.Int64, n), c: c,
+		budget: maxBytes / int64(n), contentSlots: slots, reserve: reserve,
+	}
+	s.contentBudget = s.budget
+	if reserve {
+		s.contentSlots = max(1, slots*3/4)
+		s.contentBudget = s.budget * 3 / 4
+	}
 	for i := range s.queues {
-		s.queues[i] = make(chan task, maxQueue/n)
+		s.queues[i] = make(chan item, slots)
 	}
 	return s
+}
+
+// admits checks that an empty shard admits the largest instance of info's event.
+func (s *shards) admits(info eventInfo) error {
+	limit := s.budget
+	if info.class == content {
+		limit = s.contentBudget
+	}
+	if info.max > limit {
+		return fmt.Errorf("event %s: its largest estimate (%d KiB) is past the %d KiB a shard admits; raise the queue bytes or lower the shards",
+			info.name, info.max>>10, limit>>10)
+	}
+	return nil
 }
 
 // shardOf maps a key to one of n shards. Snowflakes can't be used as they are: their low bits
@@ -51,47 +90,73 @@ func shardOf(k snowflake.ID, n int) int {
 	return int(x % uint64(n)) //nolint:gosec // the remainder is below n, an int
 }
 
-// push queues t on k's shard without blocking. A zero key goes round-robin, to the next shard
-// with room. It reports whether t was queued.
-func (s *shards) push(k snowflake.ID, t task) bool {
+// push queues it on k's shard without blocking. A zero key goes round-robin, to the next
+// shard that admits it. It reports whether it was queued.
+func (s *shards) push(k snowflake.ID, it item, c class) bool {
 	n := len(s.queues)
 	if k != 0 {
-		return offer(s.queues[shardOf(k, n)], t)
+		return s.offer(shardOf(k, n), it, c)
 	}
 	start := int(s.rr.Add(1) % uint64(n)) //nolint:gosec // the remainder is below n, an int
 	for i := range n {
-		if offer(s.queues[(start+i)%n], t) {
+		if s.offer((start+i)%n, it, c) {
 			return true
 		}
 	}
 	return false
 }
 
-func offer(q chan task, t task) bool {
+// offer queues it on shard i if the shard admits it: a free slot (for content, fewer than
+// contentSlots queued) and room for its bytes. The bytes are added, then checked, and
+// subtracted again on refusal, so concurrent pushers can't pass the budget together. The
+// content slot check reads the queue's length: concurrent pushers could pass it by one each,
+// never past the channel's capacity.
+func (s *shards) offer(i int, it item, c class) bool {
+	q, b := s.queues[i], &s.bytes[i]
+	budget := s.budget
+	if c == content {
+		if len(q) >= s.contentSlots {
+			return false
+		}
+		budget = s.contentBudget
+	}
+	if b.Add(it.size) > budget {
+		b.Add(-it.size)
+		return false
+	}
 	select {
-	case q <- t:
+	case q <- it:
 		return true
 	default:
+		b.Add(-it.size)
 		return false
 	}
 }
 
 // start runs one goroutine per shard until its queue is closed and empty. Once the host
-// discards, what a shard still receives is counted, not run.
+// discards, what a shard still receives is counted, not run. A task's bytes are released when
+// it returns or is discarded.
 func (s *shards) start(h *Host) {
-	for _, q := range s.queues {
+	for i, q := range s.queues {
 		h.workers.Go(func() {
-			for t := range q {
+			for it := range q {
 				if h.discarding.Load() {
 					s.c.discarded.Add(1)
+					s.bytes[i].Add(-it.size)
 					continue
 				}
-				h.active.Add(1)
-				t()
-				h.active.Add(-1)
+				s.run(h, i, it)
 			}
 		})
 	}
+}
+
+// run runs one task and releases its bytes when it returns.
+func (s *shards) run(h *Host, i int, it item) {
+	defer s.bytes[i].Add(-it.size)
+	h.active.Add(1)
+	defer h.active.Add(-1)
+	it.t()
 }
 
 func (s *shards) close() {
@@ -103,14 +168,15 @@ func (s *shards) close() {
 	}
 }
 
-// discard empties the closed queues, counting what it throws away.
+// discard empties the closed queues, counting what it throws away and releasing its bytes.
 func (s *shards) discard() {
 	if s == nil {
 		return
 	}
-	for _, q := range s.queues {
-		for range q {
+	for i, q := range s.queues {
+		for it := range q {
 			s.c.discarded.Add(1)
+			s.bytes[i].Add(-it.size)
 		}
 	}
 }
@@ -126,69 +192,96 @@ func (s *shards) queued() int64 {
 	return n
 }
 
+// queuedBytes is the estimated size of what the shards hold, running tasks included.
+func (s *shards) queuedBytes() int64 {
+	if s == nil {
+		return 0
+	}
+	var n int64
+	for i := range s.bytes {
+		n += s.bytes[i].Load()
+	}
+	return n
+}
+
 // counters is what the host measures for a module or the chain.
 type counters struct {
-	handled, errors, panics, dropped, discarded, restarts atomic.Int64
+	handled, errors, panics, dropped, droppedProtected, discarded, restarts atomic.Int64
 	// pending is set while some drops haven't been warned about; it keeps the lock off the
 	// gateway loop's fast path.
 	pending atomic.Bool
 
-	mu       sync.Mutex
-	lastDrop time.Time
-	warnedAt time.Time
-	unwarned int64
+	mu                sync.Mutex
+	lastDrop          time.Time
+	lastProtectedDrop time.Time
+	warnedAt          time.Time
+	unwarned          drops
 }
 
-// drop counts a dropped event. It reports whether to warn now, and the drops since the last
-// warning: the first drop warns, then at most one warning a minute.
-func (c *counters) drop(now time.Time) (int64, bool) {
+// drops is a count of dropped events and how many of them were protected.
+type drops struct{ all, protected int64 }
+
+// drop counts a dropped event of class cl. It reports whether to warn now, and the drops
+// since the last warning: the first drop warns, then at most one warning a minute.
+func (c *counters) drop(now time.Time, cl class) (drops, bool) {
 	c.dropped.Add(1)
+	if cl == protected {
+		c.droppedProtected.Add(1)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.lastDrop = now
-	c.unwarned++
+	c.unwarned.all++
+	if cl == protected {
+		c.lastProtectedDrop = now
+		c.unwarned.protected++
+	}
 	if !c.warnedAt.IsZero() && now.Sub(c.warnedAt) < dropWarnEvery {
 		c.pending.Store(true)
-		return 0, false
+		return drops{}, false
 	}
 	return c.take(now), true
 }
 
 // flush returns the drops not warned about yet, once a minute has passed since the last
-// warning (at once with force), and 0 otherwise.
-func (c *counters) flush(now time.Time, force bool) int64 {
+// warning (at once with force), and none otherwise.
+func (c *counters) flush(now time.Time, force bool) drops {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.unwarned == 0 || (!force && now.Sub(c.warnedAt) < dropWarnEvery) {
-		return 0
+	if c.unwarned.all == 0 || (!force && now.Sub(c.warnedAt) < dropWarnEvery) {
+		return drops{}
 	}
 	return c.take(now)
 }
 
-func (c *counters) take(now time.Time) int64 {
-	n := c.unwarned
-	c.unwarned = 0
+func (c *counters) take(now time.Time) drops {
+	d := c.unwarned
+	c.unwarned = drops{}
 	c.warnedAt = now
 	c.pending.Store(false)
-	return n
+	return d
 }
 
-// dropping reports whether an event was dropped in the last minute.
-func (c *counters) dropping(now time.Time) bool {
+// dropping reports whether an event was dropped in the last minute, and whether a
+// protected one was.
+func (c *counters) dropping(now time.Time) (dropped, prot bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return !c.lastDrop.IsZero() && now.Sub(c.lastDrop) < dropWarnEvery
+	recent := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) < dropWarnEvery }
+	return recent(c.lastDrop), recent(c.lastProtectedDrop)
 }
 
-func (c *counters) stats(queued int64) core.HostStats {
+func (c *counters) stats(s *shards) core.HostStats {
 	return core.HostStats{
-		Handled:     c.handled.Load(),
-		Errors:      c.errors.Load(),
-		Panics:      c.panics.Load(),
-		Queued:      queued,
-		Dropped:     c.dropped.Load(),
-		Discarded:   c.discarded.Load(),
-		JobRestarts: c.restarts.Load(),
+		Handled:          c.handled.Load(),
+		Errors:           c.errors.Load(),
+		Panics:           c.panics.Load(),
+		Queued:           s.queued(),
+		QueuedBytes:      s.queuedBytes(),
+		Dropped:          c.dropped.Load(),
+		DroppedProtected: c.droppedProtected.Load(),
+		Discarded:        c.discarded.Load(),
+		JobRestarts:      c.restarts.Load(),
 	}
 }
 
