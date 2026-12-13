@@ -98,7 +98,7 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 // Listen implements core.Listener. Message events are keyed by channel, so a message's create,
 // edit and delete reach the cache in gateway order; member events and audit entries by user (the
 // entry's target), so a ban or kick entry and its target's leave are handled in gateway order,
-// whichever Discord sends first.
+// whichever Discord sends first. Each handler call's statements run on one db.Bound context.
 func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildMessageCreate) snowflake.ID { return e.ChannelID }, s.onCreate)
 	core.On(subs, func(e *events.GuildMessageUpdate) snowflake.ID { return e.ChannelID }, s.onEdit)
@@ -255,7 +255,9 @@ func (s *Module) onCreate(ctx context.Context, e *events.GuildMessageCreate) err
 	if !sc.logged {
 		return nil
 	}
-	if err := upsertMessage(ctx, s.db, toCached(&e.Message, e.GuildID, sc.parent)); err != nil {
+	qctx, cancel := db.Bound(ctx)
+	defer cancel()
+	if err := upsertMessage(qctx, s.db, toCached(&e.Message, e.GuildID, sc.parent)); err != nil {
 		return fmt.Errorf("cache message: %w", err)
 	}
 	return nil
@@ -268,8 +270,9 @@ func (s *Module) unlogged(authorID snowflake.ID, bot bool) bool {
 }
 
 // onEdit refreshes the cache, records a text change and posts it, in that order: the statement
-// that refreshes the cache writes the record (ADR 0013 §6). If it fails, nothing is written and
-// the edit is posted as an uncached one.
+// that refreshes the cache writes the record (ADR 0013 §6). If it fails, the edit is posted as an
+// uncached one; the cache and the record change together or not at all, but after a timeout either
+// may have happened (pgx returns at the deadline; Postgres may still finish the statement).
 func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error {
 	sc := s.scope(e.ChannelID)
 	if !sc.logged {
@@ -280,7 +283,9 @@ func (s *Module) onEdit(ctx context.Context, e *events.GuildMessageUpdate) error
 	fresh := s.freshEdit(e.Message.EditedTimestamp)
 	rec := s.record(sc)
 	rec.on = rec.on && authorLogged
-	old, ok, err := editMessage(ctx, s.db, cur, rec, fresh)
+	qctx, cancel := db.Bound(ctx)
+	defer cancel()
+	old, ok, err := editMessage(qctx, s.db, cur, rec, fresh)
 	if !authorLogged {
 		return err
 	}
@@ -312,7 +317,9 @@ func (s *Module) freshEdit(edited *time.Time) bool {
 func (s *Module) onDelete(ctx context.Context, e *events.GuildMessageDelete) error {
 	sc := s.scope(e.ChannelID)
 	at := deleted{guildID: e.GuildID, channelID: e.ChannelID, parentID: sc.parent}
-	m, ok, err := deleteMessage(ctx, s.db, e.MessageID, at, s.record(sc))
+	qctx, cancel := db.Bound(ctx)
+	defer cancel()
+	m, ok, err := deleteMessage(qctx, s.db, e.MessageID, at, s.record(sc))
 	if !sc.logged || (ok && s.unlogged(m.AuthorID, m.AuthorBot)) {
 		return err
 	}
@@ -329,7 +336,9 @@ func (s *Module) onDelete(ctx context.Context, e *events.GuildMessageDelete) err
 func (s *Module) onBulkDelete(ctx context.Context, e *gwext.GuildMessageDeleteBulk) error {
 	sc := s.scope(e.ChannelID)
 	at := deleted{guildID: e.GuildID, channelID: e.ChannelID, parentID: sc.parent}
-	cached, err := deleteMessages(ctx, s.db, e.MessageIDs, at, s.record(sc))
+	qctx, cancel := db.Bound(ctx)
+	defer cancel()
+	cached, err := deleteMessages(qctx, s.db, e.MessageIDs, at, s.record(sc))
 	if !sc.logged || sc.logCh == 0 {
 		return err
 	}
@@ -343,7 +352,9 @@ func (s *Module) onBulkDelete(ctx context.Context, e *gwext.GuildMessageDeleteBu
 
 func (s *Module) onJoin(ctx context.Context, e *events.GuildMemberJoin) error {
 	s.post(ctx, s.shared.Current().Logs.Members, JoinEmbed(e.Member.User, s.now()))
-	return insertMemberEvent(ctx, s.db, joinedEvent(e.GuildID, e.Member, s.now()))
+	qctx, cancel := db.Bound(ctx)
+	defer cancel()
+	return insertMemberEvent(qctx, s.db, joinedEvent(e.GuildID, e.Member, s.now()))
 }
 
 func (s *Module) onLeave(ctx context.Context, e *events.GuildMemberLeave) error {
@@ -353,13 +364,17 @@ func (s *Module) onLeave(ctx context.Context, e *events.GuildMemberLeave) error 
 		s.postAction(ctx, p, e.User.Username)
 	}
 	s.post(ctx, s.shared.Current().Logs.Members, LeaveEmbed(e.User, e.Member, s.now()))
-	return insertMemberEvent(ctx, s.db, ev)
+	qctx, cancel := db.Bound(ctx)
+	defer cancel()
+	return insertMemberEvent(qctx, s.db, ev)
 }
 
 func (s *Module) onMemberUpdate(ctx context.Context, e *events.GuildMemberUpdate) error {
 	s.post(ctx, s.shared.Current().Logs.MemberUpdates, MemberUpdateEmbeds(e.OldMember, e.Member, s.now())...)
 	if ev, ok := renamedEvent(e.GuildID, e.OldMember, e.Member, s.now()); ok {
-		return insertMemberEvent(ctx, s.db, ev)
+		qctx, cancel := db.Bound(ctx)
+		defer cancel()
+		return insertMemberEvent(qctx, s.db, ev)
 	}
 	return nil
 }
@@ -386,7 +401,9 @@ func (s *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 	}
 	var err error
 	if ev, ok := auditEvent(e.GuildID, e.AuditLogEntry.ID, a, s.auditTarget(e.GuildID, a.TargetID)); ok {
-		err = insertMemberEvent(ctx, s.db, ev)
+		qctx, cancel := db.Bound(ctx)
+		defer cancel()
+		err = insertMemberEvent(qctx, s.db, ev)
 	}
 	logCh := s.shared.Current().Logs.Mod
 	if logCh == 0 {

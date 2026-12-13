@@ -147,7 +147,10 @@ queued work to finish. Side effects that need any of those go on a bounded queue
 The database is allowed and Discord isn't because a handler's own statements are the ordered state
 the shard exists to protect (a message's create, edit and delete), they share no server-wide rate
 limit, and a 2 s bound turns a hung database into fast errors rather than a stalled shard. Discord
-calls share buckets across the process and can wait a minute on a rate limit.
+calls share buckets across the process and can wait a minute on a rate limit. A timed-out statement
+may still commit (pgx returns at the deadline by closing the connection; Postgres may finish the
+statement anyway), so a timed-out create or edit could in theory commit after the channel's next
+event: per-channel ordering in the cache is best-effort while the database stalls.
 
 ### 2. Checking the rule
 
@@ -615,7 +618,11 @@ each posts in the honeypot (`ban`) and the same text in five channels.
 - Handlers: from slice 3 each handler call's statements share `db.Bound`'s 2 s, so a `modlog`
   handler returns within 2 s instead of the 30 s handler timeout; its shards slow to that pace and
   drop past their bound, counted, Degraded. Before slice 3 they wait up to 30 s per event and drop
-  the same way, later.
+  the same way, later. A handler's wait for a pool connection counts against its 2 s; the pool is
+  sized explicitly (`db.MaxConns`, 16, not pgx's `max(4, NumCPU)`) for the shards, the action
+  workers, the jobs and dashboard reads, with no connections reserved. Dashboard reads (2 s each)
+  are capped only by the per-member rate limit, so a burst of them can still make handlers wait.
+  Each timeout closes its connection, so a stall also costs reconnects.
 - Anti-spam's chain step does no database work, so detection, claims and enqueueing go on.
 - Actions: the bookkeeping context (5 s) bounds an action's hit row, case and alert; following ADR
   0008 §10, a failed case insert leaves the action standing and the alert going alone with

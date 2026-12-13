@@ -13,9 +13,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
-// TestScalePurgePlans checks the purge batches' plans on tables seeded to production size (ADR
-// 0013 §15.4): each batch reads its rows through the primary key, never the whole table, however
-// many rows are past the cutoff. Seeding is slow, so it runs only with KEIKUN_TEST_SCALE set
+// TestScalePurgePlans checks the purge batches' plans, and a bulk delete's, on tables seeded to
+// production size (ADR 0013 §15.4): each reads its rows through the primary key, never the whole
+// table, however many rows are past the cutoff. Seeding is slow, so it runs only with KEIKUN_TEST_SCALE set
 // (`make test-scale`). It moves to testdb's plan helpers when those land.
 func TestScalePurgePlans(t *testing.T) {
 	t.Parallel()
@@ -72,31 +72,63 @@ func TestScalePurgePlans(t *testing.T) {
 				tt.below, purgeBatch).Scan(&out); err != nil {
 				t.Fatal(err)
 			}
-			var doc []struct{ Plan planNode }
-			if err := json.Unmarshal(out, &doc); err != nil || len(doc) != 1 {
-				t.Fatalf("plan: %v", err)
-			}
-			var read float64
-			usesIndex := false
-			for _, n := range doc[0].Plan.all() {
-				if n.Relation != tt.table {
-					continue
-				}
-				if strings.HasSuffix(n.Type, "Seq Scan") {
-					t.Errorf("%s scanned sequentially:\n%s", tt.table, out)
-				}
-				usesIndex = usesIndex || n.Index == tt.index
-				read += (n.ActualRows + n.RemovedByFilter) * max(n.Loops, 1)
-			}
-			if !usesIndex {
-				t.Errorf("plan doesn't use %s:\n%s", tt.index, out)
-			}
 			// The batch's ids, then the batch's rows: twice the batch.
-			if read > 2*float64(purgeBatch) {
-				t.Errorf("read %.0f rows of %s for a batch of %d:\n%s", read, tt.table, purgeBatch, out)
-			}
+			checkPlan(t, out, tt.table, tt.index, 2*float64(purgeBatch))
 			t.Logf("plan:\n%s", out)
 		})
+	}
+	// A bulk delete of 100 cached messages (Discord's most) takes them through the primary key,
+	// whatever the cache's size: it runs on a handler's 2 s bound (ADR 0014 §3). The messages are
+	// past the cutoff, so the purge plans above, run alongside, lock none of them.
+	t.Run("bulk delete", func(t *testing.T) {
+		t.Parallel()
+		ids := make([]int64, 100)
+		sent := make([]time.Time, len(ids))
+		for i := range ids {
+			g := int64(rows - 200 + i)
+			ids[i] = int64(snowflake.New(base)) + g*4194304000
+			sent[i] = base.Add(time.Duration(g) * time.Second)
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }() // EXPLAIN ANALYZE deletes; keep the table
+		var out []byte
+		if err := tx.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+generatedQuery(t, "deleteMessages"),
+			ids, nil, true, int64(0), int64(1), int64(2), sent).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		checkPlan(t, out, "message_cache", "message_cache_pkey", 2*float64(len(ids)))
+		t.Logf("plan:\n%s", out)
+	})
+}
+
+// checkPlan fails tb unless the plan out reads table through index, never sequentially, and reads
+// at most maxRead of its rows.
+func checkPlan(tb testing.TB, out []byte, table, index string, maxRead float64) {
+	tb.Helper()
+	var doc []struct{ Plan planNode }
+	if err := json.Unmarshal(out, &doc); err != nil || len(doc) != 1 {
+		tb.Fatalf("plan: %v", err)
+	}
+	var read float64
+	usesIndex := false
+	for _, n := range doc[0].Plan.all() {
+		if n.Relation != table {
+			continue
+		}
+		if strings.HasSuffix(n.Type, "Seq Scan") {
+			tb.Errorf("%s scanned sequentially:\n%s", table, out)
+		}
+		usesIndex = usesIndex || n.Index == index
+		read += (n.ActualRows + n.RemovedByFilter) * max(n.Loops, 1)
+	}
+	if !usesIndex {
+		tb.Errorf("plan doesn't use %s:\n%s", index, out)
+	}
+	if read > maxRead {
+		tb.Errorf("read %.0f rows of %s, want at most %.0f:\n%s", read, table, maxRead, out)
 	}
 }
 

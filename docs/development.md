@@ -203,7 +203,8 @@ Rules the host relies on:
 - **Time from a clock.** Take `now func() time.Time` in `New` (`main` passes `time.Now`) and never call
   `time.Now()` in a handler or job, so tests pin every timestamp.
 - **Handlers never wait on Discord.** A handler or chain step reads the event, the caches and its
-  own state, runs its database statements and hands slow work off without blocking (`logpost`, a
+  own state, runs its database statements on one `db.Bound(ctx)` context (`db.HandlerTimeout`, 2 s,
+  for all of one call's statements together) and hands slow work off without blocking (`logpost`, a
   bounded queue, a 1-buffered wake channel for a job); it never calls REST, makes an HTTP request,
   sleeps or waits on queued work ([code-standard.md](code-standard.md#concurrency), [ADR
   0014](adr/0014-action-queue.md) §1). Interactions answer with their own REST calls; jobs do slow

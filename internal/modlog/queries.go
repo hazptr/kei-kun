@@ -133,7 +133,8 @@ func oneMessage(r queries.DeleteMessageRow, err error) (CachedMessage, bool, err
 
 // editMessage refreshes the cache with cur and returns the row it replaced; ok is false when the
 // message wasn't cached. With rec.on, the same statement records the edit in message_log when the
-// cached text differs from cur's or, uncached, when fresh. A failure writes nothing.
+// cached text differs from cur's or, uncached, when fresh. One statement: the cache and the record
+// change together or not at all (after a timeout, either may have happened).
 func editMessage(ctx context.Context, q db.DBTX, cur CachedMessage, rec record, fresh bool) (CachedMessage, bool, error) {
 	att, err := encodeAttachments(cur.Attachments)
 	if err != nil {

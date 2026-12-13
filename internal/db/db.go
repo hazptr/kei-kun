@@ -31,13 +31,23 @@ type DBTX interface { //nolint:revive // the name ADR 0003 gives it; callers rea
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Open connects to Postgres, waiting up to the context deadline for it to come up. Settings the
-// URL leaves out come from the libpq environment variables (PGPASSWORD for the password).
+// MaxConns is the bot's pool size. pgx's default, max(4, NumCPU), is 4 on a small host, and the
+// pool is shared by modlog's 8 shards, anti-spam's 4 action workers, the jobs (the purge, extrepos'
+// poll, attachment copies) and dashboard reads, each holding a connection for up to 2 s; a
+// handler's wait for a connection counts against its HandlerTimeout. 16 lets every shard and worker
+// hold one at once with room for the jobs and reads, well under Postgres's default
+// max_connections of 100; a connection costs the bot a few tens of KiB.
+const MaxConns = 16
+
+// Open connects to Postgres, waiting up to the context deadline for it to come up, with a pool of
+// MaxConns connections. Settings the URL leaves out come from the libpq environment variables
+// (PGPASSWORD for the password).
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
+	cfg.MaxConns = MaxConns
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)

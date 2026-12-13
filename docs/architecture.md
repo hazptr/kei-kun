@@ -57,7 +57,8 @@ On start, `cmd/kei-kun/main.go`:
 8. runs until SIGINT or SIGTERM (a signal while connecting is a clean stop too), then closes the gateway
    (5 s), shuts the host down and then closes anti-spam's action queue (10 s together to drain the
    modules and run the actions their chain steps queued), closes `logpost` (5 s to send what the modules
-   left), closes the REST client and the pool. Compose allows 25 s (`stop_grace_period`).
+   left), closes the REST client and the pool. Compose allows 25 s (`stop_grace_period`); the budgets
+   are the [shutdown budget](#shutdown-budget).
 
 Exactly one host is live at a time. `main` holds no commands or handlers and starts no goroutines
 of its own: in setup mode it waits on `guard.Bound`. `kei-kun healthcheck`
@@ -67,6 +68,24 @@ server (none: `not bound (bot not added yet)`, exit 1), describes the groups and
 `settingscli.Run`, the settings CLI ([Settings](#settings)), which never migrates or seeds.
 `kei-kun invite` reads `DISCORD_TOKEN` and the binding (`DATABASE_URL`, one attempt) and prints the
 invite link, or unbound the setup link and `not bound` on stderr ([Permissions](#permissions)).
+
+### Shutdown budget
+
+Each step of the shutdown gets its own budget (`cmd/kei-kun/main.go`), inside compose's 25 s
+([ADR 0014](adr/0014-action-queue.md) §6):
+
+| Step | Budget |
+|---|---|
+| Gateway close | 5 s |
+| Host: shards, interactions and jobs, then anti-spam's action queue (`Close`), together | 10 s |
+| `logpost.Close` | 5 s |
+| REST client close | 2 s |
+| **Total** | **22 s** (3 s margin) |
+
+A new shutdown step takes its budget from this table in an amendment to ADR 0014 and keeps the total
+at or under 22 s. The setup host's handover and its stop use the host's 10 s. Closing the pool,
+last, has no budget: `pgxpool.Pool.Close` waits for connections still checked out, and by then
+every user of the pool has returned or been cut by its own budget.
 
 ## Packages
 
@@ -106,7 +125,7 @@ invite link, or unbound the setup link and `not bound` on stderr ([Permissions](
 | `internal/settingsapi` | The dashboard's settings section ([dashboard.md](dashboard.md#settings-api), ADR 0006 §8), a `webapi.Provider`: the groups with their fields for the form (`GET /groups`), a change to one group (`PATCH /groups/{group}`) saved with `settings.Group.Set` (validated, versioned, audited and installed live), admin-only fields refused to other staff, problems rendered per request locale (`settings.FormMessageIn` over an `i18n` printer), and the server's channels and roles from the gateway cache for pickers, a channel shown only to a viewer who may view it (`guild.go`). Wire types in `api.go`. An editor: imported only by `cmd/kei-kun` (depguard `editors-from-main`). | `settings`, `core`, `webapi`, disgo's cache types |
 | `internal/webapi` | The contract between the dashboard and the sections that contribute to it: `Provider`, `Router` (`Admin` for routes only the guild owner and Administrators may use), the typed registrations `Get`, `Query`, `Post`, `Patch`, `Delete` and the plain `Raw` (`RawOpts`: body limit, timeout, `Query`, `Files` for the file rate-limit bucket), `Collect`, `Error` and `FieldError` (the JSON error envelope; `FieldErrors` renders each field error with the section's renderer; its wire types and codes in `api.go`), `Viewer` (`ViewerOf`, `WithViewer`), `SetAuditSummary` (with `WithAuditSlot`, the request-scoped slot the dashboard reads), the list conventions of [ADR 0013](adr/0013-dashboard-history-and-actions.md) §3 (`Page`, `Cursor` and `DecodeCursor`, `Limit`, `ErrTooBroad`, `Params` refusing an unknown query parameter, `Text` reading `q`: trimmed, 1 to 100 characters; `list.go`), and the JSON rules (`encoding/json/v2`: nil slices and maps as `[]` and `{}`, unknown request members refused). No server, auth or SQL; any feature may implement a `Provider`. | `core`, disgo's snowflake |
 | `internal/people` | Names people for the dashboard ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §3): `Person` (ID, name, CDN avatar path, `left`; wire type in `api.go`) and `Resolver` (`New`; `Member`, one member from the gateway's member cache; `Resolve`, IDs to people from the member cache, then the caller's hints (names its rows recorded), then an LRU of earlier lookups (5,000; found and Unknown User for an hour, other failures for a minute), then `GET /users/{id}`: at most `MaxLookups` (10) a call, one sending at a time across calls (disgo serialises the route on one bucket anyway), at most 32 in progress (past that a call returns those people unnamed at once), one per user, each on a context detached from its callers with its own 10 s timeout, so it lands in the cache though every caller stopped waiting at its `Budget` (1 s); a 429 disgo gave up on, or disgo refusing at once because the bucket resets past the lookup's deadline, stops lookups for 5 s; never called from a gateway handler or chain step; `Members`, the member search over the cache (`search.go`): both sides normalised as `extmatch.Normalize`, ASCII names in place, non-ASCII ones through an `extmatch.Normalizer` and a store of normalised names bounded at 8 MiB (never emptied mid-scan; names past it normalised each time, without allocating), prefix before substring over username, global name and nickname, the best `limit` kept, disgo's member-cache read lock held for the scan). `main` builds one and gives it to the dashboard (and the sections that list people). | `extmatch`, disgo |
-| `internal/db` | The pgx pool (`Open`, which waits for Postgres; `Connect`, one attempt for the CLI), embedded migrations (`Migrate`), `DBTX` (pool or transaction), `InTx`, `Read` (a READ ONLY transaction under `ReadTimeout`, a statement timeout returned as `ErrReadTimeout`; `read.go`), snowflake conversion (`ID64`, `FromDB`). | pgx, goose |
+| `internal/db` | The pgx pool (`Open`, which waits for Postgres; `Connect`, one attempt for the CLI), embedded migrations (`Migrate`), `DBTX` (pool or transaction), `InTx`, `Read` (a READ ONLY transaction under `ReadTimeout`, a statement timeout returned as `ErrReadTimeout`; `read.go`), `Bound` (one `HandlerTimeout` deadline, 2 s, for all of one event handler call's statements; `bound.go`), the pool size `MaxConns` (16), snowflake conversion (`ID64`, `FromDB`). | pgx, goose |
 | `internal/gwext` | Gateway handler overrides: one bulk-delete event instead of disgo's per-message deletes; READY and GUILD_DELETE reconcile the guild cache (guilds READY doesn't list are dropped, a removal clears the unavailable and unready marks). | disgo |
 | `internal/testdb` | Test helper: an isolated, migrated schema per test (`Pool`, `URL`), with `pg_trgm` created in the server's `public` schema first; the scale tests' tools (`scale.go`): `Scale` (skip unless `make test-scale`), `Seed` (rows streamed through `COPY`, then `ANALYZE`) `Explain` (a query's `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` as a `Plan`: `UsesIndex`, `SeqScans`, `RowsRead`, `Buffers`) and `ExplainGeneric` (the same for the generic plan, under `plan_cache_mode = force_generic_plan`). Imported by tests only. | `db`, pgx |
 | `internal/i18n/i18ntest` | Test helper: `Pseudo(t)`, the `en-XA` printer over the shipped catalogs, and `NoEnglish(t, texts...)`, which fails on text in a module's output that didn't come from the catalog (ADR 0007 §10). Imported by tests only. | `i18n`, `locales` |
@@ -167,7 +186,8 @@ Discord gateway ──> disgo (sync: listeners run on the gateway loop, in order
   reports Degraded for a minute after the last drop.
 - **Contexts.** `Start(ctx)` derives the module context from `ctx` without its cancellation; each call
   gets a timeout from it, starting when the shard picks the event up (`core.Limits.Timeout`, default
-  30 s). Every handler, chain step, interaction and job runs under `recover`; an error or panic is
+  30 s). A handler's database statements together get `db.HandlerTimeout` (2 s) inside that, through
+  `db.Bound` ([Database](#database)). Every handler, chain step, interaction and job runs under `recover`; an error or panic is
   logged once with the module and event and counted in the module's health. `Start` fails for a
   `Trigger` without a chain, a second `Start`, or after `Shutdown`.
 - **The chain** (`h.Chain(antispam, tags, autoresp, levels)`) runs the `Trigger` steps in order per
@@ -424,6 +444,20 @@ never edited once it has been deployed; a change is then a new numbered file. Un
 deployment the existing files are still edited in place. Snowflakes are stored as `BIGINT` (`db.ID64`,
 `db.FromDB`).
 
+**Bounds.** An event handler's statements run on one context from `db.Bound(ctx)`, a deadline of
+`db.HandlerTimeout` (2 s) for all of one handler call's statements together ([ADR
+0014](adr/0014-action-queue.md) §3): a database that doesn't answer fails the call in 2 s, counted
+and logged by the host like any error, instead of holding its shard for the 30 s handler timeout.
+`modlog`'s handlers are the only ones with statements today. The 2 s include waiting for a pool
+connection. The pool has `db.MaxConns` (16) connections, shared by `modlog`'s 8 shards, anti-spam's
+4 action workers, the jobs and dashboard reads; a dashboard read runs under `db.Read`, each
+statement bounded by `db.ReadTimeout` (2 s), and reads are limited only in rate, by the per-member
+rate limit ([dashboard.md](dashboard.md#sessions-and-access)), so many reads at once can still make
+handlers wait. A statement whose context ends returns at once by closing its connection (pgx's
+default), so each timeout costs the pool a reconnect, and Postgres, which isn't told, may still
+finish the statement and commit it. Each handler's write is one statement, so the database stays
+consistent; only what the handler posts may be less than what was written.
+
 Every migration starts with `-- owner: <package>` and creates only that package's tables; queries live
 in the owning package, and a test in `db` (`TestTableOwners`) fails if a package's SQL names a table it
 doesn't own.
@@ -606,6 +640,38 @@ its first start; after that it is changed where the settings live. A feature tha
 messages (bans, timeouts, deletes, role changes) must check it and, in shadow mode, do everything except
 the Discord write and the case: detect, record, log and post a grey `… skipped (shadow mode)` alert. Features
 that only observe (logging) ignore it. Slice 1 behaviour: [antispam.md](antispam.md#shadow-mode).
+
+## Memory budget
+
+The bounds of every in-memory structure, and what each costs when full. This is **an estimate, not a
+measurement** ([ADR 0014](adr/0014-action-queue.md) §7): sizes per item are guesses from Discord's
+limits, and the total is a worst case that needs every bound full at once. A new bounded structure
+adds its row in the branch that adds it.
+
+| Structure | Bound | Worst case (estimate) |
+|---|---|---|
+| Host: `modlog`'s shard queues | 10 000 events per module, over all its subscriptions; message events shared by pointer with the chain | ~80 MiB (~8 KiB per message event) |
+| Host: the chain's shard queues | 10 000 | shares `modlog`'s message events; ~0 extra |
+| Host: other modules' shard queues (`cmdsync`) | 10 000 | small events, except `GuildReady` carrying the guild; < 5 MiB |
+| Host: in flight | 8 shards per subscriber and the chain, each one event; interactions | < 5 MiB |
+| Anti-spam: the action queue | 1000 items, each a closure over one message (content, embeds, attachments' metadata, member) | ~16 MiB; **count only** |
+| Anti-spam: in flight | 4 running actions | < 1 MiB |
+| Anti-spam: `recent` claims and the duplicate `Detector` | time-bounded (claims 10 min after the outcome; the detector's window), **no count bound** | ~1 MiB normally; a raid of 10 000 messages inside the window at ~4 KiB of keys each, ~40 MiB |
+| `logpost` | 1000 posts and 16 MiB per channel; 4 log channels, plus one draining after a channel change | 80 MiB |
+| `modlog`: recently left and parked | 1024 each | < 1 MiB |
+| `extrepos`: one index fetch | body capped at 32 MiB decompressed, then parsed as a stream into ≤ 20 000 packages | ~32 MiB body + ~20 MiB model while a poll runs |
+| `github`: one response | 16 MiB decompressed | 16 MiB |
+| disgo caches (guilds, channels, roles, 50 000 members) | the server's size | ~50–100 MiB |
+| `people`: lookup LRU ([ADR 0013](adr/0013-dashboard-history-and-actions.md) `hist-people`) | 5000 people | ~1 MiB |
+| `people`: normalised member names | 8 MiB, key + value + 64 B per entry | 8 MiB |
+| **Total** | | **~330–430 MiB** |
+
+The top of that total is past `GOMEMLIMIT` (400 MiB, [operations.md](operations.md)): three rows
+have no byte bound (the host's shard queues, the action queue, anti-spam's time-bounded state) and
+two (the fetches) are transient. The realistic raid peak is lower, but nothing enforces it; the risk
+is garbage-collector thrash near `GOMEMLIMIT` and, past `mem_limit`, an OOM kill mid-raid. ADR 0014
+G9 (a byte bound on the host's shard queues) and G9b (a count bound on the duplicate `Detector` and
+`recent`) bound the two largest rows; no new module or queue that adds a row lands before both.
 
 ## Adding a feature slice
 

@@ -261,9 +261,16 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
 - Each event has a 30-second budget from when its turn comes. Events of one channel (messages) or
   one user (member events, and mod actions by their target) are handled in order; different
   channels and users are handled concurrently.
-- A failed cache statement (an edit's, a delete's, a bulk delete's) is logged at error level and writes
-  nothing, neither the cache change nor the message log row; the event is posted as if the message
-  weren't cached. A failed create's cache write is logged.
+- An event's database statements share 2 seconds (`db.HandlerTimeout`) within that budget, waiting
+  for a free database connection included. A database that doesn't answer in time fails the
+  statement like any other failure below: the event is logged at error level once (`handler
+  failed`) and counted in `modlog`'s errors in `/status`, and a post the event has still goes out.
+- A failed cache statement (an edit's, a delete's, a bulk delete's) is logged at error level; the
+  event is posted as if the message weren't cached. The cache change and its message log row are one
+  statement, so they happen together or not at all; after a timeout they may or may not have
+  happened (Postgres may finish the statement after the bot stops waiting), so the database stays
+  consistent and only the post may say less than the message log holds. A failed create's cache write is logged. A failed member history row (a join's,
+  leave's, name change's or mod action's) is logged; the event is still posted.
 - A failed post is logged at error level (with the channel) and not retried. All failures of one event
   are logged together, once.
 - A failed purge of any table (message cache, message log, member history) is logged, except during

@@ -177,7 +177,8 @@ Checked in review, except where noted:
   `Trigger.OnMessage` may:
   - read the event, the gateway caches and its own in-memory state;
   - take a mutex held for the shortest span, never across I/O;
-  - run database statements, reads and writes, on the context it was given;
+  - run database statements, reads and writes, on a context from `db.Bound(ctx)`: one deadline of
+    `db.HandlerTimeout` (2 s) for all of one handler call's statements together;
   - hand work off without blocking: `logpost.Enqueue`/`EnqueueEdit`, a bounded queue's enqueue
     (anti-spam's), a non-blocking send on a 1-buffered wake channel (`cmdsync`, `binding.Guard`).
 
