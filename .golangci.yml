@@ -244,6 +244,13 @@ linters:
           files: ["**/internal/httpbody/**"]
           allow:
             - $gostd
+        # Discord failure classification is a leaf (ADR 0014 §3): anti-spam and extrepos both use it.
+        discorderr-leaf:
+          list-mode: strict
+          files: ["**/internal/discorderr/**"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/rest
         # core is the contract (ADR 0003): beside the standard library it imports disgo for the
         # types modules share, duration and msgfmt for a message's English (ADR 0007 §3).
         core-imports:

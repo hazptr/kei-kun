@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -15,6 +14,8 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/discorderr"
 )
 
 // Sending the outbox (ADR 0010 §7, §9, §10).
@@ -289,32 +290,28 @@ func classifySend(err error) sendFailure {
 	if err == nil {
 		return sendFailure{}
 	}
-	var re *rest.Error
-	if !errors.As(err, &re) {
+	if !errors.As(err, new(*rest.Error)) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return sendFailure{reason: reasonTimeout, ambiguous: true, timeout: true}
 		}
 		return sendFailure{reason: reasonConnection, ambiguous: true}
 	}
-	status := 0
-	if re.Response != nil {
-		status = re.Response.StatusCode
-	}
+	f := discorderr.Classify(err)
 	switch {
-	case re.Code == rest.JSONErrorCodeUnknownChannel:
+	case f.Code == rest.JSONErrorCodeUnknownChannel:
 		return sendFailure{reason: reasonUnknownChannel}
-	case re.Code == rest.JSONErrorCodeMissingAccess:
+	case f.Code == rest.JSONErrorCodeMissingAccess:
 		return sendFailure{reason: reasonMissingAccess}
-	case re.Code == rest.JSONErrorCodeLackPermissionsToPerformAction:
+	case f.Code == rest.JSONErrorCodeLackPermissionsToPerformAction:
 		return sendFailure{reason: reasonMissingPermissions}
-	case re.Code == rest.JSONErrorCodeInvalidFormBody:
+	case f.Code == rest.JSONErrorCodeInvalidFormBody:
 		return sendFailure{reason: "Discord error 50035", invalid: true}
-	case status >= http.StatusInternalServerError:
-		return sendFailure{reason: "HTTP " + strconv.Itoa(status), ambiguous: true}
-	case re.Code != 0:
-		return sendFailure{reason: "Discord error " + strconv.Itoa(int(re.Code))}
+	case f.Kind == discorderr.ServerError:
+		return sendFailure{reason: "HTTP " + strconv.Itoa(f.Status), ambiguous: true}
+	case f.Code != 0:
+		return sendFailure{reason: "Discord error " + strconv.Itoa(int(f.Code))}
 	default:
-		return sendFailure{reason: "HTTP " + strconv.Itoa(status)}
+		return sendFailure{reason: "HTTP " + strconv.Itoa(f.Status)}
 	}
 }
 

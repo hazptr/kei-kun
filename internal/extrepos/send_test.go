@@ -646,6 +646,7 @@ func TestClassifySend(t *testing.T) {
 	}{
 		{"timeout", fmt.Errorf("send: %w", context.DeadlineExceeded), sendFailure{reason: reasonTimeout, ambiguous: true, timeout: true}},
 		{"connection", errors.New("connection reset"), sendFailure{reason: reasonConnection, ambiguous: true}},
+		{"cancelled and timed out", errors.Join(context.Canceled, context.DeadlineExceeded), sendFailure{reason: reasonTimeout, ambiguous: true, timeout: true}},
 		{"5xx", restErr(http.StatusServiceUnavailable, 0), sendFailure{reason: "HTTP 503", ambiguous: true}},
 		{"unknown channel", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownChannel), sendFailure{reason: reasonUnknownChannel}},
 		{"missing access", restErr(http.StatusForbidden, rest.JSONErrorCodeMissingAccess), sendFailure{reason: reasonMissingAccess}},

@@ -2,18 +2,16 @@ package antispam
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
-	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/duration"
 )
 
@@ -450,10 +448,5 @@ func (q *actionQueue) health(ctx context.Context) (core.State, string, []core.Fi
 // does an action keep its burst claim; anything else (rate limited, timed out, cancelled, a
 // reset connection, a 5xx) may go through next time, so the claim is given back.
 func refused(err error) bool {
-	var re *rest.Error
-	if !errors.As(err, &re) || re.Response == nil {
-		return false
-	}
-	code := re.Response.StatusCode
-	return code >= 400 && code < 500 && code != http.StatusTooManyRequests
+	return discorderr.Classify(err).Kind == discorderr.Refused
 }

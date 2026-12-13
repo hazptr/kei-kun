@@ -188,7 +188,7 @@ type Kind int
 const (
 	Refused     Kind = iota + 1 // a 4xx other than 429: Discord said no; the same call fails again
 	RateLimited                 // a 429 after disgo's own retries
-	ServerError                 // a 5xx: may have taken effect
+	ServerError                 // a 5xx (any status from 500 up): may have taken effect
 	Network                     // transport failure: may have taken effect
 	Timeout                     // ctx deadline: sent or not unknown (a bucket wait past ctx included)
 	Cancelled                   // ctx cancelled (shutdown)
@@ -211,10 +211,16 @@ func (f Failure) Transient() bool // may succeed later: RateLimited, ServerError
   transport errors; it never matches strings. `Kind` comes from the status; `Code` is passed
   through, and a consumer that branches on codes checks **`Code` before `Kind`**, as `classifySend`
   does today (unknown channel, missing access, missing permissions and `50035` before the 5xx and
-  status rows).
+  status rows). `Classify` classifies one call's error; never pass a join of several attempts'
+  errors (a join of a 429 and a deadline reads as `RateLimited`, definite, though the timed-out
+  attempt may have landed).
+- `Network` includes every `*url.Error` that isn't a cancel or a deadline, ones never sent included
+  (a bad URL, a refused dial), so `Transient` doesn't promise the call will ever succeed: a consumer
+  that retries bounds its retries rather than relying on `Transient` turning false.
 - Consumers in slice 2: `antispam.refused` becomes `Classify(err).Kind == Refused`;
-  `extrepos.classifySend` keeps its reasons and flags and its order, with `ambiguous` and `timeout`
-  derived from `Classify`. Neither changes behaviour; their existing tests are the guard.
+  `extrepos.classifySend` keeps its reasons and flags and its order, reading codes, status and
+  `ambiguous` through `Classify`; its `timeout` stays `errors.Is(err, context.DeadlineExceeded)`, so
+  an error both cancelled and past its deadline stays a timeout. Neither changes behaviour; their existing tests are the guard.
 - **Not in slice 2, each with its own gate** (§10): `Track` (below) and a `NotSent` kind, which have
   no adopter yet; counting invalid responses (401, 403, 429, the ones Cloudflare counts towards its
   10 000 in 10 minutes) per queue; `discorderr` in `logpost`'s health.
@@ -702,7 +708,7 @@ Slices, one or two commits each, cheapest first.
   `TestBulkDeleteFails`, `TestDeleteAllRechecks`, `TestNoOpReleasesClaim`, `TestRecentForgets`,
   `TestRecentClaims`, `TestRecentRunsKept`, `TestSettingsValidate`, `TestSettingsMessages`,
   `TestSettingsSpec`, `TestDuplicates`, `TestDuplicateKeys`, `TestDuplicateRepeatsAndReset`,
-  `TestLateCopies` (and `TestRefused`, moved to `discorderr` in slice 2, still passing there); the
+  `TestLateCopies` (and `TestRefused`, whose rows slice 2 copied into `discorderr`); the
   `TestQueue*` tests (`MemberOrder`, `BanCap`, `Overflow`, `BacklogAge`, `Failures`,
   `ShutdownDrains`, `CloseWithoutJob`, `ShutdownAbandons`, `CloseBudget`, `RoundRobin`) move to
   `actionq` with only the renames and the `key` attribute changed; a hung-database test (a pool that
@@ -746,6 +752,8 @@ Order: 1, 2, 5a, 3, G9 and G9b, 4a, 4b, 5b.
 - **G12** counting invalid responses (401, 403, 429) per queue, Degraded at 1 000 in 10 minutes.
 - **G13** `discorderr` in `logpost`'s health (refused versus transient failures).
 - **G14** a per-endpoint reset for route 429s without a bucket header, if the warn log shows them.
+- **G15** a typed-nil `*rest.Error` in an error chain panics in `discorderr.Classify` (and did in
+  `refused` and `classifySend` before it); handling it changes behaviour, so it waits for its own gate.
 
 ## Consequences
 
