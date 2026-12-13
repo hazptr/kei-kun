@@ -73,6 +73,7 @@ func announceConfig(global actionq.GlobalLimit) actionq.Config {
 
 // discordREST is what the module does on Discord.
 type discordREST interface {
+	roleREST
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 

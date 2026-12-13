@@ -22,8 +22,8 @@ func TestSettingsSpec(t *testing.T) {
 		t.Errorf("defaults: %v", err)
 	}
 	if d := DefaultSettings(); d.Enabled || !d.Shadow || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 ||
-		d.Announce != AnnounceOff || d.AnnounceChannel != 0 {
-		t.Errorf("defaults = %+v, want off, in shadow, 60s, 15–25, no announcements", d)
+		d.RewardMode != RewardStack || d.Announce != AnnounceOff || d.AnnounceChannel != 0 {
+		t.Errorf("defaults = %+v, want off, in shadow, 60s, 15–25, rewards stacking, no announcements", d)
 	}
 }
 

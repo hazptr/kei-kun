@@ -1,11 +1,12 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1, L2 and L5) counts XP and announces level-ups:
-the chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown,
-the level-up announcements, health and the notices of dropped XP; and it keeps track of members
-who leave and rejoin. Role rewards,
-`/rank`, `/leaderboard`, `/xp`, the dashboard pages and the Amari import come in later slices.
+levels on a fixed curve. This version (slices L1, L2, L3 and L5) counts XP, gives reward roles and
+announces level-ups: the chain step, the buffer of unsaved XP, the flush to the database, the last
+flush at shutdown, the reward roles of the levels members reach (with `kei-kun levels resync`), the
+level-up announcements, health and the notices of dropped XP; and it keeps track of members who
+leave and rejoin. `/rank`, `/leaderboard`, `/xp`, the dashboard pages (the Rewards page included)
+and the Amari import come in later slices.
 
 ## Earning XP
 
@@ -46,12 +47,13 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `shadow` | `true` | Announcements are logged and counted, not sent. XP is counted either way. |
-| `enabled` | `false` | Count XP. Off: nothing is counted; what is already counted is still saved. |
+| `shadow` | `true` | Role changes and announcements are logged and counted, not made or sent ([Role rewards](#role-rewards), [Announcements](#announcements)). XP is counted either way. |
+| `enabled` | `false` | Count XP, sync reward roles and announce. Off: nothing is counted, no role changes and no announcements; what is already counted is still saved, and queued syncs wait. |
 | `cooldown` | `1m` | Least time between two awards to one member, 10 s to 1 h. |
 | `xp_min`, `xp_max` | 15, 25 | An award's range, each 1 to 1000, `xp_min` ≤ `xp_max`. |
 | `exempt_channels` | empty | No-XP channels (text, announcement, forum, voice, stage), at most 25; their threads too. |
 | `exempt_roles` | empty | No-XP roles, at most 25. |
+| `reward_mode` | `stack` | `stack` or `replace` ([Role rewards](#role-rewards)). |
 | `announce` | `off` | Level-up announcements: `off`, `here` (where the member chatted) or `channel` ([Announcements](#announcements)). |
 | `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
 
@@ -182,6 +184,90 @@ in the server with XP above 0.
   skip from health. A failed page ends the run, logged `reconcile failed` at warn; the next run
   starts over.
 
+## Role rewards
+
+A reward is a role given at a level, a row of `level_roles` (a role has one level; one level may have
+several roles), configured on the dashboard's Rewards page (slice L4). What a member at level `L`
+should hold:
+
+- **`stack`** (the default): every reward role whose level is at most `L`;
+- **`replace`**: the roles of the highest rewarded level at most `L` (two roles on that level are
+  both held); lower reward roles are removed.
+
+**Two kinds of sync**, both computed from the member's current XP (stored plus unsaved), not from
+the level the sync was queued with:
+
+- **Level-up**, queued by the flush that wrote a member's XP past a rewarded level, in the same
+  transaction: adds the reward roles of the levels above the one the member came from, up to
+  theirs; in `replace` removes the reward roles of lower levels. Roles of earlier levels aren't
+  added again, so **a reward role staff took away by hand stays away** until a full sync.
+- **Full**: makes the member's reward roles exactly the set above, adding and removing; a level
+  gone down loses the rewards above it. Queued by a join (a member whose stored XP reaches the
+  lowest rewarded level, whether or not their row was marked left: a member who rejoins holds no
+  roles), by reconcile clearing a member's `left_at` (the same rule), and by `kei-kun levels
+  resync`.
+
+**The outbox.** A member due a sync has one row in `level_role_syncs`, written in the transaction
+that made them due, so nothing is lost to a crash, a restart, a pause or a full queue. A second
+sync for a member already due merges into their row: the lower starting level, a full sync winning;
+due at once; its generation (`gen`) bumped.
+
+**The path.** Job `rolesync` runs every 30 s, at once when a flush, a join or reconcile queued a
+sync, and when the queue empties after a sync: it reads up to 100 due rows whose member isn't
+queued already and queues one item per member on the role queue. Until the server is in the
+gateway cache after a start it queues nothing (the rows wait) and health names no reward role. The item reads the rewards and
+the member's XP, takes the member from the cache (fetching it, 5 s at most, when the cache lacks
+it), computes the change and makes it, one `AddMemberRole` or `RemoveMemberRole` per role with the
+audit-log reason `Level {level} reward` in the server's language. Then:
+
+- done, or every remaining call refused (a 4xx, logged `role change refused` at warn): the row is
+  deleted;
+- the member isn't in the server (Unknown Member) or their fetch is refused: the row is deleted;
+- a transient failure (a 5xx, a rate limit, a timeout, a lost connection): the sync stops and the
+  row is retried after a minute, doubling per attempt up to an hour.
+
+Every write the item makes to its row (the delete, the retry) applies only under the generation it
+read, so a sync merged while the item ran (a level-up, a join) keeps its row, due, and the next
+`rolesync` runs it. A member who already holds the right roles costs no Discord call.
+
+**Roles the bot can't give** are left out of the change, without a call, while the rest of the
+sync goes on (in `replace` the member holds the highest tier the bot can give, so a tier above the
+bot never costs them the one below), and named in health: a role at or above the bot's highest role or `@everyone` (`Reward role above the
+bot: <role>`), one managed by an integration (`Reward role managed: <role>`), and one deleted
+(`Reward role missing: <id>`, until staff remove the reward). Place the bot's role above the reward
+roles ([setup.md](setup.md#role-order)). Without Manage Roles every call is refused; the
+permissions check shows it missing.
+
+**Shadow mode** computes each change, logs `would sync roles` at info with the member, the level
+and the roles, counts it in health with the last 5 members, makes no call and deletes the row.
+Nothing is posted to the mod log. What shadow mode skipped is caught up by `levels resync` once it
+is off.
+
+**The queue**: 2 workers, 1,000 items, 30 s per item, never expiring, paused while a global rate
+limit reset is pending and on route `roles` after 5 transient failures within a minute (5 s,
+doubling up to a minute). While paused, items wait in the queue and further rows in the table
+(`rolesync` takes no more while it holds 1,000). A dropped item keeps its row. At shutdown the queue
+runs what waits beside the last flush, inside the host's budget; the rest keep their rows for the
+next start.
+
+**Rewards added later** reach the members already past their level at their next full sync; `levels
+resync` gives them to everyone now.
+
+### Resync
+
+```sh
+docker compose exec kei-kun /kei-kun levels resync [--member USER_ID]
+```
+
+queues a full sync for every member in the bound server (`left_at` unset) whose stored XP reaches
+the lowest rewarded level, in pages of 1,000 by member, or for the one member given whatever their
+XP (below the lowest reward it removes reward roles), merging into syncs already queued, and prints
+`levels resync: <n> members queued`. It reads `DATABASE_URL` (one attempt) and the binding, never
+migrates, and calls nothing on Discord: the running bot's `rolesync` takes the rows within 30 s.
+Members already right cost no call, so a resync of the whole server costs Discord only the
+changes. Run it after adding a reward that members already passed, and when shadow mode is turned
+off.
+
 ## Health
 
 `Unsaved members` (held with unsaved counts, a kept batch's included; while a batch is kept, the
@@ -190,7 +276,11 @@ that left nothing unwritten), `Parent unknown` and `Not recorded` counts once no
 `XP not saved for <age>` once flushes have failed for a minute (each failure logs `flush failed`
 at warn, at most once a minute with the count since the last), `Buffer full` for a minute after
 the bound refused a message, and `Reconcile skipped: <cached>/<count> members cached` while the
-last reconcile was skipped for a partial member cache. `Off` while `enabled` is off. Never Down.
+last reconcile was skipped for a partial member cache. While `enabled` is on, the role rewards add
+`Roles changed`, `Role changes refused` (once nonzero), `Would sync roles` in shadow mode (the count
+and the last 5 members) and the role queue's fields, and Degraded with each reward role the bot
+can't give ([Role rewards](#role-rewards)) and the queue's backlog or pause. `Off` while `enabled`
+is off. Never Down.
 
 While enabled with `announce` on: `Announced` and `Announcements dropped` (members since the
 start), `Would announce` in shadow mode, and the announcement queue's fields. Degraded with
@@ -204,7 +294,11 @@ queue's backlog or paused route.
 `levels_flush (guild_id, seq)`, migration `00025_levels_engine.sql`: the flush's commit marker.
 XP goes to `xp` (`00007_levels.sql`), which the module owns. Migration `00026_levels_members.sql`
 adds `xp.left_at` and replaces the leaderboard index with `xp_rank_idx (guild_id, xp DESC, user_id)
-WHERE left_at IS NULL AND xp > 0`: the rows any list shows, in the leaderboard's order.
+WHERE left_at IS NULL AND xp > 0`: the rows any list shows, in the leaderboard's order. Migration
+`00027_levels_roles.sql` adds `level_role_syncs (guild_id, user_id, from_level, next_at, attempts,
+gen)`, the role syncs' outbox (`from_level` NULL: a full sync), indexed by `(guild_id, next_at)`,
+and the function `levels_cum(level)`, the curve's total for a level, against which the statements
+that queue full syncs compare a member's XP. The rewards are `level_roles` (`00007_levels.sql`).
 
 ## Permissions
 
@@ -218,5 +312,6 @@ their IDs), its channel limit and paused channels 1,000 channels each: ≤ 0.5 M
 Measured at the bound (`TestScaleBufferMemory`): the buffer at 100,000 members 5.0 MiB, a batch of
 100,000 rows 3.05 MiB; a kept batch and the final one coexist only in `Drain`, ~11 MiB in all. A few
 thousand members normally, ~0.2 MiB. The module's own event queues (joins, leaves, `GuildReady`)
-hold at most 4 MiB. A message from a held member allocates nothing
+hold at most 4 MiB, the role queue at most 1,000 items and 1 MiB estimated (~0 normally). A message
+from a held member allocates nothing
 (`TestScaleNoAllocHeld`, ~130 ns each).

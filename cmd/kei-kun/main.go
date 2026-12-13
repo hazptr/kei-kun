@@ -3,8 +3,9 @@
 // loads the settings from the database (ADR 0004), builds the modules and runs them on the host
 // (ADR 0003). `kei-kun healthcheck` probes a running bot instead (the
 // container's healthcheck), `kei-kun settings` shows and changes the stored settings
-// (settingscli.go), and `kei-kun invite` prints the link that adds the bot with the permissions
-// its modules need (invite.go).
+// (settingscli.go), `kei-kun invite` prints the link that adds the bot with the permissions
+// its modules need (invite.go), `kei-kun tags import` imports tags (tagscli.go) and `kei-kun
+// levels resync` queues role syncs (levelscli.go).
 package main
 
 import (
@@ -113,6 +114,8 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		return inviteCommand(ctx, args[1:], get, out, errOut)
 	case "tags":
 		return tagsCommand(ctx, args[1:], get, out, errOut)
+	case "levels":
+		return levelsCommand(ctx, args[1:], get, out, errOut)
 	case "healthcheck":
 		r := &envReader{get: get}
 		path := r.healthFile()
@@ -127,7 +130,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		_, _ = fmt.Fprintln(out, "healthy") // the exit status is the result
 		return exitOK
 	default:
-		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: healthcheck, invite, settings, tags)\n", args[0]) // the exit status is the result
+		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: healthcheck, invite, levels, settings, tags)\n", args[0]) // the exit status is the result
 		return exitUsage
 	}
 }
@@ -270,14 +273,15 @@ func tagsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client 
 
 // levelsModule builds the levels module and returns it as its chain step too, which sees every
 // message anti-spam lets through (ADR 0015 §1); settings.Unavailable alone when its group or
-// shared (the mod log its drop notices go to) is invalid. global pauses its announcements.
+// shared (the mod log its drop notices go to) is invalid. global pauses its announcements and role
+// changes.
 func levelsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, posts *logpost.Poster,
 	pick *i18n.Locales, global actionq.GlobalLimit, log *slog.Logger,
 ) (core.Module, []core.Trigger) {
 	if p := slices.Concat(set.shared.problems, set.levels.problems); len(p) > 0 {
 		return settings.Unavailable("levels", levels.Permissions, p), nil
 	}
-	lv := levels.New(set.levels.src, set.shared.src, pool, guild, client.Caches, client.Rest, posts, pick, global,
+	lv := levels.New(set.levels.src, set.shared.src, pool, guild, client.Caches, client.Rest, client, posts, pick, global,
 		time.Now, log)
 	return lv, []core.Trigger{lv}
 }

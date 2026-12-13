@@ -29,17 +29,69 @@ SET xp            = LEAST(x.xp + EXCLUDED.xp, sqlc.arg(max_xp)::bigint),
     last_award_at = GREATEST(x.last_award_at, EXCLUDED.last_award_at)
 RETURNING x.user_id, x.xp;
 
+-- name: QueueLevelUps :execrows
+-- A batch's level-ups, sorted by user_id: each member who went from from_level to to_level gets a
+-- level-up sync when a rewarded level lies in (from_level, to_level], merged into a row already
+-- there (ADR 0015 §6: the lower from_level, NULL winning; due now; gen bumped).
+INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+SELECT sqlc.arg(guild_id)::bigint, u.user_id, (sqlc.arg(from_levels)::integer[])[u.n], now(), 0
+FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n)
+WHERE EXISTS (SELECT 1 FROM level_roles r
+              WHERE r.guild_id = sqlc.arg(guild_id)::bigint AND r.level > (sqlc.arg(from_levels)::integer[])[u.n]
+                AND r.level <= (sqlc.arg(to_levels)::integer[])[u.n])
+ORDER BY u.user_id
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET from_level = CASE WHEN s.from_level IS NULL OR EXCLUDED.from_level IS NULL THEN NULL
+                      ELSE LEAST(s.from_level, EXCLUDED.from_level) END,
+    next_at    = now(),
+    attempts   = 0,
+    gen        = s.gen + 1;
+
 -- name: MarkLeft :execrows
 -- The members' rows read as left, from now; rows already left, and members without a row, are
 -- untouched (ADR 0015 §6).
 UPDATE xp SET left_at = now()
 WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[]) AND left_at IS NULL;
 
--- name: MarkBack :execrows
+-- name: MarkBack :one
 -- The members' rows read as in the server; rows already in it, and members without a row, are
--- untouched.
-UPDATE xp SET left_at = NULL
-WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[]) AND left_at IS NOT NULL;
+-- untouched. Each row cleared whose XP reaches the lowest rewarded level gets a full sync, merged
+-- into a row already there (ADR 0015 §6). Returns the rows cleared and the syncs queued.
+WITH back AS (
+    UPDATE xp SET left_at = NULL
+    WHERE guild_id = sqlc.arg(guild_id)::bigint AND user_id = ANY(sqlc.arg(user_ids)::bigint[]) AND left_at IS NOT NULL
+    RETURNING user_id, xp
+), queued AS (
+    INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+    SELECT sqlc.arg(guild_id)::bigint, b.user_id, NULL, now(), 0
+    FROM back b
+    WHERE b.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = sqlc.arg(guild_id)::bigint)
+    ORDER BY b.user_id
+    ON CONFLICT (guild_id, user_id) DO UPDATE
+    SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+    RETURNING s.user_id
+)
+SELECT (SELECT count(*) FROM back)::bigint AS cleared, (SELECT count(*) FROM queued)::bigint AS queued;
+
+-- name: Rejoin :one
+-- A member joined: their row reads as in the server, and if their XP reaches the lowest rewarded
+-- level they get a full sync, merged into a row already there, whether or not the row read as
+-- left (a rejoining member holds no roles). A member without a row is untouched. Returns whether
+-- a sync was queued.
+WITH back AS (
+    UPDATE xp SET left_at = NULL
+    WHERE guild_id = sqlc.arg(guild_id)::bigint AND user_id = sqlc.arg(user_id)::bigint AND left_at IS NOT NULL
+), queued AS (
+    INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+    SELECT x.guild_id, x.user_id, NULL, now(), 0
+    FROM xp x
+    WHERE x.guild_id = sqlc.arg(guild_id)::bigint AND x.user_id = sqlc.arg(user_id)::bigint
+      AND x.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = sqlc.arg(guild_id)::bigint)
+    ON CONFLICT (guild_id, user_id) DO UPDATE
+    SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+    RETURNING s.user_id
+)
+SELECT (SELECT count(*) FROM queued)::bigint AS queued;
 
 -- name: LeftPage :many
 -- Up to page_size rows after user_id after, in primary key order, each with whether it reads as
@@ -49,3 +101,61 @@ FROM xp
 WHERE guild_id = $1 AND user_id > sqlc.arg(after)::bigint
 ORDER BY user_id
 LIMIT sqlc.arg(page_size)::integer;
+
+-- name: DueSyncs :many
+-- Up to row_limit syncs due now, the longest due first, leaving out the members whose sync is
+-- queued in memory.
+SELECT user_id, from_level, attempts, gen
+FROM level_role_syncs
+WHERE guild_id = $1 AND next_at <= now() AND NOT (user_id = ANY(sqlc.arg(queued)::bigint[]))
+ORDER BY next_at, user_id
+LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: SyncState :many
+-- What a sync needs: every reward, each with the member's stored XP (0 without a row).
+SELECT r.role_id, r.level,
+       COALESCE((SELECT x.xp FROM xp x WHERE x.guild_id = $1 AND x.user_id = sqlc.arg(user_id)::bigint), 0)::bigint AS xp
+FROM level_roles r
+WHERE r.guild_id = $1
+ORDER BY r.level, r.role_id;
+
+-- name: Rewards :many
+-- The guild's rewards by level.
+SELECT role_id, level FROM level_roles WHERE guild_id = $1 ORDER BY level, role_id;
+
+-- name: DeleteSync :execrows
+-- The member's sync is done, unless a merge changed it since it was read (gen).
+DELETE FROM level_role_syncs WHERE guild_id = $1 AND user_id = $2 AND gen = sqlc.arg(gen)::bigint;
+
+-- name: BackOffSync :execrows
+-- The member's sync failed: one more attempt, due again after delay_ms, unless a merge changed it
+-- since it was read (gen).
+UPDATE level_role_syncs
+SET attempts = attempts + 1, next_at = now() + make_interval(secs => sqlc.arg(delay_ms)::bigint / 1000.0)
+WHERE guild_id = $1 AND user_id = $2 AND gen = sqlc.arg(gen)::bigint;
+
+-- name: ResyncPage :many
+-- `levels resync`: up to page_size members in the server after user_id after, in user order, whose
+-- XP reaches the lowest rewarded level, each given a full sync merged into a row already there.
+-- Returns the members queued.
+WITH page AS (
+    SELECT x.user_id
+    FROM xp x
+    WHERE x.guild_id = sqlc.arg(guild_id)::bigint AND x.user_id > sqlc.arg(after)::bigint AND x.left_at IS NULL
+      AND x.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = sqlc.arg(guild_id)::bigint)
+    ORDER BY x.user_id
+    LIMIT sqlc.arg(page_size)::integer
+)
+INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+SELECT sqlc.arg(guild_id)::bigint, p.user_id, NULL, now(), 0 FROM page p ORDER BY p.user_id
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+RETURNING s.user_id;
+
+-- name: ResyncMember :exec
+-- `levels resync --member`: the member gets a full sync, merged into a row already there, whatever
+-- their XP (below the lowest reward it removes reward roles).
+INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+VALUES ($1, $2, NULL, now(), 0)
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1;

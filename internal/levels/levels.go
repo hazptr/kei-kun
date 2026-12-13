@@ -1,10 +1,11 @@
 // Package levels is the levels module (ADR 0015): members earn XP for chatting and reach levels
-// on a fixed curve. This version (slices L1 and L2) counts XP: the chain step decides each award
+// on a fixed curve. This version (slices L1 to L3) counts XP: the chain step decides each award
 // in memory, a job flushes the unsaved counts to the database in batches under a sequence that
 // counts every batch exactly once, Drain writes the last batch at shutdown, and the members whose
 // XP was dropped are posted to the mod log. Members who leave keep their XP, marked left by the
 // leave handler and back by the join handler, and a job corrects the marks against the member
-// cache. The flush's level-ups are announced (slice L5).
+// cache. The flush's level-ups are announced (slice L5), and members get the reward roles of
+// the levels they reach through a durable outbox of role syncs run on an action queue (slice L3).
 package levels
 
 import (
@@ -42,10 +43,11 @@ type serverLocale interface {
 }
 
 // gatewayCaches are the caches the module reads: channels for the chain step, members for
-// reconcile.
+// reconcile, members and roles for the role syncs.
 type gatewayCaches interface {
 	channelCache
 	memberCache
+	core.RoleCache
 }
 
 // Module is the levels module.
@@ -90,6 +92,21 @@ type Module struct {
 	// unknownChannel is the channel a send last found unknown (Discord's 10003), until a send
 	// there succeeds; 0 none.
 	unknownChannel atomic.Uint64
+	// The role rewards (roles.go): roles keeps the syncs, rest and self make them, roleCache
+	// answers members, roles and the bot's place; roleQueue runs them, syncWake makes rolesync
+	// due, queued (under syncMu) are the members whose sync is queued or running.
+	roles     rolesDB
+	self      identity
+	roleCache core.RoleCache
+	roleQueue *actionq.Queue
+	syncWake  chan struct{}
+	syncMu    sync.Mutex
+	queued    map[snowflake.ID]struct{}
+	// rewardSnap is the rewards rolesync last read, for health; would counts shadow's syncs;
+	// rolesChanged and rolesRefused count role calls done and refused since the start.
+	rewardSnap                 atomic.Pointer[[]reward]
+	would                      wouldSync
+	rolesChanged, rolesRefused atomic.Int64
 
 	// notRecorded collects the members the buffer refused (kindNotRecorded); lost those whose
 	// XP Drain could not write (kindLost).
@@ -140,8 +157,10 @@ var (
 )
 
 // Permissions is what the module needs (ADR 0009): seeing a channel and sending in it and its
-// threads, for the level-up announcements (§16). Fixed whatever the settings.
-const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads
+// threads, for the level-up announcements (§16), and Manage Roles, for the reward roles (§7). Fixed
+// whatever the settings.
+const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionSendMessagesInThreads |
+	discord.PermissionManageRoles
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
@@ -153,8 +172,10 @@ type deps struct {
 	guild    snowflake.ID
 	db       flushDB
 	members  membersDB
+	roles    rolesDB
 	caches   gatewayCaches
 	rest     discordREST
+	self     identity
 	posts    poster
 	locales  serverLocale
 	global   actionq.GlobalLimit
@@ -166,19 +187,20 @@ type deps struct {
 }
 
 // New returns the module for guild. shared names the mod log channel the drop notices go to;
-// caches answer a thread's parent, whether the announcement channel exists and the cached
-// members; rest sends the announcements, paused by global (the client's restlimit.Limiter) while
-// its reset is pending; posts queues the notices; locales render both for the server. now is the
+// caches answer a thread's parent, whether the announcement channel exists, the cached members and
+// roles; rest sends the announcements and, with self (the bot), makes the role changes, both paused
+// by global (the client's restlimit.Limiter) while its reset is pending; posts queues the notices;
+// locales render them, the announcements and the audit-log reasons for the server. now is the
 // clock (time.Now): its readings' monotonic part times cooldowns, eviction, the announcement
 // limits and health.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], pool *pgxpool.Pool, guild snowflake.ID,
-	caches gatewayCaches, rest discordREST, posts poster, locales serverLocale, global actionq.GlobalLimit,
+	caches gatewayCaches, rest discordREST, self identity, posts poster, locales serverLocale, global actionq.GlobalLimit,
 	now func() time.Time, log *slog.Logger,
 ) *Module {
 	return newModule(deps{
 		settings: settings, shared: shared, guild: guild, db: pgFlush{pool: pool, guild: guild},
-		members: pgMembers{pool: pool, guild: guild}, caches: caches, rest: rest, posts: posts, locales: locales,
-		global: global, now: now, log: log,
+		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild}, caches: caches,
+		rest: rest, self: self, posts: posts, locales: locales, global: global, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
 }
@@ -192,6 +214,8 @@ func newModule(d deps) *Module {
 		posts: d.posts, locales: d.locales, now: d.now, log: log, start: d.now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1),
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
+		roles: d.roles, self: d.self, roleCache: d.caches, syncWake: make(chan struct{}, 1),
+		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)
@@ -240,15 +264,22 @@ func (m *Module) OnMessage(_ context.Context, msg *core.Message) (core.Verdict, 
 	return core.Pass, nil
 }
 
-// Jobs implements core.Worker: the flush job, every flushEvery, reconcile (members.go) and the
-// announcement queue's workers (`actions`, which outlive it until Drain).
+// Jobs implements core.Worker: the flush job, every flushEvery, reconcile (members.go), rolesync
+// (roles.go), and the role queue's and the announcement queue's workers (`role-actions` and
+// `actions`, which outlive them until Drain).
 func (m *Module) Jobs() []core.Job {
 	every := core.Every("flush", func() time.Duration { return flushEvery }, m.flush)
-	return []core.Job{{Name: every.Name, Run: func(ctx context.Context) error {
-		base := context.WithoutCancel(ctx)
-		m.base.Store(&base)
-		return every.Run(ctx)
-	}}, {Name: "reconcile", Run: m.reconcileJob}, m.queue.Job()}
+	return []core.Job{
+		{Name: every.Name, Run: func(ctx context.Context) error {
+			base := context.WithoutCancel(ctx)
+			m.base.Store(&base)
+			return every.Run(ctx)
+		}},
+		{Name: "reconcile", Run: m.reconcileJob},
+		{Name: "rolesync", Run: m.rolesyncJob},
+		{Name: "role-actions", Run: m.roleQueue.Job().Run},
+		m.queue.Job(),
+	}
 }
 
 // queueBytes bounds what the module's shards hold: member events are ~8 KiB at most, so 512 KiB a
@@ -266,9 +297,10 @@ const degradedFor = time.Minute
 // in channels the cache lacked and those the bound refused; Degraded once flushes have failed for
 // a minute (XP not saved for <age>), for a minute after a refusal (Buffer full), and while the
 // last reconcile was skipped for a partial member cache (Reconcile skipped: <cached>/<count>
-// members cached). While enabled with announcements on, their counts and queue, Degraded by a
-// missing announcement channel, a channel paused for permissions or the queue (announceHealth).
-// Off while disabled, unless Degraded. Never Down.
+// members cached). While enabled, the role rewards' counts and queue, Degraded by a reward role
+// the bot can't give or the queue (rolesHealth); with announcements on too, their counts and
+// queue, Degraded by a missing announcement channel, a channel paused for permissions or the
+// queue (announceHealth). Off while disabled, unless Degraded. Never Down.
 //
 // Unsaved members is approximate while a batch is kept: the larger of the kept batch's members and
 // the buffer's members with unsaved counts, so a member in both counts once, and the count is a
@@ -305,6 +337,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	}
 	s := m.settings.Current()
 	if s.Enabled {
+		problems = m.rolesHealth(ctx, &s, &h, problems)
 		problems = m.announceHealth(ctx, &s, now, &h, problems)
 	}
 	switch {

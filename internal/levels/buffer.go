@@ -41,6 +41,8 @@ type row struct {
 type batch struct {
 	n    int64
 	rows []row
+	// synced is whether its last write queued a level-up sync, for rolesync's wake once it lands.
+	synced bool
 }
 
 // award is what observe did with a message.
@@ -130,6 +132,13 @@ func (b *buffer) take(now, wall, cooldown int64) *batch {
 	b.mu.Unlock()
 	slices.SortFunc(out.rows, func(a, c row) int { return cmp.Compare(a.user, c.user) })
 	return out
+}
+
+// unsavedXP is user's XP no flush has taken.
+func (b *buffer) unsavedXP(user snowflake.ID) int32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.m[user].xp
 }
 
 // unsavedMembers is the number of members with unsaved counts.

@@ -702,6 +702,50 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
    `TestBuildHost` and the permission pin.
    *Docs*: `levels.md` (*Role rewards*, `resync`), `setup.md` (Manage Roles, the bot's role above the
    reward roles), architecture.md (memory row).
+   *As built* (2026-12-13):
+   - **`shadow`** is L5's setting, covering the role changes too; Manage Roles joins L5's
+     `Permissions` constant.
+   - **The role queue's job is `role-actions`**: the announcement queue's is `actions`, and the host
+     refuses two jobs of one name. Both get their level-ups from the one merged list `flush` returns.
+   - **The threshold in SQL**: migration `00027` also creates `levels_cum(level)`, the curve's total,
+     so the join handler, reconcile and `resync` compare a member's XP with the lowest reward in
+     their one statement, without reading the rewards first. A second copy of the curve: a test
+     pins it to `Cum` at every level from 0 to 838.
+   - **A join queues a full sync whenever the member's XP reaches the lowest reward**, whether or not
+     their row read as left (§7's wording): a member who rejoined while the bot missed both the leave
+     and the join holds no roles either. Reconcile queues only for the rows it clears (§6).
+   - **`rolesync` is also woken** by a join or reconcile that queued a sync and by the queue
+     emptying after a sync that settled, so a resync of the server runs at the items' pace rather
+     than 100 rows per 30 s; it still reads at most 100 rows a run.
+   - **The member fetch** is observed under its own route, `member`, not listed in the items'
+     routes (anti-spam's pattern), so a failing fetch holds no sync of a cached member. A fetch
+     refused for anything but Unknown Member deletes the row too, logged at warn.
+   - **Health** names the rewards the bot can't give from the rewards `rolesync` last read (every
+     run), not only after a sync skipped one, and gives managed roles their own problem, `Reward
+     role managed: <role>`; it adds `Roles changed`, `Role changes refused` and, in shadow mode,
+     `Would sync roles` with the last 5 members. The role parts show only while `enabled`.
+   - **The current XP** is the stored XP plus the buffer's unsaved XP; a kept batch's isn't
+     counted, and its level-ups queue their syncs when it lands.
+   - **`enabled` off**: `rolesync` reads nothing and an item already queued leaves its row as it is.
+   - **`Drain`** logs the syncs the role queue dropped at its cut (their rows stay) rather than
+     returning them as an error. The level-ups `Drain`'s flush finds queue their syncs in its
+     transaction; they run at the next start.
+   - **`resync --member`** queues that member whatever their XP and `left_at` (below the lowest
+     reward the sync removes reward roles; a member not in the server is Unknown Member and the row
+     goes).
+   - **The rewards store** is read-only here (the item's read and health's); adding and removing
+     rewards come with L4's routes.
+   - **Rewards the bot can't give** (above it, managed, deleted, `@everyone`) are left out before
+     the change is computed, not filtered from it: in `replace` the member keeps or gets the highest
+     tier the bot can give, and no role is removed without its replacement added.
+   - **A role taken away by hand can come back** in one narrow race, by design: a level-up sync
+     merged into a row whose item was already running, or retried after a transient failure,
+     computes from the member's roles as it then reads them, so a reward role removed between the
+     level-up and that run is added again when its level lies above the row's `from_level`.
+   - **Before the guild is cached** (after a start, until its GUILD_CREATE) `rolesync` reads the
+     rewards but queues nothing, an item checks the cache before fetching its member, and health
+     names no reward role; GuildReady wakes `rolesync`. A flush wakes it only when its level-ups
+     queued a sync, and an item that panics is still taken off the queued set.
 4. **L4 `levels-rewards`**, right after L3: the `webapi.Provider` (section `levels`, nav *Rewards*),
    the three rewards routes of §11 and the Rewards page, so rewards can be configured before the
    rest of the dashboard.

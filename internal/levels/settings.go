@@ -21,6 +21,7 @@ const (
 	keyExemptRoles    = "exempt_roles"
 	keyAnnounce       = "announce"
 	keyAnnounceChan   = "announce_channel"
+	keyRewardMode     = "reward_mode"
 )
 
 // Bounds of the settings (ADR 0015 §2).
@@ -47,9 +48,20 @@ const (
 	AnnounceChannel AnnounceMode = "channel"
 )
 
-// Settings are the module's settings (slices L1 and L5 of ADR 0015 §2).
+// RewardMode is which reward roles a member holds (ADR 0015 §7).
+type RewardMode string
+
+// The reward modes.
+const (
+	// RewardStack holds every reward role whose level the member has reached.
+	RewardStack RewardMode = "stack"
+	// RewardReplace holds only the roles of the highest rewarded level reached.
+	RewardReplace RewardMode = "replace"
+)
+
+// Settings are the module's settings (slices L1, L3 and L5 of ADR 0015 §2).
 type Settings struct {
-	// Shadow logs the announcements and sends none; XP is counted either way.
+	// Shadow logs the role changes and the announcements and makes none; XP is counted either way.
 	Shadow bool
 	// Enabled off: no XP counted.
 	Enabled bool
@@ -65,12 +77,14 @@ type Settings struct {
 	Announce AnnounceMode
 	// AnnounceChannel is where they are announced in AnnounceChannel mode; 0 unset.
 	AnnounceChannel snowflake.ID
+	// RewardMode is which reward roles a member holds.
+	RewardMode RewardMode
 }
 
 // DefaultSettings are the defaults: off, in shadow, one award of 15–25 XP per member per minute,
-// no announcements.
+// rewards stacking, no announcements.
 func DefaultSettings() Settings {
-	return Settings{Shadow: true, Cooldown: time.Minute, XPMin: 15, XPMax: 25, Announce: AnnounceOff}
+	return Settings{Shadow: true, Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff}
 }
 
 // exemptChannelTypes are the channels exempt_channels takes: those members post in, threads
@@ -86,7 +100,7 @@ func exemptChannelTypes() []discord.ChannelType {
 // exemptions section rather than settings.ExemptRoles, whose shared help says members are skipped
 // like staff: staff earn XP here (ADR 0015 §2).
 func SettingsSpec() settings.Spec[Settings] {
-	const earning, announcements, exemptions = "earning", "announcements", "exemptions"
+	const earning, rewards, announcements, exemptions = "earning", "rewards", "announcements", "exemptions"
 	return settings.Spec[Settings]{
 		Name:    "levels",
 		Module:  "levels",
@@ -97,6 +111,9 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning}),
+			settings.Enum(keyRewardMode, func(s *Settings) *RewardMode { return &s.RewardMode }, []settings.Choice{
+				{Value: string(RewardStack)}, {Value: string(RewardReplace)},
+			}, settings.Opts{Section: rewards}),
 			settings.Enum(keyAnnounce, func(s *Settings) *AnnounceMode { return &s.Announce }, []settings.Choice{
 				{Value: string(AnnounceOff)}, {Value: string(AnnounceHere)}, {Value: string(AnnounceChannel)},
 			}, settings.Opts{Section: announcements}),

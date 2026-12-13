@@ -65,3 +65,12 @@ func msgNotRecordedTitle(n int) core.Msg {
 		Pattern: "{n, plural, one {XP not recorded for # member} other {XP not recorded for # members}}",
 	}
 }
+
+// msgRoleReason: "Level {level, number} reward"
+func msgRoleReason(level int) core.Msg {
+	return core.Msg{
+		ID:      "levels.role_reason",
+		Args:    []core.Arg{{Name: "level", Value: level}},
+		Pattern: "Level {level, number} reward",
+	}
+}

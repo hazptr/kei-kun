@@ -58,7 +58,7 @@ func TestCommand(t *testing.T) {
 		{"stale", []string{"healthcheck"}, `{"at":"2026-12-11T11:58:00Z","gateway":"Ready"}`, 1, "unhealthy: health report stale: 2m0s old\n"},
 		{"gateway down", []string{"healthcheck"}, `{"at":"2026-12-11T11:59:50Z","gateway":"Disconnected"}`, 1, "unhealthy: gateway: Disconnected\n"},
 		{"relative health file", []string{"healthcheck"}, "", 1, "unhealthy: HEALTH_FILE: want an absolute path\n"},
-		{"unknown", []string{"serve"}, "", 2, "unknown command \"serve\" (commands: healthcheck, invite, settings, tags)\n"},
+		{"unknown", []string{"serve"}, "", 2, "unknown command \"serve\" (commands: healthcheck, invite, levels, settings, tags)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,8 +214,8 @@ func TestBuildHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The CLI's set (no modules built) is the host's, and the one setup.md documents.
-	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 1374389660806 {
-		t.Errorf("Permissions = %d, requiredPermissions = %d, want 1374389660806", p, cli)
+	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 1374658096262 {
+		t.Errorf("Permissions = %d, requiredPermissions = %d, want 1374658096262", p, cli)
 	}
 	created := h.Commands()
 	cmds := make([]string, 0, len(created))

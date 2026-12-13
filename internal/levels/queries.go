@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -33,6 +34,9 @@ type flushTx interface {
 	// addXP adds rows (sorted by user) to the members' xp rows, upsertRows per statement, and
 	// returns each member's XP after it, in no particular order.
 	addXP(ctx context.Context, rows []row) ([]stored, error)
+	// queueLevelUps gives each of ups (sorted by user) whose levels crossed a rewarded one a
+	// level-up sync, merged into a row already there (ADR 0015 §6), and returns how many it gave.
+	queueLevelUps(ctx context.Context, ups []levelUp) (int64, error)
 }
 
 // stored is a member's XP as a batch's statement left it.
@@ -103,6 +107,22 @@ func (t pgFlushTx) addXP(ctx context.Context, rows []row) ([]stored, error) {
 	return out, nil
 }
 
+func (t pgFlushTx) queueLevelUps(ctx context.Context, ups []levelUp) (int64, error) {
+	p := queries.QueueLevelUpsParams{
+		GuildID: db.ID64(t.guild), UserIds: make([]int64, len(ups)),
+		FromLevels: make([]int32, len(ups)), ToLevels: make([]int32, len(ups)),
+	}
+	for i := range ups {
+		p.UserIds[i] = db.ID64(ups[i].user)
+		p.FromLevels[i], p.ToLevels[i] = int32(ups[i].from), int32(ups[i].level) //nolint:gosec // levels are at most MaxLevel
+	}
+	n, err := queries.New().QueueLevelUps(ctx, t.q, p)
+	if err != nil {
+		return 0, fmt.Errorf("queue level-up syncs: %w", err)
+	}
+	return n, nil
+}
+
 // pgMembers is membersDB over the pool, for guild: each call one statement.
 type pgMembers struct {
 	pool  *pgxpool.Pool
@@ -117,12 +137,20 @@ func (p pgMembers) markLeft(ctx context.Context, users []snowflake.ID) (int64, e
 	return n, nil
 }
 
-func (p pgMembers) markBack(ctx context.Context, users []snowflake.ID) (int64, error) {
-	n, err := queries.New().MarkBack(ctx, p.pool, queries.MarkBackParams{GuildID: db.ID64(p.guild), UserIds: ids64(users)})
+func (p pgMembers) markBack(ctx context.Context, users []snowflake.ID) (cleared, queued int64, err error) {
+	r, err := queries.New().MarkBack(ctx, p.pool, queries.MarkBackParams{GuildID: db.ID64(p.guild), UserIds: ids64(users)})
 	if err != nil {
-		return 0, fmt.Errorf("mark back: %w", err)
+		return 0, 0, fmt.Errorf("mark back: %w", err)
 	}
-	return n, nil
+	return r.Cleared, r.Queued, nil
+}
+
+func (p pgMembers) rejoin(ctx context.Context, user snowflake.ID) (bool, error) {
+	n, err := queries.New().Rejoin(ctx, p.pool, queries.RejoinParams{GuildID: db.ID64(p.guild), UserID: db.ID64(user)})
+	if err != nil {
+		return false, fmt.Errorf("rejoin: %w", err)
+	}
+	return n > 0, nil
 }
 
 func (p pgMembers) leftPage(ctx context.Context, after snowflake.ID, limit int) ([]storedMember, error) {
@@ -146,4 +174,70 @@ func ids64(users []snowflake.ID) []int64 {
 		out[i] = db.ID64(u)
 	}
 	return out
+}
+
+// pgRoles is rolesDB over the pool, for guild: each call one statement.
+type pgRoles struct {
+	pool  *pgxpool.Pool
+	guild snowflake.ID
+}
+
+func (p pgRoles) dueSyncs(ctx context.Context, queued []snowflake.ID, limit int) ([]syncRow, error) {
+	rows, err := queries.New().DueSyncs(ctx, p.pool, queries.DueSyncsParams{
+		GuildID: db.ID64(p.guild), Queued: ids64(queued), RowLimit: int32(min(limit, math.MaxInt32)), //nolint:gosec // bounded by min
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read due syncs: %w", err)
+	}
+	out := make([]syncRow, len(rows))
+	for i, r := range rows {
+		out[i] = syncRow{user: db.FromDB(r.UserID), full: r.FromLevel == nil, attempts: int(r.Attempts), gen: r.Gen}
+		if r.FromLevel != nil {
+			out[i].from = int(*r.FromLevel)
+		}
+	}
+	return out, nil
+}
+
+func (p pgRoles) syncState(ctx context.Context, user snowflake.ID) (int64, []reward, error) {
+	rows, err := queries.New().SyncState(ctx, p.pool, queries.SyncStateParams{GuildID: db.ID64(p.guild), UserID: db.ID64(user)})
+	if err != nil {
+		return 0, nil, fmt.Errorf("read sync state of %d: %w", user, err)
+	}
+	var xp int64
+	out := make([]reward, len(rows))
+	for i, r := range rows {
+		out[i], xp = reward{role: db.FromDB(r.RoleID), level: int(r.Level)}, r.Xp
+	}
+	return xp, out, nil
+}
+
+func (p pgRoles) rewards(ctx context.Context) ([]reward, error) {
+	rows, err := queries.New().Rewards(ctx, p.pool, db.ID64(p.guild))
+	if err != nil {
+		return nil, fmt.Errorf("read rewards: %w", err)
+	}
+	out := make([]reward, len(rows))
+	for i, r := range rows {
+		out[i] = reward{role: db.FromDB(r.RoleID), level: int(r.Level)}
+	}
+	return out, nil
+}
+
+func (p pgRoles) deleteSync(ctx context.Context, user snowflake.ID, gen int64) (bool, error) {
+	n, err := queries.New().DeleteSync(ctx, p.pool, queries.DeleteSyncParams{GuildID: db.ID64(p.guild), UserID: db.ID64(user), Gen: gen})
+	if err != nil {
+		return false, fmt.Errorf("delete sync of %d: %w", user, err)
+	}
+	return n == 1, nil
+}
+
+func (p pgRoles) backOff(ctx context.Context, user snowflake.ID, gen int64, delay time.Duration) (bool, error) {
+	n, err := queries.New().BackOffSync(ctx, p.pool, queries.BackOffSyncParams{
+		GuildID: db.ID64(p.guild), UserID: db.ID64(user), Gen: gen, DelayMs: delay.Milliseconds(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("back off sync of %d: %w", user, err)
+	}
+	return n == 1, nil
 }

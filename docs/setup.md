@@ -82,8 +82,9 @@ The required set, for reference:
 | Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
 | Moderate Members | `antispam`, `mod` | duplicate-spam timeouts; `/timeout`, `/untimeout` |
 | View Audit Log | `modlog` | moderator and reason of bans, kicks and timeouts |
+| Manage Roles | `levels` | giving and removing level reward roles |
 
-Permission integer: `1374389660806`. The set doesn't depend on the settings: a module needs its
+Permission integer: `1374658096262`. The set doesn't depend on the settings: a module needs its
 permissions whether or not its actions or shadow mode are on.
 
 The bot also needs to see the honeypot channel and every channel it watches, and to post in the log
@@ -92,7 +93,10 @@ channels; channel overrides that deny these take precedence and aren't part of t
 ## Role order
 
 Discord doesn't let a bot kick, ban or time out a member whose highest role is at or above the bot's
-own. In *Server Settings → Roles*, place the bot's role above every role it may act on.
+own, nor give or remove a role at or above its highest role. In *Server Settings → Roles*, place the
+bot's role above every role it may act on and above every level reward role. A reward role at or
+above the bot's, managed by an integration, or deleted is skipped and named in the `levels` health
+([levels.md](levels.md#role-rewards)).
 
 `ANTISPAM_ALERT_ROLE_ID` only notifies when the role is mentionable (*Allow anyone to @mention this
 role*) or the bot has Mention Everyone; otherwise duplicate-spam alerts are posted without the ping.

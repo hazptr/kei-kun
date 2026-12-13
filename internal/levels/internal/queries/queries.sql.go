@@ -87,6 +87,34 @@ func (q *Queries) AdvanceFlushSeq(ctx context.Context, db DBTX, arg AdvanceFlush
 	return result.RowsAffected(), nil
 }
 
+const backOffSync = `-- name: BackOffSync :execrows
+UPDATE level_role_syncs
+SET attempts = attempts + 1, next_at = now() + make_interval(secs => $3::bigint / 1000.0)
+WHERE guild_id = $1 AND user_id = $2 AND gen = $4::bigint
+`
+
+type BackOffSyncParams struct {
+	GuildID int64
+	UserID  int64
+	DelayMs int64
+	Gen     int64
+}
+
+// The member's sync failed: one more attempt, due again after delay_ms, unless a merge changed it
+// since it was read (gen).
+func (q *Queries) BackOffSync(ctx context.Context, db DBTX, arg BackOffSyncParams) (int64, error) {
+	result, err := db.Exec(ctx, backOffSync,
+		arg.GuildID,
+		arg.UserID,
+		arg.DelayMs,
+		arg.Gen,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createFlushRow = `-- name: CreateFlushRow :exec
 INSERT INTO levels_flush (guild_id, seq) VALUES ($1, 0)
 ON CONFLICT DO NOTHING
@@ -96,6 +124,73 @@ ON CONFLICT DO NOTHING
 func (q *Queries) CreateFlushRow(ctx context.Context, db DBTX, guildID int64) error {
 	_, err := db.Exec(ctx, createFlushRow, guildID)
 	return err
+}
+
+const deleteSync = `-- name: DeleteSync :execrows
+DELETE FROM level_role_syncs WHERE guild_id = $1 AND user_id = $2 AND gen = $3::bigint
+`
+
+type DeleteSyncParams struct {
+	GuildID int64
+	UserID  int64
+	Gen     int64
+}
+
+// The member's sync is done, unless a merge changed it since it was read (gen).
+func (q *Queries) DeleteSync(ctx context.Context, db DBTX, arg DeleteSyncParams) (int64, error) {
+	result, err := db.Exec(ctx, deleteSync, arg.GuildID, arg.UserID, arg.Gen)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const dueSyncs = `-- name: DueSyncs :many
+SELECT user_id, from_level, attempts, gen
+FROM level_role_syncs
+WHERE guild_id = $1 AND next_at <= now() AND NOT (user_id = ANY($2::bigint[]))
+ORDER BY next_at, user_id
+LIMIT $3::integer
+`
+
+type DueSyncsParams struct {
+	GuildID  int64
+	Queued   []int64
+	RowLimit int32
+}
+
+type DueSyncsRow struct {
+	UserID    int64
+	FromLevel *int32
+	Attempts  int32
+	Gen       int64
+}
+
+// Up to row_limit syncs due now, the longest due first, leaving out the members whose sync is
+// queued in memory.
+func (q *Queries) DueSyncs(ctx context.Context, db DBTX, arg DueSyncsParams) ([]DueSyncsRow, error) {
+	rows, err := db.Query(ctx, dueSyncs, arg.GuildID, arg.Queued, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DueSyncsRow
+	for rows.Next() {
+		var i DueSyncsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.FromLevel,
+			&i.Attempts,
+			&i.Gen,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const leftPage = `-- name: LeftPage :many
@@ -151,9 +246,22 @@ func (q *Queries) LockFlushSeq(ctx context.Context, db DBTX, guildID int64) (int
 	return seq, err
 }
 
-const markBack = `-- name: MarkBack :execrows
-UPDATE xp SET left_at = NULL
-WHERE guild_id = $1 AND user_id = ANY($2::bigint[]) AND left_at IS NOT NULL
+const markBack = `-- name: MarkBack :one
+WITH back AS (
+    UPDATE xp SET left_at = NULL
+    WHERE guild_id = $1::bigint AND user_id = ANY($2::bigint[]) AND left_at IS NOT NULL
+    RETURNING user_id, xp
+), queued AS (
+    INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+    SELECT $1::bigint, b.user_id, NULL, now(), 0
+    FROM back b
+    WHERE b.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = $1::bigint)
+    ORDER BY b.user_id
+    ON CONFLICT (guild_id, user_id) DO UPDATE
+    SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+    RETURNING s.user_id
+)
+SELECT (SELECT count(*) FROM back)::bigint AS cleared, (SELECT count(*) FROM queued)::bigint AS queued
 `
 
 type MarkBackParams struct {
@@ -161,14 +269,19 @@ type MarkBackParams struct {
 	UserIds []int64
 }
 
+type MarkBackRow struct {
+	Cleared int64
+	Queued  int64
+}
+
 // The members' rows read as in the server; rows already in it, and members without a row, are
-// untouched.
-func (q *Queries) MarkBack(ctx context.Context, db DBTX, arg MarkBackParams) (int64, error) {
-	result, err := db.Exec(ctx, markBack, arg.GuildID, arg.UserIds)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// untouched. Each row cleared whose XP reaches the lowest rewarded level gets a full sync, merged
+// into a row already there (ADR 0015 §6). Returns the rows cleared and the syncs queued.
+func (q *Queries) MarkBack(ctx context.Context, db DBTX, arg MarkBackParams) (MarkBackRow, error) {
+	row := db.QueryRow(ctx, markBack, arg.GuildID, arg.UserIds)
+	var i MarkBackRow
+	err := row.Scan(&i.Cleared, &i.Queued)
+	return i, err
 }
 
 const markLeft = `-- name: MarkLeft :execrows
@@ -189,4 +302,210 @@ func (q *Queries) MarkLeft(ctx context.Context, db DBTX, arg MarkLeftParams) (in
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const queueLevelUps = `-- name: QueueLevelUps :execrows
+INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+SELECT $1::bigint, u.user_id, ($2::integer[])[u.n], now(), 0
+FROM unnest($3::bigint[]) WITH ORDINALITY AS u (user_id, n)
+WHERE EXISTS (SELECT 1 FROM level_roles r
+              WHERE r.guild_id = $1::bigint AND r.level > ($2::integer[])[u.n]
+                AND r.level <= ($4::integer[])[u.n])
+ORDER BY u.user_id
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET from_level = CASE WHEN s.from_level IS NULL OR EXCLUDED.from_level IS NULL THEN NULL
+                      ELSE LEAST(s.from_level, EXCLUDED.from_level) END,
+    next_at    = now(),
+    attempts   = 0,
+    gen        = s.gen + 1
+`
+
+type QueueLevelUpsParams struct {
+	GuildID    int64
+	FromLevels []int32
+	UserIds    []int64
+	ToLevels   []int32
+}
+
+// A batch's level-ups, sorted by user_id: each member who went from from_level to to_level gets a
+// level-up sync when a rewarded level lies in (from_level, to_level], merged into a row already
+// there (ADR 0015 §6: the lower from_level, NULL winning; due now; gen bumped).
+func (q *Queries) QueueLevelUps(ctx context.Context, db DBTX, arg QueueLevelUpsParams) (int64, error) {
+	result, err := db.Exec(ctx, queueLevelUps,
+		arg.GuildID,
+		arg.FromLevels,
+		arg.UserIds,
+		arg.ToLevels,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rejoin = `-- name: Rejoin :one
+WITH back AS (
+    UPDATE xp SET left_at = NULL
+    WHERE guild_id = $1::bigint AND user_id = $2::bigint AND left_at IS NOT NULL
+), queued AS (
+    INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+    SELECT x.guild_id, x.user_id, NULL, now(), 0
+    FROM xp x
+    WHERE x.guild_id = $1::bigint AND x.user_id = $2::bigint
+      AND x.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = $1::bigint)
+    ON CONFLICT (guild_id, user_id) DO UPDATE
+    SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+    RETURNING s.user_id
+)
+SELECT (SELECT count(*) FROM queued)::bigint AS queued
+`
+
+type RejoinParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+// A member joined: their row reads as in the server, and if their XP reaches the lowest rewarded
+// level they get a full sync, merged into a row already there, whether or not the row read as
+// left (a rejoining member holds no roles). A member without a row is untouched. Returns whether
+// a sync was queued.
+func (q *Queries) Rejoin(ctx context.Context, db DBTX, arg RejoinParams) (int64, error) {
+	row := db.QueryRow(ctx, rejoin, arg.GuildID, arg.UserID)
+	var queued int64
+	err := row.Scan(&queued)
+	return queued, err
+}
+
+const resyncMember = `-- name: ResyncMember :exec
+INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+VALUES ($1, $2, NULL, now(), 0)
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+`
+
+type ResyncMemberParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+// `levels resync --member`: the member gets a full sync, merged into a row already there, whatever
+// their XP (below the lowest reward it removes reward roles).
+func (q *Queries) ResyncMember(ctx context.Context, db DBTX, arg ResyncMemberParams) error {
+	_, err := db.Exec(ctx, resyncMember, arg.GuildID, arg.UserID)
+	return err
+}
+
+const resyncPage = `-- name: ResyncPage :many
+WITH page AS (
+    SELECT x.user_id
+    FROM xp x
+    WHERE x.guild_id = $1::bigint AND x.user_id > $2::bigint AND x.left_at IS NULL
+      AND x.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = $1::bigint)
+    ORDER BY x.user_id
+    LIMIT $3::integer
+)
+INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+SELECT $1::bigint, p.user_id, NULL, now(), 0 FROM page p ORDER BY p.user_id
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+RETURNING s.user_id
+`
+
+type ResyncPageParams struct {
+	GuildID  int64
+	After    int64
+	PageSize int32
+}
+
+// `levels resync`: up to page_size members in the server after user_id after, in user order, whose
+// XP reaches the lowest rewarded level, each given a full sync merged into a row already there.
+// Returns the members queued.
+func (q *Queries) ResyncPage(ctx context.Context, db DBTX, arg ResyncPageParams) ([]int64, error) {
+	rows, err := db.Query(ctx, resyncPage, arg.GuildID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rewards = `-- name: Rewards :many
+SELECT role_id, level FROM level_roles WHERE guild_id = $1 ORDER BY level, role_id
+`
+
+type RewardsRow struct {
+	RoleID int64
+	Level  int32
+}
+
+// The guild's rewards by level.
+func (q *Queries) Rewards(ctx context.Context, db DBTX, guildID int64) ([]RewardsRow, error) {
+	rows, err := db.Query(ctx, rewards, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RewardsRow
+	for rows.Next() {
+		var i RewardsRow
+		if err := rows.Scan(&i.RoleID, &i.Level); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const syncState = `-- name: SyncState :many
+SELECT r.role_id, r.level,
+       COALESCE((SELECT x.xp FROM xp x WHERE x.guild_id = $1 AND x.user_id = $2::bigint), 0)::bigint AS xp
+FROM level_roles r
+WHERE r.guild_id = $1
+ORDER BY r.level, r.role_id
+`
+
+type SyncStateParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+type SyncStateRow struct {
+	RoleID int64
+	Level  int32
+	Xp     int64
+}
+
+// What a sync needs: every reward, each with the member's stored XP (0 without a row).
+func (q *Queries) SyncState(ctx context.Context, db DBTX, arg SyncStateParams) ([]SyncStateRow, error) {
+	rows, err := db.Query(ctx, syncState, arg.GuildID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SyncStateRow
+	for rows.Next() {
+		var i SyncStateRow
+		if err := rows.Scan(&i.RoleID, &i.Level, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

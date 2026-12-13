@@ -484,7 +484,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 		}
 	}
 	// The stand-ins keep their modules' permissions: the invite asks for the full set.
-	if h := rows["permissions"]; len(h.Fields) != 1 || !strings.Contains(h.Fields[0].Value, "&permissions=1374389660806&") {
+	if h := rows["permissions"]; len(h.Fields) != 1 || !strings.Contains(h.Fields[0].Value, "&permissions=1374658096262&") {
 		t.Errorf("permissions health = %+v", h)
 	}
 }

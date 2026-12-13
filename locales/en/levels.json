@@ -35,9 +35,34 @@
     "description": "Level-up announcement, one line per member, posted where the server chose (the channel the member chatted in, or a set channel). member is the member's mention, which pings them; keep it as it is.",
     "placeholders": { "member": { "type": "String" }, "level": { "type": "int" } }
   },
+  "role_reason": "Level {level, number} reward",
+  "@role_reason": {
+    "description": "Discord audit log reason when the bot adds or removes a member's level reward role. level is the member's level.",
+    "placeholders": { "level": { "type": "int" } }
+  },
   "settings.title": "Levels",
   "@settings.title": {
     "description": "Settings form: heading of the levels settings group (members earn XP for chatting and reach levels)."
+  },
+  "settings.section.rewards": "Role rewards",
+  "@settings.section.rewards": {
+    "description": "Settings form: heading of the section about the roles members get when they reach chosen levels."
+  },
+  "settings.reward_mode.label": "Reward roles held",
+  "@settings.reward_mode.label": {
+    "description": "Settings form: label of the choice of which reward roles a member keeps as they reach higher levels."
+  },
+  "settings.reward_mode.help": "Which reward roles a member keeps as they level up.",
+  "@settings.reward_mode.help": {
+    "description": "Settings form: help under the choice of which reward roles a member keeps."
+  },
+  "settings.reward_mode.stack": "All reached",
+  "@settings.reward_mode.stack": {
+    "description": "Settings form: reward roles choice: a member holds the reward role of every level they have reached."
+  },
+  "settings.reward_mode.replace": "Highest only",
+  "@settings.reward_mode.replace": {
+    "description": "Settings form: reward roles choice: a member holds only the reward roles of the highest rewarded level they have reached; lower ones are removed."
   },
   "settings.section.earning": "Earning XP",
   "@settings.section.earning": {

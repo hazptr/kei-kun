@@ -21,8 +21,10 @@ import (
 // a conditional advance matched nothing and no reload numbered it again) is kept unnumbered
 // (n = 0): never judged landed, numbered on the seq read in the transaction that writes it.
 //
-// A write returns the members whose level rose, which the job's runs hand to the announcements
-// (§16) once it committed; Drain's are dropped, and so are a kept batch's found to have landed.
+// A write finds the members whose level rose and, in its transaction, queues a level-up sync for
+// those who crossed a rewarded level (§7). The job's runs hand the level-ups to rolesync and the
+// announcements (§16) once they committed; Drain's are not announced (their syncs wait in the
+// table), and a kept batch found to have landed has none here.
 
 const (
 	// flushEvery is the flush job's interval: a crash loses at most this much XP.
@@ -153,7 +155,7 @@ func mergeUps(earlier, later []levelUp) []levelUp {
 			out = append(out, b)
 			j++
 		default:
-			b.level = max(a.level, b.level)
+			b.level, b.from = max(a.level, b.level), min(a.from, b.from)
 			out = append(out, b)
 			i++
 			j++
@@ -195,11 +197,16 @@ func (m *Module) write(ctx context.Context, b *batch) ([]levelUp, error) {
 	if err != nil {
 		return nil, fmt.Errorf("flush batch %d: %w", b.n, err)
 	}
+	if b.synced {
+		m.wakeRolesync()
+	}
 	return ups, nil
 }
 
-// writeBatch advances the seq to b.n, adds b's rows and returns its level-ups.
+// writeBatch advances the seq to b.n, adds b's rows, queues the level-up syncs (b.synced: any
+// queued) and returns its level-ups.
 func writeBatch(ctx context.Context, tx flushTx, b *batch) ([]levelUp, error) {
+	b.synced = false
 	ok, err := tx.advance(ctx, b.n)
 	if err != nil {
 		return nil, err
@@ -211,21 +218,29 @@ func writeBatch(ctx context.Context, tx flushTx, b *batch) ([]levelUp, error) {
 	if err != nil {
 		return nil, err
 	}
-	return levelUps(b.rows, got), nil
+	ups := levelUps(b.rows, got)
+	if len(ups) > 0 {
+		n, err := tx.queueLevelUps(ctx, ups)
+		if err != nil {
+			return nil, err
+		}
+		b.synced = n > 0
+	}
+	return ups, nil
 }
 
-// levelUp is a member whose level a batch raised: the level reached and the channel of their
-// last award in the batch.
+// levelUp is a member whose level a batch raised: from the level before it to the level
+// reached, and the channel of the award that reached it.
 type levelUp struct {
-	user, ch snowflake.ID
-	level    int
+	user, ch    snowflake.ID
+	from, level int
 }
 
 // levelUps are the members of rows (sorted by user) whose XP after the batch, got, is at a higher
-// level than before it, got less the row's XP (ADR 0015 §5), in user order, each once at the
-// level reached. Only the batch's own delta counts: XP another writer set (/xp, the import)
-// raises no level here. At the cap the XP before is a lower bound, which can't cross a level
-// short of a delta of millions. got is sorted in place.
+// level than before it, got less the row's XP (ADR 0015 §5), in user order, each once. Only the
+// batch's own delta counts: XP another writer set raises no level here. At the cap the XP before
+// is a lower bound, which can't cross a level short of a delta of millions. got is sorted in
+// place.
 func levelUps(rows []row, got []stored) []levelUp {
 	slices.SortFunc(got, func(a, b stored) int { return cmp.Compare(a.user, b.user) })
 	var out []levelUp
@@ -238,8 +253,8 @@ func levelUps(rows []row, got []stored) []levelUp {
 			break
 		}
 		if r := &rows[i]; r.user == g.user && r.xp > 0 {
-			if l := Level(g.xp); Level(g.xp-int64(r.xp)) < l {
-				out = append(out, levelUp{user: r.user, ch: r.ch, level: l})
+			if from, l := Level(g.xp-int64(r.xp)), Level(g.xp); from < l {
+				out = append(out, levelUp{user: r.user, ch: r.ch, from: from, level: l})
 			}
 		}
 	}
@@ -251,11 +266,13 @@ func levelUps(rows []row, got []stored) []levelUp {
 // a second instance), so the mismatch is logged and the batch renumbered on it and written, which
 // counts it once in the database it now writes to. An unnumbered batch is numbered seq + 1 and
 // written. On an error it stays kept, under the number it was last tried with. It returns the
-// level-ups of a batch it wrote; one that had landed has none (its announcements are lost).
+// level-ups of a batch it wrote; one that had landed has none here (its syncs were queued with
+// it).
 func (m *Module) settle(ctx context.Context) ([]levelUp, error) {
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout)
 	defer cancel()
 	k := m.kept
+	k.synced = false
 	landed := false
 	var ups []levelUp
 	err := m.db.inTx(ctx, func(tx flushTx) error {
@@ -268,6 +285,9 @@ func (m *Module) settle(ctx context.Context) ([]levelUp, error) {
 	}
 	if landed {
 		m.log.InfoContext(ctx, "flush batch had landed", slog.Int64("seq", k.n))
+	}
+	if k.synced {
+		m.wakeRolesync()
 	}
 	m.seq, m.seqLoaded = k.n, true
 	m.keep(nil)
@@ -325,17 +345,20 @@ func (m *Module) failed(ctx context.Context, err error) {
 	m.failures, m.warned = 0, now
 }
 
-// Drain implements core.Drainer (ADR 0015 §5, §16): after the host's shards, so no message
+// Drain implements core.Drainer (ADR 0015 §5, §7, §16): after the host's shards, so no message
 // arrives any more, it writes the kept batch (settled first: dropped when it landed) and a final
 // batch from the buffer in one transaction, cut at deadline − min(5 s, remaining/2), while the
-// announcement queue sends what waits until its own cut, beside it. Level-ups the last flush finds
-// are not announced. If the flush fails or its cut passes, every member of the batches not
+// announcement queue and the role queue run what waits until their own cut, beside it. Level-ups
+// the last flush finds are not announced; their syncs, and those the role queue doesn't run, keep
+// their rows for the next start. If the flush fails or its cut passes, every member of the batches not
 // written is noted into the shutdown period. Last it closes both drop periods and posts their
 // notice before returning, so logpost.Close sends it.
 func (m *Module) Drain(ctx context.Context) error {
 	post := context.WithoutCancel(ctx) // logpost refuses a cancelled context
 	queued := make(chan error, 1)
 	go func() { queued <- m.queue.Drain(ctx) }() // ends by ctx's deadline, the queue's cut
+	roles := make(chan error, 1)
+	go func() { roles <- m.roleQueue.Drain(ctx) }() // ends by ctx's deadline, the queue's cut
 	flushCtx := ctx
 	if d, ok := ctx.Deadline(); ok {
 		var cancel context.CancelFunc
@@ -345,6 +368,10 @@ func (m *Module) Drain(ctx context.Context) error {
 	err := m.drain(flushCtx)
 	if qerr := <-queued; qerr != nil {
 		err = errors.Join(err, fmt.Errorf("announcements: %w", qerr))
+	}
+	if rerr := <-roles; rerr != nil {
+		// What the queue dropped keeps its rows: logged, not an error of the shutdown.
+		m.log.InfoContext(post, "role syncs left for the next start", slog.Any("err", rerr))
 	}
 	var parts []dropPart
 	if r, ok := m.notRecorded.Close(); ok {
@@ -388,7 +415,7 @@ func (m *Module) drain(ctx context.Context) error {
 			return nil
 		}
 		final.n = seq + 1
-		_, err = writeBatch(ctx, tx, final) // Drain announces nothing (§5)
+		_, err = writeBatch(ctx, tx, final) // Drain announces nothing (§5); its syncs wait in the table
 		return err
 	})
 	if err != nil {

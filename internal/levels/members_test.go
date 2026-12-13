@@ -60,8 +60,14 @@ func (f *fakeMembers) markLeft(_ context.Context, users []snowflake.ID) (int64, 
 	return f.mark("left", users, true)
 }
 
-func (f *fakeMembers) markBack(_ context.Context, users []snowflake.ID) (int64, error) {
-	return f.mark("back", users, false)
+func (f *fakeMembers) markBack(_ context.Context, users []snowflake.ID) (cleared, queued int64, err error) {
+	n, err := f.mark("back", users, false)
+	return n, 0, err
+}
+
+func (f *fakeMembers) rejoin(_ context.Context, user snowflake.ID) (bool, error) {
+	_, err := f.mark("back", []snowflake.ID{user}, false)
+	return false, err
 }
 
 func (f *fakeMembers) leftPage(_ context.Context, after snowflake.ID, limit int) ([]storedMember, error) {

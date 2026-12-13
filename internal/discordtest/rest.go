@@ -33,6 +33,8 @@ const (
 	MethodDeleteBan          = "DeleteBan"
 	MethodUpdateMember       = "UpdateMember"
 	MethodRemoveMember       = "RemoveMember"
+	MethodAddMemberRole      = "AddMemberRole"
+	MethodRemoveMemberRole   = "RemoveMemberRole"
 	MethodGetBan             = "GetBan"
 	MethodGetMember          = "GetMember"
 	MethodGetUser            = "GetUser"
@@ -93,6 +95,7 @@ type Rest struct {
 	bulks   []BulkDeleteCall
 	edits   []discord.MessageUpdate
 	updates []MessageEdit
+	roles   []RoleChange
 	fails   []failure
 	blocks  map[string]chan struct{}
 	nextID  snowflake.ID
@@ -355,6 +358,37 @@ func (r *Rest) UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdat
 // RemoveMember records the kick.
 func (r *Rest) RemoveMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error {
 	return r.record(Call{Method: MethodRemoveMember, GuildID: guildID, UserID: userID}, opts)
+}
+
+// RoleChange is a recorded AddMemberRole or RemoveMemberRole call's role, kept beside its Call.
+type RoleChange struct {
+	UserID, RoleID snowflake.ID
+	Add            bool
+}
+
+// AddMemberRole records the role given.
+func (r *Rest) AddMemberRole(guildID, userID, roleID snowflake.ID, opts ...rest.RequestOpt) error {
+	r.noteRole(RoleChange{UserID: userID, RoleID: roleID, Add: true})
+	return r.record(Call{Method: MethodAddMemberRole, GuildID: guildID, UserID: userID}, opts)
+}
+
+// RemoveMemberRole records the role taken.
+func (r *Rest) RemoveMemberRole(guildID, userID, roleID snowflake.ID, opts ...rest.RequestOpt) error {
+	r.noteRole(RoleChange{UserID: userID, RoleID: roleID})
+	return r.record(Call{Method: MethodRemoveMemberRole, GuildID: guildID, UserID: userID}, opts)
+}
+
+func (r *Rest) noteRole(c RoleChange) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.roles = append(r.roles, c)
+}
+
+// RoleChanges returns the recorded role calls in order, failed ones included.
+func (r *Rest) RoleChanges() []RoleChange {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.roles)
 }
 
 // GetBan records the fetch and returns the ban SetBanned set, or Discord's Unknown Ban error.

@@ -1240,6 +1240,39 @@
           ]
         },
         {
+          "title": "Role rewards",
+          "fields": [
+            {
+              "key": "reward_mode",
+              "kind": "enum",
+              "label": "Reward roles held",
+              "help": "Which reward roles a member keeps as they level up.",
+              "value": "stack",
+              "default": "stack",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "stack",
+                  "label": "All reached"
+                },
+                {
+                  "value": "replace",
+                  "label": "Highest only"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
           "title": "Announcements",
           "fields": [
             {

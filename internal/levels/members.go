@@ -58,8 +58,14 @@ type membersDB interface {
 	// markLeft marks the users' rows left; rows already left and users without a row are
 	// untouched. It returns the rows changed.
 	markLeft(ctx context.Context, users []snowflake.ID) (int64, error)
-	// markBack marks the users' rows in the server, as markLeft.
-	markBack(ctx context.Context, users []snowflake.ID) (int64, error)
+	// markBack marks the users' rows in the server, as markLeft, and queues a full sync for each
+	// row it changed whose XP reaches the lowest rewarded level (§6). It returns the rows changed
+	// and the syncs queued.
+	markBack(ctx context.Context, users []snowflake.ID) (cleared, queued int64, err error)
+	// rejoin marks user's row in the server and queues a full sync when their XP reaches the
+	// lowest rewarded level, whether or not the row read as left (§7); a user without a row is
+	// untouched. It returns whether a sync was queued.
+	rejoin(ctx context.Context, user snowflake.ID) (bool, error)
 	// leftPage returns up to limit rows after user after, in user order.
 	leftPage(ctx context.Context, after snowflake.ID, limit int) ([]storedMember, error)
 }
@@ -83,8 +89,9 @@ func (m *Module) Listen(s *core.Subscriptions) {
 	core.On(s, func(e *events.GuildReady) snowflake.ID { return e.GuildID }, m.onReady)
 }
 
-// onJoin clears the member's left_at: one statement under db.Bound, touching no row for a member
-// who never earned. A pending leave of theirs is dropped.
+// onJoin clears the member's left_at and, when their XP reaches the lowest rewarded level, queues
+// a full sync, which gives a rejoining member their rewards back: one statement under db.Bound,
+// touching no row for a member who never earned. A pending leave of theirs is dropped.
 func (m *Module) onJoin(ctx context.Context, e *events.GuildMemberJoin) error {
 	user := e.Member.User.ID
 	m.evMu.Lock()
@@ -93,8 +100,12 @@ func (m *Module) onJoin(ctx context.Context, e *events.GuildMemberJoin) error {
 	m.evMu.Unlock()
 	qctx, cancel := db.Bound(ctx)
 	defer cancel()
-	if _, err := m.members.markBack(qctx, []snowflake.ID{user}); err != nil {
+	queued, err := m.members.rejoin(qctx, user)
+	if err != nil {
 		return fmt.Errorf("member %d joined: %w", user, err)
+	}
+	if queued {
+		m.wakeRolesync()
 	}
 	return nil
 }
@@ -139,12 +150,14 @@ func (m *Module) markPendingLeft(ctx context.Context) {
 	clear(m.pendingLeft)
 }
 
-// onReady makes reconcile due reconcileAfterReady from now; a wake already waiting covers it.
+// onReady makes reconcile due reconcileAfterReady from now (a wake already waiting covers it) and
+// wakes rolesync, which waits for the guild's cache.
 func (m *Module) onReady(context.Context, *events.GuildReady) error {
 	select {
 	case m.readyWake <- struct{}{}:
 	default:
 	}
+	m.wakeRolesync()
 	return nil
 }
 
@@ -258,8 +271,12 @@ func (m *Module) reconcilePage(ctx context.Context, after snowflake.ID) ([]store
 		}
 	}
 	if len(back) > 0 {
-		if came, err = m.members.markBack(ctx, back); err != nil {
+		var queued int64
+		if came, queued, err = m.members.markBack(ctx, back); err != nil {
 			return page, left, 0, err
+		}
+		if queued > 0 {
+			m.wakeRolesync()
 		}
 	}
 	return page, left, came, nil

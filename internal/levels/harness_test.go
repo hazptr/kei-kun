@@ -70,10 +70,25 @@ type fakeDB struct {
 	faults  []fault
 	adds    int // AddXP statements committed
 	rowsAdd int // rows they wrote
+	// rewards are level_roles; syncs level_role_syncs, which committed level-ups merge into.
+	rewards []reward
+	syncs   map[snowflake.ID]*fakeSync
+}
+
+// fakeSync is one level_role_syncs row.
+type fakeSync struct {
+	full     bool
+	from     int
+	attempts int
+	gen      int64
+	due      time.Time
 }
 
 func newFakeDB() *fakeDB {
-	return &fakeDB{xp: map[snowflake.ID]int64{}, msgs: map[snowflake.ID]int64{}, last: map[snowflake.ID]int64{}}
+	return &fakeDB{
+		xp: map[snowflake.ID]int64{}, msgs: map[snowflake.ID]int64{}, last: map[snowflake.ID]int64{},
+		syncs: map[snowflake.ID]*fakeSync{},
+	}
 }
 
 // fail queues faults for the next transactions.
@@ -142,6 +157,9 @@ func (f *fakeDB) inTx(ctx context.Context, fn func(tx flushTx) error) error {
 	}
 	f.adds += tx.adds
 	f.rowsAdd += len(tx.rows)
+	for _, u := range tx.ups {
+		f.mergeLocked(u.user, false, u.from, u.level)
+	}
 	f.mu.Unlock()
 	if ft == faultCommit {
 		return errDown
@@ -149,8 +167,52 @@ func (f *fakeDB) inTx(ctx context.Context, fn func(tx flushTx) error) error {
 	return nil
 }
 
+// mergeLocked merges a sync for user into syncs as the queries do: a level-up from from to level
+// only when a reward lies in (from, level]; the lower from, a full sync winning; due now; gen
+// bumped. f.mu must be held.
+func (f *fakeDB) mergeLocked(user snowflake.ID, full bool, from, level int) {
+	if !full && !slices.ContainsFunc(f.rewards, func(r reward) bool { return r.level > from && r.level <= level }) {
+		return
+	}
+	s, ok := f.syncs[user]
+	if !ok {
+		f.syncs[user] = &fakeSync{full: full, from: from, due: time.Now()}
+		return
+	}
+	s.full = s.full || full
+	s.from = min(s.from, from)
+	s.attempts, s.due = 0, time.Now()
+	s.gen++
+}
+
+// setRewards sets level_roles.
+func (f *fakeDB) setRewards(rs ...reward) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rewards = rs
+}
+
+// merge merges a sync for user, as a flush, a rejoin or a resync would.
+func (f *fakeDB) merge(user snowflake.ID, full bool, from int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.mergeLocked(user, full, from, MaxLevel)
+}
+
+// sync is user's level_role_syncs row; ok false without one.
+func (f *fakeDB) sync(user snowflake.ID) (fakeSync, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.syncs[user]
+	if !ok {
+		return fakeSync{}, false
+	}
+	return *s, true
+}
+
 // fakeTx stages one transaction.
 type fakeTx struct {
+	ups     []levelUp
 	db      *fakeDB
 	staged  map[snowflake.ID]int64 // XP this transaction added, per member
 	hasRow  bool
@@ -217,6 +279,160 @@ func (f *fakeDB) setXP(user snowflake.ID, xp int64) {
 	f.xp[user] = xp
 }
 
+func (t *fakeTx) queueLevelUps(ctx context.Context, ups []levelUp) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if !slices.IsSortedFunc(ups, func(a, b levelUp) int { return cmp.Compare(a.user, b.user) }) {
+		return 0, errors.New("level-ups not sorted by user")
+	}
+	t.ups = append(t.ups, ups...)
+	t.db.mu.Lock()
+	defer t.db.mu.Unlock()
+	var n int64
+	for _, u := range ups {
+		if slices.ContainsFunc(t.db.rewards, func(r reward) bool { return r.level > u.from && r.level <= u.level }) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// fakeRoles is rolesDB over a fakeDB's rewards, syncs and stored XP, recording its statements.
+type fakeRoles struct {
+	db *fakeDB
+
+	mu      sync.Mutex
+	err     error // every call fails with it
+	dues    int   // dueSyncs calls
+	deletes []string
+	backoff []time.Duration
+	// beforeWrite, when set, runs before a delete or back-off is applied; beforeState before
+	// syncState reads, with the member.
+	beforeWrite func()
+	beforeState func(user snowflake.ID)
+}
+
+func newFakeRoles(db *fakeDB) *fakeRoles { return &fakeRoles{db: db} }
+
+// setBeforeWrite sets beforeWrite.
+func (r *fakeRoles) setBeforeWrite(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.beforeWrite = fn
+}
+
+// stats are the dueSyncs calls, and the deletes and back-offs applied.
+func (r *fakeRoles) stats() (dues, deletes, backoffs int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.dues, len(r.deletes), len(r.backoff)
+}
+
+func (r *fakeRoles) fail() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.err
+}
+
+func (r *fakeRoles) dueSyncs(ctx context.Context, queued []snowflake.ID, limit int) ([]syncRow, error) {
+	r.mu.Lock()
+	r.dues++
+	r.mu.Unlock()
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return nil, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	var out []syncRow
+	now := time.Now()
+	for u, s := range r.db.syncs {
+		if !s.due.After(now) && !slices.Contains(queued, u) {
+			out = append(out, syncRow{user: u, full: s.full, from: s.from, attempts: s.attempts, gen: s.gen})
+		}
+	}
+	slices.SortFunc(out, func(a, b syncRow) int { return cmp.Compare(a.user, b.user) })
+	return out[:min(len(out), limit)], nil
+}
+
+// setBeforeState sets beforeState.
+func (r *fakeRoles) setBeforeState(fn func(user snowflake.ID)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.beforeState = fn
+}
+
+func (r *fakeRoles) syncState(ctx context.Context, user snowflake.ID) (int64, []reward, error) {
+	r.mu.Lock()
+	before := r.beforeState
+	r.mu.Unlock()
+	if before != nil {
+		before(user)
+	}
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return 0, nil, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	return r.db.xp[user], slices.Clone(r.db.rewards), nil
+}
+
+func (r *fakeRoles) rewards(ctx context.Context) ([]reward, error) {
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return nil, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	return slices.Clone(r.db.rewards), nil
+}
+
+func (r *fakeRoles) write(ctx context.Context, user snowflake.ID, gen int64, apply func(s *fakeSync)) (bool, error) {
+	r.mu.Lock()
+	before := r.beforeWrite
+	r.mu.Unlock()
+	if before != nil {
+		before()
+	}
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return false, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	s, ok := r.db.syncs[user]
+	if !ok || s.gen != gen {
+		return false, nil
+	}
+	if apply == nil {
+		delete(r.db.syncs, user)
+	} else {
+		apply(s)
+	}
+	return true, nil
+}
+
+func (r *fakeRoles) deleteSync(ctx context.Context, user snowflake.ID, gen int64) (bool, error) {
+	ok, err := r.write(ctx, user, gen, nil)
+	if ok {
+		r.mu.Lock()
+		r.deletes = append(r.deletes, user.String())
+		r.mu.Unlock()
+	}
+	return ok, err
+}
+
+func (r *fakeRoles) backOff(ctx context.Context, user snowflake.ID, gen int64, delay time.Duration) (bool, error) {
+	ok, err := r.write(ctx, user, gen, func(s *fakeSync) {
+		s.attempts++
+		s.due = time.Now().Add(delay)
+	})
+	if ok {
+		r.mu.Lock()
+		r.backoff = append(r.backoff, delay)
+		r.mu.Unlock()
+	}
+	return ok, err
+}
+
 // fakePosts records the posts queued to log channels.
 type fakePosts struct {
 	mu    sync.Mutex
@@ -274,6 +490,7 @@ type harness struct {
 	m       *Module
 	db      *fakeDB
 	members *fakeMembers
+	roles   *fakeRoles
 	posts   *fakePosts
 	logs    *logs
 	client  *bot.Client
@@ -344,6 +561,7 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s},
 		global: &fakeGlobal{},
 	}
+	h.roles = newFakeRoles(h.db)
 	h.rest = &discordtest.Rest{}
 	h.client = discordtest.Client(h.rest)
 	addThread(t, h.client, thread, forum)
@@ -353,9 +571,9 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	addChannel(t, h.client, forum)
 	h.m = newModule(deps{
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
-		guild: discordtest.GuildID, db: h.db, members: h.members, caches: h.client.Caches, rest: h.rest,
-		posts: h.posts, locales: i18ntest.Fixed{Printer: p}, global: h.global, now: now, log: slog.New(h.logs),
-		seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
+		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
+		rest: h.rest, self: h.client, posts: h.posts, locales: i18ntest.Fixed{Printer: p}, global: h.global,
+		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h
 }
