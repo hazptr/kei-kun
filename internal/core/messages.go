@@ -336,3 +336,28 @@ func ErrForbiddenChar(key, input string) FieldError {
 func ErrNotLanguage(key, input string) FieldError {
 	return FieldError{key, MsgNotLanguage(KeyRef(key), Quoted(input))}
 }
+
+// ErrNotGitHubRepo reports that the value isn't a GitHub repository as owner/name.
+func ErrNotGitHubRepo(key string) FieldError { return FieldError{key, MsgNotGithubRepo(KeyRef(key))} }
+
+// ErrEmptyEntry reports that a list written as text has an empty entry.
+func ErrEmptyEntry(key string) FieldError { return FieldError{key, MsgEmptyEntry(KeyRef(key))} }
+
+// ErrEntryTooLong reports that an entry of a list written as text is over most runes.
+func ErrEntryTooLong(key string, most int) FieldError {
+	return FieldError{key, MsgEntryTooLong(KeyRef(key), most)}
+}
+
+// ErrEntryTwice reports that a list written as text holds input, an entry, twice.
+func ErrEntryTwice(key, input string) FieldError {
+	return FieldError{key, MsgEntryTwice(KeyRef(key), Quoted(input))}
+}
+
+// ErrNotLowercase reports that the text holds an upper-case letter.
+func ErrNotLowercase(key string) FieldError { return FieldError{key, MsgNotLowercase(KeyRef(key))} }
+
+// ErrLeadingChar reports that the text starts with input, a character allowed only after the
+// first.
+func ErrLeadingChar(key, input string) FieldError {
+	return FieldError{key, MsgLeadingChar(KeyRef(key), Quoted(input))}
+}

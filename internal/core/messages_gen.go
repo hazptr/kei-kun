@@ -116,6 +116,33 @@ func MsgDoubleQuote(field Ref, input Quoted) Msg {
 	}
 }
 
+// MsgEmptyEntry: "{field} contains an empty entry"
+func MsgEmptyEntry(field Ref) Msg {
+	return Msg{
+		ID:      "core.empty_entry",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} contains an empty entry",
+	}
+}
+
+// MsgEntryTooLong: "{field} contains an entry over {max, plural, one {# character} other {# characters}}"
+func MsgEntryTooLong(field Ref, max int) Msg {
+	return Msg{
+		ID:      "core.entry_too_long",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "max", Value: max}},
+		Pattern: "{field} contains an entry over {max, plural, one {# character} other {# characters}}",
+	}
+}
+
+// MsgEntryTwice: "{field} lists {input} twice"
+func MsgEntryTwice(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.entry_twice",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} lists {input} twice",
+	}
+}
+
 // MsgFieldText: "{field} {text}"
 func MsgFieldText(field Ref, text string) Msg {
 	return Msg{
@@ -149,6 +176,15 @@ func MsgItemField(setting Msg, n int, item Msg) Msg {
 		ID:      "core.item_field",
 		Args:    []Arg{{Name: "setting", Value: setting}, {Name: "n", Value: n}, {Name: "item", Value: item}},
 		Pattern: "{setting} {n}: {item}",
+	}
+}
+
+// MsgLeadingChar: "{field} must not start with {input}"
+func MsgLeadingChar(field Ref, input Quoted) Msg {
+	return Msg{
+		ID:      "core.leading_char",
+		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
+		Pattern: "{field} must not start with {input}",
 	}
 }
 
@@ -233,6 +269,15 @@ func MsgNotDuration(field Ref) Msg {
 	}
 }
 
+// MsgNotGithubRepo: "{field} must be a GitHub repository as owner/name"
+func MsgNotGithubRepo(field Ref) Msg {
+	return Msg{
+		ID:      "core.not_github_repo",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} must be a GitHub repository as owner/name",
+	}
+}
+
 // MsgNotHTTPSURL: "{field} must be an https URL with a host and no user info or fragment"
 func MsgNotHTTPSURL(field Ref) Msg {
 	return Msg{
@@ -284,6 +329,15 @@ func MsgNotLanguage(field Ref, input Quoted) Msg {
 		ID:      "core.not_language",
 		Args:    []Arg{{Name: "field", Value: field}, {Name: "input", Value: input}},
 		Pattern: "{field} contains {input}, not a language code",
+	}
+}
+
+// MsgNotLowercase: "{field} must be lower case"
+func MsgNotLowercase(field Ref) Msg {
+	return Msg{
+		ID:      "core.not_lowercase",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} must be lower case",
 	}
 }
 

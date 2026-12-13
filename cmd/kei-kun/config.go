@@ -3,12 +3,15 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -38,6 +41,9 @@ type Config struct {
 	// AttachmentDir is where modlog keeps attachment copies (MODLOG_ATTACHMENT_DIR); "" leaves
 	// copies off. No default: the directory must be a volume chosen for it (ADR 0013 §16).
 	AttachmentDir string
+	// GitHubToken is GITHUB_TOKEN, or the content of the file GITHUB_TOKEN_FILE names, trimmed;
+	// "" none (ADR 0011 §3). Never logged: it is one of Secrets.
+	GitHubToken string
 }
 
 type envReader struct {
@@ -183,8 +189,84 @@ func LoadConfig(get func(string) string) (Config, error) {
 		r.errs = append(r.errs, err)
 	}
 	c.Dashboard = dash
+	c.GitHubToken = r.githubToken()
 	c.Secrets = secrets(get)
+	if c.GitHubToken != "" {
+		c.Secrets = append(c.Secrets, c.GitHubToken)
+	}
 	return c, errors.Join(r.errs...)
+}
+
+// maxTokenFile caps what is read of GITHUB_TOKEN_FILE: a token is far shorter, so more is the
+// wrong file.
+const maxTokenFile = 4 << 10
+
+// errTokenFileLarge is a GITHUB_TOKEN_FILE over maxTokenFile.
+var errTokenFileLarge = fmt.Errorf("over %d bytes", maxTokenFile)
+
+// githubToken is GITHUB_TOKEN, or the content of the file GITHUB_TOKEN_FILE names (read once,
+// trimmed); "" when neither is set. Both set, a file that isn't a readable regular file of at
+// most maxTokenFile bytes, an empty token, or one with a byte outside printable ASCII (0x21 to
+// 0x7E: no space, BOM, NUL or inner line break) is an error that quotes no value. A token that
+// is read whole is returned even with an error, so it is still redacted from the log.
+func (r *envReader) githubToken() string {
+	token, path := r.str("GITHUB_TOKEN", ""), r.str("GITHUB_TOKEN_FILE", "")
+	key := "GITHUB_TOKEN"
+	switch {
+	case path == "":
+	case token != "":
+		r.errs = append(r.errs, errors.New("GITHUB_TOKEN and GITHUB_TOKEN_FILE: set one, not both"))
+		return token
+	default:
+		key = "GITHUB_TOKEN_FILE"
+		b, err := readTokenFile(path)
+		if err != nil {
+			r.errs = append(r.errs, fmt.Errorf("%s: %w", key, err))
+			return ""
+		}
+		token = strings.TrimSpace(string(b))
+		if token == "" {
+			r.errs = append(r.errs, fmt.Errorf("%s: the file is empty", key))
+		}
+	}
+	if strings.IndexFunc(token, func(c rune) bool { return c < 0x21 || c > 0x7e }) >= 0 {
+		r.errs = append(r.errs, fmt.Errorf("%s: the token holds a character other than printable ASCII", key))
+	}
+	return token
+}
+
+// readTokenFile reads the regular file at path, at most maxTokenFile bytes. It opens without
+// blocking and checks the opened file, so a FIFO or a device (/dev/zero) is refused, never
+// waited on or read. Errors leave the path out: it may be a token pasted into the wrong variable.
+func readTokenFile(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // the operator names the file
+	if err != nil {
+		return nil, pathless(err)
+	}
+	defer func() { _ = f.Close() }() // read-only: a close error loses nothing
+	info, err := f.Stat()
+	if err != nil {
+		return nil, pathless(err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxTokenFile+1))
+	switch {
+	case err != nil:
+		return nil, pathless(err)
+	case len(b) > maxTokenFile:
+		return nil, errTokenFileLarge
+	}
+	return b, nil
+}
+
+// pathless is err without the path an *fs.PathError quotes.
+func pathless(err error) error {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return pe.Err
+	}
+	return err
 }
 
 // secrets are the values no log may show, read through get as they are: the token, the

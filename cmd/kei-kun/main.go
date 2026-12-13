@@ -37,6 +37,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/gwext"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
@@ -211,6 +212,27 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 	return nil
 }
 
+// repoModules builds the modules that follow repositories, extrepos and github, in that order;
+// neither uses shared yet (github takes it in ADR 0011 slice 8a, for its staff rule). A module
+// whose group is invalid is settings.Unavailable.
+func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
+	log *slog.Logger,
+) []core.Module {
+	var mods []core.Module
+	if p := set.extrepos.problems; len(p) > 0 {
+		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
+	} else {
+		f := extrepos.NewFetcher(extrepos.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
+		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, client.Rest, client.Caches, time.Now, log))
+	}
+	if p := set.github.problems; len(p) > 0 {
+		mods = append(mods, settings.Unavailable("github", 0, p)) // github posts nothing yet: no permissions
+	} else {
+		mods = append(mods, github.New(set.github.src, cfg.GitHubToken))
+	}
+	return mods
+}
+
 // gatewayState is what status and healthcheck read from the client's gateway.
 type gatewayState interface {
 	Latency() time.Duration
@@ -258,12 +280,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		chain = append(chain, as)
 		actions = as
 	}
-	if p := set.extrepos.problems; len(p) > 0 {
-		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
-	} else {
-		f := extrepos.NewFetcher(extrepos.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
-		mods = append(mods, extrepos.New(set.extrepos.src, pool, guild, f, client.Rest, client.Caches, time.Now, log))
-	}
+	mods = append(mods, repoModules(cfg, guild, set, pool, client, log)...)
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))
 	} else {

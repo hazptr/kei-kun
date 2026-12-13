@@ -2,8 +2,24 @@
 
 Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module will keep
 an index of the issues and pull requests of the server's public GitHub repositories and serve
-references, `/issue search`, support hints and `/ext`'s open issues from it. So far its API client
-(`fetch.go`) and its replies (`render.go`) exist; nothing is wired yet.
+references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
+its health, its API client (`fetch.go`) and its replies (`render.go`) exist; nothing is wired yet.
+
+## Settings and token
+
+The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match` and
+`form_fields`), `references` and `reference_channels`, `search`, `hints`, `hint_channels`,
+`hint_ignore` and `hint_exempt_roles`. Keys, defaults and limits: [configuration.md](configuration.md#github).
+`repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
+default for a bare `#123` and for search. A channel list is required while its feature is on
+(`hints` `trial` counts as on).
+
+The token comes from `GITHUB_TOKEN` or `GITHUB_TOKEN_FILE` (a regular file of at most 4 KiB, read
+once at start, trimmed), printable ASCII only, never a setting and never logged; both set is an
+error at start ([setup.md](setup.md#github-token)).
+
+**Health**: `Off` with no repositories; Degraded, `No token`, with repositories and no token (the
+module then requests nothing); otherwise OK.
 
 ## Fetching
 

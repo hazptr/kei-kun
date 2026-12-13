@@ -25,7 +25,6 @@ const (
 	maxListTitle   = 80  // runes of a search line's title: 10 lines at their longest fit a description
 	maxLabel       = 50  // runes of a label: GitHub's limit on a label name
 	maxLogin       = 39  // runes of a login: GitHub's limit on a username
-	maxRepo        = 140 // runes of owner/name: the settings' limit (§2)
 	maxURL         = 200 // bytes of a link; longer ones aren't linked
 	maxAuthor      = 256 // units of an embed's author line: Discord's limit
 )

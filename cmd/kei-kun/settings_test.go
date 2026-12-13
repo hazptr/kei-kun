@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -32,6 +33,7 @@ func defaultSettings() botSettings {
 		antispam: group[antispam.Settings]{src: core.Fixed(antispam.DefaultSettings())},
 		modlog:   group[modlog.Settings]{src: core.Fixed(modlog.DefaultSettings())},
 		extrepos: group[extrepos.Settings]{src: core.Fixed(extrepos.DefaultSettings())},
+		github:   group[github.Settings]{src: core.Fixed(github.DefaultSettings())},
 	}
 }
 
@@ -198,6 +200,7 @@ func TestDatabaseWins(t *testing.T) {
 		"antispam": {"group": "antispam", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
 		"modlog":   {"group": "modlog", "version": "1", "seeded": "false", "valid": "true"},
 		"extrepos": {"group": "extrepos", "version": "1", "seeded": "false", "valid": "true"},
+		"github":   {"group": "github", "version": "1", "seeded": "false", "valid": "true"},
 	}
 	if !reflect.DeepEqual(loaded, wantLoaded) {
 		t.Errorf("settings loaded records = %v, want %v", loaded, wantLoaded)
@@ -206,7 +209,7 @@ func TestDatabaseWins(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings_audit WHERE via = 'seed'`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 4 {
+	if versions != 5 {
 		t.Errorf("seed versions = %d, want one per group", versions)
 	}
 }
@@ -389,7 +392,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
-	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "github", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	if as := rows["antispam"]; as.State != core.StateDown || !slices.Equal(fieldNames(as), []string{"antispam.duplicate_channels"}) {
@@ -443,7 +446,7 @@ func TestBuildHostSharedDown(t *testing.T) {
 	// extrepos doesn't use shared but polls the database: its stand-in keeps it off the nil pool.
 	set.extrepos = group[extrepos.Settings]{problems: []core.FieldError{core.ErrText("extrepos.interval", "x")}}
 	rows, names := health(t, set, nil)
-	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "github", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	for _, m := range []string{"modlog", "antispam", "mod"} {

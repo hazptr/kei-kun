@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -63,6 +64,77 @@ func TestLoadConfigAttachmentDir(t *testing.T) {
 	}
 }
 
+// TestLoadConfigGitHubToken: GITHUB_TOKEN as set, GITHUB_TOKEN_FILE's content read and trimmed,
+// either one a secret; both set, a file that is missing, empty, over the cap or not regular (a
+// FIFO is refused without waiting), or a token with a byte outside 0x21 to 0x7E, an error quoting
+// neither the token nor the path.
+func TestLoadConfigGitHubToken(t *testing.T) {
+	t.Parallel()
+	const token, fileToken = "env-token-value", "file-token-value"
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	atCap := strings.Repeat("a", maxTokenFile)
+	const notRegular = "GITHUB_TOKEN_FILE: not a regular file"
+	const notASCII = "the token holds a character other than printable ASCII"
+	cases := []struct {
+		name      string
+		set       map[string]string
+		want      string // the token, and a secret when not ""
+		errSubstr string // "": no error
+	}{
+		{"none", nil, "", ""},
+		{"env", map[string]string{"GITHUB_TOKEN": " " + token + " "}, token, ""},
+		{"file trimmed", map[string]string{"GITHUB_TOKEN_FILE": write("token", "\n "+fileToken+" \r\n")}, fileToken, ""},
+		{"both", map[string]string{"GITHUB_TOKEN": token, "GITHUB_TOKEN_FILE": write("both", fileToken)}, token, "set one, not both"},
+		{"missing file", map[string]string{"GITHUB_TOKEN_FILE": filepath.Join(dir, "nope")}, "", "GITHUB_TOKEN_FILE"},
+		{"empty file", map[string]string{"GITHUB_TOKEN_FILE": write("empty", " \n")}, "", "GITHUB_TOKEN_FILE: the file is empty"},
+		{"file at the cap", map[string]string{"GITHUB_TOKEN_FILE": write("cap", atCap)}, atCap, ""},
+		{"file over the cap", map[string]string{"GITHUB_TOKEN_FILE": write("over", atCap+"a")}, "", "GITHUB_TOKEN_FILE: over 4096 bytes"},
+		{"directory", map[string]string{"GITHUB_TOKEN_FILE": dir}, "", notRegular},
+		{"FIFO", map[string]string{"GITHUB_TOKEN_FILE": fifo}, "", notRegular},
+		{"device", map[string]string{"GITHUB_TOKEN_FILE": "/dev/zero"}, "", notRegular},
+		{"BOM", map[string]string{"GITHUB_TOKEN_FILE": write("bom", "\ufeff"+fileToken)}, "\ufeff" + fileToken, "GITHUB_TOKEN_FILE: " + notASCII},
+		{"inner newline", map[string]string{"GITHUB_TOKEN_FILE": write("nl", fileToken+"\n"+fileToken)}, fileToken + "\n" + fileToken, notASCII},
+		{"NUL", map[string]string{"GITHUB_TOKEN_FILE": write("nul", fileToken+"\x00")}, fileToken + "\x00", notASCII},
+		{"env inner space", map[string]string{"GITHUB_TOKEN": token + " " + token}, token + " " + token, "GITHUB_TOKEN: " + notASCII},
+		{"env DEL", map[string]string{"GITHUB_TOKEN": token + "\x7f"}, token + "\x7f", notASCII},
+	}
+	for _, c := range cases {
+		m := base()
+		maps.Copy(m, c.set)
+		cfg, err := LoadConfig(env(m))
+		if cfg.GitHubToken != c.want {
+			t.Errorf("%s: token %q, want %q", c.name, cfg.GitHubToken, c.want)
+		}
+		if c.want != "" && !slices.Contains(cfg.Secrets, c.want) {
+			t.Errorf("%s: secrets %q without the token", c.name, cfg.Secrets)
+		}
+		if c.want == "" && len(cfg.Secrets) != 3 {
+			t.Errorf("%s: secrets %q, want the three base ones", c.name, cfg.Secrets)
+		}
+		switch {
+		case c.errSubstr == "" && err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case c.errSubstr != "" && (err == nil || !strings.Contains(err.Error(), c.errSubstr)):
+			t.Errorf("%s: error %v, want %q", c.name, err, c.errSubstr)
+		case err != nil && (strings.Contains(err.Error(), token) || strings.Contains(err.Error(), fileToken) ||
+			strings.Contains(err.Error(), dir) || strings.Contains(err.Error(), "aaaa")):
+			t.Errorf("%s: error quotes a value: %v", c.name, err)
+		}
+	}
+}
+
 func TestLoadConfigSecrets(t *testing.T) {
 	t.Parallel()
 	for _, dbURL := range []string{"postgres://kei:db-pass@db/kei", "host=db user=kei password=db-pass"} {
@@ -87,7 +159,7 @@ func TestConfigErrorsQuoteNoValue(t *testing.T) {
 	m := base()
 	for _, k := range []string{
 		"GUILD_ID", "LOG_LEVEL", "LOG_FORMAT", "HEALTH_FILE", "MODLOG_ATTACHMENT_DIR", "DASHBOARD_BASE_URL", "DASHBOARD_LISTEN",
-		"DASHBOARD_WEB_DIR", "STAFF_ROLE_IDS", "SHADOW_MODE", "DUPLICATE_CHANNELS", "DUPLICATE_WINDOW",
+		"DASHBOARD_WEB_DIR", "STAFF_ROLE_IDS", "SHADOW_MODE", "DUPLICATE_CHANNELS", "DUPLICATE_WINDOW", "GITHUB_TOKEN_FILE",
 	} {
 		m[k] = secret
 	}

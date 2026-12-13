@@ -206,6 +206,36 @@
     "description": "Field error: an entry of a list of language codes (letters, digits and hyphens, at most 20) isn't one; input is the entry as written.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
+  "not_github_repo": "{field} must be a GitHub repository as owner/name",
+  "@not_github_repo": {
+    "description": "Field error: the value isn't a GitHub repository written as owner/name (the owner's login, a slash, the repository's name); owner/name is value syntax and stays as written.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "not_lowercase": "{field} must be lower case",
+  "@not_lowercase": {
+    "description": "Field error: the text holds an upper-case letter; the setting is stored in lower case.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "leading_char": "{field} must not start with {input}",
+  "@leading_char": {
+    "description": "Field error: the text starts with a character the setting allows only after the first; input is the character as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
+  "empty_entry": "{field} contains an empty entry",
+  "@empty_entry": {
+    "description": "Field error: a list written as text, its entries separated by a character, has an entry that is empty or only white space.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
+  "entry_too_long": "{field} contains an entry over {max, plural, one {# character} other {# characters}}",
+  "@entry_too_long": {
+    "description": "Field error: an entry of a list written as text is longer than the limit for one entry.",
+    "placeholders": { "field": { "type": "Ref" }, "max": { "type": "int" } }
+  },
+  "entry_twice": "{field} lists {input} twice",
+  "@entry_twice": {
+    "description": "Field error: a list written as text holds one entry twice, compared ignoring case; input is the later entry as written.",
+    "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
+  },
   "item": "{setting} {n}",
   "@item": {
     "description": "The name of one item of a records setting, used as a field error's subject (\"Steps 2 sets …\"): the setting, then the item's position from 1.",

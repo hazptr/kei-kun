@@ -11,6 +11,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extrepos"
+	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
@@ -21,6 +22,7 @@ type botSettings struct {
 	antispam group[antispam.Settings]
 	modlog   group[modlog.Settings]
 	extrepos group[extrepos.Settings]
+	github   group[github.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
 }
@@ -55,6 +57,7 @@ func settingsList(s *botSettings) []settingsGroup {
 		&entry[antispam.Settings]{spec: antispam.SettingsSpec(), seed: seedAntispam, dst: &s.antispam},
 		&entry[modlog.Settings]{spec: modlog.SettingsSpec(), seed: seedModlog, dst: &s.modlog},
 		&entry[extrepos.Settings]{spec: extrepos.SettingsSpec(), dst: &s.extrepos},
+		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
 	}
 }
 

@@ -110,6 +110,25 @@ Staff are the server owner, members with Administrator and the roles in the `sha
 
 Every variable, its default and its limits: [configuration.md](configuration.md).
 
+## GitHub token
+
+The GitHub module ([configuration.md](configuration.md#github)) reads public repositories only and
+needs a token to request anything. A fine-grained personal access token with no permissions is
+enough:
+
+1. GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+   Generate new token.
+2. Resource owner: the account itself. Expiration: as the account's policy allows; an expired token
+   shows as `Token rejected` in health.
+3. Repository access: **Public repositories** (read-only access to every public repository).
+   Permissions: none.
+4. Generate the token and put it in `.env` as `GITHUB_TOKEN`, or in a file named by
+   `GITHUB_TOKEN_FILE` (a Docker secret). Not both.
+
+The rate limit (5000 requests an hour) belongs to the token and is shared by everything using it; a
+token used by the bot alone keeps it for the bot. Without a token the module stays idle and, once
+repositories are configured, reports `No token`.
+
 ## First start
 
 ```sh

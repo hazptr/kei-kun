@@ -183,7 +183,7 @@ A repository record:
 | `repo` | string, `owner/name`; the natural key | a public GitHub repository |
 | `alias` | string, optional, `[a-z0-9-]{1,20}` | a short prefix: `alias#123` |
 | `match` | enum: `on`, `off` | its open issues feed hints and `/ext` |
-| `form_fields` | string, optional, at most 300 characters | issue-form labels whose answer hints match, separated by `\|`; empty: titles only |
+| `form_fields` | string, optional, at most 302 characters (three 100-rune labels, two separators; slice 4a review) | issue-form labels whose answer hints match, separated by `\|`; empty: titles only |
 
 Text form: `'example-org/app' alias=app match=off; 'example-org/extensions' alias=ext match=on
 form_fields='Extension name|Source'`.
@@ -207,10 +207,13 @@ form_fields='Extension name|Source'`.
 
 **Validate**, by key:
 
-- `repositories`: `repo` matches `[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}`, the name not `.` or
-  `..`, stored lowercased, unique; `alias` stored lowercased, unique; `match` required (an enum record
-  field); `form_fields` at most 3 labels, each trimmed, 1 to 100 runes, no control characters, unique
-  ignoring case.
+- `repositories`: `repo` matches `[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}`, the owner not starting
+  with `-`, the name not only `.` and `-` and not ending in `.git`, stored lowercased, unique; `alias`
+  not starting with `-`, stored lowercased, unique; `match` required (an enum record field);
+  `form_fields` at most 3 labels, each trimmed, 1 to 100 runes, no control or format (`Cf`)
+  characters, unique ignoring case. Stored lowercased means upper case is refused
+  (`core.ErrNotLowercase`), not rewritten: the settings framework doesn't rewrite values; display
+  casing comes from `full_name` (amended in the slice 4a review, 2026-12-13).
 - `reference_channels`, `hint_channels`: required when on, at most 25 each.
 - `hint_ignore`: the token rule above.
 - `hint_exempt_roles`: `core.CheckRoles`, at most 25.

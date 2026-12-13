@@ -31,6 +31,8 @@ func constructed() []core.FieldError {
 		core.ErrDoubleQuote("k", "x"), core.ErrNeedsQuotes("k", "x"), core.ErrSameKey("k", 1),
 		core.ErrRequiredWhen("k", "s", "v"), core.ErrRequiredWithout("k", "s"), core.ErrUnknownPlaceholder("k", "{x}"),
 		core.ErrNotHTTPSURL("k"), core.ErrNotPageURL("k", "{x}"), core.ErrForbiddenChar("k", "("), core.ErrNotLanguage("k", "x"),
+		core.ErrNotGitHubRepo("k"), core.ErrEmptyEntry("k"), core.ErrEntryTooLong("k", 3), core.ErrEntryTwice("k", "x"),
+		core.ErrNotLowercase("k"), core.ErrLeadingChar("k", "-"),
 	}
 }
 

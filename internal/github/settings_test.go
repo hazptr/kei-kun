@@ -1,0 +1,232 @@
+package github
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/settings"
+)
+
+func TestSettingsSpec(t *testing.T) {
+	t.Parallel()
+	if err := settings.CheckSpec(SettingsSpec()); err != nil {
+		t.Fatal(err)
+	}
+	info := SettingsSpec().Fields[0].Info()
+	if info.Key != keyRepositories || info.MaxItems != maxRepositories || !info.Items[0].NaturalKey ||
+		info.Items[0].Key != fieldRepo {
+		t.Errorf("repositories = %+v", info)
+	}
+	// Three labels of the most runes and their two separators fit.
+	if got := info.Items[3]; got.Key != fieldFormFields || got.MaxLen != maxFormLabels*maxFormLabel+maxFormLabels-1 {
+		t.Errorf("form_fields = %+v", got)
+	}
+	// The ADR's text form parses, and formats back with every field written.
+	const text = "'example-org/app' alias=app match=off; " +
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source'"
+	const want = "'example-org/app' alias=app match=off form_fields=''; " +
+		"'example-org/extensions' alias=ext match=on form_fields='Extension name|Source'"
+	raw, err := settings.ParseText(info, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := settings.FormatText(info, raw)
+	if err != nil || back != want {
+		t.Errorf("FormatText = %q, %v; want %q", back, err, want)
+	}
+}
+
+func validSettings() Settings {
+	s := DefaultSettings()
+	s.Repositories = []Repository{
+		{Repo: "example-org/app", Alias: "app", Match: MatchOff},
+		{Repo: "example-org/extensions", Alias: "ext", Match: MatchOn, FormFields: "Extension name|Source"},
+	}
+	return s
+}
+
+func ids(n int) []snowflake.ID {
+	out := make([]snowflake.ID, n)
+	for i := range out {
+		out[i] = snowflake.ID(i + 1)
+	}
+	return out
+}
+
+// TestSettingsValidate: each broken row gives exactly one FieldError, naming the setting or
+// record field to change.
+func TestSettingsValidate(t *testing.T) {
+	t.Parallel()
+	repo := func(s *Settings) *Repository { return &s.Repositories[1] }
+	add := func(r Repository) func(s *Settings) {
+		return func(s *Settings) { s.Repositories = append(s.Repositories, r) }
+	}
+	const r2 = "repositories.2."
+	tests := []struct {
+		name   string
+		modify func(s *Settings)
+		key    string // "" means valid
+	}{
+		{"defaults", func(s *Settings) { *s = DefaultSettings() }, ""},
+		{"valid", func(*Settings) {}, ""},
+		{"repo dots and underscore", func(s *Settings) { repo(s).Repo = "example-org/extensions.go_x" }, ""},
+		{"repo upper case owner", func(s *Settings) { repo(s).Repo = "Example-Org/extensions" }, r2 + fieldRepo},
+		{"repo upper case name", func(s *Settings) { repo(s).Repo = "example-org/Extensions" }, r2 + fieldRepo},
+		{"repo owner leading hyphen", func(s *Settings) { repo(s).Repo = "-example/app2" }, r2 + fieldRepo},
+		{"repo owner inner hyphen", func(s *Settings) { repo(s).Repo = "e-x/app2" }, ""},
+		{"repo .git", func(s *Settings) { repo(s).Repo = "example-org/app2.git" }, r2 + fieldRepo},
+		{"repo .git inside", func(s *Settings) { repo(s).Repo = "example-org/app.github" }, ""},
+		{"repo hyphen only", func(s *Settings) { repo(s).Repo = "example-org/-" }, r2 + fieldRepo},
+		{"repo dots and hyphens only", func(s *Settings) { repo(s).Repo = "example-org/.-." }, r2 + fieldRepo},
+		{"repo leading dot", func(s *Settings) { repo(s).Repo = "example-org/.github" }, ""},
+		{"repo longest", func(s *Settings) { repo(s).Repo = strings.Repeat("a", 39) + "/" + strings.Repeat("b", 100) }, ""},
+		{"repo owner too long", func(s *Settings) { repo(s).Repo = strings.Repeat("a", 40) + "/b" }, r2 + fieldRepo},
+		{"repo name too long", func(s *Settings) { repo(s).Repo = "a/" + strings.Repeat("b", 101) }, r2 + fieldRepo},
+		{"repo no slash", func(s *Settings) { repo(s).Repo = "example-org" }, r2 + fieldRepo},
+		{"repo two slashes", func(s *Settings) { repo(s).Repo = "example-org/a/b" }, r2 + fieldRepo},
+		{"repo no owner", func(s *Settings) { repo(s).Repo = "/app" }, r2 + fieldRepo},
+		{"repo no name", func(s *Settings) { repo(s).Repo = "example-org/" }, r2 + fieldRepo},
+		{"repo dot", func(s *Settings) { repo(s).Repo = "example-org/." }, r2 + fieldRepo},
+		{"repo dot dot", func(s *Settings) { repo(s).Repo = "example-org/.." }, r2 + fieldRepo},
+		{"repo dots in name", func(s *Settings) { repo(s).Repo = "example-org/..." }, r2 + fieldRepo},
+		{"repo dot in owner", func(s *Settings) { repo(s).Repo = "example.org/app2" }, r2 + fieldRepo},
+		{"repo URL", func(s *Settings) { repo(s).Repo = "https://github.com/example-org/app2" }, r2 + fieldRepo},
+		{"repo space", func(s *Settings) { repo(s).Repo = "example-org/my app" }, r2 + fieldRepo},
+		{"repo same", func(s *Settings) { repo(s).Repo = "example-org/app" }, r2 + fieldRepo},
+		{"alias empty", func(s *Settings) { repo(s).Alias = "" }, ""},
+		{"alias hyphen and digit", func(s *Settings) { repo(s).Alias = "ext-2" }, ""},
+		{"alias upper case", func(s *Settings) { repo(s).Alias = "Ext-2" }, r2 + fieldAlias},
+		{"alias leading hyphen", func(s *Settings) { repo(s).Alias = "-ext" }, r2 + fieldAlias},
+		{"alias hyphen only", func(s *Settings) { repo(s).Alias = "-" }, r2 + fieldAlias},
+		{"alias underscore", func(s *Settings) { repo(s).Alias = "ext_2" }, r2 + fieldAlias},
+		{"alias hash", func(s *Settings) { repo(s).Alias = "ext#" }, r2 + fieldAlias},
+		{"alias accented", func(s *Settings) { repo(s).Alias = "exté" }, r2 + fieldAlias},
+		{"alias space", func(s *Settings) { repo(s).Alias = "e xt" }, r2 + fieldAlias},
+		{"alias same", func(s *Settings) { repo(s).Alias = "app" }, r2 + fieldAlias},
+		{"two without alias", func(s *Settings) { s.Repositories[0].Alias, repo(s).Alias = "", "" }, ""},
+		{"form_fields empty", func(s *Settings) { repo(s).FormFields = "" }, ""},
+		{"form_fields three", func(s *Settings) { repo(s).FormFields = "A| B |C" }, ""},
+		{"form_fields four", func(s *Settings) { repo(s).FormFields = "A|B|C|D" }, r2 + fieldFormFields},
+		{"form_fields empty label", func(s *Settings) { repo(s).FormFields = "A||C" }, r2 + fieldFormFields},
+		{"form_fields blank label", func(s *Settings) { repo(s).FormFields = "A| " }, r2 + fieldFormFields},
+		{"form_fields trailing bar", func(s *Settings) { repo(s).FormFields = "A|" }, r2 + fieldFormFields},
+		{"form_fields 100 runes", func(s *Settings) { repo(s).FormFields = strings.Repeat("é", 100) }, ""},
+		{"form_fields 101 runes", func(s *Settings) { repo(s).FormFields = strings.Repeat("é", 101) }, r2 + fieldFormFields},
+		{"form_fields tab", func(s *Settings) { repo(s).FormFields = "Extension\tname" }, r2 + fieldFormFields},
+		{"form_fields newline", func(s *Settings) { repo(s).FormFields = "Extension\nname" }, r2 + fieldFormFields},
+		{"form_fields zero-width space", func(s *Settings) { repo(s).FormFields = "Exten\u200bsion" }, r2 + fieldFormFields},
+		{"form_fields bidi mark", func(s *Settings) { repo(s).FormFields = "\u202eSource" }, r2 + fieldFormFields},
+		{"form_fields three of 100 runes", func(s *Settings) {
+			l := strings.Repeat("é", 99)
+			repo(s).FormFields = l + "a|" + l + "b|" + l + "c"
+		}, ""},
+		{"form_fields same ignoring case", func(s *Settings) { repo(s).FormFields = "Source|SOURCE" }, r2 + fieldFormFields},
+		{"form_fields same after NFKC", func(s *Settings) { repo(s).FormFields = "Source|Ｓｏｕｒｃｅ" }, r2 + fieldFormFields},
+		{"form_fields same once trimmed", func(s *Settings) { repo(s).FormFields = "Source| Source" }, r2 + fieldFormFields},
+		{"references without channels", func(s *Settings) { s.References = true }, keyReferenceChannels},
+		{"references with channels", func(s *Settings) { s.References, s.ReferenceChannels = true, ids(1) }, ""},
+		{"reference channels while off", func(s *Settings) { s.ReferenceChannels = ids(1) }, ""},
+		{"25 reference channels", func(s *Settings) { s.ReferenceChannels = ids(25) }, ""},
+		{"26 reference channels", func(s *Settings) { s.ReferenceChannels = ids(26) }, keyReferenceChannels},
+		{"repeated reference channel", func(s *Settings) { s.ReferenceChannels = []snowflake.ID{3, 3} }, keyReferenceChannels},
+		{"zero reference channel", func(s *Settings) { s.ReferenceChannels = []snowflake.ID{0} }, keyReferenceChannels},
+		{"hints on without channels", func(s *Settings) { s.Hints = HintsOn }, keyHintChannels},
+		{"hints trial without channels", func(s *Settings) { s.Hints = HintsTrial }, keyHintChannels},
+		{"hints on with channels", func(s *Settings) { s.Hints, s.HintChannels = HintsOn, ids(2) }, ""},
+		{"26 hint channels", func(s *Settings) { s.HintChannels = ids(26) }, keyHintChannels},
+		{"repeated hint channel", func(s *Settings) { s.HintChannels = []snowflake.ID{4, 4} }, keyHintChannels},
+		{"hint_ignore", func(s *Settings) { s.HintIgnore = "Example Scans, Example,, " }, ""},
+		{"200 ignored names", func(s *Settings) { s.HintIgnore = strings.Repeat("ab,", 200) }, ""},
+		{"201 ignored names", func(s *Settings) { s.HintIgnore = strings.Repeat("a,", 201) }, keyHintIgnore},
+		{"exempt roles", func(s *Settings) { s.HintExemptRoles = ids(25) }, ""},
+		{"26 exempt roles", func(s *Settings) { s.HintExemptRoles = ids(26) }, keyHintExemptRoles},
+		{"zero exempt role", func(s *Settings) { s.HintExemptRoles = []snowflake.ID{1, 0} }, keyHintExemptRoles},
+		{"repeated exempt role", func(s *Settings) { s.HintExemptRoles = []snowflake.ID{5, 5} }, keyHintExemptRoles},
+		{"ten repositories", func(s *Settings) {
+			for i := range 8 {
+				add(Repository{Repo: "example-org/r" + string(rune('a'+i)), Match: MatchOn})(s)
+			}
+		}, ""},
+		{"third repeats the first", add(Repository{Repo: "example-org/app", Match: MatchOn}), "repositories.3." + fieldRepo},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := validSettings()
+			tt.modify(&s)
+			keys := fieldKeys(t, s.Validate())
+			var want []string
+			if tt.key != "" {
+				want = []string{tt.key}
+			}
+			if !slices.Equal(keys, want) {
+				t.Errorf("Validate keys = %v, want %v", keys, want)
+			}
+		})
+	}
+}
+
+// TestSettingsValidateMessages pins the English of the errors this group adds.
+func TestSettingsValidateMessages(t *testing.T) {
+	t.Parallel()
+	s := validSettings()
+	s.Repositories[1] = Repository{Repo: "example-org", Alias: "e_x", Match: MatchOn, FormFields: "Source|source"}
+	s.Repositories = append(s.Repositories,
+		Repository{Repo: "Example-Org/Other", Alias: "-x", Match: MatchOn, FormFields: "A\u200bB"})
+	s.Hints, s.References = HintsTrial, true
+	got := s.Validate().Error()
+	for _, want := range []string{
+		"repositories.2.repo: must be a GitHub repository as owner/name",
+		`repositories.2.alias: must not contain "_"`,
+		`repositories.2.form_fields: lists "source" twice`,
+		"hint_channels: must be set when hints is trial",
+		"reference_channels: must be set when references is on",
+		"repositories.3.repo: must be lower case",
+		`repositories.3.alias: must not start with "-"`,
+		`repositories.3.form_fields: must not contain "U+200B"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Validate = %q, want it to contain %q", got, want)
+		}
+	}
+}
+
+func TestSplitLists(t *testing.T) {
+	t.Parallel()
+	r := Repository{Repo: "example-org/app", FormFields: " Extension name | Source |"}
+	if got := r.Labels(); !slices.Equal(got, []string{"Extension name", "Source"}) {
+		t.Errorf("Labels = %q", got)
+	}
+	s := Settings{HintIgnore: "Example Scans, ,Example"}
+	if got := s.IgnoreNames(); !slices.Equal(got, []string{"Example Scans", "Example"}) {
+		t.Errorf("IgnoreNames = %q", got)
+	}
+}
+
+// fieldKeys are the keys of err's FieldErrors, failing on any other error.
+func fieldKeys(t *testing.T, err error) []string {
+	t.Helper()
+	if err == nil {
+		return nil
+	}
+	var errs []error
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = j.Unwrap()
+	} else {
+		errs = []error{err}
+	}
+	keys := make([]string, 0, len(errs))
+	for _, e := range errs {
+		fe, ok := errors.AsType[core.FieldError](e)
+		if !ok {
+			t.Fatalf("not a FieldError: %v", e)
+		}
+		keys = append(keys, fe.Field())
+	}
+	return keys
+}
