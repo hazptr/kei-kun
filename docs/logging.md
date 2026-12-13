@@ -224,7 +224,8 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   text per message (Discord's limits). Under load several log entries therefore share one message. A
   post with content, a file or a ping, and one with more than 10 embeds, goes out on its own (split
   into messages of 10 embeds).
-- Each message has 30 seconds, including any wait for Discord's rate limit.
+- Each message has 30 seconds, including any wait for Discord's rate limit; a global wait longer
+  than that fails the message unsent ([operations.md](operations.md#discord-rate-limits)).
 - At shutdown the bot first lets the modules finish (up to 10 s), then sends what is still queued (up
   to 5 s); what is left after that is discarded and the number logged. While it drains, a channel's
   sender still takes the follow-ups its own posts queue (a case post's catch-up edit), within the same

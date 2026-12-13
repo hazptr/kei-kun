@@ -468,7 +468,7 @@ func TestSetupSequence(t *testing.T) {
 	log := slog.New(logs)
 	var puts atomic.Int32
 	date := time.Now().Truncate(time.Second)
-	client, guard, err := newBot(cfg, 0, binding.NewStore(pool), privateCheck{date: date}, log,
+	client, guard, err := newBot(cfg, 0, binding.NewStore(pool), privateCheck{date: date}, newRateLimiter(log), log,
 		bot.WithRestClientConfigOpts(rest.WithURL(fakeAPI(t, &puts))))
 	if err != nil {
 		t.Fatal(err)

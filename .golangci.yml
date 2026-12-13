@@ -257,6 +257,13 @@ linters:
           files: ["**/internal/addrfilter/**"]
           allow:
             - $gostd
+        # The global rate limit is a leaf (ADR 0014 §3a): main wraps disgo's limiter in it.
+        restlimit-leaf:
+          list-mode: strict
+          files: ["**/internal/restlimit/**"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/rest
         # core is the contract (ADR 0003): beside the standard library it imports disgo for the
         # types modules share, duration and msgfmt for a message's English (ADR 0007 §3).
         core-imports:

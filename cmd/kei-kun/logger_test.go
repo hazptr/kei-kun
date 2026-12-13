@@ -128,13 +128,14 @@ func TestLoggerRedacts(t *testing.T) {
 				t.Fatal(err)
 			}
 			var buf lockedBuffer
-			client, err := newClient(cfg, bot.MemberChunkingFilterIncludeGuildIDs(testGuild), newLogger(cfg, &buf),
+			log := newLogger(cfg, &buf)
+			limiter := newRateLimiter(log, rest.WithCleanupInterval(10*time.Millisecond))
+			client, err := newClient(cfg, bot.MemberChunkingFilterIncludeGuildIDs(testGuild), limiter, log,
 				bot.WithGatewayConfigOpts(
 					gateway.WithAutoReconnect(false),
 					// Plain frames for the fake; every transport logs what it sends the same way.
 					gateway.WithCompression(gateway.CompressionNone)),
-				bot.WithRestClientConfigOpts(rest.WithURL(api.URL),
-					rest.WithRateLimiterConfigOpts(rest.WithCleanupInterval(10*time.Millisecond))))
+				bot.WithRestClientConfigOpts(rest.WithURL(api.URL)))
 			if err != nil {
 				t.Fatal(err)
 			}

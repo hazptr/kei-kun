@@ -25,6 +25,7 @@ import (
 	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -46,6 +47,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/redact"
+	"github.com/hazptr/kei-kun/internal/restlimit"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/status"
@@ -159,7 +161,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	client, guard, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), log)
+	limiter := newRateLimiter(log)
+	client, guard, err := newBot(cfg, b.Guild, store, binding.NewAppCheck(cfg.Token, version), limiter, log)
 	if err != nil {
 		return err
 	}
@@ -427,13 +430,16 @@ func shutdown(ctx context.Context, c closers, log *slog.Logger) {
 	log.InfoContext(base, "stopped")
 }
 
-// newClient builds the disgo client with our intents, caches and gateway handlers, chunking
-// the members of the servers chunk admits, then extra (tests point the gateway and REST at
-// fakes). Events run synchronously on the gateway loop: the guard and the host, its listeners,
-// queue them without blocking.
-func newClient(cfg Config, chunk bot.MemberChunkingFilter, log *slog.Logger, extra ...bot.ConfigOpt) (*bot.Client, error) {
+// newClient builds the disgo client with our intents, caches and gateway handlers and REST
+// through limiter, chunking the members of the servers chunk admits, then extra (tests point the gateway
+// and REST at fakes). Events run synchronously on the gateway loop: the guard and the host, its
+// listeners, queue them without blocking.
+func newClient(cfg Config, chunk bot.MemberChunkingFilter, limiter *restlimit.Limiter, log *slog.Logger,
+	extra ...bot.ConfigOpt,
+) (*bot.Client, error) {
 	opts := append([]bot.ConfigOpt{
 		bot.WithLogger(log),
+		bot.WithRestClientConfigOpts(rest.WithRateLimiter(limiter)),
 		bot.WithGatewayConfigOpts(gateway.WithIntents(intents)),
 		// Members are chunked so leave and nick/role logs have the old state. Messages use
 		// our own Postgres cache instead of disgo's.
@@ -449,6 +455,13 @@ func newClient(cfg Config, chunk bot.MemberChunkingFilter, log *slog.Logger, ext
 		return nil, errors.New("build client: no gateway")
 	}
 	return client, nil
+}
+
+// newRateLimiter is disgo's rate limiter with opts, wrapped in restlimit's global reset so that
+// no call is sent while Discord or Cloudflare has said to stop (ADR 0014 §3a).
+func newRateLimiter(log *slog.Logger, opts ...rest.RateLimiterConfigOpt) *restlimit.Limiter {
+	opts = append([]rest.RateLimiterConfigOpt{rest.WithRateLimiterLogger(log)}, opts...)
+	return restlimit.New(rest.NewRateLimiter(opts...), time.Now, log)
 }
 
 // newLogger is the process's logger, writing to w in the configured format and level with

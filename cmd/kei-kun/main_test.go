@@ -2,17 +2,22 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
@@ -425,5 +430,54 @@ func TestShutdown(t *testing.T) {
 	}
 	if errs := logs.errors(); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)
+	}
+}
+
+// TestClientRateLimiter checks newClient installs the limiter, restlimit over disgo's: a Cloudflare
+// 429 without a bucket header, which disgo alone ignores, holds the client.
+func TestClientRateLimiter(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gateway" { // building the client asks for the gateway's URL, without a deadline
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"url":"ws://127.0.0.1:1"}`)) // test server
+			return
+		}
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Retry-After", "600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(api.Close)
+	m := base()
+	m["DISCORD_TOKEN"] = "MTE0NTE0MTkxOTgxMDkzMTE0" + "." + "GaBcDe" + "." + "abcdefghijklmnopqrstuvwxyz012345"
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	l := newRateLimiter(log)
+	client, err := newClient(cfg, bot.MemberChunkingFilterNone, l, log, bot.WithRestClientConfigOpts(rest.WithURL(api.URL)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := client.Rest.RateLimiter(); got != l {
+		t.Fatalf("rate limiter %T, want the one passed in", got)
+	}
+	if got := l.MaxRetries(); got != rest.MaxRetries {
+		t.Errorf("max retries %d, want disgo's %d", got, rest.MaxRetries)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err = client.Rest.GetMessage(1, 2, rest.WithCtx(ctx))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err %v, want DeadlineExceeded", err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Errorf("%d requests, want 1", got)
+	}
+	if l.Until().IsZero() {
+		t.Error("no global reset recorded")
 	}
 }

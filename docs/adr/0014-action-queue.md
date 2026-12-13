@@ -71,6 +71,13 @@ Checked against the module source (`rest/rest_client.go`, `rest/rest_rate_limite
 - The HTTP client's timeout is 20 s. Transport failures come back wrapped with `%w`.
 - One bucket is strictly serial (ADR 0003): all of a server's bans share one, so in a raid every
   ban waits on it, whichever goroutine runs it. Discord doesn't document that bucket's rate.
+- **A 429 with `X-RateLimit-Bucket` and a fractional or missing `Retry-After`** fails disgo's
+  `Unlock` (`strconv.Atoi`): that call returns an error at once, without its retries. Left as is;
+  `restlimit` records the reset before delegating, so the other callers are still held.
+- **`Close` locks `bucketsMu` and never unlocks it**: any call after `Close` blocks for good.
+  Harmless while `Close` is the last thing shutdown does with the client; left as is.
+- The limiter's cleanup goroutine never stops (nothing ends its ticker), and building the client
+  sends `GET /gateway` without a context.
 
 ## Options
 
@@ -283,6 +290,23 @@ func (l *Limiter) Until() time.Time                                             
   no `X-RateLimit-Bucket` at warn, at most once a minute (with the count since the last warning and
   the endpoint's route), and that warning is G14's trigger: a per-endpoint reset follows if it
   appears.
+- **Wait headers.** A `Retry-After` that isn't a number counts as missing the wait altogether
+  (5 s), not as a cue to read `X-RateLimit-Reset-After`, which belongs to the route's bucket; one
+  out of float range clamps like any other.
+- **Interaction replies are held too.** A reply held by a reset that ends inside its context's
+  deadline but after Discord's 3 s acknowledgement window is sent late and refused with 404 Unknown
+  interaction. Discord's docs say interaction callbacks and webhooks may not count towards the
+  bot's global limit, so holding them on `X-RateLimit-Global` (unlike a Cloudflare block, which
+  covers every request) may be stricter than needed: G16. Unchanged here.
+- **Not held**: the binding's application check (`internal/binding/appcheck.go`) calls
+  `discord.com/api` through its own `net/http` client. It runs only while the bot is unbound
+  (setup mode): when the guard's job starts, once a minute, and once per server it decides on a
+  join, each with a 5 s timeout and no retry; a 429 fails the check.
+- **Tests** (deviation from slice 5a's Done list): the client talks to an in-memory
+  `http.RoundTripper` (`rest.WithHTTPClient`) instead of an `httptest` server, inside a synctest
+  bubble, so every wait, disgo's included, runs on the bubble's clock; a socket isn't durably
+  blocking, so time in a bubble wouldn't advance past one. disgo's limiter is built outside the
+  bubble because its cleanup goroutine never ends.
 
 **`db.Bound(ctx)`** (slice 3): `context.WithTimeout(ctx, db.HandlerTimeout)`, 2 s, called **once per
 handler call** and used for every statement of that call, reads included (the message cache lookup
@@ -561,6 +585,11 @@ each posts in the honeypot (`ban`) and the same text in five channels.
     <time>`. When the reset passes, workers resume in the queue's order. A pause that outlasts the
     backlog thresholds drops new items at the bound as usual, so memory holds. A shutdown during the
     pause drops the waiting items with reason `shutdown` (§4).
+- **Interactions during a global reset** (slice 5a): a command's deferral or reply waits like every
+  call. A reset past the interaction's context deadline fails it at once, unsent; one that ends
+  inside the deadline but after Discord's 3 s acknowledgement window sends the reply late, and
+  Discord refuses it with 404 Unknown interaction. Whether interaction callbacks should skip a
+  global (not Cloudflare) reset is G16.
 
 **Shutdown mid-backlog.** SIGTERM with 400 actions queued.
 
@@ -754,6 +783,10 @@ Order: 1, 2, 5a, 3, G9 and G9b, 4a, 4b, 5b.
 - **G14** a per-endpoint reset for route 429s without a bucket header, if the warn log shows them.
 - **G15** a typed-nil `*rest.Error` in an error chain panics in `discorderr.Classify` (and did in
   `refused` and `classifySend` before it); handling it changes behaviour, so it waits for its own gate.
+- **G16** interaction callbacks (and webhooks) not held by a reset recorded from
+  `X-RateLimit-Global`: Discord's docs say they may be exempt from the bot's global limit, so
+  holding them may be stricter than needed and costs late replies their interaction (§3a, §8). A
+  Cloudflare block still holds them.
 
 ## Consequences
 

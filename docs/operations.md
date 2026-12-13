@@ -93,6 +93,36 @@ Bot on` or `Check failing: <error>`. Its `Left: <n>` field counts the servers le
 its state shows in the log, the container's health probe and, with the dashboard on, the setup
 dashboard's sign-in screen.
 
+## Discord rate limits
+
+A global 429 from Discord (`X-RateLimit-Global`) or a 429 from Cloudflare (no `Via` header) stops
+every Discord call of the process until it passes: log posts, anti-spam actions, announcements,
+replies. The wait is the response's `Retry-After` (else `X-RateLimit-Reset-After`, else 5 s), at
+least 1 s and at most 10 minutes; a `Retry-After` that isn't a number counts as 5 s. A call
+whose own time ends before the wait fails without being sent. A command reply held past Discord's
+3-second window is sent late and refused (`Unknown interaction`). Route 429s are disgo's, per
+bucket, and stop only their route.
+
+Not held: the application check in setup mode, which calls Discord's API on its own client (when
+the guard starts, once a minute, and once per server it decides on, 5 s each, no retry); a 429
+fails that check.
+
+Two warnings in the log, module `restlimit`:
+
+| Message | When | Attributes |
+|---|---|---|
+| `global rate limit` | once per pending wait, at the first 429 that sets it; later ones only extend it | `global`, `cloudflare`, `wait`, `until`, `method`, `route` (the route template, no IDs), and `headers`: the response's `Retry-After`, `Via`, `Content-Type`, `Server`, `CF-Ray` and every `X-RateLimit-*` header, as `retry_after`, `cf_ray`, `x_ratelimit_global` and so on; never a request header |
+| `route rate limit without bucket` | a 429 with `Via` but no `X-RateLimit-Bucket`, at most once a minute | `count` (such 429s since the last warning, this one included), `method`, `route` of the latest |
+
+The handling of global 429s rests on an assumption about their headers that can't be tested
+against Discord without risking a ban: that they carry `Retry-After` and may lack
+`X-RateLimit-Bucket`. The first `global rate limit` warning's `headers` show the real shape; a
+wait other than `Retry-After`'s, or a missing header, is worth reporting.
+
+disgo retries a route 429 without a bucket header at once, up to 10 attempts. Repeated `route rate
+limit without bucket` warnings mean a route keeps doing that; frequent ones are worth reporting
+(ADR 0014 G14).
+
 ## Shutdown
 
 `docker compose down` (or `stop`) stops the bot cleanly: it disconnects from the gateway, lets the

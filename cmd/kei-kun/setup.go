@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/permissions"
+	"github.com/hazptr/kei-kun/internal/restlimit"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -272,15 +273,16 @@ func (v setupView) SetupState() (known, publicBot bool) {
 	return st.Known, st.PublicBot
 }
 
-// newBot is the disgo client and the binding guard, bound to guild unless it is 0, added as
-// the client's first listener; the client chunks only the bound server's members. extra goes
-// to newClient (tests point REST at a fake).
-func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appChecker, log *slog.Logger,
+// newBot is the disgo client, its REST through limiter, and the binding guard, bound to guild
+// unless it is 0, added as the client's first listener; the client chunks only the bound
+// server's members. extra goes to newClient (tests point REST at a fake).
+func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appChecker, limiter *restlimit.Limiter,
+	log *slog.Logger,
 	extra ...bot.ConfigOpt,
 ) (*bot.Client, *binding.Guard, error) {
 	var guard *binding.Guard
 	// disgo calls the filter on GuildReady, once the gateway is open: guard is set by then.
-	client, err := newClient(cfg, func(id snowflake.ID) bool { return guard.Chunk(id) }, log, extra...)
+	client, err := newClient(cfg, func(id snowflake.ID) bool { return guard.Chunk(id) }, limiter, log, extra...)
 	if err != nil {
 		return nil, nil, err
 	}
