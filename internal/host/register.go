@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -28,10 +29,12 @@ type staged struct {
 	gates      []Gate
 }
 
-// group is one command's router group, the module that owns it and what its Mount
-// registered.
+// group is one command's router group, the module that owns it, the command's name and Caps,
+// and what its Mount registered.
 type group struct {
 	owner string
+	cmd   string
+	caps  map[string]core.CapID
 	r     handler.Route
 	rec   []recorded
 }
@@ -72,6 +75,11 @@ func (h *Host) Register(mods ...core.Module) error {
 	}
 	if err := checkCaptures(groups, names); err != nil {
 		return err
+	}
+	for i := range all {
+		if err := checkRoutesGated(all[i].groups); err != nil {
+			return err
+		}
 	}
 	for i := range all {
 		s := &all[i]
@@ -274,7 +282,7 @@ func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route
 	for _, p := range paths {
 		s.gates = append(s.gates, Gate{Module: s.m.name, Kind: GateCommand, Key: p, Cap: cmd.Caps[p]})
 	}
-	s.groups = append(s.groups, group{owner: s.m.name, r: g, rec: rec})
+	s.groups = append(s.groups, group{owner: s.m.name, cmd: cmd.Create.Name, caps: cmd.Caps, r: g, rec: rec})
 	s.cmds = append(s.cmds, cmd.Create)
 	return g, nil
 }
@@ -341,6 +349,24 @@ func checkCaptures(groups []group, names map[string]bool) error {
 					return fmt.Errorf("register %q: a command route takes the component or modal %s",
 						g.owner, p)
 				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkRoutesGated fails for a command or autocomplete route a command's Mount registered that
+// no Caps entry overlaps: one no path of the command can reach (a user, message or entry point
+// command, a stray pattern). The gate refuses it at dispatch anyway; Register says so first.
+// Component routes there are checkCaptures' concern.
+func checkRoutesGated(groups []group) error {
+	for _, g := range groups {
+		for _, r := range g.rec {
+			if r.component && !r.slash {
+				continue
+			}
+			if !slices.ContainsFunc(slices.Collect(maps.Keys(g.caps)), func(k string) bool { return overlap(k, r.pattern) }) {
+				return fmt.Errorf("register %q: command /%s: route %s has no Caps entry", g.owner, g.cmd, r.pattern)
 			}
 		}
 	}
@@ -426,9 +452,33 @@ func (r *recorder) Modal(pattern string, h handler.ModalHandler) {
 	r.Router.Modal(pattern, h)
 }
 
-// Route records the routes registered inside fn under pattern.
+// UserCommand records the pattern and registers h.
+func (r *recorder) UserCommand(pattern string, h handler.UserCommandHandler) {
+	r.note(pattern, false, false)
+	r.Router.UserCommand(pattern, h)
+}
+
+// MessageCommand records the pattern and registers h.
+func (r *recorder) MessageCommand(pattern string, h handler.MessageCommandHandler) {
+	r.note(pattern, false, false)
+	r.Router.MessageCommand(pattern, h)
+}
+
+// EntryPointCommand records the pattern and registers h.
+func (r *recorder) EntryPointCommand(pattern string, h handler.EntryPointCommandHandler) {
+	r.note(pattern, false, false)
+	r.Router.EntryPointCommand(pattern, h)
+}
+
+// Route records the routes registered inside fn under pattern, and returns the sub-router
+// wrapped, so routes registered on it later are recorded too.
 func (r *recorder) Route(pattern string, fn func(r handler.Router)) handler.Router {
-	return r.Router.Route(pattern, func(sub handler.Router) { fn(r.child(sub, pattern)) })
+	var child *recorder
+	r.Router.Route(pattern, func(sub handler.Router) {
+		child = r.child(sub, pattern)
+		fn(child)
+	})
+	return child
 }
 
 // Group records the routes registered inside fn.

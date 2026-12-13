@@ -621,9 +621,7 @@ func TestDeleteAllRechecks(t *testing.T) {
 				GuildID: guildID, User: discord.User{ID: userID, Username: username}, RoleIDs: []snowflake.ID{exemptRole},
 			})
 		}, 0},
-		{"exempt roles changed", func(h *harness) {
-			h.live.set(func(s *Settings) { s.ExemptRoles = []snowflake.ID{plainRole} })
-		}, 0},
+		{"exempt group changed", func(h *harness) { h.setExempt(plainRole) }, 0},
 		{"honeypot moved", func(h *harness) { h.live.set(func(s *Settings) { s.HoneypotChannel = chanC }) }, 0},
 	}
 	for _, tt := range tests {
@@ -647,18 +645,18 @@ func TestNoOpReleasesClaim(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
-		change func(*Settings)
-		undo   func(*Settings)
+		change func(*harness)
+		undo   func(*harness)
 	}{
 		{
 			"honeypot moved",
-			func(s *Settings) { s.HoneypotChannel = chanC },
-			func(s *Settings) { s.HoneypotChannel = honeypotCh },
+			func(h *harness) { h.live.set(func(s *Settings) { s.HoneypotChannel = chanC }) },
+			func(h *harness) { h.live.set(func(s *Settings) { s.HoneypotChannel = honeypotCh }) },
 		},
 		{
 			"member's role made exempt",
-			func(s *Settings) { s.ExemptRoles = []snowflake.ID{plainRole} },
-			func(s *Settings) { s.ExemptRoles = []snowflake.ID{exemptRole} },
+			func(h *harness) { h.setExempt(plainRole) },
+			func(h *harness) { h.setExempt(exemptRole) },
 		},
 	}
 	for _, tt := range tests {
@@ -674,14 +672,14 @@ func TestNoOpReleasesClaim(t *testing.T) {
 				waitFor(t, waiting, "a raider's ban at the gate")
 			}
 			h.svc.host.OnEvent(discordtest.GuildMessage(h.client, message(10, honeypotCh, spamText)))
-			h.live.set(tt.change)
+			tt.change(h)
 			open()
 			h.svc.flush()
 			if got := banned(h.rest); slices.Contains(got, userID) || len(got) != maxBanActions {
 				t.Fatalf("banned = %v, want only the raiders", got)
 			}
 
-			h.live.set(tt.undo)
+			tt.undo(h)
 			h.send(message(11, honeypotCh, spamText))
 			if got := banned(h.rest); len(got) != maxBanActions+1 || got[maxBanActions] != userID {
 				t.Errorf("banned = %v, want ours after the settings came back", got)

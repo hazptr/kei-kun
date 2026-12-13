@@ -21,6 +21,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -79,7 +80,7 @@ func newHintsHarness(t *testing.T) *hintsHarness {
 	sh := newSyncHarness(t)
 	s := sh.set.Current()
 	s.Repositories = []Repository{{Repo: appRepo, Alias: "app", Match: MatchOn, FormFields: "Extension name"}}
-	s.Hints, s.HintChannels, s.HintExemptRoles = HintsOn, []snowflake.ID{hintChan, hintForum, hintChan2}, []snowflake.ID{exemptRole}
+	s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan, hintForum, hintChan2}
 	sh.set.set(s)
 	sh.cat.set(ext(scansPkg, "Example Scans"), ext(readerPkg, "Other Reader"), ext(thirdPkg, "Third Source"),
 		ext(fourthPkg, "Fourth Source"))
@@ -107,7 +108,9 @@ func newHintsHarness(t *testing.T) *hintsHarness {
 // build makes the module on the harness's database, as a start of the bot does: its in-memory
 // limits empty, its catalog map not built yet.
 func (h *hintsHarness) build() {
-	dc := Discord{Access: testAccess(h.t, staffRole), REST: h.rest, Caches: h.client.Caches}
+	// exemptRole is a group's assigned to github.hint_exempt besides Staff.
+	acc := accesstest.New(h.t, accesstest.InScope([]snowflake.ID{staffRole}, ScopeHintExempt, exemptRole), declarations())
+	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches}
 	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, dc, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
 	h.m.perPage, h.m.minPerPage = 2, 1
 }

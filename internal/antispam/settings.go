@@ -20,13 +20,11 @@ const (
 	keyDuplicateWindow        = "duplicate_window"
 	keyDuplicateMinTextLength = "duplicate_min_text_length"
 	keyDuplicateTimeout       = "duplicate_timeout"
-	keyExemptRoles            = "exempt_roles"
 )
 
 // Settings are anti-spam's settings.
 type Settings struct {
-	Shadow      bool           // log what would happen, act on nothing
-	ExemptRoles []snowflake.ID // members with any of these are skipped like staff
+	Shadow bool // log what would happen, act on nothing
 
 	HoneypotChannel    snowflake.ID
 	HoneypotAction     Action
@@ -40,7 +38,7 @@ type Settings struct {
 
 // Validate reports values Discord or the detector can't work with, by setting key.
 func (s Settings) Validate() error {
-	errs := core.CheckRoles(keyExemptRoles, s.ExemptRoles)
+	var errs []error
 	switch {
 	case s.HoneypotDeleteSpan < 0 || s.HoneypotDeleteSpan > duration.MaxBanDelete:
 		errs = append(errs, core.ErrBetween(keyHoneypotDeleteMessages, 0, duration.MaxBanDelete))
@@ -76,8 +74,9 @@ func DefaultSettings() Settings {
 }
 
 // SettingsSpec describes anti-spam's settings group; its text is locales/en/antispam.json's.
+// antispam.exempt shows as a line of its own, last (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
-	const honeypot, dup, alerts = "honeypot", "duplicates", "alerts"
+	const honeypot, dup, alerts, exemptions = "honeypot", "duplicates", "alerts", "exemptions"
 	return settings.Spec[Settings]{
 		Name:    "antispam",
 		Module:  "antispam",
@@ -96,7 +95,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup}),
 			settings.Duration(keyDuplicateTimeout, func(s *Settings) *time.Duration { return &s.DupTimeout }, settings.Opts{Section: dup}),
 			settings.Role("alert_role", func(s *Settings) *snowflake.ID { return &s.AlertRoleID }, settings.Opts{Section: alerts}),
-			settings.ExemptRoles(func(s *Settings) *[]snowflake.ID { return &s.ExemptRoles }),
 		},
+		Scopes: []settings.ScopeRef{{Scope: ScopeExempt, Section: exemptions}},
 	}
 }

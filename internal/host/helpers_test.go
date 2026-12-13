@@ -418,6 +418,7 @@ type allowAll struct{}
 
 func (allowAll) Check(core.Member, core.CapID) (bool, discord.Permissions) { return true, 0 }
 func (allowAll) Declared(core.CapID) bool                                  { return true }
+func (allowAll) ScopeDeclared(core.ScopeID) bool                           { return true }
 
 // memberCache is a gateway cache holding the test guild (owner discordtest.OwnerID... none) and
 // the roles it is given, each with its permissions.

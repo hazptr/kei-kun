@@ -132,5 +132,13 @@
   "cap_manage_help": "Change role groups and grants, and remove stale or ignored records.",
   "@cap_manage_help": {
     "description": "Capability help (access.manage)."
+  },
+  "group_staff": "Staff",
+  "@group_staff": {
+    "description": "Name of the built-in Staff group (its roles, the Moderators, the owner and Administrators), as settings pages list a scope's groups."
+  },
+  "group_moderators": "Moderators",
+  "@group_moderators": {
+    "description": "Name of the built-in Moderators group, as settings pages list a scope's groups."
   }
 }

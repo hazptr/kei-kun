@@ -1,0 +1,167 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// featurePackages are the packages under internal/ that hold features (depguard's
+// features-independent), component and modal handlers included.
+func featurePackages() []string {
+	return []string{
+		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
+		"github", "tags", "levels", "extindex",
+	}
+}
+
+// accessReadExceptions are the places a feature may still read roles or permissions (ADR 0018 §2),
+// as "<package>/<file>:<declaration>: <what>". An entry nothing matches fails too, so the list
+// stays as short as the code.
+func accessReadExceptions() []string {
+	return []string{
+		// The bot's own permissions, for its invite and the health check.
+		"antispam/antispam.go:Permissions: discord.Permission",
+		"modlog/modlog.go:Permissions: discord.Permission",
+		"mod/mod.go:Permissions: discord.Permission",
+		"extannounce/send.go:Permissions: discord.Permission",
+		"github/github.go:Permissions: discord.Permission",
+		"tags/tags.go:Permissions: discord.Permission",
+		"levels/levels.go:Permissions: discord.Permission",
+		"cmdsync/cmdsync.go:invite: Permissions",
+		// A capability's Discord permission, in its declaration (§6, §11).
+		"mod/access.go:Capabilities: discord.Permission",
+		"tags/access.go:Capabilities: discord.Permission",
+		"levels/access.go:Capabilities: discord.Permission",
+		// Discord's own gates: the permission the bot needs for a member action, and the role
+		// hierarchy of the bot and the caller against a target or a reward role.
+		"mod/members.go:commandPermission: discord.Permission",
+		"mod/members.go:targetRefusal: RoleIDs",
+		"mod/members.go:hierarchyRefusal: RoleIDs",
+		"levels/roles.go:botTop: RoleIDs",
+		// Reward roles the member holds, to add and remove the difference (not an access check).
+		"levels/roles.go:syncRoles: RoleIDs",
+		// A member's channel permissions before a public answer in their name (core.CanPostIn).
+		"extlookup/lookup.go:memberPermissions: Permissions",
+		"github/search.go:memberPermissions: Permissions",
+		"levels/rank.go:mayPost: Permissions",
+		"tags/commands.go:slashTag: Permissions",
+		// Log content: the roles a leaving member had and a member update's role changes.
+		"modlog/embeds.go:LeaveEmbed: RoleIDs",
+		"modlog/embeds.go:MemberUpdateEmbeds: RoleIDs",
+	}
+}
+
+// No feature decides access from roles or permissions itself, nor keeps a role list of its own
+// (ADR 0018 §2, §5): it names a capability or a scope. Flags, outside accessReadExceptions,
+// Discord permission constants, reads of a member's RoleIDs or Permissions, and settings.Roles
+// fields.
+func TestNoAccessReadsInFeatures(t *testing.T) {
+	t.Parallel()
+	exceptions := accessReadExceptions()
+	used := map[string]bool{}
+	for _, pkg := range featurePackages() {
+		dir := filepath.Join("..", "..", "internal", pkg)
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) == 0 {
+			t.Fatalf("%s: no Go files", pkg)
+		}
+		for _, path := range files {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			for _, r := range accessReads(t, path) {
+				key := fmt.Sprintf("%s/%s:%s: %s", pkg, filepath.Base(path), r.decl, r.what)
+				if r.what == "settings.Roles" {
+					t.Errorf("%s: a role-list setting; declare a scope instead (Spec.Scopes)", r.pos)
+					continue
+				}
+				if !slices.Contains(exceptions, key) {
+					t.Errorf("%s: %s reads %s; name a capability or scope (ADR 0018 §2), or add %q "+
+						"to accessReadExceptions if it's one of §2's exceptions", r.pos, r.decl, r.what, key)
+					continue
+				}
+				used[key] = true
+			}
+		}
+	}
+	for _, e := range exceptions {
+		if !used[e] {
+			t.Errorf("exception %q matches nothing; drop it", e)
+		}
+	}
+}
+
+type accessRead struct {
+	pos  token.Position
+	decl string // the top-level declaration it is in
+	what string // "discord.Permission", "RoleIDs", "Permissions", "settings.Roles"
+}
+
+func accessReads(t *testing.T, path string) []accessRead {
+	t.Helper()
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	f, err := goparser.ParseFile(fset, path, src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []accessRead
+	for _, d := range f.Decls {
+		name := declName(d)
+		ast.Inspect(d, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			what := ""
+			if x, ok := sel.X.(*ast.Ident); ok && (x.Name == "discord" || x.Name == "settings") {
+				switch {
+				case x.Name == "discord" && strings.HasPrefix(sel.Sel.Name, "Permission") &&
+					sel.Sel.Name != "Permissions":
+					what = "discord.Permission"
+				case x.Name == "settings" && sel.Sel.Name == "Roles":
+					what = "settings.Roles"
+				}
+			} else if sel.Sel.Name == "RoleIDs" || sel.Sel.Name == "Permissions" {
+				what = sel.Sel.Name
+			}
+			if what != "" {
+				out = append(out, accessRead{pos: fset.Position(sel.Pos()), decl: name, what: what})
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// declName is a top-level declaration's name: a function's (without its receiver), or a
+// const, var or type spec's first name.
+func declName(d ast.Decl) string {
+	switch d := d.(type) {
+	case *ast.FuncDecl:
+		return d.Name.Name
+	case *ast.GenDecl:
+		for _, s := range d.Specs {
+			switch s := s.(type) {
+			case *ast.ValueSpec:
+				return s.Names[0].Name
+			case *ast.TypeSpec:
+				return s.Name.Name
+			}
+		}
+	}
+	return "?"
+}

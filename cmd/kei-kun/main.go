@@ -283,15 +283,15 @@ func tagsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client 
 
 // levelsModule builds the levels module and returns it as its chain step too, which sees every
 // message anti-spam lets through (ADR 0015 §1); settings.Unavailable alone when its group or
-// shared (the mod log its drop notices go to) is invalid. global pauses its announcements and role
-// changes.
+// shared (the mod log its drop notices go to) is invalid. acc answers levels.no_xp; global pauses
+// its announcements and role changes.
 func levelsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, posts *logpost.Poster,
-	pick *i18n.Locales, global actionq.GlobalLimit, log *slog.Logger,
+	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
 ) (core.Module, []core.Trigger) {
 	if p := slices.Concat(set.shared.problems, set.levels.problems); len(p) > 0 {
 		return unavailable("levels", p), nil
 	}
-	lv := levels.New(set.levels.src, set.shared.src, pool, guild, client.Caches, client.Rest, client, posts, pick, global,
+	lv := levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, client.Rest, client, posts, pick, global,
 		time.Now, log)
 	return lv, []core.Trigger{lv}
 }
@@ -355,7 +355,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
-	lvMod, lvStep := levelsModule(guild, set, pool, client, posts, pick, global, log) // the chain's last step (ADR 0015 §1)
+	lvMod, lvStep := levelsModule(guild, set, pool, client, posts, pick, acc, global, log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	modMod, modPages := modModule(set, pool, cs, client, acc, mod.Section{GuildID: guild, People: ppl, Read: read}, log)
 	mods, pages = append(mods, modMod), slices.Concat(pages, modPages, tagsPages)
@@ -365,12 +365,12 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	st := status.New(version, started, h, gw, pick)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
 	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
-	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, log)
+	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, acc, log)
 	mods = append(mods, st, hc, pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider. A module replaced by settings.Unavailable isn't listed.
-		sapi, err := settingsSection(guild, set, pick, client.Caches)
+		sapi, err := settingsSection(guild, set, pick, client.Caches, acc)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -458,7 +458,7 @@ func staticModules() []staticModule {
 			Permissions: antispam.Permissions, Capabilities: antispam.Capabilities(), Scopes: antispam.Scopes(),
 		}},
 		{"tags", settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},
-		{"levels", settings.Static{Permissions: levels.Permissions, Capabilities: levels.Capabilities()}},
+		{"levels", settings.Static{Permissions: levels.Permissions, Capabilities: levels.Capabilities(), Scopes: levels.Scopes()}},
 		{"github", settings.Static{Permissions: github.Permissions, Capabilities: github.Capabilities(), Scopes: github.Scopes()}},
 		{extannounce.Name, settings.Static{Permissions: extannounce.Permissions}},
 	}
@@ -513,15 +513,15 @@ func (v commandsView) CommandsState() (pending, refused bool) {
 
 // settingsSection is the dashboard's settings section over the registered groups (every
 // group stays editable, a down module's too), their text and field errors rendered in each
-// request's locale (pick).
-func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c settingsapi.Cache,
+// request's locale (pick), their scope lines named by acc.
+func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c settingsapi.Cache, acc settingsapi.Scopes,
 ) (*settingsapi.API, error) {
 	eds := make([]settingsapi.Editor, len(set.groups))
 	for i, g := range set.groups {
 		eds[i] = g
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
-		Groups: eds, Cache: c, GuildID: guild, Locales: pick,
+		Groups: eds, Cache: c, GuildID: guild, Locales: pick, Scopes: acc,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("dashboard: %w", err)

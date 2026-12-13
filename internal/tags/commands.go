@@ -164,7 +164,7 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	}
 	r := render(t.content, who)
 	s, now := m.settings.Current(), m.now()
-	public := canSend(e.Channel(), e.Member()) && m.cool.allow(who.channelID, now, s.Cooldown)
+	public := e.Member() != nil && core.CanPostIn(e.Channel(), e.Member().Permissions) && m.cool.allow(who.channelID, now, s.Cooldown)
 	mc := discord.MessageCreate{Content: r.text, AllowedMentions: allowedMentions(r, who)}
 	if !public {
 		mc = ephemeral(privately(p, r.text))
@@ -187,25 +187,6 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 func privately(p *i18n.Printer, text string) string {
 	room := maxMessage - discordfmt.Units(p.Text(msgPostedPrivately(""))) - 1
 	return p.Text(msgPostedPrivately(discordfmt.Cut(text, room, func(s string) string { return s })))
-}
-
-// canSend reports whether the member may post in the interaction's channel: Send Messages, or
-// Send Messages in Threads in a thread, as Discord resolved their permissions there.
-func canSend(ch discord.InteractionChannel, mem *discord.ResolvedMember) bool {
-	if mem == nil || ch.MessageChannel == nil {
-		return false
-	}
-	need := discord.PermissionSendMessages
-	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && isThread(gc.Type()) {
-		need = discord.PermissionSendMessagesInThreads
-	}
-	return mem.Permissions.Has(need) || mem.Permissions.Has(discord.PermissionAdministrator)
-}
-
-// isThread reports whether t is a thread.
-func isThread(t discord.ChannelType) bool {
-	return t == discord.ChannelTypeGuildPublicThread || t == discord.ChannelTypeGuildPrivateThread ||
-		t == discord.ChannelTypeGuildNewsThread
 }
 
 // actor is the member who used an interaction, as the cores take them. The host's gate already

@@ -39,8 +39,9 @@ type Group struct {
 	Module string `json:"module"` // the owning module's name; "core" for shared
 	Title  string `json:"title"`
 	// Version is the stored document's version: a PATCH sends it back as baseVersion.
-	Version   int64     `json:"version"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Version int64 `json:"version"`
+	// UpdatedAt is when the version was saved; null for a group never saved (version 0).
+	UpdatedAt *time.Time `json:"updatedAt" tstype:"string | null,required"`
 	// UpdatedBy is the member who saved the version; "" for the first start or a CLI write
 	// that named nobody.
 	UpdatedBy string `json:"updatedBy"`
@@ -57,10 +58,24 @@ type Group struct {
 	Sections []Section           `json:"sections"`
 }
 
-// Section is one heading of a group's form, its fields in spec order.
+// Section is one heading of a group's form, its fields in spec order, then its scope lines.
 type Section struct {
 	Title  string  `json:"title"`
 	Fields []Field `json:"fields"`
+	// Scopes are the module's scopes shown under the heading: read-only, edited on the Access
+	// page (ADR 0018 §8). [] none.
+	Scopes []ScopeLine `json:"scopes"`
+}
+
+// ScopeLine is one of the module's scopes on its settings page: who the feature applies to
+// differently, by role group.
+type ScopeLine struct {
+	Scope string `json:"scope"` // its ID ("antispam.exempt")
+	Label string `json:"label"`
+	// Groups are the names of the groups assigned to it, in order; [] none.
+	Groups []string `json:"groups"`
+	// IsDefault: the scope runs on its default groups (no override in the access document).
+	IsDefault bool `json:"isDefault"`
 }
 
 // Kind's doc sits inside the parentheses: tygo writes a lone type's doc even where it writes

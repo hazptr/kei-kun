@@ -3,6 +3,8 @@ package settingsapi
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -25,13 +27,14 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 	edits := v.Can(CapGroup(g.Name()))
 	out := Group{
 		Name: g.Name(), Module: g.Module(), Title: p.Text(g.Title()),
-		Version: doc.Version, UpdatedAt: doc.UpdatedAt, Via: doc.Via, Restart: doc.Restart,
+		Version: doc.Version, UpdatedAt: savedAt(doc.UpdatedAt), Via: doc.Via, Restart: doc.Restart,
 		Problems: a.fieldErrors(p, fields, doc.Problems, sees),
 		Sections: []Section{},
 	}
 	if doc.UpdatedBy != 0 {
 		out.UpdatedBy = doc.UpdatedBy.String()
 	}
+	var ids []core.MsgID // the sections' message IDs, in out.Sections' order
 	for i := range fields {
 		f := &fields[i]
 		def := defaults[f.Key]
@@ -61,12 +64,37 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 		field.ChannelTypes = wireChannelTypes(f.ChannelTypes)
 		// CheckSpec keeps a section's fields together.
 		if n := len(out.Sections); n == 0 || fields[i-1].Section.ID != f.Section.ID {
-			out.Sections = append(out.Sections, Section{Title: p.Text(f.Section)})
+			out.Sections = append(out.Sections, Section{Title: p.Text(f.Section), Fields: []Field{}, Scopes: []ScopeLine{}})
+			ids = append(ids, f.Section.ID)
 		}
 		s := &out.Sections[len(out.Sections)-1]
 		s.Fields = append(s.Fields, field)
 	}
+	a.addScopes(&out, ids, g.Scopes(), p)
 	return out, nil
+}
+
+// addScopes adds the group's scope lines to out: each under its section, after the fields; a
+// section no field has gets a heading of its own, after the others. A scope the access service
+// doesn't know (never, for a registered module: the host refuses one) shows no line.
+func (a *API) addScopes(out *Group, ids []core.MsgID, scopes []settings.ScopeInfo, p settings.Printer) {
+	for _, sc := range scopes {
+		as, ok := a.scopes.Assignment(sc.Scope)
+		if !ok {
+			continue
+		}
+		line := ScopeLine{Scope: string(sc.Scope), Label: p.Text(as.Label), Groups: make([]string, len(as.Groups)), IsDefault: as.Default}
+		for i, g := range as.Groups {
+			line.Groups[i] = p.Text(g)
+		}
+		k := slices.Index(ids, sc.Section.ID)
+		if k < 0 {
+			out.Sections = append(out.Sections, Section{Title: p.Text(sc.Section), Fields: []Field{}, Scopes: []ScopeLine{}})
+			ids = append(ids, sc.Section.ID)
+			k = len(ids) - 1
+		}
+		out.Sections[k].Scopes = append(out.Sections[k].Scopes, line)
+	}
 }
 
 // fieldErrors are problems as the form shows them (webapi.FieldErrors: code the message ID),
@@ -157,4 +185,12 @@ func wireChannelTypes(ts []discord.ChannelType) []int {
 		out[i] = int(t)
 	}
 	return out
+}
+
+// savedAt is t, nil for the zero time (a group never saved).
+func savedAt(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }

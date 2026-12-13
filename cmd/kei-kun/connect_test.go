@@ -75,7 +75,7 @@ func TestConnectNotInGuild(t *testing.T) {
 	logs := &records{}
 	log := slog.New(logs)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents, Inline: true}, log)
-	cs := cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, log)
+	cs := cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, log)
 	if err := h.Register(cs); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestShutdownDuringRetry(t *testing.T) {
 	logs := &records{}
 	log := slog.New(logs)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents}, log)
-	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, log)); err != nil {
+	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, log)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
@@ -192,3 +192,8 @@ func cmdsyncState(t *testing.T, h *host.Host) core.State {
 	t.Fatal("no cmdsync row")
 	return 0
 }
+
+// noCaps knows no capability: no command is hidden from the picker.
+type noCaps struct{}
+
+func (noCaps) Capability(core.CapID) (core.Capability, bool) { return core.Capability{}, false }

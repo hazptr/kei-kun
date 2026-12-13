@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
@@ -66,9 +67,10 @@ func clock() time.Time { return time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC) }
 // Config is the tests' view of what configures the module: newHarness splits it into the
 // module's Settings, the shared settings and the host's guild.
 type Config struct {
-	GuildID     snowflake.ID
-	Shadow      bool
-	StaffRoles  []snowflake.ID
+	GuildID    snowflake.ID
+	Shadow     bool
+	StaffRoles []snowflake.ID
+	// ExemptRoles are a custom group's, assigned to antispam.exempt besides Staff.
 	ExemptRoles []snowflake.ID
 
 	HoneypotChannel    snowflake.ID
@@ -103,6 +105,8 @@ type harness struct {
 	rest   *discordtest.Rest
 	gates  *gatedRest // the module's REST: h.rest, with calls held at a gate
 	live   *liveSettings
+	access *accesstest.Doc // the access document: Staff's roles, the exempt group's
+	staff  []snowflake.ID
 	client *bot.Client
 	db     dbtx
 	logs   *logRecorder
@@ -162,14 +166,15 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	tc := &testClock{t: clock()}
 	posts := logpost.New(r, tc.now, log)
 	settings := Settings{
-		Shadow: cfg.Shadow, ExemptRoles: cfg.ExemptRoles,
+		Shadow:          cfg.Shadow,
 		HoneypotChannel: cfg.HoneypotChannel, HoneypotAction: cfg.HoneypotAction, HoneypotDeleteSpan: cfg.HoneypotDeleteSpan,
 		Dup: cfg.Dup, DupMinTextLen: cfg.DupMinTextLen, DupTimeout: cfg.DupTimeout, AlertRoleID: cfg.AlertRoleID,
 	}
 	shared := core.Shared{Logs: core.LogChannels{Mod: cfg.AlertChannel}}
 	gates := &gatedRest{Rest: r}
 	live := &liveSettings{v: settings}
-	m := New(live, core.Fixed(shared), testAccess(cfg.StaffRoles...), pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
+	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
+	m := New(live, core.Fixed(shared), acc, pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
 		c.Caches, c, posts, nil, tc.now, log)
 	for _, o := range opts {
 		o(m)
@@ -180,11 +185,18 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 		rest:   r,
 		gates:  gates,
 		live:   live,
+		access: doc,
+		staff:  cfg.StaffRoles,
 		client: c,
 		db:     pool,
 		logs:   logs,
 		clock:  tc,
 	}, m, posts
+}
+
+// setExempt makes roles the exempt group's, as an access change does.
+func (h *harness) setExempt(roles ...snowflake.ID) {
+	h.access.Set(accesstest.InScope(h.staff, ScopeExempt, roles...))
 }
 
 // dispatcher delivers events the way the bot does: a host with the module as its only chain

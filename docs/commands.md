@@ -1,7 +1,11 @@
 # Commands
 
-Every slash command the bot registers. All are guild commands that everyone in the server sees.
-Each is gated on a capability ([access.md](access.md)), checked before it runs, or is public:
+Every slash command the bot registers, as guild commands. Discord's picker shows `/timeout`,
+`/untimeout`, `/kick`, `/ban`, `/softban` and `/unban` only to members with the command's Discord
+permission (Moderate Members, Kick Members, Ban Members): the bot sets their
+`default_member_permissions` to the permission their capability requires ([ADR 0018](adr/0018-access-control.md)
+§6). Server admins can widen or narrow that under Server Settings → Integrations; widening grants
+nothing, the bot still checks the capability. Everyone sees the other commands. Each is gated on a capability ([access.md](access.md)), checked before it runs, or is public:
 `/issue search`, `/ext`, `/tag`, `/tags info`, `/tags list`, `/rank` and `/leaderboard` answer everyone. A member
 without the capability gets `Not allowed.`, or `Missing: <permission>.` when they hold it but lack
 its required Discord permission (`Missing: Ban Members.`). Answers are ephemeral: only the member

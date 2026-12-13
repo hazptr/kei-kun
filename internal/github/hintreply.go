@@ -112,8 +112,8 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 }
 
 // hintable decides whether msg may get a hint at all, before any name is matched: hints run, a
-// member's own text in a hint channel or a thread under one, from a member who has none of
-// hint_exempt_roles and isn't staff, not pointing at an issue (in its content, or for a forum
+// member's own text in a hint channel or a thread under one, from a member not in
+// github.hint_exempt, not pointing at an issue (in its content, or for a forum
 // post's starter in the post's name too). It returns the text to match (hintText: a forum post's
 // starter with the thread's name, its ID being the thread's) and whether the channel is a thread.
 func (m *Module) hintable(s *Settings, msg *core.Message) (text string, thread, ok bool) {
@@ -123,12 +123,6 @@ func (m *Module) hintable(s *Settings, msg *core.Message) (text string, thread, 
 	}
 	listed, thread, name := m.hintChannel(s, e.ChannelID)
 	if !listed {
-		return "", false, false
-	}
-	// A guild message from a member carries its member, roles included; without one (never
-	// expected) the member has no roles to exempt them, and the scope below reads it as a member
-	// without roles.
-	if e.Message.Member != nil && core.HasAnyRole(e.Message.Member.RoleIDs, s.HintExemptRoles) {
 		return "", false, false
 	}
 	if !thread || e.Message.ID != e.ChannelID {

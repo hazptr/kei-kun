@@ -42,6 +42,17 @@ const (
 // order: what the access docs and the registration test walk.
 func (h *Host) Gates() []Gate { return slices.Clone(h.gates) }
 
+// CommandCap is the capability gating the command path p ("/ban"), or core.Public; false for a
+// path no registered command has.
+func (h *Host) CommandCap(p string) (core.CapID, bool) {
+	for _, g := range h.gates {
+		if g.Kind == GateCommand && g.Key == p {
+			return g.Cap, true
+		}
+	}
+	return "", false
+}
+
 // Modules are the registered modules, in registration order.
 func (h *Host) Modules() []core.Module {
 	out := make([]core.Module, len(h.mods))
@@ -55,6 +66,7 @@ func (h *Host) Modules() []core.Module {
 type accessChecker interface {
 	Check(m core.Member, c core.CapID) (ok bool, missing discord.Permissions)
 	Declared(c core.CapID) bool
+	ScopeDeclared(s core.ScopeID) bool
 }
 
 // errNoAccess is a module with commands or components on a host without Config.Access.
@@ -175,21 +187,33 @@ func (h *Host) refuse(e *handler.InteractionEvent, msg core.Msg) error {
 	return nil
 }
 
-// checkDeclared fails a core.Capable module whose capabilities the access service doesn't know:
-// main left it out of the catalog, so its grants couldn't be configured. The setup host
+// checkDeclared fails a core.Capable or core.Scoped module whose capabilities or scopes the
+// access service doesn't know: main left them out of the catalog, so their grants or groups
+// couldn't be configured, and a scope's In would answer false for everyone. The setup host
 // (GuildID 0) gates nothing and has no access service, so it checks nothing.
 func (h *Host) checkDeclared(mod core.Module) error {
-	c, ok := mod.(core.Capable)
-	if !ok || h.cfg.GuildID == 0 {
+	c, capable := mod.(core.Capable)
+	sc, scoped := mod.(core.Scoped)
+	if !capable && !scoped || h.cfg.GuildID == 0 {
 		return nil
 	}
 	if h.cfg.Access == nil {
 		return errNoAccess
 	}
-	caps := c.Capabilities()
-	for i := range caps {
-		if !h.cfg.Access.Declared(caps[i].ID) {
-			return fmt.Errorf("capability %s isn't in the access catalog", caps[i].ID)
+	if capable {
+		caps := c.Capabilities()
+		for i := range caps {
+			if !h.cfg.Access.Declared(caps[i].ID) {
+				return fmt.Errorf("capability %s isn't in the access catalog", caps[i].ID)
+			}
+		}
+	}
+	if scoped {
+		scopes := sc.Scopes()
+		for i := range scopes {
+			if !h.cfg.Access.ScopeDeclared(scopes[i].ID) {
+				return fmt.Errorf("scope %s isn't in the access catalog", scopes[i].ID)
+			}
 		}
 	}
 	return nil

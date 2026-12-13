@@ -196,15 +196,12 @@ func memberPermissions(mem *discord.ResolvedMember) discord.Permissions {
 // to send messages there (perms, their permissions in ch: Send Messages, or Send Messages in
 // Threads in a thread), and ch under its reply limit, which this answer then counts against.
 func (m *Module) canShow(s *Settings, ch discord.InteractionChannel, perms discord.Permissions, now time.Time) bool {
-	if !s.References || ch.MessageChannel == nil {
+	if !s.References || !core.CanPostIn(ch, perms) {
 		return false
 	}
-	listed, need := ch.ID(), discord.PermissionSendMessages
-	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && isThread(gc.Type()) && gc.ParentID() != nil {
-		listed, need = *gc.ParentID(), discord.PermissionSendMessagesInThreads
-	}
-	if !perms.Has(need) && !perms.Has(discord.PermissionAdministrator) {
-		return false
+	listed := ch.ID()
+	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && core.IsThread(gc.Type()) && gc.ParentID() != nil {
+		listed = *gc.ParentID()
 	}
 	for _, id := range s.ReferenceChannels {
 		if id == listed {
@@ -212,13 +209,6 @@ func (m *Module) canShow(s *Settings, ch discord.InteractionChannel, perms disco
 		}
 	}
 	return false
-}
-
-// isThread reports whether t is a thread, whose parent is the listed channel; any other
-// channel's parent is its category.
-func isThread(t discord.ChannelType) bool {
-	return t == discord.ChannelTypeGuildPublicThread || t == discord.ChannelTypeGuildPrivateThread ||
-		t == discord.ChannelTypeGuildNewsThread
 }
 
 // autocomplete offers repositories for repo and items for query, up to 25 each; none while

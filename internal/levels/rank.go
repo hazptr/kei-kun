@@ -258,7 +258,7 @@ func (m *Module) rankView(user discord.User, mem *discord.Member, stored storedR
 // (from at) until its post fails. Otherwise it returns the line saying why.
 func (m *Module) mayPost(e *handler.CommandEvent) (ok bool, refusal core.Msg, at time.Time) {
 	ch := e.Channel()
-	if !canSend(ch, e.Member()) {
+	if mem := e.Member(); mem == nil || !core.CanPostIn(ch, mem.Permissions) {
 		return false, msgPublicDenied(), time.Time{}
 	}
 	now := m.mono()
@@ -266,25 +266,6 @@ func (m *Module) mayPost(e *handler.CommandEvent) (ok bool, refusal core.Msg, at
 		return false, msgPublicCooldown(discordfmt.Relative(m.now().Add(wait))), time.Time{}
 	}
 	return true, core.Msg{}, now
-}
-
-// canSend reports whether the member may post in the interaction's channel: Send Messages, or
-// Send Messages in Threads in a thread, as Discord resolved their permissions there.
-func canSend(ch discord.InteractionChannel, mem *discord.ResolvedMember) bool {
-	if mem == nil || ch.MessageChannel == nil {
-		return false
-	}
-	need := discord.PermissionSendMessages
-	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && isThread(gc.Type()) {
-		need = discord.PermissionSendMessagesInThreads
-	}
-	return mem.Permissions.Has(need) || mem.Permissions.Has(discord.PermissionAdministrator)
-}
-
-// isThread reports whether t is a thread.
-func isThread(t discord.ChannelType) bool {
-	return t == discord.ChannelTypeGuildPublicThread || t == discord.ChannelTypeGuildPrivateThread ||
-		t == discord.ChannelTypeGuildNewsThread
 }
 
 // ephemeralText is an ephemeral answer of text, pinging nobody.

@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/disgoorg/snowflake/v2"
-
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -53,9 +51,6 @@ func TestSettingsValidate(t *testing.T) {
 		{"shortest timeout", func(s *Settings) { s.DupTimeout = time.Second }, ""},
 		{"longest timeout", func(s *Settings) { s.DupTimeout = 28*24*time.Hour - time.Minute }, ""},
 		{"timeout of 28 days", func(s *Settings) { s.DupTimeout = 28 * 24 * time.Hour }, "duplicate_timeout"},
-		{"exempt roles", func(s *Settings) { s.ExemptRoles = []snowflake.ID{1, 2} }, ""},
-		{"zero exempt role", func(s *Settings) { s.ExemptRoles = []snowflake.ID{0} }, "exempt_roles"},
-		{"repeated exempt role", func(s *Settings) { s.ExemptRoles = []snowflake.ID{1, 1} }, "exempt_roles"},
 	}
 	keys := specKeys()
 	for _, tt := range tests {
@@ -116,10 +111,6 @@ func TestSettingsMessages(t *testing.T) {
 			func(s *Settings) { s.DupMinTextLen = 0 },
 			"duplicate_min_text_length: must be at least 1", "Minimum text length must be at least 1.",
 		},
-		{
-			func(s *Settings) { s.ExemptRoles = []snowflake.ID{5, 5} },
-			"exempt_roles: lists 5 twice", "Exempt roles lists 5 twice.",
-		},
 	}
 	for _, tt := range tests {
 		s := validSettings()
@@ -169,7 +160,6 @@ func TestSettingsSpec(t *testing.T) {
 		{"duplicate_min_text_length", settings.KindInt, false, "Duplicate messages", nil},
 		{"duplicate_timeout", settings.KindDuration, false, "Duplicate messages", nil},
 		{"alert_role", settings.KindRole, true, "Alerts", nil},
-		{"exempt_roles", settings.KindRoles, true, "Exemptions", nil},
 	}
 	fields := specFields(t)
 	if len(fields) != len(want) {
@@ -187,6 +177,10 @@ func TestSettingsSpec(t *testing.T) {
 	}
 	if s := SettingsSpec(); s.Name != "antispam" || s.Module != "antispam" {
 		t.Errorf("group %q of module %q", s.Name, s.Module)
+	}
+	// antispam.exempt shows where exempt_roles was: last, a section of its own.
+	if got, want := SettingsSpec().Scopes, []settings.ScopeRef{{Scope: ScopeExempt, Section: "exemptions"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("scopes = %+v, want %+v", got, want)
 	}
 }
 

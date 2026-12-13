@@ -26,15 +26,15 @@ exceptions:
   started and the server's members aren't all loaded yet), the message is checked as the server owner's
   if they own the server, else as a member without roles, and its action, if it triggers one, reads the
   cache again when it runs and otherwise fetches the member from Discord (within 5 s), then applies the
-  staff test and the exempt roles to them. Discord answering that they **aren't in the server** (404,
-  code 10007) means they are neither staff nor exempt, so the action goes ahead: the honeypot bans them
+  exemption to them. Discord answering that they **aren't in the server** (404,
+  code 10007) means they aren't exempt, so the action goes ahead: the honeypot bans them
   by ID (and lifts it for a softban) and deletes the app's message, and a duplicate run deletes the
   copies without a timeout (a non-member can't be timed out), titled `Duplicate spam: copies deleted (not
   in the server)`, with no case and no *Timeout* field. The alert then names them by mention and ID, with a
   username only if they clicked themselves; the hit's `user_tag` is empty. Any other failed fetch
   (another 404, a 5xx, a network error, the 5 s) leaves them unknown: the action does nothing, gives its
   claim back and logs a warning ([failure behaviour](#failure-behaviour)), since anti-spam can't tell
-  whether they are staff. Apps installed on the server stay exempt like any bot.
+  whether they are exempt. Apps installed on the server stay exempt like any bot.
 
   An app reply that is deferred (posted empty while the app is "thinking", its text added by an edit)
   carries no text when it is created, so the duplicate detector doesn't see that text; the honeypot,
@@ -45,14 +45,13 @@ exceptions:
 It skips a message entirely, with neither check, when the sender is:
 
 - a bot, a webhook, or Discord's system user, or the message is a system message (joins, boosts, pins…);
-- **staff**: the server owner (from the guild cache), a member whose server-wide permissions (from
+- **exempt**: the server owner (from the guild cache), a member whose server-wide permissions (from
   the cached roles) include Administrator, or a member in the scope `antispam.exempt`
-  ([access.md](access.md#catalog); Staff by default, its groups changed with `settings.antispam`).
+  ([access.md](access.md#catalog); Staff by default, its groups changed with `settings.antispam`;
+  members who aren't staff, such as trusted regulars, go in a custom group assigned to it).
   The owner and Administrators are skipped whatever the scope holds. Moderator permissions alone
   (Manage Server, Ban, Kick or Moderate Members, Manage Messages) don't put a member in a group, so
-  anti-spam acts on a moderator outside the scope like on anyone else;
-- **exempt**: holds a role in anti-spam's `exempt_roles` (`ANTISPAM_EXEMPT_ROLE_IDS`): members
-  outside the scope who are never checked either, such as trusted regulars.
+  anti-spam acts on a moderator outside the scope like on anyone else.
 
 If the guild or one of the sender's roles isn't in the cache, anti-spam can't resolve the sender:
 the message is not checked and a warning is logged (`sender's roles not cached, not checked`). Bots,
@@ -312,14 +311,14 @@ affected by shadow mode.
 
 Declared ([access.md](access.md#catalog)): the scope `antispam.exempt` (skipped by every rule;
 Staff by default, edited with `settings.antispam`) and the capability `antispam.hits` (reading
-honeypot hits; Staff, sensitive), which no dashboard route serves yet. `exempt_roles` still works
-beside the scope.
+honeypot hits; Staff, sensitive), which no dashboard route serves yet. The settings page shows the
+scope's groups as a read-only line under Exemptions; they are edited in the `access` group.
 
 ## Configuration
 
 `HONEYPOT_CHANNEL_ID`, `HONEYPOT_ACTION`, `HONEYPOT_DELETE_MESSAGES`, `DUPLICATE_CHANNELS`,
 `DUPLICATE_WINDOW`, `DUPLICATE_MIN_TEXT_LENGTH`, `DUPLICATE_TIMEOUT`, `ANTISPAM_ALERT_ROLE_ID`,
-`ANTISPAM_EXEMPT_ROLE_IDS`, `SHADOW_MODE`; alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). These variables
+`SHADOW_MODE`; alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). These variables
 seed the `antispam` and `shared` settings groups on the first start (`STAFF_ROLE_IDS` seeds the
 `access` group's Staff, which `antispam.exempt` names by default); after that the database holds
 them. Details and limits: [configuration.md](configuration.md).

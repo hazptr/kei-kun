@@ -26,18 +26,18 @@ func CheckSpec[T core.Settings](s Spec[T], english English) error {
 	case !validName(s.Name, '-'):
 		errs = append(errs, fmt.Errorf("group name %q: want [a-z0-9-]+", s.Name))
 	case s.Name == builtinNamespace:
-		errs = append(errs, fmt.Errorf("group name %q: the namespace of Shadow's and ExemptRoles' messages", s.Name))
+		errs = append(errs, fmt.Errorf("group name %q: the namespace of Shadow's messages", s.Name))
 	}
 	if !validName(s.Module, '-') {
 		errs = append(errs, fmt.Errorf("module %q: want [a-z0-9-]+", s.Module))
 	}
 	fieldErrs := append(checkFields(s.Fields), checkLeaves(s.Fields)...)
 	errs = append(errs, fieldErrs...)
+	errs = append(errs, checkScopes(s.Module, s.Scopes)...)
 	if english == nil {
 		errs = append(errs, errors.New("no English catalog"))
 	} else {
-		_, _, missing := resolve(s, english)
-		for _, id := range missing {
+		for _, id := range resolve(s, english).missing {
 			if _, ok := english(id); ok {
 				errs = append(errs, fmt.Errorf("message %s: empty", id))
 			} else {
@@ -114,15 +114,34 @@ func checkFields[T any](fields []Field[T]) []error {
 	return append(errs, checkSections(infos)...)
 }
 
-// The sections Shadow and ExemptRoles come with.
-const (
-	sectionMode       = "mode"
-	sectionExemptions = "exemptions"
-)
+// sectionMode is the section Shadow comes with.
+const sectionMode = "mode"
+
+// checkScopes checks a spec's scope lines: each names one of module's scopes, once, under a
+// section whose key is a key part, not mode.
+func checkScopes(module string, refs []ScopeRef) []error {
+	var errs []error
+	seen := map[core.ScopeID]bool{}
+	for _, r := range refs {
+		switch {
+		case !strings.HasPrefix(string(r.Scope), module+".") || len(r.Scope) == len(module)+1:
+			errs = append(errs, fmt.Errorf("scope %q: want one of module %s's scopes", r.Scope, module))
+		case seen[r.Scope]:
+			errs = append(errs, fmt.Errorf("scope %q: listed twice", r.Scope))
+		}
+		seen[r.Scope] = true
+		if r.Section == sectionMode {
+			errs = append(errs, fmt.Errorf("scope %q: section %q holds the shadow toggle alone", r.Scope, sectionMode))
+		} else if err := checkKeyPart("section", r.Section, reservedParts()...); err != nil {
+			errs = append(errs, fmt.Errorf("scope %q: %w", r.Scope, err))
+		}
+	}
+	return errs
+}
 
 // checkSections checks the form's headings: every field has a section (checkOpts), its key a
 // key part other than label, help and section; a section's fields are listed together; section
-// mode holds the Shadow field alone and comes first; section exemptions comes last.
+// mode holds the Shadow field alone and comes first.
 func checkSections(fields []FieldInfo) []error {
 	var errs []error
 	var order []string // sections in the order they start
@@ -145,9 +164,6 @@ func checkSections(fields []FieldInfo) []error {
 	}
 	if k := slices.Index(order, sectionMode); k > 0 {
 		errs = append(errs, fmt.Errorf("section %q: want it first", sectionMode))
-	}
-	if k := slices.Index(order, sectionExemptions); k >= 0 && k != len(order)-1 {
-		errs = append(errs, fmt.Errorf("section %q: want it last", sectionExemptions))
 	}
 	return errs
 }

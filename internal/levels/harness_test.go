@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -637,13 +638,21 @@ func (l *liveSettings) update(fn func(s *Settings)) {
 	fn(&l.s)
 }
 
-// enabled are the defaults with levels on, forum exempt and quiet a no-XP role.
+// enabled are the defaults with levels on and forum exempt.
 func enabled() Settings {
 	s := DefaultSettings()
 	s.Enabled = true
 	s.ExemptChannels = []snowflake.ID{forum}
-	s.ExemptRoles = []snowflake.ID{quiet}
 	return s
+}
+
+// noXPAccess is a real access service with quiet a group's assigned to levels.no_xp.
+func noXPAccess(tb testing.TB) scopeChecker {
+	tb.Helper()
+	return accesstest.New(tb, accesstest.Settings{
+		Groups: []accesstest.Group{{ID: "quiet", Name: "Quiet", Roles: []snowflake.ID{quiet}}},
+		Scopes: []accesstest.ScopeRecord{{Scope: string(ScopeNoXP), Groups: []string{"quiet"}}},
+	}, accesstest.Declaring("levels", Capabilities(), Scopes()))
 }
 
 func newHarness(t *testing.T, s Settings, now func() time.Time, maxEntries int) *harness {
@@ -666,8 +675,12 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	addChannel(t, h.client, chanA)
 	addChannel(t, h.client, chanB)
 	addChannel(t, h.client, forum)
+	// The guild and roles levels.no_xp reads.
+	h.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
+	h.client.Caches.AddRole(discord.Role{ID: quiet, GuildID: discordtest.GuildID})
+	h.client.Caches.AddRole(discord.Role{ID: plain, GuildID: discordtest.GuildID})
 	h.m = newModule(deps{
-		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
+		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
 		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
 		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db, board: h.db,
 		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,

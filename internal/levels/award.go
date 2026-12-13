@@ -63,8 +63,15 @@ func channelPlace(c channelCache, exempt []snowflake.ID, ch snowflake.ID) place 
 	return placeEarns
 }
 
-// exemptMember reports whether the member's roles (from the event; nil: none) hold an exempt
-// role.
-func exemptMember(m *discord.Member, exempt []snowflake.ID) bool {
-	return m != nil && core.HasAnyRole(m.RoleIDs, exempt)
+// noXP reports whether the author is in levels.no_xp, from the caches (the event's member
+// roles, the cached guild's owner and roles' permissions). A guild or role the cache lacks
+// reads as in no scope, so the message earns (ADR 0018 §9: an exemption is never granted to a
+// member the rule can't be applied to); the miss is counted.
+func (m *Module) noXP(user snowflake.ID, member *discord.Member) bool {
+	mem, err := core.MemberFromCache(m.roleCache, m.guild, user, member)
+	if err != nil {
+		m.scopeMisses.Add(1)
+		return false
+	}
+	return m.access.In(mem, ScopeNoXP)
 }

@@ -33,6 +33,25 @@ type Spec[T core.Settings] struct {
 	// shares no slice with an earlier one, since it becomes a snapshot.
 	Default func() T
 	Fields  []Field[T]
+	// Scopes place the module's scopes in its form (ScopeRef); they store nothing.
+	Scopes []ScopeRef
+}
+
+// ScopeRef places one of the module's scopes in its group's form (ADR 0018 §8): a read-only line
+// naming the groups assigned to the scope, which the Access page edits. It stores nothing and no
+// editor sets it; it is what the form shows where a role list of the feature's own used to be.
+type ScopeRef struct {
+	// Scope is the group's module's scope ("<module>.<name>").
+	Scope core.ScopeID
+	// Section is the key of the heading the line sits under, after the section's fields; a
+	// section no field names is a heading of its own, after the fields' sections.
+	Section string
+}
+
+// ScopeInfo is a ScopeRef with its heading resolved (Group.Scopes).
+type ScopeInfo struct {
+	Scope   core.ScopeID
+	Section core.Msg
 }
 
 // Field is one setting of T. Built by the constructors in this package; its other methods are
@@ -55,8 +74,8 @@ type Field[T any] interface {
 type Opts struct {
 	// Section is the key of the field's heading within the group's form ([a-z][a-z0-9_]*, its
 	// message <group>.settings.section.<key>); every field has one, and a section's fields are
-	// listed together (CheckSpec). "mode" is Shadow's alone, first; "exemptions" (ExemptRoles')
-	// comes last; both are named by the settings namespace's messages.
+	// listed together (CheckSpec). "mode" is Shadow's alone, first, named by the settings
+	// namespace's message.
 	Section string
 	// Optional lets a String be "" (unset, meaning off); a String that isn't must not be blank,
 	// checked on decode before Validate. ID and list kinds are always optional (null, empty):
@@ -119,7 +138,7 @@ type FieldInfo struct {
 	NaturalKey           bool        // a record field: its records' identity
 
 	section string // Opts.Section, the section's key
-	// builtin: Shadow's or ExemptRoles', whose label and help are the settings namespace's.
+	// builtin: Shadow's, whose label and help are the settings namespace's.
 	builtin bool
 	// literal: a LiteralEnum, whose choices carry their labels and derive no message ID.
 	literal bool
@@ -234,17 +253,6 @@ func nullable(o Opts) Opts {
 func Shadow[T any](f func(*T) *bool) Field[T] {
 	fd := newField("shadow", KindBool, f, Opts{Section: sectionMode}, codec[bool]{encodeJSON[bool], decodeBool})
 	fd.info.Shadow = true
-	fd.info.builtin = true
-	return fd
-}
-
-// ExemptRoles is a feature's exempt roles: key "exempt_roles", section "exemptions", the
-// settings namespace's label and help (settings.settings.exempt_roles.label, .help). Members
-// with any of them are skipped by the feature beside its scope (ADR 0018), without becoming staff.
-// The group's Validate checks the list with core.CheckRoles.
-func ExemptRoles[T any](f func(*T) *[]snowflake.ID) Field[T] {
-	fd := newField("exempt_roles", KindRoles, f, nullable(Opts{Section: sectionExemptions}),
-		codec[[]snowflake.ID]{encodeIDs, decodeIDs})
 	fd.info.builtin = true
 	return fd
 }

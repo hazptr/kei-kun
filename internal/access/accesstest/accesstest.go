@@ -24,6 +24,22 @@ type Settings = access.Settings
 // GrantRecord is access.GrantRecord, for the same reason.
 type GrantRecord = access.GrantRecord
 
+// Group is access.Group, for the same reason.
+type Group = access.Group
+
+// ScopeRecord is access.ScopeRecord, for the same reason.
+type ScopeRecord = access.ScopeRecord
+
+// InScope is an access document with staff as Staff's roles and a custom group "extra" of roles
+// assigned to scope besides Staff: a role a feature skips without being staff.
+func InScope(staff []snowflake.ID, scope core.ScopeID, roles ...snowflake.ID) access.Settings {
+	return access.Settings{
+		StaffRoles: staff,
+		Groups:     []access.Group{{ID: "extra", Name: "Extra", Roles: roles}},
+		Scopes:     []access.ScopeRecord{{Scope: string(scope), Groups: []string{string(core.GroupStaff), "extra"}}},
+	}
+}
+
 // Roles is an access document with staff as Staff's roles and mods as Moderators'.
 func Roles(staff, mods []snowflake.ID) access.Settings {
 	return access.Settings{StaffRoles: staff, ModeratorRoles: mods}

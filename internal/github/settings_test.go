@@ -2,6 +2,7 @@ package github
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,13 @@ func TestSettingsSpec(t *testing.T) {
 	t.Parallel()
 	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
 		t.Fatal(err)
+	}
+	// The scopes close the sections their role list or rule was in (ADR 0018 §8).
+	wantScopes := []settings.ScopeRef{
+		{Scope: ScopeReferenceLimitExempt, Section: "references"}, {Scope: ScopeHintExempt, Section: "hints"},
+	}
+	if got := SettingsSpec().Scopes; !reflect.DeepEqual(got, wantScopes) {
+		t.Errorf("scopes = %+v, want %+v", got, wantScopes)
 	}
 	info := SettingsSpec().Fields[0].Info()
 	if info.Key != keyRepositories || info.MaxItems != maxRepositories || !info.Items[0].NaturalKey ||
@@ -144,10 +152,6 @@ func TestSettingsValidate(t *testing.T) {
 		{"hint_ignore", func(s *Settings) { s.HintIgnore = "Example Scans, Example,, " }, ""},
 		{"200 ignored names", func(s *Settings) { s.HintIgnore = strings.Repeat("ab,", 200) }, ""},
 		{"201 ignored names", func(s *Settings) { s.HintIgnore = strings.Repeat("a,", 201) }, keyHintIgnore},
-		{"exempt roles", func(s *Settings) { s.HintExemptRoles = ids(25) }, ""},
-		{"26 exempt roles", func(s *Settings) { s.HintExemptRoles = ids(26) }, keyHintExemptRoles},
-		{"zero exempt role", func(s *Settings) { s.HintExemptRoles = []snowflake.ID{1, 0} }, keyHintExemptRoles},
-		{"repeated exempt role", func(s *Settings) { s.HintExemptRoles = []snowflake.ID{5, 5} }, keyHintExemptRoles},
 		{"ten repositories", func(s *Settings) {
 			for i := range 8 {
 				add(Repository{Repo: "example-org/r" + string(rune('a'+i)), Match: MatchOn})(s)

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -10,14 +11,14 @@ import (
 // ((*i18n.Catalog).English): the source of settings text, which has no accessors (ADR 0007 §5).
 type English func(id core.MsgID) (pattern string, ok bool)
 
-// The namespace of Shadow's and ExemptRoles' messages and of the sections they come with, owned
-// by this package; no group may take its name (CheckSpec).
+// The namespace of Shadow's messages and of the section it comes with, owned by this package; no
+// group may take its name (CheckSpec).
 const builtinNamespace = "settings"
 
 // MessageIDs are the IDs of s's text, each once, in spec order: the title
-// <group>.settings.title; each section <group>.settings.section.<key> (sections "mode" and
-// "exemptions" settings.settings.section.<key>); each field's <group>.settings.<key>.label and
-// .help (Shadow's and ExemptRoles' under settings.settings.<key>), an enum's choices
+// <group>.settings.title; each section <group>.settings.section.<key> (section "mode"
+// settings.settings.section.mode), a scope line's section among them; each field's
+// <group>.settings.<key>.label and .help (Shadow's under settings.settings.shadow), an enum's choices
 // <group>.settings.<key>.<value> (none for a LiteralEnum's), and a records field's record fields
 // <group>.settings.<key>.<item>.label, .help and .<value>. The English catalog must have each
 // (CheckSpec).
@@ -40,17 +41,25 @@ func Fields[T core.Settings](s Spec[T], english English) ([]FieldInfo, error) {
 	if err := CheckSpec(s, english); err != nil {
 		return nil, err
 	}
-	_, fields, _ := resolve(s, english)
-	return fields, nil
+	return resolve(s, english).fields, nil
 }
 
-// resolve is s's title and fields with their text from english, and the IDs english lacks or
-// has with an empty or blank pattern, in spec order (such a message's Msg has the pattern
-// english gave, if any).
-func resolve[T core.Settings](s Spec[T], english English) (title core.Msg, fields []FieldInfo, missing []core.MsgID) {
+// resolution is a spec's text resolved: its title, fields and scope lines, and the IDs the
+// English catalog lacks or has with an empty or blank pattern, in spec order.
+type resolution struct {
+	title   core.Msg
+	fields  []FieldInfo
+	scopes  []ScopeInfo
+	missing []core.MsgID
+}
+
+// resolve is s's title, fields and scope lines with their text from english, and the IDs
+// english lacks or has with an empty or blank pattern, in spec order (such a message's Msg has
+// the pattern english gave, if any).
+func resolve[T core.Settings](s Spec[T], english English) resolution {
 	r := resolver{english: english}
-	title = r.msg(core.MsgID(s.Name + ".settings.title"))
-	fields = make([]FieldInfo, len(s.Fields))
+	title := r.msg(core.MsgID(s.Name + ".settings.title"))
+	fields := make([]FieldInfo, len(s.Fields))
 	for i, f := range s.Fields {
 		info := f.Info()
 		ns := s.Name
@@ -58,13 +67,17 @@ func resolve[T core.Settings](s Spec[T], english English) (title core.Msg, field
 			ns = builtinNamespace
 		}
 		section := s.Name
-		if info.section == sectionMode || info.section == sectionExemptions {
+		if info.section == sectionMode {
 			section = builtinNamespace
 		}
 		info.Section = r.msg(core.MsgID(section + ".settings.section." + info.section))
 		fields[i] = r.field(ns+".settings."+info.Key, info)
 	}
-	return title, fields, r.missing
+	scopes := make([]ScopeInfo, len(s.Scopes))
+	for i, sc := range s.Scopes {
+		scopes[i] = ScopeInfo{Scope: sc.Scope, Section: r.msg(core.MsgID(s.Name + ".settings.section." + sc.Section))}
+	}
+	return resolution{title: title, fields: fields, scopes: scopes, missing: r.missing}
 }
 
 // resolver looks up messages in english and keeps the IDs it lacks or has blank.
@@ -75,7 +88,7 @@ type resolver struct {
 
 func (r *resolver) msg(id core.MsgID) core.Msg {
 	pattern, ok := r.english(id)
-	if !ok || strings.TrimSpace(pattern) == "" {
+	if (!ok || strings.TrimSpace(pattern) == "") && !slices.Contains(r.missing, id) {
 		r.missing = append(r.missing, id)
 	}
 	return core.Msg{ID: id, Pattern: pattern}

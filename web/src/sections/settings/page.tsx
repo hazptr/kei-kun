@@ -49,6 +49,7 @@ import {
   withoutPaths,
 } from "./model";
 import { groupsQuery, useGroups, usePickers } from "./queries";
+import { ScopeRow } from "./scope-row";
 
 /** The section's entries in the navigation: one per group, from the API. */
 export function SettingsNav({ onNavigate }: SectionNavProps) {
@@ -499,6 +500,9 @@ function GroupForm({ current }: { readonly current: Group }) {
                 onUseTheirs={() => takeTheirs(f)}
               />
             ))}
+            {s.scopes.map((l) => (
+              <ScopeRow key={l.scope} line={l} showKeys={showKeys} />
+            ))}
           </CardContent>
         </Card>
       ))}
@@ -584,10 +588,11 @@ function GroupForm({ current }: { readonly current: Group }) {
   );
 }
 
-/** How and when the group's revision was written: "cli · 2 minutes ago"; "" when unknown. */
+/** How and when the group's revision was written: "cli · 2 minutes ago"; "" for a group never
+ * saved. */
 function writtenLine(group: Group): string {
   const via = viaLabel(group.via);
-  const when = group.updatedAt !== "" ? relativeTime(group.updatedAt, Date.now()) : "";
+  const when = group.updatedAt !== null ? relativeTime(group.updatedAt, Date.now()) : "";
   return via !== "" && when !== "" ? t("settings.viaWhen", { via, when }) : via !== "" ? via : when;
 }
 
@@ -597,7 +602,7 @@ function RevisionLine({ group, showKeys }: { readonly group: Group; readonly sho
     <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
       <Badge variant="secondary">{t("settings.revision", { revision: group.version })}</Badge>
       {line !== "" && (
-        <span title={group.updatedAt !== "" ? formatStarted(group.updatedAt) : undefined}>
+        <span title={group.updatedAt !== null ? formatStarted(group.updatedAt) : undefined}>
           {line}
         </span>
       )}

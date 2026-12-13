@@ -25,7 +25,6 @@ const (
 	keyHints             = "hints"
 	keyHintChannels      = "hint_channels"
 	keyHintIgnore        = "hint_ignore"
-	keyHintExemptRoles   = "hint_exempt_roles"
 
 	fieldRepo       = "repo"
 	fieldAlias      = "alias"
@@ -42,7 +41,6 @@ const (
 	maxFormLabels   = 3
 	maxFormLabel    = 100 // runes of one form_fields label
 	maxChannels     = 25
-	maxRoles        = 25
 	maxHintIgnore   = 1000
 	maxIgnoreNames  = 200
 )
@@ -86,7 +84,6 @@ type Settings struct {
 	Hints             HintMode
 	HintChannels      []snowflake.ID
 	HintIgnore        string // names separated by commas
-	HintExemptRoles   []snowflake.ID
 }
 
 // Repository is one configured repository. Repo and Alias are lower case (Validate).
@@ -108,7 +105,8 @@ func DefaultSettings() Settings {
 	return Settings{Search: true, Hints: HintsOff}
 }
 
-// SettingsSpec describes the module's settings group.
+// SettingsSpec describes the module's settings group. Its scopes show as lines closing their
+// sections (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
 	const repos, refs, search, hints = "repositories", "references", "search", "hints"
 	record := []settings.Field[Repository]{
@@ -143,7 +141,10 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.String(keyHintIgnore, func(s *Settings) *string { return &s.HintIgnore }, settings.Opts{
 				Section: hints, Optional: true, MaxLen: maxHintIgnore,
 			}),
-			settings.Roles(keyHintExemptRoles, func(s *Settings) *[]snowflake.ID { return &s.HintExemptRoles }, settings.Opts{Section: hints}),
+		},
+		Scopes: []settings.ScopeRef{
+			{Scope: ScopeReferenceLimitExempt, Section: refs},
+			{Scope: ScopeHintExempt, Section: hints},
 		},
 	}
 }
@@ -157,10 +158,6 @@ func (s Settings) Validate() error {
 	errs = append(errs, checkChannels(keyHintChannels, s.HintChannels, s.Hints != HintsOff, keyHints, string(s.Hints))...)
 	if n := len(s.IgnoreNames()); n > maxIgnoreNames {
 		errs = append(errs, core.ErrAtMostItems(keyHintIgnore, maxIgnoreNames))
-	}
-	errs = append(errs, core.CheckRoles(keyHintExemptRoles, s.HintExemptRoles)...)
-	if len(s.HintExemptRoles) > maxRoles {
-		errs = append(errs, core.ErrAtMostItems(keyHintExemptRoles, maxRoles))
 	}
 	return errors.Join(errs...)
 }

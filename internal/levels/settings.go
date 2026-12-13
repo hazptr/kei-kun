@@ -18,7 +18,6 @@ const (
 	keyXPMin          = "xp_min"
 	keyXPMax          = "xp_max"
 	keyExemptChannels = "exempt_channels"
-	keyExemptRoles    = "exempt_roles"
 	keyAnnounce       = "announce"
 	keyAnnounceChan   = "announce_channel"
 	keyRewardMode     = "reward_mode"
@@ -31,7 +30,6 @@ const (
 	minAward    = 1
 	maxAward    = 1000
 	maxChannels = 25
-	maxRoles    = 25
 )
 
 // AnnounceMode is where level-ups are announced (ADR 0015 §16).
@@ -71,8 +69,6 @@ type Settings struct {
 	XPMin, XPMax int
 	// ExemptChannels earn no XP, nor do threads under them.
 	ExemptChannels []snowflake.ID
-	// ExemptRoles: a member with any of them earns no XP. Staff earn like anyone.
-	ExemptRoles []snowflake.ID
 	// Announce is where level-ups are announced.
 	Announce AnnounceMode
 	// AnnounceChannel is where they are announced in AnnounceChannel mode; 0 unset.
@@ -96,9 +92,8 @@ func exemptChannelTypes() []discord.ChannelType {
 	}
 }
 
-// SettingsSpec describes the module's settings group. exempt_roles is a plain role list in the
-// exemptions section rather than settings.ExemptRoles, whose shared help says members are skipped
-// like staff: staff earn XP here (ADR 0015 §2).
+// SettingsSpec describes the module's settings group; levels.no_xp shows as a line closing the
+// exemptions section (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
 	const earning, rewards, announcements, exemptions = "earning", "rewards", "announcements", "exemptions"
 	return settings.Spec[Settings]{
@@ -123,8 +118,8 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Channels(keyExemptChannels, func(s *Settings) *[]snowflake.ID { return &s.ExemptChannels }, settings.Opts{
 				Section: exemptions, ChannelTypes: exemptChannelTypes(),
 			}),
-			settings.Roles(keyExemptRoles, func(s *Settings) *[]snowflake.ID { return &s.ExemptRoles }, settings.Opts{Section: exemptions}),
 		},
+		Scopes: []settings.ScopeRef{{Scope: ScopeNoXP, Section: exemptions}},
 	}
 }
 
@@ -149,10 +144,6 @@ func (s Settings) Validate() error {
 	errs = append(errs, core.CheckRoles(keyExemptChannels, s.ExemptChannels)...)
 	if len(s.ExemptChannels) > maxChannels {
 		errs = append(errs, core.ErrAtMostItems(keyExemptChannels, maxChannels))
-	}
-	errs = append(errs, core.CheckRoles(keyExemptRoles, s.ExemptRoles)...)
-	if len(s.ExemptRoles) > maxRoles {
-		errs = append(errs, core.ErrAtMostItems(keyExemptRoles, maxRoles))
 	}
 	return errors.Join(errs...)
 }

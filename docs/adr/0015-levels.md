@@ -944,3 +944,9 @@ L5 and L6 may run beside L3 and L4.
   the import as a background job under a new dangerous `levels.import` and one advisory lock shared
   with the CLI, the key staying in `AMARI_API_KEY_FILE`. L9 is unchanged. The CLI commands stay for
   ops (D, §7, §11, §12, slices).
+- 2026-12-13, ADR 0018 slice 2 (`access-lists`), §2 and §4 step 5: `exempt_roles` is gone; the
+  scope `levels.no_xp` replaces it (default: no groups; editor `settings.levels`). Step 5 is
+  `In(member, levels.no_xp)` on the member from the cache (`core.MemberFromCache`, so a group of
+  Staff covers the owner and Administrators); a member the cache can't resolve earns XP, counted
+  as `Scope cache misses` on the health row. The settings page shows the scope as a read-only line
+  under Exemptions, beside `exempt_channels`; its groups are edited in the `access` group.

@@ -4,7 +4,15 @@ import type { Field, Group, Patch } from "@/api/gen/settingsapi";
 import type { ErrorBody, FieldError } from "@/api/gen/webapi";
 import { type Api, ApiError } from "@/app/api";
 import { fakeApi, me, renderApp } from "@/test/app";
-import { channels, field, group, kindsGroup, recordsGroup, roles } from "@/test/settings";
+import {
+  channels,
+  field,
+  group,
+  kindsGroup,
+  recordsGroup,
+  roles,
+  scopesGroup,
+} from "@/test/settings";
 import { channelsPath, groupPath, groupsPath, rolesPath } from "./model";
 import { section } from "./routes";
 
@@ -182,6 +190,13 @@ describe("settings form", () => {
     expect(window.localStorage.getItem("kei-kun.settings.showKeys")).toBe("1");
   });
 
+  it("shows no time for a group never saved", async () => {
+    render(settingsApi([kindsGroup({ version: 0, updatedAt: null, via: "" })]));
+    await heading("Anti-spam");
+    expect(screen.getByText("Revision 0")).toBeDefined();
+    expect(screen.queryByText(/ago|years/)).toBeNull();
+  });
+
   it("works without local storage", async () => {
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("denied");
@@ -224,8 +239,8 @@ describe("settings form", () => {
     // Pickers name their value once the lists load; a channel the viewer can't see is its ID.
     expect(await screen.findByRole("button", { name: "Channel honeypot" })).toBeDefined();
     expect(await screen.findByRole("button", { name: "Alert role Moderator" })).toBeDefined();
-    const exempt = screen.getByRole("group", { name: "Exempt roles" });
-    expect(within(exempt).getByRole("button", { name: "Remove Trusted" })).toBeDefined();
+    const ping = screen.getByRole("group", { name: "Ping roles" });
+    expect(within(ping).getByRole("button", { name: "Remove Trusted" })).toBeDefined();
     const ignored = screen.getByRole("group", { name: "Ignored channels" });
     expect(within(ignored).getByText("general")).toBeDefined();
     expect(within(ignored).getByText("999")).toBeDefined();
@@ -290,7 +305,7 @@ describe("settings form", () => {
         note: "hi",
         honeypot_channel: "204",
         alert_role: null,
-        exempt_roles: ["302", "303"],
+        ping_roles: ["302", "303"],
         ignored_channels: ["999"],
       },
       reset: [],
@@ -433,7 +448,7 @@ describe("pickers by keyboard", () => {
     await heading("Anti-spam");
     await user.click(await screen.findByRole("button", { name: "Add role" }));
     const search = await screen.findByRole("combobox", { name: "Search roles" });
-    const listbox = screen.getByRole("listbox", { name: "Exempt roles" });
+    const listbox = screen.getByRole("listbox", { name: "Ping roles" });
     expect(listbox.getAttribute("aria-multiselectable")).toBe("true");
     await user.type(search, "help");
     await user.keyboard("{Enter}");
@@ -464,6 +479,7 @@ describe("protected fields", () => {
       sections: [
         {
           title: "Staff",
+          scopes: [],
           fields: [
             field({
               key: "staff_roles",
@@ -499,6 +515,49 @@ describe("protected fields", () => {
     expect(screen.getByText("Protected")).toBeDefined();
     expect(screen.getByRole("button", { name: "Add role" })).toBeDefined();
     expect(screen.queryByText("Read-only")).toBeNull();
+  });
+});
+
+describe("scope lines", () => {
+  it("show the groups read-only under their section, with no role list or input", async () => {
+    render(settingsApi([scopesGroup()]));
+    await heading("Anti-spam");
+    expect(screen.getByRole("heading", { level: 2, name: "Exemptions" })).toBeDefined();
+    const box = screen.getByRole("group", { name: "Anti-spam exempt" });
+    expect(within(box).getByText("Staff")).toBeDefined();
+    expect(within(box).getByText("Trusted")).toBeDefined();
+    expect(box.getAttribute("aria-describedby")).toBe("scope-antispam-exempt-note");
+    expect(screen.getByText("Read-only: set in Access")).toBeDefined();
+    expect(screen.getByText("Scope")).toBeDefined();
+    // Not the default: no Default marker.
+    expect(screen.queryByText("Default")).toBeNull();
+    // The role list the scope replaced is gone: nothing to pick, reset or save.
+    expect(screen.queryByRole("button", { name: "Add role" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reset/ })).toBeNull();
+    expect(screen.queryByText(/Exempt roles/)).toBeNull();
+  });
+
+  it("show No groups and the Default marker, and the scope ID with the keys", async () => {
+    const g = scopesGroup();
+    const sec = g.sections[1];
+    if (sec === undefined) {
+      throw new Error("no Exemptions section");
+    }
+    const line = {
+      scope: "antispam.exempt",
+      label: "Anti-spam exempt",
+      groups: [],
+      isDefault: true,
+    };
+    const one = { ...g, sections: [g.sections[0], { ...sec, scopes: [line] }] } as Group;
+    const { user } = render(settingsApi([one]));
+    await heading("Anti-spam");
+    const box = screen.getByRole("group", { name: "Anti-spam exempt" });
+    expect(within(box).getByText("No groups")).toBeDefined();
+    expect(screen.getByText("Default")).toBeDefined();
+    expect(screen.queryByText("antispam.exempt")).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Show keys" }));
+    expect(screen.getByText("antispam.exempt")).toBeDefined();
   });
 });
 

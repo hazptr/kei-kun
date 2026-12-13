@@ -61,8 +61,11 @@ type snapshot struct {
 	roles   map[snowflake.ID]roleEntry
 	// hand are the capabilities a hand grant gives, each to the holders of its Permission.
 	hand capBits
-	// scopes are each scope's groups, by catalog index.
-	scopes []uint64
+	// scopes are each scope's groups, by catalog index; scopeGroups the same groups as named
+	// (the defined ones), scopeChanged whether an override assigned them.
+	scopes       []uint64
+	scopeGroups  [][]core.GroupID
+	scopeChanged []bool
 	// groups maps the defined group IDs to their bits.
 	groups map[core.GroupID]int
 	// skipped are the records not applied.
@@ -73,9 +76,9 @@ type snapshot struct {
 // 0018 §7). Scopes resolve through Staff, which is then the owner and Administrators alone.
 func fallback(c *Catalog, problem string) *snapshot {
 	s := &snapshot{invalid: true, problem: problem, roles: map[snowflake.ID]roleEntry{}, groups: builtinBits()}
-	s.scopes = make([]uint64, len(c.scopes))
+	s.scopes, s.scopeGroups, s.scopeChanged = make([]uint64, len(c.scopes)), make([][]core.GroupID, len(c.scopes)), make([]bool, len(c.scopes))
 	for i := range c.scopes {
-		s.scopes[i] = s.groupSet(c.scopes[i].Default)
+		s.scopes[i], s.scopeGroups[i] = s.groupSet(c.scopes[i].Default), s.defined(c.scopes[i].Default)
 	}
 	return s
 }
@@ -155,13 +158,13 @@ func (s *snapshot) applyScopes(c *Catalog, doc Settings) {
 		}
 		scopes[core.ScopeID(r.Scope)] = groupIDs(r.Groups)
 	}
-	s.scopes = make([]uint64, len(c.scopes))
+	s.scopes, s.scopeGroups, s.scopeChanged = make([]uint64, len(c.scopes)), make([][]core.GroupID, len(c.scopes)), make([]bool, len(c.scopes))
 	for i := range c.scopes {
 		groups, ok := scopes[c.scopes[i].ID]
 		if !ok {
 			groups = c.scopes[i].Default
 		}
-		s.scopes[i] = s.groupSet(groups)
+		s.scopes[i], s.scopeGroups[i], s.scopeChanged[i] = s.groupSet(groups), s.defined(groups), ok
 	}
 }
 
@@ -226,6 +229,17 @@ func (s *snapshot) grant(r snowflake.ID, i int) {
 	e := s.roles[r]
 	e.caps.set(i)
 	s.roles[r] = e
+}
+
+// defined is the defined groups among groups, in order.
+func (s *snapshot) defined(groups []core.GroupID) []core.GroupID {
+	out := make([]core.GroupID, 0, len(groups))
+	for _, g := range groups {
+		if _, ok := s.groups[g]; ok {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // groupSet is the bits of the defined groups among groups; an undefined one adds nothing.

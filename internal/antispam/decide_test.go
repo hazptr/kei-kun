@@ -44,8 +44,7 @@ func TestAuthorSkipped(t *testing.T) {
 		{"member", Author{}, false},
 		{"bot", Author{Bot: true}, true},
 		{"system", Author{System: true}, true},
-		{"staff", Author{Staff: true}, true},
-		{"exempt role", Author{Exempt: true}, true},
+		{"exempt", Author{Exempt: true}, true},
 	}
 	for _, c := range cases {
 		if got := c.author.Skipped(); got != c.want {
@@ -70,10 +69,9 @@ func TestHoneypotDecision(t *testing.T) {
 		{"other channel", pot, other, Author{}, ActionBan, ActionNone},
 		{"no pot configured", 0, pot, Author{}, ActionBan, ActionNone},
 		{"no pot, zero channel", 0, 0, Author{}, ActionBan, ActionNone},
-		{"staff exempt", pot, pot, Author{Staff: true}, ActionBan, ActionNone},
 		{"bot exempt", pot, pot, Author{Bot: true}, ActionBan, ActionNone},
 		{"system exempt", pot, pot, Author{System: true}, ActionBan, ActionNone},
-		{"exempt role", pot, pot, Author{Exempt: true}, ActionBan, ActionNone},
+		{"exempt", pot, pot, Author{Exempt: true}, ActionBan, ActionNone},
 	}
 	for _, c := range cases {
 		if got := HoneypotDecision(c.pot, c.channel, c.author, c.action); got != c.want {

@@ -455,9 +455,9 @@ The audit row of a refused attempt that did so ends `; installed revision 6 (cli
 | `GET /api/m/settings/guild/roles` | `{"roles": [{"id", "name", "color", "position", "managed"}]}`: the server's roles from the bot's cache, highest first, `@everyone` included. |
 
 A **group** is `name`, `module`, `title`, `version` (its revision: a number each save raises),
-`updatedAt`, `updatedBy` (a member ID, `""` for the first start or an anonymous CLI write), `via`
+`updatedAt` (`null` for a group never saved: version 0), `updatedBy` (a member ID, `""` for the first start or an anonymous CLI write), `via`
 (how that revision was written: `seed`, `cli` or `dashboard`; `""` for a revision with no
-history row), `restart`, `problems` (the stored document's, as field errors below) and `sections`, each a `title` and its `fields` in the spec's order. A
+history row), `restart`, `problems` (the stored document's, as field errors below) and `sections`, each a `title`, its `fields` in the spec's order and its `scopes` (the module's scopes placed there: `scope`, `label`, `groups`, the names of the groups assigned to it, and `isDefault`, no override in the `access` group; `[]` none). A section may hold only scopes. A
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
 default), `optional`, `maxLen` (strings; `0` none), `choices` (`[{"value", "label"}]`, enums),
@@ -562,6 +562,10 @@ descriptions: the app has no validation rules of its own.
   in flight items can't be moved or removed.
 - **Protected** fields are marked "Protected". A field the viewer can't change (`readOnly`)
   shows the value (lists as chips) without an input, with "Read-only".
+- **Scopes**: after a section's fields, one read-only line per scope, marked "Scope": its label,
+  the assigned groups as chips ("No groups" for none), "Read-only: set in Access" and "Default"
+  when no override applies. Show keys adds the scope ID. Nothing on it is editable here; the groups
+  change in the `access` group ([access](access.md#scopes-on-settings-pages)).
 - **Saving**: changes collect in a bar at the bottom ("Unsaved changes: N", **Discard**, **Save**).
   Save sends one `PATCH` with the revision the changes were made on as `baseVersion` (a refetch
   meanwhile doesn't move it), changed values in `values` and Reset fields in `reset`. A change

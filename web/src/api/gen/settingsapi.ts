@@ -38,7 +38,10 @@ export interface Group {
    * Version is the stored document's version: a PATCH sends it back as baseVersion.
    */
   version: number /* int64 */;
-  updatedAt: string;
+  /**
+   * UpdatedAt is when the version was saved; null for a group never saved (version 0).
+   */
+  updatedAt: string | null;
   /**
    * UpdatedBy is the member who saved the version; "" for the first start or a CLI write
    * that named nobody.
@@ -63,11 +66,32 @@ export interface Group {
   sections: Section[];
 }
 /**
- * Section is one heading of a group's form, its fields in spec order.
+ * Section is one heading of a group's form, its fields in spec order, then its scope lines.
  */
 export interface Section {
   title: string;
   fields: Field[];
+  /**
+   * Scopes are the module's scopes shown under the heading: read-only, edited on the Access
+   * page (ADR 0018 §8). [] none.
+   */
+  scopes: ScopeLine[];
+}
+/**
+ * ScopeLine is one of the module's scopes on its settings page: who the feature applies to
+ * differently, by role group.
+ */
+export interface ScopeLine {
+  scope: string; // its ID ("antispam.exempt")
+  label: string;
+  /**
+   * Groups are the names of the groups assigned to it, in order; [] none.
+   */
+  groups: string[];
+  /**
+   * IsDefault: the scope runs on its default groups (no override in the access document).
+   */
+  isDefault: boolean;
 }
 /**
  * KindBool is a boolean.

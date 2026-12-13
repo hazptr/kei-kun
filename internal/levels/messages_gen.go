@@ -304,3 +304,19 @@ func msgRoleReason(level int) core.Msg {
 		Pattern: "Level {level, number} reward",
 	}
 }
+
+// msgScopeNoXp: "No XP"
+func msgScopeNoXp() core.Msg {
+	return core.Msg{
+		ID:      "levels.scope_no_xp",
+		Pattern: "No XP",
+	}
+}
+
+// msgScopeNoXpHelp: "Their messages earn no XP."
+func msgScopeNoXpHelp() core.Msg {
+	return core.Msg{
+		ID:      "levels.scope_no_xp_help",
+		Pattern: "Their messages earn no XP.",
+	}
+}

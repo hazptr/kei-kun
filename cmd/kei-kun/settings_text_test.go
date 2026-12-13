@@ -53,8 +53,8 @@ func unusedSettingsMessages(fsys fs.FS, named map[core.MsgID]bool) ([]core.MsgID
 
 // TestSettingsMessagesUsed: every settings message of the shipped English names a title,
 // section, field, record field or choice of a group in settingsList (settings.MessageIDs), the
-// reverse of CheckSpec's check. The settings namespace holds Shadow's and ExemptRoles' and their
-// sections' only: no group may be named settings, so no other spec names its messages.
+// reverse of CheckSpec's check. The settings namespace holds Shadow's and its section's only: no
+// group may be named settings, so no other spec names its messages.
 func TestSettingsMessagesUsed(t *testing.T) {
 	t.Parallel()
 	named := map[core.MsgID]bool{}
@@ -72,11 +72,9 @@ func TestSettingsMessagesUsed(t *testing.T) {
 	}
 	for id := range named {
 		if ns, _, _ := strings.Cut(string(id), "."); ns == "settings" && !slices.Contains([]string{
-			"settings.settings.section.mode", "settings.settings.section.exemptions",
-			"settings.settings.shadow.label", "settings.settings.shadow.help",
-			"settings.settings.exempt_roles.label", "settings.settings.exempt_roles.help",
+			"settings.settings.section.mode", "settings.settings.shadow.label", "settings.settings.shadow.help",
 		}, string(id)) {
-			t.Errorf("settings namespace message %s: not Shadow's or ExemptRoles'", id)
+			t.Errorf("settings namespace message %s: not Shadow's", id)
 		}
 	}
 }
@@ -187,6 +185,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: discordtest.Caches(), GuildID: discordtest.GuildID,
+		Scopes:  noScopes{},
 		Locales: i18ntest.Fixed{Printer: p},
 	})
 	if err != nil {
@@ -271,4 +270,11 @@ func TestGroupsPseudo(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("English field errors =\n%q\nwant\n%q", got, want)
 	}
+}
+
+// noScopes knows no scope: the groups' scope lines show nothing.
+type noScopes struct{}
+
+func (noScopes) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
+	return core.ScopeAssignment{}, false
 }

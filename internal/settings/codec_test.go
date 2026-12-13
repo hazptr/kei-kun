@@ -425,18 +425,19 @@ func TestInfo(t *testing.T) {
 }
 
 // TestFields: resolved text: the title's, sections', labels', help's and choices' IDs with the
-// English pattern; Shadow's and ExemptRoles' from the settings namespace.
+// English pattern; Shadow's from the settings namespace; a scope line's section, its own or a
+// field's.
 func TestFields(t *testing.T) {
 	t.Parallel()
 	s := sampleSpec()
-	n := len(s.Fields)
-	s.Fields = append(s.Fields[:n-2:n-2], s.Fields[n-1], ExemptRoles(func(s *sample) *[]snowflake.ID { return &s.Roles }))
+	s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main"}, {Scope: "sample.quiet", Section: "exempt"}}
 	fields, err := Fields(s, testEnglish(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	msg := func(id core.MsgID, pattern string) core.Msg { return core.Msg{ID: id, Pattern: pattern} }
-	sh, mode, exempt := fields[0], fields[6], fields[len(fields)-1]
+	sh, mode := fields[0], fields[6]
+	scopes := resolve(s, testEnglish(t)).scopes
 	checks := []struct {
 		name      string
 		got, want core.Msg
@@ -448,16 +449,16 @@ func TestFields(t *testing.T) {
 		{"mode help", mode.Help, msg("sample.settings.mode.help", "Mode help.")},
 		{"mode section", mode.Section, msg("sample.settings.section.main", "Main")},
 		{"mode choice", mode.Choices[1].Label, msg("sample.settings.mode.b", "B")},
-		{"exempt label", exempt.Label, msg("settings.settings.exempt_roles.label", "Exempt roles")},
-		{"exempt section", exempt.Section, msg("settings.settings.section.exemptions", "Exemptions")},
+		{"scope in main", scopes[0].Section, msg("sample.settings.section.main", "Main")},
+		{"scope of its own", scopes[1].Section, msg("sample.settings.section.exempt", "Exempt")},
 	}
 	for _, c := range checks {
 		if !reflect.DeepEqual(c.got, c.want) {
 			t.Errorf("%s = %+v, want %+v", c.name, c.got, c.want)
 		}
 	}
-	if exempt.Key != "exempt_roles" || exempt.Kind != KindRoles || !exempt.Optional {
-		t.Errorf("ExemptRoles = %+v", exempt)
+	if scopes[0].Scope != "sample.exempt" || scopes[1].Scope != "sample.quiet" || len(scopes) != 2 {
+		t.Errorf("scopes = %+v", scopes)
 	}
 	if _, err := Fields(s, func(core.MsgID) (string, bool) { return "", false }); err == nil {
 		t.Error("Fields with an empty English: nil error")

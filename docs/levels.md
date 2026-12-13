@@ -25,7 +25,11 @@ A message counts when, in order:
    channel cache: with `exempt_channels` set, a channel the cache lacks (in practice an uncached
    thread) earns nothing and is counted in health as `Parent unknown`, so a no-XP forum's threads
    never earn through a cache miss. With no exempt channels the cache isn't read;
-4. none of the member's roles (from the message) is in `exempt_roles`. Staff earn like anyone.
+4. the member isn't in the scope `levels.no_xp` ([access.md](access.md#catalog); no group by
+   default, so staff earn like anyone; its groups changed with `settings.levels`). The member comes
+   from the caches (the message's roles, the cached guild's owner and roles' permissions; no REST
+   call); a guild or role the cache lacks reads as in no scope, so the message earns, counted in
+   health as `Scope cache misses`.
 
 A counted message adds one to the member's messages. If `cooldown` has passed since their last
 award (or they have none since the bot started), it also awards a random whole number of XP from
@@ -52,7 +56,9 @@ The `levels` group ([configuration.md](configuration.md#levels)):
 | `cooldown` | `1m` | Least time between two awards to one member, 10 s to 1 h. |
 | `xp_min`, `xp_max` | 15, 25 | An award's range, each 1 to 1000, `xp_min` ≤ `xp_max`. |
 | `exempt_channels` | empty | No-XP channels (text, announcement, forum, voice, stage), at most 25; their threads too. |
-| `exempt_roles` | empty | No-XP roles, at most 25. |
+
+The settings page shows `levels.no_xp`'s groups as a read-only line under Exemptions, after
+`exempt_channels`; they are edited in the `access` group.
 | `reward_mode` | `stack` | `stack` or `replace` ([Role rewards](#role-rewards)). |
 | `announce` | `off` | Level-up announcements: `off`, `here` (where the member chatted) or `channel` ([Announcements](#announcements)). |
 | `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
@@ -271,8 +277,8 @@ off.
 ## Commands
 
 The module declares the capabilities `levels.xp` (changing XP) and `levels.rewards` (managing role
-rewards, Manage Roles required), Staff by default ([access.md](access.md#catalog)); no command or
-dashboard route uses them yet.
+rewards, Manage Roles required), Staff by default ([access.md](access.md#catalog)), and the scope
+`levels.no_xp`; no command or dashboard route uses the capabilities yet.
 
 ### /rank
 
@@ -337,7 +343,7 @@ every member's name from the message itself, whatever the reader's app has loade
 
 `Unsaved members` (held with unsaved counts, a kept batch's included; while a batch is kept, the
 larger of the two, so approximate), `Last flush` (the last run
-that left nothing unwritten), `Parent unknown` and `Not recorded` counts once nonzero. Degraded with
+that left nothing unwritten), `Parent unknown`, `Not recorded` and `Scope cache misses` counts once nonzero. Degraded with
 `XP not saved for <age>` once flushes have failed for a minute (each failure logs `flush failed`
 at warn, at most once a minute with the count since the last), `Buffer full` for a minute after
 the bound refused a message, and `Reconcile skipped: <cached>/<count> members cached` while the

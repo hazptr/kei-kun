@@ -344,23 +344,7 @@ func memberPermissions(mem *discord.ResolvedMember) discord.Permissions {
 // and ch under its limit, which this answer then counts against until its post fails (release). Any channel: /ext answers
 // about the server's own index on a member's request.
 func (m *Module) canShow(ch discord.InteractionChannel, perms discord.Permissions, now time.Time) bool {
-	if ch.MessageChannel == nil {
-		return false
-	}
-	need := discord.PermissionSendMessages
-	if gc, ok := ch.MessageChannel.(discord.GuildChannel); ok && isThread(gc.Type()) {
-		need = discord.PermissionSendMessagesInThreads
-	}
-	if !perms.Has(need) && !perms.Has(discord.PermissionAdministrator) {
-		return false
-	}
-	return m.shows.allow(ch.ID(), now)
-}
-
-// isThread reports whether t is a thread.
-func isThread(t discord.ChannelType) bool {
-	return t == discord.ChannelTypeGuildPublicThread || t == discord.ChannelTypeGuildPrivateThread ||
-		t == discord.ChannelTypeGuildNewsThread
+	return core.CanPostIn(ch, perms) && m.shows.allow(ch.ID(), now)
 }
 
 // showLimit is the channel limit of public answers: one per channel per showEvery. A thread is

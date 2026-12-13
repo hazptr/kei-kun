@@ -468,28 +468,22 @@ module:
 whose fields are split by another): the dashboard groups the form by it, in spec order, under the
 section's message. Name it after what the fields do, in a word or two (`honeypot`, `duplicates`,
 `log_channels`; their titles `Honeypot`, `Duplicate messages`, `Log channels`). `settings.Shadow`
-comes with section `mode`, which holds nothing else and comes first; `settings.ExemptRoles` with
-`exemptions`, which comes last (`CheckSpec` enforces both), as anti-spam does (Mode, Honeypot,
-Duplicate messages, Alerts, Exemptions).
+comes with section `mode`, which holds nothing else and comes first (`CheckSpec` enforces it), as
+anti-spam does (Mode, Honeypot, Duplicate messages, Alerts, Exemptions).
 
-**Access, scopes and exempt roles.** Who may do what is the access service
+**Access and scopes.** Who may do what is the access service
 ([access.md](access.md), [ADR 0018](adr/0018-access-control.md)): a feature declares capabilities
 and scopes (`core.Capable`, `core.Scoped`), names one in `Command.Caps`, `ComponentCaps` and every
 dashboard route's `r.Need`, and asks `In(member, scope)` through a consumer interface where a scope
 applies; `Can` only where a check depends on data. Never read roles or permissions to decide access
-in a feature (no permission-based "moderator" checks); tests build a real service with
-`accesstest`. A feature that acts on members (anti-spam now; levels, auto responses and the like
-later) and should leave some members alone declares a scope (Staff by default) and its own exempt roles
-beside it, the same way anti-spam does:
-
-- an `ExemptRoles []snowflake.ID` field, listed with `settings.ExemptRoles(...)` (key
-  `exempt_roles`, the `settings` namespace's label and help, default empty);
-- `Validate` starts from `core.CheckRoles("exempt_roles", s.ExemptRoles)` (zero or repeated IDs);
-- at check time the member is skipped when `In(member, <scope>)` or
-  `core.HasAnyRole(member.RoleIDs, cfg.ExemptRoles)`. Exempt roles skip only that feature and never
-  put a member in a group;
-- if the group has an env seed, a `<FEATURE>_EXEMPT_ROLE_IDS` variable (`ANTISPAM_EXEMPT_ROLE_IDS`),
-  in `envSettings` and `docs/configuration.md`; a group without one gets none.
+in a feature (no permission-based "moderator" checks, no role-list setting of its own:
+`TestNoAccessReadsInFeatures` fails for either); tests build a real service with `accesstest`. A
+feature that acts on members and should leave some members alone declares a scope (anti-spam's
+`antispam.exempt`, levels' `levels.no_xp`), asks `In` with the member from
+`core.MemberFromCache`, and places the scope in its settings form with `Spec.Scopes`
+(`settings.ScopeRef{Scope, Section}`): a read-only line naming the assigned groups, under the
+section's heading after its fields, or a heading of its own; the groups are edited where every
+scope is, in the `access` group.
 
 ```go
 func DefaultSettings() Settings { return Settings{Shadow: true, Reply: "pong"} }
@@ -622,8 +616,8 @@ are owned by `internal/settings`), with IDs the spec's keys derive ([ADR
 | Text | Message ID |
 |---|---|
 | Title | `<group>.settings.title` |
-| Section | `<group>.settings.section.<section>` (`mode`, `exemptions`: `settings.settings.section.<section>`) |
-| Label, help | `<group>.settings.<key>.label`, `.help` (`settings.Shadow`, `settings.ExemptRoles`: `settings.settings.<key>.…`) |
+| Section | `<group>.settings.section.<section>` (`mode`: `settings.settings.section.mode`), a scope line's too |
+| Label, help | `<group>.settings.<key>.label`, `.help` (`settings.Shadow`: `settings.settings.shadow.…`) |
 | Choice | `<group>.settings.<key>.<value>` (none for a `settings.LiteralEnum`) |
 | Record field | `<group>.settings.<key>.<item>.label`, `.help`, `.<value>` |
 

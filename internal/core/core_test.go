@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -190,27 +191,37 @@ func TestMemberFromCache(t *testing.T) {
 	}
 }
 
-func TestHasAnyRole(t *testing.T) {
+func TestCanPostIn(t *testing.T) {
 	t.Parallel()
+	text := discord.InteractionChannel{MessageChannel: discord.GuildTextChannel{}}
+	var th discord.GuildThread
+	if err := json.Unmarshal([]byte(`{"id":"2","type":11,"guild_id":"1","parent_id":"3","name":"t"}`), &th); err != nil {
+		t.Fatal(err)
+	}
+	thread := discord.InteractionChannel{MessageChannel: th}
 	tests := []struct {
-		roles, list []snowflake.ID
-		want        bool
+		name  string
+		ch    discord.InteractionChannel
+		perms discord.Permissions
+		want  bool
 	}{
-		{[]snowflake.ID{1, 2}, []snowflake.ID{3, 2}, true},
-		{[]snowflake.ID{1}, []snowflake.ID{2}, false},
-		{nil, []snowflake.ID{1}, false},
-		{[]snowflake.ID{1}, nil, false},
+		{"send in a channel", text, discord.PermissionSendMessages, true},
+		{"no send in a channel", text, discord.PermissionSendMessagesInThreads, false},
+		{"send in threads in a thread", thread, discord.PermissionSendMessagesInThreads, true},
+		{"only send in a thread", thread, discord.PermissionSendMessages, false},
+		{"administrator", thread, discord.PermissionAdministrator, true},
+		{"no channel", discord.InteractionChannel{}, discord.PermissionAdministrator, false},
 	}
 	for _, tt := range tests {
-		if got := core.HasAnyRole(tt.roles, tt.list); got != tt.want {
-			t.Errorf("HasAnyRole(%v, %v) = %v, want %v", tt.roles, tt.list, got, tt.want)
+		if got := core.CanPostIn(tt.ch, tt.perms); got != tt.want {
+			t.Errorf("%s: CanPostIn = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }
 
 func TestCheckRoles(t *testing.T) {
 	t.Parallel()
-	errs := core.CheckRoles("exempt_roles", []snowflake.ID{1, 0, 1, 2})
+	errs := core.CheckRoles("staff_roles", []snowflake.ID{1, 0, 1, 2})
 	got := make([]core.FieldError, 0, len(errs))
 	for _, err := range errs {
 		var fe core.FieldError
@@ -220,8 +231,8 @@ func TestCheckRoles(t *testing.T) {
 		got = append(got, fe)
 	}
 	want := []core.FieldError{
-		core.ErrContainsZero("exempt_roles"),
-		core.ErrListedTwice("exempt_roles", 1),
+		core.ErrContainsZero("staff_roles"),
+		core.ErrListedTwice("staff_roles", 1),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CheckRoles = %v, want %v", got, want)

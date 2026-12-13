@@ -38,6 +38,8 @@ type grantAccess struct {
 
 func (a *grantAccess) Declared(c core.CapID) bool { return c == capManage || c == capBan }
 
+func (a *grantAccess) ScopeDeclared(s core.ScopeID) bool { return s == "m.exempt" }
+
 func (a *grantAccess) Check(m core.Member, c core.CapID) (bool, discord.Permissions) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -364,6 +366,41 @@ func TestGateRegister(t *testing.T) {
 		{"With in Components", &gatedModule{extra: func(r handler.Router) { r.With().ButtonComponent("/w", button) }}, "With under"},
 		{"Components without ComponentCaps", halfInteractive{}, "components without ComponentCaps"},
 		{"capability not in the catalog", capable{caps: []core.Capability{{ID: "m.unknown"}}}, "capability m.unknown isn't in the access catalog"},
+		{"scope not in the catalog", scoped{scopes: []core.Scope{{ID: "m.exempt"}, {ID: "m.unknown"}}}, "scope m.unknown isn't in the access catalog"},
+		{"user command in a command's Mount", &gatedCmds{cmds: []core.Command{cmd(map[string]core.CapID{"/x/a": capManage, "/x/b": capManage}, func(r handler.Router) {
+			both(r)
+			r.UserCommand("/y", func(discord.UserCommandInteractionData, *handler.CommandEvent) error { return nil })
+		}, "a", "b")}}, "command /x: route /y has no Caps entry"},
+		{"message command in a command's Mount", &gatedCmds{cmds: []core.Command{cmd(map[string]core.CapID{"/x/a": capManage, "/x/b": capManage}, func(r handler.Router) {
+			both(r)
+			r.MessageCommand("/y", func(discord.MessageCommandInteractionData, *handler.CommandEvent) error { return nil })
+		}, "a", "b")}}, "command /x: route /y has no Caps entry"},
+		{"entry point command in a command's Mount", &gatedCmds{cmds: []core.Command{cmd(map[string]core.CapID{"/x/a": capManage, "/x/b": capManage}, func(r handler.Router) {
+			both(r)
+			r.EntryPointCommand("/y", func(discord.EntryPointCommandInteractionData, *handler.CommandEvent) error { return nil })
+		}, "a", "b")}}, "command /x: route /y has no Caps entry"},
+		{"route registered on a Route's router later", &gatedCmds{cmds: []core.Command{cmd(map[string]core.CapID{"/x/a": capManage, "/x/b": capManage}, func(r handler.Router) {
+			sub := r.Route("/x", func(r handler.Router) {
+				r.SlashCommand("/a", noop)
+				r.SlashCommand("/b", noop)
+			})
+			sub.SlashCommand("/c", noop)
+		}, "a", "b")}}, "command /x: route /x/c has no Caps entry"},
+		{"user command in Components", &gatedModule{extra: func(r handler.Router) {
+			r.UserCommand("/u", func(discord.UserCommandInteractionData, *handler.CommandEvent) error { return nil })
+		}}, "ComponentCaps: /u has no entry"},
+		{"message command in Components", &gatedModule{extra: func(r handler.Router) {
+			r.MessageCommand("/u", func(discord.MessageCommandInteractionData, *handler.CommandEvent) error { return nil })
+		}}, "ComponentCaps: /u has no entry"},
+		{"entry point command in Components", &gatedModule{extra: func(r handler.Router) {
+			r.EntryPointCommand("/u", func(discord.EntryPointCommandInteractionData, *handler.CommandEvent) error { return nil })
+		}}, "ComponentCaps: /u has no entry"},
+		{"button on a Route's router later", &gatedModule{extra: func(r handler.Router) {
+			r.Route("/g", func(handler.Router) {}).ButtonComponent("/b", button)
+		}}, "ComponentCaps: /g/b has no entry"},
+		{"button in a Group", &gatedModule{extra: func(r handler.Router) {
+			r.Group(func(r handler.Router) { r.ButtonComponent("/grouped", button) })
+		}}, "ComponentCaps: /grouped has no entry"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -398,6 +435,11 @@ func (halfInteractive) Name() string              { return "half" }
 func (halfInteractive) Components(handler.Router) {}
 
 type capable struct{ caps []core.Capability }
+
+type scoped struct{ scopes []core.Scope }
+
+func (scoped) Name() string           { return "m" }
+func (s scoped) Scopes() []core.Scope { return s.scopes }
 
 func (capable) Name() string                      { return "m" }
 func (c capable) Capabilities() []core.Capability { return c.caps }

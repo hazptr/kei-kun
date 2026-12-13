@@ -57,7 +57,7 @@ func TestCheckSpec(t *testing.T) {
 		{"key section", replace("on", Bool("section", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "section": reserved for message IDs`},
 		{"key label is fine", replace("on", Bool("label", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), ""},
 		{"bad group name", func(s *Spec[sample]) { s.Name = "my_group" }, `group name "my_group"`},
-		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": the namespace of Shadow's and ExemptRoles' messages`},
+		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": the namespace of Shadow's messages`},
 		{"no module", func(s *Spec[sample]) { s.Module = "" }, `module ""`},
 		{"no default", func(s *Spec[sample]) { s.Default = nil }, "no default"},
 		{"default invalid", withDefault(func(v *sample) { v.Count = -1 }), "default doesn't validate: count: must not be negative"},
@@ -122,13 +122,17 @@ func TestCheckSpec(t *testing.T) {
 			`key "on": section "mode" holds the shadow toggle alone`,
 		},
 		{"mode not first", func(s *Spec[sample]) { s.Fields = append(s.Fields[1:], s.Fields[0]) }, `section "mode": want it first`},
-		{"Exemptions last", func(s *Spec[sample]) {
-			n := len(s.Fields)
-			s.Fields = append(s.Fields[:n-2], s.Fields[n-1], ExemptRoles(func(s *sample) *[]snowflake.ID { return &s.Roles }))
+		{"scope in a field's section", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main"}} }, ""},
+		{"scope in a section of its own", func(s *Spec[sample]) {
+			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "exempt"}, {Scope: "sample.quiet", Section: "exempt"}}
 		}, ""},
-		{"Exemptions not last", func(s *Spec[sample]) {
-			s.Fields[len(s.Fields)-2] = ExemptRoles(func(s *sample) *[]snowflake.ID { return &s.Roles })
-		}, `section "exemptions": want it last`},
+		{"scope of another module", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "other.exempt", Section: "main"}} }, `scope "other.exempt": want one of module sample's scopes`},
+		{"scope without a name", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.", Section: "main"}} }, `scope "sample.": want one of module sample's scopes`},
+		{"scope twice", func(s *Spec[sample]) {
+			s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "main"}, {Scope: "sample.exempt", Section: "main"}}
+		}, `scope "sample.exempt": listed twice`},
+		{"scope in mode", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "mode"}} }, `scope "sample.exempt": section "mode" holds the shadow toggle alone`},
+		{"scope section not a key part", func(s *Spec[sample]) { s.Scopes = []ScopeRef{{Scope: "sample.exempt", Section: "Main"}} }, `scope "sample.exempt": section "Main": want [a-z][a-z0-9_]*`},
 		{"section of its own", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "other"})), ""},
 	}
 	for _, tt := range tests {
@@ -235,12 +239,13 @@ func TestCheckSpecMessages(t *testing.T) {
 	}
 }
 
-// TestMessageIDs: a spec's message IDs, each once, in spec order: sections once, Shadow's and
-// ExemptRoles' and their sections' in the settings namespace, record fields under their setting.
+// TestMessageIDs: a spec's message IDs, each once, in spec order: sections once, Shadow's and its
+// section's in the settings namespace, record fields under their setting, then a scope line's
+// section when no field names it.
 func TestMessageIDs(t *testing.T) {
 	t.Parallel()
 	s := ladderSpec()
-	s.Fields = append(s.Fields, ExemptRoles(func(*ladder) *[]snowflake.ID { return nil }))
+	s.Scopes = []ScopeRef{{Scope: "ladder.exempt", Section: "escalation"}, {Scope: "ladder.quiet", Section: "exempt"}}
 	got := MessageIDs(s)
 	want := []core.MsgID{
 		"ladder.settings.title",
@@ -250,7 +255,7 @@ func TestMessageIDs(t *testing.T) {
 		"ladder.settings.steps.action.warn", "ladder.settings.steps.action.timeout", "ladder.settings.steps.action.ban",
 		"ladder.settings.steps.span.label", "ladder.settings.steps.span.help",
 		"ladder.settings.window.label", "ladder.settings.window.help",
-		"settings.settings.section.exemptions", "settings.settings.exempt_roles.label", "settings.settings.exempt_roles.help",
+		"ladder.settings.section.exempt",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("MessageIDs =\n%q\nwant\n%q", got, want)

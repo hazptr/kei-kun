@@ -7,18 +7,22 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // testAccess is a real access service over the module's declarations, staff as Staff's roles.
 func testAccess(tb testing.TB, staff ...snowflake.ID) accessChecker {
 	tb.Helper()
-	return accesstest.New(tb, accesstest.Roles(staff, nil), accesstest.Declaring("github", Capabilities(), Scopes()))
+	return accesstest.New(tb, accesstest.Roles(staff, nil), declarations())
 }
+
+// declarations are the module's, for a service built before the module.
+func declarations() core.Module { return accesstest.Declaring("github", Capabilities(), Scopes()) }
 
 // hostAccess is the access service a test host gates with: the module's declarations, no roles.
 func hostAccess(tb testing.TB) *accesstest.Access {
 	tb.Helper()
-	return accesstest.New(tb, accesstest.Roles(nil, nil), accesstest.Declaring("github", Capabilities(), Scopes()))
+	return accesstest.New(tb, accesstest.Roles(nil, nil), declarations())
 }
 
 // TestDeclarations pins the module's IDs, defaults and gates: grants are stored by ID.

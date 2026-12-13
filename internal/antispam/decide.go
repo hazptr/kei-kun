@@ -42,12 +42,11 @@ func ParseHoneypotAction(s string) (Action, error) {
 type Author struct {
 	Bot    bool // bot account or webhook
 	System bool // Discord system message
-	Staff  bool // the owner, an Administrator, or in antispam.exempt (Staff by default)
-	Exempt bool // holds one of anti-spam's exempt roles
+	Exempt bool // the owner, an Administrator, or in antispam.exempt (Staff by default)
 }
 
 // Skipped reports whether anti-spam must never act on this author.
-func (a Author) Skipped() bool { return a.Bot || a.System || a.Staff || a.Exempt }
+func (a Author) Skipped() bool { return a.Bot || a.System || a.Exempt }
 
 // HoneypotDecision returns the action for a message in channelID, or ActionNone.
 func HoneypotDecision(honeypotChannel, channelID snowflake.ID, author Author, action Action) Action {

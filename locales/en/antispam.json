@@ -4,17 +4,38 @@
   "dropped_title": "{n, plural, one {Actions dropped for # member} other {Actions dropped for # members}}",
   "@dropped_title": {
     "description": "Mod-log notice title: anti-spam dropped actions (bans, timeouts) for this many members, listed below by ID.",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "dropped_full": "Anti-spam's queue was full from {since} to {last}. An action for each member below was dropped; they may still be in the server.",
   "@dropped_full": {
     "description": "Mod-log notice, first line: anti-spam had too much to do in a raid, so it skipped an action for each member listed below by ID. since and last are Discord timestamps; keep them as they are.",
-    "placeholders": { "since": { "type": "String" }, "last": { "type": "String" } }
+    "placeholders": {
+      "since": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
   },
   "dropped_expired": "{full, select, yes {Anti-spam's queue was full, and actions expired, from {since} to {last}.} other {Anti-spam's actions expired from {since} to {last}.}} An action for each member below was dropped; they may still be in the server.",
   "@dropped_expired": {
     "description": "Mod-log notice, first line: anti-spam gave up actions that waited too long (while Discord was failing, or behind a raid), so it skipped an action for each member listed below by ID. full is yes when some were also skipped because the queue was full. since and last are Discord timestamps; keep them as they are.",
-    "placeholders": { "full": { "type": "String" }, "since": { "type": "String" }, "last": { "type": "String" } }
+    "placeholders": {
+      "full": {
+        "type": "String"
+      },
+      "since": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
   },
   "dropped_shutdown": "The bot shut down with these actions waiting. An action for each member below was dropped; they may still be in the server.",
   "@dropped_shutdown": {
@@ -23,12 +44,20 @@
   "dropped_more": "{n, plural, one {…and # more} other {…and # more}}",
   "@dropped_more": {
     "description": "Mod-log notice, after the list of member IDs: how many more members are not listed.",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "dropped_more_than": "{n, plural, one {…and more than # more} other {…and more than # more}}",
   "@dropped_more_than": {
     "description": "Mod-log notice, after the list of member IDs: at least this many more members are not listed (too many to count).",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "settings.title": "Anti-spam",
   "@settings.title": {
@@ -45,6 +74,10 @@
   "settings.section.alerts": "Alerts",
   "@settings.section.alerts": {
     "description": "Settings form: heading of the section about anti-spam's alerts in the mod log."
+  },
+  "settings.section.exemptions": "Exemptions",
+  "@settings.section.exemptions": {
+    "description": "Anti-spam settings section: the line naming the groups anti-spam skips (the antispam.exempt scope), edited on the Access page."
   },
   "settings.honeypot_channel.label": "Channel",
   "@settings.honeypot_channel.label": {

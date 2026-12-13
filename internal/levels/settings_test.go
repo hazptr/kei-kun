@@ -23,6 +23,10 @@ func TestSettingsSpec(t *testing.T) {
 	if err := DefaultSettings().Validate(); err != nil {
 		t.Errorf("defaults: %v", err)
 	}
+	// levels.no_xp shows where exempt_roles was: closing the exemptions section (ADR 0018 §13).
+	if got := SettingsSpec().Scopes; len(got) != 1 || got[0] != (settings.ScopeRef{Scope: ScopeNoXP, Section: "exemptions"}) {
+		t.Errorf("scopes = %+v", got)
+	}
 	if d := DefaultSettings(); d.Enabled || !d.Shadow || d.Cooldown != time.Minute || d.XPMin != 15 || d.XPMax != 25 ||
 		d.RewardMode != RewardStack || d.Announce != AnnounceOff || d.AnnounceChannel != 0 {
 		t.Errorf("defaults = %+v, want off, in shadow, 60s, 15–25, rewards stacking, no announcements", d)
@@ -56,8 +60,6 @@ func TestValidate(t *testing.T) {
 		{name: "channel zero", edit: func(s *Settings) { s.ExemptChannels = []snowflake.ID{0} }, want: []string{keyExemptChannels}},
 		{name: "channel twice", edit: func(s *Settings) { s.ExemptChannels = []snowflake.ID{5, 5} }, want: []string{keyExemptChannels}},
 		{name: "channels many", edit: func(s *Settings) { s.ExemptChannels = ids(26) }, want: []string{keyExemptChannels}},
-		{name: "role twice", edit: func(s *Settings) { s.ExemptRoles = []snowflake.ID{5, 5} }, want: []string{keyExemptRoles}},
-		{name: "roles many", edit: func(s *Settings) { s.ExemptRoles = ids(26) }, want: []string{keyExemptRoles}},
 		{name: "announce here", edit: func(s *Settings) { s.Announce = AnnounceHere }},
 		{name: "announce channel", edit: func(s *Settings) { s.Announce, s.AnnounceChannel = AnnounceChannel, 5 }},
 		{name: "announce channel unset", edit: func(s *Settings) { s.Announce = AnnounceChannel }, want: []string{keyAnnounceChan}},
@@ -111,5 +113,10 @@ func TestDeclarations(t *testing.T) {
 	}
 	if got := fmt.Sprint((*Module)(nil).ComponentCaps()); got != "map[/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public]" {
 		t.Errorf("ComponentCaps %s", got)
+	}
+	// levels.no_xp: no group by default (staff earn), its editor the module's settings
+	// capability (ADR 0018 §11, §13).
+	if got := Scopes(); len(got) != 1 || got[0].ID != "levels.no_xp" || len(got[0].Default) != 0 || got[0].Editor != "" {
+		t.Errorf("scopes %+v, want levels.no_xp, no default groups, the default editor", got)
 	}
 }

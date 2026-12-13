@@ -112,6 +112,7 @@ type Group struct {
 	module string
 	title  core.Msg
 	fields []FieldInfo
+	scopes []ScopeInfo
 	impl   groupImpl
 	// registered: added by Register, so it has a snapshot and may have a live value. Set
 	// before the group is published, never changed.
@@ -185,10 +186,10 @@ func newGroup[T core.Settings](r *Registry, s Spec[T]) (*Group, *typed[T], error
 	if err := CheckSpec(s, r.english); err != nil {
 		return nil, nil, err
 	}
-	title, fields, _ := resolve(s, r.english)
+	res := resolve(s, r.english)
 	impl := &typed[T]{spec: s}
 	return &Group{
-		reg: r, name: s.Name, module: s.Module, title: title, fields: fields, impl: impl,
+		reg: r, name: s.Name, module: s.Module, title: res.title, fields: res.fields, scopes: res.scopes, impl: impl,
 		lock: make(chan struct{}, 1),
 	}, impl, nil
 }
@@ -210,6 +211,9 @@ func (g *Group) Fields() []FieldInfo {
 	}
 	return out
 }
+
+// Scopes are the group's scope lines in spec order, their headings resolved (Spec.Scopes).
+func (g *Group) Scopes() []ScopeInfo { return slices.Clone(g.scopes) }
 
 // Defaults is the group's default document, every field in its canonical form.
 func (g *Group) Defaults() (map[string]json.RawMessage, error) { return g.impl.defaults() }

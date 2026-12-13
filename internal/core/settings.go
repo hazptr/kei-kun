@@ -47,7 +47,7 @@ type LogChannels struct {
 func (Shared) Validate() error { return nil }
 
 // CheckRoles reports zero or repeated IDs in the role list under key, as FieldErrors. Every
-// role-list setting's Validate uses it (exempt_roles included).
+// role-list setting's Validate uses it.
 func CheckRoles(key string, ids []snowflake.ID) []error {
 	seen := make(map[snowflake.ID]bool, len(ids))
 	var errs []error

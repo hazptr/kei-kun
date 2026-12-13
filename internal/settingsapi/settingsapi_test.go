@@ -235,11 +235,28 @@ func newAPIOn(t *testing.T, c settingsapi.Cache, p *i18n.Printer, groups ...sett
 // newAPIWith is the section over groups, cache c and the locale picker l.
 func newAPIWith(t *testing.T, c settingsapi.Cache, l localePicker, groups ...settingsapi.Editor) *settingsapi.API {
 	t.Helper()
-	a, err := settingsapi.New(settingsapi.Deps{Groups: groups, Cache: c, GuildID: guild, Locales: l})
+	a, err := settingsapi.New(settingsapi.Deps{Groups: groups, Cache: c, GuildID: guild, Locales: l, Scopes: scopeNames{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return a
+}
+
+// scopeNames names the scopes "sample.exempt" (Staff and a custom group, changed) and
+// "sample.quiet" (none, default); others are undeclared.
+type scopeNames struct{}
+
+func (scopeNames) Assignment(scope core.ScopeID) (core.ScopeAssignment, bool) {
+	switch scope {
+	case "sample.exempt":
+		return core.ScopeAssignment{
+			Label: core.Msg{ID: "sample.scope_exempt", Pattern: "Exempt"}, Groups: []core.Msg{core.Literal("Staff"), core.Literal("Bots")},
+		}, true
+	case "sample.quiet":
+		return core.ScopeAssignment{Label: core.Msg{ID: "sample.scope_quiet", Pattern: "Quiet"}, Groups: []core.Msg{}, Default: true}, true
+	default:
+		return core.ScopeAssignment{}, false
+	}
 }
 
 // localePicker is what the section uses of i18n.Locales.
@@ -380,6 +397,13 @@ func TestIndex(t *testing.T) {
 	g := idx.Groups[0]
 	if g.Version != 4 || g.UpdatedBy != "777" || g.Module != "sample" || g.Title != "Sample" || g.Restart || g.Via != "cli" {
 		t.Errorf("group = %+v", g)
+	}
+	if g.UpdatedAt == nil || !g.UpdatedAt.Equal(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)) {
+		t.Errorf("updatedAt = %v", g.UpdatedAt)
+	}
+	// A group never saved has no time, not Go's zero time.
+	if idx.Groups[1].UpdatedAt != nil {
+		t.Errorf("shared updatedAt = %v, want null", idx.Groups[1].UpdatedAt)
 	}
 	sections := make([]string, 0, len(g.Sections))
 	var keys []string
@@ -1005,10 +1029,11 @@ func TestNew(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Fixed{Printer: english(t)}
 	for _, d := range []settingsapi.Deps{
-		{GuildID: guild, Locales: p},
-		{Cache: testCache(t), Locales: p},
-		{Cache: testCache(t), GuildID: guild},
-		{Cache: testCache(t), GuildID: guild, Locales: p, Groups: []settingsapi.Editor{nil}},
+		{GuildID: guild, Locales: p, Scopes: scopeNames{}},
+		{Cache: testCache(t), Locales: p, Scopes: scopeNames{}},
+		{Cache: testCache(t), GuildID: guild, Scopes: scopeNames{}},
+		{Cache: testCache(t), GuildID: guild, Locales: p},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Scopes: scopeNames{}, Groups: []settingsapi.Editor{nil}},
 	} {
 		if _, err := settingsapi.New(d); err == nil {
 			t.Errorf("New(%+v) accepted", d)

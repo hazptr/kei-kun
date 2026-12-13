@@ -14,7 +14,7 @@ import (
 )
 
 // English answers every settings message ID: the shipped English (locales.FS) first, so
-// Shadow's and ExemptRoles' text is the real one, then patterns, then a pattern derived from the
+// Shadow's text is the real one, then patterns, then a pattern derived from the
 // ID: a title, section or choice is its key in sentence case ("log_mod" → "Log mod"), a label
 // its field's key so, help the label and " help.". It never reports a message missing; a test
 // of a missing message builds its own lookup.

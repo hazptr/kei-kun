@@ -242,6 +242,54 @@ func TestEveryRouteGated(t *testing.T) {
 	}
 }
 
+// TestCommandPickerVisibility: the commands as registered, of the real module set: the six
+// member actions carry their Required capability's permission as default_member_permissions,
+// every other command none (ADR 0018 §6, ADR 0013 P2).
+func TestCommandPickerVisibility(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadConfig(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	_, _, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t),
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]discord.Permissions{
+		"timeout": discord.PermissionModerateMembers, "untimeout": discord.PermissionModerateMembers,
+		"kick": discord.PermissionKickMembers, "ban": discord.PermissionBanMembers, "softban": discord.PermissionBanMembers,
+		"unban": discord.PermissionBanMembers,
+	}
+	seen := 0
+	for _, c := range cs.Commands() {
+		sc, ok := c.(discord.SlashCommandCreate)
+		if !ok {
+			t.Fatalf("command %T, want a slash command", c)
+		}
+		got := memberPermissions(sc)
+		w, hidden := want[sc.Name]
+		if hidden {
+			seen++
+		}
+		if hidden && (got == nil || *got != w) || !hidden && got != nil {
+			t.Errorf("/%s: default_member_permissions %v, want %v (set %v)", sc.Name, got, w, hidden)
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("%d member-action commands registered, want %d", seen, len(want))
+	}
+}
+
+// memberPermissions is sc's default_member_permissions, nil when unset.
+func memberPermissions(sc discord.SlashCommandCreate) *discord.Permissions {
+	if sc.DefaultMemberPermissions.IsZero() {
+		return nil
+	}
+	return sc.DefaultMemberPermissions.Value
+}
+
 func ids(caps []core.Capability) []core.CapID {
 	out := make([]core.CapID, len(caps))
 	for i := range caps {

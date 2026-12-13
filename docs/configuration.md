@@ -276,8 +276,9 @@ or the proxy's Tailscale address, explicitly.
 source ([access](access.md)). Moderators, custom groups and who holds what are set there too. With
 no staff roles, only the owner and Administrators are staff.
 
-Features that act on members also have their own `exempt_roles` setting: members with any of those
-roles are skipped by that feature beside its scope (anti-spam: `ANTISPAM_EXEMPT_ROLE_IDS` below).
+Who a feature skips (anti-spam, hints, the reference limit, XP) is a scope in the `access` group,
+assigned role groups there; no feature has a role list of its own, and `ANTISPAM_EXEMPT_ROLE_IDS`
+is gone (no group to seed it into).
 
 ## Log channels
 
@@ -339,12 +340,6 @@ The settings have no variables: they start at their defaults and are set on the 
 | `modlog` `attachment_copies` | `true` | `true`, `false` | Copy attachments, when `MODLOG_ATTACHMENT_DIR` is set. |
 | `modlog` `attachment_max_size` | `8` | `1` to `25` (MB) | Larger files aren't downloaded; their row says `too_large`. |
 | `modlog` `attachment_budget` | `20` | `1` to `500` (GB) | Disk the copies may use, counted by distinct file (a file posted many times counts once). |
-
-## Anti-spam
-
-| Variable | Setting | Default | Valid | Description |
-|---|---|---|---|---|
-| `ANTISPAM_EXEMPT_ROLE_IDS` | `antispam` `exempt_roles` | none | ID list | Members with any of these roles are never checked by anti-spam, like staff, without being staff. A zero or repeated ID is an error. |
 
 ## Anti-spam: honeypot
 
@@ -411,10 +406,9 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `references` | `false` | | Reply to issue and pull request references in `reference_channels`. |
 | `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on | Where references are answered; threads under them count too. |
 | `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
-| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Staff never get a hint. |
+| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
 | `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
 | `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint. |
-| `github` `hint_exempt_roles` | empty | at most 25 roles | Members with any of these roles never trigger a hint. |
 
 Process configuration (never a setting, never logged):
 
@@ -450,8 +444,7 @@ and reports health.
 | `levels` `xp_min` | `15` | `1` to `1000` | Smallest award; each award is a random whole number from `xp_min` to `xp_max`. |
 | `levels` `xp_max` | `25` | `1` to `1000`, at least `xp_min` | Largest award. |
 | `levels` `reward_mode` | `stack` | `stack`, `replace` | `stack`: a member holds the reward roles of every level reached; `replace`: only those of the highest rewarded level reached. |
-| `levels` `exempt_channels` | empty | at most 25 text, announcement, forum, voice or stage channels | Messages there earn no XP, nor in their threads. |
-| `levels` `exempt_roles` | empty | at most 25 roles | Members with any of these roles earn no XP. Staff earn like anyone. |
+| `levels` `exempt_channels` | empty | at most 25 text, announcement, forum, voice or stage channels | Messages there earn no XP, nor in their threads. Members who earn none are the scope `levels.no_xp` ([access](access.md)). |
 | `levels` `announce` | `off` | `off`, `here`, `channel` | Level-up announcements: none, in the channel (or thread) where the member's award reached the level, or in `announce_channel`. Each pings only the member. |
 | `levels` `announce_channel` | none | a text or announcement channel; required when `announce` is `channel` | Where level-ups are posted in `channel` mode. |
 

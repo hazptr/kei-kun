@@ -164,6 +164,45 @@ func (s *Service) In(m core.Member, scope core.ScopeID) bool {
 	return snap.memberGroups(&m)&snap.scopes[i] != 0
 }
 
+// ScopeDeclared reports whether scope is a declared scope.
+func (s *Service) ScopeDeclared(scope core.ScopeID) bool {
+	_, ok := s.cat.scopeIdx[scope]
+	return ok
+}
+
+// Assignment is scope's groups in force, named for a settings page (ADR 0018 §8): Staff and
+// Moderators by their catalog names, a custom group by its name; false for an undeclared scope.
+func (s *Service) Assignment(scope core.ScopeID) (core.ScopeAssignment, bool) {
+	i, declared := s.cat.scopeIdx[scope]
+	if !declared {
+		return core.ScopeAssignment{}, false
+	}
+	snap := s.current()
+	a := core.ScopeAssignment{
+		Label: s.cat.scopes[i].Label, Groups: make([]core.Msg, 0, len(snap.scopeGroups[i])), Default: !snap.scopeChanged[i],
+	}
+	for _, g := range snap.scopeGroups[i] {
+		a.Groups = append(a.Groups, groupName(snap, g))
+	}
+	return a, true
+}
+
+// groupName is g's name: a built-in group's catalog message, a custom group's own.
+func groupName(snap *snapshot, g core.GroupID) core.Msg {
+	switch g {
+	case core.GroupStaff:
+		return msgGroupStaff()
+	case core.GroupModerators:
+		return msgGroupModerators()
+	}
+	for _, rec := range snap.from.Groups {
+		if rec.ID == string(g) {
+			return core.Literal(rec.Name)
+		}
+	}
+	return core.Literal(string(g))
+}
+
 // Caps are the capabilities m holds, sorted.
 func (s *Service) Caps(m core.Member) []core.CapID {
 	snap := s.current()
@@ -179,6 +218,9 @@ func (s *Service) Caps(m core.Member) []core.CapID {
 
 // Declared reports whether c is a declared capability.
 func (s *Service) Declared(c core.CapID) bool { return s.cat.Declared(c) }
+
+// Capability is the declared capability c, and false for an undeclared c.
+func (s *Service) Capability(c core.CapID) (core.Capability, bool) { return s.cat.Capability(c) }
 
 // Label is c's label, and false for an undeclared c.
 func (s *Service) Label(c core.CapID) (core.Msg, bool) {

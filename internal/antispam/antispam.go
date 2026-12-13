@@ -247,7 +247,7 @@ func (s *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 // whether either fired.
 func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessageCreate) bool {
 	who := s.sender(e.GuildID, e.Message)
-	author, err := s.author(e.GuildID, e.Message, who, cfg.ExemptRoles)
+	author, err := s.author(e.GuildID, e.Message, who)
 	if err != nil {
 		// Without the guild's owner or the member's roles, staff can't be told apart either.
 		s.log.WarnContext(ctx, "sender's roles not cached, not checked", slog.Uint64("message", uint64(e.MessageID)),
@@ -462,13 +462,13 @@ func attachmentInfo(a *discord.Attachment) AttachmentInfo {
 	return info
 }
 
-// author describes who for the checks: staff when the owner, an Administrator or in
-// antispam.exempt, exempt by anti-spam's exempt roles. An error means the cache can't resolve a
-// member who isn't skipped anyway (bots, system messages): anti-spam never acts on an author it
-// can't resolve (ADR 0018 §9). An app's owner without a member (Unresolved, or Gone) is
-// provisional: staff only if they own the server (the one test needing no member), never exempt.
-func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender, exemptRoles []snowflake.ID,
-) (Author, error) {
+// author describes who for the checks: exempt when the owner, an Administrator or in
+// antispam.exempt. The owner and Administrators are exempt whatever the scope's groups: anti-spam
+// can't act on them, and an alert about them is noise (ADR 0018 §5). An error means the cache
+// can't resolve a member who isn't skipped anyway (bots, system messages): anti-spam never acts
+// on an author it can't resolve (ADR 0018 §9). An app's owner without a member (Unresolved, or
+// Gone) is provisional: exempt only if they own the server (the one test needing no member).
+func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender) (Author, error) {
 	a := Author{
 		Bot:    who.User.Bot || who.User.System || (who.App == 0 && m.WebhookID != nil),
 		System: m.Type.System(),
@@ -481,15 +481,14 @@ func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender, exe
 		if !ok {
 			return Author{}, fmt.Errorf("staff check of %d: guild %d not cached", who.User.ID, guildID)
 		}
-		a.Staff = g.OwnerID != 0 && g.OwnerID == who.User.ID
+		a.Exempt = g.OwnerID != 0 && g.OwnerID == who.User.ID
 		return a, nil
 	}
 	mem, err := core.MemberFromCache(s.caches, guildID, who.User.ID, who.Member)
 	if err != nil {
 		return Author{}, fmt.Errorf("staff check of %d: %w", who.User.ID, err)
 	}
-	a.Staff = mem.OwnerOrAdmin() || s.access.In(mem, ScopeExempt)
-	a.Exempt = core.HasAnyRole(mem.RoleIDs, exemptRoles)
+	a.Exempt = mem.OwnerOrAdmin() || s.access.In(mem, ScopeExempt)
 	return a, nil
 }
 
@@ -531,7 +530,7 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	if err != nil {
 		return true, s.unknownSender(ctx, "honeypot", m.ID, who.User.ID, err)
 	}
-	author, err := s.author(guildID, m, who, cfg.ExemptRoles)
+	author, err := s.author(guildID, m, who)
 	if err != nil {
 		s.log.WarnContext(ctx, "sender's roles not cached, not checked", slog.Uint64("message", uint64(m.ID)),
 			slog.Uint64("user", uint64(who.User.ID)), slog.Any("err", err))
@@ -685,7 +684,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	if err != nil {
 		return true, s.unknownSender(ctx, "duplicates", m.ID, who.User.ID, err)
 	}
-	author, err := s.author(guildID, m, who, cfg.ExemptRoles)
+	author, err := s.author(guildID, m, who)
 	if err != nil || author.Skipped() {
 		s.log.InfoContext(ctx, "duplicate spam no longer acted on", slog.Uint64("user", uint64(who.User.ID)),
 			slog.Any("err", err))
@@ -916,7 +915,7 @@ func (s *Module) stillDeleted(cfg Settings, d *pendingDelete, who sender) bool {
 	if cfg.Shadow {
 		return false
 	}
-	author, err := s.author(d.guildID, d.msg, who, cfg.ExemptRoles)
+	author, err := s.author(d.guildID, d.msg, who)
 	if err != nil || author.Skipped() {
 		return false
 	}

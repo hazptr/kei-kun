@@ -91,6 +91,7 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: discordtest.Caches(), GuildID: testGuild,
+		Scopes:  noScopes{},
 		Locales: i18n.NewLocales(catalog, core.Fixed(settings.DefaultShared())),
 	})
 	if err != nil {
@@ -412,4 +413,11 @@ func TestSettingsSectionLocale(t *testing.T) {
 			t.Errorf("%q: %s, want %q", tt.lang, rec.Body, tt.want)
 		}
 	}
+}
+
+// noScopes knows no scope: the groups' scope lines show nothing.
+type noScopes struct{}
+
+func (noScopes) Assignment(core.ScopeID) (core.ScopeAssignment, bool) {
+	return core.ScopeAssignment{}, false
 }

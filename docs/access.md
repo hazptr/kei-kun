@@ -80,7 +80,19 @@ not applied. It reads `DISCORD_TOKEN` and `DATABASE_URL` and writes nothing.
 
 Discord's own gate (Server Settings → Integrations) runs before the bot's: a member Discord hides a
 command from can't run it whatever they hold. Widening a command there doesn't grant anything; the
-bot still checks the capability.
+bot still checks the capability. The bot sets a command's `default_member_permissions` to the
+permission of the capability gating it when that permission is required (the six member actions:
+Moderate Members, Kick Members, Ban Members), so the picker hides them from members who couldn't
+run them by hand; other commands stay visible to everyone. Registration doesn't change with the
+grants.
+
+## Scopes on settings pages
+
+Each scope shows on its module's settings page as a read-only line naming the groups assigned to
+it, where the module's own role list used to be: `antispam.exempt` under Anti-spam's Exemptions,
+`levels.no_xp` under Levels' Exemptions, `github.reference_limit_exempt` under References and
+`github.hint_exempt` under Hints. No feature has a role list of its own: a role a feature should
+skip goes in a custom group assigned to the scope.
 
 ## Catalog
 
@@ -129,6 +141,7 @@ that may change its groups.
 |---|---|---|---|---|
 | `mod.protected` | mod | Protected | staff | `access.manage` |
 | `antispam.exempt` | antispam | Anti-spam exempt | staff | `settings.antispam` |
+| `levels.no_xp` | levels | No XP | – | `settings.levels` |
 | `github.hint_exempt` | github | No support hints | staff | `settings.github` |
 | `github.reference_limit_exempt` | github | No reference limit | staff | `settings.github` |
 

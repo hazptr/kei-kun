@@ -4,70 +4,146 @@
   "state": "{state, select, open {Open} draft {Draft} merged {Merged} not_planned {Closed as not planned} other {Closed}}",
   "@state": {
     "description": "An issue's or pull request's state, as GitHub shows it: open, a draft pull request, a merged pull request, an issue closed as not planned; other is closed (an issue closed as completed or a duplicate, a pull request closed without merging).",
-    "placeholders": { "state": { "type": "String" } }
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
   },
   "number": "#{number}",
   "@number": {
     "description": "An issue or pull request number of the repository shown above it.",
-    "placeholders": { "number": { "type": "int" } }
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
   },
   "repo_number": "{repo}#{number}",
   "@repo_number": {
     "description": "An issue or pull request number with its repository (owner/name, not translated).",
-    "placeholders": { "repo": { "type": "String" }, "number": { "type": "int" } }
+    "placeholders": {
+      "repo": {
+        "type": "String"
+      },
+      "number": {
+        "type": "int"
+      }
+    }
   },
   "title": "{ref} {title}",
   "@title": {
     "description": "Reference, search or hint: an issue's number (or repository and number) and its title from GitHub.",
-    "placeholders": { "ref": { "type": "String" }, "title": { "type": "String" } }
+    "placeholders": {
+      "ref": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
   },
   "link": "[{text}]({url})",
   "@link": {
     "description": "A markdown link to an issue or pull request on GitHub; keep the markdown as it is.",
-    "placeholders": { "text": { "type": "String" }, "url": { "type": "String" } }
+    "placeholders": {
+      "text": {
+        "type": "String"
+      },
+      "url": {
+        "type": "String"
+      }
+    }
   },
   "sep": " · ",
-  "@sep": { "description": "Reference or search line: the separator between two parts of a line." },
+  "@sep": {
+    "description": "Reference or search line: the separator between two parts of a line."
+  },
   "label_sep": ", ",
-  "@label_sep": { "description": "Reference: the separator between two labels from GitHub." },
+  "@label_sep": {
+    "description": "Reference: the separator between two labels from GitHub."
+  },
   "author": "by {login}",
   "@author": {
     "description": "Reference: who opened the issue or pull request, a GitHub login.",
-    "placeholders": { "login": { "type": "String" } }
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
   },
   "comments": "{count, plural, one {# comment} other {# comments}}",
   "@comments": {
     "description": "Reference: how many comments the issue or pull request has.",
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "matches": "{count, plural, =0 {No matches} one {# match} other {# matches}}",
   "@matches": {
     "description": "Issue search: title of the list of matches, with how many issues and pull requests match in total (the list shows at most 10).",
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "hint": "There may already be an issue for this.",
-  "@hint": { "description": "Support hint: title above up to 3 open issues about an extension a member named." },
+  "@hint": {
+    "description": "Support hint: title above up to 3 open issues about an extension a member named."
+  },
   "dismiss": "Dismiss",
-  "@dismiss": { "description": "Support hint: the button that deletes the hint (and in a thread stops further hints there)." },
+  "@dismiss": {
+    "description": "Support hint: the button that deletes the hint (and in a thread stops further hints there)."
+  },
   "not_allowed": "Not allowed.",
-  "@not_allowed": { "description": "Support hint: the answer to a Dismiss press by someone other than the member the hint answered, without the Dismiss hints capability." },
+  "@not_allowed": {
+    "description": "Support hint: the answer to a Dismiss press by someone other than the member the hint answered, without the Dismiss hints capability."
+  },
   "done": "Done.",
-  "@done": { "description": "Support hint: the answer to a Dismiss press when the hint was already deleted." },
+  "@done": {
+    "description": "Support hint: the answer to a Dismiss press when the hint was already deleted."
+  },
   "off": "Off.",
-  "@off": { "description": "Issue search: the answer while search is off or no GitHub token is configured." },
+  "@off": {
+    "description": "Issue search: the answer while search is off or no GitHub token is configured."
+  },
   "posted_privately": "Posted privately.",
-  "@posted_privately": { "description": "Issue search: above an answer the member asked to post in the channel when it could only be shown to them (not a reference channel, or over the channel's reply limit)." },
+  "@posted_privately": {
+    "description": "Issue search: above an answer the member asked to post in the channel when it could only be shown to them (not a reference channel, or over the channel's reply limit)."
+  },
   "unknown_repo": "Unknown repository.",
-  "@unknown_repo": { "description": "Issue search: the repository option names no configured repository or alias." },
+  "@unknown_repo": {
+    "description": "Issue search: the repository option names no configured repository or alias."
+  },
   "choice": "{number} · {state} · {title}",
   "@choice": {
     "description": "Issue search autocomplete: one suggestion, an issue's or pull request's number, its state and its title from GitHub.",
-    "placeholders": { "number": { "type": "String" }, "state": { "type": "String" }, "title": { "type": "String" } }
+    "placeholders": {
+      "number": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
   },
   "repo_choice": "{repo} · {alias}",
   "@repo_choice": {
     "description": "Issue search autocomplete: a configured repository (owner/name) and its alias, neither translated.",
-    "placeholders": { "repo": { "type": "String" }, "alias": { "type": "String" } }
+    "placeholders": {
+      "repo": {
+        "type": "String"
+      },
+      "alias": {
+        "type": "String"
+      }
+    }
   },
   "settings.title": "GitHub",
   "@settings.title": {
@@ -196,14 +272,6 @@
   "settings.hint_ignore.help": "Extension names that never trigger a hint, separated by commas.",
   "@settings.hint_ignore.help": {
     "description": "Settings form: help under the ignored names."
-  },
-  "settings.hint_exempt_roles.label": "Exempt roles",
-  "@settings.hint_exempt_roles.label": {
-    "description": "Settings form: label of the roles whose members never trigger a hint."
-  },
-  "settings.hint_exempt_roles.help": "Members with any of these roles never trigger a hint.",
-  "@settings.hint_exempt_roles.help": {
-    "description": "Settings form: help under the hint exempt roles."
   },
   "cap_dismiss": "Dismiss hints",
   "@cap_dismiss": {

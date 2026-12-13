@@ -19,3 +19,19 @@ func msgCapManageHelp() core.Msg {
 		Pattern: "Change role groups and grants, and remove stale or ignored records.",
 	}
 }
+
+// msgGroupModerators: "Moderators"
+func msgGroupModerators() core.Msg {
+	return core.Msg{
+		ID:      "access.group_moderators",
+		Pattern: "Moderators",
+	}
+}
+
+// msgGroupStaff: "Staff"
+func msgGroupStaff() core.Msg {
+	return core.Msg{
+		ID:      "access.group_staff",
+		Pattern: "Staff",
+	}
+}

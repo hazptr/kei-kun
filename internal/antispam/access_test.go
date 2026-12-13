@@ -7,15 +7,27 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // testAccess is a real access service over the module's declarations, staff as Staff's roles.
 func testAccess(staff ...snowflake.ID) scopeChecker {
-	s, err := accesstest.Service(accesstest.Roles(staff, nil), accesstest.Declaring("antispam", Capabilities(), Scopes()))
+	s, err := accesstest.Service(accesstest.Roles(staff, nil), declarations())
 	if err != nil {
 		panic(err) //nolint:forbidigo // a broken test fixture
 	}
 	return s
+}
+
+// declarations are the module's, for a service built before the module.
+func declarations() core.Module { return accesstest.Declaring("antispam", Capabilities(), Scopes()) }
+
+// liveAccess is a real access service over a document the test may replace: staff as Staff's
+// roles and exempt as a group's assigned to antispam.exempt besides Staff.
+func liveAccess(tb testing.TB, staff, exempt []snowflake.ID) (*accesstest.Doc, scopeChecker) {
+	tb.Helper()
+	doc := accesstest.NewDoc(accesstest.InScope(staff, ScopeExempt, exempt...))
+	return doc, accesstest.Live(tb, doc, declarations())
 }
 
 // hostAccess is the access service a test host gates with: the module's declarations, no roles.

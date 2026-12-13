@@ -7,6 +7,9 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
 // clock is a manual clock.
@@ -82,6 +85,67 @@ func TestAward(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAwardNoXPScope: levels.no_xp decides who earns, from the cache: a member of its group
+// earns nothing; staff, the owner and Administrators earn while no group of theirs is assigned
+// (ADR 0018 §3, §11); a member whose role the cache lacks earns, counted as a scope cache miss
+// (§9: an exemption is never granted to a member the rule can't be applied to).
+func TestAwardNoXPScope(t *testing.T) {
+	t.Parallel()
+	const (
+		admin   = snowflake.ID(1215000000000000022)
+		unknown = snowflake.ID(1215000000000000023)
+		owner   = member2
+	)
+	tests := []struct {
+		name   string
+		user   snowflake.ID
+		roles  []snowflake.ID
+		earns  bool
+		missed bool
+	}{
+		{"no-XP group", member1, []snowflake.ID{plain, quiet}, false, false},
+		{"plain member", member1, []snowflake.ID{plain}, true, false},
+		{"administrator", member1, []snowflake.ID{admin}, true, false},
+		{"owner", owner, nil, true, false},
+		{"role not cached", member1, []snowflake.ID{quiet, unknown}, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, enabled(), newClock().now, maxHeld)
+			h.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: owner}})
+			h.client.Caches.AddRole(discord.Role{ID: admin, GuildID: discordtest.GuildID, Permissions: discord.PermissionAdministrator})
+			h.send(t, discord.Message{ChannelID: chanA, Author: discord.User{ID: tt.user}, Member: &discord.Member{RoleIDs: tt.roles}})
+			if _, held := h.entry(tt.user); held != tt.earns {
+				t.Errorf("held = %v, want %v", held, tt.earns)
+			}
+			if got := h.m.scopeMisses.Load(); (got == 1) != tt.missed {
+				t.Errorf("scope misses = %d, want counted %v", got, tt.missed)
+			}
+			if got := healthField(h.m.Health(t.Context()), "Scope cache misses"); (got == "1") != tt.missed {
+				t.Errorf("health field = %q, want shown %v", got, tt.missed)
+			}
+		})
+	}
+	// The guild uncached: nobody can be resolved, so everyone earns.
+	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	h.client.Caches.RemoveGuild(discordtest.GuildID)
+	h.send(t, discord.Message{ChannelID: chanA, Author: discord.User{ID: member1}, Member: &discord.Member{RoleIDs: []snowflake.ID{quiet}}})
+	if _, held := h.entry(member1); !held || h.m.scopeMisses.Load() != 1 {
+		t.Errorf("guild uncached: held %v, misses %d; want earning, 1", held, h.m.scopeMisses.Load())
+	}
+}
+
+// healthField is the value of h's field name, "" if absent.
+func healthField(h core.Health, name string) string {
+	for _, f := range h.Fields {
+		if f.Name == name {
+			return f.Value
+		}
+	}
+	return ""
 }
 
 // TestAwardNoExemptChannels: with no exempt channels every channel earns, one missing from the

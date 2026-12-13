@@ -34,6 +34,7 @@ type Editor interface {
 	Module() string
 	Title() core.Msg
 	Fields() []settings.FieldInfo
+	Scopes() []settings.ScopeInfo
 	Defaults() (map[string]json.RawMessage, error)
 	Snapshot() settings.Doc
 	Set(ctx context.Context, a settings.Actor, p settings.Patch) (settings.Doc, error)
@@ -47,6 +48,11 @@ type Cache interface {
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 	Role(guildID, roleID snowflake.ID) (discord.Role, bool)
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
+}
+
+// Scopes names the groups assigned to a scope, for the scope lines (access.Service).
+type Scopes interface {
+	Assignment(scope core.ScopeID) (core.ScopeAssignment, bool)
 }
 
 // locales picks the printer of a request, and the server's for the audit summaries
@@ -64,6 +70,8 @@ type Deps struct {
 	// Locales picks the printer of each request, which renders the groups' text and field errors,
 	// and the server's, which renders the audit summaries (i18n.NewLocales); required.
 	Locales locales
+	// Scopes names the groups of each group's scope lines; required.
+	Scopes Scopes
 }
 
 // API is the settings section, a webapi.Provider. Create it with New.
@@ -72,6 +80,7 @@ type API struct {
 	cache   Cache
 	guildID snowflake.ID
 	locales locales
+	scopes  Scopes
 }
 
 var _ webapi.Provider = (*API)(nil)
@@ -85,6 +94,8 @@ func New(deps Deps) (*API, error) {
 		return nil, errors.New("settingsapi: no guild ID")
 	case deps.Locales == nil:
 		return nil, errors.New("settingsapi: no locales")
+	case deps.Scopes == nil:
+		return nil, errors.New("settingsapi: no scopes")
 	}
 	groups := make([]Editor, 0, len(deps.Groups))
 	for _, g := range deps.Groups {
@@ -95,7 +106,7 @@ func New(deps Deps) (*API, error) {
 			groups = append(groups, g)
 		}
 	}
-	return &API{groups: groups, cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales}, nil
+	return &API{groups: groups, cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales, scopes: deps.Scopes}, nil
 }
 
 // Name implements webapi.Provider: the section mounts under /api/m/settings.

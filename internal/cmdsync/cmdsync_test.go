@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -29,6 +30,83 @@ func (fakeHost) Commands() []discord.ApplicationCommandCreate {
 	return []discord.ApplicationCommandCreate{discord.SlashCommandCreate{Name: "status"}}
 }
 func (fakeHost) Permissions() discord.Permissions { return discord.PermissionBanMembers }
+
+func (fakeHost) CommandCap(p string) (core.CapID, bool) {
+	return core.Public, p == "/status"
+}
+
+// noCaps knows no capability.
+type noCaps struct{}
+
+func (noCaps) Capability(core.CapID) (core.Capability, bool) { return core.Capability{}, false }
+
+// gatedHost has commands gated every way a root path can be.
+type gatedHost struct{ fakeHost }
+
+func (gatedHost) Commands() []discord.ApplicationCommandCreate {
+	return []discord.ApplicationCommandCreate{
+		discord.SlashCommandCreate{Name: "ban"},
+		discord.SlashCommandCreate{Name: "warn"},
+		discord.SlashCommandCreate{Name: "tag"},
+		discord.SlashCommandCreate{Name: "info"},
+		discord.SlashCommandCreate{Name: "tags", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionSubCommand{Name: "create"},
+		}},
+		discord.SlashCommandCreate{Name: "odd"},
+	}
+}
+
+func (gatedHost) CommandCap(p string) (core.CapID, bool) {
+	c, ok := map[string]core.CapID{
+		"/ban": "m.ban", "/warn": "m.warn", "/tag": "m.manage", "/info": core.Public, "/tags/create": "m.ban",
+		"/odd": "m.gone",
+	}[p]
+	return c, ok
+}
+
+// gatedCaps declares m.ban (Required Ban Members), m.warn (no permission) and m.manage (Manage
+// Messages, not required).
+type gatedCaps struct{}
+
+func (gatedCaps) Capability(c core.CapID) (core.Capability, bool) {
+	cp, ok := map[core.CapID]core.Capability{
+		"m.ban":    {ID: "m.ban", Permission: discord.PermissionBanMembers, Required: true},
+		"m.warn":   {ID: "m.warn"},
+		"m.manage": {ID: "m.manage", Permission: discord.PermissionManageMessages},
+	}[c]
+	return cp, ok
+}
+
+// TestCommandsPickerVisibility: a command's default_member_permissions is the Permission of the
+// Required capability gating its root path, unset otherwise: no permission, a permission that
+// only grants, Public, a root path with subcommands, an undeclared capability (ADR 0018 §6).
+func TestCommandsPickerVisibility(t *testing.T) {
+	t.Parallel()
+	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
+	got := map[string]string{}
+	for _, c := range m.Commands() {
+		sc, ok := c.(discord.SlashCommandCreate)
+		if !ok {
+			t.Fatalf("%T", c)
+		}
+		v := "unset"
+		if p := sc.DefaultMemberPermissions; !p.IsZero() && p.Value != nil {
+			v = p.Value.String()
+		}
+		got[sc.Name] = v
+	}
+	want := map[string]string{
+		"ban": discord.PermissionBanMembers.String(), "warn": "unset", "tag": "unset", "info": "unset", "tags": "unset",
+		"odd": "unset",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("default_member_permissions = %v, want %v", got, want)
+	}
+	// The host's commands are untouched.
+	if sc, ok := (gatedHost{}).Commands()[0].(discord.SlashCommandCreate); !ok || !sc.DefaultMemberPermissions.IsZero() {
+		t.Error("host command changed")
+	}
+}
 
 // logs records each record's level and message.
 type logs struct {
@@ -77,7 +155,7 @@ func newEnv(t *testing.T) *env {
 	for _, err := range []error{errAccess, errOther} {
 		e.r.FailWhere(discordtest.MethodSetGuildCommands, err, func(discordtest.Call) bool { return e.pop(err) })
 	}
-	e.m = New(e.r, discordtest.SelfID, discordtest.GuildID, fakeHost{}, slog.New(e.logs))
+	e.m = New(e.r, discordtest.SelfID, discordtest.GuildID, fakeHost{}, noCaps{}, slog.New(e.logs))
 	e.m.sleep = func(_ context.Context, d time.Duration) error {
 		e.mu.Lock()
 		e.waits = append(e.waits, d)

@@ -4,17 +4,32 @@
   "not_recorded_title": "{n, plural, one {XP not recorded for # member} other {XP not recorded for # members}}",
   "@not_recorded_title": {
     "description": "Mod-log notice title: levels counted no XP for this many members, listed below by ID, because its buffer of unsaved XP was full.",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "not_recorded": "The XP buffer was full from {since} to {last}. Messages from the members below earned no XP.",
   "@not_recorded": {
     "description": "Mod-log notice, first line: while the database could not be written, the bot held unsaved XP for as many members as it can, and messages from further members (listed below by ID) earned nothing. since and last are Discord timestamps; keep them as they are.",
-    "placeholders": { "since": { "type": "String" }, "last": { "type": "String" } }
+    "placeholders": {
+      "since": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
   },
   "lost_title": "{n, plural, one {XP lost for # member} other {XP lost for # members}}",
   "@lost_title": {
     "description": "Mod-log notice title: XP of this many members, listed below by ID, was not saved when the bot shut down.",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "lost": "The bot shut down without saving XP. The members below lost their latest XP.",
   "@lost": {
@@ -23,22 +38,41 @@
   "more": "{n, plural, one {…and # more} other {…and # more}}",
   "@more": {
     "description": "Mod-log notice, after the list of member IDs: how many more members are not listed.",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "more_than": "{n, plural, one {…and more than # more} other {…and more than # more}}",
   "@more_than": {
     "description": "Mod-log notice, after the list of member IDs: at least this many more members are not listed (too many to count).",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "announce": "{member} reached level {level, number}!",
   "@announce": {
     "description": "Level-up announcement, one line per member, posted where the server chose (the channel the member chatted in, or a set channel). member is the member's mention, which pings them; keep it as it is.",
-    "placeholders": { "member": { "type": "String" }, "level": { "type": "int" } }
+    "placeholders": {
+      "member": {
+        "type": "String"
+      },
+      "level": {
+        "type": "int"
+      }
+    }
   },
   "role_reason": "Level {level, number} reward",
   "@role_reason": {
     "description": "Discord audit log reason when the bot adds or removes a member's level reward role. level is the member's level.",
-    "placeholders": { "level": { "type": "int" } }
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
   },
   "settings.title": "Levels",
   "@settings.title": {
@@ -104,6 +138,10 @@
   "@settings.section.announcements": {
     "description": "Settings form: heading of the section about posting a message when a member reaches a new level."
   },
+  "settings.section.exemptions": "Exemptions",
+  "@settings.section.exemptions": {
+    "description": "Levels settings section: the channels that earn no XP, and the line naming the groups that earn none (the levels.no_xp scope)."
+  },
   "settings.announce.label": "Level-up announcements",
   "@settings.announce.label": {
     "description": "Settings form: label of where the bot posts a message when a member reaches a new level."
@@ -139,14 +177,6 @@
   "settings.exempt_channels.help": "Messages here earn no XP, nor in their threads.",
   "@settings.exempt_channels.help": {
     "description": "Settings form: help under the no-XP channels."
-  },
-  "settings.exempt_roles.label": "No-XP roles",
-  "@settings.exempt_roles.label": {
-    "description": "Settings form: label of the roles whose members earn no XP."
-  },
-  "settings.exempt_roles.help": "Members with any of these roles earn no XP.",
-  "@settings.exempt_roles.help": {
-    "description": "Settings form: help under the no-XP roles."
   },
   "cmd_rank": "Show a member's level and rank",
   "@cmd_rank": {
@@ -194,12 +224,20 @@
   "rank.number": "{n, number}",
   "@rank.number": {
     "description": "/rank answer: a number in a field (a level, an amount of XP, a count of messages).",
-    "placeholders": { "n": { "type": "int" } }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   },
   "rank.place": "#{rank, number}",
   "@rank.place": {
     "description": "/rank answer: the member's place among the server's members by XP (1 is the most XP; equal XP, equal place).",
-    "placeholders": { "rank": { "type": "int" } }
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      }
+    }
   },
   "rank.unranked": "Not ranked",
   "@rank.unranked": {
@@ -208,17 +246,38 @@
   "rank.progress": "{bar}\n{into, number}/{need, number} XP to level {next, number}",
   "@rank.progress": {
     "description": "/rank answer: a progress bar (bar, a row of block characters; keep it on its own line), then the XP earned within the current level out of the XP the level takes, and the next level.",
-    "placeholders": { "bar": { "type": "String" }, "into": { "type": "int" }, "need": { "type": "int" }, "next": { "type": "int" } }
+    "placeholders": {
+      "bar": {
+        "type": "String"
+      },
+      "into": {
+        "type": "int"
+      },
+      "need": {
+        "type": "int"
+      },
+      "next": {
+        "type": "int"
+      }
+    }
   },
   "rank.max_level": "{bar}\nMax level",
   "@rank.max_level": {
     "description": "/rank answer for a member at the highest level there is: a full progress bar (bar, a row of block characters; keep it on its own line), then a label saying no higher level exists.",
-    "placeholders": { "bar": { "type": "String" } }
+    "placeholders": {
+      "bar": {
+        "type": "String"
+      }
+    }
   },
   "public_cooldown": "Public answers: cooldown {until}",
   "@public_cooldown": {
     "description": "Line above a /rank or /leaderboard answer shown only to the member who asked for a public one: the channel had a public answer a moment ago. until is a Discord relative timestamp of when the next may go out; keep it as it is.",
-    "placeholders": { "until": { "type": "String" } }
+    "placeholders": {
+      "until": {
+        "type": "String"
+      }
+    }
   },
   "public_denied": "Public answers: not allowed here.",
   "@public_denied": {
@@ -236,7 +295,20 @@
   "lb.line": "**#{rank, number}** {member} · Level {level, number} · {xp, number} XP",
   "@lb.line": {
     "description": "/leaderboard answer: one member's line: their place by XP (1 is the most; equal XP, equal place), their mention (shows their name, pings nobody; keep it as it is), their level and their total XP.",
-    "placeholders": { "rank": { "type": "int" }, "member": { "type": "String" }, "level": { "type": "int" }, "xp": { "type": "int" } }
+    "placeholders": {
+      "rank": {
+        "type": "int"
+      },
+      "member": {
+        "type": "String"
+      },
+      "level": {
+        "type": "int"
+      },
+      "xp": {
+        "type": "int"
+      }
+    }
   },
   "lb.empty": "No one has XP yet.",
   "@lb.empty": {
@@ -269,5 +341,13 @@
   "cap_rewards_help": "Add and remove role rewards; also needs Manage Roles.",
   "@cap_rewards_help": {
     "description": "Capability help (levels.rewards)."
+  },
+  "scope_no_xp": "No XP",
+  "@scope_no_xp": {
+    "description": "Scope label (levels.no_xp): members who earn no XP."
+  },
+  "scope_no_xp_help": "Their messages earn no XP.",
+  "@scope_no_xp_help": {
+    "description": "Scope help (levels.no_xp)."
   }
 }

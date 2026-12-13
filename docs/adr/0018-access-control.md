@@ -1049,3 +1049,19 @@ refused when a record that passed in the base fails in the result, a stale base 
   **sensitive** (it opens member search and every member's history). The catalog gains
   `tags.import` and `levels.import`, both dangerous, owner and Administrators (ADR 0016, ADR 0015
   Amendments); `tags.manage` no longer covers import.
+- 2026-12-13, slice 2 (`access-lists`), where the code differs from the text above:
+  - **The scope line** is not a `FieldInfo` kind: a spec places its scopes with `Spec.Scopes`
+    (`settings.ScopeRef{Scope, Section}`, checked by `CheckSpec`: the module's own, once each, a
+    valid section other than `mode`), and the settings API sends them as a section's `scopes`
+    (`ScopeLine`: `scope`, `label`, `groups`, `isDefault`). Fields, codecs and the CLI are
+    unchanged. The React app shows the line, read-only, with the groups as chips.
+  - **§6** is computed in `cmdsync` from `host.CommandCap` (the capability gating a command's root
+    path) and the access catalog; slice 23 had no constants to remove, so the pin is a new
+    registration test over the real module set.
+  - **The host's recorder** also wraps user, message and entry-point commands and the routers
+    `Route` and `Group` return, and `Register` refuses a command or autocomplete route that no
+    `Caps` key covers and a `core.Scoped` scope missing from the catalog.
+  - **`levels.no_xp`** reads the member from the cache: a member it can't resolve earns XP, counted
+    on the health row (a role exemption, unlike a channel's, fails open).
+  - **The grep test** is `TestNoAccessReadsInFeatures` (`cmd/kei-kun`), an AST walk with its
+    exceptions listed by declaration; an exception nothing matches fails it too.

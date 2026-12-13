@@ -11,6 +11,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
@@ -29,7 +30,12 @@ func getGroups(t *testing.T, lang string) []byte {
 	if _, err := describeGroups(reg, i18ntest.ShippedLocales[settings.LiteralChoice](t)); err != nil {
 		t.Fatal(err)
 	}
-	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(settings.DefaultShared())), discordtest.Caches())
+	cat, err := accessCatalog(i18ntest.Catalog(t), discordtest.GuildID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := access.New(cat, core.Fixed(access.Settings{}), nil, slog.New(slog.DiscardHandler)) // the defaults
+	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(settings.DefaultShared())), discordtest.Caches(), acc)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -35,10 +36,17 @@ type setter interface {
 		opts ...rest.RequestOpt) ([]discord.ApplicationCommand, error)
 }
 
-// registry is the host's slash commands and required permissions (host.Host).
+// registry is the host's slash commands, the capability gating each command path, and the
+// required permissions (host.Host).
 type registry interface {
 	Commands() []discord.ApplicationCommandCreate
+	CommandCap(path string) (core.CapID, bool)
 	Permissions() discord.Permissions
+}
+
+// catalog is the declared capabilities (access.Service).
+type catalog interface {
+	Capability(c core.CapID) (core.Capability, bool)
 }
 
 // State is the commands' registration as last seen.
@@ -58,6 +66,7 @@ type Module struct {
 	appID   snowflake.ID
 	guildID snowflake.ID
 	host    registry
+	caps    catalog
 	log     *slog.Logger
 	// wake asks the job to register the commands, naming the trigger; one wake waits at most.
 	wake chan string
@@ -78,10 +87,10 @@ var (
 )
 
 // New returns the module for the application appID in guildID, registering h's commands
-// through r (the client's Rest).
-func New(r setter, appID, guildID snowflake.ID, h registry, log *slog.Logger) *Module {
+// through r (the client's Rest), each command's picker visibility derived from caps (Commands).
+func New(r setter, appID, guildID snowflake.ID, h registry, caps catalog, log *slog.Logger) *Module {
 	return &Module{
-		rest: r, appID: appID, guildID: guildID, host: h, sleep: sleep,
+		rest: r, appID: appID, guildID: guildID, host: h, caps: caps, sleep: sleep,
 		wake: make(chan string, 1),
 		log:  log.With(slog.String("module", "cmdsync")),
 	}
@@ -95,6 +104,41 @@ func (m *Module) State() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state
+}
+
+// Commands are the host's commands as registered (ADR 0018 §6): a command whose root path is
+// gated by a Required capability has default_member_permissions set to that capability's
+// Permission, so Discord's picker shows it only to members who may run it by hand; every other
+// command leaves it unset, visible to everyone, the bot's gate refusing whoever lacks the
+// capability. Registration is static: a grant change re-registers nothing.
+func (m *Module) Commands() []discord.ApplicationCommandCreate {
+	cmds := m.host.Commands()
+	for i, c := range cmds {
+		sc, ok := c.(discord.SlashCommandCreate)
+		if !ok {
+			continue
+		}
+		cp, ok := m.required("/" + sc.Name)
+		if !ok {
+			continue
+		}
+		sc.DefaultMemberPermissions = omit.NewPtr(cp.Permission)
+		cmds[i] = sc
+	}
+	return cmds
+}
+
+// required is the Required capability gating the command path p, if one does.
+func (m *Module) required(p string) (core.Capability, bool) {
+	c, ok := m.host.CommandCap(p)
+	if !ok || c == core.Public {
+		return core.Capability{}, false
+	}
+	cp, ok := m.caps.Capability(c)
+	if !ok || !cp.Required || cp.Permission == 0 {
+		return core.Capability{}, false
+	}
+	return cp, true
 }
 
 // Sync registers the commands at start: one try. A refusal with Missing Access or Unknown Guild
@@ -115,7 +159,7 @@ func (m *Module) Sync(ctx context.Context) error {
 // set replaces the guild's commands with the host's once and records the outcome, with the
 // warning for the first access refusal.
 func (m *Module) set(ctx context.Context) error {
-	_, err := m.rest.SetGuildCommands(m.appID, m.guildID, m.host.Commands(), rest.WithCtx(ctx))
+	_, err := m.rest.SetGuildCommands(m.appID, m.guildID, m.Commands(), rest.WithCtx(ctx))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch {

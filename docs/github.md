@@ -13,11 +13,13 @@ issues field ([extensions.md](extensions.md#ext)).
 ## Settings and token
 
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match` and
-`form_fields`), `references` and `reference_channels`, `search`, `hints`, `hint_channels`,
-`hint_ignore` and `hint_exempt_roles`. Keys, defaults and limits: [configuration.md](configuration.md#github).
+`form_fields`), `references` and `reference_channels`, `search`, `hints`, `hint_channels`
+and `hint_ignore`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt` and `github.reference_limit_exempt`, all Staff by default, the scopes edited
-with `settings.github`; `hint_exempt_roles` still works beside its scope. `/issue search` is public.
+with `settings.github` (the settings page shows each as a read-only line, the reference limit's
+under References, the hints' under Hints; members who aren't staff go in a custom group assigned
+to it). `/issue search` is public.
 `repo` is the records' natural key and, like `alias`, lower case (upper case is refused, so what is stored is what GitHub's lower-cased name compares with; display casing comes from GitHub's `full_name`); the first repository is the
 default for a bare `#123` and for search. A channel list is required while its feature is on
 (`hints` `trial` counts as on).
@@ -563,8 +565,7 @@ one repository and a built catalog map ([Catalog](#catalog)) are needed. Only me
 as for references: default messages and replies, not from bots, webhooks or the system.
 
 **Who**: never a member in `github.hint_exempt` (from the caches; a member the cache can't resolve,
-a guild or role the cache lacks, is in no scope, so is hinted and counted in `Scope cache misses`)
-and never a member with any of `hint_exempt_roles` (the message's member roles, no REST call).
+a guild or role the cache lacks, is in no scope, so is hinted and counted in `Scope cache misses`).
 
 **What is read** (`hints.go`, pure): the message's content without [References](#references)' skipped
 text; for the first message of a forum post (its ID is the thread's), the post's name before it. A

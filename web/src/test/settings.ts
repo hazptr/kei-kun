@@ -55,6 +55,7 @@ export function kindsGroup(over: Partial<Group> = {}): Group {
     sections: [
       {
         title: "Mode",
+        scopes: [],
         fields: [
           field({
             key: "shadow",
@@ -69,6 +70,7 @@ export function kindsGroup(over: Partial<Group> = {}): Group {
       },
       {
         title: "Honeypot",
+        scopes: [],
         fields: [
           field({
             key: "honeypot_channel",
@@ -117,9 +119,9 @@ export function kindsGroup(over: Partial<Group> = {}): Group {
             optional: true,
           }),
           field({
-            key: "exempt_roles",
+            key: "ping_roles",
             kind: "roles",
-            label: "Exempt roles",
+            label: "Ping roles",
             value: ["302"],
             default: [],
             isDefault: false,
@@ -150,6 +152,7 @@ export function recordsGroup(over: Partial<Field> = {}): Group {
     sections: [
       {
         title: "Sources",
+        scopes: [],
         fields: [
           field({
             key: "sources",
@@ -198,3 +201,30 @@ export const roles: Role[] = [
   { id: "302", name: "Trusted", color: 0xa855f7, position: 2, managed: false },
   { id: "303", name: "Helper", color: 0, position: 1, managed: false },
 ];
+
+/** Anti-spam as the server sends it: Exemptions holds only its scope line, with no role list. */
+export function scopesGroup(): Group {
+  return group({
+    sections: [
+      {
+        title: "Mode",
+        fields: [
+          field({ key: "shadow", kind: "bool", label: "Shadow mode", value: true, default: true }),
+        ],
+        scopes: [],
+      },
+      {
+        title: "Exemptions",
+        fields: [],
+        scopes: [
+          {
+            scope: "antispam.exempt",
+            label: "Anti-spam exempt",
+            groups: ["Staff", "Trusted"],
+            isDefault: false,
+          },
+        ],
+      },
+    ],
+  });
+}
