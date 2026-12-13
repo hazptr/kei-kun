@@ -46,3 +46,41 @@ SELECT count(*) FROM (
 INSERT INTO dashboard_audit (guild_id, user_id, method, route, section, status, summary, at)
 VALUES (sqlc.arg(guild_id), sqlc.arg(user_id), sqlc.arg(method), sqlc.arg(route), sqlc.narg(section),
         sqlc.arg(status), sqlc.narg(summary), sqlc.arg(at));
+
+-- name: ListAudit :many
+-- A page of the audit, newest first: ids below before, with the optional filters checked on each
+-- row. The guild is matched with = ANY so it stays in the sort order: only the guild's own index
+-- returns rows in it, where with guild_id = $1 the planner may walk the primary key through
+-- another server's rows (one the deployment was bound to before). One bound on id only: a
+-- second (a range) makes the generic plan expect few rows and sort them all.
+SELECT id, user_id, method, route, section, status, summary, at
+FROM dashboard_audit
+WHERE guild_id = ANY(sqlc.arg(guilds)::bigint[]) AND id < sqlc.arg(before)
+  AND (sqlc.narg(section)::text IS NULL OR section = sqlc.narg(section))
+  AND (NOT sqlc.arg(failed)::boolean OR status >= 400)
+ORDER BY guild_id, id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: ListAuditByUser :many
+-- ListAudit for one member, on the member's index.
+SELECT id, user_id, method, route, section, status, summary, at
+FROM dashboard_audit
+WHERE guild_id = ANY(sqlc.arg(guilds)::bigint[]) AND user_id = sqlc.arg(user_id) AND id < sqlc.arg(before)
+  AND (sqlc.narg(section)::text IS NULL OR section = sqlc.narg(section))
+  AND (NOT sqlc.arg(failed)::boolean OR status >= 400)
+ORDER BY guild_id, user_id, id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: AuditFirstIDFrom :one
+-- The id of the earliest row at or after from_at: a date range's lower id bound.
+SELECT id FROM dashboard_audit
+WHERE guild_id = sqlc.arg(guild_id) AND at >= sqlc.arg(from_at)
+ORDER BY at, id
+LIMIT 1;
+
+-- name: AuditLastIDBefore :one
+-- The id of the latest row before to_at: a date range's upper id bound.
+SELECT id FROM dashboard_audit
+WHERE guild_id = sqlc.arg(guild_id) AND at < sqlc.arg(to_at)
+ORDER BY at DESC, id DESC
+LIMIT 1;

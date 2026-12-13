@@ -4,13 +4,14 @@ import { Outlet, type RouteObject, useRouteError } from "react-router";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "./api";
+import { AuditPage, BindingAudit, DashboardAudit } from "./audit";
 import { OverviewPage } from "./overview";
 import { type Section, visibleSections } from "./sections";
 import { AuthGate, useSession } from "./session";
 import { t } from "./strings";
 
 /**
- * Every route: the overview at /, each bundled section under /m/<name>/ behind SectionGate (paths
+ * Every route: the overview at /, the audit page at /audit, each bundled section under /m/<name>/ behind SectionGate (paths
  * it doesn't define are Not found), and an unavailable page for /m/<anything else>. AuthGate is the
  * root, so no page renders signed out.
  */
@@ -25,6 +26,15 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
           errorElement: <RouteError />,
           children: [
             { index: true, element: <OverviewPage /> },
+            {
+              path: "audit",
+              element: <AuditPage />,
+              children: [
+                { index: true, element: <DashboardAudit /> },
+                { path: "binding", element: <BindingAudit /> },
+                { path: "*", element: <NotFound /> },
+              ],
+            },
             ...sections.map(
               (s): RouteObject => ({
                 path: `m/${s.name}`,

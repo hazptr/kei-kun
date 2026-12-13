@@ -82,3 +82,43 @@ func (q *Queries) InsertLog(ctx context.Context, db DBTX, arg InsertLogParams) e
 	_, err := db.Exec(ctx, insertLog, arg.Action, arg.GuildID)
 	return err
 }
+
+const listLog = `-- name: ListLog :many
+SELECT id, at, action, guild_id FROM binding_log
+WHERE guild_id = $1 AND id < $2
+ORDER BY id DESC
+LIMIT $3
+`
+
+type ListLogParams struct {
+	GuildID int64
+	Before  int64
+	MaxRows int32
+}
+
+// A page of one server's log, newest first: ids below before. A server bound before keeps its
+// rows, unread while another is bound (ADR 0012).
+func (q *Queries) ListLog(ctx context.Context, db DBTX, arg ListLogParams) ([]BindingLog, error) {
+	rows, err := db.Query(ctx, listLog, arg.GuildID, arg.Before, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BindingLog
+	for rows.Next() {
+		var i BindingLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Action,
+			&i.GuildID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

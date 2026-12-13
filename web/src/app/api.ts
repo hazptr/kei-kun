@@ -37,8 +37,10 @@ export class ApiError extends Error {
   readonly requestId: string | undefined;
   /** What the section sent with the refusal (a settings conflict: the group as it is now). */
   readonly data: unknown;
+  /** Seconds to wait from a rate-limited response's Retry-After; undefined without one. */
+  readonly retryAfter: number | undefined;
 
-  constructor(status: number, body: ErrorBody) {
+  constructor(status: number, body: ErrorBody, retryAfter?: number) {
     super(body.message);
     this.name = "ApiError";
     this.status = status;
@@ -46,6 +48,7 @@ export class ApiError extends Error {
     this.fields = body.fields;
     this.requestId = body.requestId;
     this.data = body.data;
+    this.retryAfter = retryAfter;
   }
 
   /** The session is gone (signed out, expired or revoked): the sign-in screen takes over. */
@@ -121,7 +124,11 @@ export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)
     if (res.ok) {
       return data as T;
     }
-    const err = new ApiError(res.status, envelopeBody(data) ?? fallbackBody(res.status));
+    const err = new ApiError(
+      res.status,
+      envelopeBody(data) ?? fallbackBody(res.status),
+      retryAfterSeconds(res.headers.get("Retry-After")),
+    );
     if (err.signedOut) {
       csrfToken = "";
     }
@@ -197,6 +204,11 @@ function envelopeBody(data: unknown): ErrorBody | undefined {
     body.data = e.data;
   }
   return body;
+}
+
+// Retry-After in seconds (the dashboard never sends a date); undefined when absent or not digits.
+function retryAfterSeconds(v: string | null): number | undefined {
+  return v !== null && /^\d{1,6}$/.test(v) ? Number(v) : undefined;
 }
 
 // A failure without the envelope (a proxy's error page, a 502): the status decides the code.

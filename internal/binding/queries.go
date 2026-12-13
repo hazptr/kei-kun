@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -62,4 +63,19 @@ func insertLog(ctx context.Context, q db.DBTX, action string, guild snowflake.ID
 		return fmt.Errorf("log %s: %w", action, err)
 	}
 	return nil
+}
+
+// listLog reads up to limit of guild's log rows with an id below before, newest first.
+func listLog(ctx context.Context, q db.DBTX, guild snowflake.ID, before int64, limit int) ([]LogEntry, error) {
+	rows, err := queries.New().ListLog(ctx, q, queries.ListLogParams{
+		GuildID: db.ID64(guild), Before: before, MaxRows: int32(min(limit, math.MaxInt32)), //nolint:gosec // bounded by min
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list log: %w", err)
+	}
+	out := make([]LogEntry, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, LogEntry{ID: r.ID, At: r.At, Action: r.Action, Guild: db.FromDB(r.GuildID)})
+	}
+	return out, nil
 }

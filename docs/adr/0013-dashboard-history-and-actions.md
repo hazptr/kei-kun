@@ -1352,7 +1352,7 @@ accrue before their pages.
 
 **Phase 3: audit and hits.**
 
-- **15. `audit-dashboard`**, after 1: `GET /api/audit`, `GET /api/binding` (`BindingLog`), the audit
+- **15. `audit-dashboard`** (done 2026-12-13, branch `adr13-audit`; Amendments), after 1: `GET /api/audit`, `GET /api/binding` (`BindingLog`), the audit
   index migration, the Audit page with its Dashboard and Binding tabs. *Done*: database tests of
   both lists and their keysets; Binding refused to staff (`403` `admin_only`); Vitest; screenshots.
 - **16. `audit-settings`**, after 15: `GET /api/m/settings/history` and the per-group route, the
@@ -1445,3 +1445,34 @@ sections (§13) are amendments with their modules.
     registration fails. Slice 12b sets it on `GET /files/{attachment}`.
   - **The overflow** counts all three buckets, like a user; a user first seen once 1,024 are counted
     stays on it until the window ends.
+- 2026-12-13, `audit-dashboard` (slice 15):
+  - **`Deps.Read`**: the dashboard's `DB` is a `db.DBTX`, and `db.Read` takes the pool, so `Deps`
+    gains `Read func(ctx, fn func(q db.DBTX) error) error`, which `main` fills with `db.Read` on the
+    pool; every dashboard list runs its queries inside it. `BindingLog` is a consumer interface
+    (`BindingLog(ctx, guild, before, limit) ([]BindingEntry, error)`) that `main` fills from
+    `binding.Store.Log` (its own `db.Read`), since nothing outside `main` imports `binding`.
+  - **`GET /api/audit`**'s filters are each given at most once: `user` (one ID), `section` (a
+    section's name), `failed` (`true` or `false`), `from`, `to`. The page's search field of the
+    mockup isn't built: the audit has no `q` (§10).
+  - **Dates become id bounds** before the scan, as cases' do (§5): the earliest and latest rows of
+    the range through `(guild_id, at)`; the upper bound joins the cursor and rows below the lower
+    one end the page, so the list query keeps a single bound on `id`. A second bound makes the
+    generic plan pgx's cached statement can get expect a few rows and sort them, reading the whole
+    table (seen at 400,000 rows). The guild is matched with `= ANY` of one element so it stays in
+    the sort order: with `guild_id = $1` the planner walks the primary key and, past the bound
+    server's oldest rows, reads every row of a server bound before. Plans under `make
+    test-scale` (`TestScaleAuditList`, the bound server after another's rows and with few rows
+    amid another's): every page through `dashboard_audit_id_idx` or `dashboard_audit_user_idx`
+    reading at most the page, custom and generic. `section` and `failed` have no index of their
+    own: a hit walks `dashboard_audit_id_idx` until a page is found (the page over the filter's
+    share of rows); a section that matches nothing reads every row of the bound server, or the
+    whole table in one sequential scan when the planner expects no match, bounded by `db.Read`.
+  - **`binding_log` is read by guild** like every dashboard list (§3): `BindingLog(ctx, guild,
+    before, limit)`, the dashboard passing the bound server, so a server bound before keeps its
+    rows unread (ADR 0012). The table has no index on `guild_id`: a row per bind, adoption and
+    unbind.
+  - **No names yet**: rows carry user IDs; `people` (slice 2) adds names and member links. Until
+    then a row's member ID filters the list by that member.
+  - **`ApiError.retryAfter`** in the app carries a `429`'s `Retry-After`, for "Too many requests."
+    with the wait counting down and Retry once it has passed. A failed refetch keeps the rows
+    it had, under the failure.

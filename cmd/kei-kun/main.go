@@ -276,10 +276,14 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		// (src nil) only the owner and Administrators are staff.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
-			Access:    dashboard.NewAccess(client.Rest, set.shared.src, guild),
-			SelfCache: client.Caches,
-			SelfREST:  client.Rest,
-			Health:    h, Gateway: gw, Version: version, Started: started,
+			Read: func(ctx context.Context, fn func(q db.DBTX) error) error {
+				return db.Read(ctx, pool, fn)
+			},
+			BindingLog: bindingLogView{binding.NewStore(pool)},
+			Access:     dashboard.NewAccess(client.Rest, set.shared.src, guild),
+			SelfCache:  client.Caches,
+			SelfREST:   client.Rest,
+			Health:     h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Commands: commandsView{sync},
 		}, sections...)
 		if err != nil {
@@ -294,6 +298,22 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		return nil, nil, nil, nil, fmt.Errorf("chain: %w", err)
 	}
 	return h, posts, sync, actions, nil
+}
+
+// bindingLogView gives the dashboard the binding's log.
+type bindingLogView struct{ s *binding.Store }
+
+// BindingLog implements the dashboard's bindingLog from binding.Store.Log.
+func (v bindingLogView) BindingLog(ctx context.Context, guild snowflake.ID, before int64, limit int) ([]dashboard.BindingEntry, error) {
+	rows, err := v.s.Log(ctx, guild, before, limit)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the store's error, wrapped already
+	}
+	out := make([]dashboard.BindingEntry, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, dashboard.BindingEntry{ID: r.ID, At: r.At, Action: r.Action, GuildID: r.Guild})
+	}
+	return out, nil
 }
 
 // commandsView gives the dashboard cmdsync's registration state.

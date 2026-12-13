@@ -19,6 +19,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -35,14 +36,27 @@ const (
 	testClientID snowflake.ID = 4242
 )
 
-// testDeps are the dependencies of a test dashboard on dbtx and access, with the real clock.
+// testDeps are the dependencies of a test dashboard on dbtx and access, with the real clock: its
+// reads run in db.Read on a pool, else straight on dbtx; the binding log is empty.
 func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard.Deps {
+	read := func(_ context.Context, fn func(q db.DBTX) error) error { return fn(dbtx) }
+	if pool, ok := dbtx.(*pgxpool.Pool); ok {
+		read = func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
+	}
 	return dashboard.Deps{
-		Log: log, Now: time.Now, DB: dbtx, GuildID: testGuild, ClientID: testClientID, Access: access,
+		Log: log, Now: time.Now, DB: dbtx, Read: read, BindingLog: noBindingLog{}, GuildID: testGuild,
+		ClientID: testClientID, Access: access,
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
 		Permissions: fakePermissions{},
 		SelfCache:   cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
 	}
+}
+
+// noBindingLog is a binding log without rows.
+type noBindingLog struct{}
+
+func (noBindingLog) BindingLog(context.Context, snowflake.ID, int64, int) ([]dashboard.BindingEntry, error) {
+	return nil, nil
 }
 
 // fakePermissions is a permissions report missing one permission.

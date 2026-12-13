@@ -1,4 +1,13 @@
-import { LayoutDashboard, LogOut, Monitor, Moon, Puzzle, Sun, XIcon } from "lucide-react";
+import {
+  ClipboardList,
+  LayoutDashboard,
+  LogOut,
+  Monitor,
+  Moon,
+  Puzzle,
+  Sun,
+  XIcon,
+} from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import type { MeUser } from "@/api/gen/dashboard";
@@ -57,6 +66,8 @@ function PageTitle() {
   let title = "";
   if (pathname === "/") {
     title = t("shell.overview");
+  } else if (pathname === "/audit" || pathname.startsWith("/audit/")) {
+    title = t("audit.title");
   } else {
     const name = /^\/m\/([^/]+)/.exec(pathname)?.[1];
     title = me.sections.find((s) => s.name === name)?.title ?? "";
@@ -116,6 +127,9 @@ function AppSidebar() {
                     </NavItem>
                   );
                 })}
+                <NavItem to="/audit" label={t("audit.title")} onNavigate={close}>
+                  <ClipboardList aria-hidden />
+                </NavItem>
               </SidebarMenu>
             </nav>
           </SidebarGroupContent>

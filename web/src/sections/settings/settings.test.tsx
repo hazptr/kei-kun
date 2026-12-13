@@ -104,7 +104,7 @@ describe("settings nav", () => {
     const links = within(nav)
       .getAllByRole("link")
       .map((a) => a.textContent);
-    expect(links).toEqual(["Overview", "Settings", "Anti-spam", "Extension repositories"]);
+    expect(links).toEqual(["Overview", "Settings", "Anti-spam", "Extension repositories", "Audit"]);
     expect(within(nav).getByRole("link", { name: "Anti-spam" }).dataset.active).toBe("true");
   });
 

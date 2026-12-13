@@ -220,4 +220,24 @@ describe("createApi", () => {
     const err = await failure(createApi(fakeFetch(new Response("<html>")).fn).status());
     expect(err.code).toBe(CodeBadResponse);
   });
+
+  it("keeps a rate limit's Retry-After in seconds", async () => {
+    const limited = (retry: string | undefined) =>
+      new Response(
+        JSON.stringify({ error: { code: "rate_limited", message: "Rate limited.", fields: [] } }),
+        {
+          status: 429,
+          headers: retry === undefined ? {} : { "Retry-After": retry },
+        },
+      );
+    const f = fakeFetch(
+      limited("17"),
+      limited(undefined),
+      limited("Wed, 21 Oct 2026 07:28:00 GMT"),
+    );
+    const api = createApi(f.fn);
+    expect((await failure(api.get("/api/audit"))).retryAfter).toBe(17);
+    expect((await failure(api.get("/api/audit"))).retryAfter).toBeUndefined();
+    expect((await failure(api.get("/api/audit"))).retryAfter).toBeUndefined();
+  });
 });

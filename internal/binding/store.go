@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -141,4 +143,30 @@ func (s *Store) Unbind(ctx context.Context, guild snowflake.ID) (Binding, bool, 
 		return Binding{}, false, fmt.Errorf("unbind %d: %w", guild, err)
 	}
 	return b, found, nil
+}
+
+// LogEntry is one binding_log row.
+type LogEntry struct {
+	ID     int64
+	At     time.Time
+	Action string // "bound", "adopted" or "unbound"
+	Guild  snowflake.ID
+}
+
+// Log reads a page of guild's log, newest first: up to limit rows with an id below before (0 for
+// the newest), inside db.Read. A statement past db.ReadTimeout is db.ErrReadTimeout.
+func (s *Store) Log(ctx context.Context, guild snowflake.ID, before int64, limit int) ([]LogEntry, error) {
+	if before == 0 {
+		before = math.MaxInt64
+	}
+	var out []LogEntry
+	err := db.Read(ctx, s.pool, func(q db.DBTX) error {
+		var err error
+		out, err = listLog(ctx, q, guild, before, limit)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("binding log: %w", err)
+	}
+	return out, nil
 }

@@ -66,12 +66,22 @@ type setupState interface {
 	SetupState() (known, publicBot bool)
 }
 
+// bindingLog is the binding's log (binding.Store, through main), for /api/binding: up to limit
+// of guild's rows with an id below before (0: the newest), newest first, read inside db.Read.
+type bindingLog interface {
+	BindingLog(ctx context.Context, guild snowflake.ID, before int64, limit int) ([]BindingEntry, error)
+}
+
 // Deps are what the dashboard uses from the rest of the process.
 type Deps struct {
-	Log     *slog.Logger     // required
-	Now     func() time.Time // nil: time.Now
-	DB      db.DBTX          // required: the pool, for sessions and the audit trail
-	GuildID snowflake.ID     // required: the bound server; sessions belong to it
+	Log *slog.Logger     // required
+	Now func() time.Time // nil: time.Now
+	DB  db.DBTX          // required: the pool, for sessions and the audit trail
+	// Read is required: db.Read on the pool, which every list's queries run inside.
+	Read func(ctx context.Context, fn func(q db.DBTX) error) error
+	// BindingLog is required: the binding's log, for /api/binding.
+	BindingLog bindingLog
+	GuildID    snowflake.ID // required: the bound server; sessions belong to it
 	// ClientID is required: the bot's application ID, the OAuth2 client ID.
 	ClientID snowflake.ID
 	Access   Access       // required: the access check (ADR 0006 §7)
@@ -95,8 +105,10 @@ func (deps Deps) check() error {
 	switch {
 	case deps.Log == nil:
 		return errors.New("no logger")
-	case deps.DB == nil:
+	case deps.DB == nil || deps.Read == nil:
 		return errors.New("no database")
+	case deps.BindingLog == nil:
+		return errors.New("no binding log")
 	case deps.GuildID == 0:
 		return errors.New("no guild ID")
 	case deps.ClientID == 0:
@@ -146,6 +158,8 @@ type Dashboard struct {
 	log     *slog.Logger
 	now     func() time.Time
 	store   *store
+	read    func(ctx context.Context, fn func(q db.DBTX) error) error
+	binding bindingLog
 	access  Access
 	health  healthReader
 	gateway gatewayState
@@ -228,6 +242,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 		return nil, err
 	}
 	d.store = newStore(deps.DB, deps.GuildID)
+	d.read, d.binding = deps.Read, deps.BindingLog
 	d.access, d.health, d.gateway = deps.Access, deps.Health, deps.Gateway
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.cmds = deps.Permissions, deps.Commands

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -169,4 +170,96 @@ func (s *store) insertAudit(ctx context.Context, e auditEntry) error {
 		return fmt.Errorf("insert audit row: %w", err)
 	}
 	return nil
+}
+
+// auditFilter is a page of the audit list: the filters, the cursor and the page size.
+type auditFilter struct {
+	userID  snowflake.ID // 0: everyone
+	section string       // "": every section
+	failed  bool         // only status 400 and above
+	from    *time.Time   // inclusive; nil: no bound
+	to      *time.Time   // exclusive; nil: no bound
+	before  int64        // the cursor: rows with a lower id; 0 for the newest
+	limit   int
+}
+
+// listAudit reads a page of the audit, newest first by id. A date range becomes id bounds
+// first, the ids of its earliest and latest rows through the (guild_id, at) index, so the scan
+// stays on the id order: the upper bound joins the cursor, and rows below the lower one end the
+// page. Ids follow insertion and at the clock just before it, so rows whose at disagrees with
+// their id order (two requests finishing together, or the clock stepping back) can fall on the
+// wrong side of a bound, which the bounds don't see (ADR 0013 §5 accepts the same for cases). Run
+// it inside db.Read.
+func (s *store) listAudit(ctx context.Context, q db.DBTX, f auditFilter) ([]auditRow, error) {
+	before, lo := f.before, int64(0)
+	if before == 0 {
+		before = math.MaxInt64
+	}
+	if f.from != nil {
+		id, err := s.q.AuditFirstIDFrom(ctx, q, queries.AuditFirstIDFromParams{GuildID: db.ID64(s.guildID), FromAt: *f.from})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return []auditRow{}, nil // no row at or after from
+		}
+		if err != nil {
+			return nil, fmt.Errorf("audit range start: %w", err)
+		}
+		lo = id
+	}
+	if f.to != nil {
+		id, err := s.q.AuditLastIDBefore(ctx, q, queries.AuditLastIDBeforeParams{GuildID: db.ID64(s.guildID), ToAt: *f.to})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return []auditRow{}, nil // no row before to
+		}
+		if err != nil {
+			return nil, fmt.Errorf("audit range end: %w", err)
+		}
+		before = min(before, id+1)
+	}
+	var section *string
+	if f.section != "" {
+		section = &f.section
+	}
+	limit := int32(f.limit) //nolint:gosec // a page size, at most webapi.MaxLimit + 1
+	var rows []queries.ListAuditRow
+	var err error
+	if f.userID != 0 {
+		var byUser []queries.ListAuditByUserRow
+		byUser, err = s.q.ListAuditByUser(ctx, q, queries.ListAuditByUserParams{
+			Guilds: []int64{db.ID64(s.guildID)}, UserID: db.ID64(f.userID), Before: before, Section: section, Failed: f.failed,
+			MaxRows: limit,
+		})
+		for _, r := range byUser {
+			rows = append(rows, queries.ListAuditRow(r))
+		}
+	} else {
+		rows, err = s.q.ListAudit(ctx, q, queries.ListAuditParams{
+			Guilds: []int64{db.ID64(s.guildID)}, Before: before, Section: section, Failed: f.failed, MaxRows: limit,
+		})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list audit: %w", err)
+	}
+	out := make([]auditRow, 0, len(rows))
+	for _, r := range rows {
+		if r.ID < lo {
+			break // older than the range, as every row after it
+		}
+		out = append(out, auditRow{
+			id: r.ID, userID: db.FromDB(r.UserID), method: r.Method, route: r.Route, section: deref(r.Section),
+			status: int(r.Status), summary: deref(r.Summary), at: r.At,
+		})
+	}
+	return out, nil
+}
+
+// auditRow is a dashboard_audit row as the list reads it.
+type auditRow struct {
+	id      int64
+	userID  snowflake.ID
+	method  string
+	route   string
+	section string // "" for the dashboard's own routes
+	status  int
+	summary string // "" none
+	at      time.Time
 }

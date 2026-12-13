@@ -24,6 +24,15 @@ export const PathSetup = "/api/setup";
  */
 export const PathBrand = "/api/brand";
 /**
+ * PathAudit and PathBinding are the audit page's lists (ADR 0013 §10), each a webapi.Page
+ * of its rows, newest first.
+ */
+export const PathAudit = "/api/audit";
+/**
+ * The dashboard's own API routes (ADR 0006 §3).
+ */
+export const PathBinding = "/api/binding";
+/**
  * CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
  */
 export const CSRFHeader = "X-CSRF-Token";
@@ -161,4 +170,41 @@ export interface HostStats {
   dropped: number /* int64 */;
   discarded: number /* int64 */;
   jobRestarts: number /* int64 */;
+}
+/**
+ * AuditEntry is one row of GET /api/audit: a dashboard change, sign-in, sign-out or refusal.
+ * Filters: user (one ID), section (a section's name), failed (true: status 400 and above), from
+ * (inclusive) and to (exclusive) as RFC 3339 times; before (the cursor) and limit.
+ */
+export interface AuditEntry {
+  id: number /* int64 */;
+  userId: string;
+  method: string;
+  route: string; // the registered pattern, not the raw path
+  section: string; // the section's name; "" for the dashboard's own routes
+  status: number /* int */; // the final HTTP status; 499 when the client went away
+  summary: string; // what changed; "" when the handler set none
+  at: string;
+}
+/**
+ * Binding log actions.
+ */
+export const BindingBound = "bound"; // bound by the first eligible join
+/**
+ * Binding log actions.
+ */
+export const BindingAdopted = "adopted"; // adopted from GUILD_ID
+/**
+ * Binding log actions.
+ */
+export const BindingUnbound = "unbound";
+/**
+ * BindingEntry is one row of GET /api/binding (Admin only): a bind, adoption or unbind of the
+ * bound server. Takes before and limit.
+ */
+export interface BindingEntry {
+  id: number /* int64 */;
+  at: string;
+  action: string; // BindingBound, BindingAdopted or BindingUnbound
+  guildId: string;
 }

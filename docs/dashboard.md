@@ -119,6 +119,8 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 |---|---|
 | `/api/me` | The signed-in member (ID, name, avatar, whether they are an Administrator or the owner), the session's CSRF token, and the sections in navigation order (each with `adminOnly`). |
 | `/api/status` | What `/status` shows (below). |
+| `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)). |
+| `/api/binding` | The binding log, a list; owner and Administrators only (`403` `admin_only` for other staff). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api). |
@@ -293,6 +295,17 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
   version; then each module's row: state, detail, its fields and its non-zero counters.
 - **Settings** (`/m/settings/<group>`): [below](#settings-pages).
+- **Audit** (`/audit`, last in the navigation): the [audit trail](#audit-trail) in tabs,
+  **Dashboard** for all staff and **Binding** for the owner and Administrators (absent for other
+  staff, and its path goes to Dashboard).
+- **Lists** (the audit's tabs, and the history pages to come): newest first, **Load more** at the
+  end while there is a next page, a table from `md` up and one card per row on phones. Filters live
+  in the address (`/audit?member=…&failed=true`), so a filtered page can be shared and the back
+  button works: **Filters** opens them inline on wide screens and in a sheet on phones, each active
+  one shows as a removable chip, and **Clear** removes them all. Times are relative, the full time
+  on hover and on tap. An empty list says "No results."; `422` `too_broad` shows the server's
+  "Too broad. Narrow the search."; `429` "Too many requests." with the wait from `Retry-After`;
+  anything else the error with Retry.
 - **Failures**: the server's message as it is, with the request ID for internal errors, and Retry.
   When the access check can't reach Discord (`503` `discord_unavailable`) the app says "Discord
   unavailable" and keeps the session. A change refused with `403` `csrf` (the session's token
@@ -492,6 +505,24 @@ member, method, route pattern, section, the final status (refusals included, but
 from the rate limit; `499` when the client left before an answer) and a one-line summary the section sets. A revocation found while reading
 gets a row of its own. Rows are kept. A row that can't be written is logged at error and turns the health
 row Degraded for 5 minutes; the change itself stands. Settings keep their own history as well.
+
+The Audit page's **Dashboard** tab reads it through `GET /api/audit`, for all staff: a
+`webapi.Page` of rows (`id`, `userId`, `method`, `route`, `section`, `status`, `summary`, `at`),
+newest first, keyset on `id`. Filters, each at most once: `user` (an ID), `section` (a section's
+name), `failed` (`true`: status `400` and above; `false`), `from` (inclusive) and `to`
+(exclusive) as RFC 3339 times, `from` before `to`; with `before` and `limit`. Anything else is
+`400` `bad_request` naming the parameter. A date range becomes id bounds first (the earliest and
+latest rows of the range through the `(guild_id, at)` index), so a row whose time is out of step
+with its id (two requests finishing together, or written after the clock stepped back) may fall on
+the wrong side of a bound. The app shows each row's member ID
+(names come with the member search), its summary or else its method and route, its section ("–"
+for the dashboard's own), its status and when; a member's ID filters the list by them. The app's
+**To** day includes that whole day.
+
+The **Binding** tab reads `GET /api/binding` (owner and Administrators): every bind, adoption and
+unbind of the bound server in `binding_log` (`id`, `at`, `action`: `bound`, `adopted` or
+`unbound`, `guildId`), newest first, keyset on `id`, with `before` and `limit`. A server bound
+before keeps its rows, unread while another is bound.
 
 ## Limits
 

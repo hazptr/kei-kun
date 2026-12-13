@@ -18,6 +18,10 @@ const (
 	msgRateLimited         = "Rate limited."
 	msgInternal            = "Internal error."
 	msgInternalWithRequest = "Internal error. Request ID: %s." // the request ID
+	msgUnknownParam        = "Unknown parameter: %s."          // the parameter's name
+	msgBadParam            = "Invalid parameter: %s."          // the parameter's name
+	msgBadRange            = "From must be before To."
+	msgBadQuery            = "Invalid query."
 
 	// Plain-text pages.
 	msgInvalidPath = "Invalid path."

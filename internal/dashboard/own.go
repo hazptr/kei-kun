@@ -18,12 +18,18 @@ type ownRoute struct {
 	gate func() gate
 }
 
-// ownRoutes are the dashboard's own API routes (ADR 0006 §3): /api/me and /api/status for
-// staff, sign-out, which needs only the session and CSRF, and the public routes.
+// ownRoutes are the dashboard's own API routes (ADR 0006 §3): /api/me, /api/status and
+// /api/audit for staff, /api/binding for Admins, sign-out, which needs only the session and
+// CSRF, and the public routes.
 func (d *Dashboard) ownRoutes() []ownRoute {
 	return append([]ownRoute{
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathMe, Kind: webapi.KindRead, Serve: d.me}, d.currentGate},
 		{webapi.Endpoint{Method: http.MethodGet, Path: PathStatus, Kind: webapi.KindRead, Serve: d.status}, d.currentGate},
+		{webapi.Endpoint{Method: http.MethodGet, Path: PathAudit, Kind: webapi.KindRead, Serve: d.auditList}, d.currentGate},
+		{
+			webapi.Endpoint{Method: http.MethodGet, Path: PathBinding, Kind: webapi.KindRead, Admin: true, Serve: d.bindingList},
+			d.currentGate,
+		},
 		{
 			webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Serve: d.logout},
 			func() gate { return d.sessionOnly },

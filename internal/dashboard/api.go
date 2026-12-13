@@ -17,6 +17,10 @@ const (
 	PathStatus = "/api/status"
 	PathSetup  = "/api/setup"
 	PathBrand  = "/api/brand"
+	// PathAudit and PathBinding are the audit page's lists (ADR 0013 §10), each a webapi.Page
+	// of its rows, newest first.
+	PathAudit   = "/api/audit"
+	PathBinding = "/api/binding"
 )
 
 // CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
@@ -136,4 +140,34 @@ type HostStats struct {
 	Dropped     int64 `json:"dropped"`
 	Discarded   int64 `json:"discarded"`
 	JobRestarts int64 `json:"jobRestarts"`
+}
+
+// AuditEntry is one row of GET /api/audit: a dashboard change, sign-in, sign-out or refusal.
+// Filters: user (one ID), section (a section's name), failed (true: status 400 and above), from
+// (inclusive) and to (exclusive) as RFC 3339 times; before (the cursor) and limit.
+type AuditEntry struct {
+	ID      int64        `json:"id"`
+	UserID  snowflake.ID `json:"userId"`
+	Method  string       `json:"method"`
+	Route   string       `json:"route"`   // the registered pattern, not the raw path
+	Section string       `json:"section"` // the section's name; "" for the dashboard's own routes
+	Status  int          `json:"status"`  // the final HTTP status; 499 when the client went away
+	Summary string       `json:"summary"` // what changed; "" when the handler set none
+	At      time.Time    `json:"at"`
+}
+
+// Binding log actions.
+const (
+	BindingBound   = "bound"   // bound by the first eligible join
+	BindingAdopted = "adopted" // adopted from GUILD_ID
+	BindingUnbound = "unbound"
+)
+
+// BindingEntry is one row of GET /api/binding (Admin only): a bind, adoption or unbind of the
+// bound server. Takes before and limit.
+type BindingEntry struct {
+	ID      int64        `json:"id"`
+	At      time.Time    `json:"at"`
+	Action  string       `json:"action"` // BindingBound, BindingAdopted or BindingUnbound
+	GuildID snowflake.ID `json:"guildId"`
 }

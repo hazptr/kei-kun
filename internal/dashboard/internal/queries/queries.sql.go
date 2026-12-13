@@ -10,6 +10,46 @@ import (
 	"time"
 )
 
+const auditFirstIDFrom = `-- name: AuditFirstIDFrom :one
+SELECT id FROM dashboard_audit
+WHERE guild_id = $1 AND at >= $2
+ORDER BY at, id
+LIMIT 1
+`
+
+type AuditFirstIDFromParams struct {
+	GuildID int64
+	FromAt  time.Time
+}
+
+// The id of the earliest row at or after from_at: a date range's lower id bound.
+func (q *Queries) AuditFirstIDFrom(ctx context.Context, db DBTX, arg AuditFirstIDFromParams) (int64, error) {
+	row := db.QueryRow(ctx, auditFirstIDFrom, arg.GuildID, arg.FromAt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const auditLastIDBefore = `-- name: AuditLastIDBefore :one
+SELECT id FROM dashboard_audit
+WHERE guild_id = $1 AND at < $2
+ORDER BY at DESC, id DESC
+LIMIT 1
+`
+
+type AuditLastIDBeforeParams struct {
+	GuildID int64
+	ToAt    time.Time
+}
+
+// The id of the latest row before to_at: a date range's upper id bound.
+func (q *Queries) AuditLastIDBefore(ctx context.Context, db DBTX, arg AuditLastIDBeforeParams) (int64, error) {
+	row := db.QueryRow(ctx, auditLastIDBefore, arg.GuildID, arg.ToAt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const countSessions = `-- name: CountSessions :one
 SELECT count(*) FROM (
     SELECT 1 FROM dashboard_sessions
@@ -177,6 +217,142 @@ func (q *Queries) InsertAudit(ctx context.Context, db DBTX, arg InsertAuditParam
 		arg.At,
 	)
 	return err
+}
+
+const listAudit = `-- name: ListAudit :many
+SELECT id, user_id, method, route, section, status, summary, at
+FROM dashboard_audit
+WHERE guild_id = ANY($1::bigint[]) AND id < $2
+  AND ($3::text IS NULL OR section = $3)
+  AND (NOT $4::boolean OR status >= 400)
+ORDER BY guild_id, id DESC
+LIMIT $5
+`
+
+type ListAuditParams struct {
+	Guilds  []int64
+	Before  int64
+	Section *string
+	Failed  bool
+	MaxRows int32
+}
+
+type ListAuditRow struct {
+	ID      int64
+	UserID  int64
+	Method  string
+	Route   string
+	Section *string
+	Status  int32
+	Summary *string
+	At      time.Time
+}
+
+// A page of the audit, newest first: ids below before, with the optional filters checked on each
+// row. The guild is matched with = ANY so it stays in the sort order: only the guild's own index
+// returns rows in it, where with guild_id = $1 the planner may walk the primary key through
+// another server's rows (one the deployment was bound to before). One bound on id only: a
+// second (a range) makes the generic plan expect few rows and sort them all.
+func (q *Queries) ListAudit(ctx context.Context, db DBTX, arg ListAuditParams) ([]ListAuditRow, error) {
+	rows, err := db.Query(ctx, listAudit,
+		arg.Guilds,
+		arg.Before,
+		arg.Section,
+		arg.Failed,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditRow
+	for rows.Next() {
+		var i ListAuditRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Method,
+			&i.Route,
+			&i.Section,
+			&i.Status,
+			&i.Summary,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditByUser = `-- name: ListAuditByUser :many
+SELECT id, user_id, method, route, section, status, summary, at
+FROM dashboard_audit
+WHERE guild_id = ANY($1::bigint[]) AND user_id = $2 AND id < $3
+  AND ($4::text IS NULL OR section = $4)
+  AND (NOT $5::boolean OR status >= 400)
+ORDER BY guild_id, user_id, id DESC
+LIMIT $6
+`
+
+type ListAuditByUserParams struct {
+	Guilds  []int64
+	UserID  int64
+	Before  int64
+	Section *string
+	Failed  bool
+	MaxRows int32
+}
+
+type ListAuditByUserRow struct {
+	ID      int64
+	UserID  int64
+	Method  string
+	Route   string
+	Section *string
+	Status  int32
+	Summary *string
+	At      time.Time
+}
+
+// ListAudit for one member, on the member's index.
+func (q *Queries) ListAuditByUser(ctx context.Context, db DBTX, arg ListAuditByUserParams) ([]ListAuditByUserRow, error) {
+	rows, err := db.Query(ctx, listAuditByUser,
+		arg.Guilds,
+		arg.UserID,
+		arg.Before,
+		arg.Section,
+		arg.Failed,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditByUserRow
+	for rows.Next() {
+		var i ListAuditByUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Method,
+			&i.Route,
+			&i.Section,
+			&i.Status,
+			&i.Summary,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordCheck = `-- name: RecordCheck :exec

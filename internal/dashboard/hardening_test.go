@@ -258,6 +258,8 @@ func TestNewDeps(t *testing.T) {
 	}{
 		{"no logger", func(d *dashboard.Deps) { d.Log = nil }},
 		{"no database", func(d *dashboard.Deps) { d.DB = nil }},
+		{"no database", func(d *dashboard.Deps) { d.Read = nil }},
+		{"no binding log", func(d *dashboard.Deps) { d.BindingLog = nil }},
 		{"no guild ID", func(d *dashboard.Deps) { d.GuildID = 0 }},
 		{"no application ID", func(d *dashboard.Deps) { d.ClientID = 0 }},
 		{"no access check", func(d *dashboard.Deps) { d.Access = nil }},

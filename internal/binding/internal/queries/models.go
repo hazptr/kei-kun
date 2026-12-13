@@ -3,3 +3,14 @@
 //   sqlc v1.31.1
 
 package queries
+
+import (
+	"time"
+)
+
+type BindingLog struct {
+	ID      int64
+	At      time.Time
+	Action  string
+	GuildID int64
+}
