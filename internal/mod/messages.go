@@ -21,6 +21,7 @@ const (
 	msgBadParam   = "Invalid parameter: %s." // the parameter's name
 	msgBadRange   = "From must be before To."
 	msgBadCursor  = "Invalid cursor."
+	msgTooManyIDs = "At most %d values of %s." // the limit, the parameter's name
 	msgQueryShort = "Search needs 3 letters or digits in a row, a member, or a range of at most 90 days."
 )
 

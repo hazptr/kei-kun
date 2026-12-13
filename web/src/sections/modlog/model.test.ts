@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Channel, MessageEntry, MessageFile } from "@/api/gen/modlog";
+import { personAvatarUrl } from "@/app/avatar";
 import { dayStart, isId } from "@/app/list";
 import {
   displayText,
@@ -10,7 +11,6 @@ import {
   messagesQuery,
   noFilters,
   onCdn,
-  personAvatar,
   textRangeTooLong,
 } from "./model";
 
@@ -231,10 +231,10 @@ describe("attachments", () => {
   });
 
   it("builds avatars on the CDN", () => {
-    expect(personAvatar({ id: "1", avatar: "avatars/1/abc" })).toBe(
+    expect(personAvatarUrl({ id: "1", avatar: "avatars/1/abc" })).toBe(
       "https://cdn.discordapp.com/avatars/1/abc.png?size=64",
     );
-    expect(personAvatar({ id: "1188000000000000101", avatar: "" })).toMatch(
+    expect(personAvatarUrl({ id: "1188000000000000101", avatar: "" })).toMatch(
       /^https:\/\/cdn\.discordapp\.com\/embed\/avatars\/[0-5]\.png$/,
     );
   });

@@ -295,6 +295,13 @@ func TestListCasesRefused(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	member := "&member=" + memberID.String()
+	ids := func(name string, n, first int) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = name + "=" + strconv.Itoa(first+i)
+		}
+		return strings.Join(parts, "&")
+	}
 	tests := []struct {
 		name, query, code, msg string
 	}{
@@ -303,6 +310,9 @@ func TestListCasesRefused(t *testing.T) {
 		{"zero member", "member=0", webapi.CodeBadRequest, "Invalid parameter: member."},
 		{"member past BIGINT", "member=9223372036854775808", webapi.CodeBadRequest, "Invalid parameter: member."},
 		{"bad moderator", "moderator=-1", webapi.CodeBadRequest, "Invalid parameter: moderator."},
+		{"26 members", ids("member", 26, 1), webapi.CodeBadRequest, "At most 25 values of member."},
+		{"26 moderators", ids("moderator", 26, 1), webapi.CodeBadRequest, "At most 25 values of moderator."},
+		{"101 member values", strings.Repeat("member=1&", 100) + "member=1", webapi.CodeBadRequest, "At most 25 values of member."},
 		{"bad action", "action=mute", webapi.CodeBadRequest, "Invalid parameter: action."},
 		{"bad source", "source=cli", webapi.CodeBadRequest, "Invalid parameter: source."},
 		{"bad active", "active=yes", webapi.CodeBadRequest, "Invalid parameter: active."},
@@ -351,6 +361,8 @@ func TestListCasesRefused(t *testing.T) {
 		"q=---" + member,
 		"q=a+b" + member,
 		"q=ab&from=2026-01-01T00:00:00Z&to=2026-04-01T00:00:00Z", // 90 days
+		ids("member", 25, 1) + "&" + ids("moderator", 25, 1),     // the cap
+		ids("member", 25, 1) + "&" + ids("member", 25, 1),        // repeats count once
 	} {
 		if rec, err := serveSection(t, e.mod, PathCases, "", query); err != nil || rec.Code != http.StatusOK {
 			t.Errorf("%s: %d %s %v", query, rec.Code, rec.Body, err)

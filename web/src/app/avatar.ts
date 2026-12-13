@@ -26,3 +26,16 @@ export function defaultAvatarUrl(id: string, discriminator: string): string {
   }
   return `${cdn}/embed/avatars/${index}.png`;
 }
+
+/**
+ * A person's avatar URL at `size` px (people.Person: `avatar` is the CDN path without the
+ * extension, a server avatar's included); Discord's default for one without.
+ */
+export function personAvatarUrl(
+  person: { readonly id: string; readonly avatar: string },
+  size = 64,
+): string {
+  return person.avatar === ""
+    ? defaultAvatarUrl(person.id, "0")
+    : `${cdn}/${person.avatar}.png?size=${size}`;
+}

@@ -232,20 +232,6 @@ export function onCdn(url: string): boolean {
   }
 }
 
-/** A person's avatar on the CDN at `size` px, Discord's default when they have none. */
-export function personAvatar(p: Pick<Person, "id" | "avatar">, size = 64): string {
-  if (p.avatar !== "") {
-    return `https://${cdnHost}/${p.avatar}.png?size=${size}`;
-  }
-  let index = 0n;
-  try {
-    index = (BigInt(p.id) >> 22n) % 6n;
-  } catch {
-    // an ID that isn't a number keeps the first default
-  }
-  return `https://${cdnHost}/embed/avatars/${index}.png`;
-}
-
 /** What an attachment shows: a preview, a link, or its name and Expired. */
 export type FileView = "image" | "file" | "expired";
 

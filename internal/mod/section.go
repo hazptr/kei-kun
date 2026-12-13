@@ -241,21 +241,39 @@ func parseCaseFilter(r *http.Request) (cases.Filter, error) {
 	return f, nil
 }
 
-// parseWho reads member and moderator, user IDs, into f.
+// parseWho reads member and moderator, user IDs, into f: repeats dropped, at most MaxFilterIDs
+// of each.
 func parseWho(q url.Values, f *cases.Filter) error {
 	for _, p := range []struct {
 		name string
 		to   *[]snowflake.ID
 	}{{"member", &f.Targets}, {"moderator", &f.Moderators}} {
-		for _, v := range q[p.name] {
+		vals := q[p.name]
+		if len(vals) > maxIDValues {
+			return tooManyIDs(p.name)
+		}
+		for _, v := range vals {
 			id, err := snowflake.Parse(v)
 			if err != nil || id == 0 || id > 1<<63-1 {
 				return badParam(p.name)
 			}
-			*p.to = append(*p.to, id)
+			if !slices.Contains(*p.to, id) {
+				*p.to = append(*p.to, id)
+			}
+		}
+		if len(*p.to) > MaxFilterIDs {
+			return tooManyIDs(p.name)
 		}
 	}
 	return nil
+}
+
+// maxIDValues bounds how many values of member or moderator are read at all, repeats included.
+const maxIDValues = 100
+
+// tooManyIDs is 400 bad_request: more than MaxFilterIDs values of name.
+func tooManyIDs(name string) *webapi.Error {
+	return badRequest(fmt.Sprintf(msgTooManyIDs, MaxFilterIDs, name))
 }
 
 // parseWhat reads action, source and active into f.

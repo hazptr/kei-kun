@@ -13,15 +13,18 @@ import (
 
 // The section's routes, under /api/m/mod.
 const (
-	// PathCases is the case list: Cases, newest first. Filters: member and moderator (user IDs),
-	// action and source (each repeated for a set), active (true: timeouts still running), from
-	// (inclusive) and to (exclusive) as RFC 3339 times, q (the reason contains it: 1 to 100
-	// characters; without 3 letters or digits in a row only with a member or a from and to at most
-	// 90 days apart); before (the cursor) and limit.
+	// PathCases is the case list: Cases, newest first. Filters: member and moderator (user IDs, at
+	// most MaxFilterIDs each), action and source (each repeated for a set), active (true: timeouts
+	// still running), from (inclusive) and to (exclusive) as RFC 3339 times, q (the reason contains
+	// it: 1 to 100 characters; without 3 letters or digits in a row only with a member or a from
+	// and to at most 90 days apart); before (the cursor) and limit.
 	PathCases = "/cases"
 	// PathCase is one case ({n}: its number), Case; 404 not_found without one.
 	PathCase = "/cases/{n}"
 )
+
+// MaxFilterIDs is how many members, and how many moderators, one case list may filter by.
+const MaxFilterIDs = 25
 
 // CodeQueryShort is the error code of a q without 3 letters or digits in a row ("ab", "---", "a b")
 // and without a member or a from and to at most 90 days apart (400).

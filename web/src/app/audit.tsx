@@ -1,4 +1,3 @@
-import { ListFilter } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Link, Navigate, NavLink, Outlet, useSearchParams } from "react-router";
 import {
@@ -11,10 +10,8 @@ import {
   PathBinding,
 } from "@/api/gen/dashboard";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -22,7 +19,9 @@ import {
   DayInput,
   dayLabel,
   dayStart,
-  FilterChip,
+  Field,
+  FilterBar,
+  isId,
   ListState,
   useList,
   validDay,
@@ -83,8 +82,6 @@ export interface AuditFilters {
   readonly to: string; // YYYY-MM-DD, through the end of that day
 }
 
-const idPattern = /^\d{1,20}$/;
-
 /** The filters in `params`; values that aren't valid are left out. */
 export function auditFilters(params: URLSearchParams): AuditFilters {
   const valid = (name: string, ok: (v: string) => boolean) => {
@@ -92,7 +89,7 @@ export function auditFilters(params: URLSearchParams): AuditFilters {
     return ok(v) ? v : "";
   };
   return {
-    member: valid("member", (v) => idPattern.test(v)),
+    member: valid("member", isId),
     section: valid("section", (v) => /^[a-z0-9-]{1,64}$/.test(v)),
     failed: params.get("failed") === "true",
     from: valid("from", validDay),
@@ -154,7 +151,6 @@ const noFilters: AuditFilters = { member: "", section: "", failed: false, from: 
 export function DashboardAudit() {
   const [params, setParams] = useSearchParams();
   const filters = auditFilters(params);
-  const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
   const path = auditQuery(filters);
   const rangeBad = badRange(filters);
@@ -171,53 +167,25 @@ export function DashboardAudit() {
     chips.push({ name: t("audit.status"), value: t("audit.failed"), key: "failed" });
   }
   if (filters.from !== "") {
-    chips.push({ name: t("audit.from"), value: dayLabel(filters.from), key: "from" });
+    chips.push({ name: t("list.from"), value: dayLabel(filters.from), key: "from" });
   }
   if (filters.to !== "") {
-    chips.push({ name: t("audit.to"), value: dayLabel(filters.to), key: "to" });
+    chips.push({ name: t("list.to"), value: dayLabel(filters.to), key: "to" });
   }
   const form = <FilterForm key={filters.member} filters={filters} onChange={apply} />;
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-          className={cn(open && !isMobile && "bg-muted")}
-        >
-          <ListFilter aria-hidden />
-          {t("list.filters")}
-        </Button>
-        {chips.map((c) => (
-          <FilterChip
-            key={c.key}
-            name={c.name}
-            value={c.value}
-            onRemove={() => apply({ ...filters, [c.key]: noFilters[c.key] })}
-          />
-        ))}
-        {chips.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => apply(noFilters)}>
-            {t("list.clear")}
-          </Button>
-        )}
-      </div>
-      {isMobile ? (
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetContent side="bottom" className="max-h-[85svh] overflow-y-auto">
-            <SheetHeader>
-              <SheetTitle>{t("list.filters")}</SheetTitle>
-            </SheetHeader>
-            <div className="px-4 pb-6">{form}</div>
-          </SheetContent>
-        </Sheet>
-      ) : (
-        open && <div className="rounded-lg border p-4">{form}</div>
-      )}
+      <FilterBar
+        chips={chips.map((c) => ({
+          ...c,
+          onRemove: () => apply({ ...filters, [c.key]: noFilters[c.key] }),
+        }))}
+        onClear={() => apply(noFilters)}
+        form={form}
+      />
       {rangeBad ? (
         <Alert>
-          <AlertTitle>{t("audit.badRange")}</AlertTitle>
+          <AlertTitle>{t("list.badRange")}</AlertTitle>
         </Alert>
       ) : (
         <ListState query={query}>
@@ -247,7 +215,7 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
   const [member, setMember] = useState(filters.member);
   const commitMember = () => {
     const v = member.trim();
-    if (v === "" || idPattern.test(v)) {
+    if (v === "" || isId(v)) {
       onChange({ ...filters, member: v });
     }
   };
@@ -259,7 +227,7 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
           inputMode="numeric"
           autoComplete="off"
           value={member}
-          aria-invalid={member.trim() !== "" && !idPattern.test(member.trim())}
+          aria-invalid={member.trim() !== "" && !isId(member.trim())}
           onChange={(e) => setMember(e.target.value)}
           onBlur={commitMember}
           onKeyDown={(e) => {
@@ -287,7 +255,7 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
           ))}
         </NativeSelect>
       </Field>
-      <Field label={t("audit.from")} htmlFor={`${id}-from`}>
+      <Field label={t("list.from")} htmlFor={`${id}-from`}>
         <DayInput
           id={`${id}-from`}
           value={filters.from}
@@ -295,7 +263,7 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
           onCommit={(from) => onChange({ ...filters, from }, true)}
         />
       </Field>
-      <Field label={t("audit.to")} htmlFor={`${id}-to`}>
+      <Field label={t("list.to")} htmlFor={`${id}-to`}>
         <DayInput
           id={`${id}-to`}
           value={filters.to}
@@ -314,25 +282,6 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
           {t("audit.failed")}
         </label>
       </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={htmlFor} className="font-medium text-sm">
-        {label}
-      </label>
-      {children}
     </div>
   );
 }

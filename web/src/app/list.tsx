@@ -4,13 +4,16 @@ import {
   type UseInfiniteQueryResult,
   useInfiniteQuery,
 } from "@tanstack/react-query";
-import { RotateCw, XIcon } from "lucide-react";
+import { ListFilter, RotateCw, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CodeRateLimited, CodeTooBroad, type Page } from "@/api/gen/webapi";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
 import { ApiError, useApi } from "./api";
 import { ErrorState, Loading } from "./states";
 import { relativeTime, t } from "./strings";
@@ -54,6 +57,8 @@ interface ListStateProps<T> {
   readonly query: UseInfiniteQueryResult<InfiniteData<Page<T>, string>>;
   /** Error codes whose server message is the whole answer: one line, no Retry. */
   readonly lines?: readonly string[];
+  /** The page's own text for some of those codes, instead of the server's message. */
+  readonly lineText?: Readonly<Record<string, string>>;
   /** The rows, rendered once there are some. */
   readonly children: (items: T[]) => ReactNode;
 }
@@ -63,17 +68,29 @@ interface ListStateProps<T> {
  * else with Retry), "No results.", or the rows with Load more while there is a next page. A failed
  * refetch keeps the rows it had, under the failure.
  */
-export function ListState<T>({ query, lines, children }: ListStateProps<T>) {
+export function ListState<T>({ query, lines, lineText, children }: ListStateProps<T>) {
   // One array per change of the data, so a page can memoize what it builds from the rows.
   const items = useMemo(() => listItems(query.data), [query.data]);
   if (query.isPending) {
     return <Loading />;
   }
   if (query.isError && query.data === undefined) {
-    return <ListError error={query.error} lines={lines} onRetry={() => void query.refetch()} />;
+    return (
+      <ListError
+        error={query.error}
+        lines={lines}
+        lineText={lineText}
+        onRetry={() => void query.refetch()}
+      />
+    );
   }
   const refetchError = query.isRefetchError && (
-    <ListError error={query.error} lines={lines} onRetry={() => void query.refetch()} />
+    <ListError
+      error={query.error}
+      lines={lines}
+      lineText={lineText}
+      onRetry={() => void query.refetch()}
+    />
   );
   if (items.length === 0) {
     return (
@@ -88,7 +105,12 @@ export function ListState<T>({ query, lines, children }: ListStateProps<T>) {
       {refetchError}
       {children(items)}
       {query.isFetchNextPageError && (
-        <ListError error={query.error} lines={lines} onRetry={() => void query.fetchNextPage()} />
+        <ListError
+          error={query.error}
+          lines={lines}
+          lineText={lineText}
+          onRetry={() => void query.fetchNextPage()}
+        />
       )}
       {query.hasNextPage && (
         <div className="flex justify-center">
@@ -107,16 +129,18 @@ export function ListState<T>({ query, lines, children }: ListStateProps<T>) {
 }
 
 /**
- * A list's failure: the server's too-broad line (and those of `lines`' codes), the rate limit
- * with its wait, or the error.
+ * A list's failure: the server's too-broad line (and those of `lines`' codes, in `lineText`'s
+ * words when it has them), the rate limit with its wait, or the error.
  */
 export function ListError({
   error,
   lines,
+  lineText,
   onRetry,
 }: {
   readonly error: unknown;
   readonly lines?: readonly string[] | undefined;
+  readonly lineText?: Readonly<Record<string, string>> | undefined;
   readonly onRetry: () => void;
 }) {
   if (
@@ -125,7 +149,9 @@ export function ListError({
   ) {
     return (
       <Alert>
-        <AlertTitle>{error.message}</AlertTitle>
+        <AlertTitle>
+          {Object.hasOwn(lineText ?? {}, error.code) ? lineText?.[error.code] : error.message}
+        </AlertTitle>
       </Alert>
     );
   }
@@ -184,18 +210,112 @@ interface ChipProps {
 /** An active filter: its name and value, and a button removing it. */
 export function FilterChip({ name, value, onRemove }: ChipProps) {
   return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-md bg-muted pr-1 pl-2.5 text-sm">
+    <span className="inline-flex min-h-8 items-center gap-1.5 rounded-md bg-muted pr-1 pl-2.5 text-sm">
       <span className="text-muted-foreground">{name}</span>
       <span className="max-w-48 truncate">{value}</span>
       <Button
         variant="ghost"
         size="icon-xs"
+        className="size-8 sm:size-6"
         aria-label={t("list.remove", { name: t("list.chip", { name, value }) })}
         onClick={onRemove}
       >
         <XIcon aria-hidden />
       </Button>
     </span>
+  );
+}
+
+/** An active filter as FilterBar shows it. */
+export interface Chip {
+  /** Unique among the bar's chips. */
+  readonly key: string;
+  readonly name: string;
+  readonly value: string;
+  readonly onRemove: () => void;
+}
+
+interface FilterBarProps {
+  readonly chips: readonly Chip[];
+  readonly onClear: () => void;
+  /** Whether Clear shows; default: while there are chips. */
+  readonly clearable?: boolean;
+  /** The filter fields: inline below the bar on wide screens, in a sheet on phones. */
+  readonly form: ReactNode;
+  /** What comes before the Filters button (a search field). */
+  readonly children?: ReactNode;
+  /** What comes before the chips (the range a list covers without dates). */
+  readonly lead?: ReactNode;
+}
+
+/**
+ * A list's filters: the search and Filters (opening the form) on one row, then what is active as
+ * chips, with Clear.
+ */
+export function FilterBar({ chips, onClear, clearable, form, children, lead }: FilterBarProps) {
+  const [open, setOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const canClear = clearable ?? chips.length > 0;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {children}
+        <Button
+          variant="outline"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className={cn(open && !isMobile && "bg-muted")}
+        >
+          <ListFilter aria-hidden />
+          {t("list.filters")}
+        </Button>
+      </div>
+      {(lead !== undefined || chips.length > 0 || canClear) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {lead}
+          {chips.map((c) => (
+            <FilterChip key={c.key} name={c.name} value={c.value} onRemove={c.onRemove} />
+          ))}
+          {canClear && (
+            <Button variant="ghost" size="sm" onClick={onClear}>
+              {t("list.clear")}
+            </Button>
+          )}
+        </div>
+      )}
+      {isMobile ? (
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetContent side="bottom" className="max-h-[85svh] overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle>{t("list.filters")}</SheetTitle>
+            </SheetHeader>
+            <div className="px-4 pb-6">{form}</div>
+          </SheetContent>
+        </Sheet>
+      ) : (
+        open && <div className="rounded-lg border p-4">{form}</div>
+      )}
+    </>
+  );
+}
+
+/** A filter field: its label above the control. */
+export function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  readonly label: string;
+  readonly htmlFor: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={htmlFor} className="font-medium text-sm">
+        {label}
+      </label>
+      {children}
+    </div>
   );
 }
 
@@ -207,20 +327,37 @@ export function fullTime(iso: string): string {
     : new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 }
 
-/** A time relative to now, with the full time on hover and on tap. */
+/**
+ * A time relative to now, with the full time on hover and on tap. The popover mounts on the first
+ * tap, so a long list doesn't build one per row.
+ */
 export function When({ at }: { readonly at: string }) {
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const full = fullTime(at);
+  const button = (
+    <button
+      type="button"
+      className="relative min-h-8 cursor-default whitespace-nowrap text-left text-muted-foreground text-sm"
+      title={full}
+      onClick={
+        mounted
+          ? undefined
+          : () => {
+              setMounted(true);
+              setOpen(true);
+            }
+      }
+    >
+      <time dateTime={at}>{relativeTime(at, Date.now())}</time>
+    </button>
+  );
+  if (!mounted) {
+    return button;
+  }
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="cursor-default whitespace-nowrap text-left text-muted-foreground text-sm"
-          title={full}
-        >
-          <time dateTime={at}>{relativeTime(at, Date.now())}</time>
-        </button>
-      </PopoverTrigger>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{button}</PopoverTrigger>
       <PopoverContent className="w-auto px-3 py-2 text-sm">{full}</PopoverContent>
     </Popover>
   );

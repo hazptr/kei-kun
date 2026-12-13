@@ -1,0 +1,178 @@
+import { MaxFilterIDs, PathCase, PathCases } from "@/api/gen/mod";
+import { dayStart, isId, validDay } from "@/app/list";
+import { type MessageId, t } from "@/app/strings";
+
+// The case list's filters (ADR 0013 §5, §14) as they are in the page's URL, and the requests
+// they make.
+
+/** Where the section's API is mounted. */
+export const apiBase = "/api/m/mod";
+
+/** The actions a case may record (cases.Actions()), in the filter's order, with their labels. */
+export const actionLabels: Readonly<Record<string, MessageId>> = {
+  warn: "mod.action.warn",
+  note: "mod.action.note",
+  timeout: "mod.action.timeout",
+  untimeout: "mod.action.untimeout",
+  kick: "mod.action.kick",
+  ban: "mod.action.ban",
+  tempban: "mod.action.tempban",
+  unban: "mod.action.unban",
+  softban: "mod.action.softban",
+};
+
+/** Where a case may come from (cases.Sources()), with their labels. */
+export const sourceLabels: Readonly<Record<string, MessageId>> = {
+  bot: "mod.source.bot",
+  antispam: "mod.source.antispam",
+  audit: "mod.source.audit",
+  dashboard: "mod.source.dashboard",
+};
+
+/** What became of a case's DM. */
+export const dmLabels: Readonly<Record<string, MessageId>> = {
+  pending: "mod.dm.pending",
+  sent: "mod.dm.sent",
+  failed: "mod.dm.failed",
+  off: "mod.dm.off",
+  skipped: "mod.dm.skipped",
+};
+
+/** The label of `value` in `labels`, else the value as it is (a value newer than this build). */
+export function labelOf(labels: Readonly<Record<string, MessageId>>, value: string): string {
+  const id = Object.hasOwn(labels, value) ? labels[value] : undefined;
+  return id === undefined ? value : t(id);
+}
+
+/** The list's filters as they are in the URL. */
+export interface CaseFilters {
+  readonly members: readonly string[]; // user IDs
+  readonly moderators: readonly string[];
+  readonly actions: readonly string[];
+  readonly sources: readonly string[];
+  readonly active: boolean;
+  readonly from: string; // YYYY-MM-DD, a local day
+  readonly to: string; // YYYY-MM-DD, through the end of that day
+  readonly q: string;
+}
+
+export const noFilters: CaseFilters = {
+  members: [],
+  moderators: [],
+  actions: [],
+  sources: [],
+  active: false,
+  from: "",
+  to: "",
+  q: "",
+};
+
+/** At most how many characters `q` may have (webapi.MaxText). */
+export const maxQuery = 100;
+
+/** The days a short search may span with no member (cases.MaxShortTextRange). */
+const shortRangeDays = 90;
+
+/** The filters in `params`; values that aren't valid are left out, repeats dropped, at most
+ * MaxFilterIDs people of each kind. */
+export function caseFilters(params: URLSearchParams): CaseFilters {
+  const set = (name: string, ok: (v: string) => boolean) => [
+    ...new Set(params.getAll(name).filter(ok)),
+  ];
+  const ids = (name: string) => set(name, isId).slice(0, MaxFilterIDs);
+  const day = (name: string) => {
+    const v = params.get(name) ?? "";
+    return validDay(v) ? v : "";
+  };
+  const q = (params.get("q") ?? "").trim();
+  return {
+    members: ids("member"),
+    moderators: ids("moderator"),
+    actions: set("action", (v) => Object.hasOwn(actionLabels, v)),
+    sources: set("source", (v) => Object.hasOwn(sourceLabels, v)),
+    active: params.get("active") === "true",
+    from: day("from"),
+    to: day("to"),
+    q: [...q].length <= maxQuery ? q : "",
+  };
+}
+
+/** The filters as query parameters, each day written by `day` (`end`: the To day). */
+function toParams(f: CaseFilters, day: (d: string, end: boolean) => string): URLSearchParams {
+  const p = new URLSearchParams();
+  const sets: [string, readonly string[]][] = [
+    ["member", f.members],
+    ["moderator", f.moderators],
+    ["action", f.actions],
+    ["source", f.sources],
+  ];
+  for (const [name, values] of sets) {
+    for (const v of values) {
+      p.append(name, v);
+    }
+  }
+  if (f.active) {
+    p.set("active", "true");
+  }
+  if (f.from !== "") {
+    p.set("from", day(f.from, false));
+  }
+  if (f.to !== "") {
+    p.set("to", day(f.to, true));
+  }
+  if (f.q !== "") {
+    p.set("q", f.q);
+  }
+  return p;
+}
+
+/** The URL's search for the filters. */
+export function filterSearch(f: CaseFilters): URLSearchParams {
+  return toParams(f, (d) => d);
+}
+
+/** Whether From is after To: no day is in the range. */
+export function badRange(f: CaseFilters): boolean {
+  return f.from !== "" && f.to !== "" && f.from > f.to;
+}
+
+/**
+ * Whether the search is short and can't be answered (the server's query_short): no run of 3
+ * letters or digits, no member, and not both From and To at most 90 days apart.
+ */
+export function shortQuery(f: CaseFilters): boolean {
+  if (f.q === "" || /[\p{L}\p{Nd}]{3}/u.test(f.q) || f.members.length > 0) {
+    return false;
+  }
+  if (f.from === "" || f.to === "") {
+    return true;
+  }
+  const span = Date.parse(dayStart(f.to, 1)) - Date.parse(dayStart(f.from));
+  return span > shortRangeDays * 86_400_000;
+}
+
+/** GET /cases's path and query for the filters: "To" includes its whole day. */
+export function casesQuery(f: CaseFilters): string {
+  const s = toParams(f, (d, end) => dayStart(d, end ? 1 : 0)).toString();
+  return s === "" ? `${apiBase}${PathCases}` : `${apiBase}${PathCases}?${s}`;
+}
+
+/** GET /cases/{n}'s path. */
+export function caseQuery(n: number): string {
+  return `${apiBase}${PathCase.replace("{n}", String(n))}`;
+}
+
+/** A case number from the URL: a positive whole number, else undefined. */
+export function caseNumber(s: string | undefined): number | undefined {
+  if (s === undefined || !/^[1-9]\d{0,9}$/.test(s)) {
+    return undefined;
+  }
+  const n = Number(s);
+  return n <= 2_147_483_647 ? n : undefined;
+}
+
+/** The app's path of the case list, filtered. */
+export function casesPath(f: Partial<CaseFilters> = {}): string {
+  const s = filterSearch({ ...noFilters, ...f }).toString();
+  return s === "" ? "/m/mod/cases" : `/m/mod/cases?${s}`;
+}

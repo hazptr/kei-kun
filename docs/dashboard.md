@@ -331,6 +331,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   granted by editing the bot's role in *Server Settings → Roles*. Below the banners: the
   gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
   version; then each module's row: state, detail, its fields and its non-zero counters.
+- **Moderation** (`/m/mod/cases`): the case list and a case, [below](#moderation).
 - **Settings** (`/m/settings/<group>`): [below](#settings-pages).
 - **Messages** (`/m/modlog/messages`; `/m/modlog` opens it): the [Messages API](#messages-api)
   as a chat log, newest first: a divider per day (again when recorded times run out of order,
@@ -349,8 +350,9 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   once `expiresAt` has passed, or the image fails to load, the file shows its name, size and
   **Expired**. Each entry has **Jump** (an edit's message) or **Channel** (a delete's), in a new
   tab, and **History** (`?message=`: that message's rows). The search field (`q`, sent on
-  Enter), **Both**/**Deleted**/**Edited** and **Filters** (authors through the member search,
-  channels from the logged ones, From and To days) live in the address; an author's name and a
+  Enter), **Both**/**Deleted**/**Edited** and **Filters** (authors through the member picker the
+  case list uses, at most 25; channels from the logged ones; From and To days) live in the
+  address, the active ones as chips on the row below; an author's name and a
   channel filter the list by them. The search's matches are marked in the text, in any case;
   the server searches the stored text, so a mention matches its `<@id>` form, not the name
   shown. Without From and To the list says "Last 7 days" (the page's `from`: the retention when
@@ -362,9 +364,9 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 - **Audit** (`/audit`, last in the navigation): the [audit trail](#audit-trail) in tabs,
   **Dashboard** for all staff and **Binding** for the owner and Administrators (absent for other
   staff, and its path goes to Dashboard).
-- **Lists** (the audit's tabs, and the history pages to come): newest first, **Load more** at the
-  end while there is a next page, a table from `md` up and one card per row on phones (Messages
-  is a chat log on both). Filters live
+- **Lists** (the audit's tabs, the case list, and the history pages to come): newest first,
+  **Load more** at the end while there is a next page, a table from `md` up and one card per row
+  on phones (Messages is a chat log on both). Filters live
   in the address (`/audit?member=…&failed=true`), so a filtered page can be shared and the back
   button works: **Filters** opens them inline on wide screens and in a sheet on phones, each active
   one shows as a removable chip, and **Clear** removes them all. A date filters once it has stayed
@@ -566,8 +568,34 @@ descriptions: the app has no validation rules of its own.
 ## Moderation
 
 The `mod` module's section, "Moderation", for all staff ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
-§5); listed while the module runs (not while it is down for invalid settings). The app has no pages
-for it yet, so its navigation doesn't list it; the API:
+§5); listed while the module runs (not while it is down for invalid settings), with **Cases** under
+it in the navigation (`/m/mod` opens it).
+
+- **Cases** (`/m/mod/cases`): a search field (the reason, sent on Enter) and the [list
+  conventions](#the-app): **Filters** holds Member and Moderator (each a set of people, added
+  through the member search: a name in the server, a person who left, or a pasted ID; at most 25
+  each, "Max: 25" once full), Action and Source (toggles, any number), Active (running timeouts)
+  and From and To (local days, To through its end, applied once a day has stayed for 400 ms). Each filter value is a chip (`Member: ana`, `Timeout: Active`); **Clear**
+  removes the chips and keeps the search. A row is the case number (opening the case), the action
+  (with "Ends in …" or "Expired" for one that expires), the member and the moderator (avatar and
+  name, the ID when nobody knows it; each filters the list by that person), the reason's first
+  line (or "No reason") and when; on phones a card holds number, action, member and when on its
+  first line and the reason on its second, and a tap anywhere else on it opens the case. A chip's
+  name comes from the people of the pages loaded so far, else from the member search (`GET
+  /api/members?q=<id>`) for the first 5 unnamed chips once the list has answered; the rest show
+  their ID. A short search the server
+  would refuse (`query_short`) isn't sent: the page says "Short search: add a member or a range
+  of 90 days at most.", as it does for the server's `query_short`; From after To says "From is
+  after To.".
+- **Case** (`/m/mod/cases/<n>`, read-only): the number and action; **Jump** (the case's post in
+  the mod log, in a new tab; absent without one) and **All cases** (the list filtered by the
+  member); then Member, Moderator (filtering the list by them), the whole Reason, Opened, Ends
+  (or Expired), Source (Command, Anti-spam, Audit log, Dashboard), DM (Pending, Sent, Failed,
+  Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
+  when). The back link returns to the list with the filters it was opened from. A missing case
+  or a path that isn't a number says "Not found".
+
+The API:
 
 | Route | What |
 |---|---|
@@ -578,7 +606,9 @@ The list's filters: `member` and `moderator` (IDs), `action` and `source`, each 
 set; `active` (`true`: timeouts still running, opened in the last 29 days; `false`); `from` (inclusive) and `to` (exclusive) as
 RFC 3339 times, `from` before `to`; `q`, what the reason contains (1 to 100 characters, `%` and `_`
 literal), without 3 letters or digits in a row (`ab`, `---`) only with a `member` or with `from` and
-`to` at most 90 days apart, else `400` `query_short`; with `before` and `limit`. An unknown parameter, a single one given
+`to` at most 90 days apart, else `400` `query_short`; with `before` and `limit`. `member` and
+`moderator` take at most 25 people each (`MaxFilterIDs`; repeats count once, and at most 100
+values are read), else `400` `bad_request` "At most 25 values of member.". An unknown parameter, a single one given
 twice or a value that doesn't parse is `400` `bad_request` naming it. A search past the 2 s
 statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](cases.md#searching-cases).
 

@@ -12,6 +12,7 @@ import { Link } from "react-router";
 import { KindEdited, type MessageEntry, type MessageFile } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import { dayLabel, fullTime } from "@/app/list";
+import { PersonAvatar } from "@/app/people";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -34,7 +35,6 @@ import {
   messageFilters,
   type Names,
   noFilters,
-  personAvatar,
 } from "./model";
 
 // The message log as a chat (ADR 0013 §14): day dividers, one header per run of an author's
@@ -110,29 +110,6 @@ export function MessageLog({ items, names, search }: LogProps) {
 const linkClass =
   "underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground";
 
-/** A person's avatar, loaded lazily, their initial if it fails. */
-function PersonAvatar({ id, person }: { readonly id: string; readonly person?: Person }) {
-  const [failed, setFailed] = useState(false);
-  const name = person?.name ?? "";
-  if (failed) {
-    return (
-      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground text-sm sm:size-10">
-        {(name === "" ? id : name).slice(0, 1).toUpperCase()}
-      </span>
-    );
-  }
-  return (
-    <img
-      src={personAvatar(person ?? { id, avatar: "" })}
-      alt=""
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="mt-0.5 size-8 shrink-0 rounded-full bg-muted object-cover sm:size-10"
-    />
-  );
-}
-
 interface GroupProps {
   readonly group: Group;
   readonly names: Names;
@@ -151,7 +128,7 @@ const GroupView = memo(function GroupView({ group, names, search }: GroupProps) 
           ?
         </span>
       ) : (
-        <PersonAvatar id={id} {...(person === undefined ? {} : { person })} />
+        <PersonAvatar id={id} person={person} className="mt-0.5 size-8 sm:size-10" />
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex min-w-0 items-center gap-2">
@@ -173,7 +150,7 @@ const GroupView = memo(function GroupView({ group, names, search }: GroupProps) 
             </Link>
           )}
           {person?.left === true && (
-            <span className="text-muted-foreground text-xs">{t("messages.left")}</span>
+            <span className="text-muted-foreground text-xs">{t("people.left")}</span>
           )}
         </div>
         {group.entries.map((e) => (
@@ -216,7 +193,7 @@ const EntryView = memo(function EntryView({ entry: e, names, search }: EntryProp
       <Button variant="outline" size="xs" className={tapButton} asChild>
         <a href={e.jump} target="_blank" rel="noopener noreferrer">
           <ExternalLink aria-hidden />
-          {edited ? t("messages.jump") : t("messages.openChannel")}{" "}
+          {edited ? t("link.jump") : t("messages.openChannel")}{" "}
           <span className="sr-only">{t("link.newTab")}</span>
         </a>
       </Button>

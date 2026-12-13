@@ -1260,7 +1260,7 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
 - **5. `cases-web`**, after 4: the Moderation section folder, Cases list (filters in the URL, member
   and moderator pickers on `/api/members`, chips, Load more, cards and table), case detail
   (read-only). *Done*: Vitest for the list, filters and detail; phone and desktop screenshots; no CSP
-  violation; `dashboard.md` pages.
+  violation; `dashboard.md` pages. **Implemented** (branch `adr13-cases-web`; Amendments).
 - **6. `message-log`**, in parallel with 1–5: the message-log migration (`message_log`, the
   `message_cache` columns), the three one-statement writes of §6 under the recording rule,
   `message_log_ttl` (admin-only), the batched purge of both tables. *Done*: `testdb` tests per rule
@@ -1695,6 +1695,32 @@ sections (§13) are amendments with their modules.
     it is built, before Settings in the navigation (§2's order). The app lists it once slice 12
     adds its page (slice 4: the shell lists only sections it has pages for). Follow-up: `modlog.New` has ten
     parameters; a `Deps` struct, as `dashboard` and `people` take, would read better.
+- 2026-12-13, `cases-web` (slice 5, where the code adds to the text above):
+  - **Shared list parts**: `src/app/list.tsx` holds what every list page uses: `FilterBar` (the
+    search and Filters on one row, then the chips and Clear, the form inline or in a sheet),
+    `Field`, `DayInput`, `isId`, the day helpers, and `ListState`'s `lineText` (the page's words
+    for a code in `lines`). `src/app/people.tsx` holds how people show (`PersonName`,
+    `PersonAvatar` with the initial when the image fails, `useNames`, `usePeopleCache`) and the
+    one `MemberPicker` (a `max`), which the Messages page's author filter uses too; the avatar
+    URL is `personAvatarUrl` in `avatar.ts`. Messages, Cases and Audit share the bar, so their
+    chips sit on a row below the search.
+  - **The search** is its own field before Filters, sent on Enter; it isn't a chip, so Clear keeps
+    it. A short search (no run of 3 letters or digits, no member, not both days at most 90 days
+    apart) isn't sent: the page says "Short search: add a member or a range of 90 days at most.",
+    the same line for the server's `query_short` (through `lineText`).
+  - **People filters are bounded**: `member` and `moderator` take at most 25 people each
+    (`mod.MaxFilterIDs`, as the Messages page's authors), past it `400` `bad_request`; the app keeps
+    the first 25 of a link and its picker says "Max: 25" once full.
+  - **Chip names** come from the people of every page loaded (each kept in the query cache under
+    `["person", id]`, as a picked person is), else, once the list has answered, from the member
+    search with the ID as `q` for the first 5 unnamed chips only; the rest show their ID.
+  - **Dates** apply once a valid day has stayed for 400 ms (`DayInput`), on the audit page too.
+  - **Names link to the list**, filtered by that member or moderator, until the member page
+    (slice 13) exists; the case page's member name is plain, with **All cases** beside **Jump**.
+    The case page's back link returns to the list with the filters it was opened from (router
+    state, so a shared link to a case goes back to the unfiltered list).
+  - **Labels**: sources read Command, Anti-spam, Audit log and Dashboard; an expiring case shows
+    "Ends in …" or "Expired" under its action; running timeouts' chip is "Timeout: Active".
 - 2026-12-13, `cases-search` (slice 4, where the code adds to the text above):
   - **Wiring**: `mod.New` takes a `mod.Section` (`GuildID`, `People`, `Read`: `main`'s `db.Read` on
     the pool), and the module is listed as a section while it runs, after Messages and before

@@ -399,13 +399,18 @@ describe("messages page", () => {
     const { user, router } = open(api);
     await screen.findByText("No results.");
     await user.click(screen.getByRole("button", { name: "Filters" }));
-    await user.type(screen.getByLabelText("Author"), "mi");
-    await user.click(await screen.findByRole("button", { name: "Add mint_tea" }));
+    const author = screen.getByRole("group", { name: "Author" });
+    await user.click(within(author).getByRole("button", { name: "Author Add" }));
+    await user.type(screen.getByRole("combobox", { name: "Find member" }), "mi");
+    await user.click(await screen.findByRole("option", { name: "mint_tea" }));
     await waitFor(() => expect(router.state.location.search).toBe(`?author=${mint}`));
-    expect(screen.getByRole("button", { name: "Add sora.k, left" })).toBeDefined();
+    expect(screen.getByRole("option", { name: "sora.k Left" })).toBeDefined();
+    expect(screen.getByRole("option", { name: "mint_tea" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    await user.keyboard("{Escape}");
     // Named from the pick, though the page named nobody.
     expect(screen.getByRole("button", { name: "Remove Author: mint_tea" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Add mint_tea" })).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "#dev" }));
     await waitFor(() =>
       expect(router.state.location.search).toBe(`?author=${mint}&channel=${dev}`),
