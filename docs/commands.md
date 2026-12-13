@@ -1,9 +1,10 @@
 # Commands
 
 Every slash command the bot registers. All are guild commands that everyone in the server sees. All
-but `/issue search`, `/ext`, `/tag` and `/tags` answer staff only (the server owner, members with Administrator, members with a
+but `/issue search`, `/ext`, `/tag`, `/tags` and `/rank` answer staff only (the server owner, members with Administrator, members with a
 role in `shared.staff_roles`); anyone else gets `Not staff.`. Answers are ephemeral: only the member
-who ran the command sees them, except an `/issue search` or `/ext` answer posted with `show`.
+who ran the command sees them, except an `/issue search` or `/ext` answer posted with `show` and a
+`/rank` answer posted with `public`.
 
 | Command | What it does | Docs |
 |---|---|---|
@@ -23,6 +24,7 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/ext <name> [show]` | Looks up an extension in the stored extension repositories; for everyone. | [extensions.md](extensions.md#ext) |
 | `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down); for everyone. | [tags.md](tags.md#using-a-tag) |
 | `/tags create\|edit\|delete\|alias\|info\|list\|export` | Manages tags: `info` and `list` for everyone, the rest for tag managers. | [tags.md](tags.md#managing-tags) |
+| `/rank [member] [public]` | Shows a member's level, rank and XP; for everyone. | [levels.md](levels.md#rank) |
 
 ## Member actions
 

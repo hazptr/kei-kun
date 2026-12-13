@@ -159,3 +159,15 @@ INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attem
 VALUES ($1, $2, NULL, now(), 0)
 ON CONFLICT (guild_id, user_id) DO UPDATE
 SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1;
+
+-- name: MemberRank :one
+-- `/rank`: the member's stored XP and messages, whether they are in the server, and their rank:
+-- one plus the members in the server with more XP (equal XP, equal rank), 0 for a member who left
+-- or has no XP. The count repeats xp_rank_idx's predicate, so a generic plan uses the index.
+SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
+       (CASE WHEN x.left_at IS NULL AND x.xp > 0
+             THEN (SELECT count(*) FROM xp r
+                   WHERE r.guild_id = $1 AND r.left_at IS NULL AND r.xp > 0 AND r.xp > x.xp) + 1
+             ELSE 0 END)::bigint AS rank
+FROM xp x
+WHERE x.guild_id = $1 AND x.user_id = $2;

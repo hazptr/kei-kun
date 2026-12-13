@@ -1,0 +1,234 @@
+en 1215000000000000101
+{
+  "embeds": [
+    {
+      "title": "Some \\*One\\*",
+      "description": "███░░░░░░░░░░░░░░░░░\n84/475 XP to level 6",
+      "color": 3447003,
+      "thumbnail": {
+        "url": "https://cdn.example/a.png"
+      },
+      "fields": [
+        {
+          "name": "Level",
+          "value": "5",
+          "inline": true
+        },
+        {
+          "name": "Rank",
+          "value": "#2",
+          "inline": true
+        },
+        {
+          "name": "XP",
+          "value": "1,234",
+          "inline": true
+        },
+        {
+          "name": "Messages",
+          "value": "4,321",
+          "inline": true
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}
+en 1215000000000000102
+{
+  "embeds": [
+    {
+      "title": "# plain name",
+      "description": "████████░░░░░░░░░░░░\n40/100 XP to level 1",
+      "color": 3447003,
+      "fields": [
+        {
+          "name": "Level",
+          "value": "0",
+          "inline": true
+        },
+        {
+          "name": "Rank",
+          "value": "Not ranked",
+          "inline": true
+        },
+        {
+          "name": "XP",
+          "value": "40",
+          "inline": true
+        },
+        {
+          "name": "Messages",
+          "value": "3",
+          "inline": true
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}
+en 1215000000000000103
+{
+  "embeds": [
+    {
+      "title": "top",
+      "description": "████████████████████\nMax level",
+      "color": 3447003,
+      "fields": [
+        {
+          "name": "Level",
+          "value": "838",
+          "inline": true
+        },
+        {
+          "name": "Rank",
+          "value": "#1",
+          "inline": true
+        },
+        {
+          "name": "XP",
+          "value": "1,000,000,000",
+          "inline": true
+        },
+        {
+          "name": "Messages",
+          "value": "1,000,000",
+          "inline": true
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}
+en-XA 1215000000000000101
+{
+  "embeds": [
+    {
+      "title": "Some \\*One\\*",
+      "description": "⟦███░░░░░░░░░░░░░░░░░\n84/475 ẊÞ ţö ļéṽéļ 6⟧",
+      "color": 3447003,
+      "thumbnail": {
+        "url": "https://cdn.example/a.png"
+      },
+      "fields": [
+        {
+          "name": "⟦Ļéṽéļ⟧",
+          "value": "⟦5⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦Ŕåñķ⟧",
+          "value": "⟦#2⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦ẊÞ⟧",
+          "value": "⟦1,234⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦Ṁéŝŝåĝéŝ⟧",
+          "value": "⟦4,321⟧",
+          "inline": true
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}
+en-XA 1215000000000000102
+{
+  "embeds": [
+    {
+      "title": "# plain name",
+      "description": "⟦████████░░░░░░░░░░░░\n40/100 ẊÞ ţö ļéṽéļ 1⟧",
+      "color": 3447003,
+      "fields": [
+        {
+          "name": "⟦Ļéṽéļ⟧",
+          "value": "⟦0⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦Ŕåñķ⟧",
+          "value": "⟦Ñöţ ŕåñķéð⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦ẊÞ⟧",
+          "value": "⟦40⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦Ṁéŝŝåĝéŝ⟧",
+          "value": "⟦3⟧",
+          "inline": true
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}
+en-XA 1215000000000000103
+{
+  "embeds": [
+    {
+      "title": "top",
+      "description": "⟦████████████████████\nṀåẋ ļéṽéļ⟧",
+      "color": 3447003,
+      "fields": [
+        {
+          "name": "⟦Ļéṽéļ⟧",
+          "value": "⟦838⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦Ŕåñķ⟧",
+          "value": "⟦#1⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦ẊÞ⟧",
+          "value": "⟦1,000,000,000⟧",
+          "inline": true
+        },
+        {
+          "name": "⟦Ṁéŝŝåĝéŝ⟧",
+          "value": "⟦1,000,000⟧",
+          "inline": true
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}

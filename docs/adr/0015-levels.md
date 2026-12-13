@@ -787,6 +787,24 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
    *Done*: renderer golden per locale (`en`, `en-XA`); unsaved XP shown; rank with ties; bot and
    no-row answers; ephemeral uses the interaction's locale, public the server's; the limit.
    *Docs*: `levels.md` (*Commands*).
+   *As built* (2026-12-13):
+   - **A public answer also needs the member to be able to send in the channel** (Send Messages,
+     or Send Messages in Threads in a thread), as `/tag` and `/ext` do, so `/rank` can't post where
+     the member can't. Otherwise it comes ephemerally under `Public answers: not allowed here.`,
+     and takes no slot of the channel limit. A public answer that fails to post gives its slot back.
+   - **`No XP yet.`** answers whenever the shown XP (stored plus unsaved) is 0: no row, or a row at
+     0 XP. A member with unsaved XP and no row yet is shown, not ranked.
+   - **A member who left** is shown with their kept XP, *Rank* `Not ranked` (`Rank` 0); a member
+     option naming a user outside the server takes their user name and avatar.
+   - **Messages** add the buffer's unsaved messages too, as XP does.
+   - **The progress line** names the next level (`84/475 XP to level 6`); the bar is a placeholder
+     of that catalog message, so translators place it. At the top level (838), which the cap ends inside,
+     the answer shows a full bar and `Max level` instead.
+   - **The rank count's plan**: `TestRankPlan` (in the ordinary database suite, at 50,000 members
+     in the server and 10,000 who left) checks that both the custom and the generic plan use
+     `xp_rank_idx` and never scan `xp`; the generic one is a bitmap scan of the index (the
+     planner can't see the member's XP), still bounded by the members above.
+   - **`enabled` off** answers `Off.` (§2).
 7. **L7 `levels-leaderboard`**, after L6: `/leaderboard`, its buttons.
    *Done*: ranks across pages with a tie spanning a page boundary, *Previous* from inside a tie
    matching *Next*'s ranks, the last page, a non-invoker press refused, custom IDs ≤ 100 characters

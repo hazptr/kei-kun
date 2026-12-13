@@ -141,6 +141,14 @@ func (b *buffer) unsavedXP(user snowflake.ID) int32 {
 	return b.m[user].xp
 }
 
+// unsavedCounts are user's XP and messages no flush has taken.
+func (b *buffer) unsavedCounts(user snowflake.ID) (xp, msgs int32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e := b.m[user]
+	return e.xp, e.msgs
+}
+
 // unsavedMembers is the number of members with unsaved counts.
 func (b *buffer) unsavedMembers() int { return int(b.unsaved.Load()) }
 

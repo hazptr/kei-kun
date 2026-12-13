@@ -13,6 +13,22 @@ func msgAnnounce(member string, level int) core.Msg {
 	}
 }
 
+// msgBot: "Bots earn no XP."
+func msgBot() core.Msg {
+	return core.Msg{
+		ID:      "levels.bot",
+		Pattern: "Bots earn no XP.",
+	}
+}
+
+// msgCmdRank: "Show a member's level and rank"
+func msgCmdRank() core.Msg {
+	return core.Msg{
+		ID:      "levels.cmd_rank",
+		Pattern: "Show a member's level and rank",
+	}
+}
+
 // msgLost: "The bot shut down without saving XP. The members below lost their latest XP."
 func msgLost() core.Msg {
 	return core.Msg{
@@ -48,6 +64,14 @@ func msgMoreThan(n int) core.Msg {
 	}
 }
 
+// msgNoXp: "No XP yet."
+func msgNoXp() core.Msg {
+	return core.Msg{
+		ID:      "levels.no_xp",
+		Pattern: "No XP yet.",
+	}
+}
+
 // msgNotRecorded: "The XP buffer was full from {since} to {last}. Messages from the members below earned no XP."
 func msgNotRecorded(since, last string) core.Msg {
 	return core.Msg{
@@ -63,6 +87,123 @@ func msgNotRecordedTitle(n int) core.Msg {
 		ID:      "levels.not_recorded_title",
 		Args:    []core.Arg{{Name: "n", Value: n}},
 		Pattern: "{n, plural, one {XP not recorded for # member} other {XP not recorded for # members}}",
+	}
+}
+
+// msgOff: "Off."
+func msgOff() core.Msg {
+	return core.Msg{
+		ID:      "levels.off",
+		Pattern: "Off.",
+	}
+}
+
+// msgOptMember: "Member to show (default: you)"
+func msgOptMember() core.Msg {
+	return core.Msg{
+		ID:      "levels.opt_member",
+		Pattern: "Member to show (default: you)",
+	}
+}
+
+// msgOptPublic: "Post the answer in the channel"
+func msgOptPublic() core.Msg {
+	return core.Msg{
+		ID:      "levels.opt_public",
+		Pattern: "Post the answer in the channel",
+	}
+}
+
+// msgPublicCooldown: "Public answers: cooldown {until}"
+func msgPublicCooldown(until string) core.Msg {
+	return core.Msg{
+		ID:      "levels.public_cooldown",
+		Args:    []core.Arg{{Name: "until", Value: until}},
+		Pattern: "Public answers: cooldown {until}",
+	}
+}
+
+// msgPublicDenied: "Public answers: not allowed here."
+func msgPublicDenied() core.Msg {
+	return core.Msg{
+		ID:      "levels.public_denied",
+		Pattern: "Public answers: not allowed here.",
+	}
+}
+
+// msgRankLevel: "Level"
+func msgRankLevel() core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.level",
+		Pattern: "Level",
+	}
+}
+
+// msgRankMaxLevel: "{bar}\nMax level"
+func msgRankMaxLevel(bar string) core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.max_level",
+		Args:    []core.Arg{{Name: "bar", Value: bar}},
+		Pattern: "{bar}\nMax level",
+	}
+}
+
+// msgRankMessages: "Messages"
+func msgRankMessages() core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.messages",
+		Pattern: "Messages",
+	}
+}
+
+// msgRankNumber: "{n, number}"
+func msgRankNumber(n int) core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.number",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number}",
+	}
+}
+
+// msgRankPlace: "#{rank, number}"
+func msgRankPlace(rank int) core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.place",
+		Args:    []core.Arg{{Name: "rank", Value: rank}},
+		Pattern: "#{rank, number}",
+	}
+}
+
+// msgRankProgress: "{bar}\n{into, number}/{need, number} XP to level {next, number}"
+func msgRankProgress(bar string, into, need, next int) core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.progress",
+		Args:    []core.Arg{{Name: "bar", Value: bar}, {Name: "into", Value: into}, {Name: "need", Value: need}, {Name: "next", Value: next}},
+		Pattern: "{bar}\n{into, number}/{need, number} XP to level {next, number}",
+	}
+}
+
+// msgRankRank: "Rank"
+func msgRankRank() core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.rank",
+		Pattern: "Rank",
+	}
+}
+
+// msgRankUnranked: "Not ranked"
+func msgRankUnranked() core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.unranked",
+		Pattern: "Not ranked",
+	}
+}
+
+// msgRankXp: "XP"
+func msgRankXp() core.Msg {
+	return core.Msg{
+		ID:      "levels.rank.xp",
+		Pattern: "XP",
 	}
 }
 

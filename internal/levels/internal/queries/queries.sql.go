@@ -304,6 +304,43 @@ func (q *Queries) MarkLeft(ctx context.Context, db DBTX, arg MarkLeftParams) (in
 	return result.RowsAffected(), nil
 }
 
+const memberRank = `-- name: MemberRank :one
+SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
+       (CASE WHEN x.left_at IS NULL AND x.xp > 0
+             THEN (SELECT count(*) FROM xp r
+                   WHERE r.guild_id = $1 AND r.left_at IS NULL AND r.xp > 0 AND r.xp > x.xp) + 1
+             ELSE 0 END)::bigint AS rank
+FROM xp x
+WHERE x.guild_id = $1 AND x.user_id = $2
+`
+
+type MemberRankParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+type MemberRankRow struct {
+	Xp       int64
+	Messages int64
+	InServer bool
+	Rank     int64
+}
+
+// `/rank`: the member's stored XP and messages, whether they are in the server, and their rank:
+// one plus the members in the server with more XP (equal XP, equal rank), 0 for a member who left
+// or has no XP. The count repeats xp_rank_idx's predicate, so a generic plan uses the index.
+func (q *Queries) MemberRank(ctx context.Context, db DBTX, arg MemberRankParams) (MemberRankRow, error) {
+	row := db.QueryRow(ctx, memberRank, arg.GuildID, arg.UserID)
+	var i MemberRankRow
+	err := row.Scan(
+		&i.Xp,
+		&i.Messages,
+		&i.InServer,
+		&i.Rank,
+	)
+	return i, err
+}
+
 const queueLevelUps = `-- name: QueueLevelUps :execrows
 INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
 SELECT $1::bigint, u.user_id, ($2::integer[])[u.n], now(), 0

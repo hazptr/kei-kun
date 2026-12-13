@@ -6,6 +6,7 @@
 // leave handler and back by the join handler, and a job corrects the marks against the member
 // cache. The flush's level-ups are announced (slice L5), and members get the reward roles of
 // the levels they reach through a durable outbox of role syncs run on an action queue (slice L3).
+// /rank shows a member's level, XP and rank (slice L6).
 package levels
 
 import (
@@ -58,7 +59,7 @@ type Module struct {
 	caches   channelCache
 	rest     discordREST
 	posts    poster
-	locales  serverLocale
+	locales  answerLocales
 	now      func() time.Time
 	log      *slog.Logger
 	// start is now() when the module was made: mono measures from it.
@@ -108,6 +109,11 @@ type Module struct {
 	would                      wouldSync
 	rolesChanged, rolesRefused atomic.Int64
 
+	// rankDB answers /rank, renderer builds its answers, public limits its public ones (rank.go).
+	rankDB   rankDB
+	renderer RankRenderer
+	public   *publicLimit
+
 	// notRecorded collects the members the buffer refused (kindNotRecorded); lost those whose
 	// XP Drain could not write (kindLost).
 	notRecorded, lost *dropnote.Period
@@ -154,6 +160,7 @@ var (
 	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
+	_ core.Commander    = (*Module)(nil)
 )
 
 // Permissions is what the module needs (ADR 0009): seeing a channel and sending in it and its
@@ -173,11 +180,12 @@ type deps struct {
 	db       flushDB
 	members  membersDB
 	roles    rolesDB
+	rank     rankDB
 	caches   gatewayCaches
 	rest     discordREST
 	self     identity
 	posts    poster
-	locales  serverLocale
+	locales  answerLocales
 	global   actionq.GlobalLimit
 	now      func() time.Time
 	log      *slog.Logger
@@ -190,16 +198,18 @@ type deps struct {
 // caches answer a thread's parent, whether the announcement channel exists, the cached members and
 // roles; rest sends the announcements and, with self (the bot), makes the role changes, both paused
 // by global (the client's restlimit.Limiter) while its reset is pending; posts queues the notices;
-// locales render them, the announcements and the audit-log reasons for the server. now is the
-// clock (time.Now): its readings' monotonic part times cooldowns, eviction, the announcement
-// limits and health.
+// locales render them, the announcements and the audit-log reasons for the server, /rank's
+// answers for the member or the server and its descriptions. now is the clock (time.Now): its
+// readings' monotonic part times cooldowns, eviction, the announcement and public answer limits
+// and health.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], pool *pgxpool.Pool, guild snowflake.ID,
-	caches gatewayCaches, rest discordREST, self identity, posts poster, locales serverLocale, global actionq.GlobalLimit,
+	caches gatewayCaches, rest discordREST, self identity, posts poster, locales answerLocales, global actionq.GlobalLimit,
 	now func() time.Time, log *slog.Logger,
 ) *Module {
 	return newModule(deps{
 		settings: settings, shared: shared, guild: guild, db: pgFlush{pool: pool, guild: guild},
-		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild}, caches: caches,
+		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
+		rank: pgRank{pool: pool, guild: guild}, caches: caches,
 		rest: rest, self: self, posts: posts, locales: locales, global: global, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
@@ -216,6 +226,7 @@ func newModule(d deps) *Module {
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
 		roles: d.roles, self: d.self, roleCache: d.caches, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
+		rankDB: d.rank, renderer: EmbedRenderer{}, public: newPublicLimit(),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)

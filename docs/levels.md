@@ -1,12 +1,12 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1, L2, L3 and L5) counts XP, gives reward roles and
-announces level-ups: the chain step, the buffer of unsaved XP, the flush to the database, the last
-flush at shutdown, the reward roles of the levels members reach (with `kei-kun levels resync`), the
-level-up announcements, health and the notices of dropped XP; and it keeps track of members who
-leave and rejoin. `/rank`, `/leaderboard`, `/xp`, the dashboard pages (the Rewards page included)
-and the Amari import come in later slices.
+levels on a fixed curve. This version (slices L1, L2, L3, L5 and L6) counts XP, gives reward roles,
+announces level-ups and answers `/rank`: the chain step, the buffer of unsaved XP, the flush to the
+database, the last flush at shutdown, the reward roles of the levels members reach (with `kei-kun
+levels resync`), the level-up announcements, health and the notices of dropped XP; and it keeps
+track of members who leave and rejoin. `/leaderboard`, `/xp`, the dashboard pages (the Rewards page
+included) and the Amari import come in later slices.
 
 ## Earning XP
 
@@ -268,7 +268,36 @@ Members already right cost no call, so a resync of the whole server costs Discor
 changes. Run it after adding a reward that members already passed, and when shadow mode is turned
 off.
 
-## Health
+## Commands
+
+### /rank
+
+`/rank [member] [public]`, for everyone: a member's level, rank and XP. `member` defaults to the
+member who ran it.
+
+The answer is an embed: the member's display name (their server nickname, else their name) and
+avatar (their server avatar, else their own; none for a default avatar), a 20-cell bar of their
+progress through the level with `<into>/<need> XP to level <next>` (at the top level, 838, a full
+bar and `Max level`), and the fields *Level*, *Rank*
+(`#<rank>`), *XP* (the total) and *Messages*. Numbers are in the reader's language.
+
+- **XP and messages** are the stored counts plus what the buffer holds unsaved, so a message's award
+  shows at once. **The rank** is by stored XP, up to 10 s behind: one plus the number of members in
+  the server with more stored XP, so equal XP is an equal rank (1, 2, 2, 4). Members who left and
+  members with no XP are not counted.
+- **Not ranked**: a member who left (their XP is kept and shown), and one whose XP is all unsaved
+  yet.
+- **Refusals**, ephemeral: a bot `Bots earn no XP.`; a member with no XP, stored or unsaved, `No XP
+  yet.`; while `enabled` is off, `Off.`
+- **Private by default**: ephemeral, in the member's Discord language. With `public` set the answer
+  is posted in the channel, in the server's language, when the member may send messages there
+  (Send Messages, or Send Messages in Threads in a thread) and the channel has had no public answer
+  for 30 s (a thread is its own channel; in memory, 1,000 channels, the oldest forgotten first).
+  Otherwise it comes ephemerally under `Public answers: cooldown <time>` or `Public answers: not
+  allowed here.` A public answer that fails to post frees the channel again.
+- It pings nobody (`allowed_mentions` empty), makes one database read (2 s at most) and doesn't
+  defer.
+
 
 `Unsaved members` (held with unsaved counts, a kept batch's included; while a batch is kept, the
 larger of the two, so approximate), `Last flush` (the last run
@@ -305,6 +334,8 @@ that queue full syncs compare a member's XP. The rewards are `level_roles` (`000
 View Channel, Send Messages and Send Messages in Threads, for the announcements.
 
 ## Memory
+
+`/rank`'s public answer limit holds at most 1,000 channels: < 1 MiB.
 
 The announcement queue holds at most 200 items and 256 KiB estimated (an item ~1 KiB: 10 lines and
 their IDs), its channel limit and paused channels 1,000 channels each: ≤ 0.5 MiB, ~0 normally.

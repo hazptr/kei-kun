@@ -485,6 +485,34 @@ func (l *logs) count(level slog.Level, msg string) int {
 	return n
 }
 
+// testLocales is i18ntest.Fixed with no command description localisations.
+type testLocales struct{ i18ntest.Fixed }
+
+func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
+
+// fixedLocales gives every output p.
+func fixedLocales(p *i18n.Printer) testLocales { return testLocales{i18ntest.Fixed{Printer: p}} }
+
+// rank is rankDB over the fake's stored XP: every member in the server, ranked as the query does.
+func (f *fakeDB) rank(_ context.Context, user snowflake.ID) (storedRank, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	xp, ok := f.xp[user]
+	if !ok {
+		return storedRank{}, false, nil
+	}
+	r := storedRank{xp: xp, messages: f.msgs[user], inServer: true}
+	if xp > 0 {
+		r.rank = 1
+		for _, o := range f.xp {
+			if o > xp {
+				r.rank++
+			}
+		}
+	}
+	return r, true, nil
+}
+
 // harness is a module over fakes, its clock now (time.Now inside a synctest bubble).
 type harness struct {
 	m       *Module
@@ -572,7 +600,7 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	h.m = newModule(deps{
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
-		rest: h.rest, self: h.client, posts: h.posts, locales: i18ntest.Fixed{Printer: p}, global: h.global,
+		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db,
 		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h
