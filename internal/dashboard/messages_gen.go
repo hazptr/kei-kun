@@ -4,6 +4,38 @@ package dashboard
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgAuditRevoked: "Access revoked"
+func msgAuditRevoked() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_revoked",
+		Pattern: "Access revoked",
+	}
+}
+
+// msgAuditSignInRefused: "Sign-in refused"
+func msgAuditSignInRefused() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_sign_in_refused",
+		Pattern: "Sign-in refused",
+	}
+}
+
+// msgAuditSignedIn: "Signed in"
+func msgAuditSignedIn() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_signed_in",
+		Pattern: "Signed in",
+	}
+}
+
+// msgAuditSignedOut: "Signed out"
+func msgAuditSignedOut() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_signed_out",
+		Pattern: "Signed out",
+	}
+}
+
 // msgBadQuery: "Invalid query."
 func msgBadQuery() core.Msg {
 	return core.Msg{

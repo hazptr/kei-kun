@@ -12,52 +12,60 @@ import (
 	"github.com/hazptr/kei-kun/internal/dashboard"
 )
 
-// auditSite reaches one audit row the dashboard writes with a summary of its own, on a
-// harness whose dependencies over changes (nil: none), and returns that row.
+// auditSite is one place the dashboard writes an audit row with a summary of its own: act
+// reaches it on h for user, sending header with each request (nil: none).
 type auditSite struct {
-	site  string
-	reach func(t *testing.T, over func(*dashboard.Deps)) string
+	site string
+	act  func(h *harness, user snowflake.ID, header map[string]string)
 }
 
 // auditSites are the dashboard's own audit summaries, one row each place that writes one.
 func auditSites() []auditSite {
-	// last runs act on a new harness and returns the last audit row it wrote.
-	last := func(act func(h *harness)) func(t *testing.T, over func(*dashboard.Deps)) string {
-		return func(t *testing.T, over func(*dashboard.Deps)) string {
-			t.Helper()
-			h := newHarnessWith(t, "", over, things())
-			act(h)
-			rows := h.audit()
-			if len(rows) == 0 {
-				t.Fatal("no audit row")
-			}
-			return rows[len(rows)-1]
-		}
-	}
 	// revoke refuses user's access from now on and moves the clock by after.
 	revoke := func(h *harness, user snowflake.ID, after time.Duration) {
 		h.access.set(func(f *fakeAccess) { f.refuse = map[snowflake.ID]bool{user: true} })
 		h.clock.advance(after)
 	}
 	return []auditSite{
-		{"sessions.go signIn: signed in", last(func(h *harness) { h.signIn(30, false) })},
-		{"sessions.go signInRefused: sign-in refused", last(func(h *harness) {
-			dashboard.SignInRefused(h.t.Context(), h.d, 31)
-		})},
-		{"own.go logout: signed out", last(func(h *harness) {
-			h.do(req{method: "POST", path: dashboard.PathLogout, ck: h.signIn(32, false)})
-		})},
-		{"access.go recheck: revoked on a read, a row of its own", last(func(h *harness) {
-			ck := h.signIn(33, false)
-			revoke(h, 33, 6*time.Minute)
-			h.do(req{method: "GET", path: "/api/m/things/things/1", ck: ck})
-		})},
-		{"access.go recheck: revoked on a change, the change's row", last(func(h *harness) {
-			ck := h.signIn(34, false)
-			revoke(h, 34, 31*time.Second)
-			h.do(req{method: "POST", path: "/api/m/things/things", ck: ck})
-		})},
+		{"sessions.go signIn: signed in", func(h *harness, user snowflake.ID, _ map[string]string) {
+			h.signIn(user, false)
+		}},
+		{"sessions.go signInRefused: sign-in refused", func(h *harness, user snowflake.ID, _ map[string]string) {
+			dashboard.SignInRefused(h.t.Context(), h.d, user)
+		}},
+		{"own.go logout: signed out", func(h *harness, user snowflake.ID, header map[string]string) {
+			h.do(req{method: "POST", path: dashboard.PathLogout, ck: h.signIn(user, false), header: header})
+		}},
+		{"access.go recheck: revoked on a read, a row of its own", func(h *harness, user snowflake.ID, header map[string]string) {
+			ck := h.signIn(user, false)
+			revoke(h, user, 6*time.Minute)
+			h.do(req{method: "GET", path: "/api/m/things/things/1", ck: ck, header: header})
+		}},
+		{"access.go recheck: revoked on a change, the change's row", func(h *harness, user snowflake.ID, header map[string]string) {
+			ck := h.signIn(user, false)
+			revoke(h, user, 31*time.Second)
+			h.do(req{method: "POST", path: "/api/m/things/things", ck: ck, header: header})
+		}},
 	}
+}
+
+// siteRow reaches s on a new harness whose dependencies over changes (nil: none), as user
+// 30 + i, and returns the last audit row written.
+func siteRow(t *testing.T, s auditSite, i int, over func(*dashboard.Deps)) string {
+	t.Helper()
+	h := newHarnessWith(t, "", over, things())
+	s.act(h, snowflake.ID(30+i), nil)
+	rows := h.audit()
+	if len(rows) == 0 {
+		t.Fatal("no audit row")
+	}
+	return rows[len(rows)-1]
+}
+
+// summaryOf is an audit row's summary (auditRow.String's last part).
+func summaryOf(row string) string {
+	parts := strings.SplitN(row, " ", 6)
+	return parts[len(parts)-1]
 }
 
 // TestAuditGolden: each audit row the dashboard writes with a summary of its own, in English,
@@ -65,8 +73,8 @@ func auditSites() []auditSite {
 func TestAuditGolden(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder
-	for _, s := range auditSites() {
-		fmt.Fprintf(&b, "%s\n  row: %q\n", s.site, s.reach(t, nil))
+	for i, s := range auditSites() {
+		fmt.Fprintf(&b, "%s\n  row: %q\n", s.site, siteRow(t, s, i, nil))
 	}
 	golden(t, filepath.Join("testdata", "audit.golden"), b.String())
 }

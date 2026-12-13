@@ -75,9 +75,10 @@ type bindingLog interface {
 }
 
 // locales picks the printer of a request (i18n.Locales): its Accept-Language, then the server
-// locale, then English.
+// locale, then English; and the server's, for audit summaries.
 type locales interface {
 	ForRequest(r *http.Request) *i18n.Printer
+	ForServer() *i18n.Printer
 }
 
 // Deps are what the dashboard uses from the rest of the process.
@@ -111,7 +112,8 @@ type Deps struct {
 	// Departed is what the bot recorded about people who left, for /api/members; nil: none.
 	Departed departed
 	// Locales is required: it picks the printer of each request, which renders its error
-	// envelope, plain-text page and section titles (i18n.NewLocales).
+	// envelope, plain-text page and section titles, and the server's, which renders the
+	// dashboard's own audit summaries (i18n.NewLocales).
 	Locales locales
 }
 
@@ -198,7 +200,7 @@ type Dashboard struct {
 	selfREST    selfREST
 	selfTimeout time.Duration
 	// locales picks each request's printer, for its error envelope, plain-text page and section
-	// titles.
+	// titles, and the server's, for audit summaries.
 	locales locales
 	// gate decides each /api request; tests replace it (SetGate) to reach routes without a
 	// session.

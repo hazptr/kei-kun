@@ -4,6 +4,51 @@ package settingsapi
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgAuditBadRequest: "settings {group}: bad request"
+func msgAuditBadRequest(group string) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.audit_bad_request",
+		Args:    []core.Arg{{Name: "group", Value: group}},
+		Pattern: "settings {group}: bad request",
+	}
+}
+
+// msgAuditNoChange: "settings {group}: no change"
+func msgAuditNoChange(group string) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.audit_no_change",
+		Args:    []core.Arg{{Name: "group", Value: group}},
+		Pattern: "settings {group}: no change",
+	}
+}
+
+// msgAuditNoGroup: "settings {group}: no such group"
+func msgAuditNoGroup(group core.Quoted) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.audit_no_group",
+		Args:    []core.Arg{{Name: "group", Value: group}},
+		Pattern: "settings {group}: no such group",
+	}
+}
+
+// msgAuditPatch: "settings {group}: {keys}{installed, select, yes {; installed revision {revision} ({via})} other {}}"
+func msgAuditPatch(group, keys, installed string, revision int, via string) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.audit_patch",
+		Args:    []core.Arg{{Name: "group", Value: group}, {Name: "keys", Value: keys}, {Name: "installed", Value: installed}, {Name: "revision", Value: revision}, {Name: "via", Value: via}},
+		Pattern: "settings {group}: {keys}{installed, select, yes {; installed revision {revision} ({via})} other {}}",
+	}
+}
+
+// msgAuditSaved: "settings {group}: revision {revision}: {normalised, select, yes {normalised} other {{keys}}}"
+func msgAuditSaved(group string, revision int, normalised, keys string) core.Msg {
+	return core.Msg{
+		ID:      "settingsapi.audit_saved",
+		Args:    []core.Arg{{Name: "group", Value: group}, {Name: "revision", Value: revision}, {Name: "normalised", Value: normalised}, {Name: "keys", Value: keys}},
+		Pattern: "settings {group}: revision {revision}: {normalised, select, yes {normalised} other {{keys}}}",
+	}
+}
+
 // msgInvalid: "Invalid settings."
 func msgInvalid() core.Msg {
 	return core.Msg{

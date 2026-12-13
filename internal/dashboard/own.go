@@ -175,7 +175,7 @@ func (d *Dashboard) logout(w http.ResponseWriter, r *http.Request) error {
 	if err := d.signOut(r.Context(), w, s); err != nil {
 		return err
 	}
-	webapi.SetAuditSummary(r, auditSignedOut)
+	webapi.SetAuditSummary(r, d.serverText(msgAuditSignedOut()))
 	return writeJSON(w, struct{}{})
 }
 

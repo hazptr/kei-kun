@@ -87,7 +87,7 @@ func (d *Dashboard) signIn(ctx context.Context, w http.ResponseWriter, r *http.R
 	d.log.InfoContext(ctx, "signed in", slog.String("user_id", userID.String()), slog.Bool("admin", st.Admin))
 	d.audit(ctx, auditEntry{
 		userID: userID, method: http.MethodGet, route: callbackRoute, status: http.StatusSeeOther,
-		summary: auditSignedIn, at: now,
+		summary: d.serverText(msgAuditSignedIn()), at: now,
 	})
 	return nil
 }
@@ -97,7 +97,7 @@ func (d *Dashboard) signInRefused(ctx context.Context, userID snowflake.ID) {
 	d.log.InfoContext(ctx, "sign-in refused", slog.String("user_id", userID.String()))
 	d.audit(ctx, auditEntry{
 		userID: userID, method: http.MethodGet, route: callbackRoute, status: http.StatusSeeOther,
-		summary: auditSignInRefused, at: d.now(),
+		summary: d.serverText(msgAuditSignInRefused()), at: d.now(),
 	})
 }
 

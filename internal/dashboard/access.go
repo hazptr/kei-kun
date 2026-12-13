@@ -204,14 +204,14 @@ func (d *Dashboard) recheck(r *http.Request, k webapi.Kind, userID snowflake.ID)
 			d.audit(ctx, auditEntry{
 				userID: userID, method: r.Method, route: stateOf(r).route, section: stateOf(r).section,
 				status:  http.StatusUnauthorized,
-				summary: auditRevoked, at: d.now(),
+				summary: d.serverText(msgAuditRevoked()), at: d.now(),
 			})
 		}
 		return st, err
 	})
 	switch {
 	case errors.Is(err, ErrRefused):
-		webapi.SetAuditSummary(r, auditRevoked) // a change's own row; no slot on reads
+		webapi.SetAuditSummary(r, d.serverText(msgAuditRevoked())) // a change's own row; no slot on reads
 		return Staff{}, &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeRevoked}
 	case errors.Is(err, errDiscord):
 		return Staff{}, discordUnavailable()

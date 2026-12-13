@@ -229,14 +229,23 @@ func newAPI(t *testing.T, p *i18n.Printer, groups ...settingsapi.Editor) *settin
 
 func newAPIOn(t *testing.T, c settingsapi.Cache, p *i18n.Printer, groups ...settingsapi.Editor) *settingsapi.API {
 	t.Helper()
-	a, err := settingsapi.New(settingsapi.Deps{
-		Groups: groups, Cache: c, GuildID: guild,
-		Locales: i18ntest.Fixed{Printer: p},
-	})
+	return newAPIWith(t, c, i18ntest.Fixed{Printer: p}, groups...)
+}
+
+// newAPIWith is the section over groups, cache c and the locale picker l.
+func newAPIWith(t *testing.T, c settingsapi.Cache, l localePicker, groups ...settingsapi.Editor) *settingsapi.API {
+	t.Helper()
+	a, err := settingsapi.New(settingsapi.Deps{Groups: groups, Cache: c, GuildID: guild, Locales: l})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return a
+}
+
+// localePicker is what the section uses of i18n.Locales.
+type localePicker interface {
+	ForRequest(r *http.Request) *i18n.Printer
+	ForServer() *i18n.Printer
 }
 
 // endpoint finds the section's endpoint method path.
@@ -260,8 +269,18 @@ func endpoint(t *testing.T, a *settingsapi.API, method, path string) webapi.Endp
 func call(t *testing.T, a *settingsapi.API, v webapi.Viewer, method, path, group, body string,
 ) (*httptest.ResponseRecorder, string) {
 	t.Helper()
+	return callWith(t, a, v, method, path, group, body, nil)
+}
+
+// callWith is call with header's fields set on the request.
+func callWith(t *testing.T, a *settingsapi.API, v webapi.Viewer, method, path, group, body string, header http.Header,
+) (*httptest.ResponseRecorder, string) {
+	t.Helper()
 	e := endpoint(t, a, method, path)
 	r := httptest.NewRequestWithContext(t.Context(), method, "/x", strings.NewReader(body))
+	for k, vs := range header {
+		r.Header[k] = vs
+	}
 	if group != "" {
 		r.SetPathValue("group", group)
 	}

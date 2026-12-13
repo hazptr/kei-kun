@@ -1250,3 +1250,19 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     24 allocations (1,144 B) for `ForInteraction` with a matched Discord code and a two-tag chain
     (`de`, then `pt-BR`), and 0.66 µs (472 B) for a plural; `language.Make` of the server tag is
     0.28 µs of `ForServer`. A raid's 1,000 posts stay around 1 ms of printer building.
+- 2026-12-13, `i18n-audit` (slice 7g), as built:
+  - **Each section renders its own summaries** with `ForServer` and hands the text to
+    `webapi.SetAuditSummary`, whose `string` contract (ADR 0006) is unchanged; the dashboard's and
+    `settingsapi`'s consumer-side `locales` interfaces gain `ForServer`. The dashboard's four are
+    `dashboard.audit_*`; an access revocation renders once for both the row it writes itself and
+    the change's row.
+  - **`settingsapi`'s six formats are five messages**: `audit_patch` holds the installed-revision
+    suffix as `{installed, select, yes {…} other {}}`, and `audit_saved` holds `normalised` as a
+    `select` in place of the keys (it replaced them, it was never appended). The no-such-group
+    name is a `Quoted` argument, so it renders through `common.quoted`, escaped as `%q` was. The
+    keys stay one `String` argument joined with `, ` (setting keys, value syntax, §1); revisions
+    are plain `{revision}`, never grouped.
+  - **`SetAuditSummary` keeps private-use characters** (it still replaces controls, format
+    characters and line and paragraph separators): they neither break the row's line nor reorder
+    it, and the pseudo-locale's argument marks are private-use, so the `en-XA` tests can tell a
+    summary's arguments from its text after the summary is stored.

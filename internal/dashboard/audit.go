@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -37,6 +38,10 @@ func (d *Dashboard) auditRequest(r *http.Request, section, summary string, compl
 		summary: summary, at: d.now(),
 	})
 }
+
+// serverText renders m in the server's locale: an audit summary, which its row keeps as written
+// (ADR 0007 §1).
+func (d *Dashboard) serverText(m core.Msg) string { return d.locales.ForServer().Text(m) }
 
 // audit writes e on a short context of its own, after the response is decided. A failed write
 // is logged at error and turns the health row Degraded for problemWindow; it never changes the

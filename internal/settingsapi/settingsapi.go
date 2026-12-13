@@ -51,9 +51,11 @@ type Cache interface {
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
-// locales picks the printer of a request (i18n.Locales).
+// locales picks the printer of a request, and the server's for the audit summaries
+// (i18n.Locales).
 type locales interface {
 	ForRequest(r *http.Request) *i18n.Printer
+	ForServer() *i18n.Printer
 }
 
 // Deps are what the section uses.
@@ -61,8 +63,8 @@ type Deps struct {
 	Groups  []Editor     // in registration order
 	Cache   Cache        // required
 	GuildID snowflake.ID // required: the bound server
-	// Locales picks the printer of each request, which renders the groups' text and field errors
-	// (i18n.NewLocales); required.
+	// Locales picks the printer of each request, which renders the groups' text and field errors,
+	// and the server's, which renders the audit summaries (i18n.NewLocales); required.
 	Locales locales
 }
 
@@ -134,7 +136,7 @@ func (a *API) group(r *http.Request) (Editor, error) {
 			return g, nil
 		}
 	}
-	webapi.SetAuditSummary(r, fmt.Sprintf(auditNoGroup, name))
+	a.audit(r, msgAuditNoGroup(core.Quoted(name)))
 	return nil, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 }
 
@@ -150,13 +152,14 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
-	webapi.SetAuditSummary(r, fmt.Sprintf(auditBadBody, g.Name()))
+	a.audit(r, msgAuditBadRequest(g.Name()))
 	var req Patch
 	if derr := webapi.Decode(bytes.NewReader(body), &req); derr != nil {
 		return Group{}, fmt.Errorf("settings group %s: %w", g.Name(), derr) // a 400 *webapi.Error
 	}
 	// Named first, so a refused attempt is audited with what it tried.
-	webapi.SetAuditSummary(r, fmt.Sprintf(auditPatch, g.Name(), strings.Join(patchKeys(req), ", ")))
+	tried := strings.Join(patchKeys(req), ", ")
+	a.audit(r, msgAuditPatch(g.Name(), tried, "no", 0, ""))
 	v := webapi.ViewerOf(r)
 	fields := g.Fields()
 	if refused := checkKeys(fields, req, v); refused != nil {
@@ -171,8 +174,7 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 	if after := g.Snapshot(); err != nil && after.Version != before.Version {
 		// A refused attempt put another stored version in use than the one the group showed (a
 		// CLI write since; ADR 0004 §5: Set installs the row on a conflict or refusal too).
-		webapi.SetAuditSummary(r, fmt.Sprintf(auditPatch, g.Name(), strings.Join(patchKeys(req), ", "))+
-			fmt.Sprintf(auditInstalled, after.Version, after.Via))
+		a.audit(r, msgAuditPatch(g.Name(), tried, "yes", int(after.Version), after.Via))
 	}
 	var invalid settings.ValidationError
 	switch {
@@ -191,19 +193,25 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 		return Group{}, fmt.Errorf("save settings group %s: %w", g.Name(), err)
 	}
 	if doc.Version == req.BaseVersion {
-		webapi.SetAuditSummary(r, fmt.Sprintf(auditNoChange, g.Name()))
+		a.audit(r, msgAuditNoChange(g.Name()))
 	} else {
 		changed := patchKeys(req)
 		if before.Version == req.BaseVersion {
 			changed = changedKeys(fields, before.Values, doc.Values)
 		}
-		what := strings.Join(changed, ", ")
+		normalised := "no"
 		if len(changed) == 0 {
-			what = auditNormalised // only stored forms rewritten
+			normalised = "yes" // only stored forms rewritten
 		}
-		webapi.SetAuditSummary(r, fmt.Sprintf(auditSaved, g.Name(), doc.Version, what))
+		a.audit(r, msgAuditSaved(g.Name(), int(doc.Version), normalised, strings.Join(changed, ", ")))
 	}
 	return a.wireGroup(g, doc, v, p, sees)
+}
+
+// audit sets the request's audit summary to m, rendered now in the server's locale: the row
+// keeps it as written (ADR 0007 §1).
+func (a *API) audit(r *http.Request, m core.Msg) {
+	webapi.SetAuditSummary(r, a.locales.ForServer().Text(m))
 }
 
 // checkKeys refuses a patch naming a key the group has no field for (400 unknown_setting; a

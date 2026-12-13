@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 )
@@ -74,16 +75,17 @@ func auditRows() []auditRow {
 	}
 }
 
-// auditSummary serves row's request on the API build makes over a fresh sample group, and
-// returns the audit summary it set.
-func auditSummary(t *testing.T, row auditRow, build func(groups ...settingsapi.Editor) *settingsapi.API) string {
+// auditSummary serves row's request, with header (nil: none), on the section over a fresh
+// sample group and the locale picker l, and returns the audit summary it set.
+func auditSummary(t *testing.T, row auditRow, l localePicker, header http.Header) string {
 	t.Helper()
 	staff, _ := viewers()
 	g := sampleGroup(t)
 	if row.set != nil {
 		g.set = row.set(g)
 	}
-	_, summary := call(t, build(g), staff, http.MethodPatch, settingsapi.PathGroup, row.group, row.body)
+	_, summary := callWith(t, newAPIWith(t, testCache(t), l, g), staff, http.MethodPatch, settingsapi.PathGroup,
+		row.group, row.body, header)
 	return summary
 }
 
@@ -93,9 +95,7 @@ func TestAuditGolden(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder
 	for _, row := range auditRows() {
-		summary := auditSummary(t, row, func(groups ...settingsapi.Editor) *settingsapi.API {
-			return newAPI(t, english(t), groups...)
-		})
+		summary := auditSummary(t, row, i18ntest.Fixed{Printer: english(t)}, nil)
 		fmt.Fprintf(&b, "%s\n  summary: %q\n", row.site, summary)
 	}
 	golden(t, filepath.Join("testdata", "audit.golden"), b.String())

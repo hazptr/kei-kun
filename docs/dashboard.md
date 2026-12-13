@@ -618,7 +618,10 @@ Every change made through the dashboard (sections' `Post`, `Patch`, `Delete` and
 `Raw` routes), every sign-out, sign-in and refused sign-in writes a row to `dashboard_audit`: the
 member, method, route pattern, section, the final status (refusals included, but not a `429`
 from the rate limit; `499` when the client left before an answer) and a one-line summary the section sets. A revocation found while reading
-gets a row of its own. Rows are kept. A row that can't be written is logged at error and turns the health
+gets a row of its own. Rows are kept. A summary is written in the server's language (`shared.locale`)
+at the time and kept as written: a later change of `shared.locale` doesn't rewrite older rows, and
+rows written before summaries were translated stay English. Group names, setting keys and
+revisions in it read the same in every language. A row that can't be written is logged at error and turns the health
 row Degraded for 5 minutes; the change itself stands. Settings keep their own history as well.
 
 The Audit page's **Dashboard** tab reads it through `GET /api/audit`, for all staff: a

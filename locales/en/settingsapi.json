@@ -20,5 +20,35 @@
   "section_title": "Settings",
   "@section_title": {
     "description": "Dashboard navigation heading of the section where staff change the bot's settings."
+  },
+  "audit_no_group": "settings {group}: no such group",
+  "@audit_no_group": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a settings change named a group that doesn't exist. group is the name as sent, quoted.",
+    "placeholders": { "group": { "type": "Quoted" } },
+    "example": { "group": "nope" }
+  },
+  "audit_bad_request": "settings {group}: bad request",
+  "@audit_bad_request": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a change to a settings group was refused because its request couldn't be read. group is the group's name (antispam), not translated.",
+    "placeholders": { "group": { "type": "String" } },
+    "example": { "group": "antispam" }
+  },
+  "audit_patch": "settings {group}: {keys}{installed, select, yes {; installed revision {revision} ({via})} other {}}",
+  "@audit_patch": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a change to a settings group that was refused, named with the settings it tried. group is the group's name (antispam) and keys its setting keys, comma-separated (dup_window, shadow), neither translated. installed is yes when the refused attempt put a newer stored revision of the group in use (one saved elsewhere since); revision is its number and via where it was saved (cli, dashboard), not translated.",
+    "placeholders": { "group": { "type": "String" }, "keys": { "type": "String" }, "installed": { "type": "String" }, "revision": { "type": "int" }, "via": { "type": "String" } },
+    "example": { "group": "antispam", "keys": "dup_window, shadow", "installed": "yes", "revision": 6, "via": "cli" }
+  },
+  "audit_no_change": "settings {group}: no change",
+  "@audit_no_change": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a change to a settings group was accepted but changed nothing. group is the group's name (antispam), not translated.",
+    "placeholders": { "group": { "type": "String" } },
+    "example": { "group": "antispam" }
+  },
+  "audit_saved": "settings {group}: revision {revision}: {normalised, select, yes {normalised} other {{keys}}}",
+  "@audit_saved": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a change to a settings group was saved as a new revision. group is the group's name (antispam), revision the new revision's number, keys the setting keys whose value changed, comma-separated (dup_window, shadow), not translated. normalised is yes when no value in use changed, only how values are written down (60s stored as 1m).",
+    "placeholders": { "group": { "type": "String" }, "revision": { "type": "int" }, "normalised": { "type": "String" }, "keys": { "type": "String" } },
+    "example": { "group": "antispam", "revision": 8, "normalised": "no", "keys": "dup_window, shadow" }
   }
 }
