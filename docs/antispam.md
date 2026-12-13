@@ -8,8 +8,10 @@ Anti-spam is the first step of the message chain ([architecture.md](architecture
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
 in shadow mode it always passes the message on. The chain step only decides: what a check then does
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
-`Shadow mode: on` or `off` and the queue's counters (`Queued actions`, `Dropped actions`, `Failed
-actions`), and its health row carries the shadow flag the dashboard's banner reads.
+`Shadow mode: on` or `off`, the queue's counters (`Queued actions`, `Dropped actions`, `Failed
+actions`) and the detector's (`Tracked posts`, and when nonzero `Detector evictions` and `Claims
+forgotten`, [below](#cross-channel-duplicates)), and its health row carries the shadow flag the
+dashboard's banner reads.
 
 ## Who is checked
 
@@ -86,6 +88,8 @@ Every checked message outside the honeypot is reduced to a set of **keys**:
 - **Text**: the content normalised (Unicode NFKC, lower case, invisible format characters such as
   zero-width spaces and direction marks removed, runs of whitespace collapsed to one space, trimmed).
   Counted only if at least `DUPLICATE_MIN_TEXT_LENGTH` characters long.
+  Normalising stops at 1024 characters: a longer text is keyed by those and a hash of the rest of the
+  original content, so past that point copies match only if byte-identical, and it always counts.
 - **Attachments**, one key each, always counted. Images are fingerprinted by size, dimensions and
   Discord's thumbhash placeholder (so a re-upload under another name matches); other files by size,
   content type and lower-cased file name. Files are never downloaded.
@@ -122,6 +126,18 @@ the alert is posted without a notification.
 
 Duplicate runs are not stored in the database apart from the case. The detector's memory is lost on
 restart.
+
+The detector holds at most 100 000 posts (keys stored as 64-bit hashes; ~22 MiB at the bound). Past
+that it forgets the oldest post whoever sent it, so under a flood the effective window is shorter
+than `DUPLICATE_WINDOW` (about 33 s at 3000 posts a second). Each post forgotten while still inside
+the window is counted (*Detector evictions*), warned about at most once a minute (`duplicate detector
+full, oldest posts forgotten`) and makes health Degraded for a minute (`detector full: window cut to
+…`). The burst claims (late copies, honeypot repeats) keep at most 16 384 settled claims (~6 MiB); past
+that the earliest settled is forgotten (*Claims forgotten*, `burst claims forgotten early`, Degraded
+for a minute), and a later copy from that member starts a new run. Claims whose action is still queued
+or running are never forgotten. Health also shows *Tracked posts*, the posts held; the 100 000 counts
+places in arrival order, including those of runs a trigger cleared until they age out, so the
+detector can be full with fewer posts tracked.
 
 ## Action queue
 

@@ -13,7 +13,10 @@ import (
 func TestHealthShadow(t *testing.T) {
 	t.Parallel()
 	for _, shadow := range []bool{true, false} {
-		m := &Module{settings: core.Fixed(Settings{Shadow: shadow}), queue: newActionQueue(clock, slog.New(&logRecorder{}))}
+		m := &Module{
+			settings: core.Fixed(Settings{Shadow: shadow}), queue: newActionQueue(clock, slog.New(&logRecorder{})),
+			now: clock, dup: NewDetector(DupConfig{}),
+		}
 		h := m.Health(t.Context())
 		want := "off"
 		if shadow {
@@ -25,6 +28,7 @@ func TestHealthShadow(t *testing.T) {
 			{Name: "Oldest queued action", Value: "0"},
 			{Name: "Dropped actions", Value: "0"},
 			{Name: "Failed actions", Value: "0"},
+			{Name: "Tracked posts", Value: "0"},
 		}
 		if h.Shadow != shadow || h.State != core.StateOK || !reflect.DeepEqual(h.Fields, wantFields) {
 			t.Errorf("shadow %v: %+v", shadow, h)

@@ -87,6 +87,9 @@ type Module struct {
 	mu     sync.Mutex
 	dup    *Detector // rebuilt when the duplicate settings change
 	dupCfg DupConfig
+
+	evictions overflow // the detector's posts forgotten inside the window
+	forgotten overflow // recent's settled claims forgotten before recentFor
 }
 
 var (
@@ -107,9 +110,11 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.D
 	r discordREST, caches guildCache, self identity, posts poster, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
+	dupCfg := settings.Current().Dup
 	return &Module{
 		settings: settings, shared: shared, db: q, cases: cs, rest: r, caches: caches, self: self, posts: posts,
 		now: now, log: log, recent: newRecent(), queue: newActionQueue(now, log), deletes: map[snowflake.ID]*deleteBatch{},
+		dup: NewDetector(dupCfg), dupCfg: dupCfg,
 	}
 }
 
@@ -129,8 +134,9 @@ func (s *Module) Jobs() []core.Job { return []core.Job{{Name: "actions", Run: s.
 // an error.
 func (s *Module) Close(ctx context.Context) error { return s.queue.close(ctx) }
 
-// Health implements core.Reporter: the mode it runs in and the action queue, Degraded for a
-// minute after an action was dropped.
+// Health implements core.Reporter: the mode it runs in, the action queue and the detector's
+// posts, Degraded for a minute after an action was dropped, a post was evicted inside the window
+// or a settled claim was forgotten early.
 func (s *Module) Health(ctx context.Context) core.Health {
 	on := s.settings.Current().Shadow
 	shadow := "off"
@@ -138,9 +144,66 @@ func (s *Module) Health(ctx context.Context) core.Health {
 		shadow = "on"
 	}
 	state, detail, fields := s.queue.health(ctx)
-	return core.Health{
-		State: state, Detail: detail, Shadow: on,
-		Fields: append([]core.Field{{Name: "Shadow mode", Value: shadow}}, fields...),
+	fields = append([]core.Field{{Name: "Shadow mode", Value: shadow}}, fields...)
+	state, detail, fields = s.boundsHealth(ctx, state, detail, fields)
+	return core.Health{State: state, Detail: detail, Shadow: on, Fields: fields}
+}
+
+// boundsHealth adds the detector's and recent's part to the health so far: the posts tracked,
+// what the bounds forgot, and Degraded for a minute after they did, unless already Degraded.
+func (s *Module) boundsHealth(ctx context.Context, state core.State, detail string, fields []core.Field,
+) (core.State, string, []core.Field) {
+	s.mu.Lock()
+	d := s.dup
+	s.mu.Unlock()
+	fields = append(fields, core.Field{Name: "Tracked posts", Value: strconv.Itoa(d.tracked())})
+	now := s.now()
+	s.warnEvictions(ctx, s.evictions.takeWarn(now))
+	s.warnForgotten(ctx, s.forgotten.takeWarn(now))
+	evicted, evicting, kept := s.evictions.state(now)
+	forgotten, forgetting, _ := s.forgotten.state(now)
+	if evicted > 0 {
+		fields = append(fields, core.Field{Name: "Detector evictions", Value: strconv.FormatInt(evicted, 10)})
+	}
+	if forgotten > 0 {
+		fields = append(fields, core.Field{Name: "Claims forgotten", Value: strconv.FormatInt(forgotten, 10)})
+	}
+	switch {
+	case state != core.StateOK:
+	case evicting:
+		state, detail = core.StateDegraded, "detector full: window cut to "+duration.Format(kept.Truncate(time.Second))
+	case forgetting:
+		state, detail = core.StateDegraded, "burst claims forgotten early"
+	}
+	return state, detail, fields
+}
+
+// noteEvictions counts the posts d forgot inside the window, warning at most once a minute.
+func (s *Module) noteEvictions(ctx context.Context, d *Detector) {
+	if n, kept := d.takeEvicted(); n > 0 {
+		s.warnEvictions(ctx, s.evictions.add(n, kept, s.now()))
+	}
+}
+
+func (s *Module) warnEvictions(ctx context.Context, n int64) {
+	if n == 0 {
+		return
+	}
+	_, _, kept := s.evictions.state(s.now())
+	s.log.WarnContext(ctx, "duplicate detector full, oldest posts forgotten", slog.Int64("evicted", n),
+		slog.String("window", duration.Format(kept.Truncate(time.Second))))
+}
+
+// noteForgotten counts n settled claims recent forgot early, warning at most once a minute.
+func (s *Module) noteForgotten(ctx context.Context, n int) {
+	if n > 0 {
+		s.warnForgotten(ctx, s.forgotten.add(n, 0, s.now()))
+	}
+}
+
+func (s *Module) warnForgotten(ctx context.Context, n int64) {
+	if n > 0 {
+		s.log.WarnContext(ctx, "burst claims forgotten early", slog.Int64("forgotten", n))
 	}
 }
 
@@ -210,9 +273,11 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 		Keys:      MessageKeys(contentOf(e.Message), infos, cfg.DupMinTextLen),
 		At:        e.MessageID.Time(),
 	}
-	v, run, late := s.recent.observe(s.detector(cfg.Dup), post, s.now(), func(v Verdict) string {
+	d := s.detector(cfg.Dup)
+	v, run, late := s.recent.observe(d, post, s.now(), func(v Verdict) string {
 		return dupReason(len(v.Channels), cfg.Dup.Window)
 	})
+	s.noteEvictions(ctx, d)
 	if late {
 		s.lateCopy(ctx, cfg, e.GuildID, who, e.Message, run)
 		return true
@@ -239,7 +304,7 @@ func (s *Module) queueHoneypot(ctx context.Context, guildID snowflake.ID, who se
 				if release {
 					s.recent.releaseHoneypot(user, token)
 				} else {
-					s.recent.settleHoneypot(user, token, s.now())
+					s.noteForgotten(ctx, s.recent.settleHoneypot(user, token, s.now()))
 				}
 			}()
 			release, err = s.honeypot(ctx, guildID, who, m)
@@ -265,7 +330,7 @@ func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who 
 				if release {
 					s.recent.releaseRun(user, run.token)
 				} else {
-					s.recent.settleRun(user, run.token, s.now())
+					s.noteForgotten(ctx, s.recent.settleRun(user, run.token, s.now()))
 				}
 			}()
 			release, err = s.duplicates(ctx, guildID, who, m, v, run.reason)

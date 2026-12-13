@@ -105,7 +105,7 @@ func SettingsSpec() settings.Spec[Settings] {
 				Label: "Window", Help: "How far back copies count.", Section: dup,
 			}),
 			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{
-				Label: "Minimum text length", Help: "Shorter texts are ignored; attachments always count.", Section: dup,
+				Label: "Minimum text length", Help: "Shorter texts are ignored; attachments and texts over 1024 characters always count.", Section: dup,
 			}),
 			settings.Duration(keyDuplicateTimeout, func(s *Settings) *time.Duration { return &s.DupTimeout }, settings.Opts{
 				Label: "Timeout", Help: "How long the author is timed out.", Section: dup,

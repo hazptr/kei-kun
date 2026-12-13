@@ -2,11 +2,14 @@ package antispam
 
 import (
 	"fmt"
+	"hash/maphash"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
 	"golang.org/x/text/unicode/norm"
@@ -54,28 +57,93 @@ func HoneypotDecision(honeypotChannel, channelID snowflake.ID, author Author, ac
 	return action
 }
 
+// maxTextRunes is the most normalised runes a text key carries. Normalising stops there, so a
+// long text that NFKC expands (U+FDFA becomes 18 runes) costs no more than a short one.
+const maxTextRunes = 1024
+
 // Normalize folds text so trivially varied copies compare equal: NFKC, lower case, no
-// invisible format characters, whitespace collapsed.
+// invisible format characters, whitespace collapsed. It stops before passing maxTextRunes runes,
+// returning the output of the whole normalisation segments up to there.
 func Normalize(s string) string {
-	s = norm.NFKC.String(s)
-	var b strings.Builder
-	b.Grow(len(s))
-	space := false
-	for _, r := range s {
-		switch {
-		case unicode.Is(unicode.Cf, r): // zero-width joiners, directional marks, ...
-			continue
-		case unicode.IsSpace(r):
-			space = true
-			continue
+	t, _, _ := normalize(s)
+	return t
+}
+
+// normalize is Normalize, also reporting whether it stopped early and, if so, where the rest of
+// s begins: at the start of the normalisation segment that would have overflowed. That segment
+// is in the rest only, its partial output dropped from text, so the key is exact. Trailing
+// whitespace and invisible characters past maxTextRunes are dropped as usual and cut nothing.
+func normalize(s string) (text string, cut bool, rest string) {
+	var (
+		it    norm.Iter
+		b     strings.Builder
+		n     int
+		space bool
+		start = -1 // where the current segment's input begins
+		kept  int  // text's length before the current segment
+	)
+	b.Grow(min(len(s), 4*maxTextRunes))
+	it.InitString(norm.NFKC, s)
+	for !it.Done() {
+		// One segment's output can come in several pieces (U+FDFA's 18 runes), all at one input
+		// position: the segment starts when the position moves.
+		if pos := it.Pos(); pos != start {
+			start, kept = pos, b.Len()
 		}
-		if space && b.Len() > 0 {
-			b.WriteByte(' ')
+		for _, r := range string(it.Next()) {
+			switch {
+			case unicode.Is(unicode.Cf, r): // zero-width joiners, directional marks, ...
+				continue
+			case unicode.IsSpace(r):
+				space = true
+				continue
+			}
+			sep, need := space && n > 0, 1
+			if sep {
+				need = 2
+			}
+			if n+need > maxTextRunes {
+				return b.String()[:kept], true, s[start:]
+			}
+			if sep {
+				b.WriteByte(' ')
+				n++
+			}
+			space = false
+			b.WriteRune(unicode.ToLower(r))
+			n++
 		}
-		space = false
-		b.WriteRune(unicode.ToLower(r))
 	}
-	return b.String()
+	return b.String(), false, ""
+}
+
+// textKey returns the text key of content: its normalised text when at least minTextLen runes
+// long, or, for a text cut at maxTextRunes, the normalised prefix and a hash of the raw rest,
+// which always counts. Past the cut, copies match only if byte-identical.
+func textKey(content string, minTextLen int) (string, bool) {
+	t, cut, rest := normalize(content)
+	if cut {
+		return "text:" + t + ":" + strconv.FormatUint(fnv64a(rest), 16), true
+	}
+	if t == "" || utf8.RuneCountInString(t) < minTextLen {
+		return "", false
+	}
+	return "text:" + t, true
+}
+
+// fnv64a is the 64-bit FNV-1a hash of s. It needs no seed, so a text's key is the same in every
+// detector; a crafted collision would only merge one member's own texts, which helps no one.
+func fnv64a(s string) uint64 {
+	const (
+		offset = 14695981039346656037
+		prime  = 1099511628211
+	)
+	h := uint64(offset)
+	for i := range len(s) {
+		h ^= uint64(s[i])
+		h *= prime
+	}
+	return h
 }
 
 // AttachmentInfo is what identifies an uploaded file without downloading it.
@@ -98,11 +166,11 @@ func (a AttachmentInfo) Key() string {
 }
 
 // MessageKeys returns the duplicate-detection keys of a message: its normalised text (when at
-// least minTextLen runes long) and one key per attachment.
+// least minTextLen runes long, or cut at maxTextRunes) and one key per attachment.
 func MessageKeys(content string, attachments []AttachmentInfo, minTextLen int) []string {
 	var keys []string
-	if t := Normalize(content); t != "" && len([]rune(t)) >= minTextLen {
-		keys = append(keys, "text:"+t)
+	if k, ok := textKey(content, minTextLen); ok {
+		keys = append(keys, k)
 	}
 	for _, a := range attachments {
 		k := a.Key()
@@ -142,18 +210,52 @@ type Verdict struct {
 	Messages  []MessageRef
 }
 
+// dupMaxPosts is the most posts a Detector holds. At ~1.2 posts a second (100 000 messages a
+// day) that is a day's worth; under a raid of 3000 posts a second it still spans ~33 s.
+const dupMaxPosts = 100_000
+
 // Detector finds the same content posted by one user in several channels within a window.
+// It holds at most dupMaxPosts posts, each key as a 64-bit hash; past that it forgets the
+// oldest post whoever sent it, counting those still inside the window (takeEvicted).
 // It is safe for concurrent use; time comes from the posts, so tests are deterministic.
 type Detector struct {
-	cfg       DupConfig
-	mu        sync.Mutex
-	recent    map[snowflake.ID][]Post
-	lastSweep time.Time
+	cfg  DupConfig
+	hash func(string) uint64 // maphash with the detector's seed; tests stub it
+
+	mu      sync.Mutex
+	recent  map[snowflake.ID][]post // per user, in arrival order
+	order   ring[postSlot]          // every post in arrival order; the only removal path
+	seq     uint64
+	posts   int           // in recent
+	evicted int           // posts forgotten inside the window since the last takeEvicted
+	kept    time.Duration // the age of the oldest post kept, at the last eviction
+}
+
+// post is one observed message as the detector holds it.
+type post struct {
+	seq     uint64
+	at      int64 // Unix nanoseconds
+	channel snowflake.ID
+	message snowflake.ID
+	keys    []uint64
+}
+
+// postSlot is a post's place in arrival order: its user and seq. A slot whose post is gone
+// (cleared by a trigger) is skipped when it reaches the head.
+type postSlot struct {
+	user snowflake.ID
+	seq  uint64
 }
 
 // NewDetector returns a Detector.
 func NewDetector(cfg DupConfig) *Detector {
-	return &Detector{cfg: cfg, recent: map[snowflake.ID][]Post{}}
+	seed := maphash.MakeSeed()
+	return &Detector{
+		cfg:    cfg,
+		hash:   func(s string) uint64 { return maphash.String(seed, s) },
+		recent: map[snowflake.ID][]post{},
+		order:  newRing[postSlot](dupMaxPosts),
+	}
 }
 
 // Observe records p and reports whether it completes a duplicate run. On a trigger the user's
@@ -162,68 +264,129 @@ func (d *Detector) Observe(p Post) Verdict {
 	if len(p.Keys) == 0 || d.cfg.Channels < 1 {
 		return Verdict{}
 	}
+	hashes := make([]uint64, len(p.Keys))
+	for i, k := range p.Keys {
+		hashes[i] = d.hash(k)
+	}
+	at := p.At.UnixNano()
+	cutoff := at - int64(d.cfg.Window)
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
-
-	cutoff := p.At.Add(-d.cfg.Window)
-	if p.At.Sub(d.lastSweep) > d.cfg.Window {
-		d.sweep(cutoff)
-		d.lastSweep = p.At
+	d.expire(cutoff)
+	if d.order.full() {
+		d.evict(at)
 	}
-
-	posts := append(prune(d.recent[p.UserID], cutoff), p)
+	d.seq++
+	posts := d.recent[p.UserID]
+	posts = append(posts, post{
+		seq: d.seq, at: at, channel: p.ChannelID, message: p.MessageID, keys: hashes,
+	})
 	d.recent[p.UserID] = posts
+	d.order.push(postSlot{user: p.UserID, seq: d.seq})
+	d.posts++
 
-	for _, key := range p.Keys {
-		if channels, msgs := copiesOf(posts, key); len(channels) >= d.cfg.Channels {
+	for i, h := range hashes {
+		if channels, msgs := copiesOf(posts, h, cutoff); len(channels) >= d.cfg.Channels {
 			delete(d.recent, p.UserID)
-			return Verdict{Triggered: true, Key: key, Channels: channels, Messages: msgs}
+			d.posts -= len(posts)
+			return Verdict{Triggered: true, Key: p.Keys[i], Channels: channels, Messages: msgs}
 		}
 	}
 	return Verdict{}
 }
 
-// sweep drops every user's posts older than cutoff, and users left with none.
-func (d *Detector) sweep(cutoff time.Time) {
-	for uid, posts := range d.recent {
-		if posts = prune(posts, cutoff); len(posts) == 0 {
-			delete(d.recent, uid)
-		} else {
-			d.recent[uid] = posts
+// head returns the post at the head of the arrival order, false if it is gone. d.mu must be
+// held and the order not empty. A user's posts are in arrival order and every one has a slot,
+// so the head's post, if still held, is its user's first.
+func (d *Detector) head() (post, bool) {
+	s := d.order.front()
+	if posts := d.recent[s.user]; len(posts) > 0 && posts[0].seq == s.seq {
+		return posts[0], true
+	}
+	return post{}, false
+}
+
+// popHead removes the head slot and its post if still held, deleting the user's entry when
+// that empties it. d.mu must be held and the order not empty.
+func (d *Detector) popHead() {
+	s := d.order.front()
+	d.order.pop()
+	posts := d.recent[s.user]
+	if len(posts) == 0 || posts[0].seq != s.seq {
+		return
+	}
+	d.posts--
+	if len(posts) == 1 {
+		delete(d.recent, s.user)
+		return
+	}
+	posts[0] = post{}
+	d.recent[s.user] = posts[1:]
+}
+
+// expire pops head slots whose post is gone or older than cutoff. A post that arrived out of
+// order and is older than the window waits behind a younger head; copiesOf ignores it.
+func (d *Detector) expire(cutoff int64) {
+	for d.order.len() > 0 {
+		if q, ok := d.head(); ok && q.at >= cutoff {
+			return
 		}
+		d.popHead()
 	}
 }
 
-// copiesOf returns the distinct channels and messages among posts that carry key, in order.
-func copiesOf(posts []Post, key string) ([]snowflake.ID, []MessageRef) {
+// evict makes room for one post at the bound: it pops the head, the oldest post whoever sent
+// it, then skips gone slots so the head is the oldest post kept. Called right after expire, so
+// the head is a post inside the window: it counts.
+func (d *Detector) evict(at int64) {
+	d.popHead()
+	d.evicted++
+	for d.order.len() > 0 {
+		if q, ok := d.head(); ok {
+			d.kept = time.Duration(max(at-q.at, 0)) // out-of-order stamps can make it negative
+			return
+		}
+		d.popHead()
+	}
+	d.kept = 0
+}
+
+// takeEvicted returns the posts forgotten inside the window since the last call, and the age of
+// the oldest post kept at the last one.
+func (d *Detector) takeEvicted() (n int, kept time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n, d.evicted = d.evicted, 0
+	return n, d.kept
+}
+
+// tracked returns how many posts d holds.
+func (d *Detector) tracked() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.posts
+}
+
+// copiesOf returns the distinct channels and messages among posts at or after cutoff that
+// carry key, in order.
+func copiesOf(posts []post, key uint64, cutoff int64) ([]snowflake.ID, []MessageRef) {
 	var (
 		channels []snowflake.ID
 		msgs     []MessageRef
 	)
 	for i := range posts {
 		q := &posts[i]
-		if !slices.Contains(q.Keys, key) {
+		if q.at < cutoff || !slices.Contains(q.keys, key) {
 			continue
 		}
-		if !slices.Contains(channels, q.ChannelID) {
-			channels = append(channels, q.ChannelID)
+		if !slices.Contains(channels, q.channel) {
+			channels = append(channels, q.channel)
 		}
-		ref := MessageRef{ChannelID: q.ChannelID, MessageID: q.MessageID}
+		ref := MessageRef{ChannelID: q.channel, MessageID: q.message}
 		if !slices.Contains(msgs, ref) {
 			msgs = append(msgs, ref)
 		}
 	}
 	return channels, msgs
-}
-
-// prune drops posts older than cutoff. Events may arrive slightly out of order, so it filters
-// rather than cutting a prefix.
-func prune(posts []Post, cutoff time.Time) []Post {
-	out := posts[:0:0]
-	for _, q := range posts {
-		if !q.At.Before(cutoff) {
-			out = append(out, q)
-		}
-	}
-	return out
 }

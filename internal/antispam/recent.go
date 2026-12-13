@@ -1,6 +1,7 @@
 package antispam
 
 import (
+	"hash/maphash"
 	"slices"
 	"sync"
 	"time"
@@ -13,22 +14,33 @@ import (
 // arrive well within it and get no second ban, timeout, case or alert.
 const recentFor = 10 * time.Minute
 
+// recentMaxSettled is the most settled claims recent holds. Reaching it takes 27 actions settling
+// a second for recentFor; a real raid settles a few thousand.
+const recentMaxSettled = 16_384
+
 // recent remembers whom anti-spam acted on lately: honeypot actions, and duplicate runs with
 // the key that triggered them. A claim is pending while its action is queued or running, then
-// settled (held for recentFor from the outcome) or released (the next trigger acts again). It
-// is safe for concurrent use: a user's messages are ordered by the chain, but an app's message
-// attributed to them runs on the app's key. Time is a parameter.
+// settled (held for recentFor from the outcome) or released (the next trigger acts again).
+// Pending claims are never forgotten: the action queue bounds them. Settled claims enter a FIFO
+// in settle order, which is expiry order; its head is their only removal path, on expiry or, at
+// recentMaxSettled, early (counted). It is safe for concurrent use: a user's messages are
+// ordered by the chain, but an app's message attributed to them runs on the app's key. Time is
+// a parameter.
 type recent struct {
-	mu        sync.Mutex
-	users     map[snowflake.ID]*recentUser
-	seq       uint64 // claim tokens
-	lastSweep time.Time
+	mu      sync.Mutex
+	users   map[snowflake.ID]*recentUser
+	seq     uint64 // claim tokens
+	seed    maphash.Seed
+	settled ring[settledClaim]
 }
 
 type recentUser struct {
 	honeypot claim
-	runs     []dupRun // runs whose claim still holds, oldest first
+	runs     []heldRun
 }
+
+// empty reports whether u holds no claim, so its entry can go.
+func (u *recentUser) empty() bool { return u.honeypot.token == 0 && len(u.runs) == 0 }
 
 // claim is one burst claim: pending until its action settles or releases it. token tells a
 // claim from a later one, so a late settle or release leaves that one alone.
@@ -41,33 +53,35 @@ type claim struct {
 // held reports whether c still holds at now.
 func (c claim) held(now time.Time) bool { return c.pending || now.Before(c.until) }
 
-// dupRun is a duplicate run anti-spam acted on: later copies carrying its key are deleted
-// with its reason.
-type dupRun struct {
+// heldRun is a duplicate run anti-spam acted on: later copies carrying its key (hashed with
+// recent's seed) are deleted with its reason.
+type heldRun struct {
 	claim
+	key    uint64
+	reason string
+}
+
+// dupRun is a run as observe reports it: its claim's token, the key that matched as the post
+// at hand carries it (for the logs), and the reason its copies are deleted with.
+type dupRun struct {
+	token  uint64
 	key    string
 	reason string
 }
 
-func newRecent() *recent { return &recent{users: map[snowflake.ID]*recentUser{}} }
+// settledClaim is a settled claim's place in the FIFO. An entry whose claim no longer has its
+// token and until (released, re-claimed or settled again) is skipped.
+type settledClaim struct {
+	user  snowflake.ID
+	token uint64
+	until time.Time
+}
 
-// entry returns id's entry, adding an empty one if create is set (nil otherwise), after
-// dropping entries no claim holds now and then. r.mu must be held.
-func (r *recent) entry(id snowflake.ID, now time.Time, create bool) *recentUser {
-	if now.Sub(r.lastSweep) > recentFor {
-		for uid, u := range r.users {
-			if !u.honeypot.held(now) && !slices.ContainsFunc(u.runs, func(d dupRun) bool { return d.held(now) }) {
-				delete(r.users, uid)
-			}
-		}
-		r.lastSweep = now
+func newRecent() *recent {
+	return &recent{
+		users: map[snowflake.ID]*recentUser{}, seed: maphash.MakeSeed(),
+		settled: newRing[settledClaim](recentMaxSettled),
 	}
-	u := r.users[id]
-	if u == nil && create {
-		u = &recentUser{}
-		r.users[id] = u
-	}
-	return u
 }
 
 func (r *recent) newClaim() claim {
@@ -75,12 +89,110 @@ func (r *recent) newClaim() claim {
 	return claim{token: r.seq, pending: true}
 }
 
+// entry returns id's entry, adding an empty one. r.mu must be held.
+func (r *recent) entry(id snowflake.ID) *recentUser {
+	u := r.users[id]
+	if u == nil {
+		u = &recentUser{}
+		r.users[id] = u
+	}
+	return u
+}
+
+// dropIfEmpty deletes id's entry if it holds no claim. r.mu must be held.
+func (r *recent) dropIfEmpty(id snowflake.ID, u *recentUser) {
+	if u.empty() {
+		delete(r.users, id)
+	}
+}
+
+// find returns user's claim token (honeypot or run; tokens are unique) and its entry, nil if
+// gone. r.mu must be held. The pointer is valid until claims are next removed.
+func (r *recent) find(user snowflake.ID, token uint64) (*recentUser, *claim) {
+	u := r.users[user]
+	if u == nil || token == 0 { // 0 is no claim's: an empty honeypot claim would match it
+		return nil, nil
+	}
+	if u.honeypot.token == token {
+		return u, &u.honeypot
+	}
+	for i := range u.runs {
+		if u.runs[i].token == token {
+			return u, &u.runs[i].claim
+		}
+	}
+	return nil, nil
+}
+
+// lookup returns the settled claim e stands for, nil if the entry is stale. r.mu must be held.
+func (r *recent) lookup(e settledClaim) (*recentUser, *claim) {
+	u, c := r.find(e.user, e.token)
+	if c == nil || c.pending || !c.until.Equal(e.until) {
+		return nil, nil
+	}
+	return u, c
+}
+
+// popSettled removes the FIFO's head and the claim it stands for, if any, deleting the user's
+// entry when that empties it. It reports whether the claim was still held at now. r.mu must be
+// held and the FIFO not empty.
+func (r *recent) popSettled(now time.Time) (held bool) {
+	e := r.settled.front()
+	r.settled.pop()
+	u, c := r.lookup(e)
+	if c == nil {
+		return false
+	}
+	held = c.held(now)
+	if c == &u.honeypot {
+		u.honeypot = claim{}
+	} else {
+		u.runs = slices.DeleteFunc(u.runs, func(d heldRun) bool { return d.token == e.token })
+	}
+	r.dropIfEmpty(e.user, u)
+	return held
+}
+
+// expire pops settled claims that no longer hold at now, and stale entries, from the FIFO's
+// head. r.mu must be held.
+func (r *recent) expire(now time.Time) {
+	for r.settled.len() > 0 {
+		if _, c := r.lookup(r.settled.front()); c != nil && c.held(now) {
+			return
+		}
+		r.popSettled(now)
+	}
+}
+
+// settle holds user's claim token for recentFor from now, and returns how many settled claims
+// the bound forgot early to make room. r.mu must be held.
+func (r *recent) settle(user snowflake.ID, token uint64, now time.Time) int {
+	if _, c := r.find(user, token); c == nil {
+		return 0
+	}
+	r.expire(now)
+	forgotten := 0
+	for r.settled.full() {
+		if r.popSettled(now) {
+			forgotten++
+		}
+	}
+	_, c := r.find(user, token) // found again: the pops may have moved it
+	if c == nil {
+		return forgotten // it was settled already, and has just gone
+	}
+	c.pending, c.until = false, now.Add(recentFor)
+	r.settled.push(settledClaim{user: user, token: token, until: c.until})
+	return forgotten
+}
+
 // claimHoneypot reports whether a honeypot action on user may go ahead at now, and the claim's
 // token: no unless the user's last claim is released, or settled more than recentFor ago.
 func (r *recent) claimHoneypot(user snowflake.ID, now time.Time) (uint64, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	u := r.entry(user, now, true)
+	r.expire(now)
+	u := r.entry(user)
 	if u.honeypot.held(now) {
 		return 0, false
 	}
@@ -89,12 +201,14 @@ func (r *recent) claimHoneypot(user snowflake.ID, now time.Time) (uint64, bool) 
 }
 
 // settleHoneypot holds user's honeypot claim token for recentFor from now: its action is done.
-func (r *recent) settleHoneypot(user snowflake.ID, token uint64, now time.Time) {
+// It returns how many settled claims were forgotten early to make room.
+func (r *recent) settleHoneypot(user snowflake.ID, token uint64, now time.Time) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if u := r.users[user]; u != nil && u.honeypot.token == token {
-		u.honeypot.pending, u.honeypot.until = false, now.Add(recentFor)
+	if u := r.users[user]; u == nil || u.honeypot.token != token {
+		return 0
 	}
+	return r.settle(user, token, now)
 }
 
 // releaseHoneypot gives user's honeypot claim token back, so the next honeypot message acts
@@ -104,6 +218,7 @@ func (r *recent) releaseHoneypot(user snowflake.ID, token uint64) {
 	defer r.mu.Unlock()
 	if u := r.users[user]; u != nil && u.honeypot.token == token {
 		u.honeypot = claim{}
+		r.dropIfEmpty(user, u)
 	}
 }
 
@@ -111,15 +226,20 @@ func (r *recent) releaseHoneypot(user snowflake.ID, token uint64) {
 // triggered whose claim still holds, which it returns instead. A run p triggers is claimed,
 // with reason, and returned as the second value; its action settles or releases it by token.
 // A user may hold several runs (different keys); one never replaces another. Check and record
-// are one step, so two copies can't both start a new run.
+// are one step, so two copies can't both start a new run. The keys are hashed with recent's
+// own seed, so a detector rebuilt after a settings change still finds the late copies.
 func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict) string) (Verdict, dupRun, bool) {
+	hashes := make([]uint64, len(p.Keys))
+	for i, k := range p.Keys {
+		hashes[i] = maphash.String(r.seed, k) // the seed never changes: no lock needed
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if u := r.entry(p.UserID, now, false); u != nil {
-		u.runs = slices.DeleteFunc(u.runs, func(d dupRun) bool { return !d.held(now) })
+	r.expire(now)
+	if u := r.users[p.UserID]; u != nil {
 		for _, run := range u.runs {
-			if slices.Contains(p.Keys, run.key) {
-				return Verdict{}, run, true
+			if i := slices.Index(hashes, run.key); i >= 0 && run.held(now) {
+				return Verdict{}, dupRun{token: run.token, key: p.Keys[i], reason: run.reason}, true
 			}
 		}
 	}
@@ -127,33 +247,18 @@ func (r *recent) observe(d *Detector, p Post, now time.Time, reason func(Verdict
 	if !v.Triggered {
 		return v, dupRun{}, false
 	}
-	run := dupRun{claim: r.newClaim(), key: v.Key, reason: reason(v)}
-	u := r.entry(p.UserID, now, true)
+	run := heldRun{claim: r.newClaim(), key: hashes[slices.Index(p.Keys, v.Key)], reason: reason(v)}
+	u := r.entry(p.UserID)
 	u.runs = append(u.runs, run)
-	return v, run, false
+	return v, dupRun{token: run.token, key: v.Key, reason: run.reason}, false
 }
 
-// findRun returns user's run token, nil if gone. r.mu must be held.
-func (r *recent) findRun(user snowflake.ID, token uint64) *dupRun {
-	u := r.users[user]
-	if u == nil {
-		return nil
-	}
-	for i := range u.runs {
-		if u.runs[i].token == token {
-			return &u.runs[i]
-		}
-	}
-	return nil
-}
-
-// settleRun holds user's run token for recentFor from now: its action is done.
-func (r *recent) settleRun(user snowflake.ID, token uint64, now time.Time) {
+// settleRun holds user's run token for recentFor from now: its action is done. It returns how
+// many settled claims were forgotten early to make room.
+func (r *recent) settleRun(user snowflake.ID, token uint64, now time.Time) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if run := r.findRun(user, token); run != nil {
-		run.pending, run.until = false, now.Add(recentFor)
-	}
+	return r.settle(user, token, now)
 }
 
 // releaseRun forgets user's run token, so its copies are no longer late copies and a new run
@@ -162,6 +267,7 @@ func (r *recent) releaseRun(user snowflake.ID, token uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if u := r.users[user]; u != nil {
-		u.runs = slices.DeleteFunc(u.runs, func(d dupRun) bool { return d.token == token })
+		u.runs = slices.DeleteFunc(u.runs, func(d heldRun) bool { return d.token == token })
+		r.dropIfEmpty(user, u)
 	}
 }

@@ -1051,22 +1051,27 @@ removal path each:
 
 1. **Keys are stored as 64-bit hashes.** `Observe` still takes `Post.Keys []string` and still
    returns the triggering key's string in `Verdict.Key` (it always comes from the post being
-   observed); internally it stores `maphash.String(seed, key)` with one seed per process
-   (`maphash.MakeSeed` at package init, so a detector rebuilt after a settings change and `recent`
-   agree, and attackers can't precompute collisions). `dupRun.key` becomes the hash; the late-copy
-   check hashes the post's keys once. The logs still print the key string, taken from the current
-   post.
+   observed); internally it stores `maphash.String(seed, key)`. Each `Detector` and the `recent`
+   make their own seed (`maphash.MakeSeed` in the constructor: the code standard allows no
+   package-level state), so attackers can't precompute collisions. `recent` hashes run keys and the
+   post's keys with its own seed, once per post, so a detector rebuilt after a settings change still
+   finds late copies. The run `recent` stores holds the hash; what `observe` returns carries the key
+   string from the current post, which the logs print.
 2. **The text key covers at most 1024 runes of normalised text.** `Normalize` runs over
-   `norm.NFKC`'s iterator and stops once its output reaches 1024 runes. A text cut that way gets the
-   key `"text:" + prefix + ":" + hex(maphash(raw tail))`, the tail being the original content from
-   the start of the normalisation segment being cut (so the part of that segment past the cut is in
-   the tail, not lost); it counts as long enough for `duplicate_min_text_length`. Texts
+   `norm.NFKC`'s iterator and stops before its output would pass 1024 runes. A text cut that way
+   gets the key `"text:" + prefix + ":" + hex(fnv1a64(raw tail))`, the tail being the original
+   content from the start of the normalisation segment being cut, and the prefix the output of the
+   whole segments before it (so the cut segment is in the tail only, not lost and not split). The
+   tail hash is unseeded FNV-1a, so the key is the same on every call; a crafted collision only
+   merges one member's own texts. A cut text counts as long enough for `duplicate_min_text_length`. Texts
    whose normalised form is at most 1024 runes (trailing ignorables included) get exactly today's
    key. The cut bounds output, not work: inputs that produce little output (U+3000, Hangul jamo,
    ZWJ, tag characters, long combining runs) are read to the end, so the worst cost per message is
-   about **0.4 ms**, with allocations under **16 KiB** (the Done's limit).
+   about that of `norm.NFKC.String` over 12 000 bytes of U+3000 (0.4–0.6 ms measured on the
+   development host), with allocations under **16 KiB** (the Done's limit).
 3. **The detector holds at most 100 000 posts** (`dupMaxPosts`). Posts enter a ring of
-   `(user, seq)` in arrival order. **The ring's head is the only removal path**: each `Observe`
+   `(user, seq)` in arrival order; the bound counts its slots, stale ones (below) included, so the
+   ring is bounded as well and the detector can be full with fewer posts tracked. **The ring's head is the only removal path**: each `Observe`
    pops head slots whose post has left the window (expiry) and, at the bound, the oldest post
    whoever posted it (eviction); a pop that empties a user's list deletes their map entry. A
    trigger deletes the user's list; slots whose post is gone (seq
@@ -1129,12 +1134,14 @@ window only means the bound, not the window, decides under load.
 - **A raid at full speed.** 5000 members each post the same text in 3 channels within 5 s: 15 000
   posts, under the bound; every member triggers on their third copy, which deletes their list. Each
   run takes a claim; with the action queue full the drop releases it (pending stays ≤ ~1013). Each
-  key is 8 bytes stored and each message costs ≤ 0.4 ms to normalise, so the chain's 8 shards check
+  key is 8 bytes stored and each message costs about 0.4–0.6 ms at worst to normalise, so the chain's 8 shards check
   ~20 000 messages a second on 8 cores, 10 000 on 4, above the gateway's decode rate for any but the
   smallest messages.
 - **A gateway resume burst.** Up to a few thousand replayed creates at once, in order, with their
   original timestamps: under the bound; the window is judged by message time as today, eviction by
-  arrival.
+  arrival. In order holds per shard only: head expiry is driven by whichever user's post arrives, so
+  a replay spread over the chain's shards can expire a lagging user's copy early, as the old sweep
+  could.
 - **A database outage.** The detector and `recent` do no database work. Actions take longer
   (bookkeeping, §8), so claims stay pending longer, still ≤ ~1013.
 - **Shutdown with full structures.** Nothing to drain: both are memory only and lost at exit, as
@@ -1186,10 +1193,11 @@ separate decision.
   `TestDuplicateRepeatsAndReset` and `TestLateCopies` passes.
 - A collision test with a stub hash that maps two keys to one value: the merge happens only past
   `duplicate_channels` channels (the stub proves the seam, not the odds).
-- A late copy is recognised after the detector is rebuilt by a settings change (the shared seed).
+- A late copy is recognised after the detector is rebuilt by a settings change (`recent` hashes with its own seed).
 - Text bound: a benchmark over an adversarial corpus (4000 × U+FDFA, U+3000, Hangul jamo, ZWJ, tag
-  characters, long combining runs, at the member and Nitro lengths) keeps each message under 0.5 ms
-  and 16 KiB allocated; two copies of a cut text match, copies differing only after the cut don't,
+  characters, long combining runs, at the member and Nitro lengths) keeps each message within 3×
+  the cost of `norm.NFKC.String` over 12 000 bytes of U+3000 (measured interleaved in the same
+  process; 2 ms absolute) and 16 KiB allocated; two copies of a cut text match, copies differing only after the cut don't,
   copies differing only in the prefix's case or invisible characters do; texts of exactly 1024
   normalised runes, and of 1024 followed by trailing ignorables, get today's key; every text under
   1024 runes gets today's key.

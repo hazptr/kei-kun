@@ -656,7 +656,8 @@ adds its row in the branch that adds it.
 | Host: in flight | 8 shards per subscriber and the chain, each one event; interactions | < 5 MiB |
 | Anti-spam: the action queue | 1000 items, each a closure over one message (content, embeds, attachments' metadata, member) | ~16 MiB; **count only** |
 | Anti-spam: in flight | 4 running actions | < 1 MiB |
-| Anti-spam: `recent` claims and the duplicate `Detector` | time-bounded (claims 10 min after the outcome; the detector's window), **no count bound** | ~1 MiB normally; a raid of 10 000 messages inside the window at ~4 KiB of keys each, ~40 MiB |
+| Anti-spam: the duplicate `Detector` | 100 000 posts, keys as 8-byte hashes | ~22 MiB (per post with 11 keys: ring slot 16 B, post 56 B, keys 96 B, user entry ~72 B); ~1 MiB normally |
+| Anti-spam: `recent` | 16 384 settled claims, plus pending ≤ ~1013 (the action queue's bound) | ~6 MiB (~380 B per claim, its own user, reason string included); ~2 MiB in a real raid |
 | `logpost` | 1000 posts and 16 MiB per channel; 4 log channels, plus one draining after a channel change | 80 MiB |
 | `modlog`: recently left and parked | 1024 each | < 1 MiB |
 | `extrepos`: one index fetch | body capped at 32 MiB decompressed, then parsed as a stream into ≤ 20 000 packages | ~32 MiB body + ~20 MiB model while a poll runs |
@@ -664,14 +665,14 @@ adds its row in the branch that adds it.
 | disgo caches (guilds, channels, roles, 50 000 members) | the server's size | ~50–100 MiB |
 | `people`: lookup LRU ([ADR 0013](adr/0013-dashboard-history-and-actions.md) `hist-people`) | 5000 people | ~1 MiB |
 | `people`: normalised member names | 8 MiB, key + value + 64 B per entry | 8 MiB |
-| **Total** | | **~330–430 MiB** |
+| **Total** | | **~345–395 MiB** |
 
-The top of that total is past `GOMEMLIMIT` (400 MiB, [operations.md](operations.md)): three rows
-have no byte bound (the host's shard queues, the action queue, anti-spam's time-bounded state) and
-two (the fetches) are transient. The realistic raid peak is lower, but nothing enforces it; the risk
+The top of that total is close to `GOMEMLIMIT` (400 MiB, [operations.md](operations.md)): two rows
+have no byte bound (the host's shard queues, the action queue) and two (the fetches) are transient. The realistic raid peak is lower, but nothing enforces it; the risk
 is garbage-collector thrash near `GOMEMLIMIT` and, past `mem_limit`, an OOM kill mid-raid. ADR 0014
-G9 (a byte bound on the host's shard queues) and G9b (a count bound on the duplicate `Detector` and
-`recent`) bound the two largest rows; no new module or queue that adds a row lands before both.
+G9b bounds the duplicate `Detector` and `recent`; G9 (a byte bound on the host's shard queues) and
+G9c (the action queue) bound the other two, and no new module or queue that adds a row lands before
+both.
 
 ## Adding a feature slice
 
