@@ -1,0 +1,50 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/github",
+  "state": "{state, select, open {Open} draft {Draft} merged {Merged} not_planned {Closed as not planned} other {Closed}}",
+  "@state": {
+    "description": "An issue's or pull request's state, as GitHub shows it: open, a draft pull request, a merged pull request, an issue closed as not planned; other is closed (an issue closed as completed or a duplicate, a pull request closed without merging).",
+    "placeholders": { "state": { "type": "String" } }
+  },
+  "number": "#{number}",
+  "@number": {
+    "description": "An issue or pull request number of the repository shown above it.",
+    "placeholders": { "number": { "type": "int" } }
+  },
+  "repo_number": "{repo}#{number}",
+  "@repo_number": {
+    "description": "An issue or pull request number with its repository (owner/name, not translated).",
+    "placeholders": { "repo": { "type": "String" }, "number": { "type": "int" } }
+  },
+  "title": "{ref} {title}",
+  "@title": {
+    "description": "Reference, search or hint: an issue's number (or repository and number) and its title from GitHub.",
+    "placeholders": { "ref": { "type": "String" }, "title": { "type": "String" } }
+  },
+  "link": "[{text}]({url})",
+  "@link": {
+    "description": "A markdown link to an issue or pull request on GitHub; keep the markdown as it is.",
+    "placeholders": { "text": { "type": "String" }, "url": { "type": "String" } }
+  },
+  "sep": " · ",
+  "@sep": { "description": "Reference or search line: the separator between two parts of a line." },
+  "label_sep": ", ",
+  "@label_sep": { "description": "Reference: the separator between two labels from GitHub." },
+  "author": "by {login}",
+  "@author": {
+    "description": "Reference: who opened the issue or pull request, a GitHub login.",
+    "placeholders": { "login": { "type": "String" } }
+  },
+  "comments": "{count, plural, one {# comment} other {# comments}}",
+  "@comments": {
+    "description": "Reference: how many comments the issue or pull request has.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "matches": "{count, plural, =0 {No matches} one {# match} other {# matches}}",
+  "@matches": {
+    "description": "Issue search: title of the list of matches, with how many issues and pull requests match in total (the list shows at most 10).",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "hint": "There may already be an issue for this.",
+  "@hint": { "description": "Support hint: title above up to 3 open issues about an extension a member named." }
+}

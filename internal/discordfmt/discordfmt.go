@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/disgoorg/snowflake/v2"
 )
@@ -17,6 +18,7 @@ const (
 	ColorYellow = 0xF1C40F
 	ColorGreen  = 0x2ECC71
 	ColorBlue   = 0x3498DB
+	ColorPurple = 0x9B59B6
 	ColorGrey   = 0x95A5A6
 )
 
@@ -126,6 +128,34 @@ func escapeLineStart(line string) string {
 		return indent + rest[:digits] + `\` + rest[digits:]
 	}
 	return line
+}
+
+// Invisible reports what Plain strips: control (Cc), format (Cf) and line and paragraph
+// separators (Zl, Zp), except the zero-width joiner and non-joiner that emoji and some scripts
+// need.
+func Invisible(r rune) bool {
+	if r == '\u200c' || r == '\u200d' {
+		return false
+	}
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
+// Plain is the text rule for one line of text from outside the bot (a name, a title, a label):
+// valid UTF-8, whitespace (tabs and line breaks included) collapsed to single spaces, Invisible
+// characters stripped, trimmed. So the text can't start a line of its own (a heading, a forged
+// row), reorder what follows it (bidirectional overrides) or hide characters.
+func Plain(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case Invisible(r):
+			return -1
+		default:
+			return r
+		}
+	}, strings.ToValidUTF8(s, "\uFFFD"))
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // UserLine is a user's mention, escaped name (if known) and ID.

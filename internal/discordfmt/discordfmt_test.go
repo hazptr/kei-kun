@@ -135,3 +135,25 @@ func TestTimestamps(t *testing.T) {
 		t.Errorf("Full = %q", got)
 	}
 }
+
+func TestPlain(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, in, want string
+	}{
+		{"as it is", "Example Scans", "Example Scans"},
+		{"line breaks and tabs to one space", "a\n# b\r\n\tc", "a # b c"},
+		{"runs collapsed, trimmed", "  a    b  ", "a b"},
+		{"line and paragraph separators", "a\u2028b\u2029c", "a b c"},
+		{"bidirectional overrides stripped", "\u202egnp.exe\u202c", "gnp.exe"},
+		{"zero-width space and soft hyphen stripped", "a\u200bb\u00adc", "abc"},
+		{"control characters stripped", "a\x00b\x1bc\x7f", "abc"},
+		{"joiners kept", "👨\u200d👩 \u200c", "👨\u200d👩 \u200c"},
+		{"invalid UTF-8 replaced", "a\xffb", "a�b"},
+	}
+	for _, tc := range cases {
+		if got := Plain(tc.in); got != tc.want {
+			t.Errorf("%s: Plain(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
+	}
+}

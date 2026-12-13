@@ -2,8 +2,8 @@
 
 Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module will keep
 an index of the issues and pull requests of the server's public GitHub repositories and serve
-references, `/issue search`, support hints and `/ext`'s open issues from it. So far only its API
-client exists: `fetch.go`.
+references, `/issue search`, support hints and `/ext`'s open issues from it. So far its API client
+(`fetch.go`) and its replies (`render.go`) exist; nothing is wired yet.
 
 ## Fetching
 
@@ -87,3 +87,87 @@ and health:
 
 When the caller's own context ends first, the error wraps its `context.Canceled` or
 `context.DeadlineExceeded` instead: the caller's budget ran out, not GitHub.
+
+## Replies
+
+`render.go` builds every message the module posts (§6, §7, §9 of the ADR), pure, in English for now
+(`Msg.English()`; the server and interaction locales come with `i18n-bot`). Its text is the `github`
+namespace (`locales/en/github.json`); titles, labels, logins and repository names are arguments, never
+translated.
+
+**No ping, ever**: every reply carries an empty `allowed_mentions` (no parse, users or roles, no
+replied user), so Discord pings nobody whatever the text holds. A reply to a member's message
+(references, hints) sets `message_reference` to that message alone. disgo drops `fail_if_not_exists`
+when false (`omitempty`), so Discord's default applies and a reply to a message deleted meanwhile is
+refused; the sender then sends it once more without the reference (ADR 0011 §6). `TestWire` pins the
+JSON that goes out.
+
+**Text from GitHub** (titles, labels, logins, repository names) goes through, in order:
+
+1. the text rule (`discordfmt.Plain`, `extrepos`' rule moved there): whitespace runs, line breaks
+   included, to one space; control, format and line or paragraph separator characters stripped, the
+   zero-width joiner and non-joiner kept. So a title can't start a line of its own (a heading, a list
+   item, a forged search row), reorder the text after it (bidirectional overrides) or hide characters;
+2. defusing: a zero-width space after the `@` of `@everyone` and `@here`, and after the `:` of every
+   `://`, so no URL in the text links (Discord's link pattern needs `://` whole; a zero-width space after
+   it isn't whitespace to Discord, so the link would still match there);
+3. escaping (`discordfmt.EscapeInline`): a user, role or channel mention, custom emoji or timestamp
+   loses its closing `>` to an escape and doesn't render, and markdown shows as typed.
+
+The author line isn't escaped (Discord renders no markdown there); it gets the text rule only.
+
+**The compact embed** (a reference, or a search choice picked): title `#123 <title>` linking to the
+item, the repository (`owner/name`) as author line, the description `<state> · <labels> · by <login> ·
+<n> comments` (up to 5 labels, a part left out when there are no labels or no login), coloured by state
+and dated by the item's creation.
+
+| State | When | Colour |
+|---|---|---|
+| Open | open issue or pull request | green |
+| Draft | open draft pull request | grey |
+| Merged | merged pull request | purple |
+| Closed | issue closed as completed (or without a reason) | purple |
+| Closed | issue closed as a duplicate | grey |
+| Closed as not planned | issue closed as not planned | grey |
+| Closed | pull request closed without merging (a closed draft too) | red |
+
+A locked item shows its state like any other: the index doesn't keep `locked`.
+
+**The reference reply**: one compact embed per reference, at most 3.
+
+**The search list**: title the total count (`42 matches`, `No matches`; a total below the items given
+counts the items), the repository as author line, then up to 10 lines `[#123](url) · <state> · <title>`.
+
+**The hint**: title `There may already be an issue for this.`, then up to 3 lines `[owner/name#123](url)
+<title>`. The `Dismiss` button is added by the hint's sender.
+
+**Links** are made only to `https://github.com/` URLs of at most 200 bytes of letters, digits and `-._/`
+(GitHub's `html_url` always is one), so a link can't break out of its markdown or point elsewhere; any
+other URL shows the number unlinked.
+
+**Limits**, by construction (Discord's are in UTF-16 code units; markdown escapes double a character
+at most, as does a character outside the BMP):
+
+| Text | Cut |
+|---|---|
+| Embed title `#123 <title>` | to 256 units, escapes included, never splitting an escape from its character, nor a character from a combining mark, emoji modifier or joiner after it |
+| Label | 50 runes (GitHub's limit), then escaped |
+| Login | 39 runes (GitHub's limit), then escaped |
+| Repository, author line | 256 units (Discord's limit) |
+| Repository, hint line | 140 runes (the settings' limit), then escaped |
+| Search line's title | 80 runes, then escaped, then to its line's share of the description: the 4096 units left, less a line break each, shared equally among the lines still to come. A line whose number and state alone take its share ends the list, so any state word in any catalog fits |
+| Hint line's title | 100 runes, then escaped |
+
+The worst cases, checked in `TestWorstCase` with every text (repository included) at its cut and at
+four times it, made of characters that grow (`*`, `\`, `😀`, `@here`, `<@&1>`, `a://`, `e` with a
+combining accent), the largest number and comment count, the longest state and the longest link; the
+largest of each column:
+
+| Reply | Title (256) | Description (4096) | Author (256) | Total (6000) |
+|---|---|---|---|---|
+| 3 references | 256 | 641 | 256 | 3453 |
+| Search list, 10 lines | 21 | 4019 | 256 | 4296 |
+| Hint, 3 lines | 39 | 2087 | none | 2126 |
+
+`TestListBudget` renders the search list with a 40-unit state word: 10 lines in 4095 units.
+

@@ -536,35 +536,14 @@ func sourceURL(s string) string {
 // invisible characters.
 func plainURL(s string) bool {
 	return len(s) <= maxLink && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool {
-		return unicode.IsSpace(r) || invisible(r)
+		return unicode.IsSpace(r) || discordfmt.Invisible(r)
 	})
 }
 
-// invisible is what the text rule strips: control (Cc), format (Cf) and line and paragraph
-// separators (Zl, Zp), except the zero-width joiner and non-joiner that emoji and some scripts
-// need.
-func invisible(r rune) bool {
-	if r == '‌' || r == '‍' {
-		return false
-	}
-	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
-}
-
-// cleanText applies the text rule to names and versions: valid UTF-8, whitespace (tabs and line
-// breaks included) collapsed to single spaces, invisible characters stripped, trimmed, at most
-// maxText runes.
+// cleanText applies the text rule (discordfmt.Plain) to names and versions, at most maxText
+// runes.
 func cleanText(s string) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case invisible(r):
-			return -1
-		default:
-			return r
-		}
-	}, strings.ToValidUTF8(s, "�"))
-	s = strings.Join(strings.Fields(s), " ")
+	s = discordfmt.Plain(s)
 	cut := discordfmt.Truncate(s, maxText)
 	if base, ok := strings.CutSuffix(cut, "…"); ok && cut != s {
 		cut = strings.TrimSpace(base) + "…"

@@ -1,0 +1,560 @@
+package github
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extmatch"
+)
+
+// Discord's limits on a message's embeds, in UTF-16 code units.
+const (
+	limitEmbeds      = 10
+	limitTitle       = 256
+	limitDescription = 4096
+	limitAuthor      = 256
+	limitEmbedsTotal = 6000
+)
+
+var created = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // a fixture
+
+func issue(number int, title string) Item {
+	return Item{
+		Number: number, Title: title, State: "open", Author: "octo",
+		URL: "https://github.com/example-org/app/issues/" + strconv.Itoa(number), Labels: []string{"bug", "help wanted"},
+		Comments: 3, Created: created,
+	}
+}
+
+func pull(number int, title string) Item {
+	it := issue(number, title)
+	it.IsPR = true
+	it.URL = "https://github.com/example-org/app/pull/" + strconv.Itoa(number)
+	return it
+}
+
+func with(it Item, f func(*Item)) Item { f(&it); return it }
+
+func TestItemReplyStates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		item  Item
+		state string
+		color int
+	}{
+		{"issue open", issue(1, "T"), "Open", discordfmt.ColorGreen},
+		{"issue reopened", with(issue(1, "T"), func(it *Item) { it.StateReason = "reopened" }), "Open", discordfmt.ColorGreen},
+		{"issue closed completed", with(issue(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "completed" }), "Closed", discordfmt.ColorPurple},
+		{"issue closed without reason", with(issue(1, "T"), func(it *Item) { it.State = "closed" }), "Closed", discordfmt.ColorPurple},
+		{"issue closed not planned", with(issue(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "not_planned" }), "Closed as not planned", discordfmt.ColorGrey},
+		{"issue closed duplicate", with(issue(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "duplicate" }), "Closed", discordfmt.ColorGrey},
+		{"pull request open", pull(1, "T"), "Open", discordfmt.ColorGreen},
+		{"pull request draft", with(pull(1, "T"), func(it *Item) { it.Draft = true }), "Draft", discordfmt.ColorGrey},
+		{"pull request merged", with(pull(1, "T"), func(it *Item) { it.State, it.Merged = "closed", true }), "Merged", discordfmt.ColorPurple},
+		{"pull request closed", with(pull(1, "T"), func(it *Item) { it.State = "closed" }), "Closed", discordfmt.ColorRed},
+		{"draft closed", with(pull(1, "T"), func(it *Item) { it.State, it.Draft = "closed", true }), "Closed", discordfmt.ColorRed},
+		{"pull request not planned reads closed", with(pull(1, "T"), func(it *Item) { it.State, it.StateReason = "closed", "not_planned" }), "Closed", discordfmt.ColorRed},
+		{"unknown state reads closed", with(issue(1, "T"), func(it *Item) { it.State = "weird" }), "Closed", discordfmt.ColorPurple},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := ItemReply(Ref{Repo: "example-org/app", Item: tt.item})
+			e := m.Embeds[0]
+			if want := tt.state + " · bug, help wanted · by octo · 3 comments"; e.Description != want {
+				t.Errorf("description %q, want %q", e.Description, want)
+			}
+			if e.Color != tt.color {
+				t.Errorf("colour %#x, want %#x", e.Color, tt.color)
+			}
+		})
+	}
+}
+
+func TestItemEmbed(t *testing.T) {
+	t.Parallel()
+	m := ItemReply(Ref{Repo: "example-org/app", Item: issue(123, "Example Scans doesn't load")})
+	if len(m.Embeds) != 1 {
+		t.Fatalf("%d embeds", len(m.Embeds))
+	}
+	e := m.Embeds[0]
+	if e.Title != "#123 Example Scans doesn't load" {
+		t.Errorf("title %q", e.Title)
+	}
+	if e.URL != "https://github.com/example-org/app/issues/123" {
+		t.Errorf("URL %q", e.URL)
+	}
+	if e.Author == nil || e.Author.Name != "example-org/app" {
+		t.Errorf("author %+v", e.Author)
+	}
+	if e.Timestamp == nil || !e.Timestamp.Equal(created) {
+		t.Errorf("timestamp %v, want %v", e.Timestamp, created)
+	}
+	if m.MessageReference != nil {
+		t.Error("a search answer isn't a reply")
+	}
+
+	bare := with(issue(7, "T"), func(it *Item) {
+		it.Labels, it.Author, it.Comments, it.URL, it.Created = nil, "", 1, "", time.Time{}
+	})
+	e = ItemReply(Ref{Repo: "example-org/app", Item: bare}).Embeds[0]
+	if e.Description != "Open · 1 comment" {
+		t.Errorf("no labels, no author: %q", e.Description)
+	}
+	if e.URL != "" || e.Timestamp != nil {
+		t.Errorf("no URL, no date: URL %q, timestamp %v", e.URL, e.Timestamp)
+	}
+
+	many := with(issue(8, "T"), func(it *Item) {
+		it.Labels, it.Comments = []string{"a", "b", "c", "d", "e", "f", "g"}, 12345
+	})
+	if got := ItemReply(Ref{Repo: "r/r", Item: many}).Embeds[0].Description; got != "Open · a, b, c, d, e · by octo · 12,345 comments" {
+		t.Errorf("seven labels: %q", got)
+	}
+}
+
+// mention matches a user, role or channel mention, custom emoji or timestamp Discord would render.
+var mention = regexp.MustCompile(`<(@[!&]?|#|a?:\w+:|t:)\d+(:\w)?>`)
+
+func TestEscaping(t *testing.T) {
+	t.Parallel()
+	hostile := "**bold** <@123> <@!123> <@&456> <#789> <:e:1> <t:1:R> @everyone @here [x](https://evil.example) `c` ||s|| ~~s~~ _i_ > q"
+	it := with(issue(1, hostile), func(it *Item) {
+		it.Labels = []string{hostile, "@everyone", "<@&456>"}
+		it.Author = "<@123>@here"
+	})
+	r := ItemReply(Ref{Repo: "example-org/app", Item: it})
+	l := SearchReply("example-org/app", []Item{it}, 1)
+	h := HintReply(1, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}})
+	for _, s := range []string{r.Embeds[0].Title, r.Embeds[0].Description, l.Embeds[0].Description, h.Embeds[0].Description} {
+		if m := mention.FindString(s); m != "" {
+			t.Errorf("%q renders the mention %q", s, m)
+		}
+		for _, ping := range []string{"@everyone", "@here"} {
+			if strings.Contains(s, ping) {
+				t.Errorf("%q holds %s", s, ping)
+			}
+		}
+		for _, md := range []string{"**bold**", "[x](https://evil", "||s||", "~~s~~", " _i_", "`c`"} {
+			if strings.Contains(s, md) {
+				t.Errorf("%q holds the markdown %q unescaped", s, md)
+			}
+		}
+	}
+	if want := `#1 \*\*bold\*\* <@123\>`; !strings.HasPrefix(r.Embeds[0].Title, want) {
+		t.Errorf("title %q, want it to start %q", r.Embeds[0].Title, want)
+	}
+}
+
+func TestNoPing(t *testing.T) {
+	t.Parallel()
+	const replyTo = snowflake.ID(1234567890123456789)
+	refs := []Ref{{Repo: "example-org/app", Item: issue(1, "@everyone <@1>")}}
+	msgs := map[string]discord.MessageCreate{
+		"reference": ReferenceReply(replyTo, refs),
+		"item":      ItemReply(refs[0]),
+		"search":    SearchReply("example-org/app", []Item{refs[0].Item}, 1),
+		"hint":      HintReply(replyTo, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: "@here"}}),
+	}
+	for name, m := range msgs {
+		am := m.AllowedMentions
+		if am == nil || len(am.Parse) != 0 || len(am.Users) != 0 || len(am.Roles) != 0 || am.RepliedUser {
+			t.Errorf("%s: allowed mentions %+v, want none", name, am)
+		}
+		if m.Content != "" {
+			t.Errorf("%s: content %q, want embeds only", name, m.Content)
+		}
+	}
+	for _, name := range []string{"reference", "hint"} {
+		ref := msgs[name].MessageReference
+		if ref == nil || ref.MessageID == nil || *ref.MessageID != replyTo || ref.Type != discord.MessageReferenceTypeDefault {
+			t.Errorf("%s: message reference %+v, want a reply to %d", name, ref, replyTo)
+		}
+	}
+}
+
+func TestReferenceReplyCap(t *testing.T) {
+	t.Parallel()
+	refs := []Ref{
+		{Repo: "example-org/app", Item: issue(1, "One")},
+		{Repo: "example-org/extensions", Item: pull(2, "Two")},
+		{Repo: "example-org/app", Item: issue(3, "Three")},
+		{Repo: "example-org/app", Item: issue(4, "Four")},
+	}
+	m := ReferenceReply(1, refs)
+	if len(m.Embeds) != 3 {
+		t.Fatalf("%d embeds, want 3", len(m.Embeds))
+	}
+	if m.Embeds[1].Title != "#2 Two" || m.Embeds[1].Author.Name != "example-org/extensions" {
+		t.Errorf("second embed %q by %q", m.Embeds[1].Title, m.Embeds[1].Author.Name)
+	}
+}
+
+func TestSearchReply(t *testing.T) {
+	t.Parallel()
+	items := []Item{
+		issue(12, "Example Scans: chapters missing"),
+		with(pull(13, "Fix Example Scans"), func(it *Item) { it.State, it.Merged = "closed", true }),
+		with(issue(14, "No link"), func(it *Item) { it.URL = "javascript:alert(1)" }),
+	}
+	e := SearchReply("example-org/app", items, 42).Embeds[0]
+	want := "[#12](https://github.com/example-org/app/issues/12) · Open · Example Scans: chapters missing\n" +
+		"[#13](https://github.com/example-org/app/pull/13) · Merged · Fix Example Scans\n" +
+		"#14 · Open · No link"
+	if e.Description != want {
+		t.Errorf("description\n%s\nwant\n%s", e.Description, want)
+	}
+	if e.Title != "42 matches" || e.Author.Name != "example-org/app" {
+		t.Errorf("title %q, author %q", e.Title, e.Author.Name)
+	}
+	for _, tt := range []struct {
+		items []Item
+		total int
+		title string
+	}{
+		{nil, 0, "No matches"},
+		{items[:1], 1, "1 match"},
+		{items, 1, "3 matches"}, // a total below the items shown counts the items
+		{items, 12345, "12,345 matches"},
+	} {
+		if got := SearchReply("r/r", tt.items, tt.total).Embeds[0].Title; got != tt.title {
+			t.Errorf("%d items, total %d: title %q, want %q", len(tt.items), tt.total, got, tt.title)
+		}
+	}
+	eleven := make([]Item, 11)
+	for i := range eleven {
+		eleven[i] = issue(i+1, "T")
+	}
+	if got := strings.Count(SearchReply("r/r", eleven, 11).Embeds[0].Description, "\n") + 1; got != 10 {
+		t.Errorf("11 items: %d lines, want 10", got)
+	}
+}
+
+func TestHintReply(t *testing.T) {
+	t.Parallel()
+	issues := []extmatch.Issue{
+		{Repo: "example-org/extensions", Number: 5, Title: "Example Scans: 403", URL: "https://github.com/example-org/extensions/issues/5"},
+		{Repo: "example_org/ext", Number: 6, Title: strings.Repeat("x", 150), URL: "https://github.com/example_org/ext/issues/6"},
+		{Repo: "example-org/extensions", Number: 7, Title: "No link", URL: "http://github.com/example-org/extensions/issues/7"},
+		{Repo: "example-org/extensions", Number: 8, Title: "Fourth"},
+	}
+	m := HintReply(99, issues)
+	if len(m.Embeds) != 1 || len(m.Components) != 0 {
+		t.Fatalf("%d embeds, %d components; want one embed, the button the caller's", len(m.Embeds), len(m.Components))
+	}
+	e := m.Embeds[0]
+	if e.Title != "There may already be an issue for this." {
+		t.Errorf("title %q", e.Title)
+	}
+	want := "[example-org/extensions#5](https://github.com/example-org/extensions/issues/5) Example Scans: 403\n" +
+		`[example\_org/ext#6](https://github.com/example_org/ext/issues/6) ` + strings.Repeat("x", 99) + "…\n" +
+		"example-org/extensions#7 No link"
+	if e.Description != want {
+		t.Errorf("description\n%s\nwant\n%s", e.Description, want)
+	}
+}
+
+func TestLink(t *testing.T) {
+	t.Parallel()
+	long := githubURL + strings.Repeat("a", maxURL-len(githubURL))
+	tests := []struct {
+		url  string
+		want bool
+	}{
+		{"https://github.com/example-org/app/issues/1", true},
+		{"https://github.com/example.org_x/a-b.c/pull/2147483647", true},
+		{long, true},
+		{long + "a", false},
+		{"", false},
+		{"https://github.com/", false},
+		{"http://github.com/example-org/app/issues/1", false},
+		{"https://github.com.evil.example/x", false},
+		{"https://gist.github.com/x", false},
+		{"https://github.com/x)[y](https://evil.example", false},
+		{"https://github.com/x y", false},
+		{"https://github.com/x?a=1", false},
+		{"https://github.com/x#frag", false},
+		{"https://github.com/x%29", false},
+		{"javascript:alert(1)", false},
+	}
+	for _, tt := range tests {
+		if got := link(tt.url) != ""; got != tt.want {
+			t.Errorf("link(%q) linked %v, want %v", tt.url, got, tt.want)
+		}
+	}
+}
+
+func TestFit(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		s    string
+		room int
+		want string
+	}{
+		{"abc", 3, "abc"},
+		{"abcd", 3, "ab…"},
+		{"a*b", 4, `a\*b`},
+		{"a*b", 3, "a…"}, // the escape and its * stay together
+		{"a*b", 2, "a…"},
+		{"😀😀", 4, "😀😀"},
+		{"😀😀", 3, "😀…"},
+		{"😀😀", 2, "…"},
+		{"@here", 6, "@\u200bhere"},
+		{"x", 0, ""},
+	}
+	for _, tt := range tests {
+		got := fit(tt.s, tt.room)
+		if got != tt.want {
+			t.Errorf("fit(%q, %d) = %q, want %q", tt.s, tt.room, got, tt.want)
+		}
+		if units(got) > max(tt.room, 0) {
+			t.Errorf("fit(%q, %d) = %q, %d units", tt.s, tt.room, got, units(got))
+		}
+	}
+}
+
+// sizes is what a message takes of each of Discord's limits: the longest title, description and
+// author line and the total across its embeds.
+type sizes struct {
+	embeds, title, description, author, total int
+}
+
+func measure(m *discord.MessageCreate) sizes {
+	s := sizes{embeds: len(m.Embeds)}
+	for i := range m.Embeds {
+		e := &m.Embeds[i]
+		s.title = max(s.title, units(e.Title))
+		s.description = max(s.description, units(e.Description))
+		n := units(e.Title) + units(e.Description)
+		if e.Author != nil {
+			s.author = max(s.author, units(e.Author.Name))
+			n += units(e.Author.Name)
+		}
+		if e.Footer != nil {
+			n += units(e.Footer.Text)
+		}
+		for _, f := range e.Fields {
+			n += units(f.Name) + units(f.Value)
+		}
+		s.total += n
+	}
+	return s
+}
+
+func checkLimits(tb testing.TB, name string, m *discord.MessageCreate) sizes {
+	tb.Helper()
+	s := measure(m)
+	if s.embeds == 0 || s.embeds > limitEmbeds {
+		tb.Errorf("%s: %d embeds", name, s.embeds)
+	}
+	if s.title > limitTitle || s.description > limitDescription || s.author > limitAuthor || s.total > limitEmbedsTotal {
+		tb.Errorf("%s: over a limit: %+v", name, s)
+	}
+	return s
+}
+
+// TestWorstCase renders each reply at its longest: titles of 256 runes, 7 labels (5 shown) at
+// GitHub's 50-rune limit, the longest login and the longest repository name the settings allow,
+// all of characters that double (Escape's, a backslash, characters outside the BMP, defused
+// text), the same at four times those lengths, the largest number and comment count, the longest
+// state word and the longest link a reply makes.
+func TestWorstCase(t *testing.T) {
+	t.Parallel()
+	url := githubURL + strings.Repeat("a", maxURL-len(githubURL))
+	tests := []struct {
+		fill string
+		over int
+	}{
+		{"*", 1},
+		{`\`, 1},
+		{"😀", 1},
+		{"@here", 1},
+		{"<@&1>", 1},
+		{"a://", 1},
+		{"e\u0301", 1},
+		{"*", 4},
+		{"😀", 4},
+		{`\`, 4},
+	}
+	for _, tt := range tests {
+		long := func(n int) string { n *= tt.over; return string([]rune(strings.Repeat(tt.fill, n))[:n]) }
+		name := fmt.Sprintf("%q×%d", tt.fill, tt.over)
+		repo := long(maxRepo)
+		labels := make([]string, 7)
+		for i := range labels {
+			labels[i] = long(maxLabel)
+		}
+		item := Item{
+			Number: math.MaxInt32, Title: long(256), State: "closed", StateReason: "not_planned",
+			Author: long(maxLogin), URL: url, Labels: labels, Comments: math.MaxInt32, Created: created,
+		}
+		refs := []Ref{{repo, item}, {repo, item}, {repo, item}}
+		ref := ReferenceReply(1, refs)
+		items := make([]Item, maxListItems)
+		for i := range items {
+			items[i] = item
+		}
+		list := SearchReply(repo, items, math.MaxInt32)
+		issues := make([]extmatch.Issue, maxHintIssues)
+		for i := range issues {
+			issues[i] = extmatch.Issue{Repo: repo, Number: math.MaxInt32, Title: long(256), URL: url}
+		}
+		hint := HintReply(1, issues)
+		for what, m := range map[string]*discord.MessageCreate{"3 references": &ref, "search list": &list, "hint": &hint} {
+			s := checkLimits(t, name+" "+what, m)
+			t.Logf("%s %s: %d embeds, title %d/%d, description %d/%d, author %d/%d, total %d/%d",
+				name, what, s.embeds, s.title, limitTitle, s.description, limitDescription, s.author, limitAuthor, s.total, limitEmbedsTotal)
+		}
+		if n := len(ref.Embeds); n != 3 {
+			t.Errorf("%s: %d reference embeds", name, n)
+		}
+		if n := strings.Count(list.Embeds[0].Description, "\n") + 1; n != maxListItems {
+			t.Errorf("%s: %d search lines, want %d", name, n, maxListItems)
+		}
+		if !strings.HasSuffix(ref.Embeds[0].Title, "…") || utf8.RuneCountInString(ref.Embeds[0].Title) < 100 {
+			t.Errorf("%s: title %q not cut near the limit", name, ref.Embeds[0].Title)
+		}
+	}
+}
+
+// TestListBudget: with a catalog whose state word is 40 units, ten lines at their longest still
+// fit one description, titles cut shorter; with state words that leave no room, the list ends
+// early rather than overflowing.
+func TestListBudget(t *testing.T) {
+	t.Parallel()
+	url := githubURL + strings.Repeat("a", maxURL-len(githubURL))
+	items := make([]Item, maxListItems)
+	for i := range items {
+		items[i] = Item{Number: math.MaxInt32, Title: strings.Repeat("*", 256), State: "open", URL: url}
+	}
+	for _, tt := range []struct {
+		state     string
+		wantLines int
+	}{
+		{strings.Repeat("S", 40), maxListItems},
+		{strings.Repeat("😀", 20), maxListItems},
+		{strings.Repeat("S", 400), 0},
+	} {
+		r := newRenderer(func(m core.Msg) string {
+			if m.ID == "github.state" {
+				return tt.state
+			}
+			return m.English()
+		})
+		e := r.list("example-org/app", items, 10)
+		m := message(e)
+		checkLimits(t, fmt.Sprintf("state of %d units", units(tt.state)), &m)
+		lines := 0
+		if e.Description != "" {
+			lines = strings.Count(e.Description, "\n") + 1
+		}
+		if lines != tt.wantLines {
+			t.Errorf("state of %d units: %d lines, want %d", units(tt.state), lines, tt.wantLines)
+		}
+		t.Logf("state of %d units: %d lines, description %d/%d", units(tt.state), lines, units(e.Description), limitDescription)
+	}
+}
+
+// TestTextRule: GitHub text is one line (no heading, list or forged row of its own), loses
+// invisible characters (bidirectional overrides, zero-width spaces) but keeps the joiners emoji
+// need, and links nowhere: every URL scheme is broken.
+func TestTextRule(t *testing.T) {
+	t.Parallel()
+	title := "Broken\n# Heading\r\n- [#9](https://evil.example) · Open · forged\t\u202Egnp.exe\u200b family 👨\u200d👩\u200d👧 see https://evil.example/x or http://a.example"
+	it := with(issue(1, title), func(it *Item) {
+		it.Labels = []string{"bug\n# x", "\u202Eright"}
+		it.Author = "octo\ncat"
+	})
+	ref := ItemReply(Ref{Repo: "example-org/app\n#x", Item: it}).Embeds[0]
+	list := SearchReply("example-org/app", []Item{it, it}, 2).Embeds[0]
+	hint := HintReply(1, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}}).Embeds[0]
+	if n := strings.Count(list.Description, "\n"); n != 1 {
+		t.Errorf("two search lines hold %d line breaks: %q", n, list.Description)
+	}
+	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, hint.Description} {
+		if strings.Contains(s, "\n") {
+			t.Errorf("%q holds a line break", s)
+		}
+	}
+	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, list.Description, hint.Description} {
+		for _, c := range []string{"\u202E", "\r", "\t"} {
+			if strings.Contains(s, c) {
+				t.Errorf("%q holds %q", s, c)
+			}
+		}
+		if strings.Contains(s, "https://evil") || strings.Contains(s, "http://a") {
+			t.Errorf("%q holds a URL that links", s)
+		}
+	}
+	if !strings.Contains(ref.Title, "👨\u200d👩\u200d👧") {
+		t.Errorf("title %q lost the emoji's joiners", ref.Title)
+	}
+	if strings.Contains(ref.Title, "\u200bfamily") || strings.Contains(ref.Title, ".exe\u200b") {
+		t.Errorf("title %q kept the zero-width space", ref.Title)
+	}
+	if want := "Open · bug # x, right · by octo cat · 3 comments"; ref.Description != want {
+		t.Errorf("description %q, want %q", ref.Description, want)
+	}
+	if ref.Author.Name != "example-org/app #x" {
+		t.Errorf("author %q", ref.Author.Name)
+	}
+	if want := "https:\u200b//evil.example/x"; !strings.Contains(ref.Title, want) {
+		t.Errorf("title %q, want the URL as %q", ref.Title, want)
+	}
+}
+
+// TestWire pins what goes to Discord: no allowed mention of any kind, and a reply's reference
+// carries the message alone. disgo drops fail_if_not_exists when false (omitempty), so Discord's
+// default (true) applies and the sender retries without the reference (ADR 0011 §6).
+func TestWire(t *testing.T) {
+	t.Parallel()
+	m := ReferenceReply(1234567890123456789, []Ref{{Repo: "example-org/app", Item: issue(1, "T")}})
+	body, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]json.RawMessage
+	if err = json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"allowed_mentions":  `{"parse":null,"roles":null,"users":null,"replied_user":false}`,
+		"message_reference": `{"message_id":"1234567890123456789"}`,
+	} {
+		if string(got[key]) != want {
+			t.Errorf("%s = %s, want %s", key, got[key], want)
+		}
+	}
+	for _, key := range []string{"content", "components", "flags"} {
+		if _, ok := got[key]; ok {
+			t.Errorf("%s sent: %s", key, got[key])
+		}
+	}
+	hint, err := json.Marshal(HintReply(1, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(hint), `"message_reference":{"message_id":"1"}`) {
+		t.Errorf("hint %s", hint)
+	}
+	search, err := json.Marshal(SearchReply("r/r", nil, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(search), "message_reference") || !strings.Contains(string(search), `"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}`) {
+		t.Errorf("search %s", search)
+	}
+}

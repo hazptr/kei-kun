@@ -378,13 +378,30 @@ mentions, custom emoji (`<:name:id>`, `<a:name:id>`) and timestamps (`<t:…>`).
 **Resolution**: from the index; past it, the live lookup (§5). An unknown number gets no reply and no
 error.
 
-**The reply**: one message, a reply to the member's message without a ping (`AllowedMentions` empty,
-`fail_if_not_exists` false), one compact embed per reference:
+**The reply**: one message, a reply to the member's message without a ping (`AllowedMentions` empty),
+one compact embed per reference:
 
-- title `#123 <title>` (cut to 256 runes) linking to `html_url`; author line `owner/name`;
+- title `#123 <title>` (cut to 256 runes) linking to the item; author line `owner/name`;
 - description: the state (`Open`, `Closed`, `Closed as not planned`, `Merged`, `Draft`) · up to 5
   labels · `by <login>` · the comment count; titles, labels and logins through `discordfmt.Escape`;
 - colour by state; `timestamp` the item's `created_at`.
+
+*Amended in the slice 3 review (2026-12-13):*
+
+- **A reply to a deleted message.** disgo v0.20 drops `fail_if_not_exists` when it is false
+  (`omitempty`, no pointer and no raw-body option), so Discord's default, true, applies: a reply to a
+  message deleted meanwhile is refused. The sender (references, slice 5; hints, slice 8a) handles it:
+  when Discord refuses a reply because the referenced message is unknown, it sends the same message
+  once more without `message_reference`. No other refusal is retried this way.
+- **Item links.** `github_items` keeps no `html_url` (§11). Links are built as
+  `https://github.com/<full_name>/issues/<n>`, `/pull/<n>` for a pull request, from
+  `github_repos.full_name` as the check (§5.1) stored it, not the configured `repo` key, so a renamed
+  repository links to its current name. Slice 4b builds them and tests the renamed case.
+- **Text from GitHub** (titles, labels, logins) goes through the text rule (`discordfmt.Plain`:
+  whitespace runs to one space; control, format and line or paragraph separator characters stripped,
+  the zero-width joiner and non-joiner kept) before escaping, so it can't start a line of its own or
+  carry bidirectional overrides, and every `://` in it is broken with a zero-width space after the `:`,
+  so no URL in it links (Risks).
 
 Edits aren't re-read. A deleted source message leaves the reply (later candidate, §12).
 
@@ -771,7 +788,8 @@ and `architecture.md` where it touches them, tests with invented names only (`ex
   `updated_at` following `rel="next"` until it changes, a body edit re-parsed, `private` deleting rows,
   `not_found` and `issues_disabled` hiding rows and deleting them after 7 days, recovery within 7 days
   resuming from `since`, `renamed` through the stored-ID redirect, a recreated repository restarting, a
-  removed repository's rows deleted, a restart keeping backoff; `docs/github.md` (index, states).
+  removed repository's rows deleted, a restart keeping backoff; item URLs built from the stored
+  `full_name` (§6 amendment), tested with a renamed repository; `docs/github.md` (index, states).
 - **4c. `github-sync-upkeep`**, after 4b: the open resync with confirmations, the `form_fields` change
   (recorded when a resync completes, deferred during a backfill), the live lookup with its range rule,
   limits and negative cache, the `token_rejected` state and its probe. *Done*: `testdb` tests for a
@@ -786,7 +804,9 @@ and `architecture.md` where it touches them, tests with invented names only (`ex
   table tests over code blocks, quotes, spoilers, masked links, mentions, `&#123;`, `a#1`, leading zeros,
   aliases, unknown repositories, rows not in use, 4 references; the per-channel, per-reference and
   per-member limits with a pinned clock, staff exempt; an uncached thread with no REST call; a `50013`
-  pausing the channel with its health line; the permissions test; `docs/github.md` (references).
+  pausing the channel with its health line; a reply refused for its unknown referenced message sent
+  once more without the reference, and nothing else retried (§6 amendment); the permissions test;
+  `docs/github.md` (references).
 - **6. `github-search`**, after 3 and 4b: `/issue search`, autocomplete, the list answer, `show` under
   the channel limit. *Done*: autocomplete within 25 choices, 100 runes and 31-character values, prefix
   and number matching, `state`, `show` refused outside reference channels and over the limit, `Off.`;
@@ -807,7 +827,8 @@ and `architecture.md` where it touches them, tests with invented names only (`ex
   `owner/name#123` of a configured repository (held by the index or not), a GitHub issue URL and a pull
   request URL of any repository, and a URL inside a code block or quote, while an unconfigured
   repository's `other/repo#1` doesn't skip; `trial` posting and storing nothing and showing in health;
-  `docs/github.md` (hints).
+  a hint refused for its unknown referenced message sent once more without the reference (§6
+  amendment); `docs/github.md` (hints).
 - **8b. `github-dismiss`**, after 8a: the `Dismiss` button, `github_hint_dismissals`. *Done*: a press by
   the author in the custom ID, by staff and by another member; in a thread, no more hints there for any
   extension; outside a thread, only the hint deleted; an already deleted hint; a custom ID of 55
@@ -841,3 +862,7 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   number the index misses in such a repository resolve live, under the negative cache and the
   30-a-minute limit.
 - **A repository that went private** stays in the database, unused, for up to 7 days.
+- **Links in GitHub text**: anyone can open an issue, so a title can carry a phishing URL that would
+  show in the server under the bot's name. Every `://` in GitHub text is broken before escaping, so no
+  URL in it links; the only links a reply makes are to the item itself, on `https://github.com/`
+  (amended in the slice 3 review, 2026-12-13).

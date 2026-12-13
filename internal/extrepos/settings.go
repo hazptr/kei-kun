@@ -15,6 +15,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -203,7 +204,7 @@ const pkgMark = "kei-pkg-mark"
 // URL with a host and no user info once {pkg} is filled in (a fragment is allowed).
 func checkPageURL(key, raw string) error {
 	refused := func(r rune) bool {
-		return unicode.IsSpace(r) || invisible(r) || strings.ContainsRune(pageURLRefused, r)
+		return unicode.IsSpace(r) || discordfmt.Invisible(r) || strings.ContainsRune(pageURLRefused, r)
 	}
 	if i := strings.IndexFunc(raw, refused); i >= 0 {
 		r, _ := utf8.DecodeRuneInString(raw[i:])
