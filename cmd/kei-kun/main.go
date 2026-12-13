@@ -52,6 +52,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/status"
+	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/webapi"
 	"github.com/hazptr/kei-kun/locales"
 )
@@ -109,6 +110,8 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		return settingsCommand(ctx, args[1:], get, locales.FS, out, errOut)
 	case "invite":
 		return inviteCommand(ctx, args[1:], get, out, errOut)
+	case "tags":
+		return tagsCommand(ctx, args[1:], get, out, errOut)
 	case "healthcheck":
 		r := &envReader{get: get}
 		path := r.healthFile()
@@ -123,7 +126,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 		_, _ = fmt.Fprintln(out, "healthy") // the exit status is the result
 		return exitOK
 	default:
-		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: healthcheck, invite, settings)\n", args[0]) // the exit status is the result
+		_, _ = fmt.Fprintf(errOut, "unknown command %q (commands: healthcheck, invite, settings, tags)\n", args[0]) // the exit status is the result
 		return exitUsage
 	}
 }
@@ -249,6 +252,21 @@ func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.
 	return append(mods, ghMod), step
 }
 
+// tagsModule builds the tags module with its chain step and dashboard section, or
+// settings.Unavailable alone while its group or shared (the manager rule's staff) is invalid.
+func tagsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, pick *i18n.Locales,
+	ppl *people.Resolver, global actionq.GlobalLimit, log *slog.Logger,
+) (core.Module, []core.Trigger, []webapi.Provider) {
+	if p := slices.Concat(set.shared.problems, set.tags.problems); len(p) > 0 {
+		return settings.Unavailable("tags", tags.Permissions, p), nil, nil
+	}
+	t := tags.New(tags.Deps{
+		Settings: set.tags.src, Shared: set.shared.src, Pool: pool, GuildID: guild, REST: client.Rest,
+		Caches: client.Caches, Locales: pick, People: ppl, Global: global, Now: time.Now, Log: log,
+	})
+	return t, []core.Trigger{t}, []webapi.Provider{t}
+}
+
 // gatewayState is what status and healthcheck read from the client's gateway.
 type gatewayState interface {
 	Latency() time.Duration
@@ -293,6 +311,12 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		mods = append(mods, as)
 		chain = append(chain, as)
 	}
+	// One picker for every reader: the server locale is shared.locale, read per output (English
+	// while shared is invalid).
+	pick := i18n.NewLocales(catalog, orEmpty(set.shared.src))
+	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
+	tagsMod, tagsStep, tagsPages := tagsModule(guild, set, pool, client, pick, ppl, global, log)
+	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
 	repoMods, refs := repoModules(cfg, guild, set, pool, client, global, log)
 	mods = append(mods, repoMods...)
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
@@ -305,10 +329,8 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			mod.Section{GuildID: guild, People: ppl, Read: read}, time.Now, log)
 		mods, pages = append(mods, m), append(pages, m)
 	}
+	pages = append(pages, tagsPages...)
 
-	// One picker for every reader: the server locale is shared.locale, read per output (English
-	// while shared is invalid).
-	pick := i18n.NewLocales(catalog, orEmpty(set.shared.src))
 	h := host.New(host.Config{GuildID: guild, Intents: intents, Locales: pick}, log)
 	// /status stays up with an invalid shared group: then only the owner and Administrators are
 	// staff, so the problem can still be seen.

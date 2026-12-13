@@ -23,6 +23,10 @@ in Go with Postgres, as one container.
 - **Event logging** ([docs](docs/logging.md)): message edits, deletes and bulk deletes; joins and
   leaves; nickname, role and server avatar changes; bans, unbans, kicks and timeouts with moderator
   and reason from the audit log.
+- **Tags** ([docs](docs/tags.md)): stored texts members post with `!name` or `/tag`, with aliases,
+  an owner, a uses counter and the placeholders `{user}`, `{mention}`, `{channel}` and `{args}`.
+  Managers edit them with `/tags` or in the dashboard; `kei-kun tags import` reads the old bot's
+  export. Starts in shadow mode.
 - **Dashboard** ([docs](docs/dashboard.md)): a web dashboard with Discord sign-in for staff, showing
   the bot's status and each module's health, and editing every setting.
 - **`/status`** ([docs](docs/operations.md#status)): uptime, gateway latency and the
@@ -49,8 +53,8 @@ live: [docs/setup.md](docs/setup.md).
 - [Setup](docs/setup.md): Discord application, permissions, configuration, first start, going live
 - [Operations](docs/operations.md): running, health, shutdown, backups, Postgres upgrades
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
-- [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md) and
-  [logging](docs/logging.md)
+- [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
+  [logging](docs/logging.md) and [tags](docs/tags.md)
 - [Architecture](docs/architecture.md), [development](docs/development.md),
   [code standard](docs/code-standard.md), [translating](docs/translating.md),
   [decision records](docs/adr/README.md)

@@ -1,7 +1,7 @@
 # Commands
 
 Every slash command the bot registers. All are guild commands that everyone in the server sees. All
-but `/issue search` and `/ext` answer staff only (the server owner, members with Administrator, members with a
+but `/issue search`, `/ext`, `/tag` and `/tags` answer staff only (the server owner, members with Administrator, members with a
 role in `shared.staff_roles`); anyone else gets `Not staff.`. Answers are ephemeral: only the member
 who ran the command sees them, except an `/issue search` or `/ext` answer posted with `show`.
 
@@ -21,6 +21,8 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | [operations.md](operations.md#status) |
 | `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests; for everyone. | [github.md](github.md#search) |
 | `/ext <name> [show]` | Looks up an extension in the stored extension repositories; for everyone. | [extrepos.md](extrepos.md#ext) |
+| `/tag <name>` | Posts a tag in the channel (ephemerally when the member can't post there or the channel is cooling down); for everyone. | [tags.md](tags.md#using-a-tag) |
+| `/tags create\|edit\|delete\|alias\|info\|list\|export` | Manages tags: `info` and `list` for everyone, the rest for tag managers. | [tags.md](tags.md#managing-tags) |
 
 ## Member actions
 

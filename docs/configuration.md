@@ -416,6 +416,18 @@ Process configuration (never a setting, never logged):
 | `GITHUB_TOKEN` | none | A GitHub personal access token ([setup.md](setup.md#github-token)). Without one the module requests nothing, and with repositories configured it is degraded (`No token`). |
 | `GITHUB_TOKEN_FILE` | none | A file holding the token instead (a Docker secret), read once at start and trimmed. A missing, empty or unreadable file, one that isn't a regular file, or one over 4 KiB is an error. A token (from either variable) with a character outside printable ASCII (space, BOM, NUL, an inner line break) is an error. Setting both variables is an error: the bot exits with status 1. |
 
+## Tags
+
+The `tags` group ([tags.md](tags.md)) has no seed variables. It starts at its defaults and is set
+with the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `tags` `shadow` | `true` | | Prefix calls are logged (`would answer tag`) and get no reply; the commands work. |
+| `tags` `prefix` | `!` | at most 5 characters, no white space; empty: off | Starts a tag call in a message (`!cf`). |
+| `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
+| `tags` `manager_roles` | empty | at most 25 roles | Members with any of these roles manage tags, besides staff; empty: members with Manage Messages. |
+
 ## Tests only
 
 Read by the test suite, never by the bot. `make test-db` sets them.

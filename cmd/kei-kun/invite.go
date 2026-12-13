@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/permissions"
+	"github.com/hazptr/kei-kun/internal/tags"
 )
 
 // requiredPermissions is the bot's required set without building the modules: the union of
@@ -24,7 +25,7 @@ import (
 // it against the host's.
 func requiredPermissions() discord.Permissions {
 	return logpost.Permissions | modlog.Permissions | antispam.Permissions | extrepos.Permissions | github.Permissions |
-		mod.Permissions
+		mod.Permissions | tags.Permissions
 }
 
 // inviteCommand runs `kei-kun invite`: it prints the link that adds the bot to the bound server

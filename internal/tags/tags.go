@@ -1,0 +1,204 @@
+// Package tags is the tags module (ADR 0016): stored texts a member posts by name, as "!name"
+// in a message (the chain step) or with /tag, with aliases, an owner, a uses counter and the
+// placeholders {user}, {mention}, {channel} and {args}; /tags manages them, and the dashboard's
+// Tags section does the same through the same cores. Every tag is kept in memory, so a message
+// costs no database read.
+package tags
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/people"
+)
+
+// Permissions is what the module's own calls need: posting tags (View Channels, Send Messages,
+// Send Messages in Threads) and replying to the message a call answers (Read Message History).
+const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
+	discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory
+
+// indexEvery is how often the index job looks for writes by another process (the import).
+const indexEvery = 30 * time.Second
+
+// discordREST is what the module does on Discord (the client's REST API).
+type discordREST interface {
+	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
+}
+
+// guildCache answers the staff and manager rules (core.MemberFromCache, core.CachedMember for
+// the dashboard's viewer) from the gateway caches (the client's Caches).
+type guildCache interface {
+	core.RoleCache
+}
+
+// locales picks each output's printer (i18n.Locales).
+type locales interface {
+	ForInteraction(i discord.Interaction) *i18n.Printer
+	ForServer() *i18n.Printer
+	ForRequest(r *http.Request) *i18n.Printer
+	Descriptions(m core.Msg) map[discord.Locale]string
+}
+
+// peopleResolver names the users the dashboard shows (people.Resolver); from requests only.
+type peopleResolver interface {
+	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
+}
+
+// Deps are the module's dependencies.
+type Deps struct {
+	Settings core.Source[Settings]
+	Shared   core.Source[core.Shared]
+	Pool     *pgxpool.Pool
+	GuildID  snowflake.ID // the bound server
+	REST     discordREST
+	Caches   guildCache
+	Locales  locales
+	People   peopleResolver // the dashboard's names; nil without the dashboard
+	// Global pauses the reply queue while a global rate-limit reset is pending (main's
+	// restlimit.Limiter); nil never pauses.
+	Global actionq.GlobalLimit
+	Now    func() time.Time
+	Log    *slog.Logger
+}
+
+// Module is the tags module.
+type Module struct {
+	settings core.Source[Settings]
+	shared   core.Source[core.Shared]
+	pool     *pgxpool.Pool
+	reader   func(ctx context.Context, fn func(q db.DBTX) error) error
+	guild    snowflake.ID
+	rest     discordREST
+	caches   guildCache
+	locales  locales
+	people   peopleResolver
+	index    *index
+	cool     *cooldowns
+	shadow   shadowLog
+	queue    *actionq.Queue // the prefix replies, off the chain, keyed by channel
+	size     func(any) int64
+	now      func() time.Time
+	log      *slog.Logger
+}
+
+var (
+	_ core.Commander    = (*Module)(nil)
+	_ core.Interactive  = (*Module)(nil)
+	_ core.Trigger      = (*Module)(nil)
+	_ core.Worker       = (*Module)(nil)
+	_ core.Drainer      = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
+)
+
+// New returns the module.
+func New(d Deps) *Module {
+	log := d.Log.With(slog.String("module", "tags"))
+	pool := d.Pool
+	read := func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
+	return &Module{
+		settings: d.Settings, shared: d.Shared, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST,
+		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
+		cool: &cooldowns{}, queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
+		now: d.Now, log: log,
+	}
+}
+
+// Name implements core.Module.
+func (*Module) Name() string { return "tags" }
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
+
+// Jobs implements core.Worker: the index job, which loads the tags at start and then every 30 s
+// reloads them when another process wrote (tag_state's version moved), and the reply queue's
+// workers (actions, which outlive it until Drain).
+func (m *Module) Jobs() []core.Job {
+	return []core.Job{core.Every("index", func() time.Duration { return indexEvery }, m.refresh), m.queue.Job()}
+}
+
+// refresh reloads the index when its version is behind the stored one. A failure is returned,
+// so the host restarts the job with backoff.
+func (m *Module) refresh(ctx context.Context) error {
+	stale, err := m.index.stale(ctx)
+	if err != nil || !stale {
+		return err
+	}
+	return m.index.load(ctx)
+}
+
+// Drain implements core.Drainer: it sends the queued replies within ctx and stops the reply
+// queue's workers.
+func (m *Module) Drain(ctx context.Context) error {
+	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
+}
+
+// Health implements core.Reporter: the tag count, Shadow in shadow mode, the prefix off, the
+// paused channels and the reply queue's fields. It loads the tags if the index job hasn't yet;
+// Degraded while they can't be loaded, and while the queue is.
+func (m *Module) Health(ctx context.Context) core.Health {
+	s := m.settings.Current()
+	h := core.Health{Shadow: s.Shadow}
+	snap := m.index.get()
+	if snap == nil {
+		if err := m.index.load(ctx); err != nil {
+			m.log.WarnContext(ctx, "load tags for health", slog.Any("err", err))
+		}
+		snap = m.index.get()
+	}
+	if snap == nil {
+		h.State, h.Detail = core.StateDegraded, "Tags not loaded"
+	} else {
+		h.Fields = append(h.Fields, core.Field{Name: "Tags", Value: strconv.Itoa(snap.tags)})
+	}
+	if s.Prefix == "" {
+		h.Fields = append(h.Fields, core.Field{Name: "Prefix", Value: "off"})
+	}
+	if n := m.cool.paused(m.now()); n > 0 {
+		h.Fields = append(h.Fields, core.Field{Name: "Paused channels", Value: strconv.Itoa(n)})
+	}
+	state, detail, fields := m.queue.Health(ctx)
+	h.Fields = append(h.Fields, fields...)
+	if state > h.State {
+		h.State = state
+		h.Detail = joinDetail(h.Detail, detail)
+	}
+	return h
+}
+
+func joinDetail(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + ", " + b
+}
+
+// errNotLoaded is a call that needs the index before its first load.
+var errNotLoaded = errors.New("tags not loaded yet")
+
+// snapshot is the index, or errNotLoaded before its first load.
+func (m *Module) snapshot() (*snapshot, error) {
+	s := m.index.get()
+	if s == nil {
+		return nil, fmt.Errorf("tags: %w", errNotLoaded)
+	}
+	return s, nil
+}

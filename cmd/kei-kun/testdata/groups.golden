@@ -1018,6 +1018,110 @@
           ]
         }
       ]
+    },
+    {
+      "name": "tags",
+      "module": "tags",
+      "title": "Tags",
+      "version": 0,
+      "updatedAt": "0001-01-01T00:00:00Z",
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Mode",
+          "fields": [
+            {
+              "key": "shadow",
+              "kind": "bool",
+              "label": "Shadow mode",
+              "help": "Log and alert what it would do; act on nothing.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": true,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Prefix calls",
+          "fields": [
+            {
+              "key": "prefix",
+              "kind": "string",
+              "label": "Prefix",
+              "help": "Starts a tag call in a message, as in !rules; empty: off.",
+              "value": "!",
+              "default": "!",
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 5,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "cooldown",
+              "kind": "duration",
+              "label": "Cooldown",
+              "help": "A channel's quiet time after a tag is posted there.",
+              "value": "5s",
+              "default": "5s",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Managers",
+          "fields": [
+            {
+              "key": "manager_roles",
+              "kind": "roles",
+              "label": "Manager roles",
+              "help": "May create, edit and delete tags, besides staff; empty: members with Manage Messages.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        }
+      ]
     }
   ]
 }

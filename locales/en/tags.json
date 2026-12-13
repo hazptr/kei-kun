@@ -1,0 +1,372 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/tags",
+  "section_title": "Tags",
+  "@section_title": {
+    "description": "Dashboard: the Tags section's navigation heading."
+  },
+  "name_empty": "Name empty.",
+  "@name_empty": {
+    "description": "Refusal: a tag name or alias was empty."
+  },
+  "name_long": "Name over {max, number} characters.",
+  "@name_long": {
+    "description": "Refusal: a tag name or alias is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "name_chars": "Name has spaces or control characters.",
+  "@name_chars": {
+    "description": "Refusal: a tag name or alias holds white space or invisible control characters; a name is one word."
+  },
+  "name_dots": "Name can't be only dots.",
+  "@name_dots": {
+    "description": "Refusal: a tag name or alias is only full stops (\".\", \"..\"), which a web address can't hold."
+  },
+  "name_taken": "Name taken: {name}.",
+  "@name_taken": {
+    "description": "Refusal: another tag (or this one) already answers to the name.",
+    "placeholders": {
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "content_empty": "Body empty.",
+  "@content_empty": {
+    "description": "Refusal: a tag's body (the text it posts) was empty."
+  },
+  "content_long": "Body over {max, number} characters.",
+  "@content_long": {
+    "description": "Refusal: a tag's body is longer than a Discord message.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "tags_full": "Tag limit reached: {max, number}.",
+  "@tags_full": {
+    "description": "Refusal: the server has the most tags allowed.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "aliases_full": "Alias limit reached: {max, number}.",
+  "@aliases_full": {
+    "description": "Refusal: the tag has the most aliases allowed.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "not_found": "No tag: {name}.",
+  "@not_found": {
+    "description": "Answer: no tag answers to the name typed.",
+    "placeholders": {
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "gone": "Tag gone.",
+  "@gone": {
+    "description": "Refusal: the tag was deleted meanwhile."
+  },
+  "not_alias": "Not an alias: {name}.",
+  "@not_alias": {
+    "description": "Refusal: the name is the tag's primary name or another tag's, not an alias of this tag.",
+    "placeholders": {
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "not_manager": "Not allowed.",
+  "@not_manager": {
+    "description": "Refusal: the member may not create, edit or delete tags."
+  },
+  "member_unknown": "Member not cached.",
+  "@member_unknown": {
+    "description": "Dashboard refusal: the viewer's roles aren't known to the bot yet, so nothing is changed."
+  },
+  "created": "Created {name}.",
+  "@created": {
+    "description": "Answer: the tag was created.",
+    "placeholders": {
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "updated": "Updated {name}.",
+  "@updated": {
+    "description": "Answer: the tag's body was changed.",
+    "placeholders": {
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "deleted": "Deleted {name}.",
+  "@deleted": {
+    "description": "Answer: the tag and its aliases were deleted.",
+    "placeholders": {
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "alias_added": "Alias added: {alias} → {name}.",
+  "@alias_added": {
+    "description": "Answer: the tag answers to the new alias too.",
+    "placeholders": {
+      "alias": {
+        "type": "Quoted"
+      },
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "alias_removed": "Alias removed: {alias}.",
+  "@alias_removed": {
+    "description": "Answer: the alias no longer answers.",
+    "placeholders": {
+      "alias": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "posted_privately": "{text}\n\n-# Posted privately.",
+  "@posted_privately": {
+    "description": "A tag shown only to the member, with a small line under it: they can't post in the channel, or it had a tag a moment ago.",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "list_title": "Tags",
+  "@list_title": {
+    "description": "/tags list: the embed's title."
+  },
+  "list_empty": "No tags.",
+  "@list_empty": {
+    "description": "/tags list: the server has no tags."
+  },
+  "list_name": "`{name}`",
+  "@list_name": {
+    "description": "/tags list: one tag's name in the list, as code.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "list_sep": ", ",
+  "@list_sep": {
+    "description": "/tags list: the separator between two names."
+  },
+  "list_more": "and {count, number} more",
+  "@list_more": {
+    "description": "/tags list: closes the list when the rest don't fit.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "info_aliases": "Aliases",
+  "@info_aliases": {
+    "description": "/tags info: field name, the tag's other names."
+  },
+  "info_owner": "Owner",
+  "@info_owner": {
+    "description": "/tags info: field name, who created the tag."
+  },
+  "info_uses": "Uses",
+  "@info_uses": {
+    "description": "/tags info: field name, how often it was posted."
+  },
+  "info_created": "Created",
+  "@info_created": {
+    "description": "/tags info: field name, when it was created."
+  },
+  "info_updated": "Updated",
+  "@info_updated": {
+    "description": "/tags info: field name, when its body last changed."
+  },
+  "info_review": "Needs review",
+  "@info_review": {
+    "description": "/tags info: imported body using template syntax the bot doesn't run; shown until the body is edited."
+  },
+  "info_none": "None",
+  "@info_none": {
+    "description": "/tags info: the tag has no aliases."
+  },
+  "info_count": "{count, number}",
+  "@info_count": {
+    "description": "/tags info: a number (the uses).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exported": "{count, plural, one {# tag} other {# tags}}",
+  "@exported": {
+    "description": "/tags export: the answer above the attached JSON file.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "export_too_big": "Export too big to attach: {size}, Discord's limit is {max}.",
+  "@export_too_big": {
+    "description": "/tags export: the JSON file is over Discord's attachment size limit, so it isn't sent.",
+    "placeholders": {
+      "size": {
+        "type": "Size"
+      },
+      "max": {
+        "type": "Size"
+      }
+    }
+  },
+  "edit_stale": "Tag changed since you opened it. Open the editor again.",
+  "@edit_stale": {
+    "description": "Refusal: someone else saved the tag between opening the edit form and saving it; nothing was saved."
+  },
+  "modal_create": "New tag",
+  "@modal_create": {
+    "description": "Modal title: creating a tag.",
+    "x-max": 45
+  },
+  "modal_edit": "Edit {name}",
+  "@modal_edit": {
+    "description": "Modal title: editing a tag's body.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    },
+    "x-max": 45,
+    "example": {
+      "name": "rules"
+    }
+  },
+  "field_name": "Name",
+  "@field_name": {
+    "description": "Modal field label: the tag's name.",
+    "x-max": 45
+  },
+  "field_body": "Body",
+  "@field_body": {
+    "description": "Modal field label: the text the tag posts.",
+    "x-max": 45
+  },
+  "cmd_tag": "Post a tag",
+  "@cmd_tag": {
+    "description": "Discord command description of /tag.",
+    "x-discord": "description"
+  },
+  "opt_name": "Tag name",
+  "@opt_name": {
+    "description": "Discord option description: the tag to post or act on.",
+    "x-discord": "description"
+  },
+  "cmd_tags": "Manage tags",
+  "@cmd_tags": {
+    "description": "Discord command description of /tags.",
+    "x-discord": "description"
+  },
+  "sub_create": "Create a tag",
+  "@sub_create": {
+    "description": "Discord subcommand description of /tags create.",
+    "x-discord": "description"
+  },
+  "opt_new_name": "Name of the new tag",
+  "@opt_new_name": {
+    "description": "Discord option description of /tags create's name.",
+    "x-discord": "description"
+  },
+  "sub_edit": "Edit a tag's body",
+  "@sub_edit": {
+    "description": "Discord subcommand description of /tags edit.",
+    "x-discord": "description"
+  },
+  "sub_delete": "Delete a tag, or an alias",
+  "@sub_delete": {
+    "description": "Discord subcommand description of /tags delete.",
+    "x-discord": "description"
+  },
+  "sub_alias": "Add an alias to a tag",
+  "@sub_alias": {
+    "description": "Discord subcommand description of /tags alias.",
+    "x-discord": "description"
+  },
+  "opt_alias": "The new alias",
+  "@opt_alias": {
+    "description": "Discord option description of /tags alias's alias.",
+    "x-discord": "description"
+  },
+  "sub_info": "Show a tag's details",
+  "@sub_info": {
+    "description": "Discord subcommand description of /tags info.",
+    "x-discord": "description"
+  },
+  "sub_list": "List the tags",
+  "@sub_list": {
+    "description": "Discord subcommand description of /tags list.",
+    "x-discord": "description"
+  },
+  "sub_export": "Export the tags as JSON",
+  "@sub_export": {
+    "description": "Discord subcommand description of /tags export.",
+    "x-discord": "description"
+  },
+  "settings.title": "Tags",
+  "@settings.title": {
+    "description": "Settings group title."
+  },
+  "settings.section.calls": "Prefix calls",
+  "@settings.section.calls": {
+    "description": "Settings section: tags called in a message with the prefix."
+  },
+  "settings.section.managers": "Managers",
+  "@settings.section.managers": {
+    "description": "Settings section: who manages tags."
+  },
+  "settings.prefix.label": "Prefix",
+  "@settings.prefix.label": {
+    "description": "Settings label."
+  },
+  "settings.prefix.help": "Starts a tag call in a message, as in !rules; empty: off.",
+  "@settings.prefix.help": {
+    "description": "Settings help."
+  },
+  "settings.cooldown.label": "Cooldown",
+  "@settings.cooldown.label": {
+    "description": "Settings label."
+  },
+  "settings.cooldown.help": "A channel's quiet time after a tag is posted there.",
+  "@settings.cooldown.help": {
+    "description": "Settings help."
+  },
+  "settings.manager_roles.label": "Manager roles",
+  "@settings.manager_roles.label": {
+    "description": "Settings label."
+  },
+  "settings.manager_roles.help": "May create, edit and delete tags, besides staff; empty: members with Manage Messages.",
+  "@settings.manager_roles.help": {
+    "description": "Settings help."
+  }
+}

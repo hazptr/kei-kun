@@ -1,0 +1,240 @@
+package tags
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/webapi"
+)
+
+// englishText renders a message in English, as the shipped catalog does.
+type englishText struct{}
+
+func (englishText) Text(m core.Msg) string { return m.English() }
+
+// serve sends method path (the endpoint's pattern, with vars filled from path) with body as
+// viewer, and returns the recorder: a *webapi.Error written as the dashboard writes it.
+func (e *env) serve(method, pattern string, vars map[string]string, query string, body any, viewer snowflake.ID) *httptest.ResponseRecorder {
+	e.t.Helper()
+	s, err := webapi.Collect(e.m)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	i := slices.IndexFunc(s.Endpoints, func(ep webapi.Endpoint) bool { return ep.Path == pattern && ep.Method == method })
+	if i < 0 {
+		e.t.Fatalf("no endpoint %s %s", method, pattern)
+	}
+	var rd *bytes.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		rd = bytes.NewReader(b)
+	} else {
+		rd = bytes.NewReader(nil)
+	}
+	r := httptest.NewRequestWithContext(e.t.Context(), method, "/x?"+query, rd)
+	r.Header.Set("Content-Type", "application/json")
+	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: viewer, Name: "viewer"}))
+	for k, v := range vars {
+		r.SetPathValue(k, v)
+	}
+	rec := httptest.NewRecorder()
+	if err := s.Endpoints[i].Serve(rec, r); err != nil {
+		var ae *webapi.Error
+		if !errors.As(err, &ae) {
+			e.t.Fatalf("%s %s: %v", method, pattern, err)
+		}
+		var p webapi.Printer = englishText{}
+		if e.envelope != nil {
+			p = e.envelope
+		}
+		webapi.WriteError(rec, p, ae, "")
+	}
+	return rec
+}
+
+// decode reads rec's body into v, failing unless the status is want.
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder, want int) T {
+	t.Helper()
+	var v T
+	if rec.Code != want {
+		t.Fatalf("status %d, want %d: %s", rec.Code, want, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+	return v
+}
+
+// errorOf is rec's error envelope, failing unless the status and code are these.
+func errorOf(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) webapi.ErrorBody {
+	t.Helper()
+	env := decode[webapi.Envelope](t, rec, status)
+	if env.Error.Code != code {
+		t.Fatalf("code %q, want %q: %s", env.Error.Code, code, rec.Body)
+	}
+	return env.Error
+}
+
+func idVar(id int64) map[string]string { return map[string]string{"id": fmt.Sprint(id)} }
+
+func TestSectionList(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if got := decode[Tags](t, e.serve(http.MethodGet, PathTags, nil, "", nil, staffID), http.StatusOK); len(got.Items) != 0 || got.Next != "" {
+		t.Errorf("empty list %+v", got)
+	}
+	e.create("cf", "Cloudflare\nchallenge\t page", "cloudflare")
+	e.create("Rules", strings.Repeat("r", 300))
+	e.create("ua", "100%_match")
+	page := decode[Tags](t, e.serve(http.MethodGet, PathTags, nil, "limit=2", nil, staffID), http.StatusOK)
+	if len(page.Items) != 2 || page.Items[0].Name != "cf" || page.Items[1].Name != "Rules" || page.Next == "" {
+		t.Fatalf("page 1 %+v", page)
+	}
+	cf := page.Items[0]
+	if cf.Preview != "Cloudflare challenge page" || !slices.Equal(cf.Aliases, []string{"cloudflare"}) || cf.OwnerID != staffID {
+		t.Errorf("row %+v", cf)
+	}
+	if p := page.Items[1].Preview; len([]rune(p)) != maxPreview+1 || !strings.HasSuffix(p, "…") {
+		t.Errorf("long preview %d runes", len([]rune(p)))
+	}
+	if page.People[staffID].Name != "user "+staffID.String() {
+		t.Errorf("people %+v", page.People)
+	}
+	next := decode[Tags](t, e.serve(http.MethodGet, PathTags, nil, "limit=2&before="+page.Next, nil, staffID), http.StatusOK)
+	if len(next.Items) != 1 || next.Items[0].Name != "ua" || next.Next != "" {
+		t.Errorf("page 2 %+v", next)
+	}
+	for q, want := range map[string][]string{
+		"CLOUD":  {"cf"}, // an alias
+		"rul":    {"Rules"},
+		"page":   {"cf"}, // the body
+		"%":      {"ua"}, // a literal %, not a wildcard
+		"_m":     {"ua"},
+		"absent": {},
+	} {
+		got := decode[Tags](t, e.serve(http.MethodGet, PathTags, nil, "q="+url.QueryEscape(q), nil, staffID), http.StatusOK)
+		var names []string
+		for _, it := range got.Items {
+			names = append(names, it.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("q=%s: %q, want %q", q, names, want)
+		}
+	}
+	errorOf(t, e.serve(http.MethodGet, PathTags, nil, "sort=x", nil, staffID), http.StatusBadRequest, webapi.CodeBadRequest)
+	errorOf(t, e.serve(http.MethodGet, PathTags, nil, "before=garbage", nil, staffID), http.StatusBadRequest, webapi.CodeBadCursor)
+}
+
+func TestSectionChanges(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	created := decode[Tag](t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "cf", Content: "Cloudflare"}, staffID), http.StatusOK)
+	if created.Name != "cf" || created.Content != "Cloudflare" || created.OwnerID != staffID || created.UpdatedBy != nil ||
+		created.Aliases == nil || created.People[staffID].Name == "" {
+		t.Fatalf("created %+v", created)
+	}
+	if hit, ok := e.m.index.get().lookup("cf"); !ok || hit.id != created.ID {
+		t.Error("dashboard create not indexed")
+	}
+	body := errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "CF", Content: "x"}, staffID), http.StatusConflict, CodeRefused)
+	if body.Message != english(msgNameTaken(core.Quoted("CF"))) {
+		t.Errorf("refusal message %q", body.Message)
+	}
+	errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "new", Content: " "}, staffID), http.StatusConflict, CodeRefused)
+
+	got := decode[Tag](t, e.serve(http.MethodGet, PathTag, idVar(created.ID), "", nil, memberID), http.StatusOK)
+	if got.ID != created.ID {
+		t.Errorf("get %+v", got)
+	}
+	errorOf(t, e.serve(http.MethodGet, PathTag, idVar(999999), "", nil, staffID), http.StatusNotFound, webapi.CodeNotFound)
+	for _, bad := range []string{"0", "-1", "+1", "x", "99999999999999999999"} {
+		errorOf(t, e.serve(http.MethodGet, PathTag, map[string]string{"id": bad}, "", nil, staffID), http.StatusNotFound, webapi.CodeNotFound)
+	}
+
+	edited := decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{Content: "New"}, modID), http.StatusOK)
+	if edited.Content != "New" || edited.UpdatedBy == nil || *edited.UpdatedBy != modID || edited.People[modID].Name == "" {
+		t.Errorf("edited %+v", edited)
+	}
+	withAlias := decode[Tag](t, e.serve(http.MethodPost, PathAliases, idVar(created.ID), "", AddAlias{Alias: "cloudflare"}, staffID), http.StatusOK)
+	if !slices.Equal(withAlias.Aliases, []string{"cloudflare"}) {
+		t.Errorf("aliases %q", withAlias.Aliases)
+	}
+	errorOf(t, e.serve(http.MethodPost, PathAliases, idVar(created.ID), "", AddAlias{Alias: "CF"}, staffID), http.StatusConflict, CodeRefused)
+	vars := map[string]string{"id": fmt.Sprint(created.ID), "name": "CloudFlare"}
+	if got := decode[Tag](t, e.serve(http.MethodDelete, PathAlias, vars, "", nil, staffID), http.StatusOK); len(got.Aliases) != 0 {
+		t.Errorf("after unalias %q", got.Aliases)
+	}
+	errorOf(t, e.serve(http.MethodDelete, PathAlias, vars, "", nil, staffID), http.StatusConflict, CodeRefused)
+
+	del := decode[Deleted](t, e.serve(http.MethodDelete, PathTag, idVar(created.ID), "", nil, staffID), http.StatusOK)
+	if del.ID != created.ID || del.Name != "cf" {
+		t.Errorf("deleted %+v", del)
+	}
+	errorOf(t, e.serve(http.MethodDelete, PathTag, idVar(created.ID), "", nil, staffID), http.StatusConflict, CodeRefused)
+	errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(created.ID), "", EditTag{Content: "x"}, staffID), http.StatusConflict, CodeRefused)
+	if _, ok := e.m.index.get().lookup("cf"); ok {
+		t.Error("deleted tag still indexed")
+	}
+}
+
+func TestSectionPermissions(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	id := e.create("cf", "x")
+	body := errorOf(t, e.serve(http.MethodPost, PathTags, nil, "", CreateTag{Name: "n", Content: "x"}, memberID), http.StatusForbidden, webapi.CodeForbidden)
+	if body.Message != english(msgNotManager()) {
+		t.Errorf("forbidden message %q", body.Message)
+	}
+	errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, memberID), http.StatusForbidden, webapi.CodeForbidden)
+	errorOf(t, e.serve(http.MethodDelete, PathTag, idVar(id), "", nil, memberID), http.StatusForbidden, webapi.CodeForbidden)
+	errorOf(t, e.serve(http.MethodPost, PathAliases, idVar(id), "", AddAlias{Alias: "z"}, memberID), http.StatusForbidden, webapi.CodeForbidden)
+	// A viewer the member cache doesn't hold changes nothing.
+	body = errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, uncached), http.StatusServiceUnavailable, CodeMemberUnknown)
+	if body.Message != english(msgMemberUnknown()) {
+		t.Errorf("member unknown message %q", body.Message)
+	}
+	// The manager roles setting applies to the dashboard too.
+	e.set.change(func(s *Settings) { s.ManagerRoles = []snowflake.ID{mgrRole} })
+	errorOf(t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, modID), http.StatusForbidden, webapi.CodeForbidden)
+	decode[Tag](t, e.serve(http.MethodPatch, PathTag, idVar(id), "", EditTag{Content: "y"}, managerID), http.StatusOK)
+	if tag, _ := e.tag(id); tag.Content != "y" {
+		t.Errorf("content %q", tag.Content)
+	}
+}
+
+func TestSectionWithoutPeoplePanics(t *testing.T) {
+	t.Parallel()
+	if _, err := webapi.Collect(&Module{}); err == nil {
+		t.Error("collected a section without People")
+	}
+}
+
+func TestPreview(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"a\n\n b\t\tc":                     "a b c",
+		strings.Repeat("é", maxPreview+1): strings.Repeat("é", maxPreview) + "…",
+		strings.Repeat("x", maxPreview):    strings.Repeat("x", maxPreview),
+	} {
+		if got := preview(in); got != want {
+			t.Errorf("preview(%q) = %q", in[:min(len(in), 20)], got)
+		}
+	}
+	if likeEscape(`a%b_c\`) != `a\%b\_c\\` {
+		t.Error("likeEscape")
+	}
+}

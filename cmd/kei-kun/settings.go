@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/tags"
 )
 
 // botSettings are the settings groups as the modules take them.
@@ -24,6 +25,7 @@ type botSettings struct {
 	modlog   group[modlog.Settings]
 	extrepos group[extrepos.Settings]
 	github   group[github.Settings]
+	tags     group[tags.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
 }
@@ -62,6 +64,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice) []settingsGr
 		&entry[modlog.Settings]{spec: modlog.SettingsSpec(), seed: seedModlog, dst: &s.modlog},
 		&entry[extrepos.Settings]{spec: extrepos.SettingsSpec(), dst: &s.extrepos},
 		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
+		&entry[tags.Settings]{spec: tags.SettingsSpec(), dst: &s.tags},
 	}
 }
 

@@ -1,0 +1,111 @@
+import { screen } from "@testing-library/react";
+import { afterEach, describe, it, vi } from "vitest";
+import type { Person } from "@/api/gen/people";
+import type { Tag, Tags } from "@/api/gen/tags";
+import { fullTime } from "@/app/list";
+import { relativeTime } from "@/app/strings";
+import { fakeApi, me, renderApp } from "@/test/app";
+import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import { section } from "./routes";
+
+vi.mock("@/app/strings", async (importOriginal) =>
+  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
+);
+
+const sora = "1188000000000000101";
+const rowan = "1100000000000000001";
+const now = new Date(2026, 11, 13, 18, 0);
+const created = new Date(2026, 11, 1, 10, 0).toISOString();
+const updated = new Date(2026, 11, 12, 9, 0).toISOString();
+const people: Record<string, Person> = {
+  [sora]: { id: sora, name: "sora", avatar: "", left: false },
+  [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
+};
+
+const list: Tags = {
+  items: [
+    {
+      id: 5,
+      name: "faq",
+      aliases: ["questions"],
+      preview: "read the pins",
+      ownerId: sora,
+      uses: 1234,
+      updatedAt: updated,
+      review: true,
+    },
+  ],
+  next: "c1",
+  people,
+};
+
+const tag: Tag = {
+  id: 5,
+  name: "faq",
+  aliases: ["questions"],
+  content: "read the pins",
+  ownerId: sora,
+  uses: 1234,
+  createdAt: created,
+  updatedAt: updated,
+  updatedBy: rowan,
+  review: true,
+  people,
+};
+
+function render(path: string) {
+  return renderApp(
+    fakeApi({
+      me: () =>
+        Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", adminOnly: false }] })),
+      get: <T,>(p: string) => Promise.resolve((p.endsWith("/5") ? tag : list) as T),
+    }),
+    { path, sections: [section] },
+  );
+}
+
+// Data shown as it comes: the server's section title, names, the body, numbers, times.
+const values = [
+  "Tags",
+  "Rowan",
+  "Helper",
+  "sora",
+  "R", // avatars' initials
+  "S",
+  "faq",
+  "questions",
+  "read the pins",
+  (1234).toLocaleString(),
+  relativeTime(created, now.getTime()),
+  relativeTime(updated, now.getTime()),
+  fullTime(created),
+  fullTime(updated),
+];
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("tags section in en-XA", () => {
+  it("leaves no English in the list", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    render("/m/tags");
+    await screen.findByRole("heading", { name: pseudo("Tags"), level: 1 });
+    await screen.findByText("read the pins");
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English on the tag page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    const { user } = render("/m/tags/5");
+    await screen.findByRole("heading", { name: "faq", level: 1 });
+    await user.click(screen.getByRole("button", { name: pseudo("Add alias") }));
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in the new tag form", async () => {
+    render("/m/tags/new");
+    await screen.findByRole("heading", { name: pseudo("New tag"), level: 1 });
+    expectNoEnglish(renderedTexts(), values);
+  });
+});

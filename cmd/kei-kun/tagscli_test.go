@@ -1,0 +1,98 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/tags"
+)
+
+// tagsCLI runs `kei-kun tags args…` with get's environment.
+func tagsCLI(t *testing.T, get func(string) string, args ...string) (code int, out, errOut string) {
+	t.Helper()
+	var o, e strings.Builder
+	code = command(t.Context(), append([]string{"tags"}, args...), get, &o, &e, time.Now())
+	return code, o.String(), e.String()
+}
+
+func writeFile(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "tags.json")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestParseImportArgs(t *testing.T) {
+	t.Parallel()
+	ia, err := parseImportArgs([]string{"import", "--format", "kei", "--dry-run", "--replace", "--owner", "1215000000000000020", "f.json"})
+	if err != nil || ia.format != tags.FormatKei || !ia.opts.DryRun || !ia.opts.Replace || ia.opts.Owner != 1215000000000000020 || ia.file != "f.json" {
+		t.Errorf("parse = %+v, %v", ia, err)
+	}
+	if ia, err := parseImportArgs([]string{"import", "f.json"}); err != nil || ia.format != tags.FormatCarl {
+		t.Errorf("default format = %+v, %v", ia, err)
+	}
+	for _, bad := range [][]string{
+		nil,
+		{"export"},
+		{"import"},
+		{"import", "a", "b"},
+		{"import", "--owner", "x", "f"},
+		{"import", "--owner", "0", "f"},
+		{"import", "--nope", "f"},
+	} {
+		if _, err := parseImportArgs(bad); err == nil {
+			t.Errorf("parse %q succeeded", bad)
+		}
+	}
+}
+
+func TestTagsCommandOffline(t *testing.T) {
+	t.Parallel()
+	get := env(map[string]string{})
+	if code, _, errOut := tagsCLI(t, get); code != exitUsage || !strings.Contains(errOut, tagsUsage) {
+		t.Errorf("no args: %d %q", code, errOut)
+	}
+	if code, _, errOut := tagsCLI(t, get, "import", filepath.Join(t.TempDir(), "missing.json")); code != exitFailed ||
+		!strings.Contains(errOut, "kei-kun tags: open:") {
+		t.Errorf("missing file: %d %q", code, errOut)
+	}
+	bad := writeFile(t, `{"tags":[{"name":"cf","content":"x","embed":1}]}`)
+	if code, _, errOut := tagsCLI(t, get, "import", "--format", "kei", bad); code != exitFailed || !strings.Contains(errOut, "read tags file") {
+		t.Errorf("unknown field: %d %q", code, errOut)
+	}
+	if code, _, errOut := tagsCLI(t, get, "import", "--format", "yaml", bad); code != exitFailed || !strings.Contains(errOut, "unknown format") {
+		t.Errorf("unknown format: %d %q", code, errOut)
+	}
+}
+
+func TestTagsImportCLI(t *testing.T) {
+	t.Parallel()
+	_, get := cliDB(t, nil)
+	file := writeFile(t, `[
+		{"name": "cf", "content": "Cloudflare", "owner_id": "1215000000000000020", "aliases": ["cloudflare"]},
+		{"name": "script", "content": "{random:a,b}"},
+		{"name": "ghost", "alias_of": "nowhere"}
+	]`)
+	code, out, errOut := tagsCLI(t, get, "import", "--dry-run", "--owner", "1215000000000000021", file)
+	if code != exitOK || !strings.Contains(errOut, `warning: alias "ghost"`) {
+		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
+	}
+	want := "created: cf\nalias: cloudflare: cf\ncreated: script (review: template syntax)\n" +
+		"tags import: 2 created, 0 replaced, 0 unchanged, 0 conflicts, 0 skipped, 1 aliases added; dry run, nothing written\n"
+	if out != want {
+		t.Errorf("dry run output:\n%s\nwant:\n%s", out, want)
+	}
+	if code, out, _ = tagsCLI(t, get, "import", "--owner", "1215000000000000021", file); code != exitOK || !strings.Contains(out, "2 created") ||
+		strings.Contains(out, "dry run") {
+		t.Fatalf("import: %d\n%s", code, out)
+	}
+	if code, out, _ = tagsCLI(t, get, "import", "--owner", "1215000000000000021", file); code != exitOK ||
+		!strings.HasSuffix(out, "tags import: 0 created, 0 replaced, 2 unchanged, 0 conflicts, 0 skipped, 0 aliases added\n") {
+		t.Errorf("second import: %d\n%s", code, out)
+	}
+}

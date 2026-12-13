@@ -172,6 +172,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		"modlog":   {core.ErrBetween("attachment_max_size", 1, 25)},
 		"extrepos": {core.ErrRequiredWhen(core.ItemField("repositories", 1, "page_url"), core.ItemField("repositories", 1, "link"), "page")},
 		"github":   {core.ErrRequiredWhen("hint_channels", "hints", "trial")},
+		"tags":     {core.ErrForbiddenChar("prefix", " ")},
 	}
 	groups := reg.Groups()
 	if names := slices.Sorted(maps.Keys(problems)); len(names) != len(groups) {
@@ -260,6 +261,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Largest file must be between 1 and 25.",
 		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",
 		"Hint channels must be set when Hints is Trial.",
+		`Prefix must not contain " ".`,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("English field errors =\n%q\nwant\n%q", got, want)

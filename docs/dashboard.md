@@ -659,6 +659,12 @@ values are read), else `400` `bad_request` "At most 25 values of member.". An un
 twice or a value that doesn't parse is `400` `bad_request` naming it. A search past the 2 s
 statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](cases.md#searching-cases).
 
+## Tags
+
+The `tags` module's section, "Tags", for all staff: the list with search, a new tag, and a tag's
+page, where managers edit the body, add and remove aliases and delete it. Pages, API and errors:
+[tags.md](tags.md#dashboard).
+
 ## Audit trail
 
 Every change made through the dashboard (sections' `Post`, `Patch`, `Delete` and state-changing
