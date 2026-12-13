@@ -555,6 +555,7 @@ func TestRoutePartialBans(t *testing.T) {
 		for i := range raiders {
 			postHoneypot(hst, c, i+1, raider(i))
 		}
+		synctest.Wait() // the chain's shards queue every ban before the queue can settle
 		<-m.queue.Settled()
 		took := time.Since(start)
 		banned := len(r.bannedIDs())
