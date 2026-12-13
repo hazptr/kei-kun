@@ -263,6 +263,13 @@ linters:
           files: ["**/internal/memsize/**"]
           allow:
             - $gostd
+        # Drop notices are a leaf (ADR 0014 G5, G17): the action queue and the host will both use it.
+        dropnote-leaf:
+          list-mode: strict
+          files: ["**/internal/dropnote/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/snowflake
         # The action queue (ADR 0014 §4) is shared by modules with slow side effects: beside the
         # standard library, snowflake for its keys, core for its job and health, duration for
         # health's text.

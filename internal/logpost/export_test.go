@@ -5,6 +5,7 @@ import "github.com/disgoorg/snowflake/v2"
 // Limits and overheads of the queue's byte budget.
 const (
 	MaxQueueBytes   = maxQueueBytes
+	MaxFirstBytes   = maxFirstBytes
 	PostOverhead    = postOverhead
 	EmbedOverhead   = embedOverhead
 	UnknownFileSize = unknownFileSize

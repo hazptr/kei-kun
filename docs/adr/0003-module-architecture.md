@@ -891,3 +891,14 @@ Not decided here; each needs its own ADR when it is wanted:
   and named (`drain <module>: still running`), so the steps after the host still run. A `Drainer` may post to
   `logpost` but never enqueue into another `Drainer`; `logpost` isn't one and still closes after
   the host. Anti-spam is the first `Drainer`; `main` no longer closes its action queue itself.
+- 2026-12-13, ADR 0014 G5a `drop-notes`: **`logpost` gains a `First` lane** (§3). A post with
+  `Post.First` set waits ahead of its channel's other posts, behind the message being sent and
+  earlier `First` posts (FIFO among them), and is never coalesced. It is admitted past the
+  channel's 1000-post and 16 MiB bounds, up to 4 waiting `First` posts per channel; a fifth is
+  dropped with reason `first lane full`, counted and warned like any drop. Each is text only and
+  at most 32 KiB (one message of embeds at 6000 characters of up to 4 bytes); one with files or
+  larger is dropped (`first post with files`, `first post too large`), so the lane holds at most
+  128 KiB a channel. A cancelled context or a closed `Poster` still drops it. Only the notices of dropped protected work set it
+  (anti-spam's, G5b; `modlog`'s, G17), so they reach the mod log ahead of a raid's backlog and
+  inside `Close`'s 5 s; a test in `logpost` fails for `First:` or `.First =` in any other file,
+  so a new writer is a reviewed change to its allow-list.

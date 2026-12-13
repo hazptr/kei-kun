@@ -8,6 +8,12 @@
 // queue, so it follows the posts queued before it.
 // Failures are logged and counted here, not returned.
 //
+// A post with First set (a notice of dropped protected work, ADR 0014 G5 and G17) jumps the
+// queue: it waits ahead of the channel's other posts, behind the message being sent and earlier
+// First posts, is never coalesced, and is admitted past the count and byte bounds, up to
+// maxFirst waiting per channel, each text only and at most maxFirstBytes. Only drop-notice
+// code sets it (a test holds the list).
+//
 // The Poster is a module: its job gives the senders their context, and its health shows what is
 // queued, sent, failed and dropped. It keeps accepting posts after that job's context ends,
 // because modules still post while the host drains them; Close, called after the host has shut
@@ -42,6 +48,13 @@ const (
 	maxEmbedChars = 6000
 	// maxQueue is how many posts wait per channel; more are dropped.
 	maxQueue = 1000
+	// maxFirst is how many First posts wait per channel, past maxQueue and maxQueueBytes; more
+	// are dropped ("first lane full").
+	maxFirst = 4
+	// maxFirstBytes is the most a First post may hold by its approximate size (Post.size), so
+	// the lane past the bounds holds at most maxFirst × maxFirstBytes per channel: room for one
+	// message of embeds at Discord's 6000 characters, at up to 4 bytes each.
+	maxFirstBytes = 32 << 10
 	// maxQueueBytes is how much the posts waiting in one channel may hold together, by their
 	// approximate size (Post.size); a post that would go past it is dropped, unless the queue is
 	// empty. The message a sender has taken is no longer waiting, so a channel holds at most this
@@ -69,6 +82,12 @@ type Post struct {
 	AllowedMentions *discord.AllowedMentions
 	// OnPosted, if set, gets the ID of the first message sent for this post.
 	OnPosted func(ctx context.Context, messageID snowflake.ID)
+	// First queues the post ahead of the channel's waiting posts (behind the message being sent
+	// and earlier First posts), never coalesced, past the queue's count and byte bounds, up to 4
+	// waiting per channel; a fifth is dropped ("first lane full"), as is one with files ("first
+	// post with files") or over 32 KiB ("first post too large"). Only for notices of dropped
+	// protected work (ADR 0014 G5, G17): a test allows it in their files only.
+	First bool
 
 	edit *Edit // set for an edit queued by EnqueueEdit; the fields above are then unused
 }
@@ -96,7 +115,7 @@ func (p *Post) empty() bool {
 // coalescable reports whether p may share a message with its neighbours: embeds only, no more
 // than fit in one message, and nothing that needs its own message.
 func (p *Post) coalescable() bool {
-	return p.edit == nil && p.Content == "" && len(p.Files) == 0 && p.AllowedMentions == nil && p.OnPosted == nil &&
+	return p.edit == nil && !p.First && p.Content == "" && len(p.Files) == 0 && p.AllowedMentions == nil && p.OnPosted == nil &&
 		len(p.Embeds) > 0 && len(p.Embeds) <= maxEmbeds
 }
 
@@ -166,11 +185,13 @@ type queued struct {
 	size int
 }
 
-// channel is one log channel's queue.
+// channel is one log channel's queue. Its First posts wait at the front, posts[:first].
 type channel struct {
-	posts   []queued
-	bytes   int  // the queued posts' sizes together
-	sending bool // a sender (or Flush) owns the queue
+	posts      []queued
+	bytes      int  // the queued posts' sizes together, First ones included
+	first      int  // First posts waiting, at the front
+	firstBytes int  // their sizes together
+	sending    bool // a sender (or Flush) owns the queue
 }
 
 // Poster posts log entries.
@@ -297,7 +318,8 @@ func (p *Poster) signal() {
 // (shutdown) is not accepted, but one whose ctx only ran out of time is, so a handler whose call
 // timed out (a ban stuck on a rate limit) still gets its alert out. A full queue (1000 posts, or
 // 16 MiB with this post, unless it is empty) or a closed Poster drops the post, counted and warned
-// about at most once a minute.
+// about at most once a minute. A First post skips the queue's bounds and goes ahead of its posts
+// (Post.First); a fifth waiting one, one with files and one over 32 KiB are dropped instead.
 //
 // After Close, a post for a channel whose sender is running is still accepted: a post's
 // OnPosted may queue a follow-up (a case post's catch-up edit), and the drain sends it.
@@ -333,11 +355,32 @@ func (p *Poster) enqueue(ctx context.Context, channelID snowflake.ID, post Post)
 	case p.closed && !c.sending:
 		p.dropLocked(ctx, "closed")
 		return
-	case len(c.posts) >= maxQueue:
+	case post.First:
+		switch {
+		case len(post.Files) > 0:
+			p.dropLocked(ctx, "first post with files")
+			return
+		case size > maxFirstBytes:
+			p.dropLocked(ctx, "first post too large")
+			return
+		case c.first >= maxFirst:
+			p.dropLocked(ctx, "first lane full")
+			return
+		}
+		c.posts = slices.Insert(c.posts, c.first, queued{post: post, size: size})
+		c.first++
+		c.bytes += size
+		c.firstBytes += size
+		p.signal()
+		return
+	}
+	// The bounds are the other posts'; the First lane comes on top.
+	waiting, bytes := len(c.posts)-c.first, c.bytes-c.firstBytes
+	if waiting >= maxQueue {
 		p.dropLocked(ctx, "queue full")
 		return
 	}
-	if len(c.posts) > 0 && c.bytes+size > maxQueueBytes {
+	if waiting > 0 && bytes+size > maxQueueBytes {
 		p.dropLocked(ctx, "queue size limit")
 		return
 	}
@@ -380,6 +423,10 @@ func (p *Poster) drain(ctx context.Context, id snowflake.ID) {
 		next, n := coalesce(c.posts)
 		for _, q := range c.posts[:n] {
 			c.bytes -= q.size
+			if q.post.First {
+				c.first--
+				c.firstBytes -= q.size
+			}
 		}
 		c.posts = slices.Delete(c.posts, 0, n)
 		p.mu.Unlock()
@@ -621,7 +668,7 @@ func (p *Poster) discard() int {
 	p.abandoned = 0
 	for _, c := range p.chans {
 		n += len(c.posts)
-		c.posts, c.bytes = nil, 0
+		c.posts, c.bytes, c.first, c.firstBytes = nil, 0, 0, 0
 	}
 	return n
 }
