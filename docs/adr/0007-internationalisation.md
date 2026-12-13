@@ -921,3 +921,305 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     translated: `redact` (`own.go`) and `/api/status`'s `permissions.FieldInvite` filter pick
     fields by `Field.Name`, so they need a key; and `Detail` is several problems joined with
     `; `, a sentence built from parts (§4), so it needs a list of messages.
+
+- 2026-12-13, `i18n-bot` split (Accepted 2026-12-13, through the design gate with changes):
+  **slice 7 splits into nine branches, 7a1 to 7g**, and
+  settles what the slice list leaves open: which printer each Discord output uses, how health
+  renders per viewer, durations, sizes and counts. It takes two pieces from 6c, which narrows to
+  the `writeText` pages and the `webapi.Section` titles: the dashboard's health strings (to 7b)
+  and the audit summaries (to 7g).
+  - **Inventory** at `0f999c9`, by grep over non-test, non-generated Go, counted per site (a
+    format with cases counts once per case): *literals* are user-facing strings still in code;
+    *catalogued* are messages already in `locales/en` that the code renders with
+    `core.Msg.English`; *health* is field names, details and fixed values a `core.Health` carries.
+
+    | Package | Literals | Catalogued | Embeds | Replies | Posts, reasons | Health | Descriptions | Choices | Durations | Sizes |
+    |---|---|---|---|---|---|---|---|---|---|---|
+    | `host` | 8 | 0 | 0 | 2 (`Error. Logged.`, `Expired.`) | 0 | 2 fields, 4 details | 0 | 0 | 1 (`Running: … for N s`) | 0 |
+    | `status` | 18 | 0 | 1 (title, 2 fields, a row per module) | 1 (`Not staff.`) | 0 | renders every row: 4 state words, 9 counter labels | 1 | 0 | 1 (ping, `Duration.String`) | 1 (`Queued size`, KiB/MiB) |
+    | `modlog` | 45 | 6 (missed events) | 13 titles, 15 field names, 6 fixed values, 5 composed descriptions, 2 footers | 0 | every embed is a log post | 1 field, 1 detail | 0 | 0 | 0 | 1 (attachments, B/KB/MB) |
+    | `antispam` | 30 | 6 (dropped actions) | 2 alert builders: 9 titles, 7 field names | 0 | 3 audit-log and case reasons, 4 error-line prefixes | 4 fields, `on`/`off`, 2 details | 0 | 0 | 3 (reason window, `Timeout`, detector detail) | 0 |
+    | `cases` | 32 | 0 | case embed (8 field names, 7 values, 2 sources, 9 action labels, title); DM embed (10 titles, 2 footers) | 0 | the case embed's log post; DMs | 0 | 0 | 0 | 0 | 0 |
+    | `mod` | 69 | 1 (6b) | `/history` (title, member line, case line, page footer); timeout DM's `Ends` | 22 formats and 15 constants (results, refusals, failures), 2 buttons | 2 audit-log reasons | 0 | 20 (11 commands, 9 options) | 0 | 9 (in 4 formats: 2 descriptions, 2 refusals) | 0 |
+    | `extrepos` | 11 | 29 (posts, `/ext`) | posts, answers | `/ext` | posts | 8 literals | 3 | 0 | 3 (`next …`) | 0 |
+    | `github` | 23 | 19 (refs, hints, search) | items, lists, hints | `/issue search`, `Posted privately.` | refs, hints | 14 literals | 6 | 3 (state) | 4 (`resets in`, `next` ×2, `ago`) | 0 |
+    | `actionq` | 16 | 0 | 0 | 0 | 0 | 9 fields, 5 details, `no`/`until` | 0 | 0 | 2 (oldest action) | 1 (KiB/MiB) |
+    | `logpost` | 7 | 0 | 0 | 0 | 0 | 5 fields, 2 details | 0 | 0 | 0 | 1 (B/KiB/MiB) |
+    | `permissions`, `cmdsync`, `binding`, `settings` | 15 | 0 | 0 | 0 | 0 | 5 fields, 10 details (`invalid settings: …` with each problem) | 0 | 0 | 0 | 0 |
+    | `dashboard` | 17 | 0 | 0 | 0 | 4 audit summaries | 3 fields, 8 details, 2 session values (`unknown`, `N+`) | 0 | 0 | 0 | 0 |
+    | `settingsapi` | 8 | 0 | 0 | 0 | 6 audit-summary formats, 2 appended fragments | 0 | 0 | 0 | 0 | 0 |
+
+    In all: 30 command and option descriptions (`status` 1, `mod` 20, `github` 6, `extrepos` 3)
+    and 3 static choice names, all in `github`; 14 health producers in 13 files; durations
+    rendered at 23 sites, plus `core`'s two duration messages (`at_least_duration`,
+    `between_duration`); 4 size renderers in three styles (`status` and `actionq`: KiB under
+    1 MiB, then MiB, one decimal; `logpost`: B under 1 KiB, then KiB and MiB; `modlog`: B, KB, MB
+    over powers of 1024). Concatenated text the slices turn into one message each (§4):
+    `cases`' title and DM title, `mod`'s result lines (action × DM outcome), its failure line
+    (action × cause × DM sent), its `/history` title, `antispam`'s alert titles (rule × outcome),
+    `modlog`'s audit titles, `settingsapi`'s `; installed revision …` suffix, and every health
+    detail joined from problems.
+  - **Who reads what** (§2, completed). `Locales` gives three printers, and every Discord output
+    takes exactly one:
+
+    | Output | Printer | Chain |
+    |---|---|---|
+    | Ephemeral reply, follow-up or edit; modal; autocomplete choices and their order; the host's error replies on an ephemeral or unsent response; a DM sent because of the recipient's own interaction (none today) | `ForInteraction(i)` | the interaction's locale, `shared.locale`, `en` |
+    | Non-ephemeral reply (`show`); an edit, by component or by the host's error reply, of a message others see; channel, log and alert posts; every other DM (`/warn`'s and anti-spam's too, ADR 0008); Discord audit-log reasons, case reasons and dashboard audit summaries (rendered once, stored) | `ForServer()` | `shared.locale`, `en` |
+    | Dashboard API responses (envelopes, settings text, `/api/status`) | `ForRequest(r)` | `Accept-Language`'s tags, `shared.locale`, `en` |
+    | Command, option and choice descriptions | `Descriptions(m)`, at registration | each Discord locale whose catalog has the message itself; nothing else (Discord shows the English default) |
+    | `kei-kun healthcheck`, the CLI, logs | `Msg.English()` | English |
+
+    - *Visibility is the message's, not the command's*: a component on a public message (a
+      hint's `Dismiss`, a public answer's buttons) renders the update in `ForServer`; on an
+      ephemeral one, in `ForInteraction`. The host records whether a deferred response was
+      ephemeral (its `ack` state gains the flag), so its error reply on a public deferral follows
+      the server locale.
+    - *Rendered when built*: a post is rendered by the module that builds it, at that moment;
+      `logpost` queues rendered messages, so a `shared.locale` change applies to the next post
+      built, not to posts already queued. `extrepos` renders at send (ADR 0010), which is the
+      same rule. An edit re-renders: a case's post is edited through `logpost.Edit`
+      (`cases/post.go` 93), whose `Update` builds the whole message again with the printer current
+      at the edit, so a post may change language after `shared.locale` changes; reasons the bot
+      wrote and stored keep theirs (§1). One value renders on two surfaces in two locales: the case embed is a log post
+      (`ForServer`) and `/case`'s ephemeral answer (`ForInteraction`), so `cases.PostEmbeds`
+      takes the printer.
+    - *Fallback is per message* (§2): a message missing in the reader's locale shows in the
+      server's, then in English. The pseudo-locale is never in a chain.
+    - *Discord's codes are never stored or compared to the manifest*: `ForInteraction` maps
+      `Interaction.Locale()` through `DiscordTag` (the 32-code table), then `Catalog.Match` (the
+      table's tag, then shorter tags); a code outside the table (one Discord adds later) or a
+      ping's empty locale matches nothing and the chain starts at the server locale.
+      `shared.locale` holds a manifest tag (BCP 47, `pt-BR`); `Descriptions` goes the other way,
+      from each Discord code through the same table to a catalog, so `es-ES` and `es-419` both
+      get `es`, and `en-US` and `en-GB` get nothing (English is the default). Discord's
+      `guild_locale` is not read (option B2).
+  - **`shared.locale`** (§2; 6a's note on literal choices): `core.Shared.Locale string`, a
+    manifest tag, default `en`. `settings.SharedSpec(locales []settings.LiteralChoice)` takes the
+    manifest (`main` and the CLI map `Catalog.Locales()`; the CLI already loads the catalog in
+    `open`), and the field is `settings.LiteralEnum`: each choice's value is a tag and its label a
+    `core.Literal` endonym, shown as written in every locale; no derived ID, so the key-part rule
+    and the reverse test skip it (`settings.MessageIDs` lists only the field's label and help).
+    Removing a locale from the manifest ships only with the reset migration of §12, so a stored
+    tag is always in the manifest; a test checks every manifest tag parses, matches itself, and
+    has a non-empty endonym.
+  - **Health is locale-free data, rendered at the edge** (§1, amended):
+
+    ```go
+    type Health struct {
+    	State  State
+    	Detail core.Msg // zero when OK; several problems are one list message
+    	Shadow bool
+    	Fields []Field
+    }
+
+    type Field struct {
+    	Key   string   // stable, snake_case, for code that selects the field; "" when none does
+    	Name  core.Msg // the label
+    	Value core.Msg
+    }
+    ```
+
+    `/status` renders it with `ForInteraction`, `/api/status` with `ForRequest`, `kei-kun
+    healthcheck` with `English()`. The JSON shape gains one member, additively: `fields[].key`
+    (the field's `Key`, `""` when it has none); `detail`, `fields[].name` and `.value` are
+    rendered strings, `state` stays the code. Code that picks a field compares `Key`, never a
+    rendered name. The keys, final: `invite` (`permissions.FieldInvite` becomes it; `permissions`'
+    and `cmdsync`'s rows), `listen`, `web_dir` and `sessions` (the dashboard's, which `redact`
+    drops by key) and `running` (the host's). Every other field's `Key` is `""`, `github`'s
+    per-repository fields included; keys are unique per report among the non-empty ones. A new
+    key comes only with the code that selects by it. Several problems are one message:
+    `core.ProblemList(msgs...)` nests them in `core.problems` (`{head}; {tail}`, applied pairwise
+    as `core.list` is), and a detail that joins with commas today uses `core.list`, so English
+    stays byte-identical. An error's text is `core.Literal(err.Error())` (§1: details quoting an
+    error stay as it reads), and so are names from outside the bot (a repository, a channel
+    mention, a setting key); words around them are a message with the error or name as a
+    `String` argument (`message cache: {error}`). A time in a health value (`actionq`'s `until
+    2026-12-13T10:00:00Z`) stays RFC 3339 as a `String` argument until §12's `Time` argument.
+    **Producers bound by count, edges by characters**: a producer bounds its detail and values by
+    how many items it lists (`extrepos`' `bound`, `github`'s 10 repositories), never by
+    characters; character truncation happens only where text is shown (`/status` cuts each row
+    at 1,024). `github`'s composed detail becomes `core.list` over its problems (literals) plus
+    the queue's message, and `maxDetail` and its two `Truncate`s go; `antispam` passes the
+    queue's detail through as the `core.Msg` it is.
+  - **Durations and sizes are printer arguments** (§7, completing the `i18n-core-catalog` and
+    `i18n-gen` notes). `Duration`, `Size` (new, `core.Size`, bytes as `int64`) and `Msg`
+    placeholders open to feature catalogs; `Ref` and `ID` stay `core`'s.
+    - A `Duration` placeholder takes `"format"` (the ARB placeholder attribute) `value`, `narrow`
+      or `long`; it is required, and any other value is an `i18n-check` finding. The printer reads
+      it from the English metadata at `Load`.
+      - *Value* is for a duration the reader types back: `duration.Format` (`1d12h`), the same in
+        every locale and in `English()`. `core`'s `at_least_duration` and `between_duration`,
+        `mod`'s two range refusals (`Duration: 1m to 28d.`, `Delete messages: …`) and its two
+        option descriptions use it, so they read as today.
+      - *Narrow* is for embed fields, health values and the ping:
+        `common.duration.narrow.<unit>` (`{n, number} d`, `h`, `min`, `s`, `ms`).
+      - *Long* is for reasons and sentences about what happened (`antispam`'s duplicate reason):
+        `common.duration.long.<unit>` (`{n, plural, one {# day} other {# days}}`, and hour,
+        minute, second, millisecond).
+
+      Narrow and long show the two largest non-zero units, the rest truncated, joined by
+      `common.duration.pair` (`{big} {small}`); under a second, whole milliseconds; zero is
+      `0 s` or `0 seconds`. Callers keep their rounding (`Round(time.Minute)` and the like).
+      English changes, only in narrow and long: `42ms` → `42 ms`, `1h0m0s` → `1 h`, `next 1h30m`
+      → `next 1 h 30 min`, `within 10m` → `within 10 minutes`.
+    - `Msg.English()` renders every duration as `duration.Format`, whatever its format: the CLI,
+      logs and `healthcheck` speak value syntax. So the `en` printer and `English()` differ only
+      in narrow and long durations.
+    - Durations a member types back inside a message's own text stay as written (`/timeout`'s
+      examples `10m, 1h, 1d`; digits-first, so the pseudo-locale's stays-English rule keeps them).
+    - A `Size` renders through `common.size.<unit>` (`{n, number} B`, `KiB`, `MiB`, `GiB`): bytes
+      under 1 KiB, then the largest unit at most one decimal (rounded to a tenth by the printer,
+      `.0` dropped, so `2.0 KiB` → `2 KiB`). One rule for the four renderers: `modlog`'s `MB`
+      and `KB` become `MiB` and `KiB` (the values were always binary), and `status`'s and
+      `actionq`'s `0.5 KiB` for 512 bytes becomes `512 B`. `Msg.English()` renders a `core.Size`
+      with `core`'s own English size renderer, the same rule with English's digits and units, so
+      the `en` printer and `English()` agree on sizes.
+  - **Counts** (§7): a plain count in a field or health value is `{n}` (plain decimal, as
+    today); a count that drives words is a `plural`, whose `#` groups (`History: 1234 cases` →
+    `1,234 cases`, as slice 3 accepted for `core`'s). Case numbers and IDs are `String` arguments
+    (`Case 1042`).
+  - **Concatenations become selects** (§4). An action's label appears in many sentences, each
+    with its own `select` over the action (`warn`, `note`, `timeout`, `untimeout`, `kick`, `ban`,
+    `tempban`, `unban`, `softban`, `other {{action}}` for one stored by a newer version), so a
+    language can inflect it per sentence; no message takes the label as a nested `Msg`. Variants
+    stay under `Variants`' 1,024 (the largest, `mod`'s failure line, has 6 × 5 × 2 = 60).
+  - **Stays English**: the bulk-delete transcript file (name, timestamps, `attachment:` lines,
+    the truncation line): it is an export in a fixed format, read as data, like CLI output.
+  - **Operator-visible changes**, for the release notes: attachment sizes in mod-log posts read
+    `MiB` and `KiB` where they read `MB` and `KB`; sizes drop a trailing `.0` and show bytes under
+    1 KiB; narrow and long durations gain spaces and words (`42 ms`, `1 h 30 min`, `within 10
+    minutes`); counts of 1,000 or more in a plural are grouped (`1,234 cases`); audit summaries
+    are written in the server locale, and rows written before stay English; `/api/status` fields
+    carry `key`.
+  - **The slices**, nine. Each is two commits: the first pins goldens against today's code; the second
+    changes the code and leaves them unchanged, except the lines its Done names. Every slice ends
+    with `make fmt lint test-db` and CI green. `i18ntest` gains `Translated(t, tag, messages)`
+    in 7a1: the shipped English plus a partial test locale, for the "follows the locale" tests.
+    - **7a1 `i18n-bot-locale`**: `shared.locale` and `LiteralEnum`; `NewLocales(c, shared)` with
+      `ForServer`, `ForInteraction`, `ForRequest` gaining the server locale after the request's
+      tags, and `Descriptions`; `host`'s two replies through `ForInteraction`, or `ForServer` on a
+      public deferral (the `ack` state's new flag); `i18ntest.Translated`; the three benchmarks
+      behind the scale notes below (`Catalog.Printer` with a server tag, with a matched Discord
+      code, and a plural render) committed in `internal/i18n`. *Done*: goldens of `host`'s replies
+      per ack state pinned first, unchanged; an `en-XA` test of the host replies; `Translated`
+      tests: an ephemeral reply in the interaction's locale, the same from an unmatched Discord
+      code in the server locale, the host's error on a public deferral in the server locale, and
+      a `ForServer` printer following a `shared.locale` change on the next call; the manifest
+      test. *Docs*: `configuration.md` (`shared.locale`), `architecture.md` (`Locales`, which
+      printer for which output), `development.md` (choosing a printer), `translating.md` (the
+      endonym).
+    - **7a2 `i18n-bot-formats`**: `Duration` formats, `Size` and `Msg` placeholders for feature
+      catalogs in `i18ngen` and `i18n-check`; the `common` duration and size messages; the printer
+      and `core`'s English rendering both; `core`'s two duration messages marked `value`;
+      `/status`'s own text (title, `Up since`, `Gateway ping`, state words, counter labels, the
+      ` · ` joins as `status.list`) through `ForInteraction`. *Done*: goldens pinned first:
+      `/status`'s embed over fixed rows, `core`'s and `settings`' field-error goldens and the
+      `GET /groups` golden; changed lines only for the ping and `Queued size`; an `en-XA` test of
+      `/status` with rows whose health has no text (rows wait for 7b); the duration renderer per
+      format, unit and boundary (999 ms, 59 s, 23 h 59 min) and locale; the size renderer per
+      unit and boundary (1023 B, 1023.95 KiB) and locale; a test over every shipped message that
+      the `en` printer and `English()` agree on all that have no narrow or long duration;
+      `i18n-check` fixtures for a missing and an unknown `format` and a `Size` placeholder outside
+      `int`. *Docs*: `development.md` (`Duration`, `Size`, `Msg` placeholders and `format`),
+      `translating.md` (`common`'s duration and size messages), `commands.md` (`/status`),
+      `operations.md` (`/status`'s units).
+    - **7b `i18n-health`**: `core.Health` as above, its three edges, `core.ProblemList`, and every
+      infrastructure producer's text as messages: `host` (its fields and the queue-full details),
+      `actionq`, `logpost`, `permissions`, `cmdsync`, `binding`, `settings`' unavailable report
+      (each problem's field error as the value), `dashboard` (`dashboard.go`'s health strings and
+      `sessions.go`'s session values; the final keys above; `fields[].key` on the wire and its
+      generated type). Feature modules' health
+      (`antispam`, `modlog`, `extrepos`, `github`) is wrapped as `core.Literal` byte for byte here
+      and becomes messages in their own slices, except `github`'s detail composition and
+      `antispam`'s pass-through above, which land here with `maxDetail`'s removal. *Done*: goldens pinned first: `/status`'s embed,
+      the `/api/status` body (admin and non-admin) and `healthcheck`'s output over a fixture with
+      every producer's states; changed lines only for `actionq`'s and `logpost`'s durations and
+      sizes; an `en-XA` test of `/status` and `/api/status` over the infrastructure producers
+      with `NoEnglish` (the feature rows listed as pending, removed by their slices); a test that
+      the non-empty keys are unique per report; the redaction and invite tests selecting by key; a
+      `github` detail of more than 10 failing repositories bounded by count, and `/status`
+      cutting a long row at 1,024. *Docs*:
+      `architecture.md` (`core.Health`), `development.md` (reporting health), `operations.md`
+      (health text per viewer, `healthcheck` in English), `dashboard.md` (`/api/status` in the
+      viewer's locale).
+    - **7c `i18n-modlog`**: every embed of `embeds.go` and `memberevents.go` (audit titles as one
+      `select` over the kind; composed descriptions as one message each; `*(not cached)*` and the
+      other fixed values), attachment sizes as `Size`, the missed-events notice on `ForServer`,
+      its health as messages. *Done*: goldens of every embed in English pinned first; changed
+      lines only for attachment sizes; `en-XA` tests per embed and for health; a log post
+      following `shared.locale` (`Translated`); the transcript unchanged in a test locale.
+      *Docs*: `logging.md`.
+    - **7d `i18n-antispam`**: alert titles (rule × outcome selects), fields, error lines,
+      Discord audit-log reasons and case reasons (`ForServer`, rendered once), the dropped-actions
+      notice on `ForServer`, health as messages. ADR 0008's DM strings, if slice 4b has landed,
+      stay English constants: ADR 0008 slice 8 moves them and renders them with `ForServer`
+      (ADR 0008 §5's "i18n-bot renders them" reads "slice 8 renders them"). *Done*: goldens of
+      both alerts per outcome, the reasons and health pinned first; changed lines only for the
+      durations (`Timeout` and the detector detail narrow, the reason's window long); `en-XA` tests for alerts,
+      reasons, the notice and health; an alert and a case reason in the server locale
+      (`Translated`). *Docs*: `antispam.md`.
+    - **7e1 `i18n-cases`**: `cases/messages.go` to the catalog (title and DM title as `select`s
+      over the action, field names and values, sources, footers); `cases.PostEmbeds` taking the
+      printer; DMs on `ForServer`; the post's edits re-rendered as above. *Done*: goldens of the
+      case embed per action and state, each DM title and footer pinned first, unchanged; `en-XA`
+      tests for the embed and DM; the case embed in a test locale and through the fallback chain;
+      a post built in `en`, edited after `shared.locale` changes, re-rendered whole in the new
+      locale while its stored reason stays as written. *Docs*: `cases.md`.
+    - **7e2 `i18n-mod`**: `mod/messages.go`'s member-facing text, about 69 literals, to the
+      catalog: replies and refusals on `ForInteraction` (the result, failure, soft-ban and history
+      lines each one message; the failure line the 60-variant `select`), `/history`'s embed and
+      buttons, the timeout DM's `Ends` on `ForServer`, audit-log reasons on `ForServer`, the two
+      range refusals with `value` durations. Command and option descriptions stay for 7f.
+      *Done*: goldens of every reply and refusal (per action, DM outcome and failure cause),
+      `/history` and the audit reasons pinned first; changed lines only for plural counts of
+      1,000 or more (durations unchanged); `en-XA` tests for replies and `/history`; `/case`
+      answered in the interaction's locale while the same case's log post uses the server's.
+      *Docs*: `commands.md`.
+    - **7f `i18n-commands`**: descriptions and choice names of every command shipped then
+      (`/status`, `mod`'s eleven, `/ext`, `/issue`) as messages with `x-discord`, built as
+      `Description: m.English()` and `DescriptionLocalizations: locales.Descriptions(m)` (choices'
+      `NameLocalizations` likewise); `mod`'s two duration descriptions with `value` durations.
+      *Done*: a golden of the registered command JSON in English pinned first, unchanged; a test over the host's command list that every
+      description and choice name has a localisation map from a `Translated` catalog, each entry
+      within 100 characters; Discord's 8,000-character command total checked per locale in the
+      same test. *Docs*: `commands.md`, `development.md` (adding a command), `translating.md`
+      (`x-discord`).
+    - **7g `i18n-audit`**: the dashboard's four audit summaries and `settingsapi`'s six formats
+      (with the installed-revision suffix as a `select` inside one message, not appended) as
+      messages, rendered at write time with `ForServer`; `dashboard_audit.summary` stays rendered
+      `TEXT` (§1: stored text keeps its language), old rows stay English. *Done*: goldens of each
+      summary pinned first, unchanged; `en-XA` tests per summary; a summary written in the server
+      locale (`Translated`). *Docs*: `dashboard.md` (history: summaries in the server locale at
+      the time).
+    - **Order**: 7a1 first; 7a2 after 7a1; 7b after 7a2; 7c, 7d and 7e1 after 7b, in any order
+      (7d and 7e1 meet only at `cases.New`'s reason, a rebase); 7e2 after 7e1; 7f after 7e2 (both
+      edit `mod/messages.go`); 7g after 7a1, in any order with the rest. 6c (narrowed) in any
+      order with all of them.
+  - **`extrepos` and `github` stay in their own ADRs**: their text is already catalogued, so
+    each is the one-line printer switch those ADRs planned plus their health. ADR 0010 slice 4
+    (`extrepos-i18n`) and ADR 0011 slice 10 (`github-i18n`) wait on 7a1, 7a2 and 7b instead of
+    "`i18n-bot`", convert their health from 7b's literals to messages, and leave command
+    descriptions to 7f; on acceptance each ADR gets a pointer amendment.
+  - **Scale and performance**, measured on `0f999c9` (Go benchmarks on the development host, an
+    8-core Ryzen 7 5800XT; 7a1 commits the benchmarks): a printer is built per output, never cached. `Catalog.Printer` with
+    the server's tag costs 0.6 µs and 7 allocations (300 B); with an interaction's Discord code
+    matched first, 1.0 µs and 14 allocations (592 B). Rendering a plural message is 0.7 µs (505
+    B), a `Quoted` argument 0.4 µs. A mod-log embed of about ten messages is then about 8 µs
+    and 6 KB of short-lived garbage. A raid of 1,000 joins renders 1,000 join posts in about 8 ms of CPU and 6 MB of garbage, against the REST calls that pace them
+    at seconds; anti-spam's alerts and reasons are fewer. `ForServer` reads `shared.locale`
+    with one `Source.Current()` (an atomic load) per call. A cache of printers per chain would
+    save under a microsecond per post and add state; it waits for a profile that shows printers.
+    A message missing from every catalog would parse its English pattern per render, which
+    can't ship: every accessor's message is in English (`i18ngen`) and a `Literal` isn't
+    parsed.
+  - **Memory**: the loaded catalog retains 122 KB for today's 267 English messages (about 450 B
+    each; measured with `runtime.ReadMemStats` around `Load`). Slice 7 adds about 350 (the
+    inventory less what is catalogued, plus `common`'s 14 duration and size messages), so English
+    grows to about 270 KB, and each complete translation adds about as much: ten complete
+    locales are under 3 MB against the 1,536 MiB limit. Printers and rendered strings are
+    per output and garbage at once; `Translated` and the pseudo-locale are test-only. The
+    duration-format table read at `Load` is one small map entry per `Duration` placeholder.
+    Command registration sends each of the 33 descriptions and choice names in up to 30 more
+    languages (Discord's 32 codes less the two English ones): at most 33 × 30 × 100 characters,
+    about 99 KB per sync, once per `GUILD_CREATE`.
