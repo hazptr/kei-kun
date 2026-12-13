@@ -459,3 +459,15 @@ func addThreadHints(ctx context.Context, q queries.DBTX, guild, thread, message 
 	}
 	return nil
 }
+
+// addDismissal stores thread as dismissed by user at at; a thread dismissed already keeps its
+// first dismissal.
+func addDismissal(ctx context.Context, q queries.DBTX, guild, thread, user snowflake.ID, at time.Time) error {
+	err := queries.New().AddHintDismissal(ctx, q, queries.AddHintDismissalParams{
+		GuildID: db.ID64(guild), ThreadID: db.ID64(thread), DismissedAt: at, DismissedBy: db.ID64(user),
+	})
+	if err != nil {
+		return fmt.Errorf("store dismissal of thread %d: %w", thread, err)
+	}
+	return nil
+}

@@ -214,7 +214,7 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 	for i := range issues {
 		shown[i] = issues[i].issue
 	}
-	sent, err := m.send(ctx, j.channel, HintReply(j.message, shown))
+	sent, err := m.send(ctx, j.channel, HintReply(j.message, j.author, threadOf(j), shown))
 	if err != nil {
 		m.hintUnsent(j)
 		if errors.Is(err, errPaused) {
@@ -258,4 +258,12 @@ func (t *trialLog) lines() []string {
 		out = append(out, "<#"+j.channel.String()+">: "+discordfmt.EscapeInline(issueNames(j.issues)))
 	}
 	return out
+}
+
+// threadOf is j's thread for the Dismiss button: its channel in a thread, 0 outside one.
+func threadOf(j *hintJob) snowflake.ID {
+	if j.thread {
+		return j.channel
+	}
+	return 0
 }

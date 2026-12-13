@@ -201,3 +201,10 @@ FROM unnest(sqlc.arg(pkgs)::text[]) WITH ORDINALITY AS p (pkg, n)
 JOIN unnest(sqlc.arg(repos)::text[]) WITH ORDINALITY AS q (repo, n) ON q.n = p.n
 JOIN github_repos r ON r.guild_id = $1 AND r.repo = q.repo
 ON CONFLICT DO NOTHING;
+
+-- name: AddHintDismissal :exec
+-- A thread where a hint was dismissed (ADR 0011 §9): no more hints there. The first dismissal
+-- stays.
+INSERT INTO github_hint_dismissals (guild_id, thread_id, dismissed_at, dismissed_by)
+VALUES ($1, $2, sqlc.arg(dismissed_at)::timestamptz, sqlc.arg(dismissed_by)::bigint)
+ON CONFLICT DO NOTHING;

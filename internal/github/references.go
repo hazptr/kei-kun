@@ -53,6 +53,7 @@ func replyConfig(global actionq.GlobalLimit) actionq.Config {
 // discordREST is what the module does on Discord (the client's REST API).
 type discordREST interface {
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
+	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 }
 
 // guildCache answers the staff rule (core.MemberFromCache) and a thread's parent (the client's

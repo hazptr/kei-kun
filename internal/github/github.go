@@ -24,8 +24,8 @@ import (
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
 // and pull requests kept by the sync job, the live lookup past it, /issue search over it, the
-// catalog map of open issues by extension with OpenIssues over it, references and support hints;
-// the hint's Dismiss button comes with a later slice.
+// catalog map of open issues by extension with OpenIssues over it, references, and support hints
+// with their Dismiss button.
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
@@ -81,12 +81,14 @@ type Module struct {
 	hintLimits *hintLimits  // the hints' in-memory limits (§9)
 	trial      trialLog     // the last would-be hints in trial
 	hintsSent  atomic.Int64 // hints sent since the start
+	// hintsDismissed counts the hints Dismiss deleted since the start.
+	hintsDismissed atomic.Int64
 
 	discord Discord
 	queue   *actionq.Queue    // the references' replies and the hints, off the chain, keyed by channel
 	size    func(v any) int64 // estimates what a queued reply holds (a memsize.Sizer)
 	// stepDB is what the chain step reads from (the repositories in use, a thread's stored
-	// hints): the pool; tests hang it.
+	// hints) and Dismiss writes to (a thread's dismissal): the pool; tests hang it.
 	stepDB queries.DBTX
 	// resolve is a reply's lookup of one reference: Lookup; tests stub it.
 	resolve func(ctx context.Context, repo string, number int) (Ref, bool, error)
@@ -99,6 +101,7 @@ var (
 	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
+	_ core.Interactive  = (*Module)(nil)
 )
 
 // Permissions is what the module's replies need (§11): seeing the channel, sending in it and in
@@ -240,11 +243,12 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 	return problems
 }
 
-// hintsHealth adds the hints' fields to h: the hints sent since the start and, in trial, the
-// last would-be hints, newest first, separated by semicolons (a row of fields is one line) and
-// cut to maxDetail.
+// hintsHealth adds the hints' fields to h: the hints sent and dismissed since the start and, in
+// trial, the last would-be hints, newest first, separated by semicolons (a row of fields is one
+// line) and cut to maxDetail.
 func (m *Module) hintsHealth(s *Settings, h *core.Health) {
-	h.Fields = append(h.Fields, core.Field{Name: "Hints sent", Value: strconv.FormatInt(m.hintsSent.Load(), 10)})
+	h.Fields = append(h.Fields, core.Field{Name: "Hints sent", Value: strconv.FormatInt(m.hintsSent.Load(), 10)},
+		core.Field{Name: "Hints dismissed", Value: strconv.FormatInt(m.hintsDismissed.Load(), 10)})
 	if s.Hints != HintsTrial {
 		return
 	}

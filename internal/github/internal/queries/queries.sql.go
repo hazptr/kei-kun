@@ -10,6 +10,31 @@ import (
 	"time"
 )
 
+const addHintDismissal = `-- name: AddHintDismissal :exec
+INSERT INTO github_hint_dismissals (guild_id, thread_id, dismissed_at, dismissed_by)
+VALUES ($1, $2, $3::timestamptz, $4::bigint)
+ON CONFLICT DO NOTHING
+`
+
+type AddHintDismissalParams struct {
+	GuildID     int64
+	ThreadID    int64
+	DismissedAt time.Time
+	DismissedBy int64
+}
+
+// A thread where a hint was dismissed (ADR 0011 §9): no more hints there. The first dismissal
+// stays.
+func (q *Queries) AddHintDismissal(ctx context.Context, db DBTX, arg AddHintDismissalParams) error {
+	_, err := db.Exec(ctx, addHintDismissal,
+		arg.GuildID,
+		arg.ThreadID,
+		arg.DismissedAt,
+		arg.DismissedBy,
+	)
+	return err
+}
+
 const addHintThreads = `-- name: AddHintThreads :exec
 INSERT INTO github_hint_threads (guild_id, thread_id, pkg, hinted_at, message_id, repo)
 SELECT $1, $2, p.pkg, $3::timestamptz, $4::bigint, q.repo

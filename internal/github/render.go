@@ -70,10 +70,20 @@ func SearchReply(repo string, items []Item, total int) discord.MessageCreate {
 	return message(newRenderer(core.Msg.English).list(repo, items, total))
 }
 
-// HintReply is a support hint (§9): up to 3 open issues, as a reply to replyTo that pings
-// nobody. The Dismiss button is the caller's.
-func HintReply(replyTo snowflake.ID, issues []extmatch.Issue) discord.MessageCreate {
-	return reply(replyTo, []discord.Embed{newRenderer(core.Msg.English).hint(issues)})
+// HintReply is a support hint (§9): up to 3 open issues, as a reply to replyTo by author that
+// pings nobody, with the Dismiss button for author in thread (0 outside a thread).
+func HintReply(replyTo, author, thread snowflake.ID, issues []extmatch.Issue) discord.MessageCreate {
+	m := reply(replyTo, []discord.Embed{newRenderer(core.Msg.English).hint(issues)})
+	m.Components = []discord.LayoutComponent{discord.NewActionRow(
+		discord.NewSecondaryButton(msgDismiss().English(), dismissID(author, thread)),
+	)}
+	return m
+}
+
+// dismissID is the Dismiss button's custom ID, `/github/dismiss/<author>/<thread>` (thread 0
+// outside a thread): at most 55 characters, within Discord's 100.
+func dismissID(author, thread snowflake.ID) string {
+	return "/github/dismiss/" + author.String() + "/" + thread.String()
 }
 
 // message is a message of embeds that pings nobody: no allowed mention, and every title,

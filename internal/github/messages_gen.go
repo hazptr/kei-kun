@@ -31,6 +31,22 @@ func msgComments(count int) core.Msg {
 	}
 }
 
+// msgDismiss: "Dismiss"
+func msgDismiss() core.Msg {
+	return core.Msg{
+		ID:      "github.dismiss",
+		Pattern: "Dismiss",
+	}
+}
+
+// msgDone: "Done."
+func msgDone() core.Msg {
+	return core.Msg{
+		ID:      "github.done",
+		Pattern: "Done.",
+	}
+}
+
 // msgHint: "There may already be an issue for this."
 func msgHint() core.Msg {
 	return core.Msg{
@@ -62,6 +78,14 @@ func msgMatches(count int) core.Msg {
 		ID:      "github.matches",
 		Args:    []core.Arg{{Name: "count", Value: count}},
 		Pattern: "{count, plural, =0 {No matches} one {# match} other {# matches}}",
+	}
+}
+
+// msgNotAllowed: "Not allowed."
+func msgNotAllowed() core.Msg {
+	return core.Msg{
+		ID:      "github.not_allowed",
+		Pattern: "Not allowed.",
 	}
 }
 

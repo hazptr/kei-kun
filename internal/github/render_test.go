@@ -138,7 +138,7 @@ func TestEscaping(t *testing.T) {
 	})
 	r := ItemReply(Ref{Repo: "example-org/app", Item: it})
 	l := SearchReply("example-org/app", []Item{it}, 1)
-	h := HintReply(1, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}})
+	h := HintReply(1, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}})
 	for _, s := range []string{r.Embeds[0].Title, r.Embeds[0].Description, l.Embeds[0].Description, h.Embeds[0].Description} {
 		if m := mention.FindString(s); m != "" {
 			t.Errorf("%q renders the mention %q", s, m)
@@ -167,7 +167,7 @@ func TestNoPing(t *testing.T) {
 		"reference": ReferenceReply(replyTo, refs),
 		"item":      ItemReply(refs[0]),
 		"search":    SearchReply("example-org/app", []Item{refs[0].Item}, 1),
-		"hint":      HintReply(replyTo, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: "@here"}}),
+		"hint":      HintReply(replyTo, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: "@here"}}),
 	}
 	for name, m := range msgs {
 		am := m.AllowedMentions
@@ -251,9 +251,16 @@ func TestHintReply(t *testing.T) {
 		{Repo: "example-org/extensions", Number: 7, Title: "No link", URL: "http://github.com/example-org/extensions/issues/7"},
 		{Repo: "example-org/extensions", Number: 8, Title: "Fourth"},
 	}
-	m := HintReply(99, issues)
-	if len(m.Embeds) != 1 || len(m.Components) != 0 {
-		t.Fatalf("%d embeds, %d components; want one embed, the button the caller's", len(m.Embeds), len(m.Components))
+	m := HintReply(99, 1215000000000000001, 1215000000000000002, issues)
+	if len(m.Embeds) != 1 {
+		t.Fatalf("%d embeds, want one", len(m.Embeds))
+	}
+	if b := hintButton(t, &m); b.Label != "Dismiss" || b.Style != discord.ButtonStyleSecondary ||
+		b.CustomID != "/github/dismiss/1215000000000000001/1215000000000000002" {
+		t.Errorf("button %+v", b)
+	}
+	if b := hintButton(t, new(HintReply(99, 1215000000000000001, 0, issues))); b.CustomID != "/github/dismiss/1215000000000000001/0" {
+		t.Errorf("outside a thread: custom ID %q", b.CustomID)
 	}
 	e := m.Embeds[0]
 	if e.Title != "There may already be an issue for this." {
@@ -412,7 +419,7 @@ func TestWorstCase(t *testing.T) {
 		for i := range issues {
 			issues[i] = extmatch.Issue{Repo: repo, Number: math.MaxInt32, Title: long(256), URL: url}
 		}
-		hint := HintReply(1, issues)
+		hint := HintReply(1, maxSnowflake, maxSnowflake, issues)
 		for what, m := range map[string]*discord.MessageCreate{"3 references": &ref, "search list": &list, "hint": &hint} {
 			s := checkLimits(t, name+" "+what, m)
 			t.Logf("%s %s: %d embeds, title %d/%d, description %d/%d, author %d/%d, total %d/%d",
@@ -480,7 +487,7 @@ func TestTextRule(t *testing.T) {
 	})
 	ref := ItemReply(Ref{Repo: "example-org/app\n#x", Item: it}).Embeds[0]
 	list := SearchReply("example-org/app", []Item{it, it}, 2).Embeds[0]
-	hint := HintReply(1, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}}).Embeds[0]
+	hint := HintReply(1, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}}).Embeds[0]
 	if n := strings.Count(list.Description, "\n"); n != 1 {
 		t.Errorf("two search lines hold %d line breaks: %q", n, list.Description)
 	}
@@ -543,7 +550,7 @@ func TestWire(t *testing.T) {
 			t.Errorf("%s sent: %s", key, got[key])
 		}
 	}
-	hint, err := json.Marshal(HintReply(1, nil))
+	hint, err := json.Marshal(HintReply(1, 2, 0, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,5 +563,48 @@ func TestWire(t *testing.T) {
 	}
 	if strings.Contains(string(search), "message_reference") || !strings.Contains(string(search), `"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}`) {
 		t.Errorf("search %s", search)
+	}
+}
+
+// maxSnowflake is the largest snowflake, 19 digits.
+const maxSnowflake = snowflake.ID(math.MaxInt64)
+
+// hintButton is a hint's one component: an action row of one button.
+func hintButton(tb testing.TB, m *discord.MessageCreate) discord.ButtonComponent {
+	tb.Helper()
+	if len(m.Components) != 1 {
+		tb.Fatalf("%d components, want one action row", len(m.Components))
+	}
+	row, ok := m.Components[0].(discord.ActionRowComponent)
+	if !ok || len(row.Components) != 1 {
+		tb.Fatalf("component %#v, want an action row of one button", m.Components[0])
+	}
+	b, ok := row.Components[0].(discord.ButtonComponent)
+	if !ok {
+		tb.Fatalf("component %#v, want a button", row.Components[0])
+	}
+	return b
+}
+
+// TestDismissIDLength: the Dismiss custom ID at the largest snowflakes is 55 characters (ADR
+// 0011 §9), within Discord's 100, and the router reads both back.
+func TestDismissIDLength(t *testing.T) {
+	t.Parallel()
+	const past = snowflake.ID(math.MaxUint64) // 20 digits: more than any snowflake has
+	id := dismissID(maxSnowflake, maxSnowflake)
+	if len(id) != 55 {
+		t.Errorf("custom ID %q: %d characters, want 55", id, len(id))
+	}
+	author, thread, err := parseDismiss(strings.Split(id, "/")[3], strings.Split(id, "/")[4])
+	if err != nil || author != maxSnowflake || thread != maxSnowflake {
+		t.Errorf("parsed %d, %d, %v", author, thread, err)
+	}
+	if n := len(dismissID(past, past)); n > 100 {
+		t.Errorf("uint64 snowflakes: %d characters, over Discord's 100", n)
+	}
+	for _, bad := range [][2]string{{"0", "1"}, {"x", "1"}, {"1", "-1"}, {"1", "18446744073709551616"}} {
+		if _, _, err := parseDismiss(bad[0], bad[1]); err == nil {
+			t.Errorf("parseDismiss(%q, %q) accepted", bad[0], bad[1])
+		}
 	}
 }

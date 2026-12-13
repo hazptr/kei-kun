@@ -7,7 +7,7 @@ its health, its API client (`fetch.go`), its replies (`render.go`), the index (`
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
 token state (`token.go`), the catalog map of open issues by extension with `OpenIssues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
-`hintreply.go`) exist; nothing calls `OpenIssues` yet, and the hint's `Dismiss` button comes later.
+`hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; nothing calls `OpenIssues` yet.
 
 ## Settings and token
 
@@ -398,7 +398,9 @@ A locked item shows its state like any other: the index doesn't keep `locked`.
 counts the items), the repository as author line, then up to 10 lines `[#123](url) · <state> · <title>`.
 
 **The hint**: title `There may already be an issue for this.`, then up to 3 lines `[owner/name#123](url)
-<title>`. The `Dismiss` button is added by the hint's sender (a later slice).
+<title>`, and one secondary button, `Dismiss`, custom ID `/github/dismiss/<author ID>/<thread ID>` (the
+member the hint answers; the thread's ID, `0` outside a thread): at most 55 characters, 16 for the
+prefix and two snowflakes of at most 19 digits ([Dismiss](#dismiss)).
 
 **Links** are made only to `https://github.com/` URLs of at most 200 bytes of letters, digits and `-._/`
 (GitHub's `html_url` always is one), so a link can't break out of its markdown or point elsewhere; any
@@ -543,7 +545,7 @@ a channel that is in both lists a message with a reference gets the reference re
 |---|---|---|
 | per thread and extension | once | stored (`github_hint_threads`), across restarts |
 | per thread | 3 hints in total | stored |
-| a dismissed thread | none | stored (`github_hint_dismissals`, written by `Dismiss`, later) |
+| a dismissed thread | none | stored (`github_hint_dismissals`, written by [Dismiss](#dismiss)) |
 | per member | 3 hints an hour, across channels | in memory |
 | per member and extension | once per 6 h | in memory |
 | per channel, outside threads | one hint per 2 minutes | in memory |
@@ -578,9 +580,38 @@ a thread's stored limits (read, never written, so in a thread nothing it would h
 later), takes the in-memory limits, is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
 (`Would hint: <#id>: owner/name#1 owner/name#2; …`, newest first). Nothing is queued.
 
-**Health**, while `hints` is `on` or `trial`: `Hints sent: <n>` since the start; in `trial` the `Would
-hint` field (`None yet` before the first); the reply queue's fields; Degraded with `Hints: no
+**Health**, while `hints` is `on` or `trial`: `Hints sent: <n>` and `Hints dismissed: <n>` (hints
+`Dismiss` deleted) since the start; in `trial` the `Would hint` field (`None yet` before the first); the reply queue's fields; Degraded with `Hints: no
 extensions` while the last map was built from an empty catalog ([Index](#index)).
+
+### Dismiss
+
+The hint's `Dismiss` button (`dismiss.go`, the module's `core.Interactive`, routed at
+`/github/dismiss/{author}/{thread}`):
+
+| Pressed by | Answer |
+|---|---|
+| the member named in the custom ID | the hint deleted; in a thread, the thread stored as dismissed |
+| staff (`core.Shared.IsStaff`, from the caches) | the same; the row names the staff member |
+| anyone else | `Not allowed.`, ephemeral, nothing changed |
+
+**In a thread** the press stores the thread in `github_hint_dismissals` (`dismissed_by` the presser; a
+second press keeps the first row): no more hints there, for any extension, since "not this" from the
+member or staff is about the bot in that thread. The step and the worker read the row with the
+thread's other stored limits. **Outside a thread** the press only deletes the hint; the channel's
+limits go on as before. A thread listed in `hint_channels` itself counts as a channel, not a thread
+under one: its hints carry thread ID `0` and a press stores no row.
+
+**Order**: a custom ID the pressed message doesn't carry as a button is an error that changes nothing
+(Discord sends only a message's own); then the presser is checked from the interaction and the caches (a member the staff rule can't
+be applied to, a guild or role the cache lacks, is an error the host answers, never let through);
+in a thread the row is written (one statement under `db.Bound`) before anything is answered, so a
+failed write leaves the hint and answers the host's ephemeral error. Then the press defers
+(`DeferUpdateMessage`: the delete is a Discord call, [ADR 0003](adr/0003-module-architecture.md)) and
+deletes the hint message through the client's REST API, which needs no permission for the bot's own
+message. A hint already deleted (`10008` Unknown Message: another press, or a moderator) answers
+`Done.` as an ephemeral follow-up; any other failure is the host's ephemeral error. Answers ping
+nobody. A custom ID naming another thread than the message's is an error and changes nothing.
 
 ## Search
 
