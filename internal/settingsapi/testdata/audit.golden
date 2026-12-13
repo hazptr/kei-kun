@@ -1,0 +1,16 @@
+group: no such group
+  summary: "settings \"nope\": no such group"
+group: no such group, escaped
+  summary: "settings \"a\\\"b\\\\c\": no such group"
+patch: bad request
+  summary: "settings sample: bad request"
+patch: refused
+  summary: "settings sample: count, wait"
+patch: refused, another revision installed
+  summary: "settings sample: count; installed revision 6 (cli)"
+patch: no change
+  summary: "settings sample: no change"
+patch: saved
+  summary: "settings sample: revision 5: count, wait"
+patch: saved, normalised
+  summary: "settings sample: revision 5: normalised"

@@ -1,0 +1,10 @@
+sessions.go signIn: signed in
+  row: "30 GET /auth/callback NULL 303 Signed in"
+sessions.go signInRefused: sign-in refused
+  row: "31 GET /auth/callback NULL 303 Sign-in refused"
+own.go logout: signed out
+  row: "32 POST /api/logout NULL 200 Signed out"
+access.go recheck: revoked on a read, a row of its own
+  row: "33 GET /api/m/things/things/{id} things 401 Access revoked"
+access.go recheck: revoked on a change, the change's row
+  row: "34 POST /api/m/things/things things 401 Access revoked"
