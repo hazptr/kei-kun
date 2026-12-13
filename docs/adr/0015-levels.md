@@ -537,13 +537,13 @@ architecture.md's *Memory budget* gains (slices L1, L3, L5, L6):
 
 | Structure | Bound | Worst case (estimate) |
 |---|---|---|
-| Levels: the buffer (cooldowns, unsaved XP, last channel), the kept batch and the new batch, which coexist while a failed flush is retried | 100,000 members; two batches of ≤ 100,000 rows | ≤ ~18 MiB (map ≤ ~10 MiB, two batches of 4 MiB); ~0.3 MiB normally |
+| Levels: the buffer (cooldowns, unsaved XP, last channel), the kept batch and the new batch, which coexist while a failed flush is retried | 100,000 members; two batches of ≤ 100,000 rows | ≤ ~11 MiB measured (map 5.0 MiB, two batches of 3.05 MiB; slice L1's `TestScaleBufferMemory`); ~0.2 MiB normally |
 | Levels: the role queue, running items included | 1,000 items and 1 MiB estimated | ≤ 1.2 MiB (estimate at 0.9×); ~0 normally |
 | Levels: the drop periods (not recorded, lost at shutdown) | 10,000 subjects each | ≤ 1 MiB; ~0 normally |
 | Levels: the public answers' channel limit | 1,000 channels | < 1 MiB |
 | Levels: the announcement queue, running items included, its channel limit and paused channels | 200 items and 256 KiB estimated; 1,000 channels each | ≤ 0.5 MiB; ~0 normally |
 
-About 22 MiB in all: the total becomes ~1020–1070 MiB, still under `GOMEMLIMIT` by ~130 MiB. The
+About 15 MiB in all: the total becomes ~1013–1063 MiB, still under `GOMEMLIMIT` by ~137 MiB. The
 shutdown table is unchanged (levels drains inside the host's step).
 
 ### 16. Level-up announcements
@@ -623,6 +623,38 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
    messages a second for 10 s with no allocation for held members.
    *Docs*: `docs/levels.md` (earning XP, the curve, settings, failure behaviour, what a crash loses),
    architecture.md (package row, the memory row, the chain), configuration.md (the group).
+   *As built* (2026-12-13):
+   - **Memory, measured**: the map at 100,000 entries 5.0 MiB (memsize's estimate 5.0 MiB), a batch
+     of 100,000 rows 3.05 MiB (a row is 32 B, not 40); ~11 MiB with the kept and final batches. §15
+     is corrected; §5's and §14's estimates (≤ ~10 MiB map, ≤ ~18 MiB) are superseded by it.
+   - **A kept batch is settled in its own transaction** before the next run takes the buffer's
+     batch, rather than with it in one: a failed run so never leaves two batches of unknown fate
+     (§5 step 4 doesn't say what is kept when the pair fails), and what comes meanwhile stays in the
+     buffer, under its bound. `Drain` writes both in one transaction, as specified.
+   - **The mismatch**: a batch whose conditional `UPDATE` matches nothing is renumbered on the
+     reloaded seq and written again at once (once; a second mismatch keeps it); a kept batch whose
+     settle reads a foreign seq is renumbered inside that transaction.
+   - **Unnumbered batches**: the flush takes the buffer's batch before it loads the seq, so a
+     message arriving mid-run is never numbered on a seq not yet loaded. A kept batch whose number
+     isn't known to be right (the seq failed to load, the reload after a mismatch failed, or the
+     rewrite mismatched again) is kept unnumbered: never judged landed against the stored seq, and
+     numbered on the seq read in the transaction that writes it (its settle, or `Drain`'s).
+   - **A monotonic clock**: cooldowns, eviction and health's ages run on the module's start plus
+     the monotonic time since, so a wall-clock step (NTP) neither freezes awards nor holds entries;
+     a row's `last_award_at` is converted back to the wall clock when its batch is taken.
+   - **Health's `Unsaved members`** is approximate while a batch is kept: the larger of the kept
+     batch's and the buffer's members, so no member counts twice (a lower bound). The buffer keeps
+     its count in a counter rather than walking the map under its lock.
+   - **Settings in L1**: `enabled`, `cooldown`, `xp_min`, `xp_max`, `exempt_channels`,
+     `exempt_roles` (each list at most 25). `shadow` and `reward_mode` come with L3, whose role
+     changes they govern; `announce` and `announce_channel` with L5. `exempt_roles` is a plain role
+     list in the `exemptions` section, not `settings.ExemptRoles`, whose shared help says members
+     are skipped like staff: staff earn here (§2).
+   - **Channels**: with no `exempt_channels` the cache isn't read; with some, any channel the cache
+     lacks counts as `Parent unknown` (in practice a thread: guild channels are always cached).
+   - **Health field names** are literals, as every module's until `core.Health` takes messages
+     (ADR 0007's slice 7b).
+   - **The upsert** has no `RETURNING` yet: level-ups have no consumer before L3 and L5.
 2. **L2 `levels-members`** (migration `00026`: `left_at`, `xp_rank_idx`), after L1: the join and
    leave handlers, `reconcile` with its partial-cache skip.
    *Done*: join and leave against Postgres (no row touched for a member who never earned);

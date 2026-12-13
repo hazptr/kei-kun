@@ -42,6 +42,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
@@ -267,6 +268,19 @@ func tagsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client 
 	return t, []core.Trigger{t}, []webapi.Provider{t}
 }
 
+// levelsModule builds the levels module and returns it as its chain step too, which sees every
+// message anti-spam lets through (ADR 0015 §1); settings.Unavailable alone when its group or
+// shared (the mod log its drop notices go to) is invalid.
+func levelsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, posts *logpost.Poster,
+	pick *i18n.Locales, log *slog.Logger,
+) (core.Module, []core.Trigger) {
+	if p := slices.Concat(set.shared.problems, set.levels.problems); len(p) > 0 {
+		return settings.Unavailable("levels", 0, p), nil
+	}
+	lv := levels.New(set.levels.src, set.shared.src, pool, guild, client.Caches, posts, pick, time.Now, log)
+	return lv, []core.Trigger{lv}
+}
+
 // gatewayState is what status and healthcheck read from the client's gateway.
 type gatewayState interface {
 	Latency() time.Duration
@@ -322,6 +336,8 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
+	lvMod, lvStep := levelsModule(guild, set, pool, client, posts, pick, log) // the chain's last step (ADR 0015 §1)
+	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	if p := set.shared.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("mod", mod.Permissions, p))
 	} else {

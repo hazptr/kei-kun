@@ -72,7 +72,7 @@ one of a group's variables is invalid, none of its variables are compared with t
 
 ## Settings in the database
 
-- Each group (`shared`, `antispam`, `modlog`, `extrepos`, `github`) is one JSON document per guild in `guild_settings`, with
+- Each group (`shared`, `antispam`, `modlog`, `extrepos`, `github`, `tags`, `levels`) is one JSON document per guild in `guild_settings`, with
   a revision (a number each write raises; the `version` column). A key that isn't stored takes its
   default.
 - Every revision is kept in `guild_settings_audit`: who changed it (a staff member; none for the
@@ -427,6 +427,21 @@ with the [settings CLI](#settings-cli) or the dashboard.
 | `tags` `prefix` | `!` | at most 5 characters, no white space; empty: off | Starts a tag call in a message (`!cf`). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
 | `tags` `manager_roles` | empty | at most 25 roles | Members with any of these roles manage tags, besides staff; empty: members with Manage Messages. |
+
+## Levels
+
+The `levels` group ([levels.md](levels.md), [ADR 0015](adr/0015-levels.md)) has no seed variables:
+it starts at its defaults (off) and is set with the [settings CLI](#settings-cli) or the dashboard.
+This version counts and saves XP ([levels.md](levels.md#earning-xp)) and reports health.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `levels` `enabled` | `false` | | Count XP for members' messages. Off: nothing is counted; what is already counted is still saved. |
+| `levels` `cooldown` | `1m` | `10s` to `1h` | Least time between two awards to one member. |
+| `levels` `xp_min` | `15` | `1` to `1000` | Smallest award; each award is a random whole number from `xp_min` to `xp_max`. |
+| `levels` `xp_max` | `25` | `1` to `1000`, at least `xp_min` | Largest award. |
+| `levels` `exempt_channels` | empty | at most 25 text, announcement, forum, voice or stage channels | Messages there earn no XP, nor in their threads. |
+| `levels` `exempt_roles` | empty | at most 25 roles | Members with any of these roles earn no XP. Staff earn like anyone. |
 
 ## Tests only
 

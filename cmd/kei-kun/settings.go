@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extrepos"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/tags"
@@ -26,6 +27,7 @@ type botSettings struct {
 	extrepos group[extrepos.Settings]
 	github   group[github.Settings]
 	tags     group[tags.Settings]
+	levels   group[levels.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
 }
@@ -65,6 +67,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice) []settingsGr
 		&entry[extrepos.Settings]{spec: extrepos.SettingsSpec(), dst: &s.extrepos},
 		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
 		&entry[tags.Settings]{spec: tags.SettingsSpec(), dst: &s.tags},
+		&entry[levels.Settings]{spec: levels.SettingsSpec(), dst: &s.levels},
 	}
 }
 

@@ -173,6 +173,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		"extrepos": {core.ErrRequiredWhen(core.ItemField("repositories", 1, "page_url"), core.ItemField("repositories", 1, "link"), "page")},
 		"github":   {core.ErrRequiredWhen("hint_channels", "hints", "trial")},
 		"tags":     {core.ErrForbiddenChar("prefix", " ")},
+		"levels":   {core.ErrAtLeast("xp_max", 15)},
 	}
 	groups := reg.Groups()
 	if names := slices.Sorted(maps.Keys(problems)); len(names) != len(groups) {
@@ -262,6 +263,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",
 		"Hint channels must be set when Hints is Trial.",
 		`Prefix must not contain " ".`,
+		"Most XP must be at least 15.",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("English field errors =\n%q\nwant\n%q", got, want)

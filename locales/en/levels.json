@@ -1,0 +1,89 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/levels",
+  "not_recorded_title": "{n, plural, one {XP not recorded for # member} other {XP not recorded for # members}}",
+  "@not_recorded_title": {
+    "description": "Mod-log notice title: levels counted no XP for this many members, listed below by ID, because its buffer of unsaved XP was full.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "not_recorded": "The XP buffer was full from {since} to {last}. Messages from the members below earned no XP.",
+  "@not_recorded": {
+    "description": "Mod-log notice, first line: while the database could not be written, the bot held unsaved XP for as many members as it can, and messages from further members (listed below by ID) earned nothing. since and last are Discord timestamps; keep them as they are.",
+    "placeholders": { "since": { "type": "String" }, "last": { "type": "String" } }
+  },
+  "lost_title": "{n, plural, one {XP lost for # member} other {XP lost for # members}}",
+  "@lost_title": {
+    "description": "Mod-log notice title: XP of this many members, listed below by ID, was not saved when the bot shut down.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "lost": "The bot shut down without saving XP. The members below lost their latest XP.",
+  "@lost": {
+    "description": "Mod-log notice, first line: the bot stopped and could not write the XP it had counted since its last save for the members listed below by ID."
+  },
+  "more": "{n, plural, one {…and # more} other {…and # more}}",
+  "@more": {
+    "description": "Mod-log notice, after the list of member IDs: how many more members are not listed.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "more_than": "{n, plural, one {…and more than # more} other {…and more than # more}}",
+  "@more_than": {
+    "description": "Mod-log notice, after the list of member IDs: at least this many more members are not listed (too many to count).",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "settings.title": "Levels",
+  "@settings.title": {
+    "description": "Settings form: heading of the levels settings group (members earn XP for chatting and reach levels)."
+  },
+  "settings.section.earning": "Earning XP",
+  "@settings.section.earning": {
+    "description": "Settings form: heading of the section about how members earn XP for their messages."
+  },
+  "settings.enabled.label": "Enabled",
+  "@settings.enabled.label": {
+    "description": "Settings form: label of the switch that turns XP counting on."
+  },
+  "settings.enabled.help": "Count XP for members' messages.",
+  "@settings.enabled.help": {
+    "description": "Settings form: help under the levels switch."
+  },
+  "settings.cooldown.label": "Cooldown",
+  "@settings.cooldown.label": {
+    "description": "Settings form: label of the least time between two XP awards to one member."
+  },
+  "settings.cooldown.help": "Least time between two awards to one member.",
+  "@settings.cooldown.help": {
+    "description": "Settings form: help under the cooldown."
+  },
+  "settings.xp_min.label": "Least XP",
+  "@settings.xp_min.label": {
+    "description": "Settings form: label of the smallest XP one award gives (each award is a random amount between the least and the most)."
+  },
+  "settings.xp_min.help": "Smallest award; each award is random between the least and the most.",
+  "@settings.xp_min.help": {
+    "description": "Settings form: help under the least XP of an award."
+  },
+  "settings.xp_max.label": "Most XP",
+  "@settings.xp_max.label": {
+    "description": "Settings form: label of the largest XP one award gives."
+  },
+  "settings.xp_max.help": "Largest award.",
+  "@settings.xp_max.help": {
+    "description": "Settings form: help under the most XP of an award."
+  },
+  "settings.exempt_channels.label": "No-XP channels",
+  "@settings.exempt_channels.label": {
+    "description": "Settings form: label of the channels where messages earn no XP."
+  },
+  "settings.exempt_channels.help": "Messages here earn no XP, nor in their threads.",
+  "@settings.exempt_channels.help": {
+    "description": "Settings form: help under the no-XP channels."
+  },
+  "settings.exempt_roles.label": "No-XP roles",
+  "@settings.exempt_roles.label": {
+    "description": "Settings form: label of the roles whose members earn no XP."
+  },
+  "settings.exempt_roles.help": "Members with any of these roles earn no XP.",
+  "@settings.exempt_roles.help": {
+    "description": "Settings form: help under the no-XP roles."
+  }
+}
