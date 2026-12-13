@@ -741,3 +741,70 @@ Slice 3d settled what §7, §9 and §10 left open:
   waiting channels beside the failing repositories.
 - **`Permissions`** is exported and returned by the module; `settings.Unavailable` keeps it, and
   `requiredPermissions` includes it (the union is unchanged: `logpost` declares the same four).
+
+## Amendment (2026-12-13): lookup (`extrepos-lookup`)
+
+Slice 6 implements `/ext` as ADR 0011's amendment to this ADR specifies it, and settles what that left
+open. Architecture check: fits as-is (`Commander` is an existing seam; the `IssueFinder` parameter is
+ADR 0011 slice 9's).
+
+- **Stored names** (migration 00022, `-- owner: extrepos`): `extrepo_packages` gains `name_key` (the
+  shown name, `extmatch.Normalize`d: the sort key), `keys` (the name and the part after a v1
+  `App: ` prefix, normalised, each also with its words joined, then the `pkg` lower-cased, always
+  last: what a free-text answer matches exactly; GIN-indexed) and `search` (`" <name words> | <words
+  of the pkg's last segment and the source names>"`, joined forms included, at most 2 KiB, the name's
+  words within 1 KiB; a trigram index over listed rows). The rest of the `pkg` is a namespace every
+  package of a repository shares (`eu.kanade.tachiyomi.extension.en`), so its words would match
+  every package; it is matched as a prefix of the `pkg` instead (an index on `lower(pkg)`). Written in Go by `storePackages` with each package, since Postgres can't fold text as
+  `extmatch` does. Rows stored before the migration are `NULL` until the `poll` job fills them, at
+  most 2000 a run; a later change to the folding rule nulls the columns in a migration and the same
+  fill rewrites them.
+- **Autocomplete matching**: each typed word (`extmatch`'s words, at most 20) starts a word of the
+  name, the `pkg`'s last segment **or a source name**; or the typed words joined start one (`manga
+  dex` finds `MangaDex`); or the `pkg` starts with the text. The amendment named name and `pkg`;
+  source names are added because members know a multi-source extension by a source's name. The
+  longest word of three letters or more also goes through the trigram index; shorter words scan the
+  listed rows.
+- **Order**: a name (or its joined form) equal to the text, then a name starting with it, then every
+  word in the name, then the `pkg` starting with it, then the rest (source names, the `pkg`'s last
+  segment); within each, the interaction locale's collation, then repository name, then `pkg`. Only
+  name keys rank first, so `e` or `eu` lists names before the packages whose namespace starts so.
+- **Choices**: `<name> · <lang> · <version> · <repository>` in at most 100 UTF-16 units (Discord's
+  count, as `/issue search`): the version cut to 20 runes, the repository to 30 units, the name to the
+  rest; a package without languages shows no language segment, a repository without an index name its
+  URL's host and path (as posts).
+- **Choice values are `id:<row id>`** (at most 22 characters), replacing ADR 0011's "the row's `id`
+  in decimal": a bare number is ambiguous with a name of digits.
+- **Free text**: an exact match is the name or its `App: ` part folded alike (or either with its
+  words joined, typed or stored), or the `pkg` ignoring case; source names don't count (the
+  amendment's "name or `pkg`"). Digits alone are free text. A choice value whose row is gone,
+  unconfigured or hidden by the filters falls back to free text too (and so answers `Not found.`).
+  Several matches list up to 10 (`N extensions`, `<name> · <lang> · <repository>` with the repository
+  cut to 50 runes) and `and N more`.
+- **Tombstones**: a removal answers only when no listed package matches; of several, the newest. The
+  removed answer is an embed (repository as author line, `**<name>** <version>: removed <t:…:D>.`), so
+  `show` treats it like any answer. A choice whose row was removed since answers the same.
+- **Filters**: applied in SQL by the rule `Filter.pass` applies to posts (a test checks they agree); a
+  hidden row answers `Not found.` by name or by `id`.
+- **The embed**: `Language` and `Library` only when set; `Content` `Safe`, `Mixed`, `18+`. Ten source
+  lines at §3's limits (100-rune names, 500-byte URLs) pass a field's 1024 units, so Sources are
+  `name · lang · [host](url)` lines added while the field holds them, closed by `and N more`; the
+  source URL rule allows parentheses and angle brackets, so they are percent-encoded in the link. The
+  embed stays within 6000 − 1074 units, leaving room for ADR 0011 §10's issue field, which goes last.
+- **`show`**: also requires the member's Send Messages (Send Messages in Threads in a thread;
+  Administrator passes) from the interaction's permissions, as `/issue search` does. `Not found.` is
+  never posted and takes no slot; a post Discord refuses gives its slot back (taken before the call,
+  so two answers at once can't both pass). The limit is in memory, at most 1000 channels.
+- **No repositories**: nothing offered, `Not found.`; there is no toggle, and the command stays
+  registered.
+- **For slice 9**: the found answer carries the whole package (sources included), so `extrepos-issues`
+  builds `extmatch.Extension` from it and calls `OpenIssues` (in memory) after the read and before
+  rendering, and `packageEmbed` appends the field.
+- **Text** is English until the module's i18n slice; autocomplete already sorts by the interaction
+  locale.
+- **Measured** (`TestScaleExtLookup`, 10 repositories × 20 000 packages in keiyoushi's `pkg` shape,
+  slowest of 6 runs, on a shared host): autocomplete at most about 0.6 s alone and 0.8 s with 8 at
+  once (review measured 0.59–0.67 s and 0.79 s), so about 2.5× under the host's 2 s. The slowest are
+  one- and two-letter text (`e`, `eu`, `ka`, `e k`), which scans the listed rows; a word of three
+  letters or more takes milliseconds through the trigram index unless it is common (`exa`, about
+  0.2 s). Answers stay under 0.2 s (20 000 exact matches listed in 0.13 s).

@@ -8,7 +8,8 @@ outbox to each repository's channel.
 `fetch.go` fetches an index, `index.go` parses it, `diff.go` compares it with the stored packages and
 `render.go` builds the post (all pure but the fetch); `send.go` sends the outbox; `extrepos.go` is
 the module, its `poll` job and its health; `settings.go` its settings; `catalog.go` the catalog the
-GitHub module matches; `queries.sql` and `queries.go` own its tables.
+GitHub module matches; `lookup.go` is [`/ext`](#ext), `answer.go` its answers and `search.go` the
+names it matches (pure); `queries.sql` and `queries.go` own its tables.
 
 ## Index formats
 
@@ -39,7 +40,9 @@ The `poll` job runs every 30 s:
 3. **Due repositories are fetched** in settings order, for at most 90 s of fetching per run; the
    rest wait for the next run. A fetch cut by that budget, or by the bot stopping, counts nothing
    against the repository.
-4. **Once a day**, tombstones (removed packages) older than 365 days and sent posts older than 30
+4. **Packages stored without [`/ext`'s search columns](#ext)** (before migration 00022) get them, at
+   most 2000 a run.
+5. **Once a day**, tombstones (removed packages) older than 365 days and sent posts older than 30
    days are deleted.
 
 A fetch sends `If-None-Match` with the stored `ETag`, else `If-Modified-Since` with the stored
@@ -77,7 +80,7 @@ allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuratio
 | Table | Holds |
 |---|---|
 | `extrepo_feeds` | one row per repository: validators, body hash, state, seed, check and change times, next try, failures and last error, repository name, held body's hash, bad-entry counts. A write applies only while the body hash is the one read. |
-| `extrepo_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages |
+| `extrepo_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages; `name_key`, `keys` and `search`, the names [`/ext`](#ext) matches, written with the package |
 | `extrepo_posts` | the outbox: one row per changed index with its changes as JSON, its attempts, last failure, the channel that failed and next try, then its send time and message. Changes past 2 MiB of JSON (twice the attachment a post can carry) are not stored, only counted by kind (`omitted`). |
 
 ## Catalog
@@ -99,6 +102,72 @@ it. A page holds at most ~10 MiB (50 packages × 500 sources × 100 runes), a fe
 indexes; the result at most the bounds. Measured (`TestScaleCatalog`): 10 repositories listing the same
 20 000 packages, 200 000 rows, read in 2.8 s holding 2 MiB; 10 name-heavy repositories cut at the
 word bound after 0.3 s. It writes nothing.
+
+## /ext
+
+`/ext <name> [show]` looks up an extension in the stored packages of the configured repositories, for
+everyone ([commands.md](commands.md)). It reads Postgres only: one bounded read
+(`db.Read` under `db.Bound`) before the answer, no request to a repository or to Discord's REST API.
+
+| Option | Kind | Meaning |
+|---|---|---|
+| `name` | text, autocomplete, required, at most 100 characters | an extension's name or package |
+| `show` | true or false | post the answer in the channel; default false |
+
+**Names.** Each package stores, with the package (`search.go`): `name_key`, its name (the `pkg` when
+it has none) as `extmatch.Normalize` folds it (format characters removed, NFKC, case-folded, Latin,
+Greek and Cyrillic accents stripped, words of letters, digits and marks); `keys`, that name and, for a
+v1 `App: Name`, the part after the prefix, each also with its words joined, then the `pkg`
+lower-cased; `search`, the words of those names and their joined forms, then the words of the `pkg`'s
+last segment (the rest is a namespace a repository's packages share) and of the source names (each
+also joined) as far as 2 KiB holds. Typed text is folded the same way; NUL characters are removed.
+
+**Autocomplete** (the host's 2 s): the listed packages (no tombstones) of the configured repositories
+that pass the display filters, `content` and `languages`, as posts do, and in which each typed word
+starts a word of a name, a source name or the `pkg`'s last segment (`Café Sc` finds `Example: Café
+Scans`, `cafescans` its joined form), or the typed words joined start one (`manga dex` finds
+`MangaDex`), or whose `pkg` starts with the text (`eu.kanade.tachiyomi.extension.de`). Best first: a
+name equal to the text, then a name starting with it, then every word in the name, then the `pkg`
+starting with it, then the rest (source names, the `pkg`'s last segment); within each, by name in the
+collation of the member's client language, then repository and `pkg`. So `e` lists the names starting
+with `e` before the packages whose namespace does. Up to 25 choices, `<name> · <lang> · <version> ·
+<repository>`, plain text in at most 100 characters (the version cut to 20, the repository to 30);
+value `id:` and the row's `id`. A package listed by two repositories is offered once for
+each, told apart by the repository. Nothing is offered without repositories.
+
+**The answer.** A choice's value answers with that row while its repository is configured and the
+filters pass it. Anything else is free text (digits alone included: an extension may be called `9`),
+answered by the packages whose name (or the part after `App: `) folds to the same text or its words
+joined, or whose `pkg` is the text ignoring case:
+
+| Found | Answer |
+|---|---|
+| one listed package | its embed (below) |
+| several | `N extensions`, up to 10 lines `<name> · <lang> · <repository>`, and `and N more` |
+| none listed, a removed one | `<name> <version>: removed <date>.` (the newest removal), its repository as author line |
+| none, or only packages the filters hide | `Not found.` |
+
+The embed: the repository's name as author line; the name as title, linking to what the repository's
+`link` gives (its APK, its page, or nothing); the icon as thumbnail; and the fields **Version** (with
+`<t:…:R>` when the bot saw it published, not for seeded packages), **Language** (`all` for several),
+**Content** (`Safe`, `Mixed`, `18+`), **Library** (when known), **Package** (the `pkg`) and **Sources**
+(up to 10 lines of name, language and a link to the site shown as its host, parentheses and angle
+brackets in the URL percent-encoded, then `and N more`, within one field). Within Discord's limits by construction, with room left for the open issues field ADR 0011
+§10 adds later.
+
+**`show`** posts the answer in the channel it ran in (any channel or thread) when the member may send
+messages there (Send Messages, or Send Messages in Threads in a thread, from the interaction's
+permissions), at most one per channel per 10 s (in memory; a thread is its own channel); otherwise the
+answer is private with `Posted privately.`. `Not found.` is always private and takes no slot, and a
+post Discord refuses gives its slot back. Answers
+ping nobody and are in English until the module's i18n slice.
+
+**Speed**, measured (`TestScaleExtLookup`, 10 repositories × 20 000 packages, with and without
+filters, slowest of 6, on a shared host): autocomplete at most about 0.6 s alone and 0.8 s with 8 at
+once, against the host's 2 s, so about 2.5× headroom. The slow ones are one- and two-letter text (`e`,
+`eu`, `ka`), which scans the listed rows and, for `e` or `eu`, matches every package's namespace; a
+word of three letters or more goes through the trigram index on `search` in milliseconds, unless
+it is common. Answers stay under 0.2 s (20 000 exact matches listed in 0.13 s).
 
 ## Sending
 
@@ -169,4 +238,4 @@ Never Down; a third party's outage doesn't fail the bot's health check.
 ## Permissions
 
 View Channels, Send Messages, Embed Links and Attach Files (the summary's file), in the channels
-posts go to.
+posts go to. `/ext` needs none: its answers are interaction responses.

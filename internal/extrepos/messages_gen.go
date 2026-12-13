@@ -4,11 +4,29 @@ package extrepos
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgContent: "{content, select, safe {Safe} mixed {Mixed} other {18+}}"
+func msgContent(content string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.content",
+		Args:    []core.Arg{{Name: "content", Value: content}},
+		Pattern: "{content, select, safe {Safe} mixed {Mixed} other {18+}}",
+	}
+}
+
 // msgDowngrade: "downgrade"
 func msgDowngrade() core.Msg {
 	return core.Msg{
 		ID:      "extrepos.downgrade",
 		Pattern: "downgrade",
+	}
+}
+
+// msgField: "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} other {Details}}"
+func msgField(field string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.field",
+		Args:    []core.Arg{{Name: "field", Value: field}},
+		Pattern: "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} other {Details}}",
 	}
 }
 
@@ -65,6 +83,15 @@ func msgListSep() core.Msg {
 	}
 }
 
+// msgMatches: "{count, plural, one {# extension} other {# extensions}}"
+func msgMatches(count int) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.matches",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, plural, one {# extension} other {# extensions}}",
+	}
+}
+
 // msgMore: "and {count, number} more"
 func msgMore(count int) core.Msg {
 	return core.Msg{
@@ -92,11 +119,45 @@ func msgName(name string) core.Msg {
 	}
 }
 
+// msgNotFound: "Not found."
+func msgNotFound() core.Msg {
+	return core.Msg{
+		ID:      "extrepos.not_found",
+		Pattern: "Not found.",
+	}
+}
+
 // msgNsfw: "18+"
 func msgNsfw() core.Msg {
 	return core.Msg{
 		ID:      "extrepos.nsfw",
 		Pattern: "18+",
+	}
+}
+
+// msgPackage: "`{pkg}`"
+func msgPackage(pkg string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.package",
+		Args:    []core.Arg{{Name: "pkg", Value: pkg}},
+		Pattern: "`{pkg}`",
+	}
+}
+
+// msgPostedPrivately: "Posted privately."
+func msgPostedPrivately() core.Msg {
+	return core.Msg{
+		ID:      "extrepos.posted_privately",
+		Pattern: "Posted privately.",
+	}
+}
+
+// msgRemoved: "**{name}** {version}: removed {date}."
+func msgRemoved(name, version, date string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.removed",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "version", Value: version}, {Name: "date", Value: date}},
+		Pattern: "**{name}** {version}: removed {date}.",
 	}
 }
 
@@ -123,6 +184,15 @@ func msgSep() core.Msg {
 	return core.Msg{
 		ID:      "extrepos.sep",
 		Pattern: " · ",
+	}
+}
+
+// msgSourceLink: "[{host}]({url})"
+func msgSourceLink(host, url string) core.Msg {
+	return core.Msg{
+		ID:      "extrepos.source_link",
+		Args:    []core.Arg{{Name: "host", Value: host}, {Name: "url", Value: url}},
+		Pattern: "[{host}]({url})",
 	}
 }
 

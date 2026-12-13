@@ -73,5 +73,39 @@
   "@file_more": {
     "description": "Announcement attachment: last line when the file is cut at its size limit.",
     "placeholders": { "count": { "type": "int" } }
+  },
+  "not_found": "Not found.",
+  "@not_found": { "description": "/ext answer: no listed extension has the name or package typed, or the display filters hide it." },
+  "posted_privately": "Posted privately.",
+  "@posted_privately": { "description": "/ext answer: shown only to the member who asked, though they asked to post it in the channel (the channel's limit, or their permissions there)." },
+  "removed": "**{name}** {version}: removed {date}.",
+  "@removed": {
+    "description": "/ext answer: the extension is no longer in the repository; its last version and the date it was removed.",
+    "placeholders": { "name": { "type": "String" }, "version": { "type": "String" }, "date": { "type": "String" } }
+  },
+  "field": "{field, select, version {Version} language {Language} content {Content} library {Library} package {Package} sources {Sources} other {Details}}",
+  "@field": {
+    "description": "/ext answer: the name of a field of the extension's embed; other is a fallback that names no field.",
+    "placeholders": { "field": { "type": "String" } }
+  },
+  "content": "{content, select, safe {Safe} mixed {Mixed} other {18+}}",
+  "@content": {
+    "description": "/ext answer: the extension's content warning: safe, mixed (some NSFW sources) or NSFW (other).",
+    "placeholders": { "content": { "type": "String" } }
+  },
+  "package": "`{pkg}`",
+  "@package": {
+    "description": "/ext answer: the extension's package name, in code style. Nothing to translate: keep it as `{pkg}`.",
+    "placeholders": { "pkg": { "type": "String" } }
+  },
+  "source_link": "[{host}]({url})",
+  "@source_link": {
+    "description": "/ext answer: a link to a source's website, shown as its host name.",
+    "placeholders": { "host": { "type": "String" }, "url": { "type": "String" } }
+  },
+  "matches": "{count, plural, one {# extension} other {# extensions}}",
+  "@matches": {
+    "description": "/ext answer: title of the list of extensions that have the name typed.",
+    "placeholders": { "count": { "type": "int" } }
   }
 }

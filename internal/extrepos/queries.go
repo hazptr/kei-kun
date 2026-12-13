@@ -192,6 +192,7 @@ type storedRow struct {
 	Lib       *string        `json:"lib"`
 	Sources   []storedSource `json:"sources"`
 	SourceIDs []int64        `json:"source_ids"`
+	searchCols
 }
 
 // storePackages writes pkgs as listed at now, in one statement; versionAt is a new row's
@@ -213,9 +214,11 @@ func storePackages(ctx context.Context, q queries.DBTX, guild snowflake.ID, url 
 		if r.Langs == nil {
 			r.Langs = []string{}
 		}
+		names := make([]string, len(p.Sources))
 		for j, s := range p.Sources {
-			r.Sources[j], r.SourceIDs[j] = storedSource(s), s.ID
+			r.Sources[j], r.SourceIDs[j], names[j] = storedSource(s), s.ID, s.Name
 		}
+		r.searchCols = newSearchCols(p.Name, p.Pkg, names)
 		rows[i] = r
 	}
 	raw, err := json.Marshal(rows)
@@ -472,11 +475,13 @@ func deletePost(ctx context.Context, q queries.DBTX, guild snowflake.ID, id int6
 	return nil
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
+// deref is *p, or T's zero value for nil.
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
 	}
-	return *s
+	return *p
 }
 
 func orNil(s string) *string {

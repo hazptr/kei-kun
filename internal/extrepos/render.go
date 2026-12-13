@@ -497,14 +497,19 @@ func (r *renderer) link(c *Change) string {
 	if c.Kind == Removed {
 		return ""
 	}
-	switch r.repo.Link {
+	return packageLink(r.repo, &c.New)
+}
+
+// packageLink is p's link by repo's link setting: its APK, its page, or none.
+func packageLink(repo Repo, p *Package) string {
+	switch repo.Link {
 	case LinkAPK:
-		return c.New.APK
+		return p.APK
 	case LinkPage:
-		if r.repo.PageURL == "" {
+		if repo.PageURL == "" {
 			return ""
 		}
-		return strings.ReplaceAll(r.repo.PageURL, "{pkg}", url.PathEscape(c.New.Pkg))
+		return strings.ReplaceAll(repo.PageURL, pkgPlaceholder, url.PathEscape(p.Pkg))
 	default:
 		return ""
 	}

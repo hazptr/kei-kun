@@ -79,6 +79,8 @@ type Module struct {
 	purged time.Time
 	// dropped is the last drop of unsent posts, for health; nil before any.
 	dropped atomic.Pointer[dropMark]
+	// shows is /ext's channel limit on public answers.
+	shows showLimit
 }
 
 // dropMark is a purge that dropped unsent posts.
@@ -143,9 +145,10 @@ func repositories(s *Settings) []repo {
 }
 
 // poll is one run: the repositories brought in line with the settings, the outbox sent, then
-// each due repository fetched in settings order until the fetch budget is spent, then the daily
-// purge. Only the database's errors are returned; a repository's or a post's failure is its
-// state, and so is a data error (SQLSTATE class 22) storing what a repository served.
+// each due repository fetched in settings order until the fetch budget is spent, then the search
+// columns of packages stored without them filled (fillSearch), then the daily purge. Only the
+// database's errors are returned; a repository's or a post's failure is its state, and so is a
+// data error (SQLSTATE class 22) storing what a repository served.
 func (m *Module) poll(ctx context.Context) error {
 	s := m.settings.Current()
 	repos := repositories(&s)
@@ -175,6 +178,9 @@ func (m *Module) poll(ctx context.Context) error {
 		return err
 	}
 	if ctx.Err() == nil { // not stopping
+		if err := m.fillSearch(ctx); err != nil {
+			return err
+		}
 		return m.purge(ctx)
 	}
 	return nil
