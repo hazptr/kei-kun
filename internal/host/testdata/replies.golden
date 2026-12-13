@@ -1,0 +1,20 @@
+error, not acknowledged
+  response 4 ephemeral=true "Error. Logged."
+error, panic
+  response 4 ephemeral=true "Error. Logged."
+error, deferred create ephemeral
+  response 5 ephemeral=true ""; UpdateInteractionResponse; edit "Error. Logged."
+error, deferred create public
+  response 5; UpdateInteractionResponse; edit "Error. Logged."
+error, deferred update
+  response 6; CreateFollowupMessage ephemeral=true "Error. Logged."
+error, answered
+  response 4 ephemeral=false "done"; CreateFollowupMessage ephemeral=true "Error. Logged."
+error, answered ephemeral
+  response 4 ephemeral=true "done"; CreateFollowupMessage ephemeral=true "Error. Logged."
+error, autocomplete
+  response 8 choices=0
+not found, command
+  response 4 ephemeral=true "Expired."
+not found, button
+  response 4 ephemeral=true "Expired."
