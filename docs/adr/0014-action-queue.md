@@ -7,8 +7,9 @@
 ## Context
 
 kei-kun is sized for a server of about 50 000 members: a design load of 100 000 messages a day,
-raids of hundreds of joins or messages a minute, and ban waves. It runs in 512 MB (`GOMEMLIMIT`
-400 MiB) with Postgres on a mini PC, and compose gives it a 25 s `stop_grace_period`.
+raids of hundreds of joins or messages a minute, and ban waves. It runs in 512 MiB (`GOMEMLIMIT`
+400 MiB; raised to 1536 MiB and 1200 MiB by operator decision 3 below) with Postgres on a mini PC,
+and compose gives it a 25 s `stop_grace_period`.
 
 The host ([ADR 0003](0003-module-architecture.md) §2) gives every module sharded, ordered event
 handling: disgo runs listeners on the gateway loop, `host.OnEvent` only enqueues, and each module's
@@ -332,6 +333,7 @@ type Config struct {
 	Bookkeeping  time.Duration // Bookkeeping's bound; anti-spam: 5 s
 	BacklogDepth int           // Degraded at this many waiting; anti-spam: 500
 	BacklogAge   time.Duration // or the oldest waiting this long; anti-spam: 2 min
+	MaxBytes     int64         // G9c: estimated bytes of waiting and running items, above 0; anti-spam: 512 MiB
 	Global       GlobalLimit   // slice 5b: the pause; nil before
 }
 
@@ -345,6 +347,11 @@ type Item struct {
 	// Drop undoes what the item holds when it never runs (a claim, a batch) and returns how many
 	// units it gives up; nil counts one. Called without the queue's lock; must not block.
 	Drop func() int
+	// Size is the module's estimate of the bytes the item holds (G9c), charged at Enqueue and
+	// released when it finishes or is dropped while waiting; 0 costs only a slot.
+	Size int64
+	// Low marks a low-priority item: admitted only within ½ of MaxItems and of MaxBytes (G9c).
+	Low bool
 }
 
 // GlobalLimit is the consumer side of restlimit.Limiter.
@@ -352,6 +359,8 @@ type GlobalLimit interface{ Until() time.Time }
 
 func New(cfg Config, now func() time.Time, log *slog.Logger) *Queue
 func (q *Queue) Enqueue(ctx context.Context, it Item)       // never blocks
+func (q *Queue) Charge(ctx context.Context, n int64, low bool) bool // G9c: bytes an item gains while waiting
+func (q *Queue) Release(n int64)                                    // G9c: gives charged bytes back
 func (q *Queue) Job() core.Job                              // starts the workers, named "actions"
 func (q *Queue) Close(ctx context.Context) error            // Drain from slice 4b
 func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.CancelFunc)
@@ -368,16 +377,23 @@ What it does (as anti-spam's queue does today):
 - **Class caps.** A ready key whose head item's class is at its cap is skipped, not reordered, and
   stays ready; the oldest such key runs first when a slot frees. Caps are below `Workers`, so a
   worker always serves other classes.
-- **Bound with drop-and-count.** An item is refused when the queue is closed (reason `shutdown`) or
-  `MaxItems` wait (`queue full`); its `Drop` runs on the caller's goroutine, the units are counted,
-  a warning (`actions dropped`, `dropped`, `reason`) is logged at most once a minute, drops not yet
-  warned about are logged by the next `Health` or at `Close`, and health is Degraded for a minute.
+- **Bound with drop-and-count.** An item is refused when the queue is closed (reason `shutdown`),
+  `MaxItems` wait (`queue full`), its `Size` would take the queued bytes past `MaxBytes`
+  (`queue bytes full`), or it is `Low` and the queue holds ½ of `MaxItems` or its bytes would pass ½
+  of `MaxBytes` (`low-priority share full`); a refused `Charge` counts one unit the same way. The
+  incoming item is dropped, never a queued one. Its `Drop` runs on the caller's goroutine, the units
+  are counted (those of items not `Low` also as **protected**), a warning (`actions dropped`,
+  `dropped`, `protected`, `reason`, `protected_reason`) is logged at most once a minute, drops not yet warned about are
+  logged by the next `Health` or at `Close`, and health is Degraded for a minute. The byte parts
+  (`MaxBytes`, `Size`, `Low`, `Charge`, `Release`) are G9c's, in anti-spam's queue before this move.
 - **Each run** gets `Timeout` from when a worker takes it, runs under `recover`, and an error is
   logged once (`action failed`, `action`, `key`, `err`) and counted; a panic likewise
   (`action panicked`).
-- **Health**: `Queued actions`, `Oldest queued action`, `Dropped actions`, `Failed actions`;
-  Degraded for a minute after a drop (`dropping actions: <reason>`) or at the backlog thresholds
-  (`action backlog: <n> queued, oldest <d>`).
+- **Health**: `Queued actions`, `Queued size` (KiB under 1 MiB, else MiB, as G9's), `Oldest queued
+  action`, `Dropped actions`, `Dropped protected actions` (when nonzero), `Failed actions`; Degraded
+  for a minute after a drop (`dropping actions: <reason>`, or after a protected drop `dropping
+  protected actions: <reason>` with the last protected drop's reason) or at the backlog thresholds, which include ½ of `MaxBytes` (`action backlog: <n> queued,
+  <m> MiB, oldest <d>`).
 - **Detached bookkeeping.** `Bookkeeping(ctx)` returns `ctx`'s values without its cancellation,
   ending after `Config.Bookkeeping` or at `Close`'s deadline, whichever is first.
 - **Workers outlive the job.** `Job()` starts them on the job's context without its cancellation;
@@ -409,9 +425,10 @@ What it deliberately does not do:
   minutes, which memory can't. An item that wants another try enqueues a new one.
 - **No merging.** Anti-spam keeps its open delete batch per member and the batch's `Run` takes it.
   A merge hook comes only when a second module needs one.
-- **No byte bound, no per-key cap, no expiry yet.** Anti-spam's items are bounded per member by
-  claims and batches, and its memory is in §7's estimate. `MaxBytes` is G9c (gated, right after G9
-  and G9b); `MaxPerKey` and `MaxAge` are gated follow-ups (G3, G4).
+- **No per-key cap, no expiry yet.** Anti-spam's items are bounded per member by claims and
+  batches. The byte bound (`MaxBytes`, `Item.Size`, `Item.Low`, `Charge`/`Release`) is G9c's,
+  which lands in anti-spam's queue before slice 4a and moves with it (G9c amendment);
+  `MaxPerKey` and `MaxAge` are gated follow-ups (G3, G4).
 - **No settings.** An item reads its module's settings when it runs (§8).
 - **No cross-module coordination.** Each module has its own instance.
 
@@ -503,6 +520,9 @@ garbage-collector thrash near `GOMEMLIMIT` and, past `mem_limit`, an OOM kill mi
 largest unbounded rows are the host's shard queues and anti-spam's detector, so both bounds move up
 to run right after slice 3, each with its gate first: G9 (a byte bound on the host's shard queues)
 and G9b (a count bound on the duplicate `Detector` and `recent`).
+
+The rows and totals after G9, G9b and G9c are in the G9c amendment: **~868–918 MiB** at every bound
+full, under the raised `GOMEMLIMIT` of 1200 MiB (operator decision 3) by 282–332 MiB.
 
 **Constraint: no new module or queue that adds a row to this table lands before G9, G9b and G9c.** Moving
 existing code (slice 4a) adds no row. The two `people` rows (ADR 0013 `hist-people`) were judged
@@ -649,7 +669,7 @@ each posts in the honeypot (`ban`) and the same text in five channels.
 - New work is dropped at each bound and counted where it is dropped; nothing blocks the gateway loop,
   which only does non-blocking sends.
 - §7's estimate tops out above `GOMEMLIMIT`; near it the garbage collector works harder, and past
-  `mem_limit` (512 MB) the container is killed and restarts, losing queued actions as a shutdown
+  `mem_limit` (512 MiB; 1536 MiB from operator decision 3) the container is killed and restarts, losing queued actions as a shutdown
   without the drain would. G9 is moved up for that reason, and slice 4a measures the anti-spam row:
   a `make test-scale` test fills the queue with maximum-size messages and records the heap's growth.
 
@@ -717,19 +737,20 @@ Slices, one or two commits each, cheapest first.
 - **G9 `shard-bytes`** and **G9b `detector-bound`**, each gate first, right after slice 3: a byte
   bound on the host's shard queues, and a count bound on anti-spam's duplicate `Detector` and
   `recent`. Their designs are in the Amendments below.
-- **G9c `action-bytes`**, gate first, right after G9 and G9b: a byte bound on anti-spam's action
-  queue, sized with G9's walker, carried into `actionq` as `Config.MaxBytes` by slice 4a's move.
-  Without it, 1000 raiders posting 175–300 KiB messages in the honeypot, banned at 1 a second, hold
-  170–300 MiB for about 16 minutes. Its gate states its own memory total and keeps the top end
-  under about 375 MiB; otherwise `logpost`'s 80 MiB or raising `GOMEMLIMIT` is a separate decision.
-  No new module or queue with a memory row lands before G9, G9b
-  and G9c (§7).
+- **G9c `action-bytes`**, gate first, right after G9 and G9b (its implementation needs G9's walker
+  on `main`): a byte bound of 512 MiB estimated on anti-spam's action queue, running items included,
+  with ½ of slots and bytes (500, 256 MiB) for low-priority items (delete batches); the walker moved
+  into a leaf package `memsize`. The memory raise (`mem_limit` 1536 MiB, `GOMEMLIMIT` 1200 MiB,
+  operator decision 3) ships first, on its own; G9c's bound never ships without it. Carried into `actionq` as `Config.MaxBytes`, `Item.Size`, `Item.Low` and
+  `Charge`/`Release` by slice 4a's move, unchanged. Design in the G9c amendment. No new module or
+  queue with a memory row lands before G9, G9b and G9c (§7).
 - **4a. `actionq`**: anti-spam's `queue.go` moved line for line into `internal/actionq`, its
   constants into `Config` with anti-spam's values, anti-spam calling it; `refused` already in
   `discorderr`. The goal is that the next module with slow side effects uses it instead of writing
   its own; no behaviour change. **Visible changes**, the complete list: the failure and panic logs'
   attribute `user` becomes `key`; nothing else. The drop warning (`actions dropped`), its reasons
-  (`queue full`, and `shutdown` for an enqueue after close as well as for abandoned items), the
+  (`queue full`, G9c's `queue bytes full` and `low-priority share full`, and `shutdown` for an
+  enqueue after close as well as for abandoned items), the
   health fields and Degraded texts, the job name `actions`, `close`'s cut and the bookkeeping cap
   are unchanged. *Done*: every antispam test outside the `TestQueue*` tests passes unchanged:
   `TestBiggestCase`, `TestAlertWithCaseFits`, `TestParseHoneypotAction`, `TestAuthorSkipped`,
@@ -752,8 +773,8 @@ Slices, one or two commits each, cheapest first.
   `TestSettingsSpec`, `TestDuplicates`, `TestDuplicateKeys`, `TestDuplicateRepeatsAndReset`,
   `TestLateCopies` (and `TestRefused`, whose rows slice 2 copied into `discorderr`); the
   `TestQueue*` tests (`MemberOrder`, `BanCap`, `Overflow`, `BacklogAge`, `Failures`,
-  `ShutdownDrains`, `CloseWithoutJob`, `ShutdownAbandons`, `CloseBudget`, `RoundRobin`) move to
-  `actionq` with only the renames and the `key` attribute changed; a hung-database test (a pool that
+  `ShutdownDrains`, `CloseWithoutJob`, `ShutdownAbandons`, `CloseBudget`, `RoundRobin`, and G9c's
+  byte tests) move to `actionq` with only the renames and the `key` attribute changed; a hung-database test (a pool that
   never answers) bounding each action's database wait by the bookkeeping context; the
   `make test-scale` heap test of §8; the ban bucket's headers recorded in a live test on the test
   server; `antispam.md` points to `actionq`, `architecture.md` row, ADR 0008 amendment; the rule
@@ -802,7 +823,14 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
   holding them may be stricter than needed and costs late replies their interaction (§3a, §8). A
   Cloudflare block still holds them.
 - **G17** a mod-log notice when the host drops protected events (G9): one post per Degraded period,
-  sharing G5's mechanism. Decided yes; its own gated slice, which doesn't block G9.
+  sharing G5's mechanism. Decided yes; its own gated slice, which doesn't block G9. It also
+  covers the action queue's protected drops (G9c), at both `queue full` and `queue bytes full`: one
+  post per Degraded period listing the members left unhandled in G5's format (IDs as text, at most
+  100, no pings). G9c only counts those drops; G17 adds capturing the dropped members' IDs.
+- **G18** anti-spam items keep only what their run reads (IDs, channel, author, member, content and
+  attachment metadata) instead of the whole `discord.Message`: about 30–50 KiB at worst instead of
+  ~520 KiB, so the same bound holds about ten times the items. A behaviour-preserving refactor of
+  what anti-spam captures; gated because the alert and the delete recheck read the message.
 
 ## Consequences
 
@@ -821,10 +849,12 @@ Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
 
 ### Risks
 
-- **The memory estimate may be wrong, and its top is past `GOMEMLIMIT`.** Slice 4a measures the
-  action queue; G9 and G9b bound the two largest rows and are moved up.
-- **A line-for-line move inherits the queue's limits** (no byte bound, no per-key cap). Intended:
-  the move stays reviewable and the guard tests stay meaningful; the limits are G4 and G9.
+- **The memory estimate may be wrong.** G9, G9b and G9c bound every large row, and the raised
+  budget (operator decision 3) puts the top of the total under `GOMEMLIMIT`; slice 4a and G9c's
+  scale tests measure the action queue.
+- **A line-for-line move inherits the queue's limits** (no per-key cap, no expiry; the byte bound is
+  G9c's, landed before the move). Intended: the move stays reviewable and the guard tests stay
+  meaningful; the limits are G3 and G4.
 - **`restlimit` rests on an assumption about real global 429s' headers** that can't be tested
   safely against Discord. It records on more responses than disgo does (any global or no-`via` 429),
   so a wrong guess errs towards pausing, bounded by the 10-minute cap; the first real one's headers
@@ -847,6 +877,15 @@ before its code.
    the members whose actions were dropped (IDs as text, no pings, at most 100).
    - **Decided: yes.** Otherwise a restart during a raid silently leaves raiders unbanned, and staff
      never learn which ones.
+
+### Operator decision (2026-12-13): memory budget raised
+
+3. **The memory budget may grow.** The constraint that G9c keep §7's top end under about 375 MiB
+   is replaced. The documented defaults become `mem_limit: 1536m` and `GOMEMLIMIT=1200MiB` in
+   `compose.yaml`, and the documented minimum host RAM 3 GiB (4 GiB recommended); the numbers and
+   their reasons are in the G9c amendment. **The raise ships first**, in its own change ahead of G9c:
+   today's queue has no byte bound and the design raid can pass 512 MiB with it alone, and G9c's
+   512 MiB bound only fits the raised budget, so it never ships without the raise.
 
 ## Amendments
 
@@ -1167,10 +1206,12 @@ now count where today they don't. The setting's help text says so.
 anti-spam in flight 1, `logpost` 80, `modlog`'s lists 1, `extrepos` 52, `github` 16, disgo caches
 50–100, `people` 9); G9's host rows add ~63 MiB and G9b's ~28 MiB: **~316–366 MiB**, under
 `GOMEMLIMIT` (400 MiB) by 34–84 MiB. That keeps the action queue at its 16 MiB row, which is not yet
-a bound: at the measured worst items (175–300 KiB) its 1000 items are 170–300 MiB. G9c closes it,
+a bound: at the measured worst items (175–300 KiB) its 1000 items are 170–300 MiB (G9's
+implementation later measured up to ~500 KiB; G9c uses those numbers). G9c closes it,
 gated, right after G9 and G9b (§10). G9c's gate states its own total and keeps the top end
 under about 375 MiB; if it can't, trimming `logpost`'s 80 MiB or raising `GOMEMLIMIT` is a
-separate decision.
+separate decision. (Superseded by operator decision 3: the budget was raised; G9c states the new
+total.)
 
 **What it changes, per module.**
 
@@ -1217,3 +1258,291 @@ separate decision.
 - `antispam.md`: the text key's definition (its only home, the *Cross-channel duplicates* list) with
   a one-line note on the 1024-rune cut, and the memory bounds; `architecture.md` memory table;
   CI green.
+
+### G9c `action-bytes`: a byte bound on anti-spam's action queue (Proposed 2026-12-13)
+
+**Today.** The queue (`internal/antispam/queue.go`) counts items: at most 1000 wait, over all
+members, and an item past that is refused (`queue full`), its `drop` releasing what it holds.
+Nothing counts bytes. Each item is a closure over what its run reads:
+
+| Item | Queued by | Holds | Holds a claim |
+|---|---|---|---|
+| `honeypot` (class `ban`) | a honeypot hit | the whole `discord.Message`, the `sender` (user, member) | yes, the member's honeypot claim |
+| `duplicates` | a duplicate run | the triggering message, the sender, the `Verdict` (key string, channel IDs, message refs) | yes, the run's claim |
+| `deletes` | a honeypot repeat or a late copy | a batch of up to 100 `pendingDelete`, each a whole message and its sender, **filled while it waits** | no |
+
+So an item is as large as the message it closes over. Measured at G9's implementation (heap /
+walker estimate; the estimate is 1.01–1.29× the heap, erring high):
+
+| Message shape | Heap | Estimate |
+|---|---|---|
+| typical | 1.8 KiB | 2.4 KiB |
+| a member's reply, 10 attachments and 90 mentions on both sides, the rest emoji (the raid reply) | 166 KiB | 174 KiB |
+| the same with 1024-character alt text on every attachment | 186 KiB | 194 KiB |
+| a member's reply to a bot message with 10 embeds | 500 KiB | 523 KiB |
+
+(These replace the 94, 175 and 303 KiB of G9's gate.) A delete batch is up to 100 of them. A raid
+of 1000 members posting such messages in the honeypot, banned at 1 a second, holds 170–511 MiB
+estimated for about 16 minutes; batches of repeats can hold far more (1000 slots of 100 messages
+is past any host). The count is no memory bound.
+
+**Decision.** The queue gets a byte bound beside its count, charged the way G9 charges the host's
+shards, with half of it kept from low-priority items.
+
+- **The bound: 512 MiB estimated** (`actionQueueBytes`; `Config.MaxBytes` from slice 4a), over
+  waiting and running items. Real memory is at most 512 ÷ 0.9 ≈ **569 MiB** under G9's contract
+  (estimate ≥ 0.9× heap); at the measured 1.01× floor, ~507 MiB. No setting: like the count, it is a constant, and changing it needs a new build.
+- **Why 512 MiB.** It holds the design raid whole at the worst measured shape: 1000 honeypot items
+  of the 523 KiB estimate (plus 512 B each) are ~511 MiB. For any item averaging under 524 KiB
+  (512 MiB ÷ 1000) the count binds first. The bytes also cover the running items (up to 1004 items
+  in all), so the real threshold is ~522 KiB: at the worst shape (523.5 KiB with its 512 B) the two
+  bounds coincide, and the last 2–3 bans of a full queue drop at bytes instead of the count. For
+  claim items the byte bound otherwise changes nothing at the measured shapes; it binds on delete batches and on messages past them. A smaller bound (384 MiB,
+  the first draft) would drop about a fifth of the bans in a raid of the 523 KiB shape. Under the
+  raised budget (operator decision 3) it fits with 282–332 MiB to spare (totals below).
+- **What is counted.** Each item carries `size`, estimated once by the module when it builds the
+  item: the walker's size of what the closure captures (the message, the sender, the verdict or the
+  `pendingDelete`) plus a fixed 512 B for the closure, the `action` and its share of the member's
+  entry. The queue never walks anything: `actionq` keeps its strict imports, and a closure can't be
+  walked anyway.
+- **The walker's limits, for items.** G9's fix round gives the walker a visit budget per call (a
+  cycle and diamond guard). An item's parts may share pointers (the sender's member is reached from
+  the sender and from the message's member; a member's items each hold their own copy of the
+  sender): every path is counted, so sharing errs high, and the budget is never reached by an item
+  at Discord's limits (Done). G9's fix round also reworks the walker's map sizing; the scale test
+  measures the ratio on real items rather than on events.
+- **The walker moves into a leaf package, `internal/memsize`** (the standard library only, depguard
+  `memsize-leaf`): `memsize.New(skip ...reflect.Type) *Sizer` and `(*Sizer).Of(v any) int64`, its
+  type cache per `Sizer`. `*time.Location` is always skipped as shared; the host passes
+  `*bot.Client`. The walker's unit tests (`size_test.go`) move with it; the corpus tests against the
+  heap (`corpus_test.go`: `TestEstimateAgainstHeap`, `TestWorstEventsFitTheirOwners`) and the
+  benchmark stay in `host`, which owns the gateway events, and pass unchanged. The walker
+  is on G9's branch (`internal/host/size.go`), not on `main`, so **G9c's implementation lands after
+  G9 merges**.
+- **Zero values.** `MaxBytes` ≤ 0 is a programming error: `New` panics, since the §9 checklist
+  asks every queue for a byte bound. `Size` 0 is allowed and costs only a slot (anti-spam never
+  builds one: every item carries at least its 512 B); a negative `Size` or `Charge` panics.
+- **When.** Charged at enqueue, under the queue's lock, with the count check: check, then add, so no
+  atomics. Released when the item **finishes** (in `finish`, after its run returns, panics
+  included; the shutdown-dropped path in `runOne` also reaches `finish`) or when it is **dropped
+  while waiting** (`abandon`). A refused item is never charged. The running items stay charged, so
+  the old "in flight" row folds into the bound, as in G9.
+- **Delete batches grow while waiting**, so the queue gains `charge(ctx, n, low) bool` and
+  `release(n)` (`Charge`/`Release` from slice 4a). `queueDelete`, holding `delMu`, charges a delete
+  before appending it to the member's open batch; if the charge is refused, that one delete is
+  dropped (counted, one unit) and the batch keeps what it has. A delete's charge is the walker's
+  size of its `pendingDelete` (768 B of struct plus the message and sender it reaches) plus 1536 B
+  for the `refs` array, since `append` keeps its capacity at most twice its length; the batch's first
+  delete is in the item's `Size` the same way. The batch keeps the sum of its charges; `take`
+  returns it and zeroes it. The deletes run **defers** the release right after `take`, so it runs
+  when `deleteAll` returns or panics (`runOne` recovers a panic, and `finish` releases only the
+  item's own `Size`); `drop` releases at once. Lock order stays `delMu` before the queue's lock, never the reverse
+  (`drop` already runs without the queue's lock).
+- **Low-priority items: delete batches.** An item has `low` (`Item.Low`); anti-spam sets it on
+  `deletes`. A low item, and a charge for one, is admitted only while the queue holds fewer than
+  ½ of its slots (500) and its bytes plus the item's stay within ½ of the bound (256 MiB);
+  `honeypot` and `duplicates` items (**protected**: each holds a claim) may use every slot and byte.
+  The share is judged on the whole queue's occupancy, protected items included, so while bans fill
+  more than half the queue every low item is refused, for members not being banned too: in the
+  design raid late copies of an unrelated duplicate run are dropped for about 8 minutes, until the
+  ban backlog falls under 500 items. Such a refusal has its own reason, `low-priority share full`,
+  so a drop at 500 of 1000 items doesn't read as `queue full`.
+  Why half, where G9 keeps a quarter: G9's content events are most of its traffic and their loss
+  costs a log row, while here a lost delete is mostly moot (a ban removes an hour of the member's
+  messages by default, `honeypot_delete_messages`) and a lost ban leaves a raider in the server. The
+  share is a constant of the queue; a `Config` field comes only when a second module needs another.
+- **At the bound the incoming item is dropped**, never a queued one, as for the count: the oldest
+  items are next to run and a member's items are an ordered history (a ban, then the deletes behind
+  it). Its `drop` runs, the units are counted, reason **`queue bytes full`** (the count keeps
+  `queue full`).
+- **An item larger than what is left** is dropped like any other. No item can exceed a whole limit:
+  the worst measured item (the 523 KiB message and its sender) is about 1/500 of the low limit, and
+  a full batch (100 of them, ~52 MiB) is about a fifth of it. The Done pins that every item shape's worst
+  size stays under 1/100 of the low limit, so no special case exists for an item that could never be
+  admitted.
+
+**What staff and members see.**
+
+- A dropped **ban** (or softban): no ban, case, hit row or alert; the claim is released, so the
+  raider is acted on again only if they post again (§8). The raider stays in the server.
+- A dropped **duplicate run**: no timeout, no deletion of the run, no case or alert; the spam stays
+  up and the member keeps posting until they trigger again.
+- A dropped **delete**: that message stays up. For a honeypot repeat the ban, when it runs, usually
+  removes it with the member's last hour; not when the ban failed, nor when
+  `honeypot_delete_messages` is 0 with a ban, nor for a user-installed app's message, which the ban of its owner doesn't remove (`antispam.md`, step
+  2a): those stay up. A late copy of a duplicate run stays until staff remove it. `modlog` still
+  logs it as cached.
+- Staff see the drop warning, `/status` and the dashboard (fields and Degraded detail below). G17
+  (decided) adds a mod-log post per Degraded period listing the members whose protected items were
+  dropped at `queue full` or `queue bytes full`; G9c only counts those drops, and capturing the IDs
+  is G17's.
+- G5's shutdown post lists the members of protected items dropped at shutdown; G9c adds nothing
+  there. G6 is unaffected: whether an item is low is fixed when it is queued, like its class.
+
+**Metrics and logs.**
+
+- The drop warning keeps its text and rate (`actions dropped`, `dropped`, `reason`, first drop then
+  once a minute) and gains `protected`: the protected units dropped since the last warning. Its
+  `reason` is the last drop's: `shutdown`, `queue full`, `queue bytes full` or `low-priority share
+  full`. When `protected` is nonzero it also carries `protected_reason`, the last protected drop's
+  reason (`shutdown`, `queue full` or `queue bytes full`; never `low-priority share full`), which
+  the queue keeps apart from the last drop's.
+- Health fields: `Queued size` (the estimate, running items included; KiB under 1 MiB, else MiB,
+  G9's format) always; `Dropped protected actions` when nonzero.
+- Degraded for a minute after a drop, as today; after a protected drop the detail reads
+  `dropping protected actions: <reason>`, with the last protected drop's reason, instead of
+  `dropping actions: <reason>` (generic, as the
+  text moves into `actionq`; `antispam.md` says protected means bans, softbans and duplicate runs). The backlog
+  threshold also trips at ½ the bound (256 MiB), and its detail gains the size:
+  `action backlog: <n> queued, <m> MiB, oldest <d>`.
+- A release that would take the counter below zero is a bug: the counter is clamped at 0 and
+  `action queue bytes released twice` logged at error once per process. Tests fail on it.
+
+**Hard cases.**
+
+- **The design raid, one message each.** 1000 raiders join and each posts one message of the
+  measured raid shapes (174–523 KiB estimated) in the honeypot within a minute; bans run at ~1 a
+  second. After the minute about 940 items are held (937 waiting, 3 running, the ban cap):
+  940 × 174–523 KiB ≈ 160–480 MiB, under 512 MiB and 1000 items, so **no ban is dropped**. Low items
+  are refused meanwhile (above). The bytes fall by ~0.2–0.5 MiB a second as bans finish; the queue
+  is empty after about 1000 s (~16.7 minutes). Health is Degraded on backlog depth and age
+  throughout, and on size while above 256 MiB.
+- **The same raid with two repeats each.** Each raider's repeats go into a delete batch (low)
+  behind their ban, and later repeats are dropped (`low-priority share full`, not protected), which
+  the ban's delete span mostly covers. At the 194 KiB shape a raider holds ~0.57 MiB; the low share
+  stops at 500 items after about 16 s (~265 raiders), every later ban fits the bytes, and the
+  **count** binds near the end of the minute: about 150 bans dropped at `queue full`. At the
+  523 KiB shape a raider holds ~1.53 MiB (ban 0.51, batch 1.02); low items stop at 256 MiB after
+  about 11 s (~180 raiders), bans then bring ~8.5 MiB a second against ~1.5 MiB released, the bytes
+  fill at about 47 s, and about 180 bans are dropped at `queue bytes full`. Today's queue drops
+  about 450 there (each raider's batch takes a slot, so 1000 slots fill at ~530 raiders) and has no
+  memory bound doing it. Peak with G9c ≤ 512 MiB estimated.
+- **Discord outage under a global 429.** `restlimit` (slice 5a, on `main`) holds every call until
+  the reset passes, at most 10 minutes. Before slice 5b, a worker taking an item whose reset lies
+  past its 1-minute deadline fails it at once (`Timeout`): claim and bytes released, so the backlog
+  burns locally and holds nothing. A reset inside the deadline keeps the running items (at most 4,
+  at most 3 of them bans) waiting in `Wait`; arrivals fill the queue to its count or bytes and further ones are dropped, low ones
+  first. From slice 5b the workers pause and items keep their place for up to the 10 minutes: memory
+  stays flat at ≤ 569 MiB, new protected items are admitted while slots and bytes remain, and the
+  backlog drains at the ban rate once the reset passes. A 5xx outage fails each item fast and
+  releases it.
+- **Shutdown (22 s budget).** No new step and no new budget. `close` refuses new items (an enqueue
+  after close is dropped before it is charged), runs what waits until the cut, then `abandon`
+  releases every waiting item's bytes and its batch's charges through `drop`. After `close`
+  returns, the counter is 0. Sizing costs the chain step at most ~0.2 ms per item (the walker's
+  benchmark: 35 µs for the raid reply), only for messages that produce an item, and bounded by the
+  gateway's decode rate; it adds nothing measurable to the host's 10 s.
+- **An item larger than the bound.** Impossible at Discord's limits (above); were one built, it is
+  refused like any other at `queue bytes full`, counted, and never blocks the queue.
+- **Counting drift.** Bytes released twice or never would drift the bound down or up for the rest
+  of the process. Each path releases exactly once: an item's own size in `finish` or `abandon`
+  (never in `drop`, which `runOne` calls before `finish`), a batch's charges by whichever of
+  run and `drop` called `take`, which zeroes them. The invariant test below checks every path, and
+  the clamp-and-log catches a second release in production.
+- **Shared bytes.** A honeypot item closes over the same message the host's shards hold for
+  `modlog` (G9 charges it per owner). Both count it until the shards release it: the sum
+  overstates the union, which errs safe, as in G9.
+
+**Memory rows for §7** (replacing the action queue and its in-flight row):
+
+| Structure | Bound | Worst case (estimate) |
+|---|---|---|
+| Anti-spam: the action queue, running actions included | 1000 items and 512 MiB estimated (½ of each for delete batches) | ≤ 569 MiB (estimate at 0.9×; ~507 MiB at the measured 1.01×); < 1 MiB normally |
+
+**The total with G9, G9b and G9c**: the rows none of them touch sum to 208–258 MiB (`logpost` 80,
+`modlog`'s lists 1, `extrepos` 52, `github` 16, disgo caches 50–100, `people` 9); G9's host rows
+add ~63 MiB, G9b's ~28 MiB and G9c's ≤ 569 MiB: **~868–918 MiB** with every bound full at once
+(~806–856 MiB at the walker's measured 1.01× floor). Under the raised `GOMEMLIMIT` of 1200 MiB that
+leaves 282–332 MiB. A realistic raid peak is lower: the fetches rarely coincide with a raid, and the
+design raid of typical-size messages holds a few MiB in the action queue.
+
+**The new defaults** (operator decision 3), shipped first in their own change, before G9c:
+
+- `GOMEMLIMIT=1200MiB`. At the worst total (918 MiB live) Go's default heap goal of twice the
+  live heap would be 1836 MiB; the limit caps it at 1200. The limit also counts the runtime's
+  non-heap memory (stacks, metadata), so the real gap between cycles is nearer 230–280 MiB, about
+  four times as many cycles as unconstrained. During a raid the gateway's decode makes ~100–200 MiB
+  of garbage a second (estimate), so the collector would run every 1–3 s, each cycle marking ~0.9
+  GiB. Go caps the collector's CPU at about 50 % and past that lets the heap grow beyond the soft
+  limit rather than thrash; the 336 MiB up to `mem_limit` is for that overshoot. At a normal load
+  (~150–250 MiB live) the limit never acts. Only the worst case, every bound full at once, comes
+  near this; a scale test records it (Done).
+- `mem_limit: 1536m`. 336 MiB above `GOMEMLIMIT`, the same 78 % ratio as before (400 of 512).
+  `GOMEMLIMIT` already counts all of Go's memory (stacks, runtime metadata, heap not yet returned
+  to the kernel); the extra 336 MiB covers what it can't hold: a live heap that overshoots the soft
+  limit, memory outside Go, and kernel memory charged to the container (the `/tmp` tmpfs, page
+  cache of the attachment copies), before the kernel kills the process. The `operations.md` rule
+  becomes "keep `GOMEMLIMIT` about a fifth below `mem_limit`".
+- **Host RAM.** Postgres runs in the same compose file without a limit: at its defaults
+  (`shared_buffers` 128 MB, the bot's 16 connections) it needs a few hundred MiB plus page cache.
+  With the tunnel's 256 MiB and the operating system, the documented **minimum is 3 GiB** of host
+  RAM, **4 GiB recommended** so the page cache holds the database's working set. Postgres gets no
+  `mem_limit`.
+
+**Carried into slice 4a.** G9c lands in anti-spam's `queue.go`, so slice 4a moves it line for line:
+`actionQueueBytes` becomes `Config.MaxBytes` (anti-spam: 512 MiB), the item's `size` and `low`
+become `Item.Size` and `Item.Low`, `charge` and `release` become `Queue.Charge` and
+`Queue.Release`, the ½ share stays a constant. Anti-spam keeps the `memsize.Sizer` and computes the
+sizes, so `actionq`'s imports don't change. The warning's `protected` and `protected_reason`
+attributes, the reasons `queue bytes full` and `low-priority share full`, the health fields and the
+Degraded texts move unchanged; 4a's visible changes
+stay the one listed (`user` becomes `key`). G9c's `TestQueue*` tests move with the others.
+
+**What it changes, per module.**
+
+- `memsize` (new): the walker, moved from `host` with its unit tests.
+- `host`: uses `memsize`; no behaviour change.
+- `antispam` (`queue.go`): the byte counter, the low share, `charge`/`release`, the new reason,
+  warning attribute, health fields and Degraded texts.
+- `antispam` (`antispam.go`): sizes each item (`honeypot`, `duplicates`, `deletes`) with its
+  `Sizer`, marks `deletes` low, charges batch growth under `delMu`, releases a batch's charges on
+  run and drop.
+- `compose.yaml`: nothing; the raise has already shipped (decision 3).
+
+**Done.**
+
+- `memsize`: `size_test.go` passes after the move; `host`'s corpus tests (0.9–1.5×) and the
+  100 µs benchmark pass unchanged.
+- Admission (queue tests on the injected clock, synthetic sizes, the bound shrunk by the test like
+  `timeout`): protected items fill to the count and the bytes; low items and charges stop at ½ of
+  each; at the bound the incoming item is dropped, never a queued one, with `queue bytes full` or
+  `queue full`; the warning's `protected`; the Degraded details; a protected drop followed by a low
+  drop within the minute keeps the protected detail and `protected_reason` at the protected drop's
+  reason, never `low-priority share full`; the backlog trip at ½ the bound;
+  the two health fields; a low item refused at 500 items with `low-priority share full`.
+- **The accounting invariant**: a seeded random sequence of enqueues (protected and low), charges,
+  runs that succeed, fail and panic, refusals, `close` with and without a deadline, the cut, and
+  `abandon`, checking after every step that the counter equals the sizes of the waiting and running
+  items plus the unreleased charges; 0 once settled and after `close`; never negative; the
+  released-twice error never logged.
+- Batches: growth charged, `refs` capacity included; a refused charge drops only that delete (one low
+  unit); a batch's charges released once on the run path (after `deleteAll`), once when `deleteAll`
+  panics, and once on the drop path; a charge after close refused with reason `shutdown` (moot in
+  production, where the host has stopped the chain before `close`).
+- Zero values: `New` panics on `MaxBytes` 0; an item of `Size` 0 costs a slot and no bytes.
+- **The raid scenario** (anti-spam, in a synctest bubble, the fake REST's ban taking 1 s of bubble
+  time, the `Sizer` stubbed per case): at 523 KiB, 1000 raiders posting once within a minute, no
+  drop, the counter peaking under 512 MiB and back to 0 after ~1000 s of bubble time, Degraded on
+  backlog meanwhile; two repeats each at **194 KiB** (the count binds): low drops counted at
+  `low-priority share full`, protected drops only at `queue full`, none at `queue bytes full`; two
+  repeats each at **523 KiB** (the bytes bind): low drops counted, protected drops at `queue bytes
+  full`, the counter never past 512 MiB.
+- Outage: a REST stub returning `DeadlineExceeded` at once (5a's held call) releases every item;
+  a REST stub that blocks keeps memory at the bound with incoming items dropped.
+- Shutdown: `close` with the bytes full and a hung run returns by its deadline, every drop counted,
+  the counter 0.
+- Worst items: every item shape built from G9's corpus worst message event, and a full batch, sized
+  under 1/100 and under 1/4 of the low limit respectively, neither reaching the walker's visit
+  budget.
+- Scale (`make test-scale`): a full-bound fill, honeypot items of the 523 KiB corpus shape and full
+  delete batches (100 deletes of that shape each) until the bound refuses: the counter within
+  0.9–1.5× the heap growth (G9's contract), heap growth ≤ 569 MiB.
+- Scale, collector: the same fill with `GOMEMLIMIT=1200MiB` set in the test process, the other rows
+  simulated by a held 350 MiB ballast, and garbage made at 150 MiB a second for a minute: records the
+  GC cycle count and the collector's CPU share (`runtime/metrics`), and the peak of the runtime's
+  total memory, which stays under 1536 MiB.
+- Every existing antispam test passes; any that changes is named in the branch with its reason.
+- Docs: `architecture.md` memory table (the row above, the total) and the package table
+  (`memsize`); `antispam.md` *Action queue* (the byte bound, low items, what a drop costs,
+  the health fields); `logging.md` (the `protected` and `protected_reason` attributes and both new reasons); an ADR 0008
+  amendment; `configuration.md` unchanged (no setting); CI green.
