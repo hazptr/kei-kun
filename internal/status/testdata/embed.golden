@@ -1,0 +1,27 @@
+title: "kei-kun v1.2"
+colour: 0xe74c3c
+"Up since" = "<t:1796126400:R>" (inline true)
+"Gateway ping" = "42ms" (inline true)
+"modlog" = "OK\nCached messages: ~12" (inline false)
+"status" = "OK" (inline false)
+"logpost" = "Degraded: last post failed: 403 \\*Missing\\* Access\nDropped: 3 · Job restarts: 1" (inline false)
+"x" = "Down: gone" (inline false)
+"host" = "OK\nHandled: 1234567 · Errors: 2 · Panics: 1 · Queued: 7496 · Queued size: 19.0 MiB · Dropped: 120 · Dropped protected: 4 · Discarded: 5 · Job restarts: 6" (inline false)
+"one byte" = "OK\nQueued: 1 · Queued size: 0.0 KiB" (inline false)
+"bytes" = "OK\nQueued: 1 · Queued size: 0.5 KiB" (inline false)
+"most bytes" = "OK\nQueued: 1 · Queued size: 1.0 KiB" (inline false)
+"a KiB" = "OK\nQueued: 1 · Queued size: 1.0 KiB" (inline false)
+"KiB" = "OK\nQueued: 1 · Queued size: 2.4 KiB" (inline false)
+"most KiB" = "OK\nQueued: 1 · Queued size: 1023.9 KiB" (inline false)
+"KiB rounding to a MiB" = "OK\nQueued: 1 · Queued size: 1.0 MiB" (inline false)
+"most MiB" = "OK\nQueued: 1 · Queued size: 1024.0 MiB" (inline false)
+"GiB" = "OK\nQueued: 1 · Queued size: 5632.0 MiB" (inline false)
+ping 0s: "Gateway ping" = "0s"
+ping 400µs: "Gateway ping" = "0s"
+ping 999ms: "Gateway ping" = "999ms"
+ping 999.6ms: "Gateway ping" = "1s"
+ping 1.5s: "Gateway ping" = "1.5s"
+ping 59s: "Gateway ping" = "59s"
+ping 1h30m0s: "Gateway ping" = "1h30m0s"
+ping 23h59m59s: "Gateway ping" = "23h59m59s"
+ping 25h0m0s: "Gateway ping" = "25h0m0s"

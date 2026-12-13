@@ -1,0 +1,260 @@
+0 core.text
+  cli:     "t"
+  english: "t"
+  printer: "t"
+1 core.field_text
+  cli:     "k: t"
+  english: "k t"
+  printer: "k t"
+2 core.unset
+  cli:     "k: must be set"
+  english: "k must be set"
+  printer: "k must be set"
+3 core.not_bool
+  cli:     "k: must be true or false"
+  english: "k must be true or false"
+  printer: "k must be true or false"
+4 core.not_int
+  cli:     "k: must be a whole number"
+  english: "k must be a whole number"
+  printer: "k must be a whole number"
+5 core.not_duration
+  cli:     "k: must be a duration (30s, 1h30m, 7d)"
+  english: "k must be a duration (30s, 1h30m, 7d)"
+  printer: "k must be a duration (30s, 1h30m, 7d)"
+6 core.not_string
+  cli:     "k: must be a string"
+  english: "k must be a string"
+  printer: "k must be a string"
+7 core.not_id_or_null
+  cli:     "k: must be an ID as a decimal string, or null"
+  english: "k must be an ID as a decimal string, or null"
+  printer: "k must be an ID as a decimal string, or null"
+8 core.not_id_list
+  cli:     "k: must be a list of IDs as decimal strings"
+  english: "k must be a list of IDs as decimal strings"
+  printer: "k must be a list of IDs as decimal strings"
+9 core.blank
+  cli:     "k: is blank"
+  english: "k is blank"
+  printer: "k is blank"
+10 core.padded
+  cli:     "k: starts or ends with whitespace"
+  english: "k starts or ends with whitespace"
+  printer: "k starts or ends with whitespace"
+11 core.control
+  cli:     "k: contains a control character other than newline or tab"
+  english: "k contains a control character other than newline or tab"
+  printer: "k contains a control character other than newline or tab"
+12 core.too_long
+  cli:     "k: must be at most 3 characters"
+  english: "k must be at most 3 characters"
+  printer: "k must be at most 3 characters"
+13 core.not_choice
+  cli:     "k: must be one of a, b"
+  english: "k must be one of a, b"
+  printer: "k must be one of a, b"
+14 core.not_id
+  cli:     "k: must be an ID, not \"x\""
+  english: "k must be an ID, not \"x\""
+  printer: "k must be an ID, not \"x\""
+15 core.list_not_id
+  cli:     "k: contains \"x\", not an ID"
+  english: "k contains \"x\", not an ID"
+  printer: "k contains \"x\", not an ID"
+16 core.contains_zero
+  cli:     "k: contains 0"
+  english: "k contains 0"
+  printer: "k contains 0"
+17 core.listed_twice
+  cli:     "k: lists 1 twice"
+  english: "k lists 1 twice"
+  printer: "k lists 1 twice"
+18 core.above_zero
+  cli:     "k: must be above 0"
+  english: "k must be above 0"
+  printer: "k must be above 0"
+19 core.at_least
+  cli:     "k: must be at least 1"
+  english: "k must be at least 1"
+  printer: "k must be at least 1"
+20 core.at_least_duration
+  cli:     "k: must be at least 1s"
+  english: "k must be at least 1s"
+  printer: "k must be at least 1s"
+21 core.between
+  cli:     "k: must be between 0 and 1"
+  english: "k must be between 0 and 1"
+  printer: "k must be between 0 and 1"
+22 core.between_duration
+  cli:     "k: must be between 0 and 1h"
+  english: "k must be between 0 and 1h"
+  printer: "k must be between 0 and 1h"
+23 core.above_zero_when
+  cli:     "k: must be above 0 when s is v"
+  english: "k must be above 0 when s is v"
+  printer: "k must be above 0 when s is v"
+24 core.not_records
+  cli:     "k: must be a list of items"
+  english: "k must be a list of items"
+  printer: "k must be a list of items"
+25 core.at_most_items
+  cli:     "k: must have at most 3 items"
+  english: "k must have at most 3 items"
+  printer: "k must have at most 3 items"
+26 core.not_assignment
+  cli:     "k: contains \"x\", not field=value"
+  english: "k contains \"x\", not field=value"
+  printer: "k contains \"x\", not field=value"
+27 core.no_such_field
+  cli:     "k: has no field \"x\""
+  english: "k has no field \"x\""
+  printer: "k has no field \"x\""
+28 core.set_twice
+  cli:     "k: sets \"x\" twice"
+  english: "k sets \"x\" twice"
+  printer: "k sets \"x\" twice"
+29 core.unterminated_quote
+  cli:     "k: has an unclosed quote"
+  english: "k has an unclosed quote"
+  printer: "k has an unclosed quote"
+30 core.after_quote
+  cli:     "k: has text after a closing quote in \"x\""
+  english: "k has text after a closing quote in \"x\""
+  printer: "k has text after a closing quote in \"x\""
+31 core.double_quote
+  cli:     "k: contains \"x\", which starts with a double quote; use single quotes"
+  english: "k contains \"x\", which starts with a double quote; use single quotes"
+  printer: "k contains \"x\", which starts with a double quote; use single quotes"
+32 core.needs_quotes
+  cli:     "k: contains \"x\"; quote a value containing ="
+  english: "k contains \"x\"; quote a value containing ="
+  printer: "k contains \"x\"; quote a value containing ="
+33 core.same_key
+  cli:     "k: is the same as in item 1"
+  english: "k is the same as in item 1"
+  printer: "k is the same as in item 1"
+34 core.required_when
+  cli:     "k: must be set when s is v"
+  english: "k must be set when s is v"
+  printer: "k must be set when s is v"
+35 core.required_without
+  cli:     "k: must be set when s is unset"
+  english: "k must be set when s is unset"
+  printer: "k must be set when s is unset"
+36 core.unknown_placeholder
+  cli:     "k: contains the unknown placeholder \"{x}\""
+  english: "k contains the unknown placeholder \"{x}\""
+  printer: "k contains the unknown placeholder \"{x}\""
+37 core.not_https_url
+  cli:     "k: must be an https URL with a host and no user info or fragment"
+  english: "k must be an https URL with a host and no user info or fragment"
+  printer: "k must be an https URL with a host and no user info or fragment"
+38 core.not_page_url
+  cli:     "k: must be an https URL with a host and no user info, with \"{x}\" outside the host"
+  english: "k must be an https URL with a host and no user info, with \"{x}\" outside the host"
+  printer: "k must be an https URL with a host and no user info, with \"{x}\" outside the host"
+39 core.forbidden_char
+  cli:     "k: must not contain \"(\""
+  english: "k must not contain \"(\""
+  printer: "k must not contain \"(\""
+40 core.not_language
+  cli:     "k: contains \"x\", not a language code"
+  english: "k contains \"x\", not a language code"
+  printer: "k contains \"x\", not a language code"
+41 core.not_github_repo
+  cli:     "k: must be a GitHub repository as owner/name"
+  english: "k must be a GitHub repository as owner/name"
+  printer: "k must be a GitHub repository as owner/name"
+42 core.empty_entry
+  cli:     "k: contains an empty entry"
+  english: "k contains an empty entry"
+  printer: "k contains an empty entry"
+43 core.entry_too_long
+  cli:     "k: contains an entry over 3 characters"
+  english: "k contains an entry over 3 characters"
+  printer: "k contains an entry over 3 characters"
+44 core.entry_twice
+  cli:     "k: lists \"x\" twice"
+  english: "k lists \"x\" twice"
+  printer: "k lists \"x\" twice"
+45 core.not_lowercase
+  cli:     "k: must be lower case"
+  english: "k must be lower case"
+  printer: "k must be lower case"
+46 core.leading_char
+  cli:     "k: must not start with \"-\""
+  english: "k must not start with \"-\""
+  printer: "k must not start with \"-\""
+47 core.at_least_duration
+  cli:     "wait: must be at least 0"
+  english: "wait must be at least 0"
+  printer: "wait must be at least 0"
+48 core.between_duration
+  cli:     "wait: must be between 0 and 1h"
+  english: "wait must be between 0 and 1h"
+  printer: "wait must be between 0 and 1h"
+49 core.at_least_duration
+  cli:     "wait: must be at least 999ms"
+  english: "wait must be at least 999ms"
+  printer: "wait must be at least 999ms"
+50 core.between_duration
+  cli:     "wait: must be between 999ms and 1h999ms"
+  english: "wait must be between 999ms and 1h999ms"
+  printer: "wait must be between 999ms and 1h999ms"
+51 core.at_least_duration
+  cli:     "wait: must be at least 1s500ms"
+  english: "wait must be at least 1s500ms"
+  printer: "wait must be at least 1s500ms"
+52 core.between_duration
+  cli:     "wait: must be between 1s500ms and 1h1s500ms"
+  english: "wait must be between 1s500ms and 1h1s500ms"
+  printer: "wait must be between 1s500ms and 1h1s500ms"
+53 core.at_least_duration
+  cli:     "wait: must be at least 59s"
+  english: "wait must be at least 59s"
+  printer: "wait must be at least 59s"
+54 core.between_duration
+  cli:     "wait: must be between 59s and 1h59s"
+  english: "wait must be between 59s and 1h59s"
+  printer: "wait must be between 59s and 1h59s"
+55 core.at_least_duration
+  cli:     "wait: must be at least 1h30m"
+  english: "wait must be at least 1h30m"
+  printer: "wait must be at least 1h30m"
+56 core.between_duration
+  cli:     "wait: must be between 1h30m and 2h30m"
+  english: "wait must be between 1h30m and 2h30m"
+  printer: "wait must be between 1h30m and 2h30m"
+57 core.at_least_duration
+  cli:     "wait: must be at least 23h59m"
+  english: "wait must be at least 23h59m"
+  printer: "wait must be at least 23h59m"
+58 core.between_duration
+  cli:     "wait: must be between 23h59m and 1d59m"
+  english: "wait must be between 23h59m and 1d59m"
+  printer: "wait must be between 23h59m and 1d59m"
+59 core.at_least_duration
+  cli:     "wait: must be at least 1d"
+  english: "wait must be at least 1d"
+  printer: "wait must be at least 1d"
+60 core.between_duration
+  cli:     "wait: must be between 1d and 1d1h"
+  english: "wait must be between 1d and 1d1h"
+  printer: "wait must be between 1d and 1d1h"
+61 core.at_least_duration
+  cli:     "wait: must be at least 1w"
+  english: "wait must be at least 1w"
+  printer: "wait must be at least 1w"
+62 core.between_duration
+  cli:     "wait: must be between 1w and 1w1h"
+  english: "wait must be between 1w and 1w1h"
+  printer: "wait must be between 1w and 1w1h"
+63 core.at_least_duration
+  cli:     "wait: must be at least 27d23h59m"
+  english: "wait must be at least 27d23h59m"
+  printer: "wait must be at least 27d23h59m"
+64 core.between_duration
+  cli:     "wait: must be between 27d23h59m and 4w59m"
+  english: "wait must be between 27d23h59m and 4w59m"
+  printer: "wait must be between 27d23h59m and 4w59m"
