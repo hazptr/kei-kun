@@ -34,9 +34,10 @@ func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
 			logChannel("log_members", func(l *core.LogChannels) *snowflake.ID { return &l.Members }),
 			logChannel("log_member_updates", func(l *core.LogChannels) *snowflake.ID { return &l.MemberUpdates }),
 			logChannel("log_mod", func(l *core.LogChannels) *snowflake.ID { return &l.Mod }),
-			// Admin-only, like the log channels: it sets the language of every post.
+			// Admin-only, like the log channels: it sets the language of every post. A stored
+			// tag no longer shipped reads as English rather than taking the modules down.
 			LiteralEnum("locale", func(s *core.Shared) *string { return &s.Locale }, locales, Opts{
-				Section: "language", AdminOnly: true,
+				Section: "language", AdminOnly: true, StaleAsDefault: true,
 			}),
 		},
 	}

@@ -182,6 +182,9 @@ func checkKindFit(i FieldInfo) []error {
 	if len(i.ChannelTypes) > 0 && i.Kind != KindChannel && i.Kind != KindChannels {
 		errs = append(errs, errors.New("ChannelTypes are for channels"))
 	}
+	if i.staleAsDefault && !i.literal {
+		errs = append(errs, errors.New("StaleAsDefault is for a LiteralEnum"))
+	}
 	return errs
 }
 

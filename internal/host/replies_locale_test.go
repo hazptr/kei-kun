@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -13,19 +12,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
-
-// serverLocale is a shared group source whose locale a test changes, as settings.Live swaps it.
-type serverLocale struct{ v atomic.Pointer[string] }
-
-func newServerLocale(tag string) *serverLocale {
-	s := &serverLocale{}
-	s.v.Store(&tag)
-	return s
-}
-
-func (s *serverLocale) Current() core.Shared {
-	return core.Shared{Locale: *s.v.Load()}
-}
 
 // german is the shipped catalogs with a German test locale holding the host's two replies.
 func german(t *testing.T) *i18n.Catalog {
@@ -61,6 +47,10 @@ func TestRepliesTranslated(t *testing.T) {
 			`response 6; CreateFollowupMessage ephemeral=true "Fehler. Protokolliert."`,
 		},
 		{
+			"answered publicly, then error: interaction's locale", "de", "en-US", "error, answered",
+			`response 4 ephemeral=false "done"; CreateFollowupMessage ephemeral=true "Error. Logged."`,
+		},
+		{
 			"public deferral, server's locale", "de", "en-US", "error, deferred create public",
 			`response 5; UpdateInteractionResponse; edit "Fehler. Protokolliert."`,
 		},
@@ -84,16 +74,30 @@ func TestRepliesTranslated(t *testing.T) {
 // TestRepliesFollowServerLocale: a change of shared.locale applies to the next reply.
 func TestRepliesFollowServerLocale(t *testing.T) {
 	t.Parallel()
-	server := newServerLocale("en")
+	server := i18ntest.NewSharedLocale("en")
 	cfg := host.Config{Inline: true, Locales: i18n.NewLocales(german(t), server)}
 	const state = "error, deferred create public"
 	if got, want := hostReply(t, cfg, "de", state), `response 5; UpdateInteractionResponse; edit "Error. Logged."`; got != want {
 		t.Errorf("en: %s", got)
 	}
-	de := "de"
-	server.v.Store(&de)
+	server.Set("de")
 	if got, want := hostReply(t, cfg, "en-US", state), `response 5; UpdateInteractionResponse; edit "Fehler. Protokolliert."`; got != want {
 		t.Errorf("after the change to de: %s", got)
+	}
+}
+
+// TestRepliesPointerDeferral: a deferral whose message is a *discord.MessageCreate counts as the
+// value form does, ephemeral or public, so the error reply after it is the same; the server's
+// locale differs from the user's, so ephemeral (the user's) and public (the server's) differ.
+func TestRepliesPointerDeferral(t *testing.T) {
+	t.Parallel()
+	cfg := host.Config{Inline: true, Locales: i18n.NewLocales(german(t), core.Fixed(core.Shared{Locale: "de"}))}
+	for _, state := range []string{"error, deferred create ephemeral", "error, deferred create public"} {
+		_, want, _ := strings.Cut(hostReply(t, cfg, "en-US", state), "; ")
+		_, got, _ := strings.Cut(hostReply(t, cfg, "en-US", state+", pointer"), "; ")
+		if got != want || want == "" {
+			t.Errorf("%s: pointer form answered %q, want %q", state, got, want)
+		}
 	}
 }
 

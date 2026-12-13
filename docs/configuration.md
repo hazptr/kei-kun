@@ -313,14 +313,17 @@ deletes are kept ([logging.md](logging.md#message-log)), `1d` to `90d`.
 |---|---|---|---|
 | (none) | `shared` `locale` | `en` | The server's language: one of the shipped locales' tags (`locales/locales.json`), shown on the dashboard by each language's own name. |
 
-The server language is what everyone reads: log posts, alerts, public replies, edits of public
-messages, DMs and the reasons the bot writes to the audit log and cases. It is also the fallback
-after a reader's own language: a member's Discord language for their ephemeral replies, a dashboard
-viewer's browser languages for the dashboard's server text; a message missing in the reader's
-language shows in the server's, then in English. A change applies to the next text the bot renders;
-text already posted or stored keeps its language. Only the owner and Administrators change it on the
-dashboard. While the stored `shared` group is invalid, the server language is English. See
-[ADR 0007](adr/0007-internationalisation.md) §2.
+The server language is for text everyone reads. Today that is the bot's own notice when a command
+fails after a public reply was promised; log posts, alerts, public replies and the reasons the bot
+writes to the audit log and cases follow as the bot is translated. It is also the fallback after a
+reader's own language: a member's Discord language for the replies only they see (and, once
+translated, a DM the bot sends because of their own command or button), a dashboard viewer's
+browser languages for the dashboard's server text; a message missing in the reader's language
+shows in the server's, then in English. A change applies to the next text the bot renders; text
+already posted or stored keeps its language. Only the owner and Administrators change it on the
+dashboard, to one of the shipped languages. While the stored `shared` group is invalid the server
+language is English, and so is a stored language that a later version no longer ships: the bot
+logs a warning at start and keeps running. See [ADR 0007](adr/0007-internationalisation.md) §2.
 
 ## Attachment copies
 

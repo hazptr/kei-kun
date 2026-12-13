@@ -59,10 +59,10 @@
   },
   "settings.locale.label": "Server language",
   "@settings.locale.label": {
-    "description": "Settings form: label of the language of the bot's text everyone reads (log posts, alerts, public replies), also used where a member's or viewer's own language isn't available. The choices are each language's name in that language."
+    "description": "Settings form: label of the language of the bot's text everyone reads, also used where a member's or viewer's own language isn't available. The choices are each language's name in that language."
   },
-  "settings.locale.help": "Posts, alerts and public replies; the fallback for members' own languages.",
+  "settings.locale.help": "For text everyone sees, more as the bot is translated; the fallback for members' own languages.",
   "@settings.locale.help": {
-    "description": "Settings form: help under the server language: what it applies to, and that it stands in when a member's own language has no translation."
+    "description": "Settings form: help under the server language: it applies to the bot's text everyone sees, which grows as more of the bot is translated, and it stands in when a member's own language has no translation."
   }
 }

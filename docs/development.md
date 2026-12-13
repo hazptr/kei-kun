@@ -635,7 +635,10 @@ A `settings.LiteralEnum` is an enum whose choices come from data, not code: each
 locale (a `core.Literal`). Its choices derive no message ID and skip the key-part rule; only its
 label and help are messages. `shared.locale` is one, its choices the shipped locales, each labelled
 by the language's own name (`settings.SharedSpec(locales)`; `main` and the CLI map
-`Catalog.Locales()`).
+`Catalog.Locales()`). With `Opts.StaleAsDefault`, a stored value the choices no longer list reads as
+the field's default with a warning at start instead of invalidating the group; the document keeps
+it, and a write setting the field must still name a choice. `shared.locale` uses it, so dropping a
+locale from the manifest never takes the modules down.
 
 ## Messages
 
@@ -750,8 +753,8 @@ declares as a consumer-side interface and its tests fill with `i18ntest.Fixed`:
 
 | Output | Printer |
 |---|---|
-| Ephemeral reply, follow-up or edit; modal; autocomplete choices; the host's error reply on an ephemeral or unsent response | `ForInteraction(i)`: the member's Discord language, the server's, English |
-| Non-ephemeral reply; an edit of a message others see (a component on a public message, the host's error reply on a public deferral); channel, log and alert posts; DMs; audit-log and case reasons and other text stored once rendered | `ForServer()`: the server's language (`shared.locale`), English |
+| Ephemeral reply, follow-up or edit; modal; autocomplete choices; the host's error reply on an ephemeral or unsent response; a DM sent because of the recipient's own interaction | `ForInteraction(i)`: the member's Discord language, the server's, English |
+| Non-ephemeral reply; an edit of a message others see (a component on a public message, the host's error reply on a public deferral); channel, log and alert posts; every other DM; audit-log and case reasons and other text stored once rendered | `ForServer()`: the server's language (`shared.locale`), English |
 | Dashboard API responses | `ForRequest(r)`: `Accept-Language`, the server's, English |
 | Command, option and choice descriptions | `Descriptions(m)`, at registration: each Discord locale whose catalog has the message |
 | The CLI, logs, `healthcheck` | `m.English()` |
@@ -759,8 +762,8 @@ declares as a consumer-side interface and its tests fill with `i18ntest.Fixed`:
 Visibility is the message's, not the command's. A printer is built per output and not kept: a post
 is rendered when it is built, so a change of `shared.locale` applies from the next one. A test that
 text follows a locale renders with `i18ntest.Translated(t, tag, messages)`, the shipped catalogs plus
-a test locale holding only `messages`, and `i18n.NewLocales(catalog, shared)` over a `core.Source`
-whose `Locale` the test sets.
+a test locale holding only `messages`, and `i18n.NewLocales(catalog, shared)` over
+`i18ntest.NewSharedLocale(tag)`, a shared source whose locale the test changes with `Set`.
 
 ## Writing a query
 

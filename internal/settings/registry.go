@@ -119,10 +119,10 @@ type Registered struct {
 
 // Register adds the spec as a group the bot runs on: it loads the group's row, first seeding a
 // missing one from seed (nil: the defaults) as version 1 with its audit row. When the stored
-// document decodes and validates, live holds it; otherwise live is nil and rep.Problems says
-// why. err is for the database, a bad spec (CheckSpec, a message missing from the registry's
-// English included), a name added twice, or a seed that fails or doesn't validate when the row
-// is missing (a ValidationError).
+// document decodes and validates, live holds it (a stale value, Opts.StaleAsDefault, as its
+// default, logged); otherwise live is nil and rep.Problems says why. err is for the database, a
+// bad spec (CheckSpec, a message missing from the registry's English included), a name added
+// twice, or a seed that fails or doesn't validate when the row is missing (a ValidationError).
 func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed func() (T, error)) (
 	live *Live[T], rep Registered, err error,
 ) {
@@ -157,9 +157,14 @@ func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed
 			return nil, Registered{}, err
 		}
 	}
-	v, unknown, dropped, problems := load(s, cur.values)
+	v, unknown, dropped, stale, problems := loadAs(s, cur.values, true)
 	if len(unknown) > 0 {
 		r.log.WarnContext(ctx, "unknown settings keys ignored", slog.String("group", s.Name), slog.Any("keys", unknown))
+	}
+	for _, p := range stale {
+		key := core.SettingKey(p.Field())
+		r.log.WarnContext(ctx, "stored setting no longer a choice, read as its default", slog.String("group", s.Name),
+			slog.String("key", key), slog.String("value", string(cur.values[key])))
 	}
 	r.logDropped(ctx, s.Name, dropped)
 	rep.Problems = problems
@@ -225,7 +230,7 @@ func seedGroup[T core.Settings](ctx context.Context, r *Registry, s Spec[T], see
 // are compared encoded, so equal values written differently ("60m", "1h0m0s", "1h") match; a key
 // absent from the document stands for its default, and one that doesn't decode differs.
 func differs[T core.Settings](s Spec[T], stored map[string]json.RawMessage, seed T) ([]string, error) {
-	cur, _, _, problems := decode(s, stored)
+	cur, _, _, problems := decode(s, stored) // a stale value is a problem, so it differs
 	broken := make(map[string]bool, len(problems))
 	for _, p := range problems {
 		broken[core.SettingKey(p.Field())] = true

@@ -25,7 +25,7 @@ import (
 func getGroups(t *testing.T, lang string) []byte {
 	t.Helper()
 	reg := settings.NewRegistry(nil, discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
-	if _, err := describeGroups(reg, shippedLocales(t)); err != nil {
+	if _, err := describeGroups(reg, i18ntest.ShippedLocales[settings.LiteralChoice](t)); err != nil {
 		t.Fatal(err)
 	}
 	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(settings.DefaultShared())), discordtest.Caches())

@@ -73,6 +73,12 @@ type Opts struct {
 	// one per Records. The group's Validate keeps it unique, compared normalised; feature state
 	// may be keyed by it.
 	NaturalKey bool
+	// StaleAsDefault, on a LiteralEnum only: a stored value that is no longer one of the
+	// choices (data that dropped it, or a rollback) is stale. The running bot reads it as the
+	// default, Register logs it and the group stays valid; the document keeps it until a write
+	// sets the field, and a write or Check that sets it to a value outside the choices is
+	// refused as for any enum.
+	StaleAsDefault bool
 }
 
 // Kind is a field's value type.
@@ -114,6 +120,8 @@ type FieldInfo struct {
 	builtin bool
 	// literal: a LiteralEnum, whose choices carry their labels and derive no message ID.
 	literal bool
+	// staleAsDefault: Opts.StaleAsDefault.
+	staleAsDefault bool
 }
 
 // clone is i with its own slices, so a caller can't change the field's description.
@@ -256,6 +264,8 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			MaxItems:     o.MaxItems,
 			AdminOnly:    o.AdminOnly,
 			NaturalKey:   o.NaturalKey,
+
+			staleAsDefault: o.StaleAsDefault,
 		},
 		ptr:   ptr,
 		codec: c,

@@ -1,35 +1,32 @@
-package i18n
+package i18n_test
 
 import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
+	"slices"
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
 	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
+	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/locales"
 )
 
-// sharedVar is a core.Source of the shared group whose locale a test changes, as settings.Live
-// swaps it.
-type sharedVar struct{ locale atomic.Pointer[string] }
-
-func newShared(locale string) *sharedVar {
-	s := &sharedVar{}
-	s.set(locale)
-	return s
+// load is the test catalogs (i18n.Fixture).
+func load(tb testing.TB) *i18n.Catalog {
+	tb.Helper()
+	c, err := i18n.Load(i18n.Fixture())
+	if err != nil {
+		tb.Fatalf("i18n.Load: %v", err)
+	}
+	return c
 }
-
-func (s *sharedVar) Current() core.Shared {
-	return core.Shared{Locale: *s.locale.Load()}
-}
-
-func (s *sharedVar) set(locale string) { s.locale.Store(&locale) }
 
 // interaction is a slash command interaction from the Discord client locale locale ("": none).
 func interaction(tb testing.TB, locale discord.Locale) discord.Interaction {
@@ -46,19 +43,19 @@ func interaction(tb testing.TB, locale discord.Locale) discord.Interaction {
 	return i
 }
 
-func expired(p *Printer) string { return p.Render("host.expired", "Expired.", nil) }
+func expired(p *i18n.Printer) string { return p.Render("host.expired", "Expired.", nil) }
 
 // TestLocalesForServer: the server's printer is shared.locale, then English, read at each call:
 // a change applies from the next printer on, and one built before keeps its locale.
 func TestLocalesForServer(t *testing.T) {
 	t.Parallel()
-	shared := newShared("de")
-	l := NewLocales(load(t), shared)
+	shared := i18ntest.NewSharedLocale("de")
+	l := i18n.NewLocales(load(t), shared)
 	before := l.ForServer()
 	if got := expired(before); got != "Abgelaufen." {
 		t.Errorf("de: %q", got)
 	}
-	shared.set("pt-BR")
+	shared.Set("pt-BR")
 	if got := expired(l.ForServer()); got != "Expirou." {
 		t.Errorf("after the change to pt-BR: %q", got)
 	}
@@ -66,7 +63,7 @@ func TestLocalesForServer(t *testing.T) {
 		t.Errorf("printer built before the change: %q", got)
 	}
 	for _, locale := range []string{"", "fr", "not a tag"} {
-		shared.set(locale)
+		shared.Set(locale)
 		if p := l.ForServer(); expired(p) != "Expired." || p.Tag() != language.English {
 			t.Errorf("%q: %q in %s, want English", locale, expired(p), p.Tag())
 		}
@@ -78,7 +75,7 @@ func TestLocalesForServer(t *testing.T) {
 // starts at the server's.
 func TestLocalesForInteraction(t *testing.T) {
 	t.Parallel()
-	l := NewLocales(load(t), newShared("pt-BR"))
+	l := i18n.NewLocales(load(t), i18ntest.NewSharedLocale("pt-BR"))
 	tests := []struct {
 		locale discord.Locale
 		id     string
@@ -100,7 +97,7 @@ func TestLocalesForInteraction(t *testing.T) {
 		}
 	}
 	// Per message: pt-BR lacks host.refused, so the server's German has it.
-	l = NewLocales(load(t), newShared("de"))
+	l = i18n.NewLocales(load(t), i18ntest.NewSharedLocale("de"))
 	p := l.ForInteraction(interaction(t, discord.LocalePortugueseBR))
 	if got := p.Render("host.refused", "", []msgfmt.Arg{{Name: "input", Value: "x"}}); got != "Abgelehnt: x" {
 		t.Errorf("pt-BR then de: %q", got)
@@ -113,7 +110,7 @@ func TestLocalesForInteraction(t *testing.T) {
 // TestLocalesForRequestServer: the server locale comes after the request's tags.
 func TestLocalesForRequestServer(t *testing.T) {
 	t.Parallel()
-	l := NewLocales(load(t), newShared("de"))
+	l := i18n.NewLocales(load(t), i18ntest.NewSharedLocale("de"))
 	for header, want := range map[string]string{
 		"fr": "Abgelaufen.", "": "Abgelaufen.", "pt-BR, de;q=0.5": "Expirou.", "en-XA": "Expired.",
 	} {
@@ -131,7 +128,7 @@ func TestLocalesForRequestServer(t *testing.T) {
 // the message itself; English codes and a message only English has get nothing.
 func TestLocalesDescriptions(t *testing.T) {
 	t.Parallel()
-	l := NewLocales(load(t), newShared("de"))
+	l := i18n.NewLocales(load(t), i18ntest.NewSharedLocale("de"))
 	got := l.Descriptions(core.Msg{ID: "host.expired", Pattern: "Expired."})
 	want := map[discord.Locale]string{discord.LocaleGerman: "Abgelaufen.", discord.LocalePortugueseBR: "Expirou."}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
@@ -150,12 +147,27 @@ func TestLocalesDescriptions(t *testing.T) {
 }
 
 // TestShippedManifest: every shipped locale's tag parses as itself, matches itself and has its
-// own name, the label shared.locale shows for it.
+// own name, the label shared.locale shows for it; shared.locale's spec takes them all as its
+// choices, and each tag as its value.
 func TestShippedManifest(t *testing.T) {
 	t.Parallel()
-	c, err := Load(locales.FS)
+	c, err := i18n.Load(locales.FS)
 	if err != nil {
 		t.Fatal(err)
+	}
+	spec := settings.SharedSpec(i18ntest.LocaleChoices[settings.LiteralChoice](c))
+	if err = settings.CheckSpec(spec, c.English); err != nil {
+		t.Errorf("shared spec with the manifest's choices: %v", err)
+	}
+	fields, err := settings.Fields(spec, c.English)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locale := fields[slices.IndexFunc(fields, func(f settings.FieldInfo) bool { return f.Key == "locale" })]
+	for _, l := range c.Locales() {
+		if _, err := settings.ParseText(locale, l.Tag.String()); err != nil {
+			t.Errorf("%s: shared.locale refuses it: %v", l.Tag, err)
+		}
 	}
 	for _, l := range c.Locales() {
 		tag, err := language.Parse(l.Tag.String())
@@ -175,11 +187,11 @@ func TestShippedManifest(t *testing.T) {
 // output, never cached.
 
 func BenchmarkPrinterServer(b *testing.B) {
-	c, err := Load(fixture())
+	c, err := i18n.Load(i18n.Fixture())
 	if err != nil {
 		b.Fatal(err)
 	}
-	l := NewLocales(c, newShared("de"))
+	l := i18n.NewLocales(c, i18ntest.NewSharedLocale("de"))
 	b.ReportAllocs()
 	for b.Loop() {
 		_ = l.ForServer()
@@ -187,11 +199,11 @@ func BenchmarkPrinterServer(b *testing.B) {
 }
 
 func BenchmarkPrinterInteraction(b *testing.B) {
-	c, err := Load(fixture())
+	c, err := i18n.Load(i18n.Fixture())
 	if err != nil {
 		b.Fatal(err)
 	}
-	l := NewLocales(c, newShared("pt-BR"))
+	l := i18n.NewLocales(c, i18ntest.NewSharedLocale("pt-BR"))
 	i := interaction(b, discord.LocaleGerman)
 	b.ReportAllocs()
 	for b.Loop() {
@@ -200,7 +212,7 @@ func BenchmarkPrinterInteraction(b *testing.B) {
 }
 
 func BenchmarkRenderPlural(b *testing.B) {
-	c, err := Load(fixture())
+	c, err := i18n.Load(i18n.Fixture())
 	if err != nil {
 		b.Fatal(err)
 	}

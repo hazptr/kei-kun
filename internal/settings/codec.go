@@ -63,8 +63,18 @@ func encode[T core.Settings](s Spec[T], v T) (map[string]json.RawMessage, error)
 // decode overlays doc on the defaults: an absent key keeps its default. It returns the keys no
 // field knows (sorted), which writes keep; the records' keys no record field knows
 // (core.ItemField names), which the value loses; and a FieldError per value that doesn't decode
-// (a records value's problems each, named by item); those fields keep their defaults.
+// (a records value's problems each, named by item); those fields keep their defaults. A stale
+// value (Opts.StaleAsDefault) is a problem too: decodeAs is the reading that forgives it.
 func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown, dropped []string, problems []core.FieldError) {
+	v, unknown, dropped, _, problems = decodeAs(s, doc, false)
+	return v, unknown, dropped, problems
+}
+
+// decodeAs is decode; when lenient, a stale value (a field with Opts.StaleAsDefault holding a
+// value that is no longer a choice) keeps the default and its problem is in stale instead.
+func decodeAs[T core.Settings](s Spec[T], doc map[string]json.RawMessage, lenient bool) (
+	v T, unknown, dropped []string, stale, problems []core.FieldError,
+) {
 	v = s.Default()
 	known := make(map[string]bool, len(s.Fields))
 	for _, f := range s.Fields {
@@ -76,7 +86,12 @@ func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, un
 		}
 		lost, err := f.decode(&v, raw)
 		dropped = append(dropped, lost...)
-		if err != nil {
+		var sv staleValue
+		switch {
+		case err == nil:
+		case lenient && errors.As(err, &sv):
+			stale = append(stale, fieldError(key, sv.err))
+		default:
 			problems = append(problems, fieldProblems(key, err)...)
 		}
 	}
@@ -86,16 +101,33 @@ func decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, un
 		}
 	}
 	slices.Sort(unknown)
-	return v, unknown, dropped, problems
+	return v, unknown, dropped, stale, problems
 }
+
+// staleValue is the decode error of a stale value (Opts.StaleAsDefault): err is the problem a
+// write naming it gets.
+type staleValue struct{ err error }
+
+func (e staleValue) Error() string { return e.err.Error() }
+func (e staleValue) Unwrap() error { return e.err }
 
 // load decodes doc and validates the result, so one look shows everything to repair. Fields
 // that don't decode keep their defaults for Validate, and its problems about those settings are
 // dropped: the decode problem stands for them. Settings compare by core.SettingKey, so a
 // records value that fails in one item suppresses Validate's problems about any of it, and the
-// decode problem keeps its item's name. v is usable only when problems is empty.
+// decode problem keeps its item's name. v is usable only when problems is empty. A stale value
+// is a problem, as in decode: loadAs is the reading that forgives it.
 func load[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unknown, dropped []string, problems []core.FieldError) {
-	v, unknown, dropped, problems = decode(s, doc)
+	v, unknown, dropped, _, problems = loadAs(s, doc, false)
+	return v, unknown, dropped, problems
+}
+
+// loadAs is load, lenient as decodeAs is: a stale value reads as the default, its problem in
+// stale.
+func loadAs[T core.Settings](s Spec[T], doc map[string]json.RawMessage, lenient bool) (
+	v T, unknown, dropped []string, stale, problems []core.FieldError,
+) {
+	v, unknown, dropped, stale, problems = decodeAs(s, doc, lenient)
 	failed := make(map[string]bool, len(problems))
 	for _, p := range problems {
 		failed[core.SettingKey(p.Field())] = true
@@ -105,7 +137,7 @@ func load[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, unkn
 			problems = append(problems, p)
 		}
 	}
-	return v, unknown, dropped, problems
+	return v, unknown, dropped, stale, problems
 }
 
 // fieldErrors flattens v's Validate error into FieldErrors. A FieldError naming a key the spec
@@ -249,6 +281,9 @@ func decodeEnum[E ~string](info FieldInfo, raw json.RawMessage) (E, error) {
 		return "", err
 	}
 	if err := checkEnum(info, s); err != nil {
+		if info.staleAsDefault {
+			return "", staleValue{err}
+		}
 		return "", err
 	}
 	return E(s), nil

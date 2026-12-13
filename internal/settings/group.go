@@ -142,6 +142,9 @@ type evaluation struct {
 	// install makes the decoded value the group's live value; nil when it has problems or the
 	// group has no live value.
 	install func()
+	// stale are the stale values' problems (Opts.StaleAsDefault): read as their defaults, they
+	// aren't problems of the document, but a write that sets one is refused with its problem.
+	stale []core.FieldError
 }
 
 type typed[T core.Settings] struct {
@@ -158,15 +161,19 @@ func (t *typed[T]) defaults() (map[string]json.RawMessage, error) {
 func (t *typed[T]) hasLive() bool { return t.live != nil }
 
 func (t *typed[T]) evaluate(doc map[string]json.RawMessage) evaluation {
-	v, _, dropped, problems := load(t.spec, doc)
+	v, _, dropped, stale, problems := loadAs(t.spec, doc, true)
 	if len(problems) > 0 {
-		return evaluation{problems: problems, dropped: dropped}
+		return evaluation{problems: problems, dropped: dropped, stale: stale}
 	}
 	encoded, err := encode(t.spec, v)
 	if err != nil {
-		return evaluation{problems: []core.FieldError{core.TextError(err.Error())}, dropped: dropped}
+		return evaluation{problems: []core.FieldError{core.TextError(err.Error())}, dropped: dropped, stale: stale}
 	}
-	ev := evaluation{encoded: encoded, dropped: dropped}
+	// A stale value stays as stored: its encoded default isn't the document's.
+	for _, p := range stale {
+		delete(encoded, core.SettingKey(p.Field()))
+	}
+	ev := evaluation{encoded: encoded, dropped: dropped, stale: stale}
 	if t.live != nil {
 		live := t.live
 		ev.install = func() { live.install(v) }
@@ -246,12 +253,13 @@ func (g *Group) Load(ctx context.Context) (Doc, error) {
 //
 // Each field the document holds is stored in its canonical form (a duration as "1h30m", text as
 // it decodes, records with every record field and without keys no record field knows, which
-// are logged), unknown keys as they are. A patch that leaves the document as it is writes
-// nothing and returns the current Doc.
+// are logged), unknown keys as they are, a stale value (Opts.StaleAsDefault) the patch doesn't
+// set as stored. A patch that leaves the document as it is writes nothing and returns the
+// current Doc.
 //
 // A stale p.BaseVersion is ErrConflict, returned with the current Doc. A document that doesn't
-// decode or validate is a ValidationError listing all its problems; a key no field has is
-// ErrUnknownKey. Other errors are the database's.
+// decode or validate, or a patch setting a field to a stale value, is a ValidationError listing
+// all its problems; a key no field has is ErrUnknownKey. Other errors are the database's.
 func (g *Group) Write(ctx context.Context, a Actor, p Patch) (Doc, error) {
 	res, err := g.write(ctx, a, p)
 	if errors.Is(err, ErrConflict) {
@@ -315,8 +323,8 @@ func (g *Group) writeTx(ctx context.Context, tx pgx.Tx, a Actor, p Patch) (res w
 	if problems := g.nullRecords(p); len(problems) > 0 {
 		return res, ValidationError{Fields: problems}, nil
 	}
-	if ev = g.impl.evaluate(values); len(ev.problems) > 0 {
-		return res, ValidationError{Fields: ev.problems}, nil
+	if ev = g.impl.evaluate(values); len(ev.problems) > 0 || len(setStale(ev, p)) > 0 {
+		return res, ValidationError{Fields: append(ev.problems, setStale(ev, p)...)}, nil
 	}
 	for key := range values {
 		if v, known := ev.encoded[key]; known {
@@ -429,8 +437,8 @@ func (g *Group) Snapshot() Doc {
 	return out
 }
 
-// Check applies p to the snapshot and returns the result's decode and Validate problems,
-// writing nothing; a patch naming an unknown key is a group-level problem. It ignores
+// Check applies p to the snapshot and returns the result's decode and Validate problems, and
+// those of a stale value p sets, writing nothing; a patch naming an unknown key is a group-level problem. It ignores
 // p.BaseVersion.
 func (g *Group) Check(p Patch) []core.FieldError {
 	values, err := g.applyPatch(g.Snapshot().Values, p)
@@ -440,7 +448,19 @@ func (g *Group) Check(p Patch) []core.FieldError {
 	if problems := g.nullRecords(p); len(problems) > 0 {
 		return problems
 	}
-	return g.impl.evaluate(values).problems
+	ev := g.impl.evaluate(values)
+	return append(ev.problems, setStale(ev, p)...)
+}
+
+// setStale are ev's stale values that p sets: a write names a choice.
+func setStale(ev evaluation, p Patch) []core.FieldError {
+	var out []core.FieldError
+	for _, s := range ev.stale {
+		if _, set := p.Values[core.SettingKey(s.Field())]; set {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // nullRecords refuses a patch setting a records value to null: a change writes a list, [] for

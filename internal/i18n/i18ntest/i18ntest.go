@@ -2,7 +2,7 @@
 // (§10: render a module's output with Pseudo and fail on text that bypassed the catalog with
 // NoEnglish), English, the patterns settings text resolves from (CheckSpec), and Translated, the
 // shipped catalogs with a partial test locale for tests that text follows the reader's or the
-// server's locale. Test-only.
+// server's locale, with SharedLocale for a server locale that changes. Test-only.
 package i18ntest
 
 import (
@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 
@@ -96,6 +97,41 @@ func (f Fixed) ForInteraction(discord.Interaction) *i18n.Printer { return f.Prin
 
 // ForServer is f.Printer.
 func (f Fixed) ForServer() *i18n.Printer { return f.Printer }
+
+// LocaleChoices are c's locales as shared.locale's choices (settings.LiteralChoice, given as
+// C so this package needn't import settings): each locale's tag and its own name.
+func LocaleChoices[C ~struct{ Value, Label string }](c *i18n.Catalog) []C {
+	ls := c.Locales()
+	out := make([]C, len(ls))
+	for i, l := range ls {
+		out[i] = C(struct{ Value, Label string }{l.Tag.String(), l.Name})
+	}
+	return out
+}
+
+// ShippedLocales are the shipped locales (Catalog) as shared.locale's choices: LocaleChoices.
+func ShippedLocales[C ~struct{ Value, Label string }](tb testing.TB) []C {
+	tb.Helper()
+	return LocaleChoices[C](Catalog(tb))
+}
+
+// SharedLocale is a shared group source (core.Source[core.Shared]) whose locale a test changes
+// with Set, as settings.Live swaps the group; every other setting is zero. Safe for concurrent
+// use.
+type SharedLocale struct{ locale atomic.Pointer[string] }
+
+// NewSharedLocale is a SharedLocale holding locale.
+func NewSharedLocale(locale string) *SharedLocale {
+	s := &SharedLocale{}
+	s.Set(locale)
+	return s
+}
+
+// Current is the shared group with the locale last set.
+func (s *SharedLocale) Current() core.Shared { return core.Shared{Locale: *s.locale.Load()} }
+
+// Set changes the locale; the next Current has it.
+func (s *SharedLocale) Set(locale string) { s.locale.Store(&locale) }
 
 // Translated is the shipped catalogs (locales.FS) plus a test locale tag, listed last in the
 // manifest with the tag as its name, holding messages (pattern by message ID, "host.error")

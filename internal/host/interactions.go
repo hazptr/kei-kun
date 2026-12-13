@@ -128,11 +128,21 @@ func (h *Host) guard(m *module, timeout time.Duration) handler.Middleware {
 	}
 }
 
-// ackOf is the acknowledgement a response of type t with data makes.
+// ackOf is the acknowledgement a response of type t with data makes; data's message may be a
+// discord.MessageCreate or a pointer to one.
 func ackOf(t discord.InteractionResponseType, data discord.InteractionResponseData) ack {
 	switch t {
 	case discord.InteractionResponseTypeDeferredCreateMessage:
-		if mc, ok := data.(discord.MessageCreate); ok && mc.Flags.Has(discord.MessageFlagEphemeral) {
+		var flags discord.MessageFlags
+		switch mc := data.(type) {
+		case discord.MessageCreate:
+			flags = mc.Flags
+		case *discord.MessageCreate:
+			if mc != nil {
+				flags = mc.Flags
+			}
+		}
+		if flags.Has(discord.MessageFlagEphemeral) {
 			return ackDeferredCreate
 		}
 		return ackDeferredPublic

@@ -76,7 +76,7 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = settings.Register(t.Context(), reg, settings.SharedSpec(shippedLocales(t)), nil); err != nil {
+	if _, _, err = settings.Register(t.Context(), reg, settings.SharedSpec(i18ntest.ShippedLocales[settings.LiteralChoice](t)), nil); err != nil {
 		t.Fatal(err)
 	}
 	catalog, err := i18n.Load(catalogs)
@@ -371,6 +371,22 @@ func germanCatalogs(t *testing.T) fs.FS {
 	return cat
 }
 
+// TestSettingsSectionLocaleNotShipped: an Admin can't set shared.locale to a tag the manifest
+// doesn't list (a stored one reads as English, but a write names a shipped locale).
+func TestSettingsSectionLocaleNotShipped(t *testing.T) {
+	t.Parallel()
+	h := newSettingsHarness(t, locales.FS)
+	rec := h.do(req{method: http.MethodPatch, path: sharedPath, ck: h.signIn(602, true), body: `{"baseVersion":1,"values":{"locale":"de"}}`})
+	expect(t, "locale de", rec, 422, webapi.CodeValidation)
+	env := decodeAs[envelope](t, rec.Body.Bytes())
+	if len(env.Error.Fields) != 1 || env.Error.Fields[0].Field != "locale" || env.Error.Fields[0].Code != "core.not_choice" {
+		t.Errorf("locale de: %s", rec.Body)
+	}
+	if want := []string{"1 0 seed"}; !slices.Equal(h.history("shared"), want) {
+		t.Errorf("shared history = %v, want %v", h.history("shared"), want)
+	}
+}
+
 // TestSettingsSectionLocale: field errors follow the request's Accept-Language (message and
 // sentence end), English when no shipped locale matches; the code stays the message ID.
 func TestSettingsSectionLocale(t *testing.T) {
@@ -394,15 +410,4 @@ func TestSettingsSectionLocale(t *testing.T) {
 			t.Errorf("%q: %s, want %q", tt.lang, rec.Body, tt.want)
 		}
 	}
-}
-
-// shippedLocales are the shipped locales as shared.locale's choices.
-func shippedLocales(tb testing.TB) []settings.LiteralChoice {
-	tb.Helper()
-	ls := i18ntest.Catalog(tb).Locales()
-	out := make([]settings.LiteralChoice, len(ls))
-	for i, l := range ls {
-		out[i] = settings.LiteralChoice{Value: l.Tag.String(), Label: l.Name}
-	}
-	return out
 }

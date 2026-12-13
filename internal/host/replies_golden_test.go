@@ -36,7 +36,8 @@ func replyStates() []string {
 
 // hostReply runs one interaction from the Discord client locale locale ("": none) in state on
 // an inline host built with cfg, and describes the host's answer: how it was sent, whether
-// ephemeral, and its text.
+// ephemeral, and its text. state is one of replyStates, or a deferred create's state with
+// ", pointer": the deferral's message given as a *discord.MessageCreate.
 func hostReply(t *testing.T, cfg host.Config, locale, state string) string {
 	t.Helper()
 	errBoom := errors.New("boom")
@@ -52,6 +53,15 @@ func hostReply(t *testing.T, cfg host.Config, locale, state string) string {
 				}
 			case "error, deferred create public":
 				if err := e.DeferCreateMessage(false); err != nil {
+					return err
+				}
+			case "error, deferred create ephemeral, pointer":
+				err := e.Respond(discord.InteractionResponseTypeDeferredCreateMessage, &discord.MessageCreate{Flags: discord.MessageFlagEphemeral})
+				if err != nil {
+					return err
+				}
+			case "error, deferred create public, pointer":
+				if err := e.Respond(discord.InteractionResponseTypeDeferredCreateMessage, &discord.MessageCreate{}); err != nil {
 					return err
 				}
 			case "error, answered":
@@ -108,6 +118,8 @@ func hostReply(t *testing.T, cfg host.Config, locale, state string) string {
 	for _, rs := range got.All() {
 		switch d := rs.Data.(type) {
 		case discord.MessageCreate:
+			out = append(out, fmt.Sprintf("response %d ephemeral=%v %q", rs.Type, d.Flags.Has(discord.MessageFlagEphemeral), d.Content))
+		case *discord.MessageCreate: // described as the value form, so the two compare
 			out = append(out, fmt.Sprintf("response %d ephemeral=%v %q", rs.Type, d.Flags.Has(discord.MessageFlagEphemeral), d.Content))
 		case discord.AutocompleteResult:
 			out = append(out, fmt.Sprintf("response %d choices=%d", rs.Type, len(d.Choices)))

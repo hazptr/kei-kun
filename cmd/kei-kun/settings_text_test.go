@@ -58,7 +58,7 @@ func unusedSettingsMessages(fsys fs.FS, named map[core.MsgID]bool) ([]core.MsgID
 func TestSettingsMessagesUsed(t *testing.T) {
 	t.Parallel()
 	named := map[core.MsgID]bool{}
-	for _, g := range settingsList(&botSettings{}, shippedLocales(t)) {
+	for _, g := range settingsList(&botSettings{}, i18ntest.ShippedLocales[settings.LiteralChoice](t)) {
 		for _, id := range g.messageIDs() {
 			named[id] = true
 		}
@@ -162,7 +162,7 @@ func (g problemGroup) Snapshot() settings.Doc {
 func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 	t.Helper()
 	reg := settings.NewRegistry(nil, discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
-	if _, err := describeGroups(reg, shippedLocales(t)); err != nil {
+	if _, err := describeGroups(reg, i18ntest.ShippedLocales[settings.LiteralChoice](t)); err != nil {
 		t.Fatal(err)
 	}
 	problems := map[string][]core.FieldError{

@@ -1234,6 +1234,14 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     `Locales` reads the server locale with `language.Make`, so `""` (the stand-in for an invalid
     `shared`, and the setup host's) matches nothing and the chain goes on to English. A
     `LiteralEnum` is refused inside a records field.
+  - **A stored tag no longer shipped doesn't invalidate `shared`** (a locale dropped from the
+    manifest, or a rollback to a build without it): the field is a `LiteralEnum` with
+    `Opts.StaleAsDefault`, so the running bot reads it as English, `Register` logs one warning
+    with the stored value, and modlog, antispam and mod stay up. The document keeps the tag
+    through writes of other fields, so a build that ships it again uses it; a write or `Check`
+    that sets `locale` must name a shipped tag (the dashboard's PATCH answers 422, `ParseText`
+    refuses it in the CLI). A seed is checked strictly. `TestShippedManifest` checks every
+    manifest tag against `SharedSpec`.
   - **`i18ntest.Fixed` gains `ForInteraction` and `ForServer`**, so module tests inject one helper
     for every picker; `Translated` lists the test locale last with its tag as its name.
   - **The benchmarks** (`BenchmarkPrinterServer`, `BenchmarkPrinterInteraction`,

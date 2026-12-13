@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -244,6 +245,62 @@ func TestBuildHost(t *testing.T) {
 	}
 }
 
+// TestBuildHostServerLocale: the built host reads shared.locale from the live settings source
+// at each reply, so a change applies to the next one. A command no module has gets the host's
+// own reply, in the server locale since the interaction names none.
+func TestBuildHostServerLocale(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadConfig(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	client := discordtest.Client(&discordtest.Rest{})
+	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
+	shared := i18ntest.NewSharedLocale("en")
+	set := defaultSettings()
+	set.shared.src = shared
+	catalog := i18ntest.Translated(t, "de", map[string]string{"host.expired": "Abgelaufen."})
+	logs := &errorCounter{}
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, testdb.Pool(t), catalog, client, readyGateway{},
+		boundGuard(t, discordtest.GuildID), nil, slog.New(logs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	reply := func() string {
+		t.Helper()
+		ev, got := discordtest.Slash(client, fmt.Sprintf(`{"type":2,"id":"1","application_id":"2","token":"t",
+			"guild_id":"%v","data":{"type":1,"id":"4","name":"gone"}}`, discordtest.GuildID))
+		h.OnEvent(ev)
+		var text string
+		waitFor(t, "the host's reply", func() bool {
+			all := got.All()
+			if len(all) == 0 {
+				return false
+			}
+			if mc, ok := all[0].Data.(discord.MessageCreate); ok {
+				text = mc.Content
+			}
+			return true
+		})
+		return text
+	}
+	if got := reply(); got != "Expired." {
+		t.Errorf("en: %q", got)
+	}
+	shared.Set("de")
+	if got := reply(); got != "Abgelaufen." {
+		t.Errorf("after the change to de: %q", got)
+	}
+	stopHost(t, h, posts)
+	if errs := logs.errors(); len(errs) != 0 {
+		t.Errorf("error records: %q", errs)
+	}
+}
+
 // joinGuild caches guildID with the bot (discordtest.SelfID) in it, holding one role with p.
 func joinGuild(c cache.Caches, guildID snowflake.ID, p discord.Permissions) {
 	const botRole snowflake.ID = 1215000000000000100
@@ -316,7 +373,7 @@ func TestModulesThroughHost(t *testing.T) {
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), shippedLocales(t), env(m), slog.New(logs))
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), i18ntest.ShippedLocales[settings.LiteralChoice](t), env(m), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}

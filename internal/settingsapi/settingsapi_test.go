@@ -326,7 +326,7 @@ func sampleGroup(t *testing.T) *fakeGroup {
 func sharedGroup(t *testing.T) *fakeGroup {
 	t.Helper()
 	return &fakeGroup{
-		Group: describe(t, settings.SharedSpec(shippedLocales(t))),
+		Group: describe(t, settings.SharedSpec(i18ntest.ShippedLocales[settings.LiteralChoice](t))),
 		snap:  settings.Doc{Exists: true, Version: 1, Values: raw("staff_roles", `["21"]`)},
 	}
 }
@@ -927,15 +927,4 @@ func TestNew(t *testing.T) {
 			t.Errorf("New(%+v) accepted", d)
 		}
 	}
-}
-
-// shippedLocales are the shipped locales as shared.locale's choices.
-func shippedLocales(tb testing.TB) []settings.LiteralChoice {
-	tb.Helper()
-	ls := i18ntest.Catalog(tb).Locales()
-	out := make([]settings.LiteralChoice, len(ls))
-	for i, l := range ls {
-		out[i] = settings.LiteralChoice{Value: l.Tag.String(), Label: l.Name}
-	}
-	return out
 }

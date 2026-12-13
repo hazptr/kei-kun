@@ -74,7 +74,8 @@ type bindingLog interface {
 	BindingLog(ctx context.Context, guild snowflake.ID, before int64, limit int) ([]BindingEntry, error)
 }
 
-// locales picks the printer of a request (i18n.Locales): its Accept-Language, then English.
+// locales picks the printer of a request (i18n.Locales): its Accept-Language, then the server
+// locale, then English.
 type locales interface {
 	ForRequest(r *http.Request) *i18n.Printer
 }

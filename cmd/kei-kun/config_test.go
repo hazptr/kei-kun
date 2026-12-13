@@ -16,6 +16,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
@@ -331,7 +332,7 @@ func TestSeedsReadMappedVariables(t *testing.T) {
 		}
 	}
 	read := map[string][]string{}
-	for _, g := range settingsList(&botSettings{}, shippedLocales(t)) {
+	for _, g := range settingsList(&botSettings{}, i18ntest.ShippedLocales[settings.LiteralChoice](t)) {
 		get := func(k string) string {
 			if !slices.Contains(read[g.name()], k) {
 				read[g.name()] = append(read[g.name()], k)

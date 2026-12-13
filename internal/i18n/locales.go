@@ -39,7 +39,8 @@ func (l *Locales) ForServer() *Printer {
 }
 
 // ForInteraction is the printer of text only the interaction's user reads: ephemeral replies,
-// follow-ups and edits, modals, autocomplete choices. Its chain is the interaction's Discord
+// follow-ups and edits, modals, autocomplete choices, and a DM sent because of the recipient's
+// own interaction. Its chain is the interaction's Discord
 // locale (DiscordTag, then Match), the server locale, then English; a Discord code outside
 // DiscordTag's table, or none, starts the chain at the server locale. Discord's codes are
 // never stored.

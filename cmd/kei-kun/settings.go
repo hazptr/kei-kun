@@ -105,9 +105,10 @@ func (e *entry[T]) checkSeed(get func(string) string) error {
 // loadSettings registers every settings group of settingsList, seeding a group that has no row
 // yet from its variables (seed.go). Seeds are checked first: if one fails for a group with no
 // row, every such failure is returned and nothing is stored. (Register checks a seed against
-// the decoder too, which refuses nothing the seeds can produce: they bound IDs, and the groups
-// have no strings.) Other errors are the database's. A stored group that is invalid is no
-// error; its group carries the problems instead.
+// the decoder too, which refuses nothing the seeds can produce: they bound IDs, set no free
+// text, and seed shared.locale as English, which is always shipped.) Other errors are the
+// database's. A stored group that is invalid is no error; its group carries the problems
+// instead. A stored shared.locale no longer shipped isn't a problem: it reads as English.
 func loadSettings(ctx context.Context, reg *settings.Registry, locales []settings.LiteralChoice,
 	get func(string) string, log *slog.Logger,
 ) (botSettings, error) {
