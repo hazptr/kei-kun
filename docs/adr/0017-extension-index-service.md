@@ -1,0 +1,551 @@
+# 0017. The extension index as a shared service
+
+- Status: Proposed
+- Date: 2026-12-13
+- Deciders: the maintainer
+
+## Context
+
+**What happened** (the maintainer, 2026-12-13): support hints silently did nothing on the live bot.
+The `extrepos` settings had no repository, so the catalog hints read was empty. `extrepos` is the
+new-extension announcer (ADR 0010), but its repositories, its polling and its `extrepo_packages`
+table are also the catalog `github` reads for hints and the `/ext` lookup (ADR 0011 §8, §10), and
+each repository requires an announcement channel. The maintainer called it "pretty unintuitive" and
+"cross-module pollination".
+
+**How the coupling looks in the code** (`b4436de`):
+
+- `cmd/kei-kun/main.go` `repoModules`: `github.New(…, extrepos.NewCatalog(pool, guild), …)`. That is a
+  reader over `extrepos`' tables, built without the module, handed to `github` as its `Catalog`.
+  Then `extrepos.New(…, issues, …)` takes the `github` module as `/ext`'s `IssueFinder`. Neither
+  package imports the other, so depguard's `features-independent` passes. But each feature reads the
+  other's state, and a setting in one (`extrepos.repositories`) decides whether the other works.
+- `extrepos.Settings.Validate` refuses a repository without a channel (its own, or the module's
+  `channel`). So nobody can configure the catalog without configuring announcements.
+- `extrepos`' one `poll` job matches the repositories to the settings, sends the outbox, fetches,
+  fills the search columns and purges (ADR 0010, 3d amendment: "A run's order"). The outbox row is
+  written in the same transaction as the packages (ADR 0010 §7). That is where the "no missed post"
+  guarantee comes from.
+- `/ext` (`lookup.go`, `answer.go`, `search.go`) lives in `extrepos`. It uses the `content` and
+  `languages` filters and each repository's `link` and `page_url`. Posts use the same four.
+- `github` health already says `Hints: no extensions` (ADR 0011 §11). The line shows only on
+  `/status` and the overview, and points nowhere. The GitHub settings page shows nothing.
+
+**What exists to build on:**
+
+- **Shared services** (ADR 0003 §1, §4): `cases` and `people` are built in `main` and used by
+  several features. They take a `db.DBTX` per call and never begin a transaction themselves; the
+  caller decides. `logpost` is a shared package that is also registered as a module, for its
+  `Worker` and `Reporter`. So a shared service with a job and a health row has a precedent.
+- **Table ownership** (ADR 0003 §4): each migration names one owner; `TestTableOwners` derives
+  owners from `CREATE TABLE` and fails when a package or another owner's migration names the table.
+  `REFERENCES` is exempt.
+- **Settings shape changes are goose migrations owned by `settings`**, and they rewrite the latest
+  audit row too (ADR 0004 §3 and its `d0-store` amendment). The registry only reads registered
+  groups, so a row of a group nobody registers is left alone. No migration has moved settings
+  between groups yet.
+- **Migrations**: main's latest is `00023`. `00024` is reserved for tags and `00025`–`00028` for
+  levels.
+
+Out of scope: any change to how an index is read, diffed, rendered or sent (ADR 0010 stands).
+Also out of scope: GitHub's own index, apart from the catalog seam.
+
+## Options
+
+**A. Where the extension list lives.**
+
+1. *A new feature module `extensions`* owns the repositories, polling, the package list and `/ext`,
+   and publishes changes that an `announcements` feature consumes. The package moves cleanly. But
+   `announcements` and `github` would still depend on another feature: through a consumer interface
+   over its tables, or a change feed it pushes. That is the coupling this ADR removes, one level
+   down. Announcements also needs the package model and filters, which would then need a third
+   package anyway.
+2. *A shared, non-feature service* (`internal/extindex`, on the model of `cases` and `people`). It
+   owns the repositories setting, polling, the package list and change detection, as tables and
+   one settings group. Announcements, `/ext` and GitHub hints are independent features on top of
+   it, and none reads another's state. It costs a third package and an exported service API. Most
+   of the code moves as is: the index, fetch, diff, poll, storage, catalog and search queries go
+   to `extindex`; rendering and sending go to `announcements`; the `/ext` command and its answer go
+   to `extlookup`.
+3. *Keep `extrepos`, make the channel optional, and cross-link the settings pages.* This is the
+   smallest diff, and it fixes the symptom (hints without a channel). But the catalog stays in the
+   announcer's group and under its name, `github` still reads a feature's tables, and the next
+   consumer joins the same knot.
+
+**B. How announcements get the changes.**
+
+1. *An in-process event through core* after the index commits. A crash or a stop between the commit
+   and the event loses the post, and a consumer that is down misses everything. This breaks ADR
+   0010's guarantee.
+2. *The service writes the consumer's outbox row inside its own transaction* (a sink interface).
+   This keeps today's atomicity exactly. But the service would call into a feature and depend on
+   whether the feature exists, which is the push dependency 2's rule forbids.
+3. *A change log owned by the service, pulled by each consumer with its own cursor.* The service
+   writes one log row per changed index in the index's transaction, as it writes the outbox row
+   today. A consumer moves log rows into its own tables and advances its cursor in one transaction
+   of its own. Nothing is lost or doubled between the two. The service knows no consumer.
+4. *Consumers diff the stored packages themselves.* Each consumer keeps a copy of every package
+   to diff against, and renames and the downgrade hold get reimplemented. Ruled out.
+
+**C. Table names.**
+
+1. *Rename to the new owners* (`extindex_feeds`, `extindex_packages`, `announcement_posts`). In
+   Postgres a rename only touches the catalog: no rewrite, nothing re-polled. The owner test has to
+   learn a takeover line.
+2. *Keep `extrepo_*` and only move the owner.* There is no rename, but the owner test still has to
+   learn a takeover, and the names would keep pointing at a package that no longer exists.
+
+**D. The old settings history.**
+
+1. *Delete it*: the history of who changed the repositories is lost.
+2. *Leave it under `extrepos`, unread*: an admin can't see it.
+3. *Project it into both new groups* (each old version in the new shape, versions with no change
+   in that group dropped), and keep the old rows untouched as the rollback copy.
+
+**Do nothing:** every new consumer of the extension list inherits the announcer's settings, and
+hints keep failing silently whenever announcements aren't set up.
+
+## Decision
+
+A2, B3, C1, D3. The maintainer chose A2 (2026-12-13): features depend only on core and shared
+services, never on each other, data included. That rule is stated generally in §1 and recorded as
+an amendment to ADR 0003. The details below are what the code is checked against.
+
+### 1. The dependency rule (amendment to ADR 0003 §4)
+
+Recorded here, applied to ADR 0003 as an amendment when this ADR is accepted:
+
+> **Features depend only on core, the infrastructure (`host`, `settings`, `db`, `logpost`, …) and
+> shared services, never on each other, data included.** A feature doesn't import another (depguard
+> `features-independent`, unchanged). It doesn't take another feature as a dependency through a
+> consumer interface that `main` satisfies with that feature's module or one of its readers. It
+> doesn't read another feature's tables, outbox, settings or in-memory state. Data that two features
+> need belongs to a shared service: a non-feature package that owns its tables (and its settings
+> group, if it has one) and exports typed calls. Features declare consumer interfaces over those
+> calls (code standard). A shared service never imports a feature and never calls one. When
+> consumers need to learn about changes, they pull: the service keeps a log and each consumer keeps
+> its own cursor. Infrastructure that shows every module (`status`, `healthcheck`, the dashboard's
+> overview) reads module health through the host, and that is not a dependency on a feature.
+> Review enforces the wiring part. `development.md`'s architecture check gains the question "does
+> this module read anything another feature owns?".
+
+**Audit of `main` (`b4436de`) against the rule.** These are listed with a recommended fix. Only the
+first is fixed here.
+
+| # | Dependency | Kind | Recommended fix |
+|---|---|---|---|
+| 1 | `github` reads `extrepos.NewCatalog` (`extrepos`' tables) | feature reads a feature's data | **This ADR**: the catalog comes from `extindex`. |
+| 2 | `extrepos`' `/ext` takes the `github` module as its `IssueFinder` (`OpenIssues`, github's in-memory issue map) | feature calls a feature | A follow-up ADR. GitHub's issue index (`github_repos`, `github_items`, the sync job, the catalog map) becomes a shared service, say `ghindex`. References, hints, `/issue search` and `/ext`'s issue field become features on top of it. Until then `extlookup` keeps the optional `IssueFinder` from `main`, the one listed exception. |
+| 3 | The dashboard's member search takes `modlog.NewDeparted` (names `modlog` records in its own tables) | infrastructure reads a feature's data | The recorded member names move into `people` (a shared service that owns the names table, with `modlog` writing through it). The search then doesn't depend on `modlog`'s storage. Low priority: it works today while `modlog` is down. |
+| 4 | The dashboard's overview reads `cmdsync.Module.State()` (`commandsView`) | infrastructure reads a feature's state | Reclassify `cmdsync` as infrastructure, beside `permissions`. It registers every module's commands and owns no feature behaviour. It leaves `features-independent` and is denied to feature packages instead. Alternatively the overview reads the same state from its health row. |
+| — | `mod`, `antispam`, `modlog` use `cases`; the dashboard and sections use `people`; `github` reads `core.Shared`; `status`, `healthcheck` and `permissions` read the host | compliant | — |
+
+### 2. Packages and modules
+
+| Package | Kind | Module name, settings group | Owns |
+|---|---|---|---|
+| `internal/extindex` | **shared service**, also registered as a module (as `logpost` is) | `extensions`, group `extensions` (title "Extensions") | the repositories setting, the filters, polling, fetching, the package list and tombstones, the search columns, the change log, the catalog; tables `extindex_feeds`, `extindex_packages`, `extindex_changes`, `extindex_state` |
+| `internal/announcements` | feature | `announcements`, group `announcements` (title "Announcements") | the cursor, the outbox, rendering and sending posts, routes; tables `announcement_posts`, `announcement_cursor` |
+| `internal/extlookup` | feature | `extlookup`, no settings group | `/ext`: the command, autocomplete, answers, the `show` limit; no tables |
+| `internal/github` | feature (unchanged) | `github` | its `Catalog` now from `extindex` |
+
+- **`extindex`** is a `Worker` (job `poll`), a `Reporter` and nothing else: no Discord calls, no
+  permissions, no commands. It imports `core`, `settings`, `db`, `discordfmt`, `httpbody`,
+  `addrfilter`, `extmatch` and `x/text`, and no feature. It gets `extindex-no-features` (it is
+  denied every feature package, like any shared package) and doesn't join `features-independent`'s
+  deny list as a feature. The files move from `extrepos`: `index.go`, `diff.go`, `fetch.go`,
+  `search.go`, `catalog.go`, `settings.go` (without `channel`), the poll part of `extrepos.go`, and
+  `queries.sql` (without the outbox).
+- **The pure model is exported from `extindex`** so features can use it: `Package`, `Source`,
+  `Content`, `Change`, `ChangeKind`, `Repo` (name, URL, `Link`, `PageURL`), `LinkMode`, `Filter` and
+  `ContentFilter` with `Filter.Pass`, `ParseLanguages`, `NormaliseURL`, `PackageLink`, `ShownName`,
+  `ShownLang`. Text that goes to Discord stays in the features. `extlookup` gets its own copies of the
+  author line and the version text that `answer.go` borrows from the post renderer today (about 40
+  lines), so the two renderers don't share an i18n namespace.
+- **`announcements`** takes `render.go` and `send.go` with their tests, the outbox queries and the
+  channel lookup. It declares `Permissions` (View Channels, Send Messages, Embed Links, Attach Files,
+  as `extrepos` does now).
+- **`extlookup`** takes `lookup.go`'s command, autocomplete and limit and `answer.go`. The SQL it ran
+  (`SearchPackages`, `ExactPackages`, the row by `id`) becomes `extindex` calls, since `extindex`
+  owns the table. It declares no permissions: interaction responses need none, pinned in a test. Its
+  `IssueFinder` stays as today (audit row 2).
+- **`extrepos` is removed.** depguard's `features-independent` swaps it for `announcements` and
+  `extlookup`. `requiredPermissions` takes `announcements.Permissions`; the union doesn't change.
+- **`main`** builds `extindex.New(src, pool, guild, fetcher, now, log)` among the services, registers
+  it as a module, and passes it to `github` (as `Catalog`), `announcements` and `extlookup`, each
+  behind the consumer interface that feature declares.
+
+### 3. The service's calls
+
+Consumers see only these calls, never the tables. Every read takes a `db.DBTX` where a caller might
+want it inside its own transaction, as `cases` does.
+
+```go
+package extindex
+
+// Configured is the number of repositories in the current settings (0 while the group is invalid).
+func (s *Service) Configured() int
+// Repository is a configured repository by normalised URL: its name (v2's, else ""), link settings and
+// feed ID (changes with a remove and re-add). ok false when it isn't configured or not stored yet.
+func (s *Service) Repository(ctx context.Context, q db.DBTX, url string) (r Repo, feedID int64, ok bool, err error)
+// Filter is the display filter of the current settings (content, languages).
+func (s *Service) Filter() Filter
+// Extensions is the catalog (ADR 0011 §8 as amended: bounded while read, filters not applied).
+func (s *Service) Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
+// Search, Exact and Row are /ext's reads (ADR 0010's lookup amendment), over the configured
+// repositories, the filter given applied in SQL.
+func (s *Service) Search(ctx context.Context, q db.DBTX, in SearchQuery) ([]Found, error)
+func (s *Service) Exact(ctx context.Context, q db.DBTX, in ExactQuery) ([]Found, error)
+func (s *Service) Row(ctx context.Context, q db.DBTX, id int64, f Filter) (Found, bool, error)
+// Changes are the change log's rows after id, oldest first, at most limit; expired is true when
+// rows after id were purged unread (a consumer that was away longer than the retention).
+func (s *Service) Changes(ctx context.Context, q db.DBTX, after int64, limit int) (cs []ChangeSet, expired bool, err error)
+// LastChange is the newest change log row's ID, 0 for none.
+func (s *Service) LastChange(ctx context.Context, q db.DBTX) (int64, error)
+
+type ChangeSet struct {
+	ID      int64
+	URL     string // normalised
+	FeedID  int64
+	At      time.Time
+	Changes []Change            // Compare order, capped at 2 MiB of JSON as today
+	Omitted map[ChangeKind]int  // past the cap, by kind
+}
+```
+
+- **`github.Catalog`** gains `Configured() int`, so hints can tell "no repositories" from "no
+  extensions yet" (§7).
+- **The settings group is invalid** (the stored document fails `Validate`). `extindex`'s row is
+  Down with the problems (`settings.Unavailable`'s detail). It polls nothing, `Configured` is 0 and
+  `Repository` is never ok. `Extensions`, `Search`, `Exact` and `Row` serve every stored feed, so
+  hints and `/ext` keep their last data. `Changes` serves the log. This is the one difference from
+  `settings.Unavailable` for a feature: other packages hold the service, so `main` always builds it.
+
+### 4. Settings
+
+**`extensions`** (owned by `extindex`), the same keys and rules as ADR 0010 §2, without the
+announcement keys:
+
+| Key | Kind | Default | Section |
+|---|---|---|---|
+| `repositories` | records, at most 10: `url` (natural key), `link`, `page_url`; admin only | none | Repositories |
+| `content` | enum `all`, `hide_nsfw`, `safe_only` | `all` | Filters |
+| `languages` | string, optional, at most 500 characters | `""` | Filters |
+| `interval` | duration, 1m to 1d | `5m` | Polling |
+
+- The record loses `channel`, and `Validate` loses `ErrRequiredWithout`. Nothing in this group
+  depends on announcements any more.
+- `link` and `page_url` stay on the repository record. They describe the repository (where a
+  package's page is), and both `/ext`'s title link and the posts' line links read them. Moving them
+  to Announcements would make `/ext` read the announcer's settings (product question 1).
+- The filters apply to `/ext` and to posts, as today. Hints ignore them, as today.
+- Help on `repositories`: "Extension index URLs (index.min.json or index.json). Used by /ext,
+  support hints and announcements."
+
+**`announcements`** (owned by `announcements`):
+
+| Key | Kind | Default | Section |
+|---|---|---|---|
+| `enabled` | bool | `false` | Posts |
+| `channel` | channel, optional; text or announcement | unset | Posts |
+| `routes` | records, at most 10: `url` (natural key, compared with `extindex.NormaliseURL`), `channel` (text or announcement) | none | Routes |
+
+- `Validate`: `enabled` needs `channel` set or at least one route
+  (`core.ErrRequiredWhen("channel", "enabled", "true")`, naming `channel`). Route URLs are unique
+  and valid https URLs. Their channels are required (a route without a channel is meaningless).
+  `Validate` is pure, so it can't check that a route's URL is a configured repository. A route for a
+  URL that isn't one is ignored and listed in health (`Route not used: <url>`, not Degraded). The
+  form's help says so.
+- A repository with no route uses `channel`. If `channel` is unset too, its rows wait (§5) and
+  health is Degraded (`<repository>: no channel`).
+- Defaults are off, so a fresh install posts nothing until an admin picks a channel and turns it on.
+
+**Dashboard** (ADR 0013's settings section; generic forms, no new section):
+
+- **Settings → Extensions**: Repositories (records: URL, link, page URL with `ShownWhen`
+  `link=page`), Filters (content, languages), Polling (interval). Its health banner (§7) shows
+  repository failures.
+- **Settings → Announcements**: Posts (on/off, default channel), Routes (repository URL, channel).
+  Its banner shows waiting channels and repositories without a channel.
+- Navigation order follows registration: `shared`, `antispam`, `modlog`, `extensions`,
+  `announcements`, `github`.
+
+### 5. How announcements consume changes
+
+**The change log** (`extindex_changes`). When a changed index is applied, `extindex` writes one row
+in that transaction: the row `insertPost` writes today, without the delivery columns. Seeds write
+none (ADR 0010 §8). There is at most one row per repository per poll.
+
+**The handoff** (the `announcements` job `send`, `core.Every("send", 30s, …)`). Each run:
+
+1. **Handoff**, in one `announcements` transaction: read the cursor (no row: 0), call
+   `Changes(tx, cursor, 5)`, then:
+   - while `enabled`, insert one `announcement_posts` row per change set (`id` from its own
+     identity, `change_id`, `url`, `feed_id`, `diff` with `omitted`, `created_at` = the change's,
+     `next_at` now);
+   - while off, insert nothing.
+
+   Either way the cursor moves to the last ID read. Repeat until `Changes` returns fewer than 5 or
+   the 60 s budget is spent. The cursor and the outbox commit together, so a crash leaves both as
+   they were, and the next run reads the same rows again.
+2. **Send**: ADR 0010's send unchanged (5 messages and 60 s per run, per-channel order and backoff,
+   nonces, the minimal-form retry, the 7-day cut). The channel comes from the current
+   `announcements` settings (route, else `channel`). The `Repo` (name, link, page URL) and `Filter`
+   come from `extindex.Repository` and `extindex.Filter` at send, as ADR 0010 §9 renders "at send".
+   A row whose `Repository` isn't ok, or whose `feed_id` differs from the current one, is deleted
+   unsent (logged at info: `repository removed`). Migrated rows (no `feed_id`) are checked by URL
+   alone.
+3. **Purge** once a day: sent rows after 30 days, as today.
+
+**Why a cursor by ID can't skip a row.** IDs are taken at insert, not at commit, so with concurrent
+writers a lower ID could commit after a higher one that a consumer has already passed. There is one
+writer: `extindex`'s `poll` job is sequential, and one process writes (ADR 0004 §8). So log IDs
+commit in order. A test pins it. If writers ever become concurrent, this decision has to be revisited
+(Risks).
+
+**Retention.** `extindex` deletes log rows older than 7 days in its daily purge (ADR 0010's 7-day
+cut for unsent posts). It records the highest ID it deleted per guild in `extindex_state`. `Changes`
+reports `expired` when the consumer's cursor is below that ID. `announcements` then logs at warn and
+is Degraded for an hour (`Changes expired before they were announced`), as with today's dropped rows.
+
+**Hard cases**, each pinned by a `testdb` test in the slice:
+
+| Case | Behaviour | Same as today? |
+|---|---|---|
+| Restart or crash mid-poll | The index transaction is atomic: packages, feed and log row commit together or not at all. The next run refetches (validators not stored). | Yes |
+| Restart mid-handoff | The handoff transaction is atomic: cursor and outbox rows commit together. Nothing is doubled or skipped. | New step, no new failure |
+| Restart mid-send | ADR 0010 §7: same nonce, at least once. | Yes |
+| Database outage | Both jobs return the error and the host backs them off. Nothing advances. On recovery the poll refetches, the handoff resumes from its cursor, and sends resume from the outbox. | Yes |
+| `announcements` invalid or not built | The log fills (at most one row per repository per poll). On recovery the backlog within 7 days is handed off and posted in order. Older rows expire, with a warning. | Today an invalid `extrepos` stops polling, and the first poll afterwards posts one combined diff. Now the posts are per publish, as they would have been. |
+| `extensions` invalid | Nothing is polled, so nothing is logged. When it is fixed, the next diff covers everything since. | Yes |
+| First poll of a new repository | A seed: no log row, no post. | Yes |
+| Repository removed | `extindex` deletes its feed, packages and log rows (cascade). Its waiting outbox rows are deleted at send (`Repository` not ok). | Yes, at send instead of at the next run |
+| Removed and re-added between two sends | The re-add is a new feed with a new `feed_id`, seeded silently. The old rows' `feed_id` differs, so they are deleted, not posted for the new feed. | Yes |
+| Announcements off, then on | While off the handoff advances the cursor and posts nothing. Turned on, only changes from then on are posted, with no backlog flood. | New setting |
+| Upgrade | The log is empty when created, and there is no cursor, which counts as 0. Every change logged after the upgrade is handed off. Unsent `extrepo_posts` rows become `announcement_posts` rows and are sent as before. | Nothing lost or reposted |
+
+**Latency.** A change logged by a poll is handed off and sent by the next `send` run, at most about
+30 s later (two jobs on 30 s timers). Today the change is sent on the next run, also about 30 s.
+
+### 6. Data
+
+**Owners after the split:**
+
+| Table (today) | Table (after) | Owner |
+|---|---|---|
+| `extrepo_feeds` | `extindex_feeds` (+ `id BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE`, the feed ID) | `extindex` |
+| `extrepo_packages` | `extindex_packages` | `extindex` |
+| (new) | `extindex_changes`: `id` identity, `guild_id`, `url`, `feed_id`, `created_at`, `diff JSONB`; `FOREIGN KEY (guild_id, url) REFERENCES extindex_feeds ON DELETE CASCADE`; index `(guild_id, id)` | `extindex` |
+| (new) | `extindex_state`: `guild_id` primary key, `purged_through BIGINT` | `extindex` |
+| `extrepo_posts` | `announcement_posts` (+ `change_id BIGINT`, `feed_id BIGINT`, both null for migrated rows; the foreign key to the feeds dropped) | `announcements` |
+| (new) | `announcement_cursor`: `guild_id` primary key, `last_change BIGINT NOT NULL` | `announcements` |
+
+- **Renamed, not recreated**: `ALTER TABLE … RENAME` and `ALTER INDEX … RENAME` change only the
+  catalog, with a brief lock and no rewrite. Validators, `seeded_at`, `next_at`, backoff, packages,
+  tombstones, search columns and identity values all stay, so nothing is re-polled, reseeded or
+  re-announced. Indexes are renamed to the new prefixes, and the nonce stays `extrepos-<id>` (§7).
+- **`announcement_posts` drops its foreign key to the feeds**: `announcements` must not depend on
+  `extindex`'s schema, only on its calls. Removal is handled at send (§5).
+- **`ADD COLUMN id … GENERATED ALWAYS AS IDENTITY`** on `extindex_feeds` fills existing rows. There
+  are at most 10 per guild, so the rewrite is instant.
+
+**Migrations**: three files, since each has one owner and `settings` owns the documents. Main's
+latest is `00023`, tags hold `00024` and levels `00025`–`00028`, so these take **`00029`, `00030` and
+`00031`**. The brief named `00029` only; `00030` and `00031` are claimed here too (product question
+4).
+
+- **`00029_extindex.sql`** (`-- owner: extindex`, `-- takes: extrepo_feeds extrepo_packages`):
+  renames both tables and their indexes, adds the feed `id`, creates `extindex_changes` and
+  `extindex_state`. Down reverses it.
+- **`00030_announcements.sql`** (`-- owner: announcements`, `-- takes: extrepo_posts`): renames the
+  outbox and its indexes, adds `change_id` and `feed_id`, drops the foreign key
+  (`DROP CONSTRAINT IF EXISTS extrepo_posts_guild_id_url_fkey`), creates `announcement_cursor`.
+  Down reverses it, re-adding the foreign key after deleting rows that no feed has.
+- **`00031_settings_extensions.sql`** (`-- owner: settings`): moves the documents (§6, settings
+  migration below).
+- **The owner test learns `-- takes: <table>...`**: a migration may take tables another owner
+  created. It names them in its body, and from that file on they and the names it renames them to
+  (`ALTER TABLE x RENAME TO y`, read in file order) belong to it. A takeover of a table that doesn't
+  exist yet, or a rename the test can't follow, fails the test. `TestTableOwners`' sanity list gains
+  `extindex` and `announcements`.
+- **Idempotent**: goose runs each file once under its lock. Each statement is also written to be
+  harmless on re-run (`IF EXISTS`, `IF NOT EXISTS`, the settings inserts `ON CONFLICT DO NOTHING`
+  and only for guilds without the new groups), so a manual re-run or a partly applied dev database
+  does no damage.
+
+**Settings migration** (`00031`, no manual steps):
+
+For each guild with an `extrepos` row and no `extensions` row:
+
+1. **Project every audit version** of `extrepos`, oldest first, into the two shapes:
+   - `extensions`: `repositories` with each record's `channel` removed, plus `content`, `languages`
+     and `interval`, each only when the old document had the key (absent keys keep their defaults,
+     ADR 0004 §3);
+   - `announcements`: `channel`; `routes`, one `{url, channel}` per repository whose record had a
+     channel (the URL as typed); and `enabled` set to true when `channel` is set or any route exists,
+     otherwise left out (the default, off).
+2. **Drop a projected version equal to the previous one** in its group (a version that only touched
+   the other group's keys), then **renumber from 1**. Each kept version keeps its `actor_id`, `via`
+   and `at`. That is the audit as it would have read if the groups had always been split.
+3. **Append one more version per group**: the current document projected, `via = 'migration'`,
+   `actor_id` null, `at` the migration's time. `guild_settings` gets that version and document. The
+   `via` CHECK gains `'migration'` (in this file, which owns the table).
+4. **Leave the `extrepos` row and its audit rows untouched.** No spec registers `extrepos`, so the
+   bot never reads them. They are the exact rollback copy: Down deletes the two new groups and their
+   audit, and `extrepos` is as it was before the upgrade (changes made after it are lost, which Down
+   notes). A later release deletes them (Consequences).
+
+Each projected document passes the new `Validate`. The repositories were valid and unique.
+`announcements` is enabled only when it has a channel or a route, and route URLs come from unique
+repositories. A test runs `00031` over the documents in the existing `extrepos` tests and validates
+every projection.
+
+**What an admin sees:**
+
+- **Dashboard**: Settings lists Extensions and Announcements, and Extension repositories is gone.
+  Each page's header reads `Revision N · migration · <when>`. History shows the projected earlier
+  versions with their original actors, then the migration version.
+- **CLI**: `kei-kun settings show extensions` and `show announcements` work as for any group.
+  `kei-kun settings show extrepos` answers `unknown group "extrepos" (moved to extensions and
+  announcements)`. That hint is one entry in `settingscli`, deleted with the archived rows.
+- **Logs**: at the first start after the upgrade, each group logs its `settings loaded` record as
+  usual. The migration logs nothing itself (goose names the file).
+
+### 7. Hints, `/ext` and the actionable state
+
+- **Hints** read `extindex` through `github.Catalog` (`Extensions`, `Configured`). `github` reads no
+  announcement setting and no other feature's table.
+- **`/ext`** (`extlookup`) reads `extindex.Search`, `Exact`, `Row`, `Filter` and `Repository`. It
+  doesn't depend on announcements in any way. With no repositories it answers `Not found.`, as today.
+- **GitHub health** splits today's `Hints: no extensions`. While hints are `on` or `trial`:
+  - `Configured() == 0`: Degraded, `Hints: no extension repositories. Add one in Settings →
+    Extensions.`, with the fix link (below) to `extensions`/`repositories`;
+  - repositories configured but the catalog empty: Degraded, `Hints: no extensions yet (repositories
+    not loaded)`, linked to `extensions` (its page shows each repository's failure).
+- **A fix link on health** (a `core` change): `core.Health` gains `Fix *core.SettingsRef` with
+  `Group` and an optional `Key`. `/api/status` sends it as `fix: {group, key}`. The overview's module
+  row and the **settings page of the module's own group** (new: a banner with the module's state and
+  detail when it isn't OK) render it as a link, "Open Extensions settings", labelled with the target
+  group's title and going to `/m/settings/<group>` (focusing `key`). `/status` in Discord shows the
+  detail text, which names the page itself. The settings API gets health from the host it already
+  sits beside (`settingsapi.Deps` gains a health reader). The banner is generic: any module's
+  Degraded or Down state now shows on its settings page.
+- **Announcements health**: `Off` while `enabled` is false. Otherwise ADR 0010 §10's channel fields,
+  plus `<repository>: no channel`, `Route not used: <url>` and the expiry line. **Extensions
+  health**: ADR 0010 §10's repository fields, without channels; `No repositories` is OK.
+
+### 8. Scale and memory
+
+ADR 0010's numbers and `architecture.md`'s memory table stand for everything that moves unchanged:
+one index fetch (~32 MiB body + ~20 MiB model while a poll runs), `/ext`'s limit (< 1 MiB), the
+catalog read (≤ 2 MiB measured, `TestScaleCatalog`), `/ext` speed (`TestScaleExtLookup`). The
+`github` map is unchanged. The changes:
+
+- **The handoff** holds at most 5 change sets at once, each capped at 2 MiB of JSON (ADR 0010's
+  3c amendment): ≤ 10 MiB while it runs, a few KiB for real publishes. New row in the memory table.
+- **Storage**: every diff is stored twice, in the log for 7 days and in the outbox (unsent ≤ 7
+  days, sent 30 days). At ADR 0010's bound (10 repositories, one row per poll), the log at most
+  doubles the outbox's unsent rows. Real repositories publish a few times a day, which comes to
+  tens of rows and a few MiB. A sent outbox row's `diff` is set to `'{}'` once its message is
+  recorded (it is never read again: edits aren't a feature), so the 30-day rows hold only
+  their IDs. This is net smaller than today.
+- **Queries**: one more indexed read per 30 s (`Changes`), and `Repository` per sent row (primary
+  key). Polling, fetch budgets and rates upstream are unchanged.
+
+### 9. Names kept on purpose
+
+- `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` keeps its name. Renaming it would silently drop a deployed
+  operator's setting (product question 3).
+- The nonce prefix stays `extrepos-`. The outbox keeps its identity sequence, and changing the
+  prefix could repost a message that was in flight across the upgrade.
+- `locales/en/extrepos.json` splits into `extindex.json` (settings text under the derived IDs, health
+  text), `announcements.json` (posts, health) and `extlookup.json` (`/ext`). Message IDs are
+  regenerated with `cmd/i18ngen`, and `en` is the only shipped locale.
+
+## Consequences
+
+- The extension list is configured in one place, Settings → Extensions. `/ext`, hints and
+  announcements each use it without the others. A server can have hints without announcements, and
+  announcements are an opt-in with a channel.
+- The dependency rule is written down (ADR 0003 amendment, §1). Three more violations are listed
+  for follow-ups (audit rows 2–4).
+- `extrepos` is gone. `extindex` (shared), `announcements` and `extlookup` (features) replace it, and
+  most files move without change. `core.Health` gains `Fix`, and the settings pages gain a health
+  banner.
+- The owner test learns `-- takes:`. `architecture.md` (packages, migrations `00029`–`00031`, module
+  list, memory table), `extrepos.md` (split into `extensions.md` and `announcements.md`, with `/ext`
+  in `extensions.md`'s lookup section or its own page), `github.md` (catalog source, the health lines),
+  `configuration.md` (both groups, the moved keys), `dashboard.md` (the banner, the fix link) and
+  `development.md` (the architecture-check question) change with it.
+- **Follow-ups**: the archived `extrepos` settings rows (and the CLI hint) are deleted by a
+  migration one release after this one ships. The audit's rows 2–4 each get an ADR or a slice.
+
+### Slices
+
+The light process applies: **one implementer, one slice, two commits.**
+
+- **`extindex-split`**, after this ADR and on `main` with tags' `00024` and levels' `00025`–`00028`
+  reserved:
+  - *commit 1, the split*: `internal/extindex`, `internal/announcements` and `internal/extlookup`
+    from `internal/extrepos` (moves first, then the new calls, the change log, the handoff and the
+    `feed_id` check); migrations `00029`, `00030` and `00031`; the owner test's `-- takes:`;
+    `github.Catalog.Configured` and the two health lines; `core.Health.Fix` and `/api/status`'s
+    `fix`; `main`'s wiring, `settingsList` and `requiredPermissions`; depguard; the CLI's moved-group
+    hint; the locales split; docs.
+  - *commit 2, the dashboard*: the settings page's module health banner and the fix link on the
+    banner and the overview row (generated types through `tygo`).
+
+  *Done when*:
+  - `testdb` tests for every row of §5's hard-case table;
+  - a log written in the index's transaction and absent after a rolled-back one;
+  - the cursor and outbox committed together (a failure injected between them leaves both as they
+    were);
+  - `expired` after a purge past the cursor;
+  - off advancing the cursor without rows;
+  - a re-added repository's old rows deleted, not sent;
+  - `00029`–`00031` applied to a database holding `extrepos` data (feeds, packages with search
+    columns, sent and unsent posts, a settings document with per-repository channels and a history
+    of several versions), with every row, validator and identity kept, the projected histories as
+    §6 describes, both documents passing `Validate`, Down restoring `extrepos` exactly, and a
+    second run changing nothing;
+  - the owner test passing with `-- takes:` and failing on a takeover of a missing table;
+  - `github` health with no repositories (Degraded, with the fix pointing at
+    `extensions`/`repositories`) and with repositories and an empty catalog;
+  - the existing `extrepos` tests moved and passing unchanged in substance (render, send, poll,
+    lookup, scale);
+  - Vitest for the banner and the link (an `en-XA` leftover check);
+  - the docs listed in Consequences;
+  - full local checks (`make check`) green before the push, CI green.
+
+### Risks
+
+- **A cursor over identity IDs depends on one sequential writer** (§5). A future second writer (a
+  manual refresh command running beside `poll`) must take the same lock or switch the handoff to
+  "rows not yet handed off" (an anti-join on `change_id`). A test pins the single-writer assumption
+  by asserting `poll` is the only caller of the log insert.
+- **The audit projection's renumbering** makes the new groups' version numbers differ from the old
+  ones. They are new groups, so nothing refers to old numbers (`baseVersion` is read fresh by every
+  editor). A browser tab open across the upgrade gets a conflict on its next save and reloads.
+- **A route for a URL that isn't configured** goes unnoticed except in health, since `Validate`
+  can't see the other group. The form's help and the health line cover it.
+- **The `extensions` group being invalid no longer silences everything**: hints and `/ext` serve
+  stored data and the Extensions row is Down. That is intended, and the Down row says so.
+- **Audit row 2 stays open**: `/ext`'s issue field still reaches into `github`'s map until the
+  follow-up.
+
+## Product questions
+
+1. **`link` and `page_url`**: the brief put them under Announcements. They stay on the repository
+   record in Extensions here, because `/ext` links through them too (§4). *Default*: keep them in
+   Extensions.
+2. **Per-repository channels**: kept as `routes` in Announcements so the migration loses nothing.
+   *Default*: keep. The alternative is one channel only, and the migration would pick the first
+   repository's channel when the default channel is unset.
+3. **`EXTREPOS_ALLOW_PRIVATE_ADDRESSES`**: *Default*: keep the name (§9). The alternative,
+   `EXTENSIONS_ALLOW_PRIVATE_ADDRESSES`, needs the operator to edit `.env` at the upgrade.
+4. **Migration numbers `00030` and `00031`** beyond the `00029` given (one owner per file). *Default*:
+   claim all three.
+5. **Audit row 2** (`/ext` → `github`'s issue map): *Default*: a follow-up ADR right after this one
+   (`ghindex`). The alternative is to fold it in here, which doubles the slice.
+6. **Module names** `announcements` and `extlookup`: *Default*: as named. `announcements` could
+   collide with a later generic announcements feature; `extannounce` is the alternative.
