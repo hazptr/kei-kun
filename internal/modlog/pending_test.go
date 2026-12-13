@@ -261,8 +261,10 @@ func TestSettleLoop(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
 		go func() { done <- g.m.settleLoop(ctx) }()
+		// Wait for the post itself: the entry leaves the parked set before it is enqueued.
 		deadline := time.Now().Add(5 * time.Second)
-		for g.m.pending.len() > 0 && time.Now().Before(deadline) {
+		for len(g.r.Calls()) == 0 && time.Now().Before(deadline) {
+			g.posts.Flush(t.Context())
 			time.Sleep(5 * time.Millisecond)
 		}
 		cancel()
