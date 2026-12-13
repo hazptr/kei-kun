@@ -47,7 +47,8 @@
   "overrides": [
     {
       "includes": ["src/api/gen/**"],
-      "formatter": { "enabled": false }
+      "formatter": { "enabled": false },
+      "linter": { "enabled": false }
     }
   ]
 }
