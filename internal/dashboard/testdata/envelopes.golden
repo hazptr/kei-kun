@@ -1,0 +1,42 @@
+lists.go parseRange: from after to
+  envelope: 400 {"error":{"code":"bad_request","message":"From must be before To.","fields":[]}}
+lists.go params: query unparsable
+  envelope: 400 {"error":{"code":"bad_request","message":"Invalid query.","fields":[]}}
+lists.go params: unknown parameter
+  envelope: 400 {"error":{"code":"bad_request","message":"Unknown parameter: q.","fields":[]}}
+lists.go badParam
+  envelope: 400 {"error":{"code":"bad_request","message":"Invalid parameter: user.","fields":[]}}
+members.go members: no search
+  envelope: 400 {"error":{"code":"bad_request","message":"Search required.","fields":[]}}
+mount.go endpoint: admin only
+  envelope: 403 {"error":{"code":"admin_only","message":"Admin only.","fields":[]}}
+mount.go endpoint: body too large
+  envelope: 413 {"error":{"code":"too_large","message":"Request body too large.","fields":[]}}
+mount.go answer: timed out
+  envelope: 503 {"error":{"code":"timeout","message":"Timed out.","fields":[],"requestId":"…"}}
+mount.go answer: internal error
+  envelope: 500 {"error":{"code":"internal","message":"Internal error.","fields":[],"requestId":"…"}}
+ratelimit.go rateLimited
+  envelope: 429 {"error":{"code":"rate_limited","message":"Rate limited.","fields":[]}}
+ratelimit.go errRateLimited
+  envelope: 429 {"error":{"code":"rate_limited","message":"Rate limited.","fields":[]}}
+own.go logout: no session
+  envelope: 401 {"error":{"code":"unauthenticated","message":"Not signed in.","fields":[]}}
+csrf.go errCSRF
+  envelope: 403 {"error":{"code":"csrf","message":"Request refused.","fields":[]}}
+access.go admit: revoked
+  envelope: 401 {"error":{"code":"revoked","message":"Access revoked.","fields":[]}}
+access.go discordUnavailable
+  envelope: 503 {"error":{"code":"discord_unavailable","message":"Discord unavailable.","fields":[]}}
+sessions.go notSignedIn
+  envelope: 401 {"error":{"code":"unauthenticated","message":"Not signed in.","fields":[]}}
+sessions.go storeFailed
+  envelope: 500 {"error":{"code":"internal","message":"Internal error.","fields":[],"requestId":"…"}}
+middleware.go internalError: panic
+  envelope: 500 {"error":{"code":"internal","message":"Internal error.","fields":[],"requestId":"…"}}
+mux.go noAPIRedirects
+  envelope: 404 {"error":{"code":"not_found","message":"Not found.","fields":[]}}
+mux.go notFound
+  envelope: 404 {"error":{"code":"not_found","message":"Not found.","fields":[]}}
+mux.go pathRoutes: method not allowed
+  envelope: 405 {"error":{"code":"method_not_allowed","message":"Method not allowed.","fields":[]}}

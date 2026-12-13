@@ -39,6 +39,12 @@ type harness struct {
 
 func newHarness(t *testing.T, baseURL string, providers ...webapi.Provider) *harness {
 	t.Helper()
+	return newHarnessWith(t, baseURL, nil, providers...)
+}
+
+// newHarnessWith is newHarness with its dependencies changed by over (nil: none).
+func newHarnessWith(t *testing.T, baseURL string, over func(*dashboard.Deps), providers ...webapi.Provider) *harness {
+	t.Helper()
 	if baseURL == "" {
 		baseURL = "http://" + testHost
 	}
@@ -50,6 +56,9 @@ func newHarness(t *testing.T, baseURL string, providers ...webapi.Provider) *har
 	h.host = strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")
 	deps := testDeps(slog.New(logHandler{l: h.logs}), h.pool, h.access)
 	deps.Now = h.clock.Now
+	if over != nil {
+		over(&deps)
+	}
 	h.d, err = dashboard.New(cfg, deps, providers...)
 	if err != nil {
 		t.Fatal(err)

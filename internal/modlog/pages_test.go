@@ -96,6 +96,11 @@ func serve(tb testing.TB, m *Module, path, query string) (*httptest.ResponseReco
 	return nil, errors.New("unreachable")
 }
 
+// writeEnvelope writes e as the dashboard writes it, in English.
+func writeEnvelope(w http.ResponseWriter, e *webapi.Error) {
+	webapi.WriteError(w, e, "")
+}
+
 // listPage sends GET /messages?query and decodes the page, failing on an error.
 func listPage(tb testing.TB, m *Module, query string) Messages {
 	tb.Helper()

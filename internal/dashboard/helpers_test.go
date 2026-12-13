@@ -185,6 +185,7 @@ type options struct {
 	baseURL string
 	webDir  string
 	listen  string
+	over    func(*dashboard.Deps) // changes the dependencies; nil: none
 }
 
 // newDashboard builds a dashboard on a fixture (or opts.webDir), with its log.
@@ -204,7 +205,11 @@ func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*d
 		tb.Fatal(err)
 	}
 	l := &logs{}
-	d, err := dashboard.New(cfg, testDeps(slog.New(logHandler{l: l}), noDB{}, &fakeAccess{}), providers...)
+	deps := testDeps(slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
+	if opts.over != nil {
+		opts.over(&deps)
+	}
+	d, err := dashboard.New(cfg, deps, providers...)
 	if err != nil {
 		tb.Fatal(err)
 	}

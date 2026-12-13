@@ -273,9 +273,14 @@ func call(t *testing.T, a *settingsapi.API, v webapi.Viewer, method, path, group
 		if !errors.As(err, &ae) {
 			t.Fatalf("%s %s: %v", method, path, err)
 		}
-		webapi.WriteError(rec, ae, "")
+		writeEnvelope(rec, ae)
 	}
 	return rec, summary()
+}
+
+// writeEnvelope writes e as the dashboard writes it, in English.
+func writeEnvelope(w http.ResponseWriter, e *webapi.Error) {
+	webapi.WriteError(w, e, "")
 }
 
 func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {

@@ -1,0 +1,15 @@
+pages.go parsePage: cursor at 0
+  error:    "bad_cursor: Invalid cursor."
+  envelope: 400 {"error":{"code":"bad_cursor","message":"Invalid cursor.","fields":[]}}
+pages.go parseRange: from after to
+  error:    "bad_request: From must be before To."
+  envelope: 400 {"error":{"code":"bad_request","message":"From must be before To.","fields":[]}}
+pages.go rangeTooLong
+  error:    "range_too_long: Date range too long: at most 30 days."
+  envelope: 400 {"error":{"code":"range_too_long","message":"Date range too long: at most 30 days.","fields":[]}}
+pages.go tooManyIDs
+  error:    "bad_request: At most 25 values of author."
+  envelope: 400 {"error":{"code":"bad_request","message":"At most 25 values of author.","fields":[]}}
+pages.go badParam
+  error:    "bad_request: Invalid parameter: author."
+  envelope: 400 {"error":{"code":"bad_request","message":"Invalid parameter: author.","fields":[]}}

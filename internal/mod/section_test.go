@@ -87,9 +87,14 @@ func serveSection(t *testing.T, m *Module, pattern, value, query string) (*httpt
 		if !errors.As(err, &ae) {
 			return rec, err
 		}
-		webapi.WriteError(rec, ae, "")
+		writeEnvelope(rec, ae)
 	}
 	return rec, nil
+}
+
+// writeEnvelope writes e as the dashboard writes it, in English.
+func writeEnvelope(w http.ResponseWriter, e *webapi.Error) {
+	webapi.WriteError(w, e, "")
 }
 
 // list serves GET /cases?query and decodes the page; it fails the test on anything but 200.

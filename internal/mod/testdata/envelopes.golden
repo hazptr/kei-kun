@@ -1,0 +1,21 @@
+section.go listCases: search too short
+  error:    "query_short: Search needs 3 letters or digits in a row, a member, or a range of at most 90 days."
+  envelope: 400 {"error":{"code":"query_short","message":"Search needs 3 letters or digits in a row, a member, or a range of at most 90 days.","fields":[]}}
+section.go getCase: not found
+  error:    "not_found: Not found."
+  envelope: 404 {"error":{"code":"not_found","message":"Not found.","fields":[]}}
+section.go parseCaseFilter: cursor before case 1
+  error:    "bad_cursor: Invalid cursor."
+  envelope: 400 {"error":{"code":"bad_cursor","message":"Invalid cursor.","fields":[]}}
+section.go tooManyIDs
+  error:    "bad_request: At most 25 values of member."
+  envelope: 400 {"error":{"code":"bad_request","message":"At most 25 values of member.","fields":[]}}
+section.go parseRange: from after to
+  error:    "bad_request: From must be before To."
+  envelope: 400 {"error":{"code":"bad_request","message":"From must be before To.","fields":[]}}
+section.go badParam
+  error:    "bad_request: Invalid parameter: member."
+  envelope: 400 {"error":{"code":"bad_request","message":"Invalid parameter: member.","fields":[]}}
+section.go badRequest
+  error:    "bad_request: Invalid parameter: active."
+  envelope: 400 {"error":{"code":"bad_request","message":"Invalid parameter: active.","fields":[]}}

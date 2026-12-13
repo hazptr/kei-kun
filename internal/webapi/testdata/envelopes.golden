@@ -1,0 +1,31 @@
+json.go Decode: body too large
+  error:    "too_large: Request body too large."
+  envelope: 413 {"error":{"code":"too_large","message":"Request body too large.","fields":[]}}
+json.go Decode: body unreadable
+  error:    "bad_request: Request body unreadable."
+  envelope: 400 {"error":{"code":"bad_request","message":"Request body unreadable.","fields":[]}}
+json.go Decode: body null
+  error:    "bad_request: Request body is null."
+  envelope: 400 {"error":{"code":"bad_request","message":"Request body is null.","fields":[]}}
+json.go Decode: body refused
+  error:    "bad_request: Unknown field: /nope."
+  envelope: 400 {"error":{"code":"bad_request","message":"Unknown field: /nope.","fields":[]}}
+  error:    "bad_request: Wrong value at /name."
+  envelope: 400 {"error":{"code":"bad_request","message":"Wrong value at /name.","fields":[]}}
+  error:    "bad_request: Request body is not valid JSON."
+  envelope: 400 {"error":{"code":"bad_request","message":"Request body is not valid JSON.","fields":[]}}
+list.go ErrTooBroad
+  error:    "too_broad: Too broad. Narrow the search."
+  envelope: 422 {"error":{"code":"too_broad","message":"Too broad. Narrow the search.","fields":[]}}
+list.go DecodeCursor
+  error:    "bad_cursor: Invalid cursor."
+  envelope: 400 {"error":{"code":"bad_cursor","message":"Invalid cursor.","fields":[]}}
+list.go Limit
+  error:    "bad_request: Limit must be 1 to 100."
+  envelope: 400 {"error":{"code":"bad_request","message":"Limit must be 1 to 100.","fields":[]}}
+list.go Params
+  error:    "bad_request: Unknown parameter: sort."
+  envelope: 400 {"error":{"code":"bad_request","message":"Unknown parameter: sort.","fields":[]}}
+list.go Text
+  error:    "bad_request: Search must be 1 to 100 characters."
+  envelope: 400 {"error":{"code":"bad_request","message":"Search must be 1 to 100 characters.","fields":[]}}
