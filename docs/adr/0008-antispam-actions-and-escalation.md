@@ -716,3 +716,13 @@ Pardons and the preview panel come later, each with its own amendment or slice.
     shutdown)*: nothing done for the message, claim released, counted and warned, Degraded for a
     minute. An action's errors are logged by the queue, not returned to the chain. Repeat and
     late-copy deletes are actions too, in batches at the member's place in the queue.
+- 2026-12-13, `action-bytes` ([ADR 0014](0014-action-queue.md) G9c): **the action queue is bounded
+  by memory too**: 512 MiB estimated over the queued and running actions, each sized when queued
+  (its message, sender and verdict, plus 512 B) and a delete charged as it joins a batch. Bans,
+  softbans and duplicate runs, which hold a claim, are protected and may use every slot and byte;
+  delete batches are low priority, admitted only while fewer than 500 actions wait and within
+  256 MiB. A full queue still drops the new action, never a queued one, now with the reasons
+  `queue full`, `queue bytes full` and `low-priority share full` (and `shutdown`); protected drops
+  are counted apart (`Dropped protected actions`, the warning's `protected` and
+  `protected_reason`, Degraded `dropping protected actions: <reason>`). §10's row *Action dropped*
+  gains those reasons; what a drop costs is unchanged (nothing done, claim released).

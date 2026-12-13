@@ -352,7 +352,7 @@ func TestBoundHealth(t *testing.T) {
 	d := NewDetector(DupConfig{Channels: 3, Window: time.Hour})
 	d.order = newRing[postSlot](2)
 	m := &Module{
-		settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, slog.New(logs)), now: tc.now,
+		settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, actionQueueBytes, slog.New(logs)), now: tc.now,
 		log: slog.New(logs), recent: newRecent(), dup: d,
 	}
 	for i := range 5 {

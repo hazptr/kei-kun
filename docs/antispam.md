@@ -8,8 +8,8 @@ Anti-spam is the first step of the message chain ([architecture.md](architecture
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
 in shadow mode it always passes the message on. The chain step only decides: what a check then does
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
-`Shadow mode: on` or `off`, the queue's counters (`Queued actions`, `Dropped actions`, `Failed
-actions`) and the detector's (`Tracked posts`, and when nonzero `Detector evictions` and `Claims
+`Shadow mode: on` or `off`, the queue's counters (`Queued actions`, `Queued size`, `Dropped
+actions`, `Dropped protected actions` when nonzero, `Failed actions`) and the detector's (`Tracked posts`, and when nonzero `Detector evictions` and `Claims
 forgotten`, [below](#cross-channel-duplicates)), and its health row carries the shadow flag the
 dashboard's banner reads.
 
@@ -178,13 +178,32 @@ the member cache lacks them.
   posts with a transcript ([logging.md](logging.md)), not as single deletes. Discord refuses to bulk
   delete messages older than 14 days; repeats and late copies are minutes old, but one older than 14
   days less an hour is deleted singly.
-- **Bound**: 1000 queued actions in all. A full queue **drops** the new action: nothing is done for
-  that message (no ban, case, hit or alert; the message stays up), its burst claim (or delete batch) is
-  released so the member's next message acts again, what it gave up is counted (`Dropped actions`:
-  one per offence, one per delete in a batch) and logged at warn at most once a minute (`actions
-  dropped`, with the count and the reason), and the module reports Degraded for a minute.
-- **Backlog**: `/status` shows `Queued actions` and `Oldest queued action`; the module reports
-  Degraded while 500 or more are queued or the oldest has waited 2 minutes.
+- **Bound**: 1000 queued actions in all, and 512 MiB of estimated memory over the queued and running
+  ones ([ADR 0014](adr/0014-action-queue.md) G9c). Each action closes over the whole message it acts
+  on, so it is sized when queued (the message, the sender, a duplicate run's verdict, plus 512 B), and
+  a delete joining a batch is charged as it joins (its message plus its share of the batch). Bans,
+  softbans and duplicate runs are **protected**: they may use every slot and byte. Delete batches are
+  **low priority**: a new batch, or a delete joining one, is admitted only while fewer than 500
+  actions wait and the queued memory stays within 256 MiB, counting the protected actions too, so
+  during a large raid's backlog every delete is refused. A queue full by count, by memory or for its
+  low share **drops** the new action, never a queued one: nothing is done for that message (no ban,
+  case, hit or alert; the message stays up), its burst claim (or delete batch) is released so the
+  member's next message acts again, what it gave up is counted (`Dropped actions`: one per offence,
+  one per delete in a batch or refused from one; `Dropped protected actions`: those of bans,
+  softbans and duplicate runs) and logged at warn at most once a minute (`actions dropped`, with the
+  counts and the reasons: `dropped`, `protected` (the protected units among them), `reason` (the
+  last drop's: `queue full`, `queue bytes full`, `low-priority share full` or `shutdown`) and, when
+  `protected` is nonzero, `protected_reason` (the last protected drop's, never the low share), and
+  the module reports Degraded for a minute (`dropping protected actions: <reason>`
+  after a protected drop, else `dropping actions: <reason>`). A dropped ban leaves the raider in the
+  server until they post again; a dropped duplicate run leaves the spam up; a dropped delete leaves
+  that message up, though for a honeypot repeat the ban usually removes it with the member's last
+  hour of messages (not after a failed ban or a softban, with `honeypot_delete_messages` at 0, or for
+  a user-installed app's message).
+- **Backlog**: `/status` shows `Queued actions`, `Queued size` (the estimate, running actions
+  included; KiB under 1 MiB, else MiB) and `Oldest queued action`; the module reports Degraded while
+  500 or more are queued, the oldest has waited 2 minutes or 256 MiB is queued (`action backlog: <n>
+  queued, <size>, oldest <d>`, the size in KiB under 1 MiB, else MiB).
 - **Failures**: an action's errors are logged together at error level (`action failed`, with the
   action and the user) and counted (`Failed actions`); a panic is logged (`action panicked`) and
   counted the same way, and the worker goes on.

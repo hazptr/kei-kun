@@ -27,6 +27,13 @@ const (
 	// claim (one per member and burst) and deletes come in batches, so at Discord's ban rate a
 	// full queue is minutes of work; beyond it an action is dropped and its claim released.
 	actionQueueSize = 1000
+	// actionQueueBytes bounds the estimated bytes the waiting and running actions hold (ADR 0014
+	// G9c): each closes over a whole message, so the count alone bounds no memory.
+	actionQueueBytes = 512 << 20
+	// Low-priority actions (delete batches) are admitted only while the queue holds fewer than
+	// lowShareDiv-th of its slots and their bytes stay within that share of the bound; the
+	// others, which hold claims, may use all of both.
+	lowShareDiv = 2
 	// actionTimeout bounds each action's Discord calls, from when a worker picks it up (time
 	// spent queued costs none).
 	actionTimeout = time.Minute
@@ -47,7 +54,12 @@ type action struct {
 	// drop undoes what the action holds when it never runs (dropped or abandoned): its burst
 	// claim, its delete batch. It returns how many offences or deletes that gives up; nil
 	// counts one. A run settles or releases its claim itself.
-	drop     func() int
+	drop func() int
+	// size is the module's estimate of the bytes the action holds, charged at enqueue and
+	// released when it finishes or is dropped while waiting; 0 costs only a slot.
+	size int64
+	// low marks a low-priority action (a delete batch): admitted only within the low share.
+	low      bool
 	queuedAt time.Time
 }
 
@@ -69,13 +81,15 @@ type memberQueue struct {
 // actionQueue runs anti-spam's actions on its own workers, so a chain step only decides and
 // enqueues: a ban waiting on Discord's rate limit holds up neither the chain nor other
 // members' actions. Each member's actions run in enqueue order, one at a time; the workers
-// take members round-robin, and at most maxBanActions of them run bans. It is safe for
+// take members round-robin, and at most maxBanActions of them run bans. It is bounded by count
+// and by estimated bytes, with a share of each for low-priority actions. It is safe for
 // concurrent use.
 type actionQueue struct {
 	log *slog.Logger
 	now func() time.Time
 
-	timeout time.Duration // actionTimeout; tests shorten it
+	timeout  time.Duration // actionTimeout; tests shorten it
+	maxBytes int64         // actionQueueBytes; tests shrink it
 
 	workers sync.WaitGroup // the workers, from start until close
 
@@ -91,22 +105,88 @@ type actionQueue struct {
 	hard    time.Time      // close's deadline, which bookkeeping never runs past; zero if none
 	stop    func()         // cancels the workers' context
 	closed  bool           // close ran: enqueue drops, workers stop once nothing is queued
+	bytes   int64          // estimated bytes of the waiting and running actions and their charges
 
-	dropped  int64 // offences and deletes given up: queue full, or shutdown
-	failed   int64 // actions that ran and returned an error or panicked
-	unwarned int64
-	dropWhy  string
-	lastDrop time.Time
-	warnedAt time.Time
+	dropped      int64 // offences and deletes given up: a full queue (count, bytes, low share), or shutdown
+	droppedProt  int64 // of them, those of protected actions (not low)
+	failed       int64 // actions that ran and returned an error or panicked
+	unwarned     int64
+	unwarnedProt int64
+	dropWhy      string // the last drop's reason
+	protWhy      string // the last protected drop's reason
+	lastDrop     time.Time
+	lastProtDrop time.Time
+	warnedAt     time.Time
+	overReleased bool // a release took bytes below zero; logged once
 }
 
-func newActionQueue(now func() time.Time, log *slog.Logger) *actionQueue {
+// newActionQueue returns a queue bounded at maxBytes estimated bytes, above 0.
+func newActionQueue(now func() time.Time, maxBytes int64, log *slog.Logger) *actionQueue {
+	if maxBytes <= 0 {
+		panic(fmt.Sprintf("action queue: max bytes %d, want above 0", maxBytes)) //nolint:forbidigo // a programming error
+	}
 	q := &actionQueue{
-		log: log, now: now, timeout: actionTimeout,
+		log: log, now: now, timeout: actionTimeout, maxBytes: maxBytes,
 		members: map[snowflake.ID]*memberQueue{}, idle: make(chan struct{}), changed: make(chan struct{}),
 	}
 	close(q.idle)
 	return q
+}
+
+// refusedLocked returns why n more bytes, of a low-priority action or not, are refused; ""
+// if admitted. slot is whether they come with an action, which takes a slot. q.mu must be
+// held.
+func (q *actionQueue) refusedLocked(n int64, low, slot bool) string {
+	switch {
+	case q.closed:
+		return "shutdown"
+	case low && (q.queued >= actionQueueSize/lowShareDiv || q.bytes+n > q.maxBytes/lowShareDiv):
+		return "low-priority share full" // within the whole bound too: the share is the tighter
+	case slot && q.queued >= actionQueueSize:
+		return "queue full"
+	case q.bytes+n > q.maxBytes:
+		return "queue bytes full"
+	}
+	return ""
+}
+
+// charge adds n bytes an action gains while it waits (a delete joining its batch), within the
+// same bounds as the action itself; refused, it counts one unit dropped and returns false.
+func (q *actionQueue) charge(ctx context.Context, n int64, low bool) bool {
+	if n < 0 {
+		panic(fmt.Sprintf("action queue: charge of %d bytes", n)) //nolint:forbidigo // a programming error
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if why := q.refusedLocked(n, low, false); why != "" {
+		q.dropLocked(ctx, why, 1, !low)
+		return false
+	}
+	q.bytes += n
+	return true
+}
+
+// release gives back n charged bytes.
+func (q *actionQueue) release(n int64) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.releaseLocked(n)
+}
+
+// releaseLocked takes n bytes off the counter. Going below zero is a bug (a release twice):
+// the counter stays at 0 and the first time is logged. q.mu must be held.
+func (q *actionQueue) releaseLocked(n int64) {
+	if n < 0 {
+		panic(fmt.Sprintf("action queue: release of %d bytes", n)) //nolint:forbidigo // a programming error
+	}
+	q.bytes -= n
+	if q.bytes < 0 {
+		q.bytes = 0
+		if !q.overReleased {
+			q.overReleased = true
+			q.log.Error("action queue bytes released twice", slog.Int64("bytes", n))
+		}
+	}
 }
 
 // broadcastLocked wakes every waiting worker. q.mu must be held.
@@ -127,26 +207,23 @@ func (q *actionQueue) addPendingLocked(n int) {
 	}
 }
 
-// enqueue queues a behind its member's earlier actions and returns at once. A full queue, or a
-// closed one, drops a: its claim is released so a later message acts again, and the drop is
-// counted and warned about at most once a minute.
+// enqueue queues a behind its member's earlier actions and returns at once. A full queue (by
+// count, by bytes, or a's low share), or a closed one, drops a: its claim is released so a
+// later message acts again, and the drop is counted and warned about at most once a minute.
 func (q *actionQueue) enqueue(ctx context.Context, a action) {
-	q.mu.Lock()
-	why := ""
-	switch {
-	case q.closed:
-		why = "shutdown"
-	case q.queued >= actionQueueSize:
-		why = "queue full"
+	if a.size < 0 {
+		panic(fmt.Sprintf("action queue: %s of %d bytes", a.name, a.size)) //nolint:forbidigo // a programming error
 	}
-	if why != "" {
+	q.mu.Lock()
+	if why := q.refusedLocked(a.size, a.low, true); why != "" {
 		q.mu.Unlock()
 		n := a.given()
 		q.mu.Lock()
-		q.dropLocked(ctx, why, int64(n))
+		q.dropLocked(ctx, why, int64(n), !a.low)
 		q.mu.Unlock()
 		return
 	}
+	q.bytes += a.size
 	a.queuedAt = q.now()
 	mq := q.members[a.member]
 	if mq == nil {
@@ -186,10 +263,11 @@ func (q *actionQueue) nextLocked() (action, bool) {
 	return action{}, false
 }
 
-// finish marks a done: its member's next action becomes ready.
+// finish marks a done: its bytes are released and its member's next action becomes ready.
 func (q *actionQueue) finish(a *action) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.releaseLocked(a.size)
 	mq := q.members[a.member]
 	mq.running = false
 	if a.ban {
@@ -205,13 +283,25 @@ func (q *actionQueue) finish(a *action) {
 	q.broadcastLocked()
 }
 
-func (q *actionQueue) dropLocked(ctx context.Context, why string, n int64) {
+// dropLocked counts n units dropped for why, protected or not, and warns unless a warning came
+// less than dropWarnEvery ago. q.mu must be held.
+func (q *actionQueue) dropLocked(ctx context.Context, why string, n int64, protected bool) {
+	q.countDropLocked(why, n, protected)
+	if now := q.now(); now.Sub(q.warnedAt) >= dropWarnEvery {
+		q.warnDropsLocked(ctx, now)
+	}
+}
+
+// countDropLocked counts n units dropped for why. q.mu must be held.
+func (q *actionQueue) countDropLocked(why string, n int64, protected bool) {
 	now := q.now()
 	q.dropped += n
 	q.unwarned += n
 	q.dropWhy, q.lastDrop = why, now
-	if now.Sub(q.warnedAt) >= dropWarnEvery {
-		q.warnDropsLocked(ctx, now)
+	if protected && n > 0 {
+		q.droppedProt += n
+		q.unwarnedProt += n
+		q.protWhy, q.lastProtDrop = why, now
 	}
 }
 
@@ -219,8 +309,14 @@ func (q *actionQueue) warnDropsLocked(ctx context.Context, now time.Time) {
 	if q.unwarned == 0 {
 		return
 	}
-	q.log.WarnContext(ctx, "actions dropped", slog.Int64("dropped", q.unwarned), slog.String("reason", q.dropWhy))
-	q.unwarned = 0
+	attrs := []slog.Attr{
+		slog.Int64("dropped", q.unwarned), slog.Int64("protected", q.unwarnedProt), slog.String("reason", q.dropWhy),
+	}
+	if q.unwarnedProt > 0 {
+		attrs = append(attrs, slog.String("protected_reason", q.protWhy))
+	}
+	q.log.LogAttrs(ctx, slog.LevelWarn, "actions dropped", attrs...)
+	q.unwarned, q.unwarnedProt = 0, 0
 	q.warnedAt = now
 }
 
@@ -321,8 +417,8 @@ func (q *actionQueue) close(ctx context.Context) error {
 	return err
 }
 
-// abandon drops what is still queued, releasing the claims, and returns how many actions it
-// dropped. The workers have stopped.
+// abandon drops what is still queued, releasing the claims and the bytes, and returns how many
+// actions it dropped. The workers have stopped.
 func (q *actionQueue) abandon(ctx context.Context) int {
 	q.mu.Lock()
 	var left []action
@@ -331,17 +427,27 @@ func (q *actionQueue) abandon(ctx context.Context) int {
 		delete(q.members, m)
 	}
 	q.ready, q.queued = nil, 0
+	var size int64
+	for i := range left {
+		size += left[i].size
+	}
+	q.releaseLocked(size)
 	q.addPendingLocked(-len(left))
 	q.mu.Unlock()
 	if len(left) == 0 {
 		return 0
 	}
-	n := 0
+	var low, protected int64
 	for i := range left {
-		n += left[i].given()
+		if left[i].low {
+			low += int64(left[i].given())
+		} else {
+			protected += int64(left[i].given())
+		}
 	}
 	q.mu.Lock()
-	q.dropLocked(ctx, "shutdown", int64(n))
+	q.countDropLocked("shutdown", low, false)
+	q.dropLocked(ctx, "shutdown", protected, true)
 	q.mu.Unlock()
 	return len(left)
 }
@@ -380,7 +486,7 @@ func (q *actionQueue) runOne(ctx context.Context, a *action) {
 	if ctx.Err() != nil {
 		n := a.given()
 		q.mu.Lock()
-		q.dropLocked(ctx, "shutdown", int64(n))
+		q.dropLocked(ctx, "shutdown", int64(n), !a.low)
 		q.mu.Unlock()
 		return
 	}
@@ -413,8 +519,9 @@ func (q *actionQueue) settled() <-chan struct{} {
 	return q.idle
 }
 
-// health is the queue's part of the module's health: Degraded for a minute after a drop, and
-// while the backlog is deep or old.
+// health is the queue's part of the module's health: Degraded for a minute after a drop (the
+// protected drop's reason while one is that recent), and while the backlog is deep, old or
+// large.
 func (q *actionQueue) health(ctx context.Context) (core.State, string, []core.Field) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -431,17 +538,33 @@ func (q *actionQueue) health(ctx context.Context) (core.State, string, []core.Fi
 	oldest = oldest.Truncate(time.Second)
 	fields := []core.Field{
 		{Name: "Queued actions", Value: strconv.Itoa(q.queued)},
+		{Name: "Queued size", Value: sizeText(q.bytes)},
 		{Name: "Oldest queued action", Value: duration.Format(oldest)},
 		{Name: "Dropped actions", Value: strconv.FormatInt(q.dropped, 10)},
-		{Name: "Failed actions", Value: strconv.FormatInt(q.failed, 10)},
 	}
+	if q.droppedProt > 0 {
+		fields = append(fields, core.Field{Name: "Dropped protected actions", Value: strconv.FormatInt(q.droppedProt, 10)})
+	}
+	fields = append(fields, core.Field{Name: "Failed actions", Value: strconv.FormatInt(q.failed, 10)})
 	switch {
+	case !q.lastProtDrop.IsZero() && now.Sub(q.lastProtDrop) < dropWarnEvery:
+		return core.StateDegraded, "dropping protected actions: " + q.protWhy, fields
 	case !q.lastDrop.IsZero() && now.Sub(q.lastDrop) < dropWarnEvery:
 		return core.StateDegraded, "dropping actions: " + q.dropWhy, fields
-	case q.queued >= backlogDepth || oldest >= backlogAge:
-		return core.StateDegraded, fmt.Sprintf("action backlog: %d queued, oldest %s", q.queued, duration.Format(oldest)), fields
+	case q.queued >= backlogDepth || oldest >= backlogAge || q.bytes >= q.maxBytes/lowShareDiv:
+		return core.StateDegraded, fmt.Sprintf("action backlog: %d queued, %s, oldest %s",
+			q.queued, sizeText(q.bytes), duration.Format(oldest)), fields
 	}
 	return core.StateOK, "", fields
+}
+
+// sizeText is an estimate in KiB under 1 MiB, else in MiB, as the host's queued size (its twin
+// is /status's size in internal/status/status.go).
+func sizeText(n int64) string {
+	if kib := float64(n) / (1 << 10); kib < 1023.95 {
+		return strconv.FormatFloat(kib, 'f', 1, 64) + " KiB"
+	}
+	return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MiB"
 }
 
 // refused reports whether Discord definitely refused the call: a 4xx other than 429. Only then

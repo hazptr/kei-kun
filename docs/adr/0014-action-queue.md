@@ -393,7 +393,7 @@ What it does (as anti-spam's queue does today):
   action`, `Dropped actions`, `Dropped protected actions` (when nonzero), `Failed actions`; Degraded
   for a minute after a drop (`dropping actions: <reason>`, or after a protected drop `dropping
   protected actions: <reason>` with the last protected drop's reason) or at the backlog thresholds, which include ½ of `MaxBytes` (`action backlog: <n> queued,
-  <m> MiB, oldest <d>`).
+  <size>, oldest <d>`, the size in `Queued size`'s format).
 - **Detached bookkeeping.** `Bookkeeping(ctx)` returns `ctx`'s values without its cancellation,
   ending after `Config.Bookkeeping` or at `Close`'s deadline, whichever is first.
 - **Workers outlive the job.** `Job()` starts them on the job's context without its cancellation;
@@ -1275,7 +1275,7 @@ total.)
   a one-line note on the 1024-rune cut, and the memory bounds; `architecture.md` memory table;
   CI green.
 
-### G9c `action-bytes`: a byte bound on anti-spam's action queue (Proposed 2026-12-13)
+### G9c `action-bytes`: a byte bound on anti-spam's action queue (Accepted 2026-12-13)
 
 **Today.** The queue (`internal/antispam/queue.go`) counts items: at most 1000 wait, over all
 members, and an item past that is refused (`queue full`), its `drop` releasing what it holds.
@@ -1410,9 +1410,9 @@ shards, with half of it kept from low-priority items.
   `dropping actions: <reason>` (generic, as the
   text moves into `actionq`; `antispam.md` says protected means bans, softbans and duplicate runs). The backlog
   threshold also trips at ½ the bound (256 MiB), and its detail gains the size:
-  `action backlog: <n> queued, <m> MiB, oldest <d>`.
+  `action backlog: <n> queued, <size>, oldest <d>` (KiB under 1 MiB, else MiB, as `Queued size`).
 - A release that would take the counter below zero is a bug: the counter is clamped at 0 and
-  `action queue bytes released twice` logged at error once per process. Tests fail on it.
+  `action queue bytes released twice` logged at error once per queue (one per process in production). Tests fail on it.
 
 **Hard cases.**
 
@@ -1494,6 +1494,23 @@ design raid of typical-size messages holds a few MiB in the action queue.
   With the tunnel's 256 MiB and the operating system, the documented **minimum is 3 GiB** of host
   RAM, **4 GiB recommended** so the page cache holds the database's working set. Postgres gets no
   `mem_limit`.
+
+**Measured at implementation (2026-12-13).** The raid tests (fake REST, bans at one a second,
+sizes stubbed): once each at 523 KiB, no drop, peak 481 MiB, empty after 1000 s; two repeats each at
+194 KiB, 438 protected drops at `queue full` (146 raiders, each of whose three messages retries the
+ban once its claim is released) and the low drops at the low share; at 523 KiB, 526 protected drops
+at `queue bytes full` (~175 raiders), peak 511 MiB. Real items of the corpus's worst message:
+honeypot 524.7 KiB, duplicates 527.8 KiB, a batch's first delete 526.3 KiB, a full batch 51.3 MiB.
+The full-bound fill (5 batches, 501 honeypot actions) estimates 511.9 MiB against 510.2 MiB of heap
+(1.00×). Under `GOMEMLIMIT=1200MiB` with the 350 MiB ballast and 150 MiB/s of garbage: 40 cycles in
+the minute (one every ~1.5 s) and a collector cost of about 0.06–0.07 cores, far from Go's 50 %
+limiter. Caveats: the ballast is pointer-free, while the rows it stands for are scannable, so the
+real marking cost is somewhat higher; the garbage is pointer-free 64 KiB chunks, cheaper than the
+decoder's garbage; and the ~1260 MiB peak is `/memory/classes/total:bytes`, which includes memory
+already released to the OS, so it overstates RSS and is no real overshoot of the 1200 MiB limit. A low action refused for any capacity reason reads
+`low-priority share full` (the share is the tighter bound), so `queue full` and `queue bytes full`
+name protected drops only. The message corpus's builders moved to `discordtest` so anti-spam's
+tests size the same worst message as the host's.
 
 **Carried into slice 4a.** G9c lands in anti-spam's `queue.go`, so slice 4a moves it line for line:
 `actionQueueBytes` becomes `Config.MaxBytes` (anti-spam: 512 MiB), the item's `size` and `low`

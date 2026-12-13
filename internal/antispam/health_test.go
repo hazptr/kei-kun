@@ -14,7 +14,7 @@ func TestHealthShadow(t *testing.T) {
 	t.Parallel()
 	for _, shadow := range []bool{true, false} {
 		m := &Module{
-			settings: core.Fixed(Settings{Shadow: shadow}), queue: newActionQueue(clock, slog.New(&logRecorder{})),
+			settings: core.Fixed(Settings{Shadow: shadow}), queue: newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{})),
 			now: clock, dup: NewDetector(DupConfig{}),
 		}
 		h := m.Health(t.Context())
@@ -25,6 +25,7 @@ func TestHealthShadow(t *testing.T) {
 		wantFields := []core.Field{
 			{Name: "Shadow mode", Value: want},
 			{Name: "Queued actions", Value: "0"},
+			{Name: "Queued size", Value: "0.0 KiB"},
 			{Name: "Oldest queued action", Value: "0"},
 			{Name: "Dropped actions", Value: "0"},
 			{Name: "Failed actions", Value: "0"},

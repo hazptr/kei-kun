@@ -1,12 +1,16 @@
 package antispam
 
 import (
+	"context"
 	"fmt"
 	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"golang.org/x/text/unicode/norm"
 
@@ -122,4 +126,140 @@ func TestScaleBoundsMemory(t *testing.T) { //nolint:paralleltest // measures the
 		t.Errorf("recent: %.1f MiB, want about 6", mib(grew))
 	}
 	runtime.KeepAlive(r)
+}
+
+// fillActionQueue fills m's queue, not started, as ADR 0014 G9c's scale tests do: full delete
+// batches of the corpus's worst message (each delete its own copy) until the low share refuses,
+// then honeypot actions of it until the bound refuses. It returns the counter.
+func fillActionQueue(t *testing.T, m *Module) int64 {
+	t.Helper()
+	ctx := t.Context()
+	seed := uint64(1000)
+	next := func() discord.Message {
+		seed++
+		return worstMessage(t, seed)
+	}
+	user := snowflake.ID(1215000000000200000)
+	batches := 0
+	for drops(m.queue).dropped == 0 {
+		user++
+		for range maxDeleteBatch {
+			msg := next()
+			m.queueDelete(ctx, user, pendingDelete{
+				guildID: guildID, who: sender{User: msg.Author, Member: msg.Member}, msg: msg,
+				reason: honeypotReason, honeypot: true, what: "scale",
+			})
+			if drops(m.queue).dropped > 0 {
+				break
+			}
+		}
+		batches++
+	}
+	honeypots := 0
+	for drops(m.queue).protected == 0 {
+		user++
+		msg := next()
+		token, _ := m.recent.claimHoneypot(user, m.now())
+		m.queueHoneypot(ctx, guildID, sender{User: msg.Author, Member: msg.Member}, msg, token)
+		honeypots++
+	}
+	if d := drops(m.queue); d.protWhy != "queue bytes full" {
+		t.Fatalf("fill stopped at %q, want the bytes", d.protWhy)
+	}
+	got := queueBytes(m.queue)
+	t.Logf("filled: %d batches, %d honeypot actions, %.1f MiB estimated", batches, honeypots, mib(uint64(got)))
+	return got
+}
+
+// emptyActionQueue drops what m's queue holds.
+func emptyActionQueue(t *testing.T, m *Module) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_ = m.queue.close(ctx) // what it abandons is the point
+	if got := queueBytes(m.queue); got != 0 {
+		t.Errorf("bytes after close = %d, want 0", got)
+	}
+}
+
+// TestScaleActionQueueBytes fills the action queue to its byte bound with the corpus's worst
+// message and holds the estimate to 0.9–1.5× the heap it took (G9's contract), and the heap to
+// 569 MiB (ADR 0014 G9c).
+func TestScaleActionQueueBytes(t *testing.T) { //nolint:paralleltest // measures the heap, which other tests would skew
+	testdb.Scale(t)
+	m, _ := fakeModule(&fakeREST{}, nil)
+	before := heapAfterGC()
+	est := fillActionQueue(t, m)
+	grew := heapAfterGC() - before
+	ratio := float64(est) / float64(grew)
+	t.Logf("estimate %.1f MiB, heap growth %.1f MiB, ratio %.2f", mib(uint64(est)), mib(grew), ratio)
+	if ratio < 0.9 || ratio > 1.5 {
+		t.Errorf("estimate %.1f MiB against %.1f MiB of heap: ratio %.2f, want 0.9 to 1.5", mib(uint64(est)), mib(grew), ratio)
+	}
+	if grew > 569<<20 {
+		t.Errorf("heap growth %.1f MiB, want at most 569", mib(grew))
+	}
+	emptyActionQueue(t, m)
+	runtime.KeepAlive(m)
+}
+
+// TestScaleActionQueueCollector repeats the fill under the shipped GOMEMLIMIT (1200 MiB), with a
+// held 350 MiB ballast for the other memory rows and 150 MiB of garbage a second for a minute,
+// and records the collector's cycles and CPU share and the runtime's peak memory, which must stay
+// under the container's 1536 MiB (ADR 0014 G9c, operator decision 3).
+func TestScaleActionQueueCollector(t *testing.T) { //nolint:paralleltest // sets the process's memory limit
+	testdb.Scale(t)
+	old := debug.SetMemoryLimit(1200 << 20)
+	defer debug.SetMemoryLimit(old)
+	ballast := make([][]byte, 350)
+	for i := range ballast {
+		ballast[i] = make([]byte, 1<<20)
+		for j := 0; j < len(ballast[i]); j += 4096 {
+			ballast[i][j] = 1 // touched: resident, as the rows it stands for
+		}
+	}
+	m, _ := fakeModule(&fakeREST{}, nil)
+	fillActionQueue(t, m)
+
+	samples := []metrics.Sample{
+		{Name: "/gc/cycles/total:gc-cycles"},
+		{Name: "/cpu/classes/gc/total:cpu-seconds"},
+		{Name: "/cpu/classes/total:cpu-seconds"},
+		{Name: "/cpu/classes/idle:cpu-seconds"},
+		{Name: "/memory/classes/total:bytes"},
+	}
+	// cpu is the CPU time the process used (the runtime's estimate, idle time taken out).
+	read := func() (cycles uint64, gcCPU, cpu float64, total uint64) {
+		metrics.Read(samples)
+		return samples[0].Value.Uint64(), samples[1].Value.Float64(),
+			samples[2].Value.Float64() - samples[3].Value.Float64(), samples[4].Value.Uint64()
+	}
+	cycles0, gc0, cpu0, peak := read()
+	const (
+		rate  = 150 << 20 // bytes of garbage a second
+		tick  = 10 * time.Millisecond
+		chunk = 64 << 10
+	)
+	var sink [][]byte
+	end := time.Now().Add(time.Minute)
+	for next := time.Now(); next.Before(end); next = next.Add(tick) {
+		sink = sink[:0]
+		for range rate / int(time.Second/tick) / chunk {
+			sink = append(sink, make([]byte, chunk))
+		}
+		_, _, _, total := read()
+		peak = max(peak, total)
+		time.Sleep(time.Until(next.Add(tick)))
+	}
+	cycles1, gc1, cpu1, total := read()
+	peak = max(peak, total)
+	share := (gc1 - gc0) / (cpu1 - cpu0)
+	t.Logf("a minute at 150 MiB/s of garbage: %d GC cycles, collector %.0f%% of the process's CPU (%.2f cores), peak %.0f MiB",
+		cycles1-cycles0, 100*share, (gc1-gc0)/time.Minute.Seconds(), mib(peak))
+	if peak >= 1536<<20 {
+		t.Errorf("peak %.0f MiB, want under the 1536 MiB container limit", mib(peak))
+	}
+	emptyActionQueue(t, m)
+	runtime.KeepAlive(ballast)
+	runtime.KeepAlive(sink)
 }

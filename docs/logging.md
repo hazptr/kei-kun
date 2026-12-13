@@ -288,3 +288,9 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
   dropped` with `dropped`, the count since the last warning, and `protected`, how many of them were
   protected events); the row is Degraded for a minute after a drop, with `queue full, dropping
   deletes and member events` after a protected one.
+- Anti-spam's alerts and the bans, timeouts and deletes behind them wait in its own bounded action
+  queue ([antispam.md](antispam.md#action-queue)); an action it drops posts nothing. Its warning
+  `actions dropped` carries `dropped`, `protected` (the bans, softbans and duplicate runs among
+  them), `reason` (the last drop's: `queue full`, `queue bytes full`, `low-priority share full` or
+  `shutdown`) and, when `protected` is nonzero, `protected_reason` (the last protected drop's:
+  `queue full`, `queue bytes full` or `shutdown`).

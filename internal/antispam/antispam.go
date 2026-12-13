@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
@@ -25,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
 // discordREST is what anti-spam does on Discord (the client's REST API).
@@ -79,7 +81,8 @@ type Module struct {
 	log      *slog.Logger
 
 	recent *recent
-	queue  *actionQueue // runs the actions off the chain
+	queue  *actionQueue      // runs the actions off the chain
+	size   func(v any) int64 // estimates what an action holds (a memsize.Sizer); tests stub it
 
 	delMu   sync.Mutex
 	deletes map[snowflake.ID]*deleteBatch // per member, the batch of deletes still queued
@@ -113,8 +116,8 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.D
 	dupCfg := settings.Current().Dup
 	return &Module{
 		settings: settings, shared: shared, db: q, cases: cs, rest: r, caches: caches, self: self, posts: posts,
-		now: now, log: log, recent: newRecent(), queue: newActionQueue(now, log), deletes: map[snowflake.ID]*deleteBatch{},
-		dup: NewDetector(dupCfg), dupCfg: dupCfg,
+		now: now, log: log, recent: newRecent(), queue: newActionQueue(now, actionQueueBytes, log), size: memsize.New().Of,
+		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg,
 	}
 }
 
@@ -289,11 +292,29 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 	return true
 }
 
+// actionOverhead is what an action holds beyond what its closure captures: the closure, the
+// action and its share of the member's queue entry (ADR 0014 G9c).
+const actionOverhead = 512
+
+// deleteRefsCharge is a delete's share of its batch's refs array, whose capacity append keeps
+// at most twice its length: two pendingDelete structs (1536 B on 64-bit).
+const deleteRefsCharge = 2 * int64(unsafe.Sizeof(pendingDelete{}))
+
+// sizeOf is the estimated bytes an action closing over parts holds.
+func (s *Module) sizeOf(parts ...any) int64 {
+	n := int64(actionOverhead)
+	for _, p := range parts {
+		n += s.size(p)
+	}
+	return n
+}
+
 // queueHoneypot queues the action on a honeypot hit whose claim is token.
 func (s *Module) queueHoneypot(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message, token uint64) {
 	user := who.User.ID
 	s.queue.enqueue(ctx, action{
 		member: user, name: "honeypot", ban: true, // also in shadow mode: it may be off when this runs
+		size: s.sizeOf(m, who),
 		drop: func() int {
 			s.recent.releaseHoneypot(user, token)
 			return 1
@@ -319,7 +340,7 @@ func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who 
 ) {
 	user := who.User.ID
 	s.queue.enqueue(ctx, action{
-		member: user, name: "duplicates",
+		member: user, name: "duplicates", size: s.sizeOf(m, who, v, run),
 		drop: func() int {
 			s.recent.releaseRun(user, run.token)
 			return 1
@@ -782,33 +803,52 @@ type pendingDelete struct {
 }
 
 // deleteBatch is one member's deletes in one queued action, filled while it waits.
-type deleteBatch struct{ refs []pendingDelete }
+type deleteBatch struct {
+	refs    []pendingDelete
+	charged int64 // bytes charged to the queue for the deletes after the first
+}
 
 // queueDelete queues d for the member: into the member's batch while that is still queued and
-// has room, else as a new batch behind the member's earlier actions.
+// has room, else as a new batch behind the member's earlier actions. Batches are low-priority
+// actions; a delete joining one is charged to the queue first, and dropped if that is refused.
 func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pendingDelete) {
+	charge := s.size(d) + deleteRefsCharge
 	s.delMu.Lock()
 	if b := s.deletes[member]; b != nil && len(b.refs) < maxDeleteBatch {
-		b.refs = append(b.refs, d)
+		if s.queue.charge(ctx, charge, true) { // delMu before the queue's lock, never the reverse
+			b.refs = append(b.refs, d)
+			b.charged += charge
+		}
 		s.delMu.Unlock()
 		return
 	}
 	b := &deleteBatch{refs: []pendingDelete{d}}
 	s.deletes[member] = b
 	s.delMu.Unlock()
-	// take closes the batch to further deletes and returns them.
-	take := func() []pendingDelete {
+	// take closes the batch to further deletes and returns them and their charges, which the
+	// caller releases; a second take returns no charges.
+	take := func() ([]pendingDelete, int64) {
 		s.delMu.Lock()
 		defer s.delMu.Unlock()
 		if s.deletes[member] == b {
 			delete(s.deletes, member)
 		}
-		return b.refs
+		charged := b.charged
+		b.charged = 0
+		return b.refs, charged
 	}
 	s.queue.enqueue(ctx, action{
-		member: member, name: "deletes",
-		drop: func() int { return len(take()) },
-		run:  func(ctx context.Context) error { return s.deleteAll(ctx, take()) },
+		member: member, name: "deletes", low: true, size: charge + actionOverhead,
+		drop: func() int {
+			refs, charged := take()
+			s.queue.release(charged)
+			return len(refs)
+		},
+		run: func(ctx context.Context) error {
+			refs, charged := take()
+			defer s.queue.release(charged) // also when deleteAll panics
+			return s.deleteAll(ctx, refs)
+		},
 	})
 }
 
