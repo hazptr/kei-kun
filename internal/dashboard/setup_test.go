@@ -36,7 +36,7 @@ func setupDashboard(t *testing.T, over dashboard.Deps, c *clock) *dashboard.Dash
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	deps := testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
 	deps.Permissions = over.Permissions
 	deps.Commands = over.Commands
 	if over.Health != nil {

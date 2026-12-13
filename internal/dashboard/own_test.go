@@ -66,7 +66,7 @@ func TestStatusRouteNoPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	deps := testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
 	deps.Permissions = nil
 	d, err := dashboard.New(cfg, deps)
 	if err != nil {

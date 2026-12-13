@@ -171,7 +171,7 @@ func TestDecodeCursorRefuses(t *testing.T) {
 			err := webapi.DecodeCursor(tt.cursor, &k)
 			var ae *webapi.Error
 			if !errors.As(err, &ae) || ae.Status != http.StatusBadRequest || ae.Code != webapi.CodeBadCursor ||
-				ae.Msg != "Invalid cursor." {
+				ae.Error() != "bad_cursor: Invalid cursor." {
 				t.Errorf("DecodeCursor(%q) = %v, want 400 bad_cursor", tt.cursor, err)
 			}
 		})
@@ -222,7 +222,7 @@ func TestLimit(t *testing.T) {
 			}
 			var ae *webapi.Error
 			if got != 0 || !errors.As(err, &ae) || ae.Status != http.StatusBadRequest ||
-				ae.Code != webapi.CodeBadRequest || ae.Msg != "Limit must be 1 to 100." {
+				ae.Code != webapi.CodeBadRequest || ae.Error() != "bad_request: Limit must be 1 to 100." {
 				t.Errorf("Limit = %d, %v; want 400 bad_request", got, err)
 			}
 		})
@@ -232,7 +232,7 @@ func TestLimit(t *testing.T) {
 func TestErrTooBroad(t *testing.T) {
 	t.Parallel()
 	e := webapi.ErrTooBroad
-	if e.Status != http.StatusUnprocessableEntity || e.Code != "too_broad" || e.Msg != "Too broad. Narrow the search." {
+	if e.Status != http.StatusUnprocessableEntity || e.Code != "too_broad" || e.Error() != "too_broad: Too broad. Narrow the search." {
 		t.Errorf("ErrTooBroad = %+v", e)
 	}
 }
@@ -288,7 +288,7 @@ func TestParams(t *testing.T) {
 			}
 			var ae *webapi.Error
 			if !errors.As(err, &ae) || ae.Status != http.StatusBadRequest || ae.Code != webapi.CodeBadRequest ||
-				ae.Msg != "Unknown parameter: "+tt.unknown+"." {
+				ae.Error() != "bad_request: Unknown parameter: "+tt.unknown+"." {
 				t.Errorf("Params = %v; want 400 naming %q", err, tt.unknown)
 			}
 		})
@@ -336,7 +336,7 @@ func TestText(t *testing.T) {
 			}
 			var ae *webapi.Error
 			if got != "" || ok || !errors.As(err, &ae) || ae.Status != http.StatusBadRequest ||
-				ae.Code != webapi.CodeBadRequest || ae.Msg != "Search must be 1 to 100 characters." {
+				ae.Code != webapi.CodeBadRequest || ae.Error() != "bad_request: Search must be 1 to 100 characters." {
 				t.Errorf("Text = %q, %v, %v; want 400 bad_request", got, ok, err)
 			}
 		})

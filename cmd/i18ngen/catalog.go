@@ -19,7 +19,7 @@ import (
 type namespace struct {
 	name     string
 	owner    string // "@@x-owner": the owner package's directory, slash-separated, from the root
-	exported bool   // the shared namespaces core and common have exported accessors
+	exported bool   // the shared namespaces core, common and webapi have exported accessors
 	messages []message
 }
 
@@ -84,7 +84,7 @@ func readNamespace(fsys fs.FS, rel, name string) (namespace, error) {
 	if err := json.Unmarshal(data, &members); err != nil {
 		return namespace{}, fmt.Errorf("%s: %w", rel, err)
 	}
-	ns := namespace{name: name, exported: name == "core" || name == "common"}
+	ns := namespace{name: name, exported: name == "core" || name == "common" || name == "webapi"}
 	if raw, ok := members["@@x-owner"]; !ok || json.Unmarshal(raw, &ns.owner) != nil || !validOwner(ns.owner) {
 		return namespace{}, fmt.Errorf("%s: @@x-owner must name the owner package's directory (internal/<pkg>)", rel)
 	}

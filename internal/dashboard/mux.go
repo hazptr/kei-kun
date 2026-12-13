@@ -39,17 +39,17 @@ func (d *Dashboard) routes(api, login, callback http.Handler) (http.Handler, err
 	if err != nil {
 		return nil, err
 	}
-	return noAPIRedirects(mux), nil
+	return d.noAPIRedirects(mux), nil
 }
 
 // noAPIRedirects answers 404 not_found for a path under /api that the mux would redirect (an
 // unclean path, or /api itself to /api/): no API path redirects, and the client sees the API's
 // envelope rather than an HTML redirect.
-func noAPIRedirects(mux *http.ServeMux) http.Handler {
+func (d *Dashboard) noAPIRedirects(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isUnder(r.URL.Path, "/api") && (r.URL.Path == "/api" || !isClean(r.URL.Path)) {
 			stateOf(r).route = "/api/"
-			writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound})
+			d.writeAPIError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -82,8 +82,8 @@ func (a *apiDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // notFound answers an /api path nobody registered on the full dashboard: 404 not_found.
-func notFound(w http.ResponseWriter, _ *http.Request) {
-	writeAPIError(w, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound})
+func (d *Dashboard) notFound(w http.ResponseWriter, r *http.Request) {
+	d.writeAPIError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
 }
 
 // isClean reports whether p is as http.ServeMux would leave it: cleaned, keeping a trailing
@@ -96,10 +96,11 @@ func isClean(p string) bool {
 	return c == p
 }
 
-// pathRoutes is one /api path: its endpoint per method.
+// pathRoutes is one /api path: its endpoint per method, and how a refusal is written.
 type pathRoutes struct {
 	byMethod map[string]http.Handler
 	allow    string // the methods, for Allow
+	refuse   func(w http.ResponseWriter, r *http.Request, e *webapi.Error)
 }
 
 func (p *pathRoutes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -107,15 +108,19 @@ func (p *pathRoutes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h, ok := p.byMethod[r.Method]
 	if !ok {
 		w.Header().Set("Allow", p.allow)
-		writeAPIError(w, &webapi.Error{
-			Status: http.StatusMethodNotAllowed, Code: webapi.CodeMethodNotAllowed, Msg: msgMethodNotAllowed,
-		})
+		p.refuse(w, r, &webapi.Error{Status: http.StatusMethodNotAllowed, Code: webapi.CodeMethodNotAllowed})
 		return
 	}
 	h.ServeHTTP(w, r)
 }
 
-// writeAPIError answers under /api with the envelope.
-func writeAPIError(w http.ResponseWriter, e *webapi.Error) {
-	webapi.WriteError(w, e, "")
+// writeAPIError answers under /api with the envelope, in the request's locale.
+func (d *Dashboard) writeAPIError(w http.ResponseWriter, r *http.Request, e *webapi.Error) {
+	d.writeError(w, r, e, "")
+}
+
+// writeError answers under /api with the envelope carrying requestID ("" for none), its message
+// in the request's locale.
+func (d *Dashboard) writeError(w http.ResponseWriter, r *http.Request, e *webapi.Error, requestID string) {
+	webapi.WriteError(w, d.locales.ForRequest(r), e, requestID)
 }

@@ -193,7 +193,7 @@ func (d *Dashboard) sessionCount(ctx context.Context, now time.Time) string {
 }
 
 func notSignedIn() *webapi.Error {
-	return &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeUnauthenticated, Msg: msgNotSignedIn}
+	return &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeUnauthenticated}
 }
 
 // statusClientClosed is the status recorded for a request whose client went away before an
@@ -210,5 +210,5 @@ func (d *Dashboard) storeFailed(r *http.Request, op string, err error) *webapi.E
 		return &webapi.Error{Status: statusClientClosed}
 	}
 	d.log.LogAttrs(r.Context(), slog.LevelError, "dashboard request failed", attrs...)
-	return &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal, Msg: msgInternal}
+	return &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
 }

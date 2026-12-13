@@ -40,7 +40,7 @@ func (d *Dashboard) mountAPI(own []ownRoute, providers []webapi.Provider, missin
 	add := func(pattern, section string, e webapi.Endpoint, g func() gate) {
 		p, ok := paths[pattern]
 		if !ok {
-			p = &pathRoutes{byMethod: map[string]http.Handler{}}
+			p = &pathRoutes{byMethod: map[string]http.Handler{}, refuse: d.writeAPIError}
 			paths[pattern] = p
 			order = append(order, pattern)
 		}
@@ -100,14 +100,14 @@ func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) h
 			case http.StatusTooManyRequests:
 				setRetryAfter(w, stateOf(r).retryAfter)
 			}
-			webapi.WriteError(w, refused, requestIDFor(r, refused))
+			d.writeError(w, r, refused, requestIDFor(r, refused))
 			return
 		}
 		if st := stateOf(r); st.userID == 0 {
 			st.userID = v.UserID
 		}
 		if e.Admin && !v.Admin {
-			writeAPIError(w, &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly, Msg: msgAdminOnly})
+			d.writeAPIError(w, r, &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly})
 			return
 		}
 		r = r.WithContext(webapi.WithViewer(r.Context(), v))
@@ -115,9 +115,7 @@ func (d *Dashboard) endpoint(section string, e webapi.Endpoint, g func() gate) h
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > limit {
-			writeAPIError(w, &webapi.Error{
-				Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge, Msg: msgTooLarge,
-			})
+			d.writeAPIError(w, r, &webapi.Error{Status: http.StatusRequestEntityTooLarge, Code: webapi.CodeTooLarge})
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -184,18 +182,14 @@ func (d *Dashboard) answer(w http.ResponseWriter, r *http.Request, section strin
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api response failed", attrs...)
 	case errors.Is(err, db.ErrReadTimeout):
 		d.log.LogAttrs(r.Context(), slog.LevelInfo, "api request too broad", attrs...)
-		writeAPIError(w, webapi.ErrTooBroad)
+		d.writeAPIError(w, r, webapi.ErrTooBroad)
 	case errors.Is(err, context.DeadlineExceeded):
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api request timed out", attrs...)
-		webapi.WriteError(w, &webapi.Error{
-			Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout, Msg: msgTimedOut,
-		}, st.id)
+		d.writeError(w, r, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout}, st.id)
 	case errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500:
-		writeAPIError(w, ae)
+		d.writeAPIError(w, r, ae)
 	default:
 		d.log.LogAttrs(r.Context(), slog.LevelError, "api request failed", attrs...)
-		webapi.WriteError(w, &webapi.Error{
-			Status: http.StatusInternalServerError, Code: webapi.CodeInternal, Msg: msgInternal,
-		}, st.id)
+		d.writeError(w, r, &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}, st.id)
 	}
 }

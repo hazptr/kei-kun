@@ -216,6 +216,8 @@ type setupHostDeps struct {
 	// caches and rest give the setup dashboard the bot's own user.
 	caches cache.Caches
 	rest   rest.Rest
+	// locales renders the setup dashboard's error envelopes per request.
+	locales *i18n.Locales
 }
 
 // newSetupHost is the setup host (guild 0): the guard, healthcheck and, with the dashboard on,
@@ -228,6 +230,7 @@ func newSetupHost(cfg Config, d setupHostDeps, log *slog.Logger) (*host.Host, er
 	if cfg.Dashboard.On() {
 		sd, err := dashboard.NewSetup(cfg.Dashboard, dashboard.SetupDeps{
 			Log: log, Now: time.Now, State: setupView{d.guard}, InviteURL: invite, SelfCache: d.caches, SelfREST: d.rest,
+			Locales: d.locales,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("dashboard: %w", err)

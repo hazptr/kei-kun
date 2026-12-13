@@ -28,6 +28,12 @@
     "description": "Missed events notice at shutdown: events of any type (messages included) the bot had received but discarded unhandled when it ran out of time; a lower bound.",
     "placeholders": { "count": { "type": "int" } }
   },
+  "range_too_long": "Date range too long: at most {days, plural, one {# day} other {# days}}.",
+  "@range_too_long": {
+    "description": "Dashboard error: the message log's date filter spans more than it may (the log's retention, or less with search text). days is the longest range allowed.",
+    "placeholders": { "days": { "type": "int" } },
+    "example": { "days": 30 }
+  },
   "settings.title": "Logging",
   "@settings.title": {
     "description": "Settings form: heading of the logging settings group (message, member and moderation logs)."

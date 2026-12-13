@@ -105,7 +105,7 @@ func brandDashboard(t *testing.T, c cache.SelfUserCache, r *fakeSelfREST, k *clo
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	deps := testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
 	deps.SelfCache, deps.SelfREST = c, r
 	if k != nil {
 		deps.Now = k.Now
@@ -243,7 +243,7 @@ func TestFetchSelfFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := &logs{}
-	deps := testDeps(slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
+	deps := testDeps(t, slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
 	r := &fakeSelfREST{err: errNoDiscord}
 	deps.SelfREST = r
 	d, err := dashboard.New(cfg, deps)
@@ -282,7 +282,7 @@ func TestFetchSelfEnds(t *testing.T) {
 				t.Fatal(err)
 			}
 			l := &logs{}
-			deps := testDeps(slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
+			deps := testDeps(t, slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
 			deps.SelfREST = tt.rest.SelfREST
 			d, err := dashboard.New(cfg, deps)
 			if err != nil {

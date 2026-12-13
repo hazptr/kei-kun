@@ -89,9 +89,7 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: discordtest.Caches(), GuildID: testGuild,
-		Printer: func(r *http.Request) settings.Printer {
-			return catalog.Printer(i18n.AcceptLanguage(r.Header.Get("Accept-Language"))...)
-		},
+		Locales: i18n.NewLocales(catalog),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +99,7 @@ func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 		t.Fatal(err)
 	}
 	h := &harness{t: t, logs: &logs{}, pool: pool, clock: newClock(), access: &fakeAccess{}, host: testHost}
-	deps := testDeps(slog.New(logHandler{l: h.logs}), pool, h.access)
+	deps := testDeps(t, slog.New(logHandler{l: h.logs}), pool, h.access)
 	deps.Now = h.clock.Now
 	if h.d, err = dashboard.New(cfg, deps, api); err != nil {
 		t.Fatal(err)

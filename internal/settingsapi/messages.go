@@ -1,18 +1,10 @@
 package settingsapi
 
-// The section's user-facing text, in one place for the catalog (ADR 0007; i18n-settings moves
-// the envelope's messages there): the envelope's messages and the audit summaries. A value
-// goes in through a placeholder.
+// The section's user-facing text that isn't a catalog message yet (ADR 0007): the navigation
+// heading and the audit summaries. A value goes in through a placeholder; the envelope's
+// messages are in locales/en/settingsapi.json.
 const (
 	titleSection = "Settings" // the navigation heading
-
-	// API envelopes.
-	msgNotFound       = "Not found."
-	msgConflict       = "Conflict."
-	msgInvalid        = "Invalid settings."
-	msgAdminOnly      = "Admin only."
-	msgUnknownSetting = "Unknown setting: %s." // the key
-	msgSetAndReset    = "Set and reset: %s."   // the key
 
 	// Audit summaries.
 	auditPatch    = "settings %s: %s"              // the group, the keys in the patch

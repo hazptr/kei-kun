@@ -635,8 +635,8 @@ renders the text in the request's locale.
 User-facing text is a catalog message ([ADR 0007](adr/0007-internationalisation.md)):
 `locales/en/<namespace>.json`, owned by the package `"@@x-owner"` names. `make generate` runs
 `cmd/i18ngen`, which writes `messages_gen.go` into each owner: one function per message, named
-`msg` and the key in CamelCase (`dup_title` → `msgDupTitle`; `Msg…`, exported, for the shared `core`
-and `common`), its doc comment the English pattern, its parameters the placeholders in pattern
+`msg` and the key in CamelCase (`dup_title` → `msgDupTitle`; `Msg…`, exported, for the shared `core`,
+`common` and `webapi`), its doc comment the English pattern, its parameters the placeholders in pattern
 order, and it returns the `core.Msg`.
 
 ```go
@@ -666,7 +666,7 @@ from outside the catalog inside a message (an error's text, user content) is a `
 argument.
 
 `make i18n-check` (`i18ngen -check`, also the end of `make generate-check`) fails when a generated
-file differs from what the catalogs give, and when nothing refers to an accessor: in its owner (for `core` and `common`, anywhere in the
+file differs from what the catalogs give, and when nothing refers to an accessor: in its owner (for `core`, `common` and `webapi`, anywhere in the
 module), counting identifiers that resolve to it, not fields, methods, struct literal keys or
 locals of the same name, and only files the host's default build compiles (no tests, no generated
 files, no `vendor/`, no nested modules). A call to an accessor that doesn't exist is the compiler's
@@ -706,6 +706,29 @@ It also checks the catalogs (ADR 0007 §9), each finding as `<file>: <key>: <pro
 - **Limits**: a message with a limit, rendered in each locale (in characters, as
   `discordfmt.Truncate` counts) without arguments or with the `example`'s (a `Quoted` one escaped
   into `common.quoted` of the locale, a shorter tag or English), fits it and isn't blank.
+
+### API errors
+
+A dashboard endpoint refuses with a `*webapi.Error`, returned (wrapped or not): `Status`, `Code`
+and `Msg`, a `core.Msg` the dashboard renders in the request's locale when it writes the envelope.
+A code listed in `internal/webapi/api.go` has a default message, `webapi.<code>` (`Not found.`),
+used when `Msg` is zero; a code added to the list gets its `webapi.<code>` message
+(`TestCodeDefaults`). Other wording is a `Msg`: a shared one from `webapi` (`webapi.MsgBadParam(name)`,
+`webapi.MsgBadRange()`, `webapi.MsgTooManyIDs(limit, name)`), else a message in the package's
+own namespace (`msgRangeTooLong(days)` in `modlog.json`). A code a feature defines
+(`range_too_long`) has no default, so its `Error` always carries a `Msg`
+(`TestNoZeroMsgOutsideList`). `Error()` is `code: ` and the English, for logs. Only the code is
+wire contract: a message may be reworded or get another ID.
+
+```go
+return &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound} // Not found.
+return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam("from")}
+```
+
+A section's test writes an envelope with a printer, `webapi.WriteError(w,
+i18ntest.Catalog(t).Printer(), e, "")` in English or `i18ntest.Pseudo(t)` in `en-XA`; a dashboard
+test injects `Deps.Locales`, `i18ntest.Fixed{Printer: i18ntest.Pseudo(t)}`, and checks each
+message with `i18ntest.NoEnglish`.
 
 ## Writing a query
 

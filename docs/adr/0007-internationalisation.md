@@ -760,8 +760,8 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     be 1 to 100.`, `Unknown parameter: x.`)." `webapi.Error.Msg` becomes a `core.Msg` (zero: the
     code's default), rendered when the envelope is written. Every code in `webapi`'s code list
     has a `webapi.<code>` message (a test over the list). A code a feature owns (`query_short`,
-    `range_too_long`, `unknown_setting`, `set_and_reset`) has no default, so its `Error` must
-    carry a `Msg`; a test fails on a zero `Msg` with a code outside the list. `Error()` is
+    `range_too_long`, `unknown_setting`) has no default, so its `Error` must carry a `Msg`
+    (`set_and_reset` is a message of `settingsapi` under `bad_request`, not a code); a test fails on a zero `Msg` with a code outside the list. `Error()` is
     `code: ` plus the English. Only `code` is wire contract; envelope message IDs may be renamed.
     `webapi`'s namespace is shared, so its accessors are exported like `core`'s and `common`'s
     (§3's accessor rule; `i18ngen`'s exported list gains `webapi`), and a feature reuses
@@ -781,8 +781,8 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     `dashboard`, `mod` and `modlog` wordings are generic (`Not found.`, `Invalid cursor.`,
     `Invalid parameter: {name}.`, `From must be before To.`, `At most {limit} values of
     {name}.`) and become `webapi` messages; the rest stay with their owner (`mod`'s
-    `query_short`, `modlog`'s `range_too_long`, `settingsapi`'s `unknown_setting` and
-    `set_and_reset`).
+    `query_short`, `modlog`'s `range_too_long`, `settingsapi`'s `unknown_setting` and its
+    `set_and_reset` message, sent as `bad_request`).
   - **`i18n.NewLocales(c)` now, the server locale later** (§3, §6): `NewLocales(c *Catalog)
     *Locales` with `ForRequest(r) *Printer` = `c.Printer(AcceptLanguage(r.Header.Get(
     "Accept-Language"))...)`, then English; it replaces `main`'s closure (`d2a-settings-api`'s
@@ -885,3 +885,18 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     `msgfmt` decides the apostrophe: one after a letter is reported when doubling it changes the
     parsed message (or whether, or how, it fails to parse). A locale's categories are those
     `x/text` gives over integers and one- and two-digit decimals.
+- 2026-12-13, `i18n-envelope` (slice 6b), as built:
+  - **`set_and_reset` is a message, not a code**: a key both set and reset is `400` `bad_request`
+    with `settingsapi.set_and_reset` as its message, as before; the two places above are corrected.
+  - **The dashboard's golden rows have no `Error()`**: most of its envelopes are written where
+    they are built (the mux, mount, middleware) and never returned, so a test sees only the
+    response; its golden pins each row's status and envelope, and `webapi`, `settingsapi`, `mod`
+    and `modlog` pin `Error()` as well.
+  - **Three counts are plurals**: `webapi.too_many_ids` (`{limit, plural, …}`),
+    `modlog.range_too_long` and `mod.query_short` (`{days, plural, one {# day} other {# days}}`).
+    English changes only at one, on purpose: `At most 1 values` → `At most 1 value`, `at most 1
+    days` → `at most 1 day` (a one-day retention); the shipped limits (25, 30, 90) read as before.
+  - **`Locales.ForRequest` returns `*i18n.Printer`**: Go has no covariant results, so a
+    consumer's interface names `*i18n.Printer` (the dashboard's and `settingsapi`'s `locales`),
+    and tests inject `i18ntest.Fixed`. `main` builds one `Locales` for the full dashboard and its
+    settings section, and the setup host its own.

@@ -8,20 +8,75 @@ import (
 )
 
 // Error is a failure the user sees: Status (4xx), a stable Code ("conflict", "validation",
-// "not_found") the app may branch on, Msg rendered for the viewer (English until locale
-// selection exists; the app shows it as it is), per-field problems, and Data the section
-// sends with it (a conflict's current state; nil for none). A handler returns it (wrapped or
-// not); any other error is answered 500 internal and logged.
+// "not_found") the app may branch on, Msg, the message rendered for the viewer when the envelope
+// is written (zero: the code's default, webapi.<code>, which only the codes listed in api.go
+// have; an error with a code of its own carries its Msg), per-field problems, and Data the
+// section sends with it (a conflict's current state; nil for none). A handler returns it
+// (wrapped or not); any other error is answered 500 internal and logged. Only Code is wire
+// contract: a message may be reworded or get another ID (ADR 0007 §6).
 type Error struct {
 	Status int
 	Code   string
-	Msg    string
+	Msg    core.Msg
 	Fields []FieldError
 	Data   any
 }
 
-// Error is the code and the message.
-func (e *Error) Error() string { return e.Code + ": " + e.Msg }
+// Error is the code and the message in English.
+func (e *Error) Error() string { return e.Code + ": " + e.message().English() }
+
+// message is e's message: Msg, or the code's default when Msg is zero.
+func (e *Error) message() core.Msg {
+	if e.Msg.ID == "" && e.Msg.Pattern == "" {
+		if m, ok := codeMsg(e.Code); ok {
+			return m
+		}
+	}
+	return e.Msg
+}
+
+// codeMsg is the default message of code, one of the codes listed in api.go; false for any other.
+//
+//nolint:cyclop // one case per listed code, nothing to split
+func codeMsg(code string) (core.Msg, bool) {
+	switch code {
+	case CodeBadRequest:
+		return MsgBadRequest(), true
+	case CodeUnauthenticated:
+		return MsgUnauthenticated(), true
+	case CodeRevoked:
+		return MsgRevoked(), true
+	case CodeForbidden:
+		return MsgForbidden(), true
+	case CodeAdminOnly:
+		return MsgAdminOnly(), true
+	case CodeCSRF:
+		return MsgCsrf(), true
+	case CodeNotFound:
+		return MsgNotFound(), true
+	case CodeMethodNotAllowed:
+		return MsgMethodNotAllowed(), true
+	case CodeConflict:
+		return MsgConflict(), true
+	case CodeTooLarge:
+		return MsgTooLarge(), true
+	case CodeValidation:
+		return MsgValidation(), true
+	case CodeInternal:
+		return MsgInternal(), true
+	case CodeTimeout:
+		return MsgTimeout(), true
+	case CodeDiscordUnavailable:
+		return MsgDiscordUnavailable(), true
+	case CodeRateLimited:
+		return MsgRateLimited(), true
+	case CodeBadCursor:
+		return MsgBadCursor(), true
+	case CodeTooBroad:
+		return MsgTooBroad(), true
+	}
+	return core.Msg{}, false
+}
 
 // FieldErrors returns the core.FieldErrors in err, alone or joined with errors.Join (at any
 // depth), in order, each with its key, its code (the message ID, "core.above_zero";
@@ -49,10 +104,16 @@ func FieldErrors(err error, message func(core.FieldError) string) []FieldError {
 	return nil
 }
 
-// WriteError writes e as the envelope with e.Status; requestID may be empty.
-func WriteError(w http.ResponseWriter, e *Error, requestID string) {
+// Printer renders a message in a reader's locale (i18n.Printer).
+type Printer interface {
+	Text(m core.Msg) string
+}
+
+// WriteError writes e as the envelope with e.Status, its message rendered by p, the request's
+// printer; requestID may be empty.
+func WriteError(w http.ResponseWriter, p Printer, e *Error, requestID string) {
 	// The envelope always encodes, and a failed write is the client's connection: nothing to do.
 	_ = WriteJSON(w, e.Status, Envelope{Error: ErrorBody{
-		Code: e.Code, Message: e.Msg, Fields: e.Fields, RequestID: requestID, Data: e.Data,
+		Code: e.Code, Message: p.Text(e.message()), Fields: e.Fields, RequestID: requestID, Data: e.Data,
 	}})
 }

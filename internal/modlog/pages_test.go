@@ -98,8 +98,13 @@ func serve(tb testing.TB, m *Module, path, query string) (*httptest.ResponseReco
 
 // writeEnvelope writes e as the dashboard writes it, in English.
 func writeEnvelope(w http.ResponseWriter, e *webapi.Error) {
-	webapi.WriteError(w, e, "")
+	webapi.WriteError(w, englishText{}, e, "")
 }
+
+// englishText renders a message in English, as the shipped catalog does (core.Msg.English).
+type englishText struct{}
+
+func (englishText) Text(m core.Msg) string { return m.English() }
 
 // listPage sends GET /messages?query and decodes the page, failing on an error.
 func listPage(tb testing.TB, m *Module, query string) Messages {

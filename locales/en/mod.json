@@ -1,0 +1,10 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/mod",
+  "query_short": "Search needs 3 letters or digits in a row, a member, or a range of at most {days, plural, one {# day} other {# days}}.",
+  "@query_short": {
+    "description": "Dashboard error: the case search text is too short to search with on its own; a member filter or a short date range lets it through. days is the longest such range.",
+    "placeholders": { "days": { "type": "int" } },
+    "example": { "days": 90 }
+  }
+}

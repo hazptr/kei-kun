@@ -155,7 +155,7 @@ func parseRange(q url.Values, f *auditFilter) error {
 		*p.to = &t
 	}
 	if f.from != nil && f.to != nil && !f.from.Before(*f.to) {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgBadRange}
+		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadRange()}
 	}
 	return nil
 }
@@ -165,12 +165,12 @@ func parseRange(q url.Values, f *auditFilter) error {
 func params(r *http.Request, allowed ...string) (url.Values, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return nil, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgBadQuery}
+		return nil, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgBadQuery()}
 	}
 	for _, k := range slices.Sorted(maps.Keys(q)) {
 		if !slices.Contains(allowed, k) {
 			return nil, &webapi.Error{
-				Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgUnknownParam, capName(k)),
+				Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgUnknownParam(capName(k)),
 			}
 		}
 		if len(q[k]) != 1 {
@@ -211,5 +211,5 @@ func cursorParam(q url.Values) (int64, error) {
 
 // badParam is 400 bad_request naming the parameter.
 func badParam(name string) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgBadParam, name)}
+	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam(name)}
 }

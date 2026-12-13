@@ -5,7 +5,7 @@
 // /api, where each section a webapi.Provider contributes is mounted behind the access gate; the
 // access check reads the member and guild through disgo's REST client (NewAccess). While no
 // server is bound, NewSetup's variant serves the SPA and the public routes only. It is an
-// Editor: of this module it imports shared packages only (core, db, people, permissions,
+// Editor: of this module it imports shared packages only (core, db, i18n, people, permissions,
 // webapi), besides disgo, pgx, golang.org/x/oauth2 and golang.org/x/sync, and only cmd/kei-kun
 // imports it.
 //
@@ -32,6 +32,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -73,6 +74,11 @@ type bindingLog interface {
 	BindingLog(ctx context.Context, guild snowflake.ID, before int64, limit int) ([]BindingEntry, error)
 }
 
+// locales picks the printer of a request (i18n.Locales): its Accept-Language, then English.
+type locales interface {
+	ForRequest(r *http.Request) *i18n.Printer
+}
+
 // Deps are what the dashboard uses from the rest of the process.
 type Deps struct {
 	Log *slog.Logger     // required
@@ -103,6 +109,9 @@ type Deps struct {
 	People directory
 	// Departed is what the bot recorded about people who left, for /api/members; nil: none.
 	Departed departed
+	// Locales is required: it picks the printer of each request, which renders its error
+	// envelope (i18n.NewLocales).
+	Locales locales
 }
 
 // check reports the first missing dependency.
@@ -128,6 +137,8 @@ func (deps Deps) check() error {
 		return errors.New("no self user source")
 	case deps.People == nil:
 		return errors.New("no people resolver")
+	case deps.Locales == nil:
+		return errors.New("no locales")
 	}
 	return nil
 }
@@ -142,6 +153,7 @@ type SetupDeps struct {
 	// SelfCache and SelfREST are required: the bot's own user, as in Deps.
 	SelfCache selfCache
 	SelfREST  selfREST
+	Locales   locales // required, as in Deps
 }
 
 // check reports the first missing dependency.
@@ -155,6 +167,8 @@ func (deps SetupDeps) check() error {
 		return errors.New("no invite URL")
 	case deps.SelfCache == nil || deps.SelfREST == nil:
 		return errors.New("no self user source")
+	case deps.Locales == nil:
+		return errors.New("no locales")
 	}
 	return nil
 }
@@ -182,6 +196,8 @@ type Dashboard struct {
 	selfCache   selfCache
 	selfREST    selfREST
 	selfTimeout time.Duration
+	// locales picks each request's printer, for its error envelope.
+	locales locales
 	// gate decides each /api request; tests replace it (SetGate) to reach routes without a
 	// session.
 	gate gate
@@ -247,7 +263,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	if err := deps.check(); err != nil {
 		return nil, err
 	}
-	d, err := newDashboard(cfg, deps.Log, deps.Now, deps.SelfCache, deps.SelfREST)
+	d, err := newDashboard(cfg, deps.Log, deps.Now, deps.SelfCache, deps.SelfREST, deps.Locales)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +275,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed
 	d.gate = d.signedIn
-	api, err := d.mountAPI(d.ownRoutes(), providers, notFound)
+	api, err := d.mountAPI(d.ownRoutes(), providers, d.notFound)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +299,7 @@ func NewSetup(cfg Config, deps SetupDeps) (*Dashboard, error) {
 	if err := deps.check(); err != nil {
 		return nil, err
 	}
-	d, err := newDashboard(cfg, deps.Log, deps.Now, deps.SelfCache, deps.SelfREST)
+	d, err := newDashboard(cfg, deps.Log, deps.Now, deps.SelfCache, deps.SelfREST, deps.Locales)
 	if err != nil {
 		return nil, err
 	}
@@ -302,8 +318,9 @@ func NewSetup(cfg Config, deps SetupDeps) (*Dashboard, error) {
 }
 
 // newDashboard is what both variants share: the clock (nil: time.Now), the bot's own user, the
-// limits and the sign-in's seal.
-func newDashboard(cfg Config, log *slog.Logger, now func() time.Time, sc selfCache, sr selfREST) (*Dashboard, error) {
+// locales, the limits and the sign-in's seal.
+func newDashboard(cfg Config, log *slog.Logger, now func() time.Time, sc selfCache, sr selfREST, l locales,
+) (*Dashboard, error) {
 	if now == nil {
 		now = time.Now
 	}
@@ -317,6 +334,7 @@ func newDashboard(cfg Config, log *slog.Logger, now func() time.Time, sc selfCac
 		now:             now,
 		selfCache:       sc,
 		selfREST:        sr,
+		locales:         l,
 		selfTimeout:     discordTimeout,
 		crossOrigin:     http.NewCrossOriginProtection(),
 		shutdownTimeout: shutdownTimeout,

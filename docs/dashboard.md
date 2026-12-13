@@ -125,7 +125,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
-| `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
+| `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (English for now: English is the only shipped locale), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. |

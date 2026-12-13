@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"slices"
@@ -181,6 +180,7 @@ func run() error {
 	if !bound {
 		sh, err := newSetupHost(cfg, setupHostDeps{
 			guard: guard, gateway: client.Gateway, appID: client.ApplicationID, caches: client.Caches, rest: client.Rest,
+			locales: i18n.NewLocales(catalog),
 		}, log)
 		if err != nil {
 			return err
@@ -317,7 +317,8 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider. A module replaced by settings.Unavailable isn't listed.
-		sapi, err := settingsSection(guild, set, catalog, client.Caches)
+		pick := i18n.NewLocales(catalog)
+		sapi, err := settingsSection(guild, set, pick, client.Caches)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -333,7 +334,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			SelfREST:   client.Rest,
 			Health:     h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Commands: commandsView{sync},
-			People: ppl,
+			People: ppl, Locales: pick,
 		}, pages...)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("dashboard: %w", err)
@@ -377,18 +378,15 @@ func (v commandsView) CommandsState() (pending, refused bool) {
 
 // settingsSection is the dashboard's settings section over the registered groups (every
 // group stays editable, a down module's too), their text and field errors rendered in each
-// request's Accept-Language through catalog.
-func settingsSection(guild snowflake.ID, set botSettings, catalog *i18n.Catalog, c settingsapi.Cache,
+// request's locale (pick).
+func settingsSection(guild snowflake.ID, set botSettings, pick *i18n.Locales, c settingsapi.Cache,
 ) (*settingsapi.API, error) {
 	eds := make([]settingsapi.Editor, len(set.groups))
 	for i, g := range set.groups {
 		eds[i] = g
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
-		Groups: eds, Cache: c, GuildID: guild,
-		Printer: func(r *http.Request) settings.Printer {
-			return catalog.Printer(i18n.AcceptLanguage(r.Header.Get("Accept-Language"))...)
-		},
+		Groups: eds, Cache: c, GuildID: guild, Locales: pick,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("dashboard: %w", err)

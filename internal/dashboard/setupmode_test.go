@@ -17,6 +17,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
@@ -41,10 +43,11 @@ func (s *bindingState) set(known, public bool) {
 }
 
 // setupDeps are the setup variant's dependencies over st, with the bot's user in self.
-func setupDeps(st *bindingState, self cache.SelfUserCache, c *clock) dashboard.SetupDeps {
+func setupDeps(tb testing.TB, st *bindingState, self cache.SelfUserCache, c *clock) dashboard.SetupDeps {
+	tb.Helper()
 	deps := dashboard.SetupDeps{
 		Log: slog.New(slog.DiscardHandler), Now: time.Now, State: st, InviteURL: setupInvite,
-		SelfCache: self, SelfREST: &fakeSelfREST{err: errNoDiscord},
+		SelfCache: self, SelfREST: &fakeSelfREST{err: errNoDiscord}, Locales: i18n.NewLocales(i18ntest.Catalog(tb)),
 	}
 	if c != nil {
 		deps.Now = c.Now
@@ -104,7 +107,7 @@ func TestNewSetupRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok := setupDeps(&bindingState{}, cache.NewSelfUserCache(), nil)
+	ok := setupDeps(t, &bindingState{}, cache.NewSelfUserCache(), nil)
 	if _, err := dashboard.NewSetup(dashboard.Config{}, ok); err == nil {
 		t.Error("off: no error")
 	}
@@ -114,6 +117,7 @@ func TestNewSetupRefuses(t *testing.T) {
 		"no invite":  func(d *dashboard.SetupDeps) { d.InviteURL = "" },
 		"no self":    func(d *dashboard.SetupDeps) { d.SelfCache = nil },
 		"no selfAPI": func(d *dashboard.SetupDeps) { d.SelfREST = nil },
+		"no locales": func(d *dashboard.SetupDeps) { d.Locales = nil },
 	} {
 		deps := ok
 		mut(&deps)
@@ -140,7 +144,7 @@ func TestSetupModeSetupRoute(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			d := newSetup(t, "", setupDeps(&bindingState{known: tt.known, public: tt.public}, cache.NewSelfUserCache(), nil))
+			d := newSetup(t, "", setupDeps(t, &bindingState{known: tt.known, public: tt.public}, cache.NewSelfUserCache(), nil))
 			rec := getSetup(t, d, "192.0.2.1:1234")
 			if rec.Code != http.StatusOK || rec.Body.String() != tt.want {
 				t.Errorf("%d %s, want %s", rec.Code, rec.Body, tt.want)
@@ -165,7 +169,7 @@ func TestSetupModeSetupRoute(t *testing.T) {
 func TestSetupModeSetupRouteFollowsState(t *testing.T) {
 	t.Parallel()
 	st := &bindingState{}
-	d := newSetup(t, "", setupDeps(st, cache.NewSelfUserCache(), nil))
+	d := newSetup(t, "", setupDeps(t, st, cache.NewSelfUserCache(), nil))
 	if body := getSetup(t, d, "192.0.2.1:1").Body.String(); strings.Contains(body, "inviteUrl") {
 		t.Errorf("before: %s", body)
 	}
@@ -179,7 +183,7 @@ func TestSetupModeSetupRouteFollowsState(t *testing.T) {
 func TestSetupModeRateLimit(t *testing.T) {
 	t.Parallel()
 	c := newClock()
-	d := newSetup(t, "", setupDeps(&bindingState{known: true}, cache.NewSelfUserCache(), c))
+	d := newSetup(t, "", setupDeps(t, &bindingState{known: true}, cache.NewSelfUserCache(), c))
 	for i := range 60 {
 		if rec := getSetup(t, d, "192.0.2.1:1234"); rec.Code != http.StatusOK {
 			t.Fatalf("request %d: %d %s", i+1, rec.Code, rec.Body)
@@ -223,7 +227,7 @@ func TestSetupModeOtherAPI(t *testing.T) {
 		{"http://" + testHost, "kei_session"},
 		{"https://dash.example", "__Host-kei_session"},
 	} {
-		d, host := newSetupOn(t, tt.base, setupDeps(&bindingState{known: true}, cache.NewSelfUserCache(), nil))
+		d, host := newSetupOn(t, tt.base, setupDeps(t, &bindingState{known: true}, cache.NewSelfUserCache(), nil))
 		for _, rt := range []struct{ method, path string }{
 			{http.MethodGet, dashboard.PathMe},
 			{http.MethodGet, dashboard.PathStatus},
@@ -266,7 +270,7 @@ func TestSetupModeAuth(t *testing.T) {
 		{"http://" + testHost, "kei_login"},
 		{"https://dash.example", "__Host-kei_login"},
 	} {
-		d, host := newSetupOn(t, tt.base, setupDeps(&bindingState{known: true}, cache.NewSelfUserCache(), nil))
+		d, host := newSetupOn(t, tt.base, setupDeps(t, &bindingState{known: true}, cache.NewSelfUserCache(), nil))
 		for _, target := range []string{"/auth/login?next=/m/settings", "/auth/callback?code=x&state=y"} {
 			where := tt.base + " " + target
 			rec := send(t, d, host, http.MethodGet, target, &http.Cookie{Name: tt.cookie, Value: "sealed"})
@@ -292,7 +296,7 @@ func TestSetupModeAuth(t *testing.T) {
 // check holds.
 func TestSetupModeStatic(t *testing.T) {
 	t.Parallel()
-	d := newSetup(t, "", setupDeps(&bindingState{}, cache.NewSelfUserCache(), nil))
+	d := newSetup(t, "", setupDeps(t, &bindingState{}, cache.NewSelfUserCache(), nil))
 	for _, tt := range []struct {
 		path   string
 		status int
@@ -310,7 +314,7 @@ func TestSetupModeStatic(t *testing.T) {
 		}
 	}
 	for _, base := range []string{"http://" + testHost, "https://dash.example"} {
-		sd, host := newSetupOn(t, base, setupDeps(&bindingState{}, cache.NewSelfUserCache(), nil))
+		sd, host := newSetupOn(t, base, setupDeps(t, &bindingState{}, cache.NewSelfUserCache(), nil))
 		for _, path := range []string{"/", dashboard.PathSetup, dashboard.PathMe, "/auth/login", "/favicon.png"} {
 			h := send(t, sd, host, http.MethodGet, path, nil).Header()
 			for _, k := range []string{
@@ -342,7 +346,7 @@ func TestSetupModeBrand(t *testing.T) {
 	t.Parallel()
 	self := cache.NewSelfUserCache()
 	self.SetSelfUser(botUser("kei", "abc"))
-	d := newSetup(t, "", setupDeps(&bindingState{}, self, nil))
+	d := newSetup(t, "", setupDeps(t, &bindingState{}, self, nil))
 	rec := do(t, d, http.MethodGet, dashboard.PathBrand, nil)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"known":true`) || !strings.Contains(rec.Body.String(), `"avatar":"abc"`) {
 		t.Errorf("brand: %d %s", rec.Code, rec.Body)
@@ -356,7 +360,7 @@ func TestSetupModeBrand(t *testing.T) {
 // TestSetupModeJobsAndHealth: serve and self, no sweep; health without the sessions field.
 func TestSetupModeJobsAndHealth(t *testing.T) {
 	t.Parallel()
-	d := newSetup(t, "", setupDeps(&bindingState{}, cache.NewSelfUserCache(), nil))
+	d := newSetup(t, "", setupDeps(t, &bindingState{}, cache.NewSelfUserCache(), nil))
 	names := make([]string, 0, 2)
 	for _, j := range d.Jobs() {
 		names = append(names, j.Name)
@@ -385,7 +389,7 @@ func fullOn(tb testing.TB, listen string) *dashboard.Dashboard {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	deps := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	deps := testDeps(tb, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
 	deps.Permissions = report{Server: permissions.MembershipIn}
 	d, err := dashboard.New(cfg, deps)
 	if err != nil {
@@ -400,7 +404,7 @@ func TestSetupHandoff(t *testing.T) {
 	t.Parallel()
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
-	setup := newSetup(t, "", setupDeps(&bindingState{known: true}, cache.NewSelfUserCache(), nil))
+	setup := newSetup(t, "", setupDeps(t, &bindingState{known: true}, cache.NewSelfUserCache(), nil))
 	sh, addr, err := startHost(t, setup)
 	if err != nil {
 		t.Fatalf("setup serving on %v, %v", addr, err)

@@ -40,7 +40,7 @@ func things() provider {
 			return in, nil
 		})
 		webapi.Delete(r, "/things/{id}", func(*http.Request) (struct{}, error) {
-			return struct{}{}, fmt.Errorf("delete: %w", &webapi.Error{Status: 409, Code: webapi.CodeConflict, Msg: "Conflict."})
+			return struct{}{}, fmt.Errorf("delete: %w", &webapi.Error{Status: 409, Code: webapi.CodeConflict})
 		})
 		webapi.Get(r, "/broken", func(*http.Request) (thing, error) { return thing{}, fmt.Errorf("load: %w", errBroken) })
 		webapi.Get(r, "/panics", func(*http.Request) (thing, error) {
@@ -375,7 +375,7 @@ func TestNewErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d, err := dashboard.New(cfg, testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{}), tt.providers...)
+		d, err := dashboard.New(cfg, testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{}), tt.providers...)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: err = %v, want %q", tt.name, err, tt.want)
 		}
@@ -383,7 +383,7 @@ func TestNewErrors(t *testing.T) {
 			t.Errorf("%s: a dashboard with an error", tt.name)
 		}
 	}
-	if _, err := dashboard.New(dashboard.Config{}, testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})); err == nil {
+	if _, err := dashboard.New(dashboard.Config{}, testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})); err == nil {
 		t.Error("off config: no error")
 	}
 }

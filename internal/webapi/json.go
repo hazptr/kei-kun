@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // Encoding rules (ADR 0006 §2): responses are encoded with encoding/json/v2's defaults, which
@@ -46,13 +48,13 @@ func Decode(body io.Reader, v any) error {
 	b, err := io.ReadAll(body)
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		return &Error{Status: http.StatusRequestEntityTooLarge, Code: CodeTooLarge, Msg: "Request body too large."}
+		return &Error{Status: http.StatusRequestEntityTooLarge, Code: CodeTooLarge}
 	}
 	if err != nil {
-		return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: "Request body unreadable."}
+		return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBodyUnreadable()}
 	}
 	if string(bytes.TrimSpace(b)) == "null" {
-		return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: "Request body is null."}
+		return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBodyNull()}
 	}
 	if err := json.Unmarshal(b, v, json.RejectUnknownMembers(true)); err != nil {
 		return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: decodeMessage(err)}
@@ -61,7 +63,7 @@ func Decode(body io.Reader, v any) error {
 }
 
 // decodeMessage words a decoding failure without Go type names.
-func decodeMessage(err error) string {
+func decodeMessage(err error) core.Msg {
 	var se *json.SemanticError
 	if errors.As(err, &se) {
 		at := string(se.JSONPointer)
@@ -69,13 +71,13 @@ func decodeMessage(err error) string {
 			at = "/"
 		}
 		if errors.Is(err, json.ErrUnknownName) {
-			return "Unknown field: " + at + "."
+			return MsgUnknownField(at)
 		}
-		return "Wrong value at " + at + "."
+		return MsgWrongValue(at)
 	}
 	var syn *jsontext.SyntacticError
 	if errors.As(err, &syn) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
-		return "Request body is not valid JSON."
+		return MsgBodyNotJSON()
 	}
-	return "Request body unreadable."
+	return MsgBodyUnreadable()
 }

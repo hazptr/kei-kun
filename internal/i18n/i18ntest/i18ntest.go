@@ -4,6 +4,7 @@
 package i18ntest
 
 import (
+	"net/http"
 	"sync"
 	"testing"
 
@@ -68,3 +69,13 @@ func NoEnglish(tb testing.TB, texts ...string) {
 		}
 	}
 }
+
+// Fixed is a locale picker (i18n.Locales' ForRequest) that gives every request Printer: what a
+// module's tests inject to render a request's text in English (Catalog(t).Printer()) or en-XA
+// (Pseudo(t)) whatever it asks for.
+type Fixed struct {
+	Printer *i18n.Printer
+}
+
+// ForRequest is f.Printer.
+func (f Fixed) ForRequest(*http.Request) *i18n.Printer { return f.Printer }

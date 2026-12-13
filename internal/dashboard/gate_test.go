@@ -188,7 +188,7 @@ func TestSessionGuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := testDeps(slog.New(slog.DiscardHandler), h.pool, h.access)
+	deps := testDeps(t, slog.New(slog.DiscardHandler), h.pool, h.access)
 	deps.Now, deps.GuildID = h.clock.Now, testGuild+1
 	other, err := dashboard.New(cfg, deps)
 	if err != nil {

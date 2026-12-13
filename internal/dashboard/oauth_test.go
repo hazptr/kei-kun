@@ -262,7 +262,7 @@ func (e *oauthEnv) restart(dbtx db.DBTX, shared core.Source[core.Shared]) *dashb
 	if e.wrap != nil {
 		access = e.wrap(access)
 	}
-	deps := testDeps(slog.New(logHandler{l: e.logs}), dbtx, access)
+	deps := testDeps(e.t, slog.New(logHandler{l: e.logs}), dbtx, access)
 	deps.Now = e.clock.Now
 	d, err := dashboard.New(cfg, deps)
 	if err != nil {

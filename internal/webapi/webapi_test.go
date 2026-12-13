@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -209,7 +210,7 @@ func TestTypedHandlers(t *testing.T) {
 // for the dashboard's envelope.
 func TestHandlerErrors(t *testing.T) {
 	t.Parallel()
-	conflict := &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: "Changed meanwhile."}
+	conflict := &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: core.Literal("Changed meanwhile.")}
 	e := endpoint(t, func(r *webapi.Router) {
 		webapi.Delete(r, "/x", func(*http.Request) (struct{}, error) { return struct{}{}, fmt.Errorf("delete: %w", conflict) })
 	})
@@ -259,7 +260,7 @@ func TestDecode(t *testing.T) {
 				return
 			}
 			var ae *webapi.Error
-			if !errors.As(err, &ae) || ae.Status != tt.status || ae.Msg != tt.msg {
+			if !errors.As(err, &ae) || ae.Status != tt.status || ae.Error() != ae.Code+": "+tt.msg {
 				t.Errorf("err = %#v, want %d %q", err, tt.status, tt.msg)
 			}
 		})
@@ -312,15 +313,19 @@ func TestWriteError(t *testing.T) {
 		want string
 	}{
 		{
-			"no fields", &webapi.Error{Status: 404, Code: "not_found", Msg: "Not found."}, "",
+			"the code's message", &webapi.Error{Status: 404, Code: "not_found"}, "",
 			`{"error":{"code":"not_found","message":"Not found.","fields":[]}}`,
 		},
 		{
-			"fields", &webapi.Error{Status: 422, Code: "validation", Msg: "Invalid.", Fields: []webapi.FieldError{{Field: "n", Code: "invalid_value", Message: "too big"}}}, "",
+			"its own message", &webapi.Error{Status: 400, Code: "bad_request", Msg: webapi.MsgBadParam("from")}, "",
+			`{"error":{"code":"bad_request","message":"Invalid parameter: from.","fields":[]}}`,
+		},
+		{
+			"fields", &webapi.Error{Status: 422, Code: "validation", Msg: core.Literal("Invalid."), Fields: []webapi.FieldError{{Field: "n", Code: "invalid_value", Message: "too big"}}}, "",
 			`{"error":{"code":"validation","message":"Invalid.","fields":[{"field":"n","code":"invalid_value","message":"too big"}]}}`,
 		},
 		{
-			"request ID", &webapi.Error{Status: 500, Code: "internal", Msg: "Internal error."}, "abc",
+			"request ID", &webapi.Error{Status: 500, Code: "internal"}, "abc",
 			`{"error":{"code":"internal","message":"Internal error.","fields":[],"requestId":"abc"}}`,
 		},
 	}
@@ -328,7 +333,7 @@ func TestWriteError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
-			webapi.WriteError(rec, tt.e, tt.id)
+			webapi.WriteError(rec, i18ntest.Catalog(t).Printer(), tt.e, tt.id)
 			if rec.Code != tt.e.Status || rec.Body.String() != tt.want {
 				t.Errorf("%d %s, want %d %s", rec.Code, rec.Body, tt.e.Status, tt.want)
 			}

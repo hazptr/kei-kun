@@ -1,0 +1,12 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/dashboard",
+  "bad_query": "Invalid query.",
+  "@bad_query": {
+    "description": "Dashboard error: a list request's query string (the part of the address after ?) doesn't parse."
+  },
+  "search_required": "Search required.",
+  "@search_required": {
+    "description": "Dashboard error: the member search was sent without search text."
+  }
+}

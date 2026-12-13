@@ -47,3 +47,12 @@ func msgMissedTitleShutdown() core.Msg {
 		Pattern: "Events missed at shutdown",
 	}
 }
+
+// msgRangeTooLong: "Date range too long: at most {days, plural, one {# day} other {# days}}."
+func msgRangeTooLong(days int) core.Msg {
+	return core.Msg{
+		ID:      "modlog.range_too_long",
+		Args:    []core.Arg{{Name: "days", Value: days}},
+		Pattern: "Date range too long: at most {days, plural, one {# day} other {# days}}.",
+	}
+}

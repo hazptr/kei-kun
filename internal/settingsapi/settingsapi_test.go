@@ -213,7 +213,7 @@ func testCache(t *testing.T) cache.Caches {
 }
 
 // english is the English printer over the shipped catalogs.
-func english(t *testing.T) settings.Printer {
+func english(t *testing.T) *i18n.Printer {
 	t.Helper()
 	c, err := i18n.Load(locales.FS)
 	if err != nil {
@@ -222,16 +222,16 @@ func english(t *testing.T) settings.Printer {
 	return c.Printer(language.English)
 }
 
-func newAPI(t *testing.T, p settings.Printer, groups ...settingsapi.Editor) *settingsapi.API {
+func newAPI(t *testing.T, p *i18n.Printer, groups ...settingsapi.Editor) *settingsapi.API {
 	t.Helper()
 	return newAPIOn(t, testCache(t), p, groups...)
 }
 
-func newAPIOn(t *testing.T, c settingsapi.Cache, p settings.Printer, groups ...settingsapi.Editor) *settingsapi.API {
+func newAPIOn(t *testing.T, c settingsapi.Cache, p *i18n.Printer, groups ...settingsapi.Editor) *settingsapi.API {
 	t.Helper()
 	a, err := settingsapi.New(settingsapi.Deps{
 		Groups: groups, Cache: c, GuildID: guild,
-		Printer: func(*http.Request) settings.Printer { return p },
+		Locales: i18ntest.Fixed{Printer: p},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -280,8 +280,13 @@ func call(t *testing.T, a *settingsapi.API, v webapi.Viewer, method, path, group
 
 // writeEnvelope writes e as the dashboard writes it, in English.
 func writeEnvelope(w http.ResponseWriter, e *webapi.Error) {
-	webapi.WriteError(w, e, "")
+	webapi.WriteError(w, englishText{}, e, "")
 }
+
+// englishText renders a message in English, as the shipped catalog does (core.Msg.English).
+type englishText struct{}
+
+func (englishText) Text(m core.Msg) string { return m.English() }
 
 func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	t.Helper()
@@ -596,7 +601,7 @@ func TestPatchInvalid(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name string
-		p    settings.Printer
+		p    *i18n.Printer
 		want []string
 	}{
 		{"en", english(t), []string{
@@ -911,12 +916,12 @@ func TestRoutes(t *testing.T) {
 
 func TestNew(t *testing.T) {
 	t.Parallel()
-	p := func(*http.Request) settings.Printer { return nil }
+	p := i18ntest.Fixed{Printer: english(t)}
 	for _, d := range []settingsapi.Deps{
-		{GuildID: guild, Printer: p},
-		{Cache: testCache(t), Printer: p},
+		{GuildID: guild, Locales: p},
+		{Cache: testCache(t), Locales: p},
 		{Cache: testCache(t), GuildID: guild},
-		{Cache: testCache(t), GuildID: guild, Printer: p, Groups: []settingsapi.Editor{nil}},
+		{Cache: testCache(t), GuildID: guild, Locales: p, Groups: []settingsapi.Editor{nil}},
 	} {
 		if _, err := settingsapi.New(d); err == nil {
 			t.Errorf("New(%+v) accepted", d)

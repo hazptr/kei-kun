@@ -23,13 +23,9 @@ import (
 
 var _ webapi.Provider = (*Module)(nil)
 
-// The section's user-facing text, for translation later (ADR 0007).
+// The section's user-facing text that isn't a catalog message yet, for translation later (ADR
+// 0007); its refusals are catalog messages (webapi's, and range_too_long in modlog's).
 const (
-	msgBadParam       = "Invalid parameter: %s."   // the parameter's name
-	msgTooManyIDs     = "At most %d values of %s." // the limit, the parameter's name
-	msgBadRange       = "From must be before To."
-	msgBadCursor      = "Invalid cursor."
-	msgRangeTooLong   = "Date range too long: at most %d days." // the limit in days
 	sectionTitle      = "Messages"
 	discordChannelURL = "https://discord.com/channels/%d/%d"    // guild, channel
 	discordMessageURL = "https://discord.com/channels/%d/%d/%d" // guild, channel, message
@@ -302,7 +298,7 @@ func parsePage(r *http.Request, q url.Values, f *logFilter) error {
 			return err //nolint:wrapcheck // a *webapi.Error for the viewer
 		}
 		if c.ID <= 0 { // ids start at 1; 0 would mean "from the newest"
-			return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadCursor, Msg: msgBadCursor}
+			return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadCursor}
 		}
 		f.before = c.ID
 	}
@@ -334,7 +330,7 @@ func (s *Module) parseRange(_ *http.Request, q url.Values, f *logFilter) error {
 		*p.to = &t
 	}
 	if f.from != nil && f.to != nil && !f.from.Before(*f.to) {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgBadRange}
+		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadRange()}
 	}
 	retention := s.settings.Current().LogTTL
 	end := s.now()
@@ -373,7 +369,7 @@ func (s *Module) clampToRetention(f *logFilter) {
 func rangeTooLong(longest time.Duration) error {
 	return &webapi.Error{
 		Status: http.StatusBadRequest, Code: CodeRangeTooLong,
-		Msg: fmt.Sprintf(msgRangeTooLong, int(longest/(24*time.Hour))),
+		Msg: msgRangeTooLong(int(longest / (24 * time.Hour))),
 	}
 }
 
@@ -424,7 +420,7 @@ const maxIDValues = 100
 // tooManyIDs is 400 bad_request: more than MaxFilterIDs values of name.
 func tooManyIDs(name string) error {
 	return &webapi.Error{
-		Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgTooManyIDs, MaxFilterIDs, name),
+		Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgTooManyIDs(MaxFilterIDs, name),
 	}
 }
 
@@ -439,5 +435,5 @@ func idParam(v, name string) (snowflake.ID, error) {
 
 // badParam is 400 bad_request naming the parameter.
 func badParam(name string) error {
-	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgBadParam, name)}
+	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: webapi.MsgBadParam(name)}
 }

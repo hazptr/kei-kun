@@ -1145,3 +1145,8 @@ the audit wrapper on state-changing routes.
 - 2026-12-13, `dash-ratelimit`: a `429` from the per-user rate limit gets no audit row (§4), and a
   failed CSRF check is logged at most once per user and window
   ([ADR 0013](0013-dashboard-history-and-actions.md) Amendments).
+- 2026-12-13, `i18n-envelope`: the envelope's `message` is rendered per request (§2): a
+  `webapi.Error` carries a `core.Msg` (zero: its code's default, `webapi.<code>`, which only the
+  codes in `webapi`'s list have), `WriteError` takes the request's printer, and the dashboard picks
+  it with `i18n.Locales.ForRequest` (`Accept-Language`, then English). Only `code` is wire
+  contract ([ADR 0007](0007-internationalisation.md) Amendments, `i18n-settings`).

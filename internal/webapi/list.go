@@ -32,7 +32,7 @@ const maxCursor = 512
 
 // ErrTooBroad is 422 too_broad: a query ran past db.ReadTimeout. The dashboard answers a
 // db.ErrReadTimeout with it; a handler may return it for the same reason.
-var ErrTooBroad = &Error{Status: http.StatusUnprocessableEntity, Code: CodeTooBroad, Msg: "Too broad. Narrow the search."}
+var ErrTooBroad = &Error{Status: http.StatusUnprocessableEntity, Code: CodeTooBroad}
 
 // Cursor encodes a position, the last row's sort key (a struct of numbers, strings and times),
 // as base64url JSON of at most 512 characters. A cursor is a position only: every filter is
@@ -61,7 +61,7 @@ func DecodeCursor(s string, key any) error {
 	if v := reflect.ValueOf(key); v.Kind() != reflect.Pointer || v.IsNil() {
 		panic(fmt.Sprintf("webapi: cursor key %T is not a non-nil pointer", key)) //nolint:forbidigo // an endpoint bug, see above
 	}
-	bad := &Error{Status: http.StatusBadRequest, Code: CodeBadCursor, Msg: "Invalid cursor."}
+	bad := &Error{Status: http.StatusBadRequest, Code: CodeBadCursor}
 	if s == "" || len(s) > maxCursor {
 		return bad
 	}
@@ -88,7 +88,7 @@ func Limit(r *http.Request) (int, error) {
 	if !ok {
 		return DefaultLimit, nil
 	}
-	bad := &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: "Limit must be 1 to " + strconv.Itoa(MaxLimit) + "."}
+	bad := &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBadLimit(MaxLimit)}
 	if len(vals) != 1 || !digits(vals[0]) || len(vals[0]) > len(strconv.Itoa(MaxLimit)) {
 		return 0, bad
 	}
@@ -116,7 +116,7 @@ func digits(s string) bool {
 func Params(r *http.Request, allowed ...string) error {
 	for name := range r.URL.Query() {
 		if !slices.Contains(allowed, name) {
-			return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: "Unknown parameter: " + name + "."}
+			return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgUnknownParam(name)}
 		}
 	}
 	return nil
@@ -137,7 +137,7 @@ func Text(r *http.Request, name string) (string, bool, error) {
 	if len(vals) != 1 || s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > MaxText ||
 		strings.ContainsFunc(s, unicode.IsControl) {
 		return "", false, &Error{
-			Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: "Search must be 1 to " + strconv.Itoa(MaxText) + " characters.",
+			Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: MsgBadText(MaxText),
 		}
 	}
 	return s, true, nil

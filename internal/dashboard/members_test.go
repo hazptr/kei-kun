@@ -121,7 +121,7 @@ func membersDashboard(t *testing.T, c memberCache, us fakeUsers, dep *fakeDepart
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
-	deps := testDeps(log, noDB{}, &fakeAccess{})
+	deps := testDeps(t, log, noDB{}, &fakeAccess{})
 	deps.People = newPeople(log, c, us)
 	if dep != nil {
 		deps.Departed = dep
@@ -348,7 +348,7 @@ func TestNewNeedsPeople(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	deps := testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
 	deps.People = nil
 	if _, err := dashboard.New(cfg, deps); err == nil || err.Error() != "no people resolver" {
 		t.Errorf("New = %v, want no people resolver", err)

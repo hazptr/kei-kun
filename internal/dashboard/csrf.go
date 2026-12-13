@@ -52,7 +52,7 @@ func (d *Dashboard) checkCSRF(r *http.Request, s *session) *webapi.Error {
 
 // errCSRF is the 403 csrf refusal.
 func errCSRF() *webapi.Error {
-	return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeCSRF, Msg: msgCSRF}
+	return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeCSRF}
 }
 
 // isJSON reports whether a Content-Type header names application/json (parameters allowed).

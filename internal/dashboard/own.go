@@ -51,7 +51,7 @@ func (d *Dashboard) publicRoutes() []ownRoute {
 // session can exist), clearing a session cookie the browser still sends.
 func (d *Dashboard) unauthenticated(w http.ResponseWriter, r *http.Request) {
 	d.clearSessionCookie(w, r)
-	writeAPIError(w, notSignedIn())
+	d.writeAPIError(w, r, notSignedIn())
 }
 
 // toRoot answers /auth/login and /auth/callback on the setup variant: the login cookie cleared,
@@ -169,7 +169,7 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 func (d *Dashboard) logout(w http.ResponseWriter, r *http.Request) error {
 	s := stateOf(r).session
 	if s == nil { // only a test gate lets a request through without one
-		return &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeUnauthenticated, Msg: msgNotSignedIn}
+		return &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeUnauthenticated}
 	}
 	if err := d.signOut(r.Context(), w, s); err != nil {
 		return err

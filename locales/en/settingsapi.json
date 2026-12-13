@@ -1,0 +1,20 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/settingsapi",
+  "invalid": "Invalid settings.",
+  "@invalid": {
+    "description": "Dashboard error: a settings change was refused; the problems are listed per setting below it."
+  },
+  "unknown_setting": "Unknown setting: {key}.",
+  "@unknown_setting": {
+    "description": "Dashboard error: a settings change names a setting the group doesn't have. key is the setting's key as sent (log_ttl), not translated.",
+    "placeholders": { "key": { "type": "String" } },
+    "example": { "key": "log_ttl" }
+  },
+  "set_and_reset": "Set and reset: {key}.",
+  "@set_and_reset": {
+    "description": "Dashboard error: a settings change both sets a setting and resets it to its default. key is the setting's key (log_ttl), not translated.",
+    "placeholders": { "key": { "type": "String" } },
+    "example": { "key": "log_ttl" }
+  }
+}

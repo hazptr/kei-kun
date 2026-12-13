@@ -94,8 +94,13 @@ func serveSection(t *testing.T, m *Module, pattern, value, query string) (*httpt
 
 // writeEnvelope writes e as the dashboard writes it, in English.
 func writeEnvelope(w http.ResponseWriter, e *webapi.Error) {
-	webapi.WriteError(w, e, "")
+	webapi.WriteError(w, englishText{}, e, "")
 }
+
+// englishText renders a message in English, as the shipped catalog does (core.Msg.English).
+type englishText struct{}
+
+func (englishText) Text(m core.Msg) string { return m.English() }
 
 // list serves GET /cases?query and decodes the page; it fails the test on anything but 200.
 func list(t *testing.T, m *Module, query string) Cases {
@@ -300,6 +305,7 @@ func TestListCasesPages(t *testing.T) {
 func TestListCasesRefused(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	const queryShort = "Search needs 3 letters or digits in a row, a member, or a range of at most 90 days."
 	member := "&member=" + memberID.String()
 	ids := func(name string, n, first int) string {
 		parts := make([]string, n)
@@ -335,16 +341,16 @@ func TestListCasesRefused(t *testing.T) {
 			ID int64 `json:"id"`
 		}{5}), webapi.CodeBadCursor, "Invalid cursor."},
 		{"bad limit", "limit=101", webapi.CodeBadRequest, "Limit must be 1 to 100."},
-		{"short text", "q=ab", CodeQueryShort, msgQueryShort},
-		{"short text, open range", "q=ab&from=2026-01-01T00:00:00Z", CodeQueryShort, msgQueryShort},
+		{"short text", "q=ab", CodeQueryShort, queryShort},
+		{"short text, open range", "q=ab&from=2026-01-01T00:00:00Z", CodeQueryShort, queryShort},
 		{
 			"short text, 91 days", "q=ab&from=2026-01-01T00:00:00Z&to=2026-04-02T00:00:00Z",
-			CodeQueryShort, msgQueryShort,
+			CodeQueryShort, queryShort,
 		},
-		{"short text, moderator only", "q=ab&moderator=" + staffID.String(), CodeQueryShort, msgQueryShort},
-		{"punctuation only", "q=---", CodeQueryShort, msgQueryShort},
-		{"no run of three", "q=a+b", CodeQueryShort, msgQueryShort},
-		{"no run of three, long", "q=" + url.QueryEscape("ab-cd ef"), CodeQueryShort, msgQueryShort},
+		{"short text, moderator only", "q=ab&moderator=" + staffID.String(), CodeQueryShort, queryShort},
+		{"punctuation only", "q=---", CodeQueryShort, queryShort},
+		{"no run of three", "q=a+b", CodeQueryShort, queryShort},
+		{"no run of three, long", "q=" + url.QueryEscape("ab-cd ef"), CodeQueryShort, queryShort},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

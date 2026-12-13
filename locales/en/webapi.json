@@ -1,0 +1,130 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/webapi",
+  "bad_request": "Bad request.",
+  "@bad_request": {
+    "description": "Dashboard error: the request was refused as malformed, with no more specific reason."
+  },
+  "unauthenticated": "Not signed in.",
+  "@unauthenticated": {
+    "description": "Dashboard error: the request has no live session; the app shows the sign-in screen."
+  },
+  "revoked": "Access revoked.",
+  "@revoked": {
+    "description": "Dashboard error: the signed-in user is no longer staff on the server, so the session ended."
+  },
+  "forbidden": "Forbidden.",
+  "@forbidden": {
+    "description": "Dashboard error: the signed-in user may not do this, with no more specific reason."
+  },
+  "admin_only": "Admin only.",
+  "@admin_only": {
+    "description": "Dashboard error: only the server owner and Administrators may do this; the user is other staff."
+  },
+  "csrf": "Request refused.",
+  "@csrf": {
+    "description": "Dashboard error: a change failed the cross-site request check (a missing or wrong token, another site's origin)."
+  },
+  "not_found": "Not found.",
+  "@not_found": {
+    "description": "Dashboard error: the page, item or path asked for doesn't exist."
+  },
+  "method_not_allowed": "Method not allowed.",
+  "@method_not_allowed": {
+    "description": "Dashboard error: the path exists but doesn't take this HTTP method (GET, POST and the like)."
+  },
+  "conflict": "Conflict.",
+  "@conflict": {
+    "description": "Dashboard error: someone changed the same thing since it was loaded; the app shows the current state."
+  },
+  "too_large": "Request body too large.",
+  "@too_large": {
+    "description": "Dashboard error: the data sent with the request is over the size limit."
+  },
+  "validation": "Invalid values.",
+  "@validation": {
+    "description": "Dashboard error: values sent were refused; the problems are listed per field below it."
+  },
+  "internal": "Internal error.",
+  "@internal": {
+    "description": "Dashboard error: the server failed on its side; the error also shows a request ID for the server's log."
+  },
+  "timeout": "Timed out.",
+  "@timeout": {
+    "description": "Dashboard error: the server took too long to answer."
+  },
+  "discord_unavailable": "Discord unavailable.",
+  "@discord_unavailable": {
+    "description": "Dashboard error: the server couldn't reach Discord to check the user's access; trying again later may work."
+  },
+  "rate_limited": "Rate limited.",
+  "@rate_limited": {
+    "description": "Dashboard error: too many requests in a short time; the app waits before trying again."
+  },
+  "bad_cursor": "Invalid cursor.",
+  "@bad_cursor": {
+    "description": "Dashboard error: a list's position marker (for the next page) is malformed or from another list."
+  },
+  "too_broad": "Too broad. Narrow the search.",
+  "@too_broad": {
+    "description": "Dashboard error: a list's filters match too much to search in time; fewer days or more precise filters would help."
+  },
+  "body_unreadable": "Request body unreadable.",
+  "@body_unreadable": {
+    "description": "Dashboard error: the data sent with the request couldn't be read (the connection failed while sending it)."
+  },
+  "body_null": "Request body is null.",
+  "@body_null": {
+    "description": "Dashboard error: the data sent with the request is the JSON value null, not an object."
+  },
+  "body_not_json": "Request body is not valid JSON.",
+  "@body_not_json": {
+    "description": "Dashboard error: the data sent with the request isn't well-formed JSON (cut short, a name given twice, text after the end)."
+  },
+  "unknown_field": "Unknown field: {at}.",
+  "@unknown_field": {
+    "description": "Dashboard error: the data sent has a member the request doesn't take. at is where, as a JSON pointer (/values/count), not translated.",
+    "placeholders": { "at": { "type": "String" } },
+    "example": { "at": "/values/count" }
+  },
+  "wrong_value": "Wrong value at {at}.",
+  "@wrong_value": {
+    "description": "Dashboard error: a value in the data sent has the wrong type (text where a number goes). at is where, as a JSON pointer (/baseVersion), not translated.",
+    "placeholders": { "at": { "type": "String" } },
+    "example": { "at": "/baseVersion" }
+  },
+  "bad_limit": "Limit must be 1 to {largest, number}.",
+  "@bad_limit": {
+    "description": "Dashboard error: a list's page size (its limit parameter) is out of range or not a whole number; largest is the largest allowed.",
+    "placeholders": { "largest": { "type": "int" } },
+    "example": { "largest": 100 }
+  },
+  "bad_text": "Search must be 1 to {longest, number} characters.",
+  "@bad_text": {
+    "description": "Dashboard error: a list's search text is empty, too long or has control characters; longest is the longest allowed, in characters.",
+    "placeholders": { "longest": { "type": "int" } },
+    "example": { "longest": 100 }
+  },
+  "unknown_param": "Unknown parameter: {name}.",
+  "@unknown_param": {
+    "description": "Dashboard error: the request has a query parameter the list doesn't take. name is the parameter as sent, not translated.",
+    "placeholders": { "name": { "type": "String" } },
+    "example": { "name": "sort" }
+  },
+  "bad_param": "Invalid parameter: {name}.",
+  "@bad_param": {
+    "description": "Dashboard error: a query parameter's value is malformed or given twice. name is the parameter (member, from), not translated.",
+    "placeholders": { "name": { "type": "String" } },
+    "example": { "name": "member" }
+  },
+  "bad_range": "From must be before To.",
+  "@bad_range": {
+    "description": "Dashboard error: a list's date filter ends before it starts. From and To are the filter's two dates, as the app labels them."
+  },
+  "too_many_ids": "{limit, plural, one {At most # value of {name}.} other {At most # values of {name}.}}",
+  "@too_many_ids": {
+    "description": "Dashboard error: a list filter names more people (or channels) than it takes. limit is how many it takes; name is the parameter (member, author), not translated.",
+    "placeholders": { "limit": { "type": "int" }, "name": { "type": "String" } },
+    "example": { "limit": 25, "name": "member" }
+  }
+}

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/hazptr/kei-kun/internal/cases"
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -72,7 +73,8 @@ func (m *Module) listCases(r *http.Request) (Cases, error) {
 	limit := f.Limit
 	f.Limit++ // one more tells whether a next page exists
 	if checkErr := f.Check(); errors.Is(checkErr, cases.ErrTextShort) {
-		return Cases{}, &webapi.Error{Status: http.StatusBadRequest, Code: CodeQueryShort, Msg: msgQueryShort}
+		days := int(cases.MaxShortTextRange / (24 * time.Hour))
+		return Cases{}, &webapi.Error{Status: http.StatusBadRequest, Code: CodeQueryShort, Msg: msgQueryShort(days)}
 	} else if checkErr != nil {
 		return Cases{}, fmt.Errorf("case list: %w", checkErr)
 	}
@@ -109,7 +111,7 @@ func (m *Module) listCases(r *http.Request) (Cases, error) {
 
 // getCase answers GET /cases/{n}: the case in full; 404 without one.
 func (m *Module) getCase(r *http.Request) (Case, error) {
-	notFound := &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound}
+	notFound := &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	n := r.PathValue("n")
 	if !caseNumber(n) {
 		return Case{}, notFound
@@ -231,7 +233,7 @@ func parseCaseFilter(r *http.Request) (cases.Filter, error) {
 			return cases.Filter{}, cursorErr //nolint:wrapcheck // a *webapi.Error for the viewer
 		}
 		if c.Number < 1 {
-			return cases.Filter{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadCursor, Msg: msgBadCursor}
+			return cases.Filter{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadCursor}
 		}
 		f.Before = c.Number
 	}
@@ -273,7 +275,7 @@ const maxIDValues = 100
 
 // tooManyIDs is 400 bad_request: more than MaxFilterIDs values of name.
 func tooManyIDs(name string) error {
-	return badRequest(fmt.Sprintf(msgTooManyIDs, MaxFilterIDs, name))
+	return badRequest(webapi.MsgTooManyIDs(MaxFilterIDs, name))
 }
 
 // parseWhat reads action, source and active into f.
@@ -319,17 +321,17 @@ func parseRange(q url.Values, f *cases.Filter) error {
 		*p.to = &t
 	}
 	if f.From != nil && f.To != nil && !f.From.Before(*f.To) {
-		return badRequest(msgBadRange)
+		return badRequest(webapi.MsgBadRange())
 	}
 	return nil
 }
 
 // badParam is 400 bad_request naming the parameter.
 func badParam(name string) error {
-	return badRequest(fmt.Sprintf(msgBadParam, name))
+	return badRequest(webapi.MsgBadParam(name))
 }
 
 // badRequest is 400 bad_request with msg.
-func badRequest(msg string) error {
+func badRequest(msg core.Msg) error {
 	return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msg}
 }

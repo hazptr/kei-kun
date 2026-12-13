@@ -56,7 +56,7 @@ func (d *Dashboard) members(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("member search: %w", err)
 	}
 	if !ok {
-		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgSearchRequired}
+		return &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgSearchRequired()}
 	}
 	out := make([]people.Person, 0, maxMembers)
 	seen := make(map[snowflake.ID]bool, maxMembers)

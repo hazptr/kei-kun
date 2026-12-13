@@ -127,9 +127,7 @@ func (d *Dashboard) recoverFrom(r *http.Request, st *reqState) {
 // internalError answers 500 with the request ID, as the envelope under /api.
 func (d *Dashboard) internalError(w http.ResponseWriter, r *http.Request, id string) {
 	if isUnder(r.URL.Path, "/api") {
-		webapi.WriteError(w, &webapi.Error{
-			Status: http.StatusInternalServerError, Code: webapi.CodeInternal, Msg: msgInternal,
-		}, id)
+		d.writeError(w, r, &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}, id)
 		return
 	}
 	writeText(w, http.StatusInternalServerError, fmt.Sprintf(msgInternalWithRequest, id))

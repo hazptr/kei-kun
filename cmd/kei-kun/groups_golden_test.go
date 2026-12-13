@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
@@ -26,7 +27,7 @@ func getGroups(t *testing.T, lang string) []byte {
 	if _, err := describeGroups(reg); err != nil {
 		t.Fatal(err)
 	}
-	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, i18ntest.Catalog(t), discordtest.Caches())
+	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, i18n.NewLocales(i18ntest.Catalog(t)), discordtest.Caches())
 	if err != nil {
 		t.Fatal(err)
 	}

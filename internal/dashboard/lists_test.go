@@ -36,7 +36,7 @@ func listDashboard(t *testing.T, pool *pgxpool.Pool, v webapi.Viewer, over func(
 	if pool != nil {
 		dbtx = pool
 	}
-	deps := testDeps(slog.New(logHandler{l: l}), dbtx, &fakeAccess{})
+	deps := testDeps(t, slog.New(logHandler{l: l}), dbtx, &fakeAccess{})
 	if over != nil {
 		over(&deps)
 	}

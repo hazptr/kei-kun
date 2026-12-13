@@ -1,6 +1,8 @@
 package i18n
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -72,5 +74,24 @@ func TestSentence(t *testing.T) {
 	got := ps.Sentence("abc")
 	if !strings.ContainsRune(got, NestedStart) || !strings.HasPrefix(got, "⟦") {
 		t.Errorf("pseudo Sentence = %q", got)
+	}
+}
+
+// TestLocalesForRequest: a request renders in the first shipped locale of its Accept-Language,
+// else English; en-XA, the pseudo-locale, is never picked by a tag.
+func TestLocalesForRequest(t *testing.T) {
+	t.Parallel()
+	l := NewLocales(load(t))
+	for header, want := range map[string]string{
+		"de-AT,en;q=0.5": "Abgelaufen.", "fr, pt-BR;q=0.8": "Expirou.", "fr": "Expired.", "": "Expired.",
+		"en-XA": "Expired.", "en-XA, de;q=0.5": "Expired.",
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		if header != "" {
+			r.Header.Set("Accept-Language", header)
+		}
+		if got := l.ForRequest(r).Render("host.expired", "Expired.", nil); got != want {
+			t.Errorf("%q: %q, want %q", header, got, want)
+		}
 	}
 }

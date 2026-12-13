@@ -212,7 +212,7 @@ func (d *Dashboard) recheck(r *http.Request, k webapi.Kind, userID snowflake.ID)
 	switch {
 	case errors.Is(err, ErrRefused):
 		webapi.SetAuditSummary(r, auditRevoked) // a change's own row; no slot on reads
-		return Staff{}, &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeRevoked, Msg: msgRevoked}
+		return Staff{}, &webapi.Error{Status: http.StatusUnauthorized, Code: webapi.CodeRevoked}
 	case errors.Is(err, errDiscord):
 		return Staff{}, discordUnavailable()
 	case err != nil:
@@ -223,9 +223,7 @@ func (d *Dashboard) recheck(r *http.Request, k webapi.Kind, userID snowflake.ID)
 }
 
 func discordUnavailable() *webapi.Error {
-	return &webapi.Error{
-		Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable, Msg: msgDiscordUnavailable,
-	}
+	return &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
 }
 
 // discordBackingOff reports whether userID's last access check failed on Discord's side less

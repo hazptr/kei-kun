@@ -54,7 +54,7 @@ func newHarnessWith(t *testing.T, baseURL string, over func(*dashboard.Deps), pr
 	}
 	h := &harness{t: t, logs: &logs{}, pool: testdb.Pool(t), clock: newClock(), access: &fakeAccess{}}
 	h.host = strings.TrimPrefix(strings.TrimPrefix(baseURL, "https://"), "http://")
-	deps := testDeps(slog.New(logHandler{l: h.logs}), h.pool, h.access)
+	deps := testDeps(t, slog.New(logHandler{l: h.logs}), h.pool, h.access)
 	deps.Now = h.clock.Now
 	if over != nil {
 		over(&deps)
@@ -609,7 +609,7 @@ func TestAuditRows(t *testing.T) {
 		webapi.Patch(r.Admin(), "/things/{id}", func(*http.Request, struct{}) (string, error) { return "", nil })
 		webapi.Delete(r, "/things/{id}", func(r *http.Request) (string, error) {
 			webapi.SetAuditSummary(r, "delete "+r.PathValue("id"))
-			return "", &webapi.Error{Status: 409, Code: webapi.CodeConflict, Msg: "Conflict."}
+			return "", &webapi.Error{Status: 409, Code: webapi.CodeConflict}
 		})
 		webapi.Delete(r, "/broken/{id}", func(*http.Request) (string, error) { return "", errBroken })
 		webapi.Raw(r, http.MethodPut, "/raw", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

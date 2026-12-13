@@ -251,7 +251,7 @@ func TestNewDeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full := testDeps(slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
+	full := testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
 	for _, tt := range []struct {
 		want string
 		drop func(d *dashboard.Deps)
@@ -265,6 +265,7 @@ func TestNewDeps(t *testing.T) {
 		{"no access check", func(d *dashboard.Deps) { d.Access = nil }},
 		{"no health report", func(d *dashboard.Deps) { d.Health = nil }},
 		{"no gateway", func(d *dashboard.Deps) { d.Gateway = nil }},
+		{"no locales", func(d *dashboard.Deps) { d.Locales = nil }},
 	} {
 		deps := full
 		tt.drop(&deps)

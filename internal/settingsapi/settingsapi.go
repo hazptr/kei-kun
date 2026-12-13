@@ -22,6 +22,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -50,14 +51,19 @@ type Cache interface {
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
+// locales picks the printer of a request (i18n.Locales).
+type locales interface {
+	ForRequest(r *http.Request) *i18n.Printer
+}
+
 // Deps are what the section uses.
 type Deps struct {
 	Groups  []Editor     // in registration order
 	Cache   Cache        // required
 	GuildID snowflake.ID // required: the bound server
-	// Printer renders the groups' text and field errors in the request's locale (i18n: the
-	// catalog's printer for its Accept-Language); required.
-	Printer func(r *http.Request) settings.Printer
+	// Locales picks the printer of each request, which renders the groups' text and field errors
+	// (i18n.NewLocales); required.
+	Locales locales
 }
 
 // API is the settings section, a webapi.Provider. Create it with New.
@@ -65,7 +71,7 @@ type API struct {
 	groups  []Editor
 	cache   Cache
 	guildID snowflake.ID
-	printer func(r *http.Request) settings.Printer
+	locales locales
 }
 
 var _ webapi.Provider = (*API)(nil)
@@ -77,8 +83,8 @@ func New(deps Deps) (*API, error) {
 		return nil, errors.New("settingsapi: no cache")
 	case deps.GuildID == 0:
 		return nil, errors.New("settingsapi: no guild ID")
-	case deps.Printer == nil:
-		return nil, errors.New("settingsapi: no printer")
+	case deps.Locales == nil:
+		return nil, errors.New("settingsapi: no locales")
 	}
 	for _, g := range deps.Groups {
 		if g == nil {
@@ -86,7 +92,7 @@ func New(deps Deps) (*API, error) {
 		}
 	}
 	return &API{
-		groups: slices.Clone(deps.Groups), cache: deps.Cache, guildID: deps.GuildID, printer: deps.Printer,
+		groups: slices.Clone(deps.Groups), cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales,
 	}, nil
 }
 
@@ -107,7 +113,7 @@ func (a *API) API(r *webapi.Router) {
 // index answers GET /groups.
 func (a *API) index(r *http.Request) (Index, error) {
 	v := webapi.ViewerOf(r)
-	p := a.printer(r)
+	p := a.locales.ForRequest(r)
 	sees := a.channelView(v)
 	out := Index{Groups: make([]Group, 0, len(a.groups))}
 	for _, g := range a.groups {
@@ -129,7 +135,7 @@ func (a *API) group(r *http.Request) (Editor, error) {
 		}
 	}
 	webapi.SetAuditSummary(r, fmt.Sprintf(auditNoGroup, name))
-	return nil, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound, Msg: msgNotFound}
+	return nil, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 }
 
 // patch answers PATCH /groups/{group}: the change is checked for keys the group doesn't have
@@ -156,7 +162,7 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 	if refused := checkKeys(fields, req, v); refused != nil {
 		return Group{}, refused
 	}
-	p := a.printer(r)
+	p := a.locales.ForRequest(r)
 	sees := a.channelView(v)
 	before := g.Snapshot()
 	doc, err := g.Set(r.Context(), settings.Actor{UserID: v.UserID, Via: settings.ViaDashboard}, settings.Patch{
@@ -175,10 +181,10 @@ func (a *API) patch(r *http.Request, body jsontext.Value) (Group, error) {
 		if werr != nil {
 			return Group{}, werr
 		}
-		return Group{}, &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgConflict, Data: cur}
+		return Group{}, &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Data: cur}
 	case errors.As(err, &invalid):
 		return Group{}, &webapi.Error{
-			Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msgInvalid,
+			Status: http.StatusUnprocessableEntity, Code: webapi.CodeValidation, Msg: msgInvalid(),
 			Fields: a.fieldErrors(p, fields, invalid.Fields, sees),
 		}
 	case err != nil:
@@ -212,14 +218,14 @@ func checkKeys(fields []settings.FieldInfo, req Patch, v webapi.Viewer) error {
 	for _, key := range keys {
 		if _, ok := byKey[key]; !ok {
 			return &webapi.Error{
-				Status: http.StatusBadRequest, Code: CodeUnknownSetting, Msg: fmt.Sprintf(msgUnknownSetting, key),
+				Status: http.StatusBadRequest, Code: CodeUnknownSetting, Msg: msgUnknownSetting(key),
 			}
 		}
 	}
 	for _, key := range req.Reset {
 		if _, ok := req.Values[key]; ok {
 			return &webapi.Error{
-				Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: fmt.Sprintf(msgSetAndReset, key),
+				Status: http.StatusBadRequest, Code: webapi.CodeBadRequest, Msg: msgSetAndReset(key),
 			}
 		}
 	}
@@ -228,7 +234,7 @@ func checkKeys(fields []settings.FieldInfo, req Patch, v webapi.Viewer) error {
 	}
 	for _, key := range keys {
 		if byKey[key].AdminOnly {
-			return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly, Msg: msgAdminOnly}
+			return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeAdminOnly}
 		}
 	}
 	return nil

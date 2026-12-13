@@ -24,6 +24,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -37,8 +39,10 @@ const (
 )
 
 // testDeps are the dependencies of a test dashboard on dbtx and access, with the real clock: its
-// reads run in db.Read on a pool, else straight on dbtx; the binding log is empty.
-func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard.Deps {
+// reads run in db.Read on a pool, else straight on dbtx; the binding log is empty; requests
+// render in their Accept-Language over the shipped catalogs.
+func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard.Deps {
+	tb.Helper()
 	read := func(_ context.Context, fn func(q db.DBTX) error) error { return fn(dbtx) }
 	if pool, ok := dbtx.(*pgxpool.Pool); ok {
 		read = func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
@@ -49,7 +53,7 @@ func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
 		Permissions: fakePermissions{},
 		SelfCache:   cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
-		People: newPeople(log, memberCache{}, fakeUsers{}),
+		People: newPeople(log, memberCache{}, fakeUsers{}), Locales: i18n.NewLocales(i18ntest.Catalog(tb)),
 	}
 }
 
@@ -205,7 +209,7 @@ func newDashboard(tb testing.TB, opts options, providers ...webapi.Provider) (*d
 		tb.Fatal(err)
 	}
 	l := &logs{}
-	deps := testDeps(slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
+	deps := testDeps(tb, slog.New(logHandler{l: l}), noDB{}, &fakeAccess{})
 	if opts.over != nil {
 		opts.over(&deps)
 	}

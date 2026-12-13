@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"maps"
 	"net"
-	"net/http"
 	"path"
 	"slices"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
@@ -159,7 +159,7 @@ func (g problemGroup) Snapshot() settings.Doc {
 
 // pseudoSection is the settings section over every group of settingsList, each with a problem
 // that names labels and choice labels, rendered by p.
-func pseudoSection(t *testing.T, p settings.Printer) *settingsapi.API {
+func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 	t.Helper()
 	reg := settings.NewRegistry(nil, discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
 	if _, err := describeGroups(reg); err != nil {
@@ -183,7 +183,7 @@ func pseudoSection(t *testing.T, p settings.Printer) *settingsapi.API {
 	}
 	api, err := settingsapi.New(settingsapi.Deps{
 		Groups: eds, Cache: discordtest.Caches(), GuildID: discordtest.GuildID,
-		Printer: func(*http.Request) settings.Printer { return p },
+		Locales: i18ntest.Fixed{Printer: p},
 	})
 	if err != nil {
 		t.Fatal(err)
