@@ -128,3 +128,8 @@ func WaitServing(ctx context.Context, d *Dashboard) (net.Addr, error) {
 		}
 	}
 }
+
+// InternalError answers r as a handler's panic does, with id as the request ID.
+func InternalError(d *Dashboard, w http.ResponseWriter, r *http.Request, id string) {
+	d.internalError(w, r, id)
+}

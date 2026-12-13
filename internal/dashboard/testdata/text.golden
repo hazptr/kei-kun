@@ -1,0 +1,18 @@
+static.go static: method not allowed
+  text: 405 text/plain; charset=utf-8 "Method not allowed.\n"
+static.go static: invalid path
+  text: 400 text/plain; charset=utf-8 "Invalid path.\n"
+static.go static: dotfile
+  text: 404 text/plain; charset=utf-8 "Not found.\n"
+static.go static: under /api or /auth
+  text: 404 text/plain; charset=utf-8 "Not found.\n"
+static.go serveBuilt: not built
+  text: 503 text/plain; charset=utf-8 "Dashboard not built.\n"
+static.go serveBuilt: missing asset
+  text: 404 text/plain; charset=utf-8 "Not found.\n"
+middleware.go internalError: outside /api
+  text: 500 text/plain; charset=utf-8 "Internal error. Request ID: c0ffee.\n"
+middleware.go checkHost: unknown host
+  text: 421 text/plain; charset=utf-8 "Unknown host.\n"
+own.go me: settings section
+  me: 200 {"user":{"id":"4","name":"root","avatar":"","admin":true},"csrfToken":"","sections":[{"name":"settings","title":"Settings","adminOnly":false}]}
