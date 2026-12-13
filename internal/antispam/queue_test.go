@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -330,42 +331,45 @@ func TestQueueShutdownAbandons(t *testing.T) {
 }
 
 // TestQueueCloseBudget: close cancels a running action early enough for its bookkeeping, and
-// cuts bookkeeping that hangs at the deadline, so close returns by it.
+// cuts bookkeeping that hangs at the deadline, so close returns by it. It runs on synctest's
+// clock, so the budget's split is exact rather than at the scheduler's mercy.
 func TestQueueCloseBudget(t *testing.T) {
 	t.Parallel()
-	q := newActionQueue(clock, slog.New(&logRecorder{}))
-	endJob := startQueue(t, q)
-	started := make(chan struct{})
-	var cancelledAt time.Time
-	var bookkeepingErr error
-	q.enqueue(t.Context(), action{member: 1, run: func(ctx context.Context) error {
-		close(started)
-		<-ctx.Done()
-		cancelledAt = time.Now()
-		bctx, cancel := q.bookkeeping(ctx)
+	synctest.Test(t, func(t *testing.T) {
+		q := newActionQueue(clock, slog.New(&logRecorder{}))
+		endJob := startQueue(t, q)
+		started := make(chan struct{})
+		var cancelledAt time.Time
+		var bookkeepingErr error
+		q.enqueue(t.Context(), action{member: 1, run: func(ctx context.Context) error {
+			close(started)
+			<-ctx.Done()
+			cancelledAt = time.Now()
+			bctx, cancel := q.bookkeeping(ctx)
+			defer cancel()
+			<-bctx.Done() // a database write that never answers
+			bookkeepingErr = bctx.Err()
+			return nil
+		}})
+		waitFor(t, started, "the action")
+		endJob()
+		const budget = 400 * time.Millisecond
+		ctx, cancel := context.WithTimeout(t.Context(), budget)
 		defer cancel()
-		<-bctx.Done() // a database write that never answers
-		bookkeepingErr = bctx.Err()
-		return nil
-	}})
-	waitFor(t, started, "the action")
-	endJob()
-	const budget = 400 * time.Millisecond
-	ctx, cancel := context.WithTimeout(t.Context(), budget)
-	defer cancel()
-	deadline, _ := ctx.Deadline()
-	if err := q.close(ctx); err != nil {
-		t.Errorf("close = %v, want nil: nothing was left queued", err)
-	}
-	if late := time.Since(deadline); late > 100*time.Millisecond {
-		t.Errorf("close returned %v after its deadline", late)
-	}
-	if left := deadline.Sub(cancelledAt); left < budget/2-50*time.Millisecond {
-		t.Errorf("action cancelled %v before the deadline, want about half the budget for bookkeeping", left)
-	}
-	if !errors.Is(bookkeepingErr, context.DeadlineExceeded) {
-		t.Errorf("bookkeeping context = %v, want cut at close's deadline", bookkeepingErr)
-	}
+		deadline, _ := ctx.Deadline()
+		if err := q.close(ctx); err != nil {
+			t.Errorf("close = %v, want nil: nothing was left queued", err)
+		}
+		if late := time.Since(deadline); late > 0 {
+			t.Errorf("close returned %v after its deadline", late)
+		}
+		if left := deadline.Sub(cancelledAt); left != budget/2 {
+			t.Errorf("action cancelled %v before the deadline, want half the budget (%v) for bookkeeping", left, budget/2)
+		}
+		if !errors.Is(bookkeepingErr, context.DeadlineExceeded) {
+			t.Errorf("bookkeeping context = %v, want cut at close's deadline", bookkeepingErr)
+		}
+	})
 }
 
 // TestQueueRoundRobin: the workers take members in turn, one action each, however many one
