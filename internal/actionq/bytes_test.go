@@ -349,7 +349,29 @@ func TestQueueByteAccounting(t *testing.T) {
 	for seed := range uint64(seeds) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
-			synctest.Test(t, func(t *testing.T) { accountingRun(t, seed, seen) })
+			synctest.Test(t, func(t *testing.T) { accountingRun(t, seed, seen, 0) })
+		})
+	}
+}
+
+// TestQueueByteAccountingExpiry: the same invariant with Config.MaxAge set and the clock moving
+// on between steps, so items expire at a take (the stale heads) and on a waiting worker's look
+// (every stale item), as well as at Drain; an expired item's charges are given back by its Drop.
+func TestQueueByteAccountingExpiry(t *testing.T) {
+	t.Parallel()
+	const seeds = 12
+	seen := make(chan string, seeds*4100)
+	var expired atomic.Int64
+	t.Cleanup(func() {
+		close(seen)
+		if expired.Load() == 0 {
+			t.Error("nothing expired in any seed")
+		}
+	})
+	for seed := range uint64(seeds) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { expired.Add(accountingRun(t, seed, seen, time.Minute)) })
 		})
 	}
 }
@@ -363,6 +385,7 @@ type accounting struct {
 	last   atomic.Pointer[accountedItem]
 	manual bool // runs happen on the test's goroutine, so the model is exact inside them
 	seen   chan<- string
+	clk    *testClock // the queue's clock, moved on only with Config.MaxAge
 }
 
 func (a *accounting) expected() int64 {
@@ -453,9 +476,20 @@ func (a *accounting) charge() {
 	a.check("charge")
 }
 
-// runNext runs the next action on the test's goroutine as a worker would; with ctx ended, the
-// worker's shutdown drop.
+// expire expires the stale items as a worker does: the ready keys' heads, or with all every
+// key's (a waiting worker's look).
+func (a *accounting) expire(ctx context.Context, all bool) {
+	a.q.mu.Lock()
+	stale := a.q.expireLocked(a.clk.now(), all)
+	a.q.mu.Unlock()
+	a.q.expire(ctx, stale) // each Drop marks its item done
+	a.check("expire")
+}
+
+// runNext runs the next action on the test's goroutine as a worker would, after expiring the
+// stale heads; with ctx ended, the worker's shutdown drop.
 func (a *accounting) runNext(ctx context.Context) {
+	a.expire(ctx, false)
 	a.q.mu.Lock()
 	next, ok := a.q.nextLocked()
 	a.q.mu.Unlock()
@@ -473,19 +507,28 @@ func (a *accounting) runNext(ctx context.Context) {
 	a.check("run")
 }
 
-func accountingRun(t *testing.T, seed uint64, seen chan<- string) {
+// accountingRun is one seed of the accounting tests, with items expiring at maxAge (0: never);
+// it returns the units expired.
+func accountingRun(t *testing.T, seed uint64, seen chan<- string, maxAge time.Duration) int64 {
 	t.Helper()
 	logs := &logRecorder{}
 	maxBytes := int64(48 << 10) // the bytes bind
 	if seed%3 == 0 {
 		maxBytes = 1 << 20 // the count binds
 	}
-	a := &accounting{
-		t: t, r: rand.New(rand.NewPCG(seed, 9)),
-		q: newActionQueue(clock, maxBytes, slog.New(logs)), manual: true, seen: seen,
-	}
+	a := &accounting{t: t, r: rand.New(rand.NewPCG(seed, 9)), manual: true, seen: seen, clk: &testClock{t: clock()}}
+	a.q = newActionQueue(a.clk.now, maxBytes, slog.New(logs))
+	a.q.cfg.MaxAge = maxAge // before anything runs; New copies the config
 	member := func() snowflake.ID { return snowflake.ID(a.r.IntN(40) + 1) }
 	for range 4000 {
+		if maxAge > 0 {
+			switch a.r.IntN(20) {
+			case 0:
+				a.clk.advance(time.Duration(a.r.Int64N(int64(maxAge))))
+			case 1:
+				a.expire(t.Context(), true)
+			}
+		}
 		switch k := a.r.IntN(10); {
 		case k < 4:
 			a.enqueue(member(), false, a.r.IntN(3))
@@ -529,4 +572,5 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string) {
 		t.Errorf("released twice logged %d times", n)
 	}
 	a.seen <- drops(a.q).why
+	return a.q.Stats().Expired
 }

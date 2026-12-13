@@ -472,8 +472,8 @@ custom emoji and timestamps.
 A message no limit admits gets no reply and counts against none of them; it isn't queued for later.
 A reply that goes out to no one gives back its channel slot and its per-reference entries (the
 member's count stays): every reference unresolved, dropped by a full queue or at shutdown,
-references off or the channel paused by the time it runs, waiting over 1 minute (skipped), or a
-send that failed. So a typo followed by the right number within 10 s still gets its answer. The maps are bounded (10 000 references, 10 000
+references off or the channel paused by the time it runs, waiting at least 1 minute (expired by
+the queue, below), or a send that failed. So a typo followed by the right number within 10 s still gets its answer. The maps are bounded (10 000 references, 10 000
 members, 1000 paused channels; expired entries go first; past a bound a message gets no reply, and a
 new pause replaces the one ending soonest).
 
@@ -488,17 +488,23 @@ admit the message. It takes the limits and queues the reply.
 **The reply queue** is an `actionq` queue keyed by channel, its job `actions`: 2 workers, 100
 replies and 1 MiB estimated (each reply sized by `memsize`, well under 1 KiB), 30 s per reply
 (three live lookups of at most 5 s, then the send), Degraded at 50 waiting or the oldest waiting a
-minute. A worker reads the settings again (references turned off meanwhile send nothing), resolves
+minute (since replies expire at a minute, the age shows only while both workers are busy past a
+waiting reply's minute). A worker reads the settings again (references turned off meanwhile send nothing), resolves
 each reference from the index and past it through the live lookup (a database error on one leaves
-it out, logged; the rest are sent), renders the reply and sends it. The module is a `core.Drainer`:
-the host drains the queue at shutdown, after its shards, with anti-spam's.
+it out, logged; the rest are sent), renders the reply and sends it. A reply or hint that has
+waited at least 1 minute (the queue's `MaxAge`) is expired by the queue rather than run: never
+sent, its limits given back when a worker takes the next reply or a waiting worker wakes at its
+minute (also during a global rate limit), so with both workers busy nothing expires until one
+finishes; counted in `Expired actions` and logged at info at most once a minute (`actions
+expired`). The module is a `core.Drainer`: the host drains the queue at shutdown, after its
+shards, with anti-spam's.
 
 **Global rate limit**: while Discord or Cloudflare has the bot wait out a global 429
 ([operations.md](operations.md#discord-rate-limits)), the workers start no reply; replies stay
 queued in order, and health shows `Paused` (`until <time>`, else `no`) and is Degraded `paused:
-global rate limit until <time>`. When the reset passes, a reply queued more than a minute is
-skipped as above; the rest are sent. A shutdown during the reset drops what waits (`shutdown`),
-giving back its limits.
+global rate limit until <time>`. A reply held for a minute expires at its minute, as above, not
+when the reset passes; the rest are sent when it passes. A shutdown during the reset drops what
+waits (`shutdown`), giving back its limits.
 
 **Sending**: one message, a reply to the member's message without a ping. Discord refusing it
 because the member's message is gone (a `50035` naming `message_reference` with
@@ -515,7 +521,8 @@ Messages, Send Messages in Threads, Embed Links and Read Message History (`githu
 
 **Health**, while `references` is on (or `hints`, which share the queue): the reply queue's fields
 (`Queued actions`, `Queued size`, `Oldest queued action`, `Dropped actions`, `Failed actions`,
-`Paused`) and its Degraded texts.
+`Expired actions`, `Paused`) and its Degraded texts; expired replies and hints don't make it
+Degraded.
 
 ## Support hints
 
@@ -560,7 +567,7 @@ The extensions a hint counts against are those it shows at least one issue for. 
 extensions drop out of a message before its issues are picked, so `Example Scans and Other Reader`
 after a hint about `Example Scans` there is a hint about `Other Reader` alone. A hint that goes out
 to no one (dropped by a full queue or at shutdown, hints no longer `on` or the channel paused by the
-time it runs, waiting over 1 minute, refused by the thread's stored limits when it runs, or a send
+time it runs, waiting at least 1 minute (expired by the queue), refused by the thread's stored limits when it runs, or a send
 that failed) gives back its in-memory limits unless a later hint took their place. The maps are
 bounded: 10 000 members, 10 000 member-extension entries and 1000 channels; expired entries go first;
 past a bound a message gets no hint. Rows older than 90 days are purged ([Index](#index)).

@@ -159,8 +159,8 @@ func issueNames(issues []hintIssue) string {
 }
 
 // queueHint queues j's hint, keyed by its channel, so a thread's hints run one at a time and
-// each sees the rows the one before stored. Dropped (the queue full, or abandoned at shutdown),
-// it gives back what the limits counted.
+// each sees the rows the one before stored. Dropped (the queue full, or abandoned at shutdown) or
+// expired (queued over replyMaxAge), it gives back what the limits counted.
 func (m *Module) queueHint(ctx context.Context, j *hintJob) {
 	m.queue.Enqueue(ctx, actionq.Item{
 		Key:  j.channel,
@@ -179,15 +179,15 @@ func (m *Module) hintUnsent(j *hintJob) {
 	m.hintLimits.unsent(j.channel, j.author, j.pkgs, j.thread, j.at)
 }
 
-// hint sends j's hint. Hints no longer on, the channel paused, the hint queued for longer than
-// replyMaxAge, or in a thread the stored limits refusing it now (dismissed, at maxThreadHints,
-// or every extension hinted meanwhile) sends nothing and gives back what the limits counted; so
-// does a send that failed. In a thread the hint sent is stored, one row per extension, on the
-// queue's bookkeeping context, so a hint that went out is stored though its time ran out.
+// hint sends j's hint. Hints no longer on, the channel paused, or in a thread the stored limits
+// refusing it now (dismissed, at maxThreadHints, or every extension hinted meanwhile) sends
+// nothing and gives back what the limits counted; so does a send that failed. In a thread the
+// hint sent is stored, one row per extension, on the queue's bookkeeping context, so a hint that
+// went out is stored though its time ran out.
 func (m *Module) hint(ctx context.Context, j *hintJob) error {
 	s := m.settings.Current()
 	now := m.now()
-	if s.Hints != HintsOn || !m.hinting(&s) || m.limits.isPaused(j.channel, now) || now.Sub(j.at) > replyMaxAge {
+	if s.Hints != HintsOn || !m.hinting(&s) || m.limits.isPaused(j.channel, now) {
 		m.hintUnsent(j)
 		return nil
 	}

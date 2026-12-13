@@ -328,6 +328,10 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
   them), `reason` (the last drop's: `queue full`, `queue bytes full`, `low-priority share full` or
   `shutdown`) and, when `protected` is nonzero, `protected_reason` (the last protected drop's:
   `queue full`, `queue bytes full` or `shutdown`).
+- An action queue with an expiry (`github`'s replies and hints, after 1 minute; anti-spam's never
+  expire) logs the actions it expired at info, at most once a minute: `actions expired` with
+  `expired` (the count since the last line) and `action` (the last one's name). An expired action
+  is not a drop: it isn't warned about and doesn't make health Degraded.
 - The members of the bans, softbans and duplicate runs anti-spam dropped are posted to the mod log
   channel ([antispam.md](antispam.md#action-queue)): one post per period of drops at a full queue
   (a minute after the last drop, at least 10 minutes apart, not during a global rate limit) and

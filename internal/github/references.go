@@ -37,16 +37,19 @@ const (
 	// replyBacklogDepth and replyBacklogAge make health Degraded.
 	replyBacklogDepth = 50
 	replyBacklogAge   = time.Minute
-	// replyMaxAge is how late a reply may still go out: one queued longer, behind a stalled
-	// queue, is skipped, its limits given back, since the conversation has moved on.
+	// replyMaxAge is the queue's MaxAge, how late a reply or hint may still go out: one queued
+	// that long (behind a stalled queue, or held by a global rate limit) is expired, its limits
+	// given back through its Drop, since the conversation has moved on.
 	replyMaxAge = time.Minute
 )
 
-// replyConfig is the reply queue's configuration, paused by global.
+// replyConfig is the reply queue's configuration, paused by global, its items expiring at
+// replyMaxAge.
 func replyConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: replyWorkers, MaxItems: replyQueueSize, Timeout: replyTimeout, Bookkeeping: replyBookkeeping,
 		BacklogDepth: replyBacklogDepth, BacklogAge: replyBacklogAge, MaxBytes: replyQueueBytes, Global: global,
+		MaxAge: replyMaxAge,
 	}
 }
 
@@ -187,7 +190,7 @@ func (m *Module) reposInUse(ctx context.Context) (map[string]bool, error) {
 }
 
 // queueReply queues j's reply, keyed by its channel. Dropped (the queue full, or abandoned at
-// shutdown), it gives back what the limits counted.
+// shutdown) or expired (queued over replyMaxAge), it gives back what the limits counted.
 func (m *Module) queueReply(ctx context.Context, j *refJob) {
 	m.queue.Enqueue(ctx, actionq.Item{
 		Key:  j.channel,
@@ -205,13 +208,12 @@ func (m *Module) queueReply(ctx context.Context, j *refJob) {
 func (m *Module) unsent(j *refJob) { m.limits.unsent(j.channel, j.refs, j.at, &m.replies) }
 
 // reply resolves j's references (the index, else the live lookup) and sends what resolved.
-// Nothing resolved, references turned off meanwhile, the channel paused, the reply queued for
-// longer than replyMaxAge, or the send failing sends nothing and gives back what the limits
-// counted. A database error on one reference leaves it out and is returned after the send.
+// Nothing resolved, references turned off meanwhile, the channel paused, or the send failing
+// sends nothing and gives back what the limits counted. A database error on one reference leaves it out and is returned after the send.
 func (m *Module) reply(ctx context.Context, j *refJob) error {
 	s := m.settings.Current()
 	now := m.now()
-	if !m.referencing(&s) || m.limits.isPaused(j.channel, now) || now.Sub(j.at) > replyMaxAge {
+	if !m.referencing(&s) || m.limits.isPaused(j.channel, now) {
 		m.unsent(j)
 		return nil
 	}

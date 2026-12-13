@@ -6,7 +6,8 @@
 // global rate-limit reset is pending the workers take nothing (ADR 0014 §4, the global pause).
 // With Config.Report set, the subjects of protected items it drops are collected into periods
 // (dropnote) and reported once per period of drops at a bound, and once at the end of Drain
-// (ADR 0014 G5, G17).
+// (ADR 0014 G5, G17). With Config.MaxAge set, an item that has waited at least that long is
+// expired rather than run (ADR 0014 G3a).
 package actionq
 
 import (
@@ -15,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -30,8 +32,11 @@ const (
 	// Low-priority items are admitted only while the queue holds fewer than lowShareDiv-th of its
 	// slots and their bytes stay within that share of the bound; the others may use all of both.
 	lowShareDiv = 2
-	// dropWarnEvery spaces the warnings about dropped items; health stays Degraded as long.
+	// dropWarnEvery spaces the warnings about dropped items; health stays Degraded as long. It
+	// also spaces the lines about expired items.
 	dropWarnEvery = time.Minute
+	// expiredKind is the kind an expired item is noted with into the full period.
+	expiredKind = "expired"
 )
 
 // Config is a queue's sizes and budgets.
@@ -54,6 +59,10 @@ type Config struct {
 	// drops at a bound closes, and once at the end of Drain. Called without the queue's lock; it
 	// must not block (Drain calls it synchronously). nil records nothing.
 	Report func(ctx context.Context, r DropReport)
+	// MaxAge expires an item waiting this long since Enqueue: it never runs, its Drop runs and
+	// its bytes are released, and one not Low with a Subject is noted into the full period as
+	// expired. Checked when a worker takes an item and while the workers wait; 0 never expires.
+	MaxAge time.Duration
 }
 
 // DropReport is one notice: Full for drops at queue full or queue bytes full, Shutdown for
@@ -78,6 +87,8 @@ func (c *Config) invalid() string {
 		return fmt.Sprintf("timeout %v, want above 0", c.Timeout)
 	case c.MaxBytes <= 0:
 		return fmt.Sprintf("max bytes %d, want above 0", c.MaxBytes)
+	case c.MaxAge < 0:
+		return fmt.Sprintf("max age %v, want 0 or above", c.MaxAge)
 	}
 	for class, limit := range c.Caps {
 		if limit >= c.Workers {
@@ -149,11 +160,15 @@ type Queue struct {
 	closed  bool           // close ran: enqueue drops, workers stop once nothing is queued
 	bytes   int64          // estimated bytes of the waiting and running items and their charges
 
-	shutdownLeft int   // items Drain dropped from the queue rather than run (Drain's error)
-	pauseLeft    bool  // of them, some because a global reset was pending
-	dropped      int64 // units given up: a full queue (count, bytes, low share), or shutdown
-	droppedProt  int64 // of them, those of protected items (not low)
-	failed       int64 // items that ran and returned an error or panicked
+	shutdownLeft int       // items Drain dropped from the queue rather than run (Drain's error)
+	pauseLeft    bool      // of them, some because a global reset was pending
+	dropped      int64     // units given up: a full queue (count, bytes, low share), or shutdown
+	droppedProt  int64     // of them, those of protected items (not low)
+	failed       int64     // items that ran and returned an error or panicked
+	expired      int64     // units given up by items past Config.MaxAge
+	unlogged     int64     // of them, those since the last "actions expired" line
+	expiredName  string    // the last expired item's name
+	loggedAt     time.Time // the last "actions expired" line
 	unwarned     int64
 	unwarnedProt int64
 	dropWhy      string // the last drop's reason
@@ -172,8 +187,9 @@ type Queue struct {
 	base context.Context //nolint:containedctx // reports from a timer outlive any call's context
 }
 
-// New returns a queue; cfg.Workers, cfg.Timeout and cfg.MaxBytes must be above 0 and each cap
-// below cfg.Workers, else it panics. now is the clock of its health and drops.
+// New returns a queue; cfg.Workers, cfg.Timeout and cfg.MaxBytes must be above 0, cfg.MaxAge
+// not below 0 and each cap below cfg.Workers, else it panics. now is the clock of its health,
+// drops and expiry.
 func New(cfg Config, now func() time.Time, log *slog.Logger) *Queue {
 	if msg := cfg.invalid(); msg != "" {
 		panic("action queue: " + msg) //nolint:forbidigo // a programming error
@@ -366,6 +382,131 @@ func (q *Queue) nextLocked() (Item, bool) {
 	return Item{}, false
 }
 
+// staleAt reports whether it, waiting, is past Config.MaxAge at now. q.mu must be held.
+func (q *Queue) staleAt(it *Item, now time.Time) bool {
+	return q.cfg.MaxAge > 0 && now.Sub(it.queuedAt) >= q.cfg.MaxAge
+}
+
+// expireLocked takes the waiting items past Config.MaxAge at now out of the queue, releasing
+// their bytes, and returns them for expire, oldest first. A key's items are in enqueue order, so
+// its stale ones are a prefix: without all, those of the ready keys (the heads a worker would
+// take); with all, those of every key, behind a running item too. q.mu must be held.
+func (q *Queue) expireLocked(now time.Time, all bool) []Item {
+	if q.cfg.MaxAge <= 0 || q.queued == 0 {
+		return nil
+	}
+	var stale []Item
+	strip := func(kq *keyQueue) {
+		n := 0
+		for n < len(kq.items) && q.staleAt(&kq.items[n], now) {
+			n++
+		}
+		if n == 0 {
+			return
+		}
+		stale = append(stale, kq.items[:n]...)
+		clear(kq.items[:n])
+		kq.items = kq.items[n:]
+	}
+	if all {
+		for _, kq := range q.keys {
+			strip(kq)
+		}
+	} else {
+		for _, k := range q.ready {
+			strip(q.keys[k])
+		}
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	// A ready key is not running, so one left empty goes; a running key keeps its queue for finish.
+	q.ready = slices.DeleteFunc(q.ready, func(k snowflake.ID) bool {
+		if len(q.keys[k].items) > 0 {
+			return false
+		}
+		delete(q.keys, k)
+		return true
+	})
+	slices.SortStableFunc(stale, func(a, b Item) int { return a.queuedAt.Compare(b.queuedAt) })
+	var size int64
+	for i := range stale {
+		size += stale[i].Size
+	}
+	q.queued -= len(stale)
+	q.releaseLocked(size)
+	// Another waiting worker may now take a key's next item (a head at its cap gone). pending
+	// stays until expire has run their Drops, so Settled doesn't close before them.
+	q.broadcastLocked()
+	return stale
+}
+
+// expire runs the Drop of stale, items expireLocked took out, counts them expired, notes the
+// protected ones with a subject into the full period, logs "actions expired" unless a line
+// came less than dropWarnEvery ago, and only then takes them off pending. Expiry is the module's chosen policy, so it is no drop and
+// health stays OK. q.mu must not be held.
+func (q *Queue) expire(ctx context.Context, stale []Item) {
+	units := make([]int, len(stale))
+	for i := range stale {
+		units[i] = stale[i].given()
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i := range stale {
+		q.expired += int64(units[i])
+		q.unlogged += int64(units[i])
+		q.expiredName = stale[i].Name
+		q.noteLocked(ctx, &stale[i], expiredKind, units[i])
+	}
+	if now := q.now(); now.Sub(q.loggedAt) >= dropWarnEvery {
+		q.logExpiredLocked(ctx, now)
+	}
+	q.addPendingLocked(-len(stale))
+}
+
+// expireStaleLocked takes the stale items as expireLocked does at the queue's now; if there are
+// any, it unlocks q.mu, expires them and returns true, else returns false with q.mu still held.
+// q.mu must be held.
+func (q *Queue) expireStaleLocked(ctx context.Context, all bool) bool {
+	stale := q.expireLocked(q.now(), all)
+	if len(stale) == 0 {
+		return false
+	}
+	q.mu.Unlock()
+	q.expire(ctx, stale)
+	return true
+}
+
+// logExpiredLocked logs the expired units not yet logged, if any. q.mu must be held.
+func (q *Queue) logExpiredLocked(ctx context.Context, now time.Time) {
+	if q.unlogged == 0 {
+		return
+	}
+	q.log.LogAttrs(ctx, slog.LevelInfo, "actions expired", slog.Int64("expired", q.unlogged),
+		slog.String("action", q.expiredName))
+	q.unlogged = 0
+	q.loggedAt = now
+}
+
+// wakeLocked is when a waiting worker looks again without a change: the earlier of until (a
+// pending reset, zero if none) and the oldest waiting item's expiry; zero if neither. q.mu must
+// be held.
+func (q *Queue) wakeLocked(until time.Time) time.Time {
+	if q.cfg.MaxAge <= 0 {
+		return until
+	}
+	wake := until
+	for _, kq := range q.keys {
+		if len(kq.items) == 0 {
+			continue
+		}
+		if at := kq.items[0].queuedAt.Add(q.cfg.MaxAge); wake.IsZero() || at.Before(wake) {
+			wake = at
+		}
+	}
+	return wake
+}
+
 // finish marks it done: its bytes are released and its key's next item becomes ready.
 func (q *Queue) finish(it *Item) {
 	q.mu.Lock()
@@ -478,9 +619,10 @@ func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.Cance
 // their failure is theirs to log and count, not a drop. With a global reset pending (at the start
 // or while it runs), what waits is dropped at once instead, the same way: it would only fail
 // against the reset, and the running items finish as usual. The error's count is every item
-// Drain dropped from the queue, those at the pause and at the cut together. Last, after its
-// workers have returned, it closes both drop periods and calls Config.Report once with what they
-// held (if anything), on ctx without its cancellation, before it returns.
+// Drain dropped from the queue, those at the pause and at the cut together. With Config.MaxAge,
+// items past it are expired rather than run or dropped, at its start and at the cut too. Last,
+// after its workers have returned, it closes both drop periods and calls Config.Report once with
+// what they held (if anything), on ctx without its cancellation, before it returns.
 func (q *Queue) Drain(ctx context.Context) error {
 	q.mu.Lock()
 	if q.closed {
@@ -493,12 +635,14 @@ func (q *Queue) Drain(ctx context.Context) error {
 	if hasDeadline {
 		q.hard = d
 	}
+	stale := q.expireLocked(q.now(), true)
 	var left []Item
 	if !q.pausedLocked().IsZero() {
 		left = q.takeWaitingLocked(true)
 	}
 	q.broadcastLocked()
 	q.mu.Unlock()
+	q.expire(ctx, stale)
 	q.dropShutdown(ctx, left)
 	if hasDeadline {
 		grace := min(q.cfg.Bookkeeping, time.Until(d)/2)
@@ -523,12 +667,7 @@ func (q *Queue) Drain(ctx context.Context) error {
 		<-done
 	}
 	stop()
-	// Workers stop only when nothing is queued or their context ended: what is left is for
-	// this deadline.
-	q.mu.Lock()
-	left = q.takeWaitingLocked(false)
-	q.mu.Unlock()
-	q.dropShutdown(ctx, left)
+	q.dropAtCut(ctx)
 	var err error
 	q.mu.Lock()
 	switch n := q.shutdownLeft; {
@@ -538,12 +677,25 @@ func (q *Queue) Drain(ctx context.Context) error {
 		err = fmt.Errorf("%w; %d actions dropped", context.Cause(ctx), n)
 	}
 	q.warnDropsLocked(ctx, q.now())
+	q.logExpiredLocked(ctx, q.now())
 	q.reported = true // from here on drops are only logged: nothing notes into the periods
 	q.mu.Unlock()
 	if r, ok := q.closePeriods(); ok {
 		q.cfg.Report(reportCtx, r)
 	}
 	return err
+}
+
+// dropAtCut expires the stale items left once Drain's workers stopped and drops the rest, reason
+// shutdown. Workers stop only when nothing is queued or their context ended: what is left is
+// for this deadline. q.mu must not be held.
+func (q *Queue) dropAtCut(ctx context.Context) {
+	q.mu.Lock()
+	stale := q.expireLocked(q.now(), true)
+	left := q.takeWaitingLocked(false)
+	q.mu.Unlock()
+	q.expire(ctx, stale)
+	q.dropShutdown(ctx, left)
 }
 
 // closePeriods closes both drop periods and returns what they held, false if neither was open
@@ -627,7 +779,9 @@ func (q *Queue) dropShutdown(ctx context.Context, left []Item) {
 
 // work runs items until ctx ends, or until the queue is closed and nothing is queued. While a
 // global reset is pending it takes nothing and waits for the reset to pass or Drain to begin;
-// after Drain began, a pending reset drops what waits.
+// after Drain began, a pending reset drops what waits. With Config.MaxAge it expires the stale
+// heads before it takes one, every stale item before it waits or drops at the pause, and its
+// wait also ends at the oldest waiting item's expiry.
 func (q *Queue) work(ctx context.Context) {
 	for {
 		q.mu.Lock()
@@ -636,6 +790,9 @@ func (q *Queue) work(ctx context.Context) {
 			return
 		}
 		until := q.pausedLocked()
+		if q.expireStaleLocked(ctx, !until.IsZero()) {
+			continue
+		}
 		if !until.IsZero() && q.closed && q.queued > 0 {
 			left := q.takeWaitingLocked(true)
 			q.mu.Unlock()
@@ -654,19 +811,23 @@ func (q *Queue) work(ctx context.Context) {
 			q.mu.Unlock()
 			return
 		}
+		if until.IsZero() && q.expireStaleLocked(ctx, true) { // paused, every item was looked at above
+			continue
+		}
 		changed := q.changed
+		wake := q.wakeLocked(until)
 		q.mu.Unlock()
-		q.wait(ctx, changed, until)
+		q.wait(ctx, changed, wake)
 	}
 }
 
-// wait returns when ctx ends, changed is closed, or until passes (if not zero). A reset cleared
+// wait returns when ctx ends, changed is closed, or wake passes (if not zero). A reset cleared
 // early (restlimit's Reset, which nothing calls) doesn't wake it: the workers resume at the
 // old until or the next change.
-func (q *Queue) wait(ctx context.Context, changed <-chan struct{}, until time.Time) {
+func (q *Queue) wait(ctx context.Context, changed <-chan struct{}, wake time.Time) {
 	var passed <-chan time.Time
-	if !until.IsZero() {
-		t := time.NewTimer(until.Sub(q.now()))
+	if !wake.IsZero() {
+		t := time.NewTimer(wake.Sub(q.now()))
 		defer t.Stop()
 		passed = t.C
 	}
@@ -724,25 +885,28 @@ type Stats struct {
 	Protected       int64  // of them, those of protected items
 	Reason          string // the last drop's reason
 	ProtectedReason string // the last protected drop's reason
+	Expired         int64  // units of items past Config.MaxAge, never run
 }
 
 // Stats returns what the queue has counted; for tests of a module's charges and drops.
 func (q *Queue) Stats() Stats {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return Stats{q.bytes, q.dropped, q.droppedProt, q.dropWhy, q.protWhy}
+	return Stats{
+		Bytes: q.bytes, Dropped: q.dropped, Protected: q.droppedProt, Reason: q.dropWhy, ProtectedReason: q.protWhy,
+		Expired: q.expired,
+	}
 }
 
 // Health is the queue's part of its module's health: Degraded while a global reset pauses it,
 // for a minute after a drop (the protected drop's reason while one is that recent), and while
-// the backlog is deep, old or large.
+// the backlog is deep, old or large. Expired items count in their own field and never make it
+// Degraded.
 func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	now := q.now()
-	if now.Sub(q.warnedAt) >= dropWarnEvery {
-		q.warnDropsLocked(ctx, now)
-	}
+	q.logDueLocked(ctx, now)
 	var oldest time.Duration
 	for _, kq := range q.keys {
 		if len(kq.items) > 0 {
@@ -760,6 +924,9 @@ func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 		fields = append(fields, core.Field{Name: "Dropped protected actions", Value: strconv.FormatInt(q.droppedProt, 10)})
 	}
 	fields = append(fields, core.Field{Name: "Failed actions", Value: strconv.FormatInt(q.failed, 10)})
+	if q.cfg.MaxAge > 0 {
+		fields = append(fields, core.Field{Name: "Expired actions", Value: strconv.FormatInt(q.expired, 10)})
+	}
 	until := q.pausedLocked()
 	if q.cfg.Global != nil {
 		paused := "no"
@@ -780,6 +947,17 @@ func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 			q.queued, sizeText(q.bytes), duration.Format(oldest)), fields
 	}
 	return core.StateOK, "", fields
+}
+
+// logDueLocked logs the drops and expiries held back once their minute has passed. q.mu must
+// be held.
+func (q *Queue) logDueLocked(ctx context.Context, now time.Time) {
+	if now.Sub(q.warnedAt) >= dropWarnEvery {
+		q.warnDropsLocked(ctx, now)
+	}
+	if now.Sub(q.loggedAt) >= dropWarnEvery {
+		q.logExpiredLocked(ctx, now)
+	}
 }
 
 // sizeText is an estimate in KiB under 1 MiB, else in MiB, as the host's queued size (its twin

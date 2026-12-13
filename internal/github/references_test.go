@@ -664,7 +664,9 @@ func TestReferencesDropRefund(t *testing.T) {
 }
 
 // TestReferencesChangedBeforeRun: a reply that waited while references went off, its channel
-// was paused, or for longer than replyMaxAge sends nothing and gives back the limits.
+// was paused, or for longer than replyMaxAge sends nothing and gives back the limits. Since
+// G3a the stale one is expired by the queue at its take, never run, the limits given back by
+// its Drop (Expired 1); the others run and give them back themselves.
 func TestReferencesChangedBeforeRun(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(h *refsHarness){
@@ -691,6 +693,9 @@ func TestReferencesChangedBeforeRun(t *testing.T) {
 			h.m.limits.mu.Unlock()
 			if held || !h.m.replies.ready(refsA, h.clk.now()) {
 				t.Errorf("limits kept: reference %v, channel ready %v", held, h.m.replies.ready(refsA, h.clk.now()))
+			}
+			if want := int64(btoi(name == "stale")); h.m.queue.Stats().Expired != want {
+				t.Errorf("expired = %d, want %d", h.m.queue.Stats().Expired, want)
 			}
 		})
 	}

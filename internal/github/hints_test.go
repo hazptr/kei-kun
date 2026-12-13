@@ -733,7 +733,8 @@ func TestHintsMissingPermissions(t *testing.T) {
 }
 
 // TestHintsOffBeforeRun: hints turned off (or to trial) or a stale hint by the time the worker
-// runs send nothing and give the limits back.
+// runs send nothing and give the limits back. Since G3a the stale hint is expired by the queue
+// (here at Drain's start), never run, the limits given back by its Drop.
 func TestHintsOffBeforeRun(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(h *hintsHarness){
@@ -746,7 +747,11 @@ func TestHintsOffBeforeRun(t *testing.T) {
 			h := newHintsHarness(t)
 			h.step(hintMsg(1, hintThread, member, "Example Scans is broken"))
 			change(h)
+			q := h.m.queue
 			h.flush()
+			if want := int64(btoi(name == "stale")); q.Stats().Expired != want {
+				t.Errorf("expired = %d, want %d", q.Stats().Expired, want)
+			}
 			if got := h.rest.Calls(); len(got) != 0 {
 				t.Errorf("calls = %+v", got)
 			}

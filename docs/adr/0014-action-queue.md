@@ -2677,7 +2677,7 @@ type PauseConfig struct {
 type Config struct {
 	// ...
 	Pause  PauseConfig   // G3; the zero value never pauses
-	MaxAge time.Duration // G3; an item waiting longer is expired, not run; 0 never expires
+	MaxAge time.Duration // G3; an item waiting at least this long is expired, not run; 0 never expires
 }
 
 type Item struct {
@@ -2738,7 +2738,7 @@ of its time. `After` 3 would trip every ~53 calls and hold ~20 % of the time; `A
 more items per route at an outage's onset. `Window` keeps sporadic failures hours apart (a quiet
 server's few actions a day) from adding up to a pause.
 
-**`MaxAge` expiry.** A waiting item older than `MaxAge` (from `Enqueue`) is **expired**: never run,
+**`MaxAge` expiry.** A waiting item that has waited at least `MaxAge` (from `Enqueue`) is **expired**: never run,
 its `Drop` called without the queue's lock, its bytes released.
 
 - **When**: a worker taking an item checks the head first and expires stale heads until a fresh one
@@ -2954,7 +2954,7 @@ running probes.
 
 Slice G3a:
 
-- `actionq`, synctest bubble: an item older than `MaxAge` at take is expired (its `Drop` run once,
+- `actionq`, synctest bubble: an item that has waited at least `MaxAge` at take is expired (its `Drop` run once,
   bytes released, `Expired actions` 1, not run, not Degraded), the key's next fresh item runs; stale
   items behind a running one expire when reached; with a fake `GlobalLimit` pending for 10 minutes,
   items expire at their `MaxAge` while paused (slots and bytes freed before the reset passes); with
@@ -2963,7 +2963,7 @@ Slice G3a:
   them; an expired item not `Low` with a `Subject` is noted into the full period with kind
   `expired` (and reported with it), a `Low` one or one without a `Subject` is not; the G9c accounting invariant extended with
   expiry; every existing `actionq` test passes unchanged.
-- `github`: a reply and a hint queued over a minute are not sent, their limits given back, now via
+- `github`: a reply and a hint queued a minute or more are not sent, their limits given back, now via
   `Drop`; a reply held by a 10-minute global pause is given back at its minute, not at the reset;
   the existing tests of the age check updated, each change named.
 - Docs: `github.md` (*References*: expiry by the queue, also while paused; health `Expired
@@ -3048,6 +3048,12 @@ Slice G3c:
   probe, health; *Failure behaviour*: a claim kept while its action is held; *Shutdown*), an ADR 0008
   amendment (actions held per route while Discord fails, claims kept, and decision 5's expiry);
   CI green.
+- Notes from the G3a review, to settle before anti-spam gets a `MaxAge` (not fixed in G3a):
+  - an `expired` note for a subject whose later fresh item is still queued must be forgotten
+    (`Forget`), as `Enqueue` does for a drop at the bound;
+  - the wording of `msgDroppedExpired`;
+  - an expired item's `Drop` runs without the lock and can run concurrently with a later `Run` on
+    the same key, so anti-spam's claim and batch `Drop`s must be checked for that first.
 
 **Operator decision 5 (pending the operator; default: never expire).** Should anti-spam's queued
 actions expire? G3c ships the default, `MaxAge` 0, unless the operator decides otherwise; G3a and
