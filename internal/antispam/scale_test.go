@@ -176,9 +176,9 @@ func emptyActionQueue(t *testing.T, m *Module) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_ = m.queue.Close(ctx) // what it abandons is the point
+	_ = m.queue.Drain(ctx) // what it abandons is the point
 	if got := queueBytes(m.queue); got != 0 {
-		t.Errorf("bytes after close = %d, want 0", got)
+		t.Errorf("bytes after drain = %d, want 0", got)
 	}
 }
 

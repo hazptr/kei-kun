@@ -255,7 +255,7 @@ func TestDeleteBatchReleases(t *testing.T) {
 		t.Parallel()
 		m, logs := queueBatch(t)
 		m.shared = panickingShared{}
-		if err := m.queue.Close(t.Context()); err != nil {
+		if err := m.queue.Drain(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
@@ -270,8 +270,8 @@ func TestDeleteBatchReleases(t *testing.T) {
 		m, logs := queueBatch(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := m.queue.Close(ctx); err == nil {
-			t.Error("close = nil, want the batch abandoned")
+		if err := m.queue.Drain(ctx); err == nil {
+			t.Error("drain = nil, want the batch abandoned")
 		}
 		if d := drops(m.queue); d.dropped != 3 || d.protected != 0 || d.why != "shutdown" {
 			t.Errorf("drops = %+v, want the batch's 3 deletes at shutdown, low", d)
@@ -283,7 +283,7 @@ func TestDeleteBatchReleases(t *testing.T) {
 }
 
 // TestDeleteBatchConcurrent: deletes for a few members queued from several goroutines against a
-// running queue, batches charged, refused, run and closed while they grow; after close the counter
+// running queue, batches charged, refused, run and closed while they grow; after drain the counter
 // is 0 and no release came twice.
 func TestDeleteBatchConcurrent(t *testing.T) {
 	t.Parallel()
@@ -302,11 +302,11 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	endJob()
-	if err := m.queue.Close(t.Context()); err != nil {
+	if err := m.queue.Drain(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
-		t.Errorf("bytes after close = %d (released twice %d), want 0", got, logs.releasedTwice())
+		t.Errorf("bytes after drain = %d (released twice %d), want 0", got, logs.releasedTwice())
 	}
 	d := drops(m.queue)
 	t.Logf("deleted %d, dropped %d", len(r.deletedIDs()), d.dropped)
@@ -316,7 +316,7 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	m.delMu.Lock()
 	defer m.delMu.Unlock()
 	if len(m.deletes) != 0 {
-		t.Errorf("open batches after close: %d", len(m.deletes))
+		t.Errorf("open batches after drain: %d", len(m.deletes))
 	}
 }
 
@@ -477,11 +477,11 @@ func TestOutageBytes(t *testing.T) {
 			endJob()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			if err := m.queue.Close(ctx); err == nil {
-				t.Error("close = nil, want the backlog abandoned")
+			if err := m.queue.Drain(ctx); err == nil {
+				t.Error("drain = nil, want the backlog abandoned")
 			}
 			if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
-				t.Errorf("bytes after close = %d, want 0", got)
+				t.Errorf("bytes after drain = %d, want 0", got)
 			}
 		})
 	})

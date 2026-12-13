@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ import (
 )
 
 // startQueue runs q's job as the host would. endJob ends the job's context (the start of
-// shutdown) and waits for it to return; cleanup closes the queue.
+// shutdown) and waits for it to return; cleanup drains the queue.
 func startQueue(tb testing.TB, q *actionq.Queue) (endJob func()) {
 	tb.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(tb.Context()))
@@ -37,8 +38,8 @@ func startQueue(tb testing.TB, q *actionq.Queue) (endJob func()) {
 	})
 	tb.Cleanup(func() {
 		endJob()
-		if err := q.Close(context.WithoutCancel(tb.Context())); err != nil {
-			tb.Errorf("close = %v", err)
+		if err := q.Drain(context.WithoutCancel(tb.Context())); err != nil {
+			tb.Errorf("drain = %v", err)
 		}
 	})
 	return endJob
@@ -373,9 +374,9 @@ func TestMemberOrderAcrossRules(t *testing.T) {
 	}
 }
 
-// TestShutdownWithHeldBan: a ban held past Close's budget is cancelled, its hit still
-// recorded, and what is queued behind it dropped. (A message still in the chain at shutdown
-// having its action run by Close: cmd/kei-kun's TestModulesThroughHost.)
+// TestShutdownWithHeldBan: a ban held past the host's shutdown budget is cancelled by the
+// module's Drain, its hit still recorded, and what is queued behind it dropped. (A message still
+// in the chain at shutdown having its action run by Drain: cmd/kei-kun's TestModulesThroughHost.)
 func TestShutdownWithHeldBan(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, baseConfig())
@@ -385,17 +386,14 @@ func TestShutdownWithHeldBan(t *testing.T) {
 	waitFor(t, waiting, "the ban at the gate")
 	h.svc.host.OnEvent(discordtest.GuildMessage(h.client, message(2, honeypotCh, spamText))) // repeat: a queued delete
 
-	ctx := context.WithoutCancel(t.Context())
-	if err := h.svc.host.Shutdown(ctx); err != nil {
-		t.Fatalf("Shutdown = %v", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second) // half for the ban, half for its hit row
+	// The host drains the module once its chain has: half for the ban, half for its hit row.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Second)
 	defer cancel()
-	if err := h.svc.m.Close(ctx); err == nil {
-		t.Error("Close = nil, want the queued delete dropped")
+	if err := h.svc.host.Shutdown(ctx); err == nil || !strings.HasPrefix(err.Error(), "drain antispam: ") {
+		t.Errorf("Shutdown = %v, want antispam's Drain error for the queued delete dropped", err)
 	}
 	if ctx.Err() != nil {
-		t.Error("Close returned after its deadline")
+		t.Error("Shutdown returned after its deadline")
 	}
 	if n := countCalls(h.rest, discordtest.MethodAddBan); n != 0 {
 		t.Errorf("bans = %d, want the held ban cancelled", n)

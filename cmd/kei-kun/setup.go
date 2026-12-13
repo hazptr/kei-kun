@@ -41,10 +41,9 @@ type (
 	}
 	// fullBot is the full host for the bound server and what its shutdown closes.
 	fullBot struct {
-		host    runHost
-		actions actionsCloser // nil when antispam isn't built
-		posts   postsCloser
-		sync    commandSyncer
+		host  runHost
+		posts postsCloser
+		sync  commandSyncer
 	}
 )
 
@@ -90,19 +89,12 @@ func (p process) run(ctx context.Context, b binding.Binding, stop func()) error 
 		}
 	}
 	if err != nil { // no live host
-		if full.actions != nil { // nothing queued; stops the workers a Start that got as far as the jobs started
-			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), drainTimeout)
-			if cerr := full.actions.Close(cctx); cerr != nil {
-				p.log.ErrorContext(cctx, "close antispam actions", slog.Any("err", cerr))
-			}
-			cancel()
-		}
 		err = p.stopped(ctx, stop, err)
 		p.closeClient(ctx, opened)
 		return err
 	}
 	defer shutdown(ctx, closers{
-		gateway: p.gateway, host: full.host, actions: full.actions, posts: full.posts, rest: p.rest, pool: p.pool,
+		gateway: p.gateway, host: full.host, posts: full.posts, rest: p.rest, pool: p.pool,
 	}, p.log)
 
 	if err := connect(ctx, full.sync, p.open, opened); err != nil {
@@ -309,11 +301,11 @@ func fullBuilder(cfg Config, pool *pgxpool.Pool, client *bot.Client, guard *bind
 			return fullBot{}, err
 		}
 		//nolint:contextcheck // no I/O: modules take their context from the host's Start
-		h, posts, cs, actions, err := buildHost(cfg, b.Guild, set, pool, client, client.Gateway, guard, log)
+		h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, client, client.Gateway, guard, log)
 		if err != nil {
 			return fullBot{}, err
 		}
 		client.AddEventListeners(h)
-		return fullBot{host: h, actions: actions, posts: posts, sync: cs}, nil
+		return fullBot{host: h, posts: posts, sync: cs}, nil
 	}
 }

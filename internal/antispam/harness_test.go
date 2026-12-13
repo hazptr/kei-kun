@@ -185,7 +185,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 
 // dispatcher delivers events the way the bot does: a host with the module as its only chain
 // step, run inline, then the queued actions awaited and the log posts flushed. Cleanup shuts
-// the host down and closes the module, as shutdown does.
+// the host down, which drains the module, as shutdown does.
 type dispatcher struct {
 	tb    testing.TB
 	m     *Module
@@ -207,10 +207,7 @@ func newDispatcher(tb testing.TB, guildID snowflake.ID, m *Module, log *slog.Log
 	}
 	tb.Cleanup(func() {
 		ctx := context.WithoutCancel(tb.Context())
-		if err := h.Shutdown(ctx); err != nil {
-			tb.Error(err)
-		}
-		if err := m.Close(ctx); err != nil {
+		if err := h.Shutdown(ctx); err != nil { // drains the module (core.Drainer)
 			tb.Error(err)
 		}
 	})

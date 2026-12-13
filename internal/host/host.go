@@ -74,6 +74,9 @@ const (
 	autocompleteTimeout = 2 * time.Second
 	replyTimeout        = 5 * time.Second
 	reportTimeout       = 2 * time.Second
+	// drainGrace is how long past Shutdown's deadline the host waits for a Drainer that ignores
+	// its context before giving up on it.
+	drainGrace = 500 * time.Millisecond
 	// longRunning is when Health starts showing a call that is still running.
 	longRunning   = 10 * time.Second
 	dropWarnEvery = time.Minute
@@ -333,6 +336,9 @@ func capabilities(m core.Module) []string {
 	}
 	if _, ok := m.(core.Worker); ok {
 		out = append(out, "jobs")
+	}
+	if _, ok := m.(core.Drainer); ok {
+		out = append(out, "drain")
 	}
 	if _, ok := m.(core.Reporter); ok {
 		out = append(out, "health")

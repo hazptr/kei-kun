@@ -2,9 +2,14 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strings"
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 // Shutdown stops the host within ctx's deadline:
@@ -12,11 +17,16 @@ import (
 //  1. it stops intake (OnEvent ignores what comes after) and cancels the jobs' context;
 //  2. it waits for the shards to empty their queues, and for interactions and jobs to return;
 //  3. if ctx ends first, it cancels the module contexts, discards what is still queued (counted
-//     and logged per module) and returns an error naming the calls still running. With nothing
-//     running or queued (ctx ended before the host had anything to drain) it waits instead.
+//     and logged per module) and gives up on the calls still running, naming them in its error.
+//     With nothing running or queued (ctx ended before the host had anything to drain) it waits
+//     instead;
+//  4. either way it then calls every core.Drainer's Drain concurrently with ctx (ended, after a
+//     missed deadline) and waits for them, so it returns by ctx's deadline when they do. A
+//     Drainer still running drainGrace after ctx ended is given up on and named in the error.
 //
-// Module contexts are cancelled when Shutdown returns either way, and drops not yet warned
-// about are logged.
+// It returns the errors of steps 3 and 4 joined. Module contexts are cancelled when Shutdown
+// returns, and drops not yet warned about are logged. Shutdown before Start, or a second
+// Shutdown (concurrent or later), returns nil at once.
 func (h *Host) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.started || h.stopping {
@@ -44,24 +54,101 @@ func (h *Host) Shutdown(ctx context.Context) error {
 		close(done)
 	}()
 	defer h.flushAllDrops()
+	defer h.cancelBase()
+	err := h.awaitCalls(ctx, done)
+	return errors.Join(err, h.drain(ctx))
+}
+
+// awaitCalls waits for done, the host's calls having returned, within ctx. When ctx ends first
+// with something left, it discards what is queued and returns an error naming what still runs.
+func (h *Host) awaitCalls(ctx context.Context, done <-chan struct{}) error {
 	select {
 	case <-done:
-		h.cancelBase()
 		return nil
 	case <-ctx.Done():
 	}
 	if h.idle() {
 		<-done
-		h.cancelBase()
 		return nil
 	}
-
 	h.discardQueued(ctx)
 	running := h.running.names()
 	if len(running) == 0 {
 		running = []string{"none"}
 	}
 	return fmt.Errorf("shutdown: %w; still running: %s", ctx.Err(), strings.Join(running, ", "))
+}
+
+// drain calls every registered Drainer's Drain concurrently with ctx and returns their errors,
+// each named by its module, joined. A panic in Drain is logged with its stack and returned as
+// one of those errors. drain gives up on a Drainer that hasn't returned drainGrace after ctx
+// ended, naming it as still running.
+func (h *Host) drain(ctx context.Context) error {
+	type result struct {
+		m   *module
+		err error
+	}
+	var drainers []*module
+	for _, m := range h.mods {
+		if _, ok := m.mod.(core.Drainer); ok {
+			drainers = append(drainers, m)
+		}
+	}
+	if len(drainers) == 0 {
+		return nil
+	}
+	// Buffered: a Drainer given up on still has somewhere to send when it returns.
+	results := make(chan result, len(drainers))
+	for _, m := range drainers {
+		d, _ := m.mod.(core.Drainer) // checked above
+		go func() { results <- result{m: m, err: drainOne(ctx, m, d)} }()
+	}
+	pending := make(map[*module]bool, len(drainers))
+	for _, m := range drainers {
+		pending[m] = true
+	}
+	var (
+		errs   []error
+		giveUp <-chan time.Time
+	)
+	grace := time.NewTimer(time.Hour) // reset to drainGrace once ctx ends
+	grace.Stop()
+	defer grace.Stop()
+	ended := ctx.Done()
+	for len(pending) > 0 {
+		select {
+		case r := <-results:
+			delete(pending, r.m)
+			if r.err != nil {
+				errs = append(errs, fmt.Errorf("drain %s: %w", r.m.name, r.err))
+			}
+		case <-ended:
+			ended = nil
+			grace.Reset(drainGrace)
+			giveUp = grace.C
+		case <-giveUp:
+			for _, m := range drainers { // registration order
+				if pending[m] {
+					errs = append(errs, fmt.Errorf("drain %s: still running", m.name))
+				}
+			}
+			return errors.Join(errs...)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// drainOne runs m's Drain, logging a panic with its stack and returning it as an error.
+func drainOne(ctx context.Context, m *module, d core.Drainer) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			m.c.panics.Add(1)
+			m.log.LogAttrs(ctx, slog.LevelError, "drain panicked", slog.Any("panic", p),
+				slog.String("stack", string(debug.Stack())))
+			err = fmt.Errorf("panicked: %v", p)
+		}
+	}()
+	return d.Drain(ctx) //nolint:wrapcheck // drain names the module
 }
 
 // discardQueued stops the shards running what is still queued and logs what each owner lost.

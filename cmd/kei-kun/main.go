@@ -64,8 +64,8 @@ const intents = gateway.IntentGuilds |
 	gateway.IntentMessageContent |
 	gateway.IntentGuildModeration
 
-// Shutdown budgets. Compose's stop_grace_period (25 s) covers them all: the host's drain plus
-// 15 s for the rest.
+// Shutdown budgets (ADR 0014 §6): 22 s, inside compose's stop_grace_period (25 s). The host's
+// drainTimeout covers its shards, interactions and jobs, then its modules' queues.
 const (
 	gatewayCloseTimeout = 5 * time.Second
 	drainTimeout        = 10 * time.Second
@@ -246,13 +246,10 @@ type gatewayState interface {
 // settings.Unavailable stands in for it, Down with the problems, and it is left out of the chain.
 func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, gw gatewayState,
 	guard *binding.Guard, log *slog.Logger,
-) (*host.Host, *logpost.Poster, *cmdsync.Module, actionsCloser, error) {
+) (*host.Host, *logpost.Poster, *cmdsync.Module, error) {
 	posts := logpost.New(client.Rest, time.Now, log)
 	mods := []core.Module{guard, posts}
-	var (
-		chain   []core.Trigger
-		actions actionsCloser // stays nil (not a nil *antispam.Module) when antispam isn't built
-	)
+	var chain []core.Trigger
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
 	// One resolver names people for the dashboard and its sections. Departed (people who left,
@@ -260,7 +257,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	// Discord nothing until a page needs a name.
 	ppl, err := people.New(people.Deps{Log: log, Now: time.Now, GuildID: guild, Members: client.Caches, REST: client.Rest})
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("people: %w", err)
+		return nil, nil, nil, fmt.Errorf("people: %w", err)
 	}
 	read := func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
 	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2), settings last.
@@ -279,7 +276,6 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			client, posts, time.Now, log)
 		mods = append(mods, as)
 		chain = append(chain, as)
-		actions = as
 	}
 	mods = append(mods, repoModules(cfg, guild, set, pool, client, log)...)
 	if p := set.shared.problems; len(p) > 0 {
@@ -304,7 +300,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		// webapi.Provider. A module replaced by settings.Unavailable isn't listed.
 		sapi, err := settingsSection(guild, set, client.Caches)
 		if err != nil {
-			return nil, nil, nil, nil, err
+			return nil, nil, nil, err
 		}
 		pages = append(pages, sapi)
 		// The access check reads the member and the guild over REST; with shared invalid
@@ -321,17 +317,17 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			People: ppl,
 		}, pages...)
 		if err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("dashboard: %w", err)
+			return nil, nil, nil, fmt.Errorf("dashboard: %w", err)
 		}
 		mods = append(mods, d)
 	}
 	if err := h.Register(mods...); err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("register modules: %w", err)
+		return nil, nil, nil, fmt.Errorf("register modules: %w", err)
 	}
 	if err := h.Chain(chain...); err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("chain: %w", err)
+		return nil, nil, nil, fmt.Errorf("chain: %w", err)
 	}
-	return h, posts, sync, actions, nil
+	return h, posts, sync, nil
 }
 
 // bindingLogView gives the dashboard the binding's log.
@@ -402,9 +398,6 @@ type (
 	postsCloser interface {
 		Close(ctx context.Context) error
 	}
-	actionsCloser interface {
-		Close(ctx context.Context) error
-	}
 	restCloser interface{ Close(ctx context.Context) }
 	poolCloser interface{ Close() }
 )
@@ -412,17 +405,15 @@ type (
 type closers struct {
 	gateway gatewayCloser // the client's gateway
 	host    drainer       // host.Host
-	actions actionsCloser // antispam.Module's action queue; nil when antispam isn't built
 	posts   postsCloser   // logpost.Poster
 	rest    restCloser    // the client's REST client
 	pool    poolCloser    // the database pool
 }
 
-// shutdown stops in order: the gateway (no new events), the host and then anti-spam's action
-// queue (the actions its chain steps queued, the last of them while the host drained), together
-// within drainTimeout, the log posts the modules left (including those posted while draining),
-// the REST client they went out on, then the pool. Each step has its own budget: the signal
-// context (ctx) has already ended.
+// shutdown stops in order: the gateway (no new events), the host, which drains its modules'
+// queues last (anti-spam's actions), within drainTimeout, the log posts the modules left
+// (including those posted while draining), the REST client they went out on, then the pool.
+// Each step has its own budget: the signal context (ctx) has already ended.
 func shutdown(ctx context.Context, c closers, log *slog.Logger) {
 	base := context.WithoutCancel(ctx)
 	ctx, cancel := context.WithTimeout(base, gatewayCloseTimeout)
@@ -432,11 +423,6 @@ func shutdown(ctx context.Context, c closers, log *slog.Logger) {
 	ctx, cancel = context.WithTimeout(base, drainTimeout)
 	if err := c.host.Shutdown(ctx); err != nil {
 		log.ErrorContext(ctx, "shut down host", slog.Any("err", err))
-	}
-	if c.actions != nil {
-		if err := c.actions.Close(ctx); err != nil {
-			log.ErrorContext(ctx, "close antispam actions", slog.Any("err", err))
-		}
 	}
 	cancel()
 

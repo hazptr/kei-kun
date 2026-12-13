@@ -470,7 +470,9 @@ type Drainer interface{ Drain(ctx context.Context) error }
   past the budget.
 - `Drain` cuts at `deadline − min(5 s, remaining/2)` and returns by the deadline (§4), so the host
   returns by its deadline too, apart from a stuck call that ignores its cancelled context, which the
-  host already reports by name.
+  host already reports by name. A `Drainer` that ignores its deadline is given up on 500 ms past it
+  and named in the error (`drain <name>: still running`), so `logpost`, REST and the pool still
+  close (amended in the slice 4b review, 2026-12-13).
 - `logpost` is not a `Drainer`: `main` closes it after the host, as today, because every `Drainer`
   posts to it.
 - `main` loses `actionsCloser` and its `close antispam actions` log line; the host's shutdown error
@@ -481,7 +483,7 @@ type Drainer interface{ Drain(ctx context.Context) error }
 | Step | Budget |
 |---|---|
 | Gateway close | 5 s |
-| Host: shards, interactions and jobs, then queues (`Drain`, cut by `deadline − min(5 s, remaining/2)`) | 10 s |
+| Host: shards, interactions and jobs, then queues (`Drain`, cut by `deadline − min(5 s, remaining/2)`) | 10 s (10.5 s with a stuck `Drainer`) |
 | `logpost.Close` | 5 s |
 | REST client close | 2 s |
 | **Total** | **22 s** (3 s margin) |

@@ -65,6 +65,16 @@ type Worker interface {
 	Jobs() []Job
 }
 
+// Drainer is a module with work queued past its handlers (an actionq.Queue). The host calls
+// Drain after its shards, interactions and jobs have returned, or after it gave up on them at
+// Shutdown's deadline, with Shutdown's ctx, concurrently with the other Drainers. Drain runs or
+// drops what is queued, and returns by ctx's deadline (at once when ctx has ended); the host
+// gives up on one still running half a second past it, naming it in Shutdown's error. It may
+// post to logpost but never enqueue into another Drainer.
+type Drainer interface {
+	Drain(ctx context.Context) error
+}
+
 // Limited sets a module's dispatch limits; without it the host's defaults apply.
 type Limited interface {
 	Limits() Limits

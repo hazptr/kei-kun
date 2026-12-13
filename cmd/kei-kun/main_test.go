@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/disgoorg/disgo/bot"
@@ -84,7 +85,62 @@ func TestCommand(t *testing.T) {
 	}
 }
 
-// errorCounter is a slog handler counting error-level records.
+// capabilityLog is a slog handler keeping each module's capabilities from the host's "module
+// registered" records.
+type capabilityLog struct {
+	mu     sync.Mutex
+	caps   map[string]string
+	module string // from WithAttrs; records of derived handlers go to the shared map
+	shared *capabilityLog
+}
+
+func (l *capabilityLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (l *capabilityLog) Handle(_ context.Context, r slog.Record) error {
+	if r.Message != "module registered" {
+		return nil
+	}
+	root := l
+	if l.shared != nil {
+		root = l.shared
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "capabilities" {
+			root.mu.Lock()
+			if root.caps == nil {
+				root.caps = map[string]string{}
+			}
+			root.caps[l.module] = a.Value.String()
+			root.mu.Unlock()
+		}
+		return true
+	})
+	return nil
+}
+
+func (l *capabilityLog) WithAttrs(attrs []slog.Attr) slog.Handler {
+	root := l
+	if l.shared != nil {
+		root = l.shared
+	}
+	d := &capabilityLog{module: l.module, shared: root}
+	for _, a := range attrs {
+		if a.Key == "module" {
+			d.module = a.Value.String()
+		}
+	}
+	return d
+}
+
+func (l *capabilityLog) WithGroup(string) slog.Handler { return l }
+
+func (l *capabilityLog) of(module string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.caps[module]
+}
+
+// errorCounter is a slog handler collecting error-level records: each one's message and err.
 type errorCounter struct {
 	mu   sync.Mutex
 	errs []string
@@ -94,8 +150,15 @@ func (l *errorCounter) Enabled(context.Context, slog.Level) bool { return true }
 
 func (l *errorCounter) Handle(_ context.Context, r slog.Record) error {
 	if r.Level >= slog.LevelError {
+		text := r.Message
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "err" {
+				text += ": " + a.Value.String()
+			}
+			return true
+		})
 		l.mu.Lock()
-		l.errs = append(l.errs, r.Message)
+		l.errs = append(l.errs, text)
 		l.mu.Unlock()
 	}
 	return nil
@@ -110,18 +173,14 @@ func (l *errorCounter) errors() []string {
 	return slices.Clone(l.errs)
 }
 
-// stopHost shuts the host down, then closes anti-spam's actions and the posts, as shutdown does.
-func stopHost(tb testing.TB, h *host.Host, actions actionsCloser, posts *logpost.Poster) {
+// stopHost shuts the host down (which drains anti-spam's actions), then closes the posts, as
+// shutdown does.
+func stopHost(tb testing.TB, h *host.Host, posts *logpost.Poster) {
 	tb.Helper()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(tb.Context()), 30*time.Second)
 	defer cancel()
 	if err := h.Shutdown(ctx); err != nil {
 		tb.Errorf("Shutdown = %v", err)
-	}
-	if actions != nil {
-		if err := actions.Close(ctx); err != nil {
-			tb.Errorf("Close actions = %v", err)
-		}
 	}
 	if err := posts.Close(ctx); err != nil {
 		tb.Errorf("Close = %v", err)
@@ -141,7 +200,7 @@ func TestBuildHost(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
-	h, posts, cs, actions, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{},
+	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{},
 		boundGuard(t, discordtest.GuildID), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +234,7 @@ func TestBuildHost(t *testing.T) {
 	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "github", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	stopHost(t, h, actions, posts)
+	stopHost(t, h, posts)
 	if _, err := os.Stat(cfg.HealthFile); !os.IsNotExist(err) {
 		t.Errorf("health report left after shutdown (stat: %v)", err)
 	}
@@ -207,7 +266,7 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, posts, _, actions, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
 		readyGateway{}, boundGuard(t, discordtest.GuildID), slog.New(&errorCounter{}))
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +285,7 @@ func TestBuildHostDashboard(t *testing.T) {
 	if want := []string{"binding", "logpost", "modlog", "antispam", "extrepos", "github", "mod", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	stopHost(t, h, actions, posts)
+	stopHost(t, h, posts)
 }
 
 // TestModulesThroughHost drives the real modlog and antispam modules through the host main
@@ -260,12 +319,17 @@ func TestModulesThroughHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, posts, _, actions, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, boundGuard(t, discordtest.GuildID), slog.New(logs))
+	caps := &capabilityLog{}
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, boundGuard(t, discordtest.GuildID),
+		slog.New(slog.NewMultiHandler(logs, caps)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if got := caps.of("antispam"); !strings.Contains(got, "drain") {
+		t.Errorf("antispam capabilities %q, want drain: the host drains its action queue", got)
 	}
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	author := discord.User{ID: user, Username: "someone"}
@@ -274,7 +338,17 @@ func TestModulesThroughHost(t *testing.T) {
 	h.OnEvent(discordtest.GuildMessage(c, discord.Message{
 		ID: snowflake.New(at.Add(time.Second)), ChannelID: honeypot, Content: "spam", Author: author,
 	}))
-	stopHost(t, h, actions, posts)
+	stopHost(t, h, posts)
+	for _, row := range h.Health(t.Context()) {
+		if row.Module != "antispam" {
+			continue
+		}
+		for _, f := range row.Health.Fields {
+			if f.Name == "Queued actions" && f.Value != "0" {
+				t.Errorf("antispam queued actions after shutdown = %s, want 0: Shutdown drained the queue", f.Value)
+			}
+		}
+	}
 
 	var bans []discordtest.Call
 	for _, call := range r.Calls() {
@@ -348,13 +422,6 @@ func (s postsStep) Close(ctx context.Context) error {
 	return s.p.Close(ctx)
 }
 
-type actionsStep struct{ o *order }
-
-func (s actionsStep) Close(context.Context) error {
-	s.o.add("actions")
-	return nil
-}
-
 type restStep struct{ o *order }
 
 func (s restStep) Close(context.Context) { s.o.add("rest") }
@@ -376,12 +443,17 @@ func (s sender) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, 
 }
 
 // drainPoster is a module whose handler waits until the gateway is closed, then posts: a
-// handler still running while the host drains.
+// handler still running while the host drains. It is a Drainer too, posting as it drains and
+// failing with drainErr.
 type drainPoster struct {
-	posts   *logpost.Poster
-	started chan struct{}
-	closed  <-chan struct{}
+	o        *order
+	posts    *logpost.Poster
+	started  chan struct{}
+	closed   <-chan struct{}
+	drainErr error
 }
+
+var _ core.Drainer = (*drainPoster)(nil)
 
 func (d *drainPoster) Name() string { return "drain-poster" }
 
@@ -398,38 +470,63 @@ func (d *drainPoster) Listen(s *core.Subscriptions) {
 	})
 }
 
-// TestShutdown checks the order of the steps, and that a post a handler makes while the host
-// drains is sent by logpost's Close, before the REST client closes.
+func (d *drainPoster) Drain(ctx context.Context) error {
+	d.o.add("drain")
+	d.posts.Enqueue(ctx, 5, logpost.Post{Content: "from drain"})
+	return d.drainErr
+}
+
+// TestShutdown checks the order of the steps: the host drains its Drainers, and the posts a
+// handler makes while the host drains and those a Drainer makes are sent by logpost's Close,
+// before the REST client closes. A Drain failure is part of the host's error record.
 func TestShutdown(t *testing.T) {
 	t.Parallel()
-	o := &order{}
-	posts := logpost.New(sender{Rest: &discordtest.Rest{}, o: o}, time.Now, slog.New(slog.DiscardHandler))
-	closed := make(chan struct{})
-	mod := &drainPoster{posts: posts, started: make(chan struct{}), closed: closed}
-	h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuildMessages}, slog.New(slog.DiscardHandler))
-	if err := h.Register(mod); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name     string
+		drainErr error
+		errs     []string
+	}{
+		{name: "drained"},
+		{
+			name: "drain fails", drainErr: errors.New("3 actions dropped"),
+			errs: []string{"shut down host: drain drain-poster: 3 actions dropped"},
+		},
 	}
-	if err := h.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	c := discordtest.Client(&discordtest.Rest{})
-	h.OnEvent(discordtest.GuildMessage(c, discord.Message{ID: 1, ChannelID: 2}))
-	<-mod.started
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				o := &order{}
+				posts := logpost.New(sender{Rest: &discordtest.Rest{}, o: o}, time.Now, slog.New(slog.DiscardHandler))
+				closed := make(chan struct{})
+				mod := &drainPoster{o: o, posts: posts, started: make(chan struct{}), closed: closed, drainErr: tt.drainErr}
+				h := host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuildMessages}, slog.New(slog.DiscardHandler))
+				if err := h.Register(mod); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.Start(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				c := discordtest.Client(&discordtest.Rest{})
+				h.OnEvent(discordtest.GuildMessage(c, discord.Message{ID: 1, ChannelID: 2}))
+				<-mod.started
 
-	logs := &errorCounter{}
-	shutdown(t.Context(), closers{
-		gateway: gatewayStep{o: o, closed: closed}, host: hostStep{o: o, h: h}, actions: actionsStep{o: o},
-		posts: postsStep{o: o, p: posts},
-		rest:  restStep{o: o}, pool: poolStep{o: o},
-	}, slog.New(logs))
+				logs := &errorCounter{}
+				shutdown(t.Context(), closers{
+					gateway: gatewayStep{o: o, closed: closed}, host: hostStep{o: o, h: h},
+					posts: postsStep{o: o, p: posts},
+					rest:  restStep{o: o}, pool: poolStep{o: o},
+				}, slog.New(logs))
 
-	want := []string{"gateway", "host", "actions", "logpost", "post while draining", "rest", "pool"}
-	if got := o.get(); !slices.Equal(got, want) {
-		t.Errorf("shutdown order = %q, want %q", got, want)
-	}
-	if errs := logs.errors(); len(errs) != 0 {
-		t.Errorf("error records: %q", errs)
+				want := []string{"gateway", "host", "drain", "logpost", "post while draining", "post from drain", "rest", "pool"}
+				if got := o.get(); !slices.Equal(got, want) {
+					t.Errorf("shutdown order = %q, want %q", got, want)
+				}
+				if errs := logs.errors(); !slices.Equal(errs, tt.errs) {
+					t.Errorf("error records: %q, want %q", errs, tt.errs)
+				}
+			})
+		})
 	}
 }
 

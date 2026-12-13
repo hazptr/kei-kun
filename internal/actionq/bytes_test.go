@@ -262,22 +262,22 @@ func TestQueueReleasedTwice(t *testing.T) {
 	}
 }
 
-// TestQueueChargeAfterClose: once closed, a charge is refused at shutdown.
-func TestQueueChargeAfterClose(t *testing.T) {
+// TestQueueChargeAfterDrain: once closed, a charge is refused at shutdown.
+func TestQueueChargeAfterDrain(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, 100, slog.New(&logRecorder{}))
-	if err := q.Close(t.Context()); err != nil {
+	if err := q.Drain(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if q.Charge(t.Context(), 1, true) {
-		t.Error("charge admitted after close")
+		t.Error("charge admitted after drain")
 	}
 	if d := drops(q); d.dropped != 1 || d.why != "shutdown" {
 		t.Errorf("drops = %+v, want one at shutdown", d)
 	}
 }
 
-// TestQueueShutdownBytesFull: close with the bytes full and a hung run returns by its deadline,
+// TestQueueShutdownBytesFull: drain with the bytes full and a hung run returns by its deadline,
 // every waiting action dropped and counted, the counter back to 0.
 func TestQueueShutdownBytesFull(t *testing.T) {
 	t.Parallel()
@@ -302,16 +302,16 @@ func TestQueueShutdownBytesFull(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		deadline, _ := ctx.Deadline()
-		err := q.Close(ctx)
+		err := q.Drain(ctx)
 		if late := time.Since(deadline); late > 0 {
-			t.Errorf("close returned %v after its deadline", late)
+			t.Errorf("drain returned %v after its deadline", late)
 		}
 		d := drops(q)
 		if !errors.Is(err, context.DeadlineExceeded) || d.why != "shutdown" || d.dropped != 200 {
-			t.Errorf("close = %v, drops %+v; want 200 dropped at shutdown", err, d)
+			t.Errorf("drain = %v, drops %+v; want 200 dropped at shutdown", err, d)
 		}
 		if got := queueBytes(q); got != 0 || logs.releasedTwice() != 0 {
-			t.Errorf("bytes after close = %d (released twice %d), want 0", got, logs.releasedTwice())
+			t.Errorf("bytes after drain = %d (released twice %d), want 0", got, logs.releasedTwice())
 		}
 	})
 }
@@ -326,9 +326,9 @@ type accountedItem struct {
 }
 
 // TestQueueByteAccounting: a seeded random sequence of enqueues (protected and low), charges,
-// runs that succeed, fail and panic, refusals, the shutdown drop in runOne, and close with and
+// runs that succeed, fail and panic, refusals, the shutdown drop in runOne, and drain with and
 // without a deadline (the cut and abandon). After every step the counter is the waiting and
-// running actions' sizes plus their unreleased charges; it is 0 after close, never negative,
+// running actions' sizes plus their unreleased charges; it is 0 after drain, never negative,
 // and no release is logged as a second one.
 func TestQueueByteAccounting(t *testing.T) {
 	t.Parallel()
@@ -503,7 +503,7 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string) {
 			a.runNext(ctx)
 		}
 	}
-	// The end: close without a deadline, or with one and a hung action at a member's head, so
+	// The end: drain without a deadline, or with one and a hung action at a member's head, so
 	// the cut comes and abandon drops what waits behind it.
 	a.manual = false
 	if seed%2 == 1 {
@@ -513,17 +513,17 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		_ = a.q.Close(ctx) // the cut's error is expected
-	} else if err := a.q.Close(t.Context()); err != nil {
-		t.Fatalf("close = %v", err)
+		_ = a.q.Drain(ctx) // the cut's error is expected
+	} else if err := a.q.Drain(t.Context()); err != nil {
+		t.Fatalf("drain = %v", err)
 	}
 	if got := queueBytes(a.q); got != 0 {
-		t.Errorf("bytes after close = %d, want 0", got)
+		t.Errorf("bytes after drain = %d, want 0", got)
 	}
 	select {
 	case <-a.q.Settled():
 	default:
-		t.Error("not settled after close")
+		t.Error("not settled after drain")
 	}
 	if n := logs.releasedTwice(); n != 0 {
 		t.Errorf("released twice logged %d times", n)

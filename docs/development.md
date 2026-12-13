@@ -168,6 +168,7 @@ skipped silently.
 | `core.Listener` | `Listen(s *core.Subscriptions)` | gateway events through `core.On(s, key, handler)` |
 | `core.Trigger` | `OnMessage(ctx, *core.Message) (core.Verdict, error)` | a step of the message chain (`main` declares the order) |
 | `core.Worker` | `Jobs() []core.Job` | background jobs for the process lifetime (`core.Every` for periodic ones) |
+| `core.Drainer` | `Drain(ctx) error` | work queued past its handlers (an `actionq.Queue`): the host calls it after its shards, concurrently with the other Drainers, with `Shutdown`'s context (ended if the shards missed the deadline); it runs or drops what waits and returns by the deadline (the host gives up on it 0.5 s past). It may post to `logpost`, never enqueue into another Drainer |
 | `core.Reporter` | `Health(ctx) core.Health` | its row in `/status` and the dashboard (answer within 2 s); `Shadow` set while it runs in shadow mode |
 | `core.Limited` | `Limits() core.Limits` | its call timeout (default 30 s) and shard count (default `host.Config.Shards`) |
 | `core.Permissioned` | `Permissions() discord.Permissions` | the server permissions its own calls need, even those another module declares too; fixed, not from settings; exported as the package's `Permissions` constant, pinned by a test in the package and added to `requiredPermissions` in `cmd/kei-kun` ([architecture.md](architecture.md#permissions)) |
@@ -215,6 +216,29 @@ Rules the host relies on:
   to log channels with REST yourself.
 - **Shadow mode never drops or claims.** A chain step that detects something in shadow mode logs it
   and returns `core.Pass`.
+
+**Side effects checklist** ([ADR 0014](adr/0014-action-queue.md) §9). A branch that adds a side
+effect, queued (an `actionq.Queue`, `logpost`, a durable outbox) or not, answers each of these in its
+review:
+
+- **Count and byte bound.** How many items it holds and their estimated bytes (`memsize`), both
+  capped; at a bound the incoming item is dropped, never a queued one.
+- **Per-key exposure.** What one key (a member, a channel) can take of the queue, and why one noisy
+  key can't starve the rest.
+- **Drop accounting.** Every drop runs its `Drop` (releasing claims and batches), is counted, and is
+  warned about at most once a minute, with its reason.
+- **Health.** Its queue's fields in the module's row, Degraded after a drop and at a backlog.
+- **Failure classification.** Discord errors go through `discorderr`: what is definitely refused,
+  what may have happened, what to keep or release.
+- **Detached contexts.** Bookkeeping that outlives an item's own context (`actionq.Queue.Bookkeeping`)
+  never outlives the drain's deadline.
+- **Shutdown.** A queue is drained by its module's `core.Drainer`, within the host's row of the
+  [shutdown budget](architecture.md#shutdown-budget); a new step takes its budget from that table in
+  an amendment.
+- **Memory.** Its worst case at the bounds has a row in the
+  [memory budget](architecture.md#memory-budget).
+- **The seam test.** The handler or chain step that feeds it still makes no Discord call
+  ([Testing](#testing)).
 
 A minimal module that answers `/ping`, `!ping` and its button, and counts joins:
 
@@ -647,7 +671,7 @@ listener or chain step, as `modlog`'s and anti-spam's seam tests do), so no log 
 no queued action runs; sends every event type the module subscribes to and the cache-miss variants
 that reach different code inside the window (the tests of a `Listener` compare
 `core.Subscriptions.List()` with the event types they send, so a new `core.On` fails until it is
-covered); then, after `done()`, runs the queued work (`Flush`, `Close`, the job) and checks it as
+covered); then, after `done()`, runs the queued work (`Flush`, `Drain`, the job) and checks it as
 the other tests do. A listener's other slow dependencies (an
 HTTP check, a member request) are fakes whose calls the test checks are zero inside the window.
 A REST call the seam test finds on a handler path is a design question, not a quick fix: it goes

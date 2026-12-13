@@ -34,7 +34,7 @@ type Config struct {
 	MaxItems int           // waiting items over all keys; past it an item is dropped
 	Caps     map[Class]int // running items per class, each below Workers so one worker serves the rest
 	Timeout  time.Duration // each item, from when a worker takes it (time spent queued costs none)
-	// Bookkeeping bounds Bookkeeping's contexts, and is what Close leaves running items for theirs.
+	// Bookkeeping bounds Bookkeeping's contexts, and is what Drain leaves running items for theirs.
 	Bookkeeping  time.Duration
 	BacklogDepth int           // health is Degraded at this many waiting
 	BacklogAge   time.Duration // or the oldest waiting this long
@@ -340,9 +340,9 @@ func (q *Queue) warnDropsLocked(ctx context.Context, now time.Time) {
 }
 
 // Job is the queue's job, "actions". It starts the workers on its context without the
-// cancellation and holds until shutdown; the workers outlive it until Close, since the host's
+// cancellation and holds until shutdown; the workers outlive it until Drain, since the host's
 // shards, which enqueue, drain after the jobs' context ends. Without the job nothing runs until
-// Close.
+// Drain.
 func (q *Queue) Job() core.Job { return core.Job{Name: "actions", Run: q.run} }
 
 func (q *Queue) run(ctx context.Context) error {
@@ -367,7 +367,7 @@ func (q *Queue) start(ctx context.Context) {
 }
 
 // Bookkeeping is the context for an item's database writes and alert, which outlive the item's
-// own context: ctx without its cancellation, for Config.Bookkeeping, and never past Close's
+// own context: ctx without its cancellation, for Config.Bookkeeping, and never past Drain's
 // deadline. An item that used up its time, or that shutdown cancelled, still records and alerts.
 func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.CancelFunc) {
 	q.mu.Lock()
@@ -380,13 +380,16 @@ func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.Cance
 	return context.WithDeadline(context.WithoutCancel(ctx), end)
 }
 
-// Close runs what is queued within ctx and stops the workers; Enqueue drops from then on. Call
-// it after the host has shut down, so nothing enqueues any more; without the job having run,
-// the items run on ctx. If ctx has a deadline, the items get until Config.Bookkeeping before it
-// (at most half of what is left), so the bookkeeping of the ones it cancels fits before the
-// deadline, and Close returns by it. When that cut comes first, Close cancels the running
-// items, drops what is still queued (Drop run, counted and logged) and returns an error.
-func (q *Queue) Close(ctx context.Context) error {
+// Drain runs what is queued within ctx and stops the workers; Enqueue drops from then on. The
+// host calls it (core.Drainer) after its shards, so nothing enqueues any more; without the job
+// having run, the items run on ctx. If ctx has a deadline, the items get until
+// Config.Bookkeeping before it (at most half of what is left), so the bookkeeping of the ones it
+// cancels fits before the deadline, and Drain returns by it; with ctx already ended the cut is
+// immediate. When that cut comes first, Drain cancels the running items, drops what is still
+// queued (Drop run, counted and logged) and returns an error counting the dropped items. It
+// returns nil when the cut found nothing waiting: the running items it cancelled were taken, so
+// their failure is theirs to log and count, not a drop.
+func (q *Queue) Drain(ctx context.Context) error {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
@@ -426,7 +429,7 @@ func (q *Queue) Close(ctx context.Context) error {
 	// this deadline.
 	var err error
 	if n := q.abandon(ctx); n > 0 {
-		err = fmt.Errorf("close: %w; %d actions dropped", context.Cause(ctx), n)
+		err = fmt.Errorf("%w; %d actions dropped", context.Cause(ctx), n)
 	}
 	q.mu.Lock()
 	q.warnDropsLocked(ctx, q.now())

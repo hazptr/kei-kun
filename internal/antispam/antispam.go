@@ -99,6 +99,7 @@ type Module struct {
 var (
 	_ core.Trigger      = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
+	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
 )
@@ -129,15 +130,14 @@ func (s *Module) Name() string { return "antispam" }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Jobs implements core.Worker: the job starts the action queue's workers, which outlive it
-// until Close.
+// until Drain.
 func (s *Module) Jobs() []core.Job { return []core.Job{s.queue.Job()} }
 
-// Close runs the queued actions within ctx and stops the workers: call it after the host has
-// shut down and before the log posts are closed, since actions post alerts. If ctx ends first
-// it cancels the running actions, drops what is still queued (counted and logged) and returns
-// an error.
-func (s *Module) Close(ctx context.Context) error {
-	return s.queue.Close(ctx) //nolint:wrapcheck // its text is the log line's as before the move; main names what closed
+// Drain implements core.Drainer: it runs the queued actions within ctx and stops the workers.
+// If ctx ends first it cancels the running actions, drops what is still queued (counted and
+// logged) and returns an error.
+func (s *Module) Drain(ctx context.Context) error {
+	return s.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
 // Health implements core.Reporter: the mode it runs in, the action queue and the detector's

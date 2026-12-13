@@ -209,13 +209,15 @@ the member cache lacks them. The queue is the shared `actionq` ([ADR 0014](adr/0
   action and the member as `key`) and counted (`Failed actions`); a panic is logged (`action
   panicked`) and counted the same way, and the worker goes on.
 - **Shutdown**: the workers outlive the job (`actions`), so actions queued while the host drains
-  the chain still run. Once the host has shut down, the queue is closed within what is left of the
-  host's 10 s drain: it runs what is queued, then stops. If the drain runs out first, the running
-  actions are cancelled and what is still queued is dropped (counted, logged with the reason
-  `shutdown`, `close antispam actions` at error); anything queued after the close is dropped too. The
-  running actions are cancelled 5 s before the drain ends (at most half of what is left), so their hit
-  rows, cases and alerts fit before it; what is still unwritten at the drain's end is cut, and the
-  close returns within the drain.
+  the chain still run. Once the chain's shards have returned, the host drains the queue (anti-spam is
+  a `core.Drainer`) within what is left of its 10 s: it runs what is queued, then stops. If the drain
+  runs out first, the running actions are cancelled and what is still queued is dropped (counted,
+  logged with the reason `shutdown`, and part of the host's `shut down host` error as `drain
+  antispam: …`); anything queued after the drain began is dropped too. If the shards used the whole
+  10 s, the drain has no time: what waits is dropped at once. The running actions are cancelled 5 s
+  before the drain ends (at most half of what is left), so their hit rows, cases and alerts fit
+  before it; what is still unwritten at the drain's end is cut, and the drain returns within the
+  host's 10 s.
 
 ## Shadow mode
 

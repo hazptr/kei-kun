@@ -101,7 +101,7 @@ func (l *logRecorder) errorRecords() []map[string]string {
 }
 
 // startQueue runs q's job as the host would. endJob ends the job's context (the start of
-// shutdown) and waits for it to return; cleanup closes the queue.
+// shutdown) and waits for it to return; cleanup drains the queue.
 func startQueue(tb testing.TB, q *Queue) (endJob func()) {
 	tb.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(tb.Context()))
@@ -117,8 +117,8 @@ func startQueue(tb testing.TB, q *Queue) (endJob func()) {
 	})
 	tb.Cleanup(func() {
 		endJob()
-		if err := q.Close(context.WithoutCancel(tb.Context())); err != nil {
-			tb.Errorf("close = %v", err)
+		if err := q.Drain(context.WithoutCancel(tb.Context())); err != nil {
+			tb.Errorf("drain = %v", err)
 		}
 	})
 	return endJob
@@ -326,7 +326,7 @@ func TestQueueFailures(t *testing.T) {
 }
 
 // TestQueueShutdownDrains: the workers outlive the job, so actions the shards queue while the
-// host drains still run; close runs what is left and then refuses more.
+// host drains still run; drain runs what is left and then refuses more.
 func TestQueueShutdownDrains(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
@@ -349,8 +349,8 @@ func TestQueueShutdownDrains(t *testing.T) {
 	endJob()
 	q.Enqueue(t.Context(), Item{Key: 1, Run: count}) // a chain step while the host drains
 	close(hold)
-	if err := q.Close(t.Context()); err != nil {
-		t.Fatalf("close = %v", err)
+	if err := q.Drain(t.Context()); err != nil {
+		t.Fatalf("drain = %v", err)
 	}
 	released := false
 	q.Enqueue(t.Context(), Item{Key: 2, Run: count, Drop: func() int { released = true; return 1 }})
@@ -360,12 +360,12 @@ func TestQueueShutdownDrains(t *testing.T) {
 		t.Errorf("ran = %d, want all 6", ran)
 	}
 	if !released {
-		t.Error("action queued after close kept its claim")
+		t.Error("action queued after drain kept its claim")
 	}
 }
 
-// TestQueueCloseWithoutJob: with the job never started, close runs the queue on its context.
-func TestQueueCloseWithoutJob(t *testing.T) {
+// TestQueueDrainWithoutJob: with the job never started, drain runs the queue on its context.
+func TestQueueDrainWithoutJob(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
 	var ran atomic.Int32
@@ -375,16 +375,16 @@ func TestQueueCloseWithoutJob(t *testing.T) {
 			return nil
 		}})
 	}
-	if err := q.Close(t.Context()); err != nil {
-		t.Fatalf("close = %v", err)
+	if err := q.Drain(t.Context()); err != nil {
+		t.Fatalf("drain = %v", err)
 	}
 	if n := ran.Load(); n != 10 {
 		t.Errorf("ran = %d, want 10", n)
 	}
 }
 
-// TestQueueShutdownAbandons: when close's context ends first, the running action is cancelled,
-// what is still queued is dropped with its claim released, and close says how many.
+// TestQueueShutdownAbandons: when drain's context ends first, the running action is cancelled,
+// what is still queued is dropped with its claim released, and drain says how many.
 func TestQueueShutdownAbandons(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
@@ -408,9 +408,9 @@ func TestQueueShutdownAbandons(t *testing.T) {
 	endJob()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
-	err := q.Close(ctx)
-	if err == nil || !errors.Is(err, context.DeadlineExceeded) || err.Error() != "close: context deadline exceeded; 3 actions dropped" {
-		t.Errorf("close = %v, want the deadline and 3 dropped", err)
+	err := q.Drain(ctx)
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) || err.Error() != "context deadline exceeded; 3 actions dropped" {
+		t.Errorf("drain = %v, want the deadline and 3 dropped", err)
 	}
 	if !errors.Is(cancelled, context.Canceled) {
 		t.Errorf("running action's context = %v, want cancelled", cancelled)
@@ -425,10 +425,10 @@ func TestQueueShutdownAbandons(t *testing.T) {
 	waitFor(t, q.Settled(), "idle queue")
 }
 
-// TestQueueCloseBudget: close cancels a running action early enough for its bookkeeping, and
-// cuts bookkeeping that hangs at the deadline, so close returns by it. It runs on synctest's
+// TestQueueDrainBudget: drain cancels a running action early enough for its bookkeeping, and
+// cuts bookkeeping that hangs at the deadline, so drain returns by it. It runs on synctest's
 // clock, so the budget's split is exact rather than at the scheduler's mercy.
-func TestQueueCloseBudget(t *testing.T) {
+func TestQueueDrainBudget(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
@@ -452,17 +452,17 @@ func TestQueueCloseBudget(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), budget)
 		defer cancel()
 		deadline, _ := ctx.Deadline()
-		if err := q.Close(ctx); err != nil {
-			t.Errorf("close = %v, want nil: nothing was left queued", err)
+		if err := q.Drain(ctx); err != nil {
+			t.Errorf("drain = %v, want nil: nothing was left queued", err)
 		}
 		if late := time.Since(deadline); late > 0 {
-			t.Errorf("close returned %v after its deadline", late)
+			t.Errorf("drain returned %v after its deadline", late)
 		}
 		if left := deadline.Sub(cancelledAt); left != budget/2 {
 			t.Errorf("action cancelled %v before the deadline, want half the budget (%v) for bookkeeping", left, budget/2)
 		}
 		if !errors.Is(bookkeepingErr, context.DeadlineExceeded) {
-			t.Errorf("bookkeeping context = %v, want cut at close's deadline", bookkeepingErr)
+			t.Errorf("bookkeeping context = %v, want cut at drain's deadline", bookkeepingErr)
 		}
 	})
 }

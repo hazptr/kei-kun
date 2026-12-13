@@ -16,7 +16,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/host"
 )
 
-// chainStep is the module as the chain sees it, without its job: no queue worker starts.
+// chainStep is the module as the chain sees it, without its job (no queue worker starts) or its
+// Drain (the test calls it after the host).
 type chainStep struct{ m *Module }
 
 func (c chainStep) Name() string { return c.m.Name() }
@@ -27,7 +28,7 @@ func (c chainStep) OnMessage(ctx context.Context, msg *core.Message) (core.Verdi
 // TestChainStepNeverCallsDiscord is the seam test of ADR 0014 §2: with no jobs started, every
 // path of the chain step is taken without a REST call, but the one exception allowed by name: the
 // member of a user-installed app's owner when the cache lacks them (ADR 0014 G2). After the
-// window the host shuts down and Close runs the queued actions, whose calls the test checks. In
+// window the host shuts down and Drain runs the queued actions, whose calls the test checks. In
 // shadow mode the step still queues the honeypot actions (shadow may be off when they run) and
 // queues no delete for a repeat or late copy.
 func TestChainStepNeverCallsDiscord(t *testing.T) {
@@ -121,7 +122,7 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 			if err := hst.Shutdown(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if err := m.Close(ctx); err != nil {
+			if err := m.Drain(ctx); err != nil {
 				t.Fatal(err)
 			}
 			posts.Flush(ctx)

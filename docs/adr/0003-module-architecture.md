@@ -880,3 +880,14 @@ Not decided here; each needs its own ADR when it is wanted:
   estimate of an event it subscribes to. `HostStats` gains `QueuedBytes` and `DroppedProtected`, the drop warning a
   `protected` count, and after a protected drop the Degraded detail names deletes and member
   events.
+- 2026-12-13, ADR 0014 slice 4b `drainer`: **`core.Drainer`, a new optional capability** (§1), for a
+  module with work queued past its handlers (an `actionq.Queue`): `Drain(ctx) error`. **Shutdown
+  gains a step 4** (§2): after the shards, interactions and jobs have returned, or after the host
+  gave up on them at the deadline (queued events discarded, the calls still running named), the
+  host calls every registered `Drainer`'s `Drain` concurrently with `Shutdown`'s `ctx`, ended in the
+  second case, and returns their errors (`drain <module>: …`; a panic is logged with its stack and
+  returned as `panicked: …`) joined with its own. `Drain` runs or drops what is queued and returns
+  by the deadline, so `Shutdown` does too; one still running 0.5 s past the deadline is given up on
+  and named (`drain <module>: still running`), so the steps after the host still run. A `Drainer` may post to
+  `logpost` but never enqueue into another `Drainer`; `logpost` isn't one and still closes after
+  the host. Anti-spam is the first `Drainer`; `main` no longer closes its action queue itself.

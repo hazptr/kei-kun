@@ -120,14 +120,6 @@ type syncFake struct{ err error }
 
 func (s syncFake) Sync(context.Context) error { return s.err }
 
-// actionsFake closes anti-spam's action queue as a step of o.
-type actionsFake struct{ o *order }
-
-func (a actionsFake) Close(context.Context) error {
-	a.o.add("actions")
-	return nil
-}
-
 // postsFake closes as a step of o.
 type postsFake struct{ o *order }
 
@@ -302,8 +294,7 @@ func TestSetupGatewayFails(t *testing.T) {
 }
 
 // TestFailuresAfterBind: with no live host (settings load, building or starting the full host
-// failing), anti-spam's action queue (if built), the gateway the setup mode opened, the REST
-// client and the pool are closed and the
+// failing), the gateway the setup mode opened, the REST client and the pool are closed and the
 // error ends the start; a failed Sync takes the full shutdown path. A step failing on a signal
 // during the handover is a clean stop. Bound at start, the gateway was never opened.
 func TestFailuresAfterBind(t *testing.T) {
@@ -313,7 +304,7 @@ func TestFailuresAfterBind(t *testing.T) {
 		return func(context.Context, binding.Binding) (fullBot, error) {
 			o.add("build")
 			return fullBot{
-				host: hostFake{o: o, name: "host", startErr: startErr}, actions: actionsFake{o: o}, posts: postsFake{o: o},
+				host: hostFake{o: o, name: "host", startErr: startErr}, posts: postsFake{o: o},
 				sync: syncFake{err: syncErr},
 			}, nil
 		}
@@ -350,19 +341,19 @@ func TestFailuresAfterBind(t *testing.T) {
 		{
 			"host start", true,
 			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o, failed, nil) },
-			[]string{"build", "host start", "actions", "gateway", "rest", "pool"},
+			[]string{"build", "host start", "gateway", "rest", "pool"},
 			"start host: boom",
 		},
 		{
 			"sync", true,
 			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o, nil, failed) },
-			[]string{"build", "host start", "gateway", "host", "actions", "logpost", "rest", "pool"},
+			[]string{"build", "host start", "gateway", "host", "logpost", "rest", "pool"},
 			"boom",
 		},
 		{
 			"bound at start", false,
 			func(o *order) func(context.Context, binding.Binding) (fullBot, error) { return full(o, failed, nil) },
-			[]string{"build", "host start", "actions", "rest", "pool"},
+			[]string{"build", "host start", "rest", "pool"},
 			"start host: boom",
 		},
 	}
