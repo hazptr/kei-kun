@@ -113,3 +113,16 @@ WHERE guild_id = $1 AND id = $2;
 
 -- name: DeletePost :exec
 DELETE FROM extrepo_posts WHERE guild_id = $1 AND id = $2;
+
+-- name: CatalogPage :many
+-- A page of the listed packages of every repository, tombstones left out, after (after_url,
+-- after_pkg) in primary-key order, with their sources' names, each spelling once: the catalog
+-- reads them a page at a time, so it can stop at its bounds (ADR 0011 §8).
+SELECT url, pkg, name,
+       ARRAY(SELECT DISTINCT s ->> 'name' FROM jsonb_array_elements(sources) AS s
+             WHERE s ->> 'name' IS NOT NULL ORDER BY 1)::text[] AS source_names
+FROM extrepo_packages
+WHERE guild_id = $1 AND removed_at IS NULL
+  AND (url, pkg) > (sqlc.arg(after_url)::text, sqlc.arg(after_pkg)::text)
+ORDER BY url, pkg
+LIMIT sqlc.arg(max_rows);

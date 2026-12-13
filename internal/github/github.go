@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -19,8 +20,9 @@ import (
 )
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
-// and pull requests kept by the sync job, the live lookup past it, and /issue search over it;
-// references and hints come with later slices.
+// and pull requests kept by the sync job, the live lookup past it, /issue search over it, and
+// the catalog map of open issues by extension with OpenIssues over it; references and hints
+// come with later slices.
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
@@ -28,8 +30,10 @@ type Module struct {
 	client   *Client
 	// token is GITHUB_TOKEN (or GITHUB_TOKEN_FILE's content); "" none. Never logged.
 	token string
-	now   func() time.Time
-	log   *slog.Logger
+	// catalogSrc is the extension catalog (§8); nil: no catalog job.
+	catalogSrc Catalog
+	now        func() time.Time
+	log        *slog.Logger
 	// budget is a run's requesting context: ctx bounded by runBudget.
 	budget func(ctx context.Context) (context.Context, context.CancelFunc)
 	// perPage and maxPages are the constants of the same names; tests shrink them.
@@ -38,6 +42,8 @@ type Module struct {
 	minPerPage int
 	// maxConfirms is the constant of the same name; tests shrink it.
 	maxConfirms int
+	// catalogBudget is the constant of the same name; tests shrink it.
+	catalogBudget time.Duration
 
 	// start rotates the round robin; purged is the last hint purge; resyncs are the open resyncs
 	// in progress by repository; confirms counts this run's confirmations. The sync job's only.
@@ -61,6 +67,11 @@ type Module struct {
 	probeAt  time.Time
 
 	replies replyLimit // each channel's reply limit (§6)
+
+	// catalog is the catalog job's last map, nil before its first build; openChanged is set by
+	// an item write that changed an open issue, and cleared by the job when it rebuilds.
+	catalog     atomic.Pointer[catalogMap]
+	openChanged atomic.Bool
 }
 
 var (
@@ -70,19 +81,20 @@ var (
 )
 
 // New returns the module for guild. client is GitHub's API (NewClient with token); token is
-// the GitHub token, "" when none is configured: the module then requests nothing (§3). now is
-// the clock.
+// the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
+// lists the extensions hints and OpenIssues match (§8; extrepos.NewCatalog). now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
-	now func() time.Time, log *slog.Logger,
+	catalog Catalog, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		settings: settings, pool: pool, guild: guild, client: client, token: token, now: now,
+		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, now: now,
 		log: log.With(slog.String("module", "github")),
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
 		},
 		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, maxConfirms: maxConfirms,
-		polls: map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
+		catalogBudget: catalogBudget,
+		polls:         map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
 		live: newLookups(),
 	}
 }
@@ -90,19 +102,26 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 // Name implements core.Module.
 func (*Module) Name() string { return "github" }
 
-// Jobs implements core.Worker: the sync job every 30 s, only with a token (without one the
-// module requests nothing, §3). With no repositories a run requests nothing either.
+// Jobs implements core.Worker, only with a token (without one the module requests nothing and
+// answers as if the index were empty, §3): the sync job every 30 s, and with a catalog the
+// catalog job (§8), which looks every 10 s for a reason to rebuild the map. With no
+// repositories a sync run requests nothing either.
 func (m *Module) Jobs() []core.Job {
 	if m.token == "" {
 		return nil
 	}
-	return []core.Job{core.Every("sync", func() time.Duration { return syncEvery }, m.sync)}
+	jobs := []core.Job{core.Every("sync", func() time.Duration { return syncEvery }, m.sync)}
+	if m.catalogSrc != nil {
+		jobs = append(jobs, core.Every("catalog", func() time.Duration { return catalogTick }, m.catalogRun))
+	}
+	return jobs
 }
 
 // Health implements core.Reporter: Off with no repositories; Degraded, No token, with
-// repositories and no token (§3); otherwise a field per repository, the rate limit and the live
-// lookups given up, Degraded while the token is rejected or a repository is in any state but ok
-// or is failing. Never Down.
+// repositories and no token (§3); otherwise a field per repository, the rate limit, the live
+// lookups given up and a cut catalog, Degraded while the token is rejected, hints run with an
+// empty catalog (Hints: no extensions), or a repository is in any state but ok or is failing.
+// Never Down.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	switch {
@@ -135,9 +154,16 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	if n := m.live.givenUpCount(); n > 0 {
 		h.Fields = append(h.Fields, core.Field{Name: "Live lookups given up", Value: strconv.Itoa(n)})
 	}
+	var lead []string
 	if rejected {
+		lead = append(lead, "Token rejected")
+	}
+	if p := catalogHealth(m.catalog.Load(), s.Hints, &h); p != "" {
+		lead = append(lead, p)
+	}
+	if len(lead) > 0 {
 		h.State = core.StateDegraded
-		h.Detail = discordfmt.Truncate(strings.Join(slices.DeleteFunc([]string{"Token rejected", h.Detail}, func(s string) bool {
+		h.Detail = discordfmt.Truncate(strings.Join(slices.DeleteFunc(append(lead, h.Detail), func(s string) bool {
 			return s == ""
 		}), ", "), maxDetail)
 	}

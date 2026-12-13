@@ -7,8 +7,8 @@ outbox to each repository's channel.
 
 `fetch.go` fetches an index, `index.go` parses it, `diff.go` compares it with the stored packages and
 `render.go` builds the post (all pure but the fetch); `send.go` sends the outbox; `extrepos.go` is
-the module, its `poll` job and its health; `settings.go` its settings; `queries.sql` and
-`queries.go` own its tables.
+the module, its `poll` job and its health; `settings.go` its settings; `catalog.go` the catalog the
+GitHub module matches; `queries.sql` and `queries.go` own its tables.
 
 ## Index formats
 
@@ -79,6 +79,26 @@ allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuratio
 | `extrepo_feeds` | one row per repository: validators, body hash, state, seed, check and change times, next try, failures and last error, repository name, held body's hash, bad-entry counts. A write applies only while the body hash is the one read. |
 | `extrepo_packages` | each repository's packages (name, code, version, languages, content warning, APK and icon links, library, sources), listed or removed (`removed_at`); `version_at` is when the bot saw the code published, unset for seeded packages |
 | `extrepo_posts` | the outbox: one row per changed index with its changes as JSON, its attempts, last failure, the channel that failed and next try, then its send time and message. Changes past 2 MiB of JSON (twice the attachment a post can carry) are not stored, only counted by kind (`omitted`). |
+
+## Catalog
+
+`NewCatalog(pool, guild)` is a reader over `extrepo_packages` for the GitHub module's support hints
+and `/ext` issue field ([github.md](github.md#catalog), ADR 0011 §8). `main` builds it without the
+module and passes it to `github.New`. `Extensions` lists the listed packages of every stored
+repository once each, tombstones left out; an extension's names are `extmatch.Names` of the
+package's name (a v1 `App: Name` by the part after the first `: `) and its sources' names, merged
+across the repositories that list it, spellings that normalise alike kept once, names too short to
+match left out (and an extension left with none). The display filters (`content`, `languages`)
+don't apply: an 18+ extension's issues are still issues.
+
+It reads 50 packages a query (keyset on the primary key: repository URL, then package; each source
+name once per package) and applies the matcher's bounds as it goes (`extmatch.MaxCatalog` 20 000
+extensions, `MaxCatalogWords` 100 000 words, `MaxCatalogBytes` 4 MiB): at the first package or name
+past one it stops, reports the cut, and leaves that name's extension out whole with everything after
+it. A page holds at most ~10 MiB (50 packages × 500 sources × 100 runes), a few KiB for real
+indexes; the result at most the bounds. Measured (`TestScaleCatalog`): 10 repositories listing the same
+20 000 packages, 200 000 rows, read in 2.8 s holding 2 MiB; 10 name-heavy repositories cut at the
+word bound after 0.3 s. It writes nothing.
 
 ## Sending
 

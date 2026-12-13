@@ -355,6 +355,60 @@ func (q *Queries) LookupRepo(ctx context.Context, db DBTX, arg LookupRepoParams)
 	return i, err
 }
 
+const openIssuesAfter = `-- name: OpenIssuesAfter :many
+SELECT number, title, form_value, updated_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = 'open' AND NOT is_pr AND number > $3
+ORDER BY number
+LIMIT $4
+`
+
+type OpenIssuesAfterParams struct {
+	GuildID int64
+	Repo    string
+	After   int32
+	MaxRows int32
+}
+
+type OpenIssuesAfterRow struct {
+	Number    int32
+	Title     string
+	FormValue string
+	UpdatedAt time.Time
+}
+
+// The open issues (not pull requests) of repo numbered above after, by number, at most max_rows:
+// a page of what the catalog job maps (ADR 0011 §8).
+func (q *Queries) OpenIssuesAfter(ctx context.Context, db DBTX, arg OpenIssuesAfterParams) ([]OpenIssuesAfterRow, error) {
+	rows, err := db.Query(ctx, openIssuesAfter,
+		arg.GuildID,
+		arg.Repo,
+		arg.After,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenIssuesAfterRow
+	for rows.Next() {
+		var i OpenIssuesAfterRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.FormValue,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const prefixQuery = `-- name: PrefixQuery :one
 SELECT coalesce(string_agg('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || ''':*', ' & '), '')::text
 FROM unnest(to_tsvector('simple', $1::text))
@@ -674,7 +728,13 @@ func (q *Queries) UpdateRepo(ctx context.Context, db DBTX, arg UpdateRepoParams)
 	return err
 }
 
-const upsertItems = `-- name: UpsertItems :execrows
+const upsertItems = `-- name: UpsertItems :one
+WITH old AS (
+    SELECT o.number, o.state
+    FROM github_items o
+    WHERE o.guild_id = $1 AND o.repo = $2
+      AND o.number IN (SELECT (e ->> 'number')::int FROM jsonb_array_elements($3::jsonb) AS e)
+), written AS (
 INSERT INTO github_items (guild_id, repo, number, is_pr, title, form_value, state, state_reason, merged, draft,
                           author, labels, comments, created_at, updated_at, closed_at)
 SELECT $1, $2, i.number, i.is_pr, i.title, i.form_value, i.state, i.state_reason,
@@ -709,6 +769,11 @@ WHERE (github_items.is_pr, github_items.title, github_items.form_value, github_i
        EXCLUDED.merged, EXCLUDED.draft, EXCLUDED.author, EXCLUDED.labels, EXCLUDED.comments,
        EXCLUDED.created_at, EXCLUDED.updated_at, EXCLUDED.closed_at)
   AND EXCLUDED.updated_at >= github_items.updated_at
+RETURNING number, is_pr, state
+)
+SELECT count(*) FILTER (WHERE NOT w.is_pr AND (w.state = 'open' OR o.state = 'open'))::int AS open_changed
+FROM written w
+LEFT JOIN old o ON o.number = w.number
 `
 
 type UpsertItemsParams struct {
@@ -724,15 +789,19 @@ type UpsertItemsParams struct {
 // writes nothing, so the boundary item each incremental page repeats costs no row version; an
 // item older than the stored one writes nothing either, so a slower writer (a live lookup, a
 // resync page) can't undo a newer update. Equal timestamps still write, for a form-field re-parse.
-func (q *Queries) UpsertItems(ctx context.Context, db DBTX, arg UpsertItemsParams) (int64, error) {
-	result, err := db.Exec(ctx, upsertItems,
+// open_changed counts the written issues (not pull requests) that are open or were: what the
+// catalog map lists (ADR 0011 §8). old reads the rows as they were before the insert (every
+// part of the statement sees one snapshot). A row another writer commits after that snapshot
+// and before the insert (a live lookup and a sync page on one item) is missing from old, so a
+// close over it can go uncounted; the catalog's 10-minute rebuild picks it up.
+func (q *Queries) UpsertItems(ctx context.Context, db DBTX, arg UpsertItemsParams) (int32, error) {
+	row := db.QueryRow(ctx, upsertItems,
 		arg.GuildID,
 		arg.Repo,
 		arg.Items,
 		arg.RepoID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var open_changed int32
+	err := row.Scan(&open_changed)
+	return open_changed, err
 }

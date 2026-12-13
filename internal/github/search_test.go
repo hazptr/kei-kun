@@ -68,7 +68,7 @@ func newSearchEnv(t *testing.T, token string) *searchEnv {
 	t.Helper()
 	e := &searchEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: newClock()}
 	e.set.set(searchSettings())
-	e.m = New(e.set, e.pool, testGuild, nil, token, e.clk.now, slog.New(slog.DiscardHandler))
+	e.m = New(e.set, e.pool, testGuild, nil, token, nil, e.clk.now, slog.New(slog.DiscardHandler))
 	e.client = discordtest.Client(&discordtest.Rest{})
 	e.host = host.New(host.Config{GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true},
 		slog.New(slog.DiscardHandler))
@@ -125,7 +125,7 @@ func (e *searchEnv) items(repo string, items ...item) {
 	if err := e.pool.QueryRow(e.t.Context(), `SELECT repo_id FROM github_repos WHERE repo = $1`, repo).Scan(&id); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := upsertItems(e.t.Context(), e.pool, testGuild, repo, id, stored); err != nil {
+	if _, err := upsertItems(e.t.Context(), e.pool, testGuild, repo, id, stored); err != nil {
 		e.t.Fatal(err)
 	}
 	var n int
@@ -292,7 +292,7 @@ func (e *searchEnv) seedApp() {
 
 func TestSearchCommand(t *testing.T) {
 	t.Parallel()
-	m := New(core.Fixed(searchSettings()), nil, testGuild, nil, "tok", newClock().now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(searchSettings()), nil, testGuild, nil, "tok", nil, newClock().now, slog.New(slog.DiscardHandler))
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "issue" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {

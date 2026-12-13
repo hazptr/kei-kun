@@ -27,6 +27,64 @@ func (q *Queries) AddFeeds(ctx context.Context, db DBTX, arg AddFeedsParams) err
 	return err
 }
 
+const catalogPage = `-- name: CatalogPage :many
+SELECT url, pkg, name,
+       ARRAY(SELECT DISTINCT s ->> 'name' FROM jsonb_array_elements(sources) AS s
+             WHERE s ->> 'name' IS NOT NULL ORDER BY 1)::text[] AS source_names
+FROM extrepo_packages
+WHERE guild_id = $1 AND removed_at IS NULL
+  AND (url, pkg) > ($2::text, $3::text)
+ORDER BY url, pkg
+LIMIT $4
+`
+
+type CatalogPageParams struct {
+	GuildID  int64
+	AfterUrl string
+	AfterPkg string
+	MaxRows  int32
+}
+
+type CatalogPageRow struct {
+	Url         string
+	Pkg         string
+	Name        string
+	SourceNames []string
+}
+
+// A page of the listed packages of every repository, tombstones left out, after (after_url,
+// after_pkg) in primary-key order, with their sources' names, each spelling once: the catalog
+// reads them a page at a time, so it can stop at its bounds (ADR 0011 §8).
+func (q *Queries) CatalogPage(ctx context.Context, db DBTX, arg CatalogPageParams) ([]CatalogPageRow, error) {
+	rows, err := db.Query(ctx, catalogPage,
+		arg.GuildID,
+		arg.AfterUrl,
+		arg.AfterPkg,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CatalogPageRow
+	for rows.Next() {
+		var i CatalogPageRow
+		if err := rows.Scan(
+			&i.Url,
+			&i.Pkg,
+			&i.Name,
+			&i.SourceNames,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countListed = `-- name: CountListed :many
 SELECT url, count(*) AS packages
 FROM extrepo_packages

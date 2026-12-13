@@ -424,7 +424,7 @@ func TestLookupRefused(t *testing.T) {
 	if _, ok, err := h.m.Lookup(h.ctx, "example-org/other", 9); ok || err != nil || len(h.requestsSince(n)) != 0 {
 		t.Errorf("rows not in use: %v, %v, requests %v", ok, err, h.requestsSince(n))
 	}
-	noToken := New(h.set, h.pool, testGuild, h.c, "", h.clk.now, h.m.log)
+	noToken := New(h.set, h.pool, testGuild, h.c, "", nil, h.clk.now, h.m.log)
 	if _, ok, err := noToken.Lookup(h.ctx, appRepo, 9); ok || err != nil || len(h.requestsSince(n)) != 0 {
 		t.Errorf("no token: %v, %v, requests %v", ok, err, h.requestsSince(n))
 	}
@@ -969,16 +969,16 @@ func TestUpsertGuards(t *testing.T) {
 		return []storedItem{{Number: 1, Title: title, State: "open", Labels: []string{}, Created: at(0), Updated: updated}}
 	}
 	title := func() string { return h.str(`SELECT title FROM github_items WHERE number = 1`) }
-	if err := upsertItems(h.ctx, h.pool, testGuild, appRepo, appID, item("Older", at(0))); err != nil || title() != "Issue A" {
+	if _, err := upsertItems(h.ctx, h.pool, testGuild, appRepo, appID, item("Older", at(0))); err != nil || title() != "Issue A" {
 		t.Errorf("older update: %v, title %q", err, title())
 	}
-	if err := upsertItems(h.ctx, h.pool, testGuild, appRepo, appID, item("Same time", at(1))); err != nil || title() != "Same time" {
+	if _, err := upsertItems(h.ctx, h.pool, testGuild, appRepo, appID, item("Same time", at(1))); err != nil || title() != "Same time" {
 		t.Errorf("equal update: %v, title %q", err, title())
 	}
-	if err := upsertItems(h.ctx, h.pool, testGuild, appRepo, 99, item("Other repository", at(50))); err != nil || title() != "Same time" {
+	if _, err := upsertItems(h.ctx, h.pool, testGuild, appRepo, 99, item("Other repository", at(50))); err != nil || title() != "Same time" {
 		t.Errorf("another repository ID: %v, title %q", err, title())
 	}
-	if err := upsertItems(h.ctx, h.pool, testGuild, appRepo, appID, item("Newer", at(50))); err != nil || title() != "Newer" {
+	if _, err := upsertItems(h.ctx, h.pool, testGuild, appRepo, appID, item("Newer", at(50))); err != nil || title() != "Newer" {
 		t.Errorf("newer update: %v, title %q", err, title())
 	}
 }

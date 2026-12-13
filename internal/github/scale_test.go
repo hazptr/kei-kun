@@ -3,13 +3,17 @@ package github
 import (
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -32,6 +36,9 @@ const (
 	// for prefix matching, each word's prefix matching a quarter of the index.
 	scaleShortWords = "a e i o t c s w"
 	scaleShortEach  = 4
+	// scaleCatalogHeap bounds what the catalog map, or its matcher at its bounds, holds:
+	// docs/architecture.md's Memory budget row, which counts it twice while a rebuild runs.
+	scaleCatalogHeap = 60 << 20
 )
 
 // scaleWords are common words of issue titles; scaleSyllables make up the rest, about 8 000
@@ -92,12 +99,11 @@ func scaleManyWords() string {
 
 func scaleRepo(r int) string { return fmt.Sprintf("example-org/repo-%d", r) }
 
-// TestScaleIssueSearch times /issue search's autocomplete and its answer on 10 repositories of
-// 50 000 items: each query through the code the interaction runs (db.Bound, db.Read), its slowest
-// of 6 runs within 2 s for autocomplete and 1 s for a search. Every timing is logged.
-func TestScaleIssueSearch(t *testing.T) {
-	testdb.Scale(t)
-	t.Parallel()
+// seedScale is a test database with the scale test's index: 10 repositories of 50 000 items,
+// titles from scaleTitle; one in 7 open and one in 3 a pull request, or with allOpen every one
+// an open issue.
+func seedScale(t *testing.T, allOpen bool) *pgxpool.Pool {
+	t.Helper()
 	pool := testdb.Pool(t)
 	newest := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	testdb.Seed(t, pool, "github_repos", []string{"guild_id", "repo", "repo_id", "full_name", "state", "checked_at", "since"},
@@ -111,13 +117,13 @@ func TestScaleIssueSearch(t *testing.T) {
 	testdb.Seed(t, pool, "github_items", cols, scaleRepos*scaleItems, func(i int) []any {
 		r, n := i/scaleItems, i%scaleItems+1
 		st, reason := "closed", "completed"
-		if n%scaleOpenEach == 0 {
+		if allOpen || n%scaleOpenEach == 0 {
 			st, reason = "open", ""
 		}
 		created := newest.Add(-time.Duration(scaleItems-n) * 30 * time.Minute)
 		updated := created.Add(time.Duration(i*7919%(90*24)) * time.Hour)
 		return []any{
-			int64(testGuild), scaleRepo(r), int32(n), n%3 == 0, scaleTitle(i), st, reason, n%6 == 0, "someone",
+			int64(testGuild), scaleRepo(r), int32(n), !allOpen && n%3 == 0, scaleTitle(i), st, reason, n%6 == 0, "someone",
 			[]string{"bug"},
 			int32(n % 40), created, updated,
 		}
@@ -126,11 +132,21 @@ func TestScaleIssueSearch(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), "VACUUM ANALYZE github_items"); err != nil {
 		t.Fatal(err)
 	}
+	return pool
+}
+
+// TestScaleIssueSearch times /issue search's autocomplete and its answer on 10 repositories of
+// 50 000 items: each query through the code the interaction runs (db.Bound, db.Read), its slowest
+// of 6 runs within 2 s for autocomplete and 1 s for a search. Every timing is logged.
+func TestScaleIssueSearch(t *testing.T) {
+	testdb.Scale(t)
+	t.Parallel()
+	pool := seedScale(t, false)
 	s := DefaultSettings()
 	for i := range scaleRepos {
 		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Alias: fmt.Sprintf("r%d", i), Match: MatchOn})
 	}
-	m := New(core.Fixed(s), pool, testGuild, nil, "tok", newClock().now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(s), pool, testGuild, nil, "tok", nil, newClock().now, slog.New(slog.DiscardHandler))
 	queries := []struct{ name, query, repo, state string }{
 		{"one letter", "a", "", ""},
 		{"one letter, all", "e", "r9", "all"},
@@ -196,4 +212,110 @@ func TestScaleIssueSearch(t *testing.T) {
 			}
 		}()
 	}
+}
+
+// heapAfterGC is the live heap.
+func heapAfterGC() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	return ms.HeapAlloc
+}
+
+func mib(b int64) float64 { return float64(b) / (1 << 20) }
+
+// scaleCatalog are extmatch.MaxCatalog extensions named as the titles' made-up words are: 8 000 one-word
+// names, every made-up word, and two-word names of them for the rest, so most titles name a few.
+func scaleCatalog() []extmatch.Extension {
+	syl := scaleSyllables()
+	word := func(k int) string { return syl[k%20] + syl[(k/20)%20] + syl[(k/400)%20] }
+	out := make([]extmatch.Extension, extmatch.MaxCatalog)
+	for i := range out {
+		name := word(i)
+		if i >= 8000 {
+			name = word(i) + " " + word(i*7+3)
+		}
+		out[i] = extmatch.Extension{Pkg: fmt.Sprintf("example.p%05d", i), Names: []string{name, name + " Source"}}
+	}
+	return out
+}
+
+// TestScaleCatalog builds the catalog map over 10 repositories of 50 000 open issues with a
+// catalog of extmatch.MaxCatalog extensions most titles name, and the matcher alone at its bounds in the
+// shapes that cost it most: the rebuild's time and the heap each holds are logged, the heap
+// checked against architecture.md's row (scaleCatalogHeap).
+func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap: a parallel test's allocations would count
+	testdb.Scale(t)
+	pool := seedScale(t, true)
+	s := DefaultSettings()
+	for i := range scaleRepos {
+		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Match: MatchOn})
+	}
+	exts, cut := boundExts(scaleCatalog())
+	m := New(core.Fixed(s), pool, testGuild, nil, "tok", &fakeCatalog{exts: exts, cut: cut}, time.Now,
+		slog.New(slog.DiscardHandler))
+	before := heapAfterGC()
+	start := time.Now()
+	if err := m.catalogRun(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	took := time.Since(start)
+	c := m.catalog.Load()
+	held := int64(heapAfterGC()) - int64(before)
+	issues := 0
+	for _, p := range c.byPkg {
+		issues += p.count
+	}
+	t.Logf("map: %d extensions, %d listings: built in %v, %.1f MiB", len(c.pkgs), issues,
+		took, mib(held))
+	if held > scaleCatalogHeap {
+		t.Errorf("map holds %.1f MiB, more than %.0f MiB", mib(held), mib(scaleCatalogHeap))
+	}
+	if took > catalogEvery/2 {
+		t.Errorf("rebuild took %v", took)
+	}
+	runtime.KeepAlive(c)
+	m.catalog.Store(nil)
+
+	shapes := map[string]func(i int) string{
+		// A name of 9 one-letter words after a distinct one: a chain of nodes each with a map.
+		"words": func(i int) string { return fmt.Sprintf("w%d a b c d e f g h", i) },
+		// One long word: the bytes bound.
+		"bytes": func(i int) string { return fmt.Sprintf("%06d", i) + strings.Repeat("x", 94) },
+	}
+	for name, shape := range shapes {
+		exts := make([]extmatch.Extension, extmatch.MaxCatalog)
+		for i := range exts {
+			exts[i] = extmatch.Extension{Pkg: fmt.Sprintf("p%06d", i), Names: []string{shape(i), shape(i + extmatch.MaxCatalog)}}
+		}
+		before := heapAfterGC()
+		kept, _ := boundExts(exts)
+		mt := extmatch.New(kept, nil)
+		held := int64(heapAfterGC()) - int64(before)
+		runtime.KeepAlive(mt)
+		runtime.KeepAlive(exts)
+		t.Logf("matcher, %s: %.1f MiB", name, mib(held))
+		if held > scaleCatalogHeap {
+			t.Errorf("matcher, %s, holds %.1f MiB, more than %.0f MiB", name, mib(held), mib(scaleCatalogHeap))
+		}
+	}
+}
+
+// boundExts is exts bounded as extrepos' catalog bounds what it reads: names charged to an
+// extmatch.Budget in order, the extension whose name passes a bound left out with every later
+// one.
+func boundExts(exts []extmatch.Extension) ([]extmatch.Extension, bool) {
+	b := extmatch.NewBudget()
+	for i, e := range exts {
+		if i == extmatch.MaxCatalog {
+			return exts[:i], true
+		}
+		for _, n := range e.Names {
+			if _, w, size := b.Cost(n); !b.Charge(w, size) {
+				return exts[:i], true
+			}
+		}
+	}
+	return exts, false
 }

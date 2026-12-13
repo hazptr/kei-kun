@@ -37,6 +37,7 @@ type syncHarness struct {
 	c    *Client
 	clk  *clock
 	set  *liveSettings
+	cat  *fakeCatalog
 	pool *pgxpool.Pool
 	ctx  context.Context //nolint:containedctx // the test's, for the helpers
 }
@@ -51,7 +52,7 @@ func at(minutes int) time.Time { return t0.Add(time.Duration(minutes) * time.Min
 func newSyncHarness(t *testing.T) *syncHarness {
 	t.Helper()
 	gh, c, clk := newGHFake(t)
-	h := &syncHarness{t: t, gh: gh, c: c, clk: clk, set: &liveSettings{}, ctx: t.Context()}
+	h := &syncHarness{t: t, gh: gh, c: c, clk: clk, set: &liveSettings{}, cat: &fakeCatalog{}, ctx: t.Context()}
 	s := DefaultSettings()
 	s.Repositories = []Repository{{Repo: appRepo, Match: MatchOn, FormFields: "Extension name"}}
 	h.set.set(s)
@@ -62,7 +63,7 @@ func newSyncHarness(t *testing.T) *syncHarness {
 }
 
 func (h *syncHarness) newModule() *Module {
-	m := New(h.set, h.pool, testGuild, h.c, "tok", h.clk.now, slog.New(slog.DiscardHandler))
+	m := New(h.set, h.pool, testGuild, h.c, "tok", h.cat, h.clk.now, slog.New(slog.DiscardHandler))
 	m.perPage, m.minPerPage = 2, 1
 	return m
 }
@@ -786,11 +787,15 @@ func TestHealthLines(t *testing.T) {
 func TestJobs(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
-	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "", time.Now, log).Jobs(); len(jobs) != 0 {
+	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "", nil, time.Now, log).Jobs(); len(jobs) != 0 {
 		t.Errorf("jobs without a token = %v", jobs)
 	}
-	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", time.Now, log).Jobs(); len(jobs) != 1 || jobs[0].Name != "sync" {
+	if jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", nil, time.Now, log).Jobs(); len(jobs) != 1 || jobs[0].Name != "sync" {
 		t.Errorf("jobs with a token = %v", jobs)
+	}
+	jobs := New(core.Fixed(validSettings()), nil, testGuild, nil, "tok", &fakeCatalog{}, time.Now, log).Jobs()
+	if len(jobs) != 2 || jobs[0].Name != "sync" || jobs[1].Name != "catalog" {
+		t.Errorf("jobs with a token and a catalog = %v", jobs)
 	}
 }
 

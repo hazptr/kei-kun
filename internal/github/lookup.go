@@ -152,8 +152,12 @@ func (m *Module) fetchLive(ctx, parent context.Context, conf *Repository, repoID
 		}
 		return false, nil
 	}
-	if err := upsertItems(ctx, m.pool, m.guild, key.repo, repoID, m.stored([]Item{it}, conf.Labels())); err != nil {
+	changed, err := upsertItems(ctx, m.pool, m.guild, key.repo, repoID, m.stored([]Item{it}, conf.Labels()))
+	if err != nil {
 		return false, err
+	}
+	if changed {
+		m.openChanged.Store(true)
 	}
 	return true, nil
 }

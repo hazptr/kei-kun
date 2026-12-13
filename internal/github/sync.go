@@ -303,6 +303,7 @@ func (m *Module) dropIndex(ctx context.Context, r *repoRow) error {
 		return err
 	}
 	if n > 0 {
+		m.openChanged.Store(true)
 		m.log.InfoContext(ctx, "repository rows dropped", slog.String("repo", r.Repo), slog.String("state", string(r.State)),
 			slog.Int64("items", n))
 	}
@@ -589,8 +590,10 @@ func (m *Module) store(ctx context.Context, r, before *repoRow, items []storedIt
 	if len(items) == 0 && !row {
 		return true, nil
 	}
+	var changed bool
 	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
-		if err := upsertItems(ctx, tx, m.guild, r.Repo, r.RepoID, items); err != nil {
+		var err error
+		if changed, err = upsertItems(ctx, tx, m.guild, r.Repo, r.RepoID, items); err != nil {
 			return err
 		}
 		if !row {
@@ -599,6 +602,9 @@ func (m *Module) store(ctx context.Context, r, before *repoRow, items []storedIt
 		return updateRepo(ctx, tx, m.guild, r)
 	})
 	if err == nil {
+		if changed {
+			m.openChanged.Store(true)
+		}
 		return true, nil
 	}
 	code, ok := dataError(err)

@@ -4,8 +4,9 @@ Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md))
 an index of the issues and pull requests of the server's public GitHub repositories and serves
 references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
 its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`,
-`resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`) and the
-token state (`token.go`) exist; nothing calls the lookup yet.
+`resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
+token state (`token.go`) and the catalog map of open issues by extension with `OpenIssues`
+(`catalog.go`) exist; nothing calls the lookup or `OpenIssues` yet.
 
 ## Settings and token
 
@@ -239,7 +240,9 @@ below).
 when renamed): its state, items indexed, the backfill's page while it runs or `backfill capped`, the
 last completed poll (`synced 3m ago`, in memory) and a failure with its count and next try; then
 `Rate limit: 4210/5000, resets in 12m` once a response reported it, and `Live lookups given up: 3`
-once one was. Degraded, `Token rejected` first, while the token is rejected; and naming each
+once one was, and `Catalog: cut at 20000 extensions` while the catalog is cut ([Catalog](#catalog)).
+Degraded, `Token rejected` first, while the token is rejected; `Hints: no extensions` while `hints` is
+`on` or `trial` and the last map was built from an empty catalog; and naming each
 repository's problem (`example-org/app: private, example-org/ext: failing`) while one is in any state
 but `ok`, fails with a `4xx` or an unstorable page, or fails for the third time in a row. Never Down.
 
@@ -287,6 +290,60 @@ and references, search, hints and `/ext` go on reading the index. No repository 
 failure. Every 15 minutes the sync job sends one probe, `GET /rate_limit` (free); its first `200`
 resumes syncing in the same run where each repository left off. A probe in a wait GitHub asked for
 waits it out. The state is in memory: after a restart the first request finds out again.
+
+## Catalog
+
+The `catalog` job (`catalog.go`, ADR 0011 §8) keeps the map support hints and `/ext` read: the
+extensions of the server's extension repositories, and for each the open issues that name it. Like
+`sync`, it runs only with a token.
+
+**The catalog** is `extrepos.NewCatalog` ([extrepos.md](extrepos.md#catalog)), which `main` builds and
+passes to `github.New` through the module's own `Catalog` interface: every listed package once, its
+names merged across repositories, bounded while it is read. The matcher is `extmatch.New` over it
+with `hint_ignore`'s names (word boundaries, the joined form, the 4-character minimum, ignored and
+ambiguous names; ADR 0011 §8).
+
+**Bounds** (`extmatch.MaxCatalog`, `MaxCatalogWords`, `MaxCatalogBytes`): at most 20 000
+extensions, and names whose forms come to at most 100 000 words (a multi-word name's joined form
+counting as one) and whose bytes, as given plus their forms, come to at most 4 MiB. The catalog
+reads packages 50 at a time in primary-key order (repository URL, then package) and stops at the
+first package or name past a bound: that name's extension is left out whole (one a repository read
+earlier kept included), and everything after it. Names too short to match, and extensions left with
+none, aren't kept. A cut is logged at warn when it starts and shown in health (`Catalog: cut at
+20000 extensions`).
+
+**The map**: the open issues, not pull requests, of the repositories with `match` `on` whose rows are
+in use (`ok` or `renamed`, checked), read 1000 at a time by number. An issue is listed under every
+extension its title or its `form_value` names, once each. Per extension the map keeps the count and
+the newest 3 (newest updated first; a tie keeps the repository first in settings order, then the
+lower number), titles cut to 101 runes (one past the 100 a hint shows, so its cut still shows); an
+issue under several extensions is kept once. Links are built when read, from the stored
+`full_name` ([Item links](#index)).
+
+**When it is rebuilt**: the job looks every 10 s, each run under a 1-minute deadline (a hung read
+fails the run, and the host restarts the job with its backoff).
+
+- **With the catalog read again**: when no map exists yet, 10 minutes after the last read, or when
+  `hint_ignore` changed. The matcher is rebuilt only when the read catalog (a SHA-256 of its
+  extensions, names and cut) or `hint_ignore` differs from the published map's; otherwise it is
+  reused. A change in the extension repositories shows at the next read.
+- **From the published matcher**, without reading the catalog: when the `match` `on` repositories,
+  their rows' use, their names or whether their backfill listed a page changed; and when an item
+  write changed an open issue (one that is open or was: the sync job's upsert counts them, a live
+  lookup's too, a resync's deletion and rows dropped with their repository count as such), no sooner
+  than 30 s, or 3× the last build's time when longer, after the last build. The change waits
+  meanwhile; nothing is lost.
+
+The new map is built off the event path and published atomically; readers keep the old one until then
+and never take a lock, read the database or call GitHub. A failing build (the database, the catalog,
+the deadline) keeps the published map and the reason to rebuild.
+
+**`OpenIssues(ctx, extension)`** implements `extrepos.IssueFinder` (`/ext`'s open issues, ADR 0011
+§10): the count and up to 3 issues of the extension's package from the published map. `ok` is false
+when there is nothing to search: no token, no map built since the start, no repository with `match`
+`on` whose rows are in use and whose backfill listed a page, or a package the map doesn't hold (past
+the cut, without a name the matcher can use, or listed since the last read). The map follows a
+settings change within the job's next look (10 s).
 
 ## Replies
 

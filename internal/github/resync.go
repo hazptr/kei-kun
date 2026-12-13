@@ -268,6 +268,7 @@ func (m *Module) confirm(ctx, budget context.Context, t target, run *resyncRun, 
 		if derr := deleteItem(ctx, m.pool, m.guild, r.Repo, n); derr != nil {
 			return false, derr
 		}
+		m.openChanged.Store(true) // stored as open: StaleOpenItems
 		run.deleted++
 	case confirmStop:
 		return false, m.failed(ctx, budget, r, err, now)

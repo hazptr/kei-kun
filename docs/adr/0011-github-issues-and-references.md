@@ -516,14 +516,16 @@ func (m *Matcher) Find(text string) []string // packages named, in order of appe
 ```go
 package github
 
-// Catalog lists the listed extensions of every configured extension repository.
+// Catalog lists the listed extensions of every configured extension repository,
+// bounded while read (extmatch.MaxCatalog, MaxCatalogWords, MaxCatalogBytes);
+// cut reports that it stopped at a bound. (Amended in the slice 7 review.)
 type Catalog interface {
-	Extensions(ctx context.Context) ([]extmatch.Extension, error)
+	Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
 }
 
 // OpenIssues implements extrepos.IssueFinder. ok is false when there is
 // nothing to search: no token, no repository with match on and rows in use,
-// or no index yet.
+// no index yet, or a package the map doesn't hold.
 func (m *Module) OpenIssues(ctx context.Context, e extmatch.Extension) (is extmatch.Issues, ok bool, err error)
 ```
 
@@ -541,6 +543,16 @@ type IssueFinder interface {
   built (its group invalid), `main` passes a literal `nil`, never a typed nil pointer.
 - The catalog lists every listed package, deduplicated by `pkg` across extension repositories (names
   merged), and ignores `extrepos`' display filters: an NSFW extension's issues are still issues.
+- *Amended in the slice 7 review (2026-12-13):* **bounds**, applied by the catalog while it reads,
+  never after: at most 20 000 extensions (ADR 0010's cap on one index), and names whose forms come
+  to at most 100 000 words (a joined form counting as one) and whose bytes, as given plus their
+  forms, to at most 4 MiB (`extmatch.MaxCatalog`, `MaxCatalogWords`, `MaxCatalogBytes`,
+  `extmatch.Budget`). The catalog reads 50 packages a query in primary-key order (repository URL,
+  then package) and stops at the first package or name past a bound: that name's extension is left
+  out whole, with everything after it. Names too short to match aren't kept, nor an extension left
+  with none. A cut shows in health (`Catalog: cut at <n> extensions`) and is logged at warn when it
+  starts. Without the bounds ten name-heavy indexes at ADR 0010's caps would put ~200–270 MiB in
+  memory on every rebuild.
 
 **Names** (`extmatch.Names`, the only place this rule lives): the package's name; for a name with `: `
 (v1's `App: Name`), the part after the first `: ` instead; and each source's name. Deduplicated after
@@ -571,11 +583,35 @@ Callers remove §6's skipped text before matching.
   nothing, so they still win their span: four extensions called `Example Scans` and one called
   `Example` make `example scans is down` name none.
 
-**The catalog job** (`catalog`, every 10 minutes and after a settings change) builds the matcher from
-the catalog and indexes the open issues (not pull requests) of `match` `on` repositories whose rows are
-in use: an issue is listed under every extension its title or its `form_value` names. It rebuilds that
-map after each sync run that changed an open item. Hints and `OpenIssues` read the map. Hints on with an
-empty catalog is Degraded (`Hints: no extensions`).
+**The catalog job** (`catalog`) builds the matcher from the catalog and indexes the open issues (not
+pull requests) of `match` `on` repositories whose rows are in use: an issue is listed under every
+extension its title or its `form_value` names. Hints and `OpenIssues` read the map. Hints on (or
+`trial`) with an empty catalog is Degraded (`Hints: no extensions`).
+
+*Amended in the slice 7 review (2026-12-13)*, replacing "every 10 minutes and after a settings change
+… after each sync run that changed an open item":
+
+- **The map** keeps, per extension the matcher holds, the count of its open issues and the newest 3
+  (newest updated first), titles cut to 101 runes, links built when read; an issue under several
+  extensions is kept once. Both readers need no more: a hint shows at most 3 issues in all for 1 or 2
+  extensions, `/ext` the count and 3.
+- **The job looks every 10 s**, each run under a 1-minute deadline (a hung read becomes the host's
+  backoff), and rebuilds:
+  - *reading the catalog again* when no map exists, 10 minutes after the last read, or when
+    `hint_ignore` changed; the matcher is rebuilt only when the catalog (a SHA-256 of what it listed
+    and its cut) or `hint_ignore` differs from the published map's, and reused otherwise;
+  - *from the published matcher*, without reading the catalog, when the inputs of the issue read
+    change (the `match` `on` repositories, their rows' use, names and whether their backfill listed a
+    page), and when an item write changed an open issue: an issue, not a pull request, that is open
+    or was, counted by the upsert of a sync page or a live lookup, and a resync's deletion and rows
+    dropped with their repository. An issue-triggered rebuild waits until 30 s, or 3× the last build's
+    time when longer, have passed since the last build; the change stays pending meanwhile.
+- The new map is published atomically; readers never lock, read the database or call GitHub. A
+  failing build keeps the published map and the pending change.
+- **`OpenIssues`**: `ok` is false without a token, before the first map, with no `match` `on`
+  repository in use whose backfill listed a page, or for a package the map doesn't hold (past the
+  cut, without a usable name, or listed since the last read); a held package with no issue is a count
+  of 0.
 
 ### 9. Support hints
 
@@ -679,8 +715,9 @@ translated. Command and option descriptions and choice names are localised (ADR 
 - the rate limit (`Rate limit: 4210/5000, resets in 12m`: health text uses durations, as `extrepos`'
   does, since the dashboard shows it as plain text; amended in the slice 4b review, 2026-12-13);
 - `<#id>: missing permissions` per paused channel (§6);
-- `Hints: no extensions` when on with an empty catalog; hints sent and dismissed; in `trial` the last 5
-  would-be hints;
+- `Hints: no extensions` when on (or `trial`) with an empty catalog; `Catalog: cut at <n> extensions`
+  while the catalog is cut (amended in the slice 7 review); hints sent and dismissed; in `trial` the
+  last 5 would-be hints;
 - live lookups given up.
 
 Never Down except as `settings.Unavailable`.
@@ -726,8 +763,9 @@ slice 3c, not merged), not a second migration. ADR 0010 slice 2 (`extrepos-index
 **Code**:
 
 - **`extrepos.NewCatalog(pool, guild) *Catalog`**, `(*Catalog).Extensions(ctx)
-  ([]extmatch.Extension, error)`: listed packages across repositories, deduplicated by `pkg`, names
-  from `extmatch.Names(name, source names)`. Satisfies `github.Catalog`. Built in ADR 0011 slice 7
+  ([]extmatch.Extension, bool, error)`: listed packages across repositories, deduplicated by `pkg`,
+  names from `extmatch.Names(name, source names)`, bounded while read (§8, amended in the slice 7
+  review; the `bool` is the cut). Satisfies `github.Catalog`. Built in ADR 0011 slice 7
   (`github-catalog`), nowhere else.
 - **`extrepos.New` gains `issues IssueFinder`** (declared in `extrepos`, §8), nil allowed.
 - **`extmatch.Names` owns the `App: Name` rule**; `extrepos` stores and shows the name as the index

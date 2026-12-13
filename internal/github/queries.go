@@ -241,23 +241,52 @@ func noNUL(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
 // upsertItems stores items of repo, GitHub ID repoID (zero before the check stored one), as
 // listed: nothing when the stored row's ID is another; an item equal to the stored one, or
-// older, writes nothing.
-func upsertItems(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, repoID int64, items []storedItem) error {
+// older, writes nothing. openChanged reports whether it wrote an issue that is open or was:
+// the catalog map lists open issues (ADR 0011 §8).
+func upsertItems(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, repoID int64, items []storedItem) (
+	openChanged bool, err error,
+) {
 	if len(items) == 0 {
-		return nil
+		return false, nil
 	}
 	raw, err := json.Marshal(items)
 	if err != nil {
-		return fmt.Errorf("encode items: %w", err)
+		return false, fmt.Errorf("encode items: %w", err)
 	}
 	var id *int64
 	if repoID != 0 {
 		id = &repoID
 	}
-	if _, err := queries.New().UpsertItems(ctx, q, queries.UpsertItemsParams{GuildID: db.ID64(guild), Repo: repo, RepoID: id, Items: raw}); err != nil {
-		return fmt.Errorf("upsert items of %s: %w", repo, err)
+	n, err := queries.New().UpsertItems(ctx, q, queries.UpsertItemsParams{GuildID: db.ID64(guild), Repo: repo, RepoID: id, Items: raw})
+	if err != nil {
+		return false, fmt.Errorf("upsert items of %s: %w", repo, err)
 	}
-	return nil
+	return n > 0, nil
+}
+
+// openIssue is an open issue as the catalog job maps it.
+type openIssue struct {
+	Number    int
+	Title     string
+	FormValue string
+	Updated   time.Time
+}
+
+// openIssuesAfter are at most limit open issues (not pull requests) of repo numbered above
+// after, by number.
+func openIssuesAfter(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, after, limit int) ([]openIssue, error) {
+	rows, err := queries.New().OpenIssuesAfter(ctx, q, queries.OpenIssuesAfterParams{
+		GuildID: db.ID64(guild), Repo: repo, After: clamp32(after), MaxRows: clamp32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list open issues of %s: %w", repo, err)
+	}
+	out := make([]openIssue, len(rows))
+	for i := range rows {
+		r := &rows[i]
+		out[i] = openIssue{Number: int(r.Number), Title: r.Title, FormValue: r.FormValue, Updated: r.UpdatedAt}
+	}
+	return out, nil
 }
 
 // deleteItem deletes item number of repo: an open resync's confirmation found it gone.

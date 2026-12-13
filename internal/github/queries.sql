@@ -31,13 +31,24 @@ SET repo_id = $3, full_name = $4, state = $5, state_since = $6, checked_at = $7,
     resynced_at = $15, next_at = $16, failures = $17, last_error = $18
 WHERE guild_id = $1 AND repo = $2;
 
--- name: UpsertItems :execrows
+-- name: UpsertItems :one
 -- Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id
 -- (NULL before the check stored one): a writer that read the row before its ID changed (a live
 -- lookup in flight across a recreated repository) writes nothing. An item equal to the stored one
 -- writes nothing, so the boundary item each incremental page repeats costs no row version; an
 -- item older than the stored one writes nothing either, so a slower writer (a live lookup, a
 -- resync page) can't undo a newer update. Equal timestamps still write, for a form-field re-parse.
+-- open_changed counts the written issues (not pull requests) that are open or were: what the
+-- catalog map lists (ADR 0011 §8). old reads the rows as they were before the insert (every
+-- part of the statement sees one snapshot). A row another writer commits after that snapshot
+-- and before the insert (a live lookup and a sync page on one item) is missing from old, so a
+-- close over it can go uncounted; the catalog's 10-minute rebuild picks it up.
+WITH old AS (
+    SELECT o.number, o.state
+    FROM github_items o
+    WHERE o.guild_id = sqlc.arg(guild_id) AND o.repo = sqlc.arg(repo)
+      AND o.number IN (SELECT (e ->> 'number')::int FROM jsonb_array_elements(sqlc.arg(items)::jsonb) AS e)
+), written AS (
 INSERT INTO github_items (guild_id, repo, number, is_pr, title, form_value, state, state_reason, merged, draft,
                           author, labels, comments, created_at, updated_at, closed_at)
 SELECT sqlc.arg(guild_id), sqlc.arg(repo), i.number, i.is_pr, i.title, i.form_value, i.state, i.state_reason,
@@ -71,7 +82,12 @@ WHERE (github_items.is_pr, github_items.title, github_items.form_value, github_i
       (EXCLUDED.is_pr, EXCLUDED.title, EXCLUDED.form_value, EXCLUDED.state, EXCLUDED.state_reason,
        EXCLUDED.merged, EXCLUDED.draft, EXCLUDED.author, EXCLUDED.labels, EXCLUDED.comments,
        EXCLUDED.created_at, EXCLUDED.updated_at, EXCLUDED.closed_at)
-  AND EXCLUDED.updated_at >= github_items.updated_at;
+  AND EXCLUDED.updated_at >= github_items.updated_at
+RETURNING number, is_pr, state
+)
+SELECT count(*) FILTER (WHERE NOT w.is_pr AND (w.state = 'open' OR o.state = 'open'))::int AS open_changed
+FROM written w
+LEFT JOIN old o ON o.number = w.number;
 
 -- name: DeleteItem :exec
 DELETE FROM github_items WHERE guild_id = $1 AND repo = $2 AND number = $3;
@@ -157,3 +173,12 @@ LIMIT sqlc.arg(max_rows);
 SELECT count(*)
 FROM github_items
 WHERE guild_id = $1 AND repo = $2 AND state = ANY(sqlc.arg(states)::text[]) AND number <> sqlc.arg(skip);
+
+-- name: OpenIssuesAfter :many
+-- The open issues (not pull requests) of repo numbered above after, by number, at most max_rows:
+-- a page of what the catalog job maps (ADR 0011 §8).
+SELECT number, title, form_value, updated_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = 'open' AND NOT is_pr AND number > sqlc.arg(after)
+ORDER BY number
+LIMIT sqlc.arg(max_rows);
