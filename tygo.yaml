@@ -34,3 +34,11 @@ packages:
       webapi.FieldError: webapi.FieldError
     frontmatter: |
       import type * as webapi from "./webapi";
+  - path: github.com/hazptr/kei-kun/internal/modlog
+    include_files: [api.go]
+    output_path: web/src/api/gen/modlog.ts
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+    frontmatter: |
+      import type * as people from "./people";

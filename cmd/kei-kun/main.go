@@ -232,11 +232,23 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	)
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
+	// One resolver names people for the dashboard and its sections. Departed (people who left,
+	// from modlog's member history) isn't wired yet: the search finds members and IDs. It asks
+	// Discord nothing until a page needs a name.
+	ppl, err := people.New(people.Deps{Log: log, Now: time.Now, GuildID: guild, Members: client.Caches, REST: client.Rest})
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("people: %w", err)
+	}
+	read := func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
+	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2), settings last.
+	var pages []webapi.Provider
 	if p := slices.Concat(set.shared.problems, set.modlog.problems); len(p) > 0 {
 		mods = append(mods, settings.Unavailable("modlog", modlog.Permissions, p))
 	} else {
-		mods = append(mods, modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client,
-			time.Now, log))
+		ml := modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client, time.Now,
+			modlog.Pages{GuildID: guild, Read: read, People: ppl}, log)
+		mods = append(mods, ml)
+		pages = append(pages, ml)
 	}
 	if p := slices.Concat(set.shared.problems, set.antispam.problems); len(p) > 0 {
 		mods = append(mods, settings.Unavailable("antispam", antispam.Permissions, p))
@@ -275,20 +287,12 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		sections := []webapi.Provider{sapi}
-		// One resolver names people for the dashboard and its sections. Departed (people who
-		// left, from modlog's member history) isn't wired yet: the search finds members and IDs.
-		ppl, err := people.New(people.Deps{Log: log, Now: time.Now, GuildID: guild, Members: client.Caches, REST: client.Rest})
-		if err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("people: %w", err)
-		}
+		pages = append(pages, sapi)
 		// The access check reads the member and the guild over REST; with shared invalid
 		// (src nil) only the owner and Administrators are staff.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
-			Read: func(ctx context.Context, fn func(q db.DBTX) error) error {
-				return db.Read(ctx, pool, fn)
-			},
+			Read:       read,
 			BindingLog: bindingLogView{binding.NewStore(pool)},
 			Access:     dashboard.NewAccess(client.Rest, set.shared.src, guild),
 			SelfCache:  client.Caches,
@@ -296,7 +300,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			Health:     h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Commands: commandsView{sync},
 			People: ppl,
-		}, sections...)
+		}, pages...)
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("dashboard: %w", err)
 		}

@@ -112,7 +112,8 @@ pause between them, until a batch deletes fewer or the bot shuts down. Each batc
 (`TestScalePurgePlans`, run with `KEIKUN_TEST_SCALE=1`). About 0.15 GB at 30 days on
 100,000 messages a day.
 
-Nothing reads `message_log` yet; the dashboard's Messages page is a later change.
+The dashboard reads it through the Messages section's API ([dashboard.md](dashboard.md#messages-api));
+its page is a later change.
 
 ## Members
 

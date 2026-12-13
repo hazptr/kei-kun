@@ -428,6 +428,399 @@ func (q *Queries) InsertMemberEvent(ctx context.Context, db DBTX, arg InsertMemb
 	return err
 }
 
+const listMessageLog = `-- name: ListMessageLog :many
+SELECT id, kind, message_id, channel_id, parent_id, author_id, author_name, author_avatar, cached, bulk,
+       content, after, attachments, after_attachments, sent_at, at
+FROM message_log
+WHERE guild_id = $1 AND id < $2 AND id >= $3
+  AND channel_id <> ALL($4::bigint[]) AND coalesce(parent_id, channel_id) <> ALL($4::bigint[])
+  AND ($5::text IS NULL OR kind = $5)
+  AND ($6::text IS NULL OR content ILIKE $6 OR after ILIKE $6)
+ORDER BY id DESC
+LIMIT $7
+`
+
+type ListMessageLogParams struct {
+	GuildID int64
+	Before  int64
+	FromID  int64
+	Hidden  []int64
+	Kind    *string
+	Pattern *string
+	MaxRows int32
+}
+
+type ListMessageLogRow struct {
+	ID               int64
+	Kind             string
+	MessageID        int64
+	ChannelID        int64
+	ParentID         *int64
+	AuthorID         *int64
+	AuthorName       string
+	AuthorAvatar     *string
+	Cached           bool
+	Bulk             bool
+	Content          string
+	After            *string
+	Attachments      []byte
+	AfterAttachments []byte
+	SentAt           time.Time
+	At               time.Time
+}
+
+// A page of the message log, newest first: ids in [from_id, before), the optional filters checked
+// on each row. Every list leaves out the rows of hidden channels (ignored and log channels, as
+// they are now), by the channel and by the thread's parent; hidden is never NULL (<> ALL(NULL)
+// is NULL, which would hide every row). Both bounds are on id, so the scan stays in the date range whatever the filters
+// match (ADR 0013 §6): the primary key or the guild's index, backward, both in id order. The guild
+// is matched with = and the order is id alone: with = ANY and the guild in the order, a generic
+// plan expects few rows between two bounds and sorts the whole range.
+func (q *Queries) ListMessageLog(ctx context.Context, db DBTX, arg ListMessageLogParams) ([]ListMessageLogRow, error) {
+	rows, err := db.Query(ctx, listMessageLog,
+		arg.GuildID,
+		arg.Before,
+		arg.FromID,
+		arg.Hidden,
+		arg.Kind,
+		arg.Pattern,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessageLogRow
+	for rows.Next() {
+		var i ListMessageLogRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.MessageID,
+			&i.ChannelID,
+			&i.ParentID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorAvatar,
+			&i.Cached,
+			&i.Bulk,
+			&i.Content,
+			&i.After,
+			&i.Attachments,
+			&i.AfterAttachments,
+			&i.SentAt,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessageLogByAuthor = `-- name: ListMessageLogByAuthor :many
+SELECT m.id, m.kind, m.message_id, m.channel_id, m.parent_id, m.author_id, m.author_name, m.author_avatar,
+       m.cached, m.bulk, m.content, m.after, m.attachments, m.after_attachments, m.sent_at, m.at
+FROM unnest($1::bigint[]) AS a (id)
+CROSS JOIN LATERAL (
+    SELECT l.id, l.kind, l.message_id, l.channel_id, l.parent_id, l.author_id, l.author_name, l.author_avatar,
+           l.cached, l.bulk, l.content, l.after, l.attachments, l.after_attachments, l.sent_at, l.at
+    FROM message_log AS l
+    WHERE l.guild_id = $2 AND l.author_id = a.id
+      AND l.id < $3 AND l.id >= $4
+      AND l.channel_id <> ALL($5::bigint[])
+      AND coalesce(l.parent_id, l.channel_id) <> ALL($5::bigint[])
+      AND ($6::text IS NULL OR l.kind = $6)
+      AND ($7::text IS NULL OR l.content ILIKE $7 OR l.after ILIKE $7)
+      AND ($8::bigint[] IS NULL OR coalesce(l.parent_id, l.channel_id) = ANY($8::bigint[]))
+    ORDER BY l.id DESC
+    LIMIT $9
+) AS m
+ORDER BY m.id DESC
+LIMIT $9
+`
+
+type ListMessageLogByAuthorParams struct {
+	Authors  []int64
+	GuildID  int64
+	Before   int64
+	FromID   int64
+	Hidden   []int64
+	Kind     *string
+	Pattern  *string
+	Channels []int64
+	MaxRows  int32
+}
+
+type ListMessageLogByAuthorRow struct {
+	ID               int64
+	Kind             string
+	MessageID        int64
+	ChannelID        int64
+	ParentID         *int64
+	AuthorID         *int64
+	AuthorName       string
+	AuthorAvatar     *string
+	Cached           bool
+	Bulk             bool
+	Content          string
+	After            *string
+	Attachments      []byte
+	AfterAttachments []byte
+	SentAt           time.Time
+	At               time.Time
+}
+
+// ListMessageLog for some authors: each author's newest rows on the author index, at most a page
+// each, then the newest page of those, so a page reads at most a page per author. channels, when
+// set, is checked on each row.
+func (q *Queries) ListMessageLogByAuthor(ctx context.Context, db DBTX, arg ListMessageLogByAuthorParams) ([]ListMessageLogByAuthorRow, error) {
+	rows, err := db.Query(ctx, listMessageLogByAuthor,
+		arg.Authors,
+		arg.GuildID,
+		arg.Before,
+		arg.FromID,
+		arg.Hidden,
+		arg.Kind,
+		arg.Pattern,
+		arg.Channels,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessageLogByAuthorRow
+	for rows.Next() {
+		var i ListMessageLogByAuthorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.MessageID,
+			&i.ChannelID,
+			&i.ParentID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorAvatar,
+			&i.Cached,
+			&i.Bulk,
+			&i.Content,
+			&i.After,
+			&i.Attachments,
+			&i.AfterAttachments,
+			&i.SentAt,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessageLogByChannel = `-- name: ListMessageLogByChannel :many
+SELECT m.id, m.kind, m.message_id, m.channel_id, m.parent_id, m.author_id, m.author_name, m.author_avatar,
+       m.cached, m.bulk, m.content, m.after, m.attachments, m.after_attachments, m.sent_at, m.at
+FROM unnest($1::bigint[]) AS c (id)
+CROSS JOIN LATERAL (
+    SELECT l.id, l.kind, l.message_id, l.channel_id, l.parent_id, l.author_id, l.author_name, l.author_avatar,
+           l.cached, l.bulk, l.content, l.after, l.attachments, l.after_attachments, l.sent_at, l.at
+    FROM message_log AS l
+    WHERE l.guild_id = $2 AND coalesce(l.parent_id, l.channel_id) = c.id
+      AND l.id < $3 AND l.id >= $4
+      AND l.channel_id <> ALL($5::bigint[])
+      AND coalesce(l.parent_id, l.channel_id) <> ALL($5::bigint[])
+      AND ($6::text IS NULL OR l.kind = $6)
+      AND ($7::text IS NULL OR l.content ILIKE $7 OR l.after ILIKE $7)
+    ORDER BY l.id DESC
+    LIMIT $8
+) AS m
+ORDER BY m.id DESC
+LIMIT $8
+`
+
+type ListMessageLogByChannelParams struct {
+	Channels []int64
+	GuildID  int64
+	Before   int64
+	FromID   int64
+	Hidden   []int64
+	Kind     *string
+	Pattern  *string
+	MaxRows  int32
+}
+
+type ListMessageLogByChannelRow struct {
+	ID               int64
+	Kind             string
+	MessageID        int64
+	ChannelID        int64
+	ParentID         *int64
+	AuthorID         *int64
+	AuthorName       string
+	AuthorAvatar     *string
+	Cached           bool
+	Bulk             bool
+	Content          string
+	After            *string
+	Attachments      []byte
+	AfterAttachments []byte
+	SentAt           time.Time
+	At               time.Time
+}
+
+// ListMessageLog for some channels, each with its threads and forum posts
+// (coalesce(parent_id, channel_id)): each channel's newest rows on the channel index, at most a
+// page each, then the newest page of those.
+func (q *Queries) ListMessageLogByChannel(ctx context.Context, db DBTX, arg ListMessageLogByChannelParams) ([]ListMessageLogByChannelRow, error) {
+	rows, err := db.Query(ctx, listMessageLogByChannel,
+		arg.Channels,
+		arg.GuildID,
+		arg.Before,
+		arg.FromID,
+		arg.Hidden,
+		arg.Kind,
+		arg.Pattern,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessageLogByChannelRow
+	for rows.Next() {
+		var i ListMessageLogByChannelRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.MessageID,
+			&i.ChannelID,
+			&i.ParentID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorAvatar,
+			&i.Cached,
+			&i.Bulk,
+			&i.Content,
+			&i.After,
+			&i.Attachments,
+			&i.AfterAttachments,
+			&i.SentAt,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessageLogByMessage = `-- name: ListMessageLogByMessage :many
+SELECT id, kind, message_id, channel_id, parent_id, author_id, author_name, author_avatar, cached, bulk,
+       content, after, attachments, after_attachments, sent_at, at
+FROM message_log
+WHERE message_id = $1 AND guild_id = $2
+  AND id < $3 AND id >= $4
+  AND channel_id <> ALL($5::bigint[]) AND coalesce(parent_id, channel_id) <> ALL($5::bigint[])
+  AND ($6::text IS NULL OR kind = $6)
+  AND ($7::text IS NULL OR content ILIKE $7 OR after ILIKE $7)
+  AND ($8::bigint[] IS NULL OR author_id = ANY($8::bigint[]))
+  AND ($9::bigint[] IS NULL OR coalesce(parent_id, channel_id) = ANY($9::bigint[]))
+ORDER BY id DESC
+LIMIT $10
+`
+
+type ListMessageLogByMessageParams struct {
+	MessageID int64
+	GuildID   int64
+	Before    int64
+	FromID    int64
+	Hidden    []int64
+	Kind      *string
+	Pattern   *string
+	Authors   []int64
+	Channels  []int64
+	MaxRows   int32
+}
+
+type ListMessageLogByMessageRow struct {
+	ID               int64
+	Kind             string
+	MessageID        int64
+	ChannelID        int64
+	ParentID         *int64
+	AuthorID         *int64
+	AuthorName       string
+	AuthorAvatar     *string
+	Cached           bool
+	Bulk             bool
+	Content          string
+	After            *string
+	Attachments      []byte
+	AfterAttachments []byte
+	SentAt           time.Time
+	At               time.Time
+}
+
+// One message's rows (its edit history and its delete), newest first, on the message index; the
+// other filters checked on each row.
+func (q *Queries) ListMessageLogByMessage(ctx context.Context, db DBTX, arg ListMessageLogByMessageParams) ([]ListMessageLogByMessageRow, error) {
+	rows, err := db.Query(ctx, listMessageLogByMessage,
+		arg.MessageID,
+		arg.GuildID,
+		arg.Before,
+		arg.FromID,
+		arg.Hidden,
+		arg.Kind,
+		arg.Pattern,
+		arg.Authors,
+		arg.Channels,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessageLogByMessageRow
+	for rows.Next() {
+		var i ListMessageLogByMessageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.MessageID,
+			&i.ChannelID,
+			&i.ParentID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorAvatar,
+			&i.Cached,
+			&i.Bulk,
+			&i.Content,
+			&i.After,
+			&i.Attachments,
+			&i.AfterAttachments,
+			&i.SentAt,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const memberEventsCutoff = `-- name: MemberEventsCutoff :one
 SELECT coalesce(
     (SELECT k.id FROM member_events AS k WHERE k.at >= $1 ORDER BY k.at, k.id LIMIT 1),

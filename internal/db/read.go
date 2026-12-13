@@ -25,7 +25,8 @@ var ErrReadTimeout = errors.New("read: statement timeout")
 // sqlstateQueryCanceled is query_canceled.
 const sqlstateQueryCanceled = "57014"
 
-// Read runs fn in a READ ONLY transaction whose statements are each bounded by ReadTimeout, then
+// Read runs fn in a READ ONLY transaction whose statements are each bounded by ReadTimeout and
+// planned for their values (plan_cache_mode force_custom_plan), then
 // commits it (nothing to keep; it ends the snapshot). READ ONLY guards against a query that
 // writes by mistake; it isn't a sandbox for fn, which gets the transaction as a DBTX (no Commit
 // or Rollback methods) and is trusted not to change its settings.
@@ -36,7 +37,12 @@ const sqlstateQueryCanceled = "57014"
 // context's), and a 57014 that races the context's end belongs to the context.
 func Read(ctx context.Context, pool *pgxpool.Pool, fn func(q DBTX) error) error {
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = "+strconv.FormatInt(ReadTimeout.Milliseconds(), 10)); err != nil {
+		// Both settings for this transaction only, in one round trip. Custom plans: a statement pgx
+		// prepared may switch to a generic plan after five runs, and a generic plan can't see a
+		// list's values (a range, a text pattern), so it may scan serially where a custom plan
+		// runs in parallel; history reads are few, so planning each costs little.
+		if _, err := tx.Exec(ctx, "SELECT set_config('statement_timeout', $1, true), set_config('plan_cache_mode', 'force_custom_plan', true)",
+			strconv.FormatInt(ReadTimeout.Milliseconds(), 10)); err != nil {
 			return fmt.Errorf("set statement timeout: %w", err)
 		}
 		return fn(tx)

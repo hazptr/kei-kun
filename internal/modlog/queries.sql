@@ -175,3 +175,84 @@ ON CONFLICT (attachment_id) DO NOTHING;
 -- name: DeleteStoredAttachments :execrows
 -- Every stored row of the file with this hash, before the file is unlinked.
 DELETE FROM attachment_copies WHERE sha256 = sqlc.arg(sha256) AND state = 'stored';
+
+-- name: ListMessageLog :many
+-- A page of the message log, newest first: ids in [from_id, before), the optional filters checked
+-- on each row. Every list leaves out the rows of hidden channels (ignored and log channels, as
+-- they are now), by the channel and by the thread's parent; hidden is never NULL (<> ALL(NULL)
+-- is NULL, which would hide every row). Both bounds are on id, so the scan stays in the date range whatever the filters
+-- match (ADR 0013 §6): the primary key or the guild's index, backward, both in id order. The guild
+-- is matched with = and the order is id alone: with = ANY and the guild in the order, a generic
+-- plan expects few rows between two bounds and sorts the whole range.
+SELECT id, kind, message_id, channel_id, parent_id, author_id, author_name, author_avatar, cached, bulk,
+       content, after, attachments, after_attachments, sent_at, at
+FROM message_log
+WHERE guild_id = sqlc.arg(guild_id) AND id < sqlc.arg(before) AND id >= sqlc.arg(from_id)
+  AND channel_id <> ALL(sqlc.arg(hidden)::bigint[]) AND coalesce(parent_id, channel_id) <> ALL(sqlc.arg(hidden)::bigint[])
+  AND (sqlc.narg(kind)::text IS NULL OR kind = sqlc.narg(kind))
+  AND (sqlc.narg(pattern)::text IS NULL OR content ILIKE sqlc.narg(pattern) OR after ILIKE sqlc.narg(pattern))
+ORDER BY id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: ListMessageLogByAuthor :many
+-- ListMessageLog for some authors: each author's newest rows on the author index, at most a page
+-- each, then the newest page of those, so a page reads at most a page per author. channels, when
+-- set, is checked on each row.
+SELECT m.id, m.kind, m.message_id, m.channel_id, m.parent_id, m.author_id, m.author_name, m.author_avatar,
+       m.cached, m.bulk, m.content, m.after, m.attachments, m.after_attachments, m.sent_at, m.at
+FROM unnest(sqlc.arg(authors)::bigint[]) AS a (id)
+CROSS JOIN LATERAL (
+    SELECT l.id, l.kind, l.message_id, l.channel_id, l.parent_id, l.author_id, l.author_name, l.author_avatar,
+           l.cached, l.bulk, l.content, l.after, l.attachments, l.after_attachments, l.sent_at, l.at
+    FROM message_log AS l
+    WHERE l.guild_id = sqlc.arg(guild_id) AND l.author_id = a.id
+      AND l.id < sqlc.arg(before) AND l.id >= sqlc.arg(from_id)
+      AND l.channel_id <> ALL(sqlc.arg(hidden)::bigint[])
+      AND coalesce(l.parent_id, l.channel_id) <> ALL(sqlc.arg(hidden)::bigint[])
+      AND (sqlc.narg(kind)::text IS NULL OR l.kind = sqlc.narg(kind))
+      AND (sqlc.narg(pattern)::text IS NULL OR l.content ILIKE sqlc.narg(pattern) OR l.after ILIKE sqlc.narg(pattern))
+      AND (sqlc.narg(channels)::bigint[] IS NULL OR coalesce(l.parent_id, l.channel_id) = ANY(sqlc.narg(channels)::bigint[]))
+    ORDER BY l.id DESC
+    LIMIT sqlc.arg(max_rows)
+) AS m
+ORDER BY m.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: ListMessageLogByChannel :many
+-- ListMessageLog for some channels, each with its threads and forum posts
+-- (coalesce(parent_id, channel_id)): each channel's newest rows on the channel index, at most a
+-- page each, then the newest page of those.
+SELECT m.id, m.kind, m.message_id, m.channel_id, m.parent_id, m.author_id, m.author_name, m.author_avatar,
+       m.cached, m.bulk, m.content, m.after, m.attachments, m.after_attachments, m.sent_at, m.at
+FROM unnest(sqlc.arg(channels)::bigint[]) AS c (id)
+CROSS JOIN LATERAL (
+    SELECT l.id, l.kind, l.message_id, l.channel_id, l.parent_id, l.author_id, l.author_name, l.author_avatar,
+           l.cached, l.bulk, l.content, l.after, l.attachments, l.after_attachments, l.sent_at, l.at
+    FROM message_log AS l
+    WHERE l.guild_id = sqlc.arg(guild_id) AND coalesce(l.parent_id, l.channel_id) = c.id
+      AND l.id < sqlc.arg(before) AND l.id >= sqlc.arg(from_id)
+      AND l.channel_id <> ALL(sqlc.arg(hidden)::bigint[])
+      AND coalesce(l.parent_id, l.channel_id) <> ALL(sqlc.arg(hidden)::bigint[])
+      AND (sqlc.narg(kind)::text IS NULL OR l.kind = sqlc.narg(kind))
+      AND (sqlc.narg(pattern)::text IS NULL OR l.content ILIKE sqlc.narg(pattern) OR l.after ILIKE sqlc.narg(pattern))
+    ORDER BY l.id DESC
+    LIMIT sqlc.arg(max_rows)
+) AS m
+ORDER BY m.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: ListMessageLogByMessage :many
+-- One message's rows (its edit history and its delete), newest first, on the message index; the
+-- other filters checked on each row.
+SELECT id, kind, message_id, channel_id, parent_id, author_id, author_name, author_avatar, cached, bulk,
+       content, after, attachments, after_attachments, sent_at, at
+FROM message_log
+WHERE message_id = sqlc.arg(message_id) AND guild_id = sqlc.arg(guild_id)
+  AND id < sqlc.arg(before) AND id >= sqlc.arg(from_id)
+  AND channel_id <> ALL(sqlc.arg(hidden)::bigint[]) AND coalesce(parent_id, channel_id) <> ALL(sqlc.arg(hidden)::bigint[])
+  AND (sqlc.narg(kind)::text IS NULL OR kind = sqlc.narg(kind))
+  AND (sqlc.narg(pattern)::text IS NULL OR content ILIKE sqlc.narg(pattern) OR after ILIKE sqlc.narg(pattern))
+  AND (sqlc.narg(authors)::bigint[] IS NULL OR author_id = ANY(sqlc.narg(authors)::bigint[]))
+  AND (sqlc.narg(channels)::bigint[] IS NULL OR coalesce(parent_id, channel_id) = ANY(sqlc.narg(channels)::bigint[]))
+ORDER BY id DESC
+LIMIT sqlc.arg(max_rows);

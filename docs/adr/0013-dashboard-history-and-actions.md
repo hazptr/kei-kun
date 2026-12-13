@@ -1311,7 +1311,8 @@ accrue before their pages.
 - **11. `messages-api`**, after 1, 2 and 6: the `modlog` provider's `GET /messages` and `GET
   /channels`, `expiresAt`. *Done*: the §15.4 plans on 1 M seeded `message_log` rows (newest, author,
   channel with threads, kind, text over 7 and 31 days, message, a deep cursor) under `make
-  test-scale`; the 31-day rule; threads found under their parent; handler tests.
+  test-scale`; the 31-day rule; threads found under their parent; handler tests. **Implemented**
+  (branch `adr13-messages-api`; Amendments).
 - **12. `messages-web`**, after 11: the Messages page (chat layout, grouping, day dividers, the
   diff, Before/After, attachments with load errors, Jump, Member, Cases, filters). *Done*: Vitest for
   grouping, diff, an image error and filters; phone and desktop screenshots; no CSP violation (CDN
@@ -1426,6 +1427,13 @@ sections (§13) are amendments with their modules.
     index condition on a later column, checked inside the index); `Buffers` does, so a scale test
     bounds both. `make test-scale`
     runs the tests named `TestScale…`, one package at a time (`-p 1`: the server's tmpfs is RAM).
+  - **Custom plans** (added with slice 11): `db.Read` also sets `plan_cache_mode =
+    force_custom_plan` for its transaction, beside the statement timeout and in the same round
+    trip (`set_config(…, true)` for both). pgx prepares every statement, and after five runs
+    Postgres may switch it to a generic plan, which can't see a list's range or pattern: the
+    31-day text scan ran serially at 800 ms as a generic plan against about 320 ms as a parallel
+    custom one. History reads are few, so planning each costs little. The scale tests still
+    check the generic plans' shape too.
   - **`LC_CTYPE` check**: `TestDatabaseLocale` in `db` (the database's `datctype` is a UTF-8 locale
     and its encoding UTF8), not a check at start.
 - 2026-12-13, `dash-ratelimit` (slice 3, where the code adds to the text above):
@@ -1618,3 +1626,70 @@ sections (§13) are amendments with their modules.
     writing, is not retried.
   - **Wiring**: `MODLOG_ATTACHMENT_DIR` is read (an absolute path); the store is opened and the
     client built in 6c, with the workers, and 6d puts the sweep before them.
+- 2026-12-13, `messages-api` (slice 11, where the code adds to the text above):
+  - **Both id bounds in the query, the guild matched with `=`**: a list's range becomes id
+    bounds first, both ends through `MessageLogCutoff` (the purge's own query: the first id
+    recorded at or after a time, on `message_log_at_idx`; `max(id) + 1` past every row), not
+    per guild: ids are one sequence. The lower bound stays in the statement (`id >= from_id`),
+    since kind and text are row filters and a text that matches nothing must stop at the range's
+    start; the audit's single bound would scan to the table's start. With two bounds the audit's
+    `guild_id = ANY` and `ORDER BY guild_id, id` make the generic plan sort the whole range, so the
+    guild is matched with `=` and the order is `id DESC` alone: the newest page, a kind and a text
+    search walk `message_log_pkey` backward (§6 names `message_log_guild_idx` for the newest page;
+    with one server's rows the planner prefers the primary key, both in id order), at most a page
+    for a page and the range's rows for a text search. A server bound before costs at most its rows
+    inside the range, and its rows age out with `message_log_ttl`.
+  - **Repeatable `author` and `channel`**: at most 25 each (`MaxFilterIDs`, the member search's
+    page), `400` past it; repeats dropped. Each author's (or channel's) newest rows come from
+    its index under `LATERAL`, at most a page each, then the newest page of those, so a page
+    reads at most a page per value. Author and channel together go through the author index with
+    the channels checked on each row; `message` uses its index with every other filter on the row.
+  - **The range rules**: without `from` the range is the 7 days (`DefaultRangeDays`) before `to`,
+    or before now without it, shortened to the retention if that is shorter, so a 1-day
+    `message_log_ttl` still has a default; `message` has no default (any date) but honours an
+    explicit range. The length is `to` (or now) minus `from`: more than `message_log_ttl`, or
+    with `q` more than 31 days (`MaxTextRangeDays`), is `400` `range_too_long` ("Date range too
+    long: at most N days."). `from` must be before `to`. `kind`, `from`, `to`, `q`, `message`,
+    `before` and `limit` are each given once.
+  - **Wire types** (`modlog/api.go`, `web/src/api/gen/modlog.ts`): `Messages` is `items`,
+    `next` and `people` (a `webapi.Page` can't carry the map, so the three are spelled out);
+    `MessageFile` is the cached attachment without `proxy_url` (the app never uses it, §6) plus
+    `expiresAt`, from the `ex` parameter as hex Unix seconds, `null` without one or when it
+    doesn't parse. `afterAttachments` is `null` for a delete (a pointer: the API's encoder writes
+    a nil slice as `[]`). `GET /channels` answers `{"channels": [...]}` in the settings channel
+    picker's shape (`id`, `name`, `type`, `position`, `parentId`), by position, ignored and log
+    channels out by the channel rule, no viewer filter.
+  - **Hidden channels** (the maintainer's call: `ignored_channels` is the privacy control): every
+    list leaves out the rows of the channels the channel rule refuses as the settings are now
+    (`modlog.ignored_channels` and the four log channels), so rows recorded before a channel was
+    ignored or made a log channel are hidden while it stays so, and shown again once it isn't. In
+    SQL on all four queries, `channel_id <> ALL($hidden) AND coalesce(parent_id, channel_id) <>
+    ALL($hidden)`: a thread is hidden by its own ID and by its parent's (a `NOT (… OR parent_id =
+    ANY …)` form would drop every row without a parent, its `NULL` making the whole test `NULL`),
+    and the set is sent as an empty array, never `NULL` (`<> ALL(NULL)` hides every row). A
+    hidden ID in `channel` is dropped in Go; asking only for hidden channels answers an empty
+    page without a query. Cost: a page reads at most a page plus the hidden rows inside its
+    range; with every channel hidden, the range's rows (a sequential scan in the custom plan).
+  - **Retention on every path**: every list starts no earlier than now minus
+    `message_log_ttl`, `message` and explicit ranges included, so rows the hourly purge hasn't
+    reached are never read.
+  - **Smaller rules**: `expiresAt` is `null` more than a year ahead (a far-future `ex` such as
+    `ffffffffff`, year 36812, would fail the page's encoding); a cursor at or below id 0 is `400`
+    `bad_cursor`; an ID parameter given more than 100 times, repeats included, is refused before
+    deduplication; `channel` with a thread's own ID matches nothing (threads are found under
+    their channel). `GET /channels` lists every channel type that holds recorded messages: text,
+    announcement, forum, media, voice and stage (their text chat).
+  - **The 31-day text range, measured** (`TestScaleMessagesList`, 1,000,000 rows at 11,000 a day,
+    texts averaging about 185 bytes with one in a hundred at 3,000 characters, Ryzen 7 5800XT at
+    load 7 to 12): a text that matches nothing over 31 days reads 343,386 rows in 300 to 340 ms
+    as a custom plan (two parallel workers), 800 to 850 ms as a serial generic plan; over 7 days
+    80 to 100 ms and 185 to 205 ms. With db.Read now forcing custom plans (slice 1 amendment),
+    a mini PC three to four times slower takes about 0.9 to 1.4 s for 31 days, inside the 2 s
+    timeout, so `MaxTextRangeDays` stays 31. If parallel workers aren't free the scan runs
+    serially (about 2.4 to 3.4 s there) and answers `too_broad`.
+  - **Wiring**: `modlog.New` takes `Pages` (the bound server, `db.Read` on the pool, the `people`
+    resolver); `main` builds the resolver before the modules, whether or not the dashboard is
+    on (it asks Discord nothing until a page needs a name), and lists `modlog` as a section when
+    it is built, before Settings in the navigation (§2's order). With no page in the app yet,
+    the shell shows the section as unavailable until slice 12. Follow-up: `modlog.New` has ten
+    parameters; a `Deps` struct, as `dashboard` and `people` take, would read better.

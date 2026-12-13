@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
@@ -338,4 +340,187 @@ func deleteStoredCopies(ctx context.Context, q db.DBTX, sum fileHash) (int64, er
 		return 0, fmt.Errorf("delete stored attachment copies: %w", err)
 	}
 	return n, nil
+}
+
+// logFilter is a list of message_log rows (ADR 0013 §6): every set field narrows it.
+type logFilter struct {
+	guildID  snowflake.ID
+	message  snowflake.ID   // one message's rows; 0 any
+	authors  []snowflake.ID // any of them; nil any
+	channels []snowflake.ID // any of them, threads by their parent; nil any, empty none
+	hidden   []snowflake.ID // channels whose rows, their threads' included, are left out
+	kind     string         // KindDeleted or KindEdited; "" both
+	text     string         // in content or after, as typed; "" any
+	from     *time.Time     // recorded at or after; nil no lower bound
+	to       *time.Time     // recorded before; nil no upper bound
+	before   int64          // the cursor: ids below it; 0 from the newest
+	limit    int32          // rows at most
+}
+
+// logEntry is one row of message_log, as the list reads it.
+type logEntry struct {
+	id               int64
+	kind             string
+	messageID        snowflake.ID
+	channelID        snowflake.ID
+	parentID         snowflake.ID // 0 none
+	authorID         snowflake.ID // 0 an uncached delete
+	authorName       string
+	authorAvatar     string // "" the default
+	cached, bulk     bool
+	content          string
+	after            *string // nil for a delete
+	attachments      []Attachment
+	afterAttachments []Attachment // nil for a delete
+	sentAt, at       time.Time
+}
+
+// listMessageLog reads a page of message_log, newest first by id. A date range becomes id bounds
+// first, through the at index (messageLogCutoff of each end), so every scan runs on the id order
+// and stops at the range's start, whatever the filters match: a text search reads at most the
+// range's rows. Ids follow insertion and at the clock just before it, so a row whose at
+// disagrees with its id order can fall on the wrong side of a bound. One message's rows are read
+// on the message index, some authors' on theirs (channels then checked on each row), some
+// channels' on theirs, the rest on the id order. Run it inside db.Read.
+func listMessageLog(ctx context.Context, q db.DBTX, f logFilter) ([]logEntry, error) {
+	before, from := f.before, int64(0)
+	if before == 0 {
+		before = math.MaxInt64
+	}
+	if f.from != nil {
+		id, err := messageLogCutoff(ctx, q, *f.from)
+		if err != nil {
+			return nil, fmt.Errorf("message log range start: %w", err)
+		}
+		from = id
+	}
+	if f.to != nil {
+		id, err := messageLogCutoff(ctx, q, *f.to)
+		if err != nil {
+			return nil, fmt.Errorf("message log range end: %w", err)
+		}
+		before = min(before, id)
+	}
+	if from >= before || (f.channels != nil && len(f.channels) == 0) {
+		return []logEntry{}, nil // an empty range, or only hidden channels asked for
+	}
+	p := queries.ListMessageLogParams{
+		GuildID: db.ID64(f.guildID), Before: before, FromID: from, Hidden: hiddenIDs(f.hidden),
+		Kind: optionalText(f.kind), Pattern: likePattern(f.text), MaxRows: f.limit,
+	}
+	rows, err := listRows(ctx, q, f, p)
+	if err != nil {
+		return nil, fmt.Errorf("list message log: %w", err)
+	}
+	out := make([]logEntry, 0, len(rows))
+	for i := range rows {
+		row, err := fromLogEntry(&rows[i])
+		if err != nil {
+			return nil, fmt.Errorf("message log row %d: %w", rows[i].ID, err)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// listRows runs the list query f's filters pick, with p's bounds and row filters.
+func listRows(ctx context.Context, q db.DBTX, f logFilter, p queries.ListMessageLogParams) ([]queries.ListMessageLogRow, error) {
+	qs := queries.New()
+	switch {
+	case f.message != 0:
+		rows, err := qs.ListMessageLogByMessage(ctx, q, queries.ListMessageLogByMessageParams{
+			MessageID: db.ID64(f.message), GuildID: p.GuildID, Before: p.Before, FromID: p.FromID, Hidden: p.Hidden, Kind: p.Kind,
+			Pattern: p.Pattern, Authors: ids64(f.authors), Channels: ids64(f.channels), MaxRows: p.MaxRows,
+		})
+		return convertRows(rows, func(r queries.ListMessageLogByMessageRow) queries.ListMessageLogRow {
+			return queries.ListMessageLogRow(r)
+		}), err
+	case len(f.authors) > 0:
+		rows, err := qs.ListMessageLogByAuthor(ctx, q, queries.ListMessageLogByAuthorParams{
+			Authors: ids64(f.authors), GuildID: p.GuildID, Before: p.Before, FromID: p.FromID, Hidden: p.Hidden, Kind: p.Kind,
+			Pattern: p.Pattern, Channels: ids64(f.channels), MaxRows: p.MaxRows,
+		})
+		return convertRows(rows, func(r queries.ListMessageLogByAuthorRow) queries.ListMessageLogRow {
+			return queries.ListMessageLogRow(r)
+		}), err
+	case len(f.channels) > 0:
+		rows, err := qs.ListMessageLogByChannel(ctx, q, queries.ListMessageLogByChannelParams{
+			Channels: ids64(f.channels), GuildID: p.GuildID, Before: p.Before, FromID: p.FromID, Hidden: p.Hidden, Kind: p.Kind,
+			Pattern: p.Pattern, MaxRows: p.MaxRows,
+		})
+		return convertRows(rows, func(r queries.ListMessageLogByChannelRow) queries.ListMessageLogRow {
+			return queries.ListMessageLogRow(r)
+		}), err
+	default:
+		return qs.ListMessageLog(ctx, q, p) //nolint:wrapcheck // wrapped by listMessageLog
+	}
+}
+
+// convertRows converts each row with conv.
+func convertRows[T any](rows []T, conv func(T) queries.ListMessageLogRow) []queries.ListMessageLogRow {
+	out := make([]queries.ListMessageLogRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, conv(r))
+	}
+	return out
+}
+
+// ids64 converts ids for the database; nil stays nil (NULL: no filter).
+func ids64(ids []snowflake.ID) []int64 {
+	if ids == nil {
+		return nil
+	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, db.ID64(id))
+	}
+	return out
+}
+
+// hiddenIDs converts the hidden channels for the database: never nil, since <> ALL(NULL) would
+// hide every row.
+func hiddenIDs(ids []snowflake.ID) []int64 {
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, db.ID64(id))
+	}
+	return out
+}
+
+// likePattern is ILIKE's pattern for text anywhere in a value, with ILIKE's own characters (%,
+// _ and the escape \) escaped; nil for no text.
+func likePattern(text string) *string {
+	if text == "" {
+		return nil
+	}
+	p := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(text) + "%"
+	return &p
+}
+
+// fromLogEntry converts a message_log row.
+func fromLogEntry(r *queries.ListMessageLogRow) (logEntry, error) {
+	row := logEntry{
+		id: r.ID, kind: r.Kind, messageID: db.FromDB(r.MessageID), channelID: db.FromDB(r.ChannelID),
+		authorName: r.AuthorName, cached: r.Cached, bulk: r.Bulk, content: r.Content, after: r.After,
+		sentAt: r.SentAt, at: r.At,
+	}
+	if r.ParentID != nil {
+		row.parentID = db.FromDB(*r.ParentID)
+	}
+	if r.AuthorID != nil {
+		row.authorID = db.FromDB(*r.AuthorID)
+	}
+	if r.AuthorAvatar != nil {
+		row.authorAvatar = *r.AuthorAvatar
+	}
+	if err := json.Unmarshal(r.Attachments, &row.attachments); err != nil {
+		return logEntry{}, fmt.Errorf("decode attachments: %w", err)
+	}
+	if r.AfterAttachments != nil {
+		row.afterAttachments = []Attachment{}
+		if err := json.Unmarshal(r.AfterAttachments, &row.afterAttachments); err != nil {
+			return logEntry{}, fmt.Errorf("decode attachments after: %w", err)
+		}
+	}
+	return row, nil
 }

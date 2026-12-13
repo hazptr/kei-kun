@@ -16,8 +16,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
-// TestReadBounds: a Read is a READ ONLY transaction with the statement timeout set, and both
-// end with it.
+// TestReadBounds: a Read is a READ ONLY transaction with the statement timeout and custom plans
+// set, and all end with it.
 func TestReadBounds(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
@@ -25,16 +25,17 @@ func TestReadBounds(t *testing.T) {
 	if db.ReadTimeout != 2*time.Second {
 		t.Errorf("ReadTimeout %v, want 2s (ADR 0013 §3)", db.ReadTimeout)
 	}
-	var timeout, readOnly string
+	var timeout, readOnly, planMode string
 	err := db.Read(ctx, pool, func(q db.DBTX) error {
-		return q.QueryRow(ctx, `SELECT current_setting('statement_timeout'), current_setting('transaction_read_only')`).
-			Scan(&timeout, &readOnly)
+		return q.QueryRow(ctx, `SELECT current_setting('statement_timeout'), current_setting('transaction_read_only'),
+			current_setting('plan_cache_mode')`).Scan(&timeout, &readOnly, &planMode)
 	})
-	if err != nil || timeout != "2s" || readOnly != "on" {
-		t.Errorf("inside: statement_timeout %q, read only %q (%v)", timeout, readOnly, err)
+	if err != nil || timeout != "2s" || readOnly != "on" || planMode != "force_custom_plan" {
+		t.Errorf("inside: statement_timeout %q, read only %q, plan_cache_mode %q (%v)", timeout, readOnly, planMode, err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&timeout); err != nil || timeout != "0" {
-		t.Errorf("after: statement_timeout %q (%v), want the session's 0", timeout, err)
+	if err := pool.QueryRow(ctx, `SELECT current_setting('statement_timeout'), current_setting('plan_cache_mode')`).
+		Scan(&timeout, &planMode); err != nil || timeout != "0" || planMode != "auto" {
+		t.Errorf("after: statement_timeout %q, plan_cache_mode %q (%v), want the session's 0 and auto", timeout, planMode, err)
 	}
 }
 

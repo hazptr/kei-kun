@@ -5,6 +5,7 @@ package modlog
 import (
 	"context"
 	"fmt"
+	"iter"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -36,10 +37,12 @@ type poster interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
 }
 
-// caches reads the client's caches: members for names, channels for a thread's parent.
+// caches reads the client's caches: members for names, channels for a thread's parent and the
+// Messages section's channel filter.
 type caches interface {
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
 }
 
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
@@ -63,6 +66,7 @@ type Module struct {
 	// neither wait nor seed thousands of rows.
 	pause func(ctx context.Context) error
 	batch int32
+	pages Pages
 	log   *slog.Logger
 }
 
@@ -77,14 +81,14 @@ var (
 // for who acted and why. Its posts and transcripts need logpost's.
 const Permissions = discord.PermissionViewChannel | discord.PermissionViewAuditLog
 
-// New returns the module. now is the clock.
+// New returns the module. now is the clock; pages is what the dashboard section reads through.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, posts poster,
-	c caches, self identity, now func() time.Time, log *slog.Logger,
+	c caches, self identity, now func() time.Time, pages Pages, log *slog.Logger,
 ) *Module {
 	return &Module{
 		settings: settings, shared: shared, db: q, posts: posts, caches: c,
 		left: newLeftUsers(leftMax, leftTTL), pending: newPendingActions(leftMax), parkWait: parkWait,
-		self: self, now: now, pause: pauseBetweenBatches, batch: purgeBatch,
+		self: self, now: now, pause: pauseBetweenBatches, batch: purgeBatch, pages: pages,
 		log: log.With(slog.String("module", "modlog")),
 	}
 }

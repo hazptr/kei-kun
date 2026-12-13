@@ -124,7 +124,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/members` | The member search (below). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
-| `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api). |
+| `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api). |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a signed-in staff member. Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server (English for now), shown by the app as it is. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
 | `/favicon.png` | `302` to the bot's avatar on Discord's CDN at 64 px; Discord's default avatar without one, or before the bot's user is known. Cached 5 minutes once known. |
@@ -561,6 +561,44 @@ unbind of the bound server in `binding_log` (`id`, `at`, `action`: `bound`, `ado
 `unbound`, `guildId`), newest first, keyset on `id`, with `before` and `limit`. A server bound
 before keeps its rows, unread while another is bound.
 
+## Messages API
+
+The Messages section (`modlog`) serves the recorded deletes and edits ([logging.md](logging.md#message-log))
+to every staff member, for every logged channel, private ones included. The control is
+`modlog.ignored_channels` ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §4): an ignored
+channel is never recorded, and its rows recorded before it was ignored are hidden from every list
+while it stays ignored (threads and forum posts with it), as are the rows of a channel made a log
+channel; un-ignoring it shows them again until `message_log_ttl` purges them.
+
+| Route | What |
+|---|---|
+| `GET /api/m/modlog/messages` | `{"items": [entry…], "next", "people": {id: person}}`, newest first, keyset on the row's `id`. |
+| `GET /api/m/modlog/channels` | `{"channels": [{"id", "name", "type", "position", "parentId"}]}`: the server's channels that hold messages (text, announcement, forum, media, and voice and stage channels for their text chat) from the bot's cache, minus the log channels and the ignored ones, by position. |
+
+An entry is `id`, `kind` (`deleted`, `edited`), `messageId`, `channelId` (the thread for a message
+in one), `parentId` (the thread's channel, else `null`), `authorId` (`null` for a delete of a
+message that wasn't cached), `cached`, `bulk`, `content` (the deleted text, or an edit's before),
+`after` (an edit's text after, else `null`), `attachments` and `afterAttachments` (`null` for a
+delete), each `{"id", "filename", "url", "size", "contentType", "expiresAt"}` with `expiresAt`
+read from the CDN link's `ex` (`null` without one, or past a year ahead: a hint, Discord may
+remove a file sooner),
+`sentAt`, `at` (when it was recorded) and `jump` (the message for an edit, the channel for a
+delete). `people` names every author on the page, the newest row's name and avatar as the hint.
+
+Filters: `author` and `channel` (IDs, repeatable, at most 25 each, 100 values with repeats; a
+channel or forum includes its threads and posts, and a thread's own ID matches nothing; a hidden
+channel's ID is dropped, so asking only for hidden channels gives an empty page), `kind`, `from` (inclusive) and `to` (exclusive) as RFC 3339 times on `at`,
+`q` (text in the old or new text, any case, 1 to 100 characters), `message` (one message's rows),
+`before` and `limit`; each but `author` and `channel` at most once. Without `from` the list covers
+the 7 days before `to` (or now), or the retention if shorter; `message` has no default and finds a
+message's rows at any date within the retention. A range is at most `message_log_ttl` long, and at
+most 31 days with `q`, else `400` `range_too_long`; without `to` it runs to now. Every list starts
+no earlier than now minus `message_log_ttl`, so rows past it that the hourly purge hasn't reached
+yet are never shown. A cursor at or below id 0 is `400` `bad_cursor`. The range becomes id bounds first
+(the first rows recorded at or after each end, on the `at` index), so a text search reads at most
+the range's rows (`TestScaleMessagesList`); a search the 2 s statement timeout stops is `422`
+`too_broad`.
+
 ## Limits
 
 | Limit | Default | Per route |
@@ -614,7 +652,7 @@ is applied again on each page. `webapi.Limit` reads `?limit=`: 50 by default, 1 
 else `400`); `webapi.Params` refuses any parameter a list doesn't take (`400` `bad_request`). A
 list names people with the `people` resolver it is given (`Resolve`, with the names its rows
 recorded as hints) and answers them in a `people` map beside its items. Queries run inside `db.Read`: a `READ ONLY` transaction (a guard against a query
-that writes by mistake, not a sandbox) with a 2 s statement timeout. A statement Postgres cancels
+that writes by mistake, not a sandbox) with a 2 s statement timeout and custom plans (`plan_cache_mode`), so a reused statement is planned for its values. A statement Postgres cancels
 (SQLSTATE `57014`: the timeout, or an operator's `pg_cancel_backend`) makes the request `422`
 `too_broad` ("Too broad. Narrow the search."), logged at info with the real reason; the request
 deadline stays `503` `timeout`. Reads aren't audited.

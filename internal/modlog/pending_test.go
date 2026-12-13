@@ -161,7 +161,7 @@ func newAuditRig() *auditRig {
 	log := slog.New(slog.DiscardHandler)
 	posts := logpost.New(r, tc.now, log)
 	m := New(core.Fixed(Settings{CacheTTL: time.Hour}), core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), discardDB{},
-		posts, c.Caches, c, tc.now, log)
+		posts, c.Caches, c, tc.now, Pages{}, log)
 	return &auditRig{m: m, r: r, c: c, posts: posts, clock: tc}
 }
 
