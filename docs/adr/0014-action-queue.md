@@ -410,8 +410,8 @@ What it deliberately does not do:
 - **No merging.** Anti-spam keeps its open delete batch per member and the batch's `Run` takes it.
   A merge hook comes only when a second module needs one.
 - **No byte bound, no per-key cap, no expiry yet.** Anti-spam's items are bounded per member by
-  claims and batches, and its memory is in §7's estimate. `MaxBytes`, `MaxPerKey` and `MaxAge` are
-  gated follow-ups (G3, G4, G9).
+  claims and batches, and its memory is in §7's estimate. `MaxBytes` is G9c (gated, right after G9
+  and G9b); `MaxPerKey` and `MaxAge` are gated follow-ups (G3, G4).
 - **No settings.** An item reads its module's settings when it runs (§8).
 - **No cross-module coordination.** Each module has its own instance.
 
@@ -504,7 +504,7 @@ largest unbounded rows are the host's shard queues and anti-spam's detector, so 
 to run right after slice 3, each with its gate first: G9 (a byte bound on the host's shard queues)
 and G9b (a count bound on the duplicate `Detector` and `recent`).
 
-**Constraint: no new module or queue that adds a row to this table lands before G9 and G9b.** Moving
+**Constraint: no new module or queue that adds a row to this table lands before G9, G9b and G9c.** Moving
 existing code (slice 4a) adds no row. The two `people` rows (ADR 0013 `hist-people`) were judged
 outside it: `people` is neither a host module nor a queue, and both rows are bounded.
 
@@ -717,7 +717,14 @@ Slices, one or two commits each, cheapest first.
   behaviour; the rule text in `code-standard.md` and `development.md` names `db.Bound`; CI green.
 - **G9 `shard-bytes`** and **G9b `detector-bound`**, each gate first, right after slice 3: a byte
   bound on the host's shard queues, and a count bound on anti-spam's duplicate `Detector` and
-  `recent`. No new module or queue with a memory row lands before both (§7).
+  `recent`. Their designs are in the Amendments below.
+- **G9c `action-bytes`**, gate first, right after G9 and G9b: a byte bound on anti-spam's action
+  queue, sized with G9's walker, carried into `actionq` as `Config.MaxBytes` by slice 4a's move.
+  Without it, 1000 raiders posting 175–300 KiB messages in the honeypot, banned at 1 a second, hold
+  170–300 MiB for about 16 minutes. Its gate states its own memory total and keeps the top end
+  under about 375 MiB; otherwise `logpost`'s 80 MiB or raising `GOMEMLIMIT` is a separate decision.
+  No new module or queue with a memory row lands before G9, G9b
+  and G9c (§7).
 - **4a. `actionq`**: anti-spam's `queue.go` moved line for line into `internal/actionq`, its
   constants into `Config` with anti-spam's values, anti-spam calling it; `refused` already in
   `discorderr`. The goal is that the next module with slow side effects uses it instead of writing
@@ -768,18 +775,19 @@ Slices, one or two commits each, cheapest first.
   global reset past the deadline costs at most the running items and keeps the rest queued;
   `antispam.md`; CI green.
 
-Order: 1, 2, 5a, 3, G9 and G9b, 4a, 4b, 5b.
+Order: 1, 2, 5a, 3, G9 and G9b, G9c, 4a, 4b, 5b.
 
 `logpost` is not migrated (§5). Gated follow-ups, each with its own amendment first:
 
-- **G2** move anti-spam's app-member fetch off the chain (and drop the seam test's allowance).
+- **G2** move anti-spam's app-member fetch off the chain (and drop the seam test's allowance); G9 raises its priority (about 13 large app messages fill a chain shard while `GetMember`
+  stalls).
 - **G3** a pause on consecutive transient failures (5xx, network) and `MaxAge` expiry.
 - **G4** a per-member cap (`MaxPerKey`) for anti-spam.
 - **G5** a mod-log summary of actions abandoned at shutdown (pending decision 2).
 - **G6** settings at run time only lessen an item; class read at run (pending decision 1).
 - **G7** `cmd/handlercheck` in `make lint` (§2).
 - **G8** skip a member's queued items made moot by their ban.
-- **G9**, **G9b** moved up, after slice 3 (above); `MaxBytes` for `actionq` later.
+- **G9**, **G9b**, **G9c** moved up, after slice 3 (above).
 - **G10** a database breaker for the action path, if slice 4a's measurement calls for it.
 - **G11** `Track` and `NotSent` in `discorderr`, with a first adopter (the outbox's ambiguous-timeout
   retry). *Done* includes: an attempt counter of 0 for a call whose bucket reset is past its
@@ -794,6 +802,8 @@ Order: 1, 2, 5a, 3, G9 and G9b, 4a, 4b, 5b.
   `X-RateLimit-Global`: Discord's docs say they may be exempt from the bot's global limit, so
   holding them may be stricter than needed and costs late replies their interaction (§3a, §8). A
   Cloudflare block still holds them.
+- **G17** a mod-log notice when the host drops protected events (G9): one post per Degraded period,
+  sharing G5's mechanism. Decided yes; its own gated slice, which doesn't block G9.
 
 ## Consequences
 
@@ -838,3 +848,365 @@ and neither is implemented before his answer: they are G5 and G6, each gated.
    listing the members whose actions were dropped (IDs as text, no pings, at most 100)?
    - **Pending; recommended decision: yes.** Otherwise a restart during a raid silently leaves raiders
      unbanned, and staff never learn which ones.
+
+## Amendments
+
+### G9 `shard-bytes`: a byte bound on the host's shard queues (Accepted 2026-12-13)
+
+**Today.** Every owner (each module with subscriptions, and the chain) has `Shards` goroutines (8),
+each reading a `chan task` of `MaxQueue / Shards` = 1250 slots; a full channel drops the incoming
+event (`counters.drop`, `queue full, events dropped` once a minute, Degraded for a minute). A task
+is a closure over the event pointer, so a `GuildMessageCreate` queued for `modlog` and the chain is
+one object held by both. Nothing counts bytes. Measured on disgo v0.20.0 (decoded copies of each
+shape, `HeapAlloc` delta after GC):
+
+| Message shape | Heap per message |
+|---|---|
+| 80 characters, author, member with 3 roles | 1.0 KiB |
+| 2000 ASCII characters | 3.0 KiB |
+| 4000 emoji (Nitro limit, 4 bytes each) | 17 KiB |
+| 10 attachments | 9.4 KiB |
+| 100 mentions, short text | 22 KiB |
+| a member's reply, 10 attachments and 90 mentions on both sides, the rest of the text emoji | **~94 KiB** |
+| the same with 1024-character alt text on every attachment | **~175 KiB** |
+| a member's reply to a bot message with 10 embeds | **~303 KiB** |
+
+(Mentions take ~22 characters of the text each, so 90 mentions leave room for fewer emoji; the
+shapes above count both from one text.) §7's ~8 KiB per event is a typical mix, not a bound: 10 000
+slots of the 94 KiB shape are ~920 MiB, past `mem_limit`. Updates carry the full message too and
+aren't shared with the chain. One brake exists: the gateway goroutine decodes only about **600
+messages a second** of the 94 KiB shape (1.6 ms each), so large messages can't arrive faster than
+that; 1 KiB messages arrive at thousands a second.
+
+**Decision.** Each shard gets a byte budget beside its slot count, split from the owner's budget the
+way the count is split today:
+
+- `host.Config.MaxQueueBytes`, default **24 MiB** per owner, so **3 MiB per shard** at 8 shards;
+  `core.Limits.QueueBytes` overrides it per module, as `Shards` does. `cmdsync` declares 4 MiB
+  (**512 KiB per shard**; its guild events are ~1 KiB, since `GuildJoin`, `GuildReady` and
+  `GuildLeave` carry `discord.CacheGuild`, without channels, roles or members). The chain uses the
+  default.
+- **Per shard, not per owner**, for the reason the count is: one hot key (a channel for `modlog`, an
+  app's author for the chain) can fill only its own shard.
+- **Charged at push, released when the task returns** (or is discarded), so the event a shard is
+  running counts too and the old "in flight" row folds into the bound. A shared message event is
+  charged to each owner that queues it: the sum over owners bounds the union.
+- **Admission is add-then-check**: the push adds the size to the shard's `atomic.Int64` and, if
+  that passes the limit, subtracts it again and drops. Correct with any number of pushers; it doesn't
+  rely on disgo's single gateway goroutine. The round-robin path for zero keys tries each shard the
+  same way.
+- **Size estimate: a reflective walker** over the event, type information cached per
+  `reflect.Type` (which fields hold strings, slices, maps, pointers or interfaces), adding the
+  struct sizes, string lengths and slice capacities it reaches, interfaces (components, thread
+  channels, interaction metadata) followed to their dynamic type. Measured by the reviewer: 1 µs for
+  a 2000-character message, 35 µs for the 94 KiB shape, against 56 µs and 1.6 ms to decode them;
+  0.93–1.15× the measured heap on nine shapes. It runs once per event in `enqueue`, not per
+  subscriber, and only for an event of the bound server with at least one subscriber. Rejected:
+  disgo's raw events (an extra copy of every payload; JSON size is not heap size) and a hand-written
+  estimator (silently wrong when disgo adds a field). The walker also sizes G9c's items.
+- **The estimate's error is part of the bound.** The Done test allows 0.9×, so an owner's real
+  memory is at most 24 MiB ÷ 0.9 ≈ **26.7 MiB**; §7 uses that.
+- **A reserve for small ordered events.** Each row of `supportedEvents` gets a class: **content**
+  (`GuildMessageCreate`, `GuildMessageUpdate`) or **protected** (every other row: deletes, bulk
+  deletes, member join, leave and update, audit entries, guild events). For an owner subscribed to
+  both classes, a content event is admitted only while its shard holds fewer than ⌊¾ × slots⌋
+  events (937 of 1250) and its bytes plus the event's stay within ¾ of its budget (2.25 MiB); a
+  protected event may use every slot and byte. An owner with one class (the chain, `cmdsync`) uses
+  all of it.
+- **At the bound the incoming event is dropped**, never a queued one: a shard's queue is the key's
+  ordered history, and evicting from its middle would reorder what the handler sees. An event larger
+  than what is left is dropped like any other; every supported event's worst size fits the smallest
+  shard budget (Done), so no event is too big for an empty shard. A content drop costs `modlog` a
+  cache row (the message's later edit or delete is posted as uncached, as for a message older than
+  the bot) or costs the chain one message anti-spam never sees. A protected drop costs a delete log,
+  a member history row or a parked action's name, the losses worst for moderation, which is why big
+  content events can never take the reserve.
+- **Not blocking.** `OnEvent` stays a non-blocking send on the gateway loop.
+
+**Drop accounting.**
+
+- `counters` gains `droppedProtected`. `core.HostStats` gains `QueuedBytes` (the estimate) and
+  `DroppedProtected`; `/status` shows them in the module's stats line when nonzero (`Queued MiB`,
+  `Dropped protected`), and the dashboard API's `HostStats` gains `queuedBytes` and
+  `droppedProtected`, shown beside Queued and Dropped.
+- The warning keeps its text and rate (`queue full, events dropped`, first drop then once a minute)
+  and gains `protected` (protected drops since the last warning) beside `dropped`.
+- Health: Degraded for a minute after any drop, as today. After a protected drop the detail reads
+  `queue full, dropping deletes and member events` for that minute instead of `queue full, dropping
+  events`. Staff get a mod-log notice of protected drops from G17 (decided, its own slice).
+
+**Hard cases.**
+
+- **A raid at full speed.** Large messages arrive at most ~600 a second (the decode). `modlog`
+  writes a row in 1–2 ms at a healthy database, 4000–8000 a second over 8 shards, so it keeps up; it
+  backs up only when it is slower than arrivals, and then each shard holds at most 2.25 MiB of content
+  (~24 messages of 94 KiB) and drops the rest, counted, Degraded, memory flat at ≤ 26.7 MiB. Typical
+  1 KiB raid messages arrive faster but bind on the count first (937 slots, ~1 MiB a shard).
+  Anti-spam's deletes of the raid arrive as protected events and use the reserve. The chain decides
+  in at most ~0.4 ms per message (G9b's normaliser bound) and its shards stay near empty.
+- **A gateway resume burst.** Discord replays what was missed, in order, as fast as disgo decodes
+  it. After a 5-minute drop at peak (10 a second) that is ~3000 events: at 1 KiB, 3 MiB over all
+  shards, admitted whole; during a raid of 94 KiB messages they take ~5 s to decode while the shards
+  drain, and content past a shard's 2.25 MiB is dropped and counted while the replayed deletes, leaves
+  and audit entries are kept. A new session brings one ~1 KiB `GuildReady` to `cmdsync`.
+- **A database outage.** Each `modlog` handler returns at `db.Bound`'s 2 s, so 8 shards drain 4
+  events a second. At the design load (1.2 a second on average, peaks of 10) the backlog grows by up
+  to 6 a second and the count binds first (content stops at 937 slots per shard, 7496 in all, after
+  ~21 minutes at peak, ~7.5 MiB at 1 KiB); in a raid the bytes bind within seconds. Memory stays
+  ≤ 26.7 MiB for `modlog`; the chain, a separate owner with no database work, is untouched and
+  anti-spam keeps acting. Protected events drop only once a shard's reserve is full too, and then
+  their loss is mostly moot: the handler would have failed against the database anyway.
+- **Shutdown with full queues.** Unchanged: intake stops, the shards run what they hold within the
+  host's 10 s; at a healthy database a full `modlog` shard (1250 events at 1–2 ms) drains in
+  1.3–2.5 s, at a hung one the rest is discarded at the deadline, counted and logged per owner.
+  Discarding releases the bytes. Memory only falls once intake has stopped.
+- **One hot channel against many.** `modlog` keys messages by channel, so a channel taking a whole
+  raid fills one shard: that shard drops content past 2.25 MiB or 937 slots, and so do the other
+  channels that hash to it (one in eight), while the other seven admit everything. Spread over many
+  channels, the whole 24 MiB is usable. The chain keys by author, so a hot channel of many authors
+  spreads. **G2 gets cheaper to exploit**: a user-installed app (one author ID, one chain shard)
+  whose owners aren't cached holds its shard in `GetMember`, and about 10 messages of 303 KiB now
+  fill that shard's 3 MiB, so later messages from every author on that shard drop unchecked, not
+  only the app's. Other shards are unaffected; G2's
+  priority rises (§10).
+
+**Memory rows for §7** (replacing the four host rows):
+
+| Structure | Bound | Worst case (estimate) |
+|---|---|---|
+| Host: `modlog`'s shard queues, running events included | 10 000 events and 24 MiB estimated (3 MiB per shard, ¼ kept for protected events) | ≤ 26.7 MiB (estimate at 0.9×) |
+| Host: the chain's shard queues, running events included | 10 000 events and 24 MiB estimated | ≤ 26.7 MiB beyond `modlog`'s (shares its creates) |
+| Host: `cmdsync`'s shard queues | 10 000 events and 4 MiB (512 KiB per shard) | ≤ 4.5 MiB |
+| Host: interactions in flight | one goroutine each, under their command's timeout | < 5 MiB |
+
+The total with G9b's rows is under G9b.
+
+**What it changes, per module.**
+
+- `host`: the byte budget, the reserve, the walker and the class column, the release after the
+  task, the new counters, warning attribute and Degraded detail. The count bound is unchanged.
+- `core`: `Limits.QueueBytes`; `HostStats.QueuedBytes` and `DroppedProtected`.
+- `modlog`: no code change. Under byte pressure it now loses creates and edits before deletes,
+  member events and audit entries; today it loses whatever arrives when a shard is full.
+- `cmdsync`: declares `Limits{QueueBytes: 4 << 20}`.
+- `antispam`: no code change; its chain messages can now also be dropped at the byte bound.
+- `status`, `dashboard` (API, generated types, the module row): the two new stats.
+
+**Done.**
+
+- An estimator test over a corpus (each shape of the table above, a forward with a snapshot, a bot
+  message with Components V2 at 4000 characters, a poll, and the worst instance of each event type
+  of `supportedEvents`): the estimate lies between 0.9× and 1.5× the measured heap per event
+  (decoded copies, `HeapAlloc` after GC); a benchmark keeps the 94 KiB shape under 100 µs.
+- Each owner's subscribed events, at their worst corpus size, fit that owner's limit for their
+  class: `cmdsync`'s guild events its 512 KiB per shard; the chain's creates its 3 MiB; `modlog`'s
+  creates and updates its 2.25 MiB content limit, the real constraint (a worst message event is
+  about 450 KiB in the corpus).
+- Host tests on an injected clock with a handler that blocks: content stops at 937 slots and 2.25 MiB,
+  protected events fill to 1250 and 3 MiB, a one-class owner uses everything, an event larger than
+  what is left is dropped, bytes are released after the task and on discard (`QueuedBytes` back to
+  0), the zero-key round-robin path admits by bytes and drops when every shard is full, no size is
+  computed for another guild's event or an unsubscribed type, the warning's `protected` count, the
+  Degraded detail, the new stats in `/status` and the API.
+- Scale tests (`make test-scale`, in a synctest bubble with handlers that sleep their simulated
+  duration): **raid**, 36 000 creates of the 94 KiB shape (600 a second for a minute) and 180 000 of
+  1 KiB (3000 a second) plus 20 000 deletes into a `modlog`-shaped owner whose handler takes 10 ms:
+  heap growth ≤ 30 MiB, no protected drop, content drops counted, at most one warning a minute; the
+  chain owner beside it admits every create; **resume**, 3000 typical events in one burst with no
+  handler progress: none dropped, then 3000 of the 94 KiB shape: content dropped past 2.25 MiB a
+  shard, protected none; **outage**, a handler that blocks 2 s, 10 events a second for an hour of
+  bubble time: memory flat, the chain unaffected; **shutdown**, full queues and a hung handler:
+  `Shutdown` returns by its deadline with every discard counted and `QueuedBytes` 0; **hot key**,
+  20 000 events on one channel and 20 000 over 500 others: drops only on the hot channel's shard.
+- `architecture.md` memory table and host section, ADR 0003 amendment (§2: the queue bound is a
+  count and bytes, with the reserve), `logging.md` (the `protected` attribute), `status.md`;
+  CI green.
+
+### G9b `detector-bound`: bounds on the duplicate `Detector` and `recent` (Accepted 2026-12-13)
+
+**Today.** The `Detector` keeps every checked post of the last `duplicate_window` per user
+(`map[user][]Post`), each with its keys as strings: `"text:"` plus the whole normalised content,
+plus one key per attachment. Old posts go only when their user posts again or by the sweep once per
+window. `recent` keeps a claim per user and per run, each run holding its key string, until 10
+minutes after the outcome, swept every 10 minutes. Neither has a count bound, and `duplicate_window`
+has no maximum. Measured (heap per post, one user each, after GC):
+
+| Content | Bytes | Text key | Heap per post |
+|---|---|---|---|
+| 80 characters | 80 | 84 B | 274 B |
+| 4000 emoji | 16 000 | 16 KiB | 16.2 KiB |
+| 2000 × U+FDFA (a member's limit) | 6000 | 66 KiB (NFKC expands it 18 times) | 72 KiB |
+| 4000 × U+FDFA (Nitro) | 12 000 | 132 KiB | 136 KiB |
+
+A settled run with an 84-byte key costs 340 B in `recent`. So a raid of 3000 members posting
+U+FDFA text five times within the default 30 s window holds 15 000 × 72 KiB ≈ **1 GiB** in the
+detector, and if each triggers, 3000 run keys of 66 KiB (~190 MiB) stay in `recent` for 10
+minutes. §7's 40 MiB assumed 4 KiB of keys. The same text also costs the chain **5.6 ms of CPU and
+1 MiB of garbage per message** to normalise (4000 × U+FDFA; 0.2 ms for 4000 emoji, under 1 µs for
+80 characters): 3000 such messages a second is 17 CPU-seconds a second, so the chain falls behind,
+its shards fill and drop (G9), and the raid goes unchecked.
+
+**Decision.** Exact detection kept, keys hashed, the text bounded, one count bound each, and one
+removal path each:
+
+1. **Keys are stored as 64-bit hashes.** `Observe` still takes `Post.Keys []string` and still
+   returns the triggering key's string in `Verdict.Key` (it always comes from the post being
+   observed); internally it stores `maphash.String(seed, key)` with one seed per process
+   (`maphash.MakeSeed` at package init, so a detector rebuilt after a settings change and `recent`
+   agree, and attackers can't precompute collisions). `dupRun.key` becomes the hash; the late-copy
+   check hashes the post's keys once. The logs still print the key string, taken from the current
+   post.
+2. **The text key covers at most 1024 runes of normalised text.** `Normalize` runs over
+   `norm.NFKC`'s iterator and stops once its output reaches 1024 runes. A text cut that way gets the
+   key `"text:" + prefix + ":" + hex(maphash(raw tail))`, the tail being the original content from
+   the start of the normalisation segment being cut (so the part of that segment past the cut is in
+   the tail, not lost); it counts as long enough for `duplicate_min_text_length`. Texts
+   whose normalised form is at most 1024 runes (trailing ignorables included) get exactly today's
+   key. The cut bounds output, not work: inputs that produce little output (U+3000, Hangul jamo,
+   ZWJ, tag characters, long combining runs) are read to the end, so the worst cost per message is
+   about **0.4 ms**, with allocations under **16 KiB** (the Done's limit).
+3. **The detector holds at most 100 000 posts** (`dupMaxPosts`). Posts enter a ring of
+   `(user, seq)` in arrival order. **The ring's head is the only removal path**: each `Observe`
+   pops head slots whose post has left the window (expiry) and, at the bound, the oldest post
+   whoever posted it (eviction); a pop that empties a user's list deletes their map entry. A
+   trigger deletes the user's list; slots whose post is gone (seq
+   not found in the user's list) are skipped when they reach the head. Both sweeps go. A post that
+   arrived out of order and is older than the window stays until its slot reaches the head, and is
+   ignored meanwhile: `copiesOf`, which today checks keys only (the window was applied by `prune`,
+   which this design removes), gains the cutoff check, for both the channel count and the delete
+   list.
+4. **`recent` holds at most 16 384 settled claims** (honeypot claims and runs). Settled claims enter
+   a FIFO of `(user, token)` in settle order, which is `until` order (`recentFor` is fixed). **The
+   FIFO's head is the only removal path for settled claims**: expiry once `until` has passed, and at
+   the bound the claim that settled earliest is forgotten. An entry whose token no longer matches
+   (released, re-claimed or re-settled) is skipped. **Pending claims are never forgotten** and need
+   no bound of their own: a claim is pending only while its action is queued or running, so there
+   are about 1013 at most (the action queue's 1000 waiting and 4 running, plus claims taken on
+   the chain's shards whose enqueue hasn't happened yet); a dropped action releases its claim. A user entry is
+   deleted when it holds no claim. The 10-minute sweep goes.
+
+**Why exact and not a sketch.** A count-min or similar sketch can't give what a trigger needs: the
+distinct channels and the message IDs to delete, per user. Its false positives would be timeouts of
+members who did nothing, the worst failure for moderation. Hashing keeps detection exact apart from
+a 64-bit collision between two of one user's keys in the window: with `k` keys live for that user,
+a new key collides with probability about `k / 2⁶⁴`. At the bound with every key one user's
+(`k` = 1.1 million, 11 per post) that is 6 × 10⁻¹⁴ per observation, ~10⁻⁸ over a day of 100 000
+messages; with a typical `k` of 3, ~10⁻¹⁴ a day. A collision still triggers only if the two keys
+together reach `duplicate_channels` channels. Hashing adds no false negatives.
+
+**False negatives from the bound.** Eviction shortens the effective window to
+`E = 100 000 / (posts per second)`, whatever their attachments:
+
+| Load | Posts a second | `E` |
+|---|---|---|
+| Design load: 100 000 messages a day | 1.2 | ~24 hours |
+| Raid: 3000 members, one message a second each | 3000 | ~33 s (≥ the 30 s default) |
+| Above ~3300 posts a second | > 3300 | < 30 s |
+
+**The residual, plainly**: above about 3300 posts a second the effective window falls below the 30 s
+default, and a run whose copies span longer than `E` is missed until its next copies. That state is
+surfaced as Degraded (below). The newest posts are always admitted, so a raid is detected while the
+detector is full: its own copies are the youngest posts, and a scripted raid posts them within a
+second or two. The honeypot doesn't use the detector. `duplicate_window` needs no maximum: a long
+window only means the bound, not the window, decides under load.
+
+**At the bound and accounting.**
+
+- Detector: a post evicted while still inside the configured window is counted (`Detector
+  evictions`), warned at most once a minute (`duplicate detector full, oldest posts forgotten`,
+  `evicted`, `window`: the age of the oldest post kept), and makes health Degraded for a minute
+  (`detector full: window cut to <d>`). Expiry counts nothing.
+- `recent`: a settled claim forgotten before its 10 minutes is counted (`Claims forgotten`),
+  warned once a minute (`burst claims forgotten early`, `forgotten`), Degraded for a minute. Its
+  consequence: a late copy from that member starts a new run (a second timeout, case and alert for
+  the same spam), noise rather than a miss. A forgotten honeypot claim matters only for a softban,
+  whose member could post again anyway.
+- Anti-spam's health gains `Tracked posts` and, when nonzero, `Detector evictions` and `Claims
+  forgotten`.
+
+**Hard cases.**
+
+- **A raid at full speed.** 5000 members each post the same text in 3 channels within 5 s: 15 000
+  posts, under the bound; every member triggers on their third copy, which deletes their list. Each
+  run takes a claim; with the action queue full the drop releases it (pending stays ≤ ~1013). Each
+  key is 8 bytes stored and each message costs ≤ 0.4 ms to normalise, so the chain's 8 shards check
+  ~20 000 messages a second on 8 cores, 10 000 on 4, above the gateway's decode rate for any but the
+  smallest messages.
+- **A gateway resume burst.** Up to a few thousand replayed creates at once, in order, with their
+  original timestamps: under the bound; the window is judged by message time as today, eviction by
+  arrival.
+- **A database outage.** The detector and `recent` do no database work. Actions take longer
+  (bookkeeping, §8), so claims stay pending longer, still ≤ ~1013.
+- **Shutdown with full structures.** Nothing to drain: both are memory only and lost at exit, as
+  today. `Drain` drops waiting actions, releasing their claims.
+- **One hot channel against many.** The detector is keyed by user, not channel: a hot channel of
+  many posters is the raid case; one member's repeats in one channel never trigger and cost one post
+  each (at Discord's per-channel rate, about 30 per 30 s window).
+- **A sustained flood of settles.** Reaching 16 384 settled claims takes 27 actions settling a
+  second for 10 minutes; the ban bucket runs about 1 a second and timeouts and deletes a few times
+  that, so a real raid holds a few thousand.
+
+**`duplicate_min_text_length` above 1024.** No cap: a cut text (more than 1024 normalised runes)
+always counts as long enough, so with a minimum above 1024, texts between 1024 runes and the minimum
+now count where today they don't. The setting's help text says so.
+
+**Memory rows for §7** (replacing the anti-spam `recent` and `Detector` row):
+
+| Structure | Bound | Worst case (estimate) |
+|---|---|---|
+| Anti-spam: the duplicate `Detector` | 100 000 posts, keys as 8-byte hashes | ~22 MiB (per post with 11 keys: ring slot 16 B, post 56 B, keys 96 B, user entry ~72 B); ~1 MiB normally |
+| Anti-spam: `recent` | 16 384 settled claims, plus pending ≤ ~1013 (the action queue's bound) | ~6 MiB (~380 B per claim, its own user, reason string included); ~2 MiB in a real raid |
+
+**The total with G9 and G9b**: the rows they don't touch sum to 225–275 MiB (the action queue 16,
+anti-spam in flight 1, `logpost` 80, `modlog`'s lists 1, `extrepos` 52, `github` 16, disgo caches
+50–100, `people` 9); G9's host rows add ~63 MiB and G9b's ~28 MiB: **~316–366 MiB**, under
+`GOMEMLIMIT` (400 MiB) by 34–84 MiB. That keeps the action queue at its 16 MiB row, which is not yet
+a bound: at the measured worst items (175–300 KiB) its 1000 items are 170–300 MiB. G9c closes it,
+gated, right after G9 and G9b (§10). G9c's gate states its own total and keeps the top end
+under about 375 MiB; if it can't, trimming `logpost`'s 80 MiB or raising `GOMEMLIMIT` is a
+separate decision.
+
+**What it changes, per module.**
+
+- `antispam` (`decide.go`): `Detector` stores hashes, holds the ring, the bound and the head-only
+  removal (no sweep), counts evictions; `MessageKeys`/`Normalize` stop at 1024 output runes and key
+  longer texts by prefix and a hash of the raw tail. Visible: past the first 1024 normalised
+  characters, copies match only if byte-identical (trivial variations count only in the prefix), and
+  such a text always passes the minimum length.
+- `antispam` (`recent.go`): run keys as hashes, the settled-claim FIFO with head-only expiry and
+  the bound (no sweep), eager entry removal.
+- `antispam` (`antispam.go`): the health fields and the two warnings. The chain step's verdicts,
+  the actions, the cases, the alerts and their texts are unchanged.
+- `antispam` settings: the help text of `duplicate_min_text_length` (above).
+
+**Done.**
+
+- Every `TestDetector*` (`TestDetectorSweepsIdleUsers` adapted to head expiry, the only change),
+  `TestRecent*`, `TestNormalize`, `TestMessageKeys`, `TestDuplicates`, `TestDuplicateKeys`,
+  `TestDuplicateRepeatsAndReset` and `TestLateCopies` passes.
+- A collision test with a stub hash that maps two keys to one value: the merge happens only past
+  `duplicate_channels` channels (the stub proves the seam, not the odds).
+- A late copy is recognised after the detector is rebuilt by a settings change (the shared seed).
+- Text bound: a benchmark over an adversarial corpus (4000 × U+FDFA, U+3000, Hangul jamo, ZWJ, tag
+  characters, long combining runs, at the member and Nitro lengths) keeps each message under 0.5 ms
+  and 16 KiB allocated; two copies of a cut text match, copies differing only after the cut don't,
+  copies differing only in the prefix's case or invisible characters do; texts of exactly 1024
+  normalised runes, and of 1024 followed by trailing ignorables, get today's key; every text under
+  1024 runes gets today's key.
+- Detector bound: 1 000 000 posts from distinct users never hold more than 100 000 posts, heap
+  growth ≤ 25 MiB; with the detector full of bystanders and 10 000 bystander posts a second, 3000
+  raiders posting the same text in 3 channels within 2 s all trigger; a run whose copies span more
+  than `E` is missed, its eviction counted, the warning logged once, health Degraded; expiry from
+  the head frees posts with no sweep, and a pop that empties a user's list deletes their entry; a
+  stale slot (cleared by a trigger) is skipped; an expired post behind an unexpired head (it arrived
+  out of order) neither counts towards a run nor is deleted with one.
+- `recent` bound: 100 000 settles hold at most 16 384 settled claims, the earliest-settled
+  forgotten first; 1000 pending claims taken before the flood are all still held after it; a late
+  copy of a forgotten run starts a new run; a stale FIFO entry for a honeypot claim released and
+  re-claimed is skipped and doesn't forget the new claim.
+- Scale (`make test-scale`): the detector filled to its bound with 11-key posts of U+FDFA text and
+  then with one-key posts by distinct users, heap measured against the ~22 MiB row; `recent` filled
+  to its bound, against ~6 MiB.
+- `antispam.md`: the text key's definition (its only home, the *Cross-channel duplicates* list) with
+  a one-line note on the 1024-rune cut, and the memory bounds; `architecture.md` memory table;
+  CI green.
