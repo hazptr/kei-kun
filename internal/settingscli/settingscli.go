@@ -61,7 +61,7 @@ const (
 // Editor is what the CLI uses of a settings group (*settings.Group).
 type Editor interface {
 	Name() string
-	Title() string
+	Title() core.Msg // shown in English
 	Fields() []settings.FieldInfo
 	Defaults() (map[string]json.RawMessage, error)
 	Load(ctx context.Context) (settings.Doc, error)
@@ -530,7 +530,7 @@ func fieldTable(fields []settings.FieldInfo, doc settings.Doc, defaults map[stri
 
 // showHeader is show's first line for a group; via is how its version was written, if known.
 func showHeader(ed Editor, doc settings.Doc, via string) string {
-	head := ed.Name() + " (" + ed.Title() + "): "
+	head := ed.Name() + " (" + ed.Title().English() + "): "
 	if !doc.Exists {
 		return head + "not stored; defaults:"
 	}
@@ -552,7 +552,7 @@ func historyGroup(ctx context.Context, p *printer, ed Editor, limit int) error {
 		return fmt.Errorf("history of settings group %s: %w", ed.Name(), err)
 	}
 	if len(changes) == 0 {
-		p.printf("%s (%s): not stored\n", ed.Name(), ed.Title())
+		p.printf("%s (%s): not stored\n", ed.Name(), ed.Title().English())
 		return nil
 	}
 	fields := ed.Fields()

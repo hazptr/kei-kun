@@ -11,6 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -37,15 +38,15 @@ func (l ladder) Validate() error {
 
 func ladderSpec() settings.Spec[ladder] {
 	return settings.Spec[ladder]{
-		Name: "ladder", Module: "ladder", Title: "Ladder",
+		Name: "ladder", Module: "ladder",
 		Default: func() ladder { return ladder{Shadow: true, Steps: []step{{Action: "warn"}}} },
 		Fields: []settings.Field[ladder]{
 			settings.Shadow(func(l *ladder) *bool { return &l.Shadow }),
 			settings.Records("steps", func(l *ladder) *[]step { return &l.Steps }, []settings.Field[step]{
 				settings.Enum("action", func(s *step) *mode { return &s.Action },
-					[]settings.Choice{{Value: "warn", Label: "Warning"}, {Value: "timeout", Label: "Timeout"}}, settings.Opts{Label: "Action"}),
-				settings.Duration("span", func(s *step) *time.Duration { return &s.Span }, settings.Opts{Label: "Duration"}),
-			}, settings.Opts{Label: "Steps", Section: "Escalation", MaxItems: 5}),
+					[]settings.Choice{{Value: "warn"}, {Value: "timeout"}}, settings.Opts{}),
+				settings.Duration("span", func(s *step) *time.Duration { return &s.Span }, settings.Opts{}),
+			}, settings.Opts{Section: "escalation", MaxItems: 5}),
 		},
 	}
 }
@@ -54,7 +55,7 @@ func ladderSpec() settings.Spec[ladder] {
 func TestRecordsCLI(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	reg := settings.NewRegistry(pool, 1, slog.New(slog.DiscardHandler))
+	reg := settings.NewRegistry(pool, 1, settingstest.English(t, nil), slog.New(slog.DiscardHandler))
 	if _, _, err := settings.Register(t.Context(), reg, ladderSpec(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -127,14 +128,14 @@ func (feeds) Validate() error { return nil }
 
 func feedsSpec() settings.Spec[feeds] {
 	return settings.Spec[feeds]{
-		Name: "feeds", Module: "feeds", Title: "Feeds",
+		Name: "feeds", Module: "feeds",
 		Default: func() feeds { return feeds{} },
 		Fields: []settings.Field[feeds]{
 			settings.Records("sources", func(f *feeds) *[]source { return &f.Sources }, []settings.Field[source]{
-				settings.String("url", func(s *source) *string { return &s.URL }, settings.Opts{Label: "URL", NaturalKey: true}),
-				settings.Channel("channel", func(s *source) *snowflake.ID { return &s.Channel }, settings.Opts{Label: "Channel"}),
-				settings.String("note", func(s *source) *string { return &s.Note }, settings.Opts{Label: "Note", Optional: true}),
-			}, settings.Opts{Label: "Sources", Section: "Sources", MaxItems: 3}),
+				settings.String("url", func(s *source) *string { return &s.URL }, settings.Opts{NaturalKey: true}),
+				settings.Channel("channel", func(s *source) *snowflake.ID { return &s.Channel }, settings.Opts{}),
+				settings.String("note", func(s *source) *string { return &s.Note }, settings.Opts{Optional: true}),
+			}, settings.Opts{Section: "sources", MaxItems: 3}),
 		},
 	}
 }
@@ -143,7 +144,7 @@ func feedsSpec() settings.Spec[feeds] {
 func TestRecordsCLIQuoted(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	reg := settings.NewRegistry(pool, 1, slog.New(slog.DiscardHandler))
+	reg := settings.NewRegistry(pool, 1, settingstest.English(t, nil), slog.New(slog.DiscardHandler))
 	if _, _, err := settings.Register(t.Context(), reg, feedsSpec(), nil); err != nil {
 		t.Fatal(err)
 	}

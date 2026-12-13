@@ -14,7 +14,8 @@ import (
 // and choice labels for the dashboard (FormMessage).
 func TestFormMessage(t *testing.T) {
 	t.Parallel()
-	fields := sampleFields()
+	fields := resolved(t, sampleSpec())
+	p := englishPrinter(t)
 	names := func(kind Kind, id snowflake.ID) (string, bool) {
 		if kind == KindRoles && id == 5 {
 			return "@Mods", true
@@ -52,7 +53,7 @@ func TestFormMessage(t *testing.T) {
 		if got := tt.err.Error(); got != tt.cli {
 			t.Errorf("%s: Error() = %q, want %q", tt.name, got, tt.cli)
 		}
-		if got := FormMessage(fields, tt.err, names); got != tt.dashboard {
+		if got := FormMessage(p, fields, tt.err, names); got != tt.dashboard {
 			t.Errorf("%s: FormMessage = %q, want %q", tt.name, got, tt.dashboard)
 		}
 	}
@@ -61,7 +62,7 @@ func TestFormMessage(t *testing.T) {
 // TestFormMessageDecode: decode and parse errors render in both forms too.
 func TestFormMessageDecode(t *testing.T) {
 	t.Parallel()
-	fields := sampleFields()
+	fields := resolved(t, sampleSpec())
 	info := fields[0]
 	for _, f := range fields {
 		if f.Key == "mode" {
@@ -76,16 +77,7 @@ func TestFormMessageDecode(t *testing.T) {
 	if got, want := fe.Error(), "mode: must be one of a, b"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
-	if got, want := FormMessage(fields, fe, nil), "Mode must be one of A, B."; got != want {
+	if got, want := FormMessage(englishPrinter(t), fields, fe, nil), "Mode must be one of A, B."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
-}
-
-func sampleFields() []FieldInfo {
-	s := sampleSpec()
-	out := make([]FieldInfo, len(s.Fields))
-	for i, f := range s.Fields {
-		out[i] = f.Info()
-	}
-	return out
 }

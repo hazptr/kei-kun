@@ -14,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingscli"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -129,7 +130,7 @@ func stored(t *testing.T, pool *pgxpool.Pool, group string) settings.Doc {
 
 func cliGroup(t *testing.T, pool *pgxpool.Pool, group string) (*settings.Group, bool) {
 	t.Helper()
-	reg := settings.NewRegistry(pool, testGuild, slog.New(slog.DiscardHandler))
+	reg := settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(slog.DiscardHandler))
 	if _, err := describeGroups(reg); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +149,7 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	}
 	for _, want := range []string{
 		"shared (Shared): revision 1, seed at ", "\n\nantispam (Anti-spam): revision 1, seed at ", "\n\nmodlog (Logging): revision 1, seed at ",
+		"\n\nextrepos (Extension repositories): revision 1, seed at ", "\n\ngithub (GitHub): revision 1, seed at ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("show lacks %q:\n%s", want, out)

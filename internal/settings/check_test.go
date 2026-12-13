@@ -1,12 +1,15 @@
 package settings
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
 )
 
 func TestCheckSpec(t *testing.T) {
@@ -42,81 +45,93 @@ func TestCheckSpec(t *testing.T) {
 		{"unlisted struct field", func(s *Spec[sample]) { s.Fields = s.Fields[:len(s.Fields)-1] }, "settings.sample.Inner.Limit has no field"},
 		{"unlisted first field", func(s *Spec[sample]) { s.Fields = s.Fields[1:] }, "settings.sample.Shadow has no field"},
 		{"shadow default false", withDefault(func(v *sample) { v.Shadow = false }), "shadow must default to true"},
-		{"duplicate keys", replace("limit", Int("count", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "Main", Label: "L"})), `key "count": listed twice`},
+		{"duplicate keys", replace("limit", Int("count", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "main"})), `key "count": listed twice`},
 		{"two shadows", replace("on", Shadow(func(s *sample) *bool { return &s.On })), "2 shadow fields, want at most one"},
-		{"one leaf, two fields", add(Int("count2", func(s *sample) *int { return &s.Count }, Opts{Section: "Main", Label: "C"})), `keys "count" and "count2" both set Count`},
-		{"accessor outside T", add(Int("ext", func(*sample) *int { return &outside }, Opts{Section: "Main", Label: "E"})), `key "ext": accessor doesn't reach a field of settings.sample`},
-		{"accessor nil", add(Int("nil", func(*sample) *int { return nil }, Opts{Section: "Main", Label: "N"})), `key "nil": accessor returns nil`},
-		{"bad key", replace("on", Bool("On", func(s *sample) *bool { return &s.On }, Opts{Section: "Main", Label: "On"})), `key "On": want [a-z0-9_]+`},
-		{"key with dash", replace("on", Bool("o-n", func(s *sample) *bool { return &s.On }, Opts{Section: "Main", Label: "On"})), `key "o-n": want [a-z0-9_]+`},
-		{"empty key", replace("on", Bool("", func(s *sample) *bool { return &s.On }, Opts{Section: "Main", Label: "On"})), `key "": want [a-z0-9_]+`},
+		{"one leaf, two fields", add(Int("count2", func(s *sample) *int { return &s.Count }, Opts{Section: "main"})), `keys "count" and "count2" both set Count`},
+		{"accessor outside T", add(Int("ext", func(*sample) *int { return &outside }, Opts{Section: "main"})), `key "ext": accessor doesn't reach a field of settings.sample`},
+		{"accessor nil", add(Int("nil", func(*sample) *int { return nil }, Opts{Section: "main"})), `key "nil": accessor returns nil`},
+		{"bad key", replace("on", Bool("On", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "On": want [a-z][a-z0-9_]*`},
+		{"key with dash", replace("on", Bool("o-n", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "o-n": want [a-z][a-z0-9_]*`},
+		{"empty key", replace("on", Bool("", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "": want [a-z][a-z0-9_]*`},
+		{"key starting with a digit", replace("on", Bool("1on", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "1on": want [a-z][a-z0-9_]*`},
+		{"key section", replace("on", Bool("section", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "section": reserved for message IDs`},
+		{"key label is fine", replace("on", Bool("label", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), ""},
 		{"bad group name", func(s *Spec[sample]) { s.Name = "my_group" }, `group name "my_group"`},
+		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": the namespace of Shadow's and ExemptRoles' messages`},
 		{"no module", func(s *Spec[sample]) { s.Module = "" }, `module ""`},
-		{"no title", func(s *Spec[sample]) { s.Title = "" }, "title is empty"},
 		{"no default", func(s *Spec[sample]) { s.Default = nil }, "no default"},
 		{"default invalid", withDefault(func(v *sample) { v.Count = -1 }), "default doesn't validate: count: must not be negative"},
 		{"default string blank", withDefault(func(v *sample) { v.Name = " " }), "default doesn't decode: name: is blank"},
 		{"bad module characters", func(s *Spec[sample]) { s.Module = "sam ple" }, `module "sam ple"`},
 		{"module with underscore", func(s *Spec[sample]) { s.Module = "sam_ple" }, `module "sam_ple"`},
 		{"channels with channel types", replace("rooms", Channels("rooms", func(s *sample) *[]snowflake.ID { return &s.Rooms }, Opts{
-			Section: "Main", Label: "R", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
+			Section: "main", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
 		})), ""},
-		{"optional ID is fine", replace("role", Role("role", func(s *sample) *snowflake.ID { return &s.Role }, Opts{Section: "Main", Label: "R", Optional: true})), ""},
+		{"optional ID is fine", replace("role", Role("role", func(s *sample) *snowflake.ID { return &s.Role }, Opts{Section: "main", Optional: true})), ""},
 		{"default empty list not nil", withDefault(func(v *sample) { v.Rooms = []snowflake.ID{} }), "empty lists must be nil"},
 		{"default string too long", withDefault(func(v *sample) { v.Note = "abcd" }), "default doesn't decode: note: must be at most 3 characters"},
-		{"no label", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "Main"})), `key "on": no label`},
-		{"optional int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "Main", Label: "C", Optional: true})), "int can't be optional"},
-		{"optional bool", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "Main", Label: "On", Optional: true})), "bool can't be optional"},
-		{"optional duration", replace("wait", Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "Main", Label: "W", Optional: true})), "duration can't be optional"},
-		{"optional enum", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode }, choicesAB(), Opts{Section: "Main", Label: "M", Optional: true})), "enum can't be optional"},
-		{"MaxLen on int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "Main", Label: "C", MaxLen: 3})), "MaxLen is for strings"},
-		{"negative MaxLen", replace("name", String("name", func(s *sample) *string { return &s.Name }, Opts{Section: "Main", Label: "N", MaxLen: -1})), "MaxLen is for strings, and not negative"},
+		{"optional int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", Optional: true})), "int can't be optional"},
+		{"optional bool", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "main", Optional: true})), "bool can't be optional"},
+		{"optional duration", replace("wait", Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "main", Optional: true})), "duration can't be optional"},
+		{"optional enum", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode }, choicesAB(), Opts{Section: "main", Optional: true})), "enum can't be optional"},
+		{"MaxLen on int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", MaxLen: 3})), "MaxLen is for strings"},
+		{"negative MaxLen", replace("name", String("name", func(s *sample) *string { return &s.Name }, Opts{Section: "main", MaxLen: -1})), "MaxLen is for strings, and not negative"},
 		{"channel types on a role", replace("role", Role("role", func(s *sample) *snowflake.ID { return &s.Role }, Opts{
-			Section: "Main", Label: "R", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText},
+			Section: "main", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText},
 		})), "ChannelTypes are for channels"},
 		{"enum values repeated", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
-			append(choicesAB(), Choice{Value: "a", Label: "Again"}), Opts{Section: "Main", Label: "M"})), `choice "a" listed twice`},
-		{"enum without choices", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode }, nil, Opts{Section: "Main", Label: "M"})), "enum has no choices"},
+			append(choicesAB(), Choice{Value: "a"}), Opts{Section: "main"})), `choice "a" listed twice`},
+		{"enum without choices", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode }, nil, Opts{Section: "main"})), "enum has no choices"},
 		{"enum with empty value", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
-			append(choicesAB(), Choice{Label: "None"}), Opts{Section: "Main", Label: "M"})), `choice "": value and label must be set`},
-		{"enum choice without label", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
-			[]Choice{{Value: "a", Label: "A"}, {Value: "b"}}, Opts{Section: "Main", Label: "M"})), `choice "b": value and label must be set`},
+			append(choicesAB(), Choice{}), Opts{Section: "main"})), `choice "": want [a-z][a-z0-9_]*`},
+		{"choice not a key part", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
+			[]Choice{{Value: "a"}, {Value: "B"}}, Opts{Section: "main"})), `choice "B": want [a-z][a-z0-9_]*`},
+		{"choice with a dash", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
+			[]Choice{{Value: "a"}, {Value: "b-c"}}, Opts{Section: "main"})), `choice "b-c": want [a-z][a-z0-9_]*`},
+		{"choice label", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
+			[]Choice{{Value: "a"}, {Value: "label"}}, Opts{Section: "main"})), `choice "label": reserved for message IDs`},
+		{"choice help", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
+			[]Choice{{Value: "a"}, {Value: "help"}}, Opts{Section: "main"})), `choice "help": reserved for message IDs`},
+		{"choice section", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
+			[]Choice{{Value: "a"}, {Value: "section"}}, Opts{Section: "main"})), `choice "section": reserved for message IDs`},
+		{"choice with a label of its own", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode },
+			[]Choice{{Value: "a"}, {Value: "b", Label: core.Literal("B")}}, Opts{Section: "main"})), `choice "b": its label is the catalog's`},
 		{"default not a choice", withDefault(func(v *sample) { v.Mode = "c" }), "default doesn't decode: mode: must be one of a, b"},
-		{"no section", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Label: "On"})), `key "on": no section`},
+		{"no section", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{})), `key "on": no section`},
 		{
-			"split section", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Label: "C", Section: "Other"})),
-			`key "wait": section "Main" is split; list its fields together`,
+			"split section", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "other"})),
+			`key "wait": section "main" is split; list its fields together`,
 		},
-		{"blank section", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Label: "On", Section: "  "})), `key "on": no section`},
-		{"no spurious split for blank sections", func(s *Spec[sample]) {
-			s.Fields[1] = Bool("on", func(s *sample) *bool { return &s.On }, Opts{Label: "On"})
-			s.Fields[3] = Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Label: "W"})
+		{"blank section", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "  "})), `key "on": section "  ": want [a-z][a-z0-9_]*`},
+		{"no spurious split for missing sections", func(s *Spec[sample]) {
+			s.Fields[1] = Bool("on", func(s *sample) *bool { return &s.On }, Opts{})
+			s.Fields[3] = Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{})
 		}, `key "wait": no section`},
-		{"section trimmed", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Label: "C", Section: " Main "})), ""},
+		{"section not a key part", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "Main"})), `key "on": section "Main": want [a-z][a-z0-9_]*`},
+		{"section with a space", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: " main"})), `key "on": section " main": want [a-z][a-z0-9_]*`},
+		{"section label", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "label"})), `key "limit": section "label": reserved for message IDs`},
+		{"section help", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "help"})), `key "limit": section "help": reserved for message IDs`},
+		{"section section", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "section"})), `key "limit": section "section": reserved for message IDs`},
 		{
-			"section case differs", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Label: "C", Section: "main"})),
-			`key "wait": section "Main" is split`,
+			"another field in mode", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "mode"})),
+			`key "on": section "mode" holds the shadow toggle alone`,
 		},
-		{
-			"another field in Mode", replace("on", Bool("on", func(s *sample) *bool { return &s.On }, Opts{Label: "On", Section: "Mode"})),
-			`key "on": section "Mode" holds the shadow toggle alone`,
-		},
-		{"Mode not first", func(s *Spec[sample]) { s.Fields = append(s.Fields[1:], s.Fields[0]) }, `section "Mode": want it first`},
+		{"mode not first", func(s *Spec[sample]) { s.Fields = append(s.Fields[1:], s.Fields[0]) }, `section "mode": want it first`},
 		{"Exemptions last", func(s *Spec[sample]) {
 			n := len(s.Fields)
 			s.Fields = append(s.Fields[:n-2], s.Fields[n-1], ExemptRoles(func(s *sample) *[]snowflake.ID { return &s.Roles }))
 		}, ""},
 		{"Exemptions not last", func(s *Spec[sample]) {
 			s.Fields[len(s.Fields)-2] = ExemptRoles(func(s *sample) *[]snowflake.ID { return &s.Roles })
-		}, `section "Exemptions": want it last`},
-		{"section of its own", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Label: "L", Section: "Other"})), ""},
+		}, `section "exemptions": want it last`},
+		{"section of its own", replace("limit", Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "other"})), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := sampleSpec()
 			tt.modify(&s)
-			err := CheckSpec(s)
+			err := CheckSpec(s, testEnglish(t))
 			if tt.want == "" {
 				if err != nil {
 					t.Errorf("CheckSpec = %v, want nil", err)
@@ -137,11 +152,102 @@ func (flag) Validate() error { return nil }
 func TestCheckSpecNotAStruct(t *testing.T) {
 	t.Parallel()
 	s := Spec[flag]{
-		Name: "flag", Module: "flag", Title: "Flag",
+		Name: "flag", Module: "flag",
 		Default: func() flag { return true },
-		Fields:  []Field[flag]{Bool("on", func(f *flag) *bool { return (*bool)(f) }, Opts{Section: "Main", Label: "On"})},
+		Fields:  []Field[flag]{Bool("on", func(f *flag) *bool { return (*bool)(f) }, Opts{Section: "main"})},
 	}
-	if err := CheckSpec(s); err == nil || !strings.Contains(err.Error(), "want a struct") {
+	if err := CheckSpec(s, testEnglish(t)); err == nil || !strings.Contains(err.Error(), "want a struct") {
 		t.Errorf("CheckSpec = %v, want a struct error", err)
+	}
+}
+
+// TestCheckSpecMessages: every message of MessageIDs must be in English with a pattern that
+// isn't empty or blank; one missing or empty is named, and a nil English is refused.
+func TestCheckSpecMessages(t *testing.T) {
+	t.Parallel()
+	all := testEnglish(t)
+	without := func(gone ...core.MsgID) English {
+		return func(id core.MsgID) (string, bool) {
+			if slices.Contains(gone, id) {
+				return "", false
+			}
+			return all(id)
+		}
+	}
+	with := func(patterns map[core.MsgID]string) English {
+		return func(id core.MsgID) (string, bool) {
+			if p, ok := patterns[id]; ok {
+				return p, true
+			}
+			return all(id)
+		}
+	}
+	tests := []struct {
+		name    string
+		english English
+		want    []string // parts of the error, in order; none means valid
+	}{
+		{"all there", all, nil},
+		{"title", without("sample.settings.title"), []string{"message sample.settings.title: not in the English catalog"}},
+		{"label and choice", without("sample.settings.count.label", "sample.settings.mode.b"), []string{
+			"message sample.settings.count.label: not in the English catalog",
+			"message sample.settings.mode.b: not in the English catalog",
+		}},
+		{"help", without("sample.settings.wait.help"), []string{"message sample.settings.wait.help: not in"}},
+		{"section", without("sample.settings.section.main"), []string{"message sample.settings.section.main: not in"}},
+		{"builtin", without("settings.settings.shadow.label", "settings.settings.section.mode"), []string{
+			"message settings.settings.section.mode: not in", "message settings.settings.shadow.label: not in",
+		}},
+		{"empty label", with(map[core.MsgID]string{"sample.settings.count.label": ""}), []string{"message sample.settings.count.label: empty"}},
+		{"blank help", with(map[core.MsgID]string{"sample.settings.wait.help": " \t"}), []string{"message sample.settings.wait.help: empty"}},
+		{"empty title and choice", with(map[core.MsgID]string{"sample.settings.title": "", "sample.settings.mode.a": ""}), []string{
+			"message sample.settings.title: empty", "message sample.settings.mode.a: empty",
+		}},
+		{"nil", nil, []string{"no English catalog"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := CheckSpec(sampleSpec(), tt.english)
+			if len(tt.want) == 0 {
+				if err != nil {
+					t.Errorf("CheckSpec = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("CheckSpec = nil, want %q", tt.want)
+			}
+			rest := err.Error()
+			for _, w := range tt.want {
+				i := strings.Index(rest, w)
+				if i < 0 {
+					t.Fatalf("CheckSpec = %v, want %q (in order)", err, w)
+				}
+				rest = rest[i+len(w):]
+			}
+		})
+	}
+}
+
+// TestMessageIDs: a spec's message IDs, each once, in spec order: sections once, Shadow's and
+// ExemptRoles' and their sections' in the settings namespace, record fields under their setting.
+func TestMessageIDs(t *testing.T) {
+	t.Parallel()
+	s := ladderSpec()
+	s.Fields = append(s.Fields, ExemptRoles(func(*ladder) *[]snowflake.ID { return nil }))
+	got := MessageIDs(s)
+	want := []core.MsgID{
+		"ladder.settings.title",
+		"settings.settings.section.mode", "settings.settings.shadow.label", "settings.settings.shadow.help",
+		"ladder.settings.section.escalation", "ladder.settings.steps.label", "ladder.settings.steps.help",
+		"ladder.settings.steps.action.label", "ladder.settings.steps.action.help",
+		"ladder.settings.steps.action.warn", "ladder.settings.steps.action.timeout", "ladder.settings.steps.action.ban",
+		"ladder.settings.steps.span.label", "ladder.settings.steps.span.help",
+		"ladder.settings.window.label", "ladder.settings.window.help",
+		"settings.settings.section.exemptions", "settings.settings.exempt_roles.label", "settings.settings.exempt_roles.help",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("MessageIDs =\n%q\nwant\n%q", got, want)
 	}
 }

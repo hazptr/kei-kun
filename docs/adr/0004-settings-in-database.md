@@ -674,3 +674,11 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   seed ignored`, `variable`). **Admin CLI**: the CLI reads the bound server from `binding` and
   `DATABASE_URL` from the environment; unbound, every command fails with `not bound (bot not added
   yet)`.
+- 2026-12-13, `i18n-settings-text` ([ADR 0007](0007-internationalisation.md), amendment
+  `i18n-settings`): **A group's text is catalog messages.** `Spec.Title`, `Opts.Label`,
+  `Opts.Help` and `Choice.Label` go: the title, sections, labels, help and choice labels are
+  messages in the group's namespace whose IDs the keys derive (`<group>.settings.<key>.label`
+  and the like), resolved from the English catalog when a group is added; `Opts.Section` names a
+  section key. Keys, section keys and choice values are `[a-z][a-z0-9_]*`, and `CheckSpec(spec,
+  english)` refuses a spec whose messages English lacks. `FieldInfo`'s text is `core.Msg`, and
+  `FormMessage` renders through a printer.

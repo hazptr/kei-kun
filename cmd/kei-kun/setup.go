@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/restlimit"
 	"github.com/hazptr/kei-kun/internal/settings"
@@ -291,18 +292,18 @@ func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appCheck
 }
 
 // fullBuilder is process.build over the client: the settings for the bound server (seeded from
-// get only for an adopted binding), the full host with the guard, added to the client as its
-// listener after the guard.
-func fullBuilder(cfg Config, pool *pgxpool.Pool, client *bot.Client, guard *binding.Guard, global actionq.GlobalLimit,
-	get func(string) string, log *slog.Logger,
+// get only for an adopted binding, their text from catalog's English), the full host with the
+// guard, added to the client as its listener after the guard.
+func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *bot.Client, guard *binding.Guard,
+	global actionq.GlobalLimit, get func(string) string, log *slog.Logger,
 ) func(ctx context.Context, b binding.Binding) (fullBot, error) {
 	return func(ctx context.Context, b binding.Binding) (fullBot, error) {
-		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, log), seedEnv(ctx, b, get, log), log)
+		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), seedEnv(ctx, b, get, log), log)
 		if err != nil {
 			return fullBot{}, err
 		}
 		//nolint:contextcheck // no I/O: modules take their context from the host's Start
-		h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, client, client.Gateway, guard, global, log)
+		h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, catalog, client, client.Gateway, guard, global, log)
 		if err != nil {
 			return fullBot{}, err
 		}

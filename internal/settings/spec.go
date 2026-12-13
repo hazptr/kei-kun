@@ -13,7 +13,6 @@ package settings
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -22,11 +21,12 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// Spec describes one settings group.
+// Spec describes one settings group. Its text (the title, sections, labels, help and choice
+// labels) is not in the spec: each is a catalog message whose ID the group's name and the keys
+// derive (MessageIDs), resolved from the English catalog when the group is added (English).
 type Spec[T core.Settings] struct {
-	Name   string // group key, [a-z0-9-]
+	Name   string // group key, [a-z0-9-], not "settings"; its messages' namespace
 	Module string // the owner's Name(); "core" for shared
-	Title  string
 	// Default returns the defaults; they must validate. Each call returns a fresh value that
 	// shares no slice with an earlier one, since it becomes a snapshot.
 	Default func() T
@@ -48,12 +48,13 @@ type Field[T any] interface {
 	target(v *T) any
 }
 
-// Opts are a field's descriptive options.
+// Opts are a field's options. Its label and help are messages: <group>.settings.<key>.label
+// and .help (MessageIDs).
 type Opts struct {
-	Label, Help string
-	// Section is the field's heading within the group's form, trimmed; every field has one,
-	// and a section's fields are listed together (CheckSpec). "Mode" is Shadow's alone, first;
-	// "Exemptions" (ExemptRoles') comes last.
+	// Section is the key of the field's heading within the group's form ([a-z][a-z0-9_]*, its
+	// message <group>.settings.section.<key>); every field has one, and a section's fields are
+	// listed together (CheckSpec). "mode" is Shadow's alone, first; "exemptions" (ExemptRoles')
+	// comes last; both are named by the settings namespace's messages.
 	Section string
 	// Optional lets a String be "" (unset, meaning off); a String that isn't must not be blank,
 	// checked on decode before Validate. ID and list kinds are always optional (null, empty):
@@ -91,19 +92,26 @@ const (
 	KindRecords  Kind = "records"
 )
 
-// FieldInfo describes a field.
+// FieldInfo describes a field. Label, Help, Section and the choices' labels are the catalog's
+// messages once resolved (Group.Fields, Fields); a bare Field.Info has them zero, fit only for
+// keys, kinds and options.
 type FieldInfo struct {
-	Key, Label, Help, Section string
-	Kind                      Kind
-	Choices                   []Choice // an enum's values
-	Optional                  bool     // may be unset: always for IDs and lists
-	MaxLen                    int
-	ChannelTypes              []discord.ChannelType
-	Shadow                    bool        // the module's shadow-mode toggle
-	AdminOnly                 bool        // Opts.AdminOnly
-	Items                     []FieldInfo // Records: the record's fields, in order
-	MaxItems                  int         // Records: the most records the value holds
-	NaturalKey                bool        // a record field: its records' identity
+	Key                  string
+	Label, Help, Section core.Msg // Section: zero for a record field
+	Kind                 Kind
+	Choices              []Choice // an enum's values
+	Optional             bool     // may be unset: always for IDs and lists
+	MaxLen               int
+	ChannelTypes         []discord.ChannelType
+	Shadow               bool        // the module's shadow-mode toggle
+	AdminOnly            bool        // Opts.AdminOnly
+	Items                []FieldInfo // Records: the record's fields, in order
+	MaxItems             int         // Records: the most records the value holds
+	NaturalKey           bool        // a record field: its records' identity
+
+	section string // Opts.Section, the section's key
+	// builtin: Shadow's or ExemptRoles', whose label and help are the settings namespace's.
+	builtin bool
 }
 
 // clone is i with its own slices, so a caller can't change the field's description.
@@ -141,8 +149,12 @@ func String[T any](key string, f func(*T) *string, o Opts) Field[T] {
 	return newField(key, KindString, f, o, codec[string]{encodeJSON[string], decodeString})
 }
 
-// Choice is one value of an enum and its label in forms.
-type Choice struct{ Value, Label string }
+// Choice is one value of an enum and its label in forms. A spec gives only Value: the label is
+// the message <group>.settings.<key>.<value>, set when the spec is resolved.
+type Choice struct {
+	Value string
+	Label core.Msg
+}
 
 // Enum is a setting that takes one of the choices' values.
 func Enum[T any, E ~string](key string, f func(*T) *E, choices []Choice, o Opts) Field[T] {
@@ -177,28 +189,25 @@ func nullable(o Opts) Opts {
 	return o
 }
 
-// Shadow is the module's shadow-mode toggle: key "shadow", a fixed label and help, section
-// "Mode", and FieldInfo.Shadow set. Its default must be true (CheckSpec).
+// Shadow is the module's shadow-mode toggle: key "shadow", section "mode", the settings
+// namespace's label and help (settings.settings.shadow.label, .help), and FieldInfo.Shadow set.
+// Its default must be true (CheckSpec).
 func Shadow[T any](f func(*T) *bool) Field[T] {
-	fd := newField("shadow", KindBool, f, Opts{
-		Label:   "Shadow mode",
-		Help:    "Log and alert what it would do; act on nothing.",
-		Section: sectionMode,
-	}, codec[bool]{encodeJSON[bool], decodeBool})
+	fd := newField("shadow", KindBool, f, Opts{Section: sectionMode}, codec[bool]{encodeJSON[bool], decodeBool})
 	fd.info.Shadow = true
+	fd.info.builtin = true
 	return fd
 }
 
-// ExemptRoles is a feature's exempt roles: key "exempt_roles", a fixed label and help, section
-// "Exemptions". Members
+// ExemptRoles is a feature's exempt roles: key "exempt_roles", section "exemptions", the
+// settings namespace's label and help (settings.settings.exempt_roles.label, .help). Members
 // with any of them are skipped by the feature the way staff are, without becoming staff
 // (core.Shared.IsStaff). The group's Validate checks the list with core.CheckRoles.
 func ExemptRoles[T any](f func(*T) *[]snowflake.ID) Field[T] {
-	return Roles("exempt_roles", f, Opts{
-		Label:   "Exempt roles",
-		Help:    "Members with any of these roles are skipped like staff, without being staff.",
-		Section: sectionExemptions,
-	})
+	fd := newField("exempt_roles", KindRoles, f, nullable(Opts{Section: sectionExemptions}),
+		codec[[]snowflake.ID]{encodeIDs, decodeIDs})
+	fd.info.builtin = true
+	return fd
 }
 
 // codec converts one kind between its Go value and its document value.
@@ -216,7 +225,8 @@ type field[T, V any] struct {
 func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[V]) field[T, V] {
 	return field[T, V]{
 		info: FieldInfo{
-			Key: key, Label: o.Label, Help: o.Help, Section: strings.TrimSpace(o.Section),
+			Key:          key,
+			section:      o.Section,
 			Kind:         kind,
 			Optional:     o.Optional,
 			MaxLen:       o.MaxLen,

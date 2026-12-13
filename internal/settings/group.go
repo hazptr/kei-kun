@@ -110,7 +110,7 @@ type Group struct {
 	reg    *Registry
 	name   string
 	module string
-	title  string
+	title  core.Msg
 	fields []FieldInfo
 	impl   groupImpl
 	// registered: added by Register, so it has a snapshot and may have a live value. Set
@@ -175,16 +175,13 @@ func (t *typed[T]) evaluate(doc map[string]json.RawMessage) evaluation {
 }
 
 func newGroup[T core.Settings](r *Registry, s Spec[T]) (*Group, *typed[T], error) {
-	if err := CheckSpec(s); err != nil {
+	if err := CheckSpec(s, r.english); err != nil {
 		return nil, nil, err
 	}
-	fields := make([]FieldInfo, len(s.Fields))
-	for i, f := range s.Fields {
-		fields[i] = f.Info()
-	}
+	title, fields, _ := resolve(s, r.english)
 	impl := &typed[T]{spec: s}
 	return &Group{
-		reg: r, name: s.Name, module: s.Module, title: s.Title, fields: fields, impl: impl,
+		reg: r, name: s.Name, module: s.Module, title: title, fields: fields, impl: impl,
 		lock: make(chan struct{}, 1),
 	}, impl, nil
 }
@@ -195,10 +192,10 @@ func (g *Group) Name() string { return g.name }
 // Module is the owning module's name; "core" for shared.
 func (g *Group) Module() string { return g.module }
 
-// Title is the group's heading.
-func (g *Group) Title() string { return g.title }
+// Title is the group's heading, the message <group>.settings.title.
+func (g *Group) Title() core.Msg { return g.title }
 
-// Fields describes the group's settings in spec order.
+// Fields describes the group's settings in spec order, their text resolved.
 func (g *Group) Fields() []FieldInfo {
 	out := make([]FieldInfo, len(g.fields))
 	for i := range g.fields {

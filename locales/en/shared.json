@@ -1,0 +1,56 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/settings",
+  "settings.title": "Shared",
+  "@settings.title": {
+    "description": "Settings form: heading of the group of settings several modules use (staff roles, log channels)."
+  },
+  "settings.section.staff": "Staff",
+  "@settings.section.staff": {
+    "description": "Settings form: heading of the section with the staff roles."
+  },
+  "settings.section.log_channels": "Log channels",
+  "@settings.section.log_channels": {
+    "description": "Settings form: heading of the section with the channels each log posts to."
+  },
+  "settings.staff_roles.label": "Staff roles",
+  "@settings.staff_roles.label": {
+    "description": "Settings form: label of the roles whose members count as staff."
+  },
+  "settings.staff_roles.help": "Count as staff, besides the server owner and Administrators.",
+  "@settings.staff_roles.help": {
+    "description": "Settings form: help under the staff roles. Administrators is Discord's permission."
+  },
+  "settings.log_messages.label": "Messages",
+  "@settings.log_messages.label": {
+    "description": "Settings form: label of the channel the message log (edits, deletes) posts to."
+  },
+  "settings.log_messages.help": "Edits, deletes and bulk deletes.",
+  "@settings.log_messages.help": {
+    "description": "Settings form: help under the message log channel: what it logs."
+  },
+  "settings.log_members.label": "Members",
+  "@settings.log_members.label": {
+    "description": "Settings form: label of the channel the member log (joins, leaves) posts to."
+  },
+  "settings.log_members.help": "Joins and leaves.",
+  "@settings.log_members.help": {
+    "description": "Settings form: help under the member log channel: what it logs."
+  },
+  "settings.log_member_updates.label": "Member updates",
+  "@settings.log_member_updates.label": {
+    "description": "Settings form: label of the channel the member update log posts to."
+  },
+  "settings.log_member_updates.help": "Nickname, role and server avatar changes.",
+  "@settings.log_member_updates.help": {
+    "description": "Settings form: help under the member update log channel: what it logs."
+  },
+  "settings.log_mod.label": "Mod actions",
+  "@settings.log_mod.label": {
+    "description": "Settings form: label of the channel the moderation log posts to."
+  },
+  "settings.log_mod.help": "Bans, unbans, kicks, timeouts, cases and anti-spam alerts.",
+  "@settings.log_mod.help": {
+    "description": "Settings form: help under the moderation log channel: what it logs."
+  }
+}

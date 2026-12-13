@@ -449,7 +449,8 @@ default), `optional`, `maxLen` (strings; `0` none), `choices` (`[{"value", "labe
 `readOnly` (this viewer can't change it), and for a records field `items` (each item field's
 `key`, `kind` (`enum`, `duration`, `string` or `channel`), `label`, `help`, `choices`,
 `optional`, `maxLen`, `channelTypes` and `naturalKey`: the field identifies its item, so no two
-items hold the same value) and `maxItems`.
+items hold the same value) and `maxItems`. Titles, section titles, labels, help and choice labels are rendered in
+the request's locale, as field errors are; keys and values stay as they are.
 
 **Values are JSON**, as the group's document stores them: `bool` a boolean, `int` a number,
 `duration` a string in the CLI's syntax (`"90s"`, `"1h30m"`, `"1w2d"`), `string` a string, `enum`
@@ -483,8 +484,7 @@ in any form the CLI takes and is stored in its shortest one.
   for text from outside the catalog), stable like every code so the app may branch on it,
   `message` the sentence the form shows, with settings named by label, choices by label and roles and channels by
   name (`Delete history must be above 0 when Action is Softban.`), rendered in the locale the
-  request's `Accept-Language` names (its first shipped one, else English). Labels, help, titles
-  and choice labels are English until the catalog has them.
+  request's `Accept-Language` names (its first shipped one, else English).
 
 **Channels the viewer can't see.** The owner and Administrators see every channel. Other staff
 see a channel when they have View Channel on it, from the bot's cache of their roles and the

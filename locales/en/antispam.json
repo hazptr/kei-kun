@@ -24,5 +24,93 @@
   "@dropped_more_than": {
     "description": "Mod-log notice, after the list of member IDs: at least this many more members are not listed (too many to count).",
     "placeholders": { "n": { "type": "int" } }
+  },
+  "settings.title": "Anti-spam",
+  "@settings.title": {
+    "description": "Settings form: heading of the anti-spam settings group."
+  },
+  "settings.section.honeypot": "Honeypot",
+  "@settings.section.honeypot": {
+    "description": "Settings form: heading of the section about the honeypot channel, a trap channel nobody should post in."
+  },
+  "settings.section.duplicates": "Duplicate messages",
+  "@settings.section.duplicates": {
+    "description": "Settings form: heading of the section about one member posting the same message in several channels."
+  },
+  "settings.section.alerts": "Alerts",
+  "@settings.section.alerts": {
+    "description": "Settings form: heading of the section about anti-spam's alerts in the mod log."
+  },
+  "settings.honeypot_channel.label": "Channel",
+  "@settings.honeypot_channel.label": {
+    "description": "Settings form: label of the honeypot channel."
+  },
+  "settings.honeypot_channel.help": "Nobody should post here; threads and forum posts under it count too.",
+  "@settings.honeypot_channel.help": {
+    "description": "Settings form: help under the honeypot channel: whoever posts there is acted on."
+  },
+  "settings.honeypot_action.label": "Action",
+  "@settings.honeypot_action.label": {
+    "description": "Settings form: label of what happens to a member who posts in the honeypot channel."
+  },
+  "settings.honeypot_action.help": "softban bans and unbans at once, deleting recent messages.",
+  "@settings.honeypot_action.help": {
+    "description": "Settings form: help under the honeypot action. softban is the choice's value as the CLI writes it."
+  },
+  "settings.honeypot_action.ban": "Ban",
+  "@settings.honeypot_action.ban": {
+    "description": "Settings form: honeypot action choice: ban the member."
+  },
+  "settings.honeypot_action.softban": "Softban",
+  "@settings.honeypot_action.softban": {
+    "description": "Settings form: honeypot action choice: ban and unban at once, which deletes the member's recent messages."
+  },
+  "settings.honeypot_delete_messages.label": "Delete history",
+  "@settings.honeypot_delete_messages.label": {
+    "description": "Settings form: label of how much of the member's recent message history the honeypot ban deletes."
+  },
+  "settings.honeypot_delete_messages.help": "Message history deleted with the ban.",
+  "@settings.honeypot_delete_messages.help": {
+    "description": "Settings form: help under the honeypot's delete history."
+  },
+  "settings.duplicate_channels.label": "Channels",
+  "@settings.duplicate_channels.label": {
+    "description": "Settings form: label of how many channels the same message must reach to count as duplicate spam."
+  },
+  "settings.duplicate_channels.help": "Distinct channels the same content must reach.",
+  "@settings.duplicate_channels.help": {
+    "description": "Settings form: help under the duplicate channel count."
+  },
+  "settings.duplicate_window.label": "Window",
+  "@settings.duplicate_window.label": {
+    "description": "Settings form: label of the time span in which copies of a message count together."
+  },
+  "settings.duplicate_window.help": "How far back copies count.",
+  "@settings.duplicate_window.help": {
+    "description": "Settings form: help under the duplicate window."
+  },
+  "settings.duplicate_min_text_length.label": "Minimum text length",
+  "@settings.duplicate_min_text_length.label": {
+    "description": "Settings form: label of the shortest message text the duplicate check looks at."
+  },
+  "settings.duplicate_min_text_length.help": "Shorter texts are ignored; attachments and texts over 1024 characters always count.",
+  "@settings.duplicate_min_text_length.help": {
+    "description": "Settings form: help under the duplicate minimum text length."
+  },
+  "settings.duplicate_timeout.label": "Timeout",
+  "@settings.duplicate_timeout.label": {
+    "description": "Settings form: label of how long a duplicate spammer is timed out."
+  },
+  "settings.duplicate_timeout.help": "How long the author is timed out.",
+  "@settings.duplicate_timeout.help": {
+    "description": "Settings form: help under the duplicate timeout."
+  },
+  "settings.alert_role.label": "Alert role",
+  "@settings.alert_role.label": {
+    "description": "Settings form: label of the role mentioned in duplicate-spam alerts."
+  },
+  "settings.alert_role.help": "Pinged on duplicate-spam alerts.",
+  "@settings.alert_role.help": {
+    "description": "Settings form: help under the alert role."
   }
 }

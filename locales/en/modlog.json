@@ -27,5 +27,77 @@
   "@missed_discarded": {
     "description": "Missed events notice at shutdown: events of any type (messages included) the bot had received but discarded unhandled when it ran out of time; a lower bound.",
     "placeholders": { "count": { "type": "int" } }
+  },
+  "settings.title": "Logging",
+  "@settings.title": {
+    "description": "Settings form: heading of the logging settings group (message, member and moderation logs)."
+  },
+  "settings.section.message_logging": "Message logging",
+  "@settings.section.message_logging": {
+    "description": "Settings form: heading of the section about logging message edits and deletes."
+  },
+  "settings.section.member_history": "Member history",
+  "@settings.section.member_history": {
+    "description": "Settings form: heading of the section about how long member events are kept."
+  },
+  "settings.section.attachment_copies": "Attachment copies",
+  "@settings.section.attachment_copies": {
+    "description": "Settings form: heading of the section about keeping copies of files posted in logged channels."
+  },
+  "settings.ignored_channels.label": "Ignored channels",
+  "@settings.ignored_channels.label": {
+    "description": "Settings form: label of the channels whose message edits and deletes aren't logged."
+  },
+  "settings.ignored_channels.help": "Edits and deletes here and in their threads aren't logged or cached.",
+  "@settings.ignored_channels.help": {
+    "description": "Settings form: help under the ignored channels."
+  },
+  "settings.message_cache_ttl.label": "Message cache",
+  "@settings.message_cache_ttl.label": {
+    "description": "Settings form: label of how long message content is cached for the message log."
+  },
+  "settings.message_cache_ttl.help": "How long message content is kept for edit and delete logs.",
+  "@settings.message_cache_ttl.help": {
+    "description": "Settings form: help under the message cache duration."
+  },
+  "settings.message_log_ttl.label": "Message log",
+  "@settings.message_log_ttl.label": {
+    "description": "Settings form: label of how long logged deleted and edited messages are kept."
+  },
+  "settings.message_log_ttl.help": "How long deleted and edited messages are kept.",
+  "@settings.message_log_ttl.help": {
+    "description": "Settings form: help under the message log duration."
+  },
+  "settings.member_events_ttl.label": "Member history",
+  "@settings.member_events_ttl.label": {
+    "description": "Settings form: label of how long member events (joins, leaves, bans) are kept."
+  },
+  "settings.member_events_ttl.help": "How long joins, leaves, kicks, bans and name changes are kept.",
+  "@settings.member_events_ttl.help": {
+    "description": "Settings form: help under the member history duration."
+  },
+  "settings.attachment_copies.label": "Attachment copies",
+  "@settings.attachment_copies.label": {
+    "description": "Settings form: label of the toggle that keeps copies of files posted in logged channels."
+  },
+  "settings.attachment_copies.help": "Copies of files in logged channels.",
+  "@settings.attachment_copies.help": {
+    "description": "Settings form: help under the attachment copies toggle."
+  },
+  "settings.attachment_max_size.label": "Largest file",
+  "@settings.attachment_max_size.label": {
+    "description": "Settings form: label of the largest file size copied, in megabytes."
+  },
+  "settings.attachment_max_size.help": "In MB; larger files aren't copied.",
+  "@settings.attachment_max_size.help": {
+    "description": "Settings form: help under the largest file: the unit, and what happens above it."
+  },
+  "settings.attachment_budget.label": "Storage budget",
+  "@settings.attachment_budget.label": {
+    "description": "Settings form: label of the disk space attachment copies may use, in gigabytes."
+  },
+  "settings.attachment_budget.help": "In GB; the oldest copies go first.",
+  "@settings.attachment_budget.help": {
+    "description": "Settings form: help under the storage budget: the unit, and what goes when it is full."
   }
 }

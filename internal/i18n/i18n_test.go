@@ -417,3 +417,49 @@ func TestPrinter(t *testing.T) {
 		})
 	}
 }
+
+// TestCatalogEnglish: English gives an English message's pattern as its file writes it, ICU
+// quoting included, while the printer renders it unquoted; other locales' messages and unknown
+// IDs aren't English's.
+func TestCatalogEnglish(t *testing.T) {
+	t.Parallel()
+	c, err := Load(fstest.MapFS{
+		"locales.json": file(`[{"tag": "en", "name": "English"}, {"tag": "de", "name": "Deutsch"}]`),
+		"en/things.json": file(`{"@@locale": "en", "@@x-owner": "internal/things",
+			"settings.page.help": "https URL with '{pkg}' for the package name.",
+			"@settings.page.help": {"description": "d"},
+			"plain": "It's here.", "@plain": {"description": "d"}}`),
+		"de/things.json": file(`{"@@locale": "de", "only_de": "Nur hier."}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const quoted = "https URL with '{pkg}' for the package name."
+	if got, ok := c.English("things.settings.page.help"); !ok || got != quoted {
+		t.Errorf("English(help) = %q, %v; want %q", got, ok, quoted)
+	}
+	if got := c.Printer().Text(core.Msg{ID: "things.settings.page.help", Pattern: quoted}); got != "https URL with {pkg} for the package name." {
+		t.Errorf("Text(help) = %q, want the braces unquoted", got)
+	}
+	if got, ok := c.English("things.plain"); !ok || got != "It's here." {
+		t.Errorf("English(plain) = %q, %v", got, ok)
+	}
+	for _, id := range []core.MsgID{"things.only_de", "things.gone", ""} {
+		if got, ok := c.English(id); ok {
+			t.Errorf("English(%q) = %q, true; want not English's", id, got)
+		}
+	}
+	// The shipped catalog: extrepos' page_url help is quoted in the file, unquoted on screen.
+	shipped, err := Load(locales.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "extrepos.settings.repositories.page_url.help"
+	raw, ok := shipped.English(id)
+	if !ok || !strings.Contains(raw, "'{pkg}'") {
+		t.Fatalf("English(%s) = %q, %v; want the quoted placeholder", id, raw, ok)
+	}
+	if got := shipped.Printer().Text(core.Msg{ID: id, Pattern: raw}); got != "https URL with {pkg} for the package name, for the page link." {
+		t.Errorf("Text(%s) = %q", id, got)
+	}
+}

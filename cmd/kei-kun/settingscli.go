@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/redact"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/settingscli"
@@ -18,9 +20,16 @@ import (
 const cliConnectTimeout = 5 * time.Second
 
 // settingsCommand runs `kei-kun settings args…` (internal/settingscli) on the groups of
-// settingsList, for the server bound in the database get's environment names.
-func settingsCommand(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer) int {
+// settingsList, for the server bound in the database get's environment names. The groups' text
+// is the English of the catalogs in catalogs (locales.FS), loaded once the command line parses
+// and before anything else, so a broken catalog fails the command without reaching the database.
+func settingsCommand(ctx context.Context, args []string, get func(string) string, catalogs fs.FS, out, errOut io.Writer,
+) int {
 	open := func(ctx context.Context) ([]settingscli.Editor, func(), error) {
+		catalog, err := i18n.Load(catalogs)
+		if err != nil {
+			return nil, nil, fmt.Errorf("load message catalogs: %w", err)
+		}
 		cfg, err := LoadCLIConfig(get)
 		if err != nil {
 			return nil, nil, fmt.Errorf("config: %w", err)
@@ -36,7 +45,7 @@ func settingsCommand(ctx context.Context, args []string, get func(string) string
 		}
 		log := slog.New(redact.NewHandler(slog.NewTextHandler(errOut, &slog.HandlerOptions{Level: slog.LevelWarn}),
 			cfg.Secrets...))
-		eds, err := describeGroups(settings.NewRegistry(pool, guild, log))
+		eds, err := describeGroups(settings.NewRegistry(pool, guild, catalog.English, log))
 		if err != nil {
 			pool.Close()
 			return nil, nil, err

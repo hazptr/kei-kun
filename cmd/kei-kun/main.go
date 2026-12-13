@@ -107,7 +107,7 @@ func command(ctx context.Context, args []string, get func(string) string, out, e
 ) int {
 	switch args[0] {
 	case "settings":
-		return settingsCommand(ctx, args[1:], get, out, errOut)
+		return settingsCommand(ctx, args[1:], get, locales.FS, out, errOut)
 	case "invite":
 		return inviteCommand(ctx, args[1:], get, out, errOut)
 	case "healthcheck":
@@ -139,6 +139,12 @@ func run() error {
 		return fmt.Errorf("config: %w", err)
 	}
 	log.Info("starting", slog.String("version", version), slog.String("disgo", disgo.Version))
+	// The catalogs are loaded once: the settings groups' text resolves from their English, and
+	// the dashboard renders in each request's locale.
+	catalog, err := i18n.Load(locales.FS)
+	if err != nil {
+		return fmt.Errorf("load message catalogs: %w", err)
+	}
 	// A report left by the previous run must not count while this one starts. Failing that only
 	// costs the probe (the job can't write there either, so it reads stale); the bot runs on.
 	if clearErr := healthcheck.Clear(cfg.HealthFile); clearErr != nil {
@@ -170,7 +176,7 @@ func run() error {
 	}
 	p := process{
 		open: client, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
-		build: fullBuilder(cfg, pool, client, guard, limiter, os.Getenv, log),
+		build: fullBuilder(cfg, pool, catalog, client, guard, limiter, os.Getenv, log),
 	}
 	if !bound {
 		sh, err := newSetupHost(cfg, setupHostDeps{
@@ -253,8 +259,8 @@ type gatewayState interface {
 // module whose settings (its own group or shared) are invalid in the database isn't built:
 // settings.Unavailable stands in for it, Down with the problems, and it is left out of the chain.
 // global, the client's restlimit.Limiter, pauses every action queue while its reset is pending.
-func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, gw gatewayState,
-	guard *binding.Guard, global actionq.GlobalLimit, log *slog.Logger,
+func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, catalog *i18n.Catalog,
+	client *bot.Client, gw gatewayState, guard *binding.Guard, global actionq.GlobalLimit, log *slog.Logger,
 ) (*host.Host, *logpost.Poster, *cmdsync.Module, error) {
 	posts := logpost.New(client.Rest, time.Now, log)
 	mods := []core.Module{guard, posts}
@@ -311,7 +317,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider. A module replaced by settings.Unavailable isn't listed.
-		sapi, err := settingsSection(guild, set, client.Caches)
+		sapi, err := settingsSection(guild, set, catalog, client.Caches)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -370,13 +376,10 @@ func (v commandsView) CommandsState() (pending, refused bool) {
 }
 
 // settingsSection is the dashboard's settings section over the registered groups (every
-// group stays editable, a down module's too), its field errors rendered in each request's
-// Accept-Language through the shipped catalogs.
-func settingsSection(guild snowflake.ID, set botSettings, c settingsapi.Cache) (*settingsapi.API, error) {
-	catalog, err := i18n.Load(locales.FS)
-	if err != nil {
-		return nil, fmt.Errorf("load message catalogs: %w", err)
-	}
+// group stays editable, a down module's too), their text and field errors rendered in each
+// request's Accept-Language through catalog.
+func settingsSection(guild snowflake.ID, set botSettings, catalog *i18n.Catalog, c settingsapi.Cache,
+) (*settingsapi.API, error) {
 	eds := make([]settingsapi.Editor, len(set.groups))
 	for i, g := range set.groups {
 		eds[i] = g

@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -200,7 +201,7 @@ func TestBuildHost(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
-	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), client, readyGateway{},
+	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), client, readyGateway{},
 		boundGuard(t, discordtest.GuildID), nil, slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
@@ -266,7 +267,7 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
 		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}))
 	if err != nil {
 		t.Fatal(err)
@@ -315,12 +316,12 @@ func TestModulesThroughHost(t *testing.T) {
 	logs := &errorCounter{}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	pool := testdb.Pool(t)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, slog.New(logs)), env(m), slog.New(logs))
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), env(m), slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
 	caps := &capabilityLog{}
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
+	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
 		slog.New(slog.NewMultiHandler(logs, caps)))
 	if err != nil {
 		t.Fatal(err)

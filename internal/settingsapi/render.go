@@ -12,8 +12,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// wireGroup is doc, a document of g, as viewer v sees it: problems rendered by p, channels named
-// only where sees says the viewer may see them.
+// wireGroup is doc, a document of g, as viewer v sees it: its text (title, sections, labels,
+// help, choice labels) and problems rendered by p, channels named only where sees says the
+// viewer may see them.
 func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.Printer, sees channelView,
 ) (Group, error) {
 	defaults, err := g.Defaults()
@@ -22,7 +23,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 	}
 	fields := g.Fields()
 	out := Group{
-		Name: g.Name(), Module: g.Module(), Title: g.Title(),
+		Name: g.Name(), Module: g.Module(), Title: p.Text(g.Title()),
 		Version: doc.Version, UpdatedAt: doc.UpdatedAt, Via: doc.Via, Restart: doc.Restart,
 		Problems: a.fieldErrors(p, fields, doc.Problems, sees),
 		Sections: []Section{},
@@ -38,7 +39,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 			value = def
 		}
 		field := Field{
-			Key: f.Key, Kind: Kind(f.Kind), Label: f.Label, Help: f.Help,
+			Key: f.Key, Kind: Kind(f.Kind), Label: p.Text(f.Label), Help: p.Text(f.Help),
 			Value: value, Default: def,
 			Stored: stored, IsDefault: settings.SameValue(*f, value, def),
 			Optional: f.Optional, MaxLen: f.MaxLen,
@@ -46,19 +47,20 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 			Items:    make([]Item, len(f.Items)),
 			MaxItems: f.MaxItems,
 		}
-		field.Choices = wireChoices(f.Choices)
+		field.Choices = wireChoices(p, f.Choices)
 		for i := range f.Items {
 			it := &f.Items[i]
 			field.Items[i] = Item{
-				Key: it.Key, Kind: Kind(it.Kind), Label: it.Label, Help: it.Help, Choices: wireChoices(it.Choices),
+				Key: it.Key, Kind: Kind(it.Kind), Label: p.Text(it.Label), Help: p.Text(it.Help),
+				Choices:  wireChoices(p, it.Choices),
 				Optional: it.Optional, MaxLen: it.MaxLen, ChannelTypes: wireChannelTypes(it.ChannelTypes),
 				NaturalKey: it.NaturalKey,
 			}
 		}
 		field.ChannelTypes = wireChannelTypes(f.ChannelTypes)
 		// CheckSpec keeps a section's fields together.
-		if n := len(out.Sections); n == 0 || out.Sections[n-1].Title != f.Section {
-			out.Sections = append(out.Sections, Section{Title: f.Section})
+		if n := len(out.Sections); n == 0 || fields[i-1].Section.ID != f.Section.ID {
+			out.Sections = append(out.Sections, Section{Title: p.Text(f.Section)})
 		}
 		s := &out.Sections[len(out.Sections)-1]
 		s.Fields = append(s.Fields, field)
@@ -76,7 +78,7 @@ func (a *API) fieldErrors(p settings.Printer, fields []settings.FieldInfo, probl
 		errs[i] = e
 	}
 	out := webapi.FieldErrors(errors.Join(errs...), func(e core.FieldError) string {
-		return settings.FormMessageIn(p, fields, e, a.names(sees))
+		return settings.FormMessage(p, fields, e, a.names(sees))
 	})
 	if out == nil {
 		return []webapi.FieldError{}
@@ -140,11 +142,11 @@ func (a *API) channelView(v webapi.Viewer) channelView {
 	}
 }
 
-// wireChoices are an enum's choices on the wire ([] for none).
-func wireChoices(cs []settings.Choice) []Choice {
+// wireChoices are an enum's choices on the wire, labels rendered by p ([] for none).
+func wireChoices(p settings.Printer, cs []settings.Choice) []Choice {
 	out := make([]Choice, len(cs))
 	for i, c := range cs {
-		out[i] = Choice{Value: c.Value, Label: c.Label}
+		out[i] = Choice{Value: c.Value, Label: p.Text(c.Label)}
 	}
 	return out
 }

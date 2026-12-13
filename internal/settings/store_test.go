@@ -21,8 +21,9 @@ import (
 
 const guild snowflake.ID = 100
 
-func newRegistry(pool *pgxpool.Pool, g snowflake.ID) *Registry {
-	return NewRegistry(pool, g, slog.New(slog.DiscardHandler))
+func newRegistry(tb testing.TB, pool *pgxpool.Pool, g snowflake.ID) *Registry {
+	tb.Helper()
+	return NewRegistry(pool, g, testEnglish(tb), slog.New(slog.DiscardHandler))
 }
 
 func values(kv ...string) map[string]json.RawMessage {
@@ -106,7 +107,7 @@ func TestRegisterSeedsOnce(t *testing.T) {
 		v.Room = 5
 		return v, nil
 	}
-	live, rep, g := registerSample(t, newRegistry(pool, guild), seed)
+	live, rep, g := registerSample(t, newRegistry(t, pool, guild), seed)
 	if live == nil || live.Current().Count != 7 || !rep.Seeded || rep.Problems != nil || rep.Differs != nil {
 		t.Fatalf("first start: live %v, report %+v", live, rep)
 	}
@@ -129,13 +130,13 @@ func TestRegisterSeedsOnce(t *testing.T) {
 		v.Room = 5
 		return v, nil
 	}
-	live, rep, _ = registerSample(t, newRegistry(pool, guild), seed2)
+	live, rep, _ = registerSample(t, newRegistry(t, pool, guild), seed2)
 	if live.Current().Count != 7 || rep.Seeded || !slices.Equal(rep.Differs, []string{"count"}) || rep.SeedErr != nil {
 		t.Errorf("second start: count %d, report %+v", live.Current().Count, rep)
 	}
 	// A seed that fails once the row exists is reported, not fatal.
 	errEnv := errors.New("bad env")
-	live, rep, _ = registerSample(t, newRegistry(pool, guild), func() (sample, error) { return sample{}, errEnv })
+	live, rep, _ = registerSample(t, newRegistry(t, pool, guild), func() (sample, error) { return sample{}, errEnv })
 	if live.Current().Count != 7 || !errors.Is(rep.SeedErr, errEnv) || rep.Differs != nil {
 		t.Errorf("failing seed on a seeded group: live %v, report %+v", live.Current(), rep)
 	}
@@ -148,12 +149,12 @@ func TestRegisterSeedErrors(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	errEnv := errors.New("bad env")
-	if _, _, err := Register(t.Context(), newRegistry(pool, guild), sampleSpec(), func() (sample, error) {
+	if _, _, err := Register(t.Context(), newRegistry(t, pool, guild), sampleSpec(), func() (sample, error) {
 		return sample{}, errEnv
 	}); !errors.Is(err, errEnv) {
 		t.Errorf("failing seed: %v", err)
 	}
-	_, _, err := Register(t.Context(), newRegistry(pool, guild), sampleSpec(), func() (sample, error) {
+	_, _, err := Register(t.Context(), newRegistry(t, pool, guild), sampleSpec(), func() (sample, error) {
 		v := sampleDefault()
 		v.Count = -1
 		return v, nil
@@ -167,7 +168,7 @@ func TestRegisterSeedErrors(t *testing.T) {
 		t.Errorf("rows after failed seeds: %d (err %v)", n, err)
 	}
 	// nil seeds the defaults.
-	r := newRegistry(pool, guild)
+	r := newRegistry(t, pool, guild)
 	live, rep, _ := registerSample(t, r, nil)
 	if !rep.Seeded || live.Current().Count != sampleDefault().Count {
 		t.Errorf("default seed: %+v, %+v", live.Current(), rep)
@@ -187,8 +188,8 @@ func TestRegisterGuildScoped(t *testing.T) {
 			return v, nil
 		}
 	}
-	a, _, _ := registerSample(t, newRegistry(pool, 1), seed(1))
-	b, rep, _ := registerSample(t, newRegistry(pool, 2), seed(2))
+	a, _, _ := registerSample(t, newRegistry(t, pool, 1), seed(1))
+	b, rep, _ := registerSample(t, newRegistry(t, pool, 2), seed(2))
 	if a.Current().Count != 1 || b.Current().Count != 2 || !rep.Seeded {
 		t.Errorf("guild 1 count %d, guild 2 count %d (seeded %v)", a.Current().Count, b.Current().Count, rep.Seeded)
 	}
@@ -197,7 +198,7 @@ func TestRegisterGuildScoped(t *testing.T) {
 func TestSetInstalls(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	before := live.Current()
 	d, err := g.Set(t.Context(), Actor{UserID: 42, Via: ViaDashboard}, Patch{
 		BaseVersion: 1, Values: values("count", "5", "rooms", `["1","2"]`),
@@ -242,7 +243,7 @@ func TestSetInstalls(t *testing.T) {
 func TestHistory(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	_, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	_, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	for v := int64(1); v <= 3; v++ {
 		if _, err := g.Set(t.Context(), Actor{UserID: 9, Via: ViaDashboard}, Patch{
 			BaseVersion: v, Values: values("count", strconv.FormatInt(10*v, 10)),
@@ -271,7 +272,7 @@ func TestHistory(t *testing.T) {
 		t.Error("History with limit 0 succeeded")
 	}
 	// Another guild's history is its own.
-	other, err := Describe(newRegistry(pool, guild+1), sampleSpec())
+	other, err := Describe(newRegistry(t, pool, guild+1), sampleSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,9 +284,9 @@ func TestHistory(t *testing.T) {
 func TestConflictInstallsCurrent(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	// The CLI (another process) writes version 2; the bot doesn't see it yet.
-	cli, err := Describe(newRegistry(pool, guild), sampleSpec())
+	cli, err := Describe(newRegistry(t, pool, guild), sampleSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +316,7 @@ func TestConflictInstallsCurrent(t *testing.T) {
 func TestWriteRefused(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	a := Actor{UserID: 1, Via: ViaDashboard}
 	_, err := g.Set(t.Context(), a, Patch{BaseVersion: 1, Values: values("count", "-1", "on", "1")})
 	var ve ValidationError
@@ -348,9 +349,9 @@ func TestWriteRefused(t *testing.T) {
 func TestUnknownKeysKept(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	registerSample(t, newRegistry(pool, guild), nil)
+	registerSample(t, newRegistry(t, pool, guild), nil)
 	setRow(t, pool, `{"count": 4, "later": {"x": 1}}`)
-	live, rep, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, rep, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	if live == nil || live.Current().Count != 4 || rep.Problems != nil {
 		t.Fatalf("unknown key: live %v, %+v", live, rep)
 	}
@@ -375,9 +376,9 @@ func TestUnknownKeysKept(t *testing.T) {
 func TestGoFormDurations(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	registerSample(t, newRegistry(pool, guild), nil)
+	registerSample(t, newRegistry(t, pool, guild), nil)
 	setRow(t, pool, `{"wait": "36h0m0s", "count": 4}`)
-	live, rep, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, rep, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	if live == nil || rep.Problems != nil || live.Current().Wait != 36*time.Hour {
 		t.Fatalf("Go form: live %v, %+v", live, rep)
 	}
@@ -402,10 +403,10 @@ func TestGoFormDurations(t *testing.T) {
 func TestInvalidStoredGroup(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	registerSample(t, newRegistry(pool, guild), nil)
+	registerSample(t, newRegistry(t, pool, guild), nil)
 	// A bad stored value and a Validate failure are reported together.
 	setRow(t, pool, `{"count": -1, "wait": 5, "limit": 3}`)
-	r := newRegistry(pool, guild)
+	r := newRegistry(t, pool, guild)
 	live, rep, g := registerSample(t, r, nil)
 	want := []core.FieldError{core.ErrText("wait", "must be a duration (30s, 1h30m, 7d)"), core.ErrText("count", "must not be negative")}
 	if live != nil || !sameProblems(rep.Problems, want) {
@@ -434,7 +435,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 	if s := g.Snapshot(); s.Problems != nil || !s.Restart {
 		t.Errorf("snapshot after fix = %+v", s)
 	}
-	live, rep, _ = registerSample(t, newRegistry(pool, guild), nil)
+	live, rep, _ = registerSample(t, newRegistry(t, pool, guild), nil)
 	if live == nil || rep.Problems != nil || live.Current().Count != 1 || live.Current().Inner.Limit != 3 {
 		t.Errorf("restart after fix: %v, %+v", live, rep)
 	}
@@ -443,7 +444,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 func TestLoadAndWriteNeverSeed(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	g, err := Describe(newRegistry(pool, guild), sampleSpec())
+	g, err := Describe(newRegistry(t, pool, guild), sampleSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +460,7 @@ func TestLoadAndWriteNeverSeed(t *testing.T) {
 		t.Errorf("rows = %d (err %v), want none", n, err)
 	}
 	// Once seeded, Load reads the row.
-	registerSample(t, newRegistry(pool, guild), nil)
+	registerSample(t, newRegistry(t, pool, guild), nil)
 	if d, err := g.Load(t.Context()); err != nil || !d.Exists || d.Version != 1 {
 		t.Errorf("Load of the seeded row = %+v, %v", d, err)
 	}
@@ -471,7 +472,7 @@ func TestLoadAndWriteNeverSeed(t *testing.T) {
 func TestSetConcurrent(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	const writers = 8
 	a := Actor{UserID: 1, Via: ViaDashboard}
 
@@ -555,7 +556,7 @@ func TestSetConcurrent(t *testing.T) {
 func TestSetWaitsWithContext(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	_, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	_, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	g.lock <- struct{}{} // a Set in progress
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -605,7 +606,7 @@ func TestSeedRefusesWhatDecodeRefuses(t *testing.T) {
 		{"control character", func(s *sample) { s.Name = "a\x00" }, "name: contains a control character other than newline or tab"},
 		{"ID above BIGINT", func(s *sample) { s.Room = 1 << 63 }, `room: must be an ID, not "9223372036854775808"`},
 	} {
-		_, _, err := Register(t.Context(), newRegistry(pool, snowflake.ID(i+1)), sampleSpec(), func() (sample, error) {
+		_, _, err := Register(t.Context(), newRegistry(t, pool, snowflake.ID(i+1)), sampleSpec(), func() (sample, error) {
 			v := sampleDefault()
 			tt.modify(&v)
 			return v, nil
@@ -626,7 +627,7 @@ func TestSeedRefusesWhatDecodeRefuses(t *testing.T) {
 func TestSeedRaceLoser(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, rep, _ := registerSample(t, newRegistry(pool, guild), func() (sample, error) {
+	live, rep, _ := registerSample(t, newRegistry(t, pool, guild), func() (sample, error) {
 		// The other process seeds after this one found no row.
 		if _, err := pool.Exec(t.Context(), `INSERT INTO guild_settings (guild_id, grp, value, version)
 			VALUES ($1, 'sample', '{"count": 9}', 1)`, int64(guild)); err != nil {
@@ -644,7 +645,7 @@ func TestSeedRaceLoser(t *testing.T) {
 func TestWriteCanonical(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	a := Actor{UserID: 1, Via: ViaDashboard}
 	// A lone surrogate decodes as U+FFFD; that is what is stored.
 	patch := Patch{BaseVersion: 1, Values: values("name", `"\ud800"`, "wait", `"60m"`, "rooms", `["2", "1"]`)}
@@ -681,14 +682,14 @@ func TestWriteCanonical(t *testing.T) {
 func TestWriteRace(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	registerSample(t, newRegistry(pool, guild), nil)
+	registerSample(t, newRegistry(t, pool, guild), nil)
 	const writers = 8
 	for round := int64(1); round <= 5; round++ {
 		docs := make([]Doc, writers)
 		errs := make([]error, writers)
 		var wg sync.WaitGroup
 		for i := range writers {
-			g, err := Describe(newRegistry(pool, guild), sampleSpec())
+			g, err := Describe(newRegistry(t, pool, guild), sampleSpec())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -720,7 +721,7 @@ func TestWriteRace(t *testing.T) {
 func TestUpdateRowNeedsBase(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	registerSample(t, newRegistry(pool, guild), nil)
+	registerSample(t, newRegistry(t, pool, guild), nil)
 	if _, ok, err := updateRow(t.Context(), pool, guild, "sample", 2, values("count", "1"), 0); ok || err != nil {
 		t.Errorf("update on a stale base: ok %v, err %v", ok, err)
 	}
@@ -734,7 +735,7 @@ func TestUpdateRowNeedsBase(t *testing.T) {
 func TestSetInstallOrder(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, _, g := registerSample(t, newRegistry(pool, guild), nil)
+	live, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
 	a := Actor{UserID: 1, Via: ViaDashboard}
 	committed, release := make(chan struct{}), make(chan struct{})
 	var calls sync.Mutex
@@ -783,8 +784,8 @@ func TestSetInstallOrder(t *testing.T) {
 func TestRefusedInstallsCurrent(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	live, _, g := registerSample(t, newRegistry(pool, guild), nil)
-	cli, err := Describe(newRegistry(pool, guild), sampleSpec())
+	live, _, g := registerSample(t, newRegistry(t, pool, guild), nil)
+	cli, err := Describe(newRegistry(t, pool, guild), sampleSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -822,15 +823,15 @@ func TestRefusedInstallsCurrent(t *testing.T) {
 func TestStored(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	r := newRegistry(pool, guild)
+	r := newRegistry(t, pool, guild)
 	if ok, err := r.Stored(t.Context(), "sample"); err != nil || ok {
 		t.Fatalf("before seeding: %v, %v", ok, err)
 	}
 	registerSample(t, r, nil)
-	if ok, err := newRegistry(pool, guild).Stored(t.Context(), "sample"); err != nil || !ok {
+	if ok, err := newRegistry(t, pool, guild).Stored(t.Context(), "sample"); err != nil || !ok {
 		t.Errorf("after seeding: %v, %v", ok, err)
 	}
-	if ok, err := newRegistry(pool, guild+1).Stored(t.Context(), "sample"); err != nil || ok {
+	if ok, err := newRegistry(t, pool, guild+1).Stored(t.Context(), "sample"); err != nil || ok {
 		t.Errorf("another guild: %v, %v", ok, err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/text/language"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/msgfmt"
 )
 
@@ -40,6 +41,8 @@ type Catalog struct {
 type messages struct {
 	format *msgfmt.Locale
 	byID   map[string]*msgfmt.Message
+	// source holds each English message's pattern as its file writes it; nil for other locales.
+	source map[string]string
 }
 
 // Load reads the catalogs from fsys: the manifest locales.json (a list of {"tag", "name"}, which
@@ -125,6 +128,9 @@ func readLocale(fsys fs.FS, tag language.Tag) (*messages, error) {
 		return nil, fmt.Errorf("locale %s: no catalog files", tag)
 	}
 	m := &messages{format: msgfmt.NewLocale(tag), byID: map[string]*msgfmt.Message{}}
+	if tag == language.English {
+		m.source = map[string]string{}
+	}
 	var errs []error
 	for _, file := range files {
 		errs = append(errs, m.readFile(fsys, file, tag.String()))
@@ -176,6 +182,9 @@ func (m *messages) readFile(fsys fs.FS, file, tag string) error {
 			continue
 		}
 		m.byID[namespace+"."+key] = msg
+		if m.source != nil {
+			m.source[namespace+"."+key] = pattern
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -205,6 +214,14 @@ func checkMetadata(key string, raw jsontext.Value, tag string) error {
 		return fmt.Errorf("%s: %w", key, err)
 	}
 	return nil
+}
+
+// English is the English pattern of the message id as its file writes it, and whether English
+// has it: the text of a message that has no accessor (settings text, ADR 0007 §5), for its
+// core.Msg. It implements settings.English.
+func (c *Catalog) English(id core.MsgID) (pattern string, ok bool) {
+	pattern, ok = c.byTag["en"].source[string(id)]
+	return pattern, ok
 }
 
 // Locales are the shipped locales, in the manifest's order.

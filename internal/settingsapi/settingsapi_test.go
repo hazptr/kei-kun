@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/webapi"
 	"github.com/hazptr/kei-kun/locales"
@@ -65,45 +66,62 @@ func (s sample) Validate() error {
 
 func sampleSpec() settings.Spec[sample] {
 	return settings.Spec[sample]{
-		Name: "sample", Module: "sample", Title: "Sample",
+		Name: "sample", Module: "sample",
 		Default: func() sample { return sample{Shadow: true, Count: 3, Wait: time.Minute, Mode: "a"} },
 		Fields: []settings.Field[sample]{
 			settings.Shadow(func(s *sample) *bool { return &s.Shadow }),
 			settings.Int("count", func(s *sample) *int { return &s.Count }, settings.Opts{
-				Label: "Count", Help: "How many.", Section: "Limits",
+				Section: "limits",
 			}),
 			settings.Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, settings.Opts{
-				Label: "Wait", Help: "How long.", Section: "Limits",
+				Section: "limits",
 			}),
 			settings.Enum("mode", func(s *sample) *string { return &s.Mode },
-				[]settings.Choice{{Value: "a", Label: "Alpha"}, {Value: "b", Label: "Beta"}},
-				settings.Opts{Label: "Mode", Section: "Behaviour"}),
+				[]settings.Choice{{Value: "a"}, {Value: "b"}},
+				settings.Opts{Section: "behaviour"}),
 			settings.Role("boss", func(s *sample) *snowflake.ID { return &s.Boss }, settings.Opts{
-				Label: "Boss", Section: "Behaviour", AdminOnly: true,
+				Section: "behaviour", AdminOnly: true,
 			}),
 			settings.Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, settings.Opts{
-				Label: "Room", Section: "Behaviour",
+				Section:      "behaviour",
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText},
 			}),
 			settings.Records("steps", func(s *sample) *[]step { return &s.Steps }, []settings.Field[step]{
 				settings.Enum("action", func(s *step) *string { return &s.Action },
-					[]settings.Choice{{Value: "warn", Label: "Warning"}, {Value: "ban", Label: "Ban"}},
-					settings.Opts{Label: "Action"}),
-				settings.Duration("span", func(s *step) *time.Duration { return &s.Span }, settings.Opts{Label: "Duration"}),
-			}, settings.Opts{Label: "Steps", Section: "Behaviour", MaxItems: 3}),
+					[]settings.Choice{{Value: "warn"}, {Value: "ban"}},
+					settings.Opts{}),
+				settings.Duration("span", func(s *step) *time.Duration { return &s.Span }, settings.Opts{}),
+			}, settings.Opts{Section: "behaviour", MaxItems: 3}),
 			settings.Records("feeds", func(s *sample) *[]feed { return &s.Feeds }, []settings.Field[feed]{
 				settings.String("url", func(f *feed) *string { return &f.URL }, settings.Opts{
-					Label: "URL", MaxLen: 200, NaturalKey: true,
+					MaxLen: 200, NaturalKey: true,
 				}),
 				settings.Channel("room", func(f *feed) *snowflake.ID { return &f.Room }, settings.Opts{
-					Label: "Channel", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
+					ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews},
 				}),
 				settings.String("note", func(f *feed) *string { return &f.Note }, settings.Opts{
-					Label: "Note", Help: "Shown with each post.", Optional: true,
+					Optional: true,
 				}),
-			}, settings.Opts{Label: "Feeds", Section: "Behaviour", MaxItems: 5}),
+			}, settings.Opts{Section: "behaviour", MaxItems: 5}),
 		},
 	}
+}
+
+// testEnglish is the English of sampleSpec (settingstest.English), with the text its keys don't
+// spell.
+func testEnglish(t *testing.T) settings.English {
+	t.Helper()
+	return settingstest.English(t, map[core.MsgID]string{
+		"sample.settings.count.help":        "How many.",
+		"sample.settings.wait.help":         "How long.",
+		"sample.settings.mode.a":            "Alpha",
+		"sample.settings.mode.b":            "Beta",
+		"sample.settings.steps.action.warn": "Warning",
+		"sample.settings.steps.span.label":  "Duration",
+		"sample.settings.feeds.url.label":   "URL",
+		"sample.settings.feeds.room.label":  "Channel",
+		"sample.settings.feeds.note.help":   "Shown with each post.",
+	})
 }
 
 // fakeGroup is a described group whose snapshot and Set the test decides.
@@ -128,7 +146,7 @@ func (f *fakeGroup) Set(_ context.Context, a settings.Actor, p settings.Patch) (
 
 func describe[T core.Settings](t *testing.T, s settings.Spec[T]) *settings.Group {
 	t.Helper()
-	g, err := settings.Describe(settings.NewRegistry(nil, guild, slog.New(slog.DiscardHandler)), s)
+	g, err := settings.Describe(settings.NewRegistry(nil, guild, testEnglish(t), slog.New(slog.DiscardHandler)), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,8 +394,11 @@ func TestIndex(t *testing.T) {
 		t.Errorf("count = %+v (lists must encode as [])", f)
 	}
 	wantItems := []settingsapi.Item{
-		{Key: "action", Kind: settingsapi.KindEnum, Label: "Action", Choices: []settingsapi.Choice{{Value: "warn", Label: "Warning"}, {Value: "ban", Label: "Ban"}}},
-		{Key: "span", Kind: settingsapi.KindDuration, Label: "Duration", Choices: []settingsapi.Choice{}},
+		{
+			Key: "action", Kind: settingsapi.KindEnum, Label: "Action", Help: "Action help.",
+			Choices: []settingsapi.Choice{{Value: "warn", Label: "Warning"}, {Value: "ban", Label: "Ban"}},
+		},
+		{Key: "span", Kind: settingsapi.KindDuration, Label: "Duration", Help: "Span help.", Choices: []settingsapi.Choice{}},
 	}
 	for i := range wantItems {
 		wantItems[i].ChannelTypes = []int{}
@@ -389,11 +410,11 @@ func TestIndex(t *testing.T) {
 	// A record field's options reach the form: Optional, MaxLen, ChannelTypes, NaturalKey.
 	wantFeeds := []settingsapi.Item{
 		{
-			Key: "url", Kind: settingsapi.KindString, Label: "URL", Choices: []settingsapi.Choice{}, MaxLen: 200,
+			Key: "url", Kind: settingsapi.KindString, Label: "URL", Help: "Url help.", Choices: []settingsapi.Choice{}, MaxLen: 200,
 			ChannelTypes: []int{}, NaturalKey: true,
 		},
 		{
-			Key: "room", Kind: settingsapi.KindChannel, Label: "Channel", Choices: []settingsapi.Choice{}, Optional: true,
+			Key: "room", Kind: settingsapi.KindChannel, Label: "Channel", Help: "Room help.", Choices: []settingsapi.Choice{}, Optional: true,
 			ChannelTypes: []int{int(discord.ChannelTypeGuildText), int(discord.ChannelTypeGuildNews)},
 		},
 		{
@@ -604,7 +625,7 @@ func TestPatchInvalid(t *testing.T) {
 			t.Errorf("%s: messages %q, want %q", tt.name, msgs, tt.want)
 		}
 		if tt.want == nil {
-			// Labels stay the spec's English until the catalog has them (i18n-settings): the
+			// The test spec's labels aren't in the shipped catalog, so they render unmarked: the
 			// pseudo-locale check runs on the messages with them taken out.
 			for i, m := range msgs[:3] {
 				for _, label := range []string{"Shadow mode", "Count", "Mode", "Alpha", "Beta"} {

@@ -1,25 +1,52 @@
-// Package i18ntest is the pseudo-locale check for module tests (ADR 0007 §10): render a module's
-// output with Pseudo and fail on text that bypassed the catalog with NoEnglish. Test-only.
+// Package i18ntest is the shipped catalogs for module tests (ADR 0007): the pseudo-locale check
+// (§10: render a module's output with Pseudo and fail on text that bypassed the catalog with
+// NoEnglish) and English, the patterns settings text resolves from (CheckSpec). Test-only.
 package i18ntest
 
 import (
 	"sync"
 	"testing"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/locales"
 )
 
-// pseudo loads the shipped catalogs once per test binary; the printer is immutable.
+// catalog loads the shipped catalogs once per test binary; the catalog is immutable.
+//
+//nolint:gochecknoglobals // a per-process cache in a test-only package, never mutated after the first call
+var catalog = sync.OnceValues(func() (*i18n.Catalog, error) {
+	return i18n.Load(locales.FS)
+})
+
+// pseudo builds the en-XA printer once per test binary; the printer is immutable.
 //
 //nolint:gochecknoglobals // a per-process cache in a test-only package, never mutated after the first call
 var pseudo = sync.OnceValues(func() (*i18n.Printer, error) {
-	c, err := i18n.Load(locales.FS)
+	c, err := catalog()
 	if err != nil {
-		return nil, err //nolint:wrapcheck // Load's errors name the file and key; Pseudo adds the context
+		return nil, err
 	}
 	return c.Pseudo(), nil
 })
+
+// Catalog is the shipped catalogs (locales.FS), loaded once per process: Catalog(t).Printer()
+// renders in English.
+func Catalog(tb testing.TB) *i18n.Catalog {
+	tb.Helper()
+	c, err := catalog()
+	if err != nil {
+		tb.Fatalf("load catalogs: %v", err)
+	}
+	return c
+}
+
+// English is the shipped catalogs' English patterns (i18n.Catalog.English, a settings.English),
+// loaded once per process: what a module test passes to settings.CheckSpec and settings.Fields.
+func English(tb testing.TB) func(id core.MsgID) (pattern string, ok bool) {
+	tb.Helper()
+	return Catalog(tb).English
+}
 
 // Pseudo is the en-XA printer over the shipped catalogs (locales.FS), loaded once per process.
 func Pseudo(tb testing.TB) *i18n.Printer {

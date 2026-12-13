@@ -60,7 +60,8 @@ func goldenErrors() []core.FieldError {
 // constructor, against testdata/messages.golden (GOLDEN_UPDATE=1 rewrites it).
 func TestMessagesGolden(t *testing.T) {
 	t.Parallel()
-	fields := append(sampleFields(), stepsInfo())
+	fields := append(resolved(t, sampleSpec()), resolved(t, ladderSpec())[1])
+	p := englishPrinter(t)
 	names := func(kind Kind, id snowflake.ID) (string, bool) {
 		switch {
 		case kind == KindRoles && id == 5:
@@ -75,7 +76,7 @@ func TestMessagesGolden(t *testing.T) {
 	var b strings.Builder
 	for i, e := range goldenErrors() {
 		fmt.Fprintf(&b, "%d field=%q\n  cli:       %q\n  english:   %q\n  form:      %q\n  form ids:  %q\n",
-			i, e.Field(), e.Error(), e.English(), FormMessage(fields, e, names), FormMessage(fields, e, nil))
+			i, e.Field(), e.Error(), e.English(), FormMessage(p, fields, e, names), FormMessage(p, fields, e, nil))
 	}
 	golden(t, filepath.Join("testdata", "messages.golden"), b.String())
 }

@@ -68,5 +68,141 @@
   "@repo_choice": {
     "description": "Issue search autocomplete: a configured repository (owner/name) and its alias, neither translated.",
     "placeholders": { "repo": { "type": "String" }, "alias": { "type": "String" } }
+  },
+  "settings.title": "GitHub",
+  "@settings.title": {
+    "description": "Settings form: heading of the GitHub settings group (issue references, search, support hints)."
+  },
+  "settings.section.repositories": "Repositories",
+  "@settings.section.repositories": {
+    "description": "Settings form: heading of the section listing the GitHub repositories."
+  },
+  "settings.section.references": "References",
+  "@settings.section.references": {
+    "description": "Settings form: heading of the section about replying to issue references such as #123."
+  },
+  "settings.section.search": "Search",
+  "@settings.section.search": {
+    "description": "Settings form: heading of the section about the issue search command."
+  },
+  "settings.section.hints": "Support hints",
+  "@settings.section.hints": {
+    "description": "Settings form: heading of the section about pointing members to open issues for the extensions they name."
+  },
+  "settings.repositories.label": "Repositories",
+  "@settings.repositories.label": {
+    "description": "Settings form: label of the list of GitHub repositories."
+  },
+  "settings.repositories.help": "The first is the default for #123 and search.",
+  "@settings.repositories.help": {
+    "description": "Settings form: help under the GitHub repositories."
+  },
+  "settings.repositories.repo.label": "Repository",
+  "@settings.repositories.repo.label": {
+    "description": "Settings form: label of a repository's owner/name."
+  },
+  "settings.repositories.repo.help": "A public GitHub repository, as owner/name in lower case.",
+  "@settings.repositories.repo.help": {
+    "description": "Settings form: help under a repository's owner/name."
+  },
+  "settings.repositories.alias.label": "Alias",
+  "@settings.repositories.alias.label": {
+    "description": "Settings form: label of a repository's short prefix for references."
+  },
+  "settings.repositories.alias.help": "Short prefix for alias#123: lower-case letters, digits and hyphens.",
+  "@settings.repositories.alias.help": {
+    "description": "Settings form: help under a repository's alias. alias#123 shows the syntax; keep it."
+  },
+  "settings.repositories.match.label": "Match",
+  "@settings.repositories.match.label": {
+    "description": "Settings form: label of whether a repository's open issues feed support hints and /ext."
+  },
+  "settings.repositories.match.help": "Its open issues feed support hints and /ext.",
+  "@settings.repositories.match.help": {
+    "description": "Settings form: help under a repository's match. /ext is a command name."
+  },
+  "settings.repositories.match.on": "On",
+  "@settings.repositories.match.on": {
+    "description": "Settings form: match choice: on."
+  },
+  "settings.repositories.match.off": "Off",
+  "@settings.repositories.match.off": {
+    "description": "Settings form: match choice: off."
+  },
+  "settings.repositories.form_fields.label": "Form fields",
+  "@settings.repositories.form_fields.label": {
+    "description": "Settings form: label of the issue-form field labels hints match on."
+  },
+  "settings.repositories.form_fields.help": "Issue-form labels hints match, separated by |; empty: titles only.",
+  "@settings.repositories.form_fields.help": {
+    "description": "Settings form: help under a repository's form fields."
+  },
+  "settings.references.label": "References",
+  "@settings.references.label": {
+    "description": "Settings form: label of the toggle that replies to issue references."
+  },
+  "settings.references.help": "Reply to #123, alias#123 and owner/name#123.",
+  "@settings.references.help": {
+    "description": "Settings form: help under the references toggle. The references show the syntax; keep them."
+  },
+  "settings.reference_channels.label": "Reference channels",
+  "@settings.reference_channels.label": {
+    "description": "Settings form: label of the channels where references are answered."
+  },
+  "settings.reference_channels.help": "Where references are answered; threads under them count too.",
+  "@settings.reference_channels.help": {
+    "description": "Settings form: help under the reference channels."
+  },
+  "settings.search.label": "Issue search",
+  "@settings.search.label": {
+    "description": "Settings form: label of the toggle for the issue search command."
+  },
+  "settings.search.help": "The /issue search command.",
+  "@settings.search.help": {
+    "description": "Settings form: help under the issue search toggle. /issue search is a command name."
+  },
+  "settings.hints.label": "Hints",
+  "@settings.hints.label": {
+    "description": "Settings form: label of the support hints mode."
+  },
+  "settings.hints.help": "Point out open issues for the extensions a message names.",
+  "@settings.hints.help": {
+    "description": "Settings form: help under the support hints mode."
+  },
+  "settings.hints.off": "Off",
+  "@settings.hints.off": {
+    "description": "Settings form: hints choice: off."
+  },
+  "settings.hints.trial": "Trial",
+  "@settings.hints.trial": {
+    "description": "Settings form: hints choice: trial, which checks and logs would-be hints without posting them."
+  },
+  "settings.hints.on": "On",
+  "@settings.hints.on": {
+    "description": "Settings form: hints choice: on."
+  },
+  "settings.hint_channels.label": "Hint channels",
+  "@settings.hint_channels.label": {
+    "description": "Settings form: label of the channels where hints are given."
+  },
+  "settings.hint_channels.help": "Where hints are given; threads under them count too.",
+  "@settings.hint_channels.help": {
+    "description": "Settings form: help under the hint channels."
+  },
+  "settings.hint_ignore.label": "Ignored names",
+  "@settings.hint_ignore.label": {
+    "description": "Settings form: label of the extension names that never trigger a hint."
+  },
+  "settings.hint_ignore.help": "Extension names that never trigger a hint, separated by commas.",
+  "@settings.hint_ignore.help": {
+    "description": "Settings form: help under the ignored names."
+  },
+  "settings.hint_exempt_roles.label": "Exempt roles",
+  "@settings.hint_exempt_roles.label": {
+    "description": "Settings form: label of the roles whose members never trigger a hint."
+  },
+  "settings.hint_exempt_roles.help": "Members with any of these roles never trigger a hint.",
+  "@settings.hint_exempt_roles.help": {
+    "description": "Settings form: help under the hint exempt roles."
   }
 }

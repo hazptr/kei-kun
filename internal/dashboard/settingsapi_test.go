@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -46,15 +47,15 @@ func (s section) Validate() error {
 
 func sectionSpec() settings.Spec[section] {
 	return settings.Spec[section]{
-		Name: "things", Module: "things", Title: "Things",
+		Name: "things", Module: "things",
 		Default: func() section { return section{Count: 3} },
 		Fields: []settings.Field[section]{
-			settings.Int("count", func(s *section) *int { return &s.Count }, settings.Opts{Label: "Count", Section: "Limits"}),
-			settings.Channel("room", func(s *section) *snowflake.ID { return &s.Room }, settings.Opts{Label: "Room", Section: "Limits"}),
+			settings.Int("count", func(s *section) *int { return &s.Count }, settings.Opts{Section: "limits"}),
+			settings.Channel("room", func(s *section) *snowflake.ID { return &s.Room }, settings.Opts{Section: "limits"}),
 			settings.Records("steps", func(s *section) *[]step { return &s.Steps }, []settings.Field[step]{
 				settings.Enum("action", func(s *step) *string { return &s.Action },
-					[]settings.Choice{{Value: "warn", Label: "Warning"}}, settings.Opts{Label: "Action"}),
-			}, settings.Opts{Label: "Steps", Section: "Limits", MaxItems: 2}),
+					[]settings.Choice{{Value: "warn"}}, settings.Opts{}),
+			}, settings.Opts{Section: "limits", MaxItems: 2}),
 		},
 	}
 }
@@ -69,7 +70,7 @@ type settingsHarness struct {
 func newSettingsHarness(t *testing.T, catalogs fs.FS) *settingsHarness {
 	t.Helper()
 	pool := testdb.Pool(t)
-	reg := settings.NewRegistry(pool, testGuild, slog.New(slog.DiscardHandler))
+	reg := settings.NewRegistry(pool, testGuild, settingstest.English(t, nil), slog.New(slog.DiscardHandler))
 	live, _, err := settings.Register(t.Context(), reg, sectionSpec(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +279,7 @@ func TestSettingsSection(t *testing.T) {
 
 	// A CLI write since the dashboard read the group: the next attempt conflicts and puts the
 	// CLI's version in use, and its audit row says so.
-	cli, err := settings.Describe(settings.NewRegistry(h.pool, testGuild, slog.New(slog.DiscardHandler)), sectionSpec())
+	cli, err := settings.Describe(settings.NewRegistry(h.pool, testGuild, settingstest.English(t, nil), slog.New(slog.DiscardHandler)), sectionSpec())
 	if err != nil {
 		t.Fatal(err)
 	}

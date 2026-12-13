@@ -439,12 +439,13 @@ module:
    [Field errors](#field-errors) for the message.
 2. `DefaultSettings()`: safe values, shadow on. Empty lists are `nil`; each call returns fresh
    slices, since the value becomes a read-only snapshot.
-3. `SettingsSpec()`: one field per leaf of the struct, keyed `[a-z0-9_]`, each in a section
-   (`Opts.Section`, the form's heading), a section's fields listed together; `settings.Shadow` if
-   the module acts on members or messages (section `Mode`, listed first). Bounds stay in `Validate`,
-   not in the field's help.
-4. A test: `settings.CheckSpec(SettingsSpec())`, plus `Validate` cases checking the `FieldError` key
-   of each rule.
+3. `SettingsSpec()`: one field per leaf of the struct, keyed `[a-z][a-z0-9_]*`, each in a section
+   (`Opts.Section`, the key of the form's heading), a section's fields listed together;
+   `settings.Shadow` if the module acts on members or messages (section `mode`, listed first). Its
+   text goes in the module's catalog file ([Settings text](#settings-text)). Bounds stay in
+   `Validate`, not in the field's help.
+4. A test: `settings.CheckSpec(SettingsSpec(), i18ntest.English(t))`, plus `Validate` cases checking
+   the `FieldError` key of each rule.
 5. `New` takes `core.Source[Settings]`; read `Current()` once per use.
 6. Rebuild derived state by comparing what it came from, never at construction (anti-spam keeps the
    `DupConfig` its `Detector` was built from).
@@ -457,12 +458,13 @@ module:
    (`kei-kun settings`) describes it from there; neither it nor the dashboard page needs further code.
 10. Document the keys in `docs/<feature>.md`; records staff manage get their own table instead.
 
-**Sections.** Every field has a section, trimmed and compared exactly (`CheckSpec` refuses a
-blank one, and a section whose fields are split by another): the dashboard groups the form by it,
-in spec order. Name it after what the fields do, in a word or two (`Honeypot`, `Duplicate
-messages`, `Log channels`). `settings.Shadow` comes with section `Mode`, which holds nothing else
-and comes first; `settings.ExemptRoles` with `Exemptions`, which comes last (`CheckSpec` enforces
-both), as anti-spam does (Mode, Honeypot, Duplicate messages, Alerts, Exemptions).
+**Sections.** Every field has a section key (`CheckSpec` refuses a missing one, and a section
+whose fields are split by another): the dashboard groups the form by it, in spec order, under the
+section's message. Name it after what the fields do, in a word or two (`honeypot`, `duplicates`,
+`log_channels`; their titles `Honeypot`, `Duplicate messages`, `Log channels`). `settings.Shadow`
+comes with section `mode`, which holds nothing else and comes first; `settings.ExemptRoles` with
+`exemptions`, which comes last (`CheckSpec` enforces both), as anti-spam does (Mode, Honeypot,
+Duplicate messages, Alerts, Exemptions).
 
 **Staff and exempt roles.** There is one staff rule for the whole bot, `core.Shared.IsStaff`: the
 guild's owner, members with Administrator and members with a role in `shared.staff_roles`. Never
@@ -471,7 +473,7 @@ write another (no permission-based "moderator" checks in a feature). A feature t
 gets its own exempt roles, the same way anti-spam does:
 
 - an `ExemptRoles []snowflake.ID` field, listed with `settings.ExemptRoles(...)` (key
-  `exempt_roles`, fixed label and help, default empty);
+  `exempt_roles`, the `settings` namespace's label and help, default empty);
 - `Validate` starts from `core.CheckRoles("exempt_roles", s.ExemptRoles)` (zero or repeated IDs);
 - at check time the member is skipped when `shared.IsStaff(member)` or
   `core.HasAnyRole(member.RoleIDs, cfg.ExemptRoles)`. Exempt roles skip only that feature and never
@@ -484,20 +486,32 @@ func DefaultSettings() Settings { return Settings{Shadow: true, Reply: "pong"} }
 
 func SettingsSpec() settings.Spec[Settings] {
 	return settings.Spec[Settings]{
-		Name: "ping", Module: "ping", Title: "Ping",
+		Name: "ping", Module: "ping",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.String("reply", func(s *Settings) *string { return &s.Reply },
-				settings.Opts{Label: "Reply", Section: "Reply", MaxLen: 2000}),
+				settings.Opts{Section: "reply", MaxLen: 2000}),
 		},
 	}
 }
 ```
 
+```json
+"settings.title": "Ping",
+"@settings.title": { "description": "Settings form: heading of the ping settings group." },
+"settings.section.reply": "Reply",
+"@settings.section.reply": { "description": "Settings form: heading of the section about the reply." },
+"settings.reply.label": "Reply",
+"@settings.reply.label": { "description": "Settings form: label of the text the bot replies with." },
+"settings.reply.help": "Sent in answer to /ping.",
+"@settings.reply.help": { "description": "Settings form: help under the reply." }
+```
+
 Kinds: `Bool`, `Int`, `Duration` (`duration.Parse`: Go's syntax plus `d` and `w`, stored as
 `duration.Format` writes it, whole units largest first, `1d12h`), `String` (`MaxLen` in runes; no control characters but newline
-and tab), `Enum` (a `~string` type and its `settings.Choice` values with labels),
+and tab), `Enum` (a `~string` type and its `settings.Choice` values, each a key part with a
+label message),
 `Channel`/`Channels` (`ChannelTypes` filters the picker), `Role`/`Roles` (IDs up to 2⁶³−1),
 `Records` (a bounded list of records read and written as one value, such as a ladder's steps).
 IDs and lists may always be unset (`null`, empty), meaning off. `Optional` lets a string be `""`; any other
@@ -507,8 +521,8 @@ its inverse (every stored value's text parses back to it), which `kei-kun settin
 
 **Records.** `settings.Records(key, f, fields, opts)` is a list of at most `Opts.MaxItems` (1 to
 25) records of a struct `R`, each of `R`'s leaves one field built with `Enum`, `Duration`,
-`String` or `Channel` over `R` with a label (no section; `Help`, `Optional` and `MaxLen` for a
-string, `ChannelTypes` for a channel; an enum's values without `;`, `=` or whitespace).
+`String` or `Channel` over `R`, with a label and help message (no section; `Optional` and
+`MaxLen` for a string, `ChannelTypes` for a channel).
 An item decodes from `R`'s zero value: an omitted duration is 0, an omitted channel unset, an
 omitted string `""` (a problem unless `Optional`), an omitted enum a problem (the enum is
 required). It is for a list that is always written whole; anything staff add, remove or edit one
@@ -525,9 +539,9 @@ keyed by records without one.
 
 ```go
 settings.Records("steps", func(s *Settings) *[]Step { return &s.Steps }, []settings.Field[Step]{
-	settings.Enum("action", func(s *Step) *StepAction { return &s.Action }, stepChoices(), settings.Opts{Label: "Action"}),
-	settings.Duration("duration", func(s *Step) *time.Duration { return &s.Duration }, settings.Opts{Label: "Duration"}),
-}, settings.Opts{Label: "Steps", Section: "Escalation", MaxItems: 10})
+	settings.Enum("action", func(s *Step) *StepAction { return &s.Action }, stepChoices(), settings.Opts{}),
+	settings.Duration("duration", func(s *Step) *time.Duration { return &s.Duration }, settings.Opts{}),
+}, settings.Opts{Section: "escalation", MaxItems: 10})
 ```
 
 `Validate` names a problem with one item's field by `core.ItemField(key, n, field)`, `n` from 1
@@ -548,9 +562,9 @@ group) and changes the subject with it. A group-level problem is `core.TextError
 
 Each editor renders the message with the setting in the sentence: the CLI and the logs
 (`err.Error()`) in English with keys and values, `err.English()` the same without the colon (the
-health fields of a group with invalid settings), the dashboard (`settings.FormMessage(fields,
-err, names)`) with labels, choice labels and role or channel names, and a printer
-(`(*i18n.Printer).FieldError(err, name)`) in a locale. All go through `err.Render(name, text)`: a
+health fields of a group with invalid settings), the dashboard (`settings.FormMessage(p, fields,
+err, names)`, `p` the request's printer) with labels, choice labels and role or channel names in
+its locale, and a printer (`(*i18n.Printer).FieldError(err, name)`) in a locale. All go through `err.Render(name, text)`: a
 `core.Namer` names a setting (`name(key, "")`) or one value of it (a choice, or a role or channel
 ID in decimal) as a `core.Msg`, more than one value joined by `core.list`, and a problem with no
 setting leaves out the subject and the space beside it. The CLI and the logs stay English. An API
@@ -585,13 +599,36 @@ the text itself. `core.TextError(text)` (group-level) and `core.ErrText(key, tex
 error from outside the catalog as a `String` argument, untranslated. Tests check the renderings
 (`antispam`'s `TestSettingsMessages`); golden files hold every constructor's English output:
 `internal/settings` (CLI, `English`, dashboard with and without names), `internal/settingscli`
-(`show` and a refused write) and `cmd/kei-kun` (qualified start-up problems), rewritten with
-`GOLDEN_UPDATE=1`.
+(`show` and a refused write) and `cmd/kei-kun` (qualified start-up problems, and every group's
+`GET /groups` body), rewritten with `GOLDEN_UPDATE=1`.
 
-Labels, help, section titles and choice labels are English strings in the spec for now. Each has
-a stable place to derive a message ID from (`<group>.<key>.label`, `<group>.<key>.help`,
-`<group>.<key>.<value>`, the section from its first field), so moving them to a catalog is
-mechanical.
+### Settings text
+
+A group's title, sections, labels, help and choice labels are catalog messages in the group's
+namespace (its name: `locales/en/<group>.json`; `shared`'s and the `settings` namespace's files
+are owned by `internal/settings`), with IDs the spec's keys derive ([ADR
+0007](adr/0007-internationalisation.md) §5, `settings.MessageIDs`):
+
+| Text | Message ID |
+|---|---|
+| Title | `<group>.settings.title` |
+| Section | `<group>.settings.section.<section>` (`mode`, `exemptions`: `settings.settings.section.<section>`) |
+| Label, help | `<group>.settings.<key>.label`, `.help` (`settings.Shadow`, `settings.ExemptRoles`: `settings.settings.<key>.…`) |
+| Choice | `<group>.settings.<key>.<value>` |
+| Record field | `<group>.settings.<key>.<item>.label`, `.help`, `.<value>` |
+
+Every field has a label and help. Keys, item keys, section keys and choice values are key parts
+(`[a-z][a-z0-9_]*`); an item key, section key or choice value is never `label`, `help` or
+`section`, a field key never `section`, and no group is named `settings` (`CheckSpec` refuses
+each). They get no accessor: `settings.NewRegistry` takes the English (`(*i18n.Catalog).English`,
+loaded once by `main` and by the CLI's `open`), and `Describe` and `Register` resolve each
+`FieldInfo`'s `core.Msg`s through it, refusing a spec whose messages it lacks, so a missing one
+stops the bot and the CLI. A bare `Field.Info()` has the text zero; a test reading labels or
+choices calls `settings.Fields(spec, i18ntest.English(t))`. `cmd/kei-kun`'s
+`TestSettingsMessagesUsed` checks the reverse: every settings message belongs to a group of
+`settingsList`. Renaming a key renames its messages, in every locale; renaming a section key
+touches only messages. The CLI shows the English title (`Title().English()`); the dashboard
+renders the text in the request's locale.
 
 ## Messages
 
@@ -611,13 +648,14 @@ Each placeholder's type comes from the message's `"@key"` metadata: `String` →
 `int`, `num` → `float64`, `Duration` → `time.Duration`, `Ref` → `core.Ref`, `Quoted` →
 `core.Quoted`, `Msg` → `core.Msg`, `ID` → `snowflake.ID`. A plural or `number` takes `int` or
 `num`, a `select` takes `String`. `Duration`, `Ref`, `Msg` and `ID` are for `core`'s messages only
-for now: the printer renders durations, `Ref`s and nested messages in English until settings and
-durations become messages, and an `ID` is a setting's role or channel, which the dashboard names.
+for now: the printer renders durations as `duration.Format` writes them until durations become
+messages (`i18n-bot`), a `Ref` by key or value unless the editor's `core.Namer` names it, and an
+`ID` is a setting's role or channel, which the dashboard names.
 Keys are `[a-z][a-z0-9_]*` parts joined by dots; placeholder names are `[a-z][a-z0-9_]*` and become
 camelCase parameters (`max_len` → `maxLen`; a Go keyword, `core`, `time` and `snowflake` get a
 trailing `_`), a part that is one of revive's initialisms as Go writes it (`not_id` →
-`MsgNotID`, `user_id` → `userID`, `role_ids` → `roleIDs`), adjacent ones of one type grouped. Settings messages (keys under `settings.`) and `web-*`
-namespaces get no accessor. The generator refuses a catalog whose accessors wouldn't compile: two
+`MsgNotID`, `user_id` → `userID`, `role_ids` → `roleIDs`), adjacent ones of one type grouped. Settings messages (keys under `settings.`,
+[Settings text](#settings-text)) and `web-*` namespaces get no accessor. The generator refuses a catalog whose accessors wouldn't compile: two
 keys or two placeholders giving one name, an accessor name or an imported package name the owner
 already declares.
 

@@ -716,8 +716,9 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     showing an ID. Module tests call `CheckSpec(spec, i18ntest.English(t))` (new: the shipped
     English, loaded once per process). The CLI still prints `<group> (<title>)` byte for byte,
     through `Title().English()`.
-  - **Before resolution**, a bare `Field.Info()` returns the derived IDs with empty patterns
-    (`Msg{ID: id}`), so its `English()` is empty and it is fit only for keys, kinds and options.
+  - **Before resolution**, a bare `Field.Info()` has its text zero (`core.Msg{}`: a field doesn't
+    know its group, so it can't derive the IDs), so its `English()` is empty and it is fit only for
+    keys, kinds and options.
     `settings.Fields(spec, english) ([]FieldInfo, error)` gives resolved `FieldInfo`s without a
     registry, for the module tests that read labels or choices through `Info()` (11 calls in
     `antispam`, `extrepos`, `github` and `modlog`).

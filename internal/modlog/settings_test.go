@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -17,14 +18,11 @@ func TestSettingsMessage(t *testing.T) {
 	if !errors.As(Settings{}.Validate(), &fe) {
 		t.Fatal("Validate: want a FieldError")
 	}
-	fields := make([]settings.FieldInfo, 0, len(SettingsSpec().Fields))
-	for _, f := range SettingsSpec().Fields {
-		fields = append(fields, f.Info())
-	}
+	fields := specFields(t)
 	if got, want := fe.Error(), "message_cache_ttl: must be above 0"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
-	if got, want := settings.FormMessage(fields, fe, nil), "Message cache must be above 0."; got != want {
+	if got, want := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil), "Message cache must be above 0."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }
@@ -86,11 +84,8 @@ func TestSettingsLogTTLMessage(t *testing.T) {
 	if !errors.As(s.Validate(), &fe) {
 		t.Fatal("Validate: want a FieldError")
 	}
-	fields := make([]settings.FieldInfo, 0, len(SettingsSpec().Fields))
-	for _, f := range SettingsSpec().Fields {
-		fields = append(fields, f.Info())
-	}
-	if got := settings.FormMessage(fields, fe, nil); !strings.HasPrefix(got, "Message log must be") {
+	fields := specFields(t)
+	if got := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil); !strings.HasPrefix(got, "Message log must be") {
 		t.Errorf("FormMessage = %q, want it to name the Message log and its bounds", got)
 	}
 }
@@ -100,13 +95,12 @@ func TestSettingsLogTTLMessage(t *testing.T) {
 func TestSettingsSpec(t *testing.T) {
 	t.Parallel()
 	s := SettingsSpec()
-	if err := settings.CheckSpec(s); err != nil {
+	if err := settings.CheckSpec(s, i18ntest.English(t)); err != nil {
 		t.Fatal(err)
 	}
 	got := make([]string, 0, len(s.Fields))
-	for _, f := range s.Fields {
-		i := f.Info()
-		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section)
+	for _, i := range specFields(t) {
+		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section.English())
 		// Staff can't turn logging off, shorten how long deleted content or member history is kept, or
 		// change what attachment copies keep.
 		if want := i.Key != "message_cache_ttl"; i.AdminOnly != want {
@@ -141,11 +135,8 @@ func TestSettingsMemberEventsTTL(t *testing.T) {
 	if !errors.As(s.Validate(), &fe) {
 		t.Fatal("Validate: want a FieldError")
 	}
-	fields := make([]settings.FieldInfo, 0, len(SettingsSpec().Fields))
-	for _, f := range SettingsSpec().Fields {
-		fields = append(fields, f.Info())
-	}
-	if got, want := settings.FormMessage(fields, fe, nil), "Member history must be between 30d and 3650d."; got != want {
+	fields := specFields(t)
+	if got, want := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil), "Member history must be between 30d and 3650d."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }
@@ -162,11 +153,18 @@ func TestSettingsAttachments(t *testing.T) {
 	if !errors.As(s.Validate(), &fe) {
 		t.Fatal("Validate: want a FieldError")
 	}
-	fields := make([]settings.FieldInfo, 0, len(SettingsSpec().Fields))
-	for _, f := range SettingsSpec().Fields {
-		fields = append(fields, f.Info())
-	}
-	if got, want := settings.FormMessage(fields, fe, nil), "Largest file must be between 1 and 25."; got != want {
+	fields := specFields(t)
+	if got, want := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil), "Largest file must be between 1 and 25."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
+}
+
+// specFields are SettingsSpec's fields with their text from the shipped English.
+func specFields(t *testing.T) []settings.FieldInfo {
+	t.Helper()
+	fields, err := settings.Fields(SettingsSpec(), i18ntest.English(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fields
 }

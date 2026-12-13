@@ -100,45 +100,36 @@ func DefaultSettings() Settings {
 // SettingsSpec describes modlog's settings group. It only observes, so it has no shadow mode.
 func SettingsSpec() settings.Spec[Settings] {
 	const (
-		section     = "Message logging"
-		attachments = "Attachment copies"
+		section     = "message_logging"
+		attachments = "attachment_copies"
 	)
 	return settings.Spec[Settings]{
 		Name:    "modlog",
 		Module:  "modlog",
-		Title:   "Logging",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			// Admin-only, like the log channels: staff could otherwise turn logging off for a channel.
 			settings.Channels("ignored_channels", func(s *Settings) *[]snowflake.ID { return &s.IgnoredChannels }, settings.Opts{
-				Label: "Ignored channels", Help: "Edits and deletes here and in their threads aren't logged or cached.", Section: section,
-				AdminOnly: true,
+				Section: section, AdminOnly: true,
 			}),
-			settings.Duration(keyMessageCacheTTL, func(s *Settings) *time.Duration { return &s.CacheTTL }, settings.Opts{
-				Label: "Message cache", Help: "How long message content is kept for edit and delete logs.", Section: section,
-			}),
+			settings.Duration(keyMessageCacheTTL, func(s *Settings) *time.Duration { return &s.CacheTTL }, settings.Opts{Section: section}),
 			// Admin-only, like ignored_channels: it decides how long deleted content stays readable.
 			settings.Duration(keyMessageLogTTL, func(s *Settings) *time.Duration { return &s.LogTTL }, settings.Opts{
-				Label: "Message log", Help: "How long deleted and edited messages are kept.", Section: section,
-				AdminOnly: true,
+				Section: section, AdminOnly: true,
 			}),
 			// Admin-only: it decides how long a person's history is kept.
 			settings.Duration(keyMemberEventsTTL, func(s *Settings) *time.Duration { return &s.MemberEventsTTL }, settings.Opts{
-				Label: "Member history", Help: "How long joins, leaves, kicks, bans and name changes are kept.",
-				Section: "Member history", AdminOnly: true,
+				Section: "member_history", AdminOnly: true,
 			}),
 			// Admin-only, like the log: they decide what deleted content stays viewable, and the disk.
 			settings.Bool("attachment_copies", func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
-				Label: "Attachment copies", Help: "Copies of files in logged channels.", Section: attachments,
-				AdminOnly: true,
+				Section: attachments, AdminOnly: true,
 			}),
 			settings.Int(keyAttachMaxSize, func(s *Settings) *int { return &s.AttachmentMaxSize }, settings.Opts{
-				Label: "Largest file", Help: "In MB; larger files aren't copied.", Section: attachments,
-				AdminOnly: true,
+				Section: attachments, AdminOnly: true,
 			}),
 			settings.Int(keyAttachBudget, func(s *Settings) *int { return &s.AttachmentBudget }, settings.Opts{
-				Label: "Storage budget", Help: "In GB; the oldest copies go first.", Section: attachments,
-				AdminOnly: true,
+				Section: attachments, AdminOnly: true,
 			}),
 		},
 	}

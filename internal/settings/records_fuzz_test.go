@@ -11,13 +11,13 @@ import (
 // fuzzRecords are records in several field orders: a string first, an optional string first, a
 // channel first, an enum first.
 func fuzzRecords() []FieldInfo {
-	url := FieldInfo{Key: "url", Label: "URL", Kind: KindString, MaxLen: 60}
-	note := FieldInfo{Key: "note", Label: "Note", Kind: KindString, Optional: true}
-	room := FieldInfo{Key: "room", Label: "Room", Kind: KindChannel, Optional: true}
-	link := FieldInfo{Key: "link", Label: "Link", Kind: KindEnum, Choices: []Choice{{Value: "apk", Label: "APK"}, {Value: "none", Label: "None"}}}
-	wait := FieldInfo{Key: "wait", Label: "Wait", Kind: KindDuration}
+	url := FieldInfo{Key: "url", Kind: KindString, MaxLen: 60}
+	note := FieldInfo{Key: "note", Kind: KindString, Optional: true}
+	room := FieldInfo{Key: "room", Kind: KindChannel, Optional: true}
+	link := FieldInfo{Key: "link", Kind: KindEnum, Choices: []Choice{{Value: "apk"}, {Value: "none"}}}
+	wait := FieldInfo{Key: "wait", Kind: KindDuration}
 	records := func(items ...FieldInfo) FieldInfo {
-		return FieldInfo{Key: "r", Label: "R", Kind: KindRecords, Optional: true, MaxItems: 3, Items: items}
+		return FieldInfo{Key: "r", Kind: KindRecords, Optional: true, MaxItems: 3, Items: items}
 	}
 	return []FieldInfo{records(url, room, link, note), records(note, url, link), records(room, url, note), records(link, note, room, wait)}
 }

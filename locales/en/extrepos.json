@@ -127,5 +127,117 @@
   "@issue_line": {
     "description": "/ext answer: a line of the open issues field, an issue's repository and number and its title from GitHub.",
     "placeholders": { "ref": { "type": "String" }, "title": { "type": "String" } }
+  },
+  "settings.title": "Extension repositories",
+  "@settings.title": {
+    "description": "Settings form: heading of the settings group for extension repositories, whose new and updated extensions are posted."
+  },
+  "settings.section.repositories": "Repositories",
+  "@settings.section.repositories": {
+    "description": "Settings form: heading of the section listing the extension repositories."
+  },
+  "settings.section.posts": "Posts",
+  "@settings.section.posts": {
+    "description": "Settings form: heading of the section about what the update posts show and where."
+  },
+  "settings.section.polling": "Polling",
+  "@settings.section.polling": {
+    "description": "Settings form: heading of the section about how often repositories are checked."
+  },
+  "settings.repositories.label": "Repositories",
+  "@settings.repositories.label": {
+    "description": "Settings form: label of the list of extension repositories."
+  },
+  "settings.repositories.help": "Mihon/Tachiyomi extension index URLs (index.min.json or index.json)",
+  "@settings.repositories.help": {
+    "description": "Settings form: help under the extension repositories. Mihon and Tachiyomi are app names; index.min.json and index.json are file names."
+  },
+  "settings.repositories.url.label": "URL",
+  "@settings.repositories.url.label": {
+    "description": "Settings form: label of a repository's index URL."
+  },
+  "settings.repositories.url.help": "The index URL (https).",
+  "@settings.repositories.url.help": {
+    "description": "Settings form: help under a repository's index URL."
+  },
+  "settings.repositories.channel.label": "Channel",
+  "@settings.repositories.channel.label": {
+    "description": "Settings form: label of the channel a repository's posts go to."
+  },
+  "settings.repositories.channel.help": "Where its posts go; unset: the default channel.",
+  "@settings.repositories.channel.help": {
+    "description": "Settings form: help under a repository's channel."
+  },
+  "settings.repositories.link.label": "Link",
+  "@settings.repositories.link.label": {
+    "description": "Settings form: label of what each extension line in a repository's posts links to."
+  },
+  "settings.repositories.link.help": "Each line's link.",
+  "@settings.repositories.link.help": {
+    "description": "Settings form: help under a repository's link."
+  },
+  "settings.repositories.link.apk": "APK",
+  "@settings.repositories.link.apk": {
+    "description": "Settings form: link choice: the extension's APK file."
+  },
+  "settings.repositories.link.page": "Page",
+  "@settings.repositories.link.page": {
+    "description": "Settings form: link choice: the extension's page, from the page URL."
+  },
+  "settings.repositories.link.none": "None",
+  "@settings.repositories.link.none": {
+    "description": "Settings form: link choice: no link."
+  },
+  "settings.repositories.page_url.label": "Page URL",
+  "@settings.repositories.page_url.label": {
+    "description": "Settings form: label of the URL template of an extension's page."
+  },
+  "settings.repositories.page_url.help": "https URL with '{pkg}' for the package name, for the page link.",
+  "@settings.repositories.page_url.help": {
+    "description": "Settings form: help under a repository's page URL. {pkg} is written as it is; keep the quotes around it."
+  },
+  "settings.channel.label": "Default channel",
+  "@settings.channel.label": {
+    "description": "Settings form: label of the channel posts go to for repositories without one."
+  },
+  "settings.channel.help": "Where posts go for repositories without a channel.",
+  "@settings.channel.help": {
+    "description": "Settings form: help under the default channel."
+  },
+  "settings.content.label": "Content",
+  "@settings.content.label": {
+    "description": "Settings form: label of which extensions posts list, by their NSFW flag."
+  },
+  "settings.content.help": "Which extensions posts list.",
+  "@settings.content.help": {
+    "description": "Settings form: help under the content filter."
+  },
+  "settings.content.all": "All, NSFW marked 18+",
+  "@settings.content.all": {
+    "description": "Settings form: content choice: every extension, NSFW ones marked 18+."
+  },
+  "settings.content.hide_nsfw": "Hide NSFW",
+  "@settings.content.hide_nsfw": {
+    "description": "Settings form: content choice: leave out extensions marked NSFW."
+  },
+  "settings.content.safe_only": "Safe only",
+  "@settings.content.safe_only": {
+    "description": "Settings form: content choice: leave out NSFW extensions and those that are partly NSFW."
+  },
+  "settings.languages.label": "Languages",
+  "@settings.languages.label": {
+    "description": "Settings form: label of the extension languages posts list."
+  },
+  "settings.languages.help": "Language codes, separated by spaces or commas; empty: every language.",
+  "@settings.languages.help": {
+    "description": "Settings form: help under the languages."
+  },
+  "settings.interval.label": "Interval",
+  "@settings.interval.label": {
+    "description": "Settings form: label of how often each repository is checked."
+  },
+  "settings.interval.help": "How often each repository is checked.",
+  "@settings.interval.help": {
+    "description": "Settings form: help under the interval."
   }
 }

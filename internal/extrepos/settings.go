@@ -78,48 +78,33 @@ func textChannels() []discord.ChannelType {
 
 // SettingsSpec describes the module's settings group.
 func SettingsSpec() settings.Spec[Settings] {
-	const repos, posts, polling = "Repositories", "Posts", "Polling"
+	const repos, posts, polling = "repositories", "posts", "polling"
 	record := []settings.Field[Repository]{
-		settings.String(fieldURL, func(r *Repository) *string { return &r.URL }, settings.Opts{
-			Label: "URL", Help: "The index URL (https).", MaxLen: maxURL, NaturalKey: true,
-		}),
-		settings.Channel(fieldChannel, func(r *Repository) *snowflake.ID { return &r.Channel }, settings.Opts{
-			Label: "Channel", Help: "Where its posts go; unset: the default channel.", ChannelTypes: textChannels(),
-		}),
+		settings.String(fieldURL, func(r *Repository) *string { return &r.URL }, settings.Opts{MaxLen: maxURL, NaturalKey: true}),
+		settings.Channel(fieldChannel, func(r *Repository) *snowflake.ID { return &r.Channel }, settings.Opts{ChannelTypes: textChannels()}),
 		settings.Enum(fieldLink, func(r *Repository) *LinkMode { return &r.Link }, []settings.Choice{
-			{Value: string(LinkAPK), Label: "APK"}, {Value: string(LinkPage), Label: "Page"}, {Value: string(LinkNone), Label: "None"},
-		}, settings.Opts{Label: "Link", Help: "Each line's link."}),
-		settings.String(fieldPageURL, func(r *Repository) *string { return &r.PageURL }, settings.Opts{
-			Label: "Page URL", Help: "https URL with {pkg} for the package name, for the page link.",
-			Optional: true, MaxLen: maxURL,
-		}),
+			{Value: string(LinkAPK)}, {Value: string(LinkPage)}, {Value: string(LinkNone)},
+		}, settings.Opts{}),
+		settings.String(fieldPageURL, func(r *Repository) *string { return &r.PageURL }, settings.Opts{Optional: true, MaxLen: maxURL}),
 	}
 	return settings.Spec[Settings]{
 		Name:    "extrepos",
 		Module:  "extrepos",
-		Title:   "Extension repositories",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Records(keyRepositories, func(s *Settings) *[]Repository { return &s.Repositories }, record, settings.Opts{
-				Label: "Repositories", Help: "Mihon/Tachiyomi extension index URLs (index.min.json or index.json)",
 				Section: repos, MaxItems: maxRepositories, AdminOnly: true,
 			}),
 			settings.Channel(keyChannel, func(s *Settings) *snowflake.ID { return &s.Channel }, settings.Opts{
-				Label: "Default channel", Help: "Where posts go for repositories without a channel.", Section: posts,
-				ChannelTypes: textChannels(),
+				Section: posts, ChannelTypes: textChannels(),
 			}),
 			settings.Enum("content", func(s *Settings) *ContentFilter { return &s.Content }, []settings.Choice{
-				{Value: string(ContentAll), Label: "All, NSFW marked 18+"},
-				{Value: string(ContentHideNSFW), Label: "Hide NSFW"},
-				{Value: string(ContentSafeOnly), Label: "Safe only"},
-			}, settings.Opts{Label: "Content", Help: "Which extensions posts list.", Section: posts}),
+				{Value: string(ContentAll)}, {Value: string(ContentHideNSFW)}, {Value: string(ContentSafeOnly)},
+			}, settings.Opts{Section: posts}),
 			settings.String(keyLanguages, func(s *Settings) *string { return &s.Languages }, settings.Opts{
-				Label: "Languages", Help: "Language codes, separated by spaces or commas; empty: every language.",
 				Section: posts, Optional: true, MaxLen: maxLanguagesLen,
 			}),
-			settings.Duration(keyInterval, func(s *Settings) *time.Duration { return &s.Interval }, settings.Opts{
-				Label: "Interval", Help: "How often each repository is checked.", Section: polling,
-			}),
+			settings.Duration(keyInterval, func(s *Settings) *time.Duration { return &s.Interval }, settings.Opts{Section: polling}),
 		},
 	}
 }

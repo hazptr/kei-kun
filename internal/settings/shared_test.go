@@ -8,6 +8,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
 // TestSharedSpec checks the spec and pins the stored keys and kinds: changing one needs a
@@ -15,12 +16,12 @@ import (
 func TestSharedSpec(t *testing.T) {
 	t.Parallel()
 	s := SharedSpec()
-	if err := CheckSpec(s); err != nil {
+	fields, err := Fields(s, i18ntest.English(t))
+	if err != nil {
 		t.Fatal(err)
 	}
-	got := make([]string, 0, len(s.Fields))
-	for _, f := range s.Fields {
-		i := f.Info()
+	got := make([]string, 0, len(fields))
+	for _, i := range fields {
 		if !i.Optional || i.Shadow {
 			t.Errorf("%s: want optional, no shadow", i.Key)
 		}
@@ -28,7 +29,7 @@ func TestSharedSpec(t *testing.T) {
 		if !i.AdminOnly {
 			t.Errorf("%s: every shared field must be AdminOnly", i.Key)
 		}
-		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section)
+		got = append(got, i.Key+" "+string(i.Kind)+" "+i.Section.English())
 	}
 	want := []string{
 		"staff_roles roles Staff", "log_messages channel Log channels", "log_members channel Log channels",

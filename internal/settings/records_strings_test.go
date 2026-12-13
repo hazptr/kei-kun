@@ -52,18 +52,18 @@ func (f feeds) Validate() error {
 
 func feedsSpec() Spec[feeds] {
 	return Spec[feeds]{
-		Name: "feeds", Module: "feeds", Title: "Feeds",
+		Name: "feeds", Module: "feeds",
 		Default: func() feeds { return feeds{} },
 		Fields: []Field[feeds]{
 			Records("sources", func(f *feeds) *[]source { return &f.Sources }, []Field[source]{
-				String("url", func(s *source) *string { return &s.URL }, Opts{Label: "URL", Help: "Index URL.", MaxLen: 60, NaturalKey: true}),
+				String("url", func(s *source) *string { return &s.URL }, Opts{MaxLen: 60, NaturalKey: true}),
 				Channel("channel", func(s *source) *snowflake.ID { return &s.Channel },
-					Opts{Label: "Channel", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText}}),
+					Opts{ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText}}),
 				Enum("link", func(s *source) *linkKind { return &s.Link },
-					[]Choice{{Value: "apk", Label: "APK"}, {Value: "none", Label: "None"}}, Opts{Label: "Link"}),
-				String("note", func(s *source) *string { return &s.Note }, Opts{Label: "Note", Optional: true, MaxLen: 60}),
-			}, Opts{Label: "Sources", Section: "Sources", MaxItems: 3}),
-			Channel("channel", func(f *feeds) *snowflake.ID { return &f.Channel }, Opts{Label: "Channel", Section: "Posts"}),
+					[]Choice{{Value: "apk"}, {Value: "none"}}, Opts{}),
+				String("note", func(s *source) *string { return &s.Note }, Opts{Optional: true, MaxLen: 60}),
+			}, Opts{Section: "sources", MaxItems: 3}),
+			Channel("channel", func(f *feeds) *snowflake.ID { return &f.Channel }, Opts{Section: "posts"}),
 		},
 	}
 }
@@ -72,12 +72,12 @@ func sourcesInfo() FieldInfo { return feedsSpec().Fields[0].Info() }
 
 func TestFeedsSpec(t *testing.T) {
 	t.Parallel()
-	if err := CheckSpec(feedsSpec()); err != nil {
+	if err := CheckSpec(feedsSpec(), testEnglish(t)); err != nil {
 		t.Fatal(err)
 	}
-	i := sourcesInfo()
+	i := resolved(t, feedsSpec())[0]
 	if url, ch, note := i.Items[0], i.Items[1], i.Items[3]; !url.NaturalKey || url.Kind != KindString || url.MaxLen != 60 ||
-		url.Optional || url.Help != "Index URL." || ch.Kind != KindChannel || !ch.Optional || ch.NaturalKey ||
+		url.Optional || url.Help.English() != "Index URL." || ch.Kind != KindChannel || !ch.Optional || ch.NaturalKey ||
 		!slices.Equal(ch.ChannelTypes, []discord.ChannelType{discord.ChannelTypeGuildText}) || !note.Optional {
 		t.Errorf("Items = %+v", i.Items)
 	}
@@ -229,7 +229,8 @@ func TestRecordsQuotedParse(t *testing.T) {
 		{`'https://x/' Link=apk`, "sources.1", `contains "Link=apk"; quote a value containing =`, ""},
 		{`'https://x/' link=apk; 'https://x/' link=none`, "sources.2.url", "is the same as in item 1", "Sources 2: URL is the same as in item 1."},
 	}
-	fields := []FieldInfo{sourcesInfo()}
+	fields := resolved(t, feedsSpec())[:1]
+	p := englishPrinter(t)
 	for _, tt := range bad {
 		_, err := ParseText(f, tt.in)
 		var fe core.FieldError
@@ -237,7 +238,7 @@ func TestRecordsQuotedParse(t *testing.T) {
 			t.Errorf("ParseText(%q) = %v, want %s: %s", tt.in, err, tt.field, tt.cli)
 			continue
 		}
-		if got := FormMessage(fields, fe, nil); tt.form != "" && got != tt.form {
+		if got := FormMessage(p, fields, fe, nil); tt.form != "" && got != tt.form {
 			t.Errorf("FormMessage of %q = %q, want %q", tt.in, got, tt.form)
 		}
 	}
@@ -307,10 +308,10 @@ func TestRecordsChannelField(t *testing.T) {
 		})
 	}
 	// The dashboard names a channel by its name.
-	fields := []FieldInfo{sourcesInfo()}
+	fields := resolved(t, feedsSpec())[:1]
 	names := func(kind Kind, id snowflake.ID) (string, bool) { return "#feed", kind == KindChannel && id == 42 }
 	e := core.ErrAboveZeroWhen("channel", core.ItemField("sources", 1, "channel"), "42")
-	if got, want := FormMessage(fields, e, names), "channel must be above 0 when Sources 1: Channel is #feed."; got != want {
+	if got, want := FormMessage(englishPrinter(t), fields, e, names), "channel must be above 0 when Sources 1: Channel is #feed."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }
@@ -331,26 +332,22 @@ func (optGroup) Validate() error { return nil }
 func TestRecordsCheckSpecOptions(t *testing.T) {
 	t.Parallel()
 	name := func(o Opts) Field[optRecord] {
-		o.Label = "Name"
 		return String("name", func(r *optRecord) *string { return &r.Name }, o)
 	}
 	room := func(o Opts) Field[optRecord] {
-		o.Label = "Room"
 		return Channel("room", func(r *optRecord) *snowflake.ID { return &r.Room }, o)
 	}
 	mode := func(o Opts) Field[optRecord] {
-		o.Label = "Mode"
-		return Enum("mode", func(r *optRecord) *stepAction { return &r.Mode }, []Choice{{Value: "a", Label: "A"}}, o)
+		return Enum("mode", func(r *optRecord) *stepAction { return &r.Mode }, []Choice{{Value: "a"}}, o)
 	}
 	comment := func(o Opts) Field[optRecord] {
-		o.Label = "Comment"
 		return String("comment", func(r *optRecord) *string { return &r.Comment }, o)
 	}
 	spec := func(fields ...Field[optRecord]) Spec[optGroup] {
 		return Spec[optGroup]{
-			Name: "opt", Module: "opt", Title: "Opt", Default: func() optGroup { return optGroup{} },
+			Name: "opt", Module: "opt", Default: func() optGroup { return optGroup{} },
 			Fields: []Field[optGroup]{Records("items", func(g *optGroup) *[]optRecord { return &g.Items }, fields,
-				Opts{Label: "Items", Section: "Main", MaxItems: 5})},
+				Opts{Section: "main", MaxItems: 5})},
 		}
 	}
 	tests := []struct {
@@ -359,10 +356,10 @@ func TestRecordsCheckSpecOptions(t *testing.T) {
 		want   string // "" for valid
 	}{
 		{"valid", []Field[optRecord]{
-			name(Opts{Help: "h", MaxLen: 10, NaturalKey: true}), room(Opts{Help: "h", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildNews}}),
-			mode(Opts{Help: "h"}), comment(Opts{Optional: true, MaxLen: 5}),
+			name(Opts{MaxLen: 10, NaturalKey: true}), room(Opts{ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildNews}}),
+			mode(Opts{}), comment(Opts{Optional: true, MaxLen: 5}),
 		}, ""},
-		{"section", []Field[optRecord]{name(Opts{Section: "X"}), room(Opts{}), mode(Opts{}), comment(Opts{})}, `record field "name": no Section, MaxItems or AdminOnly on a record field`},
+		{"section", []Field[optRecord]{name(Opts{Section: "x"}), room(Opts{}), mode(Opts{}), comment(Opts{})}, `record field "name": no Section, MaxItems or AdminOnly on a record field`},
 		{"admin only", []Field[optRecord]{name(Opts{}), room(Opts{}), mode(Opts{AdminOnly: true}), comment(Opts{})}, `record field "mode": no Section, MaxItems or AdminOnly`},
 		{"max items", []Field[optRecord]{name(Opts{}), room(Opts{MaxItems: 2}), mode(Opts{}), comment(Opts{})}, `record field "room": no Section, MaxItems or AdminOnly`},
 		{"MaxLen on a channel", []Field[optRecord]{name(Opts{}), room(Opts{MaxLen: 3}), mode(Opts{}), comment(Opts{})}, `record field "room": MaxLen is for strings`},
@@ -376,19 +373,19 @@ func TestRecordsCheckSpecOptions(t *testing.T) {
 		{"channel natural key", []Field[optRecord]{name(Opts{}), room(Opts{NaturalKey: true}), mode(Opts{}), comment(Opts{})}, `record field "room": a natural key must be a required field, not a channel`},
 		{"two natural keys", []Field[optRecord]{name(Opts{NaturalKey: true}), room(Opts{}), mode(Opts{NaturalKey: true}), comment(Opts{})}, "2 natural keys, want at most one"},
 		{"int field", []Field[optRecord]{
-			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Int("wait", func(*optRecord) *int { return new(int) }, Opts{Label: "Wait"}),
+			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Int("wait", func(*optRecord) *int { return new(int) }, Opts{}),
 		}, `record field "wait": kind int: want enum, duration, string or channel`},
 		{"bool field", []Field[optRecord]{
-			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Bool("flag", func(*optRecord) *bool { return new(bool) }, Opts{Label: "Flag"}),
+			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Bool("flag", func(*optRecord) *bool { return new(bool) }, Opts{}),
 		}, `record field "flag": kind bool: want enum, duration, string or channel`},
 		{"roles field", []Field[optRecord]{
-			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Roles("roles", func(*optRecord) *[]snowflake.ID { return new([]snowflake.ID) }, Opts{Label: "Roles"}),
+			name(Opts{}), room(Opts{}), mode(Opts{}), comment(Opts{}), Roles("roles", func(*optRecord) *[]snowflake.ID { return new([]snowflake.ID) }, Opts{}),
 		}, `record field "roles": kind roles: want enum, duration, string or channel`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := CheckSpec(spec(tt.fields...))
+			err := CheckSpec(spec(tt.fields...), testEnglish(t))
 			switch {
 			case tt.want == "" && err != nil:
 				t.Errorf("CheckSpec = %v", err)
@@ -399,8 +396,8 @@ func TestRecordsCheckSpecOptions(t *testing.T) {
 	}
 	// NaturalKey is for record fields only.
 	s := sampleSpec()
-	s.Fields[2] = Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "Main", Label: "Count", NaturalKey: true})
-	if err := CheckSpec(s); err == nil || !strings.Contains(err.Error(), `key "count": NaturalKey is for record fields`) {
+	s.Fields[2] = Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", NaturalKey: true})
+	if err := CheckSpec(s, testEnglish(t)); err == nil || !strings.Contains(err.Error(), `key "count": NaturalKey is for record fields`) {
 		t.Errorf("CheckSpec = %v, want NaturalKey refused", err)
 	}
 }
@@ -410,7 +407,7 @@ func TestRecordsCheckSpecOptions(t *testing.T) {
 func TestRecordsStringsWriteAndHistory(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
-	reg := NewRegistry(pool, guild+9, slog.New(slog.DiscardHandler))
+	reg := NewRegistry(pool, guild+9, testEnglish(t), slog.New(slog.DiscardHandler))
 	if _, rep, err := Register(t.Context(), reg, feedsSpec(), nil); err != nil || len(rep.Problems) != 0 {
 		t.Fatalf("Register = %+v, %v", rep, err)
 	}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 type mode string
@@ -45,17 +46,17 @@ func (s sample) Validate() error {
 
 func sampleSpec() settings.Spec[sample] {
 	return settings.Spec[sample]{
-		Name: "sample", Module: "sample", Title: "Sample",
+		Name: "sample", Module: "sample",
 		Default: func() sample { return sample{Shadow: true, Name: "hello", Mode: "a", Wait: 30 * time.Second, Count: 3} },
 		Fields: []settings.Field[sample]{
 			settings.Shadow(func(s *sample) *bool { return &s.Shadow }),
-			settings.String("name", func(s *sample) *string { return &s.Name }, settings.Opts{Section: "Main", Label: "Name"}),
+			settings.String("name", func(s *sample) *string { return &s.Name }, settings.Opts{Section: "main"}),
 			settings.Enum("mode", func(s *sample) *mode { return &s.Mode },
-				[]settings.Choice{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}}, settings.Opts{Section: "Main", Label: "Mode"}),
-			settings.Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, settings.Opts{Section: "Main", Label: "Room"}),
-			settings.Channels("rooms", func(s *sample) *[]snowflake.ID { return &s.Rooms }, settings.Opts{Section: "Main", Label: "Rooms"}),
-			settings.Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, settings.Opts{Section: "Main", Label: "Wait"}),
-			settings.Int("count", func(s *sample) *int { return &s.Count }, settings.Opts{Section: "Main", Label: "Count"}),
+				[]settings.Choice{{Value: "a"}, {Value: "b"}}, settings.Opts{Section: "main"}),
+			settings.Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, settings.Opts{Section: "main"}),
+			settings.Channels("rooms", func(s *sample) *[]snowflake.ID { return &s.Rooms }, settings.Opts{Section: "main"}),
+			settings.Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, settings.Opts{Section: "main"}),
+			settings.Int("count", func(s *sample) *int { return &s.Count }, settings.Opts{Section: "main"}),
 		},
 	}
 }
@@ -74,7 +75,7 @@ type fakeEditor struct {
 
 func newFake(t *testing.T) *fakeEditor {
 	t.Helper()
-	g, err := settings.Describe(settings.NewRegistry(nil, 1, slog.New(slog.DiscardHandler)), sampleSpec())
+	g, err := settings.Describe(settings.NewRegistry(nil, 1, settingstest.English(t, nil), slog.New(slog.DiscardHandler)), sampleSpec())
 	if err != nil {
 		t.Fatal(err)
 	}

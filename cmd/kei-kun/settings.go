@@ -45,6 +45,8 @@ type settingsGroup interface {
 	register(ctx context.Context, reg *settings.Registry, get func(string) string, log *slog.Logger) error
 	// describe adds the group to reg without touching the database: the CLI's way in.
 	describe(reg *settings.Registry) error
+	// messageIDs are the IDs of the group's text (settings.MessageIDs).
+	messageIDs() []core.MsgID
 }
 
 // settingsList is every settings group the bot has, in registration order, with its seed (nil
@@ -69,6 +71,8 @@ type entry[T core.Settings] struct {
 }
 
 func (e *entry[T]) name() string { return e.spec.Name }
+
+func (e *entry[T]) messageIDs() []core.MsgID { return settings.MessageIDs(e.spec) }
 
 func (e *entry[T]) describe(reg *settings.Registry) error {
 	if _, err := settings.Describe(reg, e.spec); err != nil {

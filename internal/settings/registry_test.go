@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +18,7 @@ import (
 // describeSample returns the sample group on a registry without a database.
 func describeSample(t *testing.T) *Group {
 	t.Helper()
-	g, err := Describe(NewRegistry(nil, 1, slog.New(slog.DiscardHandler)), sampleSpec())
+	g, err := Describe(NewRegistry(nil, 1, testEnglish(t), slog.New(slog.DiscardHandler)), sampleSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,13 +27,17 @@ func describeSample(t *testing.T) *Group {
 
 func TestDescribe(t *testing.T) {
 	t.Parallel()
-	r := NewRegistry(nil, 1, slog.New(slog.DiscardHandler))
+	r := NewRegistry(nil, 1, testEnglish(t), slog.New(slog.DiscardHandler))
 	g, err := Describe(r, sampleSpec())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Name() != "sample" || g.Module() != "sample" || g.Title() != "Sample" || len(g.Fields()) != len(sampleSpec().Fields) {
-		t.Errorf("group %s/%s/%s with %d fields", g.Name(), g.Module(), g.Title(), len(g.Fields()))
+	if g.Name() != "sample" || g.Module() != "sample" || !reflect.DeepEqual(g.Title(), core.Msg{ID: "sample.settings.title", Pattern: "Sample"}) ||
+		len(g.Fields()) != len(sampleSpec().Fields) {
+		t.Errorf("group %s/%s/%+v with %d fields", g.Name(), g.Module(), g.Title(), len(g.Fields()))
+	}
+	if f := g.Fields()[6]; f.Label.English() != "Mode" || f.Choices[1].Label.English() != "B" || f.Section.English() != "Main" {
+		t.Errorf("Fields()[6] = %+v, want its text resolved", f)
 	}
 	g.Fields()[6].Choices[0].Value = "changed"
 	if g.Fields()[6].Choices[0].Value != "a" {
@@ -45,6 +50,10 @@ func TestDescribe(t *testing.T) {
 	bad.Name = "Bad"
 	if _, err := Describe(r, bad); err == nil {
 		t.Error("Describe accepted a bad spec")
+	}
+	noText := NewRegistry(nil, 1, func(core.MsgID) (string, bool) { return "", false }, slog.New(slog.DiscardHandler))
+	if _, err := Describe(noText, sampleSpec()); err == nil || !strings.Contains(err.Error(), "message sample.settings.title: not in the English catalog") {
+		t.Errorf("Describe without the messages: %v", err)
 	}
 	if got, ok := r.Group("sample"); !ok || got != g {
 		t.Errorf("Group(sample) = %v, %v", got, ok)

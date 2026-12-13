@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extrepos"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -87,7 +88,7 @@ func load(t *testing.T, pool *pgxpool.Pool, m map[string]string) (botSettings, *
 	t.Helper()
 	logs := &recorder{}
 	log := slog.New(logs)
-	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, log), env(m), log)
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), log), env(m), log)
 	if err != nil {
 		t.Fatalf("loadSettings: %v", err)
 	}
@@ -277,7 +278,7 @@ func TestInvalidVariablesOnceStored(t *testing.T) {
 	bad := base()
 	maps.Copy(bad, map[string]string{"HONEYPOT_ACTION": "kick", "MESSAGE_CACHE_TTL": "0s"})
 	logs := &recorder{}
-	_, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, slog.New(logs)), env(bad), slog.New(logs))
+	_, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(logs)), env(bad), slog.New(logs))
 	if err == nil || !strings.Contains(err.Error(), "HONEYPOT_ACTION") || !strings.Contains(err.Error(), "message_cache_ttl") {
 		t.Fatalf("first start with invalid variables: %v", err)
 	}
@@ -287,7 +288,7 @@ func TestInvalidVariablesOnceStored(t *testing.T) {
 	// One bad variable of a later group: still nothing stored, not even the groups before it.
 	one := base()
 	one["DUPLICATE_WINDOW"] = "soon"
-	if _, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, slog.New(logs)), env(one), slog.New(logs)); err == nil ||
+	if _, err := loadSettings(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(logs)), env(one), slog.New(logs)); err == nil ||
 		err.Error() != `seed settings group antispam: DUPLICATE_WINDOW: not a duration (like 90s, 10m, 1d)` {
 		t.Fatalf("first start with one invalid variable: %v", err)
 	}
@@ -340,7 +341,7 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	logs := &errorCounter{}
-	h, posts, _, err := buildHost(cfg, testGuild, set, pool, discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs))
+	h, posts, _, err := buildHost(cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +472,7 @@ func TestRegisterWithoutSeed(t *testing.T) {
 		logs := &recorder{}
 		var g group[modlog.Settings]
 		e := &entry[modlog.Settings]{spec: modlog.SettingsSpec(), dst: &g}
-		err := e.register(t.Context(), settings.NewRegistry(pool, testGuild, slog.New(logs)), env(m), slog.New(logs))
+		err := e.register(t.Context(), settings.NewRegistry(pool, testGuild, i18ntest.English(t), slog.New(logs)), env(m), slog.New(logs))
 		if err != nil || g.src == nil || !reflect.DeepEqual(g.src.Current(), modlog.DefaultSettings()) {
 			t.Fatalf("register = %+v, %v", g, err)
 		}
@@ -515,7 +516,7 @@ func TestSeedEnvByBinding(t *testing.T) {
 			logs := &recorder{}
 			log := slog.New(logs)
 			get := seedEnv(t.Context(), binding.Binding{Guild: testGuild, Via: tt.via}, env(m), log)
-			set, err := loadSettings(t.Context(), settings.NewRegistry(testdb.Pool(t), testGuild, log), get, log)
+			set, err := loadSettings(t.Context(), settings.NewRegistry(testdb.Pool(t), testGuild, i18ntest.English(t), log), get, log)
 			if err != nil {
 				t.Fatal(err)
 			}

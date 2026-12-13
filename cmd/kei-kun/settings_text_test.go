@@ -1,0 +1,265 @@
+package main
+
+import (
+	"encoding/json"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settingsapi"
+	"github.com/hazptr/kei-kun/locales"
+)
+
+// unusedSettingsMessages are the settings messages (keys under "settings.") of the English files
+// in fsys that named lacks, by ID, sorted.
+func unusedSettingsMessages(fsys fs.FS, named map[core.MsgID]bool) ([]core.MsgID, error) {
+	files, err := fs.Glob(fsys, "en/*.json")
+	if err != nil {
+		return nil, err
+	}
+	var unused []core.MsgID
+	for _, file := range files {
+		data, err := fs.ReadFile(fsys, file)
+		if err != nil {
+			return nil, err
+		}
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(data, &members); err != nil {
+			return nil, err
+		}
+		ns := strings.TrimSuffix(path.Base(file), ".json")
+		for key := range members {
+			id := core.MsgID(ns + "." + key)
+			if strings.HasPrefix(key, "settings.") && !named[id] {
+				unused = append(unused, id)
+			}
+		}
+	}
+	slices.Sort(unused)
+	return unused, nil
+}
+
+// TestSettingsMessagesUsed: every settings message of the shipped English names a title,
+// section, field, record field or choice of a group in settingsList (settings.MessageIDs), the
+// reverse of CheckSpec's check. The settings namespace holds Shadow's and ExemptRoles' and their
+// sections' only: no group may be named settings, so no other spec names its messages.
+func TestSettingsMessagesUsed(t *testing.T) {
+	t.Parallel()
+	named := map[core.MsgID]bool{}
+	for _, g := range settingsList(&botSettings{}) {
+		for _, id := range g.messageIDs() {
+			named[id] = true
+		}
+	}
+	unused, err := unusedSettingsMessages(locales.FS, named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range unused {
+		t.Errorf("settings message %s: no group of settingsList has it", id)
+	}
+	for id := range named {
+		if ns, _, _ := strings.Cut(string(id), "."); ns == "settings" && !slices.Contains([]string{
+			"settings.settings.section.mode", "settings.settings.section.exemptions",
+			"settings.settings.shadow.label", "settings.settings.shadow.help",
+			"settings.settings.exempt_roles.label", "settings.settings.exempt_roles.help",
+		}, string(id)) {
+			t.Errorf("settings namespace message %s: not Shadow's or ExemptRoles'", id)
+		}
+	}
+}
+
+// TestUnusedSettingsMessages: the reverse check's fixture: a settings message no spec names is
+// reported, other messages and metadata aren't.
+func TestUnusedSettingsMessages(t *testing.T) {
+	t.Parallel()
+	fsys := fstest.MapFS{
+		"locales.json": {Data: []byte(`[{"tag": "en", "name": "English"}]`)},
+		"en/things.json": {Data: []byte(`{"@@locale": "en", "@@x-owner": "internal/things",
+			"settings.title": "Things", "@settings.title": {"description": "d"},
+			"settings.gone.label": "Gone", "@settings.gone.label": {"description": "d"},
+			"reply": "Done.", "@reply": {"description": "d"}}`)},
+	}
+	got, err := unusedSettingsMessages(fsys, map[core.MsgID]bool{"things.settings.title": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []core.MsgID{"things.settings.gone.label"}; !slices.Equal(got, want) {
+		t.Errorf("unused = %v, want %v", got, want)
+	}
+}
+
+// TestSettingsCommandBrokenCatalog: a catalog that doesn't load fails the command (exit 1, the
+// file and key named) before the database is reached; usage needs no catalog.
+func TestSettingsCommandBrokenCatalog(t *testing.T) {
+	t.Parallel()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connects := make(chan struct{}, 1)
+	go func() { // ends when the listener closes
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			connects <- struct{}{}
+			_ = c.Close()
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+	broken := fstest.MapFS{
+		"locales.json":   {Data: []byte(`[{"tag": "en", "name": "English"}]`)},
+		"en/shared.json": {Data: []byte(`{"settings.title": "Shared {", "@settings.title": {"description": "d"}}`)},
+	}
+	get := env(map[string]string{"DATABASE_URL": "postgres://x@" + ln.Addr().String() + "/x?sslmode=disable"})
+	var out, errOut strings.Builder
+	code := settingsCommand(t.Context(), []string{"show"}, get, broken, &out, &errOut)
+	if want := "kei-kun settings: load message catalogs: en/shared.json: settings.title: "; code != exitFailed ||
+		out.Len() != 0 || !strings.HasPrefix(errOut.String(), want) {
+		t.Errorf("= %d, out %q, err %q; want %d, err %q…", code, out.String(), errOut.String(), exitFailed, want)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := settingsCommand(t.Context(), []string{"--help"}, get, broken, &out, &errOut); code != exitOK || out.Len() == 0 {
+		t.Errorf("--help with a broken catalog = %d, out %q, err %q", code, out.String(), errOut.String())
+	}
+	select {
+	case <-connects:
+		t.Error("the database was reached")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// problemGroup is a described group whose snapshot carries problems.
+type problemGroup struct {
+	*settings.Group
+	problems []core.FieldError
+}
+
+func (g problemGroup) Snapshot() settings.Doc {
+	d := g.Group.Snapshot()
+	d.Problems = g.problems
+	return d
+}
+
+// pseudoSection is the settings section over every group of settingsList, each with a problem
+// that names labels and choice labels, rendered by p.
+func pseudoSection(t *testing.T, p settings.Printer) *settingsapi.API {
+	t.Helper()
+	reg := settings.NewRegistry(nil, discordtest.GuildID, i18ntest.English(t), slog.New(slog.DiscardHandler))
+	if _, err := describeGroups(reg); err != nil {
+		t.Fatal(err)
+	}
+	problems := map[string][]core.FieldError{
+		"shared":   {core.ErrListedTwice("staff_roles", 5)},
+		"antispam": {core.ErrAboveZeroWhen("honeypot_delete_messages", "honeypot_action", "softban")},
+		// Not a duration: durations render as duration.Format writes them until they are messages.
+		"modlog":   {core.ErrBetween("attachment_max_size", 1, 25)},
+		"extrepos": {core.ErrRequiredWhen(core.ItemField("repositories", 1, "page_url"), core.ItemField("repositories", 1, "link"), "page")},
+		"github":   {core.ErrRequiredWhen("hint_channels", "hints", "trial")},
+	}
+	groups := reg.Groups()
+	if names := slices.Sorted(maps.Keys(problems)); len(names) != len(groups) {
+		t.Fatalf("problems for %v, groups %d", names, len(groups))
+	}
+	eds := make([]settingsapi.Editor, len(groups))
+	for i, g := range groups {
+		eds[i] = problemGroup{Group: g, problems: problems[g.Name()]}
+	}
+	api, err := settingsapi.New(settingsapi.Deps{
+		Groups: eds, Cache: discordtest.Caches(), GuildID: discordtest.GuildID,
+		Printer: func(*http.Request) settings.Printer { return p },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api
+}
+
+// groupTexts are the rendered texts of an index: titles, sections, labels, help, choice labels
+// and problems.
+func groupTexts(idx settingsapi.Index) []string {
+	var out []string
+	choices := func(cs []settingsapi.Choice) {
+		for _, c := range cs {
+			out = append(out, c.Label)
+		}
+	}
+	for i := range idx.Groups {
+		g := &idx.Groups[i]
+		out = append(out, g.Title)
+		for _, p := range g.Problems {
+			out = append(out, p.Message)
+		}
+		for j := range g.Sections {
+			s := &g.Sections[j]
+			out = append(out, s.Title)
+			for k := range s.Fields {
+				f := &s.Fields[k]
+				out = append(out, f.Label, f.Help)
+				choices(f.Choices)
+				for n := range f.Items {
+					it := &f.Items[n]
+					out = append(out, it.Label, it.Help)
+					choices(it.Choices)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// TestGroupsPseudo: GET /groups in en-XA, field errors included, has every text from the
+// catalog; the same section in English renders the field errors with labels and choice labels.
+func TestGroupsPseudo(t *testing.T) {
+	t.Parallel()
+	var idx settingsapi.Index
+	if err := json.Unmarshal(serveGroups(t, pseudoSection(t, i18ntest.Pseudo(t)), ""), &idx); err != nil {
+		t.Fatal(err)
+	}
+	texts := groupTexts(idx)
+	if len(texts) < 100 {
+		t.Fatalf("%d texts, want every group's", len(texts))
+	}
+	for _, text := range texts {
+		if !strings.ContainsRune(text, '⟦') {
+			t.Errorf("en-XA: %q not rendered by the pseudo-locale", text)
+		}
+	}
+	i18ntest.NoEnglish(t, texts...)
+
+	if err := json.Unmarshal(serveGroups(t, pseudoSection(t, i18ntest.Catalog(t).Printer()), ""), &idx); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for i := range idx.Groups {
+		for _, p := range idx.Groups[i].Problems {
+			got = append(got, p.Message)
+		}
+	}
+	want := []string{
+		"Staff roles lists 5 twice.",
+		"Delete history must be above 0 when Action is Softban.",
+		"Largest file must be between 1 and 25.",
+		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",
+		"Hint channels must be set when Hints is Trial.",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("English field errors =\n%q\nwant\n%q", got, want)
+	}
+}

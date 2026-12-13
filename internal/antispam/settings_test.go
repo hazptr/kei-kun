@@ -2,6 +2,7 @@ package antispam
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/settings"
 )
 
@@ -84,10 +86,7 @@ func TestSettingsValidate(t *testing.T) {
 // in the CLI, labels and choice labels on the dashboard.
 func TestSettingsMessages(t *testing.T) {
 	t.Parallel()
-	fields := make([]settings.FieldInfo, 0, len(SettingsSpec().Fields))
-	for _, f := range SettingsSpec().Fields {
-		fields = append(fields, f.Info())
-	}
+	fields := specFields(t)
 	tests := []struct {
 		modify         func(s *Settings)
 		cli, dashboard string
@@ -132,7 +131,7 @@ func TestSettingsMessages(t *testing.T) {
 		if got := fe.Error(); got != tt.cli {
 			t.Errorf("Error() = %q, want %q", got, tt.cli)
 		}
-		if got := settings.FormMessage(fields, fe, nil); got != tt.dashboard {
+		if got := settings.FormMessage(i18ntest.Catalog(t).Printer(), fields, fe, nil); got != tt.dashboard {
 			t.Errorf("FormMessage = %q, want %q", got, tt.dashboard)
 		}
 	}
@@ -150,34 +149,53 @@ func specKeys() []string {
 // round-trips, shadow on) and pins the stored keys and kinds: changing one needs a migration.
 func TestSettingsSpec(t *testing.T) {
 	t.Parallel()
-	if err := settings.CheckSpec(SettingsSpec()); err != nil {
+	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
 		t.Fatal(err)
 	}
-	want := []settings.FieldInfo{
-		{Key: "shadow", Kind: settings.KindBool, Shadow: true, Section: "Mode"},
-		{Key: "honeypot_channel", Kind: settings.KindChannel, Optional: true, Section: "Honeypot"},
-		{Key: "honeypot_action", Kind: settings.KindEnum, Section: "Honeypot", Choices: []settings.Choice{{Value: "ban", Label: "Ban"}, {Value: "softban", Label: "Softban"}}},
-		{Key: "honeypot_delete_messages", Kind: settings.KindDuration, Section: "Honeypot"},
-		{Key: "duplicate_channels", Kind: settings.KindInt, Section: "Duplicate messages"},
-		{Key: "duplicate_window", Kind: settings.KindDuration, Section: "Duplicate messages"},
-		{Key: "duplicate_min_text_length", Kind: settings.KindInt, Section: "Duplicate messages"},
-		{Key: "duplicate_timeout", Kind: settings.KindDuration, Section: "Duplicate messages"},
-		{Key: "alert_role", Kind: settings.KindRole, Optional: true, Section: "Alerts"},
-		{Key: "exempt_roles", Kind: settings.KindRoles, Optional: true, Section: "Exemptions"},
+	type field struct {
+		key      string
+		kind     settings.Kind
+		optional bool
+		section  string   // in English
+		choices  []string // value=label, the label in English
 	}
-	fields := SettingsSpec().Fields
+	want := []field{
+		{"shadow", settings.KindBool, false, "Mode", nil},
+		{"honeypot_channel", settings.KindChannel, true, "Honeypot", nil},
+		{"honeypot_action", settings.KindEnum, false, "Honeypot", []string{"ban=Ban", "softban=Softban"}},
+		{"honeypot_delete_messages", settings.KindDuration, false, "Honeypot", nil},
+		{"duplicate_channels", settings.KindInt, false, "Duplicate messages", nil},
+		{"duplicate_window", settings.KindDuration, false, "Duplicate messages", nil},
+		{"duplicate_min_text_length", settings.KindInt, false, "Duplicate messages", nil},
+		{"duplicate_timeout", settings.KindDuration, false, "Duplicate messages", nil},
+		{"alert_role", settings.KindRole, true, "Alerts", nil},
+		{"exempt_roles", settings.KindRoles, true, "Exemptions", nil},
+	}
+	fields := specFields(t)
 	if len(fields) != len(want) {
 		t.Fatalf("%d fields, want %d", len(fields), len(want))
 	}
 	for i, f := range fields {
-		got := f.Info()
-		w := want[i]
-		if got.Key != w.Key || got.Kind != w.Kind || got.Optional != w.Optional || got.Shadow != w.Shadow || got.Section != w.Section ||
-			!slices.Equal(got.Choices, w.Choices) {
+		var choices []string
+		for _, c := range f.Choices {
+			choices = append(choices, c.Value+"="+c.Label.English())
+		}
+		got := field{f.Key, f.Kind, f.Optional, f.Section.English(), choices}
+		if w := want[i]; !reflect.DeepEqual(got, w) || f.Shadow != (w.key == "shadow") {
 			t.Errorf("field %d = %+v, want %+v", i, got, w)
 		}
 	}
 	if s := SettingsSpec(); s.Name != "antispam" || s.Module != "antispam" {
 		t.Errorf("group %q of module %q", s.Name, s.Module)
 	}
+}
+
+// specFields are SettingsSpec's fields with their text from the shipped English.
+func specFields(t *testing.T) []settings.FieldInfo {
+	t.Helper()
+	fields, err := settings.Fields(SettingsSpec(), i18ntest.English(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fields
 }

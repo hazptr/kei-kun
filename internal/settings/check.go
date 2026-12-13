@@ -11,25 +11,39 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// CheckSpec checks a spec: names and keys valid and unique; each field's options fitting its
-// kind (a records field's MaxItems 1 to 25, its record fields checkItems'); sections
-// (checkSections); every leaf of T, and of a record type, reached by exactly one field (by
-// reflection, here only); at most one Shadow field and its default true; and a default that validates and
-// survives encoding and decoding unchanged (checked once the fields are sound). Each group's
-// tests call it.
-func CheckSpec[T core.Settings](s Spec[T]) error {
+// CheckSpec checks a spec: names and keys valid and unique, the keys, section keys and choice
+// values message key parts that keep the derived IDs apart (checkKeyPart); each field's
+// options fitting its kind (a records field's MaxItems 1 to 25, its record fields
+// checkItems'); sections (checkSections); every leaf of T, and of a record type, reached by
+// exactly one field (by reflection, here only); at most one Shadow field and its default true;
+// every message of MessageIDs in english, its pattern not empty or blank; and a default that validates and survives encoding
+// and decoding unchanged (checked once the fields are sound). Describe and Register call it,
+// and each group's tests, with the shipped English (i18ntest.English).
+func CheckSpec[T core.Settings](s Spec[T], english English) error {
 	var errs []error
-	if !validName(s.Name, '-') {
+	switch {
+	case !validName(s.Name, '-'):
 		errs = append(errs, fmt.Errorf("group name %q: want [a-z0-9-]+", s.Name))
+	case s.Name == builtinNamespace:
+		errs = append(errs, fmt.Errorf("group name %q: the namespace of Shadow's and ExemptRoles' messages", s.Name))
 	}
 	if !validName(s.Module, '-') {
 		errs = append(errs, fmt.Errorf("module %q: want [a-z0-9-]+", s.Module))
 	}
-	if s.Title == "" {
-		errs = append(errs, errors.New("title is empty"))
-	}
 	fieldErrs := append(checkFields(s.Fields), checkLeaves(s.Fields)...)
 	errs = append(errs, fieldErrs...)
+	if english == nil {
+		errs = append(errs, errors.New("no English catalog"))
+	} else {
+		_, _, missing := resolve(s, english)
+		for _, id := range missing {
+			if _, ok := english(id); ok {
+				errs = append(errs, fmt.Errorf("message %s: empty", id))
+			} else {
+				errs = append(errs, fmt.Errorf("message %s: not in the English catalog", id))
+			}
+		}
+	}
 	switch {
 	case s.Default == nil:
 		errs = append(errs, errors.New("no default"))
@@ -39,6 +53,22 @@ func CheckSpec[T core.Settings](s Spec[T]) error {
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("settings group %q: %w", s.Name, err)
+	}
+	return nil
+}
+
+// The words a derived message ID ends with (MessageIDs), which no item key, section key or
+// choice value may be, and the one word no field key may be: <group>.settings.section.<key>.
+func reservedParts() []string { return []string{"label", "help", "section"} }
+
+// checkKeyPart checks a key, section key or choice value that a message ID is derived from:
+// [a-z][a-z0-9_]* (a key part, ADR 0007 §5), and none of reserved.
+func checkKeyPart(what, s string, reserved ...string) error {
+	if s == "" || s[0] < 'a' || s[0] > 'z' || !validName(s, '_') {
+		return fmt.Errorf("%s %q: want [a-z][a-z0-9_]*", what, s)
+	}
+	if slices.Contains(reserved, s) {
+		return fmt.Errorf("%s %q: reserved for message IDs", what, s)
 	}
 	return nil
 }
@@ -58,8 +88,8 @@ func checkFields[T any](fields []Field[T]) []error {
 	for n, f := range fields {
 		i := f.Info()
 		infos[n] = i
-		if !validName(i.Key, '_') {
-			errs = append(errs, fmt.Errorf("key %q: want [a-z0-9_]+", i.Key))
+		if err := checkKeyPart("key", i.Key, "section"); err != nil {
+			errs = append(errs, err)
 		}
 		if seen[i.Key] {
 			errs = append(errs, fmt.Errorf("key %q: listed twice", i.Key))
@@ -85,28 +115,30 @@ func checkFields[T any](fields []Field[T]) []error {
 
 // The sections Shadow and ExemptRoles come with.
 const (
-	sectionMode       = "Mode"
-	sectionExemptions = "Exemptions"
+	sectionMode       = "mode"
+	sectionExemptions = "exemptions"
 )
 
-// checkSections checks the form's headings: every field has a section (checkOpts), compared
-// exactly (case included) once trimmed; a section's fields are listed together; section Mode
-// holds the Shadow field alone and comes first; section Exemptions comes last.
+// checkSections checks the form's headings: every field has a section (checkOpts), its key a
+// key part other than label, help and section; a section's fields are listed together; section
+// mode holds the Shadow field alone and comes first; section exemptions comes last.
 func checkSections(fields []FieldInfo) []error {
 	var errs []error
 	var order []string // sections in the order they start
 	for n := range fields {
 		i := &fields[n]
-		if i.Section == "" {
+		if i.section == "" {
 			continue // checkOpts reports it
 		}
-		if n == 0 || fields[n-1].Section != i.Section {
-			if slices.Contains(order, i.Section) {
-				errs = append(errs, fmt.Errorf("key %q: section %q is split; list its fields together", i.Key, i.Section))
+		if n == 0 || fields[n-1].section != i.section {
+			if slices.Contains(order, i.section) {
+				errs = append(errs, fmt.Errorf("key %q: section %q is split; list its fields together", i.Key, i.section))
+			} else if err := checkKeyPart("section", i.section, reservedParts()...); err != nil {
+				errs = append(errs, fmt.Errorf("key %q: %w", i.Key, err))
 			}
-			order = append(order, i.Section)
+			order = append(order, i.section)
 		}
-		if (i.Section == sectionMode) != i.Shadow {
+		if (i.section == sectionMode) != i.Shadow {
 			errs = append(errs, fmt.Errorf("key %q: section %q holds the shadow toggle alone", i.Key, sectionMode))
 		}
 	}
@@ -122,10 +154,7 @@ func checkSections(fields []FieldInfo) []error {
 // checkOpts refuses options the field's kind has no use for, so none is set in vain.
 func checkOpts(i FieldInfo) []error {
 	var errs []error
-	if i.Label == "" {
-		errs = append(errs, errors.New("no label"))
-	}
-	if i.Section == "" {
+	if i.section == "" {
 		errs = append(errs, errors.New("no section"))
 	}
 	errs = append(errs, checkKindOpts(i)...)
@@ -202,23 +231,21 @@ func checkItems(items []FieldInfo) []error {
 	return errs
 }
 
-// checkItem checks one record field: a valid key; Enum, Duration, String or Channel; a label;
-// no option but Help, Optional, MaxLen and ChannelTypes, each on the kinds it fits; an enum's
-// values without ";", "=" or whitespace; a natural key required (so never a Channel).
+// checkItem checks one record field: its key a key part other than label, help and section;
+// Enum, Duration, String or Channel; no option but Optional, MaxLen and ChannelTypes, each on
+// the kinds it fits; an enum's values without ";", "=" or whitespace; a natural key required
+// (so never a Channel).
 func checkItem(i *FieldInfo) []error {
 	var errs []error
-	if !validName(i.Key, '_') {
-		errs = append(errs, errors.New("want [a-z0-9_]+"))
+	if err := checkKeyPart("key", i.Key, reservedParts()...); err != nil {
+		errs = append(errs, err)
 	}
 	switch i.Kind {
 	case KindEnum, KindDuration, KindString, KindChannel:
 	default:
 		return append(errs, fmt.Errorf("kind %s: want enum, duration, string or channel", i.Kind))
 	}
-	if i.Label == "" {
-		errs = append(errs, errors.New("no label"))
-	}
-	if i.Section != "" || i.MaxItems != 0 || i.AdminOnly || i.Shadow {
+	if i.section != "" || i.MaxItems != 0 || i.AdminOnly || i.Shadow {
 		errs = append(errs, errors.New("no Section, MaxItems or AdminOnly on a record field"))
 	}
 	errs = append(errs, checkKindFit(*i)...)
@@ -256,9 +283,11 @@ func checkChoices(choices []Choice) []error {
 	var errs []error
 	seen := make(map[string]bool, len(choices))
 	for _, c := range choices {
-		switch {
-		case c.Value == "" || c.Label == "":
-			errs = append(errs, fmt.Errorf("choice %q: value and label must be set", c.Value))
+		switch err := checkKeyPart("choice", c.Value, reservedParts()...); {
+		case err != nil:
+			errs = append(errs, err)
+		case c.Label.ID != "" || c.Label.Pattern != "" || c.Label.Args != nil:
+			errs = append(errs, fmt.Errorf("choice %q: its label is the catalog's, not the spec's", c.Value))
 		case seen[c.Value]:
 			errs = append(errs, fmt.Errorf("choice %q listed twice", c.Value))
 		}

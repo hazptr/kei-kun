@@ -31,6 +31,13 @@ i18ngen: coverage: de/antispam.json: 8 of 12 translated; missing: alert.title, n
 The English file's `description` says where each message appears and what its placeholders hold;
 `x-max` is the most characters the slot takes (a Discord embed title, a command description).
 
+Keys under `settings.` are the dashboard's settings form: a group's title
+(`settings.title`), its section headings (`settings.section.<section>`), each setting's label and
+help (`settings.<key>.label`, `.help`) and its choices' labels (`settings.<key>.<value>`). They sit in
+the module's file (`antispam.json`); `shared.json` holds the shared group's and `settings.json` the
+text every module shares (shadow mode, exempt roles). Translate them like any other message; the
+keys follow the setting keys, so keep them as they are.
+
 ## Register
 
 As terse as English, in the language's own conventions for sentences and labels: replies to

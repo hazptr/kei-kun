@@ -1,0 +1,28 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/settings",
+  "settings.section.mode": "Mode",
+  "@settings.section.mode": {
+    "description": "Settings form: heading of the section holding a module's shadow-mode toggle, first in its group."
+  },
+  "settings.section.exemptions": "Exemptions",
+  "@settings.section.exemptions": {
+    "description": "Settings form: heading of the section holding a module's exempt roles, last in its group."
+  },
+  "settings.shadow.label": "Shadow mode",
+  "@settings.shadow.label": {
+    "description": "Settings form: label of a module's shadow-mode toggle: on, the module only logs and alerts what it would do."
+  },
+  "settings.shadow.help": "Log and alert what it would do; act on nothing.",
+  "@settings.shadow.help": {
+    "description": "Settings form: help under the shadow-mode toggle."
+  },
+  "settings.exempt_roles.label": "Exempt roles",
+  "@settings.exempt_roles.label": {
+    "description": "Settings form: label of a module's list of roles whose members the module skips."
+  },
+  "settings.exempt_roles.help": "Members with any of these roles are skipped like staff, without being staff.",
+  "@settings.exempt_roles.help": {
+    "description": "Settings form: help under a module's exempt roles."
+  }
+}

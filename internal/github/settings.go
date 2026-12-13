@@ -110,58 +110,40 @@ func DefaultSettings() Settings {
 
 // SettingsSpec describes the module's settings group.
 func SettingsSpec() settings.Spec[Settings] {
-	const repos, refs, search, hints = "Repositories", "References", "Search", "Support hints"
+	const repos, refs, search, hints = "repositories", "references", "search", "hints"
 	record := []settings.Field[Repository]{
-		settings.String(fieldRepo, func(r *Repository) *string { return &r.Repo }, settings.Opts{
-			Label: "Repository", Help: "A public GitHub repository, as owner/name in lower case.", MaxLen: maxRepo, NaturalKey: true,
-		}),
-		settings.String(fieldAlias, func(r *Repository) *string { return &r.Alias }, settings.Opts{
-			Label: "Alias", Help: "Short prefix for alias#123: lower-case letters, digits and hyphens.", Optional: true, MaxLen: maxAlias,
-		}),
+		settings.String(fieldRepo, func(r *Repository) *string { return &r.Repo }, settings.Opts{MaxLen: maxRepo, NaturalKey: true}),
+		settings.String(fieldAlias, func(r *Repository) *string { return &r.Alias }, settings.Opts{Optional: true, MaxLen: maxAlias}),
 		settings.Enum(fieldMatch, func(r *Repository) *MatchMode { return &r.Match }, []settings.Choice{
-			{Value: string(MatchOn), Label: "On"}, {Value: string(MatchOff), Label: "Off"},
-		}, settings.Opts{Label: "Match", Help: "Its open issues feed support hints and /ext."}),
-		settings.String(fieldFormFields, func(r *Repository) *string { return &r.FormFields }, settings.Opts{
-			Label: "Form fields", Help: "Issue-form labels hints match, separated by |; empty: titles only.",
-			Optional: true, MaxLen: maxFormFields,
-		}),
+			{Value: string(MatchOn)}, {Value: string(MatchOff)},
+		}, settings.Opts{}),
+		settings.String(fieldFormFields, func(r *Repository) *string { return &r.FormFields }, settings.Opts{Optional: true, MaxLen: maxFormFields}),
 	}
 	return settings.Spec[Settings]{
 		Name:    "github",
 		Module:  "github",
-		Title:   "GitHub",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Records(keyRepositories, func(s *Settings) *[]Repository { return &s.Repositories }, record, settings.Opts{
-				Label: "Repositories", Help: "The first is the default for #123 and search.",
 				Section: repos, MaxItems: maxRepositories,
 			}),
-			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{
-				Label: "References", Help: "Reply to #123, alias#123 and owner/name#123.", Section: refs,
-			}),
+			settings.Bool(keyReferences, func(s *Settings) *bool { return &s.References }, settings.Opts{Section: refs}),
 			settings.Channels(keyReferenceChannels, func(s *Settings) *[]snowflake.ID { return &s.ReferenceChannels }, settings.Opts{
-				Label: "Reference channels", Help: "Where references are answered; threads under them count too.", Section: refs,
+				Section:      refs,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
-			settings.Bool("search", func(s *Settings) *bool { return &s.Search }, settings.Opts{
-				Label: "Issue search", Help: "The /issue search command.", Section: search,
-			}),
+			settings.Bool("search", func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
 			settings.Enum(keyHints, func(s *Settings) *HintMode { return &s.Hints }, []settings.Choice{
-				{Value: string(HintsOff), Label: "Off"},
-				{Value: string(HintsTrial), Label: "Trial"},
-				{Value: string(HintsOn), Label: "On"},
-			}, settings.Opts{Label: "Hints", Help: "Point out open issues for the extensions a message names.", Section: hints}),
+				{Value: string(HintsOff)}, {Value: string(HintsTrial)}, {Value: string(HintsOn)},
+			}, settings.Opts{Section: hints}),
 			settings.Channels(keyHintChannels, func(s *Settings) *[]snowflake.ID { return &s.HintChannels }, settings.Opts{
-				Label: "Hint channels", Help: "Where hints are given; threads under them count too.", Section: hints,
+				Section:      hints,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},
 			}),
 			settings.String(keyHintIgnore, func(s *Settings) *string { return &s.HintIgnore }, settings.Opts{
-				Label: "Ignored names", Help: "Extension names that never trigger a hint, separated by commas.",
 				Section: hints, Optional: true, MaxLen: maxHintIgnore,
 			}),
-			settings.Roles(keyHintExemptRoles, func(s *Settings) *[]snowflake.ID { return &s.HintExemptRoles }, settings.Opts{
-				Label: "Exempt roles", Help: "Members with any of these roles never trigger a hint.", Section: hints,
-			}),
+			settings.Roles(keyHintExemptRoles, func(s *Settings) *[]snowflake.ID { return &s.HintExemptRoles }, settings.Opts{Section: hints}),
 		},
 	}
 }

@@ -21,17 +21,19 @@ import (
 // group, versioned) with every version in guild_settings_audit. Groups are added with Describe
 // or Register at start; after that the registry and its groups are safe for concurrent use.
 type Registry struct {
-	pool  *pgxpool.Pool
-	guild snowflake.ID
-	log   *slog.Logger
+	pool    *pgxpool.Pool
+	guild   snowflake.ID
+	english English
+	log     *slog.Logger
 
 	mu     sync.Mutex
 	groups []*Group
 }
 
-// NewRegistry returns an empty registry for guild's settings.
-func NewRegistry(pool *pgxpool.Pool, guild snowflake.ID, log *slog.Logger) *Registry {
-	return &Registry{pool: pool, guild: guild, log: log}
+// NewRegistry returns an empty registry for guild's settings, whose groups' text resolves from
+// english (CheckSpec refuses a spec whose messages it lacks).
+func NewRegistry(pool *pgxpool.Pool, guild snowflake.ID, english English, log *slog.Logger) *Registry {
+	return &Registry{pool: pool, guild: guild, english: english, log: log}
 }
 
 // Groups returns the groups in the order they were added.
@@ -118,8 +120,9 @@ type Registered struct {
 // Register adds the spec as a group the bot runs on: it loads the group's row, first seeding a
 // missing one from seed (nil: the defaults) as version 1 with its audit row. When the stored
 // document decodes and validates, live holds it; otherwise live is nil and rep.Problems says
-// why. err is for the database, a bad spec, a name added twice, or a seed that fails or
-// doesn't validate when the row is missing (a ValidationError).
+// why. err is for the database, a bad spec (CheckSpec, a message missing from the registry's
+// English included), a name added twice, or a seed that fails or doesn't validate when the row
+// is missing (a ValidationError).
 func Register[T core.Settings](ctx context.Context, r *Registry, s Spec[T], seed func() (T, error)) (
 	live *Live[T], rep Registered, err error,
 ) {

@@ -21,6 +21,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/settings"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -30,7 +31,7 @@ import (
 type Editor interface {
 	Name() string
 	Module() string
-	Title() string
+	Title() core.Msg
 	Fields() []settings.FieldInfo
 	Defaults() (map[string]json.RawMessage, error)
 	Snapshot() settings.Doc
@@ -54,8 +55,8 @@ type Deps struct {
 	Groups  []Editor     // in registration order
 	Cache   Cache        // required
 	GuildID snowflake.ID // required: the bound server
-	// Printer renders field errors in the request's locale (i18n: the catalog's printer for
-	// its Accept-Language); required.
+	// Printer renders the groups' text and field errors in the request's locale (i18n: the
+	// catalog's printer for its Accept-Language); required.
 	Printer func(r *http.Request) settings.Printer
 }
 

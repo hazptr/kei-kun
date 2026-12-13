@@ -62,39 +62,30 @@ func ladderDefault() ladder {
 func stepFields() []Field[step] {
 	return []Field[step]{
 		Enum("action", func(s *step) *stepAction { return &s.Action },
-			[]Choice{{Value: "warn", Label: "Warning"}, {Value: "timeout", Label: "Timeout"}, {Value: "ban", Label: "Ban"}},
-			Opts{Label: "Action"}),
-		Duration("span", func(s *step) *time.Duration { return &s.Span }, Opts{Label: "Duration"}),
+			[]Choice{{Value: "warn"}, {Value: "timeout"}, {Value: "ban"}},
+			Opts{}),
+		Duration("span", func(s *step) *time.Duration { return &s.Span }, Opts{}),
 	}
 }
 
 func ladderSpec() Spec[ladder] {
 	return Spec[ladder]{
-		Name: "ladder", Module: "ladder", Title: "Ladder",
+		Name: "ladder", Module: "ladder",
 		Default: ladderDefault,
 		Fields: []Field[ladder]{
 			Shadow(func(l *ladder) *bool { return &l.Shadow }),
 			Records("steps", func(l *ladder) *[]step { return &l.Steps }, stepFields(),
-				Opts{Label: "Steps", Section: "Escalation", MaxItems: 3}),
-			Duration("window", func(l *ladder) *time.Duration { return &l.Window }, Opts{Label: "Window", Section: "Escalation"}),
+				Opts{Section: "escalation", MaxItems: 3}),
+			Duration("window", func(l *ladder) *time.Duration { return &l.Window }, Opts{Section: "escalation"}),
 		},
 	}
 }
 
 func stepsInfo() FieldInfo { return ladderSpec().Fields[1].Info() }
 
-func ladderInfos() []FieldInfo {
-	s := ladderSpec()
-	out := make([]FieldInfo, len(s.Fields))
-	for i, f := range s.Fields {
-		out[i] = f.Info()
-	}
-	return out
-}
-
 func TestLadderSpec(t *testing.T) {
 	t.Parallel()
-	if err := CheckSpec(ladderSpec()); err != nil {
+	if err := CheckSpec(ladderSpec(), testEnglish(t)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -106,8 +97,11 @@ func TestRecordsInfo(t *testing.T) {
 	i := f.Info()
 	if i.Kind != KindRecords || i.MaxItems != 3 || !i.Optional || len(i.Items) != 2 ||
 		i.Items[0].Key != "action" || i.Items[0].Kind != KindEnum || len(i.Items[0].Choices) != 3 ||
-		i.Items[1].Key != "span" || i.Items[1].Kind != KindDuration || i.Items[1].Label != "Duration" {
+		i.Items[1].Key != "span" || i.Items[1].Kind != KindDuration {
 		t.Fatalf("Info = %+v", i)
+	}
+	if r := resolved(t, ladderSpec())[1]; r.Items[1].Label.English() != "Duration" || r.Items[0].Choices[0].Label.English() != "Warning" {
+		t.Errorf("resolved items = %+v", r.Items)
 	}
 	i.Items[0].Choices[0].Value = "changed"
 	i.Items[1].Key = "changed"
@@ -407,7 +401,8 @@ func TestRecordsSameValue(t *testing.T) {
 // field with the field's label too; an enum's values by their labels.
 func TestRecordsFormMessage(t *testing.T) {
 	t.Parallel()
-	fields := ladderInfos()
+	fields := resolved(t, ladderSpec())
+	p := englishPrinter(t)
 	tests := []struct {
 		err            core.FieldError
 		cli, dashboard string
@@ -432,7 +427,7 @@ func TestRecordsFormMessage(t *testing.T) {
 		if got := tt.err.Error(); got != tt.cli {
 			t.Errorf("Error() = %q, want %q", got, tt.cli)
 		}
-		if got := FormMessage(fields, tt.err, nil); got != tt.dashboard {
+		if got := FormMessage(p, fields, tt.err, nil); got != tt.dashboard {
 			t.Errorf("FormMessage = %q, want %q", got, tt.dashboard)
 		}
 	}
@@ -442,7 +437,7 @@ func TestRecordsFormMessage(t *testing.T) {
 	if !errors.As(err, &fe) {
 		t.Fatalf("ParseText = %v", err)
 	}
-	if got, want := FormMessage(fields, fe, nil), "Steps 2: Duration must be a duration (30s, 1h30m, 7d)."; got != want {
+	if got, want := FormMessage(p, fields, fe, nil), "Steps 2: Duration must be a duration (30s, 1h30m, 7d)."; got != want {
 		t.Errorf("FormMessage = %q, want %q", got, want)
 	}
 }
@@ -465,20 +460,20 @@ func TestRecordsCheckSpec(t *testing.T) {
 	action := func(choices ...string) Field[badStep] {
 		cs := make([]Choice, len(choices))
 		for i, c := range choices {
-			cs[i] = Choice{Value: c, Label: strings.ToUpper(c)}
+			cs[i] = Choice{Value: c}
 		}
-		return Enum("action", func(s *badStep) *stepAction { return &s.Action }, cs, Opts{Label: "Action"})
+		return Enum("action", func(s *badStep) *stepAction { return &s.Action }, cs, Opts{})
 	}
-	note := String("note", func(s *badStep) *string { return &s.Note }, Opts{Label: "Note"})
-	span := Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Label: "Span"})
+	note := String("note", func(s *badStep) *string { return &s.Note }, Opts{})
+	span := Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{})
 	spec := func(o Opts, fields ...Field[badStep]) Spec[badLadder] {
-		o.Label, o.Section = "Steps", "Main"
+		o.Section = "main"
 		return Spec[badLadder]{
-			Name: "bad", Module: "bad", Title: "Bad", Default: func() badLadder { return badLadder{} },
+			Name: "bad", Module: "bad", Default: func() badLadder { return badLadder{} },
 			Fields: []Field[badLadder]{Records("steps", func(l *badLadder) *[]badStep { return &l.Steps }, fields, o)},
 		}
 	}
-	noteAsEnum := Enum("note", func(s *badStep) *string { return &s.Note }, []Choice{{Value: "n", Label: "N"}}, Opts{Label: "Note"})
+	noteAsEnum := Enum("note", func(s *badStep) *string { return &s.Note }, []Choice{{Value: "n"}}, Opts{})
 	tests := []struct {
 		name string
 		spec Spec[badLadder]
@@ -497,23 +492,32 @@ func TestRecordsCheckSpec(t *testing.T) {
 		{"no record fields", spec(Opts{MaxItems: 5}), "records have no fields"},
 		{
 			"record field with a section", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
-				Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Label: "Span", Section: "X"})),
+				Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Section: "x"})),
 			`record field "span": no Section, MaxItems or AdminOnly on a record field`,
 		},
-		{"record field without a label", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
-			Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{})), `record field "span": no label`},
+		{"record field key not a key part", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
+			Duration("Span", func(s *badStep) *time.Duration { return &s.Span }, Opts{})), `record field "Span": key "Span": want [a-z][a-z0-9_]*`},
+		{"record field label", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
+			Duration("label", func(s *badStep) *time.Duration { return &s.Span }, Opts{})), `record field "label": key "label": reserved for message IDs`},
+		{"record field help", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
+			Duration("help", func(s *badStep) *time.Duration { return &s.Span }, Opts{})), `record field "help": key "help": reserved for message IDs`},
+		{"record field section", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
+			Duration("section", func(s *badStep) *time.Duration { return &s.Span }, Opts{})), `record field "section": key "section": reserved for message IDs`},
+		{"record choice label", spec(Opts{MaxItems: 5}, action("label"), noteAsEnum, span), `record field "action": choice "label": reserved for message IDs`},
+		{"record choice help", spec(Opts{MaxItems: 5}, action("help"), noteAsEnum, span), `record field "action": choice "help": reserved for message IDs`},
+		{"record choice section", spec(Opts{MaxItems: 5}, action("section"), noteAsEnum, span), `record field "action": choice "section": reserved for message IDs`},
 		{"leading quote", spec(Opts{MaxItems: 5}, action("'a"), noteAsEnum, span), `choice "'a": no leading quote`},
 		{"leading double quote", spec(Opts{MaxItems: 5}, action(`"a`), noteAsEnum, span), `choice "\"a": no leading quote`},
 		{"optional duration", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
-			Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Label: "Span", Optional: true})), `record field "span": duration can't be optional`},
+			Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Optional: true})), `record field "span": duration can't be optional`},
 		{"enum with channel types", spec(Opts{MaxItems: 5}, noteAsEnum, span,
-			Enum("action", func(s *badStep) *stepAction { return &s.Action }, []Choice{{Value: "a", Label: "A"}},
-				Opts{Label: "Action", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText}})), `record field "action": ChannelTypes are for channels`},
+			Enum("action", func(s *badStep) *stepAction { return &s.Action }, []Choice{{Value: "a"}},
+				Opts{ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText}})), `record field "action": ChannelTypes are for channels`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := CheckSpec(tt.spec)
+			err := CheckSpec(tt.spec, testEnglish(t))
 			switch {
 			case tt.want == "" && err != nil:
 				t.Errorf("CheckSpec = %v", err)
@@ -524,8 +528,8 @@ func TestRecordsCheckSpec(t *testing.T) {
 	}
 	// MaxItems is for records only.
 	s := sampleSpec()
-	s.Fields[2] = Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "Main", Label: "Count", MaxItems: 3})
-	if err := CheckSpec(s); err == nil || !strings.Contains(err.Error(), "MaxItems is for records") {
+	s.Fields[2] = Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", MaxItems: 3})
+	if err := CheckSpec(s, testEnglish(t)); err == nil || !strings.Contains(err.Error(), "MaxItems is for records") {
 		t.Errorf("CheckSpec = %v, want MaxItems refused", err)
 	}
 }
@@ -536,7 +540,7 @@ func TestRecordsWriteAndHistory(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	var logs bytes.Buffer
-	reg := NewRegistry(pool, guild+7, slog.New(slog.NewTextHandler(&logs, nil)))
+	reg := NewRegistry(pool, guild+7, testEnglish(t), slog.New(slog.NewTextHandler(&logs, nil)))
 	if _, rep, err := Register(t.Context(), reg, ladderSpec(), nil); err != nil || len(rep.Problems) != 0 || !rep.Seeded {
 		t.Fatalf("Register = %+v, %v", rep, err)
 	}
@@ -593,7 +597,7 @@ func TestRecordsStoredUnknownKeys(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
 	const g0 = guild + 8
-	if _, _, err := Register(t.Context(), NewRegistry(pool, g0, slog.New(slog.DiscardHandler)), ladderSpec(), nil); err != nil {
+	if _, _, err := Register(t.Context(), NewRegistry(pool, g0, testEnglish(t), slog.New(slog.DiscardHandler)), ladderSpec(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE guild_settings SET value = jsonb_set(value, '{steps}',
@@ -602,7 +606,7 @@ func TestRecordsStoredUnknownKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	reg := NewRegistry(pool, g0, slog.New(slog.NewTextHandler(&logs, nil)))
+	reg := NewRegistry(pool, g0, testEnglish(t), slog.New(slog.NewTextHandler(&logs, nil)))
 	_, rep, err := Register(t.Context(), reg, ladderSpec(), nil)
 	if err != nil || len(rep.Problems) != 0 {
 		t.Fatalf("Register = %+v, %v", rep, err)

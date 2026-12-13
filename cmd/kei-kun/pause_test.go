@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extrepos"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -38,7 +39,7 @@ func TestBuildHostGlobal(t *testing.T) {
 	gs.References, gs.ReferenceChannels = true, []snowflake.ID{1215000000000000060}
 	set.github.src = core.Fixed(gs)
 	until := time.Date(2026, 12, 1, 13, 5, 0, 0, time.UTC)
-	h, _, _, err := buildHost(cfg, discordtest.GuildID, set, testdb.Pool(t), discordtest.Client(&discordtest.Rest{}),
+	h, _, _, err := buildHost(cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
 		readyGateway{}, boundGuard(t, discordtest.GuildID), pendingReset{until}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

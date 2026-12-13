@@ -14,6 +14,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/settings/settingstest"
 )
 
 type mode string
@@ -61,25 +63,25 @@ func sampleDefault() sample {
 
 func sampleSpec() Spec[sample] {
 	return Spec[sample]{
-		Name: "sample", Module: "sample", Title: "Sample",
+		Name: "sample", Module: "sample",
 		Default: sampleDefault,
 		Fields: []Field[sample]{
 			Shadow(func(s *sample) *bool { return &s.Shadow }),
-			Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "Main", Label: "On"}),
-			Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "Main", Label: "Count"}),
-			Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "Main", Label: "Wait"}),
-			String("name", func(s *sample) *string { return &s.Name }, Opts{Section: "Main", Label: "Name"}),
-			String("note", func(s *sample) *string { return &s.Note }, Opts{Section: "Main", Label: "Note", Optional: true, MaxLen: 3}),
-			Enum("mode", func(s *sample) *mode { return &s.Mode }, choicesAB(), Opts{Section: "Main", Label: "Mode"}),
+			Bool("on", func(s *sample) *bool { return &s.On }, Opts{Section: "main"}),
+			Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main"}),
+			Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "main"}),
+			String("name", func(s *sample) *string { return &s.Name }, Opts{Section: "main"}),
+			String("note", func(s *sample) *string { return &s.Note }, Opts{Section: "main", Optional: true, MaxLen: 3}),
+			Enum("mode", func(s *sample) *mode { return &s.Mode }, choicesAB(), Opts{Section: "main"}),
 			Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{
-				Section: "Main", Label: "Room", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText},
+				Section: "main", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText},
 			}),
 			Channels("rooms", func(s *sample) *[]snowflake.ID { return &s.Rooms }, Opts{
-				Section: "Main", Label: "Rooms", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText},
+				Section: "main", ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText},
 			}),
-			Role("role", func(s *sample) *snowflake.ID { return &s.Role }, Opts{Section: "Main", Label: "Role"}),
-			Roles("roles", func(s *sample) *[]snowflake.ID { return &s.Roles }, Opts{Section: "Main", Label: "Roles"}),
-			Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "Main", Label: "Limit"}),
+			Role("role", func(s *sample) *snowflake.ID { return &s.Role }, Opts{Section: "main"}),
+			Roles("roles", func(s *sample) *[]snowflake.ID { return &s.Roles }, Opts{Section: "main"}),
+			Int("limit", func(s *sample) *int { return &s.Inner.Limit }, Opts{Section: "main"}),
 		},
 	}
 }
@@ -89,11 +91,40 @@ func sameProblems(a, b []core.FieldError) bool {
 	return slices.EqualFunc(a, b, func(x, y core.FieldError) bool { return x.Field() == y.Field() && x.Error() == y.Error() })
 }
 
-func choicesAB() []Choice { return []Choice{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}} }
+func choicesAB() []Choice { return []Choice{{Value: "a"}, {Value: "b"}} }
+
+// testEnglish is the English of the package's test specs (settingstest.English), with the labels
+// their keys don't spell.
+func testEnglish(tb testing.TB) English {
+	tb.Helper()
+	return settingstest.English(tb, map[core.MsgID]string{
+		"ladder.settings.steps.span.label":  "Duration",
+		"ladder.settings.steps.action.warn": "Warning",
+		"feeds.settings.sources.url.label":  "URL",
+		"feeds.settings.sources.url.help":   "Index URL.",
+		"feeds.settings.sources.link.apk":   "APK",
+	})
+}
+
+// englishPrinter is the shipped catalogs' English printer, the dashboard's in English.
+func englishPrinter(tb testing.TB) Printer {
+	tb.Helper()
+	return i18ntest.Catalog(tb).Printer()
+}
+
+// resolved is s's fields with their text from testEnglish.
+func resolved[T core.Settings](tb testing.TB, s Spec[T]) []FieldInfo {
+	tb.Helper()
+	fields, err := Fields(s, testEnglish(tb))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return fields
+}
 
 func TestSampleSpec(t *testing.T) {
 	t.Parallel()
-	if err := CheckSpec(sampleSpec()); err != nil {
+	if err := CheckSpec(sampleSpec(), testEnglish(t)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -371,18 +402,16 @@ func TestFieldErrorsWrapped(t *testing.T) {
 func TestInfo(t *testing.T) {
 	t.Parallel()
 	choices := choicesAB()
-	f := Enum("mode", func(s *sample) *mode { return &s.Mode }, choices, Opts{
-		Label: "Mode", Help: "h", Section: "S",
-	})
-	choices[0].Label = "changed"
+	f := Enum("mode", func(s *sample) *mode { return &s.Mode }, choices, Opts{Section: "s"})
+	choices[0].Value = "changed"
 	i := f.Info()
 	i.Choices[1].Value = "changed"
-	want := FieldInfo{Key: "mode", Label: "Mode", Help: "h", Section: "S", Kind: KindEnum, Choices: choicesAB()}
+	want := FieldInfo{Key: "mode", section: "s", Kind: KindEnum, Choices: choicesAB()}
 	if got := f.Info(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Info = %+v, want %+v (and callers can't change it)", got, want)
 	}
 	types := []discord.ChannelType{discord.ChannelTypeGuildText}
-	c := Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "Main", Label: "Room", ChannelTypes: types})
+	c := Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "main", ChannelTypes: types})
 	types[0] = discord.ChannelTypeGuildVoice
 	ci := c.Info()
 	ci.ChannelTypes[0] = discord.ChannelTypeGuildVoice
@@ -390,7 +419,47 @@ func TestInfo(t *testing.T) {
 		t.Errorf("channel Info = %+v, want its own text-channel filter, optional", got)
 	}
 	sh := Shadow(func(s *sample) *bool { return &s.Shadow }).Info()
-	if sh.Key != "shadow" || !sh.Shadow || sh.Kind != KindBool || sh.Label == "" || sh.Help == "" {
+	if sh.Key != "shadow" || !sh.Shadow || sh.Kind != KindBool || sh.section != sectionMode || sh.Label.ID != "" {
 		t.Errorf("Shadow info = %+v", sh)
+	}
+}
+
+// TestFields: resolved text: the title's, sections', labels', help's and choices' IDs with the
+// English pattern; Shadow's and ExemptRoles' from the settings namespace.
+func TestFields(t *testing.T) {
+	t.Parallel()
+	s := sampleSpec()
+	n := len(s.Fields)
+	s.Fields = append(s.Fields[:n-2:n-2], s.Fields[n-1], ExemptRoles(func(s *sample) *[]snowflake.ID { return &s.Roles }))
+	fields, err := Fields(s, testEnglish(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := func(id core.MsgID, pattern string) core.Msg { return core.Msg{ID: id, Pattern: pattern} }
+	sh, mode, exempt := fields[0], fields[6], fields[len(fields)-1]
+	checks := []struct {
+		name      string
+		got, want core.Msg
+	}{
+		{"shadow label", sh.Label, msg("settings.settings.shadow.label", "Shadow mode")},
+		{"shadow help", sh.Help, msg("settings.settings.shadow.help", "Log and alert what it would do; act on nothing.")},
+		{"shadow section", sh.Section, msg("settings.settings.section.mode", "Mode")},
+		{"mode label", mode.Label, msg("sample.settings.mode.label", "Mode")},
+		{"mode help", mode.Help, msg("sample.settings.mode.help", "Mode help.")},
+		{"mode section", mode.Section, msg("sample.settings.section.main", "Main")},
+		{"mode choice", mode.Choices[1].Label, msg("sample.settings.mode.b", "B")},
+		{"exempt label", exempt.Label, msg("settings.settings.exempt_roles.label", "Exempt roles")},
+		{"exempt section", exempt.Section, msg("settings.settings.section.exemptions", "Exemptions")},
+	}
+	for _, c := range checks {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s = %+v, want %+v", c.name, c.got, c.want)
+		}
+	}
+	if exempt.Key != "exempt_roles" || exempt.Kind != KindRoles || !exempt.Optional {
+		t.Errorf("ExemptRoles = %+v", exempt)
+	}
+	if _, err := Fields(s, func(core.MsgID) (string, bool) { return "", false }); err == nil {
+		t.Error("Fields with an empty English: nil error")
 	}
 }
