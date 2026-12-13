@@ -115,6 +115,22 @@ file; the next night's dump overwrites `keikun.tmp`:
 
 Keep a copy of `backups/` off the machine.
 
+## Attachment copies
+
+With `MODLOG_ATTACHMENT_DIR` set ([configuration.md](configuration.md#attachment-copies)), copies of
+logged messages' attachments are files on disk, named by their SHA-256 (`<dir>/ab/ab12…`), one copy
+per distinct file. compose keeps them in the `attachments` volume at `/data/attachments`.
+
+- **Ownership**: the bot runs as the image's nonroot user, uid and gid 65532. Docker creates the
+  named volume owned by it (the image's `/data/attachments` is). A bind mount or another volume must
+  be writable by 65532: `chown 65532:65532 <dir>`, mode `0700`.
+- **Size**: up to `attachment_budget` (20 GB by default), counted by distinct file.
+- **Not backed up**: the volume is outside the database and its `pg_dump`; a restored database
+  brings back the copies' rows, not their files.
+- **The marker**: `.kei-kun-attachments` in the directory's root says the directory is the bot's.
+  A non-empty directory without it is refused (copies off, nothing deleted). Don't add other files
+  to the directory: names that aren't the bot's are left alone, and use space the budget doesn't see.
+
 ## Restore
 
 A restore replaces the whole database: `--create` with `--clean` drops `keikun` and recreates it from

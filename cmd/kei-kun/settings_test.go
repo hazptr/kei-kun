@@ -138,7 +138,7 @@ func TestSeedEquivalence(t *testing.T) {
 			},
 			core.Shared{StaffRoles: []snowflake.ID{10}, Logs: core.LogChannels{Messages: 20, Members: 21, MemberUpdates: 22, Mod: 23}},
 			full,
-			modlog.Settings{IgnoredChannels: []snowflake.ID{30, 31}, CacheTTL: 24 * time.Hour, LogTTL: 30 * 24 * time.Hour, MemberEventsTTL: mlDefault.MemberEventsTTL},
+			withModlog(mlDefault, func(s *modlog.Settings) { s.IgnoredChannels, s.CacheTTL = []snowflake.ID{30, 31}, 24*time.Hour }),
 		},
 	}
 	for _, c := range cases {
@@ -498,7 +498,7 @@ func TestSeedEnvByBinding(t *testing.T) {
 			"adopted", binding.ViaAdopt,
 			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}},
 			func() antispam.Settings { s := antispam.DefaultSettings(); s.Shadow = false; return s }(),
-			modlog.Settings{CacheTTL: 24 * time.Hour, LogTTL: 30 * 24 * time.Hour, MemberEventsTTL: modlog.DefaultSettings().MemberEventsTTL},
+			withModlog(modlog.DefaultSettings(), func(s *modlog.Settings) { s.CacheTTL = 24 * time.Hour }),
 			nil,
 		},
 		{
@@ -533,4 +533,10 @@ func TestSeedEnvByBinding(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withModlog is d changed by f.
+func withModlog(d modlog.Settings, f func(*modlog.Settings)) modlog.Settings {
+	f(&d)
+	return d
 }

@@ -35,6 +35,9 @@ type Config struct {
 	// ExtreposAllowPrivate lets extension repositories be fetched from private network
 	// addresses (EXTREPOS_ALLOW_PRIVATE_ADDRESSES).
 	ExtreposAllowPrivate bool
+	// AttachmentDir is where modlog keeps attachment copies (MODLOG_ATTACHMENT_DIR); "" leaves
+	// copies off. No default: the directory must be a volume chosen for it (ADR 0013 §16).
+	AttachmentDir string
 }
 
 type envReader struct {
@@ -157,6 +160,8 @@ func LoadConfig(get func(string) string) (Config, error) {
 		LogFormat:   r.str("LOG_FORMAT", "json"),
 		HealthFile:  r.healthFile(),
 
+		AttachmentDir: r.absDir("MODLOG_ATTACHMENT_DIR"),
+
 		ExtreposAllowPrivate: r.boolean("EXTREPOS_ALLOW_PRIVATE_ADDRESSES", false),
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(r.str("LOG_LEVEL", "info"))); err != nil {
@@ -224,6 +229,19 @@ func (r *envReader) healthFile() string {
 		r.errs = append(r.errs, errors.New("HEALTH_FILE: want an absolute path"))
 	}
 	return v
+}
+
+// absDir is an optional directory variable: "" unset, else an absolute path, cleaned.
+func (r *envReader) absDir(key string) string {
+	v := r.str(key, "")
+	if v == "" {
+		return ""
+	}
+	if !filepath.IsAbs(v) {
+		r.errs = append(r.errs, fmt.Errorf("%s: want an absolute path", key))
+		return ""
+	}
+	return filepath.Clean(v)
 }
 
 func loadConfigFromEnv() (Config, error) { return LoadConfig(os.Getenv) }

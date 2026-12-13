@@ -16,6 +16,8 @@ const (
 	keyMessageCacheTTL = "message_cache_ttl"
 	keyMessageLogTTL   = "message_log_ttl"
 	keyMemberEventsTTL = "member_events_ttl"
+	keyAttachMaxSize   = "attachment_max_size"
+	keyAttachBudget    = "attachment_budget"
 )
 
 // The bounds of message_log_ttl (ADR 0013 §6): long enough to look back on, short enough that
@@ -32,13 +34,36 @@ const (
 	maxMemberEventsTTL = 3650 * duration.Day
 )
 
+// The bounds of attachment_max_size, in MB (ADR 0013 §16): Discord's free upload limit is 10 MB,
+// larger files come with boosts and Nitro.
+const (
+	minAttachMaxSize = 1
+	maxAttachMaxSize = 25
+)
+
+// The bounds of attachment_budget, in GB (ADR 0013 §16).
+const (
+	minAttachBudget = 1
+	maxAttachBudget = 500
+)
+
 // Settings are modlog's settings. The log channels are shared (core.Shared.Logs).
 type Settings struct {
 	IgnoredChannels []snowflake.ID // no message logging (log channels are always ignored)
 	CacheTTL        time.Duration
 	LogTTL          time.Duration // how long recorded edits and deletes are kept (message_log)
 	MemberEventsTTL time.Duration // how long member_events rows are kept
+	// AttachmentCopies copies the attachments of logged messages; only with MODLOG_ATTACHMENT_DIR set.
+	AttachmentCopies  bool
+	AttachmentMaxSize int // MB: a larger file is recorded too_large without a download
+	AttachmentBudget  int // GB of disk the copies may use, counted by distinct file
 }
+
+// AttachmentMaxBytes is AttachmentMaxSize in bytes.
+func (s Settings) AttachmentMaxBytes() int64 { return int64(s.AttachmentMaxSize) << 20 }
+
+// AttachmentBudgetBytes is AttachmentBudget in bytes.
+func (s Settings) AttachmentBudgetBytes() int64 { return int64(s.AttachmentBudget) << 30 }
 
 // Validate implements core.Settings.
 func (s Settings) Validate() error {
@@ -53,18 +78,31 @@ func (s Settings) Validate() error {
 	if s.MemberEventsTTL < minMemberEventsTTL || s.MemberEventsTTL > maxMemberEventsTTL {
 		errs = append(errs, core.ErrBetween(keyMemberEventsTTL, minMemberEventsTTL, maxMemberEventsTTL))
 	}
+	if s.AttachmentMaxSize < minAttachMaxSize || s.AttachmentMaxSize > maxAttachMaxSize {
+		errs = append(errs, core.ErrBetween(keyAttachMaxSize, minAttachMaxSize, maxAttachMaxSize))
+	}
+	if s.AttachmentBudget < minAttachBudget || s.AttachmentBudget > maxAttachBudget {
+		errs = append(errs, core.ErrBetween(keyAttachBudget, minAttachBudget, maxAttachBudget))
+	}
 	return errors.Join(errs...)
 }
 
 // DefaultSettings are modlog's defaults: a week of cached messages, 30 days of recorded edits and
-// deletes, three years of member history, no channel ignored.
+// deletes, three years of member history, no channel ignored; attachment copies on (they still
+// need MODLOG_ATTACHMENT_DIR), up to 8 MB a file and 20 GB in all.
 func DefaultSettings() Settings {
-	return Settings{CacheTTL: 7 * 24 * time.Hour, LogTTL: 30 * 24 * time.Hour, MemberEventsTTL: 3 * 365 * duration.Day}
+	return Settings{
+		CacheTTL: 7 * 24 * time.Hour, LogTTL: 30 * 24 * time.Hour, MemberEventsTTL: 3 * 365 * duration.Day,
+		AttachmentCopies: true, AttachmentMaxSize: 8, AttachmentBudget: 20,
+	}
 }
 
 // SettingsSpec describes modlog's settings group. It only observes, so it has no shadow mode.
 func SettingsSpec() settings.Spec[Settings] {
-	const section = "Message logging"
+	const (
+		section     = "Message logging"
+		attachments = "Attachment copies"
+	)
 	return settings.Spec[Settings]{
 		Name:    "modlog",
 		Module:  "modlog",
@@ -88,6 +126,19 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Duration(keyMemberEventsTTL, func(s *Settings) *time.Duration { return &s.MemberEventsTTL }, settings.Opts{
 				Label: "Member history", Help: "How long joins, leaves, kicks, bans and name changes are kept.",
 				Section: "Member history", AdminOnly: true,
+			}),
+			// Admin-only, like the log: they decide what deleted content stays viewable, and the disk.
+			settings.Bool("attachment_copies", func(s *Settings) *bool { return &s.AttachmentCopies }, settings.Opts{
+				Label: "Attachment copies", Help: "Copies of files in logged channels.", Section: attachments,
+				AdminOnly: true,
+			}),
+			settings.Int(keyAttachMaxSize, func(s *Settings) *int { return &s.AttachmentMaxSize }, settings.Opts{
+				Label: "Largest file", Help: "In MB; larger files aren't copied.", Section: attachments,
+				AdminOnly: true,
+			}),
+			settings.Int(keyAttachBudget, func(s *Settings) *int { return &s.AttachmentBudget }, settings.Opts{
+				Label: "Storage budget", Help: "In GB; the oldest copies go first.", Section: attachments,
+				AdminOnly: true,
 			}),
 		},
 	}

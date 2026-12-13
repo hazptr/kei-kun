@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -590,77 +591,24 @@ func TestHTTPClientRefusesLoopback(t *testing.T) {
 	}
 }
 
-func TestAddrFilter(t *testing.T) {
+// TestDialFilterWiring pins the options NewHTTPClient's filter is built with: private ranges only
+// on the opt-in, IPv4-mapped addresses judged as IPv4 rather than refused.
+func TestDialFilterWiring(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		address string
-		allowed bool // by default
-		optIn   bool // with allowPrivate
+	for _, tt := range []struct {
+		addr         string
+		allowPrivate bool
+		ok           bool
 	}{
-		// IPv4: each listed range, the private ranges, and what isn't global unicast.
-		{"0.1.2.3:443", false, false},
-		{"10.0.0.1:443", false, true},
-		{"100.64.0.1:443", false, true},
-		{"100.127.255.254:443", false, true},
-		{"127.0.0.1:443", false, false},
-		{"169.254.169.254:443", false, false},
-		{"172.16.0.1:443", false, true},
-		{"172.31.255.1:443", false, true},
-		{"192.0.0.8:443", false, false},
-		{"192.0.2.1:443", false, false},
-		{"192.88.99.1:443", false, false},
-		{"192.168.1.1:443", false, true},
-		{"198.18.0.1:443", false, false},
-		{"198.19.255.1:443", false, false},
-		{"198.51.100.1:443", false, false},
-		{"203.0.113.1:443", false, false},
-		{"224.0.0.1:443", false, false},
-		{"240.0.0.1:443", false, false},
-		{"255.255.255.255:443", false, false},
-		{"8.8.8.8:443", true, true},
-		{"185.199.108.133:443", true, true},
-		{"100.128.0.1:443", true, true},
-		// IPv6: outside 2000::/3, each excluded range, and the 2000::/3 remainder.
-		{"[::]:443", false, false},
-		{"[::1]:443", false, false},
-		{"[64:ff9b::808:808]:443", false, false},
-		{"[100::1]:443", false, false},
-		{"[4000::1]:443", false, false},
-		{"[ff02::1]:443", false, false},
-		{"[fc00::1]:443", false, true},
-		{"[fd12:3456::1]:443", false, true},
-		{"[fe80::1%eth0]:443", false, false},
-		{"[2001::1]:443", false, false},
-		{"[2001:1ff:ffff::1]:443", false, false},
-		{"[2001:db8::1]:443", false, false},
-		{"[2002:c000:204::1]:443", false, false},
-		{"[3fff::1]:443", false, false},
-		{"[2606:4700::1111]:443", true, true},
-		{"[2001:4860:4860::8888]:443", true, true},
-		{"[2a00:1450::1%eth0]:443", true, true},
-		// IPv4-mapped: unmapped, then checked as IPv4.
-		{"[::ffff:10.0.0.1]:443", false, true},
-		{"[::ffff:127.0.0.1]:443", false, false},
-		{"[::ffff:8.8.8.8]:443", true, true},
-		// Not an address.
-		{"example.org:443", false, false},
-	}
-	def, optIn := newAddrFilter(false), newAddrFilter(true)
-	for _, tt := range tests {
-		t.Run(tt.address, func(t *testing.T) {
-			t.Parallel()
-			for _, c := range []struct {
-				f    addrFilter
-				want bool
-			}{{def, tt.allowed}, {optIn, tt.optIn}} {
-				err := c.f.control("tcp", tt.address, nil)
-				if c.want && err != nil {
-					t.Errorf("allowPrivate=%v: refused: %v", c.f.allowPrivate, err)
-				}
-				if !c.want && !errors.Is(err, ErrAddressRefused) {
-					t.Errorf("allowPrivate=%v: error = %v, want ErrAddressRefused", c.f.allowPrivate, err)
-				}
-			}
-		})
+		{"10.0.0.1", false, false},
+		{"10.0.0.1", true, true},
+		{"::ffff:8.8.8.8", false, true},
+		{"::ffff:10.0.0.1", false, false},
+		{"::ffff:10.0.0.1", true, true},
+	} {
+		err := dialFilter(tt.allowPrivate).Check(netip.MustParseAddr(tt.addr))
+		if (err == nil) != tt.ok {
+			t.Errorf("%s allowPrivate=%v: error = %v, want ok=%v", tt.addr, tt.allowPrivate, err, tt.ok)
+		}
 	}
 }

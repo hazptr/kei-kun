@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+const attachmentRemoved = `-- name: AttachmentRemoved :one
+SELECT EXISTS (SELECT 1 FROM attachment_removed WHERE sha256 = $1)
+`
+
+// Whether an Admin removed the file with this hash (ADR 0013 §16): it is never stored again.
+func (q *Queries) AttachmentRemoved(ctx context.Context, db DBTX, sha256 []byte) (bool, error) {
+	row := db.QueryRow(ctx, attachmentRemoved, sha256)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const deleteMessage = `-- name: DeleteMessage :one
 WITH gone AS (
     DELETE FROM message_cache
@@ -194,6 +206,19 @@ func (q *Queries) DeleteMessages(ctx context.Context, db DBTX, arg DeleteMessage
 	return items, nil
 }
 
+const deleteStoredAttachments = `-- name: DeleteStoredAttachments :execrows
+DELETE FROM attachment_copies WHERE sha256 = $1 AND state = 'stored'
+`
+
+// Every stored row of the file with this hash, before the file is unlinked.
+func (q *Queries) DeleteStoredAttachments(ctx context.Context, db DBTX, sha256 []byte) (int64, error) {
+	result, err := db.Exec(ctx, deleteStoredAttachments, sha256)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const editMessage = `-- name: EditMessage :one
 WITH old AS (
     SELECT message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name, author_avatar,
@@ -318,6 +343,44 @@ func (q *Queries) EstimateMessages(ctx context.Context, db DBTX) (float32, error
 	var reltuples float32
 	err := row.Scan(&reltuples)
 	return reltuples, err
+}
+
+const insertAttachmentCopy = `-- name: InsertAttachmentCopy :execrows
+INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, sha256,
+                               size, content_type)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (attachment_id) DO NOTHING
+`
+
+type InsertAttachmentCopyParams struct {
+	AttachmentID int64
+	GuildID      int64
+	MessageID    int64
+	AuthorID     int64
+	Filename     string
+	State        string
+	Sha256       []byte
+	Size         *int64
+	ContentType  *string
+}
+
+// An attachment's row; a second row for one attachment (a re-enqueued download) is a no-op.
+func (q *Queries) InsertAttachmentCopy(ctx context.Context, db DBTX, arg InsertAttachmentCopyParams) (int64, error) {
+	result, err := db.Exec(ctx, insertAttachmentCopy,
+		arg.AttachmentID,
+		arg.GuildID,
+		arg.MessageID,
+		arg.AuthorID,
+		arg.Filename,
+		arg.State,
+		arg.Sha256,
+		arg.Size,
+		arg.ContentType,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertMemberEvent = `-- name: InsertMemberEvent :exec

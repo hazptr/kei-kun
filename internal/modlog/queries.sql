@@ -160,3 +160,18 @@ SELECT coalesce(
 -- = ANY(ARRAY(...)) for the reason PurgeMessagesBatch gives.
 DELETE FROM member_events
 WHERE id = ANY(ARRAY(SELECT e.id FROM member_events AS e WHERE e.id < sqlc.arg(below) ORDER BY e.id LIMIT sqlc.arg(lim)));
+
+-- name: AttachmentRemoved :one
+-- Whether an Admin removed the file with this hash (ADR 0013 §16): it is never stored again.
+SELECT EXISTS (SELECT 1 FROM attachment_removed WHERE sha256 = sqlc.arg(sha256));
+
+-- name: InsertAttachmentCopy :execrows
+-- An attachment's row; a second row for one attachment (a re-enqueued download) is a no-op.
+INSERT INTO attachment_copies (attachment_id, guild_id, message_id, author_id, filename, state, sha256,
+                               size, content_type)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (attachment_id) DO NOTHING;
+
+-- name: DeleteStoredAttachments :execrows
+-- Every stored row of the file with this hash, before the file is unlinked.
+DELETE FROM attachment_copies WHERE sha256 = sqlc.arg(sha256) AND state = 'stored';

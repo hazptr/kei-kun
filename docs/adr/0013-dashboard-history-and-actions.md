@@ -1060,8 +1060,9 @@ exactly `cdn.discordapp.com` or `media.discordapp.net`, default port, no user in
 their own `http.Client`: no proxy from the environment, redirects refused, TLS verification on, and a
 dialer whose `Control` refuses any address that isn't public unicast: loopback, unspecified,
 private, link-local, CGNAT, multicast, broadcast, ULA, documentation and benchmarking ranges, and
-the forms that embed an IPv4 address (IPv4-mapped, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4
-`2002::/16`, Teredo `2001::/32`). A `Content-Length` over the cap stops before the body; the body is
+the forms that embed an IPv4 address (NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4
+`2002::/16`, Teredo `2001::/32`). An IPv4-mapped answer from the resolver is unmapped and judged
+as the IPv4 address it is (that is what gets dialled); a mapped address at the socket is refused. A `Content-Length` over the cap stops before the body; the body is
 read through a limit of cap + 1 bytes and a longer one is discarded as `too_large`.
 
 **Lifecycle** (rows are deleted, and a file unlinked when its hash has no `stored` row left):
@@ -1272,7 +1273,8 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
 - **6b. `attachment-store`**, after 6: the migration (both tables), `MODLOG_ATTACHMENT_DIR`, the
   compose volume and its ownership, the settings, the store (write, dedupe, per-hash locks, marker,
   totals) and the SSRF-safe client with its retry. *Done*: the store and client tests of §Tests;
-  `operations.md` (the volume, uid 65532, not backed up), `configuration.md`.
+  `operations.md` (the volume, uid 65532, not backed up), `configuration.md`. **Implemented** (branch
+  `adr13-attach-store`; Amendments).
 - **6c. `attachment-fetch`**, after 6b: the workers, the queue, the byte bucket and author quota,
   `onCreate`'s enqueue, protection in the delete and edit statements and for late downloads, the
   re-enqueue at start. *Done*: a raid of 2,000 messages with files through `onCreate` leaving the
@@ -1568,3 +1570,51 @@ sections (§13) are amendments with their modules.
     <name>."), for every list to come; a missing `q` on `/api/members` is `400` "Search
     required.". `Members` is `{"items": [Person]}`, not a `Page`; the route is a read for the
     per-user rate limit (slice 3). `Person`'s TypeScript is `web/src/api/gen/people.ts`.
+- 2026-12-13, `attachment-store` (slice 6b):
+  - **`addrfilter`**: extrepos' dial address filter moved to a shared leaf package, as the code
+    standard asks of code two features need; `RefuseMapped` refuses IPv4-mapped addresses outright
+    for §16, extrepos keeps judging them as IPv4. Nothing else in extrepos changes.
+  - **The store** is `modlog.AttachmentStore`: `OpenAttachmentStore` refuses with a sentinel each
+    (`ErrAttachDirUnset`, `…Missing`, `…NotDir`, `…Foreign`, `…NotWritable`), probing at open with a
+    temp file so a read-only or foreign-owned volume is found at start; `Create` gives a `TempFile`
+    (`Write`, `Reset` for the retry, `Commit`, `Discard`); `Record` writes `too_large`, `skipped`,
+    `failed` and `gone` rows; `evict` deletes a hash's stored rows, then its file, under its lock. A temp
+    file lives in the subdirectory its own random name picks (the hash isn't known while it is
+    written) and is renamed across. Every open goes through an `os.Root` on the directory, so a
+    planted symlink can't lead outside it; directories `0700`, files `0600`. The content type is
+    sniffed by the store at commit, from the first 512 bytes.
+  - **Commit outcomes**: an attachment that already has a row is `ErrCopyExists`, nothing changed (a
+    file the commit had just linked is unlinked again). An insert that fails after the link keeps
+    the file: the insert may have committed (a connection lost after `COMMIT`), and a file no row
+    names is the start sweep's to delete, where a stored row without its file would be shown.
+  - **Totals** are the files on disk the store linked and hasn't unlinked: counted at the link,
+    whatever the insert returns, lowered at the unlink, so a failed insert followed by a dedupe and
+    an eviction can't leave them off.
+  - **The directory**: a read-only filesystem counts as not writable, like a permission error. A full
+    one (`ENOSPC` from the open's write probe) still opens: eviction and serving have to work on a
+    full disk, and 6c keeps them working there while the disk floor (6d) pauses downloads. The
+    root is synced after every subdirectory check, not only after a create, since another worker
+    may have created it and not synced it yet.
+  - **Bounded locked section**: the statements under a hash's lock run under the store's own 5 s
+    deadline, started once the lock is held (the wait for it grows with every commit of one file
+    queued ahead, as in a raid, and isn't the database's time) (`db.Bound`, ADR 0014, isn't on main yet; the store moves to it when it lands). No
+    caller may hold a transaction across a store call or call it from a gateway handler (the type's
+    doc says so).
+  - **The per-hash locks** are held across the database and the filesystem, as §16 decides: an
+    exception to the code standard's rule for state mutexes, which they aren't.
+  - **Settings** are whole numbers: `attachment_max_size` in MB, `attachment_budget` in GB.
+  - **The fetch**: the URL's host must be exactly one of the two, with no port written (`:443`
+    included); the dialer resolves the host itself and checks each address before dialling it (an
+    IPv4-mapped answer, as the resolver gives for a hosts-file entry, is unmapped first, so the
+    address dialled and checked is the IPv4 one), IPv4 answers before IPv6, each dial limited to
+    5 s so an unreachable IPv6 route doesn't use up the attempt, and the socket's `Control` checks
+    it again with the port (443 only), refusing any IPv4-mapped address. A refused address is the
+    error only when no address passed the filter; otherwise the connect failures are, so a reset
+    is retried. Compression is off and a
+    response with a `Content-Encoding` is refused, so the bytes stored are the file's. Transient,
+    retried once: the attempt's 30 s deadline, a reset connection, any read failure after a `200`
+    (a cut body, an HTTP/2 stream error), `429`, `5xx`; `404` is
+    `ErrAttachGone`; anything else, a refused address, a TLS failure or the disk failing while
+    writing, is not retried.
+  - **Wiring**: `MODLOG_ATTACHMENT_DIR` is read (an absolute path); the store is opened and the
+    client built in 6c, with the workers, and 6d puts the sweep before them.

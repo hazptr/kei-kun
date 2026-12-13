@@ -251,6 +251,12 @@ linters:
           allow:
             - $gostd
             - github.com/disgoorg/disgo/rest
+        # The dial address filter is a leaf (ADR 0013 amendments): extrepos and modlog both use it.
+        addrfilter-leaf:
+          list-mode: strict
+          files: ["**/internal/addrfilter/**"]
+          allow:
+            - $gostd
         # core is the contract (ADR 0003): beside the standard library it imports disgo for the
         # types modules share, duration and msgfmt for a message's English (ADR 0007 §3).
         core-imports:

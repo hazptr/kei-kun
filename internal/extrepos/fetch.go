@@ -15,13 +15,13 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/addrfilter"
 	"github.com/hazptr/kei-kun/internal/httpbody"
 )
 
@@ -53,7 +53,7 @@ var (
 	// ErrTLS is a failed TLS handshake or certificate check.
 	ErrTLS = errors.New("tls handshake failed")
 	// ErrAddressRefused is a dial to an address the filter refuses (§5).
-	ErrAddressRefused = errors.New("address not allowed")
+	ErrAddressRefused = addrfilter.ErrRefused
 	// ErrRedirect is a redirect that isn't followed: not https, with user info, or past the
 	// limit. Its text names the target's scheme and host only.
 	ErrRedirect = errors.New("redirect refused")
@@ -336,7 +336,13 @@ func retryAfter(v string, now time.Time) time.Duration {
 // redirects only and at most three, its own gzip handling, and every dialled address checked
 // by the filter (allowPrivate: EXTREPOS_ALLOW_PRIVATE_ADDRESSES).
 func NewHTTPClient(allowPrivate bool) *http.Client {
-	return newHTTPClient(newAddrFilter(allowPrivate).control, nil)
+	return newHTTPClient(dialFilter(allowPrivate).Control, nil)
+}
+
+// dialFilter is the address check of §5: private ranges only on the opt-in, IPv4-mapped
+// addresses judged as the IPv4 address they carry.
+func dialFilter(allowPrivate bool) addrfilter.Filter {
+	return addrfilter.New(addrfilter.Options{AllowPrivate: allowPrivate})
 }
 
 // newHTTPClient builds the client with control checking each dial and tlsConf, nil for the
@@ -379,76 +385,4 @@ func redirectTarget(u *url.URL) string {
 		host = append(host[:maxRedirectHost], '…')
 	}
 	return u.Scheme + "://" + string(host)
-}
-
-// addrFilter decides which addresses a fetch may dial (§5). It checks the address actually
-// dialled, so a DNS answer that changes between requests can't get past it.
-type addrFilter struct {
-	allowPrivate bool
-	v4Refused    []netip.Prefix
-	v6Global     netip.Prefix
-	v6Refused    []netip.Prefix
-	cgnat        netip.Prefix
-	uniqueLocal  netip.Prefix
-}
-
-func newAddrFilter(allowPrivate bool) addrFilter {
-	return addrFilter{
-		allowPrivate: allowPrivate,
-		v4Refused: prefixes(
-			"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
-			"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		),
-		v6Global:    netip.MustParsePrefix("2000::/3"),
-		v6Refused:   prefixes("2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20"),
-		cgnat:       netip.MustParsePrefix("100.64.0.0/10"),
-		uniqueLocal: netip.MustParsePrefix("fc00::/7"),
-	}
-}
-
-func prefixes(s ...string) []netip.Prefix {
-	out := make([]netip.Prefix, len(s))
-	for i, p := range s {
-		out[i] = netip.MustParsePrefix(p)
-	}
-	return out
-}
-
-// control is the dialer's Control hook: address is the resolved "ip:port" about to be dialled.
-func (a addrFilter) control(_, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return fmt.Errorf("%w: %s", ErrAddressRefused, address)
-	}
-	return a.check(ap.Addr())
-}
-
-func (a addrFilter) check(ip netip.Addr) error {
-	ip = ip.WithZone("").Unmap()
-	if !a.allowed(ip) {
-		return fmt.Errorf("%w: %s", ErrAddressRefused, ip)
-	}
-	return nil
-}
-
-func (a addrFilter) allowed(ip netip.Addr) bool {
-	if ip.Is4() {
-		if a.allowPrivate && (ip.IsPrivate() || a.cgnat.Contains(ip)) {
-			return true
-		}
-		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !containedIn(a.v4Refused, ip)
-	}
-	if a.allowPrivate && a.uniqueLocal.Contains(ip) {
-		return true
-	}
-	return a.v6Global.Contains(ip) && !containedIn(a.v6Refused, ip)
-}
-
-func containedIn(ps []netip.Prefix, ip netip.Addr) bool {
-	for _, p := range ps {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
 }

@@ -25,10 +25,14 @@ services:
     restart: unless-stopped
     # Shutdown drains the modules for up to 10 s, then the log posts; 15 s more covers the rest.
     stop_grace_period: 25s
-    # Nothing in the image is written to but the health report, which goes to /tmp.
+    # Nothing in the image is written to but the health report, which goes to /tmp, and the
+    # attachment copies, on their own volume.
     read_only: true
     tmpfs:
       - /tmp
+    # Attachment copies (docs/operations.md#attachment-copies): not in the database backup.
+    volumes:
+      - attachments:/data/attachments
     # A hard limit, and a soft one for Go's collector below it so a burst (member chunking, a raid's
     # log backlog) collects before the kernel kills the process.
     mem_limit: 512m
@@ -42,6 +46,8 @@ services:
       # The dashboard (when DASHBOARD_BASE_URL is set) listens on :8080 inside the container;
       # no port is published.
       DASHBOARD_LISTEN: ":8080"
+      # The attachments volume; unset, attachment copies are off.
+      MODLOG_ATTACHMENT_DIR: /data/attachments
       GOMEMLIMIT: 400MiB
     depends_on:
       postgres:
@@ -88,6 +94,8 @@ services:
 
 volumes:
   pgdata:
+  # Owned by the image's nonroot user (uid 65532) when Docker creates it.
+  attachments:
 
 secrets:
   # The tunnel's token, in ./tunnel-token (gitignored); only the tunnel profile needs it.

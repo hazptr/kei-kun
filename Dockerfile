@@ -18,9 +18,13 @@ COPY internal/ internal/
 COPY locales/ locales/
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/kei-kun ./cmd/kei-kun
+# The attachment copies' mount point (ADR 0013 §16), owned by nonroot: an empty named volume
+# mounted there takes its owner and mode.
+RUN mkdir -p -m 0700 /out/data/attachments
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/kei-kun /kei-kun
 COPY --from=web /out /web
+COPY --from=build --chown=65532:65532 /out/data /data
 USER nonroot:nonroot
 ENTRYPOINT ["/kei-kun"]

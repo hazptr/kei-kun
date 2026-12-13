@@ -159,6 +159,10 @@ func seedModlog(get func(string) string) (modlog.Settings, error) {
 		CacheTTL:        r.duration("MESSAGE_CACHE_TTL", d.CacheTTL),
 		LogTTL:          d.LogTTL,          // no variable: set on the dashboard or with the CLI
 		MemberEventsTTL: d.MemberEventsTTL, // likewise
+
+		AttachmentCopies:  d.AttachmentCopies, // likewise
+		AttachmentMaxSize: d.AttachmentMaxSize,
+		AttachmentBudget:  d.AttachmentBudget,
 	}
 	r.validate(s)
 	return s, errors.Join(r.errs...)

@@ -293,3 +293,48 @@ func purgeMemberEventsBatch(ctx context.Context, q db.DBTX, below int64, lim int
 	}
 	return n, nil
 }
+
+// copyRow is one attachment_copies row as the store writes it.
+type copyRow struct {
+	meta        CopyMeta
+	state       CopyState
+	sha256      []byte // stored and removed only
+	size        int64  // -1 for not known
+	contentType string // "" for not sniffed
+}
+
+// insertCopy writes r; ok is false when the attachment already has a row (nothing written).
+func insertCopy(ctx context.Context, q db.DBTX, r copyRow) (bool, error) {
+	var size *int64
+	if r.size >= 0 {
+		size = &r.size
+	}
+	n, err := queries.New().InsertAttachmentCopy(ctx, q, queries.InsertAttachmentCopyParams{
+		AttachmentID: db.ID64(r.meta.AttachmentID), GuildID: db.ID64(r.meta.GuildID),
+		MessageID: db.ID64(r.meta.MessageID), AuthorID: db.ID64(r.meta.AuthorID),
+		Filename: r.meta.cleanFilename(), State: string(r.state), Sha256: r.sha256, Size: size,
+		ContentType: optionalText(r.contentType),
+	})
+	if err != nil {
+		return false, fmt.Errorf("insert attachment copy %d: %w", r.meta.AttachmentID, err)
+	}
+	return n == 1, nil
+}
+
+// attachmentRemoved reports whether an Admin removed the file with hash sum.
+func attachmentRemoved(ctx context.Context, q db.DBTX, sum fileHash) (bool, error) {
+	ok, err := queries.New().AttachmentRemoved(ctx, q, sum[:])
+	if err != nil {
+		return false, fmt.Errorf("read attachment_removed: %w", err)
+	}
+	return ok, nil
+}
+
+// deleteStoredCopies deletes every stored row of the file with hash sum.
+func deleteStoredCopies(ctx context.Context, q db.DBTX, sum fileHash) (int64, error) {
+	n, err := queries.New().DeleteStoredAttachments(ctx, q, sum[:])
+	if err != nil {
+		return 0, fmt.Errorf("delete stored attachment copies: %w", err)
+	}
+	return n, nil
+}

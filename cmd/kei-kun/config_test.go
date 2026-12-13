@@ -45,6 +45,22 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if c.Dashboard.On() {
 		t.Errorf("dashboard on without DASHBOARD_BASE_URL: %+v", c.Dashboard)
 	}
+	if c.AttachmentDir != "" {
+		t.Errorf("attachment dir %q without MODLOG_ATTACHMENT_DIR, want none", c.AttachmentDir)
+	}
+}
+
+func TestLoadConfigAttachmentDir(t *testing.T) {
+	t.Parallel()
+	m := base()
+	m["MODLOG_ATTACHMENT_DIR"] = " /data/attachments/ "
+	c, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AttachmentDir != "/data/attachments" {
+		t.Errorf("attachment dir %q, want /data/attachments", c.AttachmentDir)
+	}
 }
 
 func TestLoadConfigSecrets(t *testing.T) {
@@ -70,7 +86,7 @@ func TestConfigErrorsQuoteNoValue(t *testing.T) {
 	const secret = "pasted-secret-value"
 	m := base()
 	for _, k := range []string{
-		"GUILD_ID", "LOG_LEVEL", "LOG_FORMAT", "HEALTH_FILE", "DASHBOARD_BASE_URL", "DASHBOARD_LISTEN",
+		"GUILD_ID", "LOG_LEVEL", "LOG_FORMAT", "HEALTH_FILE", "MODLOG_ATTACHMENT_DIR", "DASHBOARD_BASE_URL", "DASHBOARD_LISTEN",
 		"DASHBOARD_WEB_DIR", "STAFF_ROLE_IDS", "SHADOW_MODE", "DUPLICATE_CHANNELS", "DUPLICATE_WINDOW",
 	} {
 		m[k] = secret
@@ -294,6 +310,7 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"token missing", map[string]string{"DISCORD_TOKEN": ""}, "DISCORD_TOKEN"},
 		{"database URL missing", map[string]string{"DATABASE_URL": ""}, "DATABASE_URL"},
 		{"relative health file", map[string]string{"HEALTH_FILE": "health.json"}, "HEALTH_FILE"},
+		{"relative attachment dir", map[string]string{"MODLOG_ATTACHMENT_DIR": "data/attachments"}, "MODLOG_ATTACHMENT_DIR"},
 		{"honeypot channel not a number", map[string]string{"HONEYPOT_CHANNEL_ID": "#spam"}, "HONEYPOT_CHANNEL_ID"},
 		{"alert role not a number", map[string]string{"ANTISPAM_ALERT_ROLE_ID": "mods"}, "ANTISPAM_ALERT_ROLE_ID"},
 		{"fallback log channel not a number", map[string]string{"LOG_CHANNEL_ID": "x"}, "LOG_CHANNEL_ID"},
