@@ -1,6 +1,6 @@
 # 0018. Access control: capabilities and role groups
 
-- Status: Proposed
+- Status: Accepted (2026-12-13)
 - Date: 2026-12-13
 - Deciders: the maintainer
 
@@ -217,7 +217,7 @@ marker. Nothing is open because a map lacks a key.
 |---|---|---|---|
 | a full command path (`/tags/create`) | `Command.Caps` | `core.Public` | `Register` |
 | a component or modal pattern (`/edit/{id}/{since}`) | `Interactive.ComponentCaps` | `core.Public` | `Register` |
-| a dashboard route, reads included | `Router.Need` | `Need(webapi.CapUse)` (`dashboard.use`) | `dashboard.New` |
+| a dashboard route, reads included | `Router.Need`, `Endpoint.Cap` | `webapi.Public`; `webapi.SessionOnly` for a session without a capability | `dashboard.New` |
 
 **Commands declare their gates too.** `core.Command` gains
 
@@ -228,19 +228,32 @@ marker. Nothing is open because a map lacks a key.
 	Caps map[string]CapID
 ```
 
-The host already enumerates every full path for the route check (ADR 0003 §1); it now also wraps
-each gated path: it builds the caller's `core.Member` (`core.MemberFromCache` on the interaction's
-member, as `mod.staff` does today), asks the service, and answers a refusal itself, ephemerally,
-through one core message: `Not allowed.`, or `Missing: Ban Members.` when only `Required` failed.
-The handler runs only for a member who holds the capability. A cache miss is the error the host
-already answers ("a member the rule can't be applied to is never let through"). `Register` fails
-for a path without a `Caps` entry, a `Caps` key that isn't one of the command's paths, or a
-capability nobody declared.
+**The gate is middleware, not a registration-time wrapper.** The host installs one gate with
+`r.Use` on each command group it builds (`host/register.go`, beside today's `guard`) and on each
+module's `/<name>` component route (below). At dispatch the middleware takes the interaction's
+command path (slash commands, user and message commands, and autocomplete alike) or custom ID,
+matches it against the declared map (`Caps`, `ComponentCaps`) and **refuses anything that matches
+no entry**: what reaches a handler is decided by the map at dispatch, not by which handlers
+registration happened to see. For a match it builds the caller's `core.Member`
+(`core.MemberFromCache` on the interaction's member, as `mod.staff` does today), asks the service,
+and answers a refusal itself, ephemerally, through one core message: `Not allowed.`, or `Missing:
+Ban Members.` when only `Required` failed. The handler runs only for a member who holds the
+capability. A cache miss is the error the host already answers ("a member the rule can't be
+applied to is never let through").
 
-**Autocomplete on a gated path** runs through the same check and answers an empty choice list to a
-member who lacks the capability (or whom the cache can't resolve), without calling the handler: tag
-names under `/tags edit`, `delete` and `alias` are offered to tag managers only. Autocomplete on a
-`core.Public` path (`/tags info`, `/ext`, GitHub's search) is unchanged.
+The host's `recorder` serves only `Register`'s completeness check. `Register` fails for a path
+without a `Caps` entry, a `Caps` key that isn't one of the command's paths, or a capability nobody
+declared. It refuses `Mount` and `With` on the router it hands a module: an opaque sub-router, or one
+the recorder doesn't wrap, would hide patterns from that check (no module uses either today).
+Because disgo matches by prefix, `Register` also fails when two keys of one map overlap as
+prefixes (`/edit` and `/edit/{id}`) and carry different capabilities: the gate would then depend on
+match order.
+
+**Autocomplete on a gated path** goes through the same middleware and answers an empty choice list
+to a member who lacks the capability (or whom the cache can't resolve), without calling the
+handler: tag names under `/tags edit`, `delete` and `alias` are offered to tag managers only.
+Autocomplete on a `core.Public` path (`/tags info`, `/ext`, GitHub's search) is unchanged. **User
+and message commands** are keyed in `Caps` by their path (`/<name>`) and gated the same way.
 
 **Components and modals are gated like commands.** `core.Interactive` becomes
 
@@ -256,9 +269,11 @@ type Interactive interface {
 }
 ```
 
-The host already wraps the module's router to mount it under `/<name>` (`host/register.go`); the
-wrapper now records each pattern and wraps its handler in the same check as a command, with the
-same refusals. A component press is an action like a command: an ephemeral message outlives the
+The host already mounts the module's router under `/<name>` (`host/register.go`); the gate
+middleware goes on that route with `r.Use`, matches each custom ID against `ComponentCaps` with the
+same refusals as a command, and refuses a custom ID that matches no entry. The recorder records
+each pattern `Components` registers, for `Register`'s completeness and prefix checks only. A
+component press is an action like a command: an ephemeral message outlives the
 role that opened it, so each press is checked again (as `historyPage` does by hand today). The
 handlers on `main` and their gates:
 
@@ -285,6 +300,26 @@ route, `GET` and `Raw` reads included, registered outside `Need`, and for an und
 A route meant for every signed-in staff member says so with `r.Need(webapi.CapUse)`
 (`dashboard.use`; the constant lives in `webapi` so features don't import the dashboard); a new
 route can't ship ungated by omission.
+
+**The dashboard's own routes** fall under the same rule: each sets `Endpoint.Cap` to a capability
+or to one of two explicit markers, `webapi.SessionOnly` (a live session, checked as every session is,
+§8, and no capability of its own) and `webapi.Public` (no session). No route is open because its
+`Cap` is empty: `dashboard.New` fails for that too.
+
+| Route | `Cap` |
+|---|---|
+| `GET /api/me`, `POST /api/logout` | `webapi.SessionOnly` |
+| `GET /api/status` | `dashboard.health`; its deployment fields only with `dashboard.setup` |
+| `GET /api/audit` | `dashboard.audit` |
+| `GET /api/binding` | `dashboard.setup` |
+| `GET /api/members` | `dashboard.use` |
+| `GET /api/setup`, `GET /api/brand`, the sign-in routes under `/auth` | `webapi.Public` |
+| `/api/access*` (§8) | as listed there |
+
+**Misusing `Public` fails at start.** `core.Public` is for command paths and component patterns
+only. `Need(core.Public)` fails `dashboard.New` (a public dashboard route says `webapi.Public`), a
+`Section.cap` of `Public` (either marker) fails it too, and the host fails at start for a
+`Scope.Editor` that is `Public` or names a capability nobody declared.
 
 **Section caps are enforced on the server.** A section's view capability (`Section.cap`, §8) is
 required on every route of the section, in the dashboard's middleware, before the route's own
@@ -352,7 +387,7 @@ Administrators members of Staff, so a scope assigned Staff covers them.
 - Discord's own gates: the bot's permissions and hierarchy (`core.BotCanAct`), the caller's
   hierarchy against a target or a role (`hierarchyRefusal`, ADR 0015's reward role check), a
   member's channel permissions before a public answer in their name (`canShow`/`canSend`, which
-  move into one `core.CanPostIn(ch, perms)`), and channel visibility in the settings pickers;
+  move into one `core.CanPostIn(ch, perms)`);
 - `default_member_permissions`, derived from declarations (§6);
 - the settings pickers' channel visibility (`settingsapi` `channelView`): an owner or Administrator
   sees every channel because Discord shows them every channel, not because the bot ranks them. It
@@ -397,9 +432,12 @@ A group is a named set of roles, defined once, on the Access page.
   never reach `@everyone` (the role whose ID is the guild's), directly or through a group: the rule
   resolves group roles. For each dangerous or sensitive capability, the grant in force (its override,
   else its default) is expanded to roles (its `roles`, every role of its groups, Moderators' roles
-  for Staff), and `@everyone` must not be among them. So adding `@everyone` to Moderators is refused
-  while `mod.kick` is granted to Moderators, and adding Staff to `modlog.messages` is refused while
-  Staff holds `@everyone`. The message names the capability and the group that carries it.
+  for Staff), and `@everyone` must not be among them. So adding `@everyone` to a custom Helpers
+  group is refused while `mod.kick` is granted to Helpers, and granting `modlog.messages` to Helpers
+  is refused while Helpers holds `@everyone`. The message names the capability and the group that
+  carries it. The built-in groups carry dangerous and sensitive defaults whatever the grants say,
+  so **`@everyone` in `staff_roles` or `moderator_roles` is a document rule** (§7): such a document
+  is invalid and fails closed.
 - **Locked** (`access.manage`): no override record may name it.
 
 ### 5. Scopes
@@ -457,7 +495,8 @@ running:
 
 - **Document rules: `Validate`**, local to the document, which holds every group reference: the
   shape and kinds, unique group IDs and names, every referenced group defined, at most one record
-  per capability and per scope, the limits above. A document that fails them is invalid.
+  per capability and per scope, the limits above, and no `@everyone` (the guild's ID) in
+  `staff_roles` or `moderator_roles` (§4). A document that fails them is invalid.
 - **Declaration rules**, which depend on what the running code declares: the capability or scope
   exists, the capability isn't locked, `hand` only where it has a `Permission`, no `@everyone` behind
   a dangerous or sensitive capability (§4). A new release can change a declaration under a stored
@@ -465,9 +504,13 @@ running:
   (its capability or scope runs on its default), listed on the Access page with the reason, and
   counted in the `access` health row (Degraded: `1 stale grant`, `1 grant ignored: mod.kick names
   @everyone`). The document stays valid and every other record applies.
-- **Saving** refuses a record the request adds or changes that breaks a declaration rule (400, per
-  record, the Access page shows it inline). Records the request doesn't touch are carried over as
-  they are: **a stale or ignored record is never dropped automatically**, on a save or otherwise.
+- **Saving** runs the declaration rules over the **whole resulting document**, not only the records
+  the request names: a change to one record can break another (adding `@everyone` to Helpers breaks
+  an untouched `mod.kick` grant to Helpers). It refuses the save (400, per record, the Access page
+  shows it inline) when a record the request adds or changes breaks a rule, or when **any record
+  that passed in the base revision fails in the result**. Records that already failed in the base
+  and that the request doesn't touch are carried over as they are: **a stale or ignored record is
+  never dropped automatically**, on a save or otherwise.
   Removing one is an explicit admin action on the Access page (*Remove*, `access.manage`), audited
   like any change. A module disabled for a release keeps its overrides for when it returns.
 - **An invalid document** (hand-edited, or the CLI) follows ADR 0004 decision 2, failing closed:
@@ -531,12 +574,15 @@ revisions; `dashboard.use`, as the document is). These are the only routes that 
 `access` group.
 
 **Authorising a PATCH** happens against the document **at the request's base revision**, not the
-current one and not the merged result: the server loads that revision, diffs the request's records
-against it, and requires for **every record added, changed or removed** (removals included: taking
-Staff off `antispam.exempt` needs its editor as much as adding it) the record's capability:
-`access.manage` for groups and grants (and for removing a stale or ignored record), the scope's
-`Editor` for a scope record. A record whose editor capability the viewer lacks fails the whole
-request (403, naming it). Only then is the change applied, through `settings.Group` with the base
+current one and not the merged result: the server loads that revision and diffs the request's
+document against it. Records are diffed by ID (a group's `id`, a grant's `capability`, a scope
+record's `scope`), ignoring order: a pure reorder is no difference, and a request with no difference
+is a no-op (no revision, no audit). **Any difference outside `scopes` needs `access.manage`**:
+`staff_roles`, `moderator_roles`, every record of `groups` and `grants`, any other key, and removing
+a stale or ignored record. Within `scopes`, **every record added, changed or removed** (removals
+included: taking Staff off `antispam.exempt` needs its editor as much as adding it) needs the
+scope's `Editor`. A difference whose capability the viewer lacks fails the whole request (403,
+naming it). Only then is the change applied, through `settings.Group` with the base
 revision for optimistic concurrency (`via = 'dashboard'`): a document changed since is `409`, and
 the page reloads, so a viewer is never authorised against one document and writes into another.
 
@@ -613,7 +659,10 @@ reads the log, not only to those who open the audit page. CLI writes get the rev
   unresolvable author (`notStaff`); the miss is counted, not logged per message. **Anti-spam is
   the exception and keeps its rule**: an author it can't resolve is never acted on (`staff check
   of …` error, today's behaviour), because a wrong action there bans someone; the exemption it
-  would fail to grant is moot when it doesn't act at all.
+  would fail to grant is moot when it doesn't act at all. **`mod.protected` is the other explicit
+  exception**: the action is refused when the cache can't resolve its target, as today (the
+  `staff check of …` error in `mod/members.go`), because there the scope protects the target and
+  failing closed means not acting.
 - **Memory**: ≤ 22 groups × 25 roles plus ~40 grants: under 64 KB with map overhead, swapped whole;
   a rebuild is microseconds.
 - **No DB, no REST, no lock of ours** on any check. The dashboard's per-request computation is the
@@ -629,7 +678,8 @@ reads the log, not only to those who open the audit page. CLI writes get the rev
 - **No escalation through the bot**: `Required` keeps P1 (granting `mod.ban` doesn't let a member
   without Ban Members ban); the caller's hierarchy check stays (a granted moderator still can't act on
   someone at or above their highest role); `mod.protected` keeps staff out of reach of the mod
-  commands; dangerous capabilities can't go to `@everyone`.
+  commands, and a target the cache can't resolve is refused (§9's explicit exception); dangerous
+  capabilities can't go to `@everyone`.
 - **Every change audited** (§8), and posted to the mod log.
 - **Fail closed**: an unknown capability is false; a member the cache can't resolve is never let
   through (as today); a Discord failure on the dashboard is `503`, as today.
@@ -881,10 +931,13 @@ staff and Admin rules converted at once):
   dropped automatically), the invalid-document fallback (owner and Administrators only, hand
   ignored), the 128-capability and 64-group limits, health row, mod-log post; the
   `access-consumers` depguard rule.
-- **Gates, closed by default**: the host gating command paths, autocomplete (empty when refused)
-  and component and modal patterns; `webapi.Router.Need`, `Endpoint.Cap`, `missing_capability`,
-  `dashboard.New` failing for any ungated route, reads included; section caps enforced on every
-  route of the section.
+- **Gates, closed by default**: the host's gate middleware (`r.Use` on each command group and each
+  `/<name>` component route) for command paths, user and message commands, autocomplete (empty when
+  refused) and component and modal patterns, refusing what matches no entry; `Register` refusing
+  `Mount` and `With` and overlapping prefix keys with different caps; `webapi.Router.Need`,
+  `Endpoint.Cap` with `webapi.SessionOnly` and `webapi.Public`, `missing_capability`,
+  `dashboard.New` failing for any ungated route, reads and the dashboard's own routes included;
+  section caps enforced on every route of the section; the start-up failures for misused `Public`.
 - Dashboard: the gate on `dashboard.use`, migration `00032` (`role_ids`, `permissions`, `owner`),
   `/api/me` `caps` and `Section.cap`, `dashboard.health` for the Overview, `channelView` on the
   session member, `antispam`'s honeypot file route.
@@ -905,13 +958,20 @@ staff and Admin rules converted at once):
 
 *Done*: `Check`'s five steps and `In` table-tested (owner without an Administrator role through the
 session's `owner`, Administrator, locked, hand, required missing, deleted role, stale record,
-ignored record, invalid document with hand ignored); `Validate`'s refusals and the per-record rules;
+ignored record, invalid document with hand ignored); `Validate`'s refusals (`@everyone` in
+`staff_roles` or `moderator_roles` included) and the per-record rules;
 the snapshot benchmark under 200 ns with 0 allocations; the host's gate tests (refusal texts, an
 undeclared cap, an ungated command path and an ungated component pattern each failing `Register`, a
 refused autocomplete answering empty, a component press refused for a member who lost the
-capability, a cache miss never let through); a registration test walking every route of the real
-module set (command paths, component and modal patterns, dashboard routes) and asserting each has a
-gate; a dashboard test per route kind (an ungated `GET` and an ungated `POST` both failing `New`; a
+capability, a custom ID or command path matching no entry refused at dispatch, `Mount`, `With` and
+overlapping prefix keys with different caps failing `Register`, `Need(core.Public)`, a `Public`
+`Section.cap` and a `Public` or undeclared `Scope.Editor` each failing at start, a cache miss never
+let through, a `mod.protected` target cache miss refused); a registration test walking every route
+of the real module set (command paths, user and message commands, component and modal patterns,
+dashboard routes, the dashboard's own routes `/api/me`, `/api/status`, `/api/audit`,
+`/api/binding`, `/api/members`, logout, setup, brand, sign-in, and `/api/access*` from slice 3) and
+asserting each has a gate or an explicit marker; a dashboard test per route kind (an ungated `GET`
+and an ungated `POST` both failing `New`; a
 section route refused without the section's cap); the session columns through a grant change and a
 recheck; the `access` group's 404s and its absence from the generated capabilities; each converted
 module's tests pin its IDs, defaults, `Caps` and `ComponentCaps`; ADR amendments for 0003, 0004,
@@ -937,8 +997,10 @@ linking to it, `admin_only` handling replaced by `missing_capability`. Until it 
 edited by CLI (`kei-kun settings set access …`), which is secure: nothing is open meanwhile, and
 the defaults of §11 apply. *Done*: Vitest (nav hidden per cap, read-only page for a viewer without
 `access.manage`, a scope editable by its editor only, the dangerous dialog, the Discord note);
-per-record authorisation tests on `PATCH` against the base revision (a removal needing its editor,
-a stale base revision answering 409); screenshots; `dashboard.md`.
+authorisation tests on `PATCH` against the base revision (a removal needing its editor, a change to
+`staff_roles`, `moderator_roles` or any non-`scopes` key needing `access.manage`, a pure reorder a
+no-op, a save refused when a record that passed in the base fails in the result, a stale base
+revision answering 409); screenshots; `dashboard.md`.
 
 ### Risks
 
