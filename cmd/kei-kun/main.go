@@ -282,18 +282,18 @@ func tagsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client 
 }
 
 // levelsModule builds the levels module and returns it as its chain step too, which sees every
-// message anti-spam lets through (ADR 0015 §1); settings.Unavailable alone when its group or
-// shared (the mod log its drop notices go to) is invalid. acc answers levels.no_xp; global pauses
-// its announcements and role changes.
+// message anti-spam lets through (ADR 0015 §1), and as its dashboard section; settings.Unavailable
+// alone when its group or shared (the mod log its drop notices go to) is invalid. acc answers
+// levels.no_xp; global pauses its announcements and role changes.
 func levelsModule(guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, posts *logpost.Poster,
 	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
-) (core.Module, []core.Trigger) {
+) (core.Module, []core.Trigger, []webapi.Provider) {
 	if p := slices.Concat(set.shared.problems, set.levels.problems); len(p) > 0 {
-		return unavailable("levels", p), nil
+		return unavailable("levels", p), nil, nil
 	}
 	lv := levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, client.Rest, client, posts, pick, global,
 		time.Now, log)
-	return lv, []core.Trigger{lv}
+	return lv, []core.Trigger{lv}, []webapi.Provider{lv}
 }
 
 // gatewayState is what status and healthcheck read from the client's gateway.
@@ -355,10 +355,10 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
-	lvMod, lvStep := levelsModule(guild, set, pool, client, posts, pick, acc, global, log) // the chain's last step (ADR 0015 §1)
+	lvMod, lvStep, lvPages := levelsModule(guild, set, pool, client, posts, pick, acc, global, log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	modMod, modPages := modModule(set, pool, cs, client, acc, mod.Section{GuildID: guild, People: ppl, Read: read}, log)
-	mods, pages = append(mods, modMod), slices.Concat(pages, modPages, tagsPages)
+	mods, pages = append(mods, modMod), slices.Concat(pages, modPages, tagsPages, lvPages)
 
 	h := host.New(host.Config{GuildID: guild, Intents: intents, Locales: pick, Access: acc, Members: client.Caches}, log)
 	started := time.Now()

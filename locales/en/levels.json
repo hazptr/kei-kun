@@ -349,5 +349,68 @@
   "scope_no_xp_help": "Their messages earn no XP.",
   "@scope_no_xp_help": {
     "description": "Scope help (levels.no_xp)."
+  },
+  "section.title": "Levels",
+  "@section.title": {
+    "description": "Dashboard: navigation heading of the levels section (members earn XP for chatting and reach levels; its pages include the role rewards)."
+  },
+  "reward.level": "Level must be 1 to {max, number}.",
+  "@reward.level": {
+    "description": "Dashboard, adding a role reward: the level entered is outside the allowed range.",
+    "placeholders": { "max": { "type": "int" } }
+  },
+  "reward.unknown_role": "Unknown role.",
+  "@reward.unknown_role": {
+    "description": "Dashboard, adding a role reward: the role chosen is not one of the server's roles (deleted, or never existed)."
+  },
+  "reward.everyone": "@everyone can't be a reward.",
+  "@reward.everyone": {
+    "description": "Dashboard, adding a role reward: the role every member has (@everyone) was chosen. Keep @everyone as it is."
+  },
+  "reward.managed": "Managed role: can't be given.",
+  "@reward.managed": {
+    "description": "Dashboard, adding a role reward: the role belongs to an integration (a bot's own role, the booster role), so nobody can give it to members."
+  },
+  "reward.above_bot": "Role not below the bot's highest role.",
+  "@reward.above_bot": {
+    "description": "Dashboard, adding a role reward: the role is at or above the bot's own highest role, so Discord won't let the bot give it."
+  },
+  "reward.above_you": "Role not below your highest role.",
+  "@reward.above_you": {
+    "description": "Dashboard, adding a role reward: the role is at or above the highest role of the staff member adding it, who couldn't give it by hand either."
+  },
+  "reward.duplicate": "Already the reward of level {level, number}.",
+  "@reward.duplicate": {
+    "description": "Dashboard, adding a role reward: the role is already given at another (or the same) level; a role can be the reward of one level only.",
+    "placeholders": { "level": { "type": "int" } }
+  },
+  "reward.full": "At most {max, number} rewards.",
+  "@reward.full": {
+    "description": "Dashboard, adding a role reward: the server already has the most role rewards allowed.",
+    "placeholders": { "max": { "type": "int" } }
+  },
+  "audit.reward_added": "reward: level {level, number} {role}",
+  "@audit.reward_added": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a role reward was added at a level. role is the role as @name (ID), or its ID alone; not translated.",
+    "placeholders": { "level": { "type": "int" }, "role": { "type": "String" } },
+    "example": { "level": 10, "role": "@Regular (1215000000000000303)" }
+  },
+  "audit.reward_removed": "reward removed: {role}",
+  "@audit.reward_removed": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a role reward was removed (members keep the role). role is the role as @name (ID), or its ID alone for a deleted role; not translated.",
+    "placeholders": { "role": { "type": "String" } },
+    "example": { "role": "@Regular (1215000000000000303)" }
+  },
+  "audit.resync": "resync: {n, plural, one {# member} other {# members}}",
+  "@audit.resync": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for this many members (every member whose XP reaches the lowest reward).",
+    "placeholders": { "n": { "type": "int" } },
+    "example": { "n": 120 }
+  },
+  "audit.resync_member": "resync: member {member}",
+  "@audit.resync_member": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for one member, from the member page. member is the member's user ID; not translated.",
+    "placeholders": { "member": { "type": "String" } },
+    "example": { "member": "1215000000000000101" }
   }
 }

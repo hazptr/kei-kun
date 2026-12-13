@@ -6,8 +6,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// The module's capabilities and scope (ADR 0018 §11, §13). Nothing on main gates on the
-// capabilities yet: /xp and the reward routes declare them in their Caps and Need when they land.
+// The module's capabilities and scope (ADR 0018 §11, §13): the dashboard's reward and resync
+// routes need CapRewards (section.go); /xp declares CapXP in its Caps when it lands.
 const (
 	// CapXP is /xp set, add and remove.
 	CapXP core.CapID = "levels.xp"

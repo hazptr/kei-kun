@@ -387,6 +387,86 @@ func (r *fakeRoles) rewards(ctx context.Context) ([]reward, error) {
 	return slices.Clone(r.db.rewards), nil
 }
 
+func (r *fakeRoles) addReward(ctx context.Context, role snowflake.ID, level, limit int) (addOutcome, error) {
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return addOutcome{}, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	if i := slices.IndexFunc(r.db.rewards, func(rw reward) bool { return rw.role == role }); i >= 0 {
+		return addOutcome{existing: r.db.rewards[i].level}, nil
+	}
+	if len(r.db.rewards) >= limit {
+		return addOutcome{full: true}, nil
+	}
+	r.db.rewards = append(r.db.rewards, reward{role: role, level: level})
+	slices.SortFunc(r.db.rewards, func(a, b reward) int { return cmp.Or(cmp.Compare(a.level, b.level), cmp.Compare(a.role, b.role)) })
+	return addOutcome{}, nil
+}
+
+func (r *fakeRoles) removeReward(ctx context.Context, role snowflake.ID) (bool, error) {
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return false, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	n := len(r.db.rewards)
+	r.db.rewards = slices.DeleteFunc(r.db.rewards, func(rw reward) bool { return rw.role == role })
+	return len(r.db.rewards) < n, nil
+}
+
+// resync merges a full sync for every member whose XP reaches the lowest reward, as Resync
+// does (the fake keeps no left_at).
+func (r *fakeRoles) resync(ctx context.Context, member snowflake.ID) (int64, error) {
+	return r.resyncWith(ctx, member, func(user snowflake.ID) { r.db.mergeLocked(user, true, 0, MaxLevel) })
+}
+
+// resyncCount counts the members resync would queue, through the same walk.
+func (r *fakeRoles) resyncCount(ctx context.Context, member snowflake.ID) (int64, error) {
+	return r.resyncWith(ctx, member, func(snowflake.ID) {})
+}
+
+func (r *fakeRoles) resyncWith(ctx context.Context, member snowflake.ID, queue func(user snowflake.ID)) (int64, error) {
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return 0, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	if member != 0 {
+		queue(member)
+		return 1, nil
+	}
+	if len(r.db.rewards) == 0 {
+		return 0, nil
+	}
+	lowest := slices.MinFunc(r.db.rewards, func(a, b reward) int { return cmp.Compare(a.level, b.level) }).level
+	var n int64
+	for user, xp := range r.db.xp {
+		if xp >= Cum(lowest) {
+			queue(user)
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (r *fakeRoles) outbox(ctx context.Context) (due, retrying int64, err error) {
+	if err := cmp.Or(ctx.Err(), r.fail()); err != nil {
+		return 0, 0, err
+	}
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	now := time.Now()
+	for _, s := range r.db.syncs {
+		if s.due.After(now) {
+			retrying++
+		} else {
+			due++
+		}
+	}
+	return due, retrying, nil
+}
+
 func (r *fakeRoles) write(ctx context.Context, user snowflake.ID, gen int64, apply func(s *fakeSync)) (bool, error) {
 	r.mu.Lock()
 	before := r.beforeWrite

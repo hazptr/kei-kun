@@ -126,6 +126,24 @@ func (q *Queries) CreateFlushRow(ctx context.Context, db DBTX, guildID int64) er
 	return err
 }
 
+const deleteReward = `-- name: DeleteReward :execrows
+DELETE FROM level_roles WHERE guild_id = $1 AND role_id = $2
+`
+
+type DeleteRewardParams struct {
+	GuildID int64
+	RoleID  int64
+}
+
+// role_id is no longer a reward.
+func (q *Queries) DeleteReward(ctx context.Context, db DBTX, arg DeleteRewardParams) (int64, error) {
+	result, err := db.Exec(ctx, deleteReward, arg.GuildID, arg.RoleID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteSync = `-- name: DeleteSync :execrows
 DELETE FROM level_role_syncs WHERE guild_id = $1 AND user_id = $2 AND gen = $3::bigint
 `
@@ -191,6 +209,22 @@ func (q *Queries) DueSyncs(ctx context.Context, db DBTX, arg DueSyncsParams) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertReward = `-- name: InsertReward :exec
+INSERT INTO level_roles (guild_id, role_id, level) VALUES ($1, $2, $3)
+`
+
+type InsertRewardParams struct {
+	GuildID int64
+	RoleID  int64
+	Level   int32
+}
+
+// role_id is given at level.
+func (q *Queries) InsertReward(ctx context.Context, db DBTX, arg InsertRewardParams) error {
+	_, err := db.Exec(ctx, insertReward, arg.GuildID, arg.RoleID, arg.Level)
+	return err
 }
 
 const leaderboardAfter = `-- name: LeaderboardAfter :many
@@ -459,6 +493,17 @@ func (q *Queries) LockFlushSeq(ctx context.Context, db DBTX, guildID int64) (int
 	return seq, err
 }
 
+const lockRewards = `-- name: LockRewards :exec
+SELECT pg_advisory_xact_lock(hashtextextended('level_roles', $1::bigint))
+`
+
+// Takes the guild's rewards lock until the transaction ends, so additions run one at a time and
+// the cap holds.
+func (q *Queries) LockRewards(ctx context.Context, db DBTX, guildID int64) error {
+	_, err := db.Exec(ctx, lockRewards, guildID)
+	return err
+}
+
 const markBack = `-- name: MarkBack :one
 WITH back AS (
     UPDATE xp SET left_at = NULL
@@ -554,6 +599,28 @@ func (q *Queries) MemberRank(ctx context.Context, db DBTX, arg MemberRankParams)
 	return i, err
 }
 
+const queueFullSyncs = `-- name: QueueFullSyncs :execrows
+INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
+SELECT $1::bigint, u.user_id, NULL, now(), 0
+FROM unnest($2::bigint[]) AS u(user_id) ORDER BY u.user_id
+ON CONFLICT (guild_id, user_id) DO UPDATE
+SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
+`
+
+type QueueFullSyncsParams struct {
+	GuildID int64
+	UserIds []int64
+}
+
+// A resync's page: each member gets a full sync merged into a row already there, in user order.
+func (q *Queries) QueueFullSyncs(ctx context.Context, db DBTX, arg QueueFullSyncsParams) (int64, error) {
+	result, err := db.Exec(ctx, queueFullSyncs, arg.GuildID, arg.UserIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const queueLevelUps = `-- name: QueueLevelUps :execrows
 INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
 SELECT $1::bigint, u.user_id, ($2::integer[])[u.n], now(), 0
@@ -626,6 +693,44 @@ func (q *Queries) Rejoin(ctx context.Context, db DBTX, arg RejoinParams) (int64,
 	return queued, err
 }
 
+const resyncCandidates = `-- name: ResyncCandidates :many
+SELECT x.user_id
+FROM xp x
+WHERE x.guild_id = $1::bigint AND x.user_id > $2::bigint AND x.left_at IS NULL
+  AND x.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = $1::bigint)
+ORDER BY x.user_id
+LIMIT $3::integer
+`
+
+type ResyncCandidatesParams struct {
+	GuildID  int64
+	After    int64
+	PageSize int32
+}
+
+// A resync's members (`levels resync`, the dashboard's resync and its count): up to page_size
+// members in the server after user_id after, in user order, whose XP reaches the lowest rewarded
+// level.
+func (q *Queries) ResyncCandidates(ctx context.Context, db DBTX, arg ResyncCandidatesParams) ([]int64, error) {
+	rows, err := db.Query(ctx, resyncCandidates, arg.GuildID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resyncMember = `-- name: ResyncMember :exec
 INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
 VALUES ($1, $2, NULL, now(), 0)
@@ -645,49 +750,30 @@ func (q *Queries) ResyncMember(ctx context.Context, db DBTX, arg ResyncMemberPar
 	return err
 }
 
-const resyncPage = `-- name: ResyncPage :many
-WITH page AS (
-    SELECT x.user_id
-    FROM xp x
-    WHERE x.guild_id = $1::bigint AND x.user_id > $2::bigint AND x.left_at IS NULL
-      AND x.xp >= (SELECT levels_cum(min(r.level)) FROM level_roles r WHERE r.guild_id = $1::bigint)
-    ORDER BY x.user_id
-    LIMIT $3::integer
-)
-INSERT INTO level_role_syncs AS s (guild_id, user_id, from_level, next_at, attempts)
-SELECT $1::bigint, p.user_id, NULL, now(), 0 FROM page p ORDER BY p.user_id
-ON CONFLICT (guild_id, user_id) DO UPDATE
-SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1
-RETURNING s.user_id
+const rewardSlot = `-- name: RewardSlot :one
+SELECT count(*)::bigint AS n,
+       COALESCE(max(level) FILTER (WHERE role_id = $1::bigint), 0)::integer AS existing
+FROM level_roles
+WHERE guild_id = $2::bigint
 `
 
-type ResyncPageParams struct {
-	GuildID  int64
-	After    int64
-	PageSize int32
+type RewardSlotParams struct {
+	RoleID  int64
+	GuildID int64
 }
 
-// `levels resync`: up to page_size members in the server after user_id after, in user order, whose
-// XP reaches the lowest rewarded level, each given a full sync merged into a row already there.
-// Returns the members queued.
-func (q *Queries) ResyncPage(ctx context.Context, db DBTX, arg ResyncPageParams) ([]int64, error) {
-	rows, err := db.Query(ctx, resyncPage, arg.GuildID, arg.After, arg.PageSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var user_id int64
-		if err := rows.Scan(&user_id); err != nil {
-			return nil, err
-		}
-		items = append(items, user_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+type RewardSlotRow struct {
+	N        int64
+	Existing int32
+}
+
+// Before an addition: the guild's rewards and the level role_id is already the reward of (0 for
+// none).
+func (q *Queries) RewardSlot(ctx context.Context, db DBTX, arg RewardSlotParams) (RewardSlotRow, error) {
+	row := db.QueryRow(ctx, rewardSlot, arg.RoleID, arg.GuildID)
+	var i RewardSlotRow
+	err := row.Scan(&i.N, &i.Existing)
+	return i, err
 }
 
 const rewards = `-- name: Rewards :many
@@ -718,6 +804,26 @@ func (q *Queries) Rewards(ctx context.Context, db DBTX, guildID int64) ([]Reward
 		return nil, err
 	}
 	return items, nil
+}
+
+const syncOutbox = `-- name: SyncOutbox :one
+SELECT count(*) FILTER (WHERE next_at <= now())::bigint AS due,
+       count(*) FILTER (WHERE next_at > now())::bigint AS retrying
+FROM level_role_syncs
+WHERE guild_id = $1
+`
+
+type SyncOutboxRow struct {
+	Due      int64
+	Retrying int64
+}
+
+// The guild's role syncs waiting: due now, and backed off after a failure.
+func (q *Queries) SyncOutbox(ctx context.Context, db DBTX, guildID int64) (SyncOutboxRow, error) {
+	row := db.QueryRow(ctx, syncOutbox, guildID)
+	var i SyncOutboxRow
+	err := row.Scan(&i.Due, &i.Retrying)
+	return i, err
 }
 
 const syncState = `-- name: SyncState :many

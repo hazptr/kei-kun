@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -131,10 +132,11 @@ func (p pgRank) rank(ctx context.Context, user snowflake.ID) (storedRank, bool, 
 }
 
 // answerLocales pick the printer of each output (i18n.Locales): the member's for what only they
-// read, the server's for what everyone reads, and a command's descriptions.
+// read, the server's for what everyone reads, a dashboard request's, and a command's descriptions.
 type answerLocales interface {
 	serverLocale
 	ForInteraction(i discord.Interaction) *i18n.Printer
+	ForRequest(r *http.Request) *i18n.Printer
 	Descriptions(m core.Msg) map[discord.Locale]string
 }
 

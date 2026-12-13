@@ -58,3 +58,7 @@ packages:
       people.Person: people.Person
     frontmatter: |
       import type * as people from "./people";
+  - path: github.com/hazptr/kei-kun/internal/levels
+    include_files: [api.go]
+    output_path: web/src/api/gen/levels.ts
+    type_mappings: *types

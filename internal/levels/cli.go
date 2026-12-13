@@ -29,16 +29,38 @@ func Resync(ctx context.Context, pool *pgxpool.Pool, guild, member snowflake.ID)
 		}
 		return 1, nil
 	}
+	return resyncPages(ctx, pool, guild, func(ids []int64) error {
+		_, err := q.QueueFullSyncs(ctx, pool, queries.QueueFullSyncsParams{GuildID: db.ID64(guild), UserIds: ids})
+		return err //nolint:wrapcheck // resyncPages wraps it
+	})
+}
+
+// ResyncCount is how many members Resync would queue now: for the whole server the same pages,
+// counted; with member set, that member alone, as Resync queues them whatever their XP.
+func ResyncCount(ctx context.Context, pool *pgxpool.Pool, guild, member snowflake.ID) (int64, error) {
+	if member != 0 {
+		return 1, nil
+	}
+	return resyncPages(ctx, pool, guild, func([]int64) error { return nil })
+}
+
+// resyncPages hands each page of a resync's members (ResyncCandidates) to page, in user order, and
+// returns how many members it handed.
+func resyncPages(ctx context.Context, pool *pgxpool.Pool, guild snowflake.ID, page func(ids []int64) error) (int64, error) {
+	q := queries.New()
 	var n, after int64
 	for {
-		got, err := q.ResyncPage(ctx, pool, queries.ResyncPageParams{GuildID: db.ID64(guild), After: after, PageSize: resyncPage})
-		if err != nil {
-			return n, fmt.Errorf("queue syncs after %d members: %w", n, err)
+		ids, err := q.ResyncCandidates(ctx, pool, queries.ResyncCandidatesParams{GuildID: db.ID64(guild), After: after, PageSize: resyncPage})
+		if err == nil && len(ids) > 0 {
+			err = page(ids)
 		}
-		n += int64(len(got))
-		if len(got) < resyncPage {
+		if err != nil {
+			return n, fmt.Errorf("resync after %d members: %w", n, err)
+		}
+		n += int64(len(ids))
+		if len(ids) < resyncPage {
 			return n, nil
 		}
-		after = slices.Max(got)
+		after = slices.Max(ids)
 	}
 }

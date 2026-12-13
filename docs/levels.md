@@ -1,12 +1,13 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1, L2, L3, L5, L6 and L7) counts XP, gives reward
-roles, announces level-ups and answers `/rank` and `/leaderboard`: the chain step, the buffer of
-unsaved XP, the flush to the database, the last flush at shutdown, the reward roles of the levels
-members reach (with `kei-kun levels resync`), the level-up announcements, health and the notices of
-dropped XP; and it keeps track of members who leave and rejoin. `/xp`, the dashboard pages (the
-Rewards page included) and the Amari import come in later slices.
+levels on a fixed curve. This version (slices L1 to L7) counts XP, gives reward roles, announces
+level-ups, answers `/rank` and `/leaderboard`, and configures the rewards on the dashboard: the
+chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown, the
+reward roles of the levels members reach (with the dashboard's resync and `kei-kun levels resync`), the level-up
+announcements, the Rewards page, health and the notices of dropped XP; and it keeps track of
+members who leave and rejoin. `/xp`, the dashboard's leaderboard and member panel, and the Amari
+import come in later slices.
 
 ## Earning XP
 
@@ -193,7 +194,7 @@ in the server with XP above 0.
 ## Role rewards
 
 A reward is a role given at a level, a row of `level_roles` (a role has one level; one level may have
-several roles), configured on the dashboard's Rewards page (slice L4). What a member at level `L`
+several roles), configured on the dashboard's [Rewards page](#dashboard). What a member at level `L`
 should hold:
 
 - **`stack`** (the default): every reward role whose level is at most `L`;
@@ -256,16 +257,19 @@ doubling up to a minute). While paused, items wait in the queue and further rows
 runs what waits beside the last flush, inside the host's budget; the rest keep their rows for the
 next start.
 
-**Rewards added later** reach the members already past their level at their next full sync; `levels
-resync` gives them to everyone now.
+**Rewards added later** reach the members already past their level at their next full sync; a
+resync (the Rewards page's **Resync**, or `levels resync`) gives them to everyone now.
 
 ### Resync
+
+The Rewards page's **Resync**, the member page's **Resync roles** for one member ([Dashboard](#dashboard),
+`levels.rewards`) and the command
 
 ```sh
 docker compose exec kei-kun /kei-kun levels resync [--member USER_ID]
 ```
 
-queues a full sync for every member in the bound server (`left_at` unset) whose stored XP reaches
+queue the same rows. The command queues a full sync for every member in the bound server (`left_at` unset) whose stored XP reaches
 the lowest rewarded level, in pages of 1,000 by member, or for the one member given whatever their
 XP (below the lowest reward it removes reward roles), merging into syncs already queued, and prints
 `levels resync: <n> members queued`. It reads `DATABASE_URL` (one attempt) and the binding, never
@@ -278,7 +282,8 @@ off.
 
 The module declares the capabilities `levels.xp` (changing XP) and `levels.rewards` (managing role
 rewards, Manage Roles required), Staff by default ([access.md](access.md#catalog)), and the scope
-`levels.no_xp`; no command or dashboard route uses the capabilities yet.
+`levels.no_xp`. `levels.rewards` gates the [dashboard's](#dashboard) reward changes and resyncs; no
+command uses `levels.xp` yet.
 
 ### /rank
 
@@ -338,6 +343,59 @@ every member's name from the message itself, whatever the reader's app has loade
 - One database read (2 s at most) for the command and for each press, no defer. A page reads at
   most 22 entries of `xp_rank_idx`, inside a tie of thousands too; *Previous* and the last page also
   count the members above (the index near the top, at worst one pass over `xp` lower down).
+
+## Dashboard
+
+The Levels section, under `dashboard.use`, with **Rewards** under it in the navigation (`/m/levels`
+opens it). Listed while the module runs (not while it is down for invalid settings).
+
+- **Rewards** (`/m/levels/rewards`): the rewards by level, each with its role (colour and name;
+  "Deleted role <id>" for one gone from the server) and, when the bot can't give it, its state:
+  *Above the bot*, *Managed* or *Deleted* (skipped at sync, as [Role rewards](#role-rewards) says).
+  Above them the reward mode in force (`reward_mode`, "Reward roles held: All reached" or "Highest
+  only"; a *Settings* link opens the Levels settings for a viewer with the settings section) and
+  the count against the limit (`5 / 100`).
+- Holders of `levels.rewards` also get **Add reward** (a level and a role) and a *Remove* button
+  per reward, which asks first. The role picker lists the server's roles highest first; those the
+  viewer can't add are listed disabled with the reason: *managed*, *above the bot*, *above your
+  role*, or *level N* for one rewarded already. A refusal shows under the form; when it comes from
+  the list having changed meanwhile (another member added that role, or removed the reward) the
+  list reloads beside it.
+
+Reading needs `dashboard.use`; adding, removing and resyncing need `levels.rewards`, which also
+requires Manage Roles: the permission a person needs to give roles by hand.
+
+| Route | What |
+|---|---|
+| `GET /api/m/levels/rewards` | `{"rewards": [reward…], "roles": [role…], "mode"}`. A reward is `role`, `level`, `name` and `color` (from the cache; `""` and `0` when deleted) and `state`: `ok`, `above_bot` (at or above the bot's highest role), `managed`, `deleted`; by level, then role ID. A role is `id`, `name`, `color`, `refusal` (`""`, or why the viewer can't add it: `managed`, `above_bot`, `above_you`, `rewarded`) and `level` (the level it is the reward of, `0` none), highest first, `@everyone` left out. `mode` is `stack` or `replace`. `syncs` is whether role syncs run: `on`, `shadow` (logged, no role changed) or `off` (`enabled` off: queued syncs wait). `outbox` is the syncs waiting: `due` (for their turn) and `retrying` (backing off after a transient failure). |
+| `POST /api/m/levels/rewards` | Adds a reward (`{"level", "role"}`) and answers the rewards as `GET` does. |
+| `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
+| `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
+| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are off or in shadow: the rows wait, or are logged. |
+
+Errors on a change:
+
+- `403` `missing_capability`: the viewer doesn't hold `levels.rewards` (Manage Roles included);
+  this is the only error of `POST /resync` besides a database failure.
+- `422` `validation`, with one field problem whose message is the reason: `level` outside 1 to
+  838 (the curve's last level); `role` for `@everyone`, a role not in the server, a managed role,
+  one at or above the bot's highest role, one at or above the viewer's highest role (the server's
+  owner has none), or one rewarded already (at any level); `""` once the server has 100 rewards.
+  Additions run one at a time, so the limit holds.
+- `503` `discord_unavailable`: the server, its roles or the bot's member aren't cached yet (after
+  a start); nothing is changed.
+
+Adding or removing a reward queues no role sync: members who reach a new reward's level later get
+it with their level-up; those already past it get it at their next full sync, and a resync gives it
+to them all now. The page's **Role syncs** box shows the outbox and whether syncs run, and, for
+`levels.rewards`, **Resync**, which asks first, naming how many members it would queue
+(`GET /resync`); two resyncs at once merge (one row per member). A resync of 50,000 members
+answers in well under a second; while syncs are due and not off the page reloads every 3 s, so
+the counts fall as `rolesync` works through them. The member page's **Levels** panel, shown to
+holders of `levels.rewards`, has **Resync roles** for that member, with the same confirmation
+(`Members: 1`). Every change is in the [audit trail](dashboard.md#audit-trail), in the server's
+language: `reward: level 10 @Regular (<id>)`, `reward removed: @Regular (<id>)` (a deleted role by
+its ID alone), `resync: 412 members`, `resync: member <id>`.
 
 ## Health
 

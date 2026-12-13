@@ -683,6 +683,15 @@ The `tags` module's section, "Tags", under `dashboard.use`: the list with search
 page, where holders of `tags.manage` edit the body, add and remove aliases and delete it. Pages, API and errors:
 [tags.md](tags.md#dashboard).
 
+## Levels
+
+The `levels` module's section, "Levels", under `dashboard.use`, with **Rewards** under it in the
+navigation: the role rewards by level with each role's state and the role syncs waiting, and for
+holders of `levels.rewards` (Manage Roles required) adding and removing rewards and **Resync**, the
+dashboard's `kei-kun levels resync`; on the member page, for the same holders, a **Levels** panel
+with **Resync roles** for that member. Pages, API and errors:
+[levels.md](levels.md#dashboard).
+
 ## Audit trail
 
 Every change made through the dashboard (sections' `Post`, `Patch`, `Delete` and state-changing
@@ -827,7 +836,8 @@ optionally a navigation `icon` and `nav`, a component rendering entries under th
 (the settings section lists its groups there; it calls `onNavigate` when one is followed), and
 `memberPanels`, the section's panels on the [member page](#member-page): each an `id`, a `title`
 (a catalog message), a `place` (`header`, `side` or `main`, by default `main`), an `order` (lower
-first, by default 100; then by section name) and a `component` given `userId` and `hasSection(name)`
+first, by default 100; then by section name), an optional `cap` (shown only to viewers holding that
+capability; the panel's routes still check it) and a `component` given `userId` and `hasSection(name)`
 (whether the viewer has that section, for links into it). A panel calls its own section's endpoints;
 the page adds its heading, card, phone tab and error boundary. The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API
 through `useApi()` (`get`, `send`) inside TanStack Query; the client adds the CSRF header and turns

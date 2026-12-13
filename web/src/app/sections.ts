@@ -41,6 +41,8 @@ export interface MemberPanel {
   readonly place?: MemberPanelPlace;
   /** The order within its place, lower first; ties by section name. Default 100. */
   readonly order?: number;
+  /** The capability the viewer needs for the panel to show; every viewer of the section when unset. */
+  readonly cap?: string;
   readonly component: ComponentType<MemberPanelProps>;
 }
 

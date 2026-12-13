@@ -6,12 +6,14 @@
 // leave handler and back by the join handler, and a job corrects the marks against the member
 // cache. The flush's level-ups are announced (slice L5), and members get the reward roles of
 // the levels they reach through a durable outbox of role syncs run on an action queue (slice L3).
-// /rank shows a member's level, XP and rank (slice L6), /leaderboard the members by XP (slice L7).
+// /rank shows a member's level, XP and rank (slice L6), /leaderboard the members by XP (slice L7),
+// and the dashboard's Levels section configures the reward roles (slice L4).
 package levels
 
 import (
 	"context"
 	"fmt"
+	"iter"
 	"log/slog"
 	"math/rand/v2"
 	"strconv"
@@ -44,11 +46,17 @@ type serverLocale interface {
 }
 
 // gatewayCaches are the caches the module reads: channels for the chain step, members for
-// reconcile, members and roles for the role syncs.
+// reconcile, members and roles for the role syncs, the server's roles for the Rewards page.
 type gatewayCaches interface {
 	channelCache
 	memberCache
 	core.RoleCache
+	roleLister
+}
+
+// roleLister lists the server's roles (the client's Caches).
+type roleLister interface {
+	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 }
 
 // Module is the levels module.
@@ -100,6 +108,8 @@ type Module struct {
 	roles     rolesDB
 	self      identity
 	roleCache core.RoleCache
+	// roleList lists the server's roles for the Rewards page (section.go).
+	roleList  roleLister
 	roleQueue *actionq.Queue
 	syncWake  chan struct{}
 	syncMu    sync.Mutex
@@ -235,7 +245,7 @@ func newModule(d deps) *Module {
 		posts: d.posts, locales: d.locales, now: d.now, log: log, start: d.now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1),
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
-		roles: d.roles, self: d.self, roleCache: d.caches, syncWake: make(chan struct{}, 1),
+		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
 		rankDB: d.rank, renderer: EmbedRenderer{}, public: newPublicLimit(), board: d.board, boardRenderer: TextLeaderboard{},
 	}

@@ -103,6 +103,27 @@ type rolesDB interface {
 	// backOff counts an attempt on user's row and makes it due after delay, if its gen is still
 	// gen; false if it isn't (or is gone).
 	backOff(ctx context.Context, user snowflake.ID, gen int64, delay time.Duration) (bool, error)
+	// addReward gives role at level, unless role is a reward already or the guild has limit
+	// rewards; additions run one at a time, so the limit holds.
+	addReward(ctx context.Context, role snowflake.ID, level, limit int) (addOutcome, error)
+	// removeReward removes role's reward; false if it had none.
+	removeReward(ctx context.Context, role snowflake.ID) (bool, error)
+	// resync queues a full sync for every member in the server whose stored XP reaches the lowest
+	// reward, or for member alone when set, as `levels resync [--member]` does (Resync), and
+	// returns how many it queued.
+	resync(ctx context.Context, member snowflake.ID) (int64, error)
+	// resyncCount is how many members resync would queue now, through the same code
+	// (ResyncCount).
+	resyncCount(ctx context.Context, member snowflake.ID) (int64, error)
+	// outbox counts the syncs waiting: due now, and backed off after a failure.
+	outbox(ctx context.Context) (due, retrying int64, err error)
+}
+
+// addOutcome is what addReward did: added, or refused because the role is a reward already
+// (existing, its level) or the rewards are full.
+type addOutcome struct {
+	existing int
+	full     bool
 }
 
 // syncRow is one level_role_syncs row as rolesync read it.

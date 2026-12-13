@@ -38,7 +38,9 @@ function usePanels(): [Record<MemberPanelPlace, Placed[]>, (name: string) => boo
   for (const s of visible) {
     const local = bundled.find((b) => b.name === s.name);
     for (const panel of local?.memberPanels ?? []) {
-      out[panel.place ?? "main"].push({ section: s.name, panel });
+      if (panel.cap === undefined || me.caps.includes(panel.cap)) {
+        out[panel.place ?? "main"].push({ section: s.name, panel });
+      }
     }
   }
   for (const list of Object.values(out)) {

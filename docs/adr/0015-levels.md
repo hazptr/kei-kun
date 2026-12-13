@@ -776,6 +776,56 @@ migration is.
    a resync of 50,000 members under `make test-scale` inside the route timeout; two concurrent
    resyncs merging, not doubling; Vitest for the page and both buttons in `en-XA`; screenshots.
    *Docs*: `levels.md` (*Dashboard*: rewards), `dashboard.md`.
+   *As built* (2026-12-13):
+   - **Gates** are ADR 0018's: the section's `Cap` is `dashboard.use` (the `GET`), `POST` and
+     `DELETE` are `Need(levels.rewards)`, whose required Manage Roles replaces §11's "staff with
+     Manage Roles" checked by hand.
+   - **`GET` also carries the roles and the mode**: the server's roles from the cache (highest
+     first, `@everyone` left out), each with the viewer's refusal (`managed`, `above_bot`,
+     `above_you`, `rewarded` with its level), so the page's picker needs no other section's route
+     (the settings section's role list is `settings.view`); and `mode`, `reward_mode` in force.
+     The mode is changed on the generic Levels settings page, which the Rewards page links to for a
+     viewer with the settings section; the Rewards page doesn't edit settings.
+   - **Refusals** are `422` `validation` with one field problem whose message is the refusal:
+     `level` (1 to 838), `role` (`@everyone`, a role not in the cache, managed, not below the bot's
+     highest role, not below the viewer's, rewarded already at any level, named with its level),
+     `""` past 100. The viewer's highest role is from the session member's roles in the cache (a role
+     deleted since doesn't count); the server's owner has none to be above. Additions take a
+     transaction-scoped advisory lock on the guild's rewards, so two racing for the last slot can't
+     both land. Before the guild, its roles and the bot's member are cached every route answers
+     `503` `discord_unavailable`. `@everyone` stored by other means shows as `above_bot`, as L3's
+     sync treats it.
+   - **`DELETE`** checks no hierarchy (staff remove a reward the bot can't give, or a deleted
+     role's); a role without a reward, or a path that isn't an ID, is `404` `not_found`.
+   - **Every change answers the rewards** as they now are. The page puts the answer in its cache;
+     a `422` or `404` (the list moved under it: a role rewarded, a reward removed meanwhile) reloads
+     the list beside the refusal. Removing asks first in a dialog.
+   - **A change queues no sync**; it wakes `rolesync` so health's reward problems follow the
+     change at once. The back-fill is the resync (Q5): `POST /resync` under `levels.rewards`, body
+     `{}` for the server or `{member}` for one, calls L3's `Resync(…, member)` (the CLI's code, not
+     a copy), wakes `rolesync` and answers the count and the outbox.
+   - **The count** comes from `GET /resync` (`levels.rewards`; `?member=<id>` for one), which runs
+     `ResyncCount`: for the server the resync's own pages counted, for one member `1`, as the CLI
+     queues them whatever their XP. So both share one query, L3's `ResyncPage` (select and upsert in
+     one statement) became `ResyncCandidates` (a page of members) and `QueueFullSyncs` (the page's
+     upsert, in user order). The confirmations (*Resync* on the Rewards page, *Resync roles* on the
+     member page) show it as `Members: N`, and disable the action for `0`.
+   - **Two resyncs at once merge**, one row per member merged once (`TestResyncConcurrent`). At
+     50,000 members (`make test-scale`, `TestScaleResync`) the count takes ~20 ms, the resync
+     ~0.2 s and the count plus two concurrent resyncs ~0.3 s, far inside the 15 s request timeout.
+   - **The Rewards page's *Role syncs* box** shows every viewer the outbox (`due`, `retrying`,
+     carried by `GET /rewards`) and whether syncs run (`on`, `shadow`, `off`); it reloads every 3 s
+     while syncs are due and not off. *Resync* is in it for `levels.rewards`.
+   - **The member page's panel** is the section's `memberPanels` entry *Levels* (side, order 50)
+     holding *Resync roles*. It shows only to `levels.rewards`, through a new optional `cap` on a
+     member panel (the page skips a panel whose cap the viewer lacks); L9 adds the XP, level and
+     rank to the same panel.
+   - **Audit summaries** are catalog messages written in the server's language:
+     `reward: level 10 @Regular (<id>)` and `reward removed: @Regular (<id>)`, a deleted role by
+     its ID; `resync: 412 members` (§11's) and `resync: member <id>`.
+   - **The SPA's text** is in `web/src/app/strings.ts`, as every section's today, not a
+     `web-levels.json` (the web catalogs of ADR 0007 don't exist yet).
+   - No migration: `level_roles` serves as it is.
 5. **L5 `levels-announce`**, after L1: §16, the settings `announce` and `announce_channel`, the
    queue on route `announce`.
    *Done*: off sends nothing; `here` posts in the award's channel (a thread included), `channel` in

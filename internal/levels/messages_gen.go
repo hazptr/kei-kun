@@ -13,6 +13,42 @@ func msgAnnounce(member string, level int) core.Msg {
 	}
 }
 
+// msgAuditResync: "resync: {n, plural, one {# member} other {# members}}"
+func msgAuditResync(n int) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.resync",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "resync: {n, plural, one {# member} other {# members}}",
+	}
+}
+
+// msgAuditResyncMember: "resync: member {member}"
+func msgAuditResyncMember(member string) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.resync_member",
+		Args:    []core.Arg{{Name: "member", Value: member}},
+		Pattern: "resync: member {member}",
+	}
+}
+
+// msgAuditRewardAdded: "reward: level {level, number} {role}"
+func msgAuditRewardAdded(level int, role string) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.reward_added",
+		Args:    []core.Arg{{Name: "level", Value: level}, {Name: "role", Value: role}},
+		Pattern: "reward: level {level, number} {role}",
+	}
+}
+
+// msgAuditRewardRemoved: "reward removed: {role}"
+func msgAuditRewardRemoved(role string) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.reward_removed",
+		Args:    []core.Arg{{Name: "role", Value: role}},
+		Pattern: "reward removed: {role}",
+	}
+}
+
 // msgBot: "Bots earn no XP."
 func msgBot() core.Msg {
 	return core.Msg{
@@ -296,6 +332,73 @@ func msgRankXp() core.Msg {
 	}
 }
 
+// msgRewardAboveBot: "Role not below the bot's highest role."
+func msgRewardAboveBot() core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.above_bot",
+		Pattern: "Role not below the bot's highest role.",
+	}
+}
+
+// msgRewardAboveYou: "Role not below your highest role."
+func msgRewardAboveYou() core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.above_you",
+		Pattern: "Role not below your highest role.",
+	}
+}
+
+// msgRewardDuplicate: "Already the reward of level {level, number}."
+func msgRewardDuplicate(level int) core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.duplicate",
+		Args:    []core.Arg{{Name: "level", Value: level}},
+		Pattern: "Already the reward of level {level, number}.",
+	}
+}
+
+// msgRewardEveryone: "@everyone can't be a reward."
+func msgRewardEveryone() core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.everyone",
+		Pattern: "@everyone can't be a reward.",
+	}
+}
+
+// msgRewardFull: "At most {max, number} rewards."
+func msgRewardFull(max int) core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.full",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "At most {max, number} rewards.",
+	}
+}
+
+// msgRewardLevel: "Level must be 1 to {max, number}."
+func msgRewardLevel(max int) core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.level",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Level must be 1 to {max, number}.",
+	}
+}
+
+// msgRewardManaged: "Managed role: can't be given."
+func msgRewardManaged() core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.managed",
+		Pattern: "Managed role: can't be given.",
+	}
+}
+
+// msgRewardUnknownRole: "Unknown role."
+func msgRewardUnknownRole() core.Msg {
+	return core.Msg{
+		ID:      "levels.reward.unknown_role",
+		Pattern: "Unknown role.",
+	}
+}
+
 // msgRoleReason: "Level {level, number} reward"
 func msgRoleReason(level int) core.Msg {
 	return core.Msg{
@@ -318,5 +421,13 @@ func msgScopeNoXpHelp() core.Msg {
 	return core.Msg{
 		ID:      "levels.scope_no_xp_help",
 		Pattern: "Their messages earn no XP.",
+	}
+}
+
+// msgSectionTitle: "Levels"
+func msgSectionTitle() core.Msg {
+	return core.Msg{
+		ID:      "levels.section.title",
+		Pattern: "Levels",
 	}
 }

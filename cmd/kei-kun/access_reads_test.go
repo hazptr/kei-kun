@@ -45,6 +45,7 @@ func accessReadExceptions() []string {
 		"mod/members.go:targetRefusal: RoleIDs",
 		"mod/members.go:hierarchyRefusal: RoleIDs",
 		"levels/roles.go:botTop: RoleIDs",
+		"levels/section.go:viewerTop: RoleIDs",
 		// Reward roles the member holds, to add and remove the difference (not an access check).
 		"levels/roles.go:syncRoles: RoleIDs",
 		// A member's channel permissions before a public answer in their name (core.CanPostIn).

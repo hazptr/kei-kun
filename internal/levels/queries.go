@@ -241,3 +241,60 @@ func (p pgRoles) backOff(ctx context.Context, user snowflake.ID, gen int64, dela
 	}
 	return n == 1, nil
 }
+
+func (p pgRoles) addReward(ctx context.Context, role snowflake.ID, level, limit int) (addOutcome, error) {
+	var out addOutcome
+	err := db.InTx(ctx, p.pool, func(tx pgx.Tx) error {
+		q := queries.New()
+		if err := q.LockRewards(ctx, tx, db.ID64(p.guild)); err != nil {
+			return fmt.Errorf("lock rewards: %w", err)
+		}
+		slot, err := q.RewardSlot(ctx, tx, queries.RewardSlotParams{GuildID: db.ID64(p.guild), RoleID: db.ID64(role)})
+		if err != nil {
+			return fmt.Errorf("read rewards: %w", err)
+		}
+		switch {
+		case slot.Existing > 0:
+			out.existing = int(slot.Existing)
+			return nil
+		case slot.N >= int64(limit):
+			out.full = true
+			return nil
+		}
+		err = q.InsertReward(ctx, tx, queries.InsertRewardParams{
+			GuildID: db.ID64(p.guild), RoleID: db.ID64(role), Level: int32(min(level, math.MaxInt32)), //nolint:gosec // bounded by min
+		})
+		if err != nil {
+			return fmt.Errorf("insert reward: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return addOutcome{}, fmt.Errorf("add reward %d: %w", role, err)
+	}
+	return out, nil
+}
+
+func (p pgRoles) removeReward(ctx context.Context, role snowflake.ID) (bool, error) {
+	n, err := queries.New().DeleteReward(ctx, p.pool, queries.DeleteRewardParams{GuildID: db.ID64(p.guild), RoleID: db.ID64(role)})
+	if err != nil {
+		return false, fmt.Errorf("remove reward %d: %w", role, err)
+	}
+	return n > 0, nil
+}
+
+func (p pgRoles) resync(ctx context.Context, member snowflake.ID) (int64, error) {
+	return Resync(ctx, p.pool, p.guild, member)
+}
+
+func (p pgRoles) resyncCount(ctx context.Context, member snowflake.ID) (int64, error) {
+	return ResyncCount(ctx, p.pool, p.guild, member)
+}
+
+func (p pgRoles) outbox(ctx context.Context) (due, retrying int64, err error) {
+	r, err := queries.New().SyncOutbox(ctx, p.pool, db.ID64(p.guild))
+	if err != nil {
+		return 0, 0, fmt.Errorf("read role syncs: %w", err)
+	}
+	return r.Due, r.Retrying, nil
+}
