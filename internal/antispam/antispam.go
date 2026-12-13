@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -42,9 +43,9 @@ type discordREST interface {
 
 // guildCache answers the staff check (core.MemberFromCache) and the honeypot's threads (the
 // client's caches). Guild owner, role permissions and a thread's parent aren't changed by the
-// events anti-spam handles, so reading them later is safe. Member is read only for a user-installed app's message, which
-// carries no member: the member's roles as they are when the message is handled (fetched when
-// the cache lacks them).
+// events anti-spam handles, so reading them later is safe. Member gives a member's roles as they
+// are now: for a user-installed app's message, which carries no member, and again when an action
+// runs (an uncached app owner is fetched by the action, never by the chain step).
 type guildCache interface {
 	core.MemberCache
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
@@ -241,13 +242,7 @@ func (s *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 // whether either fired.
 func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessageCreate) bool {
 	shared := s.shared.Current()
-	who, err := s.sender(ctx, e.GuildID, e.Message)
-	if err != nil {
-		// Without the member's roles anti-spam can't tell staff apart: never act on that.
-		s.log.WarnContext(ctx, "app message sender unknown, not checked", slog.Uint64("message", uint64(e.MessageID)),
-			slog.Uint64("user", uint64(who.User.ID)), slog.Any("err", err))
-		return false
-	}
+	who := s.sender(e.GuildID, e.Message)
 	author, err := s.author(e.GuildID, e.Message, who, shared, cfg.ExemptRoles)
 	if err != nil {
 		// Without the guild's owner or the member's roles, staff can't be told apart either.
@@ -302,7 +297,7 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 const actionOverhead = 512
 
 // deleteRefsCharge is a delete's share of its batch's refs array, whose capacity append keeps
-// at most twice its length: two pendingDelete structs (1536 B on 64-bit).
+// at most twice its length: two pendingDelete structs (1552 B on 64-bit).
 const deleteRefsCharge = 2 * int64(unsafe.Sizeof(pendingDelete{}))
 
 // sizeOf is the estimated bytes an action closing over parts holds.
@@ -370,41 +365,48 @@ type sender struct {
 	User   discord.User
 	Member *discord.Member // nil if unknown
 	App    snowflake.ID    // the user-installed app that posted it for User; 0 if none
+	// Unresolved marks an app's owner the member cache lacked when the message arrived: the
+	// action fetches them (memberNow). Until then the checks treat them as a member without roles.
+	Unresolved bool
+	// Gone marks an app's owner Discord says isn't in the server (memberNow, a 10007).
+	Gone bool
 }
 
 // sender returns who m counts as from: for a message a user-installed app posted, the user
 // who installed it (the authorising owner, not whoever clicked a button on it), with their
-// member from the cache or, failing that, from Discord; otherwise its author. A guild-installed
-// app's messages stay its own, exempt like any bot's. An error means the owner's member is
-// unknown; the returned sender then names the owner.
-func (s *Module) sender(ctx context.Context, guildID snowflake.ID, m discord.Message) (sender, error) {
+// member from the cache, or marked Unresolved when the cache lacks them; otherwise its author.
+// A guild-installed app's messages stay its own, exempt like any bot's. It makes no Discord call.
+func (s *Module) sender(guildID snowflake.ID, m discord.Message) sender {
 	im := m.InteractionMetadata
 	if im == nil || !m.Author.Bot {
-		return sender{User: m.Author, Member: m.Member}, nil
+		return sender{User: m.Author, Member: m.Member}
 	}
 	owner, byUser := im.AuthorizingIntegrationOwners[discord.ApplicationIntegrationTypeUserInstall]
 	_, byGuild := im.AuthorizingIntegrationOwners[discord.ApplicationIntegrationTypeGuildInstall]
 	if !byUser || byGuild || owner == 0 {
-		return sender{User: m.Author, Member: m.Member}, nil
+		return sender{User: m.Author, Member: m.Member}
 	}
 	who := sender{User: discord.User{ID: owner}, App: m.Author.ID}
 	if im.User.ID == owner {
 		who.User = im.User
 	}
 	if mem, ok := s.caches.Member(guildID, owner); ok {
-		who.Member = &mem
+		who.resolve(&mem)
 	} else {
-		mem, err := s.rest.GetMember(guildID, owner, rest.WithCtx(ctx))
-		if err != nil {
-			return who, fmt.Errorf("fetch member %d: %w", owner, err)
-		}
-		who.Member = mem
+		who.Unresolved = true
 	}
+	return who
+}
+
+// resolve gives who the member mem: their roles, and their user when who has no username yet
+// (an app's owner who didn't click themselves).
+func (who *sender) resolve(mem *discord.Member) {
+	who.Member, who.Unresolved = mem, false
 	if who.User.Username == "" {
-		who.User = who.Member.User
-		who.User.ID = owner
+		id := who.User.ID
+		who.User = mem.User
+		who.User.ID = id
 	}
-	return who, nil
 }
 
 // honeypotScope is the channel a message in channelID counts as posted in for the honeypot: a
@@ -456,7 +458,9 @@ func attachmentInfo(a *discord.Attachment) AttachmentInfo {
 
 // author describes who for the checks: staff by the bot's staff rule, exempt by anti-spam's
 // exempt roles. An error means the cache can't answer the staff rule for a member who isn't
-// skipped anyway (bots, system messages).
+// skipped anyway (bots, system messages). An app's owner without a member (Unresolved, or Gone)
+// is provisional: staff only if they own the server (the one staff test needing no member),
+// never exempt.
 func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender, shared core.Shared,
 	exemptRoles []snowflake.ID,
 ) (Author, error) {
@@ -465,6 +469,14 @@ func (s *Module) author(guildID snowflake.ID, m discord.Message, who sender, sha
 		System: m.Type.System(),
 	}
 	if a.Skipped() {
+		return a, nil
+	}
+	if who.Member == nil && (who.Unresolved || who.Gone) {
+		g, ok := s.caches.Guild(guildID)
+		if !ok {
+			return Author{}, fmt.Errorf("staff check of %d: guild %d not cached", who.User.ID, guildID)
+		}
+		a.Staff = g.OwnerID != 0 && g.OwnerID == who.User.ID
 		return a, nil
 	}
 	mem, err := core.MemberFromCache(s.caches, guildID, who.User.ID, who.Member)
@@ -509,7 +521,11 @@ func (o honeypotOutcome) errText() string {
 // given back: nothing was done, or the ban failed short of a definite refusal.
 func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message) (release bool, err error) {
 	cfg, shared := s.settings.Current(), s.shared.Current()
-	author, err := s.author(guildID, m, s.liveSender(guildID, who), shared, cfg.ExemptRoles)
+	who, err = s.memberNow(ctx, guildID, who)
+	if err != nil {
+		return true, s.unknownSender(ctx, "honeypot", m.ID, who.User.ID, err)
+	}
+	author, err := s.author(guildID, m, who, shared, cfg.ExemptRoles)
 	if err != nil {
 		s.log.WarnContext(ctx, "sender's roles not cached, not checked", slog.Uint64("message", uint64(m.ID)),
 			slog.Uint64("user", uint64(who.User.ID)), slog.Any("err", err))
@@ -655,17 +671,21 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	reason string,
 ) (release bool, err error) {
 	cfg, shared := s.settings.Current(), s.shared.Current()
-	author, err := s.author(guildID, m, s.liveSender(guildID, who), shared, cfg.ExemptRoles)
+	who, err = s.memberNow(ctx, guildID, who)
+	if err != nil {
+		return true, s.unknownSender(ctx, "duplicates", m.ID, who.User.ID, err)
+	}
+	author, err := s.author(guildID, m, who, shared, cfg.ExemptRoles)
 	if err != nil || author.Skipped() {
 		s.log.InfoContext(ctx, "duplicate spam no longer acted on", slog.Uint64("user", uint64(who.User.ID)),
 			slog.Any("err", err))
 		return true, nil
 	}
 	log := s.log.With(slog.Uint64("user", uint64(who.User.ID)), slog.Int("channels", len(v.Channels)),
-		slog.Int("messages", len(v.Messages)), slog.Bool("shadow", cfg.Shadow))
+		slog.Int("messages", len(v.Messages)), slog.Bool("shadow", cfg.Shadow), slog.Bool("gone", who.Gone))
 	var out dupOutcome
 	if !cfg.Shadow {
-		out = s.dupAct(ctx, cfg, guildID, who.User.ID, v, reason)
+		out = s.dupAct(ctx, cfg, guildID, who, v, reason)
 		release = out.timeoutErr != nil && !refused(out.timeoutErr)
 	}
 	log.InfoContext(ctx, "duplicate spam", slog.String("key", v.Key), slog.Any("errors", out.errTexts))
@@ -674,6 +694,8 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	switch {
 	case cfg.Shadow:
 		title, color = "Duplicate spam: timeout and deletes skipped (shadow mode)", discordfmt.ColorGrey
+	case who.Gone:
+		title = "Duplicate spam: copies deleted (not in the server)"
 	case out.timeoutErr != nil:
 		title = "Duplicate spam: timeout failed"
 	}
@@ -688,8 +710,10 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 	e = withApp(e, who).
 		AddField("Channels", discordfmt.Truncate(chans.String(), 1024), false).
 		AddField("Copies", strconv.Itoa(len(v.Messages)), true).
-		AddField("Timeout", duration.Format(cfg.DupTimeout), true).
 		WithTimestamp(s.now())
+	if !who.Gone { // no timeout for a user not in the server
+		e = e.AddField("Timeout", duration.Format(cfg.DupTimeout), true)
+	}
 	if len(out.errTexts) > 0 {
 		e = e.AddField("Errors", discordfmt.Truncate(strings.Join(out.errTexts, "\n"), 1024), false)
 	}
@@ -712,9 +736,26 @@ type dupOutcome struct {
 }
 
 // dupAct times the user out, opens a case if that worked, and deletes every copy either way,
-// all with the run's reason (the one its late copies are deleted with).
-func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID, userID snowflake.ID, v Verdict, reason string,
+// all with the run's reason (the one its late copies are deleted with). A user not in the server
+// (who.Gone) can't be timed out: only the copies are deleted, and no case is opened.
+func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID snowflake.ID, who sender, v Verdict, reason string,
 ) dupOutcome {
+	var out dupOutcome
+	userID := who.User.ID
+	if !who.Gone { // nothing to time out; the run's claim is kept, as after a refused timeout
+		out = s.dupTimeout(ctx, cfg, guildID, userID, reason)
+	}
+	for _, ref := range v.Messages {
+		if err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx)); err != nil {
+			out.errTexts = append(out.errTexts, fmt.Sprintf("delete %d: %v", ref.MessageID, err))
+			out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: delete %d: %w", userID, ref.MessageID, err))
+		}
+	}
+	return out
+}
+
+// dupTimeout times the user out and opens a case if that worked.
+func (s *Module) dupTimeout(ctx context.Context, cfg Settings, guildID, userID snowflake.ID, reason string) dupOutcome {
 	var out dupOutcome
 	until := s.now().Add(cfg.DupTimeout)
 	if _, err := s.rest.UpdateMember(guildID, userID, discord.MemberUpdate{
@@ -730,12 +771,6 @@ func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID, userID snowf
 		out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: %w", userID, err))
 	} else {
 		out.caseID = c.ID
-	}
-	for _, ref := range v.Messages {
-		if err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx)); err != nil {
-			out.errTexts = append(out.errTexts, fmt.Sprintf("delete %d: %v", ref.MessageID, err))
-			out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: delete %d: %w", userID, ref.MessageID, err))
-		}
 	}
 	return out
 }
@@ -857,14 +892,14 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 	})
 }
 
-// stillDeleted reports whether d is still to be deleted with the settings and member as they
-// are now: not in shadow mode, the member not exempt or staff since, and a honeypot repeat
-// still in the honeypot with an action.
-func (s *Module) stillDeleted(cfg Settings, shared core.Shared, d *pendingDelete) bool {
+// stillDeleted reports whether d is still to be deleted with the settings as they are now and
+// who, d's sender as resolved now: not in shadow mode, the member not exempt or staff since, and
+// a honeypot repeat still in the honeypot with an action.
+func (s *Module) stillDeleted(cfg Settings, shared core.Shared, d *pendingDelete, who sender) bool {
 	if cfg.Shadow {
 		return false
 	}
-	author, err := s.author(d.guildID, d.msg, s.liveSender(d.guildID, d.who), shared, cfg.ExemptRoles)
+	author, err := s.author(d.guildID, d.msg, who, shared, cfg.ExemptRoles)
 	if err != nil || author.Skipped() {
 		return false
 	}
@@ -876,9 +911,15 @@ func (s *Module) stillDeleted(cfg Settings, shared core.Shared, d *pendingDelete
 // once, up to 100 at a time in one bulk delete; singly when one is left, a message is too old
 // for a bulk delete, or Discord refuses the bulk delete with a 4xx (one bad message refuses the
 // whole call). A bulk delete cut short otherwise (429, 5xx, out of time) is an error and not
-// retried: deletes hold no claim.
+// retried: deletes hold no claim. All of refs are one member's, so an app owner the chain step
+// couldn't resolve is resolved once for the batch; if that fails, their deletes are skipped
+// (one warning) and the others still run.
 func (s *Module) deleteAll(ctx context.Context, refs []pendingDelete) error {
 	cfg, shared := s.settings.Current(), s.shared.Current()
+	if cfg.Shadow {
+		return nil
+	}
+	senders, ok, err := s.batchSenders(ctx, refs)
 	type group struct {
 		channelID snowflake.ID
 		reason    string
@@ -887,12 +928,12 @@ func (s *Module) deleteAll(ctx context.Context, refs []pendingDelete) error {
 		order  []group
 		groups = map[group][]pendingDelete{}
 		seen   = map[snowflake.ID]bool{}
-		errs   []error
+		errs   = []error{err}
 	)
 	cutoff := s.now().Add(-bulkDeleteMaxAge)
 	for i := range refs {
 		d := refs[i]
-		if seen[d.msg.ID] || !s.stillDeleted(cfg, shared, &d) {
+		if seen[d.msg.ID] || !ok[i] || !s.stillDeleted(cfg, shared, &d, senders[i]) {
 			continue
 		}
 		seen[d.msg.ID] = true
@@ -945,13 +986,98 @@ func (s *Module) deleteOne(ctx context.Context, d *pendingDelete) error {
 	return fmt.Errorf("%s: delete %d: %w", d.what, d.msg.ID, err)
 }
 
-// liveSender is who with the member as the cache has it now, for the checks an action repeats
-// when it runs; the member as the message carried it when the cache lacks them.
-func (s *Module) liveSender(guildID snowflake.ID, who sender) sender {
+// memberNow is who with the member as it is now, for the checks an action repeats when it
+// runs: the cache's; else the member the message carried; else, for an app's owner the chain
+// step couldn't resolve, fetched from Discord within memberFetchTimeout. A 404 with code 10007
+// (Unknown Member) is no error: who comes back marked Gone, not in the server. Any other
+// failure is returned, with who naming the user: the caller does nothing (fail closed).
+func (s *Module) memberNow(ctx context.Context, guildID snowflake.ID, who sender) (sender, error) {
 	if mem, ok := s.caches.Member(guildID, who.User.ID); ok {
-		who.Member = &mem
+		who.resolve(&mem)
+		return who, nil
 	}
-	return who
+	if !who.Unresolved {
+		return who, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, memberFetchTimeout)
+	defer cancel()
+	mem, err := s.rest.GetMember(guildID, who.User.ID, rest.WithCtx(ctx))
+	switch {
+	case discorderr.UnknownMember(err):
+		who.Unresolved, who.Gone = false, true
+		return who, nil
+	case err != nil:
+		return who, fmt.Errorf("fetch member %d: %w", who.User.ID, err)
+	}
+	who.resolve(mem)
+	return who, nil
+}
+
+// batchSenders resolves each of refs' senders now (memberNow), fetching an unresolved app owner
+// at most once: refs are one member's. ok[i] is false for a delete whose sender couldn't be
+// resolved; those are counted in one warning naming the first, or, when the action's context
+// ended (shutdown), returned as its error.
+func (s *Module) batchSenders(ctx context.Context, refs []pendingDelete) (senders []sender, ok []bool, err error) {
+	senders, ok = make([]sender, len(refs)), make([]bool, len(refs))
+	var (
+		fetched  bool
+		resolved sender
+		fetchErr error
+		skipped  int
+		first    int
+	)
+	for i := range refs {
+		who := refs[i].who
+		if !who.Unresolved {
+			senders[i], _ = s.memberNow(ctx, refs[i].guildID, who) // no fetch: never fails
+			ok[i] = true
+			continue
+		}
+		if !fetched {
+			resolved, fetchErr = s.memberNow(ctx, refs[i].guildID, who)
+			fetched = true
+		}
+		if fetchErr != nil {
+			if skipped == 0 {
+				first = i
+			}
+			skipped++
+			continue
+		}
+		who.User, who.Member, who.Unresolved, who.Gone = resolved.User, resolved.Member, resolved.Unresolved, resolved.Gone
+		senders[i], ok[i] = who, true
+	}
+	if skipped > 0 {
+		err = s.unknownSender(ctx, "deletes", refs[first].msg.ID, refs[first].who.User.ID, fetchErr, slog.Int("skipped", skipped))
+	}
+	return senders, ok, err
+}
+
+// unknownSender handles an action that does nothing for message because its app owner's member
+// couldn't be fetched: without their roles anti-spam can't tell staff apart. A fetch cut because
+// the action's context ended (shutdown, or the action's minute) is the action's failure,
+// returned to be counted like any cancelled action; any other failure is a warning and no error.
+func (s *Module) unknownSender(ctx context.Context, action string, message, user snowflake.ID, err error,
+	attrs ...slog.Attr,
+) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s of %d: %w", action, user, err)
+	}
+	s.warnUnknown(ctx, action, message, user, err, attrs...)
+	return nil
+}
+
+// warnUnknown logs that an action did nothing for message because its app owner's member is
+// unknown.
+func (s *Module) warnUnknown(ctx context.Context, action string, message, user snowflake.ID, err error, attrs ...slog.Attr) {
+	args := make([]any, 0, 4+len(attrs))
+	args = append(args,
+		slog.String("action", action), slog.Uint64("message", uint64(message)), slog.Uint64("user", uint64(user)),
+		slog.Any("err", err))
+	for _, a := range attrs {
+		args = append(args, a)
+	}
+	s.log.WarnContext(ctx, "app message sender unknown, not checked", args...)
 }
 
 func unknownMessage(err error) bool {

@@ -665,8 +665,8 @@ so the seam relies on the rule that a module starts no goroutines for events, an
 handlers wake a job calls `synctest.Wait()` before `done()` (a static check, ADR 0014 G7, could
 flag a `go` statement under a handler).
 `discordtest.Allow(method, why)` lets a named exception through, `why` naming it and its ADR
-(anti-spam's: `discordtest.Allow(discordtest.MethodGetMember, "app owner not cached, ADR 0014
-G2")`). The test builds the module with no jobs started (register a wrapper with only the
+(none is allowed today; one would read `discordtest.Allow(discordtest.Method…, "<the exception>,
+ADR <n>")` and need its own design gate). The test builds the module with no jobs started (register a wrapper with only the
 listener or chain step, as `modlog`'s and anti-spam's seam tests do), so no log post is sent and
 no queued action runs; sends every event type the module subscribes to and the cache-miss variants
 that reach different code inside the window (the tests of a `Listener` compare
@@ -717,8 +717,10 @@ sides, ~174 KiB estimated) stays under 100 µs.
 
 **Live tests** (`TestLive…`) talk to Discord with a bot in a test server and skip unless their
 variables are set; they are not part of any target or CI. Anti-spam's `TestLiveBanBucketHeaders`
-bans and unbans one throwaway user (not in the server) three times and logs the ban route's
-rate-limit headers ([ADR 0014](adr/0014-action-queue.md) §8):
+fetches one throwaway user (not in the server) as a member three times, logging the member
+route's rate-limit headers and its answer (a 404 with code 10007, `Unknown Member`; ADR 0014 G2),
+then bans and unbans them three times and logs the ban route's rate-limit headers
+([ADR 0014](adr/0014-action-queue.md) §8):
 `KEIKUN_TEST_LIVE_TOKEN=<bot token> KEIKUN_TEST_LIVE_GUILD=<server ID>
 KEIKUN_TEST_LIVE_BAN_USER=<user ID> go test -run '^TestLiveBanBucketHeaders$' -count=1 -v
 ./internal/antispam/`.

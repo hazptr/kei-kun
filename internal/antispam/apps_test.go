@@ -1,16 +1,24 @@
 package antispam
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
 const (
@@ -45,24 +53,110 @@ func appMessage(n int, channelID snowflake.ID, content string, by snowflake.ID, 
 	}
 }
 
+// queued is the module with its action queue not started: each message goes through the chain
+// step (OnMessage) and its actions wait until run drains the queue and flushes the posts, so a
+// test can change the cache or Discord between the decision and the action.
+type queued struct {
+	*harness
+	m     *Module
+	posts *logpost.Poster
+}
+
+func newQueued(tb testing.TB, cfg Config) *queued {
+	tb.Helper()
+	h, m, posts := buildHarness(tb, cfg)
+	return &queued{harness: h, m: m, posts: posts}
+}
+
+// step runs msg through the chain step and returns its verdict.
+func (q *queued) step(tb testing.TB, msg discord.Message) core.Verdict {
+	tb.Helper()
+	v, err := q.m.OnMessage(tb.Context(), &core.Message{Event: discordtest.GuildMessage(q.client, msg)})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return v
+}
+
+// run drains the queue, running every queued action, and sends what they posted.
+func (q *queued) run(tb testing.TB) {
+	tb.Helper()
+	ctx, cancel := context.WithTimeout(tb.Context(), 30*time.Second)
+	defer cancel()
+	if err := q.m.Drain(ctx); err != nil {
+		tb.Fatal(err)
+	}
+	q.posts.Flush(ctx)
+}
+
+// notFoundErr is the 404 disgo returns with Discord's JSON code.
+func notFoundErr(code rest.JSONErrorCode) error {
+	return &rest.Error{Response: &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found"}, Code: code}
+}
+
+// warnings returns the attributes of each warning logged with msg.
+func (l *logRecorder) warnings(msg string) []map[string]string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []map[string]string
+	for i := range l.records {
+		r := &l.records[i]
+		if r.Level != slog.LevelWarn || r.Message != msg {
+			continue
+		}
+		attrs := map[string]string{}
+		r.Attrs(func(a slog.Attr) bool {
+			attrs[a.Key] = a.Value.String()
+			return true
+		})
+		out = append(out, attrs)
+	}
+	return out
+}
+
+// unknownSender is the warning of an action whose app owner couldn't be resolved.
+const unknownSender = "app message sender unknown, not checked"
+
+// runHeld reports whether user holds a duplicate-run claim.
+func runHeld(m *Module, user snowflake.ID) bool {
+	m.recent.mu.Lock()
+	defer m.recent.mu.Unlock()
+	u := m.recent.users[user]
+	return u != nil && len(u.runs) > 0
+}
+
+// honeypotFree reports whether user's honeypot claim is free, taking it if so.
+func honeypotFree(m *Module, user snowflake.ID) bool {
+	_, free := m.recent.claimHoneypot(user, m.now())
+	return free
+}
+
 // TestUserInstalledApps: what a user-installed app posts counts as the installing user's
-// message, whoever clicked; the app's message is deleted since the ban doesn't remove it. Their
-// roles come from the cache, else from Discord; when neither answers, nothing is done. A
-// guild-installed app's messages stay exempt like any bot's.
+// message, whoever clicked; the app's message is deleted since the ban doesn't remove it. The
+// chain step reads their roles from the cache and makes no Discord call; the action reads the
+// cache again and, when it still lacks them, fetches them (ADR 0014 G2). An owner Discord says
+// isn't in the server (10007) is acted on; any other failure does nothing and releases the
+// claim. A guild-installed app's messages stay exempt like any bot's.
 func TestUserInstalledApps(t *testing.T) {
 	t.Parallel()
 	member := func(roles ...snowflake.ID) *discord.Member {
 		return &discord.Member{User: discord.User{ID: userID, Username: username}, RoleIDs: roles}
 	}
 	banned := []string{"AddBan", "DeleteMessage", "CreateMessage"}
+	named := fmt.Sprintf("<@%d> spam\\_bot (`%d`) in <#%d>", userID, userID, honeypotCh)
 	tests := []struct {
-		name      string
-		by        snowflake.ID
-		owners    owners
-		cached    *discord.Member
-		fetched   *discord.Member // nil: the fetch fails
+		name     string
+		by       snowflake.ID
+		owners   owners
+		action   Action          // the honeypot action; ban if empty
+		cached   *discord.Member // in the cache when the message arrives
+		later    *discord.Member // added to the cache after the step, before the action runs
+		fetched  *discord.Member // what GetMember returns; nil: fetchErr, else 10007
+		fetchErr error
+		// wantCalls are the REST calls; the step returns Drop exactly when there are any.
 		wantCalls []string
 		wantWarns int
+		wantDesc  string // the alert's description starts so; named if empty
 	}{
 		{name: "cached member", by: userID, owners: userInstalled(), cached: member(plainRole), wantCalls: banned},
 		{name: "clicked by another member", by: clicker, owners: userInstalled(), cached: member(plainRole), wantCalls: banned},
@@ -72,7 +166,32 @@ func TestUserInstalledApps(t *testing.T) {
 			wantCalls: append([]string{"GetMember"}, banned...),
 		},
 		{name: "uncached staff", by: userID, owners: userInstalled(), fetched: member(adminRole), wantCalls: []string{"GetMember"}},
-		{name: "uncached, fetch fails", by: userID, owners: userInstalled(), wantCalls: []string{"GetMember"}, wantWarns: 1},
+		{name: "uncached exempt", by: clicker, owners: userInstalled(), fetched: member(exemptRole), wantCalls: []string{"GetMember"}},
+		{
+			name: "uncached, fetch fails", by: userID, owners: userInstalled(), fetchErr: restErr(http.StatusServiceUnavailable),
+			wantCalls: []string{"GetMember"}, wantWarns: 1,
+		},
+		{
+			name: "uncached, not a member", by: clicker, owners: userInstalled(),
+			wantCalls: append([]string{"GetMember"}, banned...),
+			wantDesc:  fmt.Sprintf("<@%d> (`%d`) in <#%d>", userID, userID, honeypotCh),
+		},
+		{
+			name: "uncached, unknown user", by: userID, owners: userInstalled(), fetchErr: notFoundErr(rest.JSONErrorCodeUnknownUser),
+			wantCalls: []string{"GetMember"}, wantWarns: 1,
+		},
+		{
+			name: "uncached, other 404", by: userID, owners: userInstalled(), fetchErr: discordtest.ErrUnknownGuild,
+			wantCalls: []string{"GetMember"}, wantWarns: 1,
+		},
+		{
+			name: "not a member, softban", by: userID, owners: userInstalled(), action: ActionSoftban,
+			wantCalls: []string{"GetMember", "AddBan", "DeleteBan", "DeleteMessage", "CreateMessage"},
+		},
+		{
+			name: "cached by the time it runs", by: clicker, owners: userInstalled(), later: member(plainRole),
+			wantCalls: banned,
+		},
 		{name: "guild-installed", by: userID, owners: owners{discord.ApplicationIntegrationTypeGuildInstall: guildID}},
 		{
 			name: "installed both ways", by: userID, cached: member(plainRole),
@@ -82,23 +201,43 @@ func TestUserInstalledApps(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHarness(t, baseConfig())
-			if tt.cached != nil {
-				m := *tt.cached
-				m.GuildID = guildID
-				h.client.Caches.AddMember(m)
+			cfg := baseConfig()
+			if tt.action != ActionNone {
+				cfg.HoneypotAction = tt.action
 			}
-			if tt.fetched != nil {
-				h.rest.SetMember(*tt.fetched)
+			q := newQueued(t, cfg)
+			cache := func(mem *discord.Member) {
+				m := *mem
+				m.GuildID = guildID
+				q.client.Caches.AddMember(m)
+			}
+			if tt.cached != nil {
+				cache(tt.cached)
+			}
+			switch {
+			case tt.fetched != nil:
+				q.rest.SetMember(*tt.fetched)
+			case tt.fetchErr != nil:
+				q.rest.Fail(discordtest.MethodGetMember, tt.fetchErr)
 			}
 			msg := appMessage(1, honeypotCh, spamText, tt.by, tt.owners)
 
-			h.send(msg)
+			v := q.step(t, msg)
+			if calls := q.rest.Calls(); len(calls) != 0 {
+				t.Fatalf("chain step called %v", q.rest.Methods())
+			}
+			if want := map[bool]core.Verdict{true: core.Drop, false: core.Pass}[len(tt.wantCalls) > 0]; v != want {
+				t.Errorf("verdict = %v, want %v", v, want)
+			}
+			if tt.later != nil {
+				cache(tt.later)
+			}
+			q.run(t)
 
-			if got := h.rest.Methods(); !slices.Equal(got, tt.wantCalls) {
+			if got := q.rest.Methods(); !slices.Equal(got, tt.wantCalls) {
 				t.Fatalf("REST calls = %v, want %v", got, tt.wantCalls)
 			}
-			for _, c := range h.rest.Calls() {
+			for _, c := range q.rest.Calls() {
 				switch c.Method {
 				case discordtest.MethodAddBan, discordtest.MethodGetMember:
 					if c.UserID != userID {
@@ -110,24 +249,52 @@ func TestUserInstalledApps(t *testing.T) {
 					}
 				}
 			}
-			if n := h.logs.count(slog.LevelWarn); n != tt.wantWarns {
+			if free, want := honeypotFree(q.m, userID), !slices.Contains(tt.wantCalls, "AddBan"); free != want {
+				t.Errorf("honeypot claim free = %v, want %v", free, want)
+			}
+			if n := q.logs.count(slog.LevelWarn); n != tt.wantWarns {
 				t.Errorf("warnings = %d, want %d", n, tt.wantWarns)
 			}
-			if n := h.logs.errors(); n != 0 {
+			if tt.wantWarns > 0 {
+				w := q.logs.warnings(unknownSender)
+				if len(w) != 1 || w[0]["action"] != "honeypot" || w[0]["message"] != fmt.Sprint(uint64(msg.ID)) ||
+					w[0]["user"] != fmt.Sprint(uint64(userID)) || w[0]["err"] == "" {
+					t.Errorf("warnings %q = %v, want one for the honeypot action on the message", unknownSender, w)
+				}
+			}
+			if n := q.logs.errors(); n != 0 {
 				t.Errorf("error logs = %d, want none", n)
 			}
 			if len(tt.wantCalls) == 0 || tt.wantCalls[len(tt.wantCalls)-1] != "CreateMessage" {
 				return
 			}
-			embed := alertOf(h.rest.Created()[0])
-			wantDesc := fmt.Sprintf("<@%d> spam\\_bot (`%d`) in <#%d>", userID, userID, honeypotCh)
-			if embed.Description[:len(wantDesc)] != wantDesc {
-				t.Errorf("description = %q, want it to name the installing user", embed.Description)
+			embed := alertOf(q.rest.Created()[0])
+			wantDesc := cmp.Or(tt.wantDesc, named)
+			if !strings.HasPrefix(embed.Description, wantDesc) {
+				t.Errorf("description = %q, want it to start %q", embed.Description, wantDesc)
 			}
 			if len(embed.Fields) == 0 || embed.Fields[0].Name != "Via app" || embed.Fields[0].Value != fmt.Sprintf("<@%d>", appID) {
 				t.Errorf("fields = %+v, want Via app first", embed.Fields)
 			}
 		})
+	}
+}
+
+// TestUncachedServerOwner: an app's owner the cache lacks who owns the server is staff without
+// their member: the step passes the message, taking no claim and queuing nothing to fetch.
+func TestUncachedServerOwner(t *testing.T) {
+	t.Parallel()
+	q := newQueued(t, baseConfig())
+	msg := appMessage(1, honeypotCh, spamText, ownerID, owners{discord.ApplicationIntegrationTypeUserInstall: ownerID})
+	if v := q.step(t, msg); v != core.Pass {
+		t.Errorf("verdict = %v, want Pass", v)
+	}
+	if !honeypotFree(q.m, ownerID) {
+		t.Error("the server owner's honeypot claim was taken")
+	}
+	q.run(t)
+	if calls := q.rest.Methods(); len(calls) != 0 {
+		t.Errorf("calls = %v, want none: no action, no fetch", calls)
 	}
 }
 
@@ -160,25 +327,214 @@ func TestUserInstalledAppDeleteFails(t *testing.T) {
 }
 
 // TestUserInstalledAppDuplicates: copies posted through the user's app, whoever clicked, count
-// towards the installing user's run, and the app's copies are deleted.
+// towards the installing user's run, and the app's copies are deleted. An owner the cache lacks
+// is fetched once by the run's action; one not in the server (10007) can't be timed out, so the
+// copies are deleted under their own title, without a case, the claim kept; a failed fetch
+// does nothing and releases the claim.
 func TestUserInstalledAppDuplicates(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, baseConfig())
-	h.client.Caches.AddMember(discord.Member{GuildID: guildID, User: discord.User{ID: userID, Username: username}})
-	h.send(message(1, chanA, dupText))
-	h.send(appMessage(2, chanB, dupText, clicker, userInstalled()))
-	h.send(appMessage(3, chanC, dupText, userID, userInstalled()))
+	plain := discord.Member{GuildID: guildID, User: discord.User{ID: userID, Username: username}, RoleIDs: []snowflake.ID{plainRole}}
+	all := []snowflake.ID{messageID(1), messageID(2), messageID(3)}
+	tests := []struct {
+		name        string
+		cached      bool
+		fetched     bool // GetMember finds the member; else fetchErr, else 10007
+		fetchErr    error
+		wantCalls   []string
+		wantDeleted []snowflake.ID
+		wantTitle   string // "" for no alert
+		wantCase    bool
+		wantHeld    bool
+		wantWarns   int
+	}{
+		{
+			name: "cached", cached: true, wantCalls: []string{"UpdateMember"}, wantDeleted: all,
+			wantTitle: "Duplicate spam: timed out", wantCase: true, wantHeld: true,
+		},
+		{
+			name: "uncached", fetched: true, wantCalls: []string{"GetMember", "UpdateMember"}, wantDeleted: all,
+			wantTitle: "Duplicate spam: timed out", wantCase: true, wantHeld: true,
+		},
+		{
+			name: "not a member", wantCalls: []string{"GetMember"}, wantDeleted: all,
+			wantTitle: "Duplicate spam: copies deleted (not in the server)", wantHeld: true,
+		},
+		{
+			name: "fetch fails", fetchErr: restErr(http.StatusBadGateway), wantCalls: []string{"GetMember"}, wantWarns: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, baseConfig())
+			switch {
+			case tt.cached:
+				h.client.Caches.AddMember(plain)
+			case tt.fetched:
+				h.rest.SetMember(plain)
+			case tt.fetchErr != nil:
+				h.rest.Fail(discordtest.MethodGetMember, tt.fetchErr)
+			}
+			h.send(message(1, chanA, dupText))
+			h.send(appMessage(2, chanB, dupText, clicker, userInstalled()))
+			h.send(appMessage(3, chanC, dupText, userID, userInstalled()))
 
-	var timedOut []snowflake.ID
-	for _, c := range h.rest.Calls() {
-		if c.Method == discordtest.MethodUpdateMember {
-			timedOut = append(timedOut, c.UserID)
+			var calls []string
+			for _, c := range h.rest.Calls() {
+				switch c.Method {
+				case discordtest.MethodGetMember, discordtest.MethodUpdateMember:
+					calls = append(calls, c.Method)
+					if c.UserID != userID {
+						t.Errorf("%s of %d, want the installing user", c.Method, c.UserID)
+					}
+				}
+			}
+			if !slices.Equal(calls, tt.wantCalls) {
+				t.Errorf("calls = %v, want %v", calls, tt.wantCalls)
+			}
+			if got := deletedIDs(h); !slices.Equal(got, tt.wantDeleted) {
+				t.Errorf("deleted %v, want %v", got, tt.wantDeleted)
+			}
+			if cs := h.cases(t); (len(cs) == 1) != tt.wantCase || len(cs) > 1 {
+				t.Errorf("cases = %+v, want a case: %v", cs, tt.wantCase)
+			}
+			if held := runHeld(h.svc.m, userID); held != tt.wantHeld {
+				t.Errorf("run claim held = %v, want %v", held, tt.wantHeld)
+			}
+			if n := h.logs.count(slog.LevelWarn); n != tt.wantWarns {
+				t.Errorf("warnings = %d, want %d", n, tt.wantWarns)
+			}
+			if tt.wantWarns > 0 {
+				if w := h.logs.warnings(unknownSender); len(w) != 1 || w[0]["action"] != "duplicates" {
+					t.Errorf("warnings %q = %v, want one for the duplicates action", unknownSender, w)
+				}
+			}
+			created := h.rest.Created()
+			if tt.wantTitle == "" {
+				if len(created) != 0 {
+					t.Errorf("posted %d messages, want no alert", len(created))
+				}
+				return
+			}
+			if len(created) != 1 {
+				t.Fatalf("posted %d messages, want the alert", len(created))
+			}
+			embed := alertOf(created[0])
+			if embed.Title != tt.wantTitle {
+				t.Errorf("title = %q, want %q", embed.Title, tt.wantTitle)
+			}
+			if c := created[0].Message; c.Content != fmt.Sprintf("<@&%d>", alertRole) {
+				t.Errorf("content = %q, want the alert role pinged", c.Content)
+			}
+			for _, f := range embed.Fields {
+				if f.Name == "Timeout" && !tt.wantCase {
+					t.Errorf("fields = %+v, want no Timeout without a timeout", embed.Fields)
+				}
+			}
+		})
+	}
+}
+
+// TestUncachedStaffDuplicates: an uncached staff owner's app copies trigger a run, and a late
+// copy arrives before it runs: the run finds them staff and gives its claim back, the late
+// copy's batch deletes nothing, and no alert is posted.
+func TestUncachedStaffDuplicates(t *testing.T) {
+	t.Parallel()
+	q := newQueued(t, baseConfig())
+	q.rest.SetMember(discord.Member{User: discord.User{ID: userID, Username: username}, RoleIDs: []snowflake.ID{adminRole}})
+	for i, ch := range []snowflake.ID{chanA, chanB, chanC, chanA} { // the fourth is a late copy
+		if v := q.step(t, appMessage(i+1, ch, dupText, userID, userInstalled())); i >= 2 && v != core.Drop {
+			t.Errorf("message %d: verdict %v, want Drop", i+1, v)
 		}
 	}
-	if !slices.Equal(timedOut, []snowflake.ID{userID}) {
-		t.Errorf("timed out %v, want the installing user", timedOut)
+	q.run(t)
+	if got, want := q.rest.Methods(), []string{"GetMember", "GetMember"}; !slices.Equal(got, want) {
+		t.Errorf("calls = %v, want %v: the run's fetch and the batch's, nothing done", got, want)
 	}
-	if want := []snowflake.ID{messageID(1), messageID(2), messageID(3)}; !slices.Equal(deletedIDs(h), want) {
-		t.Errorf("deleted %v, want %v", deletedIDs(h), want)
+	if runHeld(q.m, userID) {
+		t.Error("run claim held, want it released")
+	}
+	if n := q.logs.count(slog.LevelWarn); n != 0 {
+		t.Errorf("warnings = %d, want none", n)
+	}
+}
+
+// TestUnresolvedDeleteBatch: a batch resolves an uncached owner once, before its deletes; a
+// delete whose sender the message carried is checked as before, and runs even when the fetch
+// fails, which skips the unresolved deletes with one warning.
+func TestUnresolvedDeleteBatch(t *testing.T) {
+	t.Parallel()
+	app := func(n int) discord.Message { return appMessage(n, honeypotCh, spamText, userID, userInstalled()) }
+	own := func(n int) discord.Message { return message(n, honeypotCh, spamText) }
+	tests := []struct {
+		name      string
+		msgs      []discord.Message // the first is the hit, the rest repeats
+		fail      bool              // GetMember fails with a 5xx; else 10007
+		shadow    bool              // shadow mode switched on before the actions run
+		wantCalls []string
+		wantBulk  []snowflake.ID // the batch's bulk delete
+		wantOne   []snowflake.ID // single deletes
+		wantWarn  bool
+	}{
+		{
+			name: "app messages while the ban waits", msgs: []discord.Message{app(1), app(2), app(3)},
+			wantCalls: []string{"GetMember", "AddBan", "DeleteMessage", "GetMember", "BulkDeleteMessages", "CreateMessage"},
+			wantBulk:  []snowflake.ID{messageID(2), messageID(3)}, wantOne: []snowflake.ID{messageID(1)},
+		},
+		{
+			// The honeypot action fetches to decide its shadow alert; the batch does nothing.
+			name: "shadow mode at run time", msgs: []discord.Message{app(1), app(2), app(3)}, shadow: true,
+			wantCalls: []string{"GetMember", "CreateMessage"},
+		},
+		{
+			name: "captured and unresolved", msgs: []discord.Message{own(1), own(2), app(3), app(4)},
+			wantCalls: []string{"AddBan", "GetMember", "BulkDeleteMessages", "CreateMessage"},
+			wantBulk:  []snowflake.ID{messageID(2), messageID(3), messageID(4)},
+		},
+		{
+			name: "captured and unresolved, fetch fails", msgs: []discord.Message{own(1), own(2), app(3), app(4)}, fail: true,
+			wantCalls: []string{"AddBan", "GetMember", "DeleteMessage", "CreateMessage"},
+			wantOne:   []snowflake.ID{messageID(2)}, wantWarn: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			q := newQueued(t, baseConfig())
+			if tt.fail {
+				q.rest.Fail(discordtest.MethodGetMember, restErr(http.StatusInternalServerError))
+			}
+			for _, msg := range tt.msgs {
+				q.step(t, msg)
+			}
+			if tt.shadow {
+				q.live.set(func(s *Settings) { s.Shadow = true })
+			}
+			q.run(t)
+			if got := q.rest.Methods(); !slices.Equal(got, tt.wantCalls) {
+				t.Errorf("calls = %v, want %v", got, tt.wantCalls)
+			}
+			var bulk []snowflake.ID
+			for _, b := range q.rest.BulkDeletes() {
+				bulk = append(bulk, b.MessageIDs...)
+			}
+			if !slices.Equal(bulk, tt.wantBulk) {
+				t.Errorf("bulk deleted %v, want %v", bulk, tt.wantBulk)
+			}
+			if got := deletedIDs(q.harness); !slices.Equal(got, tt.wantOne) {
+				t.Errorf("deleted singly %v, want %v", got, tt.wantOne)
+			}
+			w := q.logs.warnings(unknownSender)
+			if !tt.wantWarn {
+				if len(w) != 0 {
+					t.Errorf("warnings %v, want none", w)
+				}
+				return
+			}
+			if len(w) != 1 || w[0]["action"] != "deletes" || w[0]["message"] != fmt.Sprint(uint64(messageID(3))) ||
+				w[0]["skipped"] != "2" || w[0]["user"] != fmt.Sprint(uint64(userID)) {
+				t.Errorf("warnings %v, want one naming the first skipped message and the count", w)
+			}
+		})
 	}
 }

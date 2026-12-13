@@ -27,6 +27,9 @@ const (
 	// actionTimeout bounds each action's Discord calls, from when a worker picks it up (time
 	// spent queued costs none).
 	actionTimeout = time.Minute
+	// memberFetchTimeout bounds an action's fetch of an app owner the member cache lacks, cut from
+	// its actionTimeout: a hung member route holds a worker this long, not the minute (ADR 0014 G2).
+	memberFetchTimeout = 5 * time.Second
 	// bookkeepingTimeout bounds an action's database writes and alert, which run on their own
 	// context: a ban that used up the action's time, or shutdown cancelling it, still gets its hit
 	// row, case and alert.

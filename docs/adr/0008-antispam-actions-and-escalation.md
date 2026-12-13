@@ -737,3 +737,17 @@ Pardons and the preview panel come later, each with its own amendment or slice.
   ban bucket then stops being the bottleneck: three ban workers at one ban per ~10 s clear a
   300-member raid in about 17 minutes in total, against the 5-minute baseline (ADR 0014 §8, G10;
   G19 would share one context and halve the hold).
+- 2026-12-13, `app-member` ([ADR 0014](0014-action-queue.md) G2): **a user-installed app's owner
+  the member cache lacks is checked at run time**. The chain step makes no Discord call: it treats
+  such an owner as staff only if they own the server, otherwise as a member without roles, takes the
+  claim, feeds the detector under the owner's ID and queues the action keyed by owner, as for a
+  cached one. The action reads the cache again and otherwise fetches the member (`GetMember`, 5 s
+  of the action's minute), then applies the staff rule and the exempt roles as it already does at
+  run time; staff or exempt, it does nothing and gives the claim back. **A 404 with code 10007**
+  (`Unknown Member`, not in the server) means neither staff nor exempt, so the action acts: the
+  honeypot bans by ID (lifting it for a softban) and deletes the app's message; a duplicate run
+  skips the timeout, keeps its claim, deletes the copies and alerts as `Duplicate spam: copies
+  deleted (not in the server)` without a case. Any other failed fetch does nothing, releases the
+  claim and warns (`app message sender unknown, not checked`, with `action`), but a fetch cut at
+  shutdown is a failed action, counted like a cancelled ban. A delete batch fetches once for all
+  its unresolved deletes (none in shadow mode); if that fails they are skipped and the others run.

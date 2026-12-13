@@ -156,3 +156,11 @@ func MissingPermissions(err error) bool {
 	f := Classify(err)
 	return f.Code == rest.JSONErrorCodeMissingAccess || f.Code == rest.JSONErrorCodeLackPermissionsToPerformAction
 }
+
+// UnknownMember reports whether Discord answered a member fetch with a 404 whose code is 10007
+// (Unknown Member): the user exists but isn't in the server. A user ID that doesn't exist is a
+// 10013 (Unknown User) instead, and an unknown server a 10004 (Unknown Guild); neither matches.
+func UnknownMember(err error) bool {
+	f := Classify(err)
+	return f.Status == http.StatusNotFound && f.Code == rest.JSONErrorCodeUnknownMember
+}

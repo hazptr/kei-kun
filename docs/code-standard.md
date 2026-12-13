@@ -187,9 +187,8 @@ Checked in review, except where noted:
   outbound HTTP request, sleep, wait on a channel, semaphore or lock held across I/O, or wait for
   queued work to finish. Side effects that need any of those go on an `actionq` queue, `logpost` for
   log posts, or a durable outbox read by a job. Interactions are outside the rule (each runs on its
-  own goroutine under its command's timeout and defers first); jobs are where slow I/O belongs. The
-  one exception today is anti-spam's `GetMember` for a user-installed app's owner the member cache
-  lacks (ADR 0014 G2). A branch that adds a handler states which queue its side effects use. The
+  own goroutine under its command's timeout and defers first); jobs are where slow I/O belongs. There
+  is no exception (since ADR 0014 G2). A branch that adds a handler states which queue its side effects use. The
   module's seam test checks it ([development.md](development.md#testing)); `time.Sleep` is banned
   outside tests (forbidigo), a tripwire only.
 - Every goroutine has an owner that knows how it stops. Background work is a `core.Job`: it takes the

@@ -22,9 +22,19 @@ exceptions:
   their own account (not the server) counts as that member's, even when someone else clicked the button
   that made the app post it. The checks and actions apply to the installing member; the app's message is
   what gets deleted, and alerts add a *Via app* field. The member's roles come from the member cache (as
-  they are when the message is handled), or from Discord when the cache lacks them; if that fetch fails
-  too, the message is not checked and a warning is logged, since anti-spam can't tell whether they are
-  staff. Apps installed on the server stay exempt like any bot.
+  they are when the message is handled). When the cache lacks them (they left, or the bot has just
+  started and the server's members aren't all loaded yet), the message is checked as the server owner's
+  if they own the server, else as a member without roles, and its action, if it triggers one, reads the
+  cache again when it runs and otherwise fetches the member from Discord (within 5 s), then applies the
+  staff rule and the exempt roles to them. Discord answering that they **aren't in the server** (404,
+  code 10007) means they are neither staff nor exempt, so the action goes ahead: the honeypot bans them
+  by ID (and lifts it for a softban) and deletes the app's message, and a duplicate run deletes the
+  copies without a timeout (a non-member can't be timed out), titled `Duplicate spam: copies deleted (not
+  in the server)`, with no case and no *Timeout* field. The alert then names them by mention and ID, with a
+  username only if they clicked themselves; the hit's `user_tag` is empty. Any other failed fetch
+  (another 404, a 5xx, a network error, the 5 s) leaves them unknown: the action does nothing, gives its
+  claim back and logs a warning ([failure behaviour](#failure-behaviour)), since anti-spam can't tell
+  whether they are staff. Apps installed on the server stay exempt like any bot.
 
   An app reply that is deferred (posted empty while the app is "thinking", its text added by an edit)
   carries no text when it is created, so the duplicate detector doesn't see that text; the honeypot,
@@ -44,9 +54,8 @@ It skips a message entirely, with neither check, when the sender is:
   who aren't staff but are never checked, such as trusted regulars.
 
 If the guild or one of the sender's roles isn't in the cache, anti-spam can't apply the staff rule:
-the message is not checked and a warning is logged (`sender's roles not cached, not checked`), as
-for a user-installed app whose member can't be fetched. Bots, webhooks and system messages are
-skipped before that.
+the message is not checked and a warning is logged (`sender's roles not cached, not checked`). Bots,
+webhooks and system messages are skipped before that.
 
 A message in the honeypot channel goes only to the honeypot check, never to the duplicate detector.
 
@@ -118,7 +127,9 @@ On a trigger:
 The alert shows the sender (name escaped), the triggering message's text (up to 3000 characters, 2400 with a case), the
 channels, the number of copies, the timeout length and, if any step failed, an *Errors* field listing
 each failure. Live title `Duplicate spam: timed out` (orange), or `Duplicate spam: timeout failed` when the
-timeout failed; shadow title `Duplicate spam: timeout and deletes skipped (shadow mode)` (grey).
+timeout failed, or `Duplicate spam: copies deleted (not in the server)` for an app's owner Discord says
+isn't in the server (no timeout, case or *Timeout* field; [who is checked](#who-is-checked)); shadow title
+`Duplicate spam: timeout and deletes skipped (shadow mode)` (grey).
 
 The ping only notifies if Discord lets the bot mention the role: the role must be mentionable (Server
 Settings → Roles → *Allow anyone to @mention this role*), or the bot needs Mention Everyone. Otherwise
@@ -147,31 +158,39 @@ duplicate run's timeout, case, deletes and alert; the deletes of honeypot repeat
 A message is dropped from the chain once anti-spam decides to act, whatever then happens to the
 action (dropped by the queue included). So a ban waiting on Discord's rate limit (all bans in a
 server share one bucket) holds up neither the chain nor anyone else's timeout or deletes. The chain
-step itself makes one Discord call: fetching the member behind a user-installed app's message when
-the member cache lacks them. The queue is the shared `actionq` ([ADR 0014](adr/0014-action-queue.md)
+step makes no Discord call: the member behind a user-installed app's message, when the member cache
+lacks them, is fetched by the action ([who is checked](#who-is-checked)). The queue is the shared `actionq` ([ADR 0014](adr/0014-action-queue.md)
 §4, [architecture.md](architecture.md)), keyed by member and configured with the sizes below.
 
 - **Order**: each member's actions (for a user-installed app's message, the installing member's) run
   **in the order they were queued, one at a time**: a member's honeypot action and duplicate action
   never run at once, even when the app's message and the member's own reached the chain on different
   shards. Actions of different members run in no set order.
+- **The verdict for an app's message**: for an app owner the cache lacks, the step returns `Drop` (live
+  mode) once it queues an action, before the action finds out whether they are staff or exempt; for one
+  who is, the action then does nothing. No later chain step reads bot-authored messages today, so this
+  changes nothing; a future step that reads app messages must not treat anti-spam's `Pass` or `Drop` as
+  final for them.
 - **Workers**: 4, taking members in turn. At most 3 run bans at once, so in a raid one worker always
   stays free for timeouts, deletes and members who aren't being banned.
 - **Settings at run time**: an action reads the settings when it runs, not when it was queued: shadow
   mode switched on stops queued bans, timeouts and deletes (the hit is recorded as shadow and the alert
   says so); a member made exempt or staff since (their roles from the member cache, else as the
-  message carried them), or a honeypot action or channel changed, applies; the timeout length, the
+  message carried them, else, for an app's owner the cache lacked, fetched from Discord), or a
+  honeypot action or channel changed, applies; the timeout length, the
   alert ping and the mod log channel are the current ones. An action that finds nothing left to do
   gives its burst claim back, so the member's next message is checked afresh. A run's timeout, case,
   deletes and late copies all use the reason taken when the run triggered.
 - **Budget**: each action gets one minute for its Discord calls, from when a worker picks it up; time
-  spent queued costs none. Its hit row, case and alert then get 5 s of their own, so a ban that used up
+  spent queued costs none. Fetching an app's owner takes at most 5 s of it, so a stalled member route
+  holds a worker (and, for a honeypot action, one of the 3 ban slots) 5 s, not the minute. Its hit row, case and alert then get 5 s of their own, so a ban that used up
   the minute, or was cancelled at shutdown, is still recorded and alerted.
 - **Deletes**: a member's repeat and late-copy deletes join the member's batch while it is still
   queued, up to 100 per batch, so a flood from one member while their ban waits takes one queue slot
   per 100 messages. A batch runs at its place in the member's order, so a delete that joins it may run
   before an action the member queued after the batch. When it runs it re-checks each message like an
-  action (shadow mode, exemption, still in the honeypot for a repeat), then deletes per channel and
+  action (shadow mode, exemption, still in the honeypot for a repeat; an app's owner the cache lacks is
+  fetched once for the whole batch, and if that fails only their app messages are skipped), then deletes per channel and
   reason in bulk, each message once, up to 100 a call; a message alone in its group is deleted singly.
   A bulk delete Discord refuses with a 4xx (one message it won't take fails the whole call) is redone
   as single deletes; one cut short by a 429, a 5xx or the action's time is logged as failed and not
@@ -294,3 +313,11 @@ role is at or above the bot's.
   starts counting afresh after a trigger), acts again with its own hit, case and alert. A dropped
   action, or one that does nothing because the settings changed while it waited, releases its claim
   too.
+- **An app's owner the member cache lacks** is fetched by the action. If the fetch fails for any reason
+  but Discord saying they aren't in the server (10007), the action does nothing and releases its claim,
+  so their next message acts again, and the warning `app message sender unknown, not checked` is logged
+  with `action` (`honeypot`, `duplicates` or `deletes`), `message`, `user` and `err`; a delete batch
+  logs one for the fetch, naming the first message it skipped and how many (`skipped`), while the
+  batch's other deletes still run. It is not counted in `Failed actions`, except a fetch cut because
+  the action ran out of time or was cancelled at shutdown: that is the action's failure, logged
+  (`action failed`) and counted like any cancelled action, the claim released.

@@ -140,10 +140,9 @@ queued work to finish. Side effects that need any of those go on a bounded queue
   answers the user with its own REST calls and defers first (ADR 0003 §2). A command whose side
   effects are many (a future mass ban or purge) queues them like a handler.
 - **Jobs** are where slow I/O belongs; they take their job context and return when it ends.
-- **The one exception today** is anti-spam's `sender`, which fetches the installing member of a
-  user-installed app's message when the member cache lacks them (`GetMember` on the chain). It is
-  allowed by name in the seam test (§2) until G2 moves it: moving it changes when the chain can
-  decide `Drop`, so it needs its own design.
+- **No exception** since G2. Until then anti-spam's `sender` fetched the installing member of a
+  user-installed app's message when the member cache lacked them (`GetMember` on the chain), allowed
+  by name in the seam test (§2); G2 moved the fetch into the action.
 
 The database is allowed and Discord isn't because a handler's own statements are the ordered state
 the shard exists to protect (a message's create, edit and delete), they share no server-wide rate
@@ -173,8 +172,9 @@ event: per-channel ordering in the cache is best-effort while the database stall
   likewise, §4), and any REST call inside the window comes from a handler. After `done()` the test
   runs the queued work (`close`, `Flush`) and checks it as today. An allowed call is recorded like
   any other, so the test also pins that the exception still happens only where it says.
-  Anti-spam's allowance: `discordtest.Allow(discordtest.MethodGetMember, "app owner not cached,
-  ADR 0014 G2")`.
+  No module has an allowance since G2 (anti-spam's, `discordtest.Allow(discordtest.MethodGetMember,
+  "app owner not cached, ADR 0014 G2")`, was removed with the fetch); `Allow` stays for a future
+  exception, which needs its own gate.
 - **Each module's seam test covers every event type it subscribes to, and the cache-miss variants**
   that reach different code (§10 lists them per module).
 - **forbidigo bans `time.Sleep`** outside tests. It is a tripwire, not enforcement: nothing uses it
@@ -713,8 +713,9 @@ Slices, one or two commits each, cheapest first.
     action), `GuildMemberUpdate`, `GuildAuditLogEntryCreate` (ban and kick with the target cached,
     in the recently left list, in neither so it parks); a thread whose parent isn't cached;
   - `antispam` (chain step): a honeypot hit, a duplicate run, a repeat, a late copy, an app's message
-    with the owner cached and not cached (the allowed `GetMember`), a member whose roles aren't
-    cached, a thread whose parent isn't cached;
+    with the owner cached and not cached (the allowed `GetMember` until G2; since G2 no call, the
+    action fetching the owner after the window), a member whose roles aren't cached, a thread whose
+    parent isn't cached;
   - `cmdsync`: `GuildJoin`, `GuildReady`, `GuildLeave`;
   - `binding.Guard` (client listener): `Ready`, `GuildJoin`, `GuildReady`, `GuildAvailable` (bound
     server and another), `GuildLeave`;
@@ -1388,7 +1389,7 @@ shards, with half of it kept from low-priority items.
   `release(n)` (`Charge`/`Release` from slice 4a). `queueDelete`, holding `delMu`, charges a delete
   before appending it to the member's open batch; if the charge is refused, that one delete is
   dropped (counted, one unit) and the batch keeps what it has. A delete's charge is the walker's
-  size of its `pendingDelete` (768 B of struct plus the message and sender it reaches) plus 1536 B
+  size of its `pendingDelete` (768 B of struct plus the message and sender it reaches) plus 1536 B (1552 B since G2)
   for the `refs` array, since `append` keeps its capacity at most twice its length; the batch's first
   delete is in the item's `Size` the same way. The batch keeps the sum of its charges; `take`
   returns it and zeroes it. The deletes run **defers** the release right after `take`, so it runs
@@ -1723,7 +1724,8 @@ message, whether or not anything would be acted on.
   unresolved, and gives the result to every unresolved delete's `stillDeleted`; deletes whose sender
   carried a member are checked as today. On an error the unresolved deletes are skipped before
   `author` (fail closed) and the captured ones still run; one warning per failed batch fetch, naming
-  the first skipped message (`message`) and how many were skipped (`skipped`).
+  the first skipped message (`message`) and how many were skipped (`skipped`). In shadow mode a
+  batch deletes nothing, so `deleteAll` returns before resolving anyone: no fetch.
 - **What a fetch result does.**
   - 200: the member's roles decide. Staff or exempt: the item does nothing and gives its claim back
     (today's "no longer acted on" path, logged at info); otherwise it acts, unchanged.
@@ -1740,7 +1742,10 @@ message, whether or not anything would be acted on.
     retries: the member is unknown, so nothing is done, as today: the claim is released (so the
     owner's next message acts again), a batch's unresolved deletes are skipped, and the warning
     `app message sender unknown, not checked` is logged with `message`, `user`, `err` and new
-    `action`. Not counted as `Failed actions`, as the step's warning isn't today.
+    `action`. **A fetch cut because the action's own context ended** (`Drain`'s cut at shutdown, or
+    the action's minute) is the action's failure instead (decided at review): returned to the queue
+    and counted in `Failed actions` with an `action failed` error, as a cancelled ban is today, so
+    G5's shutdown count sees a ban-class item cut while it fetched; no warning then.
 - **No memo of fetched members.** Each item that needs the member fetches it; one owner's items run
   one at a time and hold at most one claim per rule, so an owner costs at most a fetch per action and
   per batch, and a member who arrives in the cache meanwhile costs none. A cache of fetched members
@@ -1793,7 +1798,8 @@ still a member, already bans them (attribution to the installer, whoever clicked
 - No health field changes. The chain's queue stats stop rising when Discord stalls; a stalled member
   route shows instead in the action queue's `Oldest queued action` and backlog, where it belongs,
   and in the warnings.
-- `Failed actions` is unchanged (a failed fetch is not counted, as today).
+- `Failed actions` counts a fetch only when it was cut by the action's context ending (shutdown or
+  the minute), like any cancelled action; every other failed fetch is the warning only.
 
 **Hard cases.**
 
@@ -1817,6 +1823,12 @@ still a member, already bans them (attribution to the installer, whoever clicked
   without the stall. A give-up releases the claim, so the departed owner's next message queues
   another 5 s hold: while the stall lasts, a posting owner keeps one hold queued. The fourth worker
   keeps serving non-ban items (unresolved duplicates and batches also take up to 5 s each).
+  **With repeats** (measured at implementation, `TestRaidStalledFetch`, 20 cached raiders and 20
+  departed owners alternating, 30 s of stall): each departed owner's further messages form a delete
+  batch that fetches again after their honeypot action gave up, a second 5 s hold and a second
+  warning (19 give-ups against 14 with one message each). The batches run on the fourth worker, so
+  the cached raiders' bans stay at **0.53 a second** with 3 messages per departed owner, the same as
+  with one; G3's pause would end the repeated holds either way.
   **Whether 5 s covers the bucket wait**: the bucket wait counts against the fetch's context (disgo
   facts above), so a reset past the 5 s returns `DeadlineExceeded` at once, unsent, and a slow
   bucket turns into give-ups too, not only a hung route; ~0.1 s fetches on a healthy bucket are far
@@ -1863,7 +1875,9 @@ still a member, already bans them (attribution to the installer, whoever clicked
 
 **Memory.** No new structure and no §7 row. An unresolved item's `Size` is computed at enqueue as
 today, without the member; the member fetched at run (1–2 KiB) is held only while the item runs,
-uncharged, at most 4 at once.
+uncharged, at most 4 at once. The sender's two flags (`Unresolved`, `Gone`) add 8 B to a
+`pendingDelete` (776 B), so a delete's `refs` share is 1552 B, not G9c's 1536 B (measured at
+implementation, `TestWorstItems`).
 
 **What it changes, per module.**
 

@@ -160,3 +160,26 @@ func TestMissingPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownMember(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"10007", fmt.Errorf("fetch member: %w", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownMember)), true},
+		{"10013", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownUser), false},
+		{"10004", restErr(http.StatusNotFound, rest.JSONErrorCodeUnknownGuild), false},
+		{"404 without a code", restErr(http.StatusNotFound, 0), false},
+		{"10007 without a response", &rest.Error{Code: rest.JSONErrorCodeUnknownMember}, false},
+		{"5xx", restErr(http.StatusInternalServerError, 0), false},
+		{"deadline", context.DeadlineExceeded, false},
+	}
+	for _, tt := range tests {
+		if got := UnknownMember(tt.err); got != tt.want {
+			t.Errorf("%s: UnknownMember = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

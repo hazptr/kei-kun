@@ -26,10 +26,11 @@ func (c chainStep) OnMessage(ctx context.Context, msg *core.Message) (core.Verdi
 }
 
 // TestChainStepNeverCallsDiscord is the seam test of ADR 0014 §2: with no jobs started, every
-// path of the chain step is taken without a REST call, but the one exception allowed by name: the
-// member of a user-installed app's owner when the cache lacks them (ADR 0014 G2). After the
-// window the host shuts down and Drain runs the queued actions, whose calls the test checks. In
-// shadow mode the step still queues the honeypot actions (shadow may be off when they run) and
+// path of the chain step is taken without a REST call, an uncached app owner's included: their
+// member is fetched by the action (ADR 0014 G2). After the window the host shuts down and Drain
+// runs the queued actions, whose calls the test checks: the uncached owner's GetMember before
+// their ban and delete. In shadow mode the step still queues the honeypot actions (shadow may be
+// off when they run, and the uncached owner's still fetches to decide its shadow alert) and
 // queues no delete for a repeat or late copy.
 func TestChainStepNeverCallsDiscord(t *testing.T) {
 	t.Parallel()
@@ -55,6 +56,7 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 		{
 			name: "live",
 			want: map[string][]snowflake.ID{
+				discordtest.MethodGetMember:    {ownerMiss},
 				discordtest.MethodAddBan:       {hitter, ownerHit, ownerMiss},
 				discordtest.MethodUpdateMember: {duper}, // the run's timeout
 				// The repeat, the run's three copies, the late copy and the apps' two messages.
@@ -64,7 +66,8 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 		},
 		{
 			// The same four alerts, embed-only without a case or a ping, share one message.
-			name: "shadow", shadow: true, want: map[string][]snowflake.ID{}, alerts: 1, embeds: 4,
+			name: "shadow", shadow: true, want: map[string][]snowflake.ID{discordtest.MethodGetMember: {ownerMiss}},
+			alerts: 1, embeds: 4,
 		},
 	}
 	for _, tt := range tests {
@@ -96,7 +99,7 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 			withRole := from(noRoles, message(10, honeypotCh, spamText))
 			withRole.Member = &discord.Member{RoleIDs: []snowflake.ID{plainRole, unknown}}
 
-			done := h.rest.Forbid(t, discordtest.Allow(discordtest.MethodGetMember, "app owner not cached, ADR 0014 G2"))
+			done := h.rest.Forbid(t)
 			for _, msg := range []discord.Message{
 				from(hitter, message(1, honeypotCh, spamText)),
 				from(hitter, message(2, honeypotCh, spamText)), // a repeat while the ban is queued
@@ -113,9 +116,8 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 			}
 			done()
 
-			calls := h.rest.Calls()
-			if len(calls) != 1 || calls[0].Method != discordtest.MethodGetMember || calls[0].UserID != ownerMiss {
-				t.Fatalf("calls in the chain = %+v, want only the GetMember of %d", calls, ownerMiss)
+			if calls := h.rest.Calls(); len(calls) != 0 {
+				t.Fatalf("calls in the chain = %+v, want none", calls)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
@@ -130,9 +132,13 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 			// The workers run the actions in any order: compare who and what, sorted.
 			got := map[string][]snowflake.ID{}
 			alerts, embeds := 0, 0
-			for _, c := range h.rest.Calls()[1:] {
+			var missOrder []string // the uncached owner's calls, in order
+			for _, c := range h.rest.Calls() {
+				if c.UserID == ownerMiss || c.MessageID == messageID(8) {
+					missOrder = append(missOrder, c.Method)
+				}
 				switch c.Method {
-				case discordtest.MethodAddBan, discordtest.MethodUpdateMember:
+				case discordtest.MethodGetMember, discordtest.MethodAddBan, discordtest.MethodUpdateMember:
 					got[c.Method] = append(got[c.Method], c.UserID)
 				case discordtest.MethodDeleteMessage:
 					got[c.Method] = append(got[c.Method], c.MessageID)
@@ -150,6 +156,13 @@ func TestChainStepNeverCallsDiscord(t *testing.T) {
 				if !slices.Equal(got[method], ids) {
 					t.Errorf("%s = %v, want %v", method, got[method], ids)
 				}
+			}
+			wantMiss := []string{discordtest.MethodGetMember}
+			if !tt.shadow {
+				wantMiss = append(wantMiss, discordtest.MethodAddBan, discordtest.MethodDeleteMessage)
+			}
+			if !slices.Equal(missOrder, wantMiss) {
+				t.Errorf("uncached owner's calls = %v, want %v", missOrder, wantMiss)
 			}
 			if alerts != tt.alerts || embeds != tt.embeds {
 				t.Errorf("alerts = %d with %d embeds, want %d with %d", alerts, embeds, tt.alerts, tt.embeds)

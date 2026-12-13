@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
@@ -85,20 +86,37 @@ type nopPoster struct{}
 
 func (nopPoster) Enqueue(context.Context, snowflake.ID, logpost.Post) {}
 
-// fakeREST is Discord for these tests: ban and bulk, when set, decide those calls.
+// fakeREST is Discord for these tests: ban, bulk and member, when set, decide those calls
+// (GetMember is a 10007 without member). It records the users of successful bans and, in
+// order, each ban and member fetch as "<method> <user>" when it is made.
 type fakeREST struct {
-	ban  func(ctx context.Context) error
-	bulk func(ctx context.Context) error
+	ban    func(ctx context.Context) error
+	bulk   func(ctx context.Context) error
+	member func(ctx context.Context, userID snowflake.ID) (*discord.Member, error)
 
 	mu      sync.Mutex
 	deleted []snowflake.ID
+	banned  []snowflake.ID
+	calls   []string
 }
 
-func (f *fakeREST) AddBan(_, _ snowflake.ID, _ time.Duration, opts ...rest.RequestOpt) error {
-	if f.ban == nil {
-		return nil
+func (f *fakeREST) note(method string, userID snowflake.ID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, method+" "+userID.String())
+}
+
+func (f *fakeREST) AddBan(_, userID snowflake.ID, _ time.Duration, opts ...rest.RequestOpt) error {
+	f.note(discordtest.MethodAddBan, userID)
+	if f.ban != nil {
+		if err := f.ban(discordtest.RequestContext(opts)); err != nil {
+			return err
+		}
 	}
-	return f.ban(discordtest.RequestContext(opts))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.banned = append(f.banned, userID)
+	return nil
 }
 
 func (*fakeREST) DeleteBan(snowflake.ID, snowflake.ID, ...rest.RequestOpt) error { return nil }
@@ -126,8 +144,12 @@ func (f *fakeREST) BulkDeleteMessages(_ snowflake.ID, ids []snowflake.ID, opts .
 	return nil
 }
 
-func (*fakeREST) GetMember(snowflake.ID, snowflake.ID, ...rest.RequestOpt) (*discord.Member, error) {
-	return nil, discordtest.ErrUnknownMember
+func (f *fakeREST) GetMember(_, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error) {
+	f.note(discordtest.MethodGetMember, userID)
+	if f.member == nil {
+		return nil, discordtest.ErrUnknownMember
+	}
+	return f.member(discordtest.RequestContext(opts), userID)
 }
 
 func (f *fakeREST) deletedIDs() []snowflake.ID {
@@ -136,9 +158,27 @@ func (f *fakeREST) deletedIDs() []snowflake.ID {
 	return slices.Clone(f.deleted)
 }
 
+func (f *fakeREST) bannedIDs() []snowflake.ID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.banned)
+}
+
+func (f *fakeREST) callLog() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
 // fakeModule is the module on fakes, its honeypot banning, on the clock of the test (a bubble's
 // inside synctest). size replaces the estimate unless nil.
 func fakeModule(r *fakeREST, size func(any) int64) (*Module, *logRecorder) {
+	m, logs, _ := fakeModuleClient(r, size)
+	return m, logs
+}
+
+// fakeModuleClient is fakeModule, also returning the client whose caches the module reads.
+func fakeModuleClient(r *fakeREST, size func(any) int64) (*Module, *logRecorder, *bot.Client) {
 	c := discordtest.Client(&discordtest.Rest{})
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: guildID, OwnerID: ownerID}})
 	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: guildID})
@@ -153,7 +193,7 @@ func fakeModule(r *fakeREST, size func(any) int64) (*Module, *logRecorder) {
 	if size != nil {
 		m.size = size
 	}
-	return m, logs
+	return m, logs, c
 }
 
 // shapeSize stubs the estimate: shape bytes for a message or a pending delete (which holds one),
@@ -510,8 +550,8 @@ func TestWorstItems(t *testing.T) {
 	v := Verdict{Triggered: true, Key: keys[0], Channels: channels, Messages: refs}
 	run := dupRun{token: 1, key: keys[0], reason: dupReason(25, time.Hour)}
 	d := pendingDelete{guildID: guildID, who: who, msg: msg, reason: honeypotReason, honeypot: true, what: "worst"}
-	if deleteRefsCharge != 1536 {
-		t.Errorf("deleteRefsCharge = %d, the ADR's 1536 (two 768 B pendingDelete structs)", deleteRefsCharge)
+	if deleteRefsCharge != 1552 {
+		t.Errorf("deleteRefsCharge = %d, the ADR's 1552 (two 776 B pendingDelete structs, G2's sender flags included)", deleteRefsCharge)
 	}
 	const low = actionQueueBytes / 2 // actionq keeps half the bytes from low-priority items
 	items := map[string]int64{
