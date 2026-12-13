@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -64,7 +66,7 @@ func TestReadErrors(t *testing.T) {
 		name string
 		// ctx is fn's context, cancel ends it with a cause.
 		fn           func(ctx context.Context, cancel context.CancelCauseFunc, q db.DBTX) error
-		deadline     bool // the context has a deadline that ends while fn runs
+		deadline     bool // the context's deadline passes while fn's pg_sleep runs
 		tooBroad     bool // ErrReadTimeout
 		is           []error
 		wantSQLSTATE string
@@ -123,21 +125,28 @@ func TestReadErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pool := onePool(t)
-			ctx, cancel := context.WithCancelCause(t.Context())
-			defer cancel(nil)
+			parent := t.Context()
+			var exp *expiring
 			if tt.deadline {
-				// Whenever it ends (before the query or during it), the error is the context's.
-				var stop context.CancelFunc
-				ctx, stop = context.WithTimeout(ctx, 100*time.Millisecond)
-				defer stop()
+				exp = newExpiring(t)
+				parent = exp
 			}
+			ctx, cancel := context.WithCancelCause(parent)
+			defer cancel(nil)
 			var pid uint32
+			var watch sync.WaitGroup
+			watchCtx, stopWatch := context.WithCancel(t.Context())
 			err := db.Read(ctx, pool, func(q db.DBTX) error {
 				if err := q.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 					return err
 				}
+				if exp != nil {
+					watch.Go(func() { expireInSleep(watchCtx, t, pool, pid, exp) })
+				}
 				return tt.fn(ctx, cancel, q)
 			})
+			stopWatch()
+			watch.Wait()
 			if err == nil {
 				t.Fatal("no error")
 			}
@@ -156,6 +165,67 @@ func TestReadErrors(t *testing.T) {
 			}
 			checkConn(t, pool, pid, tt.conn)
 		})
+	}
+}
+
+// expiring is a context that passes its deadline when expire is called rather than at a time
+// on the clock, so a test decides what is running when it ends. Err and Cause are then
+// context.DeadlineExceeded, as for a context.WithDeadline that ran out.
+type expiring struct {
+	context.Context //nolint:containedctx // is the context: the test's values, never done, so Cause falls back to Err
+	done            chan struct{}
+	once            sync.Once
+}
+
+// newExpiring is an expiring context with tb's values, expired when tb ends.
+func newExpiring(tb testing.TB) *expiring {
+	tb.Helper()
+	c := &expiring{Context: context.WithoutCancel(tb.Context()), done: make(chan struct{})}
+	tb.Cleanup(c.expire)
+	return c
+}
+
+func (c *expiring) Done() <-chan struct{} { return c.done }
+
+func (c *expiring) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c *expiring) expire() { c.once.Do(func() { close(c.done) }) }
+
+// expireInSleep expires exp once backend pid is waiting in pg_sleep, watching pg_stat_activity
+// over a connection of its own. It stops without expiring when ctx ends.
+func expireInSleep(ctx context.Context, tb testing.TB, pool *pgxpool.Pool, pid uint32, exp *expiring) {
+	tb.Helper()
+	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig)
+	if err != nil {
+		if ctx.Err() == nil {
+			tb.Errorf("watch connection: %v", err)
+			exp.expire()
+		}
+		return
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	for {
+		var sleeping bool
+		err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_stat_activity
+			WHERE pid = $1 AND state = 'active' AND wait_event = 'PgSleep')`, pid).Scan(&sleeping)
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			tb.Errorf("watch pg_stat_activity: %v", err)
+			exp.expire()
+			return
+		case sleeping:
+			exp.expire()
+			return
+		}
 	}
 }
 
