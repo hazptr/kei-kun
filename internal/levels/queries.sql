@@ -26,3 +26,24 @@ ON CONFLICT (guild_id, user_id) DO UPDATE
 SET xp            = LEAST(x.xp + EXCLUDED.xp, sqlc.arg(max_xp)::bigint),
     messages      = x.messages + EXCLUDED.messages,
     last_award_at = GREATEST(x.last_award_at, EXCLUDED.last_award_at);
+
+-- name: MarkLeft :execrows
+-- The members' rows read as left, from now; rows already left, and members without a row, are
+-- untouched (ADR 0015 §6).
+UPDATE xp SET left_at = now()
+WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[]) AND left_at IS NULL;
+
+-- name: MarkBack :execrows
+-- The members' rows read as in the server; rows already in it, and members without a row, are
+-- untouched.
+UPDATE xp SET left_at = NULL
+WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[]) AND left_at IS NOT NULL;
+
+-- name: LeftPage :many
+-- Up to page_size rows after user_id after, in primary key order, each with whether it reads as
+-- left.
+SELECT user_id, (left_at IS NOT NULL)::boolean AS left_server
+FROM xp
+WHERE guild_id = $1 AND user_id > sqlc.arg(after)::bigint
+ORDER BY user_id
+LIMIT sqlc.arg(page_size)::integer;

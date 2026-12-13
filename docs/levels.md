@@ -1,10 +1,10 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slice L1) counts XP: the chain step, the buffer of unsaved
-XP, the flush to the database, the last flush at shutdown, health and the notices of dropped XP.
-Leaving and rejoining, role rewards, announcements, `/rank`, `/leaderboard`, `/xp`, the dashboard
-pages and the Amari import come in later slices.
+levels on a fixed curve. This version (slices L1 and L2) counts XP: the chain step, the buffer of
+unsaved XP, the flush to the database, the last flush at shutdown, health and the notices of
+dropped XP; and it keeps track of members who leave and rejoin. Role rewards, announcements,
+`/rank`, `/leaderboard`, `/xp`, the dashboard pages and the Amari import come in later slices.
 
 ## Earning XP
 
@@ -116,23 +116,56 @@ only), in the server's language, their IDs in a code block, pinging nobody, as o
 At shutdown both are posted together, one embed each. Each also logs a warning `members with xp
 dropped` with the members.
 
+## Leaving and rejoining
+
+A member's XP is kept when they leave and comes back when they rejoin. Their `xp` row is marked
+with `left_at` while they are away, and lists of members (the leaderboard, ranks) show only rows
+in the server with XP above 0.
+
+- **A leave** sets `left_at`, **a join** clears it: one statement by the member's key each, on the
+  member's events in gateway order. A member who never earned has no row, and none is made. A
+  repeated leave keeps the first time. These run whether or not `enabled` is on.
+- **Reconcile** corrects `left_at` against the member cache: every hour, and 2 minutes after each
+  `GuildReady` (each new gateway session, after which the bot requests the server's members). It
+  reads `xp` by member in pages of 1,000 (50 pages at 50,000 members): a row of a member the cache
+  lacks is marked left, a row marked left of a cached member is cleared. That catches joins and
+  leaves while the bot was down. A member whose join or leave is handled after a page's cache
+  reads is left out of that page's writes, so reconcile never writes over the handler; the handlers
+  remember each member's last event until the next run starts.
+- **A member who leaves before their first row is written** (their XP still in memory) is
+  remembered, and the next flush (or the shutdown flush) marks the row it wrote left. A rejoin
+  before it forgets them.
+- **A partial cache skips the run.** When the cache holds fewer than 95% of the server's member
+  count (from the gateway, kept current by joins and leaves), walking it would mark the members it
+  lacks as left. The run is skipped, `reconcile skipped: member cache partial` is logged at warn
+  with both counts, and health is Degraded with `Reconcile skipped: <cached>/<count> members
+  cached` until a run goes through. A skipped run is retried 5 minutes later instead of in an hour.
+  At 50,000 members that refuses any gap over 2,500, while the small drift between the cache and
+  the count passes. A run while the server isn't cached is skipped quietly and clears an earlier
+  skip from health. A failed page ends the run, logged `reconcile failed` at warn; the next run
+  starts over.
+
 ## Health
 
 `Unsaved members` (held with unsaved counts, a kept batch's included; while a batch is kept, the
 larger of the two, so approximate), `Last flush` (the last run
 that left nothing unwritten), `Parent unknown` and `Not recorded` counts once nonzero. Degraded with
 `XP not saved for <age>` once flushes have failed for a minute (each failure logs `flush failed`
-at warn, at most once a minute with the count since the last), and `Buffer full` for a minute after
-the bound refused a message. `Off` while `enabled` is off. Never Down.
+at warn, at most once a minute with the count since the last), `Buffer full` for a minute after
+the bound refused a message, and `Reconcile skipped: <cached>/<count> members cached` while the
+last reconcile was skipped for a partial member cache. `Off` while `enabled` is off. Never Down.
 
 ## Storage
 
 `levels_flush (guild_id, seq)`, migration `00025_levels_engine.sql`: the flush's commit marker.
-XP goes to `xp` (`00007_levels.sql`), which the module owns.
+XP goes to `xp` (`00007_levels.sql`), which the module owns. Migration `00026_levels_members.sql`
+adds `xp.left_at` and replaces the leaderboard index with `xp_rank_idx (guild_id, xp DESC, user_id)
+WHERE left_at IS NULL AND xp > 0`: the rows any list shows, in the leaderboard's order.
 
 ## Memory
 
 Measured at the bound (`TestScaleBufferMemory`): the buffer at 100,000 members 5.0 MiB, a batch of
 100,000 rows 3.05 MiB; a kept batch and the final one coexist only in `Drain`, ~11 MiB in all. A few
-thousand members normally, ~0.2 MiB. A message from a held member allocates nothing
+thousand members normally, ~0.2 MiB. The module's own event queues (joins, leaves, `GuildReady`)
+hold at most 4 MiB. A message from a held member allocates nothing
 (`TestScaleNoAllocHeld`, ~130 ns each).

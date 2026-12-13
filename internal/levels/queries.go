@@ -3,6 +3,7 @@ package levels
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -88,4 +89,49 @@ func (t pgFlushTx) addXP(ctx context.Context, rows []row) error {
 		}
 	}
 	return nil
+}
+
+// pgMembers is membersDB over the pool, for guild: each call one statement.
+type pgMembers struct {
+	pool  *pgxpool.Pool
+	guild snowflake.ID
+}
+
+func (p pgMembers) markLeft(ctx context.Context, users []snowflake.ID) (int64, error) {
+	n, err := queries.New().MarkLeft(ctx, p.pool, queries.MarkLeftParams{GuildID: db.ID64(p.guild), UserIds: ids64(users)})
+	if err != nil {
+		return 0, fmt.Errorf("mark left: %w", err)
+	}
+	return n, nil
+}
+
+func (p pgMembers) markBack(ctx context.Context, users []snowflake.ID) (int64, error) {
+	n, err := queries.New().MarkBack(ctx, p.pool, queries.MarkBackParams{GuildID: db.ID64(p.guild), UserIds: ids64(users)})
+	if err != nil {
+		return 0, fmt.Errorf("mark back: %w", err)
+	}
+	return n, nil
+}
+
+func (p pgMembers) leftPage(ctx context.Context, after snowflake.ID, limit int) ([]storedMember, error) {
+	rows, err := queries.New().LeftPage(ctx, p.pool, queries.LeftPageParams{
+		GuildID: db.ID64(p.guild), After: db.ID64(after), PageSize: int32(min(limit, math.MaxInt32)), //nolint:gosec // bounded by min
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read xp page after %d: %w", after, err)
+	}
+	out := make([]storedMember, len(rows))
+	for i, r := range rows {
+		out[i] = storedMember{user: db.FromDB(r.UserID), left: r.LeftServer}
+	}
+	return out, nil
+}
+
+// ids64 is users as stored.
+func ids64(users []snowflake.ID) []int64 {
+	out := make([]int64, len(users))
+	for i, u := range users {
+		out[i] = db.ID64(u)
+	}
+	return out
 }

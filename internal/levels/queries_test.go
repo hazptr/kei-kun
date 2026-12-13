@@ -154,9 +154,10 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 	h := newHarness(t, enabled(), clk.now, maxHeld)
 	h.m = newModule(deps{
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
-		db: pgFlush{pool: pool, guild: guild}, caches: h.client.Caches, posts: h.posts,
+		guild: guild, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild},
+		caches: h.client.Caches, posts: h.posts,
 		locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, now: clk.now, log: slog.New(h.logs),
-		seed: 1, maxHeld: maxHeld,
+		seed: 1, maxHeld: maxHeld, pageSize: reconcilePage,
 	})
 	return h
 }

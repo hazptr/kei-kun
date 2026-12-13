@@ -1,12 +1,15 @@
 // Package levels is the levels module (ADR 0015): members earn XP for chatting and reach levels
-// on a fixed curve. This version (slice L1) counts XP: the chain step decides each award in
-// memory, a job flushes the unsaved counts to the database in batches under a sequence that
+// on a fixed curve. This version (slices L1 and L2) counts XP: the chain step decides each award
+// in memory, a job flushes the unsaved counts to the database in batches under a sequence that
 // counts every batch exactly once, Drain writes the last batch at shutdown, and the members whose
-// XP was dropped are posted to the mod log.
+// XP was dropped are posted to the mod log. Members who leave keep their XP, marked left by the
+// leave handler and back by the join handler, and a job corrects the marks against the member
+// cache.
 package levels
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"strconv"
@@ -35,6 +38,13 @@ type serverLocale interface {
 	ForServer() *i18n.Printer
 }
 
+// gatewayCaches are the caches the module reads: channels for the chain step, members for
+// reconcile.
+type gatewayCaches interface {
+	channelCache
+	memberCache
+}
+
 // Module is the levels module.
 type Module struct {
 	settings core.Source[Settings]
@@ -47,6 +57,22 @@ type Module struct {
 	log      *slog.Logger
 	// start is now() when the module was made: mono measures from it.
 	start time.Time
+
+	// guild is the bound server. members writes left_at; reconcile reads memberCache and xp a
+	// page of pageSize rows (reconcilePage) at a time, and readyWake makes it due after a
+	// GuildReady.
+	guild       snowflake.ID
+	members     membersDB
+	memberCache memberCache
+	pageSize    int
+	readyWake   chan struct{}
+
+	// evMu orders the handlers against reconcile's writes and markPendingLeft (members.go).
+	// events is each member's last join or leave handled (mono), kept until a reconcile run
+	// starts after it; pendingLeft the leaves that found no row.
+	evMu        sync.Mutex
+	events      map[snowflake.ID]time.Time
+	pendingLeft map[snowflake.ID]struct{}
 
 	buf *buffer
 
@@ -76,17 +102,22 @@ type Module struct {
 	// parentUnknown the messages in a channel the cache lacked.
 	refused, refusedAt, parentUnknown atomic.Int64
 
-	// testBeforeTake, when set, runs in the flush just before the buffer's batch is taken.
-	testBeforeTake func()
+	// testBeforeTake, when set, runs in the flush just before the buffer's batch is taken;
+	// testBeforeWrites in reconcile between a page's reads and its writes.
+	testBeforeTake, testBeforeWrites func()
 
 	mu sync.Mutex
 	// lastFlush is the last run that left nothing unwritten; failingSince the first failed run
 	// since then (zero while not failing). Both mono.
 	lastFlush, failingSince time.Time
+	// skipped is the last reconcile's skip for a partial member cache.
+	skipped reconcileSkip
 }
 
 var (
 	_ core.Trigger  = (*Module)(nil)
+	_ core.Listener = (*Module)(nil)
+	_ core.Limited  = (*Module)(nil)
 	_ core.Worker   = (*Module)(nil)
 	_ core.Drainer  = (*Module)(nil)
 	_ core.Reporter = (*Module)(nil)
@@ -96,32 +127,39 @@ var (
 type deps struct {
 	settings core.Source[Settings]
 	shared   core.Source[core.Shared]
+	guild    snowflake.ID
 	db       flushDB
-	caches   channelCache
+	members  membersDB
+	caches   gatewayCaches
 	posts    poster
 	locales  serverLocale
 	now      func() time.Time
 	log      *slog.Logger
 	seed     uint64 // the awards' random source
 	maxHeld  int    // the buffer's bound
+	pageSize int    // reconcile's page
 }
 
 // New returns the module for guild. shared names the mod log channel the drop notices go to;
-// caches answer a thread's parent; posts queues the notices, rendered by locales for the server.
+// caches answer a thread's parent and the cached members; posts queues the notices, rendered by
+// locales for the server.
 // now is the clock (time.Now): its readings' monotonic part times cooldowns, eviction and health.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], pool *pgxpool.Pool, guild snowflake.ID,
-	caches channelCache, posts poster, locales serverLocale, now func() time.Time, log *slog.Logger,
+	caches gatewayCaches, posts poster, locales serverLocale, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return newModule(deps{
-		settings: settings, shared: shared, db: pgFlush{pool: pool, guild: guild}, caches: caches, posts: posts,
-		locales: locales, now: now, log: log, seed: rand.Uint64(), maxHeld: maxHeld, //nolint:gosec // seeds the awards
+		settings: settings, shared: shared, guild: guild, db: pgFlush{pool: pool, guild: guild},
+		members: pgMembers{pool: pool, guild: guild}, caches: caches, posts: posts, locales: locales, now: now, log: log,
+		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
 }
 
 func newModule(d deps) *Module {
 	m := &Module{
-		settings: d.settings, shared: d.shared, db: d.db, caches: d.caches, posts: d.posts, locales: d.locales,
-		now: d.now, log: d.log.With(slog.String("module", "levels")), start: d.now(),
+		settings: d.settings, shared: d.shared, guild: d.guild, db: d.db, members: d.members, caches: d.caches,
+		memberCache: d.caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1),
+		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, posts: d.posts,
+		locales: d.locales, now: d.now, log: d.log.With(slog.String("module", "levels")), start: d.now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
@@ -171,15 +209,22 @@ func (m *Module) OnMessage(_ context.Context, msg *core.Message) (core.Verdict, 
 	return core.Pass, nil
 }
 
-// Jobs implements core.Worker: the flush job, every flushEvery.
+// Jobs implements core.Worker: the flush job, every flushEvery, and reconcile (members.go).
 func (m *Module) Jobs() []core.Job {
 	every := core.Every("flush", func() time.Duration { return flushEvery }, m.flush)
 	return []core.Job{{Name: every.Name, Run: func(ctx context.Context) error {
 		base := context.WithoutCancel(ctx)
 		m.base.Store(&base)
 		return every.Run(ctx)
-	}}}
+	}}, {Name: "reconcile", Run: m.reconcileJob}}
 }
+
+// queueBytes bounds what the module's shards hold: member events are ~8 KiB at most, so 512 KiB a
+// shard at 8 shards (ADR 0014 G9). The chain's shards are the host's.
+const queueBytes = 4 << 20
+
+// Limits implements core.Limited.
+func (*Module) Limits() core.Limits { return core.Limits{QueueBytes: queueBytes} }
 
 // degradedFor is how long health stays Degraded after the bound refused a message, and how long
 // flushes fail before it degrades.
@@ -187,8 +232,9 @@ const degradedFor = time.Minute
 
 // Health implements core.Reporter: the members with unsaved XP and the last flush, the messages
 // in channels the cache lacked and those the bound refused; Degraded once flushes have failed for
-// a minute (XP not saved for <age>) and for a minute after a refusal (Buffer full). Off while
-// disabled, unless Degraded. Never Down.
+// a minute (XP not saved for <age>), for a minute after a refusal (Buffer full), and while the
+// last reconcile was skipped for a partial member cache (Reconcile skipped: <cached>/<count>
+// members cached). Off while disabled, unless Degraded. Never Down.
 //
 // Unsaved members is approximate while a batch is kept: the larger of the kept batch's members and
 // the buffer's members with unsaved counts, so a member in both counts once, and the count is a
@@ -197,7 +243,7 @@ func (m *Module) Health(_ context.Context) core.Health {
 	now := m.mono()
 	unsaved := max(m.buf.unsavedMembers(), int(m.keptRows.Load()))
 	m.mu.Lock()
-	last, failing := m.lastFlush, m.failingSince
+	last, failing, skipped := m.lastFlush, m.failingSince, m.skipped
 	m.mu.Unlock()
 	lastText := "Never"
 	if !last.IsZero() {
@@ -219,6 +265,9 @@ func (m *Module) Health(_ context.Context) core.Health {
 	}
 	if at := m.refusedAt.Load(); at != 0 && now.Sub(time.UnixMilli(at)) < degradedFor {
 		problems = append(problems, "Buffer full")
+	}
+	if skipped.count != 0 {
+		problems = append(problems, fmt.Sprintf("Reconcile skipped: %d/%d members cached", skipped.cached, skipped.count))
 	}
 	switch {
 	case len(problems) > 0:

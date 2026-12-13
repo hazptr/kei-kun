@@ -247,13 +247,14 @@ func (l *logs) count(level slog.Level, msg string) int {
 
 // harness is a module over fakes, its clock now (time.Now inside a synctest bubble).
 type harness struct {
-	m      *Module
-	db     *fakeDB
-	posts  *fakePosts
-	logs   *logs
-	client *bot.Client
-	rest   *discordtest.Rest
-	set    *liveSettings
+	m       *Module
+	db      *fakeDB
+	members *fakeMembers
+	posts   *fakePosts
+	logs    *logs
+	client  *bot.Client
+	rest    *discordtest.Rest
+	set     *liveSettings
 }
 
 // liveSettings is a settings source the test changes.
@@ -279,7 +280,7 @@ func enabled() Settings {
 
 func newHarness(t *testing.T, s Settings, now func() time.Time, maxEntries int) *harness {
 	t.Helper()
-	h := &harness{db: newFakeDB(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s}}
+	h := &harness{db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s}}
 	h.rest = &discordtest.Rest{}
 	h.client = discordtest.Client(h.rest)
 	addThread(t, h.client, thread, forum)
@@ -288,9 +289,10 @@ func newHarness(t *testing.T, s Settings, now func() time.Time, maxEntries int) 
 	addChannel(t, h.client, chanB)
 	addChannel(t, h.client, forum)
 	h.m = newModule(deps{
-		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), db: h.db,
-		caches: h.client.Caches, posts: h.posts, locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()},
-		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries,
+		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
+		guild: discordtest.GuildID, db: h.db, members: h.members, caches: h.client.Caches, posts: h.posts,
+		locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, now: now, log: slog.New(h.logs), seed: 1,
+		maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h
 }

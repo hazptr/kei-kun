@@ -46,7 +46,7 @@ func (m *Module) acquire(ctx context.Context) bool {
 func (m *Module) release() { <-m.sem }
 
 // flush is the flush job's run. A failure is logged and kept for the next run, never returned:
-// the job keeps its interval.
+// the job keeps its interval. After a run that wrote everything it marks the pending leaves.
 func (m *Module) flush(ctx context.Context) error {
 	if !m.acquire(ctx) {
 		return nil
@@ -63,6 +63,7 @@ func (m *Module) flush(ctx context.Context) error {
 	m.mu.Lock()
 	m.lastFlush, m.failingSince = m.mono(), time.Time{}
 	m.mu.Unlock()
+	m.markPendingLeft(ctx)
 	return nil
 }
 
@@ -251,8 +252,8 @@ func (m *Module) Drain(ctx context.Context) error {
 	return err
 }
 
-// drain is Drain's write. Without the flush state (a flush run still holding it at the cut) it
-// notes the final batch's members alone.
+// drain is Drain's write, then the pending leaves are marked. Without the flush state (a flush run
+// still holding it at the cut) it notes the final batch's members alone.
 func (m *Module) drain(ctx context.Context) error {
 	final := m.buf.take(m.mono().UnixMilli(), m.now().UnixMilli(), 0)
 	if !m.acquire(ctx) {
@@ -262,6 +263,7 @@ func (m *Module) drain(ctx context.Context) error {
 	defer m.release()
 	k := m.kept
 	if k == nil && len(final.rows) == 0 {
+		m.markPendingLeft(ctx)
 		return nil
 	}
 	landed := false
@@ -297,6 +299,7 @@ func (m *Module) drain(ctx context.Context) error {
 	if len(final.rows) > 0 {
 		m.seq = final.n
 	}
+	m.markPendingLeft(ctx)
 	return nil
 }
 

@@ -661,6 +661,34 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
    `reconcile` setting and clearing `left_at` across pages; skipped at 94% of `MemberCount` and run
    at 95%, health showing the skip; the seam test for both handlers.
    *Docs*: `levels.md` (*Leaving and rejoining*), architecture.md.
+   *As built* (2026-12-13):
+   - **When reconcile runs after start**: 2 minutes after each `GuildReady`, not after the member
+     cache is chunked. A module can't see the chunking end (no host event for it, and the member
+     request is `binding`'s); `GuildReady` is what starts it, and a cache still short at the run is
+     skipped by the 95% rule and caught by the hourly run.
+   - **Health**: the skip is a Degraded problem, `Reconcile skipped: <cached>/<count> members
+     cached`, until a run goes through. A guild not cached (or a `MemberCount` of 0) skips quietly.
+   - **Its own shard queues**: the listener gives the module shards of its own, limited to 4 MiB
+     (512 KiB a shard, as `cmdsync`); architecture.md's memory budget gains that row (≤ 4.5 MiB),
+     which §15 lacked.
+   - **The handlers run whether or not `enabled` is on**, so `left_at` is right when levels is
+     turned on. A repeated leave keeps the first `left_at` (`WHERE left_at IS NULL`).
+   - **No sync is queued** when the join handler or reconcile clears `left_at`: `level_role_syncs`
+     comes with L3, which adds it to those statements (§6, §7, L3's *Done*).
+   - **Handlers win over reconcile**: the handlers stamp each member's event in memory, and a
+     page's writes leave out members stamped since its cache reads (kept until the next run
+     starts). A leave that finds no row (XP still in memory) is remembered and marked left after
+     the next flush writes the row; a rejoin first forgets it. A skipped run is retried after 5
+     minutes, and a run that finds the guild uncached clears the skip.
+   - **Known limit**: disgo never evicts cached members on a re-identify, so a leave missed during
+     an in-process reconnect stays missed until the bot restarts. The fix belongs in the host
+     (drop the members a completed chunk didn't list, as `gwext` does for guilds on READY) and is
+     a follow-up.
+   - **For L6 and L7**: a rank count must repeat `left_at IS NULL AND xp > 0` in its own `WHERE`
+     to use `xp_rank_idx` under a generic plan (a parameter can't prove the partial index's
+     predicate). The leaderboard's keyset `(xp, user_id) > cursor` is two branches joined by
+     `UNION ALL` (`xp = $xp AND user_id > $user`, then `xp < $xp`), not an `OR`, so the tie stays
+     in the Index Cond.
 3. **L3 `levels-roles`** (migration `00027`: `level_role_syncs`), after L2: the flush's level-up rows,
    `rolesync`, the queue on route `roles`, the two sync kinds, rejoin and `reconcile` queuing full
    syncs, `gen`, shadow, Manage Roles, `kei-kun levels resync`.

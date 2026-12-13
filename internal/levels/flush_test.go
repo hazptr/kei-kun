@@ -17,18 +17,15 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
-// startJobs runs the module's jobs until the returned stop, which waits for them.
+// startJobs runs the module's flush job until the returned stop, which waits for it.
 func startJobs(t *testing.T, m *Module) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	jobs := m.Jobs()
-	if len(jobs) != 1 || jobs[0].Name != "flush" {
-		t.Fatalf("jobs = %+v, want flush", jobs)
-	}
+	flush := job(t, m, "flush")
 	go func() {
 		defer close(done)
-		if err := jobs[0].Run(ctx); err != nil {
+		if err := flush.Run(ctx); err != nil {
 			t.Errorf("flush job: %v", err)
 		}
 	}()

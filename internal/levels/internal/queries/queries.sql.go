@@ -76,6 +76,47 @@ func (q *Queries) CreateFlushRow(ctx context.Context, db DBTX, guildID int64) er
 	return err
 }
 
+const leftPage = `-- name: LeftPage :many
+SELECT user_id, (left_at IS NOT NULL)::boolean AS left_server
+FROM xp
+WHERE guild_id = $1 AND user_id > $2::bigint
+ORDER BY user_id
+LIMIT $3::integer
+`
+
+type LeftPageParams struct {
+	GuildID  int64
+	After    int64
+	PageSize int32
+}
+
+type LeftPageRow struct {
+	UserID     int64
+	LeftServer bool
+}
+
+// Up to page_size rows after user_id after, in primary key order, each with whether it reads as
+// left.
+func (q *Queries) LeftPage(ctx context.Context, db DBTX, arg LeftPageParams) ([]LeftPageRow, error) {
+	rows, err := db.Query(ctx, leftPage, arg.GuildID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeftPageRow
+	for rows.Next() {
+		var i LeftPageRow
+		if err := rows.Scan(&i.UserID, &i.LeftServer); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFlushSeq = `-- name: LockFlushSeq :one
 SELECT seq FROM levels_flush WHERE guild_id = $1 FOR UPDATE
 `
@@ -86,4 +127,44 @@ func (q *Queries) LockFlushSeq(ctx context.Context, db DBTX, guildID int64) (int
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
+}
+
+const markBack = `-- name: MarkBack :execrows
+UPDATE xp SET left_at = NULL
+WHERE guild_id = $1 AND user_id = ANY($2::bigint[]) AND left_at IS NOT NULL
+`
+
+type MarkBackParams struct {
+	GuildID int64
+	UserIds []int64
+}
+
+// The members' rows read as in the server; rows already in it, and members without a row, are
+// untouched.
+func (q *Queries) MarkBack(ctx context.Context, db DBTX, arg MarkBackParams) (int64, error) {
+	result, err := db.Exec(ctx, markBack, arg.GuildID, arg.UserIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markLeft = `-- name: MarkLeft :execrows
+UPDATE xp SET left_at = now()
+WHERE guild_id = $1 AND user_id = ANY($2::bigint[]) AND left_at IS NULL
+`
+
+type MarkLeftParams struct {
+	GuildID int64
+	UserIds []int64
+}
+
+// The members' rows read as left, from now; rows already left, and members without a row, are
+// untouched (ADR 0015 §6).
+func (q *Queries) MarkLeft(ctx context.Context, db DBTX, arg MarkLeftParams) (int64, error) {
+	result, err := db.Exec(ctx, markLeft, arg.GuildID, arg.UserIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
