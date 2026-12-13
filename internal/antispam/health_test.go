@@ -9,7 +9,7 @@ import (
 )
 
 // TestHealthShadow: the health row flags shadow mode for the dashboard and names it for /status,
-// followed by the action queue's counters.
+// followed by the action queue's counters and its paused routes.
 func TestHealthShadow(t *testing.T) {
 	t.Parallel()
 	for _, shadow := range []bool{true, false} {
@@ -29,6 +29,7 @@ func TestHealthShadow(t *testing.T) {
 			{Name: "Oldest queued action", Value: "0"},
 			{Name: "Dropped actions", Value: "0"},
 			{Name: "Failed actions", Value: "0"},
+			{Name: "Paused routes", Value: "none"}, // G3c: the queue pauses per route
 			{Name: "Tracked posts", Value: "0"},
 		}
 		if h.Shadow != shadow || h.State != core.StateOK || !reflect.DeepEqual(h.Fields, wantFields) {

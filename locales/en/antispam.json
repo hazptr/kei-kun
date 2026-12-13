@@ -11,6 +11,11 @@
     "description": "Mod-log notice, first line: anti-spam had too much to do in a raid, so it skipped an action for each member listed below by ID. since and last are Discord timestamps; keep them as they are.",
     "placeholders": { "since": { "type": "String" }, "last": { "type": "String" } }
   },
+  "dropped_expired": "{full, select, yes {Anti-spam's queue was full, and actions expired, from {since} to {last}.} other {Anti-spam's actions expired from {since} to {last}.}} An action for each member below was dropped; they may still be in the server.",
+  "@dropped_expired": {
+    "description": "Mod-log notice, first line: anti-spam gave up actions that waited too long (while Discord was failing, or behind a raid), so it skipped an action for each member listed below by ID. full is yes when some were also skipped because the queue was full. since and last are Discord timestamps; keep them as they are.",
+    "placeholders": { "full": { "type": "String" }, "since": { "type": "String" }, "last": { "type": "String" } }
+  },
   "dropped_shutdown": "The bot shut down with these actions waiting. An action for each member below was dropped; they may still be in the server.",
   "@dropped_shutdown": {
     "description": "Mod-log notice, first line: the bot stopped before it could run an action for each member listed below by ID."

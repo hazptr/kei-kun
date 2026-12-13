@@ -44,13 +44,53 @@ const (
 // classBan is the class of actions that wait on the server's ban bucket.
 const classBan actionq.Class = "ban"
 
+// The action queue's routes (ADR 0014 G3): each groups the Discord calls that fail together, and
+// every call is observed under its route (actionq.Observe).
+const (
+	routeBan      actionq.Route = "ban"      // AddBan, DeleteBan
+	routeTimeout  actionq.Route = "timeout"  // UpdateMember
+	routeMessages actionq.Route = "messages" // DeleteMessage, BulkDeleteMessages
+	routeMember   actionq.Route = "member"   // GetMember
+)
+
+// The actions' Item.Routes, one slice per combination, never written: what each action's outcome
+// depends on, with member first when it has an app owner to fetch. A secondary call (a honeypot
+// action's delete of an app's message, a duplicate run's deletes) is observed but not listed, so a
+// failing delete route holds no ban or timeout.
+//
+//nolint:gochecknoglobals // shared by every item, never written
+var (
+	honeypotRoutes      = []actionq.Route{routeBan}
+	honeypotFetchRoutes = []actionq.Route{routeMember, routeBan}
+	dupRoutes           = []actionq.Route{routeTimeout}
+	dupFetchRoutes      = []actionq.Route{routeMember, routeTimeout}
+	deleteRoutes        = []actionq.Route{routeMessages}
+	deleteFetchRoutes   = []actionq.Route{routeMember, routeMessages}
+)
+
+// routesFor is plain, or fetch when who is an app owner the action fetches (Unresolved).
+func routesFor(who *sender, plain, fetch []actionq.Route) []actionq.Route {
+	if who.Unresolved {
+		return fetch
+	}
+	return plain
+}
+
+// actionPause pauses a route after 5 transient failures in a row within a minute of each other,
+// for 5 s, doubling after each failed probe up to a minute (ADR 0014 G3).
+func actionPause() actionq.PauseConfig {
+	return actionq.PauseConfig{After: 5, Window: time.Minute, First: 5 * time.Second, Max: time.Minute}
+}
+
 // actionConfig is anti-spam's action queue, bounded at maxBytes estimated bytes, paused by
-// global and reporting the members of protected actions it dropped to report (nil: none).
+// global and per route on transient failures, and reporting the members of protected actions it
+// dropped to report (nil: none). Its actions never expire (MaxAge 0, ADR 0014 G3 decision 5): a
+// ban held while Discord fails is as right when it returns, and the bound already bounds memory.
 func actionConfig(maxBytes int64, global actionq.GlobalLimit, report func(context.Context, actionq.DropReport)) actionq.Config {
 	return actionq.Config{
 		Workers: actionWorkers, MaxItems: actionQueueSize, Caps: map[actionq.Class]int{classBan: maxBanActions},
 		Timeout: actionTimeout, Bookkeeping: bookkeepingTimeout, BacklogDepth: backlogDepth, BacklogAge: backlogAge,
-		MaxBytes: maxBytes, Global: global, Report: report,
+		MaxBytes: maxBytes, Global: global, Report: report, Pause: actionPause(), MaxAge: 0,
 	}
 }
 

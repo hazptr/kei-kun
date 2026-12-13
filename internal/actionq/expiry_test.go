@@ -373,7 +373,7 @@ func TestExpireNoted(t *testing.T) {
 			t.Fatalf("reports = %+v, want one", got)
 		}
 		full := got[0].Full
-		if !slices.Equal(full.Subjects, []snowflake.ID{10}) || full.Units[expiredKind] != 1 || len(full.Units) != 1 ||
+		if !slices.Equal(full.Subjects, []snowflake.ID{10}) || full.Units[KindExpired] != 1 || len(full.Units) != 1 ||
 			!full.Since.Equal(start) {
 			t.Errorf("full = %+v, want subject 10, 1 unit expired, since the take", full)
 		}
@@ -424,7 +424,7 @@ func TestExpireAtCut(t *testing.T) {
 			t.Fatalf("reports = %+v, want Drain's one", got)
 		}
 		full, shut := got[0].Full, got[0].Shutdown
-		if !slices.Equal(full.Subjects, []snowflake.ID{1}) || full.Units[expiredKind] != 1 || len(full.Units) != 1 {
+		if !slices.Equal(full.Subjects, []snowflake.ID{1}) || full.Units[KindExpired] != 1 || len(full.Units) != 1 {
 			t.Errorf("full = %+v, want subject 1 expired", full)
 		}
 		if !slices.Equal(shut.Subjects, []snowflake.ID{2}) || shut.Units["shutdown"] != 1 || len(shut.Units) != 1 {

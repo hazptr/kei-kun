@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -403,7 +405,32 @@ func (a *accounting) check(step string) {
 	if got, want := queueBytes(a.q), a.expected(); got != want || got < 0 {
 		a.t.Fatalf("after %s: bytes %d, want %d", step, got, want)
 	}
+	checkWaitingOn(a.t, a.q, step)
 }
+
+// checkWaitingOn checks the queue's waiting count per route (G3c, the routes' hold) against a
+// recount of the waiting items' Routes.
+func checkWaitingOn(t *testing.T, q *Queue, step string) {
+	t.Helper()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	recount := map[Route]int{}
+	for _, kq := range q.keys {
+		for i := range kq.items {
+			for _, r := range kq.items[i].Routes {
+				recount[r]++
+			}
+		}
+	}
+	if !maps.Equal(q.waitingOn, recount) {
+		t.Fatalf("after %s: waiting per route %v, recount %v", step, q.waitingOn, recount)
+	}
+}
+
+// accountedRoutes are the routes an accounting item lists, one picked per item.
+//
+//nolint:gochecknoglobals // test fixtures, never written
+var accountedRoutes = [][]Route{nil, onA, onB, onAB}
 
 // noteDrop records the reason of a drop since before.
 func (a *accounting) noteDrop(before dropState) {
@@ -418,9 +445,11 @@ func (a *accounting) enqueue(member snowflake.ID, low bool, mode int) {
 		size = a.r.Int64N(4096)
 	}
 	it := &accountedItem{size: size, low: low, mode: mode}
+	routes := accountedRoutes[a.r.IntN(len(accountedRoutes))]
+	observes := mode == 1 && len(routes) > 0 && a.r.IntN(8) == 0 // a transient failure on its route
 	before := drops(a.q)
 	a.q.Enqueue(a.t.Context(), Item{
-		Key: member, Low: low, Size: size,
+		Key: member, Low: low, Size: size, Routes: routes,
 		Drop: func() int { // as a batch's drop: gives back what it was charged
 			a.last.Store(it)
 			a.q.Release(it.charges)
@@ -440,6 +469,9 @@ func (a *accounting) enqueue(member snowflake.ID, low bool, mode int) {
 			}()
 			switch it.mode {
 			case 1:
+				if observes {
+					Observe(ctx, routes[0], errServer)
+				}
 				return errors.New("refused")
 			case 2:
 				panic("bug") //nolint:forbidigo // the panic the queue must survive
@@ -519,6 +551,10 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string, maxAge time.Du
 	a := &accounting{t: t, r: rand.New(rand.NewPCG(seed, 9)), manual: true, seen: seen, clk: &testClock{t: clock()}}
 	a.q = newActionQueue(a.clk.now, maxBytes, slog.New(logs))
 	a.q.cfg.MaxAge = maxAge // before anything runs; New copies the config
+	// A route opens after 15 transient failures, about halfway, and stays open for the run, so
+	// held items are dropped at the bound, expire, and are taken by Drain (an open route's, or
+	// the cut's).
+	a.q.cfg.Pause = PauseConfig{After: 15, Window: time.Hour, First: time.Hour, Max: time.Hour}
 	member := func() snowflake.ID { return snowflake.ID(a.r.IntN(40) + 1) }
 	for range 4000 {
 		if maxAge > 0 {
@@ -557,12 +593,13 @@ func accountingRun(t *testing.T, seed uint64, seen chan<- string, maxAge time.Du
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		_ = a.q.Drain(ctx) // the cut's error is expected
-	} else if err := a.q.Drain(t.Context()); err != nil {
+	} else if err := a.q.Drain(t.Context()); err != nil && !strings.HasPrefix(err.Error(), "routes paused (") {
 		t.Fatalf("drain = %v", err)
 	}
 	if got := queueBytes(a.q); got != 0 {
 		t.Errorf("bytes after drain = %d, want 0", got)
 	}
+	checkWaitingOn(t, a.q, "drain")
 	select {
 	case <-a.q.Settled():
 	default:

@@ -2842,11 +2842,14 @@ reopening it included, drops its held items once a worker comes back for them. `
 with `global rate limit` when both. No new step and no budget change (§6).
 
 **G5b's notices.** The full period's `Hold` (G5b: `Config.Global.Until`) becomes the later of that
-and the routes' hold. A route holds **while it is open, and while its probe item is running**; a
-probing route with no probe running doesn't hold (a probe is at most a take away), and a failed probe
-holds again. A route's hold is its pause end while open, and the probe's start plus `Config.Timeout`
-while a probe runs (so a probe that closes the route early can leave the report up to one item
-timeout late), **never later than 10 minutes after the route first opened** (from closed), as
+and the routes' hold. A route holds **while it is open, while items are held on it (open, or
+probing with items waiting for the probe), and while its probe item is running**; an idle probing
+route (no item waiting on it, no probe running) doesn't hold, so nothing holds forever, and a failed
+probe holds again. A route's hold is the 10-minute cap below while items are held on it, so it runs
+on unbroken from the pause's end until a worker takes the probe; otherwise its pause end while open
+and the probe's start plus `Config.Timeout` while a probe runs (so a probe that closes the route
+early can leave the report up to one item timeout late); **never later than 10 minutes after the
+route first opened** (from closed), as
 `restlimit` clamps a reset: a route open for an hour still lets the period report by its tenth
 minute, and again every 10 minutes (dropnote's spacing).
 
@@ -2854,7 +2857,18 @@ minute, and again every 10 minutes (dropnote's spacing).
   under `q.mu`, so `Hold` must never take `q.mu`. The latest open-route pause end is kept in an
   atomic the queue writes under its lock; `Hold` reads only that and `Global.Until()`, never `q.mu`.
   The atomic holds the computed hold (the later of the routes' holds, each already clamped), written
-  at every route state change.
+  at every route state change and whenever a paused route's waiting items go from none to some or
+  back (a count per route the queue keeps under its lock). A hold that moved earlier (the route
+  closed, its probe finished, its held items left) calls `Period.Recheck`, which re-arms the
+  period's timer set for the later hold (a timer that has already fired is left alone: it reads
+  the hold again and re-arms itself); `q.mu` before the period's lock, as `Note`.
+- **Fixed in G3c: a G3b race.** As built in G3b, an open route's hold was its pause end and a
+  probing route held only while its probe ran, so the hold lapsed at the pause's end until a worker
+  took the probe; the period's timer, set for that same instant, then reported, and with every
+  worker busy past the pause's end the gap was as long as their items. With anti-spam's short
+  pauses the notice came at some pause end after its quiet minute (5 or 6 minutes into an outage,
+  `TestRouteQueueFull`), not by the tenth. Since G3c, held items keep the hold to the cap, with no
+  timestamp margin (`TestRouteHoldBusyWorkers`).
 - **Why hold.** While a route is open the queue fills with held items and drops at its bound;
   holding the period lets members who offend again after recovery be admitted and forgotten first,
   as for the global pause, and in a Discord-wide outage the post's own send would fail.
@@ -2988,6 +3002,14 @@ one `context.WithValue` (~48 B) for `Observe`; both live only while the item run
 `Workers` at a time. A route's state keeps the last failure's error only until the opening line
 logs it.
 
+As built (G3c): anti-spam's six `Routes` slices are package-level, one per combination, so its
+items allocate nothing for them. The seam check runs in every anti-spam harness test, not only
+the four named in the Done list: each harness compares, at cleanup, the module's REST calls per
+route with the queue's observations, and the direct `deleteAll` tests now run it as an action.
+`actionq` exports the expired kind (`KindExpired`) for the notice's wording. With `MaxAge` 0 the
+G3a review's notes on forgetting an expired subject and on `Drop` running beside a later `Run`
+stay open, to settle before anti-spam gets a `MaxAge`.
+
 #### What it changes, per module
 
 - `actionq`: `Route`, `PauseConfig`, `Config.Pause`, `Config.MaxAge`, `Item.Routes`, `Observe`; the
@@ -2997,17 +3019,18 @@ logs it.
   `Window` and `First` above 0, `Max` ≥ `First`; `MaxAge` ≥ 0). `discorderr` in `actionq-imports`.
 - `github`: `MaxAge: replyMaxAge`; `reply` and `hint` lose their own age check; `Routes` on both
   items; `send` observes each `CreateMessage`; `Pause` set.
-- `antispam`: the four routes and the six `Routes` slices; `Observe` after each of its nine REST call
+- `antispam`: the four routes and the six `Routes` slices; `Observe` after each of its eight REST call
   sites (`AddBan`, `DeleteBan`, `UpdateMember`, two `DeleteMessage`s in the actions, `deleteOne`,
   `BulkDeleteMessages`, `GetMember`); `Pause` set, `MaxAge` 0.
-- No change to `restlimit`, `discorderr`, `host`, `logpost`, `dropnote` or `main`.
+- No change to `restlimit`, `discorderr`, `host`, `logpost` or `main`; `dropnote` gains `Recheck`
+  in G3c (the fix under *G5b's notices*).
 
 **Visible changes**, the complete list: queues pause per route on transient failures, with the new
 field, Degraded text and logs; held items keep their claims; `Drain` drops items of open routes;
 `github`'s stale replies expire while paused or held instead of when a worker reaches them, counted
 in `Expired actions` and logged; an expired protected item with a `Subject` is noted (kind
-`expired`); G5b's notice also waits, at most 10 minutes from a route's opening, for open routes and
-running probes.
+`expired`); G5b's notice also waits, at most 10 minutes from a route's opening, for open routes,
+routes with items held on them (open or probing; G3c) and running probes.
 
 #### Slices
 
@@ -3067,7 +3090,7 @@ Slice G3b:
     reopens it; the error names the routes, joined with the global cause;
     `Drain` returns by its deadline;
   - G5b: the full period stays open while a route is open, and while its probe runs, and reports
-    after it closes; a probing route with no probe running doesn't hold; **a route open for an hour
+    after it closes; a probing route with no probe running (and, since G3c, no item held on it) doesn't hold; **a route open for an hour
     lets the period report by 10 minutes after it opened** (then every 10 minutes); **a drop at the
     bound while a route is open neither deadlocks nor races** (`Hold` reading the atomic while the
     period's `Note` runs under `q.mu`, `-race`, with the timer firing concurrently);

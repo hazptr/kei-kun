@@ -88,18 +88,35 @@ type nopPoster struct{}
 
 func (nopPoster) Enqueue(context.Context, snowflake.ID, logpost.Post) {}
 
-// fakeREST is Discord for these tests: ban, bulk and member, when set, decide those calls
-// (GetMember is a 10007 without member). It records the users of successful bans and, in
+// fakeREST is Discord for these tests: ban, bulk, member, timeout and del, when set, decide
+// those calls (GetMember is a 10007 without member). It records the users of successful bans and, in
 // order, each ban and member fetch as "<method> <user>" when it is made.
 type fakeREST struct {
 	ban    func(ctx context.Context) error
 	bulk   func(ctx context.Context) error
 	member func(ctx context.Context, userID snowflake.ID) (*discord.Member, error)
+	// timeout and del decide UpdateMember and DeleteMessage (G3c's route tests).
+	timeout func(ctx context.Context) error
+	del     func(ctx context.Context) error
 
 	mu      sync.Mutex
 	deleted []snowflake.ID
 	banned  []snowflake.ID
 	calls   []string
+	bulks   int // BulkDeleteMessages calls, failed ones included
+	dels    int // DeleteMessage calls, failed ones included
+}
+
+func (f *fakeREST) bulkCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.bulks
+}
+
+func (f *fakeREST) delCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dels
 }
 
 func (f *fakeREST) note(method string, userID snowflake.ID) {
@@ -123,11 +140,25 @@ func (f *fakeREST) AddBan(_, userID snowflake.ID, _ time.Duration, opts ...rest.
 
 func (*fakeREST) DeleteBan(snowflake.ID, snowflake.ID, ...rest.RequestOpt) error { return nil }
 
-func (*fakeREST) UpdateMember(snowflake.ID, snowflake.ID, discord.MemberUpdate, ...rest.RequestOpt) (*discord.Member, error) {
+func (f *fakeREST) UpdateMember(_, userID snowflake.ID, _ discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error) {
+	if f.timeout != nil {
+		f.note(discordtest.MethodUpdateMember, userID)
+		if err := f.timeout(discordtest.RequestContext(opts)); err != nil {
+			return nil, err
+		}
+	}
 	return &discord.Member{}, nil
 }
 
-func (f *fakeREST) DeleteMessage(_, messageID snowflake.ID, _ ...rest.RequestOpt) error {
+func (f *fakeREST) DeleteMessage(_, messageID snowflake.ID, opts ...rest.RequestOpt) error {
+	f.mu.Lock()
+	f.dels++
+	f.mu.Unlock()
+	if f.del != nil {
+		if err := f.del(discordtest.RequestContext(opts)); err != nil {
+			return err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleted = append(f.deleted, messageID)
@@ -135,6 +166,9 @@ func (f *fakeREST) DeleteMessage(_, messageID snowflake.ID, _ ...rest.RequestOpt
 }
 
 func (f *fakeREST) BulkDeleteMessages(_ snowflake.ID, ids []snowflake.ID, opts ...rest.RequestOpt) error {
+	f.mu.Lock()
+	f.bulks++
+	f.mu.Unlock()
 	if f.bulk != nil {
 		if err := f.bulk(discordtest.RequestContext(opts)); err != nil {
 			return err
@@ -520,12 +554,15 @@ func TestRaidBytes(t *testing.T) {
 	})
 }
 
-// TestOutageBytes: Discord holding every call. A held call failed at once (restlimit's reset
-// past the deadline) releases each action; one that blocks keeps the counter at the bound and
-// drops what comes in.
+// TestOutageBytes: Discord holding every call. A held call failed at once (a timeout) pauses the
+// ban route (ADR 0014 G3): the rest stay held with their claims and bytes, so the queue fills
+// and drops what comes in at its bound. One that blocks keeps the counter at the bound and drops
+// what comes in.
 func TestOutageBytes(t *testing.T) {
 	t.Parallel()
 	const shape = 523 << 10
+	// Before G3c every ban failed and released its claim and bytes, so nothing was dropped; now
+	// at most 8 fail before the route pauses, and the held bans fill the queue's 1000 slots.
 	t.Run("deadline at once", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -533,14 +570,37 @@ func TestOutageBytes(t *testing.T) {
 				return fmt.Errorf("error locking bucket in rest client: %w", context.DeadlineExceeded)
 			}}
 			m, logs := fakeModule(r, shapeSize(shape))
-			startQueue(t, m.queue)
-			st := raid(t, m, 1200, 1, 10*time.Millisecond)
-			<-m.queue.Settled()
-			if sum(st.protected) != 0 || queueBytes(m.queue) != 0 || logs.releasedTwice() != 0 {
-				t.Errorf("drops %v, bytes %d; want none and 0", st.protected, queueBytes(m.queue))
+			endJob := startQueue(t, m.queue)
+			const raiders = 1200
+			st := raid(t, m, raiders, 1, 10*time.Millisecond)
+			synctest.Wait()
+			failed, err := strconv.Atoi(failedActions(t, m))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if failed < 5 || failed > 8 || len(r.callLog()) != failed {
+				t.Errorf("%d bans failed of %d made, want 5 to 8 before the route paused", failed, len(r.callLog()))
+			}
+			if got, want := st.protected["queue full"], int64(raiders-actionQueueSize-failed); got != want || len(st.protected) != 1 {
+				t.Errorf("drops %v, want %d at queue full: the held bans keep their slots", st.protected, want)
+			}
+			if got := queueBytes(m.queue); got >= actionQueueBytes || got < actionQueueSize*(shape+actionOverhead) {
+				t.Errorf("bytes %d, want the 1000 held bans' under the bound", got)
 			}
 			if _, ok := m.recent.claimHoneypot(1215000000000100000, time.Now()); !ok {
 				t.Error("a failed ban kept its claim")
+			}
+			if _, ok := m.recent.claimHoneypot(1215000000000100000+raiders/2, time.Now()); ok {
+				t.Error("a held ban released its claim")
+			}
+			endJob()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if err := m.queue.Drain(ctx); err == nil || !strings.HasPrefix(err.Error(), "routes paused (ban); ") {
+				t.Errorf("drain = %v, want the held bans dropped for the paused route", err)
+			}
+			if got := queueBytes(m.queue); got != 0 || logs.releasedTwice() != 0 {
+				t.Errorf("bytes after drain = %d, want 0", got)
 			}
 		})
 	})

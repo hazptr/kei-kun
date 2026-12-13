@@ -316,7 +316,8 @@ func (s *Module) queueHoneypot(ctx context.Context, guildID snowflake.ID, who se
 	user := who.User.ID
 	s.queue.Enqueue(ctx, actionq.Item{
 		Key: user, Subject: user, Name: "honeypot", Class: classBan, // also in shadow mode: it may be off when this runs
-		Size: s.sizeOf(m, who),
+		Routes: routesFor(&who, honeypotRoutes, honeypotFetchRoutes),
+		Size:   s.sizeOf(m, who),
 		Drop: func() int {
 			s.recent.releaseHoneypot(user, token)
 			return 1
@@ -343,6 +344,7 @@ func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who 
 	user := who.User.ID
 	s.queue.Enqueue(ctx, actionq.Item{
 		Key: user, Subject: user, Name: "duplicates", Size: s.sizeOf(m, who, v, run),
+		Routes: routesFor(&who, dupRoutes, dupFetchRoutes),
 		Drop: func() int {
 			s.recent.releaseRun(user, run.token)
 			return 1
@@ -633,16 +635,20 @@ func (s *Module) honeypotAct(ctx context.Context, cfg Settings, guildID, userID,
 	reason string,
 ) (honeypotOutcome, error) {
 	var out honeypotOutcome
-	if err := s.rest.AddBan(guildID, userID, cfg.HoneypotDeleteSpan, rest.WithReason(reason), rest.WithCtx(ctx)); err != nil {
+	err := s.rest.AddBan(guildID, userID, cfg.HoneypotDeleteSpan, rest.WithReason(reason), rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeBan, err)
+	if err != nil {
 		out.banErr = err
 		return out, fmt.Errorf("honeypot %s of %d: ban: %w", act, userID, err)
 	}
 	var errs []error
 	caseAction := act
 	if act == ActionSoftban {
-		if err := s.rest.DeleteBan(guildID, userID, rest.WithReason("Honeypot: softban, ban lifted"), rest.WithCtx(ctx)); err != nil {
-			out.unbanErr, caseAction = err, ActionBan
-			errs = append(errs, fmt.Errorf("honeypot softban of %d: lift ban: %w", userID, err))
+		unbanErr := s.rest.DeleteBan(guildID, userID, rest.WithReason("Honeypot: softban, ban lifted"), rest.WithCtx(ctx))
+		actionq.Observe(ctx, routeBan, unbanErr)
+		if unbanErr != nil {
+			out.unbanErr, caseAction = unbanErr, ActionBan
+			errs = append(errs, fmt.Errorf("honeypot softban of %d: lift ban: %w", userID, unbanErr))
 		}
 	}
 	c, err := s.createCase(ctx, cases.New{
@@ -748,7 +754,9 @@ func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID snowflake.ID,
 		out = s.dupTimeout(ctx, cfg, guildID, userID, reason)
 	}
 	for _, ref := range v.Messages {
-		if err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx)); err != nil {
+		err := s.rest.DeleteMessage(ref.ChannelID, ref.MessageID, rest.WithReason(reason), rest.WithCtx(ctx))
+		actionq.Observe(ctx, routeMessages, err)
+		if err != nil {
 			out.errTexts = append(out.errTexts, fmt.Sprintf("delete %d: %v", ref.MessageID, err))
 			out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: delete %d: %w", userID, ref.MessageID, err))
 		}
@@ -760,9 +768,11 @@ func (s *Module) dupAct(ctx context.Context, cfg Settings, guildID snowflake.ID,
 func (s *Module) dupTimeout(ctx context.Context, cfg Settings, guildID, userID snowflake.ID, reason string) dupOutcome {
 	var out dupOutcome
 	until := s.now().Add(cfg.DupTimeout)
-	if _, err := s.rest.UpdateMember(guildID, userID, discord.MemberUpdate{
+	_, err := s.rest.UpdateMember(guildID, userID, discord.MemberUpdate{
 		CommunicationDisabledUntil: omit.New(&until),
-	}, rest.WithReason(reason), rest.WithCtx(ctx)); err != nil {
+	}, rest.WithReason(reason), rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeTimeout, err)
+	if err != nil {
 		out.timeoutErr = err
 		out.errTexts = append(out.errTexts, "timeout: "+err.Error())
 		out.errs = append(out.errs, fmt.Errorf("duplicate spam of %d: timeout: %w", userID, err))
@@ -785,7 +795,9 @@ func (s *Module) deleteAppMessage(ctx context.Context, who sender, m discord.Mes
 	if who.App == 0 {
 		return nil
 	}
-	if err := s.rest.DeleteMessage(m.ChannelID, m.ID, rest.WithReason(reason), rest.WithCtx(ctx)); err != nil {
+	err := s.rest.DeleteMessage(m.ChannelID, m.ID, rest.WithReason(reason), rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeMessages, err)
+	if err != nil {
 		out.deleteErr = err
 		return fmt.Errorf("honeypot %s of %d: delete app message %d: %w", act, who.User.ID, m.ID, err)
 	}
@@ -881,6 +893,7 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 	}
 	s.queue.Enqueue(ctx, actionq.Item{
 		Key: member, Name: "deletes", Low: true, Size: charge + actionOverhead,
+		Routes: routesFor(&d.who, deleteRoutes, deleteFetchRoutes), // a later delete's fetch is observed, not listed
 		Drop: func() int {
 			refs, charged := take()
 			s.queue.Release(charged)
@@ -966,6 +979,7 @@ func (s *Module) deleteChunk(ctx context.Context, channelID snowflake.ID, reason
 			ids[i] = chunk[i].msg.ID
 		}
 		err := s.rest.BulkDeleteMessages(channelID, ids, rest.WithReason(reason), rest.WithCtx(ctx))
+		actionq.Observe(ctx, routeMessages, err)
 		if err == nil {
 			return nil
 		}
@@ -982,6 +996,7 @@ func (s *Module) deleteChunk(ctx context.Context, channelID snowflake.ID, reason
 
 func (s *Module) deleteOne(ctx context.Context, d *pendingDelete) error {
 	err := s.rest.DeleteMessage(d.msg.ChannelID, d.msg.ID, rest.WithReason(d.reason), rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeMessages, err)
 	if err == nil || (d.honeypot && unknownMessage(err)) {
 		return nil
 	}
@@ -1004,6 +1019,7 @@ func (s *Module) memberNow(ctx context.Context, guildID snowflake.ID, who sender
 	ctx, cancel := context.WithTimeout(ctx, memberFetchTimeout)
 	defer cancel()
 	mem, err := s.rest.GetMember(guildID, who.User.ID, rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeMember, err) // ctx's 5 s ending counts: it is the route's give-up
 	switch {
 	case discorderr.UnknownMember(err):
 		who.Unresolved, who.Gone = false, true

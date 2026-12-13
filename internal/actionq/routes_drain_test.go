@@ -574,6 +574,90 @@ func TestRouteFullOutage(t *testing.T) {
 	})
 }
 
+// TestRouteHoldBusyWorkers: a route whose pause ends while every worker is busy keeps holding
+// the full period while an item waits on it for the probe (G3c, a G3b race: the hold ended at
+// the pause's end, and a timer firing then reported before any worker could take the probe).
+// The period reports once the probe, taken when a worker frees, closes the route.
+func TestRouteHoldBusyWorkers(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &reports{}
+		q := reportQueue(2, 1, pauseFor(2*time.Minute), 5*time.Minute, r, slog.New(&logRecorder{}))
+		startQueue(t, q)
+		start := time.Now()
+		openRoute(t, q, routeA)
+		for key := range snowflake.ID(2) { // every worker busy until 2:30, past the pause's end
+			q.Enqueue(t.Context(), Item{Key: 10 + key, Name: "busy", Run: func(context.Context) error {
+				time.Sleep(150 * time.Second)
+				return nil
+			}})
+			synctest.Wait() // taken: the one slot is free again
+		}
+		q.Enqueue(t.Context(), callItem(1, "probe", onA, routeA, nil)) // held; probes with a success
+		q.Enqueue(t.Context(), subjectItem(2, 1))                      // dropped at queue full
+		if st := q.Stats(); st.Dropped != 1 {
+			t.Fatalf("dropped %d, want only the subject at queue full", st.Dropped)
+		}
+		time.Sleep(time.Until(start.Add(2*time.Minute + 29*time.Second)))
+		synctest.Wait()
+		if got := r.all(); len(got) != 0 {
+			t.Fatalf("reported %+v while the probe waited for a worker", got)
+		}
+		if got := stateOf(q, routeA); got != "probing" {
+			t.Fatalf("route %s at 2:29, want probing with its item held", got)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		rs := r.all()
+		if len(rs) != 1 || !slices.Equal(rs[0].Full.Subjects, []snowflake.ID{2}) || stateOf(q, routeA) != "closed" {
+			t.Errorf("reports = %+v, route %s; want 2 reported once the probe closed A", rs, stateOf(q, routeA))
+		}
+	})
+}
+
+// TestRouteHoldProbeTaken: when the probe takes the last item held on its route, the hold goes
+// from the cap to the probe's start plus Config.Timeout without passing through none: the probe
+// starts before the item stops counting as waiting, so a timer firing between the two stores
+// can't report.
+func TestRouteHoldProbeTaken(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &reports{}
+		q := reportQueue(1, 10, pauseFor(time.Minute), time.Minute, r, slog.New(&logRecorder{}))
+		var mu sync.Mutex
+		var stored []int64
+		q.holdStored = func(n int64) { // set before the workers start
+			mu.Lock()
+			defer mu.Unlock()
+			stored = append(stored, n)
+		}
+		startQueue(t, q)
+		openRoute(t, q, routeA)
+		release := make(chan struct{})
+		q.Enqueue(t.Context(), Item{Key: 1, Name: "probe", Routes: onA, Run: func(context.Context) error {
+			<-release // the probe runs: its hold, then none once it ends
+			return nil
+		}})
+		mu.Lock()
+		stored = stored[:0]
+		mu.Unlock()
+		time.Sleep(time.Minute) // the pause ends: the worker takes the probe
+		synctest.Wait()
+		mu.Lock()
+		got := slices.Clone(stored)
+		mu.Unlock()
+		if len(got) == 0 {
+			t.Fatal("no hold stored when the probe was taken")
+		}
+		for i, n := range got {
+			if n == 0 {
+				t.Errorf("holds stored %v: none at %d while the probe was taken, want the cap then the probe's", got, i)
+			}
+		}
+		close(release)
+	})
+}
+
 // TestRouteFreedProbeHold: a probe that ends early without deciding stops holding the period at
 // once, not at its start plus Config.Timeout.
 func TestRouteFreedProbeHold(t *testing.T) {

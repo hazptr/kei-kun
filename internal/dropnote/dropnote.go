@@ -130,6 +130,20 @@ func (p *Period) Note(kind string, units int64, subject snowflake.ID) {
 	p.order++
 }
 
+// Recheck re-arms the open period's timer for its close time as now known, for a Hold that
+// moved earlier (actionq: a paused route that stopped holding): the timer was set for the later
+// one. A timer that has already fired is left to do it: due reads the hold again and re-arms.
+// It takes the period's own lock and never blocks; a no-op with no period open or no OnClose.
+func (p *Period) Recheck() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.open || p.onClose == nil || p.timer == nil || !p.timer.Stop() {
+		return
+	}
+	p.timers--
+	p.armLocked(p.now())
+}
+
 // Forget takes subject off the open period: a later item for it was admitted.
 func (p *Period) Forget(subject snowflake.ID) {
 	p.mu.Lock()

@@ -509,7 +509,7 @@ func TestDeleteAll(t *testing.T) {
 		testDelete(1, chanA, spamReason), testDelete(4, chanA, otherReason), testDelete(5, chanA, otherReason),
 		testDelete(6, chanA, spamReason),
 	}
-	if err := h.svc.m.deleteAll(t.Context(), refs); err != nil {
+	if err := h.deleteAll(t, refs); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -524,7 +524,7 @@ func TestDeleteAll(t *testing.T) {
 
 	h.live.set(func(s *Settings) { s.Shadow = true })
 	before := len(h.rest.Calls())
-	if err := h.svc.m.deleteAll(t.Context(), refs); err != nil || len(h.rest.Calls()) != before {
+	if err := h.deleteAll(t, refs); err != nil || len(h.rest.Calls()) != before {
 		t.Errorf("shadow deleteAll = %v with %d calls, want none", err, len(h.rest.Calls())-before)
 	}
 }
@@ -541,7 +541,7 @@ func TestDeleteAllChunks(t *testing.T) {
 			ids[i] = messageID(i + 1)
 		}
 	}
-	if err := h.svc.m.deleteAll(t.Context(), refs); err != nil {
+	if err := h.deleteAll(t, refs); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -577,7 +577,7 @@ func TestBulkDeleteFails(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, baseConfig())
 			h.rest.Fail(discordtest.MethodBulkDeleteMessages, tt.err)
-			err := h.svc.m.deleteAll(t.Context(), refs)
+			err := h.deleteAll(t, refs)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("deleteAll = %v, want error %v", err, tt.wantErr)
 			}
@@ -595,7 +595,7 @@ func TestBulkDeleteTypedNil(t *testing.T) {
 	refs := []pendingDelete{testDelete(1, chanA, spamReason), testDelete(2, chanA, spamReason)}
 	h := newHarness(t, baseConfig())
 	h.rest.Fail(discordtest.MethodBulkDeleteMessages, wrappedTypedNil("bulk delete"))
-	err := h.svc.m.deleteAll(t.Context(), refs)
+	err := h.deleteAll(t, refs)
 	if err == nil || !strings.HasSuffix(err.Error(), "bulk delete: <nil>") {
 		t.Errorf("deleteAll = %v, want the bulk delete's error", err)
 	}
@@ -631,7 +631,7 @@ func TestDeleteAllRechecks(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, baseConfig())
 			tt.change(h)
-			if err := h.svc.m.deleteAll(t.Context(), refs); err != nil {
+			if err := h.deleteAll(t, refs); err != nil {
 				t.Fatal(err)
 			}
 			if got := deleteCalls(h.rest); len(got) != tt.want {

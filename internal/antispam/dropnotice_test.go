@@ -115,6 +115,12 @@ func report(subjects []snowflake.ID, distinct int, capped bool) dropnote.Report 
 	}
 }
 
+// withUnits is r with its units per kind set to units.
+func withUnits(r dropnote.Report, units map[string]int64) dropnote.Report {
+	r.Units = units
+	return r
+}
+
 // TestItemSubjects: honeypot and duplicate actions carry the member as Subject, delete batches
 // none: dropped at shutdown, only the first two are listed.
 func TestItemSubjects(t *testing.T) {
@@ -146,6 +152,10 @@ func TestItemSubjects(t *testing.T) {
 const (
 	fullHead     = "Anti-spam's queue was full from <t:1796126400:f> to <t:1796126580:f>."
 	shutdownHead = "The bot shut down with these actions waiting."
+	// expiredHead and fullExpiredHead: a full period with expired items (ADR 0014 G3a, worded in
+	// G3c), alone or with drops at the bound.
+	expiredHead     = "Anti-spam's actions expired from <t:1796126400:f> to <t:1796126580:f>."
+	fullExpiredHead = "Anti-spam's queue was full, and actions expired, from <t:1796126400:f> to <t:1796126580:f>."
 )
 
 // TestDropNoticePost: a report posts one First message to the mod log channel read at post time:
@@ -219,6 +229,25 @@ func TestDropNoticePost(t *testing.T) {
 			[]string{fullHead},
 			[]string{""},
 			[]int{5},
+		},
+		{
+			"expired",
+			actionq.DropReport{Full: withUnits(report(many[:3], 3, false), map[string]int64{actionq.KindExpired: 3})},
+			[]string{"Actions dropped for 3 members"},
+			[]string{expiredHead},
+			[]string{""},
+			[]int{3},
+		},
+		{
+			"full and expired, at shutdown",
+			actionq.DropReport{
+				Full:     withUnits(report(many[:3], 3, false), map[string]int64{"queue full": 2, actionq.KindExpired: 1}),
+				Shutdown: report(many[3:5], 2, false),
+			},
+			[]string{"Actions dropped for 3 members", "Actions dropped for 2 members"},
+			[]string{fullExpiredHead, shutdownHead},
+			[]string{"", ""},
+			[]int{3, 2},
 		},
 		{"nothing left", actionq.DropReport{Full: report(nil, 0, false)}, nil, nil, nil, nil},
 	} {
@@ -313,11 +342,12 @@ func TestDropNoticeNoChannel(t *testing.T) {
 }
 
 // worstReport is the largest notice: both parts, each with 100 IDs of 20 digits and the capped
-// count.
+// count, the full one with the longest first line (drops at the bound and expired items, G3c).
 func worstReport() actionq.DropReport {
 	worst := ids(snowflake.ID(18446744073709551615-dropnote.Listed), dropnote.Listed)
 	return actionq.DropReport{
-		Full:     report(worst, dropnote.MaxSubjects, true),
+		Full: withUnits(report(worst, dropnote.MaxSubjects, true),
+			map[string]int64{"queue bytes full": 1, actionq.KindExpired: 1}),
 		Shutdown: report(worst, dropnote.MaxSubjects, true),
 	}
 }

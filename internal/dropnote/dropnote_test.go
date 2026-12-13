@@ -197,6 +197,82 @@ func TestHold(t *testing.T) {
 	})
 }
 
+// TestRecheck: a hold that moved earlier takes effect at Recheck: the timer set for the later
+// one is re-armed, and the period reports at its close time as now known; one timer stays
+// armed. With no period open, Recheck does nothing.
+func TestRecheck(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var r recorder
+		start := time.Now()
+		var mu sync.Mutex
+		until := start.Add(10 * time.Minute)
+		hold := func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return until
+		}
+		p := dropnote.NewPeriod(dropnote.Options{OnClose: r.onClose, Hold: hold})
+		p.Recheck()
+		if n := dropnote.Timers(p); n != 0 {
+			t.Fatalf("%d timers after Recheck with none open, want 0", n)
+		}
+		p.Note("k", 1, 1)
+		time.Sleep(2 * time.Minute)
+		mu.Lock()
+		until = start.Add(3 * time.Minute)
+		mu.Unlock()
+		p.Recheck()
+		if n := dropnote.Timers(p); n != 1 {
+			t.Errorf("%d timers after Recheck, want 1", n)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		reps, at := r.get()
+		if len(reps) != 1 || !at[0].Equal(start.Add(3*time.Minute)) {
+			t.Errorf("reports %+v at %v, want one at the earlier hold's end", reps, at)
+		}
+		if n := dropnote.Timers(p); n != 0 {
+			t.Errorf("%d timers after the report, want 0", n)
+		}
+	})
+	// A timer that fired as Recheck ran is left to re-arm itself: no second timer.
+	t.Run("timer fired", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			var r recorder
+			start := time.Now()
+			var mu sync.Mutex
+			until := start.Add(10 * time.Minute)
+			hold := func() time.Time {
+				mu.Lock()
+				defer mu.Unlock()
+				return until
+			}
+			p := dropnote.NewPeriod(dropnote.Options{OnClose: r.onClose, Hold: hold})
+			p.Note("k", 1, 1)
+			fire := dropnote.FireLater(p)
+			mu.Lock()
+			until = start.Add(3 * time.Minute)
+			mu.Unlock()
+			p.Recheck()
+			if n := dropnote.Timers(p); n != 1 {
+				t.Errorf("%d timers after Recheck beside a fired timer, want only it", n)
+			}
+			fire() // reads the earlier hold and re-arms for it
+			if n := dropnote.Timers(p); n != 1 {
+				t.Errorf("%d timers after the fired timer re-armed, want 1", n)
+			}
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			reps, at := r.get()
+			if len(reps) != 1 || !at[0].Equal(start.Add(3*time.Minute)) {
+				t.Errorf("reports %+v at %v, want one at the earlier hold's end", reps, at)
+			}
+		})
+	})
+}
+
 // TestSubjects: subjects are deduplicated and listed in first-drop order, the first 100;
 // Distinct is exact to 10 000 and Capped past it; Forget removes a held subject, and the 101st
 // is then listed.

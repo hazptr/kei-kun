@@ -261,7 +261,7 @@ func (q *Queue) reopenLocked(ctx context.Context, rs *routeState, now time.Time)
 func (q *Queue) closeRouteLocked(ctx context.Context, rs *routeState, now time.Time) {
 	q.log.LogAttrs(ctx, slog.LevelInfo, "actions resumed", slog.String("route", string(rs.name)),
 		slog.Duration("paused_for", now.Sub(rs.openedAt)), slog.Int("tries", rs.tries),
-		slog.Int("held", q.waitingOnLocked(func(r Route) bool { return r == rs.name })))
+		slog.Int("held", q.waitingOn[rs.name]))
 	rs.phase, rs.run, rs.probe = routeClosed, 0, nil // the next opening starts at First
 	q.routeChangedLocked()
 }
@@ -316,14 +316,23 @@ func (q *Queue) freeProbesLocked(r *run) {
 	}
 }
 
-// storeHoldLocked stores the latest hold of the routes for hold: an open route's pause end, a
-// running probe's start plus Config.Timeout, each no later than routeHoldMax after the route
-// first opened. q.mu must be held.
+// storeHoldLocked stores the latest hold of the routes for hold, each no later than
+// routeHoldMax after the route first opened: a paused route (open or probing) with items held
+// on it holds until that cap, so the hold runs on unbroken from the pause's end until a worker
+// takes the probe (G3c, a G3b race: a hold ending at the pause's end let the period report in
+// that instant); otherwise an open route holds until its pause end and a running probe until its
+// start plus Config.Timeout; an idle probing route holds nothing. A hold that moved earlier
+// re-arms the full period's timer, which was set for the later one. q.mu must be held.
 func (q *Queue) storeHoldLocked() {
 	var hold time.Time
 	for _, rs := range q.routes {
+		capAt := rs.openedAt.Add(routeHoldMax)
 		var h time.Time
 		switch {
+		case rs.phase == routeClosed:
+			continue
+		case q.waitingOn[rs.name] > 0:
+			h = capAt
 		case rs.phase == routeOpen:
 			h = rs.until
 		case rs.probe != nil:
@@ -331,7 +340,7 @@ func (q *Queue) storeHoldLocked() {
 		default:
 			continue
 		}
-		if capAt := rs.openedAt.Add(routeHoldMax); capAt.Before(h) {
+		if capAt.Before(h) {
 			h = capAt
 		}
 		if h.After(hold) {
@@ -342,7 +351,12 @@ func (q *Queue) storeHoldLocked() {
 	if !hold.IsZero() {
 		n = hold.UnixNano()
 	}
-	q.routeHold.Store(n)
+	if q.holdStored != nil {
+		q.holdStored(n)
+	}
+	if old := q.routeHold.Swap(n); n < old && q.full != nil {
+		q.full.Recheck() // q.mu before the period's lock, as Note
+	}
 }
 
 // hold is the full period's Hold: the later of the pending global reset and the routes' hold.
@@ -423,12 +437,43 @@ func (q *Queue) takeHeldLocked(now time.Time) []Item {
 	for i := range left {
 		size += left[i].Size
 	}
-	q.queued -= len(left)
+	q.leftWaitingLocked(left)
 	q.releaseLocked(size)
 	q.addPendingLocked(-len(left))
 	q.shutdownLeft += len(left)
 	q.broadcastLocked()
 	return left
+}
+
+// leftWaitingLocked counts items, taken out of their keys, as no longer waiting. q.mu must be
+// held.
+func (q *Queue) leftWaitingLocked(items []Item) {
+	q.queued -= len(items)
+	for i := range items {
+		q.countWaitingLocked(&items[i], -1)
+	}
+}
+
+// countWaitingLocked adds delta to the waiting count of each route it lists; when a paused
+// route's count moves between none and some, its hold changes, so it is stored again. q.mu must
+// be held.
+func (q *Queue) countWaitingLocked(it *Item, delta int) {
+	changed := false
+	for _, name := range it.Routes {
+		before := q.waitingOn[name]
+		after := before + delta
+		if after <= 0 {
+			delete(q.waitingOn, name)
+		} else {
+			q.waitingOn[name] = after
+		}
+		if rs := q.routes[name]; rs != nil && rs.phase != routeClosed && (before == 0) != (after <= 0) {
+			changed = true
+		}
+	}
+	if changed {
+		q.storeHoldLocked()
+	}
 }
 
 // pauseCauseLocked is Drain's cause for the items it dropped at a pause: the global reset, the
@@ -507,7 +552,7 @@ func (q *Queue) routesDetailLocked(now time.Time) string {
 			if next.IsZero() || rs.until.Before(next) {
 				next = rs.until
 			}
-		case rs.phase == routeProbing && (rs.probe != nil || q.waitingOnLocked(func(r Route) bool { return r == rs.name }) > 0):
+		case rs.phase == routeProbing && (rs.probe != nil || q.waitingOn[rs.name] > 0):
 		default:
 			continue
 		}
@@ -521,6 +566,7 @@ func (q *Queue) routesDetailLocked(now time.Time) string {
 	if !next.IsZero() {
 		try = "next try " + next.UTC().Format(time.RFC3339)
 	}
+	// Counted by a scan, not summed from waitingOn: an item listing two failing routes is one held.
 	return fmt.Sprintf("paused: %s failing, %d held, %s", strings.Join(names, ", "),
 		q.waitingOnLocked(func(r Route) bool { return failing[r] }), try)
 }

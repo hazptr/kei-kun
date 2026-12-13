@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -172,6 +173,8 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	for _, o := range opts {
 		o(m)
 	}
+	// Registered before the dispatcher's, so it runs after the host's shutdown drained the queue.
+	tb.Cleanup(func() { checkObserved(tb, m.queue, gates) })
 	return &harness{
 		rest:   r,
 		gates:  gates,
@@ -403,12 +406,56 @@ func (l *logRecorder) errors() int {
 
 // gatedRest is the module's REST in tests: discordtest.Rest, except that a method with a gate
 // waits for the gate to open (or the call's context to end, failing with its error) before
-// the call is made, like a request held on Discord's rate limit that then goes through.
+// the call is made, like a request held on Discord's rate limit that then goes through. It
+// counts every call per route for checkObserved.
 type gatedRest struct {
 	*discordtest.Rest
 
 	mu    sync.Mutex
 	gates map[string]*gate
+	calls map[actionq.Route]int64
+}
+
+// count counts one call of the module's on route.
+func (g *gatedRest) count(route actionq.Route) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.calls == nil {
+		g.calls = map[actionq.Route]int64{}
+	}
+	g.calls[route]++
+}
+
+// checkObserved is the seam test of ADR 0014 G3c: every REST call the module made is observed
+// under its route, inside the action that made it. The chain step makes none
+// (TestChainStepNeverCallsDiscord), so every call counted is an action's, and the queue's
+// observations per route, whatever their outcome, equal the calls.
+func checkObserved(tb testing.TB, q *actionq.Queue, g *gatedRest) {
+	tb.Helper()
+	stats := q.Stats().Routes
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, route := range []actionq.Route{routeBan, routeTimeout, routeMessages, routeMember} {
+		st := stats[route]
+		if seen := st.Successes + st.Answers + st.Failures + st.Ignored; seen != g.calls[route] {
+			tb.Errorf("route %s: %d calls, %d observed (%+v); want every call observed", route, g.calls[route], seen, st)
+		}
+	}
+}
+
+// deleteAll runs the module's deleteAll of refs as an action on its queue, as a delete batch
+// runs, and returns its error.
+func (h *harness) deleteAll(tb testing.TB, refs []pendingDelete) error {
+	tb.Helper()
+	var err error
+	done := make(chan struct{})
+	h.svc.m.queue.Enqueue(tb.Context(), actionq.Item{Key: userID, Name: "deletes", Run: func(ctx context.Context) error {
+		defer close(done)
+		err = h.svc.m.deleteAll(ctx, refs)
+		return nil // the test reads it: no "action failed" line
+	}})
+	waitFor(tb, done, "deleteAll's action")
+	return err
 }
 
 type gate struct {
@@ -450,6 +497,7 @@ func (g *gatedRest) wait(method string, opts []rest.RequestOpt) error {
 }
 
 func (g *gatedRest) AddBan(guildID, userID snowflake.ID, deleteSpan time.Duration, opts ...rest.RequestOpt) error {
+	g.count(routeBan)
 	if err := g.wait(discordtest.MethodAddBan, opts); err != nil {
 		return err
 	}
@@ -458,10 +506,31 @@ func (g *gatedRest) AddBan(guildID, userID snowflake.ID, deleteSpan time.Duratio
 
 func (g *gatedRest) UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt,
 ) (*discord.Member, error) {
+	g.count(routeTimeout)
 	if err := g.wait(discordtest.MethodUpdateMember, opts); err != nil {
 		return nil, err
 	}
 	return g.Rest.UpdateMember(guildID, userID, mu, opts...)
+}
+
+func (g *gatedRest) DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error {
+	g.count(routeBan)
+	return g.Rest.DeleteBan(guildID, userID, opts...)
+}
+
+func (g *gatedRest) DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error {
+	g.count(routeMessages)
+	return g.Rest.DeleteMessage(channelID, messageID, opts...)
+}
+
+func (g *gatedRest) BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake.ID, opts ...rest.RequestOpt) error {
+	g.count(routeMessages)
+	return g.Rest.BulkDeleteMessages(channelID, messageIDs, opts...)
+}
+
+func (g *gatedRest) GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error) {
+	g.count(routeMember)
+	return g.Rest.GetMember(guildID, userID, opts...)
 }
 
 // liveSettings is the module's settings source in tests; set changes it, as a saved setting

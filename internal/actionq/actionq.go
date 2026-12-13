@@ -38,9 +38,11 @@ const (
 	// dropWarnEvery spaces the warnings about dropped items; health stays Degraded as long. It
 	// also spaces the lines about expired items.
 	dropWarnEvery = time.Minute
-	// expiredKind is the kind an expired item is noted with into the full period.
-	expiredKind = "expired"
 )
+
+// KindExpired is the kind an expired item is noted with into the full period: a key of its
+// DropReport's Full.Units.
+const KindExpired = "expired"
 
 // Config is a queue's sizes and budgets.
 type Config struct {
@@ -202,9 +204,13 @@ type Queue struct {
 	routes     map[Route]*routeState // the routes observed so far, at most maxRoutes
 	routesFull bool                  // a route past maxRoutes was logged
 	routesLeft map[Route]bool        // the open routes whose items Drain dropped (Drain's error)
+	// waitingOn counts the waiting items that list each route, for the routes' hold (G3c).
+	waitingOn map[Route]int
 	// routeHold is the full period's hold from the routes, in Unix nanoseconds (0: none):
 	// written under q.mu at every route state change, read by hold without it.
 	routeHold atomic.Int64
+	// holdStored, if set, gets every hold storeHoldLocked stores, under q.mu (tests).
+	holdStored func(int64)
 }
 
 // New returns a queue; cfg.Workers, cfg.Timeout and cfg.MaxBytes must be above 0, cfg.MaxAge
@@ -220,7 +226,7 @@ func New(cfg Config, now func() time.Time, log *slog.Logger) *Queue {
 		keys: map[snowflake.ID]*keyQueue{}, idle: make(chan struct{}), changed: make(chan struct{}),
 		running: map[Class]int{},
 		base:    context.Background(), // replaced by the job; a report before it has no other context
-		routes:  map[Route]*routeState{}, routesLeft: map[Route]bool{},
+		routes:  map[Route]*routeState{}, routesLeft: map[Route]bool{}, waitingOn: map[Route]int{},
 	}
 	close(q.idle)
 	if cfg.Report != nil {
@@ -366,6 +372,7 @@ func (q *Queue) Enqueue(ctx context.Context, it Item) {
 	}
 	kq.items = append(kq.items, it)
 	q.queued++
+	q.countWaitingLocked(&it, 1)
 	q.addPendingLocked(1)
 	if !kq.running && !kq.ready {
 		kq.ready = true
@@ -405,9 +412,12 @@ func (q *Queue) nextLocked() (Item, bool) {
 			q.running[head.Class]++
 		}
 		head.run = &run{q: q}
+		// The probe starts before the item stops counting as waiting, so the route's hold goes
+		// from the cap straight to the probe's, never through none (TestRouteHoldProbeTaken).
 		if len(probes) > 0 {
 			q.startProbeLocked(head.run, probes, now)
 		}
+		q.countWaitingLocked(&head, -1)
 		return head, true
 	}
 	return Item{}, false
@@ -464,7 +474,7 @@ func (q *Queue) expireLocked(now time.Time, all bool) []Item {
 	for i := range stale {
 		size += stale[i].Size
 	}
-	q.queued -= len(stale)
+	q.leftWaitingLocked(stale)
 	q.releaseLocked(size)
 	// Another waiting worker may now take a key's next item (a head at its cap gone). pending
 	// stays until expire has run their Drops, so Settled doesn't close before them.
@@ -487,7 +497,7 @@ func (q *Queue) expire(ctx context.Context, stale []Item) {
 		q.expired += int64(units[i])
 		q.unlogged += int64(units[i])
 		q.expiredName = stale[i].Name
-		q.noteLocked(ctx, &stale[i], expiredKind, units[i])
+		q.noteLocked(ctx, &stale[i], KindExpired, units[i])
 	}
 	if now := q.now(); now.Sub(q.loggedAt) >= dropWarnEvery {
 		q.logExpiredLocked(ctx, now)
@@ -784,6 +794,10 @@ func (q *Queue) takeWaitingLocked(paused bool) []Item {
 		}
 	}
 	q.ready, q.queued = nil, 0
+	if len(left) > 0 {
+		clear(q.waitingOn)
+		q.storeHoldLocked()
+	}
 	var size int64
 	for i := range left {
 		size += left[i].Size

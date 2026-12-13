@@ -62,7 +62,7 @@ func (s *Module) reportDropped(ctx context.Context, r actionq.DropReport) {
 func (p *dropPart) attrs() []slog.Attr {
 	reason := "shutdown"
 	if !p.shutdown {
-		kinds := slices.Sorted(maps.Keys(p.r.Units)) // queue full, queue bytes full
+		kinds := slices.Sorted(maps.Keys(p.r.Units)) // expired, queue bytes full, queue full
 		reason = strings.Join(kinds, ", ")
 	}
 	members := strconv.Itoa(p.r.Distinct)
@@ -94,11 +94,7 @@ func dropNotice(text func(core.Msg) string, parts []dropPart, now time.Time) log
 // decision 2 rules out pinging them) and how many more there are.
 func (p *dropPart) embed(text func(core.Msg) string, now time.Time) discord.Embed {
 	var b strings.Builder
-	if p.shutdown {
-		b.WriteString(text(msgDroppedShutdown()))
-	} else {
-		b.WriteString(text(msgDroppedFull(discordfmt.Full(p.r.Since), discordfmt.Full(p.r.Last))))
-	}
+	b.WriteString(text(p.firstLine()))
 	b.WriteString("\n```\n")
 	for _, id := range p.r.Subjects {
 		b.WriteString(id.String())
@@ -116,4 +112,23 @@ func (p *dropPart) embed(text func(core.Msg) string, now time.Time) discord.Embe
 		WithColor(discordfmt.ColorOrange).
 		WithDescription(b.String()).
 		WithTimestamp(now)
+}
+
+// firstLine is what happened to p's actions: the bot shut down; or, for the full period, the
+// queue was full, they expired (actionq.KindExpired: waited past the queue's MaxAge), or both.
+func (p *dropPart) firstLine() core.Msg {
+	if p.shutdown {
+		return msgDroppedShutdown()
+	}
+	since, last := discordfmt.Full(p.r.Since), discordfmt.Full(p.r.Last)
+	if p.r.Units[actionq.KindExpired] == 0 {
+		return msgDroppedFull(since, last)
+	}
+	full := "no"
+	for kind, n := range p.r.Units {
+		if kind != actionq.KindExpired && n > 0 {
+			full = "yes"
+		}
+	}
+	return msgDroppedExpired(full, since, last)
 }

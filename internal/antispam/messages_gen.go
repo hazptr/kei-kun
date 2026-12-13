@@ -4,6 +4,15 @@ package antispam
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgDroppedExpired: "{full, select, yes {Anti-spam's queue was full, and actions expired, from {since} to {last}.} other {Anti-spam's actions expired from {since} to {last}.}} An action for each member below was dropped; they may still be in the server."
+func msgDroppedExpired(full, since, last string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.dropped_expired",
+		Args:    []core.Arg{{Name: "full", Value: full}, {Name: "since", Value: since}, {Name: "last", Value: last}},
+		Pattern: "{full, select, yes {Anti-spam's queue was full, and actions expired, from {since} to {last}.} other {Anti-spam's actions expired from {since} to {last}.}} An action for each member below was dropped; they may still be in the server.",
+	}
+}
+
 // msgDroppedFull: "Anti-spam's queue was full from {since} to {last}. An action for each member below was dropped; they may still be in the server."
 func msgDroppedFull(since, last string) core.Msg {
 	return core.Msg{

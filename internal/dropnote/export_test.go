@@ -22,6 +22,16 @@ func Fire(p *Period, seq uint64) {
 	p.fire(seq)
 }
 
+// FireLater stops p's armed timer as if it had just fired and returns that fire, to run later:
+// a timer that fired as Recheck ran, waiting for the lock. The timer stays counted until it runs.
+func FireLater(p *Period) func() {
+	p.mu.Lock()
+	seq := p.seq
+	p.timer.Stop()
+	p.mu.Unlock()
+	return func() { p.fire(seq) }
+}
+
 // SetBeforeReport makes p's timers run f between taking their report and calling OnClose.
 // Call it before the first Note.
 func SetBeforeReport(p *Period, f func()) { p.beforeReport = f }

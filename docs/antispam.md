@@ -248,6 +248,32 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   stopped: their calls wait for the reset, or, when it ends after their minute, fail at once unsent
   and give back their claims, so a reset costs at most the four running actions. When it passes, the
   workers go on in the queue's order. New actions are still queued, and dropped at the bound as usual.
+- **Discord failing** ([ADR 0014](adr/0014-action-queue.md) G3): each Discord call an action makes
+  counts under one of four **routes**: `ban` (bans, and lifting a softban's ban), `timeout`,
+  `messages` (single and bulk deletes) and `member` (fetching an app's owner). A 5xx, a failed
+  connection or a timed-out call is a failure; any answer (a success, a 4xx, a 429 after disgo's
+  retries) resets the count. **5 failures in a row** on a route, each within a minute of the one
+  before, **pause** it: a queued action that depends on the route (a honeypot action on `ban`, a
+  duplicate run on `timeout`, a delete batch on `messages`, and each of them on `member` when its
+  app owner is to be fetched) is **held**: it keeps its place in the member's order, its burst
+  claim and its memory, so the member's further honeypot messages are repeats, batched behind it,
+  not new actions, and no failed alerts pile up. Actions on other routes run on (in a member-fetch
+  stall the cached raiders' bans go on at the ban bucket's rate); a delete inside a honeypot action
+  or a duplicate run counts on `messages` without holding it. At most 8 actions fail per route
+  before it pauses (5 to trip it, up to 3 already running). After 5 s one held action runs as the
+  route's **probe**: if Discord answers, the route resumes and the held actions run in order;
+  if it fails, the next probe comes 10, 20, 40 s later, then every minute, so the backlog runs
+  within a minute of Discord's return, and a probe costs one action, ~62 an hour per route in a
+  long outage. Held actions never expire, however long the pause. They still take the queue's
+  slots and memory, so a long outage during a raid fills the queue and new actions are dropped at
+  the bound, including those of routes that work (a duplicate run while `ban` is paused). `/status`
+  shows `Paused routes` (`none`, or `ban until <time>`, `member probing`) and the module is Degraded
+  (`paused: ban failing, <n> held, next try <time>`); the process log has `actions paused:
+  transient failures` (warn) and `actions pause extended`, `actions resumed` (info)
+  ([logging.md](logging.md)). The notice of dropped actions waits while a route is paused with
+  actions held on it or its probe runs, at most 10 minutes after the route paused; a route whose
+  pause has ended with nothing waiting for it holds nothing. In shadow mode actions are held too and
+  their shadow alerts come once the pause ends. A restart starts with every route working.
 - **Failures**: an action's errors are logged together at error level (`action failed`, with the
   action and the member as `key`) and counted (`Failed actions`); a panic is logged (`action
   panicked`) and counted the same way, and the worker goes on.
@@ -260,7 +286,11 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   10 s, the drain has no time: what waits is dropped at once. With a global rate limit pending when
   the drain begins (or recorded during it), what waits is dropped at once the same way, reason
   `shutdown` (`drain antispam: global rate limit; <n> actions dropped`), rather than run against the
-  reset; the running actions finish as usual. The running actions are cancelled 5 s
+  reset; the running actions finish as usual. Actions held by a paused route are dropped at once
+  too, wherever they stand in the member's order (`drain antispam: routes paused (ban); <n>
+  actions dropped`, joined with the global cause when both), and listed in the shutdown notice;
+  the member's later actions that need no paused route (a delete batch behind a held ban) still
+  run. A route probing when the drain begins runs its probe, and the rest if the probe succeeds. The running actions are cancelled 5 s
   before the drain ends (at most half of what is left), so their hit rows, cases and alerts fit
   before it; what is still unwritten at the drain's end is cut, and the drain returns within the
   host's 10 s. The bans and duplicate runs dropped at shutdown are listed in one notice (above),
@@ -315,7 +345,8 @@ role is at or above the bot's.
   go ahead (the alert on its own, with no case). All failures of one message are logged together, once.
   Recording the post on the case, and later edits of it, are the `cases` service's
   ([cases.md](cases.md#failure-behaviour)).
-- A ban, softban or duplicate run the action queue drops (a full queue or shutdown) is named in a
+- A ban, softban or duplicate run the action queue drops (a full queue or shutdown, a paused
+  route's held action included) is named in a
   mod-log notice and in the process log ([action queue](#action-queue)); nothing retries it, and
   the member is acted on only if they offend again.
 - Alerts are queued for the mod log channel and posted in order (see
@@ -329,6 +360,9 @@ role is at or above the bot's.
   ban or an app's message would leave it up; one the ban already removed counts as deleted, and any other
   failed delete is logged at error level. In shadow mode they are only logged. The ten minutes run on
   the bot's clock and are lost on restart, like the detector's memory.
+- **A claim is kept while its action is held** by a paused route (Discord failing, [action
+  queue](#action-queue)): the member's further messages are repeats until the action runs, however
+  long the pause; dropped at shutdown, it is released.
 - **A claim is kept only when Discord definitely refused** the ban or timeout: a 4xx answer other
   than 429 (missing permission, the member above the bot, the member gone). On anything else (429
   after disgo's retries, the call out of time or cancelled at shutdown, a reset connection, a 5xx)

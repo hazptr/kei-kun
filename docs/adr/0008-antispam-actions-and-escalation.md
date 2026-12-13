@@ -763,3 +763,22 @@ Pardons and the preview panel come later, each with its own amendment or slice.
   (English until the module gets the server locale). Actions the drain's cut cancelled are not
   listed: they ran and count as failed (G2's cut fetch included). The post says an action was
   dropped for each member, not that they are still unhandled.
+- 2026-12-13, `antispam-pause` ([ADR 0014](0014-action-queue.md) G3c): **actions are held per
+  route while Discord fails, their claims kept**. Each Discord call an action makes counts under a
+  route (`ban`, `timeout`, `messages`, `member`); 5 transient failures in a row (a 5xx, a failed
+  connection, a timeout) within a minute of each other pause that route, and the queued actions
+  that depend on it (a honeypot action on `ban`, a duplicate run on `timeout`, a delete batch on
+  `messages`, each on `member` when it fetches an app's owner) wait in the member's order with
+  their claims and memory instead of failing one after another, so a raider's further messages
+  stay repeats and no failed alerts pile up; one held action probes the route after 5 s, then 10,
+  20, 40 s and every minute until Discord answers, and the rest then run. §2 gains a case: **a
+  claim holds while its action is held**, however long the pause. §10's failure rows are
+  unchanged for the at most 8 actions per route that fail before the pause (5 to trip it, up to 3
+  running). Shutdown drops the held actions at once (reason `shutdown`, claims released, listed in
+  the shutdown notice). **Decision 5's expiry stays at its default: actions never expire** (the
+  queue's `MaxAge` 0, pending the operator): a ban held through an outage is as right when Discord
+  returns, at the cost of late timeouts and double cases for members staff handled meanwhile. The
+  notice's wording for expired actions (`antispam.dropped_expired`) is in place; before a `MaxAge`
+  is set, two G3a review notes must be settled (ADR 0014 G3, Done): an expired action's note must
+  be forgotten when a later action of the same member is still queued, and its `Drop` (the claim
+  and batch releases) can run concurrently with that member's next action.
