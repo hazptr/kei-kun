@@ -47,7 +47,7 @@ func startQueue(tb testing.TB, q *actionq.Queue) (endJob func()) {
 
 // withActionTimeout gives m's action queue, not yet started, timeout per action.
 func withActionTimeout(m *Module, timeout time.Duration) {
-	cfg := actionConfig(actionQueueBytes, nil)
+	cfg := actionConfig(actionQueueBytes, nil, m.reportDropped)
 	cfg.Timeout = timeout
 	m.queue = actionq.New(cfg, m.now, m.log)
 }

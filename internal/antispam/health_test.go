@@ -14,7 +14,7 @@ func TestHealthShadow(t *testing.T) {
 	t.Parallel()
 	for _, shadow := range []bool{true, false} {
 		m := &Module{
-			settings: core.Fixed(Settings{Shadow: shadow}), queue: newActionQueue(clock, actionQueueBytes, nil, slog.New(&logRecorder{})),
+			settings: core.Fixed(Settings{Shadow: shadow}), queue: newActionQueue(clock, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
 			now: clock, dup: NewDetector(DupConfig{}),
 		}
 		h := m.Health(t.Context())

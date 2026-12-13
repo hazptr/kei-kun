@@ -1,6 +1,7 @@
 package antispam
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -43,20 +44,22 @@ const (
 // classBan is the class of actions that wait on the server's ban bucket.
 const classBan actionq.Class = "ban"
 
-// actionConfig is anti-spam's action queue, bounded at maxBytes estimated bytes and paused by
-// global.
-func actionConfig(maxBytes int64, global actionq.GlobalLimit) actionq.Config {
+// actionConfig is anti-spam's action queue, bounded at maxBytes estimated bytes, paused by
+// global and reporting the members of protected actions it dropped to report (nil: none).
+func actionConfig(maxBytes int64, global actionq.GlobalLimit, report func(context.Context, actionq.DropReport)) actionq.Config {
 	return actionq.Config{
 		Workers: actionWorkers, MaxItems: actionQueueSize, Caps: map[actionq.Class]int{classBan: maxBanActions},
 		Timeout: actionTimeout, Bookkeeping: bookkeepingTimeout, BacklogDepth: backlogDepth, BacklogAge: backlogAge,
-		MaxBytes: maxBytes, Global: global,
+		MaxBytes: maxBytes, Global: global, Report: report,
 	}
 }
 
-// newActionQueue returns anti-spam's action queue, bounded at maxBytes estimated bytes and
-// paused by global.
-func newActionQueue(now func() time.Time, maxBytes int64, global actionq.GlobalLimit, log *slog.Logger) *actionq.Queue {
-	return actionq.New(actionConfig(maxBytes, global), now, log)
+// newActionQueue returns anti-spam's action queue, bounded at maxBytes estimated bytes, paused
+// by global and reporting dropped members to report (the module's reportDropped; nil: none).
+func newActionQueue(now func() time.Time, maxBytes int64, global actionq.GlobalLimit,
+	report func(context.Context, actionq.DropReport), log *slog.Logger,
+) *actionq.Queue {
+	return actionq.New(actionConfig(maxBytes, global, report), now, log)
 }
 
 // refused reports whether Discord definitely refused the call: a 4xx other than 429. Only then

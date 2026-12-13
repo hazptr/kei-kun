@@ -220,6 +220,23 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   that message up, though for a honeypot repeat the ban usually removes it with the member's last
   hour of messages (not after a failed ban or a softban, with `honeypot_delete_messages` at 0, or for
   a user-installed app's message).
+- **Notice of dropped actions** ([ADR 0014](adr/0014-action-queue.md) G5, G17): staff get a mod-log
+  post naming the members whose ban, softban or duplicate run the queue dropped (deletes aren't
+  listed). Drops at the bound (`queue full`, `queue bytes full`) are collected into a period that
+  closes a minute after the last drop, or 10 minutes after the first, whichever is earlier; the
+  post comes then, at least 10 minutes after the previous one (at most 6 an hour), and not while a
+  global rate limit pauses the queue (it waits for the reset). A member whose later offence was
+  queued before the period closed is taken off the list. Drops at shutdown get one post at the
+  end of the drain. The post is titled `Actions dropped for <n> members`, with one embed per kind
+  (`Anti-spam's queue was full from <time> to <time>.` or `The bot shut down with these actions
+  waiting.`, then `An action for each member below was dropped; they may still be in the
+  server.`), the members' IDs as text in a code block, at most 100 (`…and <n> more`, or `…and more
+  than <n> more` past 10 000 members), and pings nobody. It goes ahead of the mod log's waiting
+  alerts. The process log keeps every list at warn (`members with dropped actions`,
+  [logging.md](logging.md#failure-behaviour)), the record when the post is lost: no mod log
+  channel, the channel unwritable or REST down (the send fails), a global rate limit at shutdown
+  outlasting the 5 s the bot has left to post, or the process killed without a shutdown (then
+  neither). Each process reports only its own drops, so a restart loop posts once per restart.
 - **Backlog**: `/status` shows `Queued actions`, `Queued size` (the estimate, running actions
   included; KiB under 1 MiB, else MiB) and `Oldest queued action`; the module reports Degraded while
   500 or more are queued, the oldest has waited 2 minutes or 256 MiB is queued (`action backlog: <n>
@@ -246,7 +263,10 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   reset; the running actions finish as usual. The running actions are cancelled 5 s
   before the drain ends (at most half of what is left), so their hit rows, cases and alerts fit
   before it; what is still unwritten at the drain's end is cut, and the drain returns within the
-  host's 10 s.
+  host's 10 s. The bans and duplicate runs dropped at shutdown are listed in one notice (above),
+  queued before the drain returns and sent first when the bot posts what is left. The actions the
+  cut cancelled are not listed: they ran, so they count as `Failed actions` with their own alert
+  (a ban or timeout cut) or `action failed` error (an action cut while fetching an app's owner).
 
 ## Shadow mode
 
@@ -295,6 +315,9 @@ role is at or above the bot's.
   go ahead (the alert on its own, with no case). All failures of one message are logged together, once.
   Recording the post on the case, and later edits of it, are the `cases` service's
   ([cases.md](cases.md#failure-behaviour)).
+- A ban, softban or duplicate run the action queue drops (a full queue or shutdown) is named in a
+  mod-log notice and in the process log ([action queue](#action-queue)); nothing retries it, and
+  the member is acted on only if they offend again.
 - Alerts are queued for the mod log channel and posted in order (see
   [logging.md](logging.md#posting)). With no mod log channel configured, actions still happen and only the
   process log records them. A failed alert post is logged at error level.

@@ -314,10 +314,10 @@ func TestFirstAllowList(t *testing.T) {
 	t.Parallel()
 	// The files outside logpost that may set Post.First: the notices of dropped protected work
 	// (ADR 0014, G5 and G17), each with the slice that added it. A new writer is a reviewed
-	// change to this list. Coming: internal/antispam/dropnotice.go (G5b, anti-spam's notice of
-	// dropped actions).
+	// change to this list.
 	allowed := map[string]string{
-		"internal/modlog/dropnotice.go": "G17, modlog's notice of missed events",
+		"internal/antispam/dropnotice.go": "G5b, anti-spam's notice of dropped actions",
+		"internal/modlog/dropnotice.go":   "G17, modlog's notice of missed events",
 	}
 	const repo = "../.."
 	for f, why := range allowed {

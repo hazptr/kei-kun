@@ -4,6 +4,9 @@
 // a cap on running items per class. The queue is bounded by count and by estimated bytes, with a
 // share of each kept from low-priority items, and drops the incoming item at a bound. While a
 // global rate-limit reset is pending the workers take nothing (ADR 0014 §4, the global pause).
+// With Config.Report set, the subjects of protected items it drops are collected into periods
+// (dropnote) and reported once per period of drops at a bound, and once at the end of Drain
+// (ADR 0014 G5, G17).
 package actionq
 
 import (
@@ -19,6 +22,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/duration"
 )
 
@@ -46,6 +50,16 @@ type Config struct {
 	// wait for the reset on a timer set from the queue's clock, so that clock and the limiter's
 	// must agree (main gives both time.Now).
 	Global GlobalLimit
+	// Report, if set, gets the subjects of protected items the queue dropped: when a period of
+	// drops at a bound closes, and once at the end of Drain. Called without the queue's lock; it
+	// must not block (Drain calls it synchronously). nil records nothing.
+	Report func(ctx context.Context, r DropReport)
+}
+
+// DropReport is one notice: Full for drops at queue full or queue bytes full, Shutdown for
+// drops by Drain. Outside Drain only Full is set.
+type DropReport struct {
+	Full, Shutdown dropnote.Report
 }
 
 // GlobalLimit is the consumer side of restlimit.Limiter: the process-wide reset Discord or
@@ -91,6 +105,9 @@ type Item struct {
 	Size int64
 	// Low marks a low-priority item: admitted only within the low share of slots and bytes.
 	Low bool
+	// Subject is whom the item acts for, reported to Config.Report when the item is dropped and
+	// not Low; 0 is not reported.
+	Subject snowflake.ID
 
 	queuedAt time.Time
 }
@@ -145,6 +162,14 @@ type Queue struct {
 	lastProtDrop time.Time
 	warnedAt     time.Time
 	overReleased bool // a release took bytes below zero; logged once
+
+	// The periods of Config.Report, nil without it: drops at a bound, closed by their timer or at
+	// the end of Drain, and drops by shutdown, closed only there.
+	full, shutdown *dropnote.Period
+	reported       bool // Drain closed the periods: later drops are only logged
+	// base is the job's context without its cancellation, for the reports the full period's
+	// timer makes; context.Background() until the job starts.
+	base context.Context //nolint:containedctx // reports from a timer outlive any call's context
 }
 
 // New returns a queue; cfg.Workers, cfg.Timeout and cfg.MaxBytes must be above 0 and each cap
@@ -158,9 +183,48 @@ func New(cfg Config, now func() time.Time, log *slog.Logger) *Queue {
 		cfg: cfg, log: log, now: now,
 		keys: map[snowflake.ID]*keyQueue{}, idle: make(chan struct{}), changed: make(chan struct{}),
 		running: map[Class]int{},
+		base:    context.Background(), // replaced by the job; a report before it has no other context
 	}
 	close(q.idle)
+	if cfg.Report != nil {
+		full := dropnote.Options{Now: now, OnClose: q.reportFull, Log: log}
+		if cfg.Global != nil {
+			full.Hold = cfg.Global.Until // no report while a global reset pauses the queue
+		}
+		q.full = dropnote.NewPeriod(full)
+		q.shutdown = dropnote.NewPeriod(dropnote.Options{Now: now, Log: log})
+	}
 	return q
+}
+
+// reportFull reports a full period its timer closed, on the job's context.
+func (q *Queue) reportFull(r dropnote.Report) {
+	q.mu.Lock()
+	ctx := q.base
+	q.mu.Unlock()
+	q.cfg.Report(ctx, DropReport{Full: r})
+}
+
+// noteLocked records that it, dropped for why after its Drop gave up n units, left its subject
+// unhandled: into the shutdown period for shutdown, else the full period. Low items, items
+// without a subject and queues without Config.Report record nothing; after Drain reported, the
+// drop is only logged. q.mu must be held.
+func (q *Queue) noteLocked(ctx context.Context, it *Item, why string, n int) {
+	if q.full == nil || it.Low || it.Subject == 0 {
+		return
+	}
+	if q.reported {
+		// Not rate limited: only an Enqueue after Drain returned gets here (a handler the host
+		// gave up on), a few at most, on a closed queue nothing else waits for.
+		q.log.LogAttrs(ctx, slog.LevelWarn, "action dropped after drop report", slog.Uint64("key", uint64(it.Key)),
+			slog.Uint64("subject", uint64(it.Subject)), slog.String("reason", why))
+		return
+	}
+	p := q.full
+	if why == "shutdown" {
+		p = q.shutdown
+	}
+	p.Note(why, int64(n), it.Subject)
 }
 
 // refusedLocked returns why n more bytes, of a low-priority item or not, are refused; "" if
@@ -249,8 +313,12 @@ func (q *Queue) Enqueue(ctx context.Context, it Item) {
 		n := it.given()
 		q.mu.Lock()
 		q.dropLocked(ctx, why, int64(n), !it.Low)
+		q.noteLocked(ctx, &it, why, n)
 		q.mu.Unlock()
 		return
+	}
+	if q.full != nil && !it.Low && it.Subject != 0 {
+		q.full.Forget(it.Subject) // a later item for them is queued: the dropped one isn't their only
 	}
 	q.bytes += it.Size
 	it.queuedAt = q.now()
@@ -362,6 +430,9 @@ func (q *Queue) warnDropsLocked(ctx context.Context, now time.Time) {
 func (q *Queue) Job() core.Job { return core.Job{Name: "actions", Run: q.run} }
 
 func (q *Queue) run(ctx context.Context) error {
+	q.mu.Lock()
+	q.base = context.WithoutCancel(ctx)
+	q.mu.Unlock()
 	q.start(context.WithoutCancel(ctx))
 	<-ctx.Done()
 	return nil
@@ -407,13 +478,16 @@ func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.Cance
 // their failure is theirs to log and count, not a drop. With a global reset pending (at the start
 // or while it runs), what waits is dropped at once instead, the same way: it would only fail
 // against the reset, and the running items finish as usual. The error's count is every item
-// Drain dropped from the queue, those at the pause and at the cut together.
+// Drain dropped from the queue, those at the pause and at the cut together. Last, after its
+// workers have returned, it closes both drop periods and calls Config.Report once with what they
+// held (if anything), on ctx without its cancellation, before it returns.
 func (q *Queue) Drain(ctx context.Context) error {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
 		return nil
 	}
+	reportCtx := context.WithoutCancel(ctx) // logpost refuses a cancelled context
 	q.closed = true
 	d, hasDeadline := ctx.Deadline()
 	if hasDeadline {
@@ -464,8 +538,27 @@ func (q *Queue) Drain(ctx context.Context) error {
 		err = fmt.Errorf("%w; %d actions dropped", context.Cause(ctx), n)
 	}
 	q.warnDropsLocked(ctx, q.now())
+	q.reported = true // from here on drops are only logged: nothing notes into the periods
 	q.mu.Unlock()
+	if r, ok := q.closePeriods(); ok {
+		q.cfg.Report(reportCtx, r)
+	}
 	return err
+}
+
+// closePeriods closes both drop periods and returns what they held, false if neither was open
+// (or there is no Config.Report). Called once q.reported is set, so no drop notes into them any
+// more, and without q.mu: a timer's report in flight takes q.mu (reportFull, and Report may
+// read the queue), so closing under it could wait on that report forever.
+func (q *Queue) closePeriods() (DropReport, bool) {
+	if q.full == nil {
+		return DropReport{}, false
+	}
+	var r DropReport
+	var full, shut bool
+	r.Full, full = q.full.Close()
+	r.Shutdown, shut = q.shutdown.Close()
+	return r, full || shut
 }
 
 // errGlobalLimit is Drain's cause when it dropped items because a global reset was pending.
@@ -514,16 +607,21 @@ func (q *Queue) dropShutdown(ctx context.Context, left []Item) {
 		return
 	}
 	var low, protected int64
+	units := make([]int, len(left))
 	for i := range left {
+		units[i] = left[i].given()
 		if left[i].Low {
-			low += int64(left[i].given())
+			low += int64(units[i])
 		} else {
-			protected += int64(left[i].given())
+			protected += int64(units[i])
 		}
 	}
 	q.mu.Lock()
 	q.countDropLocked("shutdown", low, false)
 	q.dropLocked(ctx, "shutdown", protected, true)
+	for i := range left {
+		q.noteLocked(ctx, &left[i], "shutdown", units[i])
+	}
 	q.mu.Unlock()
 }
 
@@ -586,6 +684,7 @@ func (q *Queue) runOne(ctx context.Context, it *Item) {
 		n := it.given()
 		q.mu.Lock()
 		q.dropLocked(ctx, "shutdown", int64(n), !it.Low)
+		q.noteLocked(ctx, it, "shutdown", n)
 		q.mu.Unlock()
 		return
 	}

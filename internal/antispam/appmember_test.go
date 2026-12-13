@@ -268,7 +268,7 @@ func TestOutageAppMember(t *testing.T) {
 			g := &fakeGlobal{}
 			r := &fakeREST{}
 			m, _ := fakeModule(r, nil)
-			m.queue = newActionQueue(m.now, actionQueueBytes, g, m.log)
+			m.queue = newActionQueue(m.now, actionQueueBytes, g, nil, m.log)
 			startQueue(t, m.queue)
 			until := time.Now().Add(time.Minute)
 			g.set(until)

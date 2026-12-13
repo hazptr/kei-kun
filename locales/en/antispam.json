@@ -1,0 +1,28 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/antispam",
+  "dropped_title": "{n, plural, one {Actions dropped for # member} other {Actions dropped for # members}}",
+  "@dropped_title": {
+    "description": "Mod-log notice title: anti-spam dropped actions (bans, timeouts) for this many members, listed below by ID.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "dropped_full": "Anti-spam's queue was full from {since} to {last}. An action for each member below was dropped; they may still be in the server.",
+  "@dropped_full": {
+    "description": "Mod-log notice, first line: anti-spam had too much to do in a raid, so it skipped an action for each member listed below by ID. since and last are Discord timestamps; keep them as they are.",
+    "placeholders": { "since": { "type": "String" }, "last": { "type": "String" } }
+  },
+  "dropped_shutdown": "The bot shut down with these actions waiting. An action for each member below was dropped; they may still be in the server.",
+  "@dropped_shutdown": {
+    "description": "Mod-log notice, first line: the bot stopped before it could run an action for each member listed below by ID."
+  },
+  "dropped_more": "{n, plural, one {…and # more} other {…and # more}}",
+  "@dropped_more": {
+    "description": "Mod-log notice, after the list of member IDs: how many more members are not listed.",
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "dropped_more_than": "{n, plural, one {…and more than # more} other {…and more than # more}}",
+  "@dropped_more_than": {
+    "description": "Mod-log notice, after the list of member IDs: at least this many more members are not listed (too many to count).",
+    "placeholders": { "n": { "type": "int" } }
+  }
+}

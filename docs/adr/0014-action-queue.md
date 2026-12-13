@@ -2176,7 +2176,7 @@ type DropReport struct {
   drop at `queue bytes full` from about 47 s for ~175 raiders, 526 units. A raider whose later
   message is admitted (a slot freed by a finished ban) is forgotten; the rest stay. About a minute
   after the last drop the period closes and one post lists up to 100 of those left with `…and N
-  more`, sent as the mod-log channel's next message, ahead of any alerts waiting there, while the
+  more` (measured at implementation, `TestRaidBytes`: 175 raiders left of 525 units), sent as the mod-log channel's next message, ahead of any alerts waiting there, while the
   ban backlog runs on for its ~16 minutes. The warn line carries the IDs and the count. A raid of
   20 000 distinct raiders caps the map at 10 000 (~300 KiB) and reads `…and more than N more`.
 - **A raid that keeps dropping for half an hour.** The first report comes after the first quiet

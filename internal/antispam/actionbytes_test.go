@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
 )
@@ -237,7 +239,7 @@ func TestDeleteBatchCharges(t *testing.T) {
 	}
 	m, logs := fakeModule(r, func(any) int64 { return stub })
 	// The ban, the batch and one more delete fit the low share; the third delete doesn't.
-	m.queue = newActionQueue(m.now, 2*(stub+stub+actionOverhead+stubBatchItem+stubDelete+stubDelete/2), nil, m.log)
+	m.queue = newActionQueue(m.now, 2*(stub+stub+actionOverhead+stubBatchItem+stubDelete+stubDelete/2), nil, nil, m.log)
 	startQueue(t, m.queue)
 	hit(t, m, 1, userID)
 	waitFor(t, banHeld, "the ban")
@@ -329,7 +331,7 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	t.Parallel()
 	r := &fakeREST{}
 	m, logs := fakeModule(r, func(any) int64 { return stub })
-	m.queue = newActionQueue(m.now, 200*stubBatchItem, nil, m.log) // the low share refuses some joins
+	m.queue = newActionQueue(m.now, 200*stubBatchItem, nil, nil, m.log) // the low share refuses some joins
 	endJob := startQueue(t, m.queue)
 	var wg sync.WaitGroup
 	for g := range 8 {
@@ -360,10 +362,22 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	}
 }
 
-// raidStats is what a raid left: drops per reason, low and protected, and the counter's peak.
+// raidStats is what a raid left: drops per reason, low and protected, the counter's peak, and
+// the raiders whose ban was dropped and not queued again after.
 type raidStats struct {
 	low, protected map[string]int64
 	peak           int64
+	left           map[snowflake.ID]bool
+}
+
+// honeypotToken is user's honeypot claim token, 0 if none: a new one means a ban was queued.
+func honeypotToken(m *Module, user snowflake.ID) uint64 {
+	m.recent.mu.Lock()
+	defer m.recent.mu.Unlock()
+	if u := m.recent.users[user]; u != nil {
+		return u.honeypot.token
+	}
+	return 0
 }
 
 // banBucket is the server's ban bucket: one ban at a time, each taking a second.
@@ -389,15 +403,18 @@ func banBucket() func(ctx context.Context) error {
 // what each message's step dropped.
 func raid(t *testing.T, m *Module, raiders, perRaider int, gap time.Duration) raidStats {
 	t.Helper()
-	st := raidStats{low: map[string]int64{}, protected: map[string]int64{}}
+	st := raidStats{low: map[string]int64{}, protected: map[string]int64{}, left: map[snowflake.ID]bool{}}
 	for i := range raiders {
 		user := snowflake.ID(1215000000000100000 + i)
 		for j := range perRaider {
-			before := drops(m.queue)
+			before, token := drops(m.queue), honeypotToken(m, user)
 			hit(t, m, i*perRaider+j+1, user)
 			after := drops(m.queue)
 			if n := after.protected - before.protected; n > 0 {
 				st.protected[after.protWhy] += n
+				st.left[user] = true
+			} else if now := honeypotToken(m, user); now != 0 && now != token {
+				delete(st.left, user) // their ban queued again: admitted
 			}
 			if n := (after.dropped - after.protected) - (before.dropped - before.protected); n > 0 {
 				st.low[after.why] += n
@@ -461,7 +478,9 @@ func TestRaidBytes(t *testing.T) {
 	t.Run("two repeats each at 523 KiB", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			m, _ := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(523*kib))
+			m, logs := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(523*kib))
+			posts := &recordingPoster{}
+			m.posts, m.shared = posts, core.Fixed(core.Shared{Logs: core.LogChannels{Mod: alertCh}})
 			startQueue(t, m.queue)
 			st := raid(t, m, 1000, 3, 60*time.Millisecond)
 			t.Logf("low drops %v, protected drops %v, peak %d MiB", st.low, st.protected, st.peak>>20)
@@ -473,6 +492,29 @@ func TestRaidBytes(t *testing.T) {
 			}
 			if st.peak > actionQueueBytes {
 				t.Errorf("peak %d, past the bound", st.peak)
+			}
+			// The notice (ADR 0014 G5b): one post once the period closes, a minute after the
+			// raid's last drop, naming the raiders left, not the units.
+			time.Sleep(dropnote.Quiet)
+			synctest.Wait()
+			firsts := posts.firsts()
+			units := sum(st.protected)
+			t.Logf("%d raiders left of %d units dropped", len(st.left), units)
+			if len(firsts) != 1 || len(firsts[0].post.Embeds) != 1 {
+				t.Fatalf("notices = %d, want one with one embed", len(firsts))
+			}
+			want := fmt.Sprintf("Actions dropped for %d members", len(st.left))
+			if got := firsts[0].post.Embeds[0].Title; got != want || int64(len(st.left)) >= units {
+				t.Errorf("title %q, want %q (fewer than the %d units)", got, want, units)
+			}
+			w := logs.warnings("members with dropped actions")
+			if len(w) != 1 || w[0]["members"] != strconv.Itoa(len(st.left)) || w[0]["reason"] != "queue bytes full" {
+				t.Errorf("warnings = %v, want one for %d members at queue bytes full", w, len(st.left))
+			}
+			for id := range strings.FieldsSeq(w[0]["ids"]) {
+				if n, _ := snowflake.Parse(id); !st.left[n] {
+					t.Errorf("listed %s, not a raider left", id)
+				}
 			}
 		})
 	})

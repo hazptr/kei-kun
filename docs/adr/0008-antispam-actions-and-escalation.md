@@ -751,3 +751,15 @@ Pardons and the preview panel come later, each with its own amendment or slice.
   claim and warns (`app message sender unknown, not checked`, with `action`), but a fetch cut at
   shutdown is a failed action, counted like a cancelled ban. A delete batch fetches once for all
   its unresolved deletes (none in shadow mode); if that fails they are skipped and the others run.
+- 2026-12-13, `unhandled-members` ([ADR 0014](0014-action-queue.md) G5b, G5 and G17's queue half):
+  **staff are told whom a dropped action left unhandled**. Honeypot and duplicate actions carry the
+  member as `actionq.Item.Subject` (delete batches none); the queue reports the members of the
+  protected actions it dropped, per period of drops at `queue full` or `queue bytes full` (a
+  minute after the last, at least 10 minutes apart, held while a global reset pauses the queue,
+  a member taken off when a later action of theirs is queued) and once at the end of `Drain` for
+  those dropped at shutdown. Anti-spam logs each list at warn (`members with dropped actions`) and
+  posts one mod-log message with an embed per kind, `Actions dropped for <n> members`, the IDs as
+  text (at most 100, no pings), in `logpost`'s `First` lane, its text in `locales/en/antispam.json`
+  (English until the module gets the server locale). Actions the drain's cut cancelled are not
+  listed: they ran and count as failed (G2's cut fetch included). The post says an action was
+  dropped for each member, not that they are still unhandled.

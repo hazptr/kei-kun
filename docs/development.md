@@ -226,7 +226,8 @@ review:
 - **Per-key exposure.** What one key (a member, a channel) can take of the queue, and why one noisy
   key can't starve the rest.
 - **Drop accounting.** Every drop runs its `Drop` (releasing claims and batches), is counted, and is
-  warned about at most once a minute, with its reason.
+  warned about at most once a minute, with its reason. A drop that leaves moderation undone names
+  its subject (`Item.Subject`), so staff get the members in a notice.
 - **Health.** Its queue's fields in the module's row, Degraded after a drop and at a backlog.
 - **Failure classification.** Discord errors go through `discorderr`: what is definitely refused,
   what may have happened, what to keep or release.

@@ -248,7 +248,8 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   when its send fails (logged and counted, not retried) or at shutdown. The count limit cuts a burst's
   tail; the size limit can drop a large post and still take smaller ones queued after it, so a burst of
   mixed sizes loses posts from its middle, not only its end.
-- A notice of dropped protected work (today the [missed events](#missed-events) notice)
+- A notice of dropped protected work (the [missed events](#missed-events) notice, and anti-spam's
+  [dropped actions](antispam.md#action-queue))
   is queued ahead of the channel's waiting posts, behind the message being sent and earlier such
   notices, never combined with other posts, and past both limits, up to 4 waiting per channel. A
   fifth is dropped (`first lane full`), as is one with a file (`first post with files`) or over
@@ -327,3 +328,14 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
   them), `reason` (the last drop's: `queue full`, `queue bytes full`, `low-priority share full` or
   `shutdown`) and, when `protected` is nonzero, `protected_reason` (the last protected drop's:
   `queue full`, `queue bytes full` or `shutdown`).
+- The members of the bans, softbans and duplicate runs anti-spam dropped are posted to the mod log
+  channel ([antispam.md](antispam.md#action-queue)): one post per period of drops at a full queue
+  (a minute after the last drop, at least 10 minutes apart, not during a global rate limit) and
+  one at shutdown, each with an embed per kind, `Actions dropped for <n> members`, the span or the
+  shutdown, the IDs as text in a code block (at most 100, then `…and <n> more`), no pings. Before
+  posting it logs at warn, per kind, `members with dropped actions` with `reason` (`queue full`
+  and/or `queue bytes full`, comma-separated, or `shutdown`), `members` (the count, with `+` past
+  10 000), `ids` (the listed IDs, space-separated), `since` and `last`: with no mod log channel,
+  or when the post is lost, that line is the record. An action dropped after the drain reported
+  (queued by a handler the host gave up on) is logged at warn, `action dropped after drop report`,
+  with `key`, `subject` and `reason`, and is in no notice.

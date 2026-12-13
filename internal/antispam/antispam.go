@@ -119,11 +119,13 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.D
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
 	dupCfg := settings.Current().Dup
-	return &Module{
+	s := &Module{
 		settings: settings, shared: shared, db: q, cases: cs, rest: r, caches: caches, self: self, posts: posts,
-		now: now, log: log, recent: newRecent(), queue: newActionQueue(now, actionQueueBytes, global, log), size: memsize.New().Of,
+		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
 		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg,
 	}
+	s.queue = newActionQueue(now, actionQueueBytes, global, s.reportDropped, log)
+	return s
 }
 
 // Name implements core.Module.
@@ -313,7 +315,7 @@ func (s *Module) sizeOf(parts ...any) int64 {
 func (s *Module) queueHoneypot(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message, token uint64) {
 	user := who.User.ID
 	s.queue.Enqueue(ctx, actionq.Item{
-		Key: user, Name: "honeypot", Class: classBan, // also in shadow mode: it may be off when this runs
+		Key: user, Subject: user, Name: "honeypot", Class: classBan, // also in shadow mode: it may be off when this runs
 		Size: s.sizeOf(m, who),
 		Drop: func() int {
 			s.recent.releaseHoneypot(user, token)
@@ -340,7 +342,7 @@ func (s *Module) queueDuplicates(ctx context.Context, guildID snowflake.ID, who 
 ) {
 	user := who.User.ID
 	s.queue.Enqueue(ctx, actionq.Item{
-		Key: user, Name: "duplicates", Size: s.sizeOf(m, who, v, run),
+		Key: user, Subject: user, Name: "duplicates", Size: s.sizeOf(m, who, v, run),
 		Drop: func() int {
 			s.recent.releaseRun(user, run.token)
 			return 1
