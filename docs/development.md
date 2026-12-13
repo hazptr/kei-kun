@@ -230,7 +230,8 @@ review:
   its subject (`Item.Subject`), so staff get the members in a notice.
 - **Health.** Its queue's fields in the module's row, Degraded after a drop and at a backlog.
 - **Failure classification.** Discord errors go through `discorderr`: what is definitely refused,
-  what may have happened, what to keep or release.
+  what may have happened, what to keep or release. A typed-nil `*rest.Error` reads as `Other`;
+  never build one ([code standard](code-standard.md#errors)).
 - **Detached contexts.** Bookkeeping that outlives an item's own context (`actionq.Queue.Bookkeeping`)
   never outlives the drain's deadline.
 - **Shutdown.** A queue is drained by its module's `core.Drainer`, within the host's row of the

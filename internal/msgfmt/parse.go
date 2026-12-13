@@ -45,11 +45,11 @@ type parser struct {
 	i int
 }
 
-func (p *parser) errorf(format string, args ...any) *Error {
+func (p *parser) errorf(format string, args ...any) error {
 	return &Error{Offset: p.i, Reason: fmt.Sprintf(format, args...)}
 }
 
-func unsupported(at int, format string, args ...any) *Error {
+func unsupported(at int, format string, args ...any) error {
 	return &Error{Offset: at, Reason: fmt.Sprintf(format, args...), Unsupported: true}
 }
 

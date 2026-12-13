@@ -375,6 +375,19 @@ func (l *logRecorder) count(level slog.Level) int {
 	return n
 }
 
+// find counts the records logged with msg.
+func (l *logRecorder) find(msg string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for i := range l.records {
+		if l.records[i].Message == msg {
+			n++
+		}
+	}
+	return n
+}
+
 // errors counts the error-level records.
 func (l *logRecorder) errors() int {
 	l.mu.Lock()

@@ -113,6 +113,10 @@ return fmt.Errorf("failed to upsert message: %v", err)
 - On error, other results are zero values (review), unless the doc comment says what a partial result
   means (`modlog`'s `takeMessages` returns the messages decoded before a failure).
 - No `(nil, nil)` (nilnil): "not found" is `(zero, false, nil)` or a sentinel.
+- Never return, store or wrap a nil concrete error pointer as an `error` (a typed nil: `errors.As`
+  matches it and the next field read panics); functions return `error`, not `*T`, unless callers only
+  compare the pointer with nil and never convert it to `error` (the `*webapi.Error` helpers); return a
+  literal `nil` (review; ADR 0014 G20).
 - No `panic` outside truly impossible states (forbidigo); `main` exits with `os.Exit(1)` after logging.
 
 ## SQL

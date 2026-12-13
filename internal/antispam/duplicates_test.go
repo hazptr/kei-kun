@@ -19,6 +19,48 @@ const (
 	dupReasonText = "Duplicate spam: same message in 3 channels within 1m"
 )
 
+// sendDuplicates sends dupText in three channels: a duplicate run.
+func sendDuplicates(h *harness) {
+	for i, ch := range []snowflake.ID{chanA, chanB, chanC} {
+		h.send(message(i+1, ch, dupText))
+	}
+}
+
+// TestDuplicatesTimeoutTypedNil: a timeout failing with a wrapped typed-nil *rest.Error reads as
+// Other (G15): the run's claim is given back and the item fails without a panic.
+func TestDuplicatesTimeoutTypedNil(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	h.rest.Fail(discordtest.MethodUpdateMember, wrappedTypedNil("update member"))
+	sendDuplicates(h)
+
+	if runHeld(h.svc.m, userID) {
+		t.Error("run claim kept, want it given back")
+	}
+	if got := failedActions(t, h.svc.m); got != "1" {
+		t.Errorf("failed actions = %s, want 1", got)
+	}
+	if n := h.logs.find("action panicked"); n != 0 {
+		t.Errorf("action panicked logged %d times, want none", n)
+	}
+}
+
+// TestDuplicatesTimeoutBareTypedNil pins G15's limit: a bare typed-nil *rest.Error from the
+// timeout still panics, in the alert's error text; the claim is given back (G20).
+func TestDuplicatesTimeoutBareTypedNil(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	h.rest.Fail(discordtest.MethodUpdateMember, typedNilErr())
+	sendDuplicates(h)
+
+	if n := h.logs.find("action panicked"); n != 1 {
+		t.Errorf("action panicked logged %d times, want 1", n)
+	}
+	if runHeld(h.svc.m, userID) {
+		t.Error("run claim kept, want it given back")
+	}
+}
+
 func TestDuplicates(t *testing.T) {
 	t.Parallel()
 	errRest := errors.New("500 Internal Server Error")

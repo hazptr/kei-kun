@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -378,6 +379,33 @@ func TestSendMissingChannel(t *testing.T) {
 	}
 }
 
+// typedNilErr is a nil *rest.Error as an error: the programmer error ADR 0014's G15 covers.
+func typedNilErr() error {
+	var re *rest.Error
+	return re
+}
+
+// A send failing with a wrapped typed-nil *rest.Error reads as HTTP 0, not ambiguous (G15): the
+// row waits on the channel's backoff rather than being sent again at once.
+func TestSendTypedNil(t *testing.T) {
+	t.Parallel()
+	h := sendHarness(t, 7)
+	logs := &warnCounter{}
+	h.m = New(h.set, h.m.pool, testGuild, h.srv, h.dc, h.caches, nil, h.clock.now, slog.New(logs))
+	id := h.queue(testURL, update("Alpha"))
+	h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
+		return fmt.Errorf("create message: %w", typedNilErr())
+	}
+	h.poll(pollEvery)
+	r, _ := h.row(id)
+	if h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != "HTTP 0" || !r.nextAt.Equal(h.clock.t.Add(chanWait(1))) {
+		t.Errorf("%d calls, row %+v, want one call and a wait of %v", h.dc.callCount(), r, chanWait(1))
+	}
+	if w := logs.logged(); !slices.Equal(w, []string{"post waiting"}) {
+		t.Errorf("warnings = %q, want one post waiting", w)
+	}
+}
+
 // Missing access and permissions wait on the channel's backoff, doubling to an hour.
 func TestSendMissingPermissions(t *testing.T) {
 	t.Parallel()
@@ -655,6 +683,7 @@ func TestClassifySend(t *testing.T) {
 		{"400", restErr(http.StatusBadRequest, 0), sendFailure{reason: "HTTP 400"}},
 		{"429", restErr(http.StatusTooManyRequests, 0), sendFailure{reason: "HTTP 429"}},
 		{"other code", restErr(http.StatusForbidden, 20001), sendFailure{reason: "Discord error 20001"}},
+		{"typed nil", typedNilErr(), sendFailure{reason: "HTTP 0"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

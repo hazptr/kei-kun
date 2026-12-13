@@ -77,6 +77,25 @@ func restErr(code int) error {
 	return &rest.Error{Response: &http.Response{StatusCode: code, Status: http.StatusText(code)}}
 }
 
+// typedNilErr is a nil *rest.Error as an error: the programmer error ADR 0014's G15 covers, bare as
+// a wrapper of ours returning one would.
+func typedNilErr() error {
+	var re *rest.Error
+	return re
+}
+
+// wrappedTypedNil is typedNilErr wrapped with %w; its text ends in "<nil>".
+func wrappedTypedNil(what string) error {
+	return fmt.Errorf("%s: %w", what, typedNilErr())
+}
+
+// failedActions is the queue's count of items that failed or panicked.
+func failedActions(tb testing.TB, m *Module) string {
+	tb.Helper()
+	_, _, fields := m.queue.Health(tb.Context())
+	return field(fields, "Failed actions")
+}
+
 // TestRefused: only a definite refusal keeps a claim.
 func TestRefused(t *testing.T) {
 	t.Parallel()
@@ -93,6 +112,7 @@ func TestRefused(t *testing.T) {
 		{"cancelled", context.Canceled, false},
 		{"eof", fmt.Errorf("error doing request in rest client: %w", io.ErrUnexpectedEOF), false},
 		{"reset", errors.New("read: connection reset by peer"), false},
+		{"typed nil wrapped", wrappedTypedNil("ban"), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -565,6 +585,23 @@ func TestBulkDeleteFails(t *testing.T) {
 				t.Errorf("calls = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestBulkDeleteTypedNil: a bulk delete failing with a wrapped typed-nil *rest.Error is not a
+// refusal (G15): its error is returned and no single deletes follow.
+func TestBulkDeleteTypedNil(t *testing.T) {
+	t.Parallel()
+	refs := []pendingDelete{testDelete(1, chanA, spamReason), testDelete(2, chanA, spamReason)}
+	h := newHarness(t, baseConfig())
+	h.rest.Fail(discordtest.MethodBulkDeleteMessages, wrappedTypedNil("bulk delete"))
+	err := h.svc.m.deleteAll(t.Context(), refs)
+	if err == nil || !strings.HasSuffix(err.Error(), "bulk delete: <nil>") {
+		t.Errorf("deleteAll = %v, want the bulk delete's error", err)
+	}
+	want := []string{fmt.Sprintf("bulk %d/%v", chanA, []snowflake.ID{messageID(1), messageID(2)})}
+	if got := deleteCalls(h.rest); !slices.Equal(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
 	}
 }
 

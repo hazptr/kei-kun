@@ -116,13 +116,13 @@ func (r *Rest) SetBanned(userID snowflake.ID) {
 
 // ErrUnknownMember is what GetMember returns for a user SetMember didn't set: the 404 Discord
 // answers, as disgo returns it.
-var ErrUnknownMember error = notFound(rest.JSONErrorCodeUnknownMember, "Unknown Member")
+var ErrUnknownMember = notFound(rest.JSONErrorCodeUnknownMember, "Unknown Member")
 
 // ErrUnknownGuild is what GetGuild returns for a guild SetGuild didn't set, and GetMember once
 // any guild is set (the bot isn't in that one).
-var ErrUnknownGuild error = notFound(rest.JSONErrorCodeUnknownGuild, "Unknown Guild")
+var ErrUnknownGuild = notFound(rest.JSONErrorCodeUnknownGuild, "Unknown Guild")
 
-func notFound(code rest.JSONErrorCode, msg string) *rest.Error {
+func notFound(code rest.JSONErrorCode, msg string) error {
 	return &rest.Error{
 		Response: &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found"},
 		Code:     code, Message: msg,

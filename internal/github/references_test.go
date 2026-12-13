@@ -528,6 +528,27 @@ func TestReferencesUnknownReferencedMessage(t *testing.T) {
 	}
 }
 
+// TestReferencesTypedNil: a reply send failing with a wrapped typed-nil *rest.Error is neither an
+// unknown reference nor missing permissions (G15): one call, no pause, the error returned.
+func TestReferencesTypedNil(t *testing.T) {
+	t.Parallel()
+	h := newRefsHarness(t)
+	h.start()
+	var typedNil *rest.Error
+	h.rest.Fail(discordtest.MethodCreateMessage, fmt.Errorf("create message: %w", typedNil))
+	h.post(1, refsA, member, "#1")
+	if got := len(h.rest.Created()); got != 1 {
+		t.Errorf("%d calls, want 1", got)
+	}
+	if h.m.limits.isPaused(refsA, h.clk.now()) || strings.Contains(h.logs.String(), "replies paused") {
+		t.Errorf("paused for a typed nil: %s", h.logs.String())
+	}
+	if n := strings.Count(h.logs.String(), `level=ERROR msg="action failed" module=github action=references`); n != 1 ||
+		!strings.Contains(h.logs.String(), "send reply in 8001: create message: <nil>") {
+		t.Errorf("%d failures logged, want the send's error once: %s", n, h.logs.String())
+	}
+}
+
 // TestReferencesOff: references off, no token, or no channel listed queue nothing.
 func TestReferencesOff(t *testing.T) {
 	t.Parallel()

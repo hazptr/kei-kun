@@ -14,12 +14,18 @@ import (
 	"github.com/disgoorg/disgo/rest"
 )
 
+// typedNil is a nil *rest.Error as an error: the programmer error ADR 0014's G15 reads as Other.
+func typedNil() error {
+	var re *rest.Error
+	return re
+}
+
 func restErr(status int, code rest.JSONErrorCode) *rest.Error {
 	return &rest.Error{Response: &http.Response{StatusCode: status, Status: http.StatusText(status)}, Code: code}
 }
 
 // TestClassify covers every row of anti-spam's TestRefused and every classifySend case in
-// extrepos, then wrapped errors and a *rest.Error without a response.
+// extrepos, then wrapped errors, a *rest.Error without a response and a typed-nil one.
 func TestClassify(t *testing.T) {
 	t.Parallel()
 	opErr := &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}
@@ -68,6 +74,11 @@ func TestClassify(t *testing.T) {
 		{"net op error", fmt.Errorf("error doing request in rest client: %w", &url.Error{Op: "Post", URL: "https://discord.com", Err: opErr}), Failure{Kind: Network}},
 		{"read body eof", fmt.Errorf("error reading response body in rest client: %w", io.EOF), Failure{Kind: Network}},
 		{"dns", &net.DNSError{Err: "no such host", Name: "discord.com"}, Failure{Kind: Network}},
+
+		// a typed-nil *rest.Error reads as an empty one (G15)
+		{"typed nil", typedNil(), Failure{Kind: Other}},
+		{"typed nil wrapped", fmt.Errorf("ban: %w", typedNil()), Failure{Kind: Other}},
+		{"typed nil joined with a deadline", errors.Join(typedNil(), context.DeadlineExceeded), Failure{Kind: Other}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,6 +88,48 @@ func TestClassify(t *testing.T) {
 			}
 		})
 	}
+}
+
+// typedNils are a typed-nil *rest.Error bare, wrapped with %w and joined with a deadline.
+func typedNils() map[string]error {
+	return map[string]error{
+		"bare":    typedNil(),
+		"wrapped": fmt.Errorf("ban: %w", typedNil()),
+		"joined":  errors.Join(typedNil(), context.DeadlineExceeded),
+	}
+}
+
+// TestTypedNilFailure: a typed-nil *rest.Error, bare, wrapped or joined, is neither definite nor
+// transient, and neither missing permissions nor an unknown member (G15).
+func TestTypedNilFailure(t *testing.T) {
+	t.Parallel()
+	for name, err := range typedNils() {
+		f := Classify(err)
+		if f.Definite() || f.Transient() {
+			t.Errorf("%s: Definite = %v, Transient = %v, want both false", name, f.Definite(), f.Transient())
+		}
+		if MissingPermissions(err) {
+			t.Errorf("%s: MissingPermissions = true, want false", name)
+		}
+		if UnknownMember(err) {
+			t.Errorf("%s: UnknownMember = true, want false", name)
+		}
+	}
+}
+
+// TestTypedNilStdlibLimit pins the limit G15 documents: a typed nil of a type with Unwrap panics
+// in the standard library's chain walk, before Classify reads anything (G20 closes it at the
+// source).
+func TestTypedNilStdlibLimit(t *testing.T) {
+	t.Parallel()
+	var ue *url.Error
+	err := fmt.Errorf("post: %w", ue)
+	defer func() {
+		if recover() == nil {
+			t.Error("Classify on a wrapped nil *url.Error didn't panic; update the G15 limit and the package doc")
+		}
+	}()
+	Classify(err)
 }
 
 func TestDefiniteTransient(t *testing.T) {
@@ -132,6 +185,9 @@ func TestUnknownReference(t *testing.T) {
 		{"form error with bad errors", formErr(`[1]`), false},
 		{"missing permissions", restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), false},
 		{"deadline", context.DeadlineExceeded, false},
+		{"typed nil", typedNil(), false},
+		{"typed nil wrapped", fmt.Errorf("send: %w", typedNil()), false},
+		{"typed nil joined with a deadline", errors.Join(typedNil(), context.DeadlineExceeded), false},
 	}
 	for _, tt := range tests {
 		if got := UnknownReference(tt.err); got != tt.want {

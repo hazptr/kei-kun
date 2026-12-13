@@ -171,6 +171,54 @@ func TestHoneypot(t *testing.T) {
 	}
 }
 
+// TestHoneypotBanTypedNil: a ban failing with a wrapped typed-nil *rest.Error reads as Other
+// (G15): the claim is given back, the hit row keeps the error text, and the item fails without
+// a panic.
+func TestHoneypotBanTypedNil(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	h.rest.Fail(discordtest.MethodAddBan, wrappedTypedNil("add ban"))
+	h.send(message(1, honeypotCh, spamText))
+
+	if hits := h.hits(t); len(hits) != 1 || hits[0].Error == nil || *hits[0].Error != "add ban: <nil>" {
+		t.Errorf("hits = %+v, want one with error %q", hits, "add ban: <nil>")
+	}
+	want := discord.NewEmbed().
+		WithTitle("Honeypot: ban failed").
+		WithColor(colorRed).
+		WithDescription(fmt.Sprintf("<@%d> spam\\_bot (`%d`) in <#%d>\n```\n%s\n```", userID, userID, honeypotCh, spamText)).
+		AddField("Error", "add ban: <nil>", false)
+	checkAlert(t, h, want, "", "", &discord.AllowedMentions{})
+	if got := failedActions(t, h.svc.m); got != "1" {
+		t.Errorf("failed actions = %s, want 1", got)
+	}
+	if n := h.logs.find("action panicked"); n != 0 {
+		t.Errorf("action panicked logged %d times, want none", n)
+	}
+	if !honeypotFree(h.svc.m, userID) {
+		t.Error("honeypot claim kept, want it given back")
+	}
+}
+
+// TestHoneypotBanBareTypedNil pins G15's limit: a bare typed-nil *rest.Error from the ban still
+// panics, in the hit's error text; the claim is given back and no hit row is written (G20).
+func TestHoneypotBanBareTypedNil(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, baseConfig())
+	h.rest.Fail(discordtest.MethodAddBan, typedNilErr())
+	h.send(message(1, honeypotCh, spamText))
+
+	if n := h.logs.find("action panicked"); n != 1 {
+		t.Errorf("action panicked logged %d times, want 1", n)
+	}
+	if hits := h.hits(t); len(hits) != 0 {
+		t.Errorf("hits = %+v, want none", hits)
+	}
+	if !honeypotFree(h.svc.m, userID) {
+		t.Error("honeypot claim kept, want it given back")
+	}
+}
+
 // checkHoneypotCase checks the case, if one is wanted, and returns its ID (nil without one).
 func checkHoneypotCase(tb testing.TB, h *harness, wantCase bool, action Action, msgID snowflake.ID, logged bool) *int64 {
 	tb.Helper()

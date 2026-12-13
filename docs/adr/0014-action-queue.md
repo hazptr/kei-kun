@@ -203,8 +203,8 @@ const (
 	Network                     // transport failure: may have taken effect
 	Timeout                     // ctx deadline: sent or not unknown (a bucket wait past ctx included)
 	Cancelled                   // ctx cancelled (shutdown)
-	Other                       // anything else, a *rest.Error without a response or an unreadable
-	                            // 2xx body included: may have taken effect
+	Other                       // anything else, a *rest.Error without a response (a nil *rest.Error
+	                            // included, G15) or an unreadable 2xx body included: may have taken effect
 )
 
 type Failure struct {
@@ -861,10 +861,14 @@ G3a, G3b, G3c.
 - **G12** counting invalid responses (401, 403, 429) per queue, Degraded at 1 000 in 10 minutes.
 - **G13** `discorderr` in `logpost`'s health (refused versus transient failures).
 - **G14** a per-endpoint reset for route 429s without a bucket header, if the warn log shows them.
-- **G15** `typed-nil`, accepted 2026-12-13: a typed-nil `*rest.Error` in an error chain, which
-  panicked in `discorderr.Classify` (and in `refused` and `classifySend` before it), reads as an
-  empty `*rest.Error` (`Other`); `UnknownReference` false. One commit with tests for each caller;
-  design and *Done* in the G15 amendment.
+- **G15** `typed-nil`, accepted 2026-12-13, done: a typed-nil `*rest.Error` in an error chain, which
+  panicked in `discorderr.Classify` and `UnknownReference` (and through them in `refused`,
+  `classifySend`, `MissingPermissions` and `UnknownMember`), reads as an empty `*rest.Error`
+  (`Other`, status 0, code 0); `UnknownReference` false. Tests for each caller pin it, and the
+  remaining limits (a bare typed nil's own `Error()` in anti-spam's ban and timeout, the standard
+  library's typed nils with `Unwrap`) are pinned as G20's. `discordtest`'s `notFound` and
+  `msgfmt`'s `errorf` and `unsupported` return `error`; the code standard forbids building a typed
+  nil. Design and *Done* in the G15 amendment.
 - **G16** interaction callbacks (and webhooks) not held by a reset recorded from
   `X-RateLimit-Global`: Discord's docs say they may be exempt from the bot's global limit, so
   holding them may be stricter than needed and costs late replies their interaction (§3a, §8). A
@@ -886,8 +890,10 @@ G3a, G3b, G3c.
 - **G20** `typed-nil-source`: a `go/analysis` pass in `make lint`, sharing G7's wiring, that flags a
   value of a concrete pointer type implementing `error` converted to `error` unless it is a `&T{…}`
   literal or checked non-nil, and non-test functions whose result is such a type. It covers the ten
-  `errors.As` sites, `rest.IsJSONErrorCode`, the standard-library typed nils and `modlog`'s
-  `Timeout()`. Until then the code-standard rule (review) is the guard.
+  `errors.As` sites, `rest.IsJSONErrorCode`, the standard-library typed nils, `modlog`'s
+  `Timeout()` and the 21 non-test functions returning `*webapi.Error` (`dashboard` 15,
+  `modlog/pages.go` 3, `mod/section.go` 3), whose callers today only compare the pointer with nil.
+  Until then the code-standard rule (review) is the guard.
 
 ## Consequences
 
@@ -2514,7 +2520,10 @@ the `*rest.Error`'s fields: `mod/members.go` (two), `logpost`, `cmdsync` (two), 
 `github/dismiss.go`, `antispam.go`'s unknown-message check, `people` and `dashboard/access.go`. Our
 two calls of disgo's `rest.IsJSONErrorCode` (`people.go:300`, `binding/job.go:326`) and disgo's
 `(*rest.Error).Is` panic on a typed nil too. Per-site nil checks can't close the class (`Error()`,
-disgo's helpers and the standard library's walk stay unsafe). G20 does, at the source.
+disgo's helpers and the standard library's walk stay unsafe). G20 does, at the source. Nor are the
+21 non-test functions returning `*webapi.Error` (`dashboard` 15, `modlog/pages.go` 3,
+`mod/section.go` 3): their callers only compare the pointer with nil and never convert it to
+`error`, so no typed nil is built today, but nothing stops one; G20's pass flags them.
 
 **Hard cases.**
 

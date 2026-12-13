@@ -5,6 +5,10 @@
 // Network includes every *url.Error that isn't a cancel or a deadline, ones never sent
 // included (a bad URL, a refused dial), so Transient doesn't promise a call will ever succeed:
 // a consumer that retries bounds its retries rather than relying on Transient turning false.
+//
+// A nil *rest.Error in the chain (a typed nil, a programmer error) reads as an empty one: Other,
+// status 0, code 0, and not an unknown reference. A typed nil of a type with Unwrap (a nil
+// *url.Error) still panics in the standard library's chain walk, before Classify reads anything.
 package discorderr
 
 import (
@@ -35,8 +39,8 @@ const (
 	Timeout
 	// Cancelled is the context cancelled (shutdown).
 	Cancelled
-	// Other is anything else, a *rest.Error without a response or an unreadable 2xx body
-	// included: the call may have taken effect.
+	// Other is anything else, a *rest.Error without a response (a nil *rest.Error included) or
+	// an unreadable 2xx body included: the call may have taken effect.
 	Other
 )
 
@@ -60,6 +64,9 @@ func Classify(err error) Failure {
 	}
 	var re *rest.Error
 	if errors.As(err, &re) {
+		if re == nil { // a typed nil: our bug, read as an empty *rest.Error
+			return Failure{Kind: Other}
+		}
 		f := Failure{Kind: Other, Code: re.Code}
 		if re.Response != nil {
 			f.Status = re.Response.StatusCode
@@ -122,7 +129,7 @@ const (
 // Discord's default, true, so a reply to a message deleted meanwhile fails this way.
 func UnknownReference(err error) bool {
 	var re *rest.Error
-	if !errors.As(err, &re) {
+	if !errors.As(err, &re) || re == nil {
 		return false
 	}
 	switch re.Code {

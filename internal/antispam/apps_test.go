@@ -181,6 +181,11 @@ func TestUserInstalledApps(t *testing.T) {
 			wantCalls: []string{"GetMember"}, wantWarns: 1,
 		},
 		{
+			// A typed nil isn't Unknown Member (G15): the action does nothing; the owner isn't Gone.
+			name: "uncached, fetch fails with a typed nil", by: userID, owners: userInstalled(),
+			fetchErr: wrappedTypedNil("get member"), wantCalls: []string{"GetMember"}, wantWarns: 1,
+		},
+		{
 			name: "uncached, other 404", by: userID, owners: userInstalled(), fetchErr: discordtest.ErrUnknownGuild,
 			wantCalls: []string{"GetMember"}, wantWarns: 1,
 		},
