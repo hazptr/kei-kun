@@ -168,7 +168,7 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	gates := &gatedRest{Rest: r}
 	live := &liveSettings{v: settings}
 	m := New(live, core.Fixed(shared), pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
-		c.Caches, c, posts, tc.now, log)
+		c.Caches, c, posts, nil, tc.now, log)
 	for _, o := range opts {
 		o(m)
 	}

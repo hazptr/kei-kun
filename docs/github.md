@@ -484,6 +484,13 @@ each reference from the index and past it through the live lookup (a database er
 it out, logged; the rest are sent), renders the reply and sends it. The module is a `core.Drainer`:
 the host drains the queue at shutdown, after its shards, with anti-spam's.
 
+**Global rate limit**: while Discord or Cloudflare has the bot wait out a global 429
+([operations.md](operations.md#discord-rate-limits)), the workers start no reply; replies stay
+queued in order, and health shows `Paused` (`until <time>`, else `no`) and is Degraded `paused:
+global rate limit until <time>`. When the reset passes, a reply queued more than a minute is
+skipped as above; the rest are sent. A shutdown during the reset drops what waits (`shutdown`),
+giving back its limits.
+
 **Sending**: one message, a reply to the member's message without a ping. Discord refusing it
 because the member's message is gone (a `50035` naming `message_reference` with
 `MESSAGE_REFERENCE_UNKNOWN_MESSAGE` or the older `REPLIES_UNKNOWN_MESSAGE`, or a `10008`) sends it once more without the reference; no
@@ -498,7 +505,7 @@ while references are on and the channel is still listed. `/issue search`'s
 Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
 
 **Health**, while `references` is on: the reply queue's fields (`Queued actions`, `Queued size`,
-`Oldest queued action`, `Dropped actions`, `Failed actions`) and its Degraded texts.
+`Oldest queued action`, `Dropped actions`, `Failed actions`, `Paused`) and its Degraded texts.
 
 ## Search
 

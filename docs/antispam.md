@@ -205,6 +205,13 @@ the member cache lacks them. The queue is the shared `actionq` ([ADR 0014](adr/0
   included; KiB under 1 MiB, else MiB) and `Oldest queued action`; the module reports Degraded while
   500 or more are queued, the oldest has waited 2 minutes or 256 MiB is queued (`action backlog: <n>
   queued, <size>, oldest <d>`, the size in KiB under 1 MiB, else MiB).
+- **Global rate limit**: while Discord or Cloudflare has the bot wait out a global 429
+  ([operations.md](operations.md#discord-rate-limits)), the workers start no action: the queue keeps
+  its actions, their claims and their order, and `/status` shows `Paused` (`until <time>`, else `no`)
+  with the module Degraded (`paused: global rate limit until <time>`). Actions already running are not
+  stopped: their calls wait for the reset, or, when it ends after their minute, fail at once unsent
+  and give back their claims, so a reset costs at most the four running actions. When it passes, the
+  workers go on in the queue's order. New actions are still queued, and dropped at the bound as usual.
 - **Failures**: an action's errors are logged together at error level (`action failed`, with the
   action and the member as `key`) and counted (`Failed actions`); a panic is logged (`action
   panicked`) and counted the same way, and the worker goes on.
@@ -214,7 +221,10 @@ the member cache lacks them. The queue is the shared `actionq` ([ADR 0014](adr/0
   runs out first, the running actions are cancelled and what is still queued is dropped (counted,
   logged with the reason `shutdown`, and part of the host's `shut down host` error as `drain
   antispam: …`); anything queued after the drain began is dropped too. If the shards used the whole
-  10 s, the drain has no time: what waits is dropped at once. The running actions are cancelled 5 s
+  10 s, the drain has no time: what waits is dropped at once. With a global rate limit pending when
+  the drain begins (or recorded during it), what waits is dropped at once the same way, reason
+  `shutdown` (`drain antispam: global rate limit; <n> actions dropped`), rather than run against the
+  reset; the running actions finish as usual. The running actions are cancelled 5 s
   before the drain ends (at most half of what is left), so their hit rows, cases and alerts fit
   before it; what is still unwritten at the drain's end is cut, and the drain returns within the
   host's 10 s.

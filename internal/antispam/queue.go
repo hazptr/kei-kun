@@ -40,18 +40,20 @@ const (
 // classBan is the class of actions that wait on the server's ban bucket.
 const classBan actionq.Class = "ban"
 
-// actionConfig is anti-spam's action queue, bounded at maxBytes estimated bytes.
-func actionConfig(maxBytes int64) actionq.Config {
+// actionConfig is anti-spam's action queue, bounded at maxBytes estimated bytes and paused by
+// global.
+func actionConfig(maxBytes int64, global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: actionWorkers, MaxItems: actionQueueSize, Caps: map[actionq.Class]int{classBan: maxBanActions},
 		Timeout: actionTimeout, Bookkeeping: bookkeepingTimeout, BacklogDepth: backlogDepth, BacklogAge: backlogAge,
-		MaxBytes: maxBytes,
+		MaxBytes: maxBytes, Global: global,
 	}
 }
 
-// newActionQueue returns anti-spam's action queue, bounded at maxBytes estimated bytes.
-func newActionQueue(now func() time.Time, maxBytes int64, log *slog.Logger) *actionq.Queue {
-	return actionq.New(actionConfig(maxBytes), now, log)
+// newActionQueue returns anti-spam's action queue, bounded at maxBytes estimated bytes and
+// paused by global.
+func newActionQueue(now func() time.Time, maxBytes int64, global actionq.GlobalLimit, log *slog.Logger) *actionq.Queue {
+	return actionq.New(actionConfig(maxBytes, global), now, log)
 }
 
 // refused reports whether Discord definitely refused the call: a 4xx other than 429. Only then

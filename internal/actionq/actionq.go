@@ -2,11 +2,13 @@
 // own workers, so an event handler or chain step only decides and enqueues (ADR 0014 §4). Items
 // with the same key run in enqueue order, one at a time; the workers take keys round-robin, with
 // a cap on running items per class. The queue is bounded by count and by estimated bytes, with a
-// share of each kept from low-priority items, and drops the incoming item at a bound.
+// share of each kept from low-priority items, and drops the incoming item at a bound. While a
+// global rate-limit reset is pending the workers take nothing (ADR 0014 §4, the global pause).
 package actionq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -39,6 +41,18 @@ type Config struct {
 	BacklogDepth int           // health is Degraded at this many waiting
 	BacklogAge   time.Duration // or the oldest waiting this long
 	MaxBytes     int64         // estimated bytes of the waiting and running items, above 0
+	// Global pauses the workers while its reset is pending; nil never pauses. Drain beginning
+	// while one is pending drops the waiting items rather than run them against it. The workers
+	// wait for the reset on a timer set from the queue's clock, so that clock and the limiter's
+	// must agree (main gives both time.Now).
+	Global GlobalLimit
+}
+
+// GlobalLimit is the consumer side of restlimit.Limiter: the process-wide reset Discord or
+// Cloudflare set.
+type GlobalLimit interface {
+	// Until is the pending reset, or the zero time once it has passed.
+	Until() time.Time
 }
 
 // invalid returns what is wrong with c, "" if nothing.
@@ -118,6 +132,8 @@ type Queue struct {
 	closed  bool           // close ran: enqueue drops, workers stop once nothing is queued
 	bytes   int64          // estimated bytes of the waiting and running items and their charges
 
+	shutdownLeft int   // items Drain dropped from the queue rather than run (Drain's error)
+	pauseLeft    bool  // of them, some because a global reset was pending
 	dropped      int64 // units given up: a full queue (count, bytes, low share), or shutdown
 	droppedProt  int64 // of them, those of protected items (not low)
 	failed       int64 // items that ran and returned an error or panicked
@@ -388,7 +404,10 @@ func (q *Queue) Bookkeeping(ctx context.Context) (context.Context, context.Cance
 // immediate. When that cut comes first, Drain cancels the running items, drops what is still
 // queued (Drop run, counted and logged) and returns an error counting the dropped items. It
 // returns nil when the cut found nothing waiting: the running items it cancelled were taken, so
-// their failure is theirs to log and count, not a drop.
+// their failure is theirs to log and count, not a drop. With a global reset pending (at the start
+// or while it runs), what waits is dropped at once instead, the same way: it would only fail
+// against the reset, and the running items finish as usual. The error's count is every item
+// Drain dropped from the queue, those at the pause and at the cut together.
 func (q *Queue) Drain(ctx context.Context) error {
 	q.mu.Lock()
 	if q.closed {
@@ -400,8 +419,13 @@ func (q *Queue) Drain(ctx context.Context) error {
 	if hasDeadline {
 		q.hard = d
 	}
+	var left []Item
+	if !q.pausedLocked().IsZero() {
+		left = q.takeWaitingLocked(true)
+	}
 	q.broadcastLocked()
 	q.mu.Unlock()
+	q.dropShutdown(ctx, left)
 	if hasDeadline {
 		grace := min(q.cfg.Bookkeeping, time.Until(d)/2)
 		var cancel context.CancelFunc
@@ -427,24 +451,46 @@ func (q *Queue) Drain(ctx context.Context) error {
 	stop()
 	// Workers stop only when nothing is queued or their context ended: what is left is for
 	// this deadline.
+	q.mu.Lock()
+	left = q.takeWaitingLocked(false)
+	q.mu.Unlock()
+	q.dropShutdown(ctx, left)
 	var err error
-	if n := q.abandon(ctx); n > 0 {
+	q.mu.Lock()
+	switch n := q.shutdownLeft; {
+	case n > 0 && q.pauseLeft:
+		err = fmt.Errorf("%w; %d actions dropped", errGlobalLimit, n)
+	case n > 0:
 		err = fmt.Errorf("%w; %d actions dropped", context.Cause(ctx), n)
 	}
-	q.mu.Lock()
 	q.warnDropsLocked(ctx, q.now())
 	q.mu.Unlock()
 	return err
 }
 
-// abandon drops what is still queued, running Drop and releasing the bytes, and returns how
-// many items it dropped. The workers have stopped.
-func (q *Queue) abandon(ctx context.Context) int {
-	q.mu.Lock()
+// errGlobalLimit is Drain's cause when it dropped items because a global reset was pending.
+var errGlobalLimit = errors.New("global rate limit")
+
+// pausedLocked is the pending global reset, or the zero time if none is (or there is no
+// Config.Global). q.mu must be held; Until takes only its limiter's own lock.
+func (q *Queue) pausedLocked() time.Time {
+	if q.cfg.Global == nil {
+		return time.Time{}
+	}
+	return q.cfg.Global.Until()
+}
+
+// takeWaitingLocked takes every waiting item out of the queue, releasing their bytes, and
+// returns them for dropShutdown; paused says a global reset is why. A running item's key keeps
+// its queue for finish. Drain is the caller, or a worker after Drain began. q.mu must be held.
+func (q *Queue) takeWaitingLocked(paused bool) []Item {
 	var left []Item
 	for k, kq := range q.keys {
 		left = append(left, kq.items...)
-		delete(q.keys, k)
+		kq.items, kq.ready = nil, false
+		if !kq.running {
+			delete(q.keys, k)
+		}
 	}
 	q.ready, q.queued = nil, 0
 	var size int64
@@ -453,9 +499,19 @@ func (q *Queue) abandon(ctx context.Context) int {
 	}
 	q.releaseLocked(size)
 	q.addPendingLocked(-len(left))
-	q.mu.Unlock()
+	q.shutdownLeft += len(left)
+	q.pauseLeft = q.pauseLeft || (paused && len(left) > 0)
+	if len(left) > 0 {
+		q.broadcastLocked()
+	}
+	return left
+}
+
+// dropShutdown runs the Drop of left, items taken out of the queue, and counts them with reason
+// shutdown. q.mu must not be held.
+func (q *Queue) dropShutdown(ctx context.Context, left []Item) {
 	if len(left) == 0 {
-		return 0
+		return
 	}
 	var low, protected int64
 	for i := range left {
@@ -469,22 +525,32 @@ func (q *Queue) abandon(ctx context.Context) int {
 	q.countDropLocked("shutdown", low, false)
 	q.dropLocked(ctx, "shutdown", protected, true)
 	q.mu.Unlock()
-	return len(left)
 }
 
-// work runs items until ctx ends, or until the queue is closed and nothing is queued.
+// work runs items until ctx ends, or until the queue is closed and nothing is queued. While a
+// global reset is pending it takes nothing and waits for the reset to pass or Drain to begin;
+// after Drain began, a pending reset drops what waits.
 func (q *Queue) work(ctx context.Context) {
 	for {
 		q.mu.Lock()
-		if ctx.Err() != nil { // checked under the lock: what is left stays for abandon
+		if ctx.Err() != nil { // checked under the lock: what is left stays for Drain's cut
 			q.mu.Unlock()
 			return
 		}
-		if it, ok := q.nextLocked(); ok {
+		until := q.pausedLocked()
+		if !until.IsZero() && q.closed && q.queued > 0 {
+			left := q.takeWaitingLocked(true)
 			q.mu.Unlock()
-			q.runOne(ctx, &it)
-			q.finish(&it)
+			q.dropShutdown(ctx, left)
 			continue
+		}
+		if until.IsZero() {
+			if it, ok := q.nextLocked(); ok {
+				q.mu.Unlock()
+				q.runOne(ctx, &it)
+				q.finish(&it)
+				continue
+			}
 		}
 		if q.closed && q.queued == 0 {
 			q.mu.Unlock()
@@ -492,11 +558,24 @@ func (q *Queue) work(ctx context.Context) {
 		}
 		changed := q.changed
 		q.mu.Unlock()
-		select {
-		case <-ctx.Done():
-			return
-		case <-changed:
-		}
+		q.wait(ctx, changed, until)
+	}
+}
+
+// wait returns when ctx ends, changed is closed, or until passes (if not zero). A reset cleared
+// early (restlimit's Reset, which nothing calls) doesn't wake it: the workers resume at the
+// old until or the next change.
+func (q *Queue) wait(ctx context.Context, changed <-chan struct{}, until time.Time) {
+	var passed <-chan time.Time
+	if !until.IsZero() {
+		t := time.NewTimer(until.Sub(q.now()))
+		defer t.Stop()
+		passed = t.C
+	}
+	select {
+	case <-ctx.Done():
+	case <-changed:
+	case <-passed:
 	}
 }
 
@@ -555,9 +634,9 @@ func (q *Queue) Stats() Stats {
 	return Stats{q.bytes, q.dropped, q.droppedProt, q.dropWhy, q.protWhy}
 }
 
-// Health is the queue's part of its module's health: Degraded for a minute after a drop (the
-// protected drop's reason while one is that recent), and while the backlog is deep, old or
-// large.
+// Health is the queue's part of its module's health: Degraded while a global reset pauses it,
+// for a minute after a drop (the protected drop's reason while one is that recent), and while
+// the backlog is deep, old or large.
 func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -582,7 +661,17 @@ func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
 		fields = append(fields, core.Field{Name: "Dropped protected actions", Value: strconv.FormatInt(q.droppedProt, 10)})
 	}
 	fields = append(fields, core.Field{Name: "Failed actions", Value: strconv.FormatInt(q.failed, 10)})
+	until := q.pausedLocked()
+	if q.cfg.Global != nil {
+		paused := "no"
+		if !until.IsZero() {
+			paused = "until " + until.UTC().Format(time.RFC3339)
+		}
+		fields = append(fields, core.Field{Name: "Paused", Value: paused})
+	}
 	switch {
+	case !until.IsZero():
+		return core.StateDegraded, "paused: global rate limit until " + until.UTC().Format(time.RFC3339), fields
 	case !q.lastProtDrop.IsZero() && now.Sub(q.lastProtDrop) < dropWarnEvery:
 		return core.StateDegraded, "dropping protected actions: " + q.protWhy, fields
 	case !q.lastDrop.IsZero() && now.Sub(q.lastDrop) < dropWarnEvery:

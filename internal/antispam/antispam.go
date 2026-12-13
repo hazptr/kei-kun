@@ -110,15 +110,17 @@ var (
 const Permissions = discord.PermissionViewChannel | discord.PermissionManageMessages |
 	discord.PermissionBanMembers | discord.PermissionModerateMembers
 
-// New returns the module. now is the clock.
+// New returns the module. global pauses its actions while a global rate-limit reset is
+// pending (main's restlimit.Limiter; nil never pauses). now is the clock.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], q db.DBTX, cs caseService,
-	r discordREST, caches guildCache, self identity, posts poster, now func() time.Time, log *slog.Logger,
+	r discordREST, caches guildCache, self identity, posts poster, global actionq.GlobalLimit, now func() time.Time,
+	log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
 	dupCfg := settings.Current().Dup
 	return &Module{
 		settings: settings, shared: shared, db: q, cases: cs, rest: r, caches: caches, self: self, posts: posts,
-		now: now, log: log, recent: newRecent(), queue: newActionQueue(now, actionQueueBytes, log), size: memsize.New().Of,
+		now: now, log: log, recent: newRecent(), queue: newActionQueue(now, actionQueueBytes, global, log), size: memsize.New().Of,
 		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg,
 	}
 }

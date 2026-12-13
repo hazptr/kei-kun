@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -292,8 +293,8 @@ func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appCheck
 // fullBuilder is process.build over the client: the settings for the bound server (seeded from
 // get only for an adopted binding), the full host with the guard, added to the client as its
 // listener after the guard.
-func fullBuilder(cfg Config, pool *pgxpool.Pool, client *bot.Client, guard *binding.Guard, get func(string) string,
-	log *slog.Logger,
+func fullBuilder(cfg Config, pool *pgxpool.Pool, client *bot.Client, guard *binding.Guard, global actionq.GlobalLimit,
+	get func(string) string, log *slog.Logger,
 ) func(ctx context.Context, b binding.Binding) (fullBot, error) {
 	return func(ctx context.Context, b binding.Binding) (fullBot, error) {
 		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, log), seedEnv(ctx, b, get, log), log)
@@ -301,7 +302,7 @@ func fullBuilder(cfg Config, pool *pgxpool.Pool, client *bot.Client, guard *bind
 			return fullBot{}, err
 		}
 		//nolint:contextcheck // no I/O: modules take their context from the host's Start
-		h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, client, client.Gateway, guard, log)
+		h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, client, client.Gateway, guard, global, log)
 		if err != nil {
 			return fullBot{}, err
 		}

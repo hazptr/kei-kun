@@ -627,14 +627,14 @@ func TestReferencesRetryFails(t *testing.T) {
 func TestReferencesDropRefund(t *testing.T) {
 	t.Parallel()
 	h := newRefsHarness(t)
-	full := replyConfig()
+	full := replyConfig(nil)
 	full.MaxItems = 0 // every item refused
 	h.m.queue = actionq.New(full, h.clk.now, slog.New(slog.DiscardHandler))
 	h.post(1, refsA, member, "#1")
 	if got := h.m.queue.Stats(); got.Dropped != 1 || got.Reason != "queue full" {
 		t.Fatalf("stats = %+v", got)
 	}
-	h.m.queue = actionq.New(replyConfig(), h.clk.now, slog.New(slog.DiscardHandler))
+	h.m.queue = actionq.New(replyConfig(nil), h.clk.now, slog.New(slog.DiscardHandler))
 	h.start()
 	h.post(2, refsA, member, "#1")
 	if got := h.replies(refsA); len(got) != 1 {

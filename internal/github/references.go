@@ -42,11 +42,11 @@ const (
 	replyMaxAge = time.Minute
 )
 
-// replyConfig is the reply queue's configuration.
-func replyConfig() actionq.Config {
+// replyConfig is the reply queue's configuration, paused by global.
+func replyConfig(global actionq.GlobalLimit) actionq.Config {
 	return actionq.Config{
 		Workers: replyWorkers, MaxItems: replyQueueSize, Timeout: replyTimeout, Bookkeeping: replyBookkeeping,
-		BacklogDepth: replyBacklogDepth, BacklogAge: replyBacklogAge, MaxBytes: replyQueueBytes,
+		BacklogDepth: replyBacklogDepth, BacklogAge: replyBacklogAge, MaxBytes: replyQueueBytes, Global: global,
 	}
 }
 
@@ -63,11 +63,13 @@ type guildCache interface {
 }
 
 // Discord is what the module needs of Discord for its replies: the shared settings (the staff
-// rule), the REST API and the gateway caches.
+// rule), the REST API, the gateway caches and the global rate limit, which pauses the replies
+// while its reset is pending (the client's restlimit.Limiter; nil never pauses).
 type Discord struct {
 	Shared core.Source[core.Shared]
 	REST   discordREST
 	Caches guildCache
+	Global actionq.GlobalLimit
 }
 
 // refJob is a reply to queue: the references of message in channel, admitted at at.

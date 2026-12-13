@@ -418,6 +418,11 @@ Added later, each in its own slice:
   would only fail against the reset. With no reset pending, `Drain` runs them as usual. Only global
   resets pause: a route reset (the ban bucket's) is seconds, under the one-minute budget, so its
   calls wait inside disgo, and the class cap already keeps a worker for other routes.
+  As built: a reset recorded after `Drain` began drops what still waits the same way, once a worker
+  comes back for it; `Drain`'s error is then `global rate limit; <n> actions dropped`; `paused`
+  comes before the drop and backlog texts in `Health`; `main` hands the limiter to `buildHost`, which
+  passes it to anti-spam's `New` and to github's reply queue (`github.Discord.Global`, into
+  `replyConfig`); a reply held past `replyMaxAge` by the pause is skipped when it resumes.
 - **`Drainer` (slice 4b)**: `Close` becomes `Drain`, called by the host (§6).
 
 What it deliberately does not do:

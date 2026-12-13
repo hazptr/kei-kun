@@ -29,6 +29,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/cases"
@@ -169,7 +170,7 @@ func run() error {
 	}
 	p := process{
 		open: client, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
-		build: fullBuilder(cfg, pool, client, guard, os.Getenv, log),
+		build: fullBuilder(cfg, pool, client, guard, limiter, os.Getenv, log),
 	}
 	if !bound {
 		sh, err := newSetupHost(cfg, setupHostDeps{
@@ -217,7 +218,7 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 // its staff rule (the empty group while shared is invalid: the owner and Administrators only). A
 // module whose group is invalid is settings.Unavailable.
 func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	log *slog.Logger,
+	global actionq.GlobalLimit, log *slog.Logger,
 ) (mods []core.Module, step core.Trigger) {
 	if p := set.extrepos.problems; len(p) > 0 {
 		mods = append(mods, settings.Unavailable("extrepos", extrepos.Permissions, p))
@@ -229,7 +230,7 @@ func repoModules(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.
 		mods = append(mods, settings.Unavailable("github", github.Permissions, p))
 	} else {
 		gc := github.NewClient(cfg.GitHubToken, version, time.Now)
-		dc := github.Discord{Shared: orEmpty(set.shared.src), REST: client.Rest, Caches: client.Caches}
+		dc := github.Discord{Shared: orEmpty(set.shared.src), REST: client.Rest, Caches: client.Caches, Global: global}
 		gh := github.New(set.github.src, pool, guild, gc, cfg.GitHubToken, extrepos.NewCatalog(pool, guild), dc, time.Now, log)
 		mods, step = append(mods, gh), gh
 	}
@@ -246,8 +247,9 @@ type gatewayState interface {
 // with the guard on a host, which run then adds as the client's listener after the guard. A
 // module whose settings (its own group or shared) are invalid in the database isn't built:
 // settings.Unavailable stands in for it, Down with the problems, and it is left out of the chain.
+// global, the client's restlimit.Limiter, pauses every action queue while its reset is pending.
 func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client, gw gatewayState,
-	guard *binding.Guard, log *slog.Logger,
+	guard *binding.Guard, global actionq.GlobalLimit, log *slog.Logger,
 ) (*host.Host, *logpost.Poster, *cmdsync.Module, error) {
 	posts := logpost.New(client.Rest, time.Now, log)
 	mods := []core.Module{guard, posts}
@@ -275,11 +277,11 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		mods = append(mods, settings.Unavailable("antispam", antispam.Permissions, p))
 	} else {
 		as := antispam.New(set.antispam.src, set.shared.src, pool, cs, client.Rest, client.Caches,
-			client, posts, time.Now, log)
+			client, posts, global, time.Now, log)
 		mods = append(mods, as)
 		chain = append(chain, as)
 	}
-	repoMods, refs := repoModules(cfg, guild, set, pool, client, log)
+	repoMods, refs := repoModules(cfg, guild, set, pool, client, global, log)
 	mods = append(mods, repoMods...)
 	if refs != nil { // after every step that answers messages (ADR 0011 §6)
 		chain = append(chain, refs)

@@ -149,7 +149,7 @@ func fakeModule(r *fakeREST, size func(any) int64) (*Module, *logRecorder) {
 		Dup: DupConfig{Channels: 3, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
 	shared := core.Fixed(core.Shared{StaffRoles: []snowflake.ID{staffRole}})
-	m := New(settings, shared, nopDB{}, nopCases{}, r, c.Caches, c, nopPoster{}, time.Now, slog.New(logs))
+	m := New(settings, shared, nopDB{}, nopCases{}, r, c.Caches, c, nopPoster{}, nil, time.Now, slog.New(logs))
 	if size != nil {
 		m.size = size
 	}
@@ -197,7 +197,7 @@ func TestDeleteBatchCharges(t *testing.T) {
 	}
 	m, logs := fakeModule(r, func(any) int64 { return stub })
 	// The ban, the batch and one more delete fit the low share; the third delete doesn't.
-	m.queue = newActionQueue(m.now, 2*(stub+stub+actionOverhead+stubBatchItem+stubDelete+stubDelete/2), m.log)
+	m.queue = newActionQueue(m.now, 2*(stub+stub+actionOverhead+stubBatchItem+stubDelete+stubDelete/2), nil, m.log)
 	startQueue(t, m.queue)
 	hit(t, m, 1, userID)
 	waitFor(t, banHeld, "the ban")
@@ -289,7 +289,7 @@ func TestDeleteBatchConcurrent(t *testing.T) {
 	t.Parallel()
 	r := &fakeREST{}
 	m, logs := fakeModule(r, func(any) int64 { return stub })
-	m.queue = newActionQueue(m.now, 200*stubBatchItem, m.log) // the low share refuses some joins
+	m.queue = newActionQueue(m.now, 200*stubBatchItem, nil, m.log) // the low share refuses some joins
 	endJob := startQueue(t, m.queue)
 	var wg sync.WaitGroup
 	for g := range 8 {

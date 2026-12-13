@@ -112,7 +112,7 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 	log = log.With(slog.String("module", "github"))
 	m := &Module{
 		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, now: now,
-		log: log, discord: dc, queue: actionq.New(replyConfig(), now, log), size: memsize.New().Of,
+		log: log, discord: dc, queue: actionq.New(replyConfig(dc.Global), now, log), size: memsize.New().Of,
 		limits: newRefLimits(), repoDB: pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
