@@ -184,16 +184,20 @@ describe("audit page", () => {
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 
-  it("filters by a member from the member's ID in a row", async () => {
+  it("names each row's member, linking to their member page", async () => {
+    const people = { "55": { id: "55", name: "ana", avatar: "", left: false } };
     const { api } = listApi({
-      "/api/audit": page([entry({ userId: "55" })]),
-      "/api/audit?user=55": page([entry({ userId: "55" })]),
+      "/api/audit": { ...page([entry({ userId: "55" }), entry({ id: 2, userId: "66" })]), people },
+      "/api/audit?user=55": { ...page([entry({ userId: "55" })]), people },
     });
-    const { user, router } = renderApp(api, { path: "/audit" });
+    const { router } = renderApp(api, { path: "/audit" });
     await screen.findByRole("table");
-    await user.click(screen.getByRole("link", { name: "Filter by 55" }));
-    await waitFor(() => expect(router.state.location.search).toBe("?member=55"));
-    await screen.findByRole("button", { name: "Remove Member: 55" });
+    expect(screen.getByRole("link", { name: "ana" }).getAttribute("href")).toBe("/members/55");
+    // A member the page doesn't name shows as the ID.
+    expect(screen.getByRole("link", { name: "66" }).getAttribute("href")).toBe("/members/66");
+    // The member chip names them too.
+    await router.navigate("/audit?member=55");
+    await screen.findByRole("button", { name: "Remove Member: ana" });
   });
 
   it("loads the next page with the cursor until there is none", async () => {

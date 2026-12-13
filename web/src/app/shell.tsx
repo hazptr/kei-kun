@@ -5,15 +5,17 @@ import {
   Monitor,
   Moon,
   Puzzle,
+  Search,
   Sun,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, useContext } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
+import { type ReactNode, useContext, useEffect, useId, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { MeUser } from "@/api/gen/dashboard";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SheetClose } from "@/components/ui/sheet";
 import {
   Sidebar,
@@ -34,6 +36,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { avatarUrl } from "./avatar";
 import { BotAvatar, useBrand } from "./brand";
+import { MemberSearch, memberPath } from "./people";
 import { SectionsContext, visibleSections } from "./sections";
 import { useSession } from "./session";
 import { errorText } from "./states";
@@ -50,6 +53,7 @@ export function Shell() {
           <SidebarTrigger />
           <BotAvatar className="size-6 text-xs md:hidden" />
           <PageTitle />
+          <HeaderSearch />
         </header>
         <div className="flex-1 p-4 md:p-8">
           <Outlet />
@@ -67,11 +71,73 @@ function PageTitle() {
     title = t("shell.overview");
   } else if (pathname === "/audit" || pathname.startsWith("/audit/")) {
     title = t("audit.title");
+  } else if (pathname.startsWith("/members/")) {
+    title = t("member.title");
   } else {
     const name = /^\/m\/([^/]+)/.exec(pathname)?.[1];
     title = me.sections.find((s) => s.name === name)?.title ?? "";
   }
-  return <span className="font-medium text-sm">{title}</span>;
+  return <span className="min-w-0 flex-1 truncate font-medium text-sm">{title}</span>;
+}
+
+/** Whether a key press belongs to a field (typing there), not to the page. */
+function typing(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+  );
+}
+
+/**
+ * The header's member search (ADR 0013 §14): people in the server or not, through the member
+ * search; picking one opens their member page. "/" opens it from anywhere but a field.
+ */
+function HeaderSearch() {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const listboxId = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target)) {
+        e.preventDefault();
+        setOpen(true);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="text-muted-foreground"
+          aria-label={t("member.find")}
+          aria-keyshortcuts={t("member.findShortcut")}
+        >
+          <Search aria-hidden />
+          <span className="hidden sm:inline">{t("member.find")}</span>
+          <kbd className="hidden rounded border px-1 font-mono text-xs md:inline">
+            {t("member.findShortcut")}
+          </kbd>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-2">
+        <MemberSearch
+          listboxId={listboxId}
+          selected={[]}
+          full={false}
+          max={0}
+          multi={false}
+          onPick={(p) => {
+            setOpen(false);
+            void navigate(memberPath(p.id));
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function AppSidebar() {

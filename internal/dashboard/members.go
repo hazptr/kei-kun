@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -46,7 +49,8 @@ type departed interface {
 // the person a snowflake q names (in the server or not, named or not); members of the server
 // whose names start with q, then those whose names contain it; then, when q has departedMin
 // characters or more, people who left found by their last-known names, minus anyone in the
-// member cache.
+// member cache. A search of people who left past the read timeout leaves them out: the answer is
+// the tiers before it.
 func (d *Dashboard) members(w http.ResponseWriter, r *http.Request) error {
 	if err := webapi.Params(r, "q"); err != nil {
 		return fmt.Errorf("member search: %w", err)
@@ -77,18 +81,37 @@ func (d *Dashboard) members(w http.ResponseWriter, r *http.Request) error {
 		add(p)
 	}
 	if d.departed != nil && len(out) < maxMembers && utf8.RuneCountInString(q) >= departedMin {
-		left, err := d.departed.Search(r.Context(), q, maxMembers)
+		left, err := d.searchDeparted(r, q)
 		if err != nil {
-			return fmt.Errorf("search people who left: %w", err)
+			return err
 		}
 		for _, p := range left {
-			if _, in := d.people.Member(p.ID); !in {
-				p.Left = true
-				add(p)
-			}
+			add(p)
 		}
 	}
 	return writeJSON(w, Members{Items: out})
+}
+
+// searchDeparted is the member search's tier of people who left: those d.departed finds by q,
+// minus anyone in the member cache, each marked Left. A search past the read timeout is logged
+// and finds no one, so the tiers before it are the answer.
+func (d *Dashboard) searchDeparted(r *http.Request, q string) ([]people.Person, error) {
+	found, err := d.departed.Search(r.Context(), q, maxMembers)
+	if errors.Is(err, db.ErrReadTimeout) {
+		d.log.InfoContext(r.Context(), "member search: people who left timed out", slog.String("request_id", stateOf(r).id))
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("search people who left: %w", err)
+	}
+	out := make([]people.Person, 0, len(found))
+	for _, p := range found {
+		if _, in := d.people.Member(p.ID); !in {
+			p.Left = true
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // person names id for the search: the member cache, else the newest names recorded for them,

@@ -26,7 +26,7 @@ func TestJoinedEvent(t *testing.T) {
 			name: "plain",
 			m:    discord.Member{User: discord.User{ID: authorID, Username: authorName}},
 			want: memberEvent{
-				GuildID: guildID, UserID: authorID, Kind: eventJoined, Names: memberNames{Username: authorName},
+				GuildID: guildID, UserID: authorID, Kind: EventJoined, Names: memberNames{Username: authorName},
 				Flags: flagsPtr(0), Pending: boolPtr(false), EventAt: clock(),
 			},
 		},
@@ -34,7 +34,7 @@ func TestJoinedEvent(t *testing.T) {
 			name: "join time from Discord",
 			m:    discord.Member{User: discord.User{ID: authorID, Username: authorName}, JoinedAt: &joinedAt},
 			want: memberEvent{
-				GuildID: guildID, UserID: authorID, Kind: eventJoined, Names: memberNames{Username: authorName},
+				GuildID: guildID, UserID: authorID, Kind: EventJoined, Names: memberNames{Username: authorName},
 				Flags: flagsPtr(0), Pending: boolPtr(false), EventAt: joinedAt,
 			},
 		},
@@ -46,7 +46,7 @@ func TestJoinedEvent(t *testing.T) {
 				Pending: true,
 			},
 			want: memberEvent{
-				GuildID: guildID, UserID: authorID, Kind: eventJoined,
+				GuildID: guildID, UserID: authorID, Kind: EventJoined,
 				Names: memberNames{Username: authorName, GlobalName: strPtr("One")}, Avatar: &avatar,
 				Flags: flagsPtr(discord.MemberFlagDidRejoin | discord.MemberFlagBypassesVerification), Pending: boolPtr(true),
 				EventAt: clock(),
@@ -78,7 +78,7 @@ func TestLeftEvent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			want := memberEvent{GuildID: guildID, UserID: authorID, Kind: eventLeft, Names: tt.want, EventAt: clock()}
+			want := memberEvent{GuildID: guildID, UserID: authorID, Kind: EventLeft, Names: tt.want, EventAt: clock()}
 			if got := leftEvent(guildID, u, tt.cached, clock()); !reflect.DeepEqual(got, want) {
 				t.Errorf("leftEvent =\n %+v\nwant\n %+v", got, want)
 			}
@@ -130,7 +130,7 @@ func TestRenamedEvent(t *testing.T) {
 				}
 				return
 			}
-			want := memberEvent{GuildID: guildID, UserID: authorID, Kind: eventRenamed, Names: *tt.after, Before: tt.before, EventAt: clock()}
+			want := memberEvent{GuildID: guildID, UserID: authorID, Kind: EventRenamed, Names: *tt.after, Before: tt.before, EventAt: clock()}
 			if !ok || !reflect.DeepEqual(got, want) {
 				t.Errorf("renamedEvent = %+v, %v\nwant %+v", got, ok, want)
 			}
@@ -152,17 +152,17 @@ func TestAuditEvent(t *testing.T) {
 			name: "kick, target known", a: ModAction{Kind: "kick", TargetID: authorID, ModeratorID: moderatorID, Reason: "rude"},
 			target: known,
 			want: &memberEvent{
-				Kind: eventKicked, Names: memberNames{Username: authorName, Nick: strPtr("n")}, Avatar: strPtr("abc"),
+				Kind: EventKicked, Names: memberNames{Username: authorName, Nick: strPtr("n")}, Avatar: strPtr("abc"),
 				ModeratorID: moderatorID, Reason: strPtr("rude"),
 			},
 		},
 		{
 			name: "ban, target unknown", a: ModAction{Kind: "ban", TargetID: authorID, ModeratorID: moderatorID},
-			want: &memberEvent{Kind: eventBanned, ModeratorID: moderatorID},
+			want: &memberEvent{Kind: EventBanned, ModeratorID: moderatorID},
 		},
 		{
 			name: "unban", a: ModAction{Kind: "unban", TargetID: authorID, ModeratorID: moderatorID},
-			want: &memberEvent{Kind: eventUnbanned, ModeratorID: moderatorID},
+			want: &memberEvent{Kind: EventUnbanned, ModeratorID: moderatorID},
 		},
 		{name: "timeout", a: ModAction{Kind: "timeout", TargetID: authorID}},
 		{name: "untimeout", a: ModAction{Kind: "untimeout", TargetID: authorID}, target: known},

@@ -5,6 +5,7 @@ import { t } from "@/app/strings";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { CasePage } from "./case";
 import { CasesPage } from "./cases";
+import { MemberCases } from "./member";
 
 /** The Moderation section's entries under its own: Cases (Active comes with its page). */
 function ModNav({ onNavigate }: SectionNavProps) {
@@ -23,11 +24,14 @@ function ModNav({ onNavigate }: SectionNavProps) {
   );
 }
 
-/** The Moderation section (ADR 0013 §2): the case list and a case, for all staff. */
+/** The Moderation section (ADR 0013 §2): the case list and a case, for all staff; the member page's Cases. */
 export const section: Section = {
   name: "mod",
   icon: Gavel,
   nav: ModNav,
+  memberPanels: [
+    { id: "cases", title: "member.cases", place: "main", order: 10, component: MemberCases },
+  ],
   routes: [
     { index: true, element: <Navigate to="cases" replace /> },
     { path: "cases", element: <CasesPage /> },

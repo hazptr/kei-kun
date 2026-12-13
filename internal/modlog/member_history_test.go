@@ -102,7 +102,7 @@ func TestMemberEventsRecorded(t *testing.T) {
 			},
 			want: []eventRow{func() eventRow {
 				r := base
-				r.Kind, r.Flags, r.Pending = eventJoined, int32Ptr(int32(discord.MemberFlagDidRejoin)), boolPtr(true)
+				r.Kind, r.Flags, r.Pending = EventJoined, int32Ptr(int32(discord.MemberFlagDidRejoin)), boolPtr(true)
 				return r
 			}()},
 		},
@@ -111,12 +111,12 @@ func TestMemberEventsRecorded(t *testing.T) {
 			event: func(c *bot.Client) bot.Event {
 				return discordtest.MemberLeave(c, guildID, user, discord.Member{User: user, Nick: strPtr("nick")})
 			},
-			want: []eventRow{func() eventRow { r := base; r.Kind, r.Nick = eventLeft, strPtr("nick"); return r }()},
+			want: []eventRow{func() eventRow { r := base; r.Kind, r.Nick = EventLeft, strPtr("nick"); return r }()},
 		},
 		{
 			name:  "leave, uncached member",
 			event: func(c *bot.Client) bot.Event { return discordtest.MemberLeave(c, guildID, user, discord.Member{}) },
-			want:  []eventRow{func() eventRow { r := base; r.Kind = eventLeft; return r }()},
+			want:  []eventRow{func() eventRow { r := base; r.Kind = EventLeft; return r }()},
 		},
 		{
 			name: "nickname change",
@@ -125,7 +125,7 @@ func TestMemberEventsRecorded(t *testing.T) {
 			},
 			want: []eventRow{func() eventRow {
 				r := base
-				r.Kind, r.Nick = eventRenamed, strPtr("nick")
+				r.Kind, r.Nick = EventRenamed, strPtr("nick")
 				r.Before = &memberNames{Username: authorName, GlobalName: strPtr("One")}
 				return r
 			}()},
@@ -145,22 +145,22 @@ func TestMemberEventsRecorded(t *testing.T) {
 		{
 			name:  "kick",
 			event: audit(discord.AuditLogEventMemberKick, moderatorID, strPtr("rude")),
-			want:  []eventRow{fromAudit(eventKicked, moderatorID, strPtr("rude"))},
+			want:  []eventRow{fromAudit(EventKicked, moderatorID, strPtr("rude"))},
 		},
 		{
 			name:  "ban",
 			event: audit(discord.AuditLogEventMemberBanAdd, moderatorID, nil),
-			want:  []eventRow{fromAudit(eventBanned, moderatorID, nil)},
+			want:  []eventRow{fromAudit(EventBanned, moderatorID, nil)},
 		},
 		{
 			name:  "unban",
 			event: audit(discord.AuditLogEventMemberBanRemove, moderatorID, strPtr("appeal")),
-			want:  []eventRow{fromAudit(eventUnbanned, moderatorID, strPtr("appeal"))},
+			want:  []eventRow{fromAudit(EventUnbanned, moderatorID, strPtr("appeal"))},
 		},
 		{
 			name:  "ban by the bot",
 			event: audit(discord.AuditLogEventMemberBanAdd, discordtest.SelfID, strPtr("spam")),
-			want:  []eventRow{fromAudit(eventBanned, discordtest.SelfID, strPtr("spam"))},
+			want:  []eventRow{fromAudit(EventBanned, discordtest.SelfID, strPtr("spam"))},
 		},
 		{
 			name: "timeout",
@@ -210,7 +210,7 @@ func TestAuditByTheBotRecordedNotPosted(t *testing.T) {
 		ID: snowflake.New(sentAt(100)), ActionType: discord.AuditLogEventMemberKick, TargetID: &target, UserID: discordtest.SelfID,
 	}))
 	checkPosts(t, h, nil)
-	if got := memberEvents(t, h.db); len(got) != 1 || got[0].Kind != eventKicked || got[0].ModeratorID == nil ||
+	if got := memberEvents(t, h.db); len(got) != 1 || got[0].Kind != EventKicked || got[0].ModeratorID == nil ||
 		*got[0].ModeratorID != int64(discordtest.SelfID) {
 		t.Errorf("member events = %+v, want the bot's kick", got)
 	}
@@ -228,7 +228,7 @@ func TestAuditReplayed(t *testing.T) {
 	}
 	h.svc.OnEvent(discordtest.AuditLogEntry(h.client, guildID, entry))
 	h.svc.OnEvent(discordtest.AuditLogEntry(h.client, guildID, entry))
-	if got := memberEvents(t, h.db); len(got) != 1 || got[0].Kind != eventBanned {
+	if got := memberEvents(t, h.db); len(got) != 1 || got[0].Kind != EventBanned {
 		t.Errorf("member events = %+v, want one ban", got)
 	}
 	if got := h.rest.Created(); len(got) != 2 {
@@ -259,8 +259,8 @@ func TestKickTimeline(t *testing.T) {
 		order []func(c *bot.Client) bot.Event
 		kinds []string
 	}{
-		{"leave first", []func(c *bot.Client) bot.Event{leave, kick}, []string{eventLeft, eventKicked}},
-		{"audit entry first", []func(c *bot.Client) bot.Event{kick, leave}, []string{eventKicked, eventLeft}},
+		{"leave first", []func(c *bot.Client) bot.Event{leave, kick}, []string{EventLeft, EventKicked}},
+		{"audit entry first", []func(c *bot.Client) bot.Event{kick, leave}, []string{EventKicked, EventLeft}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -450,7 +450,7 @@ func TestAuditTargetCached(t *testing.T) {
 		ID: snowflake.New(entryAt), ActionType: discord.AuditLogEventMemberKick, TargetID: &target, UserID: moderatorID,
 	}))
 	want := []eventRow{{
-		GuildID: int64(guildID), UserID: int64(target), Kind: eventKicked, Username: authorName, GlobalName: strPtr("One"),
+		GuildID: int64(guildID), UserID: int64(target), Kind: EventKicked, Username: authorName, GlobalName: strPtr("One"),
 		Nick: strPtr("nick"), Avatar: strPtr("abc"), ModeratorID: int64Ptr(moderatorID),
 		AuditEntryID: int64Ptr(snowflake.New(entryAt)), EventAt: entryAt,
 	}}
@@ -541,11 +541,11 @@ func TestAuditTargetRecentlyLeft(t *testing.T) {
 	}))
 	got := memberEvents(t, h.db)
 	want := eventRow{
-		GuildID: int64(guildID), UserID: int64(target), Kind: eventBanned, Username: authorName, GlobalName: strPtr("One"),
+		GuildID: int64(guildID), UserID: int64(target), Kind: EventBanned, Username: authorName, GlobalName: strPtr("One"),
 		Nick: strPtr("nick"), Avatar: strPtr("abc"), ModeratorID: int64Ptr(moderatorID),
 		AuditEntryID: int64Ptr(snowflake.New(entryAt)), EventAt: entryAt,
 	}
-	if len(got) != 2 || got[0].Kind != eventLeft || !reflect.DeepEqual(got[1], want) {
+	if len(got) != 2 || got[0].Kind != EventLeft || !reflect.DeepEqual(got[1], want) {
 		t.Errorf("member events =\n %+v\nwant the left row, then\n %+v", got, want)
 	}
 }

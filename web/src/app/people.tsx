@@ -18,6 +18,11 @@ import { t } from "./strings";
 /** The people a response names, keyed by ID. */
 export type People = Readonly<Record<string, Person>>;
 
+/** The member page's path for a person (ADR 0013 §8). */
+export function memberPath(id: string): string {
+  return `/members/${id}`;
+}
+
 /** The query key of one person, as the member search named them. */
 export function personKey(id: string): readonly [string, string] {
   return ["person", id];
@@ -294,13 +299,22 @@ interface MemberSearchProps {
   readonly full: boolean;
   readonly max: number;
   readonly onPick: (p: Person) => void;
+  /** Picking toggles a person in a set (the default); false: picking opens one. */
+  readonly multi?: boolean;
 }
 
 /**
  * The search box, a combobox over the member search's results: Arrow keys, Home and End move the
  * active option, Enter picks it.
  */
-function MemberSearch({ listboxId, selected, full, max, onPick }: MemberSearchProps) {
+export function MemberSearch({
+  listboxId,
+  selected,
+  full,
+  max,
+  onPick,
+  multi = true,
+}: MemberSearchProps) {
   const api = useApi();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
@@ -409,7 +423,7 @@ function MemberSearch({ listboxId, selected, full, max, onPick }: MemberSearchPr
         id={listboxId}
         role="listbox"
         aria-label={t("people.findMember")}
-        aria-multiselectable
+        aria-multiselectable={multi}
         className="flex max-h-72 flex-col gap-0.5 overflow-y-auto"
       >
         {items.map((p, i) => {
@@ -420,7 +434,7 @@ function MemberSearch({ listboxId, selected, full, max, onPick }: MemberSearchPr
               key={p.id}
               id={optionId(i)}
               role="option"
-              aria-selected={isSelected}
+              aria-selected={multi ? isSelected : i === current}
               tabIndex={-1}
               data-active={i === current || undefined}
               onMouseMove={() => setActive(i)}

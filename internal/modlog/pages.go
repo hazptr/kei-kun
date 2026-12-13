@@ -40,12 +40,14 @@ type namer interface {
 	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
 }
 
-// Pages is what the section reads through: the bound server, bounded reads on the pool and the
-// people resolver. Without the dashboard the section isn't mounted and Read and People go unused.
+// Pages is what the section reads through: the bound server, bounded reads on the pool, the
+// people resolver and the cases (for the cases behind a person's kicks and bans). Without the
+// dashboard the section isn't mounted and Read, People and Cases go unused.
 type Pages struct {
 	GuildID snowflake.ID
 	Read    reader
 	People  namer
+	Cases   caseFinder
 }
 
 // The date ranges of the list as durations (ADR 0013 §6).
@@ -66,6 +68,7 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 func (s *Module) API(r *webapi.Router) {
 	webapi.Get(r, PathMessages, s.messages)
 	webapi.Get(r, PathChannels, s.channels)
+	webapi.Get(r, PathPerson, s.profile)
 }
 
 // messages answers GET /messages: a page of the recorded deletes and edits, newest first, and

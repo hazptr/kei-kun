@@ -137,7 +137,12 @@ the handler that posts it (one `INSERT`, in order per person):
 | Member update | `renamed` | only when the nickname, username or display name differs from the cached member (nothing when it wasn't cached, as for the post): the names after, and before as `{"username", "global_name", "nick"}`; roles and avatars aren't recorded (Discord's audit log has roles) |
 | Audit entry: kick, ban, unban | `kicked`, `banned`, `unbanned` | the target, moderator, reason and audit entry ID; names from the member cache, else from the users who recently left (a kick or ban has usually removed the target from the cache); none when neither holds them, the `left` row carrying them then |
 
-An empty display name or nickname is stored as none. A row's `event_at` is when it happened: the audit
+An empty display name or nickname is stored as none. Each row also keeps its names folded as the
+dashboard's member search folds a query (`names_folded`: format characters dropped, NFKC, case folded, Latin, Greek and Cyrillic accents
+stripped, the words joined by spaces), which the search for people who left matches. Rows recorded
+before migration 00023 are folded by the same function after it: the hourly `purge` job writes
+their `names_folded` in batches of 5,000 (a partial index finds them), and the search doesn't find
+them until it has. A row's `event_at` is when it happened: the audit
 entry's time (from its ID) for kicks, bans and unbans, Discord's join time for joins, and the bot's
 clock when the event arrived for leaves (the remove event carries no time) and renames. The pending
 flag is the state at the join and isn't updated afterwards. The bot's own kicks and
@@ -146,7 +151,8 @@ bans are recorded too, though they still aren't posted as mod actions. An audit 
 aren't recorded: Discord has them.
 
 A kick or ban gives both a `left` and a `kicked` or `banned` row, in either order and possibly seconds
-apart; the dashboard's read pairs them when their times are within 60 s, which needs the host's clock
+apart; the dashboard's read shows the kick or ban and hides the leave nearest to it when their times
+are within 60 s (each kick or ban hides at most one leave), which needs the host's clock
 synchronised ([operations.md](operations.md#clock)). A leave handled more than 60 s late (an outage, a
 reconnect backlog) shows as a separate leave. People who joined before the bot ran have no `joined` row.
 Join method (the invite used) isn't recorded: the gateway doesn't say.

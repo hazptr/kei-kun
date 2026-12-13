@@ -385,8 +385,8 @@ func (q *Queries) InsertAttachmentCopy(ctx context.Context, db DBTX, arg InsertA
 
 const insertMemberEvent = `-- name: InsertMemberEvent :exec
 INSERT INTO member_events (guild_id, user_id, kind, username, global_name, nick, avatar, flags, pending,
-                           moderator_id, audit_entry_id, reason, before, event_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                           moderator_id, audit_entry_id, reason, before, event_at, names_folded)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (audit_entry_id) WHERE audit_entry_id IS NOT NULL DO NOTHING
 `
 
@@ -405,6 +405,7 @@ type InsertMemberEventParams struct {
 	Reason       *string
 	Before       []byte
 	EventAt      time.Time
+	NamesFolded  *string
 }
 
 // A replayed audit entry is a no-op (the partial unique index on audit_entry_id).
@@ -424,8 +425,55 @@ func (q *Queries) InsertMemberEvent(ctx context.Context, db DBTX, arg InsertMemb
 		arg.Reason,
 		arg.Before,
 		arg.EventAt,
+		arg.NamesFolded,
 	)
 	return err
+}
+
+const lastNames = `-- name: LastNames :many
+SELECT e.username, e.global_name, e.nick, e.avatar
+FROM member_events AS e
+WHERE e.guild_id = $1 AND e.user_id = $2 AND e.username <> ''
+ORDER BY e.event_at DESC, e.id DESC
+LIMIT 1
+`
+
+type LastNamesParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+type LastNamesRow struct {
+	Username   string
+	GlobalName *string
+	Nick       *string
+	Avatar     *string
+}
+
+// A person's newest recorded names, on the person index; none without a row naming them.
+func (q *Queries) LastNames(ctx context.Context, db DBTX, arg LastNamesParams) ([]LastNamesRow, error) {
+	rows, err := db.Query(ctx, lastNames, arg.GuildID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastNamesRow
+	for rows.Next() {
+		var i LastNamesRow
+		if err := rows.Scan(
+			&i.Username,
+			&i.GlobalName,
+			&i.Nick,
+			&i.Avatar,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMessageLog = `-- name: ListMessageLog :many
@@ -837,6 +885,92 @@ func (q *Queries) MemberEventsCutoff(ctx context.Context, db DBTX, cutoff time.T
 	return column_1, err
 }
 
+const memberTimeline = `-- name: MemberTimeline :many
+SELECT e.id, e.kind, e.username, e.global_name, e.nick, e.flags, e.pending, e.moderator_id, e.reason,
+       e.before, e.event_at
+FROM member_events AS e
+WHERE e.guild_id = $1 AND e.user_id = $2
+  AND ($3::timestamptz IS NULL OR (e.event_at, e.id) < ($3::timestamptz, $4::bigint))
+  AND NOT (e.kind = 'left' AND EXISTS (
+      SELECT 1 FROM member_events AS k
+      WHERE k.guild_id = e.guild_id AND k.user_id = e.user_id AND k.kind IN ('kicked', 'banned')
+        AND k.event_at >= e.event_at - interval '60 seconds' AND k.event_at <= e.event_at + interval '60 seconds'
+        AND e.id = (
+            SELECT l.id FROM member_events AS l
+            WHERE l.guild_id = k.guild_id AND l.user_id = k.user_id AND l.kind = 'left'
+              AND l.event_at >= k.event_at - interval '60 seconds' AND l.event_at <= k.event_at + interval '60 seconds'
+            ORDER BY abs(extract(epoch FROM l.event_at - k.event_at)), l.id
+            LIMIT 1)))
+ORDER BY e.event_at DESC, e.id DESC
+LIMIT $5
+`
+
+type MemberTimelineParams struct {
+	GuildID int64
+	UserID  int64
+	AfterAt *time.Time
+	AfterID int64
+	MaxRows int32
+}
+
+type MemberTimelineRow struct {
+	ID          int64
+	Kind        string
+	Username    string
+	GlobalName  *string
+	Nick        *string
+	Flags       *int32
+	Pending     *bool
+	ModeratorID *int64
+	Reason      *string
+	Before      []byte
+	EventAt     time.Time
+}
+
+// A page of a person's member_events, newest first by (event_at, id), below the cursor when
+// after_at is given. A leave and the kick or ban that caused it are one event (ADR 0013 §7): the
+// kick or ban is returned as itself, and a left row isn't returned when it is the leave nearest
+// to a kick or ban of the person within 60 s (each kick or ban hides at most one leave). Decided
+// per row, so a page boundary can't split a pair, and every row keeps its own event_at for the
+// order, the cursor and the time shown.
+func (q *Queries) MemberTimeline(ctx context.Context, db DBTX, arg MemberTimelineParams) ([]MemberTimelineRow, error) {
+	rows, err := db.Query(ctx, memberTimeline,
+		arg.GuildID,
+		arg.UserID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MemberTimelineRow
+	for rows.Next() {
+		var i MemberTimelineRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Username,
+			&i.GlobalName,
+			&i.Nick,
+			&i.Flags,
+			&i.Pending,
+			&i.ModeratorID,
+			&i.Reason,
+			&i.Before,
+			&i.EventAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const messageLogCutoff = `-- name: MessageLogCutoff :one
 SELECT coalesce(
     (SELECT k.id FROM message_log AS k WHERE k.at >= $1 ORDER BY k.at, k.id LIMIT 1),
@@ -917,6 +1051,128 @@ func (q *Queries) PurgeMessagesBatch(ctx context.Context, db DBTX, arg PurgeMess
 	return result.RowsAffected(), nil
 }
 
+const searchDeparted = `-- name: SearchDeparted :many
+SELECT h.user_id, n.username, n.global_name, n.nick, n.avatar
+FROM (
+    SELECT m.user_id, m.event_at, m.id
+    FROM (
+        SELECT DISTINCT ON (e.user_id) e.user_id, e.event_at, e.id
+        FROM member_events AS e
+        WHERE e.guild_id = $1 AND e.username <> '' AND e.names_folded LIKE $2
+        ORDER BY e.user_id, e.event_at DESC, e.id DESC
+    ) AS m
+    ORDER BY m.event_at DESC, m.id DESC
+    LIMIT $3
+) AS h
+CROSS JOIN LATERAL (
+    SELECT l.username, l.global_name, l.nick, l.avatar
+    FROM member_events AS l
+    WHERE l.guild_id = $1 AND l.user_id = h.user_id AND l.username <> ''
+    ORDER BY l.event_at DESC, l.id DESC
+    LIMIT 1
+) AS n
+ORDER BY h.event_at DESC, h.id DESC
+`
+
+type SearchDepartedParams struct {
+	GuildID int64
+	Pattern *string
+	Lim     int32
+}
+
+type SearchDepartedRow struct {
+	UserID     int64
+	Username   string
+	GlobalName *string
+	Nick       *string
+	Avatar     *string
+}
+
+// People found by a recorded name (names_folded LIKE pattern, on the trigram index), one per
+// person: those whose matching rows are newest first, at most lim, each with their newest names
+// (on the person index). Rows without a username (an audit entry whose target nobody knew)
+// name no one.
+func (q *Queries) SearchDeparted(ctx context.Context, db DBTX, arg SearchDepartedParams) ([]SearchDepartedRow, error) {
+	rows, err := db.Query(ctx, searchDeparted, arg.GuildID, arg.Pattern, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchDepartedRow
+	for rows.Next() {
+		var i SearchDepartedRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Username,
+			&i.GlobalName,
+			&i.Nick,
+			&i.Avatar,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setNamesFolded = `-- name: SetNamesFolded :exec
+UPDATE member_events AS e
+SET names_folded = s.folded
+FROM jsonb_to_recordset($1::jsonb) AS s (id bigint, folded text)
+WHERE e.id = s.id AND e.names_folded IS NULL
+`
+
+// names_folded given as a JSON array of objects (id, folded), written only where still unwritten.
+func (q *Queries) SetNamesFolded(ctx context.Context, db DBTX, rows []byte) error {
+	_, err := db.Exec(ctx, setNamesFolded, rows)
+	return err
+}
+
+const unfoldedMemberEvents = `-- name: UnfoldedMemberEvents :many
+SELECT id, username, global_name, nick
+FROM member_events
+WHERE names_folded IS NULL
+ORDER BY id
+LIMIT $1
+`
+
+type UnfoldedMemberEventsRow struct {
+	ID         int64
+	Username   string
+	GlobalName *string
+	Nick       *string
+}
+
+// Rows recorded before migration 00023, whose names_folded the purge job still has to write, at
+// most lim, on their partial index.
+func (q *Queries) UnfoldedMemberEvents(ctx context.Context, db DBTX, lim int32) ([]UnfoldedMemberEventsRow, error) {
+	rows, err := db.Query(ctx, unfoldedMemberEvents, lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnfoldedMemberEventsRow
+	for rows.Next() {
+		var i UnfoldedMemberEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.GlobalName,
+			&i.Nick,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertMessage = `-- name: UpsertMessage :exec
 INSERT INTO message_cache (message_id, guild_id, channel_id, parent_id, author_id, author_tag, author_name,
                            author_avatar, author_bot, content, attachments, created_at, edited_at)
@@ -964,4 +1220,24 @@ func (q *Queries) UpsertMessage(ctx context.Context, db DBTX, arg UpsertMessageP
 		arg.EditedAt,
 	)
 	return err
+}
+
+const wasMember = `-- name: WasMember :one
+SELECT EXISTS (
+    SELECT 1 FROM member_events
+    WHERE guild_id = $1 AND user_id = $2 AND kind NOT IN ('banned', 'unbanned'))
+`
+
+type WasMemberParams struct {
+	GuildID int64
+	UserID  int64
+}
+
+// Whether member_events records the person in the server once: any row but a ban or an unban,
+// which Discord also records for people who never joined.
+func (q *Queries) WasMember(ctx context.Context, db DBTX, arg WasMemberParams) (bool, error) {
+	row := db.QueryRow(ctx, wasMember, arg.GuildID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

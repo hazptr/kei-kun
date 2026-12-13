@@ -132,10 +132,15 @@ describe("messages page", () => {
     const yesterday = screen.getByRole("region", { name: "Yesterday" });
     expect(screen.getByRole("heading", { name: "Messages", level: 1 })).toBeDefined();
     // Today: sora (6, 5), mint (4), sora again (3, over 7 minutes later).
+    // Each header's name opens the member page.
     const todayHeaders = within(today)
-      .getAllByRole("link", { name: /^Filter by (sora\.k|mint_tea)$/ })
-      .map((l) => l.textContent);
-    expect(todayHeaders).toEqual(["sora.k", "mint_tea", "sora.k"]);
+      .getAllByRole("link", { name: /^(sora\.k|mint_tea)$/ })
+      .map((l) => [l.textContent, l.getAttribute("href")]);
+    expect(todayHeaders).toEqual([
+      ["sora.k", `/members/${sora}`],
+      ["mint_tea", `/members/${mint}`],
+      ["sora.k", `/members/${sora}`],
+    ]);
     expect(within(today).getAllByRole("article")).toHaveLength(4);
     expect(within(today).getByText("Bulk")).toBeDefined();
     expect(within(today).getAllByRole("link", { name: "Filter by #general" })).toHaveLength(3);
@@ -358,10 +363,9 @@ describe("messages page", () => {
         page([]),
       [messagesQuery({ ...noFilters, kind: "deleted" })]: page([]),
     });
-    const { user, router } = open(api);
+    const { user, router } = open(api, `/m/modlog/messages?author=${sora}`);
     await screen.findByRole("article");
-    // The author's name and the channel chip filter the list.
-    await user.click(screen.getByRole("link", { name: "Filter by sora.k" }));
+    // The channel chip filters the list.
     await user.click(await screen.findByRole("link", { name: "Filter by #general" }));
     await user.click(screen.getByRole("radio", { name: "Deleted" }));
     await user.click(screen.getByRole("button", { name: "Filters" }));

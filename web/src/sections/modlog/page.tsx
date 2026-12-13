@@ -48,7 +48,8 @@ export function MessagesIndex() {
 }
 
 /** The logged channels, for the filter and the entries' channel names. */
-function useChannels() {
+/** The logged channels, for the channel filter and to name channels in the log. */
+export function useChannels() {
   const api = useApi();
   return useQuery({
     queryKey: channelsKey,

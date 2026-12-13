@@ -12,7 +12,7 @@ import { Link } from "react-router";
 import { KindEdited, type MessageEntry, type MessageFile } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import { dayLabel, fullTime } from "@/app/list";
-import { PersonAvatar } from "@/app/people";
+import { memberPath, PersonAvatar } from "@/app/people";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -33,6 +33,7 @@ import {
   type MessageFilters,
   markMatches,
   messageFilters,
+  messagesRoute,
   type Names,
   noFilters,
 } from "./model";
@@ -120,7 +121,6 @@ const GroupView = memo(function GroupView({ group, names, search }: GroupProps) 
   const id = group.authorId;
   const person: Person | undefined = id === null ? undefined : names.people[id];
   const name = person === undefined || person.name === "" ? (id ?? "") : person.name;
-  const filters = messageFilters(new URLSearchParams(search));
   return (
     <div className="flex gap-3 px-3 py-2 sm:px-4">
       {id === null ? (
@@ -138,8 +138,7 @@ const GroupView = memo(function GroupView({ group, names, search }: GroupProps) 
             </span>
           ) : (
             <Link
-              to={{ search: filterSearch({ ...filters, authors: [id], message: "" }).toString() }}
-              aria-label={t("messages.filterBy", { name })}
+              to={memberPath(id)}
               className={cn(
                 "truncate font-semibold text-sm",
                 linkClass,
@@ -199,7 +198,12 @@ const EntryView = memo(function EntryView({ entry: e, names, search }: EntryProp
       </Button>
       {filters.message === "" && (
         <Button variant="outline" size="xs" className={tapButton} asChild>
-          <Link to={{ search: filterSearch({ ...noFilters, message: e.messageId }).toString() }}>
+          <Link
+            to={{
+              pathname: messagesRoute,
+              search: filterSearch({ ...noFilters, message: e.messageId }).toString(),
+            }}
+          >
             <History aria-hidden />
             {t("messages.history")}
           </Link>
@@ -247,7 +251,10 @@ function ChannelChip({
   const thread = e.parentId === null ? undefined : (names.threads[e.channelId] ?? "");
   return (
     <Link
-      to={{ search: filterSearch({ ...filters, channels: [id], message: "" }).toString() }}
+      to={{
+        pathname: messagesRoute,
+        search: filterSearch({ ...filters, channels: [id], message: "" }).toString(),
+      }}
       aria-label={t("messages.filterBy", { name })}
       className="inline-flex h-8 max-w-64 items-center gap-1 rounded bg-muted px-2 text-xs hover:bg-accent sm:h-5 sm:px-1.5"
     >

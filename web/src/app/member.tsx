@@ -1,0 +1,239 @@
+import { Component, type ReactNode, useContext, useId, useState } from "react";
+import { useParams } from "react-router";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { isId } from "./list";
+import { PersonName } from "./people";
+import {
+  type MemberPanel,
+  type MemberPanelPlace,
+  SectionsContext,
+  visibleSections,
+} from "./sections";
+import { useSession } from "./session";
+import { ErrorState } from "./states";
+import { t } from "./strings";
+
+// The member page (ADR 0013 §8): one person's history, members and people who left alike, built
+// from the panels of the sections the viewer has (each section's `memberPanels`). Each panel loads
+// and fails on its own.
+
+/** A panel with the section it comes from. */
+interface Placed {
+  readonly section: string;
+  readonly panel: MemberPanel;
+}
+
+const defaultOrder = 100;
+
+/**
+ * The panels of the sections /api/me lists for the viewer, by place, then order, then section;
+ * and whether the viewer has a section.
+ */
+function usePanels(): [Record<MemberPanelPlace, Placed[]>, (name: string) => boolean] {
+  const { me } = useSession();
+  const bundled = useContext(SectionsContext);
+  const out: Record<MemberPanelPlace, Placed[]> = { header: [], side: [], main: [] };
+  const visible = visibleSections(me);
+  for (const s of visible) {
+    const local = bundled.find((b) => b.name === s.name);
+    for (const panel of local?.memberPanels ?? []) {
+      out[panel.place ?? "main"].push({ section: s.name, panel });
+    }
+  }
+  for (const list of Object.values(out)) {
+    list.sort(
+      (a, b) =>
+        (a.panel.order ?? defaultOrder) - (b.panel.order ?? defaultOrder) ||
+        a.section.localeCompare(b.section),
+    );
+  }
+  return [out, (name) => visible.some((s) => s.name === name)];
+}
+
+/** /members/<id>: the header panels on top, then the rest in two columns, or tabs on phones. */
+export function MemberPage() {
+  const { id = "" } = useParams();
+  const [panels, hasSection] = usePanels();
+  const isMobile = useIsMobile();
+  if (!isId(id)) {
+    return <h1 className="font-semibold text-2xl">{t("state.notFound")}</h1>;
+  }
+  const rest = [...panels.side, ...panels.main];
+  return (
+    // Keyed by the person, so opening another resets each panel (its tab, its loaded pages).
+    <div key={id} className="mx-auto flex w-full max-w-6xl flex-col gap-6">
+      {panels.header.length === 0 ? (
+        <h1 className="font-semibold text-2xl">
+          <PersonName id={id} person={undefined} />
+        </h1>
+      ) : (
+        panels.header.map((p) => (
+          <Frame key={p.panel.id} placed={p} userId={id} hasSection={hasSection} bare />
+        ))
+      )}
+      {isMobile ? (
+        <PanelTabs panels={rest} userId={id} hasSection={hasSection} />
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="flex min-w-0 flex-col gap-6">
+            {panels.side.map((p) => (
+              <Frame key={p.panel.id} placed={p} userId={id} hasSection={hasSection} />
+            ))}
+          </div>
+          <div className="flex min-w-0 flex-col gap-6">
+            {panels.main.map((p) => (
+              <Frame key={p.panel.id} placed={p} userId={id} hasSection={hasSection} />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Phones: a tab per panel, the first selected; only the selected panel is mounted. */
+function PanelTabs({
+  panels,
+  userId,
+  hasSection,
+}: {
+  readonly panels: Placed[];
+  readonly userId: string;
+  readonly hasSection: (name: string) => boolean;
+}) {
+  const [selected, setSelected] = useState(panels[0]?.panel.id ?? "");
+  const base = useId();
+  const current = panels.find((p) => p.panel.id === selected) ?? panels[0];
+  if (current === undefined) {
+    return null;
+  }
+  const move = (to: number) => {
+    const next = panels[(to + panels.length) % panels.length];
+    if (next !== undefined) {
+      setSelected(next.panel.id);
+      document.getElementById(`${base}-tab-${next.panel.id}`)?.focus();
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <div
+        role="tablist"
+        aria-label={t("member.panels")}
+        className="-mx-4 flex gap-1 overflow-x-auto border-b px-4"
+      >
+        {panels.map((p, i) => {
+          const on = p.panel.id === current.panel.id;
+          return (
+            <button
+              key={p.panel.id}
+              id={`${base}-tab-${p.panel.id}`}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              aria-controls={`${base}-panel`}
+              tabIndex={on ? 0 : -1}
+              onClick={() => setSelected(p.panel.id)}
+              onKeyDown={(e) => {
+                const keys: Record<string, number> = {
+                  ArrowRight: i + 1,
+                  ArrowLeft: i - 1,
+                  Home: 0,
+                  End: panels.length - 1,
+                };
+                const to = keys[e.key];
+                if (to !== undefined) {
+                  e.preventDefault();
+                  move(to);
+                }
+              }}
+              className={cn(
+                "-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-3 font-medium text-sm",
+                on
+                  ? "border-foreground text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t(p.panel.title)}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        id={`${base}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${base}-tab-${current.panel.id}`}
+        className="min-w-0"
+      >
+        <Frame
+          key={current.panel.id}
+          placed={current}
+          userId={userId}
+          hasSection={hasSection}
+          bare
+        />
+      </div>
+    </div>
+  );
+}
+
+interface FrameProps {
+  readonly placed: Placed;
+  readonly userId: string;
+  readonly hasSection: (name: string) => boolean;
+  /** Without the card and heading: the header, and a panel under its tab. */
+  readonly bare?: boolean;
+}
+
+/** One panel: its heading and card, and a boundary so a panel that throws fails alone. */
+function Frame({ placed: { panel }, userId, hasSection, bare }: FrameProps) {
+  const Panel = panel.component;
+  const headingId = useId();
+  const body = (
+    <PanelBoundary>
+      <Panel userId={userId} hasSection={hasSection} />
+    </PanelBoundary>
+  );
+  if (bare === true) {
+    return (
+      <section aria-label={t(panel.title)} className="min-w-0">
+        {body}
+      </section>
+    );
+  }
+  return (
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
+      <h2 id={headingId} className="font-semibold text-lg">
+        {t(panel.title)}
+      </h2>
+      {body}
+    </section>
+  );
+}
+
+interface BoundaryState {
+  readonly error: unknown;
+  readonly failed: boolean;
+}
+
+/** A panel's error boundary: its failure in place of it, with Retry rendering it again. */
+class PanelBoundary extends Component<{ readonly children: ReactNode }, BoundaryState> {
+  override state: BoundaryState = { error: undefined, failed: false };
+
+  static getDerivedStateFromError(error: unknown): BoundaryState {
+    return { error, failed: true };
+  }
+
+  override render() {
+    if (!this.state.failed) {
+      return this.props.children;
+    }
+    return (
+      <ErrorState
+        title={t("member.panelFailed")}
+        error={this.state.error}
+        onRetry={() => this.setState({ error: undefined, failed: false })}
+      />
+    );
+  }
+}

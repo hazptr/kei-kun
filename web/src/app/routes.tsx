@@ -5,15 +5,17 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { ApiError } from "./api";
 import { AuditPage, BindingAudit, DashboardAudit } from "./audit";
+import { MemberPage } from "./member";
 import { OverviewPage } from "./overview";
 import { type Section, visibleSections } from "./sections";
 import { AuthGate, useSession } from "./session";
 import { t } from "./strings";
 
 /**
- * Every route: the overview at /, the audit page at /audit, each bundled section under /m/<name>/ behind SectionGate (paths
- * it doesn't define are Not found), and an unavailable page for /m/<anything else>. AuthGate is the
- * root, so no page renders signed out.
+ * Every route: the overview at /, the audit page at /audit, the member page at /members/<id>, each
+ * bundled section under /m/<name>/ behind SectionGate (paths it doesn't define are Not found),
+ * and an unavailable page for /m/<anything else>. AuthGate is the root, so no page renders signed
+ * out.
  */
 export function appRoutes(sections: readonly Section[]): RouteObject[] {
   return [
@@ -35,6 +37,7 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
                 { path: "*", element: <NotFound /> },
               ],
             },
+            { path: "members/:id", element: <MemberPage /> },
             ...sections.map(
               (s): RouteObject => ({
                 path: `m/${s.name}`,

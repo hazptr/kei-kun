@@ -138,7 +138,7 @@ func TestMessagesSection(t *testing.T) {
 		}
 		got = append(got, e.Method+" "+e.Path)
 	}
-	if want := []string{"GET /messages", "GET /channels"}; !reflect.DeepEqual(got, want) {
+	if want := []string{"GET /messages", "GET /channels", "GET /people/{id}"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("endpoints %v, want %v", got, want)
 	}
 }

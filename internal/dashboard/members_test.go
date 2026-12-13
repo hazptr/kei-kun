@@ -304,7 +304,25 @@ func TestMembersSearchRefused(t *testing.T) {
 	}
 }
 
-// TestMembersSearchFailures: the record failing is 500; a statement timeout is 422 too_broad.
+// TestMembersSearchDepartedTimeout: a search of people who left past the read timeout leaves
+// them out, and the members found are the answer.
+func TestMembersSearchDepartedTimeout(t *testing.T) {
+	t.Parallel()
+	dep := searchDeparted()
+	dep.err = fmt.Errorf("search people who left: %w", db.ErrReadTimeout)
+	d := membersDashboard(t, searchCache(), fakeUsers{}, dep)
+	rec := do(t, d, http.MethodGet, dashboard.PathMembers+"?q=ann", nil)
+	want := items(person(idAnn, "ann", "avatars/1000000000000000001/a1", false), person(idAnnabel, "Annabel", "", false),
+		person(idJoanna, "Joanna", "", false))
+	if rec.Code != http.StatusOK || rec.Body.String() != want {
+		t.Errorf("%d %s\nwant %s", rec.Code, rec.Body, want)
+	}
+	if !slices.Equal(dep.searches(), []string{"ann"}) {
+		t.Errorf("searched %q", dep.searches())
+	}
+}
+
+// TestMembersSearchFailures: the record failing is 500.
 func TestMembersSearchFailures(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -315,7 +333,6 @@ func TestMembersSearchFailures(t *testing.T) {
 		code   string
 	}{
 		{"search fails", errors.New("connection reset"), "ann", http.StatusInternalServerError, webapi.CodeInternal},
-		{"search too broad", fmt.Errorf("names: %w", db.ErrReadTimeout), "ann", http.StatusUnprocessableEntity, webapi.CodeTooBroad},
 		{"last names fail", errors.New("connection reset"), idOld.String(), http.StatusInternalServerError, webapi.CodeInternal},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

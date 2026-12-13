@@ -187,6 +187,15 @@ func TestAuditList(t *testing.T) {
 		g.Status != 200 || g.Summary != "g" || !g.At.Equal(day(6)) || g.ID <= f.ID || f.Section != "" {
 		t.Errorf("rows %+v, %+v", g, f)
 	}
+	// The people the page names: its rows' members, each once.
+	rec := do(t, d, http.MethodGet, dashboard.PathAudit+"?limit=2", nil)
+	var audit dashboard.Audit
+	if err := json.Unmarshal(rec.Body.Bytes(), &audit); err != nil {
+		t.Fatal(err)
+	}
+	if len(audit.People) != 2 || audit.People[1].ID != 1 || audit.People[2].ID != 2 {
+		t.Errorf("people %+v, want users 1 and 2", audit.People)
+	}
 	var c struct {
 		ID int64 `json:"id"`
 	}

@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { type ComponentType, createContext } from "react";
 import type { RouteObject } from "react-router";
 import type { Section as DashboardSection, Me } from "@/api/gen/dashboard";
+import type { MessageId } from "./strings";
 
 /**
  * A dashboard section: one provider's pages under /m/<name>/ (ADR 0006 §2). Each section is a
@@ -17,6 +18,40 @@ export interface Section {
   readonly icon?: LucideIcon;
   /** Entries under the section's own (its pages from the API), rendered in its menu item. */
   readonly nav?: ComponentType<SectionNavProps>;
+  /** The section's panels on the member page (/members/<id>, ADR 0013 §8). */
+  readonly memberPanels?: readonly MemberPanel[];
+}
+
+/**
+ * One panel of the member page, from a section: a component given the person's ID that calls its
+ * own section's endpoints. The page shows the panels of the sections /api/me lists for the viewer,
+ * each loading and failing on its own, so a section adds a panel by listing it here and the page
+ * doesn't change.
+ */
+export interface MemberPanel {
+  /** Unique across sections: the panel's key and its tab's. */
+  readonly id: string;
+  /** The panel's heading, and its tab on phones; the header's accessible name. */
+  readonly title: MessageId;
+  /**
+   * Where it sits. "header": on top (the person). "side": under the header on desktop, beside
+   * the main panels. "main" (the default): the right-hand column on desktop. Phones show the
+   * header, then a tab per side and main panel, side ones first.
+   */
+  readonly place?: MemberPanelPlace;
+  /** The order within its place, lower first; ties by section name. Default 100. */
+  readonly order?: number;
+  readonly component: ComponentType<MemberPanelProps>;
+}
+
+export type MemberPanelPlace = "header" | "side" | "main";
+
+/** What the member page gives a panel. */
+export interface MemberPanelProps {
+  /** The person's user ID. */
+  readonly userId: string;
+  /** Whether the viewer has the named section: a panel links into another section only then. */
+  readonly hasSection: (name: string) => boolean;
 }
 
 /** What the shell gives a section's nav entries. */
@@ -49,6 +84,9 @@ export function discoverSections(modules: Record<string, unknown>): Section[] {
     }
     if (section.routes !== undefined && !Array.isArray(section.routes)) {
       throw new Error(`sections/${folder}/routes: routes is not an array`);
+    }
+    if (section.memberPanels !== undefined && !Array.isArray(section.memberPanels)) {
+      throw new Error(`sections/${folder}/routes: memberPanels is not an array`);
     }
     found.push(section);
   }

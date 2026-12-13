@@ -141,16 +141,17 @@ describe("case list", () => {
         .getByRole("link", { name: "Case 42" })
         .getAttribute("href"),
     ).toBe("/m/mod/cases/42");
+    // Names open the member page.
     expect(
       within(first as HTMLElement)
-        .getByRole("link", { name: "Cases of ana" })
+        .getByRole("link", { name: "ana" })
         .getAttribute("href"),
-    ).toBe(`/m/mod/cases?member=${ana}`);
+    ).toBe(`/members/${ana}`);
     expect(
       within(first as HTMLElement)
-        .getByRole("link", { name: "Cases by Rowan" })
+        .getByRole("link", { name: "Rowan" })
         .getAttribute("href"),
-    ).toBe(`/m/mod/cases?moderator=${mod}`);
+    ).toBe(`/members/${mod}`);
     const avatar = (first as HTMLElement).querySelector("img");
     expect(avatar?.getAttribute("src")).toBe(
       `https://cdn.discordapp.com/avatars/${ana}/abc.png?size=64`,
@@ -171,7 +172,9 @@ describe("case list", () => {
     expect(screen.queryByRole("table")).toBeNull();
     const card = link.closest("li") as HTMLElement;
     expect(within(card).getByText("Spam links in #general")).toBeDefined();
-    expect(within(card).getByRole("link", { name: "Cases of ana" })).toBeDefined();
+    expect(within(card).getByRole("link", { name: "ana" }).getAttribute("href")).toBe(
+      `/members/${ana}`,
+    );
   });
 
   it("opens /m/mod as the case list", async () => {
@@ -549,8 +552,9 @@ describe("case page", () => {
     expect(screen.getByRole("link", { name: "Cases of ana" }).getAttribute("href")).toBe(
       `/m/mod/cases?member=${ana}`,
     );
-    expect(screen.getByRole("link", { name: "Cases by Rowan" }).getAttribute("href")).toBe(
-      `/m/mod/cases?moderator=${mod}`,
+    expect(screen.getByRole("link", { name: "ana" }).getAttribute("href")).toBe(`/members/${ana}`);
+    expect(screen.getByRole("link", { name: "Rowan" }).getAttribute("href")).toBe(
+      `/members/${mod}`,
     );
   });
 

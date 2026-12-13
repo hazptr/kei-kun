@@ -5,16 +5,8 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
-)
 
-// The kinds of member_events rows (ADR 0013 §7).
-const (
-	eventJoined   = "joined"
-	eventLeft     = "left"
-	eventKicked   = "kicked"
-	eventBanned   = "banned"
-	eventUnbanned = "unbanned"
-	eventRenamed  = "renamed"
+	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
 // memberNames are a person's names at one time: the user's username and display name, and
@@ -41,6 +33,18 @@ type memberEvent struct {
 	EventAt      time.Time
 }
 
+// folded is the names as the search over people who left matches them (names_folded): the three
+// names joined, then normalised as the member search normalises names (extmatch.Normalize).
+func (n memberNames) folded() string {
+	s := n.Username
+	for _, p := range []*string{n.GlobalName, n.Nick} {
+		if p != nil {
+			s += " " + *p
+		}
+	}
+	return extmatch.Normalize(s)
+}
+
 // namesOf is the names of a user and, when cached, their member.
 func namesOf(u discord.User, nick *string) memberNames {
 	return memberNames{Username: u.Username, GlobalName: nonEmpty(u.GlobalName), Nick: nonEmpty(nick)}
@@ -63,7 +67,7 @@ func joinedEvent(guildID snowflake.ID, m discord.Member, at time.Time) memberEve
 		at = *m.JoinedAt
 	}
 	return memberEvent{
-		GuildID: guildID, UserID: m.User.ID, Kind: eventJoined, Names: namesOf(m.User, m.Nick), Avatar: m.User.Avatar,
+		GuildID: guildID, UserID: m.User.ID, Kind: EventJoined, Names: namesOf(m.User, m.Nick), Avatar: m.User.Avatar,
 		Flags: &flags, Pending: &pending, EventAt: at,
 	}
 }
@@ -72,7 +76,7 @@ func joinedEvent(guildID snowflake.ID, m discord.Member, at time.Time) memberEve
 // member from the cache, zero when they weren't cached, which gives the nickname. The remove
 // event carries no time, so at is the arrival (ADR 0013 §7, its limits).
 func leftEvent(guildID snowflake.ID, u discord.User, cached discord.Member, at time.Time) memberEvent {
-	return memberEvent{GuildID: guildID, UserID: u.ID, Kind: eventLeft, Names: namesOf(u, cached.Nick), Avatar: u.Avatar, EventAt: at}
+	return memberEvent{GuildID: guildID, UserID: u.ID, Kind: EventLeft, Names: namesOf(u, cached.Nick), Avatar: u.Avatar, EventAt: at}
 }
 
 // renamedEvent is the row for a change of nickname, username or display name between the
@@ -87,7 +91,7 @@ func renamedEvent(guildID snowflake.ID, old, cur discord.Member, at time.Time) (
 		return memberEvent{}, false
 	}
 	return memberEvent{
-		GuildID: guildID, UserID: cur.User.ID, Kind: eventRenamed, Names: after, Avatar: cur.User.Avatar,
+		GuildID: guildID, UserID: cur.User.ID, Kind: EventRenamed, Names: after, Avatar: cur.User.Avatar,
 		Before: &before, EventAt: at,
 	}, true
 }
@@ -105,11 +109,11 @@ func auditEvent(guildID, entryID snowflake.ID, a ModAction, target person) (memb
 	var kind string
 	switch a.Kind {
 	case "kick":
-		kind = eventKicked
+		kind = EventKicked
 	case "ban":
-		kind = eventBanned
+		kind = EventBanned
 	case "unban":
-		kind = eventUnbanned
+		kind = EventUnbanned
 	default:
 		return memberEvent{}, false
 	}

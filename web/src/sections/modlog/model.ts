@@ -9,6 +9,7 @@ import {
   type MessageFile,
   PathChannels,
   PathMessages,
+  PathPerson,
 } from "@/api/gen/modlog";
 import type { Person } from "@/api/gen/people";
 import { dayStart, isId, validDay } from "@/app/list";
@@ -20,6 +21,12 @@ const base = "/api/m/modlog";
 export const messagesPath = `${base}${PathMessages}`;
 export const channelsPath = `${base}${PathChannels}`;
 export const channelsKey = ["modlog", "channels"] as const;
+/** The app's path of the Messages page. */
+export const messagesRoute = "/m/modlog/messages";
+/** GET /people/{id}'s path. */
+export function profilePath(id: string): string {
+  return `${base}${PathPerson.replace("{id}", id)}`;
+}
 
 export type Kind = "" | typeof KindDeleted | typeof KindEdited;
 

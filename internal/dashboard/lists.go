@@ -47,17 +47,22 @@ func (d *Dashboard) auditList(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return fmt.Errorf("audit list: %w", err)
 	}
-	page := webapi.Page[AuditEntry]{Items: make([]AuditEntry, 0, min(len(rows), limit))}
+	page := Audit{Items: make([]AuditEntry, 0, min(len(rows), limit))}
 	if len(rows) > limit {
 		rows = rows[:limit]
 		page.Next = webapi.Cursor(idCursor{ID: rows[limit-1].id})
 	}
+	var ids []snowflake.ID
 	for _, row := range rows {
 		page.Items = append(page.Items, AuditEntry{
 			ID: row.id, UserID: row.userID, Method: row.method, Route: row.route, Section: row.section,
 			Status: row.status, Summary: row.summary, At: row.at,
 		})
+		if row.userID != 0 && !slices.Contains(ids, row.userID) {
+			ids = append(ids, row.userID)
+		}
 	}
+	page.People = d.people.Resolve(ctx, ids, nil)
 	return writeJSON(w, page)
 }
 

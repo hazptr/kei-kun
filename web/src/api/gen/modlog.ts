@@ -134,3 +134,113 @@ export interface Channel {
    */
   parentId: string | null;
 }
+/**
+ * PathPerson is GET: one person's profile and member history ({id}: their user ID), Profile; 404
+ * not_found for an {id} that isn't a user ID. Anyone may be asked for, in the server or not.
+ */
+export const PathPerson = "/people/{id}";
+/**
+ * Member event kinds: a person's joins, leaves, kicks, bans, unbans and name changes.
+ */
+export const EventJoined = "joined";
+/**
+ * Member event kinds: a person's joins, leaves, kicks, bans, unbans and name changes.
+ */
+export const EventLeft = "left";
+/**
+ * Member event kinds: a person's joins, leaves, kicks, bans, unbans and name changes.
+ */
+export const EventKicked = "kicked";
+/**
+ * Member event kinds: a person's joins, leaves, kicks, bans, unbans and name changes.
+ */
+export const EventBanned = "banned";
+/**
+ * Member event kinds: a person's joins, leaves, kicks, bans, unbans and name changes.
+ */
+export const EventUnbanned = "unbanned";
+/**
+ * Member event kinds: a person's joins, leaves, kicks, bans, unbans and name changes.
+ */
+export const EventRenamed = "renamed";
+/**
+ * Profile is GET /api/m/modlog/people/{id}: who the person is now, and a page of their member
+ * history. Filters: before (the events' cursor) and limit.
+ */
+export interface Profile {
+  /**
+   * Person names them: the member cache, else their newest recorded names, else Discord.
+   */
+  person: people.Person;
+  inServer: boolean;
+  /**
+   * Left is set when they aren't in the server but member_events records them in it once (a
+   * join, leave, kick or name change); false for someone never seen in it (no rows, or only
+   * bans and unbans). A member the cache hasn't loaded yet, while it fills after a start, reads
+   * as not in the server.
+   */
+  left: boolean;
+  /**
+   * JoinedAt is when they joined the server, from the member cache; null when not in it.
+   */
+  joinedAt: string | null;
+  createdAt: string; // the account's creation, from the ID
+  events: EventPage;
+  /**
+   * People names the moderators on the page.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * EventPage is a page of a person's member events, newest first.
+ */
+export interface EventPage {
+  items: MemberEvent[];
+  next: string; // the cursor of the following page; "" on the last
+}
+/**
+ * MemberEvent is one event of a person's member history. A leave and the kick or ban that caused
+ * it (within 60 s of each other) are one event: the EventKicked or EventBanned, at the audit
+ * entry's time, with its moderator and reason; each kick or ban stands for at most one leave, the
+ * nearest.
+ */
+export interface MemberEvent {
+  id: number /* int64 */;
+  kind: string; // one of the Event kinds
+  at: string;
+  /**
+   * Names are the person's names at the time: after the change for EventRenamed; an empty
+   * username when not known (a kick, ban or unban of someone the bot never saw).
+   */
+  names: MemberNames;
+  /**
+   * Before are the names before an EventRenamed; null for every other kind.
+   */
+  before: MemberNames | null;
+  /**
+   * ModeratorID and Reason are a kick's, ban's or unban's, from Discord's audit log; null when
+   * none.
+   */
+  moderatorId: string | null;
+  reason: string | null;
+  /**
+   * Case is the number of the bot's case for a kick, ban or unban (opened within 60 s of it);
+   * null when none.
+   */
+  case: number | null;
+  /**
+   * Rejoin, Bypass and Pending are an EventJoined's: they had been a member before, they
+   * skipped verification, membership screening was pending.
+   */
+  rejoin: boolean;
+  bypass: boolean;
+  pending: boolean;
+}
+/**
+ * MemberNames are a person's names at one time.
+ */
+export interface MemberNames {
+  username: string;
+  globalName: string | null;
+  nick: string | null;
+}

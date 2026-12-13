@@ -268,9 +268,9 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 	var chain []core.Trigger
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
-	// One resolver names people for the dashboard and its sections. Departed (people who left,
-	// from modlog's member history) isn't wired yet: the search finds members and IDs. It asks
-	// Discord nothing until a page needs a name.
+	// One resolver names people for the dashboard and its sections; the member search finds
+	// people who left through modlog's recorded names (Departed), kept while modlog is down. It
+	// asks Discord nothing until a page needs a name.
 	ppl, err := people.New(people.Deps{Log: log, Now: time.Now, GuildID: guild, Members: client.Caches, REST: client.Rest})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("people: %w", err)
@@ -282,7 +282,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 		mods = append(mods, settings.Unavailable("modlog", modlog.Permissions, p))
 	} else {
 		ml := modlog.New(set.modlog.src, set.shared.src, pool, posts, client.Caches, client, time.Now,
-			modlog.Pages{GuildID: guild, Read: read, People: ppl}, log)
+			modlog.Pages{GuildID: guild, Read: read, People: ppl, Cases: cs}, log)
 		mods, pages = append(mods, ml), append(pages, ml)
 	}
 	if p := slices.Concat(set.shared.problems, set.antispam.problems); len(p) > 0 {
@@ -337,7 +337,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			SelfREST:   client.Rest,
 			Health:     h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Commands: commandsView{sync},
-			People: ppl, Locales: pick,
+			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick,
 		}, pages...)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("dashboard: %w", err)

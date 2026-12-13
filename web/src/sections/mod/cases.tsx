@@ -15,6 +15,7 @@ import {
 } from "@/app/list";
 import {
   MemberPicker,
+  memberPath,
   nameOf,
   type People,
   PersonName,
@@ -45,7 +46,7 @@ import {
 } from "./model";
 
 // The Moderation section's case list (ADR 0013 §5, §14): search, filters in the URL, cards on
-// phones and a table from md up, Load more.
+// phones and a table from md up, Load more. Names open the member page.
 
 /** What a case link carries, so the case page's back link returns to the filtered list. */
 export interface CaseLinkState {
@@ -136,9 +137,9 @@ export function CasesPage() {
       >
         {(items) =>
           isMobile ? (
-            <CaseCards items={items} people={people} filters={filters} search={search} />
+            <CaseCards items={items} people={people} search={search} />
           ) : (
-            <CaseTable items={items} people={people} filters={filters} search={search} />
+            <CaseTable items={items} people={people} search={search} />
           )
         }
       </ListState>
@@ -347,14 +348,12 @@ function FilterForm({ filters, people, onChange }: FilterFormProps) {
 interface RowsProps {
   readonly items: CaseRow[];
   readonly people: People;
-  /** The list's filters, which the name links narrow. */
-  readonly filters: CaseFilters;
   /** The list's search (its filters), carried to the case page. */
   readonly search: string;
 }
 
 /** The case number, linking to the case; `card` stretches the link over its card. */
-function CaseLink({
+export function CaseLink({
   n,
   search,
   card,
@@ -401,28 +400,9 @@ function Expiry({ at }: { readonly at: string | null }) {
   );
 }
 
-/** A person in a row: a link filtering the list (`filters`) by them as member or moderator. */
-function RowPerson({
-  id,
-  person,
-  filters,
-  as,
-}: {
-  readonly id: string;
-  readonly person: Person | undefined;
-  readonly filters: CaseFilters;
-  readonly as: "members" | "moderators";
-}) {
-  const to = `?${filterSearch({ ...filters, [as]: [id] }).toString()}`;
-  const name = person === undefined || person.name === "" ? id : person.name;
-  return (
-    <PersonName
-      id={id}
-      person={person}
-      to={to}
-      linkLabel={t(as === "members" ? "mod.filterMember" : "mod.filterModerator", { name })}
-    />
-  );
+/** A person in a row: a link to their member page. */
+function RowPerson({ id, person }: { readonly id: string; readonly person: Person | undefined }) {
+  return <PersonName id={id} person={person} to={memberPath(id)} />;
 }
 
 function Reason({ text, className }: { readonly text: string; readonly className?: string }) {
@@ -437,11 +417,10 @@ interface RowProps {
   readonly c: CaseRow;
   readonly target: Person | undefined;
   readonly moderator: Person | undefined;
-  readonly filters: CaseFilters;
   readonly search: string;
 }
 
-const TableRow = memo(function TableRow({ c, target, moderator, filters, search }: RowProps) {
+const TableRow = memo(function TableRow({ c, target, moderator, search }: RowProps) {
   return (
     <tr className="border-b align-top last:border-b-0">
       <td className="px-4 py-2">
@@ -454,10 +433,10 @@ const TableRow = memo(function TableRow({ c, target, moderator, filters, search 
         </div>
       </td>
       <td className="px-4 py-2">
-        <RowPerson id={c.targetId} person={target} filters={filters} as="members" />
+        <RowPerson id={c.targetId} person={target} />
       </td>
       <td className="px-4 py-2">
-        <RowPerson id={c.moderatorId} person={moderator} filters={filters} as="moderators" />
+        <RowPerson id={c.moderatorId} person={moderator} />
       </td>
       <td className="px-4 py-3">
         <Reason text={c.reason} className="line-clamp-2 break-words" />
@@ -469,7 +448,7 @@ const TableRow = memo(function TableRow({ c, target, moderator, filters, search 
   );
 });
 
-function CaseTable({ items, people, filters, search }: RowsProps) {
+function CaseTable({ items, people, search }: RowsProps) {
   return (
     <div className="overflow-x-auto rounded-lg border">
       <table className="w-full table-fixed text-sm">
@@ -498,7 +477,6 @@ function CaseTable({ items, people, filters, search }: RowsProps) {
               c={c}
               target={people[c.targetId]}
               moderator={people[c.moderatorId]}
-              filters={filters}
               search={search}
             />
           ))}
@@ -509,14 +487,14 @@ function CaseTable({ items, people, filters, search }: RowsProps) {
 }
 
 /** A case on a phone: the whole card opens it; the member and the time keep their own taps. */
-const CaseCard = memo(function CaseCard({ c, target, filters, search }: RowProps) {
+const CaseCard = memo(function CaseCard({ c, target, search }: RowProps) {
   return (
     <li className="relative flex flex-col gap-1 px-4 py-3 hover:bg-muted/40">
       <div className="flex items-center gap-2">
         <CaseLink n={c.number} search={search} card />
         <ActionBadge action={c.action} />
         <span className="min-w-0 flex-1">
-          <RowPerson id={c.targetId} person={target} filters={filters} as="members" />
+          <RowPerson id={c.targetId} person={target} />
         </span>
         <When at={c.createdAt} />
       </div>
@@ -528,7 +506,7 @@ const CaseCard = memo(function CaseCard({ c, target, filters, search }: RowProps
   );
 });
 
-function CaseCards({ items, people, filters, search }: RowsProps) {
+function CaseCards({ items, people, search }: RowsProps) {
   return (
     <ul className="divide-y rounded-lg border">
       {items.map((c) => (
@@ -537,7 +515,6 @@ function CaseCards({ items, people, filters, search }: RowsProps) {
           c={c}
           target={people[c.targetId]}
           moderator={people[c.moderatorId]}
-          filters={filters}
           search={search}
         />
       ))}

@@ -6,7 +6,7 @@ import type { Case } from "@/api/gen/mod";
 import { CodeNotFound } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
 import { When } from "@/app/list";
-import { nameOf, PersonName } from "@/app/people";
+import { memberPath, nameOf, PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
@@ -104,7 +104,7 @@ function CaseDetail({ c }: { readonly c: Case }) {
       <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-lg border p-4 sm:grid-cols-[8rem_1fr] md:p-6">
         <Row label={t("mod.member")}>
           <span className="inline-flex max-w-full items-center gap-2">
-            <PersonName id={c.targetId} person={people[c.targetId]} />
+            <PersonName id={c.targetId} person={people[c.targetId]} to={memberPath(c.targetId)} />
             {people[c.targetId]?.left === true && (
               <span className="text-muted-foreground text-xs">{t("people.left")}</span>
             )}
@@ -114,8 +114,7 @@ function CaseDetail({ c }: { readonly c: Case }) {
           <PersonName
             id={c.moderatorId}
             person={people[c.moderatorId]}
-            to={casesPath({ moderators: [c.moderatorId] })}
-            linkLabel={t("mod.filterModerator", { name: nameOf(people, c.moderatorId) })}
+            to={memberPath(c.moderatorId)}
           />
         </Row>
         <Row label={t("mod.reason")}>
@@ -138,7 +137,11 @@ function CaseDetail({ c }: { readonly c: Case }) {
         {c.reasonEditedBy !== null && c.reasonEditedAt !== null && (
           <Row label={t("mod.edited")}>
             <span className="inline-flex flex-wrap items-center gap-2">
-              <PersonName id={c.reasonEditedBy} person={people[c.reasonEditedBy]} />
+              <PersonName
+                id={c.reasonEditedBy}
+                person={people[c.reasonEditedBy]}
+                to={memberPath(c.reasonEditedBy)}
+              />
               <When at={c.reasonEditedAt} />
             </span>
           </Row>

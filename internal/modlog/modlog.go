@@ -115,7 +115,8 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 }
 
 // Jobs implements core.Worker: the hourly purge of cached messages, recorded edits and deletes and
-// member history past their TTLs, and the settling of parked mod actions.
+// member history past their TTLs (with the folding of names recorded before migration 00023),
+// and the settling of parked mod actions.
 func (s *Module) Jobs() []core.Job {
 	return []core.Job{
 		core.Every("purge", func() time.Duration { return purgeEvery }, s.purge),
@@ -485,7 +486,9 @@ func (s *Module) settle(ctx context.Context) {
 }
 
 // purge deletes cached messages, message_log rows and member_events rows older than their TTLs,
-// in that order, each table in batches (ADR 0013 §6, §7). A failure is logged and the next run tries again; at shutdown (ctx ended) it is
+// in that order, each table in batches (ADR 0013 §6, §7), then writes names_folded of the
+// member_events rows recorded before migration 00023, in batches, so the search over people who
+// left finds them. A failure is logged and the next run tries again; at shutdown (ctx ended) it is
 // expected and not logged; the rows deleted before it are.
 func (s *Module) purge(ctx context.Context) error {
 	set, now := s.settings.Current(), s.now()
@@ -516,7 +519,23 @@ func (s *Module) purge(ctx context.Context) error {
 			s.log.ErrorContext(ctx, "purge member events", slog.Any("err", err))
 		}
 	}
+	if ctx.Err() == nil {
+		s.foldNames(ctx)
+	}
 	return nil
+}
+
+// foldNames writes names_folded of the member_events rows recorded before migration 00023, in
+// batches until none are left (none at all once it has run), logging what it wrote and a
+// failure, as purge does.
+func (s *Module) foldNames(ctx context.Context) {
+	n, err := s.batches(ctx, func(ctx context.Context) (int64, error) { return foldNamesBatch(ctx, s.db, s.batch) })
+	if n > 0 {
+		s.log.InfoContext(ctx, "folded member event names", slog.Int64("rows", n))
+	}
+	if err != nil && ctx.Err() == nil {
+		s.log.ErrorContext(ctx, "fold member event names", slog.Any("err", err))
+	}
 }
 
 // purgeMemberEvents deletes member_events rows below the cutoff's bound (memberEventsCutoff) and

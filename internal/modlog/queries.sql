@@ -143,9 +143,91 @@ SELECT reltuples FROM pg_catalog.pg_class WHERE oid = to_regclass('message_cache
 -- name: InsertMemberEvent :exec
 -- A replayed audit entry is a no-op (the partial unique index on audit_entry_id).
 INSERT INTO member_events (guild_id, user_id, kind, username, global_name, nick, avatar, flags, pending,
-                           moderator_id, audit_entry_id, reason, before, event_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                           moderator_id, audit_entry_id, reason, before, event_at, names_folded)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 ON CONFLICT (audit_entry_id) WHERE audit_entry_id IS NOT NULL DO NOTHING;
+
+-- name: SearchDeparted :many
+-- People found by a recorded name (names_folded LIKE pattern, on the trigram index), one per
+-- person: those whose matching rows are newest first, at most lim, each with their newest names
+-- (on the person index). Rows without a username (an audit entry whose target nobody knew)
+-- name no one.
+SELECT h.user_id, n.username, n.global_name, n.nick, n.avatar
+FROM (
+    SELECT m.user_id, m.event_at, m.id
+    FROM (
+        SELECT DISTINCT ON (e.user_id) e.user_id, e.event_at, e.id
+        FROM member_events AS e
+        WHERE e.guild_id = sqlc.arg(guild_id) AND e.username <> '' AND e.names_folded LIKE sqlc.arg(pattern)
+        ORDER BY e.user_id, e.event_at DESC, e.id DESC
+    ) AS m
+    ORDER BY m.event_at DESC, m.id DESC
+    LIMIT sqlc.arg(lim)
+) AS h
+CROSS JOIN LATERAL (
+    SELECT l.username, l.global_name, l.nick, l.avatar
+    FROM member_events AS l
+    WHERE l.guild_id = sqlc.arg(guild_id) AND l.user_id = h.user_id AND l.username <> ''
+    ORDER BY l.event_at DESC, l.id DESC
+    LIMIT 1
+) AS n
+ORDER BY h.event_at DESC, h.id DESC;
+
+-- name: LastNames :many
+-- A person's newest recorded names, on the person index; none without a row naming them.
+SELECT e.username, e.global_name, e.nick, e.avatar
+FROM member_events AS e
+WHERE e.guild_id = sqlc.arg(guild_id) AND e.user_id = sqlc.arg(user_id) AND e.username <> ''
+ORDER BY e.event_at DESC, e.id DESC
+LIMIT 1;
+
+-- name: MemberTimeline :many
+-- A page of a person's member_events, newest first by (event_at, id), below the cursor when
+-- after_at is given. A leave and the kick or ban that caused it are one event (ADR 0013 §7): the
+-- kick or ban is returned as itself, and a left row isn't returned when it is the leave nearest
+-- to a kick or ban of the person within 60 s (each kick or ban hides at most one leave). Decided
+-- per row, so a page boundary can't split a pair, and every row keeps its own event_at for the
+-- order, the cursor and the time shown.
+SELECT e.id, e.kind, e.username, e.global_name, e.nick, e.flags, e.pending, e.moderator_id, e.reason,
+       e.before, e.event_at
+FROM member_events AS e
+WHERE e.guild_id = sqlc.arg(guild_id) AND e.user_id = sqlc.arg(user_id)
+  AND (sqlc.narg(after_at)::timestamptz IS NULL OR (e.event_at, e.id) < (sqlc.narg(after_at)::timestamptz, sqlc.arg(after_id)::bigint))
+  AND NOT (e.kind = 'left' AND EXISTS (
+      SELECT 1 FROM member_events AS k
+      WHERE k.guild_id = e.guild_id AND k.user_id = e.user_id AND k.kind IN ('kicked', 'banned')
+        AND k.event_at >= e.event_at - interval '60 seconds' AND k.event_at <= e.event_at + interval '60 seconds'
+        AND e.id = (
+            SELECT l.id FROM member_events AS l
+            WHERE l.guild_id = k.guild_id AND l.user_id = k.user_id AND l.kind = 'left'
+              AND l.event_at >= k.event_at - interval '60 seconds' AND l.event_at <= k.event_at + interval '60 seconds'
+            ORDER BY abs(extract(epoch FROM l.event_at - k.event_at)), l.id
+            LIMIT 1)))
+ORDER BY e.event_at DESC, e.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: WasMember :one
+-- Whether member_events records the person in the server once: any row but a ban or an unban,
+-- which Discord also records for people who never joined.
+SELECT EXISTS (
+    SELECT 1 FROM member_events
+    WHERE guild_id = sqlc.arg(guild_id) AND user_id = sqlc.arg(user_id) AND kind NOT IN ('banned', 'unbanned'));
+
+-- name: UnfoldedMemberEvents :many
+-- Rows recorded before migration 00023, whose names_folded the purge job still has to write, at
+-- most lim, on their partial index.
+SELECT id, username, global_name, nick
+FROM member_events
+WHERE names_folded IS NULL
+ORDER BY id
+LIMIT sqlc.arg(lim);
+
+-- name: SetNamesFolded :exec
+-- names_folded given as a JSON array of objects (id, folded), written only where still unwritten.
+UPDATE member_events AS e
+SET names_folded = s.folded
+FROM jsonb_to_recordset(sqlc.arg(rows)::jsonb) AS s (id bigint, folded text)
+WHERE e.id = s.id AND e.names_folded IS NULL;
 
 -- name: MemberEventsCutoff :one
 -- The purge's bound: the id of the earliest row recorded at or after cutoff, found on the at

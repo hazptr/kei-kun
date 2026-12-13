@@ -1335,11 +1335,13 @@ accrue before their pages.
   search tests (in server, left, ID, unknown ID, under three characters, 25 cap); the merge in both
   orders, past 60 s and across a page boundary; rows with no username skipped by `Search` and `Last`.
   Re-measure the table and index size (Sizing) with realistic names (lengths, display names,
-  nicknames) on the seeded rows and correct the per-row estimate.
+  nicknames) on the seeded rows and correct the per-row estimate. **Implemented** (branch
+  `member-page`; Amendments).
 - **14. `member-web`**, after 5, 10, 12 and 13: the shell's `memberPanels` slot and the
   `/members/<id>` route; the header, timeline, and the `mod` and `modlog` panels; names linked
   everywhere; the header's member search. *Done*: Vitest for the page, a missing section's panel
-  absent, one panel failing alone; phone and desktop screenshots.
+  absent, one panel failing alone; phone and desktop screenshots. **Implemented** (branch
+  `member-page`, with 13; Amendments).
 
 - **21. `case-void-api`**, after 9: the void columns migration, `CountRecent`'s filter, the ADR
   0008 amendment, `PrepareVoid`/`PrepareUnvoid`, the routes, the post's *Voided* field, `/case` and
@@ -1811,3 +1813,55 @@ sections (§13) are amendments with their modules.
   - **Shared helpers**: `useList` takes the page type (`Messages` carries `people` beside
     `items` and `next`), and the audit page's day helpers, the date field (`DayInput`) and
     `isId` (an ID the API takes: no leading zero, at most 2⁶³−1) moved to `list.tsx`.
+- 2026-12-13, `member-api` and `member-web` (slices 13 and 14, one branch):
+  - **`names_folded`** (migration 00023, owner `modlog`): §7's name index on the raw names would
+    let the two tiers of the member search disagree (the in-server tier folds with
+    `extmatch.Normalize`), so each row stores its names folded by that function when written, and
+    the trigram index moves onto the column. `Search` folds `q` the same way and needs a run of 3
+    letters or digits after folding (as the case search's text). Older rows are backfilled in Go
+    with the same function, as extrepos fills its search columns after migration 00022: the
+    column is NULL until written, a partial index holds the rows left, and the hourly purge job
+    writes them in batches of 5,000 until none are; the old name index is dropped before any row is
+    written. A search of people who left past the read timeout drops that tier and returns the
+    members found.
+  - **Left**: the header says **Left** only when a row other than a ban or unban records the
+    person; else **Not in server**. A member the cache hasn't loaded yet reads as not in the
+    server: the client gives no signal that the member request has finished.
+  - **Measured** (`TestScaleMemberEvents`, 750,000 rows of the bound server plus 50,000 of another,
+    realistic name lengths, a display name for 60 % and a nickname for one in seven): rows read on
+    `member_events_user_idx` 74 for a person with 5,100 rows (newest page of 51), 73 at a deep
+    cursor, 9 for an ordinary person, 1 for the newest names, 2 for whether they were a member; 0
+    on `member_events_unfolded_idx` once the backfill is done; on `member_events_names_idx` 6 for a
+    rare name, 0 for no match, and 252,735 (186 ms) for `kai`, contained in 236,848 rows' names:
+    `DISTINCT ON` a person must read every match. Under the 2 s timeout at this size; a busier
+    server's common 3-letter search becomes `too_broad`. **Sizing corrected**: 266 B a row (table
+    129, the user index 50, the name index 42, the time index and primary key 22 each), 203 MB at
+    800,000 rows, against the ~250 B estimated.
+  - **The merge** is one query (`MemberTimeline`), inverted from §7's sketch: `kicked` and
+    `banned` rows are returned as themselves, and a `left` row is dropped (`NOT EXISTS`) only when
+    it is the leave nearest to a `kicked` or `banned` of the person within 60 s. Each audit row
+    hides at most one leave, so a kick and a later ban near one leave both show, a second leave
+    after a rejoin stays, and the order, the keyset cursor and the time shown are all the row's
+    own `(event_at, id)` (a softban's ban, unban and leave within a second stay in order). Decided
+    per row, so a page boundary never splits a pair.
+  - **Case links**: one `cases.Service.Search` a page (`Targets` the person, `From`/`To` the page's
+    span widened by 60 s), not a query per event on the target index; each event takes the nearest
+    case within 60 s whose action matches (`kicked`: `kick`; `banned`: `ban`, `tempban`, `softban`;
+    `unbanned`: `unban`, `softban`). `modlog` imports `cases` (a shared service) for its types;
+    `Pages.Cases` is a consumer interface `main` fills with the service.
+  - **`/api/audit`** answers `Audit` (`items`, `next`, `people`) instead of a bare page, so the
+    audit names its members and links them to the member page like every other list.
+  - **`memberPanels`**: `{id, title, place, order, component}`, `place` `header`, `side` (desktop
+    left column) or `main` (right), `order` default 100 then section name; the component gets
+    `userId` and `hasSection(name)` (a section module importing the shell's session would be an
+    import cycle, and the timeline needs it to link cases only when Moderation is listed). A later
+    section (levels, notes) adds an entry and nothing in the page changes. The page wraps each
+    panel in its own error boundary; without a header panel the title is the person's name.
+  - **Names link, no longer filter**: a person's name in the case list, a case, the Messages log
+    and the audit opens the member page (where All cases and All messages filter); the lists'
+    Filters keep the member filters.
+  - **Not built here**: the Active and Hits panels (§8's table). Slice 10 (`/active`) isn't built,
+    and anti-spam has no hits list endpoint with a member filter; both plug into `memberPanels`
+    when they land.
+  - **Phones**: `useIsMobile` starts from the window's width instead of false, so a phone mounts
+    the tabs directly instead of mounting the desktop columns (and every panel's fetch) first.

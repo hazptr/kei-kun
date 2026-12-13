@@ -1,6 +1,7 @@
-import { type ReactNode, useId, useState } from "react";
-import { Link, Navigate, NavLink, Outlet, useSearchParams } from "react-router";
+import { type ReactNode, useId, useMemo, useState } from "react";
+import { Navigate, NavLink, Outlet, useSearchParams } from "react-router";
 import {
+  type Audit,
   type AuditEntry,
   BindingAdopted,
   BindingBound,
@@ -27,6 +28,7 @@ import {
   validDay,
   When,
 } from "./list";
+import { memberPath, nameOf, type People, PersonName, usePeopleCache } from "./people";
 import { useSession } from "./session";
 import { type MessageId, t } from "./strings";
 
@@ -154,11 +156,17 @@ export function DashboardAudit() {
   const isMobile = useIsMobile();
   const path = auditQuery(filters);
   const rangeBad = badRange(filters);
-  const query = useList<AuditEntry>(["audit", path], path, !rangeBad);
+  const query = useList<AuditEntry, Audit>(["audit", path], path, !rangeBad);
+  const pages = query.data?.pages;
+  const people = useMemo<People>(
+    () => Object.assign({}, ...(pages?.map((p) => p.people) ?? [])),
+    [pages],
+  );
+  usePeopleCache(people);
   const apply = (next: AuditFilters, replace = false) => setParams(filterSearch(next), { replace });
   const chips: { name: string; value: string; key: keyof AuditFilters }[] = [];
   if (filters.member !== "") {
-    chips.push({ name: t("audit.member"), value: filters.member, key: "member" });
+    chips.push({ name: t("audit.member"), value: nameOf(people, filters.member), key: "member" });
   }
   if (filters.section !== "") {
     chips.push({ name: t("audit.section"), value: filters.section, key: "section" });
@@ -191,9 +199,9 @@ export function DashboardAudit() {
         <ListState query={query}>
           {(items) =>
             isMobile ? (
-              <AuditCards items={items} filters={filters} />
+              <AuditCards items={items} people={people} />
             ) : (
-              <AuditTable items={items} filters={filters} />
+              <AuditTable items={items} people={people} />
             )
           }
         </ListState>
@@ -293,17 +301,9 @@ function change(e: AuditEntry): string {
     : t("audit.methodRoute", { method: e.method, route: e.route });
 }
 
-/** The member's ID, linking to the list filtered by them. */
-function MemberLink({ id, filters }: { id: string; filters: AuditFilters }) {
-  return (
-    <Link
-      to={{ search: filterSearch({ ...filters, member: id }).toString() }}
-      className="font-mono text-sm underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground"
-      aria-label={t("audit.filterMember", { id })}
-    >
-      {id}
-    </Link>
-  );
+/** The member, linking to their member page. */
+function MemberLink({ id, people }: { readonly id: string; readonly people: People }) {
+  return <PersonName id={id} person={people[id]} to={memberPath(id)} />;
 }
 
 function StatusBadge({ status }: { status: number }) {
@@ -323,10 +323,10 @@ function StatusBadge({ status }: { status: number }) {
 
 interface RowsProps {
   readonly items: AuditEntry[];
-  readonly filters: AuditFilters;
+  readonly people: People;
 }
 
-function AuditTable({ items, filters }: RowsProps) {
+function AuditTable({ items, people }: RowsProps) {
   return (
     <div className="overflow-x-auto rounded-lg border">
       <table className="w-full text-sm">
@@ -343,7 +343,7 @@ function AuditTable({ items, filters }: RowsProps) {
           {items.map((e) => (
             <tr key={e.id} className="border-b last:border-b-0">
               <td className="px-4 py-3">
-                <MemberLink id={e.userId} filters={filters} />
+                <MemberLink id={e.userId} people={people} />
               </td>
               <td className="px-4 py-3 break-words">{change(e)}</td>
               <td className="px-4 py-3 text-muted-foreground">
@@ -363,13 +363,13 @@ function AuditTable({ items, filters }: RowsProps) {
   );
 }
 
-function AuditCards({ items, filters }: RowsProps) {
+function AuditCards({ items, people }: RowsProps) {
   return (
     <ul className="divide-y rounded-lg border">
       {items.map((e) => (
         <li key={e.id} className="flex flex-col gap-2 p-4">
           <div className="flex items-center justify-between gap-2">
-            <MemberLink id={e.userId} filters={filters} />
+            <MemberLink id={e.userId} people={people} />
             <When at={e.at} />
           </div>
           <p className="break-words text-sm">{change(e)}</p>

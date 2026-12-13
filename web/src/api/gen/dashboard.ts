@@ -25,8 +25,8 @@ export const PathSetup = "/api/setup";
  */
 export const PathBrand = "/api/brand";
 /**
- * PathAudit and PathBinding are the audit page's lists (ADR 0013 §10), each a webapi.Page
- * of its rows, newest first.
+ * PathAudit and PathBinding are the audit page's lists (ADR 0013 §10), newest first: Audit
+ * and a webapi.Page of BindingEntry.
  */
 export const PathAudit = "/api/audit";
 /**
@@ -191,9 +191,17 @@ export interface HostStats {
   jobRestarts: number /* int64 */;
 }
 /**
+ * Audit is GET /api/audit: a page of the audit trail, newest first, and the people its rows
+ * name. Filters: user (one ID), section (a section's name), failed (true: status 400 and above),
+ * from (inclusive) and to (exclusive) as RFC 3339 times; before (the cursor) and limit.
+ */
+export interface Audit {
+  items: AuditEntry[];
+  next: string; // the cursor of the following page; "" on the last
+  people: { [key: string]: people.Person};
+}
+/**
  * AuditEntry is one row of GET /api/audit: a dashboard change, sign-in, sign-out or refusal.
- * Filters: user (one ID), section (a section's name), failed (true: status 400 and above), from
- * (inclusive) and to (exclusive) as RFC 3339 times; before (the cursor) and limit.
  */
 export interface AuditEntry {
   id: number /* int64 */;

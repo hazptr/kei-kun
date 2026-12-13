@@ -109,3 +109,76 @@ type Channel struct {
 	// ParentID is the channel's category; null for none.
 	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`
 }
+
+// PathPerson is GET: one person's profile and member history ({id}: their user ID), Profile; 404
+// not_found for an {id} that isn't a user ID. Anyone may be asked for, in the server or not.
+const PathPerson = "/people/{id}"
+
+// Member event kinds: a person's joins, leaves, kicks, bans, unbans and name changes.
+const (
+	EventJoined   = "joined"
+	EventLeft     = "left"
+	EventKicked   = "kicked"
+	EventBanned   = "banned"
+	EventUnbanned = "unbanned"
+	EventRenamed  = "renamed"
+)
+
+// Profile is GET /api/m/modlog/people/{id}: who the person is now, and a page of their member
+// history. Filters: before (the events' cursor) and limit.
+type Profile struct {
+	// Person names them: the member cache, else their newest recorded names, else Discord.
+	Person   people.Person `json:"person"`
+	InServer bool          `json:"inServer"`
+	// Left is set when they aren't in the server but member_events records them in it once (a
+	// join, leave, kick or name change); false for someone never seen in it (no rows, or only
+	// bans and unbans). A member the cache hasn't loaded yet, while it fills after a start, reads
+	// as not in the server.
+	Left bool `json:"left"`
+	// JoinedAt is when they joined the server, from the member cache; null when not in it.
+	JoinedAt  *time.Time `json:"joinedAt" tstype:"string | null,required"`
+	CreatedAt time.Time  `json:"createdAt"` // the account's creation, from the ID
+	Events    EventPage  `json:"events"`
+	// People names the moderators on the page.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// EventPage is a page of a person's member events, newest first.
+type EventPage struct {
+	Items []MemberEvent `json:"items"`
+	Next  string        `json:"next"` // the cursor of the following page; "" on the last
+}
+
+// MemberEvent is one event of a person's member history. A leave and the kick or ban that caused
+// it (within 60 s of each other) are one event: the EventKicked or EventBanned, at the audit
+// entry's time, with its moderator and reason; each kick or ban stands for at most one leave, the
+// nearest.
+type MemberEvent struct {
+	ID   int64     `json:"id"`
+	Kind string    `json:"kind"` // one of the Event kinds
+	At   time.Time `json:"at"`
+	// Names are the person's names at the time: after the change for EventRenamed; an empty
+	// username when not known (a kick, ban or unban of someone the bot never saw).
+	Names MemberNames `json:"names"`
+	// Before are the names before an EventRenamed; null for every other kind.
+	Before *MemberNames `json:"before" tstype:"MemberNames | null,required"`
+	// ModeratorID and Reason are a kick's, ban's or unban's, from Discord's audit log; null when
+	// none.
+	ModeratorID *snowflake.ID `json:"moderatorId" tstype:"string | null,required"`
+	Reason      *string       `json:"reason" tstype:"string | null,required"`
+	// Case is the number of the bot's case for a kick, ban or unban (opened within 60 s of it);
+	// null when none.
+	Case *int `json:"case" tstype:"number | null,required"`
+	// Rejoin, Bypass and Pending are an EventJoined's: they had been a member before, they
+	// skipped verification, membership screening was pending.
+	Rejoin  bool `json:"rejoin"`
+	Bypass  bool `json:"bypass"`
+	Pending bool `json:"pending"`
+}
+
+// MemberNames are a person's names at one time.
+type MemberNames struct {
+	Username   string  `json:"username"`
+	GlobalName *string `json:"globalName" tstype:"string | null,required"`
+	Nick       *string `json:"nick" tstype:"string | null,required"`
+}

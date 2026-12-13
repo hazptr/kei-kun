@@ -156,9 +156,10 @@ full list: `{"items": [Person, …]}`, at most 25, each person once, in this ord
    spaces reduced to single spaces. So `cafe` finds `Café` and `ＣＡＦＥ`; Cyrillic letters that
    look Latin stay Cyrillic. A `q` with no letters or digits finds no member. Any `q` length; the
    member cache is scanned in place;
-3. **left**: people who left, by their last-known names, when `q` has three characters or more,
-   minus anyone in the member cache. Not wired yet: the member history's lookup comes with the
-   member page's API.
+3. **left**: people who left, by their last-known names, when `q` has three characters or more
+   and, folded, a run of three letters or digits (`a b` searches no one: the trigram index would
+   be read whole), minus anyone in the member cache. A search of them past the read timeout is
+   logged at info and left out: the answer is the tiers before it.
 
 `q` is trimmed and 1 to 100 characters without control characters; missing, empty, longer,
 repeated, with a control character or with another parameter beside it is `400` `bad_request`.
@@ -331,6 +332,11 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   granted by editing the bot's role in *Server Settings → Roles*. Below the banners: the
   gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
   version; then each module's row: state, detail, its fields and its non-zero counters.
+- **Header search**: the member search in the header (**/** focuses it) opens the
+  [member page](#member-page) of the person picked: a name in the server, a person who left, or
+  a pasted ID.
+- **Member page** (`/members/<id>`): one person's history, [below](#member-page). Every person's
+  name in the case list and a case, the Messages log and the audit opens it.
 - **Moderation** (`/m/mod/cases`): the case list and a case, [below](#moderation).
 - **Settings** (`/m/settings/<group>`): [below](#settings-pages).
 - **Messages** (`/m/modlog/messages`; `/m/modlog` opens it): the [Messages API](#messages-api)
@@ -352,8 +358,8 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   tab, and **History** (`?message=`: that message's rows). The search field (`q`, sent on
   Enter), **Both**/**Deleted**/**Edited** and **Filters** (authors through the member picker the
   case list uses, at most 25; channels from the logged ones; From and To days) live in the
-  address, the active ones as chips on the row below; an author's name and a
-  channel filter the list by them. The search's matches are marked in the text, in any case;
+  address, the active ones as chips on the row below; an author's name opens their
+  [member page](#member-page) and a channel filters the list by it. The search's matches are marked in the text, in any case;
   the server searches the stored text, so a mention matches its `<@id>` form, not the name
   shown. Without From and To the list says "Last 7 days" (the page's `from`: the retention when
   shorter). A search over a range longer than 31 days says "Search: at most 31 days." without
@@ -565,6 +571,47 @@ descriptions: the app has no validation rules of its own.
 - Inputs are labelled, help and problems are linked with `aria-describedby`, and inputs with a
   problem carry `aria-invalid`.
 
+## Member page
+
+`/members/<id>` ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §8), for all staff: one
+person's history, members and people who left alike, built from the panels of the sections the
+viewer has. A section missing from `/api/me` adds nothing; each panel loads, fails and retries on
+its own ("Panel failed" with Retry when one throws). An ID the API wouldn't take says "Not found".
+
+| Panel | Section | What |
+|---|---|---|
+| Header | Messages | avatar, name, ID with **Copy ID**, **In server**, **Left** or **Not in server** (no history but bans and unbans), Joined (Discord's date, members only), Created (from the ID), **Open in Discord** (new tab) |
+| Timeline | Messages | joined (with **Rejoin**, "Verification bypassed", "Screening pending"), left, kicked, banned, unbanned, renamed (before → after), newest first, each with when, moderator (opening their page), reason and case (a link while Moderation is listed); **Load more** |
+| Cases | Moderation | the 10 newest cases of the person, and **All cases** (the list filtered by them) |
+| Messages | Messages | the 10 newest deletes and edits of the last 7 days in the log's layout, and **All messages** (the log filtered by them) |
+
+Without the Messages section the page's title is the person's name from the member search, else
+the ID. On wide screens the header spans the top, the timeline sits in the left column and the
+other panels in the right one; on phones the header comes first, then a tab per panel (arrow keys,
+Home and End move between them), only the open one loaded. Anti-spam hits and active timeouts
+aren't panels yet: their endpoints don't exist.
+
+The header and timeline read `GET /api/m/modlog/people/{id}` (all staff): `person` (the member
+cache, else the person's newest recorded names, else `people`; `left` when not in the server),
+`inServer`, `left` (not in the server, and `member_events` holds a row of them other than a ban or
+an unban; a member the cache hasn't loaded yet, after a start, reads as not in the server: nothing
+says when the member request has finished), `joinedAt` (the cache's, `null` for someone not in the
+server), `createdAt` (from the ID), `events` (`{"items", "next"}`: `member_events` newest first by
+`(event_at, id)`, continued with `?before=` and `?limit=`, nothing else) and `people` (the
+moderators of the page). An event is `id`, `kind`, `at`, `names` (`username`, `globalName`, `nick`
+at the time), `before` (a rename's names before, else `null`), `moderatorId`, `reason`, `case` (the
+bot's case number, else `null`), `rejoin`, `bypass` and `pending`. A kick or ban comes as itself,
+and hides the person's leave nearest to it within 60 s, in either order and across page boundaries;
+each kick or ban hides at most one leave, and every event is ordered, paged and shown at its own
+time ([logging.md](logging.md#member-history)); its case is the nearest within 60 s whose action
+matches (`kick`; `ban`, `tempban` or `softban`; `unban` or `softban` for an unban). An ID that isn't
+one is `404` `not_found`; a person with no rows gets an empty `events`.
+
+The member search (`/api/members`, and the header's) finds people who left through the names their
+rows recorded, folded as the search folds the query (case, accents, punctuation), from a run of
+3 letters or digits; one result per person, the newest names. A common short name (`kai`) reads every
+row containing it, about 190 ms at 750,000 rows (`TestScaleMemberEvents`).
+
 ## Moderation
 
 The `mod` module's section, "Moderation", for all staff ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
@@ -578,7 +625,7 @@ it in the navigation (`/m/mod` opens it).
   and From and To (local days, To through its end, applied once a day has stayed for 400 ms). Each filter value is a chip (`Member: ana`, `Timeout: Active`); **Clear**
   removes the chips and keeps the search. A row is the case number (opening the case), the action
   (with "Ends in …" or "Expired" for one that expires), the member and the moderator (avatar and
-  name, the ID when nobody knows it; each filters the list by that person), the reason's first
+  name, the ID when nobody knows it; each opens that person's [member page](#member-page)), the reason's first
   line (or "No reason") and when; on phones a card holds number, action, member and when on its
   first line and the reason on its second, and a tap anywhere else on it opens the case. A chip's
   name comes from the people of the pages loaded so far, else from the member search (`GET
@@ -589,7 +636,7 @@ it in the navigation (`/m/mod` opens it).
   after To.".
 - **Case** (`/m/mod/cases/<n>`, read-only): the number and action; **Jump** (the case's post in
   the mod log, in a new tab; absent without one) and **All cases** (the list filtered by the
-  member); then Member, Moderator (filtering the list by them), the whole Reason, Opened, Ends
+  member); then Member and Moderator (each opening their [member page](#member-page)), the whole Reason, Opened, Ends
   (or Expired), Source (Command, Anti-spam, Audit log, Dashboard), DM (Pending, Sent, Failed,
   Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
   when). The back link returns to the list with the filters it was opened from. A missing case
@@ -624,17 +671,18 @@ rows written before summaries were translated stay English. Group names, setting
 revisions in it read the same in every language. A row that can't be written is logged at error and turns the health
 row Degraded for 5 minutes; the change itself stands. Settings keep their own history as well.
 
-The Audit page's **Dashboard** tab reads it through `GET /api/audit`, for all staff: a
-`webapi.Page` of rows (`id`, `userId`, `method`, `route`, `section`, `status`, `summary`, `at`),
-newest first, keyset on `id`. Filters, each at most once: `user` (an ID), `section` (a section's
+The Audit page's **Dashboard** tab reads it through `GET /api/audit`, for all staff: rows (`id`,
+`userId`, `method`, `route`, `section`, `status`, `summary`, `at`) in `items`, newest first, keyset
+on `id`, with `next` and `people` (the page's members, named as the member search names them). Filters, each at most once: `user` (an ID), `section` (a section's
 name), `failed` (`true`: status `400` and above; `false`), `from` (inclusive) and `to`
 (exclusive) as RFC 3339 times, `from` before `to`; with `before` and `limit`. Anything else is
 `400` `bad_request` naming the parameter. A date range becomes id bounds first (the earliest and
 latest rows of the range through the `(guild_id, at)` index), so a row whose time is out of step
 with its id (two requests finishing together, or written after the clock stepped back) may fall on
-the wrong side of a bound. The app shows each row's member ID
-(names come with the member search), its summary or else its method and route, its section ("–"
-for the dashboard's own), its status and when; a member's ID filters the list by them. The app's
+the wrong side of a bound. The app shows each row's member (avatar and
+name, the ID when nobody knows it, opening their [member page](#member-page)), its summary or else
+its method and route, its section ("–" for the dashboard's own), its status and when; Filters
+takes a member's ID. The app's
 **To** day includes that whole day.
 
 The **Binding** tab reads `GET /api/binding` (owner and Administrators): every bind, adoption and
@@ -747,7 +795,12 @@ generate` writes their TypeScript declarations to `web/src/api/gen/`.
 Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.tsx`) exports
 `section`: `name` (the provider's), `routes` (React Router routes relative to `/m/<name>/`) and
 optionally a navigation `icon` and `nav`, a component rendering entries under the section's own
-(the settings section lists its groups there; it calls `onNavigate` when one is followed). The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API
+(the settings section lists its groups there; it calls `onNavigate` when one is followed), and
+`memberPanels`, the section's panels on the [member page](#member-page): each an `id`, a `title`
+(a catalog message), a `place` (`header`, `side` or `main`, by default `main`), an `order` (lower
+first, by default 100; then by section name) and a `component` given `userId` and `hasSection(name)`
+(whether the viewer has that section, for links into it). A panel calls its own section's endpoints;
+the page adds its heading, card, phone tab and error boundary. The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API
 through `useApi()` (`get`, `send`) inside TanStack Query; the client adds the CSRF header and turns
 failures into `ApiError`.
 
