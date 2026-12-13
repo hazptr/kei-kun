@@ -810,6 +810,30 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
    matching *Next*'s ranks, the last page, a non-invoker press refused, custom IDs ≤ 100 characters
    at the largest values, plans by shape at 250,000 rows.
    *Docs*: `levels.md`.
+   *As built* (2026-12-13):
+   - **Paging is keyset**, as §9 decides; no page number is shown (a position has none).
+   - **The page is the message's text**, not an embed: Discord resolves mentions in the text from
+     the message's own mention list, so every member shows by name whatever the reader's client
+     has loaded, members not in the bot's cache or who left before `reconcile` marked them
+     included; in an embed a member the client has not loaded may show unresolved. `allowed_mentions` stays
+     empty. The renderer is an interface (`LeaderboardRenderer`, `TextLeaderboard`), as §8's.
+   - **Stale cursors**: past the end shows the last page (§9); *Previous* with fewer than ten rows
+     before its row (members above left since) shows the first page; a leaderboard emptied since
+     says `No one has XP yet.` and drops its buttons. *Next* on a page *Previous* reached is always
+     enabled (its cursor's row follows), and leads to the last page if that row has gone.
+   - **The position counts** (*Previous*, the last page) use `xp_rank_idx` near the top; lower down
+     Postgres plans each as one sequential scan of `xp` under the custom plan `db.Read` forces, as
+     it is cheaper there (a third of the table or more above; at 60,000 rows ~540 buffers against
+     ~660 through the index), so §9's and §14.6's "index-only counts" hold near the top only and the
+     cost stays bounded by one pass over the table. The page reads themselves read the index and at
+     most 22 entries under both plans, inside a 10,000-member tie too. `TestLeaderboardPlan` checks
+     both at 50,000 and at 250,000 members in the ordinary suite (seeding takes under a second).
+   - **A press's language** follows the message: a public page is updated with `ForServer`, an
+     ephemeral one with `ForInteraction`, read from the message's ephemeral flag. The invoker check
+     comes first, then `enabled` (`Off.`).
+   - **The custom ID** is 75 characters at the largest values (two snowflakes of 2^64 − 1, `MaxXP`,
+     ranks of 2^63 − 1), not about 60; within Discord's 100.
+   - **An empty leaderboard** answers `No one has XP yet.` ephemerally and takes no public slot.
 8. **L8 `levels-xp`** (migration `00028`: `xp_changes`), after L3: `/xp`, the mod-log post.
    *Done*: set, add, remove with clamping; `set` taking unsaved XP and restoring it on failure; a
    level change queues a full sync, none otherwise; the `xp_changes` row; refusals for non-staff and

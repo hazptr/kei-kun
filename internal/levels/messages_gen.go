@@ -21,11 +21,60 @@ func msgBot() core.Msg {
 	}
 }
 
+// msgCmdLeaderboard: "Show the members with the most XP"
+func msgCmdLeaderboard() core.Msg {
+	return core.Msg{
+		ID:      "levels.cmd_leaderboard",
+		Pattern: "Show the members with the most XP",
+	}
+}
+
 // msgCmdRank: "Show a member's level and rank"
 func msgCmdRank() core.Msg {
 	return core.Msg{
 		ID:      "levels.cmd_rank",
 		Pattern: "Show a member's level and rank",
+	}
+}
+
+// msgLbEmpty: "No one has XP yet."
+func msgLbEmpty() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.empty",
+		Pattern: "No one has XP yet.",
+	}
+}
+
+// msgLbLine: "**#{rank, number}** {member} · Level {level, number} · {xp, number} XP"
+func msgLbLine(rank int, member string, level, xp int) core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.line",
+		Args:    []core.Arg{{Name: "rank", Value: rank}, {Name: "member", Value: member}, {Name: "level", Value: level}, {Name: "xp", Value: xp}},
+		Pattern: "**#{rank, number}** {member} · Level {level, number} · {xp, number} XP",
+	}
+}
+
+// msgLbNext: "Next"
+func msgLbNext() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.next",
+		Pattern: "Next",
+	}
+}
+
+// msgLbPrevious: "Previous"
+func msgLbPrevious() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.previous",
+		Pattern: "Previous",
+	}
+}
+
+// msgLbTitle: "**Leaderboard**"
+func msgLbTitle() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.title",
+		Pattern: "**Leaderboard**",
 	}
 }
 
@@ -69,6 +118,14 @@ func msgNoXp() core.Msg {
 	return core.Msg{
 		ID:      "levels.no_xp",
 		Pattern: "No XP yet.",
+	}
+}
+
+// msgNotAllowed: "Not allowed."
+func msgNotAllowed() core.Msg {
+	return core.Msg{
+		ID:      "levels.not_allowed",
+		Pattern: "Not allowed.",
 	}
 }
 

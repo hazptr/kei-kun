@@ -14,6 +14,7 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
+	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -31,11 +32,13 @@ const (
 	permSend = discord.PermissionSendMessages | discord.PermissionViewChannel
 )
 
-// rankCommand is the module as the host sees /rank: its command only, no jobs or handlers.
+// rankCommand is the module as the host sees /rank and /leaderboard: its commands and the
+// leaderboard's buttons, no jobs or other handlers.
 type rankCommand struct{ m *Module }
 
-func (r rankCommand) Name() string             { return r.m.Name() }
-func (r rankCommand) Commands() []core.Command { return r.m.Commands() }
+func (r rankCommand) Name() string                 { return r.m.Name() }
+func (r rankCommand) Commands() []core.Command     { return r.m.Commands() }
+func (r rankCommand) Components(rt handler.Router) { r.m.Components(rt) }
 
 // rankEnv runs /rank through a real host.
 type rankEnv struct {

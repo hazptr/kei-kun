@@ -171,3 +171,59 @@ SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
              ELSE 0 END)::bigint AS rank
 FROM xp x
 WHERE x.guild_id = $1 AND x.user_id = $2;
+
+-- name: LeaderboardTop :many
+-- The leaderboard's first n rows (ADR 0015 §9). The leaderboard is the members in the server with
+-- XP, in the order (xp DESC, user_id), read through xp_rank_idx: each of its statements repeats the
+-- index's predicate, so a generic plan uses it, and a keyset is two branches joined by UNION ALL
+-- (the tie, then past it), not an OR, so the tie stays in the Index Cond.
+SELECT user_id, xp FROM xp
+WHERE guild_id = sqlc.arg(guild_id) AND left_at IS NULL AND xp > 0
+ORDER BY xp DESC, user_id
+LIMIT sqlc.arg(n);
+
+-- name: LeaderboardAfter :many
+-- The n rows after (xp, user_id), in order.
+SELECT p.user_id, p.xp FROM (
+  (SELECT t.user_id, t.xp FROM xp t
+   WHERE t.guild_id = sqlc.arg(guild_id) AND t.left_at IS NULL AND t.xp > 0
+     AND t.xp = sqlc.arg(xp) AND t.user_id > sqlc.arg(user_id)
+   ORDER BY t.xp DESC, t.user_id LIMIT sqlc.arg(n))
+  UNION ALL
+  (SELECT b.user_id, b.xp FROM xp b
+   WHERE b.guild_id = sqlc.arg(guild_id) AND b.left_at IS NULL AND b.xp > 0 AND b.xp < sqlc.arg(xp)
+   ORDER BY b.xp DESC, b.user_id LIMIT sqlc.arg(n))
+) p
+ORDER BY p.xp DESC, p.user_id
+LIMIT sqlc.arg(n);
+
+-- name: LeaderboardBefore :many
+-- The n rows before (xp, user_id), nearest first (the reverse of the leaderboard's order).
+SELECT p.user_id, p.xp FROM (
+  (SELECT t.user_id, t.xp FROM xp t
+   WHERE t.guild_id = sqlc.arg(guild_id) AND t.left_at IS NULL AND t.xp > 0
+     AND t.xp = sqlc.arg(xp) AND t.user_id < sqlc.arg(user_id)
+   ORDER BY t.xp, t.user_id DESC LIMIT sqlc.arg(n))
+  UNION ALL
+  (SELECT a.user_id, a.xp FROM xp a
+   WHERE a.guild_id = sqlc.arg(guild_id) AND a.left_at IS NULL AND a.xp > 0 AND a.xp > sqlc.arg(xp)
+   ORDER BY a.xp, a.user_id DESC LIMIT sqlc.arg(n))
+) p
+ORDER BY p.xp, p.user_id DESC
+LIMIT sqlc.arg(n);
+
+-- name: LeaderboardBottom :many
+-- The last n rows, last first.
+SELECT user_id, xp FROM xp
+WHERE guild_id = sqlc.arg(guild_id) AND left_at IS NULL AND xp > 0
+ORDER BY xp, user_id DESC
+LIMIT sqlc.arg(n);
+
+-- name: LeaderboardPosition :one
+-- Where (xp, user_id) stands: the members with more XP, and those with equal XP and a lower ID.
+SELECT (SELECT count(*) FROM xp a
+        WHERE a.guild_id = sqlc.arg(guild_id) AND a.left_at IS NULL AND a.xp > 0
+          AND a.xp > sqlc.arg(xp)::bigint)::bigint AS above,
+       (SELECT count(*) FROM xp t
+        WHERE t.guild_id = sqlc.arg(guild_id) AND t.left_at IS NULL AND t.xp > 0
+          AND t.xp = sqlc.arg(xp)::bigint AND t.user_id < sqlc.arg(user_id)::bigint)::bigint AS tied_before;

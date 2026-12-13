@@ -193,6 +193,219 @@ func (q *Queries) DueSyncs(ctx context.Context, db DBTX, arg DueSyncsParams) ([]
 	return items, nil
 }
 
+const leaderboardAfter = `-- name: LeaderboardAfter :many
+SELECT p.user_id, p.xp FROM (
+  (SELECT t.user_id, t.xp FROM xp t
+   WHERE t.guild_id = $1 AND t.left_at IS NULL AND t.xp > 0
+     AND t.xp = $2 AND t.user_id > $3
+   ORDER BY t.xp DESC, t.user_id LIMIT $4)
+  UNION ALL
+  (SELECT b.user_id, b.xp FROM xp b
+   WHERE b.guild_id = $1 AND b.left_at IS NULL AND b.xp > 0 AND b.xp < $2
+   ORDER BY b.xp DESC, b.user_id LIMIT $4)
+) p
+ORDER BY p.xp DESC, p.user_id
+LIMIT $4
+`
+
+type LeaderboardAfterParams struct {
+	GuildID int64
+	Xp      int64
+	UserID  int64
+	N       int32
+}
+
+type LeaderboardAfterRow struct {
+	UserID int64
+	Xp     int64
+}
+
+// The n rows after (xp, user_id), in order.
+func (q *Queries) LeaderboardAfter(ctx context.Context, db DBTX, arg LeaderboardAfterParams) ([]LeaderboardAfterRow, error) {
+	rows, err := db.Query(ctx, leaderboardAfter,
+		arg.GuildID,
+		arg.Xp,
+		arg.UserID,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaderboardAfterRow
+	for rows.Next() {
+		var i LeaderboardAfterRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaderboardBefore = `-- name: LeaderboardBefore :many
+SELECT p.user_id, p.xp FROM (
+  (SELECT t.user_id, t.xp FROM xp t
+   WHERE t.guild_id = $1 AND t.left_at IS NULL AND t.xp > 0
+     AND t.xp = $2 AND t.user_id < $3
+   ORDER BY t.xp, t.user_id DESC LIMIT $4)
+  UNION ALL
+  (SELECT a.user_id, a.xp FROM xp a
+   WHERE a.guild_id = $1 AND a.left_at IS NULL AND a.xp > 0 AND a.xp > $2
+   ORDER BY a.xp, a.user_id DESC LIMIT $4)
+) p
+ORDER BY p.xp, p.user_id DESC
+LIMIT $4
+`
+
+type LeaderboardBeforeParams struct {
+	GuildID int64
+	Xp      int64
+	UserID  int64
+	N       int32
+}
+
+type LeaderboardBeforeRow struct {
+	UserID int64
+	Xp     int64
+}
+
+// The n rows before (xp, user_id), nearest first (the reverse of the leaderboard's order).
+func (q *Queries) LeaderboardBefore(ctx context.Context, db DBTX, arg LeaderboardBeforeParams) ([]LeaderboardBeforeRow, error) {
+	rows, err := db.Query(ctx, leaderboardBefore,
+		arg.GuildID,
+		arg.Xp,
+		arg.UserID,
+		arg.N,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaderboardBeforeRow
+	for rows.Next() {
+		var i LeaderboardBeforeRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaderboardBottom = `-- name: LeaderboardBottom :many
+SELECT user_id, xp FROM xp
+WHERE guild_id = $1 AND left_at IS NULL AND xp > 0
+ORDER BY xp, user_id DESC
+LIMIT $2
+`
+
+type LeaderboardBottomParams struct {
+	GuildID int64
+	N       int32
+}
+
+type LeaderboardBottomRow struct {
+	UserID int64
+	Xp     int64
+}
+
+// The last n rows, last first.
+func (q *Queries) LeaderboardBottom(ctx context.Context, db DBTX, arg LeaderboardBottomParams) ([]LeaderboardBottomRow, error) {
+	rows, err := db.Query(ctx, leaderboardBottom, arg.GuildID, arg.N)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaderboardBottomRow
+	for rows.Next() {
+		var i LeaderboardBottomRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaderboardPosition = `-- name: LeaderboardPosition :one
+SELECT (SELECT count(*) FROM xp a
+        WHERE a.guild_id = $1 AND a.left_at IS NULL AND a.xp > 0
+          AND a.xp > $2::bigint)::bigint AS above,
+       (SELECT count(*) FROM xp t
+        WHERE t.guild_id = $1 AND t.left_at IS NULL AND t.xp > 0
+          AND t.xp = $2::bigint AND t.user_id < $3::bigint)::bigint AS tied_before
+`
+
+type LeaderboardPositionParams struct {
+	GuildID int64
+	Xp      int64
+	UserID  int64
+}
+
+type LeaderboardPositionRow struct {
+	Above      int64
+	TiedBefore int64
+}
+
+// Where (xp, user_id) stands: the members with more XP, and those with equal XP and a lower ID.
+func (q *Queries) LeaderboardPosition(ctx context.Context, db DBTX, arg LeaderboardPositionParams) (LeaderboardPositionRow, error) {
+	row := db.QueryRow(ctx, leaderboardPosition, arg.GuildID, arg.Xp, arg.UserID)
+	var i LeaderboardPositionRow
+	err := row.Scan(&i.Above, &i.TiedBefore)
+	return i, err
+}
+
+const leaderboardTop = `-- name: LeaderboardTop :many
+SELECT user_id, xp FROM xp
+WHERE guild_id = $1 AND left_at IS NULL AND xp > 0
+ORDER BY xp DESC, user_id
+LIMIT $2
+`
+
+type LeaderboardTopParams struct {
+	GuildID int64
+	N       int32
+}
+
+type LeaderboardTopRow struct {
+	UserID int64
+	Xp     int64
+}
+
+// The leaderboard's first n rows (ADR 0015 §9). The leaderboard is the members in the server with
+// XP, in the order (xp DESC, user_id), read through xp_rank_idx: each of its statements repeats the
+// index's predicate, so a generic plan uses it, and a keyset is two branches joined by UNION ALL
+// (the tie, then past it), not an OR, so the tie stays in the Index Cond.
+func (q *Queries) LeaderboardTop(ctx context.Context, db DBTX, arg LeaderboardTopParams) ([]LeaderboardTopRow, error) {
+	rows, err := db.Query(ctx, leaderboardTop, arg.GuildID, arg.N)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaderboardTopRow
+	for rows.Next() {
+		var i LeaderboardTopRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const leftPage = `-- name: LeftPage :many
 SELECT user_id, (left_at IS NOT NULL)::boolean AS left_server
 FROM xp

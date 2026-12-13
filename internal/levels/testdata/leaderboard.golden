@@ -1,0 +1,60 @@
+en
+{
+  "content": "**Leaderboard**\n**#1** \u003c@1215000000000000101\u003e · Level 838 · 1,000,000,000 XP\n**#2** \u003c@1215000000000000102\u003e · Level 5 · 1,234 XP\n**#2** \u003c@1215000000000000103\u003e · Level 5 · 1,234 XP\n**#4** \u003c@1215000000000000104\u003e · Level 0 · 20 XP",
+  "components": [
+    {
+      "type": 1,
+      "components": [
+        {
+          "type": 2,
+          "style": 2,
+          "label": "Previous",
+          "custom_id": "/levels/lb/p/1/2/3/1/1",
+          "disabled": true
+        },
+        {
+          "type": 2,
+          "style": 2,
+          "label": "Next",
+          "custom_id": "/levels/lb/n/1/2/3/4/4"
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}
+en-XA
+{
+  "content": "⟦**Ļéåðéŕƀöåŕð**⟧\n⟦**#1** \u003c@1215000000000000101\u003e · Ļéṽéļ 838 · 1,000,000,000 ẊÞ⟧\n⟦**#2** \u003c@1215000000000000102\u003e · Ļéṽéļ 5 · 1,234 ẊÞ⟧\n⟦**#2** \u003c@1215000000000000103\u003e · Ļéṽéļ 5 · 1,234 ẊÞ⟧\n⟦**#4** \u003c@1215000000000000104\u003e · Ļéṽéļ 0 · 20 ẊÞ⟧",
+  "components": [
+    {
+      "type": 1,
+      "components": [
+        {
+          "type": 2,
+          "style": 2,
+          "label": "⟦Þŕéṽîöûŝ⟧",
+          "custom_id": "/levels/lb/p/1/2/3/1/1",
+          "disabled": true
+        },
+        {
+          "type": 2,
+          "style": 2,
+          "label": "⟦Ñéẋţ⟧",
+          "custom_id": "/levels/lb/n/1/2/3/4/4"
+        }
+      ]
+    }
+  ],
+  "allowed_mentions": {
+    "parse": null,
+    "roles": null,
+    "users": null,
+    "replied_user": false
+  }
+}

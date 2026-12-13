@@ -175,7 +175,8 @@ func pgModule(t *testing.T, pool *pgxpool.Pool, guild snowflake.ID, clk *clock) 
 	h.m = newModule(deps{
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		guild: guild, db: pgFlush{pool: pool, guild: guild}, members: pgMembers{pool: pool, guild: guild},
-		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild}, caches: h.client.Caches,
+		roles: pgRoles{pool: pool, guild: guild}, rank: pgRank{pool: pool, guild: guild},
+		board: pgBoard{pool: pool, guild: guild}, caches: h.client.Caches,
 		rest: h.rest, self: h.client,
 		posts: h.posts, global: h.global,
 		locales: fixedLocales(i18ntest.Catalog(t).Printer()), now: clk.now, log: slog.New(h.logs),

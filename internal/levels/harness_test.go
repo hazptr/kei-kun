@@ -513,6 +513,75 @@ func (f *fakeDB) rank(_ context.Context, user snowflake.ID) (storedRank, bool, e
 	return r, true, nil
 }
 
+// readBoard is leaderboardDB over the fake's stored XP: every member in the server.
+func (f *fakeDB) readBoard(_ context.Context, fn func(r lbReader) error) error {
+	f.mu.Lock()
+	rows := make(fakeBoard, 0, len(f.xp))
+	for u, xp := range f.xp {
+		if xp > 0 {
+			rows = append(rows, lbRow{user: u, xp: xp})
+		}
+	}
+	f.mu.Unlock()
+	slices.SortFunc(rows, func(a, b lbRow) int {
+		if a.xp != b.xp {
+			return cmp.Compare(b.xp, a.xp)
+		}
+		return cmp.Compare(a.user, b.user)
+	})
+	return fn(rows)
+}
+
+// fakeBoard is lbReader over rows in the leaderboard's order.
+type fakeBoard []lbRow
+
+// ahead reports whether a comes before (xp, user) in the leaderboard's order.
+func ahead(a lbRow, xp int64, user snowflake.ID) bool {
+	return a.xp > xp || (a.xp == xp && a.user < user)
+}
+
+func (b fakeBoard) top(_ context.Context, n int) ([]lbRow, error) {
+	return slices.Clone(b[:min(n, len(b))]), nil
+}
+
+func (b fakeBoard) after(_ context.Context, xp int64, user snowflake.ID, n int) ([]lbRow, error) {
+	var out []lbRow
+	for _, r := range b {
+		if !ahead(r, xp, user) && (r.xp != xp || r.user != user) && len(out) < n {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (b fakeBoard) before(_ context.Context, xp int64, user snowflake.ID, n int) ([]lbRow, error) {
+	var out []lbRow
+	for _, r := range slices.Backward(b) {
+		if ahead(r, xp, user) && len(out) < n {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (b fakeBoard) bottom(_ context.Context, n int) ([]lbRow, error) {
+	out := slices.Clone(b[len(b)-min(n, len(b)):])
+	slices.Reverse(out)
+	return out, nil
+}
+
+func (b fakeBoard) position(_ context.Context, xp int64, user snowflake.ID) (above, tied int64, err error) {
+	for _, r := range b {
+		switch {
+		case r.xp > xp:
+			above++
+		case r.xp == xp && r.user < user:
+			tied++
+		}
+	}
+	return above, tied, nil
+}
+
 // harness is a module over fakes, its clock now (time.Now inside a synctest bubble).
 type harness struct {
 	m       *Module
@@ -600,7 +669,7 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	h.m = newModule(deps{
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
 		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
-		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db,
+		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db, board: h.db,
 		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h

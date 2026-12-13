@@ -138,7 +138,7 @@ type answerLocales interface {
 	Descriptions(m core.Msg) map[discord.Locale]string
 }
 
-// Commands implements core.Commander: /rank, for everyone.
+// Commands implements core.Commander: /rank and /leaderboard, for everyone.
 func (m *Module) Commands() []core.Command {
 	desc := func(msg core.Msg) (string, map[discord.Locale]string) {
 		return msg.English(), m.locales.Descriptions(msg)
@@ -156,7 +156,7 @@ func (m *Module) Commands() []core.Command {
 			},
 		},
 		Mount: func(r handler.Router) { r.SlashCommand("/"+cmdRank, m.slashRank) },
-	}}
+	}, m.leaderboardCommand()}
 }
 
 // rankTarget is whom /rank shows: the member option's user and member (nil when not in the
@@ -252,7 +252,7 @@ func (m *Module) rankView(user discord.User, mem *discord.Member, stored storedR
 	return v
 }
 
-// mayPost reports whether /rank may answer in the interaction's channel: the member may send
+// mayPost reports whether /rank or /leaderboard may answer in the interaction's channel: the member may send
 // messages there and the channel is under its limit, which this answer then counts against
 // (from at) until its post fails. Otherwise it returns the line saying why.
 func (m *Module) mayPost(e *handler.CommandEvent) (ok bool, refusal core.Msg, at time.Time) {

@@ -1,12 +1,12 @@
 # Levels
 
 Package `internal/levels` ([ADR 0015](adr/0015-levels.md)). Members earn XP for chatting and reach
-levels on a fixed curve. This version (slices L1, L2, L3, L5 and L6) counts XP, gives reward roles,
-announces level-ups and answers `/rank`: the chain step, the buffer of unsaved XP, the flush to the
-database, the last flush at shutdown, the reward roles of the levels members reach (with `kei-kun
-levels resync`), the level-up announcements, health and the notices of dropped XP; and it keeps
-track of members who leave and rejoin. `/leaderboard`, `/xp`, the dashboard pages (the Rewards page
-included) and the Amari import come in later slices.
+levels on a fixed curve. This version (slices L1, L2, L3, L5, L6 and L7) counts XP, gives reward
+roles, announces level-ups and answers `/rank` and `/leaderboard`: the chain step, the buffer of
+unsaved XP, the flush to the database, the last flush at shutdown, the reward roles of the levels
+members reach (with `kei-kun levels resync`), the level-up announcements, health and the notices of
+dropped XP; and it keeps track of members who leave and rejoin. `/xp`, the dashboard pages (the
+Rewards page included) and the Amari import come in later slices.
 
 ## Earning XP
 
@@ -298,6 +298,38 @@ bar and `Max level`), and the fields *Level*, *Rank*
 - It pings nobody (`allowed_mentions` empty), makes one database read (2 s at most) and doesn't
   defer.
 
+### /leaderboard
+
+`/leaderboard [public]`, for everyone: the members in the server with XP, most first, ten a page.
+
+The answer is the message's text: the heading *Leaderboard*, then a line per member, `#<rank>
+<mention> · Level <level> · <xp> XP`, and the buttons *Previous* and *Next*, each disabled when
+there is no page that way. The mentions are in the text rather than an embed, so Discord shows
+every member's name from the message itself, whatever the reader's app has loaded; they ping nobody
+(`allowed_mentions` empty). Numbers are in the reader's language.
+
+- **Who is listed**: members in the server with stored XP, by stored XP (up to 10 s behind; unsaved
+  XP isn't counted, as for `/rank`'s rank). Members who left and rows at 0 XP are not listed. Equal
+  XP is an equal rank (1, 2, 2, 4), and a tie is ordered by user ID, so the order is stable.
+- **Paging** is by position, not page number: *Next* continues after the page's last member,
+  *Previous* shows the ten before its first. XP changing between presses may skip or repeat a
+  member. Past the end (members left or lost XP since) a press shows the last page; with fewer than
+  ten members above it now, *Previous* shows the first page; with no member left on the leaderboard
+  the message says `No one has XP yet.` and loses its buttons.
+- **Only the member who ran it** may press its buttons; anyone else gets `Not allowed.`
+  ephemerally. The buttons keep working after a restart: everything a press needs is in the button.
+- **Refusals**, ephemeral: no member with XP, `No one has XP yet.`; while `enabled` is off, `Off.`
+  (to the command and to a press).
+- **Private by default**, with `public` as for `/rank`: the same limit of one public answer per
+  channel per 30 s, shared by the two commands, and the same need to be able to send messages
+  there; otherwise the page comes ephemerally under the line saying why. A public page is in the
+  server's language and its presses update it in the server's language; a private one is in the
+  member's.
+- One database read (2 s at most) for the command and for each press, no defer. A page reads at
+  most 22 entries of `xp_rank_idx`, inside a tie of thousands too; *Previous* and the last page also
+  count the members above (the index near the top, at worst one pass over `xp` lower down).
+
+## Health
 
 `Unsaved members` (held with unsaved counts, a kept batch's included; while a batch is kept, the
 larger of the two, so approximate), `Last flush` (the last run
@@ -335,7 +367,8 @@ View Channel, Send Messages and Send Messages in Threads, for the announcements.
 
 ## Memory
 
-`/rank`'s public answer limit holds at most 1,000 channels: < 1 MiB.
+The public answer limit of `/rank` and `/leaderboard` holds at most 1,000 channels: < 1 MiB.
+`/leaderboard` keeps nothing else in memory.
 
 The announcement queue holds at most 200 items and 256 KiB estimated (an item ~1 KiB: 10 lines and
 their IDs), its channel limit and paused channels 1,000 channels each: ≤ 0.5 MiB, ~0 normally.
