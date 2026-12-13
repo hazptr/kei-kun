@@ -20,7 +20,8 @@ To run the bot locally, see [setup.md](setup.md); configuration is in [configura
 | Target | Does |
 |---|---|
 | `make generate` | Regenerates the query code (`internal/<package>/internal/queries`) from the `queries.sql` files and the migrations with sqlc ([ADR 0005](adr/0005-generated-queries-with-sqlc.md)), the dashboard API's TypeScript types (`web/src/api/gen/`) from the `api.go` files `tygo.yaml` lists with tygo ([ADR 0006](adr/0006-dashboard-web-foundation.md) §12), and the message accessors (`messages_gen.go` in each owner package) from `locales/en` with `cmd/i18ngen` ([Messages](#messages)). All run pinned through `go run`; no Node needed. |
-| `make generate-check` | Fails with the diff if the generated query code (`sqlc diff`) or TypeScript types (regenerated into a temporary directory and compared) are stale; fails if a message accessor file is stale or an accessor is unused (`i18ngen -check`). CI runs it in the lint job. |
+| `make generate-check` | Fails with the diff if the generated query code (`sqlc diff`) or TypeScript types (regenerated into a temporary directory and compared) are stale, then runs `make i18n-check`. CI runs it in the lint job. |
+| `make i18n-check` | The message catalogs' checks (`i18ngen -check`, [Messages](#messages)): English metadata, each translation against English, markup, length limits, stale accessor files and unused messages; prints each translation's coverage. Go only; translators run it too ([translating.md](translating.md)). |
 | `make fmt` | Formats everything with gofumpt and gci. |
 | `make fmt-check` | Fails with the diff if anything is unformatted. |
 | `make vet` | `go vet ./...` |
@@ -100,10 +101,11 @@ one more entry in `analyzers` in `cmd/handlercheck/main.go`.
 ## Hooks
 
 `make hooks` sets `core.hooksPath` to `scripts/hooks`. The pre-commit hook runs `make generate-check`
-when a `.sql` file, `sqlc.yaml`, `go.mod`, generated query code, an `internal/*/api.go`, `tygo.yaml`, a
-file under `web/src/api/gen/`, `locales/`, `cmd/i18ngen/` or `internal/msgfmt/`, or a
-`messages_gen.go` is staged (and fails if those inputs or generated files, new ones included, have
-unstaged changes), else `i18ngen -check` when any other `.go` file outside `testdata/` is staged, then,
+when a `.sql` file, `sqlc.yaml`, the `Makefile`, `go.mod`, generated query code, an `internal/*/api.go`,
+`tygo.yaml` or a file under `web/src/api/gen/` is staged (and fails if the generated files have
+unstaged changes), else `make i18n-check` when a file under `locales/` or any `.go` file outside
+`testdata/` is staged (and fails if catalogs or `messages_gen.go` files, new ones included, have
+unstaged changes), then,
 on the staged `.go` files outside `testdata/` only, the format check on those files and golangci-lint
 on their packages, and, when anything under `web/` is staged (deletions too), `biome ci` on the
 staged files and `tsc --noEmit` on the project through `scripts/web-pnpm` (a local pnpm, else
@@ -625,13 +627,47 @@ renders it with `msgfmt`, no catalog loaded) and in a locale with `(*i18n.Printe
 from outside the catalog inside a message (an error's text, user content) is a `String`
 argument.
 
-`make generate-check` (`i18ngen -check`) fails when a generated file differs from what the catalogs
-give, and when nothing refers to an accessor: in its owner (for `core` and `common`, anywhere in the
+`make i18n-check` (`i18ngen -check`, also the end of `make generate-check`) fails when a generated
+file differs from what the catalogs give, and when nothing refers to an accessor: in its owner (for `core` and `common`, anywhere in the
 module), counting identifiers that resolve to it, not fields, methods, struct literal keys or
 locals of the same name, and only files the host's default build compiles (no tests, no generated
 files, no `vendor/`, no nested modules). A call to an accessor that doesn't exist is the compiler's
 error. Add a message and its first call together, then `make generate`. `i18ngen` exits 0 when done
 (and for `-h`), 1 on findings, 2 on a usage error.
+
+It also checks the catalogs (ADR 0007 §9), each finding as `<file>: <key>: <problem>`:
+
+- **Loading**: `locales/` loads as the bot loads it (`i18n.Load`: the manifest, JSON, keys, every
+  message parsing); when it doesn't, that is all it reports, with the apostrophe finding below for
+  a message that doesn't parse because of one. A locale directory `locales/locales.json` doesn't
+  list is a finding.
+- **English**: every message has a `description`; a `"@key"` object has only `description`,
+  `placeholders`, `x-max`, `x-discord` and `example`, and belongs to a message; settings and
+  `web-*` messages declare their placeholders as the others must for their accessors; a `web-*`
+  owner is a directory; `x-max` is a positive integer; `x-discord` is `description` or `choice`,
+  its limit Discord's 100 characters (`x-max` may lower it); a message with placeholders and a
+  limit has an `example` giving each placeholder a value of its type (a number for `int`, `num`
+  and `ID`, a string otherwise); markup doesn't span a plural's or select's cases
+  (`i18n.MarkupAcrossCases`, as the `i18n` tests).
+- **Translations**: keys, namespaces and metadata (`"@key"`, `"@@x-owner"`) English lacks or
+  only English has are findings; missing or empty messages are coverage, printed per locale and
+  namespace (`i18ngen: coverage: de/antispam.json: 8 of 12 translated; missing: …`, or `none of
+  21 translated`). Placeholders have English's names and kinds, except that an `int` or `num`
+  placeholder may be plain, `number` or `plural` (but an English plural doesn't become plain); a
+  `select` stays one, with English's cases.
+- **Every locale**: a plural uses only `=N`, `other` and the categories `x/text` gives the locale
+  (also `many` for `fr`, `es`, `pt`, `it`); an apostrophe after a letter doesn't start quoted text
+  (`l'{item}` swallows the placeholder: write `l''{item}`).
+- **Markup parity**: the Discord markup in a translation (`i18n.Markup`, the pattern the
+  pseudo-locale keeps: mentions, `<t:…>`, custom emoji, command mentions, `@everyone`, `@here`,
+  code spans and blocks, links up to white space, `<`, `>`, `)` or `*`, without trailing
+  sentence punctuation), with a plain placeholder by its name (`<@{user}>`), is English's: the
+  same set over the whole message, and case by case, each rendering's markup is that of some
+  rendering of English and the other way round. Past `i18n.Variants`' 1,024 combinations of
+  cases the rest isn't checked, which is a finding.
+- **Limits**: a message with a limit, rendered in each locale (in characters, as
+  `discordfmt.Truncate` counts) without arguments or with the `example`'s (a `Quoted` one escaped
+  into `common.quoted` of the locale, a shorter tag or English), fits it and isn't blank.
 
 ## Writing a query
 

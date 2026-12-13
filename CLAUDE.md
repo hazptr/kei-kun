@@ -40,6 +40,9 @@ wording. Docs stay plain and neutral: they describe the bot, not the reader's to
   `settings: env differs from stored value, ignored`.
 - Status lines are `Label: value`: `Shadow mode: on`, `Cached messages: ~12`.
 
+User-facing text other than logs, CLI output and docs is a catalog message, never a literal in code
+(ADR 0007; `docs/development.md#messages`, `make i18n-check`).
+
 ## Code standard
 
 `docs/code-standard.md` is binding; `make lint` enforces its mechanical part. The key rules:
@@ -56,13 +59,14 @@ wording. Docs stay plain and neutral: they describe the bot, not the reader's to
 ## Commands
 
 ```sh
-make fmt       # gofumpt + gci
-make generate  # query code (sqlc), API types (tygo), message accessors (cmd/i18ngen)
-make lint      # format check, go vet, golangci-lint (pinned), cmd/handlercheck
-make test      # unit tests, -race (DB tests skip)
-make test-db   # all tests against a throwaway Postgres container (compose's version)
-make docker    # production image
-make hooks     # once per clone: pre-commit format + lint (+ generated-code check, + web/)
+make fmt         # gofumpt + gci
+make generate    # query code (sqlc), API types (tygo), message accessors (cmd/i18ngen)
+make i18n-check  # message catalogs: English metadata, translations, limits, unused messages
+make lint        # format check, go vet, golangci-lint (pinned), cmd/handlercheck
+make test        # unit tests, -race (DB tests skip)
+make test-db     # all tests against a throwaway Postgres container (compose's version)
+make docker      # production image
+make hooks       # once per clone: pre-commit format + lint (+ generated-code and message checks, + web/)
 make web-lint web-test web-build  # dashboard front end (Node + pnpm, docs/development.md#web-front-end)
 ```
 

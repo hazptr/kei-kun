@@ -404,3 +404,19 @@ func isPseudoRune(r rune) bool {
 	return strings.ContainsRune(accentedLower+accentedUpper, r) || r == msgOpen || r == msgClose ||
 		(r >= ArgStart && r <= NestedEnd)
 }
+
+// TestMarkup: the markup a translation keeps, an argument (with or without its name) inside it,
+// a link ending at any white space or "*".
+func TestMarkup(t *testing.T) {
+	t.Parallel()
+	arg := string(ArgStart) + "user" + string(ArgEnd)
+	text := "<@" + arg + "> <@&1> <#" + argMark + "> <t:1:R> </ban:2> <:ee:3> @here `code` ```block``` " +
+		"**https://example.com/a** « https://example.com/b » https://example.com/c ! <b>"
+	want := []string{
+		"<@" + arg + ">", "<@&1>", "<#" + argMark + ">", "<t:1:R>", "</ban:2>", "<:ee:3>", "@here", "`code`", "```block```",
+		"https://example.com/a", "https://example.com/b", "https://example.com/c",
+	}
+	if got := Markup(text); !slices.Equal(got, want) {
+		t.Errorf("Markup = %q, want %q", got, want)
+	}
+}

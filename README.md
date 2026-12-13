@@ -52,7 +52,8 @@ live: [docs/setup.md](docs/setup.md).
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md) and
   [logging](docs/logging.md)
 - [Architecture](docs/architecture.md), [development](docs/development.md),
-  [code standard](docs/code-standard.md), [decision records](docs/adr/README.md)
+  [code standard](docs/code-standard.md), [translating](docs/translating.md),
+  [decision records](docs/adr/README.md)
 
 ## Development
 

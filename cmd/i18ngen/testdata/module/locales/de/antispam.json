@@ -1,0 +1,13 @@
+{
+  "@@locale": "de",
+  "expired": "Abgelaufen.",
+  "dup_title": "Doppelter Spam: {copies, plural, one {# Kopie} other {# Kopien}}",
+  "ping": "Ping: {ms, number} ms",
+  "range": "{name}: {low} bis {high}, {seen, plural, one {# gesehen} other {# gesehen}}",
+  "reason": "{action, select, ban {Gebannt} other {Stummgeschaltet}}: {detail}",
+  "refused": "Abgelehnt: {input}",
+  "warned": "<@{user}> verwarnt: siehe `/rules` unter https://example.com/rules.",
+  "warned_count": "{count, plural, one {@here <@{user}> einmal verwarnt} other {<@{user}> # Mal verwarnt}}",
+  "command.ping": "Zeigt die Latenz des Bots.",
+  "nested": ""
+}

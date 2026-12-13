@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Pre-commit: the generated-code check when queries, migrations or API types are staged, format
-# check and lint of the Go packages with staged changes, then Biome and tsc when web/ files are
-# staged.
+# Pre-commit: the generated-code check when queries, migrations or API types are staged, the
+# message checks when catalogs or Go files are, format check and lint of the Go packages with
+# staged changes, then Biome and tsc when web/ files are staged.
 # Installed by `make hooks`. Bypass once with `git commit --no-verify` (CI still checks).
 # It checks the working-tree version of the staged files, so stage what you lint.
 set -euo pipefail
@@ -9,31 +9,39 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # Generated code must match its sources: the query code (ADR 0005) the query files, migrations
-# and sqlc.yaml; the API's TypeScript types (ADR 0006 §12) the api.go files and tygo.yaml; the
-# message accessors (ADR 0007 §3) the English catalogs, the generator and the message format.
+# and sqlc.yaml; the API's TypeScript types (ADR 0006 §12) the api.go files and tygo.yaml.
+# generate-check ends with i18n-check, so it also covers the messages below.
 generated_checked=
 if git diff --cached --name-only -- '*.sql' sqlc.yaml Makefile go.mod '*/internal/queries/*.go' \
-	'internal/*/api.go' tygo.yaml 'web/src/api/gen/*' 'locales/*' '*/messages_gen.go' \
-	'cmd/i18ngen/*' 'internal/msgfmt/*' | grep -q .; then
+	'internal/*/api.go' tygo.yaml 'web/src/api/gen/*' | grep -q .; then
 	if ! make -s generate-check; then
-		echo "pre-commit: generate-check failed (see above); run 'make generate' and stage the result" >&2
+		echo "pre-commit: generate-check failed (see above); stale generated files: run 'make generate' and stage the result; message findings: docs/development.md#messages" >&2
 		exit 1
 	fi
 	generated_checked=1
-	# The check reads the working tree: its inputs and the generated files must also be staged
-	# as they are there, new generated files included.
-	if ! git diff --quiet -- '*/internal/queries/*.go' 'web/src/api/gen/*' '*/messages_gen.go' 'locales/*' ||
-		git ls-files --others --exclude-standard -- '*/messages_gen.go' | grep -q .; then
-		echo "pre-commit: generated files or catalogs have unstaged changes; stage them" >&2
+	# The check reads the working tree: the generated files must also be staged as they are there.
+	if ! git diff --quiet -- '*/internal/queries/*.go' 'web/src/api/gen/*'; then
+		echo "pre-commit: generated files have unstaged changes; stage them" >&2
 		exit 1
 	fi
 fi
 
-# Any Go change can leave a message accessor unused (ADR 0007 §9).
-if [ -z "$generated_checked" ] &&
-	git diff --cached --name-only --diff-filter=ACMRD -- '*.go' ':(exclude,glob)**/testdata/**' | grep -q .; then
-	if ! go run ./cmd/i18ngen -check; then
-		echo "pre-commit: i18ngen -check failed (see above); run 'make generate'; call or remove an unused message" >&2
+# Messages (ADR 0007 §9): a staged catalog, or any Go change (the generator, the message format,
+# the loader, an owner's code: it can leave a message unused), runs i18n-check.
+if git diff --cached --name-only --diff-filter=ACMRD -- 'locales/*' '*.go' ':(exclude,glob)**/testdata/**' | grep -q .; then
+	if [ -z "$generated_checked" ] && ! make -s i18n-check; then
+		echo "pre-commit: i18n-check failed (see above); stale accessors: run 'make generate'; other findings: docs/development.md#messages, docs/translating.md" >&2
+		exit 1
+	fi
+	# It reads the working tree: catalogs and generated accessors, new ones included, must be
+	# staged as they are there.
+	unstaged=$(
+		git diff --name-only -- 'locales/*' '*/messages_gen.go' ':(exclude,glob)**/testdata/**'
+		git ls-files --others --exclude-standard -- 'locales/*' '*/messages_gen.go' ':(exclude,glob)**/testdata/**'
+	)
+	if [ -n "$unstaged" ]; then
+		echo "pre-commit: catalogs or message accessors have unstaged changes or are untracked; stage them:" >&2
+		echo "$unstaged" | sed 's/^/  /' >&2
 		exit 1
 	fi
 fi

@@ -20,7 +20,7 @@ WEB_PNPM := scripts/web-pnpm
 IMAGE ?= kei-kun
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: all generate generate-check fmt fmt-check vet lint test test-db test-scale build docker clean hooks help \
+.PHONY: all generate generate-check i18n-check fmt fmt-check vet lint test test-db test-scale build docker clean hooks help \
 	web-install web-lint web-fmt web-test web-build dev-web
 
 ## all: Go lint, test and build, then the same for web/ (needs Node and pnpm)
@@ -32,7 +32,7 @@ generate:
 	$(TYGO) generate
 	go run ./cmd/i18ngen
 
-## generate-check: fail, printing the diff, if the generated query code or TypeScript types are stale, or an api.go is missing from tygo.yaml; fail if the message accessors are stale or unused
+## generate-check: fail, printing the diff, if the generated query code or TypeScript types are stale, or an api.go is missing from tygo.yaml; then i18n-check
 generate-check:
 	$(SQLC) diff
 	@missing=0; for f in internal/*/api.go; do \
@@ -46,6 +46,10 @@ generate-check:
 		rm "$$tmp/tygo.yaml" && \
 		diff -ru --label web/src/api/gen web/src/api/gen "$$tmp" || \
 		{ echo "generate-check: web/src/api/gen is stale; run 'make generate'" >&2; exit 1; }
+	@$(MAKE) --no-print-directory i18n-check
+
+## i18n-check: the message catalogs' checks (ADR 0007 §9): English metadata, translations against English, markup, length limits, stale message accessors and unused messages; prints each translation's coverage. Go only, no Node
+i18n-check:
 	go run ./cmd/i18ngen -check
 
 ## fmt: rewrite files with gofumpt and gci (the formatters in .golangci.yml)

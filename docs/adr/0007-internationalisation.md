@@ -848,3 +848,39 @@ D1b–D1d need none of these; D2 renders through `FormMessage` and the printer w
     (`Header.Get`), which is all a browser sends. Until slice 8 the SPA sends no header of its
     own, so the browser's language list picks the locale. The CLI's catalog load costs about
     1.5 ms per command.
+- 2026-12-13, `i18n-check`:
+  - **`make i18n-check` is `i18ngen -check`** (§9), and `make generate-check` ends with it, so CI's
+    lint job runs it there; the pre-commit hook runs it when a catalog or any Go file outside
+    `testdata/` is staged. Coverage goes to standard output, findings to standard error.
+  - **The bot's loader comes first**: the check reads `locales/` with `i18n.Load`, and when that
+    refuses the catalogs it reports only that, plus the apostrophe finding for a message that
+    doesn't parse because of one (`l'# copie` in a plural quotes the rest of the case). English
+    placeholders are checked by generation's function, which the check also runs on settings and
+    `web-*` messages (no accessor, so generation doesn't read them). A locale directory the
+    manifest doesn't list, a translation's namespace without an English file, an English
+    `"@key"` member other than `description`, `placeholders`, `x-max`, `x-discord` and `example`
+    (or for no message), and metadata in a translation (`"@key"`, `"@@x-owner"`) are findings.
+  - **Kinds** (amending `i18n-core-catalog`'s note for slice 4): an `int` or `num` placeholder is
+    one family across plain, `number` and `plural`, so a translation may use any of them for one
+    English uses as any, except an English `plural` written plain, whose cases' words would be
+    lost. A `select` stays a `select` and nothing else becomes one.
+  - **Limits**: `x-discord` means Discord's 100 characters (`x-max` may lower it, not raise it), so
+    an `x-discord` message with placeholders needs an `example` as one with `x-max` does. Example
+    values are numbers for `int`, `num` and `ID`, strings otherwise; a `Quoted` one renders as the
+    printer renders it, escaped (`Quoted.Escaped`) into `common.quoted` of the locale, a shorter
+    tag (`pt-BR`, `pt`) or English. Length is in characters, as `discordfmt.Truncate` counts; a
+    blank rendering is refused.
+  - **Markup parity uses the pseudo-locale's pattern** (`i18n.Markup`, the markup and code of the
+    stays-English text; an argument may carry its name between the marks, so `<@{user}>` and
+    `<@{target}>` differ), and links end at any Unicode space as well (`\p{Z}`: French `!` after
+    U+202F, `«` `»` with U+00A0, U+3000), in the pseudo-locale and its web port too (a `testdata/leftover.json` case). Trailing sentence punctuation
+    isn't part of a link. Over the whole message the markup is English's set; case by case, each
+    rendering's markup (`i18n.Variants` in each locale) equals that of some rendering of English,
+    and each of English's that of some rendering of the translation, so a mention dropped from one
+    plural case or an `@everyone` added to a case English keeps clean is found, while a language
+    with more plural categories may repeat a case. Past `Variants`' 1,024 sets the rest isn't
+    checked, which is reported.
+  - **The apostrophe rule and the plural categories apply in every locale**, English included.
+    `msgfmt` decides the apostrophe: one after a letter is reported when doubling it changes the
+    parsed message (or whether, or how, it fails to parse). A locale's categories are those
+    `x/text` gives over integers and one- and two-digit decimals.

@@ -204,6 +204,15 @@
   ]
  },
  {
+  "name": "URL ends at any Unicode space",
+  "text": "⟦https://example.org\u00a0tail https://x.org\u202f!more https://y.org\u3000word⟧",
+  "want": [
+   "tail",
+   "more",
+   "word"
+  ]
+ },
+ {
   "name": "URL ends at a message mark",
   "text": "⟦ŝéé https://example.org⟧ More",
   "want": [

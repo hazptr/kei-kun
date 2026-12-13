@@ -27,5 +27,8 @@ func messages() []core.Msg {
 		msgNested("one", 2),
 		msgAlertTitle("Spam", 2000),
 		msgRefused("x"),
+		msgWarned("1"),
+		msgCommandPing(),
+		msgWarnedCount(2, "1"),
 	}
 }

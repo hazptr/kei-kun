@@ -1,16 +1,18 @@
 // Command i18ngen generates the typed message accessors of ADR 0007 §3 from the English
-// catalogs, locales/en/*.json: one messages_gen.go in each owner package ("@@x-owner"), with a
-// function per message that code calls by name. Its doc comment is the English pattern, its
-// parameters the placeholders, typed by the metadata, and it returns the core.Msg. Settings
-// messages (keys under "settings.") and the dashboard's web-* namespaces get none.
+// catalogs, locales/en/*.json, and checks the catalogs (ADR 0007 §9). It writes one
+// messages_gen.go in each owner package ("@@x-owner"), with a function per message that code
+// calls by name. Its doc comment is the English pattern, its parameters the placeholders, typed
+// by the metadata, and it returns the core.Msg. Settings messages (keys under "settings.") and
+// the dashboard's web-* namespaces get none.
 //
 //	i18ngen [-root dir]          write the files, removing generated files no catalog produces
-//	i18ngen [-root dir] -check   write nothing; fail if a generated file is stale or missing,
-//	                             or an accessor is unused
+//	i18ngen [-root dir] -check   write nothing; fail if the catalogs don't load or break a
+//	                             check, a generated file is stale or missing, or an accessor is
+//	                             unused; print each translation's coverage
 //
 // It refuses a catalog whose accessors wouldn't compile. Exit status: 0 done (and for -h), 1 a
 // problem found (each printed on its own line), 2 a usage error. make generate and make
-// generate-check run it.
+// i18n-check (part of make generate-check) run it.
 package main
 
 import (
@@ -28,14 +30,14 @@ import (
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stderr io.Writer) int {
+func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("i18ngen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	dir := flags.String("root", ".", "the module's root directory")
-	check := flags.Bool("check", false, "check the generated files and the accessors' use; write nothing")
+	check := flags.Bool("check", false, "check the catalogs, the generated files and the accessors' use; write nothing")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -47,22 +49,22 @@ func run(args []string, stderr io.Writer) int {
 		flags.Usage()
 		return 2
 	}
-	if err := runIn(*dir, *check); err != nil {
+	if err := runIn(*dir, *check, stdout); err != nil {
 		_, _ = fmt.Fprintf(stderr, "i18ngen: %v\n", strings.ReplaceAll(err.Error(), "\n", "\ni18ngen: "))
 		return 1
 	}
 	return 0
 }
 
-// runIn generates, or checks with check, in the module at dir.
-func runIn(dir string, check bool) (err error) {
+// runIn generates, or checks with check (coverage to out), in the module at dir.
+func runIn(dir string, check bool, out io.Writer) (err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("open root: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	if check {
-		return checkTree(root.FS())
+		return checkTree(root.FS(), out)
 	}
 	return generate(root)
 }
@@ -98,12 +100,19 @@ func generate(root *os.Root) error {
 	return nil
 }
 
-// checkTree reports, joined, every generated file that is stale, missing or no longer produced,
-// then the scan's findings.
-func checkTree(fsys fs.FS) error {
-	g, err := plan(fsys)
+// checkTree reports, joined, what the bot's loader refuses in locales/ (and nothing else, when
+// it does); otherwise what generation refuses and the catalog checks' findings, then every
+// generated file that is stale, missing or no longer produced and the scan's findings.
+// Coverage goes to out.
+func checkTree(fsys fs.FS, out io.Writer) error {
+	cat, err := loadCatalogs(fsys)
 	if err != nil {
 		return err
+	}
+	catalogErr := checkCatalogs(fsys, cat, out)
+	g, err := plan(fsys)
+	if err != nil {
+		return errors.Join(err, catalogErr)
 	}
 	files := g.files
 	existing, err := generatedFiles(fsys)
@@ -127,7 +136,7 @@ func checkTree(fsys fs.FS) error {
 			errs = append(errs, fmt.Errorf("%s: stale; run 'make generate'", rel))
 		}
 	}
-	errs = append(errs, scan(fsys, g))
+	errs = append(errs, scan(fsys, g), catalogErr)
 	return errors.Join(errs...)
 }
 

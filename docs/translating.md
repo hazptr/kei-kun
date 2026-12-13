@@ -1,0 +1,59 @@
+# Translating
+
+The bot's replies, posts and dashboard text come from message catalogs
+([ADR 0007](adr/0007-internationalisation.md)). English, in `locales/en/`, is the source; a
+translation is one file per namespace in `locales/<tag>/`, holding only messages. Logs, the CLI and
+the docs are English only.
+
+## A translation
+
+1. Copy `locales/en/<namespace>.json` to `locales/<tag>/<namespace>.json`. The tag is BCP 47:
+   `de`, `fr`, `pt-BR`, `zh-Hans`. A new language also gets an entry in `locales/locales.json`,
+   with its name in its own language: `{ "tag": "de", "name": "Deutsch" }`.
+2. Translate the values; keep the keys.
+3. Drop the metadata: every `"@key"` object and `"@@x-owner"`. `"@@locale"` becomes the tag.
+4. Run `make i18n-check` (Go only, no Node), fix what it reports, and send the change.
+
+```json
+{
+  "@@locale": "de",
+  "dup_title": "Doppelter Spam: {copies, plural, one {# Kopie} other {# Kopien}}"
+}
+```
+
+A message left out, or left as `""`, shows in English (or the server's language) until it is
+translated; `make i18n-check` lists them as coverage, not as errors:
+
+```
+i18ngen: coverage: de/antispam.json: 8 of 12 translated; missing: alert.title, nested, …
+```
+
+The English file's `description` says where each message appears and what its placeholders hold;
+`x-max` is the most characters the slot takes (a Discord embed title, a command description).
+
+## Register
+
+As terse as English, in the language's own conventions for sentences and labels: replies to
+members are sentences; titles, labels and fields aren't; status lines are `Label: value`.
+
+## Message format
+
+Messages are ICU MessageFormat (a subset, ADR 0007 §4).
+
+- **Placeholders** `{name}` stay as they are, names untranslated; they may move. Each of English's
+  placeholders appears in the translation, and no other. A number may be written plain (`{n}`),
+  as `{n, number}` or as a plural, whichever English uses, except that an English plural stays a
+  plural.
+- **Plurals** `{n, plural, one {…} other {…}}`: use the language's own categories (`zero`, `one`,
+  `two`, `few`, `many`, `other`, as CLDR gives them; `other` is required) and exact cases such as
+  `=0`. `#` is the number. A category the language doesn't have is an error.
+- **Selects** `{x, select, ban {…} other {…}}`: translate each case's text, keep its keys, and keep
+  every case English has.
+- **Apostrophes**: `don't` and `l'alerte` need nothing. Before `{`, `}`, `<`, `>` (or `#` in a
+  plural) an apostrophe starts quoted text, so an elision there is written twice: `l''{item}`.
+  Quoting is also how a message shows a brace: `'{'key'}'` renders `{key}`.
+- **Discord markup stays as English has it**: mentions (`<@{user}>`, `<#…>`), timestamps (`<t:…>`),
+  `@everyone`, `@here`, code spans (`` `/ban` ``) and links, in every plural or select case where
+  English has them. A translation can't add, drop or change one. A link runs to the next space, `<`,
+  `>`, `)` or `*`, so text joined to it (`https://example.com/a,weiter`) becomes part of the link:
+  leave a space after it, or write it as `<https://example.com/a>`.

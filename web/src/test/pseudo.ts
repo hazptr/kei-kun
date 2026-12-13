@@ -27,8 +27,8 @@ const markupRE =
   `|<a?:(?:[A-Za-z0-9_~]{2,32}|${mark}):${snowflk}>` +
   `|</${cmdName}(?: ${cmdName}){0,2}:${snowflk}>` +
   "|@everyone|@here" +
-  // RE2's \s is ASCII white space.
-  `|https?://[^\\t\\n\\f\\r <>)*${noMsg}]+`;
+  // RE2's \s is ASCII white space; \p{Z} adds the Unicode spaces, as in pseudo.go.
+  `|https?://[^\\t\\n\\f\\r \\p{Z}<>)*${noMsg}]+`;
 const codeRE = `\`\`\`[^\`${noMsg}]*\`\`\`|\`[^\`\\n${noMsg}]+\``;
 const identRE = "\\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\\b";
 const valueRE = "\\b[0-9][A-Za-z0-9]*\\b";

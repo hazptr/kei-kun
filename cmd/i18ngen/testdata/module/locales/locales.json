@@ -1,0 +1,5 @@
+[
+  { "tag": "en", "name": "English" },
+  { "tag": "de", "name": "Deutsch" },
+  { "tag": "fr", "name": "Français" }
+]

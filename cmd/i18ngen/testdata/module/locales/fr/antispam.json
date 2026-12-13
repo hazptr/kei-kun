@@ -1,0 +1,6 @@
+{
+  "@@locale": "fr",
+  "expired": "L'interaction a expiré.",
+  "dup_title": "Spam en double : {copies, plural, one {# copie} many {# de copies} other {# copies}}",
+  "refused": "Refus de l''{input}"
+}

@@ -42,9 +42,10 @@ const (
 )
 
 // The text kept as written in every locale (ADR 0007 §1, §10), as regular expressions; mark is
-// argMark, so an argument can stand inside markup ("<t:{ts}:R>").
+// an argument, so one can stand inside markup ("<t:{ts}:R>"): argMark, or for Markup its name
+// between ArgStart and ArgEnd.
 const (
-	mark     = `\x{E000}\x{E001}`
+	mark     = `\x{E000}[^\x{E000}-\x{E003}]*\x{E001}`
 	snowflk  = `(?:[0-9]+|` + mark + `)`
 	cmdName  = `(?:[-_\p{Ll}\p{Lo}\p{N}]{1,32}|` + mark + `)`
 	noMsg    = `\x{27E6}\x{27E7}` // ⟦ and ⟧
@@ -53,7 +54,7 @@ const (
 		`|<a?:(?:[A-Za-z0-9_~]{2,32}|` + mark + `):` + snowflk + `>` +
 		`|</` + cmdName + `(?: ` + cmdName + `){0,2}:` + snowflk + `>` +
 		`|@everyone|@here` +
-		`|https?://[^\s<>)*` + noMsg + `]+`
+		`|https?://[^\s\p{Z}<>)*` + noMsg + `]+`
 	codeRE  = "```[^`" + noMsg + "]*```" + "|`[^`\n" + noMsg + "]+`"
 	identRE = `\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b`
 	valueRE = `\b[0-9][A-Za-z0-9]*\b`
@@ -68,6 +69,18 @@ var discordMarkup = regexp.MustCompile(markupRE)
 // spans and blocks, identifiers and codes joined by "_" (not_found), and values starting with a
 // digit (1d12h, 42ms).
 var stayEnglish = regexp.MustCompile(markupRE + "|" + codeRE + "|" + identRE + "|" + valueRE)
+
+// markupTokens matches discordMarkup and code spans and blocks.
+var markupTokens = regexp.MustCompile(markupRE + "|" + codeRE)
+
+// Markup lists, in order, the Discord markup (mentions, timestamps, custom emoji, command
+// mentions, @everyone, @here, URLs) and the code spans and blocks in text: the text that stays as
+// written in every locale, which a translation keeps as English has it (ADR 0007 §9). An
+// argument in text is ArgStart, its name (or nothing) and ArgEnd, so markup around one
+// ("<@{user}>") is matched whole.
+func Markup(text string) []string {
+	return markupTokens.FindAllString(text, -1)
+}
 
 // Pseudo is the printer for the pseudo-locale en-XA (ADR 0007 §10), built from the English
 // catalog in memory and never shipped: each message's text accented ("Ŝĥåðöŵ ɱöðé") outside

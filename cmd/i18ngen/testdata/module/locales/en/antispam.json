@@ -2,14 +2,16 @@
   "@@locale": "en",
   "@@x-owner": "internal/antispam",
   "expired": "Expired.",
-  "@expired": { "description": "Reply: the interaction is too old." },
+  "@expired": { "description": "Reply: the interaction is too old.", "x-max": 32 },
   "dup_title": "Duplicate spam: {copies, plural, one {# copy} other {# copies}}",
   "@dup_title": {
     "description": "Alert title.",
-    "placeholders": { "copies": { "type": "int" } }
+    "placeholders": { "copies": { "type": "int" } },
+    "x-max": 40,
+    "example": { "copies": 3 }
   },
   "ping": "Ping: {ms, number} ms",
-  "@ping": { "description": "Status line.", "placeholders": { "ms": { "type": "num" } } },
+  "@ping": { "description": "Status line.", "placeholders": { "ms": { "type": "num" } }, "example": { "ms": 12.5 } },
   "range": "{name}: {low} to {high}, {seen} seen",
   "@range": {
     "description": "Several parameters, adjacent ones of one type grouped.",
@@ -33,7 +35,24 @@
     "placeholders": { "type": { "type": "String" }, "max_len": { "type": "int" } }
   },
   "refused": "Refused: {input}",
-  "@refused": { "description": "Reply.", "placeholders": { "input": { "type": "Quoted" } } },
+  "@refused": {
+    "description": "Reply.",
+    "placeholders": { "input": { "type": "Quoted" } },
+    "x-max": 30,
+    "example": { "input": "spam" }
+  },
+  "warned": "Warned <@{user}>: see `/rules` at https://example.com/rules.",
+  "@warned": {
+    "description": "Reply with Discord markup: a mention, a code span and a link.",
+    "placeholders": { "user": { "type": "String" } }
+  },
+  "warned_count": "{count, plural, one {@here <@{user}> warned once} other {<@{user}> warned # times}}",
+  "@warned_count": {
+    "description": "Alert with markup in one plural case only.",
+    "placeholders": { "count": { "type": "int" }, "user": { "type": "String" } }
+  },
+  "command.ping": "Show the bot's latency.",
+  "@command.ping": { "description": "Command description.", "x-discord": "description" },
   "settings.title": "Anti-spam",
   "@settings.title": { "description": "Settings group title." },
   "settings.dup_window.label": "Window",

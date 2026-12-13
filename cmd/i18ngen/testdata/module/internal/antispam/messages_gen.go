@@ -13,6 +13,14 @@ func msgAlertTitle(type_ string, maxLen int) core.Msg {
 	}
 }
 
+// msgCommandPing: "Show the bot's latency."
+func msgCommandPing() core.Msg {
+	return core.Msg{
+		ID:      "antispam.command.ping",
+		Pattern: "Show the bot's latency.",
+	}
+}
+
 // msgDupTitle: "Duplicate spam: {copies, plural, one {# copy} other {# copies}}"
 func msgDupTitle(copies int) core.Msg {
 	return core.Msg{
@@ -72,5 +80,23 @@ func msgRefused(input core.Quoted) core.Msg {
 		ID:      "antispam.refused",
 		Args:    []core.Arg{{Name: "input", Value: input}},
 		Pattern: "Refused: {input}",
+	}
+}
+
+// msgWarned: "Warned <@{user}>: see `/rules` at https://example.com/rules."
+func msgWarned(user string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.warned",
+		Args:    []core.Arg{{Name: "user", Value: user}},
+		Pattern: "Warned <@{user}>: see `/rules` at https://example.com/rules.",
+	}
+}
+
+// msgWarnedCount: "{count, plural, one {@here <@{user}> warned once} other {<@{user}> warned # times}}"
+func msgWarnedCount(count int, user string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.warned_count",
+		Args:    []core.Arg{{Name: "count", Value: count}, {Name: "user", Value: user}},
+		Pattern: "{count, plural, one {@here <@{user}> warned once} other {<@{user}> warned # times}}",
 	}
 }

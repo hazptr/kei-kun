@@ -38,8 +38,9 @@ jobs:
           git diff --exit-code -- go.mod go.sum
       # sqlc and tygo at the pinned versions (ADR 0005, ADR 0006 §12): fails if a queries.sql, a
       # migration, sqlc.yaml, an API's api.go or tygo.yaml changed without `make generate`, or
-      # the generated code was edited by hand.
-      - name: generated code is current
+      # the generated code was edited by hand; then `make i18n-check` (ADR 0007 §9): the message
+      # catalogs' checks, the accessors current and every message used.
+      - name: generated code and messages are current
         run: make generate-check
       # fmt-check (gofumpt + gci), go vet, golangci-lint at the pinned version, then the module's
       # own go/analysis passes (cmd/handlercheck as a go vet tool).
