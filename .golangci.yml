@@ -263,7 +263,7 @@ linters:
           files: ["**/internal/memsize/**"]
           allow:
             - $gostd
-        # Drop notices are a leaf (ADR 0014 G5, G17): the action queue and the host will both use it.
+        # Drop notices are a leaf (ADR 0014 G5, G17): the host uses it, the action queue will.
         dropnote-leaf:
           list-mode: strict
           files: ["**/internal/dropnote/**", "!$test"]

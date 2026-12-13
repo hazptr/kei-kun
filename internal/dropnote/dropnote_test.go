@@ -381,6 +381,54 @@ func TestOnCloseReenters(t *testing.T) {
 	})
 }
 
+// TestCloseWaitsForTimerReport: a Close that runs after the timer took its report and before
+// OnClose returned waits for OnClose, so when it finds no period open the report has been
+// delivered (the host's Shutdown relies on it). The timer is run by hand and held in that gap
+// by the hook. Outside synctest: Close then blocks on a mutex, which synctest doesn't count as
+// durably blocked. Close gets a short real-time grace to return early, which it may only do
+// without the fix; with it the test can't fail, however the goroutines are scheduled.
+func TestCloseWaitsForTimerReport(t *testing.T) {
+	t.Parallel()
+	var now atomic.Int64
+	var reported atomic.Bool
+	p := dropnote.NewPeriod(dropnote.Options{
+		Now:     func() time.Time { return time.Unix(now.Load(), 0) },
+		OnClose: func(dropnote.Report) { reported.Store(true) },
+	})
+	inGap, release := make(chan struct{}), make(chan struct{})
+	dropnote.SetBeforeReport(p, func() {
+		close(inGap)
+		<-release
+	})
+	p.Note("k", 1, 1)
+	now.Add(int64(2 * dropnote.Quiet / time.Second))
+	fired := make(chan struct{})
+	go func() {
+		defer close(fired)
+		dropnote.Fire(p, dropnote.Seq(p))
+	}()
+	<-inGap // the timer took the report; OnClose hasn't run
+
+	type result struct{ open, reported bool }
+	closed := make(chan result, 1)
+	go func() {
+		_, open := p.Close()
+		closed <- result{open: open, reported: reported.Load()}
+	}()
+	select {
+	case got := <-closed:
+		t.Fatalf("Close returned (open %v) while the timer's report was undelivered", got.open)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	got := <-closed
+	<-fired
+	if got.open || !got.reported {
+		t.Errorf("Close returned open %v with the report delivered %v; want no period open and the report delivered",
+			got.open, got.reported)
+	}
+}
+
 // TestTimerPanics: a panic in Hold (or Now) when the timer fires is logged and the timer re-armed
 // a minute later, so the period still closes.
 func TestTimerPanics(t *testing.T) {

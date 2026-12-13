@@ -1,0 +1,31 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/modlog",
+  "missed_title": "{count, plural, one {# event missed} other {# events missed}}",
+  "@missed_title": {
+    "description": "Mod log notice of events the bot dropped because it couldn't keep up: the title, with how many such events (the lines below count them per type).",
+    "placeholders": { "count": { "type": "int" } },
+    "x-max": 256,
+    "example": { "count": 1234567 }
+  },
+  "missed_title_shutdown": "Events missed at shutdown",
+  "@missed_title_shutdown": {
+    "description": "Mod log notice title when the bot dropped no events by type but, shutting down, discarded events it had received without handling them; the line below says how many.",
+    "x-max": 256
+  },
+  "missed_span": "The bot couldn't keep up from {since} to {last}: these events are not in the logs. The server's audit log has the moderation actions of that time.",
+  "@missed_span": {
+    "description": "Missed events notice: its first line. since and last are Discord timestamps (shown in each reader's own time) of the first and last event missed; the lines below list the events per type.",
+    "placeholders": { "since": { "type": "String" }, "last": { "type": "String" } }
+  },
+  "missed_event": "{event, select, GuildMessageDelete {Message deletions} GuildMessageDeleteBulk {Bulk deletions} GuildMemberJoin {Member joins} GuildMemberLeave {Member leaves} GuildMemberUpdate {Member updates} GuildAuditLogEntryCreate {Audit log entries} other {{event}}}: {count, number}",
+  "@missed_event": {
+    "description": "Missed events notice: one line per type of event missed, with how many. other is an event type without a name of its own, shown as its Discord event name (not translated).",
+    "placeholders": { "event": { "type": "String" }, "count": { "type": "int" } }
+  },
+  "missed_discarded": "{count, plural, one {at least # event of any kind not handled at shutdown} other {at least # events of any kind not handled at shutdown}}",
+  "@missed_discarded": {
+    "description": "Missed events notice at shutdown: events of any type (messages included) the bot had received but discarded unhandled when it ran out of time; a lower bound.",
+    "placeholders": { "count": { "type": "int" } }
+  }
+}

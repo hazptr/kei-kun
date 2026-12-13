@@ -19,7 +19,7 @@ autovacuum; "not counted yet" on a fresh table) and is Down when the cache can't
 | Messages | `LOG_CHANNEL_MESSAGES` | edits, deletes, bulk deletes |
 | Members | `LOG_CHANNEL_MEMBERS` | joins, leaves |
 | Member updates | `LOG_CHANNEL_MEMBER_UPDATES` | nickname, role and server avatar changes |
-| Mod | `LOG_CHANNEL_MOD` | bans, unbans, kicks, timeouts, timeout removals (and [anti-spam](antispam.md) alerts) |
+| Mod | `LOG_CHANNEL_MOD` | bans, unbans, kicks, timeouts, timeout removals, [missed events](#missed-events) (and [anti-spam](antispam.md) alerts) |
 
 An empty variable falls back to `LOG_CHANNEL_ID`; a category with neither is off. The variables seed
 the `shared` group's `log_*` settings on the first start; after that the database holds them.
@@ -192,6 +192,33 @@ moderation commands' such as `/ban`) are skipped: the module that acted posts it
 one message ([architecture.md](architecture.md#cases-and-the-audit-log)), so each action shows once.
 These posts don't create cases yet.
 
+## Missed events
+
+When the bot can't keep up and drops deletes, bulk deletes, member events or audit entries (a full
+queue, below; in practice a database outage), those logs are lost, and the mod log gets one notice
+saying what is missing and when ([ADR 0014](adr/0014-action-queue.md) G17). Dropped message creates
+and edits cost only a cache row and aren't in it.
+
+- **When.** A notice covers a period of drops: it goes out a minute after the last drop, or 10
+  minutes after the first if they keep coming, and at least 10 minutes after the previous notice, so
+  at most 6 an hour. At shutdown the open period is posted at once, with any events the bot had
+  received but discarded unhandled because it ran out of time.
+- **What.** One embed, `N events missed` (orange), N being the deletes, member events and audit
+  entries dropped (the lines below, summed; not the events discarded at shutdown, a separate lower
+  bound), or `Events missed at shutdown` when only events were discarded. *The bot couldn't keep up from* the first drop *to*
+  the last (Discord timestamps), *these events are not in the logs; the server's audit log has the
+  moderation actions of that time*; then a line per type with its count (`Message deletions`, `Bulk
+  deletions`, `Member joins`, `Member leaves`, `Member updates`, `Audit log entries`), and at shutdown
+  `at least N events of any kind not handled at shutdown`. A notice of discarded events only has no
+  span line. It names no member and pings nobody.
+- **Where.** The mod log channel as set when the notice is posted; none set, no post. It goes ahead
+  of the posts waiting in that channel (`logpost`'s `First` lane, below), so it isn't stuck behind a
+  raid's backlog and goes out inside the 5 s the bot has at shutdown to send its posts.
+- **The record.** Each notice is also logged at warn, posted or not: `events missed` with `since`,
+  `last` (left out when only events were discarded), `discarded` and, in the group `events`, one
+  attribute per event type with its count (`events.GuildMessageDelete=12`). The post can still be lost like any post (the channel
+  unwritable, Discord down, or at shutdown past the 5 s); the warn line remains.
+
 ## Shadow mode
 
 Shadow mode does not apply to logging: it logs the same either way. Anti-spam's own bans and timeouts
@@ -221,6 +248,11 @@ deleted is handed back to the feature (which forgets the message) and is not cou
   when its send fails (logged and counted, not retried) or at shutdown. The count limit cuts a burst's
   tail; the size limit can drop a large post and still take smaller ones queued after it, so a burst of
   mixed sizes loses posts from its middle, not only its end.
+- A notice of dropped protected work (today the [missed events](#missed-events) notice)
+  is queued ahead of the channel's waiting posts, behind the message being sent and earlier such
+  notices, never combined with other posts, and past both limits, up to 4 waiting per channel. A
+  fifth is dropped (`first lane full`), as is one with a file (`first post with files`) or over
+  32 KiB (`first post too large`); each is counted and warned like any dropped post.
 - Consecutive posts that are embeds only are combined: up to 10 embeds and 6000 characters of embed
   text per message (Discord's limits). Under load several log entries therefore share one message. A
   post with content, a file or a ping, and one with more than 10 embeds, goes out on its own (split
@@ -287,7 +319,8 @@ settings groups, read on the first start only; `member_events_ttl` has no variab
   `/status` (`Dropped`, `Dropped protected`) and warned at most once a minute (`queue full, events
   dropped` with `dropped`, the count since the last warning, and `protected`, how many of them were
   protected events); the row is Degraded for a minute after a drop, with `queue full, dropping
-  deletes and member events` after a protected one.
+  deletes and member events` after a protected one. Protected drops also get a
+  [missed events](#missed-events) notice in the mod log.
 - Anti-spam's alerts and the bans, timeouts and deletes behind them wait in its own bounded action
   queue ([antispam.md](antispam.md#action-queue)); an action it drops posts nothing. Its warning
   `actions dropped` carries `dropped`, `protected` (the bans, softbans and duplicate runs among

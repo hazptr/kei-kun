@@ -331,6 +331,9 @@ func TestModulesThroughHost(t *testing.T) {
 	if got := caps.of("antispam"); !strings.Contains(got, "drain") {
 		t.Errorf("antispam capabilities %q, want drain: the host drains its action queue", got)
 	}
+	if got := caps.of("modlog"); !strings.Contains(got, "drop notices") {
+		t.Errorf("modlog capabilities %q, want drop notices: the host tells it of missed events", got)
+	}
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	author := discord.User{ID: user, Username: "someone"}
 	h.OnEvent(discordtest.GuildMessage(c, discord.Message{ID: snowflake.New(at), ChannelID: chat, Content: "hello", Author: author}))

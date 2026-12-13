@@ -21,3 +21,7 @@ func Fire(p *Period, seq uint64) {
 	p.mu.Unlock()
 	p.fire(seq)
 }
+
+// SetBeforeReport makes p's timers run f between taking their report and calling OnClose.
+// Call it before the first Note.
+func SetBeforeReport(p *Period, f func()) { p.beforeReport = f }

@@ -36,8 +36,9 @@ type Options struct {
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 	// OnClose gets each period the timer closes, on the timer's goroutine without the Period's
-	// lock. It must not block: it may only hand work off. nil: no timer, only Close ends a
-	// period.
+	// lock. It must not block: it may only hand work off, and Close waits for a call in
+	// progress. It must not call Close on its own Period, which would wait for it forever. nil:
+	// no timer, only Close ends a period.
 	OnClose func(Report)
 	// Hold, if set, is a time before which the timer doesn't close a period (actionq: the
 	// pending global reset); a zero or past time holds nothing. It is called under the Period's
@@ -62,7 +63,13 @@ type Period struct {
 	onClose func(Report)
 	hold    func() time.Time
 	log     *slog.Logger
+	// beforeReport, if set, runs between a timer taking its report and OnClose (tests).
+	beforeReport func()
 
+	// firing is held by a timer from taking its report to OnClose returning, and by Close
+	// before mu, so a Close that finds no period open knows the timer's report was delivered.
+	// Note never takes it.
+	firing   sync.Mutex
 	mu       sync.Mutex
 	open     bool
 	seq      uint64 // the open (or last) period's number; a timer is armed for one
@@ -133,8 +140,12 @@ func (p *Period) Forget(subject snowflake.ID) {
 }
 
 // Close ends an open period now, whatever the spacing or Hold, and returns its report, false
-// if none was open. A timer armed for it then reports nothing. For shutdown.
+// if none was open. A timer armed for it then reports nothing. A timer that has already taken
+// its period's report is waited for until its OnClose returns, so once Close returns every
+// drop noted before it is in its report or in one OnClose got. For shutdown.
 func (p *Period) Close() (Report, bool) {
+	p.firing.Lock()
+	defer p.firing.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.open {
@@ -179,11 +190,18 @@ func (p *Period) startLocked(d time.Duration, seq uint64) {
 
 // fire is the timer of period seq: it closes the period if its close time has passed, else
 // re-arms for it. A timer for a period already closed (one that fired as Close stopped it)
-// does nothing.
+// does nothing. It holds firing from taking the report until OnClose returns, for Close.
 func (p *Period) fire(seq uint64) {
-	if r, ok := p.due(seq); ok {
-		p.report(r)
+	p.firing.Lock()
+	defer p.firing.Unlock()
+	r, ok := p.due(seq)
+	if !ok {
+		return
 	}
+	if p.beforeReport != nil {
+		p.beforeReport()
+	}
+	p.report(r)
 }
 
 // due takes period seq's report if its close time has passed, else re-arms its timer. A panic

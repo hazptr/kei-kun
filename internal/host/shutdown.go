@@ -20,11 +20,14 @@ import (
 //     and logged per module) and gives up on the calls still running, naming them in its error.
 //     With nothing running or queued (ctx ended before the host had anything to drain) it waits
 //     instead;
-//  4. either way it then calls every core.Drainer's Drain concurrently with ctx (ended, after a
+//  4. either way it then closes each core.DropObserver's drop period and calls its
+//     EventsDropped with what the period held and the events discarded in step 3, if either is
+//     nonzero (ADR 0014 G17);
+//  5. then it calls every core.Drainer's Drain concurrently with ctx (ended, after a
 //     missed deadline) and waits for them, so it returns by ctx's deadline when they do. A
 //     Drainer still running drainGrace after ctx ended is given up on and named in the error.
 //
-// It returns the errors of steps 3 and 4 joined. Module contexts are cancelled when Shutdown
+// It returns the errors of steps 3 and 5 joined. Module contexts are cancelled when Shutdown
 // returns, and drops not yet warned about are logged. Shutdown before Start, or a second
 // Shutdown (concurrent or later), returns nil at once.
 func (h *Host) Shutdown(ctx context.Context) error {
@@ -56,6 +59,7 @@ func (h *Host) Shutdown(ctx context.Context) error {
 	defer h.flushAllDrops()
 	defer h.cancelBase()
 	err := h.awaitCalls(ctx, done)
+	h.noticeAtShutdown() //nolint:contextcheck // observers get the module context without its cancellation, not Shutdown's (ADR 0014 G17)
 	return errors.Join(err, h.drain(ctx))
 }
 

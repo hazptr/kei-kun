@@ -902,3 +902,21 @@ Not decided here; each needs its own ADR when it is wanted:
   (anti-spam's, G5b; `modlog`'s, G17), so they reach the mod log ahead of a raid's backlog and
   inside `Close`'s 5 s; a test in `logpost` fails for `First:` or `.First =` in any other file,
   so a new writer is a reviewed change to its allow-list.
+- 2026-12-13, ADR 0014 G17 `drop-notices`: **`core.DropObserver`, a new optional capability** (§1):
+  `EventsDropped(ctx, core.EventDrops)`, with `EventDrops{Since, Last, Events, Discarded}`.
+  **The drop accounting of §2 gains a notice**: for an owner whose module implements it, the host
+  keeps a `dropnote` period and notes each protected drop by event name after counting it (content
+  drops aren't noted; other owners, the chain and `cmdsync` record nothing). When the period closes
+  (a minute after its last drop or 10 minutes after its first, at least 10 minutes after the previous
+  notice) the host calls `EventsDropped` with the counts per type and the span, on the period's timer
+  goroutine, never the gateway loop. **Shutdown gains a step between the calls and `Drain`**: once
+  the shards have returned or been discarded at the deadline, the host closes each observer's
+  period and calls it synchronously with what the period held and the owner's discard count, if
+  either is nonzero, so the notice is in `logpost` before `Close`; a notice the period's timer took
+  just before is delivered first, since `dropnote.Period.Close` waits for a timer's `OnClose` in
+  progress. Every call runs under `recover`
+  (`drop notice panicked`, counted as a panic) on the module context without its cancellation. Like
+  a handler, an observer may only hand work off: a blocking one stalls `Shutdown` before every
+  `Drain`. The host stays infrastructure: it neither reads settings nor imports `logpost`. `modlog`
+  is the first observer: it logs the notice at warn and posts it to the mod log through the `First`
+  lane; its `dropnotice.go` is on `logpost`'s allow-list.

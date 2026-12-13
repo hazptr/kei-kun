@@ -7,9 +7,11 @@
 // hands each subscriber's handler to that module's shard with a non-blocking send. Each module
 // has Shards goroutines, each with a FIFO bounded at MaxQueue/Shards; events with the same key
 // (mixed, so real snowflakes spread evenly) go to the same shard and so run in gateway order,
-// one at a time. A full queue drops the event for that module only. Interactions bypass the shards: each runs on its own goroutine through
-// the root handler.Mux, where every Command and Interactive mount gets a middleware that sets
-// its context, tracks the acknowledgement and answers errors.
+// one at a time. A full queue drops the event for that module only; a core.DropObserver is
+// told of its protected drops once per period and at Shutdown (ADR 0014 G17). Interactions
+// bypass the shards: each runs on its own goroutine through the root handler.Mux, where every
+// Command and Interactive mount gets a middleware that sets its context, tracks the
+// acknowledgement and answers errors.
 //
 // Lifecycle: New, Register, Chain, Commands (to sync), Start, OnEvent from disgo, Shutdown.
 // Register and Chain are not safe for concurrent use and fail after Start.
@@ -35,6 +37,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
@@ -136,6 +139,9 @@ type module struct {
 	shards  *shards // nil without subscriptions
 	jobs    []core.Job
 	c       counters
+	// notes collects the protected drops of a core.DropObserver (ADR 0014 G17); nil for other
+	// owners, which record nothing.
+	notes *dropnote.Period
 }
 
 type subscriber struct {
@@ -206,7 +212,7 @@ func (h *Host) Start(ctx context.Context) error {
 	h.cancelJobs = cancelJobs
 
 	for _, m := range h.mods {
-		m.log.InfoContext(ctx, "module registered", slog.Any("capabilities", capabilities(m.mod)))
+		m.log.InfoContext(ctx, "module registered", slog.Any("capabilities", capabilities(m)))
 		if m.shards != nil && !h.cfg.Inline {
 			m.shards.start(h)
 		}
@@ -262,7 +268,7 @@ func (h *Host) enqueue(ev bot.Event, t reflect.Type, info eventInfo) []task {
 			continue
 		}
 		if k, ok := h.key(s, info.name, ev); ok {
-			h.push(s.m.shards, &s.m.c, s.m.log, k, item{t: run, size: sized()}, info.class)
+			h.push(s.m.shards, &s.m.c, s.m.log, s.m.notes, k, item{t: run, size: sized()}, info)
 		}
 	}
 	if mc, ok := ev.(*events.GuildMessageCreate); ok && h.chain != nil {
@@ -270,7 +276,7 @@ func (h *Host) enqueue(ev bot.Event, t reflect.Type, info eventInfo) []task {
 		if h.cfg.Inline {
 			inline = append(inline, run)
 		} else {
-			h.push(h.chain.shards, &h.chain.c, h.chain.log, mc.Message.Author.ID, item{t: run, size: sized()}, info.class)
+			h.push(h.chain.shards, &h.chain.c, h.chain.log, nil, mc.Message.Author.ID, item{t: run, size: sized()}, info)
 		}
 	}
 	return inline
@@ -297,16 +303,20 @@ func (h *Host) key(s subscriber, event string, ev bot.Event) (k snowflake.ID, ok
 // drops the incoming event, never a queued one, which would reorder the key's history:
 // counted, and warned at most once a minute with the number dropped since the last warning
 // and how many of them were protected. Drops not yet warned about are logged by the first
-// successful push a minute after the last warning, by Health, or at Shutdown.
-func (h *Host) push(s *shards, c *counters, log *slog.Logger, k snowflake.ID, it item, cl class) {
-	if s.push(k, it, cl) {
+// successful push a minute after the last warning, by Health, or at Shutdown. A protected
+// drop is also noted in notes, the owner's drop period (nil: none, ADR 0014 G17).
+func (h *Host) push(s *shards, c *counters, log *slog.Logger, notes *dropnote.Period, k snowflake.ID, it item, info eventInfo) {
+	if s.push(k, it, info.class) {
 		if c.pending.Load() {
 			flushDrops(c, log, h.now(), false)
 		}
 		return
 	}
-	if d, warn := c.drop(h.now(), cl); warn {
+	if d, warn := c.drop(h.now(), info.class); warn {
 		warnDrops(log, d)
+	}
+	if notes != nil && info.class == protected {
+		notes.Note(info.name, 1, 0)
 	}
 }
 
@@ -320,7 +330,10 @@ func warnDrops(log *slog.Logger, d drops) {
 	log.Warn("queue full, events dropped", slog.Int64("dropped", d.all), slog.Int64("protected", d.protected))
 }
 
-func capabilities(m core.Module) []string {
+// capabilities names what the host found in mod's module; drop notices only for an observer
+// that gets a drop period (one with subscriptions).
+func capabilities(mod *module) []string {
+	m := mod.mod
 	var out []string
 	if _, ok := m.(core.Commander); ok {
 		out = append(out, "commands")
@@ -339,6 +352,9 @@ func capabilities(m core.Module) []string {
 	}
 	if _, ok := m.(core.Drainer); ok {
 		out = append(out, "drain")
+	}
+	if mod.notes != nil {
+		out = append(out, "drop notices")
 	}
 	if _, ok := m.(core.Reporter); ok {
 		out = append(out, "health")

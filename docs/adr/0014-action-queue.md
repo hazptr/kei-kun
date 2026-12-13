@@ -2275,7 +2275,10 @@ counts. So the notice lists **the dropped protected events per type, with the sp
   `Drain`** and so every queue's drain: the rule above forbids it, `modlog`'s seam test pins that
   `EventsDropped` makes no REST call, and its body is a settings read and an enqueue.
 - **`modlog` implements it.** `EventsDropped` reads `shared.Logs.Mod` and enqueues one `First`
-  post: title `msgMissedTitle(n)`, `{n, plural, one {# event missed} other {# events missed}}`;
+  post: title `msgMissedTitle(n)`, `{n, plural, one {# event missed} other {# events missed}}`,
+  n being the sum of the per-type counts only (held at the largest int64; `Discarded` is untyped
+  and a lower bound, so it stays on its own line), or with no typed count (a discard-only
+  notice) `msgMissedTitleShutdown()`, `Events missed at shutdown` (settled at implementation);
   first line, omitted when only `Discarded` is set (no span), `msgMissedSpan(since, last)`, `The bot couldn't keep up from {since} to {last}: these
   events are not in the logs. The server's audit log has the moderation actions of that time.`
   (`<t:…:f>` markup); then a line per type with a nonzero count, `msgMissedEvent(event, n)`, a
@@ -2288,7 +2291,7 @@ counts. So the notice lists **the dropped protected events per type, with the sp
   after the call keep discarding). The G17 Done covers a discard-only notice. Messages in `locales/en/modlog.json` (a new
   namespace file), English until `i18n-bot`. `AllowedMentions` empty, `Content` empty. It also logs
   at warn: `events missed`, `since`, `last`, `discarded`, and one attribute per event name with its
-  count.
+  count, grouped under `events` so a name can't collide with the others (settled at implementation).
 
 **Hard cases.**
 

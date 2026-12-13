@@ -75,6 +75,28 @@ type Drainer interface {
 	Drain(ctx context.Context) error
 }
 
+// DropObserver is told when the host dropped protected events meant for it (ADR 0014 G17):
+// once per period of drops, from a goroutine of the host's, never the gateway loop, and once
+// at shutdown. Like a handler it may only hand work off (ADR 0014 §1): a blocking observer
+// stalls Shutdown before every Drainer's Drain.
+type DropObserver interface {
+	EventsDropped(ctx context.Context, d EventDrops)
+}
+
+// EventDrops is one notice of events the host dropped for a module.
+type EventDrops struct {
+	// Since and Last are the period's first and last protected drop; zero when only Discarded
+	// is set.
+	Since, Last time.Time
+	// Events maps a supported event's name (GuildMessageDelete, GuildMemberLeave, …) to the
+	// protected events of that type dropped in the period. Content events (message creates and
+	// edits) are never counted.
+	Events map[string]int64
+	// Discarded, at shutdown only, counts the events of any type the host discarded unhandled
+	// when it missed its deadline: a lower bound, since shards coming free keep discarding.
+	Discarded int64
+}
+
 // Limited sets a module's dispatch limits; without it the host's defaults apply.
 type Limited interface {
 	Limits() Limits

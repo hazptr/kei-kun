@@ -69,6 +69,7 @@ func (h *Host) Register(mods ...core.Module) error {
 		return err
 	}
 	for _, s := range all {
+		h.observe(s.m)
 		h.mods = append(h.mods, s.m)
 		for _, sub := range s.subs {
 			h.subs[sub.Event] = append(h.subs[sub.Event], subscriber{m: s.m, sub: sub})

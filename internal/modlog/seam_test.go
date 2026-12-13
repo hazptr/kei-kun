@@ -19,7 +19,8 @@ import (
 )
 
 // TestHandlersNeverCallDiscord is the seam test of ADR 0014 §2: with no jobs started, every event
-// type the module subscribes to, with its cache-miss variants, is handled without a REST call.
+// type the module subscribes to, with its cache-miss variants, and the host's drop notice
+// (EventsDropped, ADR 0014 G17) are handled without a REST call.
 // modlog has no REST client of its own: its calls could only come from logpost, built on the same
 // discordtest.Rest. The log posts are queued; after the window the test sends them and settles
 // what is still parked, and checks what was posted where.
@@ -113,6 +114,10 @@ func TestHandlersNeverCallDiscord(t *testing.T) {
 	for _, ev := range evs {
 		h.svc.host.OnEvent(ev)
 	}
+	// The host's drop notice (core.DropObserver) is held to the same rule: it may only enqueue.
+	h.svc.m.EventsDropped(t.Context(), core.EventDrops{
+		Since: clock(), Last: clock(), Events: map[string]int64{"GuildMessageDelete": 2}, Discarded: 1,
+	})
 	done()
 
 	if n := len(h.rest.Calls()); n != 0 {
@@ -148,9 +153,10 @@ func TestHandlersNeverCallDiscord(t *testing.T) {
 		updatesLog: {"Nickname changed", "Roles changed"}, // none for the update whose old member isn't cached
 		// In handling order: the left list's ban, the cached member's kick, timeout and untimeout,
 		// the uncached unban (none for the bot's own ban), the parked ban its leave named, the
-		// parked kick evicted when parking was full; then, settled, the two still parked.
+		// parked kick evicted when parking was full; then, settled, the two still parked. The
+		// drop notice, queued last, went ahead of them all.
 		modLog: {
-			"Member banned", "Member kicked", "Member timed out", "Timeout removed", "Member unbanned",
+			"2 events missed", "Member banned", "Member kicked", "Member timed out", "Timeout removed", "Member unbanned",
 			"Member banned", "Member kicked", "Member kicked", "Member banned",
 		},
 	}
