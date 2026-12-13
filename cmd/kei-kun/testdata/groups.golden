@@ -1,0 +1,994 @@
+{
+  "groups": [
+    {
+      "name": "shared",
+      "module": "core",
+      "title": "Shared",
+      "version": 0,
+      "updatedAt": "0001-01-01T00:00:00Z",
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Staff",
+          "fields": [
+            {
+              "key": "staff_roles",
+              "kind": "roles",
+              "label": "Staff roles",
+              "help": "Count as staff, besides the server owner and Administrators.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Log channels",
+          "fields": [
+            {
+              "key": "log_messages",
+              "kind": "channel",
+              "label": "Messages",
+              "help": "Edits, deletes and bulk deletes.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "log_members",
+              "kind": "channel",
+              "label": "Members",
+              "help": "Joins and leaves.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "log_member_updates",
+              "kind": "channel",
+              "label": "Member updates",
+              "help": "Nickname, role and server avatar changes.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "log_mod",
+              "kind": "channel",
+              "label": "Mod actions",
+              "help": "Bans, unbans, kicks, timeouts, cases and anti-spam alerts.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "antispam",
+      "module": "antispam",
+      "title": "Anti-spam",
+      "version": 0,
+      "updatedAt": "0001-01-01T00:00:00Z",
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Mode",
+          "fields": [
+            {
+              "key": "shadow",
+              "kind": "bool",
+              "label": "Shadow mode",
+              "help": "Log and alert what it would do; act on nothing.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": true,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Honeypot",
+          "fields": [
+            {
+              "key": "honeypot_channel",
+              "kind": "channel",
+              "label": "Channel",
+              "help": "Nobody should post here; threads and forum posts under it count too.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                15
+              ],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "honeypot_action",
+              "kind": "enum",
+              "label": "Action",
+              "help": "softban bans and unbans at once, deleting recent messages.",
+              "value": "ban",
+              "default": "ban",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "ban",
+                  "label": "Ban"
+                },
+                {
+                  "value": "softban",
+                  "label": "Softban"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "honeypot_delete_messages",
+              "kind": "duration",
+              "label": "Delete history",
+              "help": "Message history deleted with the ban.",
+              "value": "1h",
+              "default": "1h",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Duplicate messages",
+          "fields": [
+            {
+              "key": "duplicate_channels",
+              "kind": "int",
+              "label": "Channels",
+              "help": "Distinct channels the same content must reach.",
+              "value": 3,
+              "default": 3,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "duplicate_window",
+              "kind": "duration",
+              "label": "Window",
+              "help": "How far back copies count.",
+              "value": "30s",
+              "default": "30s",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "duplicate_min_text_length",
+              "kind": "int",
+              "label": "Minimum text length",
+              "help": "Shorter texts are ignored; attachments and texts over 1024 characters always count.",
+              "value": 10,
+              "default": 10,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "duplicate_timeout",
+              "kind": "duration",
+              "label": "Timeout",
+              "help": "How long the author is timed out.",
+              "value": "1h",
+              "default": "1h",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Alerts",
+          "fields": [
+            {
+              "key": "alert_role",
+              "kind": "role",
+              "label": "Alert role",
+              "help": "Pinged on duplicate-spam alerts.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Exemptions",
+          "fields": [
+            {
+              "key": "exempt_roles",
+              "kind": "roles",
+              "label": "Exempt roles",
+              "help": "Members with any of these roles are skipped like staff, without being staff.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "modlog",
+      "module": "modlog",
+      "title": "Logging",
+      "version": 0,
+      "updatedAt": "0001-01-01T00:00:00Z",
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Message logging",
+          "fields": [
+            {
+              "key": "ignored_channels",
+              "kind": "channels",
+              "label": "Ignored channels",
+              "help": "Edits and deletes here and in their threads aren't logged or cached.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "message_cache_ttl",
+              "kind": "duration",
+              "label": "Message cache",
+              "help": "How long message content is kept for edit and delete logs.",
+              "value": "1w",
+              "default": "1w",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "message_log_ttl",
+              "kind": "duration",
+              "label": "Message log",
+              "help": "How long deleted and edited messages are kept.",
+              "value": "30d",
+              "default": "30d",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Member history",
+          "fields": [
+            {
+              "key": "member_events_ttl",
+              "kind": "duration",
+              "label": "Member history",
+              "help": "How long joins, leaves, kicks, bans and name changes are kept.",
+              "value": "1095d",
+              "default": "1095d",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Attachment copies",
+          "fields": [
+            {
+              "key": "attachment_copies",
+              "kind": "bool",
+              "label": "Attachment copies",
+              "help": "Copies of files in logged channels.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "attachment_max_size",
+              "kind": "int",
+              "label": "Largest file",
+              "help": "In MB; larger files aren't copied.",
+              "value": 8,
+              "default": 8,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "attachment_budget",
+              "kind": "int",
+              "label": "Storage budget",
+              "help": "In GB; the oldest copies go first.",
+              "value": 20,
+              "default": 20,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "extrepos",
+      "module": "extrepos",
+      "title": "Extension repositories",
+      "version": 0,
+      "updatedAt": "0001-01-01T00:00:00Z",
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Repositories",
+          "fields": [
+            {
+              "key": "repositories",
+              "kind": "records",
+              "label": "Repositories",
+              "help": "Mihon/Tachiyomi extension index URLs (index.min.json or index.json)",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": true,
+              "readOnly": false,
+              "items": [
+                {
+                  "key": "url",
+                  "kind": "string",
+                  "label": "URL",
+                  "help": "The index URL (https).",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 500,
+                  "channelTypes": [],
+                  "naturalKey": true
+                },
+                {
+                  "key": "channel",
+                  "kind": "channel",
+                  "label": "Channel",
+                  "help": "Where its posts go; unset: the default channel.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 0,
+                  "channelTypes": [
+                    0,
+                    5
+                  ],
+                  "naturalKey": false
+                },
+                {
+                  "key": "link",
+                  "kind": "enum",
+                  "label": "Link",
+                  "help": "Each line's link.",
+                  "choices": [
+                    {
+                      "value": "apk",
+                      "label": "APK"
+                    },
+                    {
+                      "value": "page",
+                      "label": "Page"
+                    },
+                    {
+                      "value": "none",
+                      "label": "None"
+                    }
+                  ],
+                  "optional": false,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false
+                },
+                {
+                  "key": "page_url",
+                  "kind": "string",
+                  "label": "Page URL",
+                  "help": "https URL with {pkg} for the package name, for the page link.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 500,
+                  "channelTypes": [],
+                  "naturalKey": false
+                }
+              ],
+              "maxItems": 10
+            }
+          ]
+        },
+        {
+          "title": "Posts",
+          "fields": [
+            {
+              "key": "channel",
+              "kind": "channel",
+              "label": "Default channel",
+              "help": "Where posts go for repositories without a channel.",
+              "value": null,
+              "default": null,
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                5
+              ],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "content",
+              "kind": "enum",
+              "label": "Content",
+              "help": "Which extensions posts list.",
+              "value": "all",
+              "default": "all",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "all",
+                  "label": "All, NSFW marked 18+"
+                },
+                {
+                  "value": "hide_nsfw",
+                  "label": "Hide NSFW"
+                },
+                {
+                  "value": "safe_only",
+                  "label": "Safe only"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "languages",
+              "kind": "string",
+              "label": "Languages",
+              "help": "Language codes, separated by spaces or commas; empty: every language.",
+              "value": "",
+              "default": "",
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 500,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Polling",
+          "fields": [
+            {
+              "key": "interval",
+              "kind": "duration",
+              "label": "Interval",
+              "help": "How often each repository is checked.",
+              "value": "5m",
+              "default": "5m",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "github",
+      "module": "github",
+      "title": "GitHub",
+      "version": 0,
+      "updatedAt": "0001-01-01T00:00:00Z",
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Repositories",
+          "fields": [
+            {
+              "key": "repositories",
+              "kind": "records",
+              "label": "Repositories",
+              "help": "The first is the default for #123 and search.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [
+                {
+                  "key": "repo",
+                  "kind": "string",
+                  "label": "Repository",
+                  "help": "A public GitHub repository, as owner/name in lower case.",
+                  "choices": [],
+                  "optional": false,
+                  "maxLen": 140,
+                  "channelTypes": [],
+                  "naturalKey": true
+                },
+                {
+                  "key": "alias",
+                  "kind": "string",
+                  "label": "Alias",
+                  "help": "Short prefix for alias#123: lower-case letters, digits and hyphens.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 20,
+                  "channelTypes": [],
+                  "naturalKey": false
+                },
+                {
+                  "key": "match",
+                  "kind": "enum",
+                  "label": "Match",
+                  "help": "Its open issues feed support hints and /ext.",
+                  "choices": [
+                    {
+                      "value": "on",
+                      "label": "On"
+                    },
+                    {
+                      "value": "off",
+                      "label": "Off"
+                    }
+                  ],
+                  "optional": false,
+                  "maxLen": 0,
+                  "channelTypes": [],
+                  "naturalKey": false
+                },
+                {
+                  "key": "form_fields",
+                  "kind": "string",
+                  "label": "Form fields",
+                  "help": "Issue-form labels hints match, separated by |; empty: titles only.",
+                  "choices": [],
+                  "optional": true,
+                  "maxLen": 302,
+                  "channelTypes": [],
+                  "naturalKey": false
+                }
+              ],
+              "maxItems": 10
+            }
+          ]
+        },
+        {
+          "title": "References",
+          "fields": [
+            {
+              "key": "references",
+              "kind": "bool",
+              "label": "References",
+              "help": "Reply to #123, alias#123 and owner/name#123.",
+              "value": false,
+              "default": false,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "reference_channels",
+              "kind": "channels",
+              "label": "Reference channels",
+              "help": "Where references are answered; threads under them count too.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                5,
+                15
+              ],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Search",
+          "fields": [
+            {
+              "key": "search",
+              "kind": "bool",
+              "label": "Issue search",
+              "help": "The /issue search command.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        },
+        {
+          "title": "Support hints",
+          "fields": [
+            {
+              "key": "hints",
+              "kind": "enum",
+              "label": "Hints",
+              "help": "Point out open issues for the extensions a message names.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "trial",
+                  "label": "Trial"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "hint_channels",
+              "kind": "channels",
+              "label": "Hint channels",
+              "help": "Where hints are given; threads under them count too.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [
+                0,
+                15
+              ],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "hint_ignore",
+              "kind": "string",
+              "label": "Ignored names",
+              "help": "Extension names that never trigger a hint, separated by commas.",
+              "value": "",
+              "default": "",
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 1000,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "hint_exempt_roles",
+              "kind": "roles",
+              "label": "Exempt roles",
+              "help": "Members with any of these roles never trigger a hint.",
+              "value": [],
+              "default": [],
+              "stored": false,
+              "isDefault": true,
+              "optional": true,
+              "maxLen": 0,
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "adminOnly": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

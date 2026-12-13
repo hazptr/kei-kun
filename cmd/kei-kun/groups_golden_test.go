@@ -1,0 +1,88 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/settingsapi"
+	"github.com/hazptr/kei-kun/internal/webapi"
+)
+
+// getGroups serves GET /groups of the dashboard's settings section over every group of
+// settingsList (described, so each shows its defaults) to an Admin, with the Accept-Language
+// header lang, and returns the response body.
+func getGroups(t *testing.T, lang string) []byte {
+	t.Helper()
+	reg := settings.NewRegistry(nil, discordtest.GuildID, slog.New(slog.DiscardHandler))
+	if _, err := describeGroups(reg); err != nil {
+		t.Fatal(err)
+	}
+	api, err := settingsSection(discordtest.GuildID, botSettings{groups: reg.Groups()}, discordtest.Caches())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return serveGroups(t, api, lang)
+}
+
+// serveGroups serves GET /groups of api to an Admin with the Accept-Language header lang.
+func serveGroups(t *testing.T, api *settingsapi.API, lang string) []byte {
+	t.Helper()
+	s, err := webapi.Collect(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range s.Endpoints {
+		if e.Method != http.MethodGet || e.Path != settingsapi.PathGroups {
+			continue
+		}
+		ctx := webapi.WithViewer(t.Context(), webapi.Viewer{UserID: 502, Name: "admin", Admin: true})
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/x", nil)
+		if lang != "" {
+			r.Header.Set("Accept-Language", lang)
+		}
+		rec := httptest.NewRecorder()
+		if err := e.Serve(rec, r); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body)
+		}
+		return rec.Body.Bytes()
+	}
+	t.Fatal("no GET /groups")
+	return nil
+}
+
+// TestGroupsGolden: every group's GET /groups body in English, as the dashboard's settings
+// section serves it, against testdata/groups.golden (GOLDEN_UPDATE=1 rewrites it).
+func TestGroupsGolden(t *testing.T) {
+	t.Parallel()
+	var b bytes.Buffer
+	if err := json.Indent(&b, getGroups(t, "en"), "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	b.WriteByte('\n')
+	got := b.String()
+	p := filepath.Join("testdata", "groups.golden")
+	if os.Getenv("GOLDEN_UPDATE") == "1" {
+		if err := os.WriteFile(p, []byte(got), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("%s differs:\n%s", p, got)
+	}
+}
