@@ -110,7 +110,28 @@ func (s *Module) messages(r *http.Request) (Messages, error) {
 		}
 	}
 	page.People = s.pages.People.Resolve(ctx, ids, hints)
+	page.From = *f.from
+	page.Threads = s.threadNames(rows)
 	return page, nil
+}
+
+// threadNames names the threads and forum posts of rows that the channel cache holds; an
+// archived thread may not be there.
+func (s *Module) threadNames(rows []logEntry) map[snowflake.ID]string {
+	out := map[snowflake.ID]string{}
+	for i := range rows {
+		id := rows[i].channelID
+		if rows[i].parentID == 0 {
+			continue
+		}
+		if _, done := out[id]; done {
+			continue
+		}
+		if c, ok := s.caches.Channel(id); ok {
+			out[id] = c.Name()
+		}
+	}
+	return out
 }
 
 // entry is row on the wire.

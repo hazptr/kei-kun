@@ -47,6 +47,11 @@ type Messages struct {
 	Items  []MessageEntry                 `json:"items"`
 	Next   string                         `json:"next"` // the cursor of the following page; "" on the last
 	People map[snowflake.ID]people.Person `json:"people"`
+	// From is where the list's range starts: from as given, else the default before to (or now),
+	// never before the retention.
+	From time.Time `json:"from"`
+	// Threads names the threads and forum posts on the page that the bot's cache holds.
+	Threads map[snowflake.ID]string `json:"threads"`
 }
 
 // MaxFilterIDs is how many authors, and how many channels, one list may filter by.

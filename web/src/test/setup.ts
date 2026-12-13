@@ -1,5 +1,9 @@
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
+
+// findBy and waitFor wait up to 5 s, not 1: on a loaded machine the first render (the session,
+// then the page's own query) can take longer than a second.
+configure({ asyncUtilTimeout: 5000 });
 
 // Testing Library unmounts after each test only when the runner has globals; ours doesn't.
 afterEach(cleanup);

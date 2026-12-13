@@ -5,10 +5,11 @@ import {
   useInfiniteQuery,
 } from "@tanstack/react-query";
 import { RotateCw, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CodeRateLimited, CodeTooBroad, type Page } from "@/api/gen/webapi";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ApiError, useApi } from "./api";
 import { ErrorState, Loading } from "./states";
@@ -20,22 +21,25 @@ import { relativeTime, t } from "./strings";
 /**
  * A keyset list at `path` (its filters already in the query string): pages of `Page<T>` continued
  * with ?before=<next>; the key holds the filters, so a change starts over from the newest page.
- * Nothing is fetched while `enabled` is false.
+ * Nothing is fetched while `enabled` is false. `refetchOnFocus` false keeps a list from asking for
+ * every loaded page again when the window regains focus.
  */
-export function useList<T>(
+export function useList<T, P extends Page<T> = Page<T>>(
   key: QueryKey,
   path: string,
   enabled = true,
-): UseInfiniteQueryResult<InfiniteData<Page<T>, string>> {
+  refetchOnFocus = true,
+): UseInfiniteQueryResult<InfiniteData<P, string>> {
   const api = useApi();
   return useInfiniteQuery({
     queryKey: key,
     enabled,
+    refetchOnWindowFocus: refetchOnFocus,
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) => {
       const sep = path.includes("?") ? "&" : "?";
       const url = pageParam === "" ? path : `${path}${sep}before=${encodeURIComponent(pageParam)}`;
-      return api.get<Page<T>>(url, signal);
+      return api.get<P>(url, signal);
     },
     getNextPageParam: (last) => (last.next === "" ? undefined : last.next),
   });
@@ -48,6 +52,8 @@ export function listItems<T>(data: InfiniteData<Page<T>, string> | undefined): T
 
 interface ListStateProps<T> {
   readonly query: UseInfiniteQueryResult<InfiniteData<Page<T>, string>>;
+  /** Error codes whose server message is the whole answer: one line, no Retry. */
+  readonly lines?: readonly string[];
   /** The rows, rendered once there are some. */
   readonly children: (items: T[]) => ReactNode;
 }
@@ -57,17 +63,18 @@ interface ListStateProps<T> {
  * else with Retry), "No results.", or the rows with Load more while there is a next page. A failed
  * refetch keeps the rows it had, under the failure.
  */
-export function ListState<T>({ query, children }: ListStateProps<T>) {
+export function ListState<T>({ query, lines, children }: ListStateProps<T>) {
+  // One array per change of the data, so a page can memoize what it builds from the rows.
+  const items = useMemo(() => listItems(query.data), [query.data]);
   if (query.isPending) {
     return <Loading />;
   }
   if (query.isError && query.data === undefined) {
-    return <ListError error={query.error} onRetry={() => void query.refetch()} />;
+    return <ListError error={query.error} lines={lines} onRetry={() => void query.refetch()} />;
   }
   const refetchError = query.isRefetchError && (
-    <ListError error={query.error} onRetry={() => void query.refetch()} />
+    <ListError error={query.error} lines={lines} onRetry={() => void query.refetch()} />
   );
-  const items = listItems(query.data);
   if (items.length === 0) {
     return (
       <div className="flex flex-col gap-4">
@@ -81,7 +88,7 @@ export function ListState<T>({ query, children }: ListStateProps<T>) {
       {refetchError}
       {children(items)}
       {query.isFetchNextPageError && (
-        <ListError error={query.error} onRetry={() => void query.fetchNextPage()} />
+        <ListError error={query.error} lines={lines} onRetry={() => void query.fetchNextPage()} />
       )}
       {query.hasNextPage && (
         <div className="flex justify-center">
@@ -99,15 +106,23 @@ export function ListState<T>({ query, children }: ListStateProps<T>) {
   );
 }
 
-/** A list's failure: the server's too-broad line, the rate limit with its wait, or the error. */
+/**
+ * A list's failure: the server's too-broad line (and those of `lines`' codes), the rate limit
+ * with its wait, or the error.
+ */
 export function ListError({
   error,
+  lines,
   onRetry,
 }: {
   readonly error: unknown;
+  readonly lines?: readonly string[] | undefined;
   readonly onRetry: () => void;
 }) {
-  if (error instanceof ApiError && error.code === CodeTooBroad) {
+  if (
+    error instanceof ApiError &&
+    (error.code === CodeTooBroad || lines?.includes(error.code) === true)
+  ) {
     return (
       <Alert>
         <AlertTitle>{error.message}</AlertTitle>
@@ -208,5 +223,88 @@ export function When({ at }: { readonly at: string }) {
       </PopoverTrigger>
       <PopoverContent className="w-auto px-3 py-2 text-sm">{full}</PopoverContent>
     </Popover>
+  );
+}
+
+const idPattern = /^[1-9]\d{0,19}$/;
+const maxId = 2n ** 63n - 1n;
+
+/** Whether `v` is a Discord ID as the API takes one: decimal, no leading zero, 1 to 2⁶³−1. */
+export function isId(v: string): boolean {
+  return idPattern.test(v) && BigInt(v) <= maxId;
+}
+
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Whether `day` is a calendar day written YYYY-MM-DD: 2026-02-28, not 2026-02-30 or 2026-13-45. */
+export function validDay(day: string): boolean {
+  if (!datePattern.test(day)) {
+    return false;
+  }
+  const [y, m, d] = day.split("-").map(Number);
+  const date = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1));
+  return date.toISOString().startsWith(day);
+}
+
+/** The local midnight starting `day` (YYYY-MM-DD), `days` later, as RFC 3339. */
+export function dayStart(day: string, days = 0): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y ?? 0, (m ?? 1) - 1, (d ?? 1) + days).toISOString();
+}
+
+/** A day in the viewer's locale: "Dec 11", with the year when it isn't this year's. */
+export function dayLabel(day: string, now = new Date()): string {
+  const date = new Date(dayStart(day));
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
+/** How long a date field waits after the last change before it filters. */
+export const dayInputDelayMs = 400;
+
+interface DayInputProps {
+  readonly id: string;
+  readonly value: string; // YYYY-MM-DD or ""
+  readonly min?: string | undefined;
+  readonly max?: string | undefined;
+  readonly invalid?: boolean;
+  /** A settled valid day, or "" once cleared; the page puts it in the URL. */
+  readonly onCommit: (day: string) => void;
+}
+
+/**
+ * A date field for a list filter: what is typed settles for dayInputDelayMs before it is
+ * committed, so stepping through a day's digits doesn't fetch, or add a history entry, per key.
+ */
+export function DayInput({ id, value, min, max, invalid, onCommit }: DayInputProps) {
+  const [text, setText] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    // The URL changed elsewhere (a chip removed, Clear): show it.
+    setSeen(value);
+    setText(value);
+  }
+  const commit = useRef(onCommit);
+  commit.current = onCommit;
+  useEffect(() => {
+    if (text === value || (text !== "" && !validDay(text))) {
+      return;
+    }
+    const timer = setTimeout(() => commit.current(text), dayInputDelayMs);
+    return () => clearTimeout(timer);
+  }, [text, value]);
+  return (
+    <Input
+      id={id}
+      type="date"
+      value={text}
+      min={min === "" ? undefined : min}
+      max={max === "" ? undefined : max}
+      aria-invalid={invalid === true}
+      onChange={(e) => setText(e.target.value)}
+    />
   );
 }

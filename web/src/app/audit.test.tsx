@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuditEntry, BindingEntry, Me } from "@/api/gen/dashboard";
 import type { Page } from "@/api/gen/webapi";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
-import { auditFilters, auditQuery, dayLabel } from "./audit";
+import { auditFilters, auditQuery } from "./audit";
+import { dayLabel } from "./list";
 
 function entry(over: Partial<AuditEntry> = {}): AuditEntry {
   return {

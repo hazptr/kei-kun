@@ -47,6 +47,15 @@ export interface Messages {
   items: MessageEntry[];
   next: string; // the cursor of the following page; "" on the last
   people: { [key: string]: people.Person};
+  /**
+   * From is where the list's range starts: from as given, else the default before to (or now),
+   * never before the retention.
+   */
+  from: string;
+  /**
+   * Threads names the threads and forum posts on the page that the bot's cache holds.
+   */
+  threads: { [key: string]: string};
 }
 /**
  * MaxFilterIDs is how many authors, and how many channels, one list may filter by.

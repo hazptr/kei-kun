@@ -18,7 +18,16 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Switch } from "@/components/ui/switch";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { FilterChip, ListState, useList, When } from "./list";
+import {
+  DayInput,
+  dayLabel,
+  dayStart,
+  FilterChip,
+  ListState,
+  useList,
+  validDay,
+  When,
+} from "./list";
 import { useSession } from "./session";
 import { type MessageId, t } from "./strings";
 
@@ -74,18 +83,7 @@ export interface AuditFilters {
   readonly to: string; // YYYY-MM-DD, through the end of that day
 }
 
-const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const idPattern = /^\d{1,20}$/;
-
-/** Whether `day` is a calendar day written YYYY-MM-DD: 2026-02-28, not 2026-02-30 or 2026-13-45. */
-function validDay(day: string): boolean {
-  if (!datePattern.test(day)) {
-    return false;
-  }
-  const [y, m, d] = day.split("-").map(Number);
-  const date = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1));
-  return date.toISOString().startsWith(day);
-}
 
 /** The filters in `params`; values that aren't valid are left out. */
 export function auditFilters(params: URLSearchParams): AuditFilters {
@@ -105,12 +103,6 @@ export function auditFilters(params: URLSearchParams): AuditFilters {
 /** Whether From is after To: no day is in the range. */
 export function badRange(f: AuditFilters): boolean {
   return f.from !== "" && f.to !== "" && f.from > f.to;
-}
-
-/** The local midnight starting `day` (YYYY-MM-DD), `days` later, as RFC 3339. */
-function dayStart(day: string, days = 0): string {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(y ?? 0, (m ?? 1) - 1, (d ?? 1) + days).toISOString();
 }
 
 /** GET /api/audit's query for the filters: "To" includes its whole day. */
@@ -158,16 +150,6 @@ function filterSearch(f: AuditFilters): URLSearchParams {
 
 const noFilters: AuditFilters = { member: "", section: "", failed: false, from: "", to: "" };
 
-/** A day in the viewer's locale: "Dec 11", with the year when it isn't this year's. */
-export function dayLabel(day: string, now = new Date()): string {
-  const date = new Date(dayStart(day));
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
-  });
-}
-
 /** The dashboard tab: filters, chips and the audit trail. */
 export function DashboardAudit() {
   const [params, setParams] = useSearchParams();
@@ -177,7 +159,7 @@ export function DashboardAudit() {
   const path = auditQuery(filters);
   const rangeBad = badRange(filters);
   const query = useList<AuditEntry>(["audit", path], path, !rangeBad);
-  const apply = (next: AuditFilters) => setParams(filterSearch(next));
+  const apply = (next: AuditFilters, replace = false) => setParams(filterSearch(next), { replace });
   const chips: { name: string; value: string; key: keyof AuditFilters }[] = [];
   if (filters.member !== "") {
     chips.push({ name: t("audit.member"), value: filters.member, key: "member" });
@@ -254,7 +236,8 @@ export function DashboardAudit() {
 
 interface FilterFormProps {
   readonly filters: AuditFilters;
-  readonly onChange: (f: AuditFilters) => void;
+  /** `replace`: a date settled, replacing the history entry instead of adding one. */
+  readonly onChange: (f: AuditFilters, replace?: boolean) => void;
 }
 
 /** The filter fields: each change goes to the URL at once (the member ID on Enter or blur). */
@@ -305,22 +288,20 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
         </NativeSelect>
       </Field>
       <Field label={t("audit.from")} htmlFor={`${id}-from`}>
-        <Input
+        <DayInput
           id={`${id}-from`}
-          type="date"
           value={filters.from}
-          max={filters.to === "" ? undefined : filters.to}
-          onChange={(e) => onChange({ ...filters, from: e.target.value })}
+          max={filters.to}
+          onCommit={(from) => onChange({ ...filters, from }, true)}
         />
       </Field>
       <Field label={t("audit.to")} htmlFor={`${id}-to`}>
-        <Input
+        <DayInput
           id={`${id}-to`}
-          type="date"
           value={filters.to}
-          min={filters.from === "" ? undefined : filters.from}
-          aria-invalid={badRange(filters)}
-          onChange={(e) => onChange({ ...filters, to: e.target.value })}
+          min={filters.from}
+          invalid={badRange(filters)}
+          onCommit={(to) => onChange({ ...filters, to }, true)}
         />
       </Field>
       <div className="flex h-9 items-center gap-3">

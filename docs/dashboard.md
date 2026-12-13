@@ -332,14 +332,43 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
   version; then each module's row: state, detail, its fields and its non-zero counters.
 - **Settings** (`/m/settings/<group>`): [below](#settings-pages).
+- **Messages** (`/m/modlog/messages`; `/m/modlog` opens it): the [Messages API](#messages-api)
+  as a chat log, newest first: a divider per day (again when recorded times run out of order,
+  as a bulk delete across midnight can), one header (avatar, name) per run of an author's
+  entries no more than 7 minutes apart, and per entry **Deleted** or **Edited**, **Bulk**,
+  **Not cached** (once: an entry without an author says it in its header), the channel (a
+  thread's under its channel, with the thread's name when the bot's cache holds it), and the
+  time (sent and recorded on hover and tap). A deleted entry shows its text; an edit shows one
+  word diff of before and after (removed words struck through in red, added ones underlined in
+  green, announced as removed and added; a change of whitespace alone shows ↵, · and →), with
+  **Before** and **After** to read either whole; over 4,000 characters a side it opens on After
+  without a diff, and an uncached edit shows After only. The view an entry is on stays while
+  the list grows around it. User, channel and custom emoji mentions the page can name read as
+  Discord shows them. Long text starts collapsed (**More**), and open when the search matches
+  it. Files: an image whose link is on `cdn.discordapp.com` previews from it, other files link;
+  once `expiresAt` has passed, or the image fails to load, the file shows its name, size and
+  **Expired**. Each entry has **Jump** (an edit's message) or **Channel** (a delete's), in a new
+  tab, and **History** (`?message=`: that message's rows). The search field (`q`, sent on
+  Enter), **Both**/**Deleted**/**Edited** and **Filters** (authors through the member search,
+  channels from the logged ones, From and To days) live in the address; an author's name and a
+  channel filter the list by them. The search's matches are marked in the text, in any case;
+  the server searches the stored text, so a mention matches its `<@id>` form, not the name
+  shown. Without From and To the list says "Last 7 days" (the page's `from`: the retention when
+  shorter). A search over a range longer than 31 days says "Search: at most 31 days." without
+  asking the server; the server's `range_too_long` and `too_broad` messages show as one line,
+  without Retry. Ranges are measured in hours on both sides, From's local midnight to the end
+  of To's day (or now), so a 31-day range across a clock change is an hour longer or shorter,
+  and may be refused. The list isn't refetched when the window regains focus.
 - **Audit** (`/audit`, last in the navigation): the [audit trail](#audit-trail) in tabs,
   **Dashboard** for all staff and **Binding** for the owner and Administrators (absent for other
   staff, and its path goes to Dashboard).
 - **Lists** (the audit's tabs, and the history pages to come): newest first, **Load more** at the
-  end while there is a next page, a table from `md` up and one card per row on phones. Filters live
+  end while there is a next page, a table from `md` up and one card per row on phones (Messages
+  is a chat log on both). Filters live
   in the address (`/audit?member=…&failed=true`), so a filtered page can be shared and the back
   button works: **Filters** opens them inline on wide screens and in a sheet on phones, each active
-  one shows as a removable chip, and **Clear** removes them all. Times are relative, the full time
+  one shows as a removable chip, and **Clear** removes them all. A date filters once it has stayed
+  unchanged for 0.4 s, replacing the address's history entry. Times are relative, the full time
   on hover and on tap. An empty list says "No results."; `422` `too_broad` shows the server's
   "Too broad. Narrow the search."; `429` "Too many requests." with the wait from `Retry-After`;
   anything else the error with Retry.
@@ -591,7 +620,7 @@ channel; un-ignoring it shows them again until `message_log_ttl` purges them.
 
 | Route | What |
 |---|---|
-| `GET /api/m/modlog/messages` | `{"items": [entry…], "next", "people": {id: person}}`, newest first, keyset on the row's `id`. |
+| `GET /api/m/modlog/messages` | `{"items": [entry…], "next", "people": {id: person}, "from", "threads": {id: name}}`, newest first, keyset on the row's `id`. |
 | `GET /api/m/modlog/channels` | `{"channels": [{"id", "name", "type", "position", "parentId"}]}`: the server's channels that hold messages (text, announcement, forum, media, and voice and stage channels for their text chat) from the bot's cache, minus the log channels and the ignored ones, by position. |
 
 An entry is `id`, `kind` (`deleted`, `edited`), `messageId`, `channelId` (the thread for a message
@@ -602,7 +631,10 @@ delete), each `{"id", "filename", "url", "size", "contentType", "expiresAt"}` wi
 read from the CDN link's `ex` (`null` without one, or past a year ahead: a hint, Discord may
 remove a file sooner),
 `sentAt`, `at` (when it was recorded) and `jump` (the message for an edit, the channel for a
-delete). `people` names every author on the page, the newest row's name and avatar as the hint.
+delete). `people` names every author on the page, the newest row's name and avatar as the hint;
+`from` is where the list's range starts (`from` as given, else the default before `to` or now,
+never before the retention); `threads` names the page's threads and forum posts the bot's cache
+holds.
 
 Filters: `author` and `channel` (IDs, repeatable, at most 25 each, 100 values with repeats; a
 channel or forum includes its threads and posts, and a thread's own ID matches nothing; a hidden

@@ -744,3 +744,40 @@ func TestMessagesRetention(t *testing.T) {
 		}
 	}
 }
+
+// TestMessagesFromAndThreads checks the page's range start (the default week, the retention when
+// shorter, an explicit from) and the names of the threads on it the cache holds.
+func TestMessagesFromAndThreads(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	now := clock()
+	seedRows(t, pool, []logSeed{
+		{message: 1, channel: threadA, parent: chanA, author: authorID, name: "One", content: "in a thread", at: now.Add(-time.Hour)},
+		{message: 2, channel: uncachedCh, parent: chanA, author: authorID, name: "One", content: "archived thread", at: now.Add(-time.Hour)},
+		{message: 3, channel: chanA, author: authorID, name: "One", content: "top level", at: now.Add(-time.Hour)},
+	})
+	m := pagesModule(t, pool, DefaultSettings(), &fakeNamer{})
+	page := listPage(t, m, "")
+	if want := now.Add(-DefaultRangeDays * 24 * time.Hour); !page.From.Equal(want) {
+		t.Errorf("from %v, want %v", page.From, want)
+	}
+	if want := map[snowflake.ID]string{threadA: "t"}; !reflect.DeepEqual(page.Threads, want) {
+		t.Errorf("threads %v, want %v", page.Threads, want)
+	}
+	from := now.Add(-48 * time.Hour)
+	if got := listPage(t, m, "from="+from.Format(time.RFC3339)).From; !got.Equal(from) {
+		t.Errorf("explicit from %v, want %v", got, from)
+	}
+	set := DefaultSettings()
+	set.LogTTL = 24 * time.Hour
+	short := pagesModule(t, pool, set, &fakeNamer{})
+	if got, want := listPage(t, short, "").From, now.Add(-24*time.Hour); !got.Equal(want) {
+		t.Errorf("short retention from %v, want %v", got, want)
+	}
+	if got, want := listPage(t, short, "message="+messageID(1).String()).From, now.Add(-24*time.Hour); !got.Equal(want) {
+		t.Errorf("one message from %v, want %v", got, want)
+	}
+	if empty := listPage(t, m, "q=nothing"); empty.Threads == nil || len(empty.Threads) != 0 {
+		t.Errorf("empty page threads %v, want {}", empty.Threads)
+	}
+}

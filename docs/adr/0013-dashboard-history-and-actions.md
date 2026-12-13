@@ -1316,7 +1316,8 @@ accrue before their pages.
 - **12. `messages-web`**, after 11: the Messages page (chat layout, grouping, day dividers, the
   diff, Before/After, attachments with load errors, Jump, Member, Cases, filters). *Done*: Vitest for
   grouping, diff, an image error and filters; phone and desktop screenshots; no CSP violation (CDN
-  images only from `cdn.discordapp.com`).
+  images only from `cdn.discordapp.com`). **Implemented** (branch
+  `adr13-messages-web`; Amendments).
 - **12b. `attachment-serve`**, after 6d and 12: `GET /files/{attachment}` with its headers, timeout,
   cache override and rate-limit bucket, and the ADR 0006 amendment (`media-src`,
   `RawOpts.CacheControl`). *Done*: the serving tests (`404` for a live message's copy, headers per
@@ -1738,3 +1739,50 @@ sections (§13) are amendments with their modules.
     105; a rare text 60; a common text (one reason in five) 232; a text with a month's range 60;
     `source=dashboard` 2,546 (one case in fifty); 9 actions 405; 21 moderators 462; 700 members
     2,800; `---` over 90 days with no match 27,000 (every case of the range).
+- 2026-12-13, `messages-web` (slice 12, where the code adds to the text above):
+  - **Member and Cases wait**: neither the member page (slice 14) nor the cases list (slice 5)
+    exists yet, so entries have no Member or Cases link; an author's name filters the list by
+    them until slice 14 makes it the member link. Slices 5 and 14 add the two links.
+  - **Grouping** runs over the loaded pages in order: one author's consecutive entries share a
+    header while each is within 7 minutes of the one before and on the same local day; an
+    entry without an author (an uncached delete) always stands alone, since it may be anyone's.
+    Times are the row's `at`, which can run out of step with `id` (a bulk delete across
+    midnight), so a day may get a second divider; days and groups are keyed by their first
+    entry's `id`. Each entry's view (Diff, Before, After; a text expanded) is kept by entry while
+    the log is shown, so it survives the groups being rebuilt around it.
+  - **The diff** tokenizes with `Intl.Segmenter`: words as it finds them (CJK and Thai by word),
+    whitespace runs, and everything else grapheme by grapheme, so ZWJ, skin-tone and flag emoji
+    stay whole. It trims the common prefix and suffix and runs Myers on the rest up to 500
+    edits; past that the changed middle shows as removed and added whole. Over 4,000 characters
+    a side there is no diff and the entry opens on After. Added text is underlined as well as
+    green, both sides carry a screen-reader "removed" or "added", and a whitespace-only change
+    shows ↵, · or →.
+  - **Attachments in an edit's diff view**: the files after, plus the files before that the
+    edit dropped, struck through.
+  - **History** (the maintainer, 2026-12-13): every entry, deletes included, links to
+    `?message=`, which shows that message's rows alone.
+  - **Search matches** are marked in the shown text, case-insensitively as `ILIKE` matches
+    (JavaScript's simple case folding); a long text with a match starts expanded. The server
+    searches the stored text, so a mention matches as `<@id>`, not as the name shown.
+  - **The 31-day rule in the app**: a search whose From (to To's end, or now) spans more than
+    `MaxTextRangeDays` isn't sent; the page says "Search: at most 31 days.". Both sides measure
+    the range in hours between the same instants (the app sends local midnights), so they
+    agree; a range across a clock change is an hour off 31 × 24 h, the documented edge. The
+    server's `range_too_long` (the retention) shows its message. `ListState` takes the codes
+    whose server message is shown as one line without Retry.
+  - **`from` and `threads` on `Messages`** (an addition to slice 11's wire type): `from` is the
+    range's start the list used, so the app labels the default range from it ("Last 7 days", or
+    the retention when shorter; hidden when To or `message` is set); `threads` names the page's
+    threads and forum posts the channel cache holds, shown beside their channel (an archived
+    thread the cache lacks shows the channel alone).
+  - **Mentions** (`<@id>`, `<#id>`, custom emoji) read as Discord shows them when the page can
+    name them (the page's `people`, the logged channels); others stay as written.
+  - **Rendering**: entries and groups are memoized on the page's rows, names and filter string,
+    so opening Filters or typing doesn't rerender the log; avatars load lazily. Attachments carry
+    no width or height (the message cache doesn't keep them), so image previews reserve no box.
+  - **Refetching**: the list isn't refetched on window focus (an infinite query refetches
+    every loaded page); `useList` takes that switch. Date fields, here and on the audit page,
+    commit 0.4 s after the last change and replace the history entry.
+  - **Shared helpers**: `useList` takes the page type (`Messages` carries `people` beside
+    `items` and `next`), and the audit page's day helpers, the date field (`DayInput`) and
+    `isId` (an ID the API takes: no leading zero, at most 2⁶³−1) moved to `list.tsx`.
