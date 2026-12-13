@@ -3,8 +3,9 @@
 Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module keeps
 an index of the issues and pull requests of the server's public GitHub repositories and serves
 references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
-its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`) and
-`/issue search` (`search.go`) exist.
+its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`,
+`resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`) and the
+token state (`token.go`) exist; nothing calls the lookup yet.
 
 ## Settings and token
 
@@ -139,15 +140,58 @@ are spent or none has work left. Each request is one step:
    after it would answer `304` and hide updates past a burst): a quiet repository is a free `304`
    that writes nothing. The poll's schedule and a `rel="next"` being
    followed are kept in memory; a restart polls at once.
+4. **The open resync** (`resync.go`), once the backfill has finished: `state=open`, every page,
+   each item upserted. It runs right after the first backfill, daily after that (± 1 h, a jitter
+   fixed by the repository and the last resync's time, so a restart keeps the schedule), and at
+   once when the record's `form_fields` differs from the one the last complete resync parsed with
+   (`github_repos.form_fields`); a change during a backfill waits for it to finish. An item stored
+   as open, not listed and not updated since the resync started is confirmed with
+   `GET /repositories/{repo_id}/issues/{n}`: a `200` upserts it (closed in between, or missed by the
+   list as items shifted between pages), a `301` deletes it. A `404` or `410` deletes it too, but
+   the first one of a run is checked first with `GET /repositories/{repo_id}/issues?state=open&per_page=1`,
+   since a repository that went away (or disabled its issues) answers the same for every item: a
+   `200` there and the confirmation is asked again; a `404` asks for the repository check and a
+   `410` is `issues_disabled`, the rows kept either way. A confirmation failing for its item (a
+   `5xx`, a bad body) skips that item until the next resync. At most 100 confirmations a run for
+   the module; the rest wait for the next run. When nothing is left to confirm the resync
+   completes, storing `form_fields` and `resynced_at`. Its progress is kept in memory across runs;
+   a restart starts it over from page 1, and `form_fields` isn't recorded until one completes.
+
+   **The resync's failures** are its own, not the repository's, so the poll's successes don't
+   clear them: a list page failing (connection, timeout, `5xx`, another `4xx`, a refused next
+   link, an unstorable page) starts the resync over after 2 min × 2^(n−1), at most 1 h, ±10 %
+   (in memory, logged at warn on the first failure and when its kind changes, at info on
+   recovery); a confirmation losing its connection or timing out, or 5 confirmations in a row
+   failing for their items, waits the same with the run kept. The failures go with the
+   repository's removal, its dropped index or `issues_disabled`, and follow a rename in place.
+   Health shows `resync failing: <error> (n×), next 4m` in the repository's field, and degrades
+   (`<repo>: resync failing`) once the resync has failed for over a day. A `404`, `410` or unfollowed `301` to a page is the repository's (its state, or the
+   check), and the run's budget, GitHub's limit or a rejected token end the run with the resync
+   kept. A resync stops at 500 pages like the backfill;
+   one that stops there confirms nothing, since the items it didn't reach may be open. It runs
+   while no poll is due, so it never delays one.
 
 Once the check has stored a repository's ID, its issues are listed at
-`/repositories/{repo_id}/issues`, not by name: a repository that takes the configured name between
+`/repositories/{repo_id}/issues` and single items requested at `/repositories/{repo_id}/issues/{n}`
+(the resync's confirmations, live lookups), not by name; a transferred item's `301` there is never
+followed: a repository that takes the configured name between
 daily checks can't write into the index; the check sees its other ID and starts over. A page over
 16 MiB is asked for again with `per_page` halved, down to 10, before it counts as a failure. A page
 listing one number twice is stored once (the latest updated).
 
-**Changing a repository's key** in the settings (after a rename on GitHub, say) is a removal and an
-addition: the old key's rows go and the new key backfills from the start.
+**Changing a repository's key** in the settings is a removal and an addition (the old key's rows go
+and the new key backfills from the start), except after a rename on GitHub: a removed repository in
+`renamed` whose stored `full_name`, lower-cased, is a key added in the same change is renamed in place
+before the removals. Its row takes the new key in state `ok`, its items and hint rows follow through
+`ON UPDATE CASCADE` (`00020_github_rename.sql`), and its sync progress and in-memory poll schedule
+are kept: the next run checks the new key (`checked_at` cleared) and requests nothing for its items
+beyond their usual schedule. Not when the new key is already stored, nor while the old key is still
+configured.
+
+**Upserts** never move an item back to an older `updated_at` (a live lookup or a resync page
+answered before a poll's newer write; equal times still write, so a form-field re-parse lands),
+and write nothing when the repository's stored ID isn't the one the writer read (a live lookup in
+flight while the repository is recreated under its name).
 
 **States** (`github_repos.state`), set by the check and the issues list:
 
@@ -186,17 +230,63 @@ failure in a row, capped at 1 h, ±10 % jitter, stored on the row (`next_at`, `f
 at info on recovery. A page the database refuses for its data (SQLSTATE classes 21 to 23) is the
 repository's failure (`Not storable: SQLSTATE <code>`), not the run's. Not failures of the repository, ending the run with nothing recorded: the run's
 budget running out, GitHub's rate limit or a reserve (the client holds every request until then), and
-a request that timed out waiting behind a live lookup (`ErrQueued`). A `401` counts as a failure for
-now; the module-wide `token_rejected` state comes with slice 4c.
+a request that timed out waiting behind a live lookup (`ErrQueued`), and a `401` (the token state,
+below).
 
 **Purge**: hint and dismissal rows older than 90 days are deleted once a day.
 
 **Health**, with repositories and a token: a field per repository, named by its `full_name` (its key
 when renamed): its state, items indexed, the backfill's page while it runs or `backfill capped`, the
 last completed poll (`synced 3m ago`, in memory) and a failure with its count and next try; then
-`Rate limit: 4210/5000, resets in 12m` once a response reported it. Degraded, naming each
-repository's problem (`example-org/app: private, example-org/ext: failing`), while one is in any state
-but `ok`, fails with a `4xx`, a `401` or an unstorable page, or fails for the third time in a row. Never Down.
+`Rate limit: 4210/5000, resets in 12m` once a response reported it, and `Live lookups given up: 3`
+once one was. Degraded, `Token rejected` first, while the token is rejected; and naming each
+repository's problem (`example-org/app: private, example-org/ext: failing`) while one is in any state
+but `ok`, fails with a `4xx` or an unstorable page, or fails for the third time in a row. Never Down.
+
+## Live lookup
+
+`(*Module).Lookup(ctx, repo, number)` resolves a reference (slice 5) to an item: from the index, and
+past it from GitHub, `GET /repositories/{repo_id}/issues/{n}`, when the index can't tell:
+
+- the number is above the highest the index holds; or
+- the index is partial: its backfill hit its cap, or hasn't finished (it lists newest updated first,
+  so older numbers come last).
+
+In a repository with a complete index, a number up to the highest that the index doesn't hold is
+absent (deleted or transferred) with no request. Nothing goes to GitHub without a token, while the
+token is rejected, for a repository whose rows aren't in use or whose ID the check hasn't stored, or
+for a repository that isn't configured.
+
+- **One request**, no retry, no wait on GitHub's rate limit: a `retry-after` window or the 100
+  reserve gives up at once without a request (the client's `Live` kind). The whole call, database
+  reads and the wait for the one request in flight included, takes at most 5 s.
+- **At most 30 a minute** for the module (a sliding window of the last 30 sent); over it, the lookup
+  gives up. A slot is taken only once the client would send (no wait GitHub asked for, above the
+  reserve).
+- **One at a time per number**: a second lookup of a number in flight waits for the first and reads
+  its answer from the index. When the first left neither a row nor a negative-cache entry (its
+  caller gone, its time up), a waiter looks it up once more, as the one in flight if none is; a
+  waiter that already did gives up.
+- A `200` upserts the item (its form field parsed); a `301`, `404` or `410` goes into a **negative
+  cache** of 1000 entries (least recently used dropped first) for 10 minutes, checked before the
+  limit. A `401` rejects the token.
+- A lookup given up (rate limited, failing, out of its 5 s, database reads included, over the
+  limit) counts in health, never in the repository's backoff; one whose caller's context ended
+  (shutdown) doesn't count. Lookup then returns not found with no error: the reference gets no
+  reply.
+
+`Lookup` makes an outbound request, so it is for jobs, interactions and queued work, never an event
+handler or chain step ([ADR 0014](adr/0014-action-queue.md) §1): the references step hands it to
+its reply queue.
+
+## Token
+
+A `401` to any request (the sync job's or a live lookup's) puts the module in the `token_rejected`
+state, logged at error once: health is Degraded (`Token rejected`), every sync and live lookup stops,
+and references, search, hints and `/ext` go on reading the index. No repository counts it as a
+failure. Every 15 minutes the sync job sends one probe, `GET /rate_limit` (free); its first `200`
+resumes syncing in the same run where each repository left off. A probe in a wait GitHub asked for
+waits it out. The state is in memory: after a restart the first request finds out again.
 
 ## Replies
 

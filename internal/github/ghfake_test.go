@@ -36,9 +36,10 @@ type ghRepo struct {
 	items     map[int]*ghItem
 }
 
-// ghFake is GitHub's REST API as the sync job uses it, over https: repositories by name and by
-// ID, a renamed one's old name answering 301 to /repositories/{id}, and issues lists with since,
-// sort=updated, direction, per_page, rel="next" links by ID and ETags.
+// ghFake is GitHub's REST API as the module uses it, over https: repositories by name and by
+// ID, a renamed one's old name answering 301 to /repositories/{id}, issues lists with state,
+// since, sort=updated, direction, per_page, rel="next" links by ID and ETags, single items, and
+// GET /rate_limit.
 type ghFake struct {
 	mu     sync.Mutex
 	repos  map[int64]*ghRepo
@@ -147,18 +148,38 @@ func (g *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(st)
 		return
 	}
+	if r.URL.Path == "/rate_limit" {
+		writeJSON(w, map[string]any{"resources": map[string]any{}})
+		return
+	}
 	repo, rest, ok := g.resolve(w, r)
 	if !ok {
 		return
 	}
-	switch rest {
-	case "":
+	switch {
+	case rest == "":
 		writeJSON(w, map[string]any{"id": repo.id, "full_name": repo.fullName, "private": repo.private})
-	case "/issues":
+	case rest == "/issues":
 		g.list(w, r, repo)
+	case strings.HasPrefix(rest, "/issues/"):
+		n, _ := strconv.Atoi(strings.TrimPrefix(rest, "/issues/"))
+		if it := repo.items[n]; it != nil && !repo.private {
+			writeJSON(w, wireOf(repo, it))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+// drop deletes items of repository id: GitHub answers 404 for them.
+func (g *ghFake) drop(id int64, numbers ...int) {
+	g.edit(id, func(r *ghRepo) {
+		for _, n := range numbers {
+			delete(r.items, n)
+		}
+	})
 }
 
 func (g *ghFake) hookFn() func(http.ResponseWriter, *http.Request) bool {
@@ -220,9 +241,10 @@ func (g *ghFake) list(w http.ResponseWriter, r *http.Request, repo *ghRepo) {
 	if s := q.Get("since"); s != "" {
 		since, _ = time.Parse(time.RFC3339, s)
 	}
+	open := q.Get("state") == "open"
 	items := make([]*ghItem, 0, len(repo.items))
 	for _, it := range repo.items {
-		if !it.updated.Before(since) {
+		if !it.updated.Before(since) && (!open || it.state == "" || it.state == "open") {
 			items = append(items, it)
 		}
 	}

@@ -117,7 +117,20 @@ func (e *searchEnv) items(repo string, items ...item) {
 			Created: at(0), Updated: at(it.updated),
 		}
 	}
-	if n, err := upsertItems(e.t.Context(), e.pool, testGuild, repo, stored); err != nil || n != int64(len(stored)) {
+	var id int64
+	numbers := make([]int, len(stored))
+	for i := range stored {
+		numbers[i] = stored[i].Number
+	}
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT repo_id FROM github_repos WHERE repo = $1`, repo).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := upsertItems(e.t.Context(), e.pool, testGuild, repo, id, stored); err != nil {
+		e.t.Fatal(err)
+	}
+	var n int
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT count(*) FROM github_items WHERE repo = $1 AND number = ANY($2)`,
+		repo, numbers).Scan(&n); err != nil || n != len(stored) {
 		e.t.Fatalf("stored %d of %d items: %v", n, len(stored), err)
 	}
 }

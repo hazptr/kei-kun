@@ -1,8 +1,16 @@
 -- name: ListRepos :many
 SELECT repo, repo_id, full_name, state, state_since, checked_at, backfill_cursor, backfill_pages, backfill_capped,
-       backfill_restarted, since, etag, next_at, failures, last_error
+       backfill_restarted, since, etag, form_fields, resynced_at, next_at, failures, last_error
 FROM github_repos
 WHERE guild_id = $1;
+
+-- name: RenameRepo :execrows
+-- A removed repository's row taken over by its new key: its items and hint rows follow (ON UPDATE
+-- CASCADE), and the key now names the repository as GitHub does, so its state is ok. checked_at is
+-- cleared: the next run checks the new key.
+UPDATE github_repos
+SET repo = sqlc.arg(new_repo), state = 'ok', state_since = sqlc.arg(now)::timestamptz, checked_at = NULL
+WHERE guild_id = $1 AND repo = sqlc.arg(old_repo) AND state = 'renamed';
 
 -- name: AddRepos :exec
 -- A new repository has never been checked: its check is due at once.
@@ -19,13 +27,17 @@ RETURNING repo;
 -- name: UpdateRepo :exec
 UPDATE github_repos
 SET repo_id = $3, full_name = $4, state = $5, state_since = $6, checked_at = $7, backfill_cursor = $8,
-    backfill_pages = $9, backfill_capped = $10, backfill_restarted = $11, since = $12, etag = $13, next_at = $14,
-    failures = $15, last_error = $16
+    backfill_pages = $9, backfill_capped = $10, backfill_restarted = $11, since = $12, etag = $13, form_fields = $14,
+    resynced_at = $15, next_at = $16, failures = $17, last_error = $18
 WHERE guild_id = $1 AND repo = $2;
 
 -- name: UpsertItems :execrows
--- Items as listed, given as a JSON array of objects. An item equal to the stored one writes
--- nothing, so the boundary item each incremental page repeats costs no row version.
+-- Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id
+-- (NULL before the check stored one): a writer that read the row before its ID changed (a live
+-- lookup in flight across a recreated repository) writes nothing. An item equal to the stored one
+-- writes nothing, so the boundary item each incremental page repeats costs no row version; an
+-- item older than the stored one writes nothing either, so a slower writer (a live lookup, a
+-- resync page) can't undo a newer update. Equal timestamps still write, for a form-field re-parse.
 INSERT INTO github_items (guild_id, repo, number, is_pr, title, form_value, state, state_reason, merged, draft,
                           author, labels, comments, created_at, updated_at, closed_at)
 SELECT sqlc.arg(guild_id), sqlc.arg(repo), i.number, i.is_pr, i.title, i.form_value, i.state, i.state_reason,
@@ -34,6 +46,9 @@ FROM jsonb_to_recordset(sqlc.arg(items)::jsonb)
     AS i (number int, is_pr boolean, title text, form_value text, state text, state_reason text, merged boolean,
           draft boolean, author text, labels text[], comments int, created_at timestamptz,
           updated_at timestamptz, closed_at timestamptz)
+WHERE EXISTS (SELECT 1 FROM github_repos r
+              WHERE r.guild_id = sqlc.arg(guild_id) AND r.repo = sqlc.arg(repo)
+                AND r.repo_id IS NOT DISTINCT FROM sqlc.narg(repo_id)::bigint)
 ON CONFLICT (guild_id, repo, number) DO UPDATE SET
     is_pr = EXCLUDED.is_pr,
     title = EXCLUDED.title,
@@ -55,7 +70,26 @@ WHERE (github_items.is_pr, github_items.title, github_items.form_value, github_i
     IS DISTINCT FROM
       (EXCLUDED.is_pr, EXCLUDED.title, EXCLUDED.form_value, EXCLUDED.state, EXCLUDED.state_reason,
        EXCLUDED.merged, EXCLUDED.draft, EXCLUDED.author, EXCLUDED.labels, EXCLUDED.comments,
-       EXCLUDED.created_at, EXCLUDED.updated_at, EXCLUDED.closed_at);
+       EXCLUDED.created_at, EXCLUDED.updated_at, EXCLUDED.closed_at)
+  AND EXCLUDED.updated_at >= github_items.updated_at;
+
+-- name: DeleteItem :exec
+DELETE FROM github_items WHERE guild_id = $1 AND repo = $2 AND number = $3;
+
+-- name: StaleOpenItems :many
+-- The open items an open resync started at started_at may not have listed: stored as open and not
+-- updated since it started. The caller leaves out the numbers it listed.
+SELECT number
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = 'open' AND updated_at < sqlc.arg(started_at)::timestamptz
+ORDER BY number;
+
+-- name: LookupRepo :one
+-- What a live lookup decides on: the repository's row and the highest number its index holds.
+SELECT r.repo_id, r.full_name, r.state, r.backfill_cursor, r.backfill_pages, r.backfill_capped, r.backfill_restarted,
+       r.since, coalesce((SELECT max(i.number) FROM github_items i WHERE i.guild_id = r.guild_id AND i.repo = r.repo), 0)::int AS highest
+FROM github_repos r
+WHERE r.guild_id = $1 AND r.repo = $2;
 
 -- name: DeleteItems :execrows
 DELETE FROM github_items WHERE guild_id = $1 AND repo = $2;

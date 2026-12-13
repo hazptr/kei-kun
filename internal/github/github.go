@@ -3,6 +3,8 @@ package github
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,8 +19,8 @@ import (
 )
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
-// and pull requests kept by the sync job, and /issue search over it; references and hints come
-// with later slices.
+// and pull requests kept by the sync job, the live lookup past it, and /issue search over it;
+// references and hints come with later slices.
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
@@ -34,13 +36,29 @@ type Module struct {
 	perPage, maxPages int
 	// minPerPage is the smallest per_page a page over 16 MiB is asked for again with.
 	minPerPage int
+	// maxConfirms is the constant of the same name; tests shrink it.
+	maxConfirms int
 
-	// start rotates the round robin; purged is the last hint purge. The sync job's only.
-	start  int
-	purged time.Time
+	// start rotates the round robin; purged is the last hint purge; resyncs are the open resyncs
+	// in progress by repository; confirms counts this run's confirmations. The sync job's only.
+	start    int
+	purged   time.Time
+	resyncs  map[string]*resyncRun
+	confirms int
+	// runs counts the runs that worked on repositories.
+	runs int
+
+	// live is the live lookups' limits, negative cache and count of give-ups.
+	live *lookups
 
 	mu    sync.Mutex
 	polls map[string]pollMark // by repository; read by health
+	// resyncFails are the failing open resyncs by repository; read by health.
+	resyncFails map[string]resyncFail
+	// rejected is the module-wide token_rejected state (§3): set by any 401, cleared by the
+	// probe's first 200, due at probeAt.
+	rejected bool
+	probeAt  time.Time
 
 	replies replyLimit // each channel's reply limit (§6)
 }
@@ -63,7 +81,9 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, runBudget)
 		},
-		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, polls: map[string]pollMark{},
+		perPage: perPage, maxPages: maxPages, minPerPage: minPerPage, maxConfirms: maxConfirms,
+		polls: map[string]pollMark{}, resyncs: map[string]*resyncRun{}, resyncFails: map[string]resyncFail{},
+		live: newLookups(),
 	}
 }
 
@@ -80,8 +100,9 @@ func (m *Module) Jobs() []core.Job {
 }
 
 // Health implements core.Reporter: Off with no repositories; Degraded, No token, with
-// repositories and no token (§3); otherwise a field per repository and the rate limit, Degraded
-// while a repository is in any state but ok or is failing. Never Down.
+// repositories and no token (§3); otherwise a field per repository, the rate limit and the live
+// lookups given up, Degraded while the token is rejected or a repository is in any state but ok
+// or is failing. Never Down.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	switch {
@@ -103,12 +124,24 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	for repo, p := range m.polls {
 		polled[repo] = p.polled
 	}
+	rejected := m.rejected
+	fails := maps.Clone(m.resyncFails)
 	m.mu.Unlock()
 	var rate *Rate
 	if r, ok := m.client.Rate(coreResource); ok {
 		rate = &r
 	}
-	return health(configured(&s), rows, counts, polled, rate, m.now())
+	h := health(configured(&s), rows, counts, polled, fails, rate, m.now())
+	if n := m.live.givenUpCount(); n > 0 {
+		h.Fields = append(h.Fields, core.Field{Name: "Live lookups given up", Value: strconv.Itoa(n)})
+	}
+	if rejected {
+		h.State = core.StateDegraded
+		h.Detail = discordfmt.Truncate(strings.Join(slices.DeleteFunc([]string{"Token rejected", h.Detail}, func(s string) bool {
+			return s == ""
+		}), ", "), maxDetail)
+	}
+	return h
 }
 
 // maxDetail bounds the Degraded line: at most 10 repositories' problems.
@@ -118,8 +151,8 @@ const maxDetail = 500
 // state, items indexed, the backfill while it runs, the last poll, a failure and its next try),
 // then the rate limit; Degraded, naming each repository's problem, while one is in any state but
 // ok, failing with a 4xx, or failing for the third time in a row.
-func health(confs []Repository, rows []repoRow, counts map[string]int, polled map[string]time.Time, rate *Rate,
-	now time.Time,
+func health(confs []Repository, rows []repoRow, counts map[string]int, polled map[string]time.Time,
+	fails map[string]resyncFail, rate *Rate, now time.Time,
 ) core.Health {
 	byRepo := make(map[string]*repoRow, len(rows))
 	for i := range rows {
@@ -135,6 +168,12 @@ func health(confs []Repository, rows []repoRow, counts map[string]int, polled ma
 		}
 		name := discordfmt.Escape(healthName(r))
 		value, problem := repoHealth(r, counts[r.Repo], polled[r.Repo], now)
+		if f, ok := fails[r.Repo]; ok {
+			value += ", " + resyncFailText(f, now)
+			if problem == "" && now.Sub(f.since) > resyncStale {
+				problem = "resync failing"
+			}
+		}
 		h.Fields = append(h.Fields, core.Field{Name: name, Value: value})
 		if problem != "" {
 			problems = append(problems, name+": "+problem)
@@ -184,12 +223,29 @@ func repoHealth(r *repoRow, items int, polled, now time.Time) (value, problem st
 	}
 	if r.Failures > 0 {
 		parts = append(parts, failureText(r, now)...)
-		if problem == "" && (strings.HasPrefix(r.LastError, "HTTP 4") || r.LastError == ErrTokenRejected.Error() ||
-			failureKind(r.LastError) == unstorableReason || r.Failures >= degradedAfter) {
+		if problem == "" && (strings.HasPrefix(r.LastError, "HTTP 4") || failureKind(r.LastError) == unstorableReason ||
+			r.Failures >= degradedAfter) {
 			problem = "failing"
 		}
 	}
 	return strings.Join(parts, ", "), problem
+}
+
+// resyncStale is how long an open resync may fail before health degrades: the index is served
+// and polled meanwhile, but deletions and form_fields changes wait.
+const resyncStale = 24 * time.Hour
+
+// resyncFailText is a failing open resync as health shows it: its last error, how many in a row
+// and its next try.
+func resyncFailText(f resyncFail, now time.Time) string {
+	v := "resync failing: " + discordfmt.Escape(f.reason)
+	if f.n > 1 {
+		v += " (" + strconv.Itoa(f.n) + "×)"
+	}
+	if d := f.next.Sub(now).Round(time.Minute); d > 0 {
+		v += ", next " + duration.Format(d)
+	}
+	return v
 }
 
 // failureText is a failing repository's last error, how many in a row, and its next try.
@@ -208,8 +264,8 @@ func failureText(r *repoRow, now time.Time) []string {
 }
 
 // degradedAfter is the failures in a row from which a server or connection failure degrades
-// health; a 4xx, a 401 (until slice 4c's token state) or a page the database refused degrades it
-// at once.
+// health; a 4xx or a page the database refused degrades it at once. A 401 is no repository's
+// failure: it is the module's token_rejected state.
 const degradedAfter = 3
 
 // stateWord is r's state as health shows it.

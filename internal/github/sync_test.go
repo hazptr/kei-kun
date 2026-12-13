@@ -236,12 +236,21 @@ func TestSyncBackfillCap(t *testing.T) {
 	if got := h.numbers(appRepo); !slices.Equal(got, []int{2, 3, 4, 5, 6, 7}) {
 		t.Errorf("items = %v", got)
 	}
-	// Done: the next run polls from since rather than backfilling on.
+	// Done: the next run polls from since rather than backfilling on, then the first open resync
+	// lists the open items, the one left out included.
 	n := len(h.gh.requests())
 	h.run(syncEvery)
 	reqs := h.requestsSince(n)
-	if len(reqs) != 1 || !strings.Contains(reqs[0], "direction=asc") || !strings.Contains(reqs[0], "since=2026-11-01T00%3A07%3A00Z") {
+	if len(reqs) == 0 || !strings.Contains(reqs[0], "direction=asc") || !strings.Contains(reqs[0], "since=2026-11-01T00%3A07%3A00Z") {
 		t.Errorf("requests after the cap = %v", reqs)
+	}
+	for _, u := range reqs[1:] {
+		if !strings.Contains(u, "state=open") || strings.Contains(u, "direction=desc") {
+			t.Errorf("request after the cap = %s, want the open resync", u)
+		}
+	}
+	if got := h.numbers(appRepo); !slices.Equal(got, []int{1, 2, 3, 4, 5, 6, 7}) {
+		t.Errorf("items after the resync = %v", got)
 	}
 }
 
@@ -763,7 +772,7 @@ func TestHealthLines(t *testing.T) {
 				tt.row.State = stateOK
 			}
 			got := health(confs, []repoRow{tt.row}, map[string]int{"example-org/app": 3},
-				map[string]time.Time{"example-org/app": tt.polled}, tt.rate, now)
+				map[string]time.Time{"example-org/app": tt.polled}, nil, tt.rate, now)
 			if got.State != tt.state || got.Detail != tt.detail || len(got.Fields) == 0 || got.Fields[0].Value != tt.value {
 				t.Errorf("health = %+v", got)
 			}
@@ -910,7 +919,8 @@ func TestSyncRefusedCursor(t *testing.T) {
 		h.refuseCursors(2)
 		h.run(syncEvery)
 		r := h.row(appRepo)
-		if r.Restarted || !r.Capped || r.Cursor != "" || r.Failures != 0 || !r.Since.Equal(at(7)) || h.items(appRepo) != 2 {
+		// The open resync that follows lists the open items the backfill left out.
+		if r.Restarted || !r.Capped || r.Cursor != "" || r.Failures != 0 || !r.Since.Equal(at(7)) || h.items(appRepo) != 7 {
 			t.Fatalf("row = %+v, %d items", r, h.items(appRepo))
 		}
 		// The incremental poll runs.

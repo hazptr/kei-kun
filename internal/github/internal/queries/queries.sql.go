@@ -112,6 +112,21 @@ func (q *Queries) CountSearchItems(ctx context.Context, db DBTX, arg CountSearch
 	return count, err
 }
 
+const deleteItem = `-- name: DeleteItem :exec
+DELETE FROM github_items WHERE guild_id = $1 AND repo = $2 AND number = $3
+`
+
+type DeleteItemParams struct {
+	GuildID int64
+	Repo    string
+	Number  int32
+}
+
+func (q *Queries) DeleteItem(ctx context.Context, db DBTX, arg DeleteItemParams) error {
+	_, err := db.Exec(ctx, deleteItem, arg.GuildID, arg.Repo, arg.Number)
+	return err
+}
+
 const deleteItems = `-- name: DeleteItems :execrows
 DELETE FROM github_items WHERE guild_id = $1 AND repo = $2
 `
@@ -235,7 +250,7 @@ func (q *Queries) GetItem(ctx context.Context, db DBTX, arg GetItemParams) (GetI
 
 const listRepos = `-- name: ListRepos :many
 SELECT repo, repo_id, full_name, state, state_since, checked_at, backfill_cursor, backfill_pages, backfill_capped,
-       backfill_restarted, since, etag, next_at, failures, last_error
+       backfill_restarted, since, etag, form_fields, resynced_at, next_at, failures, last_error
 FROM github_repos
 WHERE guild_id = $1
 `
@@ -253,6 +268,8 @@ type ListReposRow struct {
 	BackfillRestarted bool
 	Since             *time.Time
 	Etag              string
+	FormFields        string
+	ResyncedAt        *time.Time
 	NextAt            *time.Time
 	Failures          int32
 	LastError         string
@@ -280,6 +297,8 @@ func (q *Queries) ListRepos(ctx context.Context, db DBTX, guildID int64) ([]List
 			&i.BackfillRestarted,
 			&i.Since,
 			&i.Etag,
+			&i.FormFields,
+			&i.ResyncedAt,
 			&i.NextAt,
 			&i.Failures,
 			&i.LastError,
@@ -292,6 +311,48 @@ func (q *Queries) ListRepos(ctx context.Context, db DBTX, guildID int64) ([]List
 		return nil, err
 	}
 	return items, nil
+}
+
+const lookupRepo = `-- name: LookupRepo :one
+SELECT r.repo_id, r.full_name, r.state, r.backfill_cursor, r.backfill_pages, r.backfill_capped, r.backfill_restarted,
+       r.since, coalesce((SELECT max(i.number) FROM github_items i WHERE i.guild_id = r.guild_id AND i.repo = r.repo), 0)::int AS highest
+FROM github_repos r
+WHERE r.guild_id = $1 AND r.repo = $2
+`
+
+type LookupRepoParams struct {
+	GuildID int64
+	Repo    string
+}
+
+type LookupRepoRow struct {
+	RepoID            *int64
+	FullName          string
+	State             string
+	BackfillCursor    *string
+	BackfillPages     int32
+	BackfillCapped    bool
+	BackfillRestarted bool
+	Since             *time.Time
+	Highest           int32
+}
+
+// What a live lookup decides on: the repository's row and the highest number its index holds.
+func (q *Queries) LookupRepo(ctx context.Context, db DBTX, arg LookupRepoParams) (LookupRepoRow, error) {
+	row := db.QueryRow(ctx, lookupRepo, arg.GuildID, arg.Repo)
+	var i LookupRepoRow
+	err := row.Scan(
+		&i.RepoID,
+		&i.FullName,
+		&i.State,
+		&i.BackfillCursor,
+		&i.BackfillPages,
+		&i.BackfillCapped,
+		&i.BackfillRestarted,
+		&i.Since,
+		&i.Highest,
+	)
+	return i, err
 }
 
 const prefixQuery = `-- name: PrefixQuery :one
@@ -418,6 +479,35 @@ func (q *Queries) RecentItems(ctx context.Context, db DBTX, arg RecentItemsParam
 	return items, nil
 }
 
+const renameRepo = `-- name: RenameRepo :execrows
+UPDATE github_repos
+SET repo = $2, state = 'ok', state_since = $3::timestamptz, checked_at = NULL
+WHERE guild_id = $1 AND repo = $4 AND state = 'renamed'
+`
+
+type RenameRepoParams struct {
+	GuildID int64
+	NewRepo string
+	Now     time.Time
+	OldRepo string
+}
+
+// A removed repository's row taken over by its new key: its items and hint rows follow (ON UPDATE
+// CASCADE), and the key now names the repository as GitHub does, so its state is ok. checked_at is
+// cleared: the next run checks the new key.
+func (q *Queries) RenameRepo(ctx context.Context, db DBTX, arg RenameRepoParams) (int64, error) {
+	result, err := db.Exec(ctx, renameRepo,
+		arg.GuildID,
+		arg.NewRepo,
+		arg.Now,
+		arg.OldRepo,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const searchItems = `-- name: SearchItems :many
 SELECT number, is_pr, title, state, state_reason, merged, draft, author, labels, comments, created_at, updated_at,
        closed_at
@@ -496,11 +586,46 @@ func (q *Queries) SearchItems(ctx context.Context, db DBTX, arg SearchItemsParam
 	return items, nil
 }
 
+const staleOpenItems = `-- name: StaleOpenItems :many
+SELECT number
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = 'open' AND updated_at < $3::timestamptz
+ORDER BY number
+`
+
+type StaleOpenItemsParams struct {
+	GuildID   int64
+	Repo      string
+	StartedAt time.Time
+}
+
+// The open items an open resync started at started_at may not have listed: stored as open and not
+// updated since it started. The caller leaves out the numbers it listed.
+func (q *Queries) StaleOpenItems(ctx context.Context, db DBTX, arg StaleOpenItemsParams) ([]int32, error) {
+	rows, err := db.Query(ctx, staleOpenItems, arg.GuildID, arg.Repo, arg.StartedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int32
+	for rows.Next() {
+		var number int32
+		if err := rows.Scan(&number); err != nil {
+			return nil, err
+		}
+		items = append(items, number)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateRepo = `-- name: UpdateRepo :exec
 UPDATE github_repos
 SET repo_id = $3, full_name = $4, state = $5, state_since = $6, checked_at = $7, backfill_cursor = $8,
-    backfill_pages = $9, backfill_capped = $10, backfill_restarted = $11, since = $12, etag = $13, next_at = $14,
-    failures = $15, last_error = $16
+    backfill_pages = $9, backfill_capped = $10, backfill_restarted = $11, since = $12, etag = $13, form_fields = $14,
+    resynced_at = $15, next_at = $16, failures = $17, last_error = $18
 WHERE guild_id = $1 AND repo = $2
 `
 
@@ -518,6 +643,8 @@ type UpdateRepoParams struct {
 	BackfillRestarted bool
 	Since             *time.Time
 	Etag              string
+	FormFields        string
+	ResyncedAt        *time.Time
 	NextAt            *time.Time
 	Failures          int32
 	LastError         string
@@ -538,6 +665,8 @@ func (q *Queries) UpdateRepo(ctx context.Context, db DBTX, arg UpdateRepoParams)
 		arg.BackfillRestarted,
 		arg.Since,
 		arg.Etag,
+		arg.FormFields,
+		arg.ResyncedAt,
 		arg.NextAt,
 		arg.Failures,
 		arg.LastError,
@@ -554,6 +683,9 @@ FROM jsonb_to_recordset($3::jsonb)
     AS i (number int, is_pr boolean, title text, form_value text, state text, state_reason text, merged boolean,
           draft boolean, author text, labels text[], comments int, created_at timestamptz,
           updated_at timestamptz, closed_at timestamptz)
+WHERE EXISTS (SELECT 1 FROM github_repos r
+              WHERE r.guild_id = $1 AND r.repo = $2
+                AND r.repo_id IS NOT DISTINCT FROM $4::bigint)
 ON CONFLICT (guild_id, repo, number) DO UPDATE SET
     is_pr = EXCLUDED.is_pr,
     title = EXCLUDED.title,
@@ -576,18 +708,29 @@ WHERE (github_items.is_pr, github_items.title, github_items.form_value, github_i
       (EXCLUDED.is_pr, EXCLUDED.title, EXCLUDED.form_value, EXCLUDED.state, EXCLUDED.state_reason,
        EXCLUDED.merged, EXCLUDED.draft, EXCLUDED.author, EXCLUDED.labels, EXCLUDED.comments,
        EXCLUDED.created_at, EXCLUDED.updated_at, EXCLUDED.closed_at)
+  AND EXCLUDED.updated_at >= github_items.updated_at
 `
 
 type UpsertItemsParams struct {
 	GuildID int64
 	Repo    string
 	Items   []byte
+	RepoID  *int64
 }
 
-// Items as listed, given as a JSON array of objects. An item equal to the stored one writes
-// nothing, so the boundary item each incremental page repeats costs no row version.
+// Items as listed, given as a JSON array of objects, for the repository with GitHub ID repo_id
+// (NULL before the check stored one): a writer that read the row before its ID changed (a live
+// lookup in flight across a recreated repository) writes nothing. An item equal to the stored one
+// writes nothing, so the boundary item each incremental page repeats costs no row version; an
+// item older than the stored one writes nothing either, so a slower writer (a live lookup, a
+// resync page) can't undo a newer update. Equal timestamps still write, for a form-field re-parse.
 func (q *Queries) UpsertItems(ctx context.Context, db DBTX, arg UpsertItemsParams) (int64, error) {
-	result, err := db.Exec(ctx, upsertItems, arg.GuildID, arg.Repo, arg.Items)
+	result, err := db.Exec(ctx, upsertItems,
+		arg.GuildID,
+		arg.Repo,
+		arg.Items,
+		arg.RepoID,
+	)
 	if err != nil {
 		return 0, err
 	}

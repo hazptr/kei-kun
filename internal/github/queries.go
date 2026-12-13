@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,11 +49,15 @@ type repoRow struct {
 	// second refusal ends it as capped. Cleared when a backfill ends.
 	Restarted bool
 	// Since is the incremental poll's since; nil until the backfill's first page.
-	Since     *time.Time
-	ETag      string
-	NextAt    *time.Time // the failure backoff; nil when not failing
-	Failures  int
-	LastError string
+	Since *time.Time
+	ETag  string
+	// FormFields is the record's form_fields as the last complete open resync parsed open items
+	// with; ResyncedAt is when that resync completed, nil before the first.
+	FormFields string
+	ResyncedAt *time.Time
+	NextAt     *time.Time // the failure backoff; nil when not failing
+	Failures   int
+	LastError  string
 }
 
 // backfilling reports whether the backfill hasn't finished: not started, a cursor stored, or
@@ -61,10 +66,14 @@ func (r *repoRow) backfilling() bool {
 	return r.Since == nil || r.Cursor != "" || r.Restarted && r.Pages == 0
 }
 
-// resetSync forgets the index's progress: the next sync backfills from the start.
+// resetSync forgets the index's progress: the next sync backfills from the start, then resyncs.
 func (r *repoRow) resetSync() {
 	r.Cursor, r.Pages, r.Capped, r.Restarted, r.Since, r.ETag = "", 0, false, false, nil, ""
+	r.FormFields, r.ResyncedAt = "", nil
 }
+
+// usesRows reports whether readers use r's rows: in ok and renamed only (ADR 0011 §5.1).
+func (r *repoRow) usesRows() bool { return r.State == stateOK || r.State == stateRenamed }
 
 func listRepos(ctx context.Context, q queries.DBTX, guild snowflake.ID) ([]repoRow, error) {
 	rows, err := queries.New().ListRepos(ctx, q, db.ID64(guild))
@@ -77,7 +86,8 @@ func listRepos(ctx context.Context, q queries.DBTX, guild snowflake.ID) ([]repoR
 		out[i] = repoRow{
 			Repo: r.Repo, FullName: r.FullName, State: repoState(r.State), StateSince: r.StateSince,
 			CheckedAt: r.CheckedAt, Pages: int(r.BackfillPages), Capped: r.BackfillCapped, Restarted: r.BackfillRestarted, Since: r.Since,
-			ETag: r.Etag, NextAt: r.NextAt, Failures: int(r.Failures), LastError: r.LastError,
+			ETag: r.Etag, FormFields: r.FormFields, ResyncedAt: r.ResyncedAt, NextAt: r.NextAt, Failures: int(r.Failures),
+			LastError: r.LastError,
 		}
 		if r.RepoID != nil {
 			out[i].RepoID = *r.RepoID
@@ -89,22 +99,77 @@ func listRepos(ctx context.Context, q queries.DBTX, guild snowflake.ID) ([]repoR
 	return out, nil
 }
 
-// syncRepos makes the stored repositories the given ones: new ones are added, due at once; the
-// rest are deleted with their items and hint rows. It returns the deleted repositories.
-func syncRepos(ctx context.Context, q queries.DBTX, guild snowflake.ID, repos []string) ([]string, error) {
+// syncRepos makes the stored repositories the given ones, at now: a removed repository in
+// renamed whose full_name, lower-cased, is a newly added key is renamed in place, its items and
+// hint rows following (renamed maps old key to new); other new ones are added, due at once; the
+// rest are deleted with their items and hint rows. It returns the deleted repositories, and the
+// stored rows when nothing changed (nil otherwise: the caller lists them again).
+func syncRepos(ctx context.Context, q queries.DBTX, guild snowflake.ID, repos []string, now time.Time) (
+	gone []string, renamed map[string]string, rows []repoRow, err error,
+) {
 	if repos == nil {
 		repos = []string{}
 	}
-	gone, err := queries.New().DeleteReposExcept(ctx, q, queries.DeleteReposExceptParams{GuildID: db.ID64(guild), Keep: repos})
-	if err != nil {
-		return nil, fmt.Errorf("delete removed repositories: %w", err)
+	if rows, err = listRepos(ctx, q, guild); err != nil {
+		return nil, nil, nil, err
 	}
-	if len(repos) > 0 {
-		if err := queries.New().AddRepos(ctx, q, queries.AddReposParams{GuildID: db.ID64(guild), Repos: repos}); err != nil {
-			return nil, fmt.Errorf("add repositories: %w", err)
+	stored := make(map[string]bool, len(rows))
+	extra := false
+	for i := range rows {
+		stored[rows[i].Repo] = true
+		extra = extra || !slices.Contains(repos, rows[i].Repo)
+	}
+	added := make(map[string]bool, len(repos))
+	for _, r := range repos {
+		if !stored[r] {
+			added[r] = true
 		}
 	}
-	return gone, nil
+	if len(added) == 0 && !extra {
+		return nil, nil, rows, nil
+	}
+	if len(added) > 0 && extra {
+		if renamed, err = renameRepos(ctx, q, guild, rows, repos, added, now); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	gone, err = queries.New().DeleteReposExcept(ctx, q, queries.DeleteReposExceptParams{GuildID: db.ID64(guild), Keep: repos})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("delete removed repositories: %w", err)
+	}
+	if len(added) > 0 {
+		if err := queries.New().AddRepos(ctx, q, queries.AddReposParams{GuildID: db.ID64(guild), Repos: repos}); err != nil {
+			return nil, nil, nil, fmt.Errorf("add repositories: %w", err)
+		}
+	}
+	return gone, renamed, nil, nil
+}
+
+// renameRepos renames in place each stored row that isn't among repos, is in renamed and whose
+// full_name, lower-cased, is in added (keys not stored yet): staff re-adding a renamed repository
+// under its new name keep its index instead of a new backfill. The first such row in key order
+// takes a key. It returns old key to new.
+func renameRepos(ctx context.Context, q queries.DBTX, guild snowflake.ID, rows []repoRow, repos []string,
+	added map[string]bool, now time.Time,
+) (map[string]string, error) {
+	rows = slices.Clone(rows)
+	slices.SortFunc(rows, func(a, b repoRow) int { return strings.Compare(a.Repo, b.Repo) })
+	renamed := map[string]string{}
+	for i := range rows {
+		r := &rows[i]
+		key := strings.ToLower(r.FullName)
+		if r.State != stateRenamed || !added[key] || slices.Contains(repos, r.Repo) {
+			continue
+		}
+		if _, err := queries.New().RenameRepo(ctx, q, queries.RenameRepoParams{
+			GuildID: db.ID64(guild), OldRepo: r.Repo, NewRepo: key, Now: now,
+		}); err != nil {
+			return nil, fmt.Errorf("rename repository %s to %s: %w", r.Repo, key, err)
+		}
+		added[key] = false
+		renamed[r.Repo] = key
+	}
+	return renamed, nil
 }
 
 func updateRepo(ctx context.Context, q queries.DBTX, guild snowflake.ID, r *repoRow) error {
@@ -119,8 +184,8 @@ func updateRepo(ctx context.Context, q queries.DBTX, guild snowflake.ID, r *repo
 	err := queries.New().UpdateRepo(ctx, q, queries.UpdateRepoParams{
 		GuildID: db.ID64(guild), Repo: r.Repo, RepoID: id, FullName: r.FullName, State: string(r.State),
 		StateSince: r.StateSince, CheckedAt: r.CheckedAt, BackfillCursor: cursor, BackfillPages: clamp32(r.Pages),
-		BackfillCapped: r.Capped, BackfillRestarted: r.Restarted, Since: r.Since, Etag: r.ETag, NextAt: r.NextAt, Failures: clamp32(r.Failures),
-		LastError: r.LastError,
+		BackfillCapped: r.Capped, BackfillRestarted: r.Restarted, Since: r.Since, Etag: r.ETag, FormFields: r.FormFields,
+		ResyncedAt: r.ResyncedAt, NextAt: r.NextAt, Failures: clamp32(r.Failures), LastError: r.LastError,
 	})
 	if err != nil {
 		return fmt.Errorf("update repository %s: %w", r.Repo, err)
@@ -174,21 +239,77 @@ func toStored(it *Item, labels []string) (storedItem, bool) {
 
 func noNUL(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 
-// upsertItems stores items of repo as listed; one equal to the stored row writes nothing. It
-// returns the rows written.
-func upsertItems(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, items []storedItem) (int64, error) {
+// upsertItems stores items of repo, GitHub ID repoID (zero before the check stored one), as
+// listed: nothing when the stored row's ID is another; an item equal to the stored one, or
+// older, writes nothing.
+func upsertItems(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, repoID int64, items []storedItem) error {
 	if len(items) == 0 {
-		return 0, nil
+		return nil
 	}
 	raw, err := json.Marshal(items)
 	if err != nil {
-		return 0, fmt.Errorf("encode items: %w", err)
+		return fmt.Errorf("encode items: %w", err)
 	}
-	n, err := queries.New().UpsertItems(ctx, q, queries.UpsertItemsParams{GuildID: db.ID64(guild), Repo: repo, Items: raw})
+	var id *int64
+	if repoID != 0 {
+		id = &repoID
+	}
+	if _, err := queries.New().UpsertItems(ctx, q, queries.UpsertItemsParams{GuildID: db.ID64(guild), Repo: repo, RepoID: id, Items: raw}); err != nil {
+		return fmt.Errorf("upsert items of %s: %w", repo, err)
+	}
+	return nil
+}
+
+// deleteItem deletes item number of repo: an open resync's confirmation found it gone.
+func deleteItem(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, number int) error {
+	err := queries.New().DeleteItem(ctx, q, queries.DeleteItemParams{GuildID: db.ID64(guild), Repo: repo, Number: clamp32(number)})
 	if err != nil {
-		return 0, fmt.Errorf("upsert items of %s: %w", repo, err)
+		return fmt.Errorf("delete %s#%d: %w", repo, number, err)
 	}
-	return n, nil
+	return nil
+}
+
+// staleOpenItems are the numbers of repo's items stored as open and not updated since started,
+// in order.
+func staleOpenItems(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, started time.Time) ([]int, error) {
+	rows, err := queries.New().StaleOpenItems(ctx, q, queries.StaleOpenItemsParams{GuildID: db.ID64(guild), Repo: repo, StartedAt: started})
+	if err != nil {
+		return nil, fmt.Errorf("list open items of %s: %w", repo, err)
+	}
+	out := make([]int, len(rows))
+	for i, n := range rows {
+		out[i] = int(n)
+	}
+	return out, nil
+}
+
+// lookupRow is what a live lookup decides on: the repository's row (the fields it reads) and
+// the highest number its index holds, zero for none.
+type lookupRow struct {
+	row     repoRow
+	highest int
+}
+
+// lookupRepo is repo's lookupRow; false when repo isn't stored.
+func lookupRepo(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string) (lookupRow, bool, error) {
+	r, err := queries.New().LookupRepo(ctx, q, queries.LookupRepoParams{GuildID: db.ID64(guild), Repo: repo})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return lookupRow{}, false, nil
+	}
+	if err != nil {
+		return lookupRow{}, false, fmt.Errorf("look up repository %s: %w", repo, err)
+	}
+	out := lookupRow{highest: int(r.Highest), row: repoRow{
+		Repo: repo, FullName: r.FullName, State: repoState(r.State), Pages: int(r.BackfillPages),
+		Capped: r.BackfillCapped, Restarted: r.BackfillRestarted, Since: r.Since,
+	}}
+	if r.RepoID != nil {
+		out.row.RepoID = *r.RepoID
+	}
+	if r.BackfillCursor != nil {
+		out.row.Cursor = *r.BackfillCursor
+	}
+	return out, true, nil
 }
 
 // dropRows deletes repo's items and the hint rows of its issues.

@@ -33,7 +33,11 @@ const (
 	jitter       = 0.1 // ± share of a backoff
 	hintTTL      = 90 * 24 * time.Hour
 	purgeEvery   = 24 * time.Hour
-	maxLastError = 200 // runes of last_error
+	maxLastError = 200            // runes of last_error
+	resyncEvery  = 24 * time.Hour // the open resync, ± resyncJitter
+	resyncJitter = time.Hour
+	maxConfirms  = 100              // an open resync's confirmations per run, for the module
+	probeEvery   = 15 * time.Minute // the token probe while the token is rejected
 )
 
 // errStop ends a run without counting anything against a repository: the run's budget or the
@@ -67,21 +71,28 @@ func (m *Module) sync(ctx context.Context) error {
 		keys[i] = confs[i].Repo
 	}
 	var gone []string
+	var renamed map[string]string
+	var rows []repoRow
 	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
 		var err error
-		gone, err = syncRepos(ctx, tx, m.guild, keys)
+		gone, renamed, rows, err = syncRepos(ctx, tx, m.guild, keys, m.now())
 		return err
 	})
 	if err != nil {
 		return err
 	}
+	for old, key := range renamed {
+		m.log.InfoContext(ctx, "repository renamed in place", slog.String("repo", old), slog.String("to", key))
+		m.rekey(old, key)
+	}
 	for _, r := range gone {
 		m.log.InfoContext(ctx, "repository removed", slog.String("repo", r))
 		m.forget(r)
 	}
-	rows, err := listRepos(ctx, m.pool, m.guild)
-	if err != nil {
-		return err
+	if rows == nil {
+		if rows, err = listRepos(ctx, m.pool, m.guild); err != nil {
+			return err
+		}
 	}
 	byRepo := make(map[string]*repoRow, len(rows))
 	for i := range rows {
@@ -96,8 +107,10 @@ func (m *Module) sync(ctx context.Context) error {
 			targets = append(targets, target{row: r, conf: c})
 		}
 	}
-	if err := m.work(ctx, targets); err != nil {
-		return err
+	if m.tokenOK(ctx) {
+		if err := m.work(ctx, targets); err != nil {
+			return err
+		}
 	}
 	if ctx.Err() == nil { // not stopping
 		return m.purge(ctx)
@@ -129,6 +142,8 @@ func (m *Module) work(ctx context.Context, targets []target) error {
 	defer cancel()
 	start := m.start % len(targets)
 	m.start++
+	m.runs++
+	m.confirms = 0
 	active := append(append([]target(nil), targets[start:]...), targets[:start]...)
 	checked := make(map[string]bool, len(targets))
 	for len(active) > 0 {
@@ -169,7 +184,24 @@ func (m *Module) step(ctx, budget context.Context, t target, checked map[string]
 	if r.backfilling() {
 		return m.backfill(ctx, budget, t, checked)
 	}
-	return m.poll(ctx, budget, t, checked)
+	if m.pollDue(r.Repo, now) {
+		more, err := m.poll(ctx, budget, t, checked)
+		if err != nil {
+			return false, err
+		}
+		return more || m.resyncDue(t, m.now()), nil
+	}
+	if m.resyncDue(t, now) {
+		return m.resync(ctx, budget, t, checked)
+	}
+	return false, nil
+}
+
+// pollDue reports whether repo's incremental poll is due at now, or is following a rel="next"
+// link.
+func (m *Module) pollDue(repo string, now time.Time) bool {
+	mark := m.mark(repo)
+	return mark.next != "" || !now.Before(mark.due)
 }
 
 // checkDue reports whether r's check is due: never checked (or a check asked for), daily in ok
@@ -359,16 +391,13 @@ func (m *Module) restartBackfill(ctx context.Context, r *repoRow, err error, now
 	return true, updateRepo(ctx, m.pool, m.guild, r)
 }
 
-// poll requests one page of the incremental poll (§5.3) when it is due: keyset paging on since,
-// the first page conditional on its stored ETag, rel="next" followed while a full page ends on
-// the since it was asked with.
+// poll requests one page of the incremental poll (§5.3), which pollDue says is due: keyset
+// paging on since, the first page conditional on its stored ETag, rel="next" followed while a
+// full page ends on the since it was asked with.
 func (m *Module) poll(ctx, budget context.Context, t target, checked map[string]bool) (bool, error) {
 	r := t.row
 	mark := m.mark(r.Repo)
 	now := m.now()
-	if mark.next == "" && now.Before(mark.due) {
-		return false, nil
-	}
 	before := *r
 	since := *r.Since
 	first := mark.next == ""
@@ -561,7 +590,7 @@ func (m *Module) store(ctx context.Context, r, before *repoRow, items []storedIt
 		return true, nil
 	}
 	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
-		if _, err := upsertItems(ctx, tx, m.guild, r.Repo, items); err != nil {
+		if err := upsertItems(ctx, tx, m.guild, r.Repo, r.RepoID, items); err != nil {
 			return err
 		}
 		if !row {
@@ -632,13 +661,25 @@ func (m *Module) setState(ctx context.Context, r *repoRow, state repoState, now 
 
 // failed records a failed request (§4): the backoff, logged on the first failure and when the
 // kind of failure changes. A request cut by the run's budget or the job's context, GitHub's
-// rate limit or a timeout behind a live lookup is no failure of the repository: errStop.
+// rate limit or a timeout behind a live lookup is no failure of the repository: errStop. Nor is
+// a 401: the token is rejected, which stops every sync (§3).
 func (m *Module) failed(ctx, budget context.Context, r *repoRow, err error, now time.Time) error {
-	var rl *RateLimitError
-	if budget.Err() != nil || errors.As(err, &rl) || errors.Is(err, ErrQueued) {
+	if errors.Is(err, ErrTokenRejected) {
+		m.reject(ctx)
+		return errStop
+	}
+	if stopped(budget, err) {
 		return errStop
 	}
 	return m.record(ctx, r, err.Error(), now)
+}
+
+// stopped reports whether err ends the run rather than failing its repository: the run's budget
+// or the job's context ran out, GitHub's rate limit or a reserve holds requests, or a request
+// timed out waiting behind a live lookup.
+func stopped(budget context.Context, err error) bool {
+	var rl *RateLimitError
+	return budget.Err() != nil || errors.As(err, &rl) || errors.Is(err, ErrQueued)
 }
 
 // record stores a failure of r with reason and its backoff.
@@ -718,9 +759,30 @@ func (m *Module) pollDone(repo string, now time.Time) {
 	m.setMark(repo, func(p *pollMark) { *p = pollMark{due: now.Add(pollEvery), polled: now} })
 }
 
-// forget drops repo's poll mark: its next poll, if any, starts afresh.
+// forget drops repo's poll mark, its open resync in progress and its resync failures: its next
+// poll, if any, starts afresh, and so does its resync, at once.
 func (m *Module) forget(repo string) {
+	delete(m.resyncs, repo)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.polls, repo)
+	delete(m.resyncFails, repo)
+}
+
+// rekey moves the in-memory state of a repository renamed in place from its old key to key.
+func (m *Module) rekey(old, key string) {
+	if run := m.resyncs[old]; run != nil {
+		m.resyncs[key] = run
+		delete(m.resyncs, old)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p, ok := m.polls[old]; ok {
+		m.polls[key] = p
+		delete(m.polls, old)
+	}
+	if f, ok := m.resyncFails[old]; ok {
+		m.resyncFails[key] = f
+		delete(m.resyncFails, old)
+	}
 }

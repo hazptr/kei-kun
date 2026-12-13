@@ -324,11 +324,16 @@ func (c *Client) IssuesURL(repo string, q url.Values) (string, error) {
 // its query: the sync job's first pages once the check stored the ID, so a name taken over by
 // another repository between checks can't feed it another repository's items (§4).
 func (c *Client) IDIssuesURL(repoID int64, q url.Values) (string, error) {
+	return c.idURL(repoID, "/issues", q)
+}
+
+// idURL is the API URL of path under /repositories/{repoID}, with q as its query.
+func (c *Client) idURL(repoID int64, path string, q url.Values) (string, error) {
 	if repoID <= 0 {
 		return "", ErrURL
 	}
 	u := *c.base
-	u.Path = "/repositories/" + strconv.FormatInt(repoID, 10) + "/issues"
+	u.Path = "/repositories/" + strconv.FormatInt(repoID, 10) + path
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
@@ -349,10 +354,20 @@ func (c *Client) Issues(ctx context.Context, rawURL, etag string, repoID int64) 
 	return Page{NotModified: resp.notModified, Items: items, ETag: resp.etag, Next: resp.next}, nil
 }
 
-// Issue requests GET /repos/{repo}/issues/{number}: a live lookup (Live) or an open resync's
-// confirmation (Sync).
+// Issue requests one item: a live lookup (Live) or an open resync's confirmation (Sync). Once
+// the repository's ID is stored (repoID above zero) it is GET /repositories/{id}/issues/{number},
+// like the sync job's lists (§4), so a repository that took the name can't answer for it; before,
+// GET /repos/{repo}/issues/{number}. A transferred item's 301 is never followed: its target is
+// another repository's item.
 func (c *Client) Issue(ctx context.Context, kind Kind, repo string, number int, repoID int64) (Item, error) {
-	u, err := c.repoURL(repo, "/issues/"+strconv.Itoa(number), nil)
+	path := "/issues/" + strconv.Itoa(number)
+	var u string
+	var err error
+	if repoID > 0 {
+		u, err = c.idURL(repoID, path, nil)
+	} else {
+		u, err = c.repoURL(repo, path, nil)
+	}
 	if err != nil {
 		return Item{}, err
 	}
