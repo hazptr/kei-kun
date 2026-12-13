@@ -121,6 +121,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/status` | What `/status` shows (below). |
 | `/api/audit` | The audit trail, a list (below, [Audit trail](#audit-trail)). |
 | `/api/binding` | The binding log, a list; owner and Administrators only (`403` `admin_only` for other staff). |
+| `/api/members` | The member search (below). |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api). |
@@ -139,6 +140,42 @@ empty; and `commands`: `pending` once a registration failed (not before the firs
 `applications.commands` scope), which the invite link fixes. `permissions` isn't redacted for
 staff who aren't Administrators: the names and the link aren't secret, and only a member with
 Manage Server can use the link.
+
+**`/api/members?q=`**: finds people for the header's search and every member filter, never a
+full list: `{"items": [Person, …]}`, at most 25, each person once, in this order:
+
+1. **an ID**: a `q` of 17 to 19 digits without a leading zero and at most 2⁶³−1, bare or as a
+   pasted mention (`<@id>`, `<@!id>`), names that person, in the server or not: from the member
+   cache, else the names the bot last recorded for them, else Discord (`GET /users/{id}`), else
+   unnamed, so anyone a case names can be opened. An ID nobody knows still gives a row, named
+   `""` and `left`: the app shows the bare ID, and its member page has no history;
+2. **in the server**: members whose username, global name or nickname contains `q`, those where
+   one starts with it first; within each, the shorter name first. Both sides are compared
+   normalised: format characters dropped, NFKC (fullwidth and mathematical letters become plain
+   ones), case folded, accents on Latin, Greek and Cyrillic letters stripped, punctuation and
+   spaces reduced to single spaces. So `cafe` finds `Café` and `ＣＡＦＥ`; Cyrillic letters that
+   look Latin stay Cyrillic. A `q` with no letters or digits finds no member. Any `q` length; the
+   member cache is scanned in place;
+3. **left**: people who left, by their last-known names, when `q` has three characters or more,
+   minus anyone in the member cache. Not wired yet: the member history's lookup comes with the
+   member page's API.
+
+`q` is trimmed and 1 to 100 characters without control characters; missing, empty, longer,
+repeated, with a control character or with another parameter beside it is `400` `bad_request`.
+
+A **`Person`** is `{"id", "name", "avatar", "left"}`: `name` the nickname, else the global name,
+else the username, `""` when unknown (the app shows the ID); `avatar` the path on Discord's CDN
+without the extension (a server avatar first), `""` for the default; `left` set when the person
+isn't in the member cache. The `people` resolver behind the search (and, with the history pages,
+the `people` map of each list page) names a person from the member cache, then a name the row
+recorded, then earlier lookups, then Discord: at most 10 lookups a request, each person looked up
+once at a time, and a request waits at most 1 s for them; anyone still unknown comes back
+unnamed. Discord lookups go one at a time (disgo queues every `GET /users/{id}` on one rate-limit
+bucket), so a burst of unknown people names a few per second; a lookup a request stopped waiting
+for still finishes, within 10 s, and the next request finds its answer. At most 32 lookups wait
+at once; past that, people come back unnamed at once. When Discord answers 429, or its bucket
+won't reset within a lookup's 10 s, no lookup starts for 5 s. Lookups are remembered (5,000 people): a
+found user and Discord's Unknown User for an hour, another failure for a minute.
 
 **`/api/setup`**: `{"known": bool, "bound": bool, "publicBot": bool, "inServer": bool,
 "inviteUrl"?: string}`.
@@ -573,7 +610,10 @@ are listed in `buildHost` (`cmd/kei-kun/main.go`), in navigation order.
 keyset, never by offset: `?before=` is a cursor `webapi.Cursor` made from the last row's sort key,
 read back with `webapi.DecodeCursor` (anything it didn't make is `400` `bad_cursor`); every filter
 is applied again on each page. `webapi.Limit` reads `?limit=`: 50 by default, 1 to 100, else `400`
-`bad_request`. Queries run inside `db.Read`: a `READ ONLY` transaction (a guard against a query
+`bad_request`. A text filter is `q`, read with `webapi.Text` (trimmed, 1 to 100 characters, no control characters, once,
+else `400`); `webapi.Params` refuses any parameter a list doesn't take (`400` `bad_request`). A
+list names people with the `people` resolver it is given (`Resolve`, with the names its rows
+recorded as hints) and answers them in a `people` map beside its items. Queries run inside `db.Read`: a `READ ONLY` transaction (a guard against a query
 that writes by mistake, not a sandbox) with a 2 s statement timeout. A statement Postgres cancels
 (SQLSTATE `57014`: the timeout, or an operator's `pg_cancel_backend`) makes the request `422`
 `too_broad` ("Too broad. Narrow the search."), logged at info with the real reason; the request

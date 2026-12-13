@@ -43,6 +43,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
+	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/redact"
 	"github.com/hazptr/kei-kun/internal/settings"
@@ -272,6 +273,12 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			return nil, nil, nil, nil, err
 		}
 		sections := []webapi.Provider{sapi}
+		// One resolver names people for the dashboard and its sections. Departed (people who
+		// left, from modlog's member history) isn't wired yet: the search finds members and IDs.
+		ppl, err := people.New(people.Deps{Log: log, Now: time.Now, GuildID: guild, Members: client.Caches, REST: client.Rest})
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("people: %w", err)
+		}
 		// The access check reads the member and the guild over REST; with shared invalid
 		// (src nil) only the owner and Administrators are staff.
 		d, err := dashboard.New(cfg.Dashboard, dashboard.Deps{
@@ -285,6 +292,7 @@ func buildHost(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Po
 			SelfREST:   client.Rest,
 			Health:     h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Commands: commandsView{sync},
+			People: ppl,
 		}, sections...)
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("dashboard: %w", err)

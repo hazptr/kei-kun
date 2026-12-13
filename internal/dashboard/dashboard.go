@@ -5,8 +5,9 @@
 // /api, where each section a webapi.Provider contributes is mounted behind the access gate; the
 // access check reads the member and guild through disgo's REST client (NewAccess). While no
 // server is bound, NewSetup's variant serves the SPA and the public routes only. It is an
-// Editor: of this module it imports shared packages only (core, db, webapi), besides disgo,
-// pgx, golang.org/x/oauth2 and golang.org/x/sync, and only cmd/kei-kun imports it.
+// Editor: of this module it imports shared packages only (core, db, people, permissions,
+// webapi), besides disgo, pgx, golang.org/x/oauth2 and golang.org/x/sync, and only cmd/kei-kun
+// imports it.
 //
 // Health is OK or Degraded, never Down: the dashboard never takes the bot's health (or the
 // container's probe) down, and moderation never depends on it.
@@ -98,6 +99,10 @@ type Deps struct {
 	// for /api/brand and /favicon.png, from the cache, or over REST once before READY.
 	SelfCache selfCache
 	SelfREST  selfREST
+	// People is required: names people and finds members for /api/members (people.Resolver).
+	People directory
+	// Departed is what the bot recorded about people who left, for /api/members; nil: none.
+	Departed departed
 }
 
 // check reports the first missing dependency.
@@ -121,6 +126,8 @@ func (deps Deps) check() error {
 		return errors.New("no gateway")
 	case deps.SelfCache == nil || deps.SelfREST == nil:
 		return errors.New("no self user source")
+	case deps.People == nil:
+		return errors.New("no people resolver")
 	}
 	return nil
 }
@@ -167,6 +174,9 @@ type Dashboard struct {
 	started time.Time
 	perms   permissionsReport
 	cmds    commandsState
+	// people and departed serve the member search; unset on the setup variant.
+	people   directory
+	departed departed
 	// selfCache and selfREST give the bot's own user (self); selfTimeout bounds the one fetch
 	// (tests shorten it).
 	selfCache   selfCache
@@ -247,6 +257,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.cmds = deps.Permissions, deps.Commands
 	d.clientID = deps.ClientID
+	d.people, d.departed = deps.People, deps.Departed
 	d.gate = d.signedIn
 	api, err := d.mountAPI(d.ownRoutes(), providers, notFound)
 	if err != nil {

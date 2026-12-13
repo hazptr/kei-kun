@@ -458,7 +458,9 @@ it. Slice 4a's *Done* measures the anti-spam row.
 | `extrepos`: one index fetch | body capped at 32 MiB decompressed, then parsed as a stream into ≤ 20 000 packages | ~32 MiB body + ~20 MiB model while a poll runs |
 | `github`: one response | 16 MiB decompressed | 16 MiB |
 | disgo caches (guilds, channels, roles, 50 000 members) | the server's size | ~50–100 MiB |
-| **Total** | | **~320–420 MiB** |
+| `people`: lookup LRU (ADR 0013 `hist-people`) | 5000 people | ~1 MiB |
+| `people`: normalised member names | 8 MiB, key + value + 64 B per entry | 8 MiB |
+| **Total** | | **~330–430 MiB** |
 
 That total is past `GOMEMLIMIT` at its top end, and honestly so: three rows have no byte bound (the
 host's shard queues, the action queue, anti-spam's time-bounded state), and two (the fetches) are
@@ -470,7 +472,8 @@ to run right after slice 3, each with its gate first: G9 (a byte bound on the ho
 and G9b (a count bound on the duplicate `Detector` and `recent`).
 
 **Constraint: no new module or queue that adds a row to this table lands before G9 and G9b.** Moving
-existing code (slice 4a) adds no row.
+existing code (slice 4a) adds no row. The two `people` rows (ADR 0013 `hist-people`) were judged
+outside it: `people` is neither a host module nor a queue, and both rows are bounded.
 
 ### 8. The hard cases
 

@@ -1246,7 +1246,7 @@ targets clean, and CI green. Migration numbers are the next free ones when the s
   `Limit`, `ErrTooBroad`; `db.Read`; `make test-scale` and its seeding helpers in `testdb`; `pg_trgm`
   in `testdb` and the `LC_CTYPE` check. *Done*: the unit tests for these parts; a statement timeout
   through `db.Read` giving `ErrTooBroad`.
-- **2. `hist-people`**, after 1: `internal/people`; `GET /api/members` (ID and member cache; the
+- **2. `hist-people`** (done 2026-12-13, branch `adr13-people`; Amendments), after 1: `internal/people`; `GET /api/members` (ID and member cache; the
   `Departed` interface with a no-op until 9). *Done*: the `people` and member-search unit tests; a
   search over a 50,000-member fake cache returning at most 25 (a benchmark recorded, not asserted).
 - **3. `dash-ratelimit`** (done 2026-12-13, branch `adr13-ratelimit`; Amendments), in parallel
@@ -1476,3 +1476,95 @@ sections (§13) are amendments with their modules.
   - **`ApiError.retryAfter`** in the app carries a `429`'s `Retry-After`, for "Too many requests."
     with the wait counting down and Retry once it has passed. A failed refetch keeps the rows
     it had, under the failure.
+- 2026-12-13, `hist-people` (slice 2, where the code adds to the text above):
+  - **`people.Resolver`**: `New(people.Deps{Log, Now, GuildID, Members, REST})` over the client's
+    `Caches` and `Rest`; `Member(id)` (one member from the cache), `Resolve` and `Members(q,
+    limit)`. A hint without a name is no hint; a hint or a lookup's answer is `Left`. The 10
+    lookups are the first 10 IDs left after the cache, hints and the LRU, in the order given;
+    the rest come back unnamed and uncached, so the next call asks. The LRU's negative and
+    failure entries are a `Person` with `Name` "".
+  - **Detached lookups**: each lookup runs on a context detached from its callers
+    (`WithoutCancel` plus its own 10 s, the wait for a slot and for disgo's bucket included), as
+    the dashboard's access recheck does, and caches its answer; callers joining it (one
+    lookup per user at a time) each stop waiting at their own 1 s budget. So a lookup a budget cut off isn't
+    wasted: the next call finds it in the cache. A lookup that panics is logged at error and
+    caches nothing. The budget is a context deadline started through an injected constructor
+    (`context.WithTimeout` in production); its tests end that context themselves, and the
+    injected clock dates the cache entries and the backoff only.
+  - **The real bound on Discord lookups**: disgo serialises every `GET /users/{id}` on one
+    rate-limit bucket (its lock is held for the request), so one lookup sends at a time (a
+    semaphore of one, not §3's "2 in flight": a second slot would only wait at disgo's lock,
+    where it can't see the backoff; one waiting at the semaphore checks it just before it
+    sends). At most 32 lookups are in progress at once (waiting for the slot or sending); past
+    that a call starts no goroutine and returns those people unnamed at once. A burst of
+    unknown people is named a few per second, the rest on later calls from the cache.
+  - **Discord saying stop**: a 429 disgo gave up on (a global 429 carries no bucket header, so
+    disgo retries it back to back up to its 10 retries, then returns a `rest.Error`), or disgo's
+    limiter returning `context.DeadlineExceeded` at once, with the context still live, because
+    the bucket resets after the lookup's deadline (a full bucket, or a lookup that already
+    spent most of its 10 s waiting for the slot). Either starts a 5 s backoff (no lookup
+    starts; `Resolve` returns the rest unnamed), logged at info (`user lookups backing off`)
+    once per backoff, so again every 5 s while demand continues; no warning per ID, nothing
+    cached. ADR 0014 §3a's `restlimit` will cover global 429s for every caller; this backoff
+    only stops the dashboard adding to one.
+  - **Not on the gateway path**: `Resolve` may wait up to its budget, so it is never called
+    from a gateway handler or chain step (ADR 0014 §1); its doc comment says so.
+  - **`Person.Avatar`** is the CDN path without the extension: `avatars/<user>/<hash>`, or
+    `guilds/<guild>/users/<user>/avatars/<hash>` for a server avatar, which wins; the app adds the
+    format and size.
+  - **Member search matching** reuses `extmatch.Normalize` (ADR 0011 §8) on both sides: format
+    characters dropped, NFKC, case folded, Latin, Greek and Cyrillic accents stripped, words of
+    letters and digits joined by single spaces; prefix and substring are tested on the
+    normalised strings. No confusable mapping: a Cyrillic look-alike stays Cyrillic. A `q` with
+    no letters or digits matches no member (the ID tier still applies). ASCII names are
+    normalised in place into a reused buffer (the same result as `Normalize`, pinned by a test)
+    and skipped when the normalised `q` isn't ASCII; non-ASCII names are normalised once by an
+    `extmatch.Normalizer` (the same result as `Normalize`, pinned by a test, into reused
+    buffers, without allocating) and remembered in a store bounded by bytes: 8 MiB counting
+    key, value and 64 bytes of overhead per entry, a name whose key and value pass 512 bytes
+    never stored. A full store takes nothing more and is never emptied mid-scan; it is
+    emptied before a search that finds it has been full for an hour, so departed members'
+    names age out. A search over more names than the store holds normalises the rest every
+    time, without allocating. Nothing in the scan allocates but a stored name and a new entry
+    in the best 25.
+  - **Member search order**: within the prefix and the substring tiers, the shorter normalised
+    name (in characters) first, then that name, then the ID, so an exact match leads.
+  - **Search cost**, measured over disgo's own member cache (`BenchmarkMembers`, 50,000 members,
+    every one matching, Ryzen 7 5800XT on a shared host at load average 26 to 36, so these run
+    high; recorded, not asserted): all ASCII names about 54 ms and 65 KB a search; one member
+    in five with non-ASCII names about 55 ms and 63 KB once their names are stored; a non-ASCII
+    `q` over that cache about 48 ms and 54 KB; every member with three non-ASCII names (150,000
+    names, 88,097 of them stored, the store full) 175 to 210 ms and 10 KB, 38 allocations. At
+    a lower load on the same host the first three measured 5.5 to 10 ms. Most of it is disgo's
+    map-of-maps iteration copying each `discord.Member`. **Lock hold**: disgo's member cache
+    holds its read lock for the whole scan, so that time is how long a search holds the lock
+    that the gateway's member writes (joins, updates, leaves) wait on; the dashboard's
+    per-user rate limit (slice 3) bounds how often.
+  - **Memory**: the LRU (5,000 people, about 1 MB) and the normalised-name store (8 MiB) are
+    rows in ADR 0014 §7's memory picture. Its constraint (no new module or queue adding a row
+    before G9 and G9b) was judged not to apply: `people` is neither a host module nor a queue,
+    and both rows are bounded in count or bytes.
+  - **The departed tier folds differently**: `Departed.Search` (slice 13) matching with `ILIKE`
+    folds case by the database's `LC_CTYPE`, without NFKC, accent stripping or the word split,
+    so `cafe` wouldn't find a departed `Café` that the in-server tier finds. Slice 13 should
+    store `extmatch.Normalize` of each name in its own column when it writes the row (Go
+    computes it once, at write time), index that column with the trigram GIN, and search it with
+    `Normalize(q)` (`ILIKE`-escaped), so both tiers match alike; the three-character rule then
+    counts characters of the normalised `q`.
+  - **An ID in `q`** is 17 to 19 ASCII digits without a leading zero and at most `math.MaxInt64`
+    (IDs are `BIGINT` in the database), bare or as a pasted mention `<@id>` or `<@!id>`. Such a
+    `q` is searched as a name too, and each person shows once. The ID's person is the member
+    cache's, else `Departed.Last` as a hint to `Resolve` (so the LRU, then Discord), else unnamed:
+    an ID nobody knows still gives a row (name "", `left`), so a pasted ID can always be opened.
+  - **`Departed`** (the slice line's "no-op until 9" is slice 13, `member-api`, which wires it) in
+    `dashboard.Deps` is `Search(ctx, q, limit) ([]people.Person, error)` and
+    `Last(ctx, id) (people.Person, bool, error)`; nil is the no-op until slice 13 wires `modlog`'s
+    store. `Search` is asked for 25 only while members left room, and its results are cut to what
+    is left after anyone in the member cache is dropped. Its errors fail the request (`500`, or
+    `422` `too_broad` for `db.ErrReadTimeout`). `People` is required in `Deps`.
+  - **`q`**: `webapi.Text` (trimmed, valid UTF-8, no control characters (NUL included), 1 to
+    `webapi.MaxText` (100) characters, given once, else `400` "Search must be 1 to 100
+    characters.") and `webapi.Params` (an unknown parameter is `400` "Unknown parameter:
+    <name>."), for every list to come; a missing `q` on `/api/members` is `400` "Search
+    required.". `Members` is `{"items": [Person]}`, not a `Page`; the route is a read for the
+    per-user rate limit (slice 3). `Person`'s TypeScript is `web/src/api/gen/people.ts`.

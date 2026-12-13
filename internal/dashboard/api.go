@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/people"
 )
 
 // The dashboard's own API: paths and wire types. tygo turns this file into
@@ -21,6 +23,8 @@ const (
 	// of its rows, newest first.
 	PathAudit   = "/api/audit"
 	PathBinding = "/api/binding"
+	// PathMembers is the member search (ADR 0013 §3): ?q=, 1 to 100 characters.
+	PathMembers = "/api/members"
 )
 
 // CSRFHeader carries Me.CSRFToken on every POST, PUT, PATCH and DELETE under /api.
@@ -71,6 +75,13 @@ type Brand struct {
 	Name          string       `json:"name"`          // global name, else username; "" while not known
 	Avatar        string       `json:"avatar"`        // Discord avatar hash; "" none
 	Discriminator string       `json:"discriminator"` // "0" on the new username system; picks the default avatar
+}
+
+// Members is GET /api/members: at most 25 people matching q, the person a pasted ID names first,
+// then members of the server (names starting with q before names containing it), then people
+// who left (q of three characters or more). Not paginated.
+type Members struct {
+	Items []people.Person `json:"items"`
 }
 
 // Status is GET /api/status: what /status shows.

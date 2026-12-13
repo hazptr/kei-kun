@@ -49,6 +49,7 @@ func testDeps(log *slog.Logger, dbtx db.DBTX, access dashboard.Access) dashboard
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
 		Permissions: fakePermissions{},
 		SelfCache:   cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
+		People: newPeople(log, memberCache{}, fakeUsers{}),
 	}
 }
 

@@ -260,3 +260,85 @@ func TestPageWire(t *testing.T) {
 		t.Errorf("page %s (%v)", rec.Body, err)
 	}
 }
+
+func TestParams(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		query   string
+		unknown string // "": accepted
+	}{
+		{"", ""},
+		{"?q=ann", ""},
+		{"?q=ann&limit=5", ""},
+		{"?q=a&q=b", ""},
+		{"?Q=ann", "Q"},
+		{"?q=ann&member=1", "member"},
+		{"?=1", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			t.Parallel()
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/members"+tt.query, http.NoBody)
+			err := webapi.Params(r, "q", "limit", "")
+			if tt.unknown == "" {
+				if err != nil {
+					t.Errorf("Params = %v; want nil", err)
+				}
+				return
+			}
+			var ae *webapi.Error
+			if !errors.As(err, &ae) || ae.Status != http.StatusBadRequest || ae.Code != webapi.CodeBadRequest ||
+				ae.Msg != "Unknown parameter: "+tt.unknown+"." {
+				t.Errorf("Params = %v; want 400 naming %q", err, tt.unknown)
+			}
+		})
+	}
+}
+
+func TestText(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("é", webapi.MaxText)
+	tests := []struct {
+		name    string
+		query   string
+		want    string
+		present bool
+		refused bool
+	}{
+		{"absent", "", "", false, false},
+		{"other parameter", "?limit=5", "", false, false},
+		{"plain", "?q=ann", "ann", true, false},
+		{"trimmed", "?q=%20%20ann%09", "ann", true, false},
+		{"inner space kept", "?q=a%20b", "a b", true, false},
+		{"one character", "?q=x", "x", true, false},
+		{"100 characters", "?q=" + long, long, true, false},
+		{"101 characters", "?q=" + long + "e", "", false, true},
+		{"empty", "?q=", "", false, true},
+		{"spaces only", "?q=%20%20", "", false, true},
+		{"bare", "?q", "", false, true},
+		{"twice", "?q=a&q=b", "", false, true},
+		{"invalid UTF-8", "?q=%FF", "", false, true},
+		{"percent kept", "?q=50%25_", "50%_", true, false},
+		{"NUL", "?q=a%00b", "", false, true},
+		{"inner tab", "?q=a%09b", "", false, true},
+		{"C1 control", "?q=a%C2%85b", "", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/members"+tt.query, http.NoBody)
+			got, ok, err := webapi.Text(r, "q")
+			if !tt.refused {
+				if err != nil || got != tt.want || ok != tt.present {
+					t.Errorf("Text = %q, %v, %v; want %q, %v", got, ok, err, tt.want, tt.present)
+				}
+				return
+			}
+			var ae *webapi.Error
+			if got != "" || ok || !errors.As(err, &ae) || ae.Status != http.StatusBadRequest ||
+				ae.Code != webapi.CodeBadRequest || ae.Msg != "Search must be 1 to 100 characters." {
+				t.Errorf("Text = %q, %v, %v; want 400 bad_request", got, ok, err)
+			}
+		})
+	}
+}

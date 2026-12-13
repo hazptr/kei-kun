@@ -22,6 +22,7 @@ const (
 	msgBadParam            = "Invalid parameter: %s."          // the parameter's name
 	msgBadRange            = "From must be before To."
 	msgBadQuery            = "Invalid query."
+	msgSearchRequired      = "Search required."
 
 	// Plain-text pages.
 	msgInvalidPath = "Invalid path."

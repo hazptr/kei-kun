@@ -16,8 +16,10 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/cases"
+	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -81,21 +83,88 @@ func cutAppPrefix(name string) (string, bool) {
 // when their Normalize is equal. Normalize isn't idempotent (case folding maps Cherokee lower
 // case to upper case and back), so compare values normalised once from the raw text.
 func Normalize(s string) string {
-	return strings.Join(words(fold(s)), " ")
+	return string(NewNormalizer().Append(nil, s))
 }
 
-// fold makes trivially different spellings equal: format characters and variation selectors
-// removed, then NFKC, case folding, and the accents of Latin, Greek and Cyrillic letters
-// stripped. A Caser is stateful, so each call makes its own: Find runs on concurrent handlers.
-func fold(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if isInvisible(r) {
-			return -1
+// Normalizer is Normalize with buffers it reuses, for a caller normalising many strings in a
+// row (a scan over a member list): after the first few calls, Append allocates only when dst
+// must grow. Not safe for concurrent use; make one per goroutine.
+type Normalizer struct {
+	// caser is cases.Fold, boxed once: passing the Caser value as a Transformer would box it
+	// on every call.
+	caser transform.Transformer
+	// iter applies a normalisation form; reused, it keeps its reorder buffer (norm.Form.Append
+	// allocates one a call).
+	iter                                  norm.Iter
+	visible, nfkc, folded, nfd, bare, nfc []byte
+}
+
+// apply appends src in form f to out.
+func (n *Normalizer) apply(f norm.Form, out, src []byte) []byte {
+	n.iter.Init(f, src)
+	for !n.iter.Done() {
+		out = append(out, n.iter.Next()...)
+	}
+	return out
+}
+
+// NewNormalizer returns a Normalizer.
+func NewNormalizer() *Normalizer { return &Normalizer{caser: cases.Fold()} }
+
+// Append appends Normalize(s) to dst. It folds trivially different spellings together: format
+// characters and variation selectors removed, then NFKC, case folding, and the accents of
+// Latin, Greek and Cyrillic letters stripped; then it keeps the words, joined by single spaces.
+func (n *Normalizer) Append(dst []byte, s string) []byte {
+	n.fold(s)
+	return appendWords(dst, n.nfc)
+}
+
+// fold makes trivially different spellings equal, into n.nfc: format characters and variation
+// selectors removed, then NFKC, case folding, and the accents of Latin, Greek and Cyrillic
+// letters stripped. A Caser is stateful, so each Normalizer has its own: Find runs on concurrent
+// handlers.
+func (n *Normalizer) fold(s string) {
+	n.visible = n.visible[:0]
+	for _, r := range s {
+		if !isInvisible(r) {
+			n.visible = utf8.AppendRune(n.visible, r)
 		}
-		return r
-	}, s)
-	s = cases.Fold().String(norm.NFKC.String(s))
-	return stripAccents(s)
+	}
+	n.nfkc = n.apply(norm.NFKC, n.nfkc[:0], n.visible)
+	n.caser.Reset()
+	// Folding valid UTF-8 can't fail; a Caser's only error is a short destination, which
+	// transform.Append grows.
+	n.folded, _, _ = transform.Append(n.caser, n.folded[:0], n.nfkc)
+	n.stripAccents()
+}
+
+// fold is Normalizer.fold on a Normalizer of its own, as a string.
+func fold(s string) string {
+	n := NewNormalizer()
+	n.fold(s)
+	return string(n.nfc)
+}
+
+// stripAccents drops the nonspacing marks on Latin, Greek and Cyrillic letters of n.folded into
+// n.nfc, where members often leave accents out ("Cafe" for "Café"). Other scripts keep theirs:
+// their marks are often vowels.
+func (n *Normalizer) stripAccents() {
+	n.nfd = n.apply(norm.NFD, n.nfd[:0], n.folded)
+	n.bare = n.bare[:0]
+	accented := false // the last base rune is a letter whose accents are stripped
+	for i := 0; i < len(n.nfd); {
+		r, size := utf8.DecodeRune(n.nfd[i:])
+		i += size
+		if unicode.Is(unicode.Mn, r) {
+			if accented {
+				continue
+			}
+		} else {
+			accented = unicode.In(r, unicode.Latin, unicode.Greek, unicode.Cyrillic)
+		}
+		n.bare = utf8.AppendRune(n.bare, r)
+	}
+	n.nfc = n.apply(norm.NFC, n.nfc[:0], n.bare)
 }
 
 // isInvisible reports format characters (zero-width spaces and joiners, directional marks, soft
@@ -106,24 +175,30 @@ func isInvisible(r rune) bool {
 		r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF || r == 0x034F
 }
 
-// stripAccents drops the nonspacing marks on Latin, Greek and Cyrillic letters, where members
-// often leave accents out ("Cafe" for "Café"). Other scripts keep theirs: their marks are often
-// vowels.
-func stripAccents(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	accented := false // the last base rune is a letter whose accents are stripped
-	for _, r := range norm.NFD.String(s) {
-		if unicode.Is(unicode.Mn, r) {
-			if accented {
-				continue
+// appendWords appends the words of folded text b to dst, joined by single spaces: a word is a
+// letter or digit, then letters, digits and marks. Marks continue a word but never start one;
+// scripts such as Devanagari write vowels as marks that NFKC can't compose into the letter.
+func appendWords(dst, b []byte) []byte {
+	start := len(dst)
+	inWord := false
+	for i := 0; i < len(b); {
+		r, size := utf8.DecodeRune(b[i:])
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			if !inWord && len(dst) > start {
+				dst = append(dst, ' ')
 			}
-		} else {
-			accented = unicode.In(r, unicode.Latin, unicode.Greek, unicode.Cyrillic)
+			inWord = true
+		case unicode.IsMark(r) && inWord:
+		default:
+			inWord = false
+			i += size
+			continue
 		}
-		b.WriteRune(r)
+		dst = append(dst, b[i:i+size]...)
+		i += size
 	}
-	return norm.NFC.String(b.String())
+	return dst
 }
 
 // words splits folded text into words: a letter or digit, then letters, digits and marks. Marks

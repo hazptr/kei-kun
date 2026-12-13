@@ -7,7 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // The list conventions of ADR 0013 §3: keyset pages (Page) continued by an opaque cursor, a
@@ -18,6 +22,9 @@ const (
 	DefaultLimit = 50
 	MaxLimit     = 100
 )
+
+// MaxText is the longest text filter (q) a list takes, in characters.
+const MaxText = 100
 
 // maxCursor bounds a cursor's length: Cursor refuses to write a longer one and DecodeCursor to
 // read it. A key is a few numbers, a short string or a time: well under this.
@@ -103,4 +110,35 @@ func digits(s string) bool {
 		}
 	}
 	return true
+}
+
+// Params refuses a query parameter that isn't one of allowed: 400 bad_request naming it.
+func Params(r *http.Request, allowed ...string) error {
+	for name := range r.URL.Query() {
+		if !slices.Contains(allowed, name) {
+			return &Error{Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: "Unknown parameter: " + name + "."}
+		}
+	}
+	return nil
+}
+
+// Text reads the text filter name (q): trimmed, valid UTF-8, 1 to MaxText characters, no
+// control characters (NUL included, which Postgres refuses in text), given once. Absent, it is "" and false; anything else is 400 bad_request. Escaping for ILIKE is the
+// query's.
+func Text(r *http.Request, name string) (string, bool, error) {
+	vals, ok := r.URL.Query()[name]
+	if !ok {
+		return "", false, nil
+	}
+	var s string
+	if len(vals) == 1 {
+		s = strings.TrimSpace(vals[0])
+	}
+	if len(vals) != 1 || s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > MaxText ||
+		strings.ContainsFunc(s, unicode.IsControl) {
+		return "", false, &Error{
+			Status: http.StatusBadRequest, Code: CodeBadRequest, Msg: "Search must be 1 to " + strconv.Itoa(MaxText) + " characters.",
+		}
+	}
+	return s, true, nil
 }
