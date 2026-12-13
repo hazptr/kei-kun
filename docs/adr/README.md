@@ -42,6 +42,7 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0013](0013-dashboard-history-and-actions.md) | Dashboard history and actions | Accepted |
 | [0014](0014-action-queue.md) | A shared action queue, and event handlers never wait on Discord | Accepted |
 | [0015](0015-levels.md) | Levels: XP, role rewards, /rank and /leaderboard | Accepted (2026-12-13) |
-| [0016](0016-tags.md) | Tags | Proposed |
+| [0016](0016-tags.md) | Tags | Accepted (2026-12-13) |
 | [0017](0017-extension-index-service.md) | The extension index as a shared service | Accepted (2026-12-13) |
 | [0018](0018-access-control.md) | Access control: capabilities and role groups | Accepted (2026-12-13) |
+| [0019](0019-dashboard-first.md) | Dashboard first | Accepted |

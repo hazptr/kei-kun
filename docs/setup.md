@@ -141,6 +141,9 @@ docker compose up -d --build
 docker compose logs -f kei-kun
 ```
 
+The bot needs a restart policy: keep `restart: unless-stopped` from `compose.yaml` (or its
+equivalent in your own deployment), so the process comes back after it exits.
+
 On start the bot waits for Postgres and applies the embedded migrations. With no server stored it
 runs in **setup mode**: it connects to the gateway, serves no server, and offers the setup link
 (also `kei-kun invite`): on the dashboard when it is on ([dashboard.md](dashboard.md#setup-mode)),
@@ -176,7 +179,8 @@ docker compose restart kei-kun
 ## Access
 
 On a fresh install only the server owner and Administrators are staff, and the Moderators group is
-empty. Fill both on the first run with the CLI, then restart
+empty. Fill both on the first run. This is done on the dashboard's Access page, which is coming
+next ([ADR 0018](adr/0018-access-control.md) slice 3); until it lands, use the CLI and restart
 ([access.md](access.md#the-access-settings-group)):
 
 ```sh
@@ -195,7 +199,8 @@ holds and why.
 
 Anti-spam starts in shadow mode (`SHADOW_MODE`, default `true`): it detects, records and posts
 alerts titled `… skipped (shadow mode)`, and takes no action on Discord
-([antispam.md](antispam.md#shadow-mode)). To have it act, turn shadow mode off:
+([antispam.md](antispam.md#shadow-mode)). To have it act, turn **Shadow mode** off on the
+dashboard's Settings → Anti-spam page; it applies at once. Without the dashboard:
 
 ```sh
 docker compose exec kei-kun /kei-kun settings set antispam shadow false

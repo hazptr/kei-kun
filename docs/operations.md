@@ -27,8 +27,9 @@ recommended.
 **Upgrading to the binding** ([configuration.md](configuration.md#server)): before the first start
 of a version with the binding, check that `GUILD_ID` is the server the settings are stored under
 (`guild_settings.guild_id`), and keep `GUILD_ID` set for that start. That start stores `GUILD_ID`
-as the bound server; a wrong one can only be undone with `kei-kun unbind`. Remove `GUILD_ID` only
-afterwards: a first start without it enters setup mode and leaves the production server.
+as the bound server; a wrong one can only be undone with `kei-kun unbind` (planned, not built yet).
+Remove `GUILD_ID` only afterwards: a first start without it enters setup mode and leaves the
+production server.
 
 **One application per deployment.** From this version, any process started with the token leaves
 every server except its own binding: a second deployment, or a development copy run with the

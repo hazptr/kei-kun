@@ -80,6 +80,9 @@ stack or replace, `/rank`, `/leaderboard`, `/xp` for staff. Those that are produ
 2. **`dashboard_audit`**: records dashboard requests only; `/xp` and the import are not requests.
 3. **A table of the module's own, `xp_changes`** (chosen), plus a mod-log post for `/xp`.
 
+Since [ADR 0019](0019-dashboard-first.md) the dashboard's *Adjust XP* and import are requests and
+are also audited in `dashboard_audit`; `xp_changes` stays the record of every XP change.
+
 **E. How Amari's XP maps to ours** (Q14, decided: 2).
 
 1. **Raw XP, levels recomputed**: if Amari's curve differs from ours, members' levels change at
@@ -263,11 +266,11 @@ from_level INTEGER` (NULL: full sync), `next_at TIMESTAMPTZ NOT NULL`, `attempts
 (an upsert onto an existing row) keeps the lower `from_level`, NULL winning, makes the row due now
 (`next_at = now`, `attempts = 0`) and bumps `gen` by one.
 
-`xp_changes` (migration `00028_levels_changes.sql`, slice L8): `id BIGINT GENERATED ALWAYS AS
-IDENTITY`, `guild_id`, `user_id`, `actor_id` (NULL: the CLI without `--by`), `via TEXT CHECK (via IN
-('command', 'cli', 'import'))`, `old_xp`, `new_xp`, `reason TEXT` (≤ 512 runes), `at`; index
-`(guild_id, user_id, id DESC)`. Kept, like the audits: a few rows a day, plus at most one per member
-from the import.
+`xp_changes` (slice L8's migration `levels_changes`, numbered as *Slices* says): `id BIGINT
+GENERATED ALWAYS AS IDENTITY`, `guild_id`, `user_id`, `actor_id` (NULL: the CLI without `--by`),
+`via TEXT CHECK (via IN ('command', 'cli', 'dashboard', 'import'))`, `old_xp`, `new_xp`, `reason
+TEXT` (≤ 512 runes), `at`; index `(guild_id, user_id, id DESC)`. Kept, like the audits: a few rows a
+day, plus at most one per member from the import.
 
 `level_roles` stays as it is.
 
@@ -288,10 +291,11 @@ unsaved), not from the level the row was queued with:
   by `/xp` when the level changes, by `kei-kun levels resync`, and by nothing else. A member's level
   going down through `/xp` removes rewards above it.
 
-**`kei-kun levels resync [--member <id>]`**: an admin CLI command like the import (§12): it queues a
+**Resync** (the Rewards page's *Resync*, the member page's *Resync roles*, `POST
+/api/m/levels/resync`, and `kei-kun levels resync [--member <id>]` for ops): one core that queues a
 full sync for every member in the server (`left_at` NULL) whose stored XP reaches the lowest rewarded
 level, or for the one member given, by merging rows into `level_role_syncs` in pages of 1,000 by
-`user_id`, and prints the count. The running bot's `rolesync` takes them within 30 s. An item whose
+`user_id`, and answers the count. The running bot's `rolesync` takes them within 30 s. An item whose
 member already holds the right roles makes no call, so a resync of 50,000 members costs Discord only
 the changes. It is the back-fill: after the shadow period and the import at cutover (§12), and when
 staff add a reward that members already passed (Q5).
@@ -400,8 +404,8 @@ type RankRenderer interface {
 - `/xp set member amount [reason]`, `/xp add …`, `/xp remove …`: amount 0 to 1,000,000,000 (set) or
   1 to 1,000,000,000 (add, remove); the result clamped to `[0, cap]`. Staff only (`Shared.IsStaff`,
   refused `Not staff.`), visible to everyone in the picker like `/case`. A bot target is refused.
-- Two steps as ADR 0013 §11 (`PrepareXP` with the checks, `Run`), so a dashboard editor can reuse
-  them later; `Actor.Via` is `command`.
+- Two steps as ADR 0013 §11 (`PrepareXP` with the checks, `Run`), called by `/xp` (`Actor.Via`
+  `command`) and the dashboard's *Adjust XP* (§11, `dashboard`).
 - `Run`, one transaction under the command's timeout: read the row `FOR UPDATE`, write the new XP,
   insert the `xp_changes` row, and on a level change queue a full sync. **Interplay with the
   buffer**: `set` first takes the member's unsaved XP out of the map (and puts it back if the
@@ -413,8 +417,8 @@ type RankRenderer interface {
 
 ### 11. The dashboard
 
-Section `levels`, title *Levels*, `nav` *Leaderboard* and *Rewards*, a member panel; the settings
-page is the generic one from the spec (ADR 0004 §10).
+Section `levels`, title *Levels*, `nav` *Leaderboard*, *Rewards* and *Import*, a member panel; the
+settings page is the generic one from the spec (ADR 0004 §10).
 
 | Route | Kind | Who | What |
 |---|---|---|---|
@@ -423,27 +427,40 @@ page is the generic one from the spec (ADR 0004 §10).
 | `POST /api/m/levels/rewards` | change | staff with **Manage Roles** | `{level, role}`; level 1–838; refused with field errors for `@everyone`, a managed role, one above the bot or the viewer's highest role, a role already rewarded; at most 100 rewards |
 | `DELETE /api/m/levels/rewards/{role}` | change | staff with **Manage Roles** | removes the reward; members keep the role |
 | `GET /api/m/levels/members/{id}` | read | staff | the member panel: XP, level, rank, messages, the last 10 `xp_changes` |
+| `POST /api/m/levels/resync` | change | `levels.rewards` | `{member?}`; queues §7's full syncs, answers the count; audit `resync: 412 members` |
+| `POST /api/m/levels/members/{id}/xp` | change | `levels.xp` | `{op: set\|add\|remove, amount, reason}` through `PrepareXP`/`Run` (§10), answering old and new XP and level |
+| `POST /api/m/levels/import` | change | `levels.import` | `{dryRun, replace, map}` starts §12's import as a background job, one at a time (`409` while one runs) |
+| `GET /api/m/levels/import` | read | `levels.import` | the job's state, pages fetched, and the last report (§12's dry-run fields) |
 
 - Manage Roles is the permission a person needs to hand out roles by hand: ADR 0013 P1's rule,
   checked from the member cache at the request. Changes are audited in `dashboard_audit` with
   summaries `reward: level 10 <role>` and `reward removed: <role>`.
-- No XP editing and no import on the dashboard (§10 keeps the door open).
+- XP edits and the import run from the dashboard as from the CLI and `/xp`: the same core, the
+  same `xp_changes` rows and mod-log post (ADR 0019).
 - §15's requirements: the leaderboard query's plans checked by shape at 250,000 `xp` rows under
   `make test-scale` (first page, the deepest cursor, a 10,000-row tie at one XP value).
 
 ### 12. The Amari import
 
-A one-time admin CLI command, `kei-kun levels import-amari`, like `kei-kun settings` (ADR 0004): it
-reads `DATABASE_URL`, connects once, reads the binding, never migrates. Never a manual database
-edit.
+One core, run from the dashboard's Import page (`/m/levels/import`, `levels.import`) as a background
+job in the bot, and from `kei-kun levels import-amari` for ops (like `kei-kun settings`, ADR 0004:
+reads `DATABASE_URL`, connects once, reads the binding, never migrates). Never a manual database
+edit. **One import at a time, across processes**: the job holds `pg_try_advisory_lock(<levels-import
+key>, guild)` for its whole run, on one connection taken from the pool and held until the job ends (the CLI likewise), and the route answers `409` while the lock is taken; the CLI takes
+the same lock and exits 1 with `import running`. The job writes a `dashboard_audit` row `import
+started` when it launches and one `import finished` (with the summary) when it ends; its last report
+stays in memory until a restart. A started row with no finished row after it shows on the page as
+"Interrupted by a restart; nothing written": the write is one transaction, so a restart before it
+commits leaves nothing written.
 
-- **Key**: `AMARI_API_KEY_FILE` (preferred) or `AMARI_API_KEY`; never an argument, never logged or
-  printed. The maintainer supplies it at cutover.
+- **Key**: `AMARI_API_KEY_FILE` (preferred) or `AMARI_API_KEY`, in the bot's env as in the CLI's;
+  never a setting, an argument or a request field, never logged, printed or answered. The maintainer
+  supplies it at cutover.
 - **Fetch**: Amari's guild leaderboard for the bound server, page by page, one request at a time,
   honouring `429` and `Retry-After`, 30 s per request, at most 200,000 rows, bodies capped through
   `httpbody`. Endpoint, page size, fields and limits are **unverified** here (Amari's docs were down
-  while this was written): slice L10's first step reads the docs and one page with the key and records
-  them in `docs/levels.md`. The importer needs per member the user ID, the XP and the level.
+  while this was written): slice L10a's first step reads the docs and one page with the key and
+  records them in `docs/levels.md`. The importer needs per member the user ID, the XP and the level.
 - **Curve check**: the importer carries Amari's curve as a function (from its docs) and refuses to
   write unless every row's level matches that curve at its XP; the mismatches are listed. If Amari's
   curve is MEE6's, E1 and E2 give the same result.
@@ -452,11 +469,12 @@ edit.
   highest XP below the next level's lowest) and `ℓ + 1` is held by someone; a level without a next
   threshold (the top level, a gap) maps with progress 0. When the rows aren't consistent, every
   member maps with progress 0: `ours = cum(ℓ)`, their level kept, their progress through it dropped.
-  L10 records in `docs/levels.md` which of the three held (documented curve, derived, progress 0).
+  L10a records in `docs/levels.md` which of the three held (documented curve, derived, progress 0).
 - **Mapping** (E2): `ours = cum(ℓ) + ⌊(exp − cumA(ℓ)) × need(ℓ) / needA(ℓ)⌋`, ℓ the Amari level,
   clamped to the cap. `--map raw` gives E1.
 - **Refused twice**: a writing run is refused while `xp_changes` holds rows with `via = 'import'`,
-  unless `--replace` is given; the dry run prints that count.
+  unless `--replace` is given; the count is read inside the write transaction, after the lock is
+  taken. The dry run prints that count.
 - **Write**: one transaction; the rows to change are locked with `SELECT … FOR UPDATE` sorted by
   `user_id`, the order the flush writes its batch in (§5), so the two never deadlock; rows whose XP
   differs are upserted (`messages`, `left_at` untouched;
@@ -475,7 +493,7 @@ edit.
      grant the same roles for a few minutes (adding a held role is a no-op);
   3. stop Amari's leveling;
   4. dry run, then the import;
-  5. `kei-kun levels resync`: full syncs for every member, which catch up what shadow logged and
+  5. *Resync* on the Rewards page: full syncs for every member, which catch up what shadow logged and
      skipped and match roles to the imported levels.
 
   XP kei-kun counted before the import is replaced (Amari counted the same messages); awards between
@@ -596,7 +614,8 @@ level, `entry.ch`, a thread included) or `channel` (in `announce_channel`).
 - A crash costs ≤ 10 s of XP; an outage's XP waits in memory, bounded by members.
 - Reward roles stay correct across restarts and pauses (the table, its `gen`); a reward added later
   reaches existing members at their next full sync, or at once through `levels resync` (Q5).
-- Two admin CLI commands: `kei-kun levels resync` and `kei-kun levels import-amari`.
+- Resync and the import run from the dashboard; `kei-kun levels resync` and `kei-kun levels
+  import-amari` stay for ops.
 
 ### Slices (one or two commits each)
 
@@ -605,7 +624,8 @@ catalog messages and `en-XA` test from the first commit, the seam test (ADR 0014
 or chain step it adds, `docs/levels.md` grown with it, CI green, a review per slice. Migrations on
 `main` today: `00001`–`00022`; `00023` (`member-page`) and `00024` (`tags`) are reserved. Levels
 takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `00026` (L2), `00027`
-(L3), `00028` (L8)**, renumbered at merge if another branch lands first.
+(L3)**; L8's `levels_changes` is numbered at merge, the next after `main`'s head, as every
+migration is.
 
 1. **L1 `levels-engine`** (migration `00025`: `levels_flush`): the package, settings and spec, the
    curve, the chain step, the buffer (its entry with `ch`), the flush with its sequence, `Drain`,
@@ -748,10 +768,13 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
      queued a sync, and an item that panics is still taken off the queued set.
 4. **L4 `levels-rewards`**, right after L3: the `webapi.Provider` (section `levels`, nav *Rewards*),
    the three rewards routes of §11 and the Rewards page, so rewards can be configured before the
-   rest of the dashboard.
-   *Done*: the rewards routes with their permission and refusal tests (`@everyone`, managed, above
-   the bot or the viewer, duplicate, the 100 cap), the states `ok`, `above_bot`, `managed`,
-   `deleted`, the audit summaries, Vitest for the page in `en-XA`.
+   rest of the dashboard; the resync route, *Resync* on the Rewards page (a confirmation showing the
+   count) and *Resync roles* on the member page. *Done*: the rewards routes with their permission
+   and refusal tests (`@everyone`, managed, above the bot or the viewer, duplicate, the 100 cap),
+   the states `ok`, `above_bot`, `managed`, `deleted`, the audit summaries; the resync route's count
+   equal to the CLI's for all and for one member, and the confirmation's count from the same query;
+   a resync of 50,000 members under `make test-scale` inside the route timeout; two concurrent
+   resyncs merging, not doubling; Vitest for the page and both buttons in `en-XA`; screenshots.
    *Docs*: `levels.md` (*Dashboard*: rewards), `dashboard.md`.
 5. **L5 `levels-announce`**, after L1: §16, the settings `announce` and `announce_channel`, the
    queue on route `announce`.
@@ -834,30 +857,46 @@ takes one migration per slice that needs one, from `00025` up: **`00025` (L1), `
    - **The custom ID** is 75 characters at the largest values (two snowflakes of 2^64 − 1, `MaxXP`,
      ranks of 2^63 − 1), not about 60; within Discord's 100.
    - **An empty leaderboard** answers `No one has XP yet.` ephemerally and takes no public slot.
-8. **L8 `levels-xp`** (migration `00028`: `xp_changes`), after L3: `/xp`, the mod-log post.
+8. **L8 `levels-xp`** (migration `xp_changes`), after L4: `/xp`, the mod-log post, the XP route of
+   §11 and *Adjust XP* on the member page (a dialog: set, add or remove, amount, reason; the
+   answer's old → new XP and level).
    *Done*: set, add, remove with clamping; `set` taking unsaved XP and restoring it on failure; a
    level change queues a full sync, none otherwise; the `xp_changes` row; refusals for non-staff and
-   bots; the post in the server locale.
-   *Docs*: `levels.md`.
+   bots; the post in the server locale; the dashboard path giving the same row, sync and post as
+   `/xp` (`via` `dashboard`), its permission test; Vitest for the dialog; screenshots.
+   *Docs*: `levels.md`, `dashboard.md`.
 9. **L9 `levels-dashboard`**, after L4, L7, L8 and `member-page`: the leaderboard page and the member
    panel on L4's provider.
    *Done*: the leaderboard and member routes of §11 with their permission tests, the cursor's ranks
    continuing across *Load more*, Vitest for the pages in `en-XA`, the plans.
    *Docs*: `levels.md` (*Dashboard*), `dashboard.md`.
-10. **L10 `levels-import`**, after L8: Amari's API verified and recorded, the CLI command.
+10. **L10a `levels-import-dry-run`**, after L8: Amari's API verified and recorded; the fetch, the
+    curve check and the mappings; the background job under the advisory lock; `GET
+    /api/m/levels/import` and `POST` with `{dryRun: true}`; the Import page's *Dry run* with its
+    report; the dangerous capability `levels.import` (owner and Administrators); `kei-kun levels
+    import-amari --dry-run`.
     *Done*: against a fake Amari server: paging, `429` with `Retry-After`, the row and body caps, a
-    curve mismatch refusing to write, thresholds derived from consistent rows, progress 0 for
-    inconsistent ones and for a level without a next threshold, both mappings, a second writing run
-    refused without `--replace` and writing nothing with it, the dry run writing nothing and printing
-    the earlier import count, rows locked in `user_id` order, the key never in output or logs.
-    *Docs*: `levels.md` (*Importing from Amari*, the threshold source used, the cutover steps),
-    configuration.md (the key).
+    curve mismatch reported, thresholds derived from consistent rows, progress 0 for inconsistent
+    ones and for a level without a next threshold, both mappings, the dry run writing nothing and
+    printing the earlier import count, the key never in output, logs, an answer or the audit; the
+    routes: one job at a time (`409`), a CLI run and a job at once with one refused, the `import
+    started`/`import finished` rows and the interrupted state, the permission tests; Vitest for the
+    page; screenshots.
+    *Docs*: `levels.md` (*Importing from Amari*, the threshold source used), configuration.md (the
+    key), `dashboard.md`.
+11. **L10b `levels-import-write`**, after L10a: the write transaction (rows locked in `user_id`
+    order, `xp_changes` rows with `via 'import'`), refused twice under the lock, `replace`, the
+    page's *Import* with §12's cutover steps linking Rewards, Settings and Resync, the CLI's writing
+    run. *Done*: a curve mismatch refusing to write; a second writing run refused without
+    `--replace` and writing nothing with it; the refused-twice count read after the lock; rows
+    locked in `user_id` order; a CLI run and a job at once: one refused; Vitest for *Import* and the
+    cutover steps; screenshots. *Docs*: `levels.md` (the cutover steps), `dashboard.md`.
 
 L5 and L6 may run beside L3 and L4.
 
 ### Risks
 
-- **Amari's API is unverified**: endpoint, paging, rate limits and curve. L10's first step settles
+- **Amari's API is unverified**: endpoint, paging, rate limits and curve. L10a's first step settles
   them; if Amari exposes no levels or XP for every member, the import shrinks to what it exposes;
   without a documented curve the thresholds are derived or progress is dropped (§12).
 - **Gaming by chatting**: the cooldown caps XP at one award a minute; low-effort messages earn like
@@ -873,8 +912,9 @@ L5 and L6 may run beside L3 and L4.
 - **Q3. Threads inherit** their parent's no-XP status, and a thread missing from the cache earns
   nothing. Decided: the default.
 - **Q4. Tag-claimed messages earn XP** (ADR 0003, as the plan says). Decided: the default.
-- **Q5. Back-fill when a reward is added**: decided: `kei-kun levels resync` (§7) is the back-fill,
-  run by staff after adding a reward and at cutover; no dashboard button now.
+- **Q5. Back-fill when a reward is added**: decided: resync (§7) is the back-fill, run by staff
+  after adding a reward and at cutover, from the Rewards page's *Resync* (L4); the CLI stays for
+  ops.
 - **Q6. Reward mode**: decided: rewards stack (`stack`, the default).
 - **Q7. Hand-removed reward roles stay removed** on level-ups, re-added by a full sync (rejoin,
   `/xp`, `resync`). Decided: the default.
@@ -895,3 +935,12 @@ L5 and L6 may run beside L3 and L4.
   instead). Decided: the default.
 
 ## Amendments
+
+- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **resync, XP edits and the
+  Amari import run from the dashboard.** L4 ships the resync route with *Resync* (Rewards page) and
+  *Resync roles* (member page), and Q5 is reversed; L8 ships `POST /api/m/levels/members/{id}/xp`
+  and *Adjust XP* on the member page and now follows L4 (`xp_changes.via` gains `dashboard`); L10
+  splits into L10a `levels-import-dry-run` and L10b `levels-import-write`, the Import page running
+  the import as a background job under a new dangerous `levels.import` and one advisory lock shared
+  with the CLI, the key staying in `AMARI_API_KEY_FILE`. L9 is unchanged. The CLI commands stay for
+  ops (D, §7, §11, §12, slices).

@@ -1047,7 +1047,8 @@ the audit wrapper on state-changing routes.
     refused before `Set` (`400`, `403`) installs nothing, and one whose `baseVersion` already
     names the CLI's version saves on top of it. Applying them only on success would leave the
     running bot behind the row the dashboard shows. The audit row records it (above).
-  - **Not built yet**: `POST …/check` and `GET …/history` (a later slice).
+  - **Not built yet**: `POST …/check` (slice `settings-check`) and `GET …/history` (ADR 0013
+    slice 16); see the ADR 0019 amendment below.
 - 2026-12-12, `dashboard-brand` (the bot's name and avatar instead of a fixed name):
   - **A second public API route** (§3, amends `perms-web`'s "one public API route"): `GET
     /api/brand` answers `{"known", "id", "name", "avatar", "discriminator"}`, the bot's own user,
@@ -1159,3 +1160,11 @@ the audit wrapper on state-changing routes.
   `webapi.SessionOnly`), refused `403` `missing_capability`; `Router.Admin` and `admin_only` go, and
   `Viewer.Admin` is a display fact only. `dashboard_sessions` gains `role_ids`, `permissions` and
   `owner` (migration 00031), the member each request computes capabilities on.
+- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **§8's two deferred routes are
+  slices.** `GET /api/m/settings/groups/{group}/history` is built by ADR 0013 slice 16
+  `audit-settings`, with a *History* link in each settings page's header. `POST
+  /api/m/settings/groups/{group}/check` is slice `settings-check`, under the group's
+  `settings.<group>` (and `settings.protected` for a protected key): the form sends its changed
+  values debounced and shows the problems per field before *Save*. *Done*: the problems equal to a
+  `PATCH`'s `422` fields for the same values, nothing written or audited, the permission tests,
+  Vitest, screenshots.

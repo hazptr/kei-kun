@@ -692,11 +692,11 @@ permission hold it.
 
 | Capability | Covers | Default grant | Discord permission | Flags |
 |---|---|---|---|---|
-| `dashboard.use` | sign in; Overview, member search and pages, tags and leaderboard lists, reading the Access page and its history | Staff | | |
+| `dashboard.use` | sign in; Overview, member search and pages, tags and leaderboard lists, reading the Access page and its history | Staff | | sensitive |
 | `dashboard.health` | the Overview's health rows | Staff | | |
 | `dashboard.audit` | Audit: Dashboard tab | Staff | | |
 | `dashboard.setup` | Audit: Binding tab; deployment details on the Overview | Admins only | | |
-| `status.view` | `/status` | Staff | | |
+| `status.view` | `/status` | Staff | | everyone OK |
 | `mod.cases.view` | `/case`, `/history` and its page buttons; Cases, case page, Active, the member page's cases | Staff | | sensitive |
 | `mod.cases.edit` | `/reason`; reason edit | Staff | | |
 | `mod.cases.void` | void, un-void (ADR 0013 §17) | Admins only | | dangerous |
@@ -706,10 +706,12 @@ permission hold it.
 | `mod.ban` | `/ban`, `/softban`, `/unban`; scheduled unbans | Moderators + hand | Ban Members, required | dangerous |
 | `modlog.messages` | Messages page, the member page's messages, attachment copies | Staff | | sensitive |
 | `antispam.hits` | Honeypot hits, their content and attachment copies (§8) | Staff | | sensitive |
-| `tags.manage` | create, edit, delete, alias, export, import; commands, modals, the name autocomplete under them, dashboard | Staff + hand | Manage Messages (grants, not required) | |
-| `levels.xp` | `/xp set`, `add`, `remove` | Staff | | |
-| `levels.rewards` | add and remove role rewards | Staff | Manage Roles, required | |
-| `github.dismiss` | dismiss a hint someone else got (its author always may) | Staff | | |
+| `tags.manage` | create, edit, rename, delete, alias, export; commands, modals, the name autocomplete under them, dashboard | Staff + hand | Manage Messages (grants, not required) | |
+| `tags.import` | import tags (ADR 0016 `tags-io`) | Admins only | | dangerous |
+| `levels.xp` | `/xp set`, `add`, `remove`; Adjust XP | Staff | | |
+| `levels.rewards` | add and remove role rewards; resync | Staff | Manage Roles, required | |
+| `levels.import` | the Amari import (ADR 0015 L10a, L10b) | Admins only | | dangerous |
+| `github.dismiss` | dismiss a hint someone else got (its author always may) | Staff | | everyone OK |
 | `settings.view` | read every generic settings page, its history and the Audit page's Settings tab (§8) | Staff | | |
 | `settings.<group>` | edit that group's unprotected keys; one per generic group in the registry: `antispam`, `modlog`, `github`, `tags`, `levels`, `shared`, and after ADR 0017 `extensions` (`extindex`) and `extannounce` (`extlookup` has no group); never `access` | Staff | | |
 | `settings.protected` | protected keys: `shared`'s log channels and language, `modlog`'s retention, ignored channels and attachment copies, `extensions.repositories` | Admins only | | dangerous |
@@ -989,18 +991,35 @@ feature packages, component and modal handlers included, for `discord.Permission
 outside the documented exceptions (§2) and for role-list settings fields; ADR amendments for 0015;
 `levels.md`, `antispam.md`, `github.md`.
 
-**Slice 3, `access-web`**: the Access page (groups, capabilities, scopes, check a member, the
-dangerous confirmation, reset to default, ignored and stale records with *Remove*, the empty
-Moderators notice, history), `GET`/`PATCH /api/access`, `GET /api/access/check/{user}` and `GET
-/api/access/history`, nav, routes and buttons gated by `caps`, the settings pages' scope line
-linking to it, `admin_only` handling replaced by `missing_capability`. Until it lands, `access` is
-edited by CLI (`kei-kun settings set access …`), which is secure: nothing is open meanwhile, and
-the defaults of §11 apply. *Done*: Vitest (nav hidden per cap, read-only page for a viewer without
-`access.manage`, a scope editable by its editor only, the dangerous dialog, the Discord note);
-authorisation tests on `PATCH` against the base revision (a removal needing its editor, a change to
-`staff_roles`, `moderator_roles` or any non-`scopes` key needing `access.manage`, a pure reorder a
-no-op, a save refused when a record that passed in the base fails in the result, a stale base
-revision answering 409); screenshots; `dashboard.md`.
+**Slice 2b, `access-everyone`**, after slice 2 and before slice 3 (Amendments):
+`Capability.EveryoneOK`, set by `status.view` and `github.dismiss` only; `Check` and `In` treating
+the role whose ID is the guild's as held by every member; §4's rule widened from dangerous and
+sensitive to every capability without `EveryoneOK`, refused by `Validate`, ignored when stored
+(`names @everyone`) and named in the report and the health row; scope records whose groups hold
+`@everyone` refused and ignored the same way; `dashboard.use` marked sensitive. *Done*:
+`status.view` granted to `@everyone` holding for a member with no roles; `levels.xp` and `mod.warn`
+granted to `@everyone`, directly and through a custom group, refused by `Validate` and ignored when
+stored; a scope naming a group with `@everyone` refused; `dashboard.use` never reaching it; the
+snapshot benchmark still under 200 ns with 0 allocations; the `docs/access.md` catalog regenerated;
+`access.md`.
+
+**Slice 3, `access-web`**, next after slice 2b: the Access page (groups, capabilities, scopes, check
+a member, the dangerous confirmation, reset to default, ignored and stale records with *Remove*, the
+empty Moderators notice, also on the Overview, history), `GET`/`PATCH /api/access`, `GET
+/api/access/check/{user}` and `GET /api/access/history`, nav, routes and buttons gated by `caps`,
+the settings pages' scope line linking to it, `admin_only` handling replaced by
+`missing_capability`; a *Check access* link in the member page header to `/access?check=<id>`; §8's
+mod-log post on every access change (dashboard writes; CLI writes stay unposted). Until it lands,
+the CLI (`kei-kun settings set access …`) is the interim path and `docs/access.md` and
+`docs/setup.md` say the page is coming; nothing is open meanwhile, and the defaults of §11 apply.
+*Done*: Vitest (nav hidden per cap, read-only page for a viewer without `access.manage`, a scope
+editable by its editor only, the dangerous dialog, the Discord note, the member page link, the
+Overview notice, a refused `@everyone` grant's message); the mod-log post per kind of change;
+`setup.md` and `access.md` teaching the page first, the CLI as fallback; authorisation tests on
+`PATCH` against the base revision (a removal needing its editor, a change to `staff_roles`,
+`moderator_roles` or any non-`scopes` key needing `access.manage`, a pure reorder a no-op, a save
+refused when a record that passed in the base fails in the result, a stale base revision answering
+409); screenshots; `dashboard.md`.
 
 ### Risks
 
@@ -1013,3 +1032,20 @@ revision answering 409); screenshots; `dashboard.md`.
   with `exempt_roles`; the change is audited and posted.
 - **Stored capability IDs**: renaming one orphans its override (shown stale, not lost silently); the
   per-module ID pin catches an accidental rename.
+
+## Amendments
+
+- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **`access-web` comes next
+  after `access-lists`**, preceded by the small slice 2b `access-everyone`, and gains a *Check
+  access* link from the member page, the Overview's empty Moderators notice and §8's mod-log post on
+  an access change (carried from `access-core`).
+  **`@everyone` fails closed.** `Capability` gains `EveryoneOK`; at this ADR only `status.view` and
+  `github.dismiss` set it. For those, `@everyone` in a grant means every member: `Check` treats the
+  role whose ID is the guild's as held by every member (Discord omits it from members' roles, so
+  today such a grant silently matches nobody). Any other grant whose subjects reach `@everyone`,
+  directly or through a group, follows §4's rule: refused on save, ignored when stored and named in
+  the report. Scope records whose groups hold it are refused the same way: exempting or protecting
+  every member is a feature switched off, which its own setting does. `dashboard.use` becomes
+  **sensitive** (it opens member search and every member's history). The catalog gains
+  `tags.import` and `levels.import`, both dangerous, owner and Administrators (ADR 0016, ADR 0015
+  Amendments); `tags.manage` no longer covers import.

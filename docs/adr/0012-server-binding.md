@@ -403,10 +403,11 @@ All three connect once (`db.Connect`, 5 s) and never migrate.
   Discord call. Reads `DISCORD_TOKEN` and `DATABASE_URL`.
 - **`kei-kun settings …`**: registry for the bound server; unbound: `not bound (bot not added yet)`,
   exit 1.
-- **`kei-kun unbind <guild ID>`**: refused (exit 1) while `GUILD_ID` is set (`GUILD_ID set: remove it
-  first`, else the next start adopts it again), when not bound (`not bound`), or when the ID isn't the
-  bound one (`not the bound server (bound: <id>)`). Otherwise `Store.Unbind` and `unbound: <id>
-  (applies on restart)`. Usage errors exit 2. No `--by`: nothing could verify it.
+- **`kei-kun unbind <guild ID>`** (slice 6, not built yet): refused (exit 1) while `GUILD_ID` is set
+  (`GUILD_ID set: remove it first`, else the next start adopts it again), when not bound (`not
+  bound`), or when the ID isn't the bound one (`not the bound server (bound: <id>)`). Otherwise
+  `Store.Unbind` and `unbound: <id> (applies on restart)`. Usage errors exit 2. No `--by`: nothing
+  could verify it.
 - **What unbind does**: at the next start the bot runs in setup mode and leaves the old server at once
   (`joined_before_check`, §2). Its rows (settings, cases, scheduled actions, message cache, antispam
   hits, dashboard audit, feature data) stay, keyed by its ID; nothing is moved or deleted. Every query
@@ -633,8 +634,9 @@ Every slice's *Done* includes its part of `architecture.md`, `configuration.md`,
 - **5. `bind-web`**, after 4: the signed-out screens of §4 and their strings; ADR 0006's
   amendment gains the app's screens. *Done*: the Vitest tests; `en-XA` leftover check; the manual run of the setup flow through
   the built image recorded in the branch description.
-- **6. `bind-unbind`**, after 3a (useful once 3c lands; before it, the next start exits `not bound`):
-  `kei-kun unbind`. *Done*: the `unbind` tests; `operations.md` (moving servers, what stays); the manual unbind and
+- **6. `bind-unbind`** (not built yet; break-glass CLI, [ADR 0019](0019-dashboard-first.md) §2),
+  after 3a (useful once 3c lands; before it, the next start exits `not bound`): `kei-kun unbind`.
+  *Done*: the `unbind` tests; `operations.md` (moving servers, what stays); the manual unbind and
   re-add.
 - **7. `bind-drop-guild-id`**, after the production deployment has started once with 3a: `adopt` and
   its tests deleted; `GUILD_ID` set with nothing bound exits 1 naming the last version with `adopt`
@@ -668,3 +670,10 @@ after production has started with 3a.
   start (the rule in §3). Nothing is configured yet to act on them.
 - **A member stream cut by shutdown** leaves the member cache partial until the next IDENTIFY; the
   process is exiting anyway.
+
+## Amendments
+
+- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **`unbind` is planned, not
+  built**: slice 6 `bind-unbind` is still to come, and the docs name `kei-kun unbind` as planned
+  until it lands. It stays a CLI command (H2; a web route changing the served server stays
+  rejected, H3). `rebind` was option H1, not chosen, and is not planned.

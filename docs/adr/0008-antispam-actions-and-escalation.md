@@ -73,7 +73,7 @@ What exists:
   the installing member, so that member's messages and the app's can run at once.
 
 Out of scope: new rules, temporary bans (they need the scheduler), notice auto-deletion
-(scheduler), pardons (a later amendment, §7), the dashboard preview panel (deferred, §9).
+(scheduler), pardons (a later amendment, §7). The dashboard preview panel is slice 9 (§9).
 
 ## Options
 
@@ -476,8 +476,8 @@ one (shadow, `none`, `delete`, a failed action, `alert` past the ladder), the al
   validates every key regardless.
 - **Placeholders**: `Opts.Placeholders` (`[]string`) on a `String` field gives the form insert chips
   and highlighting.
-- **The preview panel** of the mockup is deferred. When it comes, it renders in the **server locale**,
-  as the real DM does, not the viewer's.
+- **The preview panel** of the mockup is slice 9. It renders in the **server locale**, as the real
+  DM does, not the viewer's.
 
 ### 10. Failure handling
 
@@ -635,12 +635,21 @@ and `core.Permissioned`. No slice here redoes it; 4a-1 waits for it.
   failing `i18n-check` fixture per refusal (unknown name, ICU syntax, extra markup), the built-in text
   rendered in a test locale and through the fallback chain, `en-XA` leftover test for anti-spam's DM;
   CI green.
+- **9. `antispam-dm-preview`**, after 5a, 7 and 8: `Opts.Preview` on a `String` setting (a
+  module function rendering the value as its member would see it, in the server locale, with
+  sample values: the viewer as the member, the server, a channel, the rule), carried in `FieldInfo`;
+  `POST /api/m/settings/groups/{group}/preview` `{key, value}` under the group's `settings.<group>`,
+  answering the rendered DM embed or the field's problems; the generic form's panel under the text
+  area, debounced; `warn_message` and the ladder's DM declaring it. *Done*: the preview equal to
+  the DM `DMEmbed` builds for the same template and values; an invalid template answering its
+  problems; nothing written or audited; the permission test; Vitest; screenshots; `antispam.md`,
+  `dashboard.md`.
 
 1, 2, 3 and 4a-1 run in parallel; 4a-2 after 4a-1; 4b after 3 and 4a-2; 5a after 4b; 5b after 5a; 6
-after 1, 2 and 5b; 7 after 2, 6 and D2; 8 after 4b, `i18n-check` and `i18n-bot`. No slice enables a
-DM before 3. Of the parallel slices, 1 and 3 both touch `cases`: whichever merges second rebases
-onto the first. 2 (`settings`) and 4a-1 (`antispam`) share no package with another parallel slice.
-Pardons and the preview panel come later, each with its own amendment or slice.
+after 1, 2 and 5b; 7 after 2, 6 and D2; 8 after 4b, `i18n-check` and `i18n-bot`; 9 after 5a, 7 and
+8. No slice enables a DM before 3. Of the parallel slices, 1 and 3 both touch `cases`: whichever
+merges second rebases onto the first. 2 (`settings`) and 4a-1 (`antispam`) share no package with
+another parallel slice. Pardons come with ADR 0013 §17.
 
 ### Risks
 
@@ -782,3 +791,7 @@ Pardons and the preview panel come later, each with its own amendment or slice.
   is set, two G3a review notes must be settled (ADR 0014 G3, Done): an expired action's note must
   be forgotten when a later action of the same member is still queued, and its `Drop` (the claim
   and batch releases) can run concurrently with that member's next action.
+- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **the DM preview panel is
+  slice 9 `antispam-dm-preview`**, after 5a, 7 and 8: a generic `Opts.Preview` hook and `POST
+  /api/m/settings/groups/{group}/preview`, rendering a template in the server locale beside the
+  text area, so the generic form keeps every anti-spam key (§9).

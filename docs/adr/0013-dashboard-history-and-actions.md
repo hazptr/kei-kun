@@ -256,6 +256,7 @@ answer, in force until he decides; flipping it changes only the places it names.
 | Void and un-void a case | `/m/mod/cases/<n>` | `mod` | 2 |
 | Reason edit | `/m/mod/cases/<n>` | `mod` | 2 |
 | Active: timeouts now, lift | `/m/mod/active` | `mod` | 2 |
+| Member actions: warn, note, timeout, kick, ban, softban, unban | `/members/<id>`, `/m/mod/cases/<n>` | `mod` | 2 (slices 24a–24c) |
 | Messages: deleted and edited | `/m/modlog/messages` | `modlog` | 2 |
 | Member page | `/members/<id>` | shell, with panels from each section | 2 |
 | Audit: dashboard, settings, binding | `/audit` | `dashboard`, `settingsapi` | 3 |
@@ -271,9 +272,9 @@ name, never as a list of the server. A case page may later show Discord audit-lo
 action (the entry's actor and reason, read on demand); Discord has no link to an audit-log entry, so
 until then there is none.
 
-Also out of scope: opening new actions from the dashboard (warn, kick, ban, timeout: the command is
-where staff see the member and the conversation; a later ADR if wanted), deleting cases (voiding
-is in, §17), the extension outbox, and any export.
+Opening actions from the dashboard is in (slices 24a–24c, [ADR 0019](0019-dashboard-first.md)). Out
+of scope: deleting cases (voiding is in, §17), the extension outbox, and any export of this ADR's
+records (tags export is ADR 0016's).
 
 ### 2. Sections and their owners
 
@@ -845,8 +846,9 @@ func (m *Module) PrepareReason(ctx context.Context, a Actor, number int, reason 
 func (m *Module) PrepareUntimeout(ctx context.Context, a Actor, target snowflake.ID, reason string) (Prepared, Refusal, error)
 func (m *Module) PrepareVoid(ctx context.Context, a Actor, number int, reason string) (Prepared, Refusal, error)   // §17
 func (m *Module) PrepareUnvoid(ctx context.Context, a Actor, number int) (Prepared, Refusal, error)              // §17
+// slices 24a-24c: PrepareWarn, PrepareNote, PrepareTimeout, PrepareKick,
+// PrepareBan, PrepareSoftban, PrepareUnban, each with its command's options
 func (p Prepared) Run(ctx context.Context) (Outcome, error)
-// later: PrepareUnban (with the scheduler)
 ```
 
 - **Prepare** holds every check, in the command's order: the staff rule, the target's refusals,
@@ -861,7 +863,7 @@ func (p Prepared) Run(ctx context.Context) (Outcome, error)
 - **Where the actor comes from** (P1: no stored permissions): the command, from the interaction's member (its roles and the
   permissions Discord resolved) and user, as today; the dashboard, from the gateway's member cache
   at the moment of the request (`core.MemberFromCache`, `caches.MemberPermissions`) and the
-  viewer's user from it. Both are read inside prepare, so a role taken away a second ago counts.
+  viewer's user from it. Both are read inside prepare, so a role taken away a second ago counts. (Superseded: the dashboard actor is the session member refreshed by the 30 s write recheck, ADR 0018 §8.)
 - **The extraction is behaviour-preserving**: the existing command tests stay unchanged and pass
   before the provider uses the core.
 - **Cases opened from the dashboard** carry `source = 'dashboard'`: the cases migration widens the
@@ -1297,11 +1299,13 @@ accrue before their pages.
   /cases/{n}/reason`, the Edit reason dialog. *Done*: `/reason` tests unchanged; the dashboard path's
   update and post refresh equal the command's; audit summary; Vitest for the dialog.
 - **9. `mod-core`**, after 8: `Actor`, `Prepared`, `Refusal`, `Outcome` and the untimeout core
-  extracted from `runMember`; the dashboard actor from the member cache (`caches.MemberPermissions`)
-  with `member_unknown`; the required-permission check (P1) on both surfaces. *Done*: every existing `mod` test unchanged and green except
-  the new permission refusals, each listed; a refusal answered before the deferral on the command
-  path; a test per refusal through both surfaces; a role removed in the cache refusing the next
-  dashboard action at once.
+  extracted from `runMember`; the dashboard actor from the session member, refreshed by the 30 s
+  write recheck ([ADR 0018](0018-access-control.md) §8, §11; no separate member-cache read and no
+  `member_unknown`); the required-permission check (P1) on both surfaces. *Done*: every existing
+  `mod` test unchanged and green except the new permission refusals, each listed; a refusal answered
+  before the deferral on the command path; a test per refusal through both surfaces; a grant removed
+  refusing the next dashboard action at once, a role removed in Discord refusing it after the
+  recheck (≤ 30 s).
 - **10. `active-timeouts`**, after 9: `GET /active`, `POST /active/{user}/untimeout` and the case
   page's Lift timeout; the Active page. *Done*: a cache of 50,000 members with 300 timed out giving
   200 and `truncated`; the dashboard untimeout's Discord call, case (`source = 'dashboard'`) and post
@@ -1350,6 +1354,27 @@ accrue before their pages.
 - **22. `case-void-web`**, after 21 and 5: Void (with its reason) and Un-void on the case page for
   Admins, the Voided badge and filter in the list. *Done*: Vitest (hidden for staff, the dialog, the
   badge); screenshots.
+- **24a, 24b, 24c: member actions from the dashboard.** Each part extracts its commands' cores as
+  §11 extracts untimeout and adds `POST /api/m/mod/members/{user}/<action>` `{reason, duration?,
+  deleteMessages?, dm?}` under the command's capability and `Required` permission, an entry in the
+  *Actions* menu on the member page header and on a case page (its member; the first part to merge
+  adds the menu), and a dialog with the
+  command's options. **The actor** is the session member refreshed by the 30 s write recheck
+  ([ADR 0018](0018-access-control.md) §8, §11), not a separate member-cache read. **Prepare follows
+  §11's order**: the staff rule and the capability; the target's refusals, `mod.protected` and the
+  hierarchy (the actor's highest role above the target's) included; the reason; the `Required`
+  permission; `core.BotCanAct`. Run records the case (`source = 'dashboard'`) and posts it as the
+  command does. Each part's *Done*: its command tests unchanged; per action, the dashboard path
+  giving the same Discord call, case and post as the command; each refusal (protected, hierarchy,
+  missing permission, bot below the target) through both surfaces; a grant removed refusing the next
+  action at once, a role removed in Discord refusing it after the recheck (≤ 30 s); §11's HTTP
+  results; Vitest for its dialog; screenshots; `cases.md`, `dashboard.md`.
+  - **24a. `mod-warn-web`**, after 9: warn and note (`PrepareWarn`, `PrepareNote`, `mod.warn`).
+  - **24b. `mod-timeout-web`**, after 10: timeout (`PrepareTimeout`, `mod.timeout`, Moderate
+    Members); the menu's untimeout entry uses slice 10's route.
+  - **24c. `mod-remove-web`**, after 24a: kick, ban, softban and unban (`PrepareKick`, `PrepareBan`,
+    `PrepareSoftban`, `PrepareUnban`; `mod.kick`, `mod.ban`); ban and unban for people who left,
+    from their member page.
 - **23. `command-visibility`**, after 9 (P2 decided: hidden):
   `default_member_permissions` on the six member-action commands and `commands.md`. *Done*: the
   registration test pinning the field per command; a note in the release that server admins can
@@ -1360,14 +1385,16 @@ accrue before their pages.
 - **15. `audit-dashboard`** (done 2026-12-13, branch `adr13-audit`; Amendments), after 1: `GET /api/audit`, `GET /api/binding` (`BindingLog`), the audit
   index migration, the Audit page with its Dashboard and Binding tabs. *Done*: database tests of
   both lists and their keysets; Binding refused to staff (`403` `admin_only`); Vitest; screenshots.
-- **16. `audit-settings`**, after 15: `GET /api/m/settings/history` and the per-group route, the
-  Settings tab. *Done*: per-key old and new text across revisions, keyset across groups; Vitest;
-  screenshots.
+- **16. `audit-settings`**, after 15: `GET /api/m/settings/history?group=&user=&from=&to=` and
+  `GET /api/m/settings/groups/{group}/history` (ADR 0006 §8's route, on this ADR's cursor), both
+  under `settings.view` with `access` excluded; the Settings tab and a *History* link in each
+  settings page's header opening it filtered to the group. *Done*: per-key old and new text across
+  revisions, keyset across groups, `access` absent; Vitest; screenshots.
 - **17. `honeypot-hits`**, after 1 and 14: the `antispam` provider, its index migration, the Hits
   page and its member panel. *Done*: list and detail tests, `case` by number; Vitest; screenshots.
 
 Order: 1, 3, 6 and 7 start together; 6b after 6, 6c after 6b, 6d after 6c; 12b after 6d and 12, 12c after 12b, 12d after 12c;
-21 after 9; 22 after 21 and 5; 23 after 9; 2 after 1; 4 after 1 and 2; 5 after 4; 8 after 5; 9 after 8;
+21 after 9; 22 after 21 and 5; 23 after 9; 24a after 9; 24b after 10; 24c after 24a; 2 after 1; 4 after 1 and 2; 5 after 4; 8 after 5; 9 after 8;
 10 after 9; 11 after 1, 2 and 6; 12 after 11; 13 after 2 and 7; 14 after 5, 10, 12 and 13; 15 after
 1; 16 after 15; 17 after 1 and 14. The scheduled unbans (§9), the leaderboard and the content
 sections (§13) are amendments with their modules.
@@ -1871,3 +1898,10 @@ sections (§13) are amendments with their modules.
   capabilities instead (Binding `dashboard.setup`; void `mod.cases.void`, Remove file under
   `modlog.messages`, when they land), and the separate member-cache read with its `503
   member_unknown` goes: permissions are checked on the session's member.
+- 2026-12-13, [ADR 0019](0019-dashboard-first.md) (dashboard first): **staff open mod actions from
+  the dashboard.** §1's exclusion is lifted; slices 24a `mod-warn-web`, 24b `mod-timeout-web` and
+  24c `mod-remove-web` add warn, note, timeout, kick, ban, softban and unban to the member page and
+  the case page on slice 9's core, the actor being the session member and Prepare following §11's
+  order, each recording a case. Slice 9's dashboard actor is the session member too, not a
+  member-cache read.
+  Slice 16 also serves the per-group history route and a *History* link on each settings page.

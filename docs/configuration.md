@@ -202,7 +202,8 @@ is read only at start (an ID; `0` is an error):
 Each start logs `binding: server` with its `guild_id`.
 
 Before the first start of this version on an existing deployment, check that `GUILD_ID` is the
-server the settings are stored under: the adopted server can only be changed with `kei-kun unbind`.
+server the settings are stored under: the adopted server can only be changed with `kei-kun unbind`,
+which is planned ([ADR 0012](adr/0012-server-binding.md) slice 6) and not built yet.
 
 ## Mode and process
 
