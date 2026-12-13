@@ -59,6 +59,59 @@ func (q *Queries) CountItems(ctx context.Context, db DBTX, guildID int64) ([]Cou
 	return items, nil
 }
 
+const countRecentItems = `-- name: CountRecentItems :one
+SELECT count(*)
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY($3::text[]) AND number <> $4
+`
+
+type CountRecentItemsParams struct {
+	GuildID int64
+	Repo    string
+	States  []string
+	Skip    int32
+}
+
+func (q *Queries) CountRecentItems(ctx context.Context, db DBTX, arg CountRecentItemsParams) (int64, error) {
+	row := db.QueryRow(ctx, countRecentItems,
+		arg.GuildID,
+		arg.Repo,
+		arg.States,
+		arg.Skip,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSearchItems = `-- name: CountSearchItems :one
+SELECT count(*)
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY($3::text[]) AND number <> $4
+  AND title_tsv @@ $5::text::tsquery
+`
+
+type CountSearchItemsParams struct {
+	GuildID int64
+	Repo    string
+	States  []string
+	Skip    int32
+	Query   string
+}
+
+func (q *Queries) CountSearchItems(ctx context.Context, db DBTX, arg CountSearchItemsParams) (int64, error) {
+	row := db.QueryRow(ctx, countSearchItems,
+		arg.GuildID,
+		arg.Repo,
+		arg.States,
+		arg.Skip,
+		arg.Query,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteItems = `-- name: DeleteItems :execrows
 DELETE FROM github_items WHERE guild_id = $1 AND repo = $2
 `
@@ -241,6 +294,21 @@ func (q *Queries) ListRepos(ctx context.Context, db DBTX, guildID int64) ([]List
 	return items, nil
 }
 
+const prefixQuery = `-- name: PrefixQuery :one
+SELECT coalesce(string_agg('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || ''':*', ' & '), '')::text
+FROM unnest(to_tsvector('simple', $1::text))
+`
+
+// The text-search query of /issue search's words (ADR 0011 §7): each word of query, as the
+// 'simple' configuration splits and folds it, matched as a prefix, all of them required; ” when
+// query has no word. Quoted for tsquery input: a quote doubled, a backslash escaped.
+func (q *Queries) PrefixQuery(ctx context.Context, db DBTX, query string) (string, error) {
+	row := db.QueryRow(ctx, prefixQuery, query)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const purgeHintDismissals = `-- name: PurgeHintDismissals :execrows
 DELETE FROM github_hint_dismissals WHERE guild_id = $1 AND dismissed_at < $2::timestamptz
 `
@@ -273,6 +341,159 @@ func (q *Queries) PurgeHintThreads(ctx context.Context, db DBTX, arg PurgeHintTh
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const recentItems = `-- name: RecentItems :many
+SELECT number, is_pr, title, state, state_reason, merged, draft, author, labels, comments, created_at, updated_at,
+       closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY($3::text[]) AND number <> $4
+ORDER BY updated_at DESC, number DESC
+LIMIT $5
+`
+
+type RecentItemsParams struct {
+	GuildID int64
+	Repo    string
+	States  []string
+	Skip    int32
+	MaxRows int32
+}
+
+type RecentItemsRow struct {
+	Number      int32
+	IsPr        bool
+	Title       string
+	State       string
+	StateReason string
+	Merged      bool
+	Draft       bool
+	Author      string
+	Labels      []string
+	Comments    int32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ClosedAt    *time.Time
+}
+
+// Items of a repository in one of states, skip excepted, newest updated first: a search without
+// words.
+func (q *Queries) RecentItems(ctx context.Context, db DBTX, arg RecentItemsParams) ([]RecentItemsRow, error) {
+	rows, err := db.Query(ctx, recentItems,
+		arg.GuildID,
+		arg.Repo,
+		arg.States,
+		arg.Skip,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecentItemsRow
+	for rows.Next() {
+		var i RecentItemsRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.IsPr,
+			&i.Title,
+			&i.State,
+			&i.StateReason,
+			&i.Merged,
+			&i.Draft,
+			&i.Author,
+			&i.Labels,
+			&i.Comments,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchItems = `-- name: SearchItems :many
+SELECT number, is_pr, title, state, state_reason, merged, draft, author, labels, comments, created_at, updated_at,
+       closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY($3::text[]) AND number <> $4
+  AND title_tsv @@ $5::text::tsquery
+ORDER BY updated_at DESC, number DESC
+LIMIT $6
+`
+
+type SearchItemsParams struct {
+	GuildID int64
+	Repo    string
+	States  []string
+	Skip    int32
+	Query   string
+	MaxRows int32
+}
+
+type SearchItemsRow struct {
+	Number      int32
+	IsPr        bool
+	Title       string
+	State       string
+	StateReason string
+	Merged      bool
+	Draft       bool
+	Author      string
+	Labels      []string
+	Comments    int32
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ClosedAt    *time.Time
+}
+
+// Items of a repository in one of states whose title has every word of query (PrefixQuery's),
+// skip excepted, newest updated first.
+func (q *Queries) SearchItems(ctx context.Context, db DBTX, arg SearchItemsParams) ([]SearchItemsRow, error) {
+	rows, err := db.Query(ctx, searchItems,
+		arg.GuildID,
+		arg.Repo,
+		arg.States,
+		arg.Skip,
+		arg.Query,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchItemsRow
+	for rows.Next() {
+		var i SearchItemsRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.IsPr,
+			&i.Title,
+			&i.State,
+			&i.StateReason,
+			&i.Merged,
+			&i.Draft,
+			&i.Author,
+			&i.Labels,
+			&i.Comments,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateRepo = `-- name: UpdateRepo :exec

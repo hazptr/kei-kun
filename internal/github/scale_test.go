@@ -1,0 +1,199 @@
+package github
+
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/testdb"
+)
+
+// The scale test's index (ADR 0011 slice 6): 10 repositories of 50 000 items each, the backfill's
+// cap times the most repositories the settings allow.
+const (
+	scaleRepos    = 10
+	scaleItems    = 50_000
+	scaleOpenEach = 7 // one item in 7 is open
+	scaleRareWord = "zyxwvut"
+	scaleRareEach = 10_000 // one title in this many has the rare word
+	// The budgets: autocomplete answers within Discord's 3 s, of which the host gives it 2 s;
+	// a search answers within 1 s.
+	scaleAutocompleteBudget = 2 * time.Second
+	scaleSearchBudget       = time.Second
+	// scaleRuns is how often each query runs, the slowest counting: past the 5 runs after which pgx's
+	// prepared statements may switch to a generic plan.
+	scaleRuns = 6
+	// scaleShortWords are one-letter words every scaleShortEach-th title ends with: the worst shape
+	// for prefix matching, each word's prefix matching a quarter of the index.
+	scaleShortWords = "a e i o t c s w"
+	scaleShortEach  = 4
+)
+
+// scaleWords are common words of issue titles; scaleSyllables make up the rest, about 8 000
+// words with varied first letters.
+func scaleWords() []string {
+	return []string{
+		"error", "crash", "not", "working", "loading", "images", "chapter", "chapters", "missing", "broken",
+		"login", "search", "update", "request", "add", "source", "fix", "page", "pages", "cloudflare",
+		"timeout", "blank", "wrong", "order", "title", "cover", "slow", "fails", "after", "the", "a", "on",
+		"in", "to", "of", "is", "http", "403", "404", "500", "webview", "app", "extension", "new", "domain",
+	}
+}
+
+func scaleSyllables() []string {
+	return []string{
+		"ka", "to", "ri", "mu", "sen", "lo", "va", "pi", "de", "no", "gar", "bel", "shi", "qu", "ex", "yo",
+		"zu", "ha", "wen", "fi",
+	}
+}
+
+// scaleTitle is item i's title: 3 to 10 words, about half common, half made of syllables.
+func scaleTitle(i int) string {
+	words, syl := scaleWords(), scaleSyllables()
+	n := 3 + i%8
+	parts := make([]string, 0, n+1)
+	for w := range n {
+		h := i*2654435761 + w*40503
+		h ^= h >> 13
+		if h%2 == 0 {
+			parts = append(parts, words[(h/2)%len(words)])
+			continue
+		}
+		k := h / 2
+		parts = append(parts, syl[k%20]+syl[(k/20)%20]+syl[(k/400)%20])
+	}
+	if i%scaleRareEach == 3 {
+		parts = append(parts, scaleRareWord)
+	}
+	if i%scaleShortEach == 0 {
+		parts = append(parts, scaleShortWords)
+	}
+	return strings.Join(parts, " ")
+}
+
+// scaleManyWords is a query of 44 short words: every letter and digit and 8 syllables, 96
+// characters, within the option's 100.
+func scaleManyWords() string {
+	var words []string
+	for c := 'a'; c <= 'z'; c++ {
+		words = append(words, string(c))
+	}
+	for c := '0'; c <= '9'; c++ {
+		words = append(words, string(c))
+	}
+	words = append(words, scaleSyllables()[:8]...)
+	return strings.Join(words, " ")
+}
+
+func scaleRepo(r int) string { return fmt.Sprintf("example-org/repo-%d", r) }
+
+// TestScaleIssueSearch times /issue search's autocomplete and its answer on 10 repositories of
+// 50 000 items: each query through the code the interaction runs (db.Bound, db.Read), its slowest
+// of 6 runs within 2 s for autocomplete and 1 s for a search. Every timing is logged.
+func TestScaleIssueSearch(t *testing.T) {
+	testdb.Scale(t)
+	t.Parallel()
+	pool := testdb.Pool(t)
+	newest := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	testdb.Seed(t, pool, "github_repos", []string{"guild_id", "repo", "repo_id", "full_name", "state", "checked_at", "since"},
+		scaleRepos, func(i int) []any {
+			return []any{int64(testGuild), scaleRepo(i), int64(1000 + i), scaleRepo(i), "ok", newest, newest}
+		})
+	cols := []string{
+		"guild_id", "repo", "number", "is_pr", "title", "state", "state_reason", "merged", "author", "labels",
+		"comments", "created_at", "updated_at",
+	}
+	testdb.Seed(t, pool, "github_items", cols, scaleRepos*scaleItems, func(i int) []any {
+		r, n := i/scaleItems, i%scaleItems+1
+		st, reason := "closed", "completed"
+		if n%scaleOpenEach == 0 {
+			st, reason = "open", ""
+		}
+		created := newest.Add(-time.Duration(scaleItems-n) * 30 * time.Minute)
+		updated := created.Add(time.Duration(i*7919%(90*24)) * time.Hour)
+		return []any{
+			int64(testGuild), scaleRepo(r), int32(n), n%3 == 0, scaleTitle(i), st, reason, n%6 == 0, "someone",
+			[]string{"bug"},
+			int32(n % 40), created, updated,
+		}
+	})
+	// The GIN index's pending entries go into the index proper, as autovacuum does over time.
+	if _, err := pool.Exec(t.Context(), "VACUUM ANALYZE github_items"); err != nil {
+		t.Fatal(err)
+	}
+	s := DefaultSettings()
+	for i := range scaleRepos {
+		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Alias: fmt.Sprintf("r%d", i), Match: MatchOn})
+	}
+	m := New(core.Fixed(s), pool, testGuild, nil, "tok", newClock().now, slog.New(slog.DiscardHandler))
+	queries := []struct{ name, query, repo, state string }{
+		{"one letter", "a", "", ""},
+		{"one letter, all", "e", "r9", "all"},
+		{"common word", "error", "r3", "all"},
+		{"common words", "not working", "", "closed"},
+		{"common prefix", "chap", "r5", "all"},
+		{"made-up word prefix", "kato", "r1", "all"},
+		{"rare word", scaleRareWord, "r7", "all"},
+		{"rare word, open", scaleRareWord, "", ""},
+		{"no match", "qqqqqq", "r2", "all"},
+		{"number", "#43210", "r4", ""},
+		{"number as word", "403", "r6", "all"},
+		{"no words", "??", "r8", "all"},
+		{"choice", "1004#777", "", ""},
+		{"one-letter words", scaleShortWords, "", ""},
+		{"one-letter words, all", scaleShortWords, "r9", "all"},
+		{"44 short words", scaleManyWords(), "r3", "all"},
+	}
+	c := discordtest.Client(&discordtest.Rest{})
+	// One query at a time, no subtests in parallel: each timing is the query's alone.
+	for _, q := range queries {
+		func() {
+			data := autocompleteData(t, c, opts{query: q.query, repo: q.repo, state: q.state}, optQuery)
+			var slowest time.Duration
+			var choices int
+			for range scaleRuns {
+				start := time.Now()
+				got, err := m.itemChoices(t.Context(), &s, data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				slowest, choices = max(slowest, time.Since(start)), len(got)
+			}
+			t.Logf("%s: autocomplete %q: %d choices, slowest %v", q.name, q.query, choices, slowest)
+			if slowest >= scaleAutocompleteBudget {
+				t.Errorf("autocomplete %q took %v, budget %v", q.query, slowest, scaleAutocompleteBudget)
+			}
+			conf, ok := pickRepo(configured(&s), q.repo)
+			if !ok {
+				t.Fatalf("%s: repo %q", q.name, q.repo)
+			}
+			slowest = 0
+			var desc string
+			for range scaleRuns {
+				start := time.Now()
+				ctx, cancel := db.Bound(t.Context())
+				err := db.Read(ctx, pool, func(tx db.DBTX) error {
+					mc, _, err := m.answer(ctx, tx, &s, conf, q.query, searchStates(q.state))
+					if len(mc.Embeds) > 0 {
+						desc = mc.Embeds[0].Title
+					}
+					return err
+				})
+				cancel()
+				if err != nil {
+					t.Fatal(err)
+				}
+				slowest = max(slowest, time.Since(start))
+			}
+			t.Logf("%s: search %q: %q, slowest %v", q.name, q.query, desc, slowest)
+			if slowest >= scaleSearchBudget {
+				t.Errorf("search %q took %v, budget %v", q.query, slowest, scaleSearchBudget)
+			}
+		}()
+	}
+}

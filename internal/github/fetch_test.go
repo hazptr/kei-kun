@@ -50,11 +50,11 @@ type fake struct {
 	reqs  []*http.Request
 }
 
-// handler answers one request; base is the fake's URL, read from the request so handlers
+// fakeHandler answers one request; base is the fake's URL, read from the request so handlers
 // never touch the fake's fields from the server's goroutines.
-type handler func(f *fake, w http.ResponseWriter, r *http.Request, base string)
+type fakeHandler func(f *fake, w http.ResponseWriter, r *http.Request, base string)
 
-func newFake(tb testing.TB, h handler) *fake {
+func newFake(tb testing.TB, h fakeHandler) *fake {
 	tb.Helper()
 	f := &fake{clk: newClock()}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

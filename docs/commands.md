@@ -1,9 +1,9 @@
 # Commands
 
-Every slash command the bot registers. All are guild commands that everyone in the server sees; only
-staff (the server owner, members with Administrator, members with a role in `shared.staff_roles`) get
-an answer, anyone else gets `Not staff.`. Answers are ephemeral: only the member who ran the command
-sees them.
+Every slash command the bot registers. All are guild commands that everyone in the server sees. All
+but `/issue search` answer staff only (the server owner, members with Administrator, members with a
+role in `shared.staff_roles`); anyone else gets `Not staff.`. Answers are ephemeral: only the member
+who ran the command sees them, except a `/issue search` answer posted with `show`.
 
 | Command | What it does | Docs |
 |---|---|---|
@@ -19,6 +19,7 @@ sees them.
 | `/softban <member> [reason] [delete_messages] [dm]` | Bans and unbans a member, deleting their messages. | [below](#member-actions) |
 | `/unban <user> [reason]` | Lifts a user's ban. | [below](#member-actions) |
 | `/status` | Uptime, gateway latency and each module's health. | [operations.md](operations.md#status) |
+| `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests; for everyone. | [github.md](github.md#search) |
 
 ## Member actions
 

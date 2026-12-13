@@ -46,5 +46,21 @@
     "placeholders": { "count": { "type": "int" } }
   },
   "hint": "There may already be an issue for this.",
-  "@hint": { "description": "Support hint: title above up to 3 open issues about an extension a member named." }
+  "@hint": { "description": "Support hint: title above up to 3 open issues about an extension a member named." },
+  "off": "Off.",
+  "@off": { "description": "Issue search: the answer while search is off or no GitHub token is configured." },
+  "posted_privately": "Posted privately.",
+  "@posted_privately": { "description": "Issue search: above an answer the member asked to post in the channel when it could only be shown to them (not a reference channel, or over the channel's reply limit)." },
+  "unknown_repo": "Unknown repository.",
+  "@unknown_repo": { "description": "Issue search: the repository option names no configured repository or alias." },
+  "choice": "{number} · {state} · {title}",
+  "@choice": {
+    "description": "Issue search autocomplete: one suggestion, an issue's or pull request's number, its state and its title from GitHub.",
+    "placeholders": { "number": { "type": "String" }, "state": { "type": "String" }, "title": { "type": "String" } }
+  },
+  "repo_choice": "{repo} · {alias}",
+  "@repo_choice": {
+    "description": "Issue search autocomplete: a configured repository (owner/name) and its alias, neither translated.",
+    "placeholders": { "repo": { "type": "String" }, "alias": { "type": "String" } }
+  }
 }

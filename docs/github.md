@@ -1,10 +1,10 @@
 # GitHub
 
 Package `internal/github` ([ADR 0011](adr/0011-github-issues-and-references.md)). The module keeps
-an index of the issues and pull requests of the server's public GitHub repositories and will serve
+an index of the issues and pull requests of the server's public GitHub repositories and serves
 references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
-its health, its API client (`fetch.go`), its replies (`render.go`) and the index (`sync.go`) exist;
-nothing reads the index yet.
+its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`) and
+`/issue search` (`search.go`) exist.
 
 ## Settings and token
 
@@ -281,3 +281,58 @@ largest of each column:
 
 `TestListBudget` renders the search list with a 40-unit state word: 10 lines in 4095 units.
 
+## Search
+
+`/issue search` (`search.go`, ADR 0011 §7) is open to everyone, guild only, and reads the index alone:
+no GitHub request per search or keystroke. Items past a backfill's cap aren't found, and a repository
+whose rows aren't in use (any state but `ok` and `renamed`, or not checked yet) isn't searched.
+
+| Option | Kind | Meaning |
+|---|---|---|
+| `query` | text, autocomplete, required, at most 100 characters | words of the title, or `#123` |
+| `repo` | text, autocomplete | a repository's `repo` or `alias` (any case); default the first configured |
+| `state` | `Open`, `Closed`, `All` | default `Open` |
+| `show` | true or false | post the answer in the channel; default false |
+
+**Matching**: each word of `query`, as the `simple` text-search configuration splits and folds it
+(language-neutral, no stemming or stop words), must be the start of a word of the title
+(`title_tsv`), newest updated first. A query that is a number (`123` or `#123`) puts that item first
+whatever `state` says, then the titles with a word starting with those digits in `state`. A query
+with no word (`??`) lists the newest items in `state`. Text-search syntax in `query` (`&`, `!`, `:*`,
+quotes) is plain text, and NUL characters are removed.
+
+**Autocomplete** (the host's 2 s): up to 25 choices, `#123 · Open · <title>`, the title by the text
+rule and the choice cut to Discord's 100 characters; value `<repo_id>#<number>` (GitHub's repository
+ID, at most 30 characters). Focused on `repo`, the configured repositories (at most 10) whose key or
+alias contains the text, `owner/name · alias`, value the key; a key over 100 characters (a choice
+value's limit) isn't offered, and its alias or the key typed out still picks it. No choice while search is off, without a token, or for an
+unknown repository.
+
+**The answer**: a choice's value whose repository is configured, has its rows in use and whose item
+the index holds answers with that item's compact embed ([Replies](#replies)). Anything else is free
+text, a stale choice or one of a repository removed from the settings included: the search list, up to
+10 matches and the total count (`42 matches`, `No matches`). An unknown `repo` answers `Unknown
+repository.`
+
+**`show`** posts the answer as the interaction's response (the bot needs no permission for it, so the
+missing-permissions pause of references doesn't apply) when `references` is on, the channel is one of
+`reference_channels` or a thread under one (a thread's parent from the interaction; a channel's
+category doesn't count), the member may post there (Send Messages, or Send Messages in Threads in a
+thread, from the member's channel permissions in the interaction; Administrator counts), the answer
+shows an item, and the channel is under its reply limit: one reply per 10 s per channel, a thread its
+own, kept in memory (`replies.go`) and shared with references. Otherwise the answer is ephemeral, with
+`Posted privately.` above it, and takes no slot of the limit. Without `show` it is ephemeral.
+
+**Off**: with `search` off, no token or no repository, `/issue search` answers `Off.` (ephemeral) and
+autocomplete offers nothing. The command stays registered (commands are synced at start).
+
+**Database**: each answer and autocomplete runs its reads in one `db.Read` under `db.Bound` (2 s).
+Indexes: `github_items_title` (GIN on `title_tsv`), `github_items_state` for one state and
+`github_items_updated` (`(guild_id, repo, updated_at DESC)`, migration `00020`) for all states.
+`TestScaleIssueSearch` (`make test-scale`) times both paths on 10 repositories of 50 000 items, a
+quarter of the titles ending in eight one-letter words (the worst shape for prefix matching), queries
+up to 44 short words among them: every query's slowest of 6 runs (past the 5 after which a prepared
+statement may switch to a generic plan) under 2 s for autocomplete and 1 s for a search.
+
+Text is English until the module's i18n slice (`Msg.English()`); public answers will then render in
+the server locale, ephemeral ones and autocomplete in the interaction's.

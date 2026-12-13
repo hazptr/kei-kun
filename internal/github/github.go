@@ -16,9 +16,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/duration"
 )
 
-// Module is the GitHub module (ADR 0011): so far its settings, its health and the index of
-// issues and pull requests kept by the sync job; references, search and hints come with later
-// slices.
+// Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
+// and pull requests kept by the sync job, and /issue search over it; references and hints come
+// with later slices.
 type Module struct {
 	settings core.Source[Settings]
 	pool     *pgxpool.Pool
@@ -41,11 +41,14 @@ type Module struct {
 
 	mu    sync.Mutex
 	polls map[string]pollMark // by repository; read by health
+
+	replies replyLimit // each channel's reply limit (§6)
 }
 
 var (
-	_ core.Worker   = (*Module)(nil)
-	_ core.Reporter = (*Module)(nil)
+	_ core.Commander = (*Module)(nil)
+	_ core.Worker    = (*Module)(nil)
+	_ core.Reporter  = (*Module)(nil)
 )
 
 // New returns the module for guild. client is GitHub's API (NewClient with token); token is

@@ -374,8 +374,8 @@ Process configuration:
 The `github` group ([ADR 0011](adr/0011-github-issues-and-references.md)) has no seed variables: it
 starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard. With no
 repositories the module is off (health `Off`). This version stores the settings, keeps the index of
-the repositories' issues and pull requests ([github.md](github.md#index)) and reports health;
-references, search and hints come with later versions. Changing a repository's `repo` (after a rename on GitHub, say) counts as
+the repositories' issues and pull requests ([github.md](github.md#index)), answers `/issue search`
+from it ([github.md](github.md#search)) and reports health; references and hints come with later versions. Changing a repository's `repo` (after a rename on GitHub, say) counts as
 removing it and adding another: its index is deleted and the new key backfills from the start.
 
 | Setting | Default | Valid | Description |
@@ -383,7 +383,7 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `repositories` | none | at most 10 records | Public GitHub repositories, one record each: `repo` (`owner/name` in lower case: an owner of 1 to 39 letters, digits and `-`, not starting with `-`, a name of 1 to 100 letters, digits, `.`, `_` and `-`, not only `.` and `-` and not ending in `.git`; unique), `alias` (optional, 1 to 20 lower-case letters, digits and `-`, not starting with `-`, unique: the prefix of `alias#123`), `match` (`on` or `off`: whether its open issues feed hints and `/ext`), `form_fields` (optional, at most 302 characters: up to 3 issue-form labels separated by `\|`, each 1 to 100 characters once trimmed, no control or format characters (zero-width, bidi), unique ignoring case; empty: hints match titles only). Text form: `'example-org/app' alias=app match=off; 'example-org/extensions' alias=ext match=on form_fields='Extension name\|Source'`. The first repository is the default for a bare `#123` and for search. |
 | `github` `references` | `false` | | Reply to issue and pull request references in `reference_channels`. |
 | `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on | Where references are answered; threads under them count too. |
-| `github` `search` | `true` | | `/issue search`. |
+| `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
 | `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` logs would-be hints and posts nothing. |
 | `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
 | `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint. |

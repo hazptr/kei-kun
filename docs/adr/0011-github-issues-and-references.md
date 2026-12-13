@@ -464,6 +464,21 @@ as an unlisted channel, with no REST call.
 - No GitHub request per search: the index only (B2). Items past the backfill cap aren't found;
   repositories whose state doesn't use rows aren't searched.
 
+*Amended in the slice 6 review (2026-12-13):*
+
+- **A number first, whatever `state`**: `#123` or `123` puts that item first in any state (a direct
+  lookup); the title words that follow obey `state`.
+- **The per-channel limit**: a thread is its own channel, as for the per-reference limit (§6).
+- **Unknown and stale values**: a `repo` naming no configured repository or alias answers `Unknown
+  repository.` (ephemeral). A choice value whose repository was removed from the settings, isn't in
+  use, or whose item the index no longer holds is free text.
+- **`show`** is the interaction's response, so the bot needs no permission for it and §6's
+  missing-permissions pause doesn't apply; it is allowed only when the member has Send Messages (Send
+  Messages in Threads in a thread) in the channel, from the interaction's member permissions, and only
+  for an answer that shows an item: one with no match answers privately and takes no slot of the limit.
+- **Choice names** are cut to 100 UTF-16 units (Discord's count), not runes. A `repo` choice's value
+  is the key, so a key over 100 characters isn't offered; its alias or the typed key still works.
+
 ### 8. `extmatch` and the seam with `extrepos`
 
 **`extmatch` holds the types, the name rules and the matcher**; each feature declares the interface it
@@ -631,7 +646,8 @@ hints (§8), without the hint's limits or the "1 or 2 extensions" rule.
   `closed`), `state_reason`, `merged`, `draft`, `author`, `labels TEXT[]`, `comments`, `created_at`,
   `updated_at`, `closed_at`, `title_tsv tsvector` generated from `title` (`simple`). Indexes:
   `(guild_id, repo, state, updated_at DESC)`, `(guild_id, repo, number)` (the key), GIN on
-  `title_tsv`.
+  `title_tsv`, and `(guild_id, repo, updated_at DESC)` for search across every state (amended in the
+  slice 6 review, 2026-12-13: its own migration, `github_items_updated`).
 - **`github_hint_threads`** `(guild_id, thread_id, pkg)`: `hinted_at`, `message_id`, `repo` (for
   deletion with its repository).
 - **`github_hint_dismissals`** `(guild_id, thread_id)`: `dismissed_at`, `dismissed_by`.

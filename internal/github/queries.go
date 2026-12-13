@@ -232,10 +232,15 @@ func countItems(ctx context.Context, q queries.DBTX, guild snowflake.ID) (map[st
 // stored full_name, so a renamed repository shows and links its current name. false when not held
 // or not used.
 func (m *Module) storedRef(ctx context.Context, repo string, number int) (Ref, bool, error) {
+	return getRef(ctx, m.pool, m.guild, repo, number)
+}
+
+// getRef is storedRef on q.
+func getRef(ctx context.Context, q queries.DBTX, guild snowflake.ID, repo string, number int) (Ref, bool, error) {
 	if number < 1 || number > math.MaxInt32 {
 		return Ref{}, false, nil
 	}
-	r, err := queries.New().GetItem(ctx, m.pool, queries.GetItemParams{GuildID: db.ID64(m.guild), Repo: repo, Number: int32(number)})
+	r, err := queries.New().GetItem(ctx, q, queries.GetItemParams{GuildID: db.ID64(guild), Repo: repo, Number: int32(number)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Ref{}, false, nil
 	}

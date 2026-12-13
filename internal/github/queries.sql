@@ -84,3 +84,42 @@ FROM github_items i
 JOIN github_repos r ON r.guild_id = i.guild_id AND r.repo = i.repo
 WHERE i.guild_id = $1 AND i.repo = $2 AND i.number = $3
   AND r.state IN ('ok', 'renamed');
+
+-- name: PrefixQuery :one
+-- The text-search query of /issue search's words (ADR 0011 §7): each word of query, as the
+-- 'simple' configuration splits and folds it, matched as a prefix, all of them required; '' when
+-- query has no word. Quoted for tsquery input: a quote doubled, a backslash escaped.
+SELECT coalesce(string_agg('''' || replace(replace(lexeme, '\', '\\'), '''', '''''') || ''':*', ' & '), '')::text
+FROM unnest(to_tsvector('simple', sqlc.arg(query)::text));
+
+-- name: SearchItems :many
+-- Items of a repository in one of states whose title has every word of query (PrefixQuery's),
+-- skip excepted, newest updated first.
+SELECT number, is_pr, title, state, state_reason, merged, draft, author, labels, comments, created_at, updated_at,
+       closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY(sqlc.arg(states)::text[]) AND number <> sqlc.arg(skip)
+  AND title_tsv @@ sqlc.arg(query)::text::tsquery
+ORDER BY updated_at DESC, number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: CountSearchItems :one
+SELECT count(*)
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY(sqlc.arg(states)::text[]) AND number <> sqlc.arg(skip)
+  AND title_tsv @@ sqlc.arg(query)::text::tsquery;
+
+-- name: RecentItems :many
+-- Items of a repository in one of states, skip excepted, newest updated first: a search without
+-- words.
+SELECT number, is_pr, title, state, state_reason, merged, draft, author, labels, comments, created_at, updated_at,
+       closed_at
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY(sqlc.arg(states)::text[]) AND number <> sqlc.arg(skip)
+ORDER BY updated_at DESC, number DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: CountRecentItems :one
+SELECT count(*)
+FROM github_items
+WHERE guild_id = $1 AND repo = $2 AND state = ANY(sqlc.arg(states)::text[]) AND number <> sqlc.arg(skip);

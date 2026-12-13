@@ -13,6 +13,15 @@ func msgAuthor(login string) core.Msg {
 	}
 }
 
+// msgChoice: "{number} · {state} · {title}"
+func msgChoice(number, state, title string) core.Msg {
+	return core.Msg{
+		ID:      "github.choice",
+		Args:    []core.Arg{{Name: "number", Value: number}, {Name: "state", Value: state}, {Name: "title", Value: title}},
+		Pattern: "{number} · {state} · {title}",
+	}
+}
+
 // msgComments: "{count, plural, one {# comment} other {# comments}}"
 func msgComments(count int) core.Msg {
 	return core.Msg{
@@ -65,6 +74,31 @@ func msgNumber(number int) core.Msg {
 	}
 }
 
+// msgOff: "Off."
+func msgOff() core.Msg {
+	return core.Msg{
+		ID:      "github.off",
+		Pattern: "Off.",
+	}
+}
+
+// msgPostedPrivately: "Posted privately."
+func msgPostedPrivately() core.Msg {
+	return core.Msg{
+		ID:      "github.posted_privately",
+		Pattern: "Posted privately.",
+	}
+}
+
+// msgRepoChoice: "{repo} · {alias}"
+func msgRepoChoice(repo, alias string) core.Msg {
+	return core.Msg{
+		ID:      "github.repo_choice",
+		Args:    []core.Arg{{Name: "repo", Value: repo}, {Name: "alias", Value: alias}},
+		Pattern: "{repo} · {alias}",
+	}
+}
+
 // msgRepoNumber: "{repo}#{number}"
 func msgRepoNumber(repo string, number int) core.Msg {
 	return core.Msg{
@@ -97,5 +131,13 @@ func msgTitle(ref, title string) core.Msg {
 		ID:      "github.title",
 		Args:    []core.Arg{{Name: "ref", Value: ref}, {Name: "title", Value: title}},
 		Pattern: "{ref} {title}",
+	}
+}
+
+// msgUnknownRepo: "Unknown repository."
+func msgUnknownRepo() core.Msg {
+	return core.Msg{
+		ID:      "github.unknown_repo",
+		Pattern: "Unknown repository.",
 	}
 }
