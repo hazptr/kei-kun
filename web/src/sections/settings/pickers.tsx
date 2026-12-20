@@ -155,6 +155,8 @@ interface PickerBase extends PickerKind {
 
 interface SingleProps extends PickerBase {
   readonly value: string | null;
+  /** Unset turns the feature off (Field.unsetOff): the trigger reads Off, not Not set. */
+  readonly unsetOff?: boolean;
   readonly onChange: (v: string | null) => void;
 }
 
@@ -212,7 +214,11 @@ export function SinglePicker(p: SingleProps) {
                 p.value === null && "text-muted-foreground",
               )}
             >
-              {p.value === null ? t("settings.notSet") : <ValueName kind={p} id={p.value} />}
+              {p.value === null ? (
+                t(p.unsetOff ? "settings.off" : "settings.notSet")
+              ) : (
+                <ValueName kind={p} id={p.value} />
+              )}
             </span>
             <ChevronDown aria-hidden className="text-muted-foreground" />
           </Button>
@@ -530,7 +536,10 @@ interface KindPickerProps<V> {
 }
 
 export function ChannelPicker(
-  p: KindPickerProps<string | null> & { readonly types: readonly number[] },
+  p: KindPickerProps<string | null> & {
+    readonly types: readonly number[];
+    readonly unsetOff?: boolean;
+  },
 ) {
   return <SinglePicker {...p} {...channelKind(p.pickers, p.types)} />;
 }

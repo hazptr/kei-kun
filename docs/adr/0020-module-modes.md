@@ -352,3 +352,43 @@ extensions.repositories      # the repositories the three repo modules read
   - **Silent labels per group** ("Prefix: silent" next to a row) are left to slice 2 with the
     per-module inner switches; slice 1 shows the `Silent` keys as they come (`tags.shadow`) on
     the Overview, the Modules page and `/status`.
+- 2026-12-20, `modes-modules` (slice 2 as built):
+  - **Silent labels are rendered by the server.** `core.Health.Silent` stays setting keys; the
+    dashboard's `silent` (in `/api/status` and `/api/modules`) is `[{"key", "label"}]`, the label
+    rendered from the catalog in the request's language by main's `fieldText`, and `/status`
+    renders the same labels. The web doesn't look them up in the settings index: the Overview's
+    viewer may lack `settings.view`. Neither shows a "Silent:" prefix: the label says it
+    ("Prefix: silent").
+  - **A silent label per field.** The shadow builtin's label and help are its group's
+    (`<group>.settings.shadow.label`, "Prefix: silent", "Roles and announcements: silent"), and
+    its label is its silent text; the settings section holding it is headed "Silent". A switch
+    that isn't a shadow builtin marks itself with `settings.Opts.Silent` and names its silent state
+    in `<group>.settings.<key>.silent` (`github.hints`: "Hints: trial"); the spec check allows it
+    on a bool or an enum only.
+  - **Unset log channels read *Off*** through `settings.Opts.UnsetOff` (`Field.unsetOff`, channel
+    fields only, set on the four `shared.log_*`); their help ends "No channel: off.". The `modlog`
+    row's categories are `FeatureModule.posting`: the labels of the log channels set, `[]` none,
+    `null` for every other module.
+  - **No `409` `module_shadow`.** None of the Shadow modules' dashboard actions writes to Discord:
+    tags' edits, levels' rewards and both resyncs are database writes (a resync's rows are logged
+    `would sync roles` by the shadow sync), and `github` and `extannounce` have no actions. The
+    error code wasn't added.
+  - **levels**: `levels.enabled` is gone, and with it the `Off.` refusals of `/rank` and
+    `/leaderboard` and the rewards API's `syncs` `off` (`syncs` is `on` or `shadow`). Silent is
+    the module in Shadow or `levels.shadow`.
+  - **github**: in Shadow a reference reply is logged `would reply` (`refs`) and counted in health
+    (`Would reply`), never queued; hints `on` take `trial`'s path, the `Would hint` field included.
+    `extlookup` keeps using `github`'s issue index while `github` is in Shadow: reads only, kept
+    current by the Shadow sync.
+  - **extannounce**: Shadow's send renders each due post, logs `would announce` (`embeds`) and
+    deletes it; a post without a channel waits, as On. `Resume` deletes the unsent posts and moves
+    the cursor to the change log's head, read through a new index call `extindex.Head` (the newest
+    change set or the purge mark, whichever is newer). No migration.
+  - **Writes only through the wrappers.** `modlog`, `antispam`, `levels` and `mod` get the bot's ID
+    through `botSelf` instead of the `bot.Client`, and post through the build's poster, so a
+    Shadow module has no path around `ShadowREST` and `ShadowPoster`.
+  - **Tests through `buildHost`** (`cmd/kei-kun/shadow_test.go`) drive `tags` and `levels` in
+    Shadow and On on the recording REST fake: Shadow makes no write, On makes the one it guards
+    against. For `github` and `extannounce` they check registration and the silent switches only:
+    their passive paths need GitHub or a fetched index, so their no-write tests are the modules'
+    own (`TestShadowNoDiscordWrite`, `TestShadowWouldAnnounce`, `TestResume`).

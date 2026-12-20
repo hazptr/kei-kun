@@ -10,6 +10,19 @@ token state (`token.go`), the catalog map of open issues by extension with `Open
 `hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; `OpenIssues` feeds `/ext`'s open
 issues field ([extensions.md](extensions.md#ext)).
 
+## Modes
+
+The module's mode (`modules` `github`: Off, Shadow or On, applied at the next start;
+[architecture.md](architecture.md#module-modes)):
+
+- **Off**: nothing runs: no sync, no replies, no `/issue`; `/ext` gets no open issues.
+- **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), and
+  `/ext`'s open issues and the catalog map are served from it. References and hints run as
+  would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
+  counted in health (`Would reply`), never queued; hints `on` behave as `trial`. `/issue` and the
+  *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works").
+- **On**: everything runs; hints follow `hints` (`trial` stays silent).
+
 ## Settings and token
 
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match` and
@@ -551,7 +564,8 @@ while references are on and the channel is still listed. `/issue search`'s
 `show` is the interaction's response and isn't paused. The module declares View Channels, Send
 Messages, Send Messages in Threads, Embed Links and Read Message History (`github.Permissions`).
 
-**Health**, while `references` is on (or `hints`, which share the queue): the reply queue's fields
+**Health**, while `references` is on (or `hints`, which share the queue): in Shadow `Would reply`
+(the reference replies logged since the start), then the reply queue's fields
 (`Queued actions`, `Queued size`, `Oldest queued action`, `Dropped actions`, `Failed actions`,
 `Expired actions`, `Paused`, `Paused routes`) and its Degraded texts; expired replies and hints don't make it
 Degraded.
@@ -619,14 +633,18 @@ once more without `message_reference` when the member's message is gone, the cha
 thread it then stores one row per extension shown with the message that went out, on the queue's
 bookkeeping context. A failed hint is logged (`action failed`, `action=hints`) and stores nothing.
 
-**`trial`** does everything but the post and the stored rows: a would-be hint is checked against
+**`trial`** (and hints `on` while the module runs in Shadow) does everything but the post and the
+stored rows: a would-be hint is checked against
 a thread's stored limits (read, never written, so in a thread nothing it would have hinted counts
 later), takes the in-memory limits, is logged at info (`would hint`, `channel`, `message`, `issues`), and the last 5 show in health
 (`Would hint: <#id>: owner/name#1 owner/name#2; …`, newest first). Nothing is queued.
 
 **Health**, while `hints` is `on` or `trial`: `Hints sent: <n>` and `Hints dismissed: <n>` (hints
-`Dismiss` deleted) since the start; in `trial` the `Would hint` field (`None yet` before the first); the reply queue's fields; Degraded with `Hints: no
-extensions` while the last map was built from an empty catalog ([Index](#index)).
+`Dismiss` deleted) since the start; in `trial` (or in Shadow) the `Would hint` field (`None yet` before the first); the
+reply queue's fields; Degraded with `Hints: no
+extensions` while the last map was built from an empty catalog ([Index](#index)). On with `hints`
+`trial`, the row's silent switches name it (*Hints: trial*); in Shadow the row shows the mode
+instead.
 
 ### Dismiss
 

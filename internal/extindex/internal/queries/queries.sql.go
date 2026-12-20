@@ -85,6 +85,22 @@ func (q *Queries) CatalogPage(ctx context.Context, db DBTX, arg CatalogPageParam
 	return items, nil
 }
 
+const changesHead = `-- name: ChangesHead :one
+SELECT greatest(
+    coalesce((SELECT max(c.id) FROM extindex_changes c WHERE c.guild_id = $1::bigint), 0),
+    coalesce((SELECT s.purged_through FROM extindex_state s WHERE s.guild_id = $1::bigint), 0)
+)::bigint
+`
+
+// The change log's head: its highest change ID, or the highest the purge deleted when that is
+// higher (an empty log); 0 before any change.
+func (q *Queries) ChangesHead(ctx context.Context, db DBTX, guildID int64) (int64, error) {
+	row := db.QueryRow(ctx, changesHead, guildID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countListed = `-- name: CountListed :many
 SELECT url, count(*) AS packages
 FROM extindex_packages

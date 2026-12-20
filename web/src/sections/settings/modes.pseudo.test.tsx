@@ -12,11 +12,14 @@ vi.mock("@/app/strings", async (importOriginal) =>
   (await import("@/test/pseudo")).pseudoStrings(importOriginal),
 );
 
-// Data shown as it comes: the server's labels, names, details and problems, the viewer and the bot.
+// Data shown as it comes: the server's labels (silent switches and log categories too), names, details and problems, the viewer and the bot.
 const values = [
   formatStarted("2026-12-18T10:00:00Z"), // modes.since's title: a date as the locale writes it
   "bogus is not a setting",
-  "tags.shadow",
+  "Prefix: silent",
+  "Mod log",
+  "Messages",
+  "Moderation",
   "Feature modules",
   "Anti-spam",
   "Settings",

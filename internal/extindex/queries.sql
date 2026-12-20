@@ -170,6 +170,14 @@ WHERE guild_id = $1 AND id > sqlc.arg(after)::bigint
 ORDER BY id
 LIMIT sqlc.arg(max_rows);
 
+-- name: ChangesHead :one
+-- The change log's head: its highest change ID, or the highest the purge deleted when that is
+-- higher (an empty log); 0 before any change.
+SELECT greatest(
+    coalesce((SELECT max(c.id) FROM extindex_changes c WHERE c.guild_id = sqlc.arg(guild_id)::bigint), 0),
+    coalesce((SELECT s.purged_through FROM extindex_state s WHERE s.guild_id = sqlc.arg(guild_id)::bigint), 0)
+)::bigint;
+
 -- name: PurgedThrough :one
 -- The highest change ID the retention purge deleted; 0 before any.
 SELECT coalesce((SELECT purged_through FROM extindex_state WHERE guild_id = $1), 0)::bigint;

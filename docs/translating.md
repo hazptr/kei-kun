@@ -36,8 +36,9 @@ The English file's `description` says where each message appears and what its pl
 Keys under `settings.` are the dashboard's settings form: a group's title
 (`settings.title`), its section headings (`settings.section.<section>`), each setting's label and
 help (`settings.<key>.label`, `.help`) and its choices' labels (`settings.<key>.<value>`). They sit in
-the module's file (`antispam.json`); `shared.json` holds the shared group's and `settings.json` the
-text every module shares (shadow mode, exempt roles). Translate them like any other message; the
+the module's file (`antispam.json`), a module's silent switch included (`settings.shadow.label` in
+`levels.json`); `shared.json` holds the shared group's and `settings.json` the one heading every
+module shares (the Silent section). Translate them like any other message; the
 keys follow the setting keys, so keep them as they are.
 
 ## Durations and sizes

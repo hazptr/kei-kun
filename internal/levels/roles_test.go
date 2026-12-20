@@ -540,6 +540,25 @@ func TestSyncShadow(t *testing.T) {
 	})
 }
 
+// TestSyncModuleShadow: in module Shadow (ADR 0020 §1) a sync is logged, not made, with
+// levels.shadow off: no Discord write.
+func TestSyncModuleShadow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newRoleHarness(t, roleSettings())
+		h.m.EnterShadow()
+		h.db.setXP(member1, Cum(10))
+		h.cacheMember(member1, rTop)
+		h.db.merge(member1, true, 0)
+		done := h.rest.Forbid(t)
+		h.syncNow(t)
+		done()
+		if _, ok := h.db.sync(member1); ok || h.logs.count(slog.LevelInfo, "would sync roles") != 1 {
+			t.Errorf("row left %v, would sync logs %d; want deleted, 1", ok, h.logs.count(slog.LevelInfo, "would sync roles"))
+		}
+	})
+}
+
 // TestSyncAlreadyRight: a member already holding the right roles costs no call and their row goes.
 func TestSyncAlreadyRight(t *testing.T) {
 	t.Parallel()
@@ -554,25 +573,6 @@ func TestSyncAlreadyRight(t *testing.T) {
 		}
 		if _, ok := h.db.sync(member1); ok {
 			t.Error("row left, want deleted")
-		}
-	})
-}
-
-// TestSyncOff: while levels is off rolesync reads nothing and a queued item leaves its row.
-func TestSyncOff(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		h := newRoleHarness(t, roleSettings())
-		h.db.setXP(member1, Cum(5))
-		h.cacheMember(member1)
-		h.db.merge(member1, true, 0)
-		h.set.update(func(s *Settings) { s.Enabled = false })
-		h.syncNow(t)
-		if dues, _, _ := h.roles.stats(); dues != 0 || len(h.rest.Calls()) != 0 {
-			t.Errorf("%d reads, calls %v; want none", dues, h.rest.Calls())
-		}
-		if _, ok := h.db.sync(member1); !ok {
-			t.Error("row gone, want kept")
 		}
 	})
 }

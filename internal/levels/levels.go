@@ -166,9 +166,15 @@ type Module struct {
 	lastFlush, failingSince time.Time
 	// skipped is the last reconcile's skip for a partial member cache.
 	skipped reconcileSkip
+
+	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
+	// registered and fixed for the run: XP counts, role changes and announcements are logged and
+	// not made, whatever levels.shadow says.
+	inShadow bool
 }
 
 var (
+	_ core.Shadowable   = (*Module)(nil)
 	_ core.Trigger      = (*Module)(nil)
 	_ core.Listener     = (*Module)(nil)
 	_ core.Limited      = (*Module)(nil)
@@ -266,13 +272,22 @@ func (m *Module) mono() time.Time { return m.start.Add(m.now().Sub(m.start)) }
 // Name implements core.Module.
 func (*Module) Name() string { return "levels" }
 
+// EnterShadow implements core.Shadowable: from here role changes and announcements are logged,
+// not made (the host registers neither /rank nor /leaderboard). Called once, before the host
+// starts it.
+func (m *Module) EnterShadow() { m.inShadow = true }
+
+// silent reports whether role changes and announcements are logged instead of made: the module
+// in Shadow, or levels.shadow (s) while it is On.
+func (m *Module) silent(s *Settings) bool { return m.inShadow || s.Shadow }
+
 // OnMessage implements core.Trigger, last in the chain (ADR 0015 §4): it decides the award in
 // memory, with no statement and no Discord call, and always passes. A claimed message counts;
 // one an earlier step dropped never arrives.
 func (m *Module) OnMessage(_ context.Context, msg *core.Message) (core.Verdict, error) {
 	s := m.settings.Current()
 	e := msg.Event
-	if !s.Enabled || !memberMessage(&e.Message) {
+	if !memberMessage(&e.Message) {
 		return core.Pass, nil
 	}
 	switch channelPlace(m.caches, s.ExemptChannels, e.ChannelID) {
@@ -329,10 +344,11 @@ const degradedFor = time.Minute
 // in channels the cache lacked and those the bound refused; Degraded once flushes have failed for
 // a minute (XP not saved for <age>), for a minute after a refusal (Buffer full), and while the
 // last reconcile was skipped for a partial member cache (Reconcile skipped: <cached>/<count>
-// members cached). While enabled, the role rewards' counts and queue, Degraded by a reward role
-// the bot can't give or the queue (rolesHealth); with announcements on too, their counts and
-// queue, Degraded by a missing announcement channel, a channel paused for permissions or the
-// queue (announceHealth). Off while disabled, unless Degraded. Never Down.
+// members cached). The role rewards' counts and queue, Degraded by a reward role the bot can't
+// give or the queue (rolesHealth); with announcements on, their counts and queue, Degraded by a
+// missing announcement channel, a channel paused for permissions or the queue (announceHealth).
+// levels.shadow is silent while it keeps roles and announcements silent in a module On (ADR 0020
+// §1; in Shadow the host shows the mode). Never Down.
 //
 // Unsaved members is approximate while a batch is kept: the larger of the kept batch's members and
 // the buffer's members with unsaved counts, so a member in both counts once, and the count is a
@@ -371,15 +387,13 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		problems = append(problems, fmt.Sprintf("Reconcile skipped: %d/%d members cached", skipped.cached, skipped.count))
 	}
 	s := m.settings.Current()
-	if s.Enabled {
-		problems = m.rolesHealth(ctx, &s, &h, problems)
-		problems = m.announceHealth(ctx, &s, now, &h, problems)
+	if s.Shadow && !m.inShadow {
+		h.Silent = []string{"levels.shadow"}
 	}
-	switch {
-	case len(problems) > 0:
+	problems = m.rolesHealth(ctx, &s, &h, problems)
+	problems = m.announceHealth(ctx, &s, now, &h, problems)
+	if len(problems) > 0 {
 		h.State, h.Detail = core.StateDegraded, truncateDetail(strings.Join(problems, ", "))
-	case !s.Enabled:
-		h.Detail = "Off"
 	}
 	return h
 }

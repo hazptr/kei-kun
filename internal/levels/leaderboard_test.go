@@ -393,14 +393,6 @@ func TestLeaderboardRefusals(t *testing.T) {
 	if p2 := updated(t, e.press(boardPress{by: member1, id: pg.next.CustomID})); fmt.Sprint(p2.ranks) != "[11 12]" {
 		t.Errorf("page 2: ranks %v, want [11 12]", p2.ranks)
 	}
-	h.set.update(func(s *Settings) { s.Enabled = false })
-	if r := e.press(boardPress{by: member1, id: pg.next.CustomID}); r.create == nil || r.create.Content != "Off." {
-		t.Errorf("off, press: %+v, want Off.", r)
-	}
-	if mc := e.board(boardCall{by: member1, perms: permSend}); mc.Content != "Off." || !ephemeral(mc) {
-		t.Errorf("off, command: %+v, want Off.", mc)
-	}
-	h.set.update(func(s *Settings) { s.Enabled = true })
 	for _, id := range []string{
 		"/levels/lb/x/1/1/1/1/1",                // direction
 		"/levels/lb/n/0/1/1/1/1",                // invoker 0
@@ -616,8 +608,6 @@ func TestLeaderboardPseudo(t *testing.T) {
 	if r := e.press(boardPress{by: member1, id: next.CustomID}); r.update != nil {
 		texts = append(texts, strings.Split(*r.update.Content, "\n")...)
 	}
-	h.set.update(func(s *Settings) { s.Enabled = false })
-	texts = append(texts, e.board(boardCall{by: member1, perms: permSend}).Content)
 	n := 0
 	for _, text := range texts {
 		if text == "" {

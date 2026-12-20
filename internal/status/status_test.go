@@ -32,6 +32,14 @@ const (
 
 func started() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) }
 
+// testSilent names tags.shadow as the settings do (its label); other keys read as themselves.
+func testSilent(key string) core.Msg {
+	if key == "tags.shadow" {
+		return core.Msg{ID: "tags.settings.shadow.label", Pattern: "Prefix: silent"}
+	}
+	return core.Literal(key)
+}
+
 func TestEmbed(t *testing.T) {
 	t.Parallel()
 	ok := core.ModuleHealth{
@@ -80,7 +88,7 @@ func TestEmbed(t *testing.T) {
 			{Module: "tags", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow", "tags.x"}}},
 		}, color: colorRed, fields: []string{
 			"levels=Off", "antispam=OK · Shadow\nHandled: 3", "github=Down · Shadow: resume: boom",
-			"tags=OK\nSilent: tags.shadow, tags.x",
+			"tags=OK\nPrefix: silent · tags.x",
 		}},
 		{name: "queue bytes under a MiB in KiB", rows: []core.ModuleHealth{small, edge}, color: colorBlue, fields: []string{
 			"modlog=OK\nQueued: 1 · Queued size: 2.4 KiB", "chain=OK\nQueued: 400 · Queued size: 1 MiB",
@@ -89,7 +97,7 @@ func TestEmbed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			e := Embed(i18ntest.Catalog(t).Printer(), "v1.2", started(), 42*time.Millisecond+400*time.Microsecond, tt.rows)
+			e := Embed(i18ntest.Catalog(t).Printer(), "v1.2", started(), 42*time.Millisecond+400*time.Microsecond, tt.rows, testSilent)
 			if e.Title != "kei-kun v1.2" || e.Color != tt.color {
 				t.Errorf("title %q colour %#x, want kei-kun v1.2 and %#x", e.Title, e.Color, tt.color)
 			}
@@ -112,7 +120,7 @@ func TestEmbedFieldLimit(t *testing.T) {
 	for i := range rows {
 		rows[i].Module = fmt.Sprintf("m%d", i)
 	}
-	if n := len(Embed(i18ntest.Catalog(t).Printer(), "v", started(), 0, rows).Fields); n != 25 {
+	if n := len(Embed(i18ntest.Catalog(t).Printer(), "v", started(), 0, rows, nil).Fields); n != 25 {
 		t.Errorf("%d fields, want Discord's 25", n)
 	}
 }
@@ -123,7 +131,7 @@ func TestEmbedCharLimit(t *testing.T) {
 	for i := range rows {
 		rows[i] = core.ModuleHealth{Module: fmt.Sprintf("m%d", i), Health: core.Health{Detail: strings.Repeat("x", 1000)}}
 	}
-	e := Embed(i18ntest.Catalog(t).Printer(), "v", started(), 0, rows)
+	e := Embed(i18ntest.Catalog(t).Printer(), "v", started(), 0, rows, nil)
 	n := utf8.RuneCountInString(e.Title)
 	for _, f := range e.Fields {
 		n += utf8.RuneCountInString(f.Name) + utf8.RuneCountInString(f.Value)
@@ -174,7 +182,7 @@ func slashHostIn(t *testing.T, rows fixedHealth, l pickers) (*host.Host, *discor
 	c.Caches.AddRole(discord.Role{ID: modRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionManageMessages})
 	c.Caches.AddRole(discord.Role{ID: plainRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionSendMessages})
 	c.Caches.AddRole(discord.Role{ID: adminRole, GuildID: discordtest.GuildID, Permissions: discord.PermissionAdministrator})
-	m := New("v1", started(), rows, fixedLatency(5*time.Millisecond), l)
+	m := New("v1", started(), rows, fixedLatency(5*time.Millisecond), l, nil)
 	h := host.New(host.Config{
 		Locales: l, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,
 		Access: accesstest.New(t, accesstest.Roles([]snowflake.ID{staffRole}, nil), m), Members: c.Caches,
@@ -237,7 +245,7 @@ func TestSlash(t *testing.T) {
 	if len(edits) != 1 || edits[0].Embeds == nil || len(*edits[0].Embeds) != 1 {
 		t.Fatalf("edits = %+v, want one embed", edits)
 	}
-	want := Embed(i18ntest.Catalog(t).Printer(), "v1", started(), 5*time.Millisecond, rows)
+	want := Embed(i18ntest.Catalog(t).Printer(), "v1", started(), 5*time.Millisecond, rows, nil)
 	if e := (*edits[0].Embeds)[0]; !reflect.DeepEqual(e, want) {
 		t.Errorf("embed:\n got %+v\nwant %+v", e, want)
 	}
@@ -306,9 +314,9 @@ func TestEmbedPseudo(t *testing.T) {
 		{Module: "c", Health: core.Health{State: core.StateDown}},
 		{Module: "d", Health: core.Health{State: core.State(9)}},
 		{Module: "e", Mode: core.ModeOff},
-		{Module: "f", Mode: core.ModeShadow, Health: core.Health{Silent: []string{"f.x"}}},
+		{Module: "f", Health: core.Health{Silent: []string{"tags.shadow"}}},
 	}
-	e := Embed(i18ntest.Pseudo(t), "v1.2", started(), 90*time.Minute, rows)
+	e := Embed(i18ntest.Pseudo(t), "v1.2", started(), 90*time.Minute, rows, testSilent)
 	texts := []string{e.Title}
 	for i, f := range e.Fields {
 		if i < 2 { // the rest are named by their module
@@ -382,7 +390,7 @@ func TestSlashLocale(t *testing.T) {
 // TestDeclarations pins the module's capability IDs, defaults and gates: grants are stored by ID.
 func TestDeclarations(t *testing.T) {
 	t.Parallel()
-	m := New("v1", started(), nil, fixedLatency(0), nil)
+	m := New("v1", started(), nil, fixedLatency(0), nil, nil)
 	caps := m.Capabilities()
 	if len(caps) != 1 || caps[0].ID != "status.view" || fmt.Sprint(caps[0].Default.Groups) != "[staff]" ||
 		caps[0].Permission != 0 || caps[0].Dangerous || caps[0].Sensitive || caps[0].Locked {

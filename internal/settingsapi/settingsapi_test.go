@@ -112,6 +112,7 @@ func sampleSpec() settings.Spec[sample] {
 func testEnglish(t *testing.T) settings.English {
 	t.Helper()
 	return settingstest.English(t, map[core.MsgID]string{
+		"sample.settings.shadow.label":      "Shadow mode",
 		"sample.settings.count.help":        "How many.",
 		"sample.settings.wait.help":         "How long.",
 		"sample.settings.mode.a":            "Alpha",
@@ -413,7 +414,7 @@ func TestIndex(t *testing.T) {
 			keys = append(keys, f.Key)
 		}
 	}
-	if want := []string{"Mode", "Limits", "Behaviour"}; !slices.Equal(sections, want) {
+	if want := []string{"Silent", "Limits", "Behaviour"}; !slices.Equal(sections, want) {
 		t.Errorf("sections = %v, want %v", sections, want)
 	}
 	if want := []string{"shadow", "count", "wait", "mode", "boss", "room", "steps", "feeds"}; !slices.Equal(keys, want) {

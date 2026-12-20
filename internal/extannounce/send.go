@@ -133,8 +133,9 @@ func nextPost(heads []head, chans map[string]snowflake.ID, now time.Time) (chanH
 // send sends due outbox rows, oldest first per channel, for at most sendRows messages and
 // sendBudget, after dropping the rows past 7 days unsent and resolving each repository with
 // unsent rows (resolve). While posts are off it sends nothing and deletes the unsent rows
-// instead. Only the database's errors are returned, and errBudget when the budget ended during a
-// read; a row's failure is its state.
+// instead; in Shadow it renders them, logs each as would announce and deletes it (wouldSend).
+// Only the database's errors are returned, and errBudget when the budget ended during a read; a
+// row's failure is its state.
 func (m *Module) send(ctx context.Context, s *Settings) error {
 	if !s.Enabled {
 		return m.dropUnsent(ctx)
@@ -148,6 +149,9 @@ func (m *Module) send(ctx context.Context, s *Settings) error {
 	repos, chans, err := m.resolve(budget, s)
 	if err != nil {
 		return m.budgetOr(budget, err)
+	}
+	if m.inShadow {
+		return m.budgetOr(budget, m.wouldSend(ctx, budget, repos, chans, filter))
 	}
 	for sent := 0; sent < sendRows && budget.Err() == nil; {
 		heads, err := unsentHeads(budget, m.pool, m.guild)
@@ -167,6 +171,45 @@ func (m *Module) send(ctx context.Context, s *Settings) error {
 		}
 		if called {
 			sent++
+		}
+	}
+	return nil
+}
+
+// wouldSend is Shadow's send (ADR 0020 §1): each unsent row of a present repository with a
+// channel is rendered, logged as would announce with its channel and size, and deleted, within
+// budget; a row of a repository without a channel waits, as it does On. Nothing is sent.
+func (m *Module) wouldSend(ctx, budget context.Context, repos map[string]extindex.Repo, chans map[string]snowflake.ID,
+	filter extindex.Filter,
+) error {
+	for budget.Err() == nil {
+		heads, err := unsentHeads(budget, m.pool, m.guild)
+		if err != nil {
+			return err
+		}
+		cs := channelHeads(heads, chans) // no send waits in Shadow: the oldest head is next
+		if len(cs) == 0 {
+			return nil
+		}
+		next := cs[0]
+		h := next.head
+		raw, found, err := readPost(budget, m.pool, m.guild, h.ID)
+		if err != nil {
+			return err
+		}
+		if found {
+			embeds := 0
+			if d, derr := decodeDiff(raw); derr == nil {
+				if post, rendered := Render(repos[h.URL], d.Changes, d.Omitted, filter); rendered {
+					embeds = len(post.Embeds)
+				}
+			}
+			m.wouldAnnounce.Add(1)
+			m.log.InfoContext(ctx, "would announce", slog.String("url", h.URL), slog.Int64("post", h.ID),
+				slog.Uint64("channel", uint64(next.channel)), slog.Int("embeds", embeds))
+		}
+		if err := deletePost(budget, m.pool, m.guild, h.ID); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -178,9 +178,14 @@ export interface Field {
    */
   channelTypes: number /* int */[];
   /**
-   * Shadow: the module's shadow-mode toggle.
+   * Shadow: the module's shadow toggle, an inner switch that keeps part of the running module
+   * silent (ADR 0020 §1).
    */
   shadow: boolean;
+  /**
+   * UnsetOff: unset turns the feature off (a log channel), so the form shows Off.
+   */
+  unsetOff: boolean;
   /**
    * Protected: changing it needs settings.protected besides the group's capability.
    */

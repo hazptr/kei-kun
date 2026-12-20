@@ -211,7 +211,7 @@ func (m *Module) announceIn(ctx context.Context, s *Settings, g channelUps, now 
 		m.announceDropped.Add(n)
 		return
 	}
-	if s.Shadow {
+	if m.silent(s) {
 		m.wouldAnnounce.Add(n)
 		m.log.InfoContext(ctx, "would announce", slog.Uint64("channel", uint64(g.ch)), slog.String("members", upsText(ups)))
 		return
@@ -260,15 +260,15 @@ func (m *Module) channelCached(ch snowflake.ID) bool {
 	return ok
 }
 
-// sendAnnouncement sends mc, the announcement of n members queued in mode for ch. Levels disabled,
-// announcements turned to shadow, another mode or (channel mode) another announce_channel
+// sendAnnouncement sends mc, the announcement of n members queued in mode for ch. Announcements
+// turned silent, another mode or (channel mode) another announce_channel
 // meanwhile, or ch paused, send nothing. A refusal for missing access or permissions
 // pauses ch for pauseFor; Unknown Channel marks it missing for health; both are logged and
 // return nil. Every failure counts the members as dropped; any other is returned. The call is
 // observed under routeAnnounce, which pauses the queue on transient failures.
 func (m *Module) sendAnnouncement(ctx context.Context, mode AnnounceMode, ch snowflake.ID, mc discord.MessageCreate, n int64) error {
 	s := m.settings.Current()
-	if !s.Enabled || s.Shadow || s.Announce != mode || (mode == AnnounceChannel && s.AnnounceChannel != ch) ||
+	if m.silent(&s) || s.Announce != mode || (mode == AnnounceChannel && s.AnnounceChannel != ch) ||
 		m.limits.isPaused(ch, m.mono()) {
 		m.announceDropped.Add(n)
 		return nil
@@ -307,7 +307,7 @@ func (m *Module) announceHealth(ctx context.Context, s *Settings, now time.Time,
 	h.Fields = append(h.Fields,
 		core.Field{Name: "Announced", Value: strconv.FormatInt(m.announced.Load(), 10)},
 		core.Field{Name: "Announcements dropped", Value: strconv.FormatInt(m.announceDropped.Load(), 10)})
-	if s.Shadow {
+	if m.silent(s) {
 		h.Fields = append(h.Fields, core.Field{Name: "Would announce", Value: strconv.FormatInt(m.wouldAnnounce.Load(), 10)})
 	}
 	if s.Announce == AnnounceChannel &&

@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useApi } from "./api";
 import { formatStarted, formatUptime, gatewayLabel, gatewayTone, moduleTone } from "./format";
-import { Dot, ModeBadge, StateBadge, toneText } from "./health";
+import { Dot, ModeBadge, StateBadge, silentLabels, toneText } from "./health";
 import { statusKey, statusRefetchMs } from "./query";
 import { ErrorState } from "./states";
 import { list, type MessageId, t } from "./strings";
@@ -108,7 +108,7 @@ function StatusView({ status }: { readonly status: Status }) {
         >
           <Eye aria-hidden className="text-amber-700 dark:text-amber-400" />
           <AlertTitle>
-            {t("overview.silentBanner", { module: m.module, keys: list(m.silent) })}
+            {t("overview.silentBanner", { module: m.module, labels: silentLabels(m.silent) })}
           </AlertTitle>
         </Alert>
       ))}
@@ -243,9 +243,7 @@ function ModuleRow({ module: m }: { readonly module: ModuleStatus }) {
       </div>
       {!off && m.detail !== "" && <p className={cn("text-sm", toneText[tone])}>{m.detail}</p>}
       {!off && m.silent.length > 0 && (
-        <p className="text-amber-700 text-xs dark:text-amber-400">
-          {t("overview.silent", { keys: list(m.silent) })}
-        </p>
+        <p className="text-amber-700 text-xs dark:text-amber-400">{silentLabels(m.silent)}</p>
       )}
       {(m.fields.length > 0 || shown.length > 0) && (
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-xs">

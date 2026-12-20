@@ -424,9 +424,28 @@ func TestInfo(t *testing.T) {
 	}
 }
 
+// TestSilentField: an Opts.Silent field's silent state is its <group>.settings.<key>.silent
+// message, one of its MessageIDs; UnsetOff is in its info.
+func TestSilentField(t *testing.T) {
+	t.Parallel()
+	s := sampleSpec()
+	s.Fields[6] = Enum("mode", func(s *sample) *mode { return &s.Mode }, choicesAB(), Opts{Section: "main", Silent: true})
+	s.Fields[7] = Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "main", UnsetOff: true})
+	fields := resolved(t, s)
+	if got := fields[6].Silent.ID; got != "sample.settings.mode.silent" {
+		t.Errorf("silent %q", got)
+	}
+	if !slices.Contains(MessageIDs(s), "sample.settings.mode.silent") {
+		t.Errorf("MessageIDs lack the silent state: %q", MessageIDs(s))
+	}
+	if !fields[7].UnsetOff || fields[8].UnsetOff {
+		t.Errorf("UnsetOff %v %v", fields[7].UnsetOff, fields[8].UnsetOff)
+	}
+}
+
 // TestFields: resolved text: the title's, sections', labels', help's and choices' IDs with the
-// English pattern; Shadow's from the settings namespace; a scope line's section, its own or a
-// field's.
+// English pattern; Shadow's from its group, its silent state its label, its section from the
+// settings namespace; a scope line's section, its own or a field's.
 func TestFields(t *testing.T) {
 	t.Parallel()
 	s := sampleSpec()
@@ -442,9 +461,11 @@ func TestFields(t *testing.T) {
 		name      string
 		got, want core.Msg
 	}{
-		{"shadow label", sh.Label, msg("settings.settings.shadow.label", "Shadow mode")},
-		{"shadow help", sh.Help, msg("settings.settings.shadow.help", "Log and alert what it would do; act on nothing.")},
-		{"shadow section", sh.Section, msg("settings.settings.section.mode", "Mode")},
+		{"shadow label", sh.Label, msg("sample.settings.shadow.label", "Shadow")},
+		{"shadow help", sh.Help, msg("sample.settings.shadow.help", "Shadow help.")},
+		{"shadow silent", sh.Silent, msg("sample.settings.shadow.label", "Shadow")},
+		{"shadow section", sh.Section, msg("settings.settings.section.mode", "Silent")},
+		{"mode not silent", mode.Silent, core.Msg{}},
 		{"mode label", mode.Label, msg("sample.settings.mode.label", "Mode")},
 		{"mode help", mode.Help, msg("sample.settings.mode.help", "Mode help.")},
 		{"mode section", mode.Section, msg("sample.settings.section.main", "Main")},

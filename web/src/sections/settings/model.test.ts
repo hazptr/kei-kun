@@ -88,6 +88,9 @@ describe("values", () => {
     expect(displayValue(field({ key: "c", kind: "channel", label: "C" }), null, names)).toBe(
       "Not set",
     );
+    expect(
+      displayValue(field({ key: "c", kind: "channel", label: "C", unsetOff: true }), null, names),
+    ).toBe("Off");
   });
 
   it("reads a conflict's group only when it is one", () => {

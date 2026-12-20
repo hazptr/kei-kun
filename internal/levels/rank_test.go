@@ -298,10 +298,6 @@ func TestRankAnswers(t *testing.T) {
 			t.Errorf("%s: answer %+v, want ephemeral %q", c.name, mc, c.want)
 		}
 	}
-	h.set.update(func(s *Settings) { s.Enabled = false })
-	if mc := e.run(rankCall{by: member2, perms: permSend, target: member1, member: true, public: true}); mc.Content != "Off." || !ephemeral(mc) {
-		t.Errorf("off: answer %+v, want ephemeral Off.", mc)
-	}
 }
 
 // TestRankPublicLimit: a public answer goes in the channel, then the channel's next within 30 s
@@ -493,8 +489,6 @@ func TestRankPseudo(t *testing.T) {
 	}
 	h.say(t, member4, chanA) // unsaved XP only: not ranked
 	got = append(got, e.run(rankCall{by: member4, perms: permSend}))
-	h.set.update(func(s *Settings) { s.Enabled = false })
-	got = append(got, e.run(rankCall{by: member1, perms: permSend}))
 	n := 0
 	for _, mc := range got {
 		texts := []string{mc.Content}

@@ -309,18 +309,8 @@ describe("rewards page", () => {
     const { api } = levelsApi([rewards({ syncs: "shadow" })]);
     render(api);
     expect(
-      await within(await screen.findByRole("region", { name: "Role syncs" })).findByText(
-        "Shadow mode",
-      ),
+      await within(await screen.findByRole("region", { name: "Role syncs" })).findByText("Silent"),
     ).toBeDefined();
-  });
-
-  it("says when levels is off", async () => {
-    const { api } = levelsApi([rewards({ syncs: "off", outbox: { due: 3, retrying: 1 } })]);
-    render(api);
-    const region = await screen.findByRole("region", { name: "Role syncs" });
-    expect(within(region).getByText("Levels off")).toBeDefined();
-    expect(within(region).getByText("3 due, 1 retrying")).toBeDefined();
   });
 
   it("reloads while syncs wait, and stops once the outbox is empty", async () => {
@@ -368,20 +358,14 @@ describe("rewards page", () => {
     ).toBe(true);
   });
 
-  it("doesn't reload while syncs are off, nor for retries alone", async () => {
+  it("doesn't reload for retries alone", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      for (const r of [
-        rewards({ syncs: "off", outbox: { due: 5, retrying: 0 } }),
-        rewards({ outbox: { due: 0, retrying: 4 } }),
-      ]) {
-        const { api, calls } = levelsApi([r]);
-        const { unmount } = render(api);
-        await screen.findByText("Regular");
-        await vi.advanceTimersByTimeAsync(outboxPollMs * 3);
-        expect(calls).toHaveLength(1);
-        unmount();
-      }
+      const { api, calls } = levelsApi([rewards({ outbox: { due: 0, retrying: 4 } })]);
+      render(api);
+      await screen.findByText("Regular");
+      await vi.advanceTimersByTimeAsync(outboxPollMs * 3);
+      expect(calls).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

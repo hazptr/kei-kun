@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -32,6 +33,9 @@ type ModuleMode struct {
 	Running, Stored core.Mode
 	Since           time.Time // since when it runs so; zero: not recorded yet
 	Group           string    // its settings group; "" none
+	// Posting are the log categories it posts to now (their settings labels); nil for a module
+	// without log categories, empty when none is set.
+	Posting []core.Msg
 }
 
 // modulesView gives the Modules page the feature modules, in the modules group's order, and
@@ -64,25 +68,7 @@ func (d *Dashboard) modules(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows := d.health.Health(r.Context())
 	for i := range mods {
-		m := &mods[i]
-		f := FeatureModule{
-			Name: m.Name, Label: p.Text(m.Label), Modes: make([]string, len(m.Modes)),
-			Running: string(m.Running), Stored: string(m.Stored), State: core.StateOK.String(), Silent: []string{},
-			Group: m.Group,
-		}
-		for i, mode := range m.Modes {
-			f.Modes[i] = string(mode)
-		}
-		if !m.Since.IsZero() {
-			since := m.Since
-			f.Since = &since
-		}
-		if i := slices.IndexFunc(rows, func(h core.ModuleHealth) bool { return h.Module == m.Name }); i >= 0 {
-			h := rows[i].Health
-			f.State, f.Detail = h.State.String(), h.Detail
-			f.Silent = append(f.Silent, h.Silent...)
-		}
-		out.Features = append(out.Features, f)
+		out.Features = append(out.Features, d.featureModule(p, &mods[i], rows))
 	}
 	for i := range rows {
 		row := &rows[i]
@@ -99,6 +85,49 @@ func (d *Dashboard) modules(w http.ResponseWriter, r *http.Request) error {
 	out.Restart.Available = d.restart != nil && d.restart.Available()
 	out.Restart.StartedAt = d.started
 	return writeJSON(w, out)
+}
+
+// featureModule is m's row of GET /api/modules, its health from rows (OK when it has none).
+func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.ModuleHealth) FeatureModule {
+	f := FeatureModule{
+		Name: m.Name, Label: p.Text(m.Label), Modes: make([]string, len(m.Modes)),
+		Running: string(m.Running), Stored: string(m.Stored), State: core.StateOK.String(), Silent: []SilentSwitch{},
+		Group: m.Group,
+	}
+	if m.Posting != nil {
+		posting := make([]string, len(m.Posting))
+		for i, c := range m.Posting {
+			posting[i] = p.Text(c)
+		}
+		f.Posting = &posting
+	}
+	for i, mode := range m.Modes {
+		f.Modes[i] = string(mode)
+	}
+	if !m.Since.IsZero() {
+		since := m.Since
+		f.Since = &since
+	}
+	if i := slices.IndexFunc(rows, func(h core.ModuleHealth) bool { return h.Module == m.Name }); i >= 0 {
+		h := rows[i].Health
+		f.State, f.Detail = h.State.String(), h.Detail
+		f.Silent = d.silentSwitches(p, h.Silent)
+	}
+	return f
+}
+
+// silentSwitches are keys, a health row's Silent, with their labels rendered by p (Deps.Silent);
+// [] none.
+func (d *Dashboard) silentSwitches(p *i18n.Printer, keys []string) []SilentSwitch {
+	out := make([]SilentSwitch, len(keys))
+	for i, k := range keys {
+		label := core.Literal(k)
+		if d.silent != nil {
+			label = d.silent(k)
+		}
+		out[i] = SilentSwitch{Key: k, Label: p.Text(label)}
+	}
+	return out
 }
 
 // restartNow answers POST /api/restart: 202 and the restart begun, audited; 409 restart_refused

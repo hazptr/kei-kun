@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -115,7 +117,8 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 
 // onReferences is the references' part of the chain step (§6): it finds the references of a
 // member's message in a reference channel (or a thread under one, its parent from the channel
-// cache only), applies the limits and queues the reply. Its one database read, which
+// cache only), applies the limits and queues the reply; in Shadow it logs the would-be reply
+// instead (its limits taken, as a sent reply's would be) and queues nothing. Its one database read, which
 // repositories have rows in use, runs on ctx (bounded by OnMessage) and only for a message with
 // a reference of a configured repository the in-memory limits would admit.
 func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Message) error {
@@ -143,8 +146,23 @@ func (m *Module) onReferences(ctx context.Context, s *Settings, msg *core.Messag
 	if !ok {
 		return nil
 	}
+	if m.inShadow {
+		m.wouldReply.Add(1)
+		m.log.InfoContext(ctx, "would reply", slog.Uint64("channel", uint64(e.ChannelID)),
+			slog.Uint64("message", uint64(e.Message.ID)), slog.String("refs", refNames(refs)))
+		return nil
+	}
 	m.queueReply(ctx, &refJob{channel: e.ChannelID, message: e.Message.ID, refs: refs, at: now})
 	return nil
+}
+
+// refNames are refs as the shadow log lists them: repo#number, space-separated.
+func refNames(refs []refKey) string {
+	parts := make([]string, len(refs))
+	for i, r := range refs {
+		parts[i] = r.repo + "#" + strconv.Itoa(r.number)
+	}
+	return strings.Join(parts, " ")
 }
 
 // memberText reports whether msg is a member's own text: a default message or a reply, not

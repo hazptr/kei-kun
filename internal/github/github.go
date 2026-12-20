@@ -95,9 +95,17 @@ type Module struct {
 	stepDB queries.DBTX
 	// resolve is a reply's lookup of one reference: Lookup; tests stub it.
 	resolve func(ctx context.Context, repo string, number int) (Ref, bool, error)
+
+	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
+	// registered and fixed for the run: references and hints are logged, never sent (hints on
+	// as trial); the sync job runs as On.
+	inShadow bool
+	// wouldReply counts the reference replies Shadow logged since the start.
+	wouldReply atomic.Int64
 }
 
 var (
+	_ core.Shadowable   = (*Module)(nil)
 	_ core.Commander    = (*Module)(nil)
 	_ core.Trigger      = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
@@ -142,6 +150,17 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 // Name implements core.Module.
 func (*Module) Name() string { return "github" }
 
+// EnterShadow implements core.Shadowable: from here references and hints are logged as would-be
+// replies and none is sent (the host registers neither /issue nor the Dismiss button). Called
+// once, before the host starts it.
+func (m *Module) EnterShadow() { m.inShadow = true }
+
+// trialHints reports whether hints that run are logged instead of sent: hints trial, or any
+// hints that run while the module is in Shadow (on behaves as trial).
+func (m *Module) trialHints(s *Settings) bool {
+	return s.Hints == HintsTrial || (m.inShadow && s.Hints != HintsOff)
+}
+
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
@@ -173,8 +192,20 @@ func (m *Module) Drain(ctx context.Context) error {
 // lookups given up and a cut catalog, Degraded while the token is rejected, hints run without a
 // catalog to match (invalid extension settings, no repositories, no extensions yet: each naming
 // Settings → Extensions), or a repository is in any state but ok or is failing. Never Down.
+// github.hints is silent while trial keeps the hints silent in a module On with repositories
+// (ADR 0020 §1; in Shadow the host shows the mode, and with no repositories Health reads Off).
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
+	h := m.baseHealth(ctx, &s)
+	if s.Hints == HintsTrial && !m.inShadow && len(s.Repositories) > 0 {
+		h.Silent = []string{"github.hints"}
+	}
+	return h
+}
+
+// baseHealth is Health without the silent switches.
+func (m *Module) baseHealth(ctx context.Context, sp *Settings) core.Health {
+	s := *sp
 	switch {
 	case len(s.Repositories) == 0:
 		return core.Health{Detail: "Off"}
@@ -240,11 +271,15 @@ func (m *Module) catalogConfigured() (n int, valid bool) {
 	return m.catalogSrc.Configured()
 }
 
-// repliesHealth adds the reply queue's fields to h and returns problems with each paused
-// channel where references or hints run and the queue's problem appended.
+// repliesHealth adds the reply queue's fields to h (and in Shadow the reference replies it
+// logged) and returns problems with each paused channel where references or hints run and the
+// queue's problem appended.
 func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health,
 	problems []string,
 ) []string {
+	if s.References && m.inShadow {
+		h.Fields = append(h.Fields, core.Field{Name: "Would reply", Value: strconv.FormatInt(m.wouldReply.Load(), 10)})
+	}
 	for _, ch := range m.limits.pausedChannels(now) {
 		// A channel where neither runs any more has nothing to fix.
 		if (s.References && m.referenceChannel(s, ch)) || (s.Hints != HintsOff && m.listedForHints(s, ch)) {
@@ -260,12 +295,12 @@ func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, 
 }
 
 // hintsHealth adds the hints' fields to h: the hints sent and dismissed since the start and, in
-// trial, the last would-be hints, newest first, separated by semicolons (a row of fields is one
-// line) and cut to maxDetail.
+// trial (or in Shadow), the last would-be hints, newest first, separated by semicolons (a row of
+// fields is one line) and cut to maxDetail.
 func (m *Module) hintsHealth(s *Settings, h *core.Health) {
 	h.Fields = append(h.Fields, core.Field{Name: "Hints sent", Value: strconv.FormatInt(m.hintsSent.Load(), 10)},
 		core.Field{Name: "Hints dismissed", Value: strconv.FormatInt(m.hintsDismissed.Load(), 10)})
-	if s.Hints != HintsTrial {
+	if !m.trialHints(s) {
 		return
 	}
 	v := "None yet"

@@ -14,6 +14,7 @@ export function field(over: Partial<Field> & Pick<Field, "key" | "kind" | "label
     choices: [],
     channelTypes: [],
     shadow: false,
+    unsetOff: false,
     protected: false,
     readOnly: false,
     items: [],
@@ -272,7 +273,8 @@ export function modulesGroupFixture(readOnly = false, over: Partial<Group> = {})
   });
 }
 
-/** GET /api/modules: antispam running in Shadow and stored On, tags Off; one problem. */
+/** GET /api/modules: antispam running in Shadow and stored On, tags Off, modlog posting two
+ * categories; one problem. */
 export function modulesFixture(available = true): Modules {
   return {
     features: [
@@ -286,6 +288,7 @@ export function modulesFixture(available = true): Modules {
         state: "ok",
         detail: "",
         silent: [],
+        posting: null,
         group: "antispam",
       },
       {
@@ -297,8 +300,22 @@ export function modulesFixture(available = true): Modules {
         since: null,
         state: "degraded",
         detail: "slow",
-        silent: ["tags.shadow"],
+        silent: [{ key: "tags.shadow", label: "Prefix: silent" }],
+        posting: null,
         group: "tags",
+      },
+      {
+        name: "modlog",
+        label: "Mod log",
+        modes: ["off", "on"],
+        running: "on",
+        stored: "on",
+        since: null,
+        state: "ok",
+        detail: "",
+        silent: [],
+        posting: ["Messages", "Moderation"],
+        group: "",
       },
     ],
     problems: ["bogus is not a setting"],

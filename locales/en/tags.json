@@ -329,6 +329,14 @@
   "@settings.title": {
     "description": "Settings group title."
   },
+  "settings.shadow.label": "Prefix: silent",
+  "@settings.shadow.label": {
+    "description": "Settings form: label of the tags' shadow toggle, also how Health and the Modules page name it while on: prefix calls are logged and answered nowhere; /tag still answers."
+  },
+  "settings.shadow.help": "Log prefix calls; answer none. /tag answers.",
+  "@settings.shadow.help": {
+    "description": "Settings form: help under the tags' shadow toggle."
+  },
   "settings.section.calls": "Prefix calls",
   "@settings.section.calls": {
     "description": "Settings section: tags called in a message with the prefix."

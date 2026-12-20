@@ -22,7 +22,9 @@ autovacuum; "not counted yet" on a fresh table) and is Down when the cache can't
 | Mod | `LOG_CHANNEL_MOD` | bans, unbans, kicks, timeouts, timeout removals, [missed events](#missed-events) (and [anti-spam](antispam.md) alerts) |
 
 An empty variable falls back to `LOG_CHANNEL_ID`; a category with neither is off. The variables seed
-the `shared` group's `log_*` settings on the first start; after that the database holds them.
+the `shared` group's `log_*` settings on the first start; after that the database holds them. On the
+settings page an unset log channel reads *Off* ("No channel: off."), and the Modules page's
+`modlog` row lists the categories that post (`Posting: Messages, Mod actions`, or `Posting: off`).
 
 ## Message cache
 
@@ -226,10 +228,14 @@ and edits cost only a cache row and aren't in it.
   attribute per event type with its count (`events.GuildMessageDelete=12`). The post can still be lost like any post (the channel
   unwritable, Discord down, or at shutdown past the 5 s); the warn line remains.
 
-## Shadow mode
+## Modes
 
-Shadow mode does not apply to logging: it logs the same either way. Anti-spam's own bans and timeouts
-appear only as its alert, since the bot's own audit entries are skipped.
+`modlog` has no Shadow: it is Off or On (`modules` `modlog`, [architecture.md](architecture.md#module-modes)).
+Off, nothing is cached, recorded or posted. On, each category posts while its channel is set; with
+none set it still caches messages and records `message_log` and `member_events`. Its posts go
+through the build's poster and REST client, like every module's. Another module's Shadow doesn't
+change what is logged; anti-spam's own bans and timeouts appear only as its alert, since the bot's
+own audit entries are skipped. `log_mod` also takes the alerts of modules in Shadow.
 
 ## Posting
 

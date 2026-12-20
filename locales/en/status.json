@@ -38,11 +38,6 @@
     "description": "/status: the state of a feature module running in shadow mode (it logs what it would do and acts on nothing), as OK · Shadow.",
     "placeholders": { "state": { "type": "Msg" } }
   },
-  "silent": "Silent: {keys}",
-  "@silent": {
-    "description": "/status: the setting keys (tags.shadow) of a running module's features that are silent: they log what they would do and send nothing.",
-    "placeholders": { "keys": { "type": "String" } }
-  },
   "field": "{name}: {value}",
   "@field": {
     "description": "/status: one figure a module reports about itself (Cached messages: ~12), its name and value the module's own text.",

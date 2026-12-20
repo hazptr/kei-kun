@@ -942,3 +942,55 @@ func TestHintsForumNamePointsAtIssue(t *testing.T) {
 		t.Errorf("hints %v, %v", h.hints(9051), h.hints(9052))
 	}
 }
+
+// TestShadowNoDiscordWrite: in module Shadow (ADR 0020 §1) references and hints (on, behaving as
+// trial) are logged as would-be replies: no Discord call, nothing stored, nothing queued. Health
+// counts them and names no silent switch (the host shows the mode); On with hints trial names
+// github.hints, unless no repository is set (Health reads Off).
+func TestShadowNoDiscordWrite(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	s := h.set.Current()
+	s.References, s.ReferenceChannels = true, []snowflake.ID{hintChan}
+	h.set.set(s)
+	h.m.EnterShadow()
+	done := h.rest.Forbid(t)
+	h.post(hintMsg(1, hintChan, member, "see #3"))
+	h.post(hintMsg(2, hintThread, 1215000000000000802, "Example Scans is broken"))
+	done()
+	if got := h.rest.Calls(); len(got) != 0 {
+		t.Fatalf("calls = %+v", got)
+	}
+	if rows := h.threadRows(hintThread); len(rows) != 0 {
+		t.Errorf("rows = %v", rows)
+	}
+	if got := h.m.queue.Stats(); got.Bytes != 0 {
+		t.Errorf("queued: %+v", got)
+	}
+	logs := h.logs.String()
+	if !strings.Contains(logs, `msg="would reply" module=github channel=9001 message=1 refs=example-org/app#3`) ||
+		!strings.Contains(logs, `msg="would hint" module=github channel=9011 message=2`) {
+		t.Errorf("logs = %s", logs)
+	}
+	health := h.m.Health(h.ctx)
+	if fieldValue(health, "Would reply") != "1" || fieldValue(health, "Would hint") == "None yet" || len(health.Silent) != 0 {
+		t.Errorf("health = %+v", health)
+	}
+
+	h.build() // On
+	s.Hints = HintsTrial
+	h.set.set(s)
+	if got := h.m.Health(h.ctx).Silent; !slices.Equal(got, []string{"github.hints"}) {
+		t.Errorf("On, hints trial: silent %q", got)
+	}
+	s.Repositories = nil
+	h.set.set(s)
+	if got := h.m.Health(h.ctx); got.Detail != "Off" || len(got.Silent) != 0 {
+		t.Errorf("On, hints trial, no repositories: %+v", got)
+	}
+	s.Hints = HintsOn
+	h.set.set(s)
+	if got := h.m.Health(h.ctx).Silent; len(got) != 0 {
+		t.Errorf("On, hints on: silent %q", got)
+	}
+}

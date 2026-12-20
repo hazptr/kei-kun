@@ -1,7 +1,8 @@
+import type { SilentSwitch } from "@/api/gen/dashboard";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { moduleStateLabel, moduleTone, type Tone } from "./format";
-import { type MessageId, t } from "./strings";
+import { list, type MessageId, t } from "./strings";
 
 const toneDot: Record<Tone, string> = {
   ok: "bg-emerald-500",
@@ -60,4 +61,9 @@ export function ModeBadge({ mode }: { readonly mode: string }) {
     return <Badge className={toneBadge.warn}>{modeLabel(mode)}</Badge>;
   }
   return null;
+}
+
+/** The silent switches of a module's row, as the settings name their silent state. */
+export function silentLabels(silent: readonly SilentSwitch[]): string {
+  return list(silent.map((s) => s.label));
 }

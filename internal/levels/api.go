@@ -76,21 +76,21 @@ type Rewards struct {
 	// Mode is the setting reward_mode: "stack" (every reward reached) or "replace" (the
 	// highest reached only).
 	Mode string `json:"mode"`
-	// Syncs is whether role syncs run: SyncsOn, SyncsShadow (computed and logged, no role
-	// changed) or SyncsOff (levels disabled: queued syncs wait).
+	// Syncs is whether role syncs make their changes: SyncsOn, or SyncsShadow (computed and
+	// logged, no role changed: the module in Shadow, or levels.shadow).
 	Syncs SyncsState `json:"syncs"`
 	// Outbox is the role syncs waiting.
 	Outbox Outbox `json:"outbox"`
 }
 
-// SyncsState is whether role syncs run, from the settings enabled and shadow.
+// SyncsState is whether role syncs make their changes, from the module's mode and
+// levels.shadow.
 type SyncsState string
 
 // The sync states.
 const (
 	SyncsOn     SyncsState = "on"
 	SyncsShadow SyncsState = "shadow"
-	SyncsOff    SyncsState = "off"
 )
 
 // Outbox is the role syncs waiting in level_role_syncs, one per member at most.

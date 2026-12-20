@@ -135,6 +135,7 @@ func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 // address, the web directory and the listen error.
 func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 	setup := webapi.ViewerOf(r).Can(CapSetup)
+	p := d.locales.ForRequest(r)
 	rows := d.health.Health(r.Context())
 	out := Status{
 		Version: d.version, StartedAt: d.started,
@@ -150,7 +151,7 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 		}
 		m := ModuleStatus{
 			Module: row.Module, Mode: string(row.Mode), State: row.Health.State.String(), Detail: row.Health.Detail,
-			Silent: append([]string{}, row.Health.Silent...),
+			Silent: d.silentSwitches(p, row.Health.Silent),
 			Fields: make([]HealthField, 0, len(row.Health.Fields)),
 			Host: HostStats{
 				Handled: row.Host.Handled, Errors: row.Host.Errors, Panics: row.Host.Panics, Queued: row.Host.Queued,

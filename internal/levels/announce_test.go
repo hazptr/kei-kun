@@ -365,6 +365,38 @@ func TestAnnounceShadow(t *testing.T) {
 	})
 }
 
+// TestAnnounceModuleShadow: in module Shadow (ADR 0020 §1) an announcement is logged and counted
+// as would, never sent, with levels.shadow off; health names no silent switch (the host shows the
+// mode), while On with levels.shadow on names levels.shadow.
+func TestAnnounceModuleShadow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := annSettings(AnnounceHere)
+		s.Shadow = false
+		h := newHarnessIn(t, s, time.Now, maxHeld, i18ntest.Catalog(t).Printer())
+		h.m.EnterShadow()
+		e := &annEnv{harness: h, stop: startJobs(t, h.m)}
+		synctest.Wait()
+		defer e.stop()
+		done := e.rest.Forbid(t)
+		e.say(t, member1, chanA)
+		e.flush()
+		done()
+		if a, d, w := e.counts(); a != 0 || d != 0 || w != 1 {
+			t.Errorf("counts %d, %d, %d; want 0, 0, 1 would", a, d, w)
+		}
+		if hl := e.m.Health(t.Context()); len(hl.Silent) != 0 || !hasField(hl, "Would announce", "1") {
+			t.Errorf("health %+v, want Would announce 1 and nothing silent", hl)
+		}
+	})
+	shadowed := annSettings(AnnounceHere)
+	shadowed.Shadow = true
+	on := newHarness(t, shadowed, time.Now, maxHeld)
+	if hl := on.m.Health(t.Context()); !slices.Equal(hl.Silent, []string{"levels.shadow"}) {
+		t.Errorf("On with levels.shadow: silent %q", hl.Silent)
+	}
+}
+
 // TestAnnounceOnlyEarned: only XP the flush adds announces. XP another writer set (/xp, the
 // import, and resync which writes no XP at all) never does: a member whose stored XP jumped by
 // thousands and then earns an award within their level is not announced. Level-ups the last
@@ -630,7 +662,7 @@ func TestAnnounceLandedOnce(t *testing.T) {
 }
 
 // TestAnnounceQueuedRecheck: an announcement waiting on the queue is dropped and counted when,
-// before it is sent, levels is disabled, the mode changes or announce_channel changes; one whose
+// before it is sent, announcements turn silent, the mode changes or announce_channel changes; one whose
 // destination still holds is sent.
 func TestAnnounceQueuedRecheck(t *testing.T) {
 	t.Parallel()
@@ -641,7 +673,6 @@ func TestAnnounceQueuedRecheck(t *testing.T) {
 		sent   bool
 	}{
 		{name: "unchanged", mode: AnnounceChannel, change: func(*Settings) {}, sent: true},
-		{name: "disabled", mode: AnnounceHere, change: func(s *Settings) { s.Enabled = false }},
 		{name: "here to channel", mode: AnnounceHere, change: func(s *Settings) { s.Announce = AnnounceChannel }},
 		{name: "channel to here", mode: AnnounceChannel, change: func(s *Settings) { s.Announce = AnnounceHere }},
 		{name: "channel moved", mode: AnnounceChannel, change: func(s *Settings) { s.AnnounceChannel = chanA }},

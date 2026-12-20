@@ -283,7 +283,8 @@ is gone (no group to seed it into).
 ## Log channels
 
 Each category posts to its own variable, or to `LOG_CHANNEL_ID` when that is empty. A category with
-neither is not logged. See [logging.md](logging.md). On the dashboard the four log channels,
+neither is not logged; an unset channel reads *Off* on the settings page. See [logging.md](logging.md).
+On the dashboard the four log channels,
 `ignored_channels`, `message_log_ttl` and `member_events_ttl` are protected (logged message content
 could otherwise be sent elsewhere, logging turned off, or deleted content or member history dropped
 early): changing them needs `settings.protected`, the owner and Administrators by default
@@ -406,7 +407,7 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `references` | `false` | | Reply to issue and pull request references in `reference_channels`. |
 | `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on | Where references are answered; threads under them count too. |
 | `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
-| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
+| `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` (*Hints: trial*, and `on` while the module runs in Shadow) logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
 | `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
 | `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint. |
 
@@ -432,11 +433,11 @@ is ignored; both are logged at start and listed on the Modules page, and never s
 | `modules` `mod` | `off` | `off`, `on` | Moderation: `/warn`, `/timeout`, `/ban` and the other staff commands, cases. |
 | `modules` `modlog` | `off` | `off`, `on` | Logging: message and member logs. |
 | `modules` `antispam` | `off` | `off`, `shadow`, `on` | Anti-spam; Shadow detects, records and alerts without acting ([antispam.md](antispam.md#shadow-mode)). |
-| `modules` `tags` | `off` | `off`, `on` | Tags. `tags.shadow` keeps prefix calls silent while it runs. |
-| `modules` `extannounce` | `off` | `off`, `on` | Extension announcements. |
+| `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; Shadow logs prefix calls without answering and registers no commands ([tags.md](tags.md#modes)). On, `tags.shadow` keeps prefix calls silent. |
+| `modules` `extannounce` | `off` | `off`, `shadow`, `on` | Extension announcements; Shadow renders and logs each post and sends none; a start after Off skips the backlog ([extannounce.md](extannounce.md#modes)). |
 | `modules` `extlookup` | `off` | `off`, `on` | Extension lookup (`/ext`). |
-| `modules` `github` | `off` | `off`, `on` | GitHub: issue search, references and hints. |
-| `modules` `levels` | `off` | `off`, `on` | Levels. `levels.enabled` and `levels.shadow` still apply inside it. |
+| `modules` `github` | `off` | `off`, `shadow`, `on` | GitHub: issue search, references and hints; Shadow keeps the index and logs replies and hints (`on` as `trial`), with no `/issue` ([github.md](github.md#modes)). |
+| `modules` `levels` | `off` | `off`, `shadow`, `on` | Levels; Shadow counts XP and logs role changes and announcements, with no `/rank` or `/leaderboard` ([levels.md](levels.md#modes)). On, `levels.shadow` keeps roles and announcements silent. |
 
 The rows follow the group's order on the page; the help texts are the dashboard's.
 
@@ -447,22 +448,21 @@ with the [settings CLI](#settings-cli) or the dashboard.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `tags` `shadow` | `true` | | Prefix calls are logged (`would answer tag`) and get no reply; the commands work. |
+| `tags` `shadow` | `true` | | *Prefix: silent*. In a module On, prefix calls are logged (`would answer tag`) and get no reply; `/tag` answers. No effect in Shadow. |
 | `tags` `prefix` | `!` | at most 5 characters, no white space; empty: off | Starts a tag call in a message (`!cf`). |
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
 
 ## Levels
 
 The `levels` group ([levels.md](levels.md), [ADR 0015](adr/0015-levels.md)) has no seed variables:
-it starts at its defaults (off) and is set with the [settings CLI](#settings-cli) or the dashboard.
+it starts at its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
 This version counts and saves XP ([levels.md](levels.md#earning-xp)), gives reward roles
 ([levels.md](levels.md#role-rewards)), announces level-ups ([levels.md](levels.md#announcements))
 and reports health.
 
 | Setting | Default | Valid | Description |
 |---|---|---|---|
-| `levels` `shadow` | `true` | | Role changes and level-up announcements are logged (`would sync roles`, `would announce`) and counted, not made or sent. XP is counted either way. |
-| `levels` `enabled` | `false` | | Count XP for members' messages, sync reward roles and announce level-ups. Off: nothing is counted, no role changes and no announcements; what is already counted is still saved. |
+| `levels` `shadow` | `true` | | *Roles and announcements: silent*. In a module On, role changes and level-up announcements are logged (`would sync roles`, `would announce`) and counted, not made or sent. XP is counted either way. No effect in Shadow. |
 | `levels` `cooldown` | `1m` | `10s` to `1h` | Least time between two awards to one member. |
 | `levels` `xp_min` | `15` | `1` to `1000` | Smallest award; each award is a random whole number from `xp_min` to `xp_max`. |
 | `levels` `xp_max` | `25` | `1` to `1000`, at least `xp_min` | Largest award. |

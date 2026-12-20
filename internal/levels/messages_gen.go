@@ -215,14 +215,6 @@ func msgNotRecordedTitle(n int) core.Msg {
 	}
 }
 
-// msgOff: "Off."
-func msgOff() core.Msg {
-	return core.Msg{
-		ID:      "levels.off",
-		Pattern: "Off.",
-	}
-}
-
 // msgOptMember: "Member to show (default: you)"
 func msgOptMember() core.Msg {
 	return core.Msg{

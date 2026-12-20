@@ -16,7 +16,7 @@ const modules: ModuleStatus[] = [
     mode: "on",
     state: "degraded",
     detail: "",
-    silent: ["tags.shadow"],
+    silent: [{ key: "tags.shadow", label: "Prefix: silent" }],
     fields: [],
     host: { ...host, handled: 3 },
   },
@@ -24,10 +24,11 @@ const modules: ModuleStatus[] = [
   { module: "router", mode: "", state: "down", detail: "", silent: [], fields: [], host },
 ];
 
-// Data shown as it comes: module names, silent keys, the version, the bot and the viewer.
+// Data shown as it comes: module names, silent labels (rendered by the server), the version,
+// the bot and the viewer.
 const values = [
   formatStarted("2026-12-09T12:31:00Z"),
-  "tags.shadow",
+  "Prefix: silent",
   "antispam",
   "levels",
   "router",
@@ -43,7 +44,7 @@ describe("overview in en-XA", () => {
     renderApp(fakeApi({ status: () => Promise.resolve(status({ modules })) }));
     await screen.findByText(pseudo("{module} · Shadow", { module: "antispam" }));
     await screen.findByText(
-      pseudo("{module} · Silent: {keys}", { module: "tags", keys: "tags.shadow" }),
+      pseudo("{module} · {labels}", { module: "tags", labels: "Prefix: silent" }),
     );
     expectNoEnglish(renderedTexts(), values);
   });

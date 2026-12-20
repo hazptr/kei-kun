@@ -52,6 +52,18 @@ func Capabilities() []core.Capability {
 	}}
 }
 
+// SilentLabel names an inner switch, by its setting key ("tags.shadow"), as it reads while it
+// keeps a feature silent ("Prefix: silent"): the settings' text (settings.FieldInfo.Silent).
+type SilentLabel func(key string) core.Msg
+
+// label is key's message, or key itself when l is nil or doesn't know it.
+func (l SilentLabel) label(key string) core.Msg {
+	if l == nil {
+		return core.Literal(key)
+	}
+	return l(key)
+}
+
 // Module is the status command.
 type Module struct {
 	version string
@@ -59,6 +71,7 @@ type Module struct {
 	health  healthReader
 	gateway latency
 	locales locales
+	silent  SilentLabel
 }
 
 var (
@@ -66,9 +79,10 @@ var (
 	_ core.Capable   = (*Module)(nil)
 )
 
-// New returns the module for the bot's version, started at started; l renders the answer.
-func New(version string, started time.Time, h healthReader, gw latency, l locales) *Module {
-	return &Module{version: version, started: started, health: h, gateway: gw, locales: l}
+// New returns the module for the bot's version, started at started; l renders the answer, silent
+// names the inner switches a row reports silent.
+func New(version string, started time.Time, h healthReader, gw latency, l locales, silent SilentLabel) *Module {
+	return &Module{version: version, started: started, health: h, gateway: gw, locales: l, silent: silent}
 }
 
 // Name implements core.Module.
@@ -98,7 +112,7 @@ func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.Command
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /status: %w", err)
 	}
-	embed := Embed(p, m.version, m.started, m.gateway.Latency(), m.health.Health(e.Ctx))
+	embed := Embed(p, m.version, m.started, m.gateway.Latency(), m.health.Health(e.Ctx), m.silent)
 	if _, err := e.UpdateInteractionResponse(discord.NewMessageUpdate().WithEmbeds(embed)); err != nil {
 		return fmt.Errorf("answer /status: %w", err)
 	}
@@ -106,9 +120,11 @@ func (m *Module) slash(_ discord.SlashCommandInteractionData, e *handler.Command
 }
 
 // Embed builds the status embed, rendered by p: version, uptime, gateway ping (to the
-// millisecond), then a field per health row, as many as fit Discord's limits. The colour is the
-// worst state of any row.
-func Embed(p *i18n.Printer, version string, started time.Time, ping time.Duration, rows []core.ModuleHealth) discord.Embed {
+// millisecond), then a field per health row, as many as fit Discord's limits, its silent inner
+// switches named by silent. The colour is the worst state of any row.
+func Embed(p *i18n.Printer, version string, started time.Time, ping time.Duration, rows []core.ModuleHealth,
+	silent SilentLabel,
+) discord.Embed {
 	worst := core.StateOK
 	for i := range rows {
 		worst = max(worst, rows[i].Health.State)
@@ -126,7 +142,7 @@ func Embed(p *i18n.Printer, version string, started time.Time, ping time.Duratio
 		chars += utf8.RuneCountInString(f.Name) + utf8.RuneCountInString(f.Value)
 	}
 	for i := range rows {
-		value := discordfmt.Truncate(rowText(p, &rows[i]), 1024)
+		value := discordfmt.Truncate(rowText(p, &rows[i], silent), 1024)
 		chars += utf8.RuneCountInString(rows[i].Module) + utf8.RuneCountInString(value)
 		if len(e.Fields) == maxFields || chars > maxChars {
 			break
@@ -137,10 +153,10 @@ func Embed(p *i18n.Printer, version string, started time.Time, ping time.Duratio
 }
 
 // rowText is one row: its state (with Shadow for a module in shadow mode) and detail (escaped:
-// it may quote an error), its silent inner switches, its own fields, and what the host counted
-// (zero counts left out), each line's items joined by status.list. An Off module's row is Off
-// alone.
-func rowText(p *i18n.Printer, r *core.ModuleHealth) string {
+// it may quote an error), its silent inner switches by their labels ("Prefix: silent"), its own
+// fields, and what the host counted (zero counts left out), each line's items joined by
+// status.list. An Off module's row is Off alone.
+func rowText(p *i18n.Printer, r *core.ModuleHealth, silent SilentLabel) string {
 	if r.Mode == core.ModeOff {
 		return p.Text(msgOff())
 	}
@@ -153,7 +169,11 @@ func rowText(p *i18n.Printer, r *core.ModuleHealth) string {
 	}
 	lines := []string{p.Text(state)}
 	if len(r.Health.Silent) > 0 {
-		lines = append(lines, p.Text(msgSilent(strings.Join(r.Health.Silent, ", "))))
+		names := make([]core.Msg, len(r.Health.Silent))
+		for i, k := range r.Health.Silent {
+			names[i] = silent.label(k)
+		}
+		lines = append(lines, p.Text(list(names)))
 	}
 	fields := make([]core.Msg, 0, len(r.Health.Fields))
 	for _, f := range r.Health.Fields {

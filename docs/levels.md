@@ -13,20 +13,19 @@ import come in later slices.
 
 The module is the message chain's last step, after anti-spam and `github`'s references: it sees
 every message anti-spam lets through. Spam anti-spam acts on is dropped before it and earns
-nothing; in anti-spam's shadow mode nothing is dropped and the cooldown is the only limit. A
+nothing; with anti-spam in Shadow nothing is dropped and the cooldown is the only limit. A
 message another step claimed (a tag's answer) still earns XP. The step always passes, makes no
 database statement and no Discord call.
 
 A message counts when, in order:
 
-1. `enabled` is on;
-2. it is a member's own message: not from a bot, a webhook or the system, of type default or
+1. it is a member's own message: not from a bot, a webhook or the system, of type default or
    reply (a thread's or forum post's first message is a default message). Edits never count;
-3. its channel isn't in `exempt_channels`, nor a thread whose parent is. The parent comes from the
+2. its channel isn't in `exempt_channels`, nor a thread whose parent is. The parent comes from the
    channel cache: with `exempt_channels` set, a channel the cache lacks (in practice an uncached
    thread) earns nothing and is counted in health as `Parent unknown`, so a no-XP forum's threads
    never earn through a cache miss. With no exempt channels the cache isn't read;
-4. the member isn't in the scope `levels.no_xp` ([access.md](access.md#catalog); no group by
+3. the member isn't in the scope `levels.no_xp` ([access.md](access.md#catalog); no group by
    default, so staff earn like anyone; its groups changed with `settings.levels`). The member comes
    from the caches (the message's roles, the cached guild's owner and roles' permissions; no REST
    call); a guild or role the cache lacks reads as in no scope, so the message earns, counted in
@@ -46,23 +45,36 @@ the highest whose total their XP reaches; it is never stored. XP is capped at 1,
 (level 838, which starts at 996,664,825) wherever it is written. The curve is code, not a setting:
 changing it would move every member's level.
 
+## Modes
+
+The module's mode (`modules` `levels`: Off, Shadow or On, applied at the next start;
+[architecture.md](architecture.md#module-modes)):
+
+- **Off**: nothing runs: no XP is counted, no role changes, no announcements, no leave tracking;
+  the Rewards page is gone and `/rank` and `/leaderboard` aren't registered. Rows queued in
+  `level_role_syncs` wait for the next start that runs it.
+- **Shadow**: XP is counted and saved, leaves and rejoins are tracked, and role changes and
+  announcements are logged and counted, never made or sent, whatever `shadow` says. `/rank` and
+  `/leaderboard` aren't registered. The Rewards page works; its **Resync** queues rows that the
+  shadow sync logs as `would sync roles`.
+- **On**: everything runs; role changes and announcements follow `shadow`.
+
 ## Settings
 
 The `levels` group ([configuration.md](configuration.md#levels)):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `shadow` | `true` | Role changes and announcements are logged and counted, not made or sent ([Role rewards](#role-rewards), [Announcements](#announcements)). XP is counted either way. |
-| `enabled` | `false` | Count XP, sync reward roles and announce. Off: nothing is counted, no role changes and no announcements; what is already counted is still saved, and queued syncs wait. |
+| `shadow` | `true` | *Roles and announcements: silent*. In a module On, role changes and announcements are logged and counted, not made or sent ([Role rewards](#role-rewards), [Announcements](#announcements)). XP is counted either way. No effect in Shadow. |
 | `cooldown` | `1m` | Least time between two awards to one member, 10 s to 1 h. |
 | `xp_min`, `xp_max` | 15, 25 | An award's range, each 1 to 1000, `xp_min` ≤ `xp_max`. |
 | `exempt_channels` | empty | No-XP channels (text, announcement, forum, voice, stage), at most 25; their threads too. |
-
-The settings page shows `levels.no_xp`'s groups as a read-only line under Exemptions, after
-`exempt_channels`; they are edited in the `access` group.
 | `reward_mode` | `stack` | `stack` or `replace` ([Role rewards](#role-rewards)). |
 | `announce` | `off` | Level-up announcements: `off`, `here` (where the member chatted) or `channel` ([Announcements](#announcements)). |
 | `announce_channel` | none | Text or announcement channel for `announce` `channel`; required in that mode. |
+
+The settings page shows `levels.no_xp`'s groups as a read-only line under Exemptions, after
+`exempt_channels`; they are edited in the `access` group.
 
 ## Saving XP
 
@@ -130,8 +142,8 @@ reached level {level}!`, in the server's language, with the member's mention.
   transient failures in a minute (5 s, doubling to a minute). An announcement waiting over a minute
   is stale and dropped. At shutdown the queue sends what waits until its cut, beside the last
   flush.
-- **Shadow mode** logs `would announce` with the channel and the members, counts them and sends
-  nothing. The limits apply as if sent, so the count is what would have gone out.
+- **Silent** (the module in Shadow, or `shadow` on) logs `would announce` with the channel and
+  the members, counts them and sends nothing. The limits apply as if sent, so the count is what would have gone out.
 - **Failures**: a send refused for missing access or permissions pauses that channel for an hour
   (logged at warn, shown in health); level-ups there meanwhile are dropped. In `channel` mode a
   channel missing from the cache sends nothing, and one Discord answers Unknown Channel shows as
@@ -170,7 +182,7 @@ in the server with XP above 0.
 
 - **A leave** sets `left_at`, **a join** clears it: one statement by the member's key each, on the
   member's events in gateway order. A member who never earned has no row, and none is made. A
-  repeated leave keeps the first time. These run whether or not `enabled` is on.
+  repeated leave keeps the first time. These run in Shadow too.
 - **Reconcile** corrects `left_at` against the member cache: every hour, and 2 minutes after each
   `GuildReady` (each new gateway session, after which the bot requests the server's members). It
   reads `xp` by member in pages of 1,000 (50 pages at 50,000 members): a row of a member the cache
@@ -245,10 +257,10 @@ bot: <role>`), one managed by an integration (`Reward role managed: <role>`), an
 roles ([setup.md](setup.md#role-order)). Without Manage Roles every call is refused; the
 permissions check shows it missing.
 
-**Shadow mode** computes each change, logs `would sync roles` at info with the member, the level
-and the roles, counts it in health with the last 5 members, makes no call and deletes the row.
-Nothing is posted to the mod log. What shadow mode skipped is caught up by `levels resync` once it
-is off.
+**Silent** (the module in Shadow, or `shadow` on) computes each change, logs `would sync roles` at
+info with the member, the level and the roles, counts it in health with the last 5 members, makes
+no call and deletes the row. Nothing is posted to the mod log. What it skipped is caught up by
+`levels resync` once the module runs On with `shadow` off.
 
 **The queue**: 2 workers, 1,000 items, 30 s per item, never expiring, paused while a global rate
 limit reset is pending and on route `roles` after 5 transient failures within a minute (5 s,
@@ -275,8 +287,8 @@ XP (below the lowest reward it removes reward roles), merging into syncs already
 `levels resync: <n> members queued`. It reads `DATABASE_URL` (one attempt) and the binding, never
 migrates, and calls nothing on Discord: the running bot's `rolesync` takes the rows within 30 s.
 Members already right cost no call, so a resync of the whole server costs Discord only the
-changes. Run it after adding a reward that members already passed, and when shadow mode is turned
-off.
+changes. Run it after adding a reward that members already passed, and when role changes stop
+being silent (the module On, `shadow` off).
 
 ## Commands
 
@@ -303,7 +315,7 @@ bar and `Max level`), and the fields *Level*, *Rank*
 - **Not ranked**: a member who left (their XP is kept and shown), and one whose XP is all unsaved
   yet.
 - **Refusals**, ephemeral: a bot `Bots earn no XP.`; a member with no XP, stored or unsaved, `No XP
-  yet.`; while `enabled` is off, `Off.`
+  yet.`
 - **Private by default**: ephemeral, in the member's Discord language. With `public` set the answer
   is posted in the channel, in the server's language, when the member may send messages there
   (Send Messages, or Send Messages in Threads in a thread) and the channel has had no public answer
@@ -333,8 +345,8 @@ every member's name from the message itself, whatever the reader's app has loade
   the message says `No one has XP yet.` and loses its buttons.
 - **Only the member who ran it** may press its buttons; anyone else gets `Not allowed.`
   ephemerally. The buttons keep working after a restart: everything a press needs is in the button.
-- **Refusals**, ephemeral: no member with XP, `No one has XP yet.`; while `enabled` is off, `Off.`
-  (to the command and to a press).
+- **Refusals**, ephemeral: no member with XP, `No one has XP yet.` (to the command and to a
+  press).
 - **Private by default**, with `public` as for `/rank`: the same limit of one public answer per
   channel per 30 s, shared by the two commands, and the same need to be able to send messages
   there; otherwise the page comes ephemerally under the line saying why. A public page is in the
@@ -367,11 +379,11 @@ requires Manage Roles: the permission a person needs to give roles by hand.
 
 | Route | What |
 |---|---|
-| `GET /api/m/levels/rewards` | `{"rewards": [reward…], "roles": [role…], "mode"}`. A reward is `role`, `level`, `name` and `color` (from the cache; `""` and `0` when deleted) and `state`: `ok`, `above_bot` (at or above the bot's highest role), `managed`, `deleted`; by level, then role ID. A role is `id`, `name`, `color`, `refusal` (`""`, or why the viewer can't add it: `managed`, `above_bot`, `above_you`, `rewarded`) and `level` (the level it is the reward of, `0` none), highest first, `@everyone` left out. `mode` is `stack` or `replace`. `syncs` is whether role syncs run: `on`, `shadow` (logged, no role changed) or `off` (`enabled` off: queued syncs wait). `outbox` is the syncs waiting: `due` (for their turn) and `retrying` (backing off after a transient failure). |
+| `GET /api/m/levels/rewards` | `{"rewards": [reward…], "roles": [role…], "mode"}`. A reward is `role`, `level`, `name` and `color` (from the cache; `""` and `0` when deleted) and `state`: `ok`, `above_bot` (at or above the bot's highest role), `managed`, `deleted`; by level, then role ID. A role is `id`, `name`, `color`, `refusal` (`""`, or why the viewer can't add it: `managed`, `above_bot`, `above_you`, `rewarded`) and `level` (the level it is the reward of, `0` none), highest first, `@everyone` left out. `mode` is `stack` or `replace`. `syncs` is whether role syncs make their changes: `on`, or `shadow` (logged, no role changed: the module in Shadow, or `shadow` on). `outbox` is the syncs waiting: `due` (for their turn) and `retrying` (backing off after a transient failure). |
 | `POST /api/m/levels/rewards` | Adds a reward (`{"level", "role"}`) and answers the rewards as `GET` does. |
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
 | `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
-| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are off or in shadow: the rows wait, or are logged. |
+| `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are silent: the rows are logged. |
 
 Errors on a change:
 
@@ -405,14 +417,15 @@ that left nothing unwritten), `Parent unknown`, `Not recorded` and `Scope cache 
 `XP not saved for <age>` once flushes have failed for a minute (each failure logs `flush failed`
 at warn, at most once a minute with the count since the last), `Buffer full` for a minute after
 the bound refused a message, and `Reconcile skipped: <cached>/<count> members cached` while the
-last reconcile was skipped for a partial member cache. While `enabled` is on, the role rewards add
-`Roles changed`, `Role changes refused` (once nonzero), `Would sync roles` in shadow mode (the count
-and the last 5 members) and the role queue's fields, and Degraded with each reward role the bot
-can't give ([Role rewards](#role-rewards)) and the queue's backlog or pause. `Off` while `enabled`
-is off. Never Down.
+last reconcile was skipped for a partial member cache. The role rewards add `Roles changed`, `Role
+changes refused` (once nonzero), `Would sync roles` while silent (the count and the last 5 members)
+and the role queue's fields, and Degraded with each reward role the bot can't give ([Role
+rewards](#role-rewards)) and the queue's backlog or pause. Never Down. On with `shadow` on, the
+row's silent switches name it (*Roles and announcements: silent*); in Shadow the row shows the mode
+instead.
 
-While enabled with `announce` on: `Announced` and `Announcements dropped` (members since the
-start), `Would announce` in shadow mode, and the announcement queue's fields. Degraded with
+With `announce` on: `Announced` and `Announcements dropped` (members since the start), `Would
+announce` while silent, and the announcement queue's fields. Degraded with
 `Announcement channel missing` (`channel` mode: the channel absent from the cache, or answered
 Unknown Channel), `<#channel>: missing permissions` for each channel paused for permissions where
 announcements still go (in `here` mode it so shows only while members level up there), and the

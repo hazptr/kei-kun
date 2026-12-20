@@ -326,6 +326,7 @@ function FieldInput(p: InputProps) {
         <ChannelPicker
           {...picker}
           types={field.channelTypes}
+          unsetOff={field.unsetOff}
           value={typeof value === "string" ? value : null}
           onChange={onChange}
         />

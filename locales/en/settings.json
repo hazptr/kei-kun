@@ -1,16 +1,8 @@
 {
   "@@locale": "en",
   "@@x-owner": "internal/settings",
-  "settings.section.mode": "Mode",
+  "settings.section.mode": "Silent",
   "@settings.section.mode": {
-    "description": "Settings form: heading of the section holding a module's shadow-mode toggle, first in its group."
-  },
-  "settings.shadow.label": "Shadow mode",
-  "@settings.shadow.label": {
-    "description": "Settings form: label of a module's shadow-mode toggle: on, the module only logs and alerts what it would do."
-  },
-  "settings.shadow.help": "Log and alert what it would do; act on nothing.",
-  "@settings.shadow.help": {
-    "description": "Settings form: help under the shadow-mode toggle."
+    "description": "Settings form: heading of the section holding a module's shadow toggle, an inner switch that keeps part of the running module silent; first in its group."
   }
 }

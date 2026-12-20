@@ -140,7 +140,10 @@ export function displayValue(field: Field, value: unknown, names: Names): string
     case "string":
       return v === "" ? t("settings.notSet") : String(v);
     case "channel":
-      return typeof v === "string" ? channelName(names, v) : t("settings.notSet");
+      if (typeof v !== "string") {
+        return t(field.unsetOff ? "settings.off" : "settings.notSet");
+      }
+      return channelName(names, v);
     case "role":
       return typeof v === "string" ? roleName(names, v) : t("settings.notSet");
     case "channels":

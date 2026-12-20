@@ -56,8 +56,12 @@ func TestCheckSpec(t *testing.T) {
 		{"key starting with a digit", replace("on", Bool("1on", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "1on": want [a-z][a-z0-9_]*`},
 		{"key section", replace("on", Bool("section", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), `key "section": reserved for message IDs`},
 		{"key label is fine", replace("on", Bool("label", func(s *sample) *bool { return &s.On }, Opts{Section: "main"})), ""},
+		{"silent enum", replace("mode", Enum("mode", func(s *sample) *mode { return &s.Mode }, choicesAB(), Opts{Section: "main", Silent: true})), ""},
+		{"silent int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", Silent: true})), `key "count": Opts.Silent is for a bool or an enum`},
+		{"unset off channel", replace("room", Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "main", UnsetOff: true})), ""},
+		{"unset off role", replace("role", Role("role", func(s *sample) *snowflake.ID { return &s.Role }, Opts{Section: "main", UnsetOff: true})), `key "role": UnsetOff is for a channel`},
 		{"bad group name", func(s *Spec[sample]) { s.Name = "my_group" }, `group name "my_group"`},
-		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": the namespace of Shadow's messages`},
+		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": the namespace of the shadow section's heading`},
 		{"no module", func(s *Spec[sample]) { s.Module = "" }, `module ""`},
 		{"no default", func(s *Spec[sample]) { s.Default = nil }, "no default"},
 		{"default invalid", withDefault(func(v *sample) { v.Count = -1 }), "default doesn't validate: count: must not be negative"},
@@ -204,8 +208,8 @@ func TestCheckSpecMessages(t *testing.T) {
 		}},
 		{"help", without("sample.settings.wait.help"), []string{"message sample.settings.wait.help: not in"}},
 		{"section", without("sample.settings.section.main"), []string{"message sample.settings.section.main: not in"}},
-		{"builtin", without("settings.settings.shadow.label", "settings.settings.section.mode"), []string{
-			"message settings.settings.section.mode: not in", "message settings.settings.shadow.label: not in",
+		{"builtin", without("sample.settings.shadow.label", "settings.settings.section.mode"), []string{
+			"message settings.settings.section.mode: not in", "message sample.settings.shadow.label: not in",
 		}},
 		{"empty label", with(map[core.MsgID]string{"sample.settings.count.label": ""}), []string{"message sample.settings.count.label: empty"}},
 		{"blank help", with(map[core.MsgID]string{"sample.settings.wait.help": " \t"}), []string{"message sample.settings.wait.help: empty"}},
@@ -239,8 +243,8 @@ func TestCheckSpecMessages(t *testing.T) {
 	}
 }
 
-// TestMessageIDs: a spec's message IDs, each once, in spec order: sections once, Shadow's and its
-// section's in the settings namespace, record fields under their setting, then a scope line's
+// TestMessageIDs: a spec's message IDs, each once, in spec order: sections once, Shadow's
+// section's in the settings namespace (its label and help its group's), record fields under their setting, then a scope line's
 // section when no field names it.
 func TestMessageIDs(t *testing.T) {
 	t.Parallel()
@@ -249,7 +253,7 @@ func TestMessageIDs(t *testing.T) {
 	got := MessageIDs(s)
 	want := []core.MsgID{
 		"ladder.settings.title",
-		"settings.settings.section.mode", "settings.settings.shadow.label", "settings.settings.shadow.help",
+		"settings.settings.section.mode", "ladder.settings.shadow.label", "ladder.settings.shadow.help",
 		"ladder.settings.section.escalation", "ladder.settings.steps.label", "ladder.settings.steps.help",
 		"ladder.settings.steps.action.label", "ladder.settings.steps.action.help",
 		"ladder.settings.steps.action.warn", "ladder.settings.steps.action.timeout", "ladder.settings.steps.action.ban",

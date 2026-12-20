@@ -98,7 +98,7 @@ describe("Modules page", () => {
   it("opens from /modules and shows each module's modes, health and the services", async () => {
     renderApp(modesApi(), { path: "/modules", sections: [section] });
     await screen.findByRole("heading", { level: 1, name: "Modules" });
-    const [spam, tags] = await waitFor(() => featureRows());
+    const [spam, tags, modlog] = await waitFor(() => featureRows());
     expect(within(spam as HTMLElement).getAllByText("Shadow").length).toBe(2); // badge and toggle
     expect(spam?.textContent).toContain("On at restart");
     expect(spam?.textContent).toContain("Since");
@@ -107,11 +107,25 @@ describe("Modules page", () => {
     ).toBeDefined();
     expect(tags?.textContent).toContain("Degraded");
     expect(tags?.textContent).toContain("slow");
-    expect(tags?.textContent).toContain("Silent: tags.shadow");
+    expect(tags?.textContent).toContain("Prefix: silent");
+    expect(tags?.textContent).not.toContain("tags.shadow");
+    expect(tags?.textContent).not.toContain("Posting");
+    expect(modlog?.textContent).toContain("Posting: Messages, Moderation");
     expect(tags?.textContent).toContain("Off at restart");
     expect(screen.getByText("bogus is not a setting")).toBeDefined();
     const services = screen.getByRole("list", { name: "Core services" });
     expect(services.textContent).toContain("logpost");
+  });
+
+  it("shows Posting: off for modlog On with no log channel set", async () => {
+    const base = modulesFixture(true);
+    const modules = {
+      ...base,
+      features: base.features.map((f) => (f.name === "modlog" ? { ...f, posting: [] } : f)),
+    };
+    renderApp(modesApi({ modules }), { path: "/modules", sections: [section] });
+    const [, , modlog] = await waitFor(() => featureRows());
+    expect(modlog?.textContent).toContain("Posting: off");
   });
 
   it("restarts after a confirmation when the restart policy allows it", async () => {

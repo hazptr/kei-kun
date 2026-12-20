@@ -257,6 +257,10 @@
   "@settings.hints.on": {
     "description": "Settings form: hints choice: on."
   },
+  "settings.hints.silent": "Hints: trial",
+  "@settings.hints.silent": {
+    "description": "Health and the Modules page: the support hints run in trial while the module is on: would-be hints are logged, none is posted."
+  },
   "settings.hint_channels.label": "Hint channels",
   "@settings.hint_channels.label": {
     "description": "Settings form: label of the channels where hints are given."

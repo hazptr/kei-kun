@@ -13,7 +13,7 @@
   "@settings.log_messages.label": {
     "description": "Settings form: label of the channel the message log (edits, deletes) posts to."
   },
-  "settings.log_messages.help": "Edits, deletes and bulk deletes.",
+  "settings.log_messages.help": "Edits, deletes and bulk deletes. No channel: off.",
   "@settings.log_messages.help": {
     "description": "Settings form: help under the message log channel: what it logs."
   },
@@ -21,7 +21,7 @@
   "@settings.log_members.label": {
     "description": "Settings form: label of the channel the member log (joins, leaves) posts to."
   },
-  "settings.log_members.help": "Joins and leaves.",
+  "settings.log_members.help": "Joins and leaves. No channel: off.",
   "@settings.log_members.help": {
     "description": "Settings form: help under the member log channel: what it logs."
   },
@@ -29,7 +29,7 @@
   "@settings.log_member_updates.label": {
     "description": "Settings form: label of the channel the member update log posts to."
   },
-  "settings.log_member_updates.help": "Nickname, role and server avatar changes.",
+  "settings.log_member_updates.help": "Nickname, role and server avatar changes. No channel: off.",
   "@settings.log_member_updates.help": {
     "description": "Settings form: help under the member update log channel: what it logs."
   },
@@ -37,7 +37,7 @@
   "@settings.log_mod.label": {
     "description": "Settings form: label of the channel the moderation log posts to."
   },
-  "settings.log_mod.help": "Bans, unbans, kicks, timeouts, cases and anti-spam alerts.",
+  "settings.log_mod.help": "Bans, unbans, kicks, timeouts, cases and anti-spam alerts. No channel: off.",
   "@settings.log_mod.help": {
     "description": "Settings form: help under the moderation log channel: what it logs."
   },

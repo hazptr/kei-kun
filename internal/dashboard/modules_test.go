@@ -26,7 +26,7 @@ func withModes(tb testing.TB, deps *dashboard.Deps) {
 }
 
 // fakeModes is main's modules view: antispam running in Shadow and saved On, tags On, levels
-// Off, mod Off without a group, and one unknown key.
+// Off, mod Off without a group, modlog On posting two categories, and one unknown key.
 type fakeModes struct{}
 
 func (fakeModes) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
@@ -38,6 +38,7 @@ func (fakeModes) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
 		{Name: "tags", Label: core.Literal("Tags"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Group: "tags"},
 		{Name: "levels", Label: core.Literal("Levels"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff, Group: "levels"},
 		{Name: "mod", Label: core.Literal("Moderation"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff},
+		{Name: "modlog", Label: core.Literal("Mod log"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Posting: []core.Msg{core.Literal("Messages"), core.Literal("Moderation")}},
 	}, []core.FieldError{core.ErrUnknownSetting("bogus")}
 }
 
@@ -73,13 +74,15 @@ func TestModulesRoute(t *testing.T) {
 	rec := do(t, d, http.MethodGet, dashboard.PathModules, nil)
 	const want = `{"features":[` +
 		`{"name":"antispam","label":"Anti-spam","modes":["off","shadow","on"],"running":"shadow","stored":"on",` +
-		`"since":"2026-12-20T10:00:00Z","state":"ok","detail":"","silent":[],"group":"antispam"},` +
+		`"since":"2026-12-20T10:00:00Z","state":"ok","detail":"","silent":[],"posting":null,"group":"antispam"},` +
 		`{"name":"tags","label":"Tags","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"detail":"","silent":["tags.shadow"],"group":"tags"},` +
+		`"detail":"","silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"posting":null,"group":"tags"},` +
 		`{"name":"levels","label":"Levels","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"group":"levels"},` +
+		`"detail":"","silent":[],"posting":null,"group":"levels"},` +
 		`{"name":"mod","label":"Moderation","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"group":""}],` +
+		`"detail":"","silent":[],"posting":null,"group":""},` +
+		`{"name":"modlog","label":"Mod log","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
+		`"detail":"","silent":[],"posting":["Messages","Moderation"],"group":""}],` +
 		`"problems":["bogus is not a setting"],` +
 		`"services":[{"name":"dashboard","state":"degraded","detail":"not serving: listen tcp :1: in use"}],` +
 		`"restart":{"available":true,"startedAt":"2023-11-14T22:13:20Z"}}`

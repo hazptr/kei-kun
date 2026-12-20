@@ -134,8 +134,11 @@ type Field struct {
 	Choices []Choice `json:"choices"` // an enum's values, in order
 	// ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.
 	ChannelTypes []int `json:"channelTypes"`
-	// Shadow: the module's shadow-mode toggle.
+	// Shadow: the module's shadow toggle, an inner switch that keeps part of the running module
+	// silent (ADR 0020 §1).
 	Shadow bool `json:"shadow"`
+	// UnsetOff: unset turns the feature off (a log channel), so the form shows Off.
+	UnsetOff bool `json:"unsetOff"`
 	// Protected: changing it needs settings.protected besides the group's capability.
 	Protected bool `json:"protected"`
 	// ReadOnly: this viewer can't change it (no settings.<group>, or Protected without

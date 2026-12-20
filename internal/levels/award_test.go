@@ -41,7 +41,6 @@ func TestAward(t *testing.T) {
 		name    string
 		msg     discord.Message
 		claimed string
-		off     bool
 		counts  bool // a message and an award are counted
 		unknown bool // counted as Parent unknown
 	}{
@@ -60,13 +59,11 @@ func TestAward(t *testing.T) {
 		{name: "thread under an exempt parent", msg: discord.Message{ChannelID: thread}},
 		{name: "thread missing from the cache", msg: discord.Message{ChannelID: uncached}, unknown: true},
 		{name: "exempt role", msg: discord.Message{ChannelID: chanA, Member: withRoles(plain, quiet)}},
-		{name: "off", msg: discord.Message{ChannelID: chanA}, off: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := enabled()
-			s.Enabled = !tt.off
 			h := newHarness(t, s, newClock().now, maxHeld)
 			msg := tt.msg
 			author := msg.Author

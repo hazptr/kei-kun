@@ -718,10 +718,9 @@ func (l *liveSettings) update(fn func(s *Settings)) {
 	fn(&l.s)
 }
 
-// enabled are the defaults with levels on and forum exempt.
+// enabled are the defaults with forum exempt.
 func enabled() Settings {
 	s := DefaultSettings()
-	s.Enabled = true
 	s.ExemptChannels = []snowflake.ID{forum}
 	return s
 }

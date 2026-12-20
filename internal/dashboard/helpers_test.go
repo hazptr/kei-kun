@@ -71,10 +71,18 @@ func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Ac
 		Log: log, Now: time.Now, DB: dbtx, Read: read, BindingLog: noBindingLog{}, GuildID: testGuild,
 		ClientID: testClientID, Access: access, Caps: testCaps(tb, staffDoc()),
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
-		Permissions: fakePermissions{},
-		SelfCache:   cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
+		Permissions: fakePermissions{}, Silent: testSilent,
+		SelfCache: cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
 		People: newPeople(log, memberCache{}, fakeUsers{}), Locales: i18n.NewLocales(i18ntest.Catalog(tb), core.Fixed(core.Shared{})),
 	}
+}
+
+// testSilent is main's silent labels: tags.shadow's, and the key itself for the rest.
+func testSilent(key string) core.Msg {
+	if key == "tags.shadow" {
+		return core.Msg{ID: "tags.settings.shadow.label", Pattern: "Prefix: silent"}
+	}
+	return core.Literal(key)
 }
 
 // noBindingLog is a binding log without rows.

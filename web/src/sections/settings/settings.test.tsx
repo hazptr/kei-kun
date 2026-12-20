@@ -351,6 +351,33 @@ describe("settings form", () => {
     expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
   });
 
+  it("reads Off for an unset channel whose feature it turns off, and Not set for the rest", async () => {
+    const logs = group({
+      name: "shared",
+      title: "Shared",
+      sections: [
+        {
+          title: "Logs",
+          scopes: [],
+          fields: [
+            field({
+              key: "log_mod",
+              kind: "channel",
+              label: "Moderation",
+              optional: true,
+              unsetOff: true,
+            }),
+            field({ key: "alert", kind: "channel", label: "Alerts", optional: true }),
+          ],
+        },
+      ],
+    });
+    render(settingsApi([logs]), "/m/settings/shared");
+    await heading("Shared");
+    expect(screen.getByRole("button", { name: "Moderation Off" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Alerts Not set" })).toBeDefined();
+  });
+
   it("resets a field through reset, not by sending the default", async () => {
     const api = settingsApi([kindsGroup()], () => Promise.resolve(kindsGroup({ version: 7 })));
     const { user } = render(api);

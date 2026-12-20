@@ -175,6 +175,32 @@ func TestStepShadow(t *testing.T) {
 	}
 }
 
+// TestStepModuleShadow: in module Shadow (ADR 0020 §1) the prefix logs and passes whatever
+// tags.shadow says (here off), and health names no silent switch: the host shows the mode.
+func TestStepModuleShadow(t *testing.T) {
+	t.Parallel()
+	for _, inner := range []bool{false, true} {
+		e := newEnv(t)
+		e.create("cf", "Cloudflare")
+		e.set.change(func(s *Settings) { s.Shadow = inner })
+		e.m.EnterShadow()
+		e.start()
+		if v := e.step(chanA, "!cf"); v != core.Pass {
+			t.Errorf("tags.shadow %v: verdict %v, want pass", inner, v)
+		}
+		e.settle()
+		if len(e.sent()) != 0 {
+			t.Errorf("tags.shadow %v: Shadow sent a message", inner)
+		}
+		if !strings.Contains(e.logs.String(), `msg="would answer tag"`) {
+			t.Errorf("tags.shadow %v: log lacks the shadow line:\n%s", inner, e.logs)
+		}
+		if h := e.m.Health(t.Context()); len(h.Silent) != 0 {
+			t.Errorf("tags.shadow %v: silent %q in Shadow", inner, h.Silent)
+		}
+	}
+}
+
 func TestStepReplies(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

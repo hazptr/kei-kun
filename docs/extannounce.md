@@ -5,7 +5,7 @@ Package `internal/extannounce`, module `extannounce`
 [ADR 0017](adr/0017-extension-index-service.md) §5). It posts the [extension index](extensions.md)'s
 changes: it hands the index's change log into its own outbox under its own cursor, then sends the
 outbox to each repository's channel. It reads the index through its calls only (`Changes`,
-`Repository`, `Filter`), never its tables, and is off until an admin turns it on.
+`Repository`, `Filter`, `Head`), never its tables, and is off until an admin turns it on.
 
 `extannounce.go` is the module, its `send` job, the handoff and its health; `send.go` sends the
 outbox; `render.go` builds the post (pure); `settings.go` its settings; `queries.sql` and
@@ -32,8 +32,27 @@ Every 30 s:
 3. **Once a day**, sent posts older than 30 days are deleted. A sent row's `diff` is emptied when
    its message is recorded.
 
-While the module isn't running (its settings invalid, or not built) the change log keeps filling;
-once it runs, the backlog within 7 days is handed off and posted in order.
+While the module is Down (its settings invalid) the change log keeps filling; once it runs, the
+backlog within 7 days is handed off and posted in order. After a time it didn't run at all (Off,
+Down, or a first start), see [Modes](#modes).
+
+## Modes
+
+The module's mode (`modules` `extannounce`: Off, Shadow or On, applied at the next start;
+[architecture.md](architecture.md#module-modes)):
+
+- **Off**: nothing runs; the change log fills and the index purges it after 7 days.
+- **Shadow**: the handoff runs as On (rows while `enabled` is on); the send step renders each due
+  post, logs it at info as `would announce` (`url`, `post`, `channel`, `embeds`), counts it in
+  health (`Would announce`) and deletes it unsent. A post of a repository without a channel waits,
+  as On. Nothing is posted.
+- **On**: posts go out while `enabled` is on.
+
+**Resume.** A start after the module didn't run (its last run Off or Down, or none) deletes the
+outbox's unsent posts and moves the cursor to the change log's head (`extindex.Head`: the newest
+change set, or the purge mark when that is newer), in one transaction, logging `resumed: older
+changes skipped` at info with `unsent_deleted`. So turning the module on posts what changes from
+then on, never the backlog of the time it was off.
 
 ## Repositories
 
@@ -106,7 +125,8 @@ are the `extensions` group's ([extensions.md](extensions.md#settings)).
 
 Never Down.
 
-- Off: OK, `Off`.
+- Off (`enabled` off): OK, `Off`.
+- In Shadow: `Would announce`, the posts logged since the start, first.
 - Each present repository whose posts have no channel (no route, no default): `<repository>: no
   channel`, Degraded.
 - Each channel whose next post waits after a failed attempt: the channel that failed, its unsent

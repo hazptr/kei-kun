@@ -58,8 +58,8 @@ func (m *Module) hintChannel(s *Settings, ch snowflake.ID) (ok, thread bool, nam
 // staff rule) and the published catalog map, applies the in-memory limits, and only in a thread
 // whose message they would admit reads the thread's stored limits (one statement, on ctx, which
 // OnMessage bounds with db.Bound). Admitted, it takes the limits and queues the hint on the reply
-// queue, keyed by channel; in trial (which reads the stored limits but never writes them) it
-// logs the would-be hint instead and queues nothing.
+// queue, keyed by channel; in trial and in Shadow (which read the stored limits but never write
+// them) it logs the would-be hint instead and queues nothing.
 func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) error {
 	c := m.catalog.Load()
 	if c == nil || len(c.pkgs) == 0 {
@@ -101,7 +101,7 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 	j := &hintJob{
 		channel: e.ChannelID, message: e.Message.ID, author: author, thread: thread, issues: issues, pkgs: hinted, at: now,
 	}
-	if s.Hints == HintsTrial {
+	if m.trialHints(s) {
 		m.trial.add(j)
 		m.log.InfoContext(ctx, "would hint", slog.Uint64("channel", uint64(j.channel)),
 			slog.Uint64("message", uint64(j.message)), slog.String("issues", issueNames(j.issues)))

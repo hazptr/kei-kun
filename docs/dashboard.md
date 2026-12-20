@@ -124,7 +124,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/members` | The member search (below); `dashboard.use`. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
-| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data. |
+| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `detail`, `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, and `group`), `problems`, `services` and `restart`. |
 | `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
@@ -133,8 +133,10 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. Refusals outside `/api` (not found, method not allowed, invalid path, not built, unknown host, an internal error with its request ID) are one line of plain text, rendered in the request's `Accept-Language` as the envelope's `message` is. |
 
 **`/api/status`**: version, start time, the gateway's state and latency, and each module's health
-row with its `mode` (`off`, `shadow` or `on`; `""` for a core service) and its `silent` keys (inner
-switches such as `tags.shadow` that keep a running feature silent) (the dashboard's listen address, web directory and listen error only with
+row with its `mode` (`off`, `shadow` or `on`; `""` for a core service) and its `silent` switches
+(inner switches that keep a running feature silent, each `{"key", "label"}`: the setting key,
+`tags.shadow`, and its silent state as the settings name it in the request's language, "Prefix:
+silent") (the dashboard's listen address, web directory and listen error only with
 `dashboard.setup`; the invite link never as a row's field); `permissions`:
 `inServer`, `checked`, the `missing` permissions by Discord's names, the `inviteUrl` that grants
 them ([setup.md](setup.md#permissions)), and `channels`, reserved for per-channel checks and
@@ -323,7 +325,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   theme (Dark, Light, Auto; dark by default, kept in the browser's local storage and applied
   before the first paint), and Sign out.
 - **Overview** (`/api/status`, refreshed every 30 seconds): a banner per module in Shadow
-  ("antispam · Shadow"), per running module with silent switches ("tags · Silent: tags.shadow") and
+  ("antispam · Shadow"), per running module with silent switches ("tags · Prefix: silent") and
   per module that is Down (with its detail); an Off module raises none and counts in no total; a
   banner naming the
   missing permissions (`Missing: Kick Members, Ban Members`) and one for "Commands not
@@ -467,7 +469,8 @@ history row), `restart`, `problems` (the stored document's, as field errors belo
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
 default), `optional`, `maxLen` (strings; `0` none), `choices` (`[{"value", "label"}]`, enums),
-`channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `protected`,
+`channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `unsetOff`
+(unset turns its feature off, as a log channel: the form reads *Off* rather than "Not set"), `protected`,
 `readOnly` (this viewer can't change it: no `settings.<group>`, or a protected field without
 `settings.protected`), and for a records field `items` (each item field's
 `key`, `kind` (`enum`, `duration`, `string` or `channel`), `label`, `help`, `choices`,
@@ -563,7 +566,7 @@ descriptions: the app has no validation rules of its own.
   listbox. Channel pickers offer the channels `GET …/guild/channels` returns for the viewer,
   filtered by `channelTypes` and grouped by category, each marked by its type's icon; a value the
   list lacks (a channel the viewer can't see) shows as its bare ID, and "Loading" while the lists
-  load.
+  load. An unset `channel` reads "Not set", or *Off* for an `unsetOff` field.
 - **Records**: one row per item, in order, each item field its input; per row Move up, Move down
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
   rows line up in columns under a header naming each item field once, with its help, "Unique"
@@ -609,7 +612,8 @@ descriptions: the app has no validation rules of its own.
 
 - **Feature modules**: one row per module, in the `modules` group's order: its label, the mode it
   runs in (badge for Off and Shadow), its health state and detail while it runs, its silent
-  switches ("Silent: tags.shadow"), "<mode> at restart" when the saved mode differs, "Since <when>"
+  switches ("Prefix: silent"), for `modlog` the categories that post ("Posting: Messages, Mod
+  actions", "Posting: off"), "<mode> at restart" when the saved mode differs, "Since <when>"
   (`module_runs`: since when it runs in this mode, across restarts), a **Settings** link to its
   group's page, and its mode control: a toggle per mode it offers. The controls are read-only
   without `settings.modules` and `settings.protected` (the keys are Protected).

@@ -100,6 +100,13 @@ type Opts struct {
 	// sets the field, and a write or Check that sets it to a value outside the choices is
 	// refused as for any enum.
 	StaleAsDefault bool
+	// Silent, on a Bool or an Enum: the field is an inner switch that can keep a feature of its
+	// running module silent (ADR 0020 §1), named in the module's core.Health.Silent by its
+	// "<group>.<key>". Its message <group>.settings.<key>.silent is the state that does
+	// ("Hints: trial"); a Shadow field is always silent, its label that message.
+	Silent bool
+	// UnsetOff, on a Channel: unset turns the feature off, so forms show it as Off.
+	UnsetOff bool
 }
 
 // Kind is a field's value type.
@@ -131,15 +138,20 @@ type FieldInfo struct {
 	Optional             bool     // may be unset: always for IDs and lists
 	MaxLen               int
 	ChannelTypes         []discord.ChannelType
-	Shadow               bool        // the module's shadow-mode toggle
-	Protected            bool        // Opts.Protected
-	Items                []FieldInfo // Records: the record's fields, in order
-	MaxItems             int         // Records: the most records the value holds
-	NaturalKey           bool        // a record field: its records' identity
+	Shadow               bool // the module's shadow-mode toggle
+	// Silent is the switch's state that keeps a feature of its running module silent, as Health
+	// and the Modules page name it ("Prefix: silent", "Hints: trial"); zero for a field that
+	// isn't an inner switch (Opts.Silent).
+	Silent     core.Msg
+	UnsetOff   bool        // Opts.UnsetOff: unset is Off
+	Protected  bool        // Opts.Protected
+	Items      []FieldInfo // Records: the record's fields, in order
+	MaxItems   int         // Records: the most records the value holds
+	NaturalKey bool        // a record field: its records' identity
 
 	section string // Opts.Section, the section's key
-	// builtin: Shadow's, whose label and help are the settings namespace's.
-	builtin bool
+	// silent: Opts.Silent, or a Shadow field.
+	silent bool
 	// literal: a LiteralEnum, whose choices carry their labels and derive no message ID.
 	literal bool
 	// staleAsDefault: Opts.StaleAsDefault.
@@ -247,13 +259,13 @@ func nullable(o Opts) Opts {
 	return o
 }
 
-// Shadow is the module's shadow-mode toggle: key "shadow", section "mode", the settings
-// namespace's label and help (settings.settings.shadow.label, .help), and FieldInfo.Shadow set.
-// Its default must be true (CheckSpec).
+// Shadow is a module's shadow toggle, an inner switch that keeps part of the running module
+// silent (ADR 0020 §1): key "shadow", section "mode" (the settings namespace's heading), its own
+// group's label and help (<group>.settings.shadow.label, .help), FieldInfo.Shadow set and silent,
+// its label naming the state ("Prefix: silent"). Its default must be true (CheckSpec).
 func Shadow[T any](f func(*T) *bool) Field[T] {
-	fd := newField("shadow", KindBool, f, Opts{Section: sectionMode}, codec[bool]{encodeJSON[bool], decodeBool})
+	fd := newField("shadow", KindBool, f, Opts{Section: sectionMode, Silent: true}, codec[bool]{encodeJSON[bool], decodeBool})
 	fd.info.Shadow = true
-	fd.info.builtin = true
 	return fd
 }
 
@@ -281,7 +293,9 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			MaxItems:     o.MaxItems,
 			Protected:    o.Protected,
 			NaturalKey:   o.NaturalKey,
+			UnsetOff:     o.UnsetOff,
 
+			silent:         o.Silent,
 			staleAsDefault: o.StaleAsDefault,
 		},
 		ptr:   ptr,

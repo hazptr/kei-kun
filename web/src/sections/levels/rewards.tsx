@@ -12,7 +12,6 @@ import {
   StateAboveBot,
   StateDeleted,
   StateManaged,
-  SyncsOff,
   SyncsShadow,
 } from "@/api/gen/levels";
 import { CodeNotFound, CodeValidation } from "@/api/gen/webapi";
@@ -175,12 +174,7 @@ function SyncsPanel({
   readonly canEdit: boolean;
 }) {
   const { outbox, syncs } = rewards;
-  const flag =
-    syncs === SyncsShadow
-      ? "levels.syncs.shadow"
-      : syncs === SyncsOff
-        ? "levels.syncs.off"
-        : undefined;
+  const shadow = syncs === SyncsShadow;
   return (
     <section aria-label={t("levels.syncs")} className="flex flex-col gap-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -190,7 +184,7 @@ function SyncsPanel({
             ? t("levels.syncs.idle")
             : t("levels.syncs.pending", { due: outbox.due, retrying: outbox.retrying })}
         </span>
-        {flag !== undefined && <Badge variant="secondary">{t(flag)}</Badge>}
+        {shadow && <Badge variant="secondary">{t("levels.syncs.shadow")}</Badge>}
       </div>
       {canEdit && <ResyncButton label="levels.resync" />}
     </section>

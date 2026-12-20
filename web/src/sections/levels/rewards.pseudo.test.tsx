@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import { describe, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MaxRewards } from "@/api/gen/levels";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
@@ -75,6 +75,7 @@ describe("rewards page in en-XA", () => {
       { path: "/m/levels/rewards", sections: [section] },
     );
     await screen.findByText("Regular");
+    expect(screen.getByText(pseudo("Silent"))).toBeDefined();
     expectNoEnglish(renderedTexts(), values);
     await user.click(screen.getByRole("button", { name: pseudo("Resync") }));
     await screen.findByText(pseudo("Members: {count}", { count: 7 }));

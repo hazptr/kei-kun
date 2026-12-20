@@ -74,8 +74,9 @@ type replyJob struct {
 // OnMessage implements core.Trigger: the prefix step (ADR 0016). A member's message starting
 // with the prefix and a tag's name claims the message and queues the tag's reply, keyed by
 // channel; in the channel's cooldown or pause it claims and sends nothing. It reads the
-// settings, the index and the cooldowns only: no database, no Discord (ADR 0014 §1). Shadow
-// mode logs what it would post (throttled: shadowHit) and passes.
+// settings, the index and the cooldowns only: no database, no Discord (ADR 0014 §1). In Shadow,
+// and with tags.shadow on, it logs what it would post (throttled: shadowHit) and passes without
+// claiming, so a later step (references) may answer the message.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	if msg.Claimed != "" {
 		return core.Pass, nil
@@ -94,7 +95,7 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	if !ok {
 		return core.Pass, nil
 	}
-	if s.Shadow {
+	if m.silentPrefix(&s) {
 		m.shadowHit(ctx, t.name, e.ChannelID, dm.Author.ID)
 		return core.Pass, nil
 	}

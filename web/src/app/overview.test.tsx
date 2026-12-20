@@ -115,7 +115,7 @@ describe("overview", () => {
         state: "ok",
         detail: "",
         mode: "on",
-        silent: ["levels.shadow"],
+        silent: [{ key: "levels.shadow", label: "Roles and announcements: silent" }],
         fields: [],
         host,
       },
@@ -125,7 +125,7 @@ describe("overview", () => {
     const banners = screen.getAllByRole("status");
     expect(banners.map((b) => b.textContent)).toEqual([
       "antispam · Shadow",
-      "levels · Silent: levels.shadow",
+      "levels · Roles and announcements: silent",
       "tags · Downinvalid settings",
     ]);
   });
@@ -133,7 +133,15 @@ describe("overview", () => {
   it("shows an Off module as Off alone, in no count or banner", async () => {
     const off: ModuleStatus[] = [
       { module: "a", state: "ok", detail: "", mode: "on", silent: [], fields: [], host },
-      { module: "b", state: "down", detail: "Off", mode: "off", silent: ["b.x"], fields: [], host },
+      {
+        module: "b",
+        state: "down",
+        detail: "Off",
+        mode: "off",
+        silent: [{ key: "b.x", label: "X: silent" }],
+        fields: [],
+        host,
+      },
       { module: "core", state: "ok", detail: "", mode: "", silent: [], fields: [], host },
     ];
     renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: off })) }));
@@ -142,7 +150,7 @@ describe("overview", () => {
     const [, b] = rows();
     expect(within(b as HTMLElement).getByText("Off")).toBeDefined();
     expect(b?.textContent).not.toContain("Down");
-    expect(b?.textContent).not.toContain("Silent");
+    expect(b?.textContent).not.toContain("silent");
     expect(screen.getByText("2 / 2 OK")).toBeDefined();
   });
 

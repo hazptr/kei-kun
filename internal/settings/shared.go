@@ -8,7 +8,7 @@ import (
 )
 
 // SharedSpec is the spec of core.Shared, the group several modules use: the log channels and
-// the server's language. Unset log channels turn that log off. locales are the
+// the server's language. Unset log channels turn that log off (UnsetOff: forms show Off). locales are the
 // shipped locales (the catalog's manifest), the language's choices: each a tag and the
 // language's own name. Its text is locales/en/shared.json's.
 func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
@@ -17,7 +17,7 @@ func SharedSpec(locales []LiteralChoice) Spec[core.Shared] {
 		// Protected: staff could otherwise send logged message content elsewhere or turn
 		// the mod log off.
 		return Channel(key, func(s *core.Shared) *snowflake.ID { return f(&s.Logs) }, Opts{
-			Section: "log_channels", ChannelTypes: logs, Protected: true,
+			Section: "log_channels", ChannelTypes: logs, Protected: true, UnsetOff: true,
 		})
 	}
 	return Spec[core.Shared]{

@@ -71,8 +71,8 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 `/status` in Discord, under `status.view` (Staff by default; [access.md](access.md)), as an ephemeral reply in the member's Discord language
 (else the server's, `shared.locale`, else English): the version, uptime, gateway latency and one
 field per module with its state (`OK`, `Degraded`, `Down`; `Off` alone for an Off feature
-module, `OK · Shadow` for one in Shadow), any detail, a `Silent: tags.shadow` line for inner
-switches that keep a running feature silent, and `Label: value` lines such as `Cached messages:
+module, `OK · Shadow` for one in Shadow), any detail, a line naming the inner switches that keep
+a running feature silent by their settings labels (`Prefix: silent`), and `Label: value` lines such as `Cached messages:
 ~12`, `Handled: 40 · Errors: 2`. Members without
 the capability get `Not allowed.` The module's own detail and fields stay as the module writes them (English)
 for now.

@@ -390,9 +390,6 @@ func (*Module) ComponentCaps() map[string]core.CapID {
 // channel limit shared with /rank): then in the channel, in the server's locale.
 func (m *Module) slashLeaderboard(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	private := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	if !m.settings.Current().Enabled {
-		return answer(e, ephemeralText(private.Text(msgOff())), "refuse /leaderboard")
-	}
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
 	v, err := m.boardView(ctx, e.User().ID, nil)
@@ -447,9 +444,6 @@ func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.Com
 	private := m.locales.ForInteraction(e.ComponentInteraction)
 	if e.User().ID != c.invoker {
 		return answerComponent(e, ephemeralText(private.Text(msgNotAllowed())), "refuse /leaderboard page")
-	}
-	if !m.settings.Current().Enabled {
-		return answerComponent(e, ephemeralText(private.Text(msgOff())), "refuse /leaderboard page")
 	}
 	p := private
 	if !e.Message.Flags.Has(discord.MessageFlagEphemeral) {

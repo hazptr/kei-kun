@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -469,7 +470,8 @@ func TestRestarter(t *testing.T) {
 }
 
 // TestModesView: the Modules page's view lists each feature module with the modes it offers,
-// the mode it runs in, the one stored now, its settings group, and the modules group's problems.
+// the mode it runs in, the one stored now, its settings group, modlog's log categories that post,
+// and the modules group's problems.
 func TestModesView(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
@@ -477,8 +479,13 @@ func TestModesView(t *testing.T) {
 	setStored(t, pool, settings.ModulesGroup, `{"antispam": "shadow", "levels": "loud", "bogus": "on"}`)
 	set, _ := load(t, pool, base())
 	set.modes = allModes(core.ModeOff) // as the bot started, before the change
+	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Messages: 1, Mod: 2}})}
 	b := newFeatureBuild(t.Context(), set, nil, discordOut{}, time.Now(), slog.New(slog.DiscardHandler))
-	mods, problems := newModesView(b, set).Modules()
+	text, err := newFieldText(i18ntest.Catalog(t), testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mods, problems := newModesView(b, set, text).Modules()
 	byName := map[string]dashboard.ModuleMode{}
 	for _, m := range mods {
 		byName[m.Name] = m
@@ -493,11 +500,55 @@ func TestModesView(t *testing.T) {
 	if mod := byName["mod"]; len(mod.Modes) != 2 || mod.Group != "" {
 		t.Errorf("mod %+v", mod)
 	}
+	// modlog lists the log categories that post, by their labels; no other module has any.
+	posting := make([]string, 0, len(byName["modlog"].Posting))
+	for _, m := range byName["modlog"].Posting {
+		posting = append(posting, m.Pattern)
+	}
+	if !slices.Equal(posting, []string{"Messages", "Mod actions"}) || byName["tags"].Posting != nil {
+		t.Errorf("modlog posting %q, tags %v", posting, byName["tags"].Posting)
+	}
+	// modlog On with no log channel set (ADR 0020 §7's rollout state) posts nothing: empty, not
+	// nil, so the page reads "Posting: off".
+	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{})}
+	unset, _ := newModesView(b, set, text).Modules()
+	for _, m := range unset {
+		if m.Name == "modlog" && (m.Posting == nil || len(m.Posting) != 0) {
+			t.Errorf("modlog posting with no log channel %v, want []", m.Posting)
+		}
+	}
 	msgs := make([]string, 0, len(problems))
 	for _, p := range problems {
 		msgs = append(msgs, p.Field())
 	}
 	if !slices.Equal(msgs, []string{"levels", "bogus"}) {
 		t.Errorf("problems on %q", msgs)
+	}
+}
+
+// TestSilentLabels: the inner switches (settings.FieldInfo.Silent) are tags.shadow, levels.shadow
+// and github.hints, each named by its settings text in English and from the catalog in en-XA;
+// a key that is no switch reads as itself.
+func TestSilentLabels(t *testing.T) {
+	t.Parallel()
+	text, err := newFieldText(i18ntest.Catalog(t), testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"tags.shadow": "Prefix: silent", "levels.shadow": "Roles and announcements: silent", "github.hints": "Hints: trial",
+	}
+	if got := slices.Sorted(maps.Keys(text.silent)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {
+		t.Errorf("inner switches %q, want %q", got, slices.Sorted(maps.Keys(want)))
+	}
+	en, pseudo := i18ntest.Catalog(t).Printer(), i18ntest.Pseudo(t)
+	for key, label := range want {
+		if got := en.Text(text.silentLabel(key)); got != label {
+			t.Errorf("%s reads %q, want %q", key, got, label)
+		}
+		i18ntest.NoEnglish(t, pseudo.Text(text.silentLabel(key)))
+	}
+	if got := en.Text(text.silentLabel("tags.prefix")); got != "tags.prefix" {
+		t.Errorf("a key that is no switch reads %q", got)
 	}
 }

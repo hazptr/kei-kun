@@ -28,7 +28,8 @@ func goldenRows() []core.ModuleHealth {
 		},
 		{Module: "x", Health: core.Health{State: core.StateDown, Detail: "gone"}},
 		{Module: "off", Mode: core.ModeOff, Health: core.Health{Detail: "Off"}},
-		{Module: "shadow", Mode: core.ModeShadow, Health: core.Health{Silent: []string{"shadow.x"}}},
+		{Module: "shadow", Mode: core.ModeShadow},
+		{Module: "silent", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow"}}},
 		{Module: "host", Host: core.HostStats{
 			Handled: 1234567, Errors: 2, Panics: 1, Queued: 7496, QueuedBytes: 19 << 20, Dropped: 120,
 			DroppedProtected: 4, Discarded: 5, JobRestarts: 6,
@@ -51,7 +52,7 @@ func TestEmbedGolden(t *testing.T) {
 	t.Parallel()
 	en := i18ntest.Catalog(t).Printer()
 	var b strings.Builder
-	e := Embed(en, "v1.2", started(), 42*time.Millisecond+400*time.Microsecond, goldenRows())
+	e := Embed(en, "v1.2", started(), 42*time.Millisecond+400*time.Microsecond, goldenRows(), testSilent)
 	fmt.Fprintf(&b, "title: %q\ncolour: %#x\n", e.Title, e.Color)
 	for _, f := range e.Fields {
 		fmt.Fprintf(&b, "%q = %q (inline %v)\n", f.Name, f.Value, f.Inline != nil && *f.Inline)
@@ -61,7 +62,7 @@ func TestEmbedGolden(t *testing.T) {
 		1500 * time.Millisecond, 59 * time.Second, 90 * time.Minute, 23*time.Hour + 59*time.Minute + 59*time.Second,
 		25 * time.Hour,
 	} {
-		f := Embed(en, "v1.2", started(), ping, nil).Fields[1]
+		f := Embed(en, "v1.2", started(), ping, nil, nil).Fields[1]
 		fmt.Fprintf(&b, "ping %s: %q = %q\n", ping, f.Name, f.Value)
 	}
 	golden(t, filepath.Join("testdata", "embed.golden"), b.String())

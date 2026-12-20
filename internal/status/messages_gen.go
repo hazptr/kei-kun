@@ -148,15 +148,6 @@ func msgQueuedSize(size core.Size) core.Msg {
 	}
 }
 
-// msgSilent: "Silent: {keys}"
-func msgSilent(keys string) core.Msg {
-	return core.Msg{
-		ID:      "status.silent",
-		Args:    []core.Arg{{Name: "keys", Value: keys}},
-		Pattern: "Silent: {keys}",
-	}
-}
-
 // msgState: "{state, select, ok {OK} degraded {Degraded} down {Down} other {Unknown}}"
 func msgState(state string) core.Msg {
 	return core.Msg{

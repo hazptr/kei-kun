@@ -84,9 +84,14 @@ type Module struct {
 	size     func(any) int64
 	now      func() time.Time
 	log      *slog.Logger
+	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
+	// registered and fixed for the run: the prefix logs what it would answer, whatever
+	// tags.shadow says.
+	inShadow bool
 }
 
 var (
+	_ core.Shadowable   = (*Module)(nil)
 	_ core.Commander    = (*Module)(nil)
 	_ core.Interactive  = (*Module)(nil)
 	_ core.Trigger      = (*Module)(nil)
@@ -112,6 +117,14 @@ func New(d Deps) *Module {
 
 // Name implements core.Module.
 func (*Module) Name() string { return "tags" }
+
+// EnterShadow implements core.Shadowable: from here the prefix answers nothing and logs what it
+// would (the host registers neither /tag nor /tags). Called once, before the host starts it.
+func (m *Module) EnterShadow() { m.inShadow = true }
+
+// silentPrefix reports whether the prefix logs instead of answering: the module in Shadow, or
+// tags.shadow (s) while it is On.
+func (m *Module) silentPrefix(s *Settings) bool { return m.inShadow || s.Shadow }
 
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
@@ -139,13 +152,14 @@ func (m *Module) Drain(ctx context.Context) error {
 	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the tag count, tags.shadow as silent while the prefix is
-// silent (ADR 0020 §1), the prefix off, the paused channels and the reply queue's fields. It loads the tags if the index job hasn't yet;
+// Health implements core.Reporter: the tag count, tags.shadow as silent while it keeps the prefix
+// silent in a module On (ADR 0020 §1; in Shadow the host shows the mode), the prefix off, the
+// paused channels and the reply queue's fields. It loads the tags if the index job hasn't yet;
 // Degraded while they can't be loaded, and while the queue is.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	var h core.Health
-	if s.Shadow {
+	if s.Shadow && !m.inShadow {
 		h.Silent = []string{"tags.shadow"}
 	}
 	snap := m.index.get()

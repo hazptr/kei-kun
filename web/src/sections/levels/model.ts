@@ -5,7 +5,6 @@ import {
   PathReward,
   PathRewards,
   type Rewards,
-  SyncsOff,
 } from "@/api/gen/levels";
 
 // The levels section's requests and the client-side checks its form hints at; the server is
@@ -37,12 +36,12 @@ export const resyncKey = ["levels", "resync"] as const;
 /** GET and POST /resync's path. */
 export const resyncPath = `${apiBase}${PathResync}`;
 
-/** How often the page reloads the rewards while syncs are due and not off, to show them draining. */
+/** How often the page reloads the rewards while syncs are due, to show them draining. */
 export const outboxPollMs = 3000;
 
-/** Whether rolesync works through the outbox: syncs due, and syncs not off. */
+/** Whether rolesync works through the outbox: syncs due. */
 export function draining(r: Rewards): boolean {
-  return r.outbox.due > 0 && r.syncs !== SyncsOff;
+  return r.outbox.due > 0;
 }
 
 /** How many role syncs wait. */

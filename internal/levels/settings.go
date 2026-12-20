@@ -13,7 +13,6 @@ import (
 
 // Setting keys that Validate names.
 const (
-	keyEnabled        = "enabled"
 	keyCooldown       = "cooldown"
 	keyXPMin          = "xp_min"
 	keyXPMax          = "xp_max"
@@ -60,9 +59,8 @@ const (
 // Settings are the module's settings (slices L1, L3 and L5 of ADR 0015 §2).
 type Settings struct {
 	// Shadow logs the role changes and the announcements and makes none; XP is counted either way.
+	// The module's mode (ADR 0020) turns levels off or into Shadow as a whole.
 	Shadow bool
-	// Enabled off: no XP counted.
-	Enabled bool
 	// Cooldown is the least time between two awards to one member.
 	Cooldown time.Duration
 	// XPMin and XPMax bound an award, both included.
@@ -77,7 +75,7 @@ type Settings struct {
 	RewardMode RewardMode
 }
 
-// DefaultSettings are the defaults: off, in shadow, one award of 15–25 XP per member per minute,
+// DefaultSettings are the defaults: role changes and announcements silent, one award of 15–25 XP per member per minute,
 // rewards stacking, no announcements.
 func DefaultSettings() Settings {
 	return Settings{Shadow: true, Cooldown: time.Minute, XPMin: 15, XPMax: 25, RewardMode: RewardStack, Announce: AnnounceOff}
@@ -102,7 +100,6 @@ func SettingsSpec() settings.Spec[Settings] {
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
 			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
-			settings.Bool(keyEnabled, func(s *Settings) *bool { return &s.Enabled }, settings.Opts{Section: earning}),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMin, func(s *Settings) *int { return &s.XPMin }, settings.Opts{Section: earning}),
 			settings.Int(keyXPMax, func(s *Settings) *int { return &s.XPMax }, settings.Opts{Section: earning}),

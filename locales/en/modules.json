@@ -57,6 +57,10 @@
   "@settings.tags.off": {
     "description": "Settings form: the tags module's mode: not running; its pages are hidden."
   },
+  "settings.tags.shadow": "Shadow",
+  "@settings.tags.shadow": {
+    "description": "Settings form: the tags module's mode: runs without /tag and /tags; prefix calls are logged, not answered; the Tags page works."
+  },
   "settings.tags.on": "On",
   "@settings.tags.on": {
     "description": "Settings form: the tags module's mode: running."
@@ -72,6 +76,10 @@
   "settings.levels.off": "Off",
   "@settings.levels.off": {
     "description": "Settings form: the levels module's mode: not running; its pages are hidden."
+  },
+  "settings.levels.shadow": "Shadow",
+  "@settings.levels.shadow": {
+    "description": "Settings form: the levels module's mode: runs without /rank and /leaderboard; XP counts; role changes and announcements are logged, not made."
   },
   "settings.levels.on": "On",
   "@settings.levels.on": {
@@ -89,6 +97,10 @@
   "@settings.github.off": {
     "description": "Settings form: the github module's mode: not running; its pages are hidden."
   },
+  "settings.github.shadow": "Shadow",
+  "@settings.github.shadow": {
+    "description": "Settings form: the github module's mode: runs without /issue; the sync runs; references and hints are logged, not sent."
+  },
   "settings.github.on": "On",
   "@settings.github.on": {
     "description": "Settings form: the github module's mode: running."
@@ -104,6 +116,10 @@
   "settings.extannounce.off": "Off",
   "@settings.extannounce.off": {
     "description": "Settings form: the extannounce module's mode: not running; its pages are hidden."
+  },
+  "settings.extannounce.shadow": "Shadow",
+  "@settings.extannounce.shadow": {
+    "description": "Settings form: the extannounce module's mode: runs; posts are rendered and logged, not sent."
   },
   "settings.extannounce.on": "On",
   "@settings.extannounce.on": {

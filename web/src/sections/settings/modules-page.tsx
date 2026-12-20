@@ -2,7 +2,7 @@ import { CircleAlert } from "lucide-react";
 import { Link } from "react-router";
 import type { FeatureModule, Modules, ServiceModule } from "@/api/gen/dashboard";
 import { formatStarted, moduleTone } from "@/app/format";
-import { ModeBadge, modeLabel, StateBadge, toneText } from "@/app/health";
+import { ModeBadge, modeLabel, StateBadge, silentLabels, toneText } from "@/app/health";
 import { ErrorState } from "@/app/states";
 import { list, relativeTime, t } from "@/app/strings";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -163,8 +163,13 @@ function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) 
           <p className={cn("text-sm", toneText[moduleTone(f.state)])}>{f.detail}</p>
         )}
         {!off && f.silent.length > 0 && (
-          <p className="text-amber-700 text-xs dark:text-amber-400">
-            {t("modes.silent", { keys: list(f.silent) })}
+          <p className="text-amber-700 text-xs dark:text-amber-400">{silentLabels(f.silent)}</p>
+        )}
+        {!off && f.posting !== null && (
+          <p className="text-muted-foreground text-xs">
+            {f.posting.length > 0
+              ? t("modes.posting", { categories: list(f.posting) })
+              : t("modes.postingOff")}
           </p>
         )}
         {f.since !== null && (

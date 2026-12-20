@@ -183,9 +183,6 @@ func rankTarget(data discord.SlashCommandInteractionData, e *handler.CommandEven
 // answer comes ephemerally under a line saying why.
 func (m *Module) slashRank(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	private := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	if !m.settings.Current().Enabled {
-		return answer(e, ephemeralText(private.Text(msgOff())), "refuse /rank")
-	}
 	user, mem := rankTarget(data, e)
 	if user.Bot || user.System {
 		return answer(e, ephemeralText(private.Text(msgBot())), "refuse /rank")

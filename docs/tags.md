@@ -110,13 +110,27 @@ Errors on a change:
 
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `tag cf: edit`.
 
+## Modes
+
+The module's mode (`modules` `tags`: Off, Shadow or On, applied at the next start;
+[architecture.md](architecture.md#module-modes)):
+
+- **Off**: nothing runs; the Tags page is gone and `/tag` and `/tags` aren't registered.
+- **Shadow**: prefix calls are logged as `would answer tag` and get no reply, whatever `shadow`
+  says, and pass on (a `github` reference in the same message may still be answered). `/tag` and
+  `/tags` aren't registered, so the old bot's stay the live ones. The Tags page and its edits, the
+  export and the import work.
+- **On**: `/tag` and `/tags` answer; prefix calls follow `shadow`.
+
 ## Settings
 
 The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md#tags).
 
-- `shadow` (on): prefix calls get no reply, so this bot and the old one never both answer. They
-  are logged as `would answer tag`: at Info at most once a minute, with `unlogged` counting the
-  calls since the previous Info line, and each call at Debug. The commands work in shadow mode.
+- `shadow` (on), labelled *Prefix: silent*: in a module On, prefix calls get no reply, so this
+  bot and the old one never both answer, while `/tag` answers. They are logged as
+  `would answer tag`: at Info at most once a minute, with `unlogged` counting the calls since the
+  previous Info line, and each call at Debug. No effect in Shadow (prefix calls are silent
+  anyway).
 - `prefix` (`!`): up to 5 characters with no white space. Empty turns the prefix form off.
 - `cooldown` (`5s`): from 0 to 10 minutes.
 
@@ -187,8 +201,9 @@ within 30 s.
   a time. A name taken, a limit reached, or the tag deleted or edited between the check and the
   write gets the same refusal as at the check, and nothing is written.
 
-**Health**: the tag count, `Prefix: off` when the prefix form is off, the paused channels, the
-reply queue's fields, and Shadow in shadow mode.
+**Health**: the tag count, `Prefix: off` when the prefix form is off, the paused channels and the
+reply queue's fields. On with `shadow` on, the row's silent switches name it (*Prefix: silent*); in
+Shadow the row shows the mode instead.
 
 ## Permissions
 

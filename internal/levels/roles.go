@@ -235,13 +235,10 @@ func (m *Module) rolesyncJob(ctx context.Context) error {
 }
 
 // rolesync refreshes the rewards health reads, then reads up to syncBatch due rows not queued
-// already and queues one item per member. Nothing while disabled, nothing but the rewards before
+// already and queues one item per member. Nothing but the rewards before
 // the guild is cached (the rows wait), and nothing while the queue holds roleQueueSize syncs. A failed read is logged
 // at warn; the next run retries.
 func (m *Module) rolesync(ctx context.Context) {
-	if !m.settings.Current().Enabled {
-		return
-	}
 	ctx, cancel := context.WithTimeout(ctx, rolesyncTimeout)
 	defer cancel()
 	rewards, err := m.roles.rewards(ctx)
@@ -324,9 +321,6 @@ const (
 // row was deleted.
 func (m *Module) runSync(ctx context.Context, r *syncRow) bool {
 	s := m.settings.Current()
-	if !s.Enabled {
-		return false
-	}
 	out := m.syncRoles(ctx, &s, r)
 	bctx, cancel := m.roleQueue.Bookkeeping(ctx)
 	defer cancel()
@@ -402,7 +396,7 @@ func (m *Module) syncRoles(ctx context.Context, s *Settings, r *syncRow) syncOut
 	if len(add) == 0 && len(remove) == 0 {
 		return syncDone
 	}
-	if s.Shadow {
+	if m.silent(s) {
 		log.InfoContext(ctx, "would sync roles", slog.Int("level", l), slog.Any("add", add), slog.Any("remove", remove))
 		m.noteWouldSync(r.user)
 		return syncDone
@@ -510,8 +504,8 @@ func (m *Module) noteWouldSync(user snowflake.ID) {
 	w.last = append(w.last, user)
 }
 
-// rolesHealth adds the role rewards' part of health while enabled: the roles changed and refused,
-// in shadow mode the syncs logged with the last members, the queue's fields; problems for each
+// rolesHealth adds the role rewards' part of health: the roles changed and refused,
+// while silent the syncs logged with the last members, the queue's fields; problems for each
 // reward role the bot can't give (Reward role above the bot: <role>, Reward role managed: <role>,
 // Reward role missing: <id>, from the rewards rolesync last read) and the queue's.
 func (m *Module) rolesHealth(ctx context.Context, s *Settings, h *core.Health, problems []string) []string {
@@ -520,7 +514,7 @@ func (m *Module) rolesHealth(ctx context.Context, s *Settings, h *core.Health, p
 	if n := m.rolesRefused.Load(); n > 0 {
 		h.Fields = append(h.Fields, core.Field{Name: "Role changes refused", Value: strconv.FormatInt(n, 10)})
 	}
-	if s.Shadow {
+	if m.silent(s) {
 		m.would.mu.Lock()
 		v := strconv.FormatInt(m.would.n, 10)
 		if len(m.would.last) > 0 {

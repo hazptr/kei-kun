@@ -45,6 +45,7 @@ type index interface {
 	Repository(ctx context.Context, q db.DBTX, url string) (extindex.Repo, time.Time, extindex.RepoState, error)
 	Filter() extindex.Filter
 	Changes(ctx context.Context, q db.DBTX, after int64, limit int) ([]extindex.ChangeSet, int64, error)
+	Head(ctx context.Context, q db.DBTX) (int64, error)
 }
 
 // Module announces the index's changes.
@@ -70,6 +71,11 @@ type Module struct {
 	// dropped is the last drop of unsent posts, expired the last expiry, for health; nil before.
 	dropped atomic.Pointer[dropMark]
 	expired atomic.Pointer[time.Time]
+	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
+	// registered and fixed for the run: each post is rendered, logged as would announce and
+	// deleted unsent. wouldAnnounce counts them since the start.
+	inShadow      bool
+	wouldAnnounce atomic.Int64
 }
 
 // dropMark is a run that dropped unsent posts.
@@ -79,6 +85,8 @@ type dropMark struct {
 }
 
 var (
+	_ core.Shadowable   = (*Module)(nil)
+	_ core.Resumer      = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
@@ -106,6 +114,42 @@ func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID,
 
 // Name implements core.Module.
 func (*Module) Name() string { return Name }
+
+// EnterShadow implements core.Shadowable: from here posts are rendered and logged, never sent.
+// Called once, before the host starts it.
+func (m *Module) EnterShadow() { m.inShadow = true }
+
+// Resume implements core.Resumer (ADR 0020 §4): after a time the module didn't run (Off, Down,
+// or never), the outbox's unsent posts are deleted and the cursor moves to the change log's head,
+// in one transaction, so nothing from that time is posted. Called once, before the host starts
+// it.
+func (m *Module) Resume(ctx context.Context) error {
+	var dropped int64
+	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
+		n, err := deleteUnsentPosts(ctx, tx, m.guild)
+		if err != nil {
+			return err
+		}
+		head, err := m.idx.Head(ctx, tx)
+		if err != nil {
+			return fmt.Errorf("read change log head: %w", err)
+		}
+		cursor, err := readCursor(ctx, tx, m.guild)
+		if err != nil {
+			return err
+		}
+		dropped = n
+		if head > cursor {
+			return setCursor(ctx, tx, m.guild, head)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("resume: %w", err)
+	}
+	m.log.InfoContext(ctx, "resumed: older changes skipped", slog.Int64("unsent_deleted", dropped))
+	return nil
+}
 
 // Jobs implements core.Worker: the send job every 30 s.
 func (m *Module) Jobs() []core.Job {
@@ -230,7 +274,7 @@ func (m *Module) purge(ctx context.Context) error {
 }
 
 // Health implements core.Reporter (ADR 0010 §10, ADR 0017 §7): Off while posts are off, with
-// the unsent rows the next run deletes;
+// the unsent rows the next run deletes; in Shadow, the posts logged as would announce;
 // otherwise a field per channel whose next post waits after a failed attempt and per repository
 // whose rows have no channel, a recent drop or expiry, and each route whose URL is no
 // repository.
@@ -277,7 +321,11 @@ func (m *Module) Health(ctx context.Context) core.Health {
 			unused = append(unused, core.Field{Name: "Route not used", Value: fieldValue(discordfmt.Escape(rt.URL))})
 		}
 	}
-	return health(channelHeads(heads, chans), noChannel, unused, m.dropped.Load(), m.expired.Load(), m.now())
+	h := health(channelHeads(heads, chans), noChannel, unused, m.dropped.Load(), m.expired.Load(), m.now())
+	if m.inShadow {
+		h.Fields = append([]core.Field{{Name: "Would announce", Value: strconv.FormatInt(m.wouldAnnounce.Load(), 10)}}, h.Fields...)
+	}
+	return h
 }
 
 // health is the module's health: the repositories without a channel, the channels whose next

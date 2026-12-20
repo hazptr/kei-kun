@@ -21,7 +21,7 @@ func TestStatusRoute(t *testing.T) {
 	const head = `{"version":"test","startedAt":"2023-11-14T22:13:20Z","gateway":{"state":"Ready","latencyMs":42},` +
 		`"modules":[{"module":"antispam","mode":"shadow","state":"ok","detail":"","silent":[],"fields":[{"name":"Mode","value":"live"}],` +
 		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"queuedBytes":2048,"dropped":0,"droppedProtected":1,"discarded":0,"jobRestarts":0}},` +
-		`{"module":"tags","mode":"on","state":"ok","detail":"","silent":["tags.shadow"],"fields":[],` + zero + `},` +
+		`{"module":"tags","mode":"on","state":"ok","detail":"","silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"fields":[],` + zero + `},` +
 		`{"module":"levels","mode":"off","state":"ok","detail":"","silent":[],"fields":[],` + zero + `},`
 	const noStats = zero + `}],` +
 		`"permissions":{"inServer":true,"checked":true,"missing":["Kick Members"],"inviteUrl":"https://discord.com/oauth2/authorize?x","channels":[]},` +

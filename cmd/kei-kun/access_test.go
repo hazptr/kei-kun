@@ -163,7 +163,7 @@ func TestEveryRouteGated(t *testing.T) {
 		silent   []string // modules with no command or component
 	}{
 		{core.ModeOn, allOpen, nil},
-		{core.ModeShadow, allOpen, []string{"antispam"}},
+		{core.ModeShadow, []string{"command /ext"}, []string{"antispam", "tags", "levels", "github", "extannounce"}},
 		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "levels", "github", "extannounce", "extlookup", "mod"}},
 	} {
 		t.Run(string(tt.mode), func(t *testing.T) {

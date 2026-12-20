@@ -296,12 +296,12 @@ func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgx
 // stand-in alone when Off, or when its group or shared (the mod log its drop notices go to) is
 // invalid. acc answers levels.no_xp; global pauses its announcements and role changes.
 func levelsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	posts *logpost.Poster, pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
+	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider) {
 	var lv *levels.Module
 	m, built := fb.feature("levels", slices.Concat(set.shared.problems, set.levels.problems), func(out discordOut) core.Module {
-		lv = levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, out.rest, client, posts, pick, global,
-			time.Now, log)
+		lv = levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, out.rest, botSelf{client}, out.posts,
+			pick, global, time.Now, log)
 		return lv
 	})
 	if !built {
@@ -309,6 +309,14 @@ func levelsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *p
 	}
 	return lv, []core.Trigger{lv}, []webapi.Provider{lv}
 }
+
+// botSelf is the bot's own user ID from the client, and nothing else of it: a feature module gets
+// its Discord writes only through discordOut, so the client's REST client, which Shadow's wrapper
+// guards, can't be reached through its identity.
+type botSelf struct{ c *bot.Client }
+
+// ID is the bot's user ID (bot.Client.ID).
+func (s botSelf) ID() snowflake.ID { return s.c.ID() }
 
 // gatewayState is what status and healthcheck read from the client's gateway.
 type gatewayState interface {
@@ -345,6 +353,10 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err != nil {
 		return builtHost{}, err
 	}
+	text, err := newFieldText(catalog, guild)
+	if err != nil {
+		return builtHost{}, err
+	}
 	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, posts: posts}, started, log)
 	mods := []core.Module{guard, posts, acc}
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
@@ -373,7 +385,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	h := host.New(host.Config{
 		GuildID: guild, Intents: intents, Locales: pick, Access: acc, Members: client.Caches, Modes: fb.running,
 	}, log)
-	st := status.New(version, started, h, gw, pick)
+	st := status.New(version, started, h, gw, pick, text.silentLabel)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
 	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
 	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, acc, log)
@@ -396,7 +408,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 			SelfCache: client.Caches,
 			SelfREST:  client.Rest,
 			Health:    h, Gateway: gw, Version: version, Started: started,
-			Permissions: pc, Commands: commandsView{sync}, Modules: newModesView(fb, set),
+			Permissions: pc, Commands: commandsView{sync}, Modules: newModesView(fb, set, text), Silent: text.silentLabel,
 			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick,
 		}
 		if ops.restart != nil { // never a nil pointer in the interface
@@ -442,8 +454,8 @@ type featureDeps struct {
 func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain []core.Trigger, pages []webapi.Provider) {
 	// The modules that implement webapi.Provider, in navigation order (ADR 0013 §2).
 	var ml *modlog.Module
-	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(discordOut) core.Module {
-		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, d.posts, d.client.Caches, d.client, time.Now,
+	mlMod, mlBuilt := fb.feature("modlog", slices.Concat(d.set.shared.problems, d.set.modlog.problems), func(out discordOut) core.Module {
+		ml = modlog.New(d.set.modlog.src, d.set.shared.src, d.pool, out.posts, d.client.Caches, botSelf{d.client}, time.Now,
 			modlog.Pages{GuildID: d.guild, Read: d.read, People: d.ppl, Cases: d.cs}, d.log)
 		return ml
 	})
@@ -454,7 +466,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	var as *antispam.Module
 	asMod, asBuilt := fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
 		as = antispam.New(d.set.antispam.src, d.set.shared.src, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
-			d.client, out.posts, d.global, time.Now, d.log)
+			botSelf{d.client}, out.posts, d.global, time.Now, d.log)
 		return as
 	})
 	mods = append(mods, asMod)
@@ -469,7 +481,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
-	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.posts, d.pick, d.acc, d.global, d.log) // the chain's last step (ADR 0015 §1)
+	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, mod.Section{GuildID: d.guild, People: d.ppl, Read: d.read}, d.log)
 	mods, pages = append(mods, modMod), slices.Concat(pages, modPages, tagsPages, lvPages)
@@ -520,7 +532,7 @@ func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.
 ) (core.Module, []webapi.Provider) {
 	var m *mod.Module
 	sm, built := fb.feature("mod", set.shared.problems, func(out discordOut) core.Module {
-		m = mod.New(pool, cs, out.rest, acc, client.Caches, client, sec, time.Now, log)
+		m = mod.New(pool, cs, out.rest, acc, client.Caches, botSelf{client}, sec, time.Now, log)
 		return m
 	})
 	if !built {
@@ -542,14 +554,14 @@ func staticModules() []staticModule {
 		{name: "antispam", feature: true, shadow: true, st: settings.Static{
 			Permissions: antispam.Permissions, Capabilities: antispam.Capabilities(), Scopes: antispam.Scopes(),
 		}},
-		{name: "tags", feature: true, st: settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},
-		{name: "levels", feature: true, st: settings.Static{
+		{name: "tags", feature: true, shadow: true, st: settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},
+		{name: "levels", feature: true, shadow: true, st: settings.Static{
 			Permissions: levels.Permissions, Capabilities: levels.Capabilities(), Scopes: levels.Scopes(),
 		}},
-		{name: "github", feature: true, st: settings.Static{
+		{name: "github", feature: true, shadow: true, st: settings.Static{
 			Permissions: github.Permissions, Capabilities: github.Capabilities(), Scopes: github.Scopes(),
 		}},
-		{name: extannounce.Name, feature: true, st: settings.Static{Permissions: extannounce.Permissions}},
+		{name: extannounce.Name, feature: true, shadow: true, st: settings.Static{Permissions: extannounce.Permissions}},
 		{name: extlookup.Name, feature: true},
 	}
 }

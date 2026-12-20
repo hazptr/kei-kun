@@ -1,0 +1,303 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/disgoorg/disgo/bot"
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extannounce"
+	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/levels"
+	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/tags"
+	"github.com/hazptr/kei-kun/internal/testdb"
+)
+
+// The channels and the member of the Shadow tests through the host.
+const (
+	shadowChat   = snowflake.ID(1215000000000000041)
+	shadowModLog = snowflake.ID(1215000000000000054)
+	shadowMember = snowflake.ID(1215000000000000020)
+)
+
+// messageLog records the messages logged, for a test waiting on one.
+type messageLog struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (*messageLog) Enabled(context.Context, slog.Level) bool { return true }
+
+func (l *messageLog) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.msgs = append(l.msgs, r.Message)
+	return nil
+}
+
+func (l *messageLog) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *messageLog) WithGroup(string) slog.Handler      { return l }
+
+func (l *messageLog) has(msg string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Contains(l.msgs, msg)
+}
+
+// shadowHost is the host main builds over set, every feature module Off but module, in mode,
+// with the mod log set, on a recording REST fake; started, with its poster.
+type shadowHost struct {
+	h      *host.Host
+	posts  *logpost.Poster
+	rest   *discordtest.Rest
+	client *bot.Client
+	logs   *messageLog
+	errs   *errorCounter
+}
+
+func startShadowHost(t *testing.T, module string, mode core.Mode, set botSettings, setup func(c *bot.Client)) *shadowHost {
+	t.Helper()
+	cfg, err := LoadConfig(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	set.modes = allModes(core.ModeOff)
+	set.modes[module] = mode
+	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Locale: "en", Logs: core.LogChannels{Mod: shadowModLog}})}
+	s := &shadowHost{rest: &discordtest.Rest{}, logs: &messageLog{}, errs: &errorCounter{}}
+	s.client = discordtest.Client(s.rest)
+	s.client.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
+	if setup != nil {
+		setup(s.client)
+	}
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t), s.client,
+		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.NewMultiHandler(s.logs, s.errs)), hostOps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.h, s.posts = built.host, built.posts
+	if err := s.h.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// say is a member's message in the chat channel.
+func (s *shadowHost) say(at time.Time, content string) {
+	s.h.OnEvent(discordtest.GuildMessage(s.client, discord.Message{
+		ID: snowflake.New(at), ChannelID: shadowChat, Content: content,
+		Author: discord.User{ID: shadowMember, Username: "someone"},
+	}))
+}
+
+// writes are the REST calls that changed Discord, the mod log's posts left out: what Shadow
+// allows is reads and the mod log (ADR 0020 §1).
+func (s *shadowHost) writes() []discordtest.Call {
+	var out []discordtest.Call
+	for _, c := range s.rest.Calls() {
+		switch {
+		case strings.HasPrefix(c.Method, "Get"):
+		case c.Method == discordtest.MethodCreateMessage && c.ChannelID == shadowModLog:
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// checkRegistered fails t unless the host registered module's commands exactly when it runs On
+// (Shadow registers none, nor gates of its components: ADR 0020 §1).
+func (s *shadowHost) checkRegistered(t *testing.T, module string, mode core.Mode, want ...string) {
+	t.Helper()
+	cmds := s.h.Commands()
+	names := make([]string, 0, len(cmds))
+	for _, c := range cmds {
+		names = append(names, c.CommandName())
+	}
+	gates := 0
+	for _, g := range s.h.Gates() {
+		if g.Module == module {
+			gates++
+		}
+	}
+	for _, c := range want {
+		if slices.Contains(names, c) != (mode == core.ModeOn) {
+			t.Errorf("%s %s: /%s registered %v", module, mode, c, slices.Contains(names, c))
+		}
+	}
+	if (gates > 0) != (mode == core.ModeOn) {
+		t.Errorf("%s %s: %d gates", module, mode, gates)
+	}
+}
+
+// silentOf is module's health row's silent switches.
+func (s *shadowHost) silentOf(t *testing.T, module string) []string {
+	t.Helper()
+	rows := s.h.Health(t.Context())
+	for i := range rows {
+		if rows[i].Module == module {
+			return rows[i].Health.Silent
+		}
+	}
+	t.Fatalf("no health row for %s", module)
+	return nil
+}
+
+// waitUpTo polls cond every 50 ms for up to d.
+func waitUpTo(d time.Duration, cond func() bool) bool {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return cond()
+}
+
+// TestTagsShadowThroughHost: tags on the host main builds, tags.shadow off. In Shadow a prefix
+// call reaches Discord with no write (only reads and mod log posts get through) and /tag isn't
+// registered; On, the same call is answered in the channel, so the test sees the write it
+// guards against.
+func TestTagsShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			set := defaultSettings()
+			set.tags.src = core.Fixed(tags.Settings{Shadow: false, Prefix: "!"})
+			s := startShadowHost(t, "tags", mode, set, nil)
+			s.checkRegistered(t, "tags", mode, "tag", "tags")
+			addTag(t, s, "cf", "Cloudflare")
+			s.say(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), "!cf")
+			stopHost(t, s.h, s.posts)
+			w := s.writes()
+			switch mode {
+			case core.ModeShadow:
+				if len(w) != 0 {
+					t.Errorf("Discord writes in Shadow: %+v", w)
+				}
+				if !s.logs.has("would answer tag") {
+					t.Error("no would answer tag log")
+				}
+			default:
+				if len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat {
+					t.Errorf("writes On %+v, want the tag's reply", w)
+				}
+			}
+			if errs := s.errs.errors(); len(errs) != 0 {
+				t.Errorf("error records: %q", errs)
+			}
+		})
+	}
+}
+
+// addTag creates a tag through the built module's cores, as the Tags page does (a DB-only
+// action, which works in Shadow too), and reloads its index.
+func addTag(t *testing.T, s *shadowHost, name, content string) {
+	t.Helper()
+	for _, m := range s.h.Modules() {
+		tm, ok := m.(*tags.Module)
+		if !ok {
+			continue
+		}
+		p, refusal, err := tm.PrepareCreate(t.Context(), tags.Actor{ID: shadowMember, Via: tags.ViaDashboard}, name, content)
+		if err != nil || refusal.ID != "" {
+			t.Fatalf("prepare: %v %v", refusal, err)
+		}
+		if _, refusal, err := p.Run(t.Context()); err != nil || refusal.ID != "" {
+			t.Fatalf("create: %v %v", refusal, err)
+		}
+		tm.Reload(t.Context())
+		return
+	}
+	t.Fatal("tags not built")
+}
+
+// TestLevelsShadowThroughHost: levels on the host main builds, levels.shadow off, announcements
+// here. In Shadow a level-up is logged as would announce with no Discord write and /rank isn't
+// registered; On, it is announced in the channel. One flush (10 s) each.
+func TestLevelsShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			set := defaultSettings()
+			ls := levels.DefaultSettings()
+			ls.Shadow, ls.Announce, ls.XPMin, ls.XPMax = false, levels.AnnounceHere, 1000, 1000
+			set.levels.src = core.Fixed(ls)
+			s := startShadowHost(t, "levels", mode, set, nil)
+			s.checkRegistered(t, "levels", mode, "rank", "leaderboard")
+			s.say(time.Now(), "hello")
+			done := func() bool {
+				if mode == core.ModeShadow {
+					return s.logs.has("would announce")
+				}
+				return len(s.writes()) > 0
+			}
+			if !waitUpTo(30*time.Second, done) {
+				t.Fatalf("%s: no level-up handled", mode)
+			}
+			if mode == core.ModeShadow && len(s.silentOf(t, "levels")) != 0 {
+				t.Errorf("silent in Shadow: %q", s.silentOf(t, "levels"))
+			}
+			stopHost(t, s.h, s.posts)
+			w := s.writes()
+			switch mode {
+			case core.ModeShadow:
+				if len(w) != 0 {
+					t.Errorf("Discord writes in Shadow: %+v", w)
+				}
+			default:
+				if len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat {
+					t.Errorf("writes On %+v, want the announcement", w)
+				}
+			}
+		})
+	}
+}
+
+// TestRepoModulesShadowThroughHost: github and extannounce on the host main builds. Their
+// passive paths need GitHub or a fetched index (module tests: github's TestShadowNoDiscordWrite,
+// extannounce's TestShadowWouldAnnounce); here Shadow registers neither /issue nor the Dismiss
+// button, On does, neither reports a silent switch in Shadow, and nothing writes.
+func TestRepoModulesShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	for _, module := range []string{"github", extannounce.Name} {
+		for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+			t.Run(module+" "+string(mode), func(t *testing.T) {
+				t.Parallel()
+				set := defaultSettings()
+				gs := github.DefaultSettings()
+				gs.Hints = github.HintsTrial
+				gs.Repositories = []github.Repository{{Repo: "example-org/app", Match: github.MatchOn}}
+				set.github.src = core.Fixed(gs)
+				s := startShadowHost(t, module, mode, set, nil)
+				if module == "github" {
+					s.checkRegistered(t, module, mode, "issue")
+					if got := s.silentOf(t, module); (mode == core.ModeShadow) != (len(got) == 0) {
+						t.Errorf("silent %q in %s", got, mode)
+					}
+				}
+				stopHost(t, s.h, s.posts)
+				if w := s.writes(); len(w) != 0 {
+					t.Errorf("Discord writes: %+v", w)
+				}
+			})
+		}
+	}
+}

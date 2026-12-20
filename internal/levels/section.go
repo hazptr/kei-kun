@@ -74,7 +74,7 @@ func (m *Module) rewardsView(ctx context.Context, v webapi.Viewer) (Rewards, err
 	s := m.settings.Current()
 	out := Rewards{
 		Rewards: make([]Reward, 0, len(rewards)), Roles: []RewardRole{}, Mode: string(s.RewardMode),
-		Syncs: syncsState(&s), Outbox: Outbox{Due: due, Retrying: retrying},
+		Syncs: m.syncsState(&s), Outbox: Outbox{Due: due, Retrying: retrying},
 	}
 	levelOf := make(map[snowflake.ID]int, len(rewards))
 	for _, rw := range rewards {
@@ -236,12 +236,10 @@ func roleText(id snowflake.ID, name string) string {
 	return "@" + name + " (" + id.String() + ")"
 }
 
-// syncsState is whether role syncs run under s.
-func syncsState(s *Settings) SyncsState {
-	switch {
-	case !s.Enabled:
-		return SyncsOff
-	case s.Shadow:
+// syncsState is whether role syncs make their changes under s: not while silent (Shadow, or
+// levels.shadow).
+func (m *Module) syncsState(s *Settings) SyncsState {
+	if m.silent(s) {
 		return SyncsShadow
 	}
 	return SyncsOn

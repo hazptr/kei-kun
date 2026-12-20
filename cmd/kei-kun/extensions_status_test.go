@@ -55,7 +55,7 @@ func TestExtensionsStatusRows(t *testing.T) {
 	e := status.Embed(i18ntest.Catalog(t).Printer(), "v", now, 0, []core.ModuleHealth{
 		{Module: extindex.Name, Health: idx.Health(t.Context()), Host: host},
 		{Module: extannounce.Name, Health: ann.Health(t.Context()), Host: host},
-	})
+	}, nil)
 	for _, name := range []string{extindex.Name, extannounce.Name} {
 		var value string
 		for _, f := range e.Fields {

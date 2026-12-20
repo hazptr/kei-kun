@@ -446,10 +446,10 @@ func TestResyncRoute(t *testing.T) {
 	if list := decodeAs[Rewards](t, rec, http.StatusOK); list.Outbox != (Outbox{Due: 2}) || list.Syncs != SyncsOn {
 		t.Errorf("rewards outbox %+v, syncs %q", list.Outbox, list.Syncs)
 	}
-	h.set.update(func(s *Settings) { s.Enabled = false })
+	h.m.EnterShadow()
 	rec, _ = h.serve(t, sectionCall{method: http.MethodGet, pattern: PathRewards, viewer: staffViewer()})
-	if list := decodeAs[Rewards](t, rec, http.StatusOK); list.Syncs != SyncsOff {
-		t.Errorf("syncs while disabled %q", list.Syncs)
+	if list := decodeAs[Rewards](t, rec, http.StatusOK); list.Syncs != SyncsShadow {
+		t.Errorf("syncs in module Shadow %q, want shadow", list.Syncs)
 	}
 	// No rewards: nothing to queue.
 	h.db.setRewards()

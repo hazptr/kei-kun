@@ -191,12 +191,19 @@ export interface ModuleStatus {
   state: string; // "ok", "degraded" or "down"
   detail: string; // "" when OK
   /**
-   * Silent are the setting keys ("tags.shadow") of inner switches that keep a feature of a
-   * running module silent: it logs what it would do and sends nothing. [] none.
+   * Silent are the inner switches that keep a feature of a running module silent: it logs
+   * what it would do and sends nothing. [] none.
    */
-  silent: string[];
+  silent: SilentSwitch[];
   fields: HealthField[];
   host: HostStats;
+}
+/**
+ * SilentSwitch is an inner switch keeping a feature silent (ADR 0020 §1).
+ */
+export interface SilentSwitch {
+  key: string; // its setting key, "<group>.<key>" ("tags.shadow")
+  label: string; // its silent state as the settings name it ("Prefix: silent")
 }
 /**
  * HealthField is one name/value pair of a row.
@@ -307,10 +314,14 @@ export interface FeatureModule {
   state: string; // its health: "ok", "degraded" or "down"
   detail: string; // "" when OK and for an Off module
   /**
-   * Silent are the setting keys of its inner switches that keep a feature silent while it
-   * runs; [] none.
+   * Silent are its inner switches that keep a feature silent while it runs; [] none.
    */
-  silent: string[];
+  silent: SilentSwitch[];
+  /**
+   * Posting are the log categories it posts to, by their settings labels (the log channels
+   * set, for modlog: "Messages"); [] none set; null for a module without log categories.
+   */
+  posting: string[] | null;
   /**
    * Group is its own settings group, the settings page the row links to; "" none (mod and
    * extlookup have no group).

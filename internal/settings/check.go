@@ -26,7 +26,7 @@ func CheckSpec[T core.Settings](s Spec[T], english English) error {
 	case !validName(s.Name, '-'):
 		errs = append(errs, fmt.Errorf("group name %q: want [a-z0-9-]+", s.Name))
 	case s.Name == builtinNamespace:
-		errs = append(errs, fmt.Errorf("group name %q: the namespace of Shadow's messages", s.Name))
+		errs = append(errs, fmt.Errorf("group name %q: the namespace of the shadow section's heading", s.Name))
 	}
 	if !validName(s.Module, '-') {
 		errs = append(errs, fmt.Errorf("module %q: want [a-z0-9-]+", s.Module))
@@ -182,7 +182,8 @@ func checkOpts(i FieldInfo) []error {
 	return errs
 }
 
-// checkKindFit refuses Optional, MaxLen and ChannelTypes on a kind they don't apply to.
+// checkKindFit refuses Optional, MaxLen, ChannelTypes and the marks (checkMarkFit) on a kind
+// they don't apply to.
 func checkKindFit(i FieldInfo) []error {
 	var errs []error
 	switch i.Kind {
@@ -198,8 +199,20 @@ func checkKindFit(i FieldInfo) []error {
 	if len(i.ChannelTypes) > 0 && i.Kind != KindChannel && i.Kind != KindChannels {
 		errs = append(errs, errors.New("ChannelTypes are for channels"))
 	}
+	return append(errs, checkMarkFit(i)...)
+}
+
+// checkMarkFit refuses StaleAsDefault, Silent and UnsetOff on a field they don't apply to.
+func checkMarkFit(i FieldInfo) []error {
+	var errs []error
 	if i.staleAsDefault && !i.literal {
 		errs = append(errs, errors.New("StaleAsDefault is for a LiteralEnum"))
+	}
+	if i.silent && i.Kind != KindBool && i.Kind != KindEnum {
+		errs = append(errs, errors.New("Opts.Silent is for a bool or an enum"))
+	}
+	if i.UnsetOff && i.Kind != KindChannel {
+		errs = append(errs, errors.New("UnsetOff is for a channel"))
 	}
 	return errs
 }
@@ -268,8 +281,8 @@ func checkItem(i *FieldInfo) []error {
 	default:
 		return append(errs, fmt.Errorf("kind %s: want enum, duration, string, channel, bool, roles or names", i.Kind))
 	}
-	if i.section != "" || i.MaxItems != 0 || i.Protected || i.Shadow {
-		errs = append(errs, errors.New("no Section, MaxItems or Protected on a record field"))
+	if i.section != "" || i.MaxItems != 0 || i.Protected || i.Shadow || i.silent || i.UnsetOff {
+		errs = append(errs, errors.New("no Section, MaxItems, Protected, Silent or UnsetOff on a record field"))
 	}
 	errs = append(errs, checkKindFit(*i)...)
 	if err := checkNaturalKey(i); err != nil {

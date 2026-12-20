@@ -149,11 +149,17 @@ type ModuleStatus struct {
 	Mode   string `json:"mode"`
 	State  string `json:"state"`  // "ok", "degraded" or "down"
 	Detail string `json:"detail"` // "" when OK
-	// Silent are the setting keys ("tags.shadow") of inner switches that keep a feature of a
-	// running module silent: it logs what it would do and sends nothing. [] none.
-	Silent []string      `json:"silent"`
-	Fields []HealthField `json:"fields"`
-	Host   HostStats     `json:"host"`
+	// Silent are the inner switches that keep a feature of a running module silent: it logs
+	// what it would do and sends nothing. [] none.
+	Silent []SilentSwitch `json:"silent"`
+	Fields []HealthField  `json:"fields"`
+	Host   HostStats      `json:"host"`
+}
+
+// SilentSwitch is an inner switch keeping a feature silent (ADR 0020 §1).
+type SilentSwitch struct {
+	Key   string `json:"key"`   // its setting key, "<group>.<key>" ("tags.shadow")
+	Label string `json:"label"` // its silent state as the settings name it ("Prefix: silent")
 }
 
 // HealthField is one name/value pair of a row.
@@ -241,9 +247,11 @@ type FeatureModule struct {
 	Since  *time.Time `json:"since" tstype:"string | null,required"`
 	State  string     `json:"state"`  // its health: "ok", "degraded" or "down"
 	Detail string     `json:"detail"` // "" when OK and for an Off module
-	// Silent are the setting keys of its inner switches that keep a feature silent while it
-	// runs; [] none.
-	Silent []string `json:"silent"`
+	// Silent are its inner switches that keep a feature silent while it runs; [] none.
+	Silent []SilentSwitch `json:"silent"`
+	// Posting are the log categories it posts to, by their settings labels (the log channels
+	// set, for modlog: "Messages"); [] none set; null for a module without log categories.
+	Posting *[]string `json:"posting" tstype:"string[] | null,required"`
 	// Group is its own settings group, the settings page the row links to; "" none (mod and
 	// extlookup have no group).
 	Group string `json:"group"`

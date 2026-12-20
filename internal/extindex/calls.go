@@ -344,6 +344,17 @@ func (s *Service) Changes(ctx context.Context, q db.DBTX, after int64, limit int
 	return cs, purged, nil
 }
 
+// Head is the change log's head on q: the highest change ID it has held, purged ones included; 0
+// before any change. A consumer that sets its cursor here skips every change so far (ADR 0020 §4:
+// extannounce's Resume).
+func (s *Service) Head(ctx context.Context, q db.DBTX) (int64, error) {
+	id, err := queries.New().ChangesHead(ctx, q, db.ID64(s.guild))
+	if err != nil {
+		return 0, fmt.Errorf("read change log head: %w", err)
+	}
+	return id, nil
+}
+
 func nilIfEmpty(s []string) []string {
 	if len(s) == 0 {
 		return nil

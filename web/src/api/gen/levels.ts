@@ -96,8 +96,8 @@ export interface Rewards {
    */
   mode: string;
   /**
-   * Syncs is whether role syncs run: SyncsOn, SyncsShadow (computed and logged, no role
-   * changed) or SyncsOff (levels disabled: queued syncs wait).
+   * Syncs is whether role syncs make their changes: SyncsOn, or SyncsShadow (computed and
+   * logged, no role changed: the module in Shadow, or levels.shadow).
    */
   syncs: SyncsState;
   /**
@@ -106,7 +106,8 @@ export interface Rewards {
   outbox: Outbox;
 }
 /**
- * SyncsState is whether role syncs run, from the settings enabled and shadow.
+ * SyncsState is whether role syncs make their changes, from the module's mode and
+ * levels.shadow.
  */
 export type SyncsState = string;
 /**
@@ -117,10 +118,6 @@ export const SyncsOn: SyncsState = "on";
  * The sync states.
  */
 export const SyncsShadow: SyncsState = "shadow";
-/**
- * The sync states.
- */
-export const SyncsOff: SyncsState = "off";
 /**
  * Outbox is the role syncs waiting in level_role_syncs, one per member at most.
  */

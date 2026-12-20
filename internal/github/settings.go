@@ -133,7 +133,7 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Bool("search", func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
 			settings.Enum(keyHints, func(s *Settings) *HintMode { return &s.Hints }, []settings.Choice{
 				{Value: string(HintsOff)}, {Value: string(HintsTrial)}, {Value: string(HintsOn)},
-			}, settings.Opts{Section: hints}),
+			}, settings.Opts{Section: hints, Silent: true}),
 			settings.Channels(keyHintChannels, func(s *Settings) *[]snowflake.ID { return &s.HintChannels }, settings.Opts{
 				Section:      hints,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},

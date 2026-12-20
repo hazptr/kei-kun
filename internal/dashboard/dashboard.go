@@ -109,6 +109,9 @@ type Deps struct {
 	Modules modulesView
 	// Restart restarts the process for /api/restart; nil: refused (409).
 	Restart restarter
+	// Silent names an inner switch a health row reports silent, by its setting key, as the
+	// settings name its silent state ("Prefix: silent"); nil: the key itself.
+	Silent func(key string) core.Msg
 	// SelfCache (the client's Caches) and SelfREST (its Rest) are required: the bot's own user
 	// for /api/brand and /favicon.png, from the cache, or over REST once before READY.
 	SelfCache selfCache
@@ -202,6 +205,7 @@ type Dashboard struct {
 	cmds    commandsState
 	modes   modulesView
 	restart restarter
+	silent  func(key string) core.Msg
 	// people and departed serve the member search; unset on the setup variant.
 	people   directory
 	departed departed
@@ -291,7 +295,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.access, d.caps, d.health, d.gateway = deps.Access, deps.Caps, deps.Health, deps.Gateway
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.cmds = deps.Permissions, deps.Commands
-	d.modes, d.restart = deps.Modules, deps.Restart
+	d.modes, d.restart, d.silent = deps.Modules, deps.Restart, deps.Silent
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed
 	d.gate = d.signedIn
