@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -34,6 +35,7 @@ import (
 // defaultSettings is every group at its defaults, as fixed sources.
 func defaultSettings() botSettings {
 	return botSettings{
+		modes:       allModes(core.ModeOn),
 		shared:      group[core.Shared]{src: core.Fixed(settings.DefaultShared())},
 		access:      group[access.Settings]{src: core.Fixed(access.SettingsSpec(0).Default())},
 		antispam:    group[antispam.Settings]{src: core.Fixed(antispam.DefaultSettings())},
@@ -44,6 +46,26 @@ func defaultSettings() botSettings {
 		tags:        group[tags.Settings]{src: core.Fixed(tags.DefaultSettings())},
 		levels:      group[levels.Settings]{src: core.Fixed(levels.DefaultSettings())},
 	}
+}
+
+// allModes puts every feature module in mode (a module without Shadow On instead, when mode is
+// Shadow).
+func allModes(mode core.Mode) map[string]core.Mode {
+	out := map[string]core.Mode{}
+	for _, f := range features() {
+		out[f.Name] = mode
+		if mode == core.ModeShadow && !f.Shadow {
+			out[f.Name] = core.ModeOn
+		}
+	}
+	return out
+}
+
+// testFeatureBuild is a featureBuild over set with no last runs, on client's REST and posts.
+func testFeatureBuild(tb testing.TB, set botSettings, client *bot.Client, posts writer) *featureBuild {
+	tb.Helper()
+	return newFeatureBuild(tb.Context(), set, nil, discordOut{rest: client.Rest, posts: posts}, time.Now(),
+		slog.New(slog.DiscardHandler))
 }
 
 // record is one log record: level, message and attributes as text.
@@ -118,7 +140,7 @@ func TestSeedEquivalence(t *testing.T) {
 	t.Parallel()
 	asDefault, mlDefault := antispam.DefaultSettings(), modlog.DefaultSettings()
 	full := antispam.Settings{
-		Shadow: false, HoneypotChannel: 40, HoneypotAction: antispam.ActionSoftban, HoneypotDeleteSpan: 2 * time.Hour,
+		HoneypotChannel: 40, HoneypotAction: antispam.ActionSoftban, HoneypotDeleteSpan: 2 * time.Hour,
 		Dup: antispam.DupConfig{Channels: 4, Window: time.Minute}, DupMinTextLen: 5, DupTimeout: 90 * time.Minute,
 		AlertRoleID: 41,
 	}
@@ -132,16 +154,16 @@ func TestSeedEquivalence(t *testing.T) {
 		{"nothing set", nil, settings.DefaultShared(), asDefault, mlDefault},
 		{
 			"log channel fallback",
-			map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "STAFF_ROLE_IDS": "10, 11", "SHADOW_MODE": "false"},
+			map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "STAFF_ROLE_IDS": "10, 11"},
 			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
-			func() antispam.Settings { s := asDefault; s.Shadow = false; return s }(),
+			asDefault,
 			mlDefault,
 		},
 		{
 			"every variable",
 			map[string]string{
 				"STAFF_ROLE_IDS": "10", "LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MESSAGES": "20", "LOG_CHANNEL_MEMBERS": "21",
-				"LOG_CHANNEL_MEMBER_UPDATES": "22", "LOG_CHANNEL_MOD": "23", "SHADOW_MODE": "0", "HONEYPOT_CHANNEL_ID": "40",
+				"LOG_CHANNEL_MEMBER_UPDATES": "22", "LOG_CHANNEL_MOD": "23", "HONEYPOT_CHANNEL_ID": "40",
 				"HONEYPOT_ACTION": "SOFTBAN", "HONEYPOT_DELETE_MESSAGES": "2h", "DUPLICATE_CHANNELS": "4",
 				"DUPLICATE_WINDOW": "60s", "DUPLICATE_MIN_TEXT_LENGTH": "5", "DUPLICATE_TIMEOUT": "90m",
 				"ANTISPAM_ALERT_ROLE_ID": "41", "LOG_IGNORED_CHANNEL_IDS": "30 31",
@@ -215,7 +237,8 @@ func TestDatabaseWins(t *testing.T) {
 	wantLoaded := map[string]map[string]string{
 		"shared":      {"group": "shared", "version": "1", "seeded": "false", "valid": "true"},
 		"access":      {"group": "access", "version": "1", "seeded": "false", "valid": "true"},
-		"antispam":    {"group": "antispam", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
+		"modules":     {"group": "modules", "version": "1", "seeded": "false", "valid": "true"},
+		"antispam":    {"group": "antispam", "version": "1", "seeded": "false", "valid": "true"},
 		"modlog":      {"group": "modlog", "version": "1", "seeded": "false", "valid": "true"},
 		"extensions":  {"group": "extensions", "version": "1", "seeded": "false", "valid": "true"},
 		"extannounce": {"group": "extannounce", "version": "1", "seeded": "false", "valid": "true"},
@@ -230,7 +253,7 @@ func TestDatabaseWins(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings_audit WHERE via = 'seed'`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 9 {
+	if versions != 10 {
 		t.Errorf("seed versions = %d, want one per group", versions)
 	}
 }
@@ -241,7 +264,7 @@ func TestEnvVariablesSetTheirKeys(t *testing.T) {
 	t.Parallel()
 	values := map[string]string{
 		"STAFF_ROLE_IDS": "5", "LOG_CHANNEL_ID": "5", "LOG_CHANNEL_MESSAGES": "5", "LOG_CHANNEL_MEMBERS": "5",
-		"LOG_CHANNEL_MEMBER_UPDATES": "5", "LOG_CHANNEL_MOD": "5", "SHADOW_MODE": "false", "HONEYPOT_CHANNEL_ID": "5",
+		"LOG_CHANNEL_MEMBER_UPDATES": "5", "LOG_CHANNEL_MOD": "5", "HONEYPOT_CHANNEL_ID": "5",
 		"HONEYPOT_ACTION": "softban", "HONEYPOT_DELETE_MESSAGES": "2h", "DUPLICATE_CHANNELS": "4",
 		"DUPLICATE_WINDOW": "1m", "DUPLICATE_MIN_TEXT_LENGTH": "5", "DUPLICATE_TIMEOUT": "2h",
 		"ANTISPAM_ALERT_ROLE_ID": "5", "LOG_IGNORED_CHANNEL_IDS": "5",
@@ -254,7 +277,6 @@ func TestEnvVariablesSetTheirKeys(t *testing.T) {
 		"LOG_CHANNEL_MEMBERS":        {"shared log_members"},
 		"LOG_CHANNEL_MEMBER_UPDATES": {"shared log_member_updates"},
 		"LOG_CHANNEL_MOD":            {"shared log_mod"},
-		"SHADOW_MODE":                {"antispam shadow"},
 		"HONEYPOT_CHANNEL_ID":        {"antispam honeypot_channel"},
 		"HONEYPOT_ACTION":            {"antispam honeypot_action"},
 		"HONEYPOT_DELETE_MESSAGES":   {"antispam honeypot_delete_messages"},
@@ -360,10 +382,11 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	logs := &errorCounter{}
-	h, posts, _, err := buildHost(cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs))
+	built, err := buildHost(t.Context(), cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, testGuild), nil, slog.New(logs), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h, posts := built.host, built.posts
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -400,6 +423,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 	differing := base()
 	differing["HONEYPOT_CHANNEL_ID"] = "9"
 	set, logs := load(t, pool, differing)
+	set.modes = allModes(core.ModeOn)
 	if set.antispam.src != nil || set.shared.src == nil || set.modlog.src == nil {
 		t.Fatalf("antispam %+v, shared %v, modlog %v", set.antispam, set.shared.src, set.modlog.src)
 	}
@@ -427,6 +451,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 	// Shared invalid too: the modules using it are down, each listing every group's problems.
 	setStored(t, pool, "shared", `{"log_members": "y", "log_mod": "x"}`)
 	set, _ = load(t, pool, base())
+	set.modes = allModes(core.ModeOn)
 	if set.shared.src != nil || set.modlog.src == nil {
 		t.Fatalf("shared %+v, modlog %v", set.shared, set.modlog.src)
 	}
@@ -531,7 +556,7 @@ func TestRegisterWithoutSeed(t *testing.T) {
 func TestSeedEnvByBinding(t *testing.T) {
 	t.Parallel()
 	m := map[string]string{
-		"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "SHADOW_MODE": "false", "MESSAGE_CACHE_TTL": "24h",
+		"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "MESSAGE_CACHE_TTL": "24h",
 		"STAFF_ROLE_IDS": " ", "DISCORD_TOKEN": "t",
 	}
 	for _, tt := range []struct {
@@ -545,14 +570,14 @@ func TestSeedEnvByBinding(t *testing.T) {
 		{
 			"adopted", binding.ViaAdopt,
 			core.Shared{Logs: core.LogChannels{Messages: 1, Members: 1, MemberUpdates: 1, Mod: 2}, Locale: "en"},
-			func() antispam.Settings { s := antispam.DefaultSettings(); s.Shadow = false; return s }(),
+			antispam.DefaultSettings(),
 			withModlog(modlog.DefaultSettings(), func(s *modlog.Settings) { s.CacheTTL = 24 * time.Hour }),
 			nil,
 		},
 		{
 			"joined", binding.ViaJoin,
 			settings.DefaultShared(), antispam.DefaultSettings(), modlog.DefaultSettings(),
-			[]string{"LOG_CHANNEL_ID", "LOG_CHANNEL_MOD", "SHADOW_MODE", "MESSAGE_CACHE_TTL"},
+			[]string{"LOG_CHANNEL_ID", "LOG_CHANNEL_MOD", "MESSAGE_CACHE_TTL"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

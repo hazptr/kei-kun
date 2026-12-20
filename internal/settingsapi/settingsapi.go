@@ -72,6 +72,10 @@ type Deps struct {
 	Locales locales
 	// Scopes names the groups of each group's scope lines; required.
 	Scopes Scopes
+	// Running is the mode each feature module runs in (ADR 0020 §5), "" for a name that is no
+	// feature module: a group's Restart is also set when the modules group stores another mode
+	// for its module, and the modules group's when it does for any. nil: no mode applies.
+	Running func(module string) core.Mode
 }
 
 // API is the settings section, a webapi.Provider. Create it with New.
@@ -81,6 +85,7 @@ type API struct {
 	guildID snowflake.ID
 	locales locales
 	scopes  Scopes
+	running func(module string) core.Mode
 }
 
 var _ webapi.Provider = (*API)(nil)
@@ -106,7 +111,10 @@ func New(deps Deps) (*API, error) {
 			groups = append(groups, g)
 		}
 	}
-	return &API{groups: groups, cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales, scopes: deps.Scopes}, nil
+	return &API{
+		groups: groups, cache: deps.Cache, guildID: deps.GuildID, locales: deps.Locales, scopes: deps.Scopes,
+		running: deps.Running,
+	}, nil
 }
 
 // Name implements webapi.Provider: the section mounts under /api/m/settings.
@@ -293,4 +301,30 @@ func changedKeys(fields []settings.FieldInfo, before, after map[string]json.RawM
 		}
 	}
 	return out
+}
+
+// modeRestart reports whether a restart would change a module mode that concerns g: for the
+// modules group, any feature module's stored mode differing from the one it runs in; for another
+// group, its own module's (ADR 0020 §5).
+func (a *API) modeRestart(g Editor) bool {
+	if a.running == nil {
+		return false
+	}
+	i := slices.IndexFunc(a.groups, func(e Editor) bool { return e.Name() == settings.ModulesGroup })
+	if i < 0 {
+		return false
+	}
+	modules := a.groups[i]
+	stored, _ := settings.ModesOf(modules.Fields(), modules.Snapshot().Values)
+	if g.Name() == settings.ModulesGroup {
+		for name, mode := range stored {
+			if run := a.running(name); run != "" && run != mode {
+				return true
+			}
+		}
+		return false
+	}
+	mode, ok := stored[g.Module()]
+	run := a.running(g.Module())
+	return ok && run != "" && run != mode
 }

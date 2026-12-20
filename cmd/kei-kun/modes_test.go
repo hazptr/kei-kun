@@ -1,0 +1,503 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/binding"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/modes"
+	"github.com/hazptr/kei-kun/internal/settings"
+	"github.com/hazptr/kei-kun/internal/testdb"
+)
+
+// fakeFeature is a feature module with nothing to shadow or resume; it keeps the Discord access
+// it was built on.
+type fakeFeature struct {
+	name string
+	out  discordOut
+}
+
+func (f *fakeFeature) Name() string { return f.name }
+
+// shadowFeature is a feature module with a Shadow mode.
+type shadowFeature struct {
+	fakeFeature
+	entered bool
+}
+
+func (s *shadowFeature) EnterShadow() { s.entered = true }
+
+// resumeFeature is a feature module with work to skip after a time it didn't run; Resume fails
+// with err.
+type resumeFeature struct {
+	fakeFeature
+	resumes int
+	err     error
+}
+
+func (r *resumeFeature) Resume(context.Context) error {
+	r.resumes++
+	return r.err
+}
+
+// postLog records the posts and edits it is given, by channel.
+type postLog struct {
+	mu    sync.Mutex
+	posts map[snowflake.ID][]logpost.Post
+	edits int
+}
+
+func (p *postLog) Enqueue(_ context.Context, ch snowflake.ID, post logpost.Post) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.posts == nil {
+		p.posts = map[snowflake.ID][]logpost.Post{}
+	}
+	p.posts[ch] = append(p.posts[ch], post)
+}
+
+func (p *postLog) EnqueueEdit(context.Context, snowflake.ID, logpost.Edit) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.edits++
+}
+
+// TestFeatureModes: featureBuild.feature builds a feature module as its mode says (ADR 0020 §1,
+// §4): Off, or with settings problems, its stand-in without calling build; On on the bot's
+// Discord access; Shadow on the write-refusing one, with EnterShadow, and a stand-in Down for a
+// module without a Shadow; Resume when the last run was Off, Down or absent, and a failed
+// Resume the stand-in Down, not saved.
+func TestFeatureModes(t *testing.T) {
+	t.Parallel()
+	built := modes.Run{Module: "antispam", Mode: core.ModeOn, Built: true}
+	notBuilt := modes.Run{Module: "antispam", Mode: core.ModeOn}
+	off := modes.Run{Module: "antispam", Mode: core.ModeOff}
+	for _, tt := range []struct {
+		name       string
+		mode       core.Mode
+		problems   []core.FieldError
+		kind       string // plain, shadow, resume
+		last       *modes.Run
+		resumeErr  error
+		wantBuilt  bool
+		wantHealth string // a stand-in's state and detail; "" for the module itself
+		wantResume int
+		wantErr    bool
+	}{
+		{name: "off", mode: core.ModeOff, kind: "plain", wantHealth: "ok "},
+		{
+			name: "off with problems", mode: core.ModeOff, kind: "plain",
+			problems: []core.FieldError{core.ErrText("antispam.x", "bad")}, wantHealth: "ok ",
+		},
+		{
+			name: "on with problems", mode: core.ModeOn, kind: "plain",
+			problems: []core.FieldError{core.ErrText("antispam.x", "bad")}, wantHealth: "down invalid settings: antispam.x: bad",
+		},
+		{name: "on", mode: core.ModeOn, kind: "plain", wantBuilt: true},
+		{name: "shadow", mode: core.ModeShadow, kind: "shadow", wantBuilt: true},
+		{name: "shadow without one", mode: core.ModeShadow, kind: "plain", wantHealth: "down ", wantErr: true},
+		{name: "resume, never ran", mode: core.ModeOn, kind: "resume", wantBuilt: true, wantResume: 1},
+		{name: "resume after off", mode: core.ModeOn, kind: "resume", last: &off, wantBuilt: true, wantResume: 1},
+		{name: "resume after down", mode: core.ModeOn, kind: "resume", last: &notBuilt, wantBuilt: true, wantResume: 1},
+		{name: "no resume after running", mode: core.ModeOn, kind: "resume", last: &built, wantBuilt: true},
+		{
+			name: "resume fails", mode: core.ModeOn, kind: "resume", resumeErr: errors.New("boom"),
+			wantHealth: "down resume: boom", wantResume: 1,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			set := defaultSettings()
+			set.modes = map[string]core.Mode{"antispam": tt.mode}
+			var runs map[string]modes.Run
+			if tt.last != nil {
+				runs = map[string]modes.Run{"antispam": *tt.last}
+			}
+			client := discordtest.Client(&discordtest.Rest{})
+			posts := &postLog{}
+			b := newFeatureBuild(t.Context(), set, runs, discordOut{rest: client.Rest, posts: posts}, time.Now(),
+				slog.New(slog.DiscardHandler))
+			var made core.Module
+			var resume *resumeFeature
+			calls := 0
+			m, ok := b.feature("antispam", tt.problems, func(out discordOut) core.Module {
+				calls++
+				f := fakeFeature{name: "antispam", out: out}
+				switch tt.kind {
+				case "shadow":
+					made = &shadowFeature{fakeFeature: f}
+				case "resume":
+					resume = &resumeFeature{fakeFeature: f, err: tt.resumeErr}
+					made = resume
+				default:
+					made = &f
+				}
+				return made
+			})
+			if ok != tt.wantBuilt || b.built["antispam"] != tt.wantBuilt {
+				t.Errorf("built %v (recorded %v), want %v", ok, b.built["antispam"], tt.wantBuilt)
+			}
+			if (b.err != nil) != tt.wantErr {
+				t.Errorf("err %v, want one: %v", b.err, tt.wantErr)
+			}
+			if tt.wantHealth != "" {
+				r, isReporter := m.(core.Reporter)
+				if !isReporter || m == made {
+					t.Fatalf("module %T, want the stand-in", m)
+				}
+				if h := r.Health(t.Context()); h.State.String()+" "+h.Detail != tt.wantHealth {
+					t.Errorf("stand-in health %+v, want %q", h, tt.wantHealth)
+				}
+			} else if m != made {
+				t.Errorf("module %T, want the built one", m)
+			}
+			if tt.mode == core.ModeOff || len(tt.problems) > 0 {
+				if calls != 0 {
+					t.Errorf("build called %d times", calls)
+				}
+				return
+			}
+			var got discordOut
+			switch f := made.(type) {
+			case *fakeFeature:
+				got = f.out
+			case *shadowFeature:
+				got = f.out
+				if !f.entered {
+					t.Error("EnterShadow not called")
+				}
+			case *resumeFeature:
+				got = f.out
+			}
+			_, shadowPosts := got.posts.(*modes.ShadowPoster)
+			if shadowPosts != (tt.mode == core.ModeShadow) || (got.rest == client.Rest) == (tt.mode == core.ModeShadow) {
+				t.Errorf("Discord access %T %T for %s", got.rest, got.posts, tt.mode)
+			}
+			if resume != nil && resume.resumes != tt.wantResume {
+				t.Errorf("%d resumes, want %d", resume.resumes, tt.wantResume)
+			}
+			if b.resumed["antispam"] != (tt.resumeErr != nil) {
+				t.Errorf("resume failure recorded %v", b.resumed["antispam"])
+			}
+		})
+	}
+}
+
+// TestShadowDeclared: each feature module the real build makes implements core.Shadowable
+// exactly when staticModules says it has a Shadow mode.
+func TestShadowDeclared(t *testing.T) {
+	t.Parallel()
+	cfg, err := LoadConfig(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t),
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), hostOps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]core.Module{}
+	for _, m := range built.host.Modules() {
+		byName[m.Name()] = m
+	}
+	for _, f := range features() {
+		m, ok := byName[f.Name]
+		if !ok {
+			t.Errorf("feature module %s not registered", f.Name)
+			continue
+		}
+		if _, shadowable := m.(core.Shadowable); shadowable != f.Shadow {
+			t.Errorf("%s: Shadowable %v, declared %v", f.Name, shadowable, f.Shadow)
+		}
+	}
+}
+
+// TestAllOff: with every feature module Off the bot starts on core services; each feature
+// module's row is OK with no detail, the permissions row's required set is the core services'
+// alone (logpost's), and the invite still asks for every module's.
+func TestAllOff(t *testing.T) {
+	t.Parallel()
+	set := defaultSettings()
+	set.modes = allModes(core.ModeOff)
+	pool := testdb.Pool(t)
+	rows, _ := health(t, set, pool)
+	for _, f := range features() {
+		if h := rows[f.Name]; h.State != core.StateOK || h.Detail != "" {
+			t.Errorf("%s health = %+v", f.Name, h)
+		}
+	}
+	if h := rows["permissions"]; len(h.Fields) != 1 || !strings.Contains(h.Fields[0].Value, "&permissions=1374658096262&") {
+		t.Errorf("permissions health = %+v", h)
+	}
+
+	cfg, err := LoadConfig(env(base()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	built, err := buildHost(t.Context(), cfg, testGuild, set, pool, i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
+		readyGateway{}, boundGuard(t, testGuild), nil, slog.New(slog.DiscardHandler), hostOps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := built.host.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer stopHost(t, built.host, built.posts)
+	if got := built.host.ActivePermissions(); got != logpost.Permissions {
+		t.Errorf("required set %d, want logpost's alone (%d)", got, logpost.Permissions)
+	}
+	if got := built.host.Permissions(); got != requiredPermissions() {
+		t.Errorf("invite set %d, want every module's (%d)", got, requiredPermissions())
+	}
+}
+
+// TestAfterStart: once the host started, each feature module's run is saved (a failed Resume's
+// excluded, so the next start retries it), keeping its start time while it runs the same, and
+// the mod log gets one post naming each change with who saved it, a down module's left out until
+// a start resumes it; a start with no change posts nothing.
+func TestAfterStart(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	load(t, pool, base())
+	set, _ := load(t, pool, base())
+	doc, err := set.modulesGroup.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = set.modulesGroup.Write(t.Context(), settings.Actor{Via: settings.ViaDashboard, UserID: 42},
+		settings.Patch{BaseVersion: doc.Version, Values: map[string]json.RawMessage{
+			"antispam": json.RawMessage(`"shadow"`), "modlog": json.RawMessage(`"on"`), "tags": json.RawMessage(`"on"`),
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	set, _ = load(t, pool, base())
+	const modLog = snowflake.ID(1215000000000000054)
+	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}})}
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if err = modes.SaveRuns(t.Context(), pool, testGuild, []modes.Run{
+		{Module: "antispam", Mode: core.ModeOn, Built: true, StartedAt: t0},
+		{Module: "modlog", Mode: core.ModeOn, Built: true, StartedAt: t0},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := modes.Runs(t.Context(), pool, testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	pick := i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(core.Shared{}))
+	start := func(runs map[string]modes.Run, failTags bool) *postLog {
+		b := newFeatureBuild(t.Context(), set, runs, discordOut{}, now, slog.New(slog.DiscardHandler))
+		b.built["antispam"], b.built["modlog"] = true, true
+		if failTags {
+			b.resumed["tags"] = true
+		} else {
+			b.built["tags"] = true
+		}
+		posts := &postLog{}
+		b.afterStart(t.Context(), pool, testGuild, posts, pick)
+		return posts
+	}
+	posts := start(runs, true)
+
+	got, err := modes.Runs(t.Context(), pool, testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := got["antispam"]; r.Mode != core.ModeShadow || !r.Built || !r.StartedAt.Equal(now) {
+		t.Errorf("antispam run %+v", r)
+	}
+	if r := got["modlog"]; r.Mode != core.ModeOn || !r.Built || !r.StartedAt.Equal(t0) {
+		t.Errorf("modlog run %+v, want its start kept", r)
+	}
+	if _, ok := got["tags"]; ok {
+		t.Errorf("tags run saved after a failed Resume: %+v", got["tags"])
+	}
+	if r := got["levels"]; r.Mode != core.ModeOff || r.Built {
+		t.Errorf("levels run %+v", r)
+	}
+	if len(got) != len(features())-1 {
+		t.Errorf("%d runs saved, want every feature module's but tags", len(got))
+	}
+	p := posts.posts[modLog]
+	if len(p) != 1 || len(p[0].Embeds) != 1 {
+		t.Fatalf("mod log posts %+v", posts.posts)
+	}
+	e := p[0].Embeds[0]
+	fields := make([]string, 0, len(e.Fields))
+	for _, f := range e.Fields {
+		fields = append(fields, f.Name+": "+f.Value)
+	}
+	if e.Title != "Module modes changed" || len(fields) != 1 ||
+		!strings.HasPrefix(fields[0], "antispam: On → Shadow · <@42> · <t:") {
+		t.Errorf("start post %q: %q, want antispam's change alone (tags is down)", e.Title, fields)
+	}
+
+	// The next start, tags' Resume failing again: nothing to post (no repeat of antispam's
+	// change, tags still down).
+	runs, err = modes.Runs(t.Context(), pool, testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := start(runs, true); len(again.posts) != 0 {
+		t.Errorf("posts %+v, want none while only tags' Resume fails", again.posts)
+	}
+
+	// Then tags' Resume passes: its run is saved, and its change posted (its last run is absent).
+	runs, err = modes.Runs(t.Context(), pool, testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts = start(runs, false)
+	if p := posts.posts[modLog]; len(p) != 1 || len(p[0].Embeds[0].Fields) != 1 ||
+		!strings.HasPrefix(p[0].Embeds[0].Fields[0].Name+": "+p[0].Embeds[0].Fields[0].Value, "tags: Off → On") {
+		t.Errorf("posts %+v, want tags' change alone", posts.posts)
+	}
+	runs, err = modes.Runs(t.Context(), pool, testGuild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := start(runs, false); len(again.posts) != 0 {
+		t.Errorf("posts %+v with no change", again.posts)
+	}
+}
+
+// TestRunsSavedAfterStart: the process saves the runs (fullBot.started) only once the host
+// started; a host that fails to start saves none.
+func TestRunsSavedAfterStart(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		startErr error
+		want     []string
+	}{
+		{"started", nil, []string{"build", "host start", "started"}},
+		{"start fails", errors.New("boom"), []string{"build", "host start"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			o := &order{}
+			ctx, cancel := context.WithCancel(t.Context())
+			p := testProcess(o, &gatewayFake{o: o}, false, func(context.Context, binding.Binding) (fullBot, error) {
+				o.add("build")
+				return fullBot{
+					host: hostFake{o: o, name: "host", startErr: tt.startErr}, posts: postsFake{o: o}, sync: syncFake{},
+					started: func(context.Context) { o.add("started"); cancel() },
+				}, nil
+			})
+			_ = p.run(ctx, binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaAdopt}, func() {})
+			if got := o.get(); len(got) < len(tt.want) || !slices.Equal(got[:len(tt.want)], tt.want) ||
+				tt.startErr != nil && slices.Contains(got, "started") {
+				t.Errorf("steps = %q, want them to begin %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestRestarter: a restart is available under the policies that start the bot again every time
+// (not on-failure:<n>, whose count Docker doesn't reset while the bot runs); Restart
+// ends the run once (then ErrShuttingDown, as once a signal ended it), and the run's clean end
+// becomes errRestart, which main exits 75 on, after the normal shutdown drained the host.
+func TestRestarter(t *testing.T) {
+	t.Parallel()
+	for policy, want := range map[string]bool{
+		"": false, "no": false, "always": true, "unless-stopped": true, "on-failure": true, "on-failure:3": false,
+	} {
+		if got := newRestarter(t.Context(), func() {}, policy).Available(); got != want {
+			t.Errorf("policy %q: available %v, want %v", policy, got, want)
+		}
+	}
+
+	o := &order{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := newRestarter(ctx, cancel, "unless-stopped")
+	p := testProcess(o, &gatewayFake{o: o}, false, func(context.Context, binding.Binding) (fullBot, error) {
+		return fullBot{
+			host: hostFake{o: o, name: "host"}, posts: postsFake{o: o}, sync: syncFake{},
+			started: func(context.Context) {
+				if err := r.Restart(); err != nil {
+					t.Errorf("restart: %v", err)
+				}
+			},
+		}, nil
+	})
+	err := r.after(p.run(ctx, binding.Binding{Guild: discordtest.GuildID, Via: binding.ViaAdopt}, func() { o.add("stop") }),
+		slog.New(slog.DiscardHandler))
+	if !errors.Is(err, errRestart) || exitRestart != 75 {
+		t.Errorf("run = %v, want errRestart (exit %d)", err, exitRestart)
+	}
+	if want := []string{"host start", "open", "stop", "gateway", "host", "logpost", "rest", "pool"}; !slices.Equal(o.get(), want) {
+		t.Errorf("steps = %q, want %q", o.get(), want)
+	}
+	if err := r.Restart(); !errors.Is(err, dashboard.ErrShuttingDown) {
+		t.Errorf("second restart = %v, want ErrShuttingDown", err)
+	}
+
+	// A signal's stop isn't a restart; a failed run stays its failure.
+	sig, stop := context.WithCancel(t.Context())
+	stop()
+	quiet := newRestarter(sig, stop, "always")
+	if err := quiet.Restart(); !errors.Is(err, dashboard.ErrShuttingDown) {
+		t.Errorf("restart after a signal = %v", err)
+	}
+	if err := quiet.after(nil, slog.New(slog.DiscardHandler)); err != nil {
+		t.Errorf("after a signal = %v, want nil", err)
+	}
+	failed := errors.New("boom")
+	if err := r.after(failed, slog.New(slog.DiscardHandler)); !errors.Is(err, failed) {
+		t.Errorf("after a failure = %v", err)
+	}
+}
+
+// TestModesView: the Modules page's view lists each feature module with the modes it offers,
+// the mode it runs in, the one stored now, its settings group, and the modules group's problems.
+func TestModesView(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	load(t, pool, base())
+	setStored(t, pool, settings.ModulesGroup, `{"antispam": "shadow", "levels": "loud", "bogus": "on"}`)
+	set, _ := load(t, pool, base())
+	set.modes = allModes(core.ModeOff) // as the bot started, before the change
+	b := newFeatureBuild(t.Context(), set, nil, discordOut{}, time.Now(), slog.New(slog.DiscardHandler))
+	mods, problems := newModesView(b, set).Modules()
+	byName := map[string]dashboard.ModuleMode{}
+	for _, m := range mods {
+		byName[m.Name] = m
+	}
+	if len(mods) != len(features()) {
+		t.Errorf("%d modules, want %d", len(mods), len(features()))
+	}
+	as := byName["antispam"]
+	if as.Running != core.ModeOff || as.Stored != core.ModeShadow || len(as.Modes) != 3 || as.Group != "antispam" {
+		t.Errorf("antispam %+v", as)
+	}
+	if mod := byName["mod"]; len(mod.Modes) != 2 || mod.Group != "" {
+		t.Errorf("mod %+v", mod)
+	}
+	msgs := make([]string, 0, len(problems))
+	for _, p := range problems {
+		msgs = append(msgs, p.Field())
+	}
+	if !slices.Equal(msgs, []string{"levels", "bogus"}) {
+		t.Errorf("problems on %q", msgs)
+	}
+}

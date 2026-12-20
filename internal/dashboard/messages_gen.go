@@ -4,6 +4,22 @@ package dashboard
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgAuditRestart: "Restart requested"
+func msgAuditRestart() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_restart",
+		Pattern: "Restart requested",
+	}
+}
+
+// msgAuditRestartRefused: "Restart refused"
+func msgAuditRestartRefused() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.audit_restart_refused",
+		Pattern: "Restart refused",
+	}
+}
+
 // msgAuditRevoked: "Access revoked"
 func msgAuditRevoked() core.Msg {
 	return core.Msg{
@@ -138,6 +154,30 @@ func msgPageUnknownHost() core.Msg {
 	return core.Msg{
 		ID:      "dashboard.page_unknown_host",
 		Pattern: "Unknown host.",
+	}
+}
+
+// msgRestartShuttingDown: "Shutting down."
+func msgRestartShuttingDown() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.restart_shutting_down",
+		Pattern: "Shutting down.",
+	}
+}
+
+// msgRestartTooEarly: "Started under a minute ago."
+func msgRestartTooEarly() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.restart_too_early",
+		Pattern: "Started under a minute ago.",
+	}
+}
+
+// msgRestartUnavailable: "Restart unavailable: no container restart policy."
+func msgRestartUnavailable() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.restart_unavailable",
+		Pattern: "Restart unavailable: no container restart policy.",
 	}
 }
 

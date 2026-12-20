@@ -570,45 +570,6 @@ func TestRoutePartialBans(t *testing.T) {
 	})
 }
 
-// TestShadowHeld: in shadow mode actions are held during a pause like any other, though they
-// would make no call, and alert once it ends: each runs as a probe that observes nothing, so the
-// next one probes in turn.
-func TestShadowHeld(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		fb := &failingBan{err: restErr(http.StatusServiceUnavailable)}
-		r := &fakeREST{ban: fb.ban}
-		m, _, c, posts, live := routeModule(r)
-		startQueue(t, m.queue)
-		hst := chainHost(t, m)
-		for i := range 8 {
-			postHoneypot(hst, c, i+1, raider(i))
-		}
-		synctest.Wait()
-		live.set(func(s *Settings) { s.Shadow = true })
-		const shadowed = 10
-		for i := range shadowed {
-			postHoneypot(hst, c, 100+i, raider(100+i))
-		}
-		synctest.Wait()
-		onset := len(fb.tries())
-		heldBefore := 8 - onset
-		time.Sleep(4900 * time.Millisecond)
-		synctest.Wait()
-		const title = "Honeypot: ban skipped (shadow mode)"
-		if n := alertsTitled(posts, title); n != 0 {
-			t.Errorf("%d shadow alerts during the pause, want none: held", n)
-		}
-		<-m.queue.Settled()
-		if n := alertsTitled(posts, title); n != shadowed+heldBefore {
-			t.Errorf("%d shadow alerts after the pause, want %d", n, shadowed+heldBefore)
-		}
-		if n := len(fb.tries()); n != onset {
-			t.Errorf("%d bans tried, want only the %d before shadow mode", n, onset)
-		}
-	})
-}
-
 // TestRoutesPerAction: each action is held only by the routes it lists. With the timeout route
 // open, a duplicate run waits while a honeypot ban runs; with the messages route open (deletes
 // failing), a ban still runs: a honeypot action's delete of an app's message is observed, not

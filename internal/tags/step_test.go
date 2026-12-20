@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -169,7 +170,7 @@ func TestStepShadow(t *testing.T) {
 	if !strings.Contains(e.logs.String(), `unlogged=3`) {
 		t.Errorf("no summary of the unlogged calls:\n%s", e.logs)
 	}
-	if h := e.m.Health(t.Context()); !h.Shadow {
+	if h := e.m.Health(t.Context()); !slices.Equal(h.Silent, []string{"tags.shadow"}) {
 		t.Errorf("health %+v", h)
 	}
 }
@@ -381,7 +382,7 @@ func TestHealth(t *testing.T) {
 	e.create("cf", "x")
 	e.set.change(func(s *Settings) { s.Prefix = "" })
 	h := e.m.Health(t.Context())
-	if h.State != core.StateOK || !hasField(h, "Tags", "1") || !hasField(h, "Prefix", "off") || h.Shadow {
+	if h.State != core.StateOK || !hasField(h, "Tags", "1") || !hasField(h, "Prefix", "off") || h.Silent != nil {
 		t.Errorf("health %+v", h)
 	}
 }

@@ -42,11 +42,12 @@ func TestBuildHostGlobal(t *testing.T) {
 	gs.References, gs.ReferenceChannels = true, []snowflake.ID{1215000000000000060}
 	set.github.src = core.Fixed(gs)
 	until := time.Date(2026, 12, 1, 13, 5, 0, 0, time.UTC)
-	h, _, _, err := buildHost(cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
-		readyGateway{}, boundGuard(t, discordtest.GuildID), pendingReset{until}, slog.New(slog.DiscardHandler))
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
+		readyGateway{}, boundGuard(t, discordtest.GuildID), pendingReset{until}, slog.New(slog.DiscardHandler), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h := built.host
 	want := "until " + until.Format(time.RFC3339)
 	seen := map[string]bool{}
 	for _, row := range h.Health(t.Context()) {
@@ -93,7 +94,7 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 		return e, g
 	}
 	set := defaultSettings()
-	mods, step := repoModules(cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, step := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	e, g := find(mods)
 	if e == nil || g == nil || step == nil {
 		t.Fatalf("modules %v, step %v", mods, step)
@@ -102,7 +103,7 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 		t.Errorf("issue finder %#v, want the github module", e.IssueFinder())
 	}
 	set.github = group[github.Settings]{problems: []core.FieldError{core.ErrText("github.repositories", "invalid")}}
-	mods, step = repoModules(cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, step = repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	if e, g = find(mods); e == nil || g != nil || step != nil {
 		t.Fatalf("with github invalid: modules %v, step %v", mods, step)
 	}
@@ -124,7 +125,7 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	set := defaultSettings()
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
-	mods, _ := repoModules(cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, _ := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	names := make([]string, len(mods))
 	for i, m := range mods {
 		names[i] = m.Name()

@@ -10,15 +10,17 @@ const modules: ModuleStatus[] = [
     module: "antispam",
     state: "ok",
     detail: "",
-    shadow: true,
-    fields: [{ name: "Shadow mode", value: "on" }],
+    mode: "shadow",
+    silent: [],
+    fields: [{ name: "Cases", value: "4" }],
     host: { ...host, handled: 9412 },
   },
   {
     module: "modlog",
     state: "degraded",
     detail: "queue full",
-    shadow: false,
+    mode: "on",
+    silent: [],
     fields: [],
     host: {
       ...host,
@@ -32,7 +34,8 @@ const modules: ModuleStatus[] = [
     module: "tags",
     state: "down",
     detail: "invalid settings",
-    shadow: false,
+    mode: "on",
+    silent: [],
     fields: [],
     host,
   },
@@ -52,7 +55,8 @@ describe("overview", () => {
     await screen.findByRole("list", { name: "Modules" });
     const [spam, log, tags] = rows();
     expect(within(spam as HTMLElement).getByText("OK")).toBeDefined();
-    expect(spam?.textContent).toContain("Shadow mode: on");
+    expect(within(spam as HTMLElement).getByText("Shadow")).toBeDefined();
+    expect(spam?.textContent).toContain("Cases: 4");
     expect(spam?.textContent).toContain(`Handled: ${(9412).toLocaleString()}`);
     expect(spam?.textContent).not.toContain("Errors");
     expect(within(log as HTMLElement).getByText("Degraded")).toBeDefined();
@@ -69,7 +73,8 @@ describe("overview", () => {
         module: "a",
         state: "ok",
         detail: "",
-        shadow: false,
+        mode: "",
+        silent: [],
         fields: [],
         host: { ...host, queued: 1, queuedBytes: 2458 },
       },
@@ -77,7 +82,8 @@ describe("overview", () => {
         module: "b",
         state: "ok",
         detail: "",
-        shadow: false,
+        mode: "",
+        silent: [],
         fields: [],
         host: { ...host, queued: 1, queuedBytes: 300 },
       },
@@ -85,7 +91,8 @@ describe("overview", () => {
         module: "c",
         state: "ok",
         detail: "",
-        shadow: false,
+        mode: "",
+        silent: [],
         fields: [],
         host: { ...host, queued: 9, queuedBytes: 1048575 },
       },
@@ -100,33 +107,43 @@ describe("overview", () => {
     );
   });
 
-  it("raises banners for shadow mode and down modules", async () => {
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules })) }));
+  it("raises banners for shadow mode, silent switches and down modules", async () => {
+    const withSilent: ModuleStatus[] = [
+      ...modules,
+      {
+        module: "levels",
+        state: "ok",
+        detail: "",
+        mode: "on",
+        silent: ["levels.shadow"],
+        fields: [],
+        host,
+      },
+    ];
+    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: withSilent })) }));
     await screen.findByRole("list", { name: "Modules" });
     const banners = screen.getAllByRole("status");
     expect(banners.map((b) => b.textContent)).toEqual([
-      "antispam · Shadow mode: on",
+      "antispam · Shadow",
+      "levels · Silent: levels.shadow",
       "tags · Downinvalid settings",
     ]);
   });
 
-  it("takes shadow mode from the flag, not from the fields' text", async () => {
-    const flagged: ModuleStatus[] = [
-      { module: "a", state: "ok", detail: "", shadow: true, fields: [], host },
-      {
-        module: "b",
-        state: "ok",
-        detail: "",
-        shadow: false,
-        fields: [{ name: "Shadow mode", value: "on" }],
-        host,
-      },
+  it("shows an Off module as Off alone, in no count or banner", async () => {
+    const off: ModuleStatus[] = [
+      { module: "a", state: "ok", detail: "", mode: "on", silent: [], fields: [], host },
+      { module: "b", state: "down", detail: "Off", mode: "off", silent: ["b.x"], fields: [], host },
+      { module: "core", state: "ok", detail: "", mode: "", silent: [], fields: [], host },
     ];
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: flagged })) }));
+    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: off })) }));
     await screen.findByRole("list", { name: "Modules" });
-    expect(screen.getAllByRole("status").map((b) => b.textContent)).toEqual([
-      "a · Shadow mode: on",
-    ]);
+    expect(screen.queryAllByRole("status")).toEqual([]);
+    const [, b] = rows();
+    expect(within(b as HTMLElement).getByText("Off")).toBeDefined();
+    expect(b?.textContent).not.toContain("Down");
+    expect(b?.textContent).not.toContain("Silent");
+    expect(screen.getByText("2 / 2 OK")).toBeDefined();
   });
 
   it("shows the gateway, uptime, module count and version", async () => {

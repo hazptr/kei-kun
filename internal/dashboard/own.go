@@ -20,23 +20,29 @@ type ownRoute struct {
 }
 
 // ownRoutes are the dashboard's own API routes (ADR 0006 §3, ADR 0018 §1), each with its Cap:
-// /api/me and sign-out for any live session, /api/status, /api/audit, /api/binding and
-// /api/members (ADR 0013 §3) under their capabilities, and the public routes.
+// /api/me and sign-out for any live session, /api/status, /api/audit, /api/binding,
+// /api/members (ADR 0013 §3), /api/restart and, with a modules view (Deps.Modules), /api/modules
+// (ADR 0020 §4, §5) under their capabilities, and the public routes.
 func (d *Dashboard) ownRoutes() []ownRoute {
 	read := func(path string, c core.CapID, serve func(http.ResponseWriter, *http.Request) error) ownRoute {
 		return ownRoute{e: webapi.Endpoint{Method: http.MethodGet, Path: path, Kind: webapi.KindRead, Cap: c, Serve: serve}}
 	}
-	return append([]ownRoute{
+	routes := []ownRoute{
 		read(PathMe, webapi.SessionOnly, d.me),
 		read(PathStatus, CapHealth, d.status),
 		read(PathAudit, CapAudit, d.auditList),
 		read(PathBinding, CapSetup, d.bindingList),
 		read(PathMembers, CapUse, d.members),
+		{e: webapi.Endpoint{Method: http.MethodPost, Path: PathRestart, Kind: webapi.KindChange, Cap: CapSetup, Serve: d.restartNow}},
 		{
 			e:       webapi.Endpoint{Method: http.MethodPost, Path: PathLogout, Kind: webapi.KindChange, Cap: webapi.SessionOnly, Serve: d.logout},
 			signOut: true,
 		},
-	}, d.publicRoutes()...)
+	}
+	if d.modes != nil { // its Cap is the settings section's, declared where the bot has one
+		routes = append(routes, read(PathModules, capSettingsView, d.modules))
+	}
+	return append(routes, d.publicRoutes()...)
 }
 
 // publicRoutes are /api/setup and /api/brand: no session, rate-limited; the setup variant's only
@@ -143,8 +149,8 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 			d.redact(r.Context(), &row.Health)
 		}
 		m := ModuleStatus{
-			Module: row.Module, State: row.Health.State.String(), Detail: row.Health.Detail,
-			Shadow: row.Health.Shadow,
+			Module: row.Module, Mode: string(row.Mode), State: row.Health.State.String(), Detail: row.Health.Detail,
+			Silent: append([]string{}, row.Health.Silent...),
 			Fields: make([]HealthField, 0, len(row.Health.Fields)),
 			Host: HostStats{
 				Handled: row.Host.Handled, Errors: row.Host.Errors, Panics: row.Host.Panics, Queued: row.Host.Queued,

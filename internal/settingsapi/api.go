@@ -48,8 +48,9 @@ type Group struct {
 	// Via is how the version was written: "seed" (the first start), "cli" or "dashboard"; ""
 	// when the version has no history row (written before history was kept).
 	Via string `json:"via"`
-	// Restart: the module has been down since start (the stored group was invalid), so a saved
-	// fix applies on the next restart.
+	// Restart: a saved change applies on the next restart: the module has been down since start
+	// (the stored group was invalid), or the modules group stores another mode for the group's
+	// module than it runs in (for the modules group: for any module; ADR 0020 §5).
 	Restart bool `json:"restart"`
 	// Problems are the stored document's problems, rendered for the viewer; field "" is about
 	// the group as a whole, and a problem inside a records setting is "key.n.field" (n from 1).

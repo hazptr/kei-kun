@@ -105,6 +105,10 @@ type Deps struct {
 	Permissions permissionsReport
 	// Commands is the slash commands' registration for /api/status; nil: none.
 	Commands commandsState
+	// Modules gives /api/modules the feature modules' modes; nil: none listed.
+	Modules modulesView
+	// Restart restarts the process for /api/restart; nil: refused (409).
+	Restart restarter
 	// SelfCache (the client's Caches) and SelfREST (its Rest) are required: the bot's own user
 	// for /api/brand and /favicon.png, from the cache, or over REST once before READY.
 	SelfCache selfCache
@@ -196,6 +200,8 @@ type Dashboard struct {
 	started time.Time
 	perms   permissionsReport
 	cmds    commandsState
+	modes   modulesView
+	restart restarter
 	// people and departed serve the member search; unset on the setup variant.
 	people   directory
 	departed departed
@@ -285,6 +291,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.access, d.caps, d.health, d.gateway = deps.Access, deps.Caps, deps.Health, deps.Gateway
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.cmds = deps.Permissions, deps.Commands
+	d.modes, d.restart = deps.Modules, deps.Restart
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed
 	d.gate = d.signedIn

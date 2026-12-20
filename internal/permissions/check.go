@@ -37,9 +37,12 @@ const (
 	MembershipOut
 )
 
-// required is the bot's required set (host.Host's Permissions).
+// required is the bot's required set (host.Host): Permissions, every module's, which the invite
+// link grants; ActivePermissions, those of the modules that aren't Off (ADR 0020 §1), which the
+// check compares with the bot's.
 type required interface {
 	Permissions() discord.Permissions
+	ActivePermissions() discord.Permissions
 }
 
 // guildCache is the caches the check reads: the bot's member and roles, and whether the server
@@ -62,10 +65,10 @@ type Report struct {
 	// Checked is false while the caches can't tell: before the server or the bot's member and
 	// roles are cached, or when the bot isn't in the server.
 	Checked bool
-	// Missing names the required permissions the bot lacks, in display order (core.PermissionNames); nil
-	// when it lacks none or Checked is false.
+	// Missing names the permissions of the modules that aren't Off the bot lacks, in display
+	// order (core.PermissionNames); nil when it lacks none or Checked is false.
 	Missing []string
-	// InviteURL grants the required set (InviteURL).
+	// InviteURL grants the whole required set, Off modules' too (InviteURL).
 	InviteURL string
 	// detail is the health row's detail when Checked is false.
 	detail string
@@ -94,8 +97,8 @@ func (c *Check) Name() string { return "permissions" }
 
 // Report compares the bot's permissions with the required set now.
 func (c *Check) Report() Report {
-	need := c.need.Permissions()
-	r := Report{InviteURL: InviteURL(c.appID, c.guildID, need), Server: MembershipIn}
+	need := c.need.ActivePermissions()
+	r := Report{InviteURL: InviteURL(c.appID, c.guildID, c.need.Permissions()), Server: MembershipIn}
 	self := c.self.ID()
 	if _, ok := c.caches.Guild(c.guildID); !ok {
 		switch {

@@ -84,8 +84,9 @@ The required set, for reference:
 | View Audit Log | `modlog` | moderator and reason of bans, kicks and timeouts |
 | Manage Roles | `levels` | giving and removing level reward roles |
 
-Permission integer: `1374658096262`. The set doesn't depend on the settings: a module needs its
-permissions whether or not its actions or shadow mode are on.
+Permission integer: `1374658096262`. The invite doesn't depend on the settings: it asks for every
+module's permissions whatever their modes, so turning a module on later needs no new invite. The
+Overview's permissions banner checks only the modules that run.
 
 The bot also needs to see the honeypot channel and every channel it watches, and to post in the log
 channels; channel overrides that deny these take precedence and aren't part of the check yet.
@@ -169,7 +170,7 @@ A bound bot that isn't in its server stays up and registers the commands once it
 ## Settings
 
 The settings (access groups, log channels, anti-spam and logging) live in the database. A server bound
-in setup mode starts from the defaults (shadow mode on, logs off); its variables in `.env` are
+in setup mode starts from the defaults (every feature module Off, logs off); its variables in `.env` are
 ignored, with a warning each. Settings are changed on the dashboard's Settings pages
 ([dashboard.md](dashboard.md)) or with the settings CLI
 ([configuration.md](configuration.md#settings-cli)):
@@ -201,14 +202,21 @@ holds and why.
 
 ## Going live
 
-Anti-spam starts in shadow mode (`SHADOW_MODE`, default `true`): it detects, records and posts
-alerts titled `… skipped (shadow mode)`, and takes no action on Discord
-([antispam.md](antispam.md#shadow-mode)). To have it act, turn **Shadow mode** off on the
-dashboard's Settings → Anti-spam page; it applies at once. Without the dashboard:
+Every feature module starts **Off** on a fresh install: the bot connects, serves the dashboard and
+`/status`, and does nothing else. Turn modules on from the dashboard's **Modules** page (Settings →
+Modules), one row per module with Off, On, and Shadow where the module has it
+([architecture.md](architecture.md#module-modes)). A change applies at the next start: the page's
+banner names the modules it changes and offers **Restart** (or *Save and restart*) to whoever holds
+`dashboard.setup`, when `RESTART_POLICY` lets Docker start the bot again
+([operations.md](operations.md#restart)).
+
+A safe order: logging (`modlog`) and moderation (`mod`) On; anti-spam in **Shadow** first: it
+detects, records and posts alerts titled `… skipped (shadow mode)`, and takes no action on Discord
+([antispam.md](antispam.md#shadow-mode)); once its alerts look right, switch it On. Without the
+dashboard:
 
 ```sh
-docker compose exec kei-kun /kei-kun settings set antispam shadow false
+docker compose exec kei-kun /kei-kun settings set modules modlog on mod on antispam shadow
 docker compose restart kei-kun
 ```
 
-`SHADOW_MODE=false` in `.env` only applies to a first start.

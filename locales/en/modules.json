@@ -1,0 +1,144 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/settings",
+  "settings.title": "Modules",
+  "@settings.title": {
+    "description": "Settings form: heading of the group that sets each feature module's mode (off, shadow, on), applied at the next restart."
+  },
+  "settings.section.features": "Feature modules",
+  "@settings.section.features": {
+    "description": "Settings form: heading of the section listing each feature module's mode."
+  },
+  "settings.antispam.label": "Anti-spam",
+  "@settings.antispam.label": {
+    "description": "Settings form: label of the antispam module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.antispam.help": "Honeypot channel and cross-channel duplicates.",
+  "@settings.antispam.help": {
+    "description": "Settings form: help under the antispam module's mode: what the module does."
+  },
+  "settings.antispam.off": "Off",
+  "@settings.antispam.off": {
+    "description": "Settings form: the antispam module's mode: not running; its pages are hidden."
+  },
+  "settings.antispam.shadow": "Shadow",
+  "@settings.antispam.shadow": {
+    "description": "Settings form: the antispam module's mode: runs without commands and logs what it would do, acting on nothing."
+  },
+  "settings.antispam.on": "On",
+  "@settings.antispam.on": {
+    "description": "Settings form: the antispam module's mode: running."
+  },
+  "settings.modlog.label": "Logging",
+  "@settings.modlog.label": {
+    "description": "Settings form: label of the modlog module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.modlog.help": "Message and member logs.",
+  "@settings.modlog.help": {
+    "description": "Settings form: help under the modlog module's mode: what the module does."
+  },
+  "settings.modlog.off": "Off",
+  "@settings.modlog.off": {
+    "description": "Settings form: the modlog module's mode: not running; its pages are hidden."
+  },
+  "settings.modlog.on": "On",
+  "@settings.modlog.on": {
+    "description": "Settings form: the modlog module's mode: running."
+  },
+  "settings.tags.label": "Tags",
+  "@settings.tags.label": {
+    "description": "Settings form: label of the tags module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.tags.help": "Prefix calls and /tag.",
+  "@settings.tags.help": {
+    "description": "Settings form: help under the tags module's mode: what the module does."
+  },
+  "settings.tags.off": "Off",
+  "@settings.tags.off": {
+    "description": "Settings form: the tags module's mode: not running; its pages are hidden."
+  },
+  "settings.tags.on": "On",
+  "@settings.tags.on": {
+    "description": "Settings form: the tags module's mode: running."
+  },
+  "settings.levels.label": "Levels",
+  "@settings.levels.label": {
+    "description": "Settings form: label of the levels module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.levels.help": "XP, level roles, /rank and /leaderboard.",
+  "@settings.levels.help": {
+    "description": "Settings form: help under the levels module's mode: what the module does."
+  },
+  "settings.levels.off": "Off",
+  "@settings.levels.off": {
+    "description": "Settings form: the levels module's mode: not running; its pages are hidden."
+  },
+  "settings.levels.on": "On",
+  "@settings.levels.on": {
+    "description": "Settings form: the levels module's mode: running."
+  },
+  "settings.github.label": "GitHub",
+  "@settings.github.label": {
+    "description": "Settings form: label of the github module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.github.help": "Issue references, support hints and /issue.",
+  "@settings.github.help": {
+    "description": "Settings form: help under the github module's mode: what the module does."
+  },
+  "settings.github.off": "Off",
+  "@settings.github.off": {
+    "description": "Settings form: the github module's mode: not running; its pages are hidden."
+  },
+  "settings.github.on": "On",
+  "@settings.github.on": {
+    "description": "Settings form: the github module's mode: running."
+  },
+  "settings.extannounce.label": "Extension announcements",
+  "@settings.extannounce.label": {
+    "description": "Settings form: label of the extannounce module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.extannounce.help": "Posts of extension repository changes.",
+  "@settings.extannounce.help": {
+    "description": "Settings form: help under the extannounce module's mode: what the module does."
+  },
+  "settings.extannounce.off": "Off",
+  "@settings.extannounce.off": {
+    "description": "Settings form: the extannounce module's mode: not running; its pages are hidden."
+  },
+  "settings.extannounce.on": "On",
+  "@settings.extannounce.on": {
+    "description": "Settings form: the extannounce module's mode: running."
+  },
+  "settings.extlookup.label": "Extension lookup",
+  "@settings.extlookup.label": {
+    "description": "Settings form: label of the extlookup module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.extlookup.help": "/ext.",
+  "@settings.extlookup.help": {
+    "description": "Settings form: help under the extlookup module's mode: what the module does."
+  },
+  "settings.extlookup.off": "Off",
+  "@settings.extlookup.off": {
+    "description": "Settings form: the extlookup module's mode: not running; its pages are hidden."
+  },
+  "settings.extlookup.on": "On",
+  "@settings.extlookup.on": {
+    "description": "Settings form: the extlookup module's mode: running."
+  },
+  "settings.mod.label": "Moderation",
+  "@settings.mod.label": {
+    "description": "Settings form: label of the mod module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.mod.help": "/warn, /timeout, /ban and the other staff commands.",
+  "@settings.mod.help": {
+    "description": "Settings form: help under the mod module's mode: what the module does."
+  },
+  "settings.mod.off": "Off",
+  "@settings.mod.off": {
+    "description": "Settings form: the mod module's mode: not running; its pages are hidden."
+  },
+  "settings.mod.on": "On",
+  "@settings.mod.on": {
+    "description": "Settings form: the mod module's mode: running."
+  }
+}

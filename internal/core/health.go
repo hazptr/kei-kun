@@ -31,9 +31,10 @@ type Health struct {
 	State State
 	// Detail is one line; "" when OK.
 	Detail string
-	// Shadow is true while the module runs in shadow mode: it records what it would do and
-	// does nothing.
-	Shadow bool
+	// Silent lists the setting keys ("tags.shadow", "github.hints") of the module's inner
+	// switches that keep a feature silent while the module is On: it records or logs what it
+	// would do and sends nothing (ADR 0020 §1). nil when none.
+	Silent []string
 	Fields []Field
 }
 
@@ -70,6 +71,9 @@ type HostStats struct {
 // ModuleHealth is a module's report plus what the host measured.
 type ModuleHealth struct {
 	Module string
+	// Mode is the feature module's mode (host.Config.Modes); "" for a core service, which no
+	// mode controls.
+	Mode   Mode
 	Health Health
 	Host   HostStats
 }

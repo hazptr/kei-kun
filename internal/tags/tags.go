@@ -139,12 +139,15 @@ func (m *Module) Drain(ctx context.Context) error {
 	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the tag count, Shadow in shadow mode, the prefix off, the
-// paused channels and the reply queue's fields. It loads the tags if the index job hasn't yet;
+// Health implements core.Reporter: the tag count, tags.shadow as silent while the prefix is
+// silent (ADR 0020 §1), the prefix off, the paused channels and the reply queue's fields. It loads the tags if the index job hasn't yet;
 // Degraded while they can't be loaded, and while the queue is.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
-	h := core.Health{Shadow: s.Shadow}
+	var h core.Health
+	if s.Shadow {
+		h.Silent = []string{"tags.shadow"}
+	}
 	snap := m.index.get()
 	if snap == nil {
 		if err := m.index.load(ctx); err != nil {

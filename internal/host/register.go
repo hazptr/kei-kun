@@ -49,7 +49,8 @@ type group struct {
 // a module's components or modals, invalid limits or jobs, shards whose part of the queue bytes
 // can't admit the largest estimate of an event the module subscribes to, and a Listener, Commander,
 // Interactive or Trigger on a host whose Config.GuildID is 0 (it drops every guild event and
-// interaction). Call it before Chain and Start.
+// interaction). A module Config.Modes names Shadow has its commands and components left out,
+// unchecked. Call it before Chain and Start.
 func (h *Host) Register(mods ...core.Module) error {
 	if h.started || h.stopping || h.chain != nil {
 		return errors.New("register: call before Chain and Start")
@@ -112,7 +113,10 @@ func (h *Host) stage(mod core.Module, names map[string]bool, routes []handler.Ro
 	if err := h.checkGuild(mod); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
-	m := &module{name: name, mod: mod, log: h.log.With(slog.String("module", name)), timeout: defaultTimeout}
+	m := &module{
+		name: name, mod: mod, log: h.log.With(slog.String("module", name)), timeout: defaultTimeout,
+		mode: h.cfg.Modes[name],
+	}
 	s := staged{m: m, shards: h.cfg.Shards, queueBytes: h.cfg.MaxQueueBytes}
 	if err := s.limits(); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
@@ -123,11 +127,13 @@ func (h *Host) stage(mod core.Module, names map[string]bool, routes []handler.Ro
 	if err := h.checkDeclared(mod); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
-	if err := h.stageCommands(&s, routes); err != nil {
-		return staged{}, fmt.Errorf("register %q: %w", name, err)
-	}
-	if err := h.stageComponents(&s); err != nil {
-		return staged{}, fmt.Errorf("register %q: %w", name, err)
+	if m.mode != core.ModeShadow { // Shadow registers no command or component (ADR 0020 §1)
+		if err := h.stageCommands(&s, routes); err != nil {
+			return staged{}, fmt.Errorf("register %q: %w", name, err)
+		}
+		if err := h.stageComponents(&s); err != nil {
+			return staged{}, fmt.Errorf("register %q: %w", name, err)
+		}
 	}
 	if err := stageJobs(&s); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)

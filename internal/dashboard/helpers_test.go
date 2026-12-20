@@ -111,7 +111,9 @@ type fakeHealth struct{}
 
 func (fakeHealth) Health(context.Context) []core.ModuleHealth {
 	return []core.ModuleHealth{
-		{Module: "antispam", Health: core.Health{Shadow: true, Fields: []core.Field{{Name: "Mode", Value: "live"}}}, Host: core.HostStats{Handled: 3, QueuedBytes: 2048, DroppedProtected: 1}},
+		{Module: "antispam", Mode: core.ModeShadow, Health: core.Health{Fields: []core.Field{{Name: "Mode", Value: "live"}}}, Host: core.HostStats{Handled: 3, QueuedBytes: 2048, DroppedProtected: 1}},
+		{Module: "tags", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow"}}},
+		{Module: "levels", Mode: core.ModeOff},
 		{Module: "dashboard", Health: core.Health{
 			State: core.StateDegraded, Detail: "not serving: listen tcp :1: in use",
 			Fields: []core.Field{{Name: "Listen", Value: "127.0.0.1:0"}, {Name: "Web directory", Value: "/srv/web"}},

@@ -138,6 +138,253 @@
       ]
     },
     {
+      "name": "modules",
+      "module": "core",
+      "title": "Modules",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Feature modules",
+          "fields": [
+            {
+              "key": "mod",
+              "kind": "enum",
+              "label": "Moderation",
+              "help": "/warn, /timeout, /ban and the other staff commands.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "modlog",
+              "kind": "enum",
+              "label": "Logging",
+              "help": "Message and member logs.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "antispam",
+              "kind": "enum",
+              "label": "Anti-spam",
+              "help": "Honeypot channel and cross-channel duplicates.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "shadow",
+                  "label": "Shadow"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "tags",
+              "kind": "enum",
+              "label": "Tags",
+              "help": "Prefix calls and /tag.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "levels",
+              "kind": "enum",
+              "label": "Levels",
+              "help": "XP, level roles, /rank and /leaderboard.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "github",
+              "kind": "enum",
+              "label": "GitHub",
+              "help": "Issue references, support hints and /issue.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "extannounce",
+              "kind": "enum",
+              "label": "Extension announcements",
+              "help": "Posts of extension repository changes.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "extlookup",
+              "kind": "enum",
+              "label": "Extension lookup",
+              "help": "/ext.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ],
+          "scopes": []
+        }
+      ]
+    },
+    {
       "name": "antispam",
       "module": "antispam",
       "title": "Anti-spam",
@@ -148,31 +395,6 @@
       "restart": false,
       "problems": [],
       "sections": [
-        {
-          "title": "Mode",
-          "fields": [
-            {
-              "key": "shadow",
-              "kind": "bool",
-              "label": "Shadow mode",
-              "help": "Log and alert what it would do; act on nothing.",
-              "value": true,
-              "default": true,
-              "stored": false,
-              "isDefault": true,
-              "optional": false,
-              "maxLen": 0,
-              "choices": [],
-              "channelTypes": [],
-              "shadow": true,
-              "protected": false,
-              "readOnly": false,
-              "items": [],
-              "maxItems": 0
-            }
-          ],
-          "scopes": []
-        },
         {
           "title": "Honeypot",
           "fields": [

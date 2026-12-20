@@ -136,14 +136,25 @@ func Embed(p *i18n.Printer, version string, started time.Time, ping time.Duratio
 	return e
 }
 
-// rowText is one row: its state and detail (escaped: it may quote an error), its own fields,
-// and what the host counted (zero counts left out), each line's items joined by status.list.
+// rowText is one row: its state (with Shadow for a module in shadow mode) and detail (escaped:
+// it may quote an error), its silent inner switches, its own fields, and what the host counted
+// (zero counts left out), each line's items joined by status.list. An Off module's row is Off
+// alone.
 func rowText(p *i18n.Printer, r *core.ModuleHealth) string {
+	if r.Mode == core.ModeOff {
+		return p.Text(msgOff())
+	}
 	state := msgState(r.Health.State.String())
+	if r.Mode == core.ModeShadow {
+		state = msgStateShadow(state)
+	}
 	if r.Health.Detail != "" {
 		state = msgStateDetail(state, discordfmt.Escape(r.Health.Detail))
 	}
 	lines := []string{p.Text(state)}
+	if len(r.Health.Silent) > 0 {
+		lines = append(lines, p.Text(msgSilent(strings.Join(r.Health.Silent, ", "))))
+	}
 	fields := make([]core.Msg, 0, len(r.Health.Fields))
 	for _, f := range r.Health.Fields {
 		fields = append(fields, msgField(f.Name, f.Value))

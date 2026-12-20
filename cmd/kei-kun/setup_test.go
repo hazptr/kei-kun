@@ -496,7 +496,7 @@ func TestSetupSequence(t *testing.T) {
 		client.EventManager.DispatchEvent(&events.Ready{GenericEvent: events.NewGenericEvent(client, 0, 0)})
 		client.EventManager.DispatchEvent(join())
 	}}
-	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, env(nil), log)
+	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, env(nil), nil, log)
 	built := make(chan binding.Binding, 1)
 	p := process{
 		open: gw, gateway: gw, rest: client.Rest, pool: poolStep{o: o}, log: log, store: binding.NewStore(pool),

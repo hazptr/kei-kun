@@ -166,12 +166,16 @@ func TestValidationError(t *testing.T) {
 	}
 }
 
-func TestUnavailable(t *testing.T) {
+// TestStandIn: a stand-in keeps the module's name, permissions and access declarations in
+// every mode; Down with its problems On or Shadow (settings problems "invalid settings: …", one
+// naming no field as it is), OK with no detail when Off whatever its problems.
+func TestStandIn(t *testing.T) {
 	t.Parallel()
 	problems := []core.FieldError{core.ErrText("count", "must not be negative"), core.TextError("plain")}
 	caps := []core.Capability{{ID: "sample.use"}}
 	scopes := []core.Scope{{ID: "sample.exempt"}}
-	m := Unavailable("sample", Static{Permissions: discord.PermissionBanMembers, Capabilities: caps, Scopes: scopes}, problems)
+	st := Static{Permissions: discord.PermissionBanMembers, Capabilities: caps, Scopes: scopes}
+	m := StandIn("sample", st, core.ModeOn, problems)
 	problems[0] = core.TextError("changed")
 	if m.Name() != "sample" {
 		t.Errorf("Name = %q", m.Name())
@@ -193,9 +197,30 @@ func TestUnavailable(t *testing.T) {
 	want := core.Health{
 		State:  core.StateDown,
 		Detail: "invalid settings: count: must not be negative; plain",
-		Fields: []core.Field{{Name: "count", Value: "count must not be negative"}, {Name: "settings", Value: "plain"}},
+		Fields: []core.Field{{Name: "count", Value: "count must not be negative"}, {Name: "error", Value: "plain"}},
 	}
 	if h.State != want.State || h.Detail != want.Detail || !slices.Equal(h.Fields, want.Fields) {
 		t.Errorf("Health = %+v, want %+v", h, want)
 	}
+	resume := StandIn("sample", st, core.ModeShadow, []core.FieldError{core.TextError("resume: db down")})
+	if h := standInHealth(t, resume); h.State != core.StateDown || h.Detail != "resume: db down" {
+		t.Errorf("resume failed: Health = %+v", h)
+	}
+	off := StandIn("sample", st, core.ModeOff, problems)
+	if p, ok := off.(core.Permissioned); !ok || p.Permissions() != discord.PermissionBanMembers {
+		t.Errorf("Off: Permissions = %v, want the replaced module's", off)
+	}
+	if h := standInHealth(t, off); h.State != core.StateOK || h.Detail != "" || len(h.Fields) != 0 {
+		t.Errorf("Off: Health = %+v, want OK Off", h)
+	}
+}
+
+// standInHealth is m's report; m must be a core.Reporter.
+func standInHealth(t *testing.T, m core.Module) core.Health {
+	t.Helper()
+	r, ok := m.(core.Reporter)
+	if !ok {
+		t.Fatalf("%T reports no health", m)
+	}
+	return r.Health(t.Context())
 }

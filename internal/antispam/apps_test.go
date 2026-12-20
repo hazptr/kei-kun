@@ -488,7 +488,7 @@ func TestUnresolvedDeleteBatch(t *testing.T) {
 		},
 		{
 			// The honeypot action fetches to decide its shadow alert; the batch does nothing.
-			name: "shadow mode at run time", msgs: []discord.Message{app(1), app(2), app(3)}, shadow: true,
+			name: "shadow mode", msgs: []discord.Message{app(1), app(2), app(3)}, shadow: true,
 			wantCalls: []string{"GetMember", "CreateMessage"},
 		},
 		{
@@ -505,15 +505,14 @@ func TestUnresolvedDeleteBatch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			q := newQueued(t, baseConfig())
+			cfg := baseConfig()
+			cfg.Shadow = tt.shadow
+			q := newQueued(t, cfg)
 			if tt.fail {
 				q.rest.Fail(discordtest.MethodGetMember, restErr(http.StatusInternalServerError))
 			}
 			for _, msg := range tt.msgs {
 				q.step(t, msg)
-			}
-			if tt.shadow {
-				q.live.set(func(s *Settings) { s.Shadow = true })
 			}
 			q.run(t)
 			if got := q.rest.Methods(); !slices.Equal(got, tt.wantCalls) {

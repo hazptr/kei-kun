@@ -25,6 +25,13 @@ const (
 	PathBinding = "/api/binding"
 	// PathMembers is the member search (ADR 0013 §3): ?q=, 1 to 100 characters.
 	PathMembers = "/api/members"
+	// PathModules is GET: the feature modules' modes and the core services' health (ADR 0020
+	// §5), under settings.view.
+	PathModules = "/api/modules"
+	// PathRestart is POST: restart the bot, under dashboard.setup (ADR 0020 §4): 202, then
+	// the normal shutdown and exit status 75, which the container's restart policy starts
+	// again.
+	PathRestart = "/api/restart"
 )
 
 // The dashboard's own capabilities besides CapUse (ADR 0018 §11), as Me.Caps lists them.
@@ -137,10 +144,14 @@ type GatewayStatus struct {
 
 // ModuleStatus is one row of the host's health report.
 type ModuleStatus struct {
-	Module string        `json:"module"`
-	State  string        `json:"state"`  // "ok", "degraded" or "down"
-	Detail string        `json:"detail"` // "" when OK
-	Shadow bool          `json:"shadow"` // runs in shadow mode: records, doesn't act
+	Module string `json:"module"`
+	// Mode is a feature module's mode: "off", "shadow" or "on"; "" for a core service.
+	Mode   string `json:"mode"`
+	State  string `json:"state"`  // "ok", "degraded" or "down"
+	Detail string `json:"detail"` // "" when OK
+	// Silent are the setting keys ("tags.shadow") of inner switches that keep a feature of a
+	// running module silent: it logs what it would do and sends nothing. [] none.
+	Silent []string      `json:"silent"`
 	Fields []HealthField `json:"fields"`
 	Host   HostStats     `json:"host"`
 }
@@ -202,3 +213,62 @@ type BindingEntry struct {
 	Action  string       `json:"action"` // BindingBound, BindingAdopted or BindingUnbound
 	GuildID snowflake.ID `json:"guildId"`
 }
+
+// Modules is GET /api/modules (ADR 0020 §5): every feature module with its mode, in the order
+// the modules group lists them, the modules group's problems, the core services' health, and
+// whether a restart can be asked for.
+type Modules struct {
+	Features []FeatureModule `json:"features"`
+	// Problems are the modules group's stored values that don't read (each such module is
+	// Off) and its keys no module has (ignored), rendered for the viewer; [] none.
+	Problems []string        `json:"problems"`
+	Services []ServiceModule `json:"services"`
+	Restart  RestartState    `json:"restart"`
+}
+
+// FeatureModule is one feature module on the Modules page.
+type FeatureModule struct {
+	Name  string `json:"name"`  // the module's name, its key in the modules group
+	Label string `json:"label"` // the modules group's label for it
+	// Modes are the modes it offers, in order ("off", "shadow", "on"; shadow only if it has it).
+	Modes []string `json:"modes"`
+	// Running is the mode it runs in now; Stored the mode saved for the next start, which a
+	// restart applies when it differs.
+	Running string `json:"running"`
+	Stored  string `json:"stored"`
+	// Since is when it started running so (this mode, built or not) across restarts; null when
+	// not recorded yet.
+	Since  *time.Time `json:"since" tstype:"string | null,required"`
+	State  string     `json:"state"`  // its health: "ok", "degraded" or "down"
+	Detail string     `json:"detail"` // "" when OK and for an Off module
+	// Silent are the setting keys of its inner switches that keep a feature silent while it
+	// runs; [] none.
+	Silent []string `json:"silent"`
+	// Group is its own settings group, the settings page the row links to; "" none (mod and
+	// extlookup have no group).
+	Group string `json:"group"`
+}
+
+// ServiceModule is a core service's health row: no mode controls it.
+type ServiceModule struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Detail string `json:"detail"`
+}
+
+// RestartState says whether the dashboard can restart the bot.
+type RestartState struct {
+	// Available: the container's restart policy (RESTART_POLICY) starts the bot again after it
+	// exits for a restart, so POST /api/restart may be used. False: restart the container by
+	// hand.
+	Available bool `json:"available"`
+	// StartedAt is when the running process started: a restart is over once it changes.
+	StartedAt time.Time `json:"startedAt"`
+}
+
+// Error codes of the dashboard's own routes, besides webapi's.
+const (
+	// CodeRestartRefused: POST /api/restart refused (409): the bot is shutting down already,
+	// started under a minute ago, or its restart policy wouldn't start it again.
+	CodeRestartRefused = "restart_refused"
+)

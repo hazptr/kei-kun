@@ -38,6 +38,26 @@
   "@audit_signed_out": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a staff member signed out of the dashboard."
   },
+  "audit_restart": "Restart requested",
+  "@audit_restart": {
+    "description": "Audit summary: a staff member restarted the bot from the dashboard (it stops and its container starts it again)."
+  },
+  "audit_restart_refused": "Restart refused",
+  "@audit_restart_refused": {
+    "description": "Audit summary: a restart of the bot asked from the dashboard was refused (too soon after start, already stopping, or no restart policy)."
+  },
+  "restart_unavailable": "Restart unavailable: no container restart policy.",
+  "@restart_unavailable": {
+    "description": "Dashboard error: the bot can't restart itself because its container wouldn't start it again (RESTART_POLICY unset or no); restart the container instead."
+  },
+  "restart_too_early": "Started under a minute ago.",
+  "@restart_too_early": {
+    "description": "Dashboard error: a restart was refused because the bot started less than a minute ago."
+  },
+  "restart_shutting_down": "Shutting down.",
+  "@restart_shutting_down": {
+    "description": "Dashboard error: a restart was refused because the bot is already stopping (a restart already asked for, or a stop)."
+  },
   "audit_revoked": "Access revoked",
   "@audit_revoked": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a signed-in member is no longer staff, found when the dashboard checked again, so their sessions were ended."

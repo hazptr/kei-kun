@@ -354,6 +354,10 @@ func ErrUnknownPlaceholder(key, input string) FieldError {
 	return FieldError{key, MsgUnknownPlaceholder(KeyRef(key), Quoted(input))}
 }
 
+// ErrUnknownSetting reports a stored key no setting of the group has, where the group reads its
+// keys one by one and lists such a key as a problem (the modules group, ADR 0020 §3).
+func ErrUnknownSetting(key string) FieldError { return FieldError{key, MsgUnknownSetting(KeyRef(key))} }
+
 // ErrNotHTTPSURL reports that the value isn't an absolute https URL with a host, or holds user
 // info or a fragment.
 func ErrNotHTTPSURL(key string) FieldError { return FieldError{key, MsgNotHTTPSURL(KeyRef(key))} }

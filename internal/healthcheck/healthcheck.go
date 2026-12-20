@@ -33,7 +33,8 @@ type Report struct {
 	At time.Time `json:"at"`
 	// Gateway is the gateway's state; healthy only when "Ready".
 	Gateway string `json:"gateway"`
-	// Down lists the health rows in StateDown, as "module: detail".
+	// Down lists the health rows in StateDown, as "module: detail"; an Off module's stand-in is
+	// never one (ADR 0020 §1).
 	Down []string `json:"down,omitempty"`
 }
 
@@ -90,7 +91,7 @@ func (m *Module) write(ctx context.Context) error {
 	r := Report{At: m.now(), Gateway: m.gateway.Status().String()}
 	rows := m.health.Health(ctx)
 	for i := range rows {
-		if row := &rows[i]; row.Health.State == core.StateDown {
+		if row := &rows[i]; row.Mode != core.ModeOff && row.Health.State == core.StateDown {
 			r.Down = append(r.Down, row.Module+": "+row.Health.Detail)
 		}
 	}

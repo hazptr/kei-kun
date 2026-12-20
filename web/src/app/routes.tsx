@@ -1,6 +1,6 @@
 import { CircleAlert } from "lucide-react";
 import { Component, type ReactNode } from "react";
-import { Outlet, type RouteObject, useRouteError } from "react-router";
+import { Navigate, Outlet, type RouteObject, useRouteError } from "react-router";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "./api";
@@ -12,7 +12,8 @@ import { AuthGate, useSession } from "./session";
 import { t } from "./strings";
 
 /**
- * Every route: the overview at /, the audit page at /audit, the member page at /members/<id>, each
+ * Every route: the overview at /, the audit page at /audit, the member page at /members/<id>,
+ * /modules (the Modules page, in the settings section), each
  * bundled section under /m/<name>/ behind SectionGate (paths it doesn't define are Not found),
  * and an unavailable page for /m/<anything else>. AuthGate is the root, so no page renders signed
  * out.
@@ -38,6 +39,8 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
               ],
             },
             { path: "members/:id", element: <MemberPage /> },
+            // The Modules page (ADR 0020 §5) is the settings section's page of the modules group.
+            { path: "modules", element: <Navigate to="/m/settings/modules" replace /> },
             ...sections.map(
               (s): RouteObject => ({
                 path: `m/${s.name}`,

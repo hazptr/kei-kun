@@ -1,0 +1,28 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/modes",
+  "start_title": "Module modes changed",
+  "@start_title": {
+    "description": "Mod log embed title, posted once at start: the feature modules whose mode (off, shadow, on) differs from the bot's last run, one field each."
+  },
+  "mode": "{mode, select, off {Off} shadow {Shadow} on {On} other {Unknown}}",
+  "@mode": {
+    "description": "A feature module's mode: Off (not running), Shadow (runs, logs what it would do, acts on nothing), On (running).",
+    "placeholders": { "mode": { "type": "String" } }
+  },
+  "change": "{from} → {to}",
+  "@change": {
+    "description": "Mod log embed field value: a module's mode at the last run and now (Off → On); no saved change found for it.",
+    "placeholders": { "from": { "type": "Msg" }, "to": { "type": "Msg" } }
+  },
+  "change_at": "{from} → {to} · {when}",
+  "@change_at": {
+    "description": "Mod log embed field value: a module's mode at the last run and now, and when it was saved (a relative time Discord renders); saved by nobody named (the CLI).",
+    "placeholders": { "from": { "type": "Msg" }, "to": { "type": "Msg" }, "when": { "type": "String" } }
+  },
+  "change_by": "{from} → {to} · {who} · {when}",
+  "@change_by": {
+    "description": "Mod log embed field value: a module's mode at the last run and now, who saved it (a mention) and when (a relative time Discord renders).",
+    "placeholders": { "from": { "type": "Msg" }, "to": { "type": "Msg" }, "who": { "type": "String" }, "when": { "type": "String" } }
+  }
+}

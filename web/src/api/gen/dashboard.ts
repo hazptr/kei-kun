@@ -38,6 +38,17 @@ export const PathBinding = "/api/binding";
  */
 export const PathMembers = "/api/members";
 /**
+ * PathModules is GET: the feature modules' modes and the core services' health (ADR 0020
+ * §5), under settings.view.
+ */
+export const PathModules = "/api/modules";
+/**
+ * PathRestart is POST: restart the bot, under dashboard.setup (ADR 0020 §4): 202, then
+ * the normal shutdown and exit status 75, which the container's restart policy starts
+ * again.
+ */
+export const PathRestart = "/api/restart";
+/**
  * The dashboard's own capabilities besides CapUse (ADR 0018 §11), as Me.Caps lists them.
  */
 export const CapHealth = "dashboard.health"; // the Overview's status
@@ -173,9 +184,17 @@ export interface GatewayStatus {
  */
 export interface ModuleStatus {
   module: string;
+  /**
+   * Mode is a feature module's mode: "off", "shadow" or "on"; "" for a core service.
+   */
+  mode: string;
   state: string; // "ok", "degraded" or "down"
   detail: string; // "" when OK
-  shadow: boolean; // runs in shadow mode: records, doesn't act
+  /**
+   * Silent are the setting keys ("tags.shadow") of inner switches that keep a feature of a
+   * running module silent: it logs what it would do and sends nothing. [] none.
+   */
+  silent: string[];
   fields: HealthField[];
   host: HostStats;
 }
@@ -249,3 +268,83 @@ export interface BindingEntry {
   action: string; // BindingBound, BindingAdopted or BindingUnbound
   guildId: string;
 }
+/**
+ * Modules is GET /api/modules (ADR 0020 §5): every feature module with its mode, in the order
+ * the modules group lists them, the modules group's problems, the core services' health, and
+ * whether a restart can be asked for.
+ */
+export interface Modules {
+  features: FeatureModule[];
+  /**
+   * Problems are the modules group's stored values that don't read (each such module is
+   * Off) and its keys no module has (ignored), rendered for the viewer; [] none.
+   */
+  problems: string[];
+  services: ServiceModule[];
+  restart: RestartState;
+}
+/**
+ * FeatureModule is one feature module on the Modules page.
+ */
+export interface FeatureModule {
+  name: string; // the module's name, its key in the modules group
+  label: string; // the modules group's label for it
+  /**
+   * Modes are the modes it offers, in order ("off", "shadow", "on"; shadow only if it has it).
+   */
+  modes: string[];
+  /**
+   * Running is the mode it runs in now; Stored the mode saved for the next start, which a
+   * restart applies when it differs.
+   */
+  running: string;
+  stored: string;
+  /**
+   * Since is when it started running so (this mode, built or not) across restarts; null when
+   * not recorded yet.
+   */
+  since: string | null;
+  state: string; // its health: "ok", "degraded" or "down"
+  detail: string; // "" when OK and for an Off module
+  /**
+   * Silent are the setting keys of its inner switches that keep a feature silent while it
+   * runs; [] none.
+   */
+  silent: string[];
+  /**
+   * Group is its own settings group, the settings page the row links to; "" none (mod and
+   * extlookup have no group).
+   */
+  group: string;
+}
+/**
+ * ServiceModule is a core service's health row: no mode controls it.
+ */
+export interface ServiceModule {
+  name: string;
+  state: string;
+  detail: string;
+}
+/**
+ * RestartState says whether the dashboard can restart the bot.
+ */
+export interface RestartState {
+  /**
+   * Available: the container's restart policy (RESTART_POLICY) starts the bot again after it
+   * exits for a restart, so POST /api/restart may be used. False: restart the container by
+   * hand.
+   */
+  available: boolean;
+  /**
+   * StartedAt is when the running process started: a restart is over once it changes.
+   */
+  startedAt: string;
+}
+/**
+ * Error codes of the dashboard's own routes, besides webapi's.
+ */
+/**
+ * CodeRestartRefused: POST /api/restart refused (409): the bot is shutting down already,
+ * started under a minute ago, or its restart policy wouldn't start it again.
+ */
+export const CodeRestartRefused = "restart_refused";

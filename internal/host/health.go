@@ -14,14 +14,15 @@ import (
 // chain) and the router's. A row holds the module's own report (OK for a module that isn't a
 // Reporter, which gets 2 s to answer) and what the host measured. A module that dropped events
 // in the last minute is at least Degraded (its detail naming deletes and member events after
-// a protected drop); a call running for 10 s or more is shown as a field.
+// a protected drop); a call running for 10 s or more is shown as a field. A row's Mode is the
+// module's Config.Modes entry.
 func (h *Host) Health(ctx context.Context) []core.ModuleHealth {
 	now := h.now()
 	long := h.running.long(now)
 	out := make([]core.ModuleHealth, 0, len(h.mods)+2)
 	for _, m := range h.mods {
 		flushDrops(&m.c, m.log, now, false)
-		mh := core.ModuleHealth{Module: m.name, Host: m.c.stats(m.shards)}
+		mh := core.ModuleHealth{Module: m.name, Mode: m.mode, Host: m.c.stats(m.shards)}
 		if r, ok := m.mod.(core.Reporter); ok {
 			mh.Health = h.report(ctx, m, r)
 		}

@@ -1,0 +1,341 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/modes"
+	"github.com/hazptr/kei-kun/internal/settings"
+)
+
+// exitRestart is the exit status of a restart asked for on the dashboard (ADR 0020 §4): a
+// failure for on-failure, any exit for unless-stopped and always, so the container is started
+// again.
+const exitRestart = 75
+
+// errRestart ends run after a restart's shutdown: main exits with exitRestart.
+var errRestart = errors.New("restart requested")
+
+// hostOps are what buildHost takes besides the settings: the feature modules' last runs
+// (modes.Runs; nil: none recorded, as on a first start) and the process's restarter (nil: none,
+// POST /api/restart refuses).
+type hostOps struct {
+	runs    map[string]modes.Run
+	restart *restarter
+}
+
+// features are the feature modules as the modules group lists them (staticModules' Feature
+// entries, in order).
+func features() []settings.Feature {
+	var out []settings.Feature
+	for _, m := range staticModules() {
+		if m.feature {
+			out = append(out, settings.Feature{Name: m.name, Shadow: m.shadow})
+		}
+	}
+	return out
+}
+
+// writer is how a feature module posts to the log channels: the bot's logpost.Poster, or a
+// Shadow module's modes.ShadowPoster over it.
+type writer interface {
+	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
+	EnqueueEdit(ctx context.Context, channelID snowflake.ID, e logpost.Edit)
+}
+
+// discordOut is what a feature module changes Discord through: the client's REST and the bot's
+// poster, or for a Shadow module their wrappers, which refuse every write but reads and mod log
+// posts (ADR 0020 §1).
+type discordOut struct {
+	rest  rest.Rest
+	posts writer
+}
+
+// featureBuild builds the feature modules of one buildHost in their modes (ADR 0020 §1, §4) and
+// records what it built, for the host's Config.Modes, the runs saved once the host started, and
+// the Modules page.
+type featureBuild struct {
+	ctx     context.Context //nolint:containedctx // buildHost's, for Resume, during buildHost only
+	set     botSettings
+	runs    map[string]modes.Run
+	out     discordOut // the bot's own
+	started time.Time
+	log     *slog.Logger
+
+	running map[string]core.Mode // every feature module's mode this run
+	built   map[string]bool      // built (not a stand-in)
+	resumed map[string]bool      // Resume failed: no run is saved, so the next start retries it
+	err     error                // a module the modules group put in a mode it doesn't offer
+}
+
+func newFeatureBuild(ctx context.Context, set botSettings, runs map[string]modes.Run, out discordOut,
+	started time.Time, log *slog.Logger,
+) *featureBuild {
+	b := &featureBuild{
+		ctx: ctx, set: set, runs: runs, out: out, started: started, log: log,
+		running: map[string]core.Mode{}, built: map[string]bool{}, resumed: map[string]bool{},
+	}
+	for _, f := range features() {
+		b.running[f.Name] = set.mode(f.Name)
+	}
+	return b
+}
+
+// feature is name, a feature module, in its mode: Off, its stand-in (whatever its settings'
+// problems); On or Shadow with problems, its stand-in Down; otherwise build's module, built on the
+// bot's Discord access or, in Shadow, the write-refusing one, then EnterShadow in Shadow and
+// Resume when its last run was Off, Down or absent. A failed Resume gives the stand-in Down.
+// built reports whether the module runs (its chain step and pages may be used).
+func (b *featureBuild) feature(name string, problems []core.FieldError, build func(out discordOut) core.Module,
+) (m core.Module, built bool) {
+	mode := b.running[name]
+	switch {
+	case mode == core.ModeOff:
+		return standIn(name, core.ModeOff, problems), false
+	case len(problems) > 0:
+		return standIn(name, mode, problems), false
+	}
+	out := b.out
+	if mode == core.ModeShadow {
+		log := b.log.With(slog.String("module", name))
+		out = discordOut{
+			rest:  modes.ShadowREST(b.out.rest, log),
+			posts: modes.NewShadowPoster(b.out.posts, orEmpty(b.set.shared.src), log),
+		}
+	}
+	m = build(out)
+	if mode == core.ModeShadow {
+		s, ok := m.(core.Shadowable)
+		if !ok {
+			b.err = errors.Join(b.err, fmt.Errorf("module %s: shadow mode, but it has none", name))
+			return standIn(name, mode, nil), false
+		}
+		s.EnterShadow()
+	}
+	if r, ok := m.(core.Resumer); ok && modes.NeedsResume(b.lastRun(name)) {
+		if err := r.Resume(b.ctx); err != nil {
+			b.log.ErrorContext(b.ctx, "resume failed, module down", slog.String("module", name), slog.Any("err", err))
+			b.resumed[name] = true
+			return standIn(name, mode, []core.FieldError{core.TextError("resume: " + err.Error())}), false
+		}
+	}
+	b.built[name] = true
+	return m, true
+}
+
+func (b *featureBuild) lastRun(name string) (modes.Run, bool) {
+	r, ok := b.runs[name]
+	return r, ok
+}
+
+// since is when name started running as it runs now: its last run's start when it ran the same
+// (mode and built), else this start, as SaveRuns keeps it.
+func (b *featureBuild) since(name string) time.Time {
+	if r, ok := b.runs[name]; ok && r.Mode == b.running[name] && r.Built == b.built[name] {
+		return r.StartedAt
+	}
+	return b.started
+}
+
+// afterStart runs once the host started: it saves each feature module's run, then posts to the
+// mod log the modes that changed since the last run, with who saved them and when (the modules
+// group's history). A module whose Resume failed is left out of both: it is Down, and the start
+// that resumes it saves its run and posts its change, once. Failures are logged: the bot runs on.
+func (b *featureBuild) afterStart(ctx context.Context, pool *pgxpool.Pool, guild snowflake.ID, posts writer,
+	pick *i18n.Locales,
+) {
+	runs := make([]modes.Run, 0, len(b.running))
+	var changes []modes.Change
+	for _, f := range features() {
+		name := f.Name
+		mode := b.running[name]
+		if b.resumed[name] {
+			// Down, not in its mode; its change is posted once a start resumes it.
+			continue
+		}
+		runs = append(runs, modes.Run{Module: name, Mode: mode, Built: b.built[name], StartedAt: b.since(name)})
+		from := core.ModeOff
+		if last, ok := b.runs[name]; ok {
+			from = last.Mode
+		}
+		if from != mode {
+			changes = append(changes, modes.Change{Module: name, From: from, To: mode})
+		}
+	}
+	if err := modes.SaveRuns(ctx, pool, guild, runs); err != nil {
+		b.log.ErrorContext(ctx, "save module runs", slog.Any("err", err))
+	}
+	logMod := orEmpty(b.set.shared.src).Current().Logs.Mod
+	if len(changes) == 0 || logMod == 0 {
+		return
+	}
+	b.attribute(ctx, changes)
+	posts.Enqueue(ctx, logMod, logpost.Post{Embeds: []discord.Embed{modes.StartEmbed(pick.ForServer(), changes)}})
+}
+
+// historyDepth is how many versions of the modules group afterStart reads to name who saved
+// each change.
+const historyDepth = 100
+
+// attribute sets each change's By and At from the newest version of the modules group that set
+// its module to the mode it runs in now; a change none of the last historyDepth versions made
+// keeps neither.
+func (b *featureBuild) attribute(ctx context.Context, changes []modes.Change) {
+	g := b.set.modulesGroup
+	if g == nil {
+		return
+	}
+	history, err := g.History(ctx, 0, historyDepth)
+	if err != nil {
+		b.log.WarnContext(ctx, "read modules history", slog.Any("err", err))
+		return
+	}
+	for i := range changes {
+		c := &changes[i]
+		want, err := json.Marshal(string(c.To))
+		if err != nil {
+			continue
+		}
+		for _, h := range history {
+			if after := h.After[c.Module]; bytes.Equal(bytes.TrimSpace(after), want) &&
+				!bytes.Equal(bytes.TrimSpace(h.Before[c.Module]), want) {
+				c.By, c.At = h.ActorID, h.At
+				break
+			}
+		}
+	}
+}
+
+// modesView gives the dashboard's Modules page the feature modules: their modes offered, the mode
+// each runs in and the one stored now (the modules group, read per call), since when each runs
+// so, its settings group, and the group's problems.
+type modesView struct {
+	features []settings.Feature
+	group    *settings.Group // the modules group; nil (tests): stored is running
+	running  map[string]core.Mode
+	since    map[string]time.Time
+	groups   map[string]string // a feature module's settings group, by module
+}
+
+// newModesView is the view over b's run and set's groups.
+func newModesView(b *featureBuild, set botSettings) modesView {
+	v := modesView{
+		features: features(), group: set.modulesGroup, running: b.running,
+		since: map[string]time.Time{}, groups: map[string]string{},
+	}
+	for _, f := range v.features {
+		v.since[f.Name] = b.since(f.Name)
+	}
+	for _, g := range set.groups {
+		if g.Name() != settings.ModulesGroup {
+			v.groups[g.Module()] = g.Name()
+		}
+	}
+	return v
+}
+
+// Modules implements the dashboard's modulesView.
+func (v modesView) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
+	stored := v.running
+	var problems []core.FieldError
+	labels := map[string]core.Msg{}
+	if v.group != nil {
+		fields := v.group.Fields()
+		stored, problems = settings.ModesOf(fields, v.group.Snapshot().Values)
+		for i := range fields {
+			labels[fields[i].Key] = fields[i].Label
+		}
+	}
+	out := make([]dashboard.ModuleMode, 0, len(v.features))
+	for _, f := range v.features {
+		label, ok := labels[f.Name]
+		if !ok {
+			label = core.Literal(f.Name)
+		}
+		offered := []core.Mode{core.ModeOff, core.ModeOn}
+		if f.Shadow {
+			offered = []core.Mode{core.ModeOff, core.ModeShadow, core.ModeOn}
+		}
+		out = append(out, dashboard.ModuleMode{
+			Name: f.Name, Label: label, Modes: offered, Running: v.running[f.Name], Stored: stored[f.Name],
+			Since: v.since[f.Name], Group: v.groups[f.Name],
+		})
+	}
+	return out, problems
+}
+
+// restarter restarts the process for the dashboard (ADR 0020 §4): Restart ends the run's
+// context, as a signal does, and run then returns errRestart after the normal shutdown.
+type restarter struct {
+	policy string
+	ctx    context.Context //nolint:containedctx // the run's context, whose end is the shutdown
+	stop   func()          // ends ctx
+
+	mu        sync.Mutex
+	requested bool
+}
+
+// newRestarter is the restarter of the run ctx, which stop ends, under the container's restart
+// policy.
+func newRestarter(ctx context.Context, stop func(), policy string) *restarter {
+	return &restarter{policy: policy, ctx: ctx, stop: stop}
+}
+
+// Available implements the dashboard's restarter: the policy starts the bot again.
+func (r *restarter) Available() bool { return restarts(r.policy) }
+
+// Restart implements the dashboard's restarter: once, before any shutdown began.
+func (r *restarter) Restart() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.requested || r.ctx.Err() != nil {
+		return dashboard.ErrShuttingDown
+	}
+	r.requested = true
+	r.stop()
+	return nil
+}
+
+// after is what run returns once the process's run returned err: err, or errRestart when it
+// ended cleanly on a restart.
+func (r *restarter) after(err error, log *slog.Logger) error {
+	if err != nil || !r.Requested() {
+		return err
+	}
+	log.Info("restarting", slog.Int("exit_status", exitRestart))
+	return errRestart
+}
+
+// Requested reports whether a restart ended the run.
+func (r *restarter) Requested() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.requested
+}
+
+// standIn is settings.StandIn for the feature module name in mode, with its static declarations
+// (none for a name staticModules lacks: TestBuildHostSharedDown's permissions and
+// TestEveryRouteGated's catalog check catch it).
+func standIn(name string, mode core.Mode, problems []core.FieldError) core.Module {
+	var st settings.Static
+	if i := slices.IndexFunc(staticModules(), func(m staticModule) bool { return m.name == name }); i >= 0 {
+		st = staticModules()[i].st
+	}
+	return settings.StandIn(name, st, mode, problems)
+}

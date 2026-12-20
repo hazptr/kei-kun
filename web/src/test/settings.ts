@@ -1,3 +1,4 @@
+import type { Modules } from "@/api/gen/dashboard";
 import type { Channel, Field, Group, Item, Role } from "@/api/gen/settingsapi";
 
 /** A field of `kind` with every member a test doesn't name at its empty value. */
@@ -227,4 +228,81 @@ export function scopesGroup(): Group {
       },
     ],
   });
+}
+
+/** The modules group (ADR 0020 §3): antispam with Shadow and stored on, tags off; read-only
+ * for a viewer without settings.modules and settings.protected. */
+export function modulesGroupFixture(readOnly = false, over: Partial<Group> = {}): Group {
+  const choices = (...modes: string[]) =>
+    modes.map((m) => ({ value: m, label: m.charAt(0).toUpperCase() + m.slice(1) }));
+  return group({
+    name: "modules",
+    module: "core",
+    title: "Modules",
+    version: 3,
+    sections: [
+      {
+        title: "Feature modules",
+        scopes: [],
+        fields: [
+          field({
+            key: "antispam",
+            kind: "enum",
+            label: "Anti-spam",
+            value: "on",
+            default: "off",
+            protected: true,
+            readOnly,
+            choices: choices("off", "shadow", "on"),
+          }),
+          field({
+            key: "tags",
+            kind: "enum",
+            label: "Tags",
+            value: "off",
+            default: "off",
+            protected: true,
+            readOnly,
+            choices: choices("off", "on"),
+          }),
+        ],
+      },
+    ],
+    ...over,
+  });
+}
+
+/** GET /api/modules: antispam running in Shadow and stored On, tags Off; one problem. */
+export function modulesFixture(available = true): Modules {
+  return {
+    features: [
+      {
+        name: "antispam",
+        label: "Anti-spam",
+        modes: ["off", "shadow", "on"],
+        running: "shadow",
+        stored: "on",
+        since: "2026-12-18T10:00:00Z",
+        state: "ok",
+        detail: "",
+        silent: [],
+        group: "antispam",
+      },
+      {
+        name: "tags",
+        label: "Tags",
+        modes: ["off", "on"],
+        running: "on",
+        stored: "off",
+        since: null,
+        state: "degraded",
+        detail: "slow",
+        silent: ["tags.shadow"],
+        group: "tags",
+      },
+    ],
+    problems: ["bogus is not a setting"],
+    services: [{ name: "logpost", state: "ok", detail: "" }],
+    restart: { available, startedAt: "2026-12-18T10:00:00Z" },
+  };
 }

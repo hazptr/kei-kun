@@ -160,7 +160,7 @@ func TestConfigErrorsQuoteNoValue(t *testing.T) {
 	m := base()
 	for _, k := range []string{
 		"GUILD_ID", "LOG_LEVEL", "LOG_FORMAT", "HEALTH_FILE", "MODLOG_ATTACHMENT_DIR", "DASHBOARD_BASE_URL", "DASHBOARD_LISTEN",
-		"DASHBOARD_WEB_DIR", "STAFF_ROLE_IDS", "SHADOW_MODE", "DUPLICATE_CHANNELS", "DUPLICATE_WINDOW", "GITHUB_TOKEN_FILE",
+		"DASHBOARD_WEB_DIR", "STAFF_ROLE_IDS", "EXTREPOS_ALLOW_PRIVATE_ADDRESSES", "DUPLICATE_CHANNELS", "DUPLICATE_WINDOW", "GITHUB_TOKEN_FILE",
 	} {
 		m[k] = secret
 	}
@@ -176,7 +176,7 @@ func TestConfigErrorsQuoteNoValue(t *testing.T) {
 	errs = append(errs, err.Error())
 	r := &envReader{get: env(m)}
 	r.ids("STAFF_ROLE_IDS")
-	r.boolean("SHADOW_MODE", false)
+	r.boolean("EXTREPOS_ALLOW_PRIVATE_ADDRESSES", false)
 	r.integer("DUPLICATE_CHANNELS", 0)
 	r.duration("DUPLICATE_WINDOW", 0)
 	errs = append(errs, errors.Join(r.errs...).Error())
@@ -268,8 +268,7 @@ func TestSeedLogChannelFallback(t *testing.T) {
 	m["LOG_CHANNEL_ID"] = "1"
 	m["LOG_CHANNEL_MOD"] = "2"
 	m["STAFF_ROLE_IDS"] = "10, 11"
-	m["SHADOW_MODE"] = "false"
-	sh, as, _, err := seedAll(m)
+	sh, _, _, err := seedAll(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,8 +279,8 @@ func TestSeedLogChannelFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ac.StaffRoles) != 2 || as.Shadow {
-		t.Errorf("staff %v shadow %v", ac.StaffRoles, as.Shadow)
+	if len(ac.StaffRoles) != 2 {
+		t.Errorf("staff %v", ac.StaffRoles)
 	}
 }
 
@@ -361,11 +360,11 @@ func TestSeedsReadMappedVariables(t *testing.T) {
 
 func TestEnvVariable(t *testing.T) {
 	t.Parallel()
-	m := map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "SHADOW_MODE": " ", "LOG_CHANNEL_MEMBER_UPDATES": "0"}
+	m := map[string]string{"LOG_CHANNEL_ID": "1", "LOG_CHANNEL_MOD": "2", "HONEYPOT_CHANNEL_ID": " ", "LOG_CHANNEL_MEMBER_UPDATES": "0"}
 	for _, c := range []struct{ group, key, want string }{
 		{"shared", "log_mod", "LOG_CHANNEL_MOD"},
 		{"shared", "log_members", "LOG_CHANNEL_ID"},
-		{"antispam", "shadow", ""},                                     // blank is unset
+		{"antispam", "honeypot_channel", ""},                           // blank is unset
 		{"shared", "log_member_updates", "LOG_CHANNEL_MEMBER_UPDATES"}, // 0 counts as set: the seed refuses it
 		{"antispam", "nope", ""},
 	} {
@@ -395,7 +394,7 @@ func TestLoadConfigErrors(t *testing.T) {
 		{"category log channel not a number", map[string]string{"LOG_CHANNEL_MOD": "x"}, "LOG_CHANNEL_MOD"},
 		{"bad entry in staff roles", map[string]string{"STAFF_ROLE_IDS": "1, x 3"}, "STAFF_ROLE_IDS"},
 		{"bad entry in ignored channels", map[string]string{"LOG_IGNORED_CHANNEL_IDS": "1,-2"}, "LOG_IGNORED_CHANNEL_IDS"},
-		{"boolean", map[string]string{"SHADOW_MODE": "maybe"}, "SHADOW_MODE"},
+		{"boolean", map[string]string{"EXTREPOS_ALLOW_PRIVATE_ADDRESSES": "maybe"}, "EXTREPOS_ALLOW_PRIVATE_ADDRESSES"},
 		{"integer", map[string]string{"DUPLICATE_MIN_TEXT_LENGTH": "ten"}, "DUPLICATE_MIN_TEXT_LENGTH"},
 		{"integer, not whole", map[string]string{"DUPLICATE_MIN_TEXT_LENGTH": "1.5"}, "DUPLICATE_MIN_TEXT_LENGTH"},
 		{"duration", map[string]string{"MESSAGE_CACHE_TTL": "7y"}, "MESSAGE_CACHE_TTL"},
@@ -521,7 +520,7 @@ func TestLoadConfigLimits(t *testing.T) {
 		{"shortest text length", map[string]string{"DUPLICATE_MIN_TEXT_LENGTH": "1"}},
 		{"two channels", map[string]string{"DUPLICATE_CHANNELS": "2"}},
 		{"text log format, debug level", map[string]string{"LOG_FORMAT": "text", "LOG_LEVEL": "DEBUG"}},
-		{"padded values", map[string]string{"SHADOW_MODE": " 0 ", "STAFF_ROLE_IDS": " 1 ,2 "}},
+		{"padded values", map[string]string{"EXTREPOS_ALLOW_PRIVATE_ADDRESSES": " 0 ", "STAFF_ROLE_IDS": " 1 ,2 "}},
 		{"largest IDs", map[string]string{"HONEYPOT_CHANNEL_ID": "9223372036854775807"}},
 	}
 	for _, c := range cases {

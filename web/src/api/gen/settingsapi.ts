@@ -53,8 +53,9 @@ export interface Group {
    */
   via: string;
   /**
-   * Restart: the module has been down since start (the stored group was invalid), so a saved
-   * fix applies on the next restart.
+   * Restart: a saved change applies on the next restart: the module has been down since start
+   * (the stored group was invalid), or the modules group stores another mode for the group's
+   * module than it runs in (for the modules group: for any module; ADR 0020 §5).
    */
   restart: boolean;
   /**

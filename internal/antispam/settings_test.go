@@ -151,7 +151,6 @@ func TestSettingsSpec(t *testing.T) {
 		choices  []string // value=label, the label in English
 	}
 	want := []field{
-		{"shadow", settings.KindBool, false, "Mode", nil},
 		{"honeypot_channel", settings.KindChannel, true, "Honeypot", nil},
 		{"honeypot_action", settings.KindEnum, false, "Honeypot", []string{"ban=Ban", "softban=Softban"}},
 		{"honeypot_delete_messages", settings.KindDuration, false, "Honeypot", nil},
@@ -171,7 +170,7 @@ func TestSettingsSpec(t *testing.T) {
 			choices = append(choices, c.Value+"="+c.Label.English())
 		}
 		got := field{f.Key, f.Kind, f.Optional, f.Section.English(), choices}
-		if w := want[i]; !reflect.DeepEqual(got, w) || f.Shadow != (w.key == "shadow") {
+		if w := want[i]; !reflect.DeepEqual(got, w) || f.Shadow {
 			t.Errorf("field %d = %+v, want %+v", i, got, w)
 		}
 	}

@@ -44,11 +44,38 @@ type Config struct {
 	// GitHubToken is GITHUB_TOKEN, or the content of the file GITHUB_TOKEN_FILE names, trimmed;
 	// "" none (ADR 0011 §3). Never logged: it is one of Secrets.
 	GitHubToken string
+	// RestartPolicy is the container's restart policy (RESTART_POLICY, compose feeds the same
+	// value to `restart:`): "" or "no", "always", "unless-stopped", "on-failure" or
+	// "on-failure:<n>". The dashboard restarts the bot only under one that starts it again
+	// every time (restarts, ADR 0020 §4); on-failure:<n> is valid but doesn't.
+	RestartPolicy string
+}
+
+// restarts reports whether policy starts the bot again after every exit for a restart (exit
+// status 75, a failure for on-failure). on-failure:<n> is left out: Docker doesn't reset the
+// restart count while the container runs, so the (n+1)th restart would leave the bot down.
+func restarts(policy string) bool {
+	return policy == "always" || policy == "unless-stopped" || policy == "on-failure"
 }
 
 type envReader struct {
 	get  func(string) string
 	errs []error
+}
+
+// restartPolicy reads RESTART_POLICY: Docker's restart policies, "" (unset) as "no".
+func (r *envReader) restartPolicy() string {
+	v := r.str("RESTART_POLICY", "")
+	switch {
+	case v == "" || v == "no" || restarts(v):
+		return v
+	case strings.HasPrefix(v, "on-failure:"):
+		if n, err := strconv.Atoi(strings.TrimPrefix(v, "on-failure:")); err == nil && n > 0 {
+			return v
+		}
+	}
+	r.errs = append(r.errs, errors.New("RESTART_POLICY: want no, always, unless-stopped, on-failure or on-failure:<n>"))
+	return ""
 }
 
 func (r *envReader) str(key, def string) string {
@@ -169,6 +196,7 @@ func LoadConfig(get func(string) string) (Config, error) {
 		AttachmentDir: r.absDir("MODLOG_ATTACHMENT_DIR"),
 
 		ExtreposAllowPrivate: r.boolean("EXTREPOS_ALLOW_PRIVATE_ADDRESSES", false),
+		RestartPolicy:        r.restartPolicy(),
 	}
 	if err := c.LogLevel.UnmarshalText([]byte(r.str("LOG_LEVEL", "info"))); err != nil {
 		// slog's error quotes the value.

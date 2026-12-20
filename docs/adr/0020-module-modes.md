@@ -313,3 +313,42 @@ extensions.repositories      # the repositories the three repo modules read
    write, inner switches per the table), `extannounce.Resume` (no old post after Off), Vitest,
    screenshots of the levels and github settings pages and the Modules page with the rollout
    configuration of §7; docs.
+
+## Amendments
+
+- 2026-12-20, `modes-core` (slice 1 as built; where the code differs from the text above):
+  - **`module_runs` is owned by `internal/modes`**, not core: the package holds the table's
+    queries, `Runs`/`SaveRuns`, the Shadow REST client and poster and the start embed, so core
+    stays free of SQL. Migration `00032_module_runs.sql` (owner `modes`). `started_at` is kept
+    while a module runs in the same mode, built the same, which gives the Modules page's "Since".
+  - **The runs reach `buildHost` through `fullBuilder`**, which reads them (`modes.Runs`) and
+    passes them in with the process's restarter (`hostOps`); `buildHost` doesn't touch the
+    database for them. `buildHost` takes a context, used only for `Resume`.
+  - **A Shadow mode the module doesn't implement fails the build** (`staticModules()` declaring
+    `shadow` for a module that isn't `core.Shadowable`); `TestShadowDeclared` keeps the two in
+    step. A stored `shadow` for a module without one never gets that far: its field's choices
+    refuse it, so it reads as Off with a problem.
+  - **Restart is refused (409) under a restart policy that doesn't start the bot again every
+    time** (`no`, unset, or `on-failure:N`, whose count Docker doesn't reset while the container
+    runs, so the (N+1)th restart would leave the bot down), besides the first minute and an ongoing shutdown: exiting would leave the bot down.
+    The page shows "Restart the container to apply." instead of the button. `RESTART_POLICY`
+    takes Docker's values (`no`, `always`, `unless-stopped`, `on-failure[:N]`); anything else is a
+    config error.
+  - **An Off stand-in's health has no detail** (OK, detail empty): every view names Off from the
+    row's mode, in its own language, so no English "Off" rides in the detail.
+  - **A module whose Resume failed is left out of the start post** as well as the saved runs: it
+    is Down, not in its mode; the start that resumes it saves its run and posts its change, once.
+  - **The modules group's problem keys are part of the Modules page's draft**: a stored value
+    that doesn't read (or a key no module has) blocks every save until it is corrected, so the
+    page sends the shown mode (Off) for each bad value and resets each unknown key with the next
+    save.
+  - **Save and restart is a save, then a restart**: the save stands whatever the restart does,
+    and a refused restart is shown as such. A taken restart polls `GET /api/modules` until its
+    `restart.startedAt` (the process's start) changes, then reloads the page's data.
+  - **The Modules page lives in the settings section** at `/m/settings/modules` (the `modules`
+    group's entry in the Settings navigation; `/modules` redirects there), gated by
+    `settings.view` like every settings page; it reads `GET /api/modules` and the groups index (for
+    each control's `readOnly`).
+  - **Silent labels per group** ("Prefix: silent" next to a row) are left to slice 2 with the
+    per-module inner switches; slice 1 shows the `Silent` keys as they come (`tags.shadow`) on
+    the Overview, the Modules page and `/status`.

@@ -166,6 +166,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 	problems := map[string][]core.FieldError{
 		"shared":   {core.ErrBetween("log_mod", 1, 2)},
 		"access":   {core.ErrListedTwice("staff_roles", 5)},
+		"modules":  {core.ErrNotString("antispam")},
 		"antispam": {core.ErrAboveZeroWhen("honeypot_delete_messages", "honeypot_action", "softban")},
 		// Not a duration: durations render as duration.Format writes them until they are messages.
 		"modlog":      {core.ErrBetween("attachment_max_size", 1, 25)},
@@ -259,6 +260,7 @@ func TestGroupsPseudo(t *testing.T) {
 	}
 	want := []string{
 		"Mod actions must be between 1 and 2.",
+		"Anti-spam must be a string.",
 		"Delete history must be above 0 when Action is Softban.",
 		"Largest file must be between 1 and 25.",
 		"Repositories 1: Page URL must be set when Repositories 1: Link is Page.",

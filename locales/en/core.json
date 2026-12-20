@@ -235,6 +235,11 @@
     "description": "Field error: a template names a placeholder that doesn't exist; input is the placeholder as written, braces included.",
     "placeholders": { "field": { "type": "Ref" }, "input": { "type": "Quoted" } }
   },
+  "unknown_setting": "{field} is not a setting",
+  "@unknown_setting": {
+    "description": "Field error: the stored document holds a key that no setting of the group has; the key is ignored.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
   "not_https_url": "{field} must be an https URL with a host and no user info or fragment",
   "@not_https_url": {
     "description": "Field error: the value isn't an absolute https URL with a host, or it holds user info (user:password@) or a fragment (#…); https, user info and fragment are URL terms.",

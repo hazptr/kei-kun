@@ -92,7 +92,7 @@ one of a group's variables is invalid, none of its variables are compared with t
   logged as an error at start (`settings: stored group invalid, modules down`). The rest of the bot runs; the group can be fixed in place and the module starts on
   the next restart.
 - Each start logs one `settings loaded` record per group: its revision (`version`), whether it was `seeded` now,
-  whether it is `valid`, and for anti-spam its `shadow` mode.
+  whether it is `valid`, and for tags and levels their `shadow` switch.
 - The [settings CLI](#settings-cli) changes a stored group. A development database can also be recreated (`docker compose down
   -v`) to seed again from `.env`; that also recreates development databases made before the store
   (its migration was edited in place before the first deployment).
@@ -205,11 +205,11 @@ Before the first start of this version on an existing deployment, check that `GU
 server the settings are stored under: the adopted server can only be changed with `kei-kun unbind`,
 which is planned ([ADR 0012](adr/0012-server-binding.md) slice 6) and not built yet.
 
-## Mode and process
+## Process
 
 | Variable | Setting | Default | Description |
 |---|---|---|---|
-| `SHADOW_MODE` | `antispam` `shadow` | `true` | Anti-spam reports what it would do and does nothing. Unset means on, so a fresh deployment never starts banning by accident. Event logging is unaffected. See [antispam.md](antispam.md#shadow-mode). |
+| `RESTART_POLICY` | bootstrap | `unless-stopped` (compose.yaml); unset when run outside it | The container's Docker restart policy; compose.yaml sets both `restart:` and this variable from it. `unless-stopped`, `always` or `on-failure` let the dashboard's Modules page restart the bot (it exits with status 75 and Docker starts it again); `no`, unset or `on-failure:N` (Docker doesn't reset its count while the container runs) hides the Restart button. Anything else is an error at start. |
 | `LOG_LEVEL` | bootstrap | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
 | `LOG_FORMAT` | bootstrap | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | bootstrap | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
@@ -416,6 +416,29 @@ Process configuration (never a setting, never logged):
 |---|---|---|
 | `GITHUB_TOKEN` | none | A GitHub personal access token ([setup.md](setup.md#github-token)). Without one the module requests nothing, and with repositories configured it is degraded (`No token`). |
 | `GITHUB_TOKEN_FILE` | none | A file holding the token instead (a Docker secret), read once at start and trimmed. A missing, empty or unreadable file, one that isn't a regular file, or one over 4 KiB is an error. A token (from either variable) with a character outside printable ASCII (space, BOM, NUL, an inner line break) is an error. Setting both variables is an error: the bot exits with status 1. |
+
+## Modules
+
+The `modules` group ([ADR 0020](adr/0020-module-modes.md), [architecture.md](architecture.md#module-modes))
+holds each feature module's mode, applied at the next start. It has no seed variables: every module
+starts Off. Each key is Protected (`settings.modules` and `settings.protected`), and is set on the
+dashboard's Modules page ([dashboard.md](dashboard.md#modules-page)) or with the
+[settings CLI](#settings-cli) (`kei-kun settings set modules antispam shadow`). The bot reads it key
+by key: a value that isn't one of its module's modes makes that module Off, and a key no module has
+is ignored; both are logged at start and listed on the Modules page, and never stop the bot.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `modules` `mod` | `off` | `off`, `on` | Moderation: `/warn`, `/timeout`, `/ban` and the other staff commands, cases. |
+| `modules` `modlog` | `off` | `off`, `on` | Logging: message and member logs. |
+| `modules` `antispam` | `off` | `off`, `shadow`, `on` | Anti-spam; Shadow detects, records and alerts without acting ([antispam.md](antispam.md#shadow-mode)). |
+| `modules` `tags` | `off` | `off`, `on` | Tags. `tags.shadow` keeps prefix calls silent while it runs. |
+| `modules` `extannounce` | `off` | `off`, `on` | Extension announcements. |
+| `modules` `extlookup` | `off` | `off`, `on` | Extension lookup (`/ext`). |
+| `modules` `github` | `off` | `off`, `on` | GitHub: issue search, references and hints. |
+| `modules` `levels` | `off` | `off`, `on` | Levels. `levels.enabled` and `levels.shadow` still apply inside it. |
+
+The rows follow the group's order on the page; the help texts are the dashboard's.
 
 ## Tags
 

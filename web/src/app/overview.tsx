@@ -15,21 +15,13 @@ import {
 import { type ReactNode, useEffect, useId, useState } from "react";
 import type { HostStats, ModuleStatus, Status } from "@/api/gen/dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useApi } from "./api";
-import {
-  formatStarted,
-  formatUptime,
-  gatewayLabel,
-  gatewayTone,
-  moduleStateLabel,
-  moduleTone,
-  type Tone,
-} from "./format";
+import { formatStarted, formatUptime, gatewayLabel, gatewayTone, moduleTone } from "./format";
+import { Dot, ModeBadge, StateBadge, toneText } from "./health";
 import { statusKey, statusRefetchMs } from "./query";
 import { ErrorState } from "./states";
 import { list, type MessageId, t } from "./strings";
@@ -70,10 +62,13 @@ export function OverviewPage() {
 
 function StatusView({ status }: { readonly status: Status }) {
   const now = useNow(60_000);
-  const shadow = status.modules.filter((m) => m.shadow);
-  const down = status.modules.filter((m) => m.state === "down");
-  const ok = status.modules.filter((m) => m.state === "ok").length;
-  const degraded = status.modules.filter((m) => m.state === "degraded").length;
+  // An Off module runs nothing: it counts in no total and raises no banner.
+  const running = status.modules.filter((m) => m.mode !== "off");
+  const shadow = running.filter((m) => m.mode === "shadow");
+  const silent = running.filter((m) => m.silent.length > 0);
+  const down = running.filter((m) => m.state === "down");
+  const ok = running.filter((m) => m.state === "ok").length;
+  const degraded = running.filter((m) => m.state === "degraded").length;
   const { latencyMs, state } = status.gateway;
   const { missing, inviteUrl, inServer } = status.permissions;
   const commands = status.commands;
@@ -102,6 +97,19 @@ function StatusView({ status }: { readonly status: Status }) {
         >
           <Eye aria-hidden className="text-amber-700 dark:text-amber-400" />
           <AlertTitle>{t("overview.shadowBanner", { module: m.module })}</AlertTitle>
+        </Alert>
+      ))}
+      {silent.map((m, i) => (
+        <Alert
+          // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
+          key={`silent-${i}-${m.module}`}
+          role="status"
+          className="border-amber-500/40 bg-amber-500/10"
+        >
+          <Eye aria-hidden className="text-amber-700 dark:text-amber-400" />
+          <AlertTitle>
+            {t("overview.silentBanner", { module: m.module, keys: list(m.silent) })}
+          </AlertTitle>
         </Alert>
       ))}
       {down.map((m, i) => (
@@ -138,7 +146,7 @@ function StatusView({ status }: { readonly status: Status }) {
         <StatCard
           icon={<Server aria-hidden />}
           label={t("overview.modules")}
-          value={t("overview.modulesOk", { ok, total: status.modules.length })}
+          value={t("overview.modulesOk", { ok, total: running.length })}
           {...(degraded + down.length > 0
             ? { sub: t("overview.modulesNotOk", { degraded, down: down.length }) }
             : {})}
@@ -190,30 +198,6 @@ function StatCard({ icon, label, value, sub }: StatCardProps) {
   );
 }
 
-const toneDot: Record<Tone, string> = {
-  ok: "bg-emerald-500",
-  warn: "bg-amber-500",
-  bad: "bg-red-500",
-};
-
-// Text -700 on light, -400 on dark; badge tints /10 on light, /15 on dark. Every pair is at
-// least 4.5:1 (lowest: amber badge on light, 4.67:1).
-const toneBadge: Record<Tone, string> = {
-  ok: "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400",
-  warn: "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
-  bad: "bg-red-500/10 text-red-700 dark:bg-red-500/15 dark:text-red-400",
-};
-
-const toneText: Record<Tone, string> = {
-  ok: "text-muted-foreground",
-  warn: "text-amber-700 dark:text-amber-400",
-  bad: "text-red-700 dark:text-red-400",
-};
-
-function Dot({ tone }: { readonly tone: Tone }) {
-  return <span aria-hidden className={cn("inline-block size-2 rounded-full", toneDot[tone])} />;
-}
-
 const counters: readonly (readonly [keyof HostStats, MessageId])[] = [
   ["handled", "counter.handled"],
   ["errors", "counter.errors"],
@@ -241,19 +225,28 @@ function counterValue(k: keyof HostStats, n: number): number | string {
   return t("counter.mib", { value: oneDecimal(n / 1048576) });
 }
 
+/** A module's row: its state (or Off alone), its mode, silent switches, fields and counters. */
 function ModuleRow({ module: m }: { readonly module: ModuleStatus }) {
   const tone = moduleTone(m.state);
   const shown = counters.filter(([k]) => m.host[k] !== 0);
+  const off = m.mode === "off";
   return (
     <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-medium font-mono text-sm">{m.module}</h3>
-        <Badge className={cn("gap-1.5", toneBadge[tone])}>
-          <Dot tone={tone} />
-          {moduleStateLabel(m.state)}
-        </Badge>
+        <h3 className={cn("font-medium font-mono text-sm", off && "text-muted-foreground")}>
+          {m.module}
+        </h3>
+        <span className="flex items-center gap-1.5">
+          <ModeBadge mode={m.mode} />
+          {!off && <StateBadge state={m.state} />}
+        </span>
       </div>
-      {m.detail !== "" && <p className={cn("text-sm", toneText[tone])}>{m.detail}</p>}
+      {!off && m.detail !== "" && <p className={cn("text-sm", toneText[tone])}>{m.detail}</p>}
+      {!off && m.silent.length > 0 && (
+        <p className="text-amber-700 text-xs dark:text-amber-400">
+          {t("overview.silent", { keys: list(m.silent) })}
+        </p>
+      )}
       {(m.fields.length > 0 || shown.length > 0) && (
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-xs">
           {m.fields.map((f, i) => (

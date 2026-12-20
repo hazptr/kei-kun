@@ -11,24 +11,28 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// TestStatusRoute: /api/status carries the host's rows (shadow mode as a flag), the gateway and
+// TestStatusRoute: /api/status carries the host's rows (a feature module's mode and its silent
+// inner switches, none for a core service), the gateway and
 // the permissions report, as /status shows them; staff who aren't Administrators get the
 // dashboard's own row without its listen address, web directory or listen error.
 func TestStatusRoute(t *testing.T) {
 	t.Parallel()
+	const zero = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"queuedBytes":0,"dropped":0,"droppedProtected":0,"discarded":0,"jobRestarts":0}`
 	const head = `{"version":"test","startedAt":"2023-11-14T22:13:20Z","gateway":{"state":"Ready","latencyMs":42},` +
-		`"modules":[{"module":"antispam","state":"ok","detail":"","shadow":true,"fields":[{"name":"Mode","value":"live"}],` +
-		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"queuedBytes":2048,"dropped":0,"droppedProtected":1,"discarded":0,"jobRestarts":0}},`
-	const noStats = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"queuedBytes":0,"dropped":0,"droppedProtected":0,"discarded":0,"jobRestarts":0}}],` +
+		`"modules":[{"module":"antispam","mode":"shadow","state":"ok","detail":"","silent":[],"fields":[{"name":"Mode","value":"live"}],` +
+		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"queuedBytes":2048,"dropped":0,"droppedProtected":1,"discarded":0,"jobRestarts":0}},` +
+		`{"module":"tags","mode":"on","state":"ok","detail":"","silent":["tags.shadow"],"fields":[],` + zero + `},` +
+		`{"module":"levels","mode":"off","state":"ok","detail":"","silent":[],"fields":[],` + zero + `},`
+	const noStats = zero + `}],` +
 		`"permissions":{"inServer":true,"checked":true,"missing":["Kick Members"],"inviteUrl":"https://discord.com/oauth2/authorize?x","channels":[]},` +
 		`"commands":{"pending":false,"refused":false}}`
 	for _, tt := range []struct {
 		admin bool
 		want  string
 	}{
-		{true, head + `{"module":"dashboard","state":"degraded","detail":"not serving: listen tcp :1: in use","shadow":false,` +
+		{true, head + `{"module":"dashboard","mode":"","state":"degraded","detail":"not serving: listen tcp :1: in use","silent":[],` +
 			`"fields":[{"name":"Listen","value":"127.0.0.1:0"},{"name":"Web directory","value":"/srv/web"}],` + noStats},
-		{false, head + `{"module":"dashboard","state":"degraded","detail":"not serving; not built","shadow":false,` +
+		{false, head + `{"module":"dashboard","mode":"","state":"degraded","detail":"not serving; not built","silent":[],` +
 			`"fields":[{"name":"Sessions","value":"unknown"}],` + noStats},
 	} {
 		d, _ := newDashboard(t, options{webDir: "/nonexistent-web"})

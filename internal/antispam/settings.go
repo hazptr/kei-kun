@@ -24,8 +24,6 @@ const (
 
 // Settings are anti-spam's settings.
 type Settings struct {
-	Shadow bool // log what would happen, act on nothing
-
 	HoneypotChannel    snowflake.ID
 	HoneypotAction     Action
 	HoneypotDeleteSpan time.Duration // message history deleted with the ban
@@ -60,11 +58,10 @@ func (s Settings) Validate() error {
 	return errors.Join(errs...)
 }
 
-// DefaultSettings are anti-spam's defaults: shadow mode on and no honeypot channel, so a fresh
-// install acts on nothing.
+// DefaultSettings are anti-spam's defaults: no honeypot channel, so the honeypot is off until
+// one is set. Whether anti-spam acts is its module mode (ADR 0020).
 func DefaultSettings() Settings {
 	return Settings{
-		Shadow:             true,
 		HoneypotAction:     ActionBan,
 		HoneypotDeleteSpan: time.Hour,
 		Dup:                DupConfig{Channels: 3, Window: 30 * time.Second},
@@ -82,7 +79,6 @@ func SettingsSpec() settings.Spec[Settings] {
 		Module:  "antispam",
 		Default: DefaultSettings,
 		Fields: []settings.Field[Settings]{
-			settings.Shadow(func(s *Settings) *bool { return &s.Shadow }),
 			settings.Channel("honeypot_channel", func(s *Settings) *snowflake.ID { return &s.HoneypotChannel }, settings.Opts{
 				Section:      honeypot,
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildForum},

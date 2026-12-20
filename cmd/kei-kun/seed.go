@@ -39,7 +39,6 @@ func envSettings() []envSetting {
 		{"shared", "log_members", []string{"LOG_CHANNEL_MEMBERS", "LOG_CHANNEL_ID"}},
 		{"shared", "log_member_updates", []string{"LOG_CHANNEL_MEMBER_UPDATES", "LOG_CHANNEL_ID"}},
 		{"shared", "log_mod", []string{"LOG_CHANNEL_MOD", "LOG_CHANNEL_ID"}},
-		{"antispam", "shadow", []string{"SHADOW_MODE"}},
 		{"antispam", "honeypot_channel", []string{"HONEYPOT_CHANNEL_ID"}},
 		{"antispam", "honeypot_action", []string{"HONEYPOT_ACTION"}},
 		{"antispam", "honeypot_delete_messages", []string{"HONEYPOT_DELETE_MESSAGES"}},
@@ -132,13 +131,12 @@ func seedShared(get func(string) string) (core.Shared, error) {
 	return s, errors.Join(r.errs...)
 }
 
-// seedAntispam reads anti-spam's group. SHADOW_MODE unset keeps the default (on), so a missing
-// flag can't make a fresh deployment start banning.
+// seedAntispam reads anti-spam's group. Whether anti-spam acts is its module mode, Off on a fresh
+// deployment (ADR 0020), not a variable.
 func seedAntispam(get func(string) string) (antispam.Settings, error) {
 	r := &envReader{get: get}
 	d := antispam.DefaultSettings()
 	s := antispam.Settings{
-		Shadow:             r.boolean("SHADOW_MODE", d.Shadow),
 		HoneypotChannel:    r.id("HONEYPOT_CHANNEL_ID"),
 		HoneypotDeleteSpan: r.duration("HONEYPOT_DELETE_MESSAGES", d.HoneypotDeleteSpan),
 		Dup: antispam.DupConfig{

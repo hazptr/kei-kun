@@ -12,7 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
-// goldenRows are /status rows over each state, a detail and fields from health, each
+// goldenRows are /status rows over each state and mode, a detail, silent switches and fields from health, each
 // counter of the host, and queue sizes at each unit's boundaries.
 func goldenRows() []core.ModuleHealth {
 	size := func(module string, n int64) core.ModuleHealth {
@@ -27,6 +27,8 @@ func goldenRows() []core.ModuleHealth {
 			Host:   core.HostStats{Dropped: 3, JobRestarts: 1},
 		},
 		{Module: "x", Health: core.Health{State: core.StateDown, Detail: "gone"}},
+		{Module: "off", Mode: core.ModeOff, Health: core.Health{Detail: "Off"}},
+		{Module: "shadow", Mode: core.ModeShadow, Health: core.Health{Silent: []string{"shadow.x"}}},
 		{Module: "host", Host: core.HostStats{
 			Handled: 1234567, Errors: 2, Panics: 1, Queued: 7496, QueuedBytes: 19 << 20, Dropped: 120,
 			DroppedProtected: 4, Discarded: 5, JobRestarts: 6,

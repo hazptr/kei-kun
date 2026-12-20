@@ -96,9 +96,15 @@ type Module struct {
 
 	evictions overflow // the detector's posts forgotten inside the window
 	forgotten overflow // recent's settled claims forgotten before recentFor
+
+	// shadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
+	// registered and fixed for the run: it detects and records, alerts the mod log "skipped
+	// (shadow mode)", and deletes, times out and bans nobody.
+	shadow bool
 }
 
 var (
+	_ core.Shadowable   = (*Module)(nil)
 	_ core.Trigger      = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
 	_ core.Drainer      = (*Module)(nil)
@@ -109,8 +115,8 @@ var (
 )
 
 // Permissions is what anti-spam's actions need: deleting messages, banning and softbanning,
-// timing out. Fixed whatever the settings: switching shadow mode or an action needs no new
-// invite.
+// timing out. Fixed whatever the settings and the mode: switching to Shadow or an action needs
+// no new invite.
 const Permissions = discord.PermissionViewChannel | discord.PermissionManageMessages |
 	discord.PermissionBanMembers | discord.PermissionModerateMembers
 
@@ -134,6 +140,10 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], acc sc
 // Name implements core.Module.
 func (s *Module) Name() string { return "antispam" }
 
+// EnterShadow implements core.Shadowable: from here the module acts on nothing (ADR 0020 §1).
+// Called once, before the host starts it.
+func (s *Module) EnterShadow() { s.shadow = true }
+
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
@@ -148,19 +158,13 @@ func (s *Module) Drain(ctx context.Context) error {
 	return s.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the mode it runs in, the action queue and the detector's
-// posts, Degraded for a minute after an action was dropped, a post was evicted inside the window
-// or a settled claim was forgotten early.
+// Health implements core.Reporter: the action queue and the detector's posts, Degraded for a
+// minute after an action was dropped, a post was evicted inside the window or a settled claim was
+// forgotten early. The host adds the mode it runs in.
 func (s *Module) Health(ctx context.Context) core.Health {
-	on := s.settings.Current().Shadow
-	shadow := "off"
-	if on {
-		shadow = "on"
-	}
 	state, detail, fields := s.queue.Health(ctx)
-	fields = append([]core.Field{{Name: "Shadow mode", Value: shadow}}, fields...)
 	state, detail, fields = s.boundsHealth(ctx, state, detail, fields)
-	return core.Health{State: state, Detail: detail, Shadow: on, Fields: fields}
+	return core.Health{State: state, Detail: detail, Fields: fields}
 }
 
 // boundsHealth adds the detector's and recent's part to the health so far: the posts tracked,
@@ -237,7 +241,7 @@ func (s *Module) detector(cfg DupConfig) *Detector {
 // dropped from the chain; in shadow mode nothing is.
 func (s *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	cfg := s.settings.Current()
-	if s.check(ctx, cfg, msg.Event) && !cfg.Shadow {
+	if s.check(ctx, cfg, msg.Event) && !s.shadow {
 		return core.Drop, nil
 	}
 	return core.Pass, nil
@@ -261,7 +265,7 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 	if act := HoneypotDecision(cfg.HoneypotChannel, s.honeypotScope(e.ChannelID), author, cfg.HoneypotAction); act != ActionNone {
 		token, ok := s.recent.claimHoneypot(user, s.now())
 		if !ok {
-			s.honeypotRepeat(ctx, cfg, guildID, who, m)
+			s.honeypotRepeat(ctx, guildID, who, m)
 			return true
 		}
 		s.queueHoneypot(ctx, guildID, who, m, token)
@@ -286,7 +290,7 @@ func (s *Module) check(ctx context.Context, cfg Settings, e *events.GuildMessage
 	})
 	s.noteEvictions(ctx, d)
 	if late {
-		s.lateCopy(ctx, cfg, e.GuildID, who, e.Message, run)
+		s.lateCopy(ctx, e.GuildID, who, e.Message, run)
 		return true
 	}
 	if !v.Triggered {
@@ -317,7 +321,7 @@ func (s *Module) sizeOf(parts ...any) int64 {
 func (s *Module) queueHoneypot(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message, token uint64) {
 	user := who.User.ID
 	s.queue.Enqueue(ctx, actionq.Item{
-		Key: user, Subject: user, Name: "honeypot", Class: classBan, // also in shadow mode: it may be off when this runs
+		Key: user, Subject: user, Name: "honeypot", Class: classBan, // also in shadow mode: the action fetches an uncached owner to decide its alert
 		Routes: routesFor(&who, honeypotRoutes, honeypotFetchRoutes),
 		Size:   s.sizeOf(m, who),
 		Drop: func() int {
@@ -546,15 +550,15 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	text, atts := contentOf(m), attachmentsOf(m)
 	hit := honeypotHit{
 		GuildID: guildID, UserID: who.User.ID, UserTag: who.User.Username, ChannelID: m.ChannelID,
-		MessageID: m.ID, Content: text, Attachments: hitAttachments(atts), Action: string(act), Shadow: cfg.Shadow,
+		MessageID: m.ID, Content: text, Attachments: hitAttachments(atts), Action: string(act), Shadow: s.shadow,
 	}
-	log := s.log.With(slog.Uint64("user", uint64(who.User.ID)), slog.String("action", string(act)), slog.Bool("shadow", cfg.Shadow))
+	log := s.log.With(slog.Uint64("user", uint64(who.User.ID)), slog.String("action", string(act)), slog.Bool("shadow", s.shadow))
 
 	var (
 		errs []error
 		out  honeypotOutcome
 	)
-	if !cfg.Shadow {
+	if !s.shadow {
 		var actErr error
 		out, actErr = s.honeypotAct(ctx, cfg, guildID, who.User.ID, m.ID, act, reason)
 		release = out.banErr != nil && !refused(out.banErr)
@@ -572,12 +576,12 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	}
 
 	e := discord.NewEmbed().
-		WithTitle(honeypotTitle(act, cfg.Shadow, out)).
+		WithTitle(honeypotTitle(act, s.shadow, out)).
 		WithColor(discordfmt.ColorRed).
 		WithDescription(fmt.Sprintf("%s in <#%d>\n%s", discordfmt.UserLine(who.User.ID, who.User.Username), m.ChannelID,
 			discordfmt.Quote(text, quoteLimit(hit.CaseID, 3500)))).
 		WithTimestamp(s.now())
-	if cfg.Shadow {
+	if s.shadow {
 		e = e.WithColor(discordfmt.ColorGrey)
 	}
 	e = withApp(e, who)
@@ -691,9 +695,9 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 		return true, nil
 	}
 	log := s.log.With(slog.Uint64("user", uint64(who.User.ID)), slog.Int("channels", len(v.Channels)),
-		slog.Int("messages", len(v.Messages)), slog.Bool("shadow", cfg.Shadow), slog.Bool("gone", who.Gone))
+		slog.Int("messages", len(v.Messages)), slog.Bool("shadow", s.shadow), slog.Bool("gone", who.Gone))
 	var out dupOutcome
-	if !cfg.Shadow {
+	if !s.shadow {
 		out = s.dupAct(ctx, cfg, guildID, who, v, reason)
 		release = out.timeoutErr != nil && !refused(out.timeoutErr)
 	}
@@ -701,7 +705,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 
 	title, color := "Duplicate spam: timed out", discordfmt.ColorOrange
 	switch {
-	case cfg.Shadow:
+	case s.shadow:
 		title, color = "Duplicate spam: timeout and deletes skipped (shadow mode)", discordfmt.ColorGrey
 	case who.Gone:
 		title = "Duplicate spam: copies deleted (not in the server)"
@@ -727,7 +731,7 @@ func (s *Module) duplicates(ctx context.Context, guildID snowflake.ID, who sende
 		e = e.AddField("Errors", discordfmt.Truncate(strings.Join(out.errTexts, "\n"), 1024), false)
 	}
 	var ping snowflake.ID
-	if !cfg.Shadow {
+	if !s.shadow {
 		ping = cfg.AlertRoleID
 	}
 	bctx, cancel := s.queue.Bookkeeping(ctx)
@@ -809,10 +813,10 @@ func (s *Module) deleteAppMessage(ctx context.Context, who sender, m discord.Mes
 // whose action is still queued): no new ban, case, hit or alert. In live mode the message is
 // deleted, behind the member's action, since a softban, a failed ban or an app's message leaves
 // it up; one the ban already removed counts as deleted.
-func (s *Module) honeypotRepeat(ctx context.Context, cfg Settings, guildID snowflake.ID, who sender, m discord.Message) {
+func (s *Module) honeypotRepeat(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message) {
 	s.log.InfoContext(ctx, "honeypot hit, already acted on", slog.Uint64("user", uint64(who.User.ID)),
-		slog.Uint64("message", uint64(m.ID)), slog.Bool("shadow", cfg.Shadow))
-	if cfg.Shadow {
+		slog.Uint64("message", uint64(m.ID)), slog.Bool("shadow", s.shadow))
+	if s.shadow {
 		return
 	}
 	s.queueDelete(ctx, who.User.ID, pendingDelete{
@@ -823,12 +827,12 @@ func (s *Module) honeypotRepeat(ctx context.Context, cfg Settings, guildID snowf
 
 // lateCopy deletes a copy of a run already acted on (or queued), which was on its way when the
 // run triggered: no new timeout, case or alert. The delete runs behind the member's action.
-func (s *Module) lateCopy(ctx context.Context, cfg Settings, guildID snowflake.ID, who sender, m discord.Message,
+func (s *Module) lateCopy(ctx context.Context, guildID snowflake.ID, who sender, m discord.Message,
 	run dupRun,
 ) {
 	s.log.InfoContext(ctx, "duplicate spam, late copy", slog.Uint64("user", uint64(who.User.ID)),
-		slog.Uint64("message", uint64(m.ID)), slog.String("key", run.key), slog.Bool("shadow", cfg.Shadow))
-	if cfg.Shadow {
+		slog.Uint64("message", uint64(m.ID)), slog.String("key", run.key), slog.Bool("shadow", s.shadow))
+	if s.shadow {
 		return
 	}
 	s.queueDelete(ctx, who.User.ID, pendingDelete{
@@ -912,7 +916,7 @@ func (s *Module) queueDelete(ctx context.Context, member snowflake.ID, d pending
 // who, d's sender as resolved now: not in shadow mode, the member not exempt or staff since, and
 // a honeypot repeat still in the honeypot with an action.
 func (s *Module) stillDeleted(cfg Settings, d *pendingDelete, who sender) bool {
-	if cfg.Shadow {
+	if s.shadow {
 		return false
 	}
 	author, err := s.author(d.guildID, d.msg, who)
@@ -932,7 +936,7 @@ func (s *Module) stillDeleted(cfg Settings, d *pendingDelete, who sender) bool {
 // (one warning) and the others still run.
 func (s *Module) deleteAll(ctx context.Context, refs []pendingDelete) error {
 	cfg := s.settings.Current()
-	if cfg.Shadow {
+	if s.shadow {
 		return nil
 	}
 	senders, ok, err := s.batchSenders(ctx, refs)

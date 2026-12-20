@@ -202,11 +202,12 @@ func TestBuildHost(t *testing.T) {
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
 	client := discordtest.Client(&discordtest.Rest{})
 	joinGuild(client.Caches, discordtest.GuildID, requiredPermissions())
-	h, posts, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), client, readyGateway{},
-		boundGuard(t, discordtest.GuildID), nil, slog.New(logs))
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), client, readyGateway{},
+		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h, posts, cs := built.host, built.posts, built.sync
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -262,11 +263,12 @@ func TestBuildHostServerLocale(t *testing.T) {
 	set.shared.src = shared
 	catalog := i18ntest.Translated(t, "de", map[string]string{"host.expired": "Abgelaufen."})
 	logs := &errorCounter{}
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, testdb.Pool(t), catalog, client, readyGateway{},
-		boundGuard(t, discordtest.GuildID), nil, slog.New(logs))
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), catalog, client, readyGateway{},
+		boundGuard(t, discordtest.GuildID), nil, slog.New(logs), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h, posts := built.host, built.posts
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -324,11 +326,12 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
-		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}))
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
+		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h, posts := built.host, built.posts
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +363,7 @@ func TestModulesThroughHost(t *testing.T) {
 	)
 	m := base()
 	maps.Copy(m, map[string]string{
-		"SHADOW_MODE": "false", "HONEYPOT_CHANNEL_ID": honeypot.String(),
+		"HONEYPOT_CHANNEL_ID":  honeypot.String(),
 		"LOG_CHANNEL_MESSAGES": messages.String(), "LOG_CHANNEL_MOD": mod.String(),
 	})
 	cfg, err := LoadConfig(env(m))
@@ -377,12 +380,14 @@ func TestModulesThroughHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	set.modes = allModes(core.ModeOn)
 	caps := &capabilityLog{}
-	h, posts, _, err := buildHost(cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
-		slog.New(slog.NewMultiHandler(logs, caps)))
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
+		slog.New(slog.NewMultiHandler(logs, caps)), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h, posts := built.host, built.posts
 	if err := h.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -429,6 +434,67 @@ func TestModulesThroughHost(t *testing.T) {
 	want := map[snowflake.ID][]string{messages: {"Message deleted"}, mod: {"Case 1: ban", "Honeypot: banned"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("posts = %v, want %v", got, want)
+	}
+	if errs := logs.errors(); len(errs) != 0 {
+		t.Errorf("error records: %q", errs)
+	}
+}
+
+// TestShadowThroughHost: anti-spam in Shadow on the host main builds, every other feature module
+// Off: a honeypot message changes nothing on Discord. The only calls are reads and the alert to
+// the mod log; the shadow REST and poster wrap the bot's real ones.
+func TestShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	const (
+		honeypot = snowflake.ID(1215000000000000040)
+		mod      = snowflake.ID(1215000000000000054)
+		user     = snowflake.ID(1215000000000000020)
+	)
+	m := base()
+	maps.Copy(m, map[string]string{"HONEYPOT_CHANNEL_ID": honeypot.String(), "LOG_CHANNEL_MOD": mod.String()})
+	cfg, err := LoadConfig(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &discordtest.Rest{}
+	c := discordtest.Client(r)
+	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID}})
+	logs := &errorCounter{}
+	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
+	pool := testdb.Pool(t)
+	set, err := loadSettings(t.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(t), slog.New(logs)), i18ntest.ShippedLocales[settings.LiteralChoice](t), env(m), slog.New(logs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set.modes = allModes(core.ModeOff)
+	set.modes["antispam"] = core.ModeShadow
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, pool, i18ntest.Catalog(t), c, readyGateway{}, boundGuard(t, discordtest.GuildID), nil,
+		slog.New(logs), hostOps{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, posts := built.host, built.posts
+	if err := h.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	h.OnEvent(discordtest.GuildMessage(c, discord.Message{
+		ID: snowflake.New(at), ChannelID: honeypot, Content: "spam", Author: discord.User{ID: user, Username: "someone"},
+	}))
+	stopHost(t, h, posts)
+
+	alerts := 0
+	for _, call := range r.Calls() {
+		switch {
+		case strings.HasPrefix(call.Method, "Get"):
+		case call.Method == discordtest.MethodCreateMessage && call.ChannelID == mod:
+			alerts++
+		default:
+			t.Errorf("Discord write in Shadow: %s (channel %d, user %d)", call.Method, call.ChannelID, call.UserID)
+		}
+	}
+	if alerts != 1 {
+		t.Errorf("%d mod log alerts, want 1 (the honeypot hit)", alerts)
 	}
 	if errs := logs.errors(); len(errs) != 0 {
 		t.Errorf("error records: %q", errs)

@@ -8,9 +8,9 @@ Anti-spam is the first step of the message chain ([architecture.md](architecture
 A message it acts on (live mode) is dropped from the chain, so later steps never answer or count spam;
 in shadow mode it always passes the message on. The chain step only decides: what a check then does
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
-`Shadow mode: on` or `off`, the queue's counters (`Queued actions`, `Queued size`, `Dropped
+its mode (`· Shadow` after the state in Shadow), the queue's counters (`Queued actions`, `Queued size`, `Dropped
 actions`, `Dropped protected actions` when nonzero, `Failed actions`) and the detector's (`Tracked posts`, and when nonzero `Detector evictions` and `Claims
-forgotten`, [below](#cross-channel-duplicates)), and its health row carries the shadow flag the
+forgotten`, [below](#cross-channel-duplicates)), and its health row carries the mode the
 dashboard's banner reads.
 
 ## Who is checked
@@ -173,9 +173,8 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
   final for them.
 - **Workers**: 4, taking members in turn. At most 3 run bans at once, so in a raid one worker always
   stays free for timeouts, deletes and members who aren't being banned.
-- **Settings at run time**: an action reads the settings when it runs, not when it was queued: shadow
-  mode switched on stops queued bans, timeouts and deletes (the hit is recorded as shadow and the alert
-  says so); a member made exempt or staff since (their roles from the member cache, else as the
+- **Settings at run time**: an action reads the settings when it runs, not when it was queued: a
+  member made exempt or staff since (their roles from the member cache, else as the
   message carried them, else, for an app's owner the cache lacked, fetched from Discord), or a
   honeypot action or channel changed, applies; the timeout length, the
   alert ping and the mod log channel are the current ones. An action that finds nothing left to do
@@ -300,12 +299,17 @@ lacks them, is fetched by the action ([who is checked](#who-is-checked)). The qu
 
 ## Shadow mode
 
-The `shadow` setting (on by default; seeded from `SHADOW_MODE` on the first start) makes anti-spam take **no action on Discord**: no ban,
+Anti-spam's shadow mode is its **module mode** Shadow ([ADR 0020](adr/0020-module-modes.md); the
+`modules` group's `antispam` key, Off by default, set on the dashboard's Modules page and applied at
+the next start). In Shadow anti-spam takes **no action on Discord**: no ban,
 unban, timeout or delete, no case, no role ping. Everything else still happens: detection, the
 `honeypot_hits` row (with `shadow = true`), the process log line and the grey `… skipped (shadow mode)` alert. Repeats
 are handled as in live mode (one alert per burst, late copies only logged), so the alerts match what
-live mode would do. Going live: [setup.md](setup.md#going-live). Event logging ([logging.md](logging.md)) is not
-affected by shadow mode.
+live mode would do. Its Discord REST client refuses every write but reads, and its poster passes
+only posts to the mod log, so a missed check can't act either. A mode is fixed for a run: switching
+between Shadow and On takes a restart, and nothing queued in one mode runs in the other. Going live:
+[setup.md](setup.md#going-live). Event logging ([logging.md](logging.md)) is not affected by
+anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads Off.
 
 ## Access
 
@@ -317,8 +321,8 @@ scope's groups as a read-only line under Exemptions; they are edited in the `acc
 ## Configuration
 
 `HONEYPOT_CHANNEL_ID`, `HONEYPOT_ACTION`, `HONEYPOT_DELETE_MESSAGES`, `DUPLICATE_CHANNELS`,
-`DUPLICATE_WINDOW`, `DUPLICATE_MIN_TEXT_LENGTH`, `DUPLICATE_TIMEOUT`, `ANTISPAM_ALERT_ROLE_ID`,
-`SHADOW_MODE`; alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). These variables
+`DUPLICATE_WINDOW`, `DUPLICATE_MIN_TEXT_LENGTH`, `DUPLICATE_TIMEOUT`, `ANTISPAM_ALERT_ROLE_ID`;
+alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). These variables
 seed the `antispam` and `shared` settings groups on the first start (`STAFF_ROLE_IDS` seeds the
 `access` group's Staff, which `antispam.exempt` names by default); after that the database holds
 them. Details and limits: [configuration.md](configuration.md).

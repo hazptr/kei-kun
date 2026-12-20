@@ -236,39 +236,6 @@ func TestTimeoutsFlowDuringBanRaid(t *testing.T) {
 	}
 }
 
-// TestShadowSwitchedDuringBacklog: switching shadow mode on while bans wait in the queue stops
-// the ones not yet started; their hits are recorded as shadow.
-func TestShadowSwitchedDuringBacklog(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, baseConfig())
-	waiting, open := h.gates.hold(discordtest.MethodAddBan)
-	defer open()
-	const raiders = maxBanActions + 2
-	for i := range raiders {
-		raider := snowflake.ID(1215000000000001000 + i)
-		h.svc.host.OnEvent(discordtest.GuildMessage(h.client, messageFrom(i+1, raider, honeypotCh, spamText)))
-	}
-	for range maxBanActions {
-		waitFor(t, waiting, "bans at the gate")
-	}
-	h.live.set(func(s *Settings) { s.Shadow = true })
-	open()
-	h.svc.flush()
-
-	if n := countCalls(h.rest, discordtest.MethodAddBan); n != maxBanActions {
-		t.Errorf("bans = %d, want only the %d already running", n, maxBanActions)
-	}
-	shadow := 0
-	for _, hit := range h.hits(t) {
-		if hit.Shadow {
-			shadow++
-		}
-	}
-	if shadow != raiders-maxBanActions {
-		t.Errorf("shadow hits = %d, want %d", shadow, raiders-maxBanActions)
-	}
-}
-
 // TestClaimRelease: a ban or timeout keeps its claim only when Discord definitely refused it
 // (a 4xx other than 429); anything else gives the claim back, so the next trigger acts again.
 func TestClaimRelease(t *testing.T) {
@@ -522,10 +489,11 @@ func TestDeleteAll(t *testing.T) {
 		t.Errorf("calls = %q, want %q", got, want)
 	}
 
-	h.live.set(func(s *Settings) { s.Shadow = true })
-	before := len(h.rest.Calls())
-	if err := h.deleteAll(t, refs); err != nil || len(h.rest.Calls()) != before {
-		t.Errorf("shadow deleteAll = %v with %d calls, want none", err, len(h.rest.Calls())-before)
+	shadow := baseConfig()
+	shadow.Shadow = true
+	hs := newHarness(t, shadow)
+	if err := hs.deleteAll(t, refs); err != nil || len(hs.rest.Calls()) != 0 {
+		t.Errorf("shadow deleteAll = %v with %d calls, want none", err, len(hs.rest.Calls()))
 	}
 }
 

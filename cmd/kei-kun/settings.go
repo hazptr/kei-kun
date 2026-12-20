@@ -27,6 +27,7 @@ import (
 type botSettings struct {
 	shared      group[core.Shared]
 	access      group[access.Settings]
+	modules     group[settings.Modules]
 	antispam    group[antispam.Settings]
 	modlog      group[modlog.Settings]
 	extensions  group[extindex.Settings]
@@ -36,6 +37,21 @@ type botSettings struct {
 	levels      group[levels.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
+	// modes are the feature modules' modes, the modules group read key by key at start
+	// (settings.ModesOf: a value that doesn't read is Off), modeProblems what didn't read, and
+	// modulesGroup the group, which the Modules page and the start's post read (nil in tests that
+	// build settings by hand).
+	modes        map[string]core.Mode
+	modeProblems []core.FieldError
+	modulesGroup *settings.Group
+}
+
+// mode is name's mode: Off for a module the modules group doesn't list.
+func (s botSettings) mode(name string) core.Mode {
+	if m, ok := s.modes[name]; ok {
+		return m
+	}
+	return core.ModeOff
 }
 
 // group is one settings group: its live value, or the problems of its stored document that
@@ -69,6 +85,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowfl
 	return []settingsGroup{
 		&entry[core.Shared]{spec: settings.SharedSpec(locales), seed: seedShared, dst: &s.shared},
 		&entry[access.Settings]{spec: access.SettingsSpec(guild), seed: seedAccess(guild), dst: &s.access},
+		&entry[settings.Modules]{spec: settings.ModulesSpec(features()), dst: &s.modules},
 		&entry[antispam.Settings]{spec: antispam.SettingsSpec(), seed: seedAntispam, dst: &s.antispam},
 		&entry[modlog.Settings]{spec: modlog.SettingsSpec(), seed: seedModlog, dst: &s.modlog},
 		&entry[extindex.Settings]{spec: extindex.SettingsSpec(), dst: &s.extensions},
@@ -151,6 +168,16 @@ func loadSettings(ctx context.Context, reg *settings.Registry, locales []setting
 		}
 	}
 	s.groups = reg.Groups()
+	g, ok := reg.Group(settings.ModulesGroup)
+	if !ok {
+		return botSettings{}, errors.New("settings group modules: not found after Register")
+	}
+	s.modulesGroup = g
+	s.modes, s.modeProblems = settings.ModesOf(g.Fields(), g.Snapshot().Values)
+	for _, p := range s.modeProblems {
+		log.WarnContext(ctx, "settings: module mode not read, module off", slog.String("problem", p.Error()),
+			slog.String("fix", "kei-kun settings set modules <module> off|on"))
+	}
 	return s, nil
 }
 

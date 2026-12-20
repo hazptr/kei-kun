@@ -99,3 +99,10 @@ sql:
       go:
         <<: *go
         out: internal/levels/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/modes/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/modes/internal/queries

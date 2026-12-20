@@ -6,6 +6,8 @@ colour: 0xe74c3c
 "status" = "OK" (inline false)
 "logpost" = "Degraded: last post failed: 403 \\*Missing\\* Access\nDropped: 3 · Job restarts: 1" (inline false)
 "x" = "Down: gone" (inline false)
+"off" = "Off" (inline false)
+"shadow" = "OK · Shadow\nSilent: shadow.x" (inline false)
 "host" = "OK\nHandled: 1234567 · Errors: 2 · Panics: 1 · Queued: 7496 · Queued size: 19 MiB · Dropped: 120 · Dropped protected: 4 · Discarded: 5 · Job restarts: 6" (inline false)
 "one byte" = "OK\nQueued: 1 · Queued size: 1 B" (inline false)
 "bytes" = "OK\nQueued: 1 · Queued size: 512 B" (inline false)

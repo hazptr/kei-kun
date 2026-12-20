@@ -166,7 +166,6 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	tc := &testClock{t: clock()}
 	posts := logpost.New(r, tc.now, log)
 	settings := Settings{
-		Shadow:          cfg.Shadow,
 		HoneypotChannel: cfg.HoneypotChannel, HoneypotAction: cfg.HoneypotAction, HoneypotDeleteSpan: cfg.HoneypotDeleteSpan,
 		Dup: cfg.Dup, DupMinTextLen: cfg.DupMinTextLen, DupTimeout: cfg.DupTimeout, AlertRoleID: cfg.AlertRoleID,
 	}
@@ -176,6 +175,9 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
 	m := New(live, core.Fixed(shared), acc, pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
 		c.Caches, c, posts, nil, tc.now, log)
+	if cfg.Shadow {
+		m.EnterShadow()
+	}
 	for _, o := range opts {
 		o(m)
 	}

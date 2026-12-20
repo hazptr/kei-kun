@@ -529,6 +529,15 @@ func MsgUnknownPlaceholder(field Ref, input Quoted) Msg {
 	}
 }
 
+// MsgUnknownSetting: "{field} is not a setting"
+func MsgUnknownSetting(field Ref) Msg {
+	return Msg{
+		ID:      "core.unknown_setting",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} is not a setting",
+	}
+}
+
 // MsgUnset: "{field} must be set"
 func MsgUnset(field Ref) Msg {
 	return Msg{

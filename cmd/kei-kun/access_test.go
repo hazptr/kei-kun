@@ -147,9 +147,34 @@ func TestAccessCheck(t *testing.T) {
 // path and component pattern names a declared capability or core.Public, each dashboard route a
 // declared capability or a marker (webapi.Public, webapi.SessionOnly), under a declared section
 // capability; the open ones are exactly those listed here. Each registered module's declarations
-// are the catalog's (staticModules matches the modules).
+// are the catalog's (staticModules matches the modules). It runs with every feature module On,
+// in Shadow where it has one (a Shadow module registers no command or component, ADR 0020 §1),
+// and Off (stand-ins only: no feature module's routes, the declarations kept).
 func TestEveryRouteGated(t *testing.T) {
 	t.Parallel()
+	allOpen := []string{
+		"command /tag", "command /tags/info", "command /tags/list", "command /ext", "command /issue/search",
+		"component /github/dismiss/{author}/{thread}", "command /rank", "command /leaderboard",
+		"component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}",
+	}
+	for _, tt := range []struct {
+		mode     core.Mode
+		wantOpen []string
+		silent   []string // modules with no command or component
+	}{
+		{core.ModeOn, allOpen, nil},
+		{core.ModeShadow, allOpen, []string{"antispam"}},
+		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "levels", "github", "extannounce", "extlookup", "mod"}},
+	} {
+		t.Run(string(tt.mode), func(t *testing.T) {
+			t.Parallel()
+			everyRouteGated(t, tt.mode, tt.wantOpen, tt.silent)
+		})
+	}
+}
+
+func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
+	t.Helper()
 	m := base()
 	m["DASHBOARD_BASE_URL"] = "http://localhost:8080"
 	m["DASHBOARD_LISTEN"] = "127.0.0.1:0"
@@ -160,11 +185,14 @@ func TestEveryRouteGated(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	h, _, _, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t),
-		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler))
+	set := defaultSettings()
+	set.modes = allModes(mode)
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t),
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	h := built.host
 	cat := testAccess(t, discordtest.GuildID).Catalog()
 	declarers := map[string]access.Declarer{}
 	for _, d := range cat.Declarers() {
@@ -174,19 +202,16 @@ func TestEveryRouteGated(t *testing.T) {
 	var open []string
 	for _, g := range h.Gates() {
 		switch {
+		case slices.Contains(silent, g.Module):
+			t.Errorf("%s %s of %s, a module that runs %s", g.Kind, g.Key, g.Module, mode)
 		case g.Cap == core.Public:
 			open = append(open, string(g.Kind)+" "+g.Key)
 		case !cat.Declared(g.Cap):
 			t.Errorf("%s %s of %s: %q isn't declared", g.Kind, g.Key, g.Module, g.Cap)
 		}
 	}
-	wantOpen := []string{
-		"command /tag", "command /tags/info", "command /tags/list", "command /ext", "command /issue/search",
-		"component /github/dismiss/{author}/{thread}", "command /rank", "command /leaderboard",
-		"component /levels/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}",
-	}
 	slices.Sort(open)
-	slices.Sort(wantOpen)
+	wantOpen = slices.Sorted(slices.Values(wantOpen))
 	if !slices.Equal(open, wantOpen) {
 		t.Errorf("open commands and components = %v, want %v", open, wantOpen)
 	}
@@ -235,6 +260,7 @@ func TestEveryRouteGated(t *testing.T) {
 	for _, p := range []string{
 		"/auth/login", "/auth/callback", dashboard.PathMe, dashboard.PathStatus, dashboard.PathAudit,
 		dashboard.PathBinding, dashboard.PathMembers, dashboard.PathLogout, dashboard.PathSetup, dashboard.PathBrand,
+		dashboard.PathModules, dashboard.PathRestart,
 	} {
 		if !paths[p] {
 			t.Errorf("own route %s not walked", p)
@@ -244,19 +270,33 @@ func TestEveryRouteGated(t *testing.T) {
 
 // TestCommandPickerVisibility: the commands as registered, of the real module set: the six
 // member actions carry their Required capability's permission as default_member_permissions,
-// every other command none (ADR 0018 §6, ADR 0013 P2).
+// every other command none (ADR 0018 §6, ADR 0013 P2). It runs with every feature module On and
+// in Shadow where it has one.
 func TestCommandPickerVisibility(t *testing.T) {
 	t.Parallel()
+	for _, mode := range []core.Mode{core.ModeOn, core.ModeShadow} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			commandPickerVisibility(t, mode)
+		})
+	}
+}
+
+func commandPickerVisibility(t *testing.T, mode core.Mode) {
+	t.Helper()
 	cfg, err := LoadConfig(env(base()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	_, _, cs, err := buildHost(cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t),
-		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler))
+	set := defaultSettings()
+	set.modes = allModes(mode)
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t),
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	cs := built.sync
 	want := map[string]discord.Permissions{
 		"timeout": discord.PermissionModerateMembers, "untimeout": discord.PermissionModerateMembers,
 		"kick": discord.PermissionKickMembers, "ban": discord.PermissionBanMembers, "softban": discord.PermissionBanMembers,

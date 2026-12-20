@@ -23,7 +23,9 @@ services:
     # A release image by default (KEIKUN_VERSION in .env); `--build` builds this checkout instead.
     build: .
     image: ghcr.io/hazptr/kei-kun:${KEIKUN_VERSION:-latest}
-    restart: unless-stopped
+    # The bot reads the same value (RESTART_POLICY below): with a policy that starts it again, the
+    # dashboard's Restart exits it with status 75 for Docker to start (docs/operations.md#restart).
+    restart: ${RESTART_POLICY:-unless-stopped}
     # Shutdown drains the modules for up to 10 s, then the log posts; 15 s more covers the rest.
     stop_grace_period: 25s
     # Nothing in the image is written to but the health report, which goes to /tmp, and the
@@ -50,6 +52,7 @@ services:
       # The attachments volume; unset, attachment copies are off.
       MODLOG_ATTACHMENT_DIR: /data/attachments
       GOMEMLIMIT: 1200MiB
+      RESTART_POLICY: ${RESTART_POLICY:-unless-stopped}
     depends_on:
       postgres:
         condition: service_healthy

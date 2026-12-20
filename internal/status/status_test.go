@@ -73,6 +73,15 @@ func TestEmbed(t *testing.T) {
 		{name: "queue bytes and protected drops", rows: []core.ModuleHealth{full}, color: colorOrange, fields: []string{
 			"modlog=Degraded: queue full, dropping deletes and member events\nQueued: 7496 · Queued size: 19 MiB · Dropped: 120 · Dropped protected: 4",
 		}},
+		{name: "modes", rows: []core.ModuleHealth{
+			{Module: "levels", Mode: core.ModeOff, Health: core.Health{Detail: "Off"}},
+			{Module: "antispam", Mode: core.ModeShadow, Host: core.HostStats{Handled: 3}},
+			{Module: "github", Mode: core.ModeShadow, Health: core.Health{State: core.StateDown, Detail: "resume: boom"}},
+			{Module: "tags", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow", "tags.x"}}},
+		}, color: colorRed, fields: []string{
+			"levels=Off", "antispam=OK · Shadow\nHandled: 3", "github=Down · Shadow: resume: boom",
+			"tags=OK\nSilent: tags.shadow, tags.x",
+		}},
 		{name: "queue bytes under a MiB in KiB", rows: []core.ModuleHealth{small, edge}, color: colorBlue, fields: []string{
 			"modlog=OK\nQueued: 1 · Queued size: 2.4 KiB", "chain=OK\nQueued: 400 · Queued size: 1 MiB",
 		}},
@@ -296,6 +305,8 @@ func TestEmbedPseudo(t *testing.T) {
 		{Module: "b", Health: core.Health{State: core.StateDegraded}, Host: core.HostStats{QueuedBytes: 19 << 20}},
 		{Module: "c", Health: core.Health{State: core.StateDown}},
 		{Module: "d", Health: core.Health{State: core.State(9)}},
+		{Module: "e", Mode: core.ModeOff},
+		{Module: "f", Mode: core.ModeShadow, Health: core.Health{Silent: []string{"f.x"}}},
 	}
 	e := Embed(i18ntest.Pseudo(t), "v1.2", started(), 90*time.Minute, rows)
 	texts := []string{e.Title}
@@ -305,7 +316,7 @@ func TestEmbedPseudo(t *testing.T) {
 		}
 		texts = append(texts, f.Value)
 	}
-	if len(e.Fields) != 6 {
+	if len(e.Fields) != 8 {
 		t.Fatalf("fields = %+v, want the two of the bot and a row each", e.Fields)
 	}
 	i18ntest.NoEnglish(t, texts...)

@@ -237,10 +237,10 @@ Checked in review, except where noted:
 
 ```go
 // Good
-// Default on: a missing flag must not let a fresh deployment start banning.
-Shadow: r.boolean("SHADOW_MODE", true),
+// Default off: a fresh install must not start banning before an admin turns it on.
+Antispam: core.ModeOff,
 // Bad
-// Set Shadow to the SHADOW_MODE env var, default true.
+// Set Antispam to off.
 ```
 
 ## Complexity caps

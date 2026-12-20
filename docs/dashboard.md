@@ -124,6 +124,8 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/members` | The member search (below); `dashboard.use`. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
+| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data. |
+| `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
@@ -131,7 +133,8 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | anything else | The built app from `DASHBOARD_WEB_DIR`. Paths that aren't files get `index.html`, so the app's own router takes them. Refusals outside `/api` (not found, method not allowed, invalid path, not built, unknown host, an internal error with its request ID) are one line of plain text, rendered in the request's `Accept-Language` as the envelope's `message` is. |
 
 **`/api/status`**: version, start time, the gateway's state and latency, and each module's health
-row with a `shadow` flag (the dashboard's listen address, web directory and listen error only with
+row with its `mode` (`off`, `shadow` or `on`; `""` for a core service) and its `silent` keys (inner
+switches such as `tags.shadow` that keep a running feature silent) (the dashboard's listen address, web directory and listen error only with
 `dashboard.setup`; the invite link never as a row's field); `permissions`:
 `inServer`, `checked`, the `missing` permissions by Discord's names, the `inviteUrl` that grants
 them ([setup.md](setup.md#permissions)), and `channels`, reserved for per-channel checks and
@@ -319,8 +322,10 @@ Codes, tokens, the state and cookies never appear in logs or responses.
 - **Footer**: the member's avatar and name, an "Admin" badge for the owner and Administrators, the
   theme (Dark, Light, Auto; dark by default, kept in the browser's local storage and applied
   before the first paint), and Sign out.
-- **Overview** (`/api/status`, refreshed every 30 seconds): a banner per module in shadow mode
-  (the row's `shadow` flag) and per module that is Down (with its detail); a banner naming the
+- **Overview** (`/api/status`, refreshed every 30 seconds): a banner per module in Shadow
+  ("antispam · Shadow"), per running module with silent switches ("tags · Silent: tags.shadow") and
+  per module that is Down (with its detail); an Off module raises none and counts in no total; a
+  banner naming the
   missing permissions (`Missing: Kick Members, Ban Members`) and one for "Commands not
   registered", each with **Grant permissions** (the invite link, in a new tab) and a copy button
   ("Copied" next to it; no button where the browser has no clipboard, as on plain `http` off
@@ -331,7 +336,8 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   [ADR 0009](adr/0009-required-permissions.md)); a permission that still shows missing is
   granted by editing the bot's role in *Server Settings → Roles*. Below the banners: the
   gateway's state and heartbeat, uptime and start time, modules OK out of the total, the
-  version; then each module's row: state, detail, its fields and its non-zero counters.
+  version; then each module's row: state (an Off module shows "Off" alone, greyed), its mode
+  badge in Shadow, detail, silent switches, its fields and its non-zero counters.
 - **Header search**: the member search in the header (**/** focuses it) opens the
   [member page](#member-page) of the person picked: a name in the server, a person who left, or
   a pasted ID.
@@ -525,14 +531,21 @@ member given twice too) is refused before the group is read, with no summary.
 ## Settings pages
 
 The Settings entry in the navigation lists every group `GET /api/m/settings/groups` returns, in its
-order; `/m/settings` opens the first. A group's page is its form, generated from the field
+order; `/m/settings` opens the first. The `modules` group's entry opens the [Modules
+page](#modules-page) instead of a form. A group's page is its form, generated from the field
 descriptions: the app has no validation rules of its own.
 
 - **Header**: the group's title, its revision ("Revision 7"), how that revision was written
   (`seed`, `cli`, `dashboard`) and how long ago (`cli · 2 days ago`, the full time on hover).
   **Show keys** adds each setting's key under its label (kept in the browser where it allows
   storage); labels name settings everywhere else, problems included.
-- **Banners**: "Restart required" (`restart`); "Invalid: not in use" with the stored document's
+- **Mode** (a feature module's own group): a card with the module's mode control (Off, Shadow where
+  it has one, On), the [Modules page](#modules-page)'s, with "<mode> at restart" when the saved mode
+  waits for a restart. It is read-only ("Read-only") without `settings.modules` and
+  `settings.protected`. Moderation and extension lookup have no group: their control is on the
+  Modules page only.
+- **Banners**: "Restart required" (`restart`; "Restart required: Anti-spam" when the module's mode
+  changes), with **Restart** as on the Modules page; "Invalid: not in use" with the stored document's
   problems; "Problems: N" after a refused save; "Conflict: revision N saved elsewhere".
 - **Sections**: one card per `section`, its fields in order. Each field shows its label, help
   (one line), the input, its problems and its state: "Default: <value>" (checked when the value in
@@ -588,6 +601,41 @@ descriptions: the app has no validation rules of its own.
   **Leave** or **Stay**; closing or reloading the tab gets the browser's own prompt.
 - Inputs are labelled, help and problems are linked with `aria-describedby`, and inputs with a
   problem carry `aria-invalid`.
+
+## Modules page
+
+`/m/settings/modules` (`/modules` redirects there; Settings → Modules in the navigation;
+`settings.view`), from `GET /api/modules` ([ADR 0020](adr/0020-module-modes.md) §5):
+
+- **Feature modules**: one row per module, in the `modules` group's order: its label, the mode it
+  runs in (badge for Off and Shadow), its health state and detail while it runs, its silent
+  switches ("Silent: tags.shadow"), "<mode> at restart" when the saved mode differs, "Since <when>"
+  (`module_runs`: since when it runs in this mode, across restarts), a **Settings** link to its
+  group's page, and its mode control: a toggle per mode it offers. The controls are read-only
+  without `settings.modules` and `settings.protected` (the keys are Protected).
+- **Saving**: picked modes collect in a bar under the list ("Unsaved changes: N", **Discard**,
+  **Save**); Save sends the existing `PATCH /api/m/settings/groups/modules` with the picked keys,
+  audited as any settings change. **Save and restart** (behind a confirmation) is offered only to a
+  viewer who also holds `dashboard.setup`, under a restart policy that starts the bot again; it
+  saves, then restarts: a saved change reads "Saved" whatever the restart does, and a refused
+  restart shows "Restart refused: …" under it.
+- **Problems**: the `modules` group's values that don't read (that module is Off) and its keys no
+  module has (ignored). They block every save of the group, so the bar counts them as pending
+  changes: the next save sends each bad value's shown mode (Off) and resets each unknown key.
+- **Core services**: every other health row, its state and detail; no control.
+- **Restart required**: while a saved mode differs from the running one, a banner names the
+  modules ("Restart required: Anti-spam, Tags") with **Restart** behind a confirmation, for a
+  viewer with `dashboard.setup` when the bot's `RESTART_POLICY` is `unless-stopped`, `always` or
+  `on-failure`; otherwise "Restart the container to apply." `POST /api/restart` answers `202` and
+  begins the normal shutdown (the dashboard drains like everything else); the bot then exits with
+  status 75 and Docker starts it again ([operations.md](operations.md#restart)). It is refused
+  with `409 restart_refused` while the bot has run for less than a minute, once it is shutting
+  down, and under a policy that wouldn't start it again. Both outcomes are in the audit trail.
+  Once a restart is taken the banner reads "Restarting" and the page polls `GET /api/modules`
+  every 2 seconds until `restart.startedAt` (the process's start) changes, then reloads the
+  page's data.
+
+Off modules' other pages aren't listed: their sections aren't registered while they're Off.
 
 ## Member page
 

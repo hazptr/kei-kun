@@ -73,6 +73,12 @@ type Config struct {
 	// fails for a module with commands, components or capabilities without them.
 	Access  accessChecker
 	Members core.MemberCache
+	// Modes are the feature modules' modes (ADR 0020 §1), by name. Register applies Shadow's
+	// rules to a module named Shadow: none of its commands or components are registered, and the
+	// chain turns its verdict into Pass. A module named Off is a stand-in: the permissions check
+	// leaves it out (ActivePermissions). Health reports each named module's mode; a module not
+	// named is On, a core service.
+	Modes map[string]core.Mode
 }
 
 // locales picks the printer of an interaction reply (i18n.Locales): ForInteraction for one
@@ -156,6 +162,8 @@ type module struct {
 	shards  *shards // nil without subscriptions
 	jobs    []core.Job
 	c       counters
+	// mode is the module's Config.Modes entry; "" for a module not named there.
+	mode core.Mode
 	// notes collects the protected drops of a core.DropObserver (ADR 0014 G17); nil for other
 	// owners, which record nothing.
 	notes *dropnote.Period
@@ -389,10 +397,24 @@ func capabilities(mod *module) []string {
 }
 
 // Permissions is the bot's required set: the union of what the registered modules declare
-// (core.Permissioned).
+// (core.Permissioned), Off stand-ins included, so the invite link doesn't change with the modes
+// (ADR 0009, ADR 0020 §1).
 func (h *Host) Permissions() discord.Permissions {
+	return h.permissions(false)
+}
+
+// ActivePermissions is what the modules that aren't Off declare: the set the permissions health
+// row checks.
+func (h *Host) ActivePermissions() discord.Permissions {
+	return h.permissions(true)
+}
+
+func (h *Host) permissions(skipOff bool) discord.Permissions {
 	var p discord.Permissions
 	for _, m := range h.mods {
+		if skipOff && m.mode == core.ModeOff {
+			continue
+		}
 		if d, ok := m.mod.(core.Permissioned); ok {
 			p = p.Add(d.Permissions())
 		}

@@ -447,7 +447,9 @@ module:
    slices, since the value becomes a read-only snapshot.
 3. `SettingsSpec()`: one field per leaf of the struct, keyed `[a-z][a-z0-9_]*`, each in a section
    (`Opts.Section`, the key of the form's heading), a section's fields listed together;
-   `settings.Shadow` if the module acts on members or messages (section `mode`, listed first). Its
+   `settings.Shadow` if one feature of the module should be able to stay silent while it runs (an
+   inner switch, section `mode`, listed first; the module's own Off/Shadow/On is its mode in the
+   `modules` group, [architecture.md](architecture.md#module-modes)). Its
    text goes in the module's catalog file ([Settings text](#settings-text)). Bounds stay in
    `Validate`, not in the field's help.
 4. A test: `settings.CheckSpec(SettingsSpec(), i18ntest.English(t))`, plus `Validate` cases checking

@@ -2,10 +2,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, RotateCw, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Navigate, NavLink, useBlocker, useLocation, useParams } from "react-router";
+import type { FeatureModule, Modules } from "@/api/gen/dashboard";
 import type { Field, Group, Index, Patch } from "@/api/gen/settingsapi";
 import { CodeConflict, CodeValidation } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
 import { formatStarted } from "@/app/format";
+import { modeLabel } from "@/app/health";
 import type { SectionNavProps } from "@/app/sections";
 import { ErrorState, errorText, Loading } from "@/app/states";
 import { relativeTime, t } from "@/app/strings";
@@ -48,6 +50,19 @@ import {
   withoutKey,
   withoutPaths,
 } from "./model";
+import {
+  ModeControl,
+  ModeSaveBar,
+  modeField,
+  modulesGroup,
+  modulesGroupOf,
+  RestartBanner,
+  shownMode,
+  useCanRestart,
+  useModeDraft,
+  useModules,
+} from "./modes";
+import { ModulesPage } from "./modules-page";
 import { groupsQuery, useGroups, usePickers } from "./queries";
 import { ScopeRow } from "./scope-row";
 
@@ -104,6 +119,9 @@ export function GroupPage() {
     ) : (
       <ErrorState error={groups.error} onRetry={() => void groups.refetch()} />
     );
+  }
+  if (name === modulesGroup) {
+    return <ModulesPage />;
   }
   const group = groups.data.groups.find((g) => g.name === name);
   if (group === undefined) {
@@ -413,12 +431,7 @@ function GroupForm({ current }: { readonly current: Group }) {
         <RevisionLine group={group} showKeys={showKeys} />
       </div>
 
-      {group.restart && (
-        <Alert role="status" className="border-amber-500/40 bg-amber-500/10">
-          <TriangleAlert aria-hidden className="text-amber-700 dark:text-amber-400" />
-          <AlertTitle>{t("settings.restart")}</AlertTitle>
-        </Alert>
-      )}
+      <GroupMode group={group} />
 
       {conflict !== null && (
         <Alert role="alert" className="border-amber-500/40 bg-amber-500/10">
@@ -585,6 +598,85 @@ function GroupForm({ current }: { readonly current: Group }) {
         </AlertDialogContent>
       </AlertDialog>
     </form>
+  );
+}
+
+/**
+ * A group's mode and restart: for a feature module's own group, its mode control (read-only without
+ * settings.modules and settings.protected) and what a restart changes; for any group whose saved
+ * change waits for a restart, the restart banner.
+ */
+function GroupMode({ group }: { readonly group: Group }) {
+  const groups = useGroups();
+  const field = modeField(modulesGroupOf(groups.data), group.module);
+  const modules = useModules(field !== undefined || group.restart);
+  const feature = modules.data?.features.find((f) => f.name === group.module);
+  if (field === undefined || feature === undefined) {
+    return group.restart ? (
+      <RestartBanner modules={modules.data} changed={changedFor(modules.data, group.module)} />
+    ) : null;
+  }
+  return <ModeCard feature={feature} readOnly={field.readOnly} modules={modules.data} />;
+}
+
+/** The label of `module` when a restart changes its mode; none otherwise. */
+function changedFor(modules: Modules | undefined, module: string): string[] {
+  const f = modules?.features.find((x) => x.name === module);
+  return f !== undefined && f.stored !== f.running ? [f.label] : [];
+}
+
+interface ModeCardProps {
+  readonly feature: FeatureModule;
+  readonly readOnly: boolean;
+  readonly modules: Modules | undefined;
+}
+
+function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
+  const draft = useModeDraft();
+  const canRestart = useCanRestart(modules);
+  const changed = feature.stored !== feature.running;
+  return (
+    <>
+      {changed && <RestartBanner modules={modules} changed={[feature.label]} />}
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>{t("modes.mode")}</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <ModeControl
+              module={feature.name}
+              label={feature.label}
+              modes={feature.modes}
+              value={shownMode(draft.draft, feature)}
+              readOnly={readOnly || draft.save.isPending}
+              onChange={(m) => draft.set(feature, m)}
+            />
+            {readOnly && <Badge variant="secondary">{t("modes.readOnly")}</Badge>}
+            {changed && (
+              <span className="text-amber-700 text-xs dark:text-amber-400">
+                {t("modes.atRestart", { mode: modeLabel(feature.stored) })}
+              </span>
+            )}
+          </div>
+          {!readOnly && (
+            <ModeSaveBar
+              count={draft.count}
+              saving={draft.save.isPending}
+              error={draft.save.error}
+              saved={draft.save.isSuccess}
+              restartError={draft.restart.error}
+              discardable={draft.discardable}
+              canRestart={canRestart}
+              onDiscard={draft.discard}
+              onSave={draft.submit}
+            />
+          )}
+        </CardContent>
+      </Card>
+    </>
   );
 }
 

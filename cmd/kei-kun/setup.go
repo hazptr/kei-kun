@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/modes"
 	"github.com/hazptr/kei-kun/internal/permissions"
 	"github.com/hazptr/kei-kun/internal/restlimit"
 	"github.com/hazptr/kei-kun/internal/settings"
@@ -41,11 +42,13 @@ type (
 	bindingLoader interface {
 		Load(ctx context.Context) (binding.Binding, bool, error)
 	}
-	// fullBot is the full host for the bound server and what its shutdown closes.
+	// fullBot is the full host for the bound server, what its shutdown closes, and started,
+	// run once the host has started (nil: nothing).
 	fullBot struct {
-		host  runHost
-		posts postsCloser
-		sync  commandSyncer
+		host    runHost
+		posts   postsCloser
+		sync    commandSyncer
+		started func(ctx context.Context)
 	}
 )
 
@@ -94,6 +97,9 @@ func (p process) run(ctx context.Context, b binding.Binding, stop func()) error 
 		err = p.stopped(ctx, stop, err)
 		p.closeClient(ctx, opened)
 		return err
+	}
+	if full.started != nil {
+		full.started(ctx)
 	}
 	defer shutdown(ctx, closers{
 		gateway: p.gateway, host: full.host, posts: full.posts, rest: p.rest, pool: p.pool,
@@ -295,10 +301,11 @@ func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appCheck
 }
 
 // fullBuilder is process.build over the client: the settings for the bound server (seeded from
-// get only for an adopted binding, their text from catalog's English), the full host with the
-// guard, added to the client as its listener after the guard.
+// get only for an adopted binding, their text from catalog's English) and the feature modules'
+// last runs, the full host with the guard, added to the client as its listener after the guard.
+// restart is the dashboard's way to restart the process.
 func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *bot.Client, guard *binding.Guard,
-	global actionq.GlobalLimit, get func(string) string, log *slog.Logger,
+	global actionq.GlobalLimit, get func(string) string, restart *restarter, log *slog.Logger,
 ) func(ctx context.Context, b binding.Binding) (fullBot, error) {
 	return func(ctx context.Context, b binding.Binding) (fullBot, error) {
 		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), localeChoices(catalog),
@@ -306,12 +313,16 @@ func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *
 		if err != nil {
 			return fullBot{}, err
 		}
-		//nolint:contextcheck // no I/O: modules take their context from the host's Start
-		h, posts, cs, err := buildHost(cfg, b.Guild, set, pool, catalog, client, client.Gateway, guard, global, log)
+		runs, err := modes.Runs(ctx, pool, b.Guild)
+		if err != nil {
+			return fullBot{}, err //nolint:wrapcheck // Runs names the step
+		}
+		built, err := buildHost(ctx, cfg, b.Guild, set, pool, catalog, client, client.Gateway, guard, global, log,
+			hostOps{runs: runs, restart: restart})
 		if err != nil {
 			return fullBot{}, err
 		}
-		client.AddEventListeners(h)
-		return fullBot{host: h, posts: posts, sync: cs}, nil
+		client.AddEventListeners(built.host)
+		return fullBot{host: built.host, posts: built.posts, sync: built.sync, started: built.started}, nil
 	}
 }

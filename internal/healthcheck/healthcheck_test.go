@@ -52,6 +52,15 @@ func TestCheck(t *testing.T) {
 		{name: "gateway resuming", gateway: gateway.StatusResuming, want: "gateway: Resuming"},
 		{name: "gateway disconnected", gateway: gateway.StatusDisconnected, want: "gateway: Disconnected"},
 		{name: "module down", gateway: gateway.StatusReady, rows: down, want: "down: modlog: cache unreadable"},
+		{
+			name: "an off module never counts", gateway: gateway.StatusReady,
+			rows: []core.ModuleHealth{{Module: "levels", Mode: core.ModeOff, Health: core.Health{State: core.StateDown}}},
+		},
+		{
+			name: "a shadow module down counts", gateway: gateway.StatusReady,
+			rows: []core.ModuleHealth{{Module: "antispam", Mode: core.ModeShadow, Health: core.Health{State: core.StateDown, Detail: "x"}}},
+			want: "down: antispam: x",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

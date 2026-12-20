@@ -452,7 +452,8 @@ func (c *chain) task(h *Host, ev *events.GuildMessageCreate) task {
 }
 
 // step runs one step with its module's timeout. A panic counts as Pass; an error keeps the
-// step's verdict.
+// step's verdict. A Shadow module's verdict is always Pass (ADR 0020 §1): it neither claims nor
+// drops.
 func (h *Host) step(s step, msg *core.Message) core.Verdict {
 	ctx, cancel := h.withTimeout(h.base, s.m.timeout)
 	defer cancel()
@@ -467,6 +468,9 @@ func (h *Host) step(s step, msg *core.Message) core.Verdict {
 		return nil
 	})
 	s.m.c.handled.Add(1)
+	if s.m.mode == core.ModeShadow {
+		return core.Pass
+	}
 	return v
 }
 

@@ -156,23 +156,23 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 			t.Errorf("show lacks %q:\n%s", want, out)
 		}
 	}
-	for _, row := range [][]string{{"honeypot_channel", "40", "channel"}, {"shadow", "true", "bool"}, {"staff_roles", `''`, "roles"}} {
+	for _, row := range [][]string{{"honeypot_channel", "40", "channel"}, {"staff_roles", `''`, "roles"}} {
 		if !hasRow(out, row...) {
 			t.Errorf("show lacks the row %q:\n%s", row, out)
 		}
 	}
 
-	code, out, errOut = cli(t, get, "set", "--by", "42", "antispam", "shadow", "false", "duplicate_window", "60m")
-	want := "antispam saved: revision 2\n  shadow = false\n  duplicate_window = 1h\n" + settingscli.RestartHint + "\n"
+	code, out, errOut = cli(t, get, "set", "--by", "42", "antispam", "honeypot_action", "softban", "duplicate_window", "60m")
+	want := "antispam saved: revision 2\n  honeypot_action = softban\n  duplicate_window = 1h\n" + settingscli.RestartHint + "\n"
 	if code != 0 || out != want || errOut != "" {
 		t.Fatalf("set = %d, %q, %q; want %q", code, out, errOut, want)
 	}
-	if doc := stored(t, pool, "antispam"); doc.Version != 2 || string(doc.Values["shadow"]) != "false" || doc.UpdatedBy != 42 {
+	if doc := stored(t, pool, "antispam"); doc.Version != 2 || string(doc.Values["honeypot_action"]) != `"softban"` || doc.UpdatedBy != 42 {
 		t.Errorf("stored %+v", doc)
 	}
 
 	// The same value again writes nothing.
-	if code, out, _ = cli(t, get, "set", "antispam", "shadow", "false"); code != 0 || out != "antispam unchanged (revision 2)\n" {
+	if code, out, _ = cli(t, get, "set", "antispam", "honeypot_action", "softban"); code != 0 || out != "antispam unchanged (revision 2)\n" {
 		t.Errorf("set again = %d, %q", code, out)
 	}
 
@@ -197,9 +197,9 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 	code, out, _ = cli(t, get, "history", "antispam")
 	stamp := ` at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\n`
 	re := regexp.MustCompile(`^revision 3, cli` + stamp +
-		`  honeypot_action: ban -> \(default\)\n  duplicate_window: 1h -> \(default\)\n` +
+		`  honeypot_action: softban -> \(default\)\n  duplicate_window: 1h -> \(default\)\n` +
 		`revision 2, cli by 42` + stamp +
-		`  shadow: true -> false\n  duplicate_window: 30s -> 1h\n` +
+		`  honeypot_action: ban -> softban\n  duplicate_window: 30s -> 1h\n` +
 		`revision 1, seed` + stamp +
 		`(  \w+ = .*\n)+$`)
 	if code != 0 || !re.MatchString(out) || !strings.Contains(out, "  honeypot_channel = 40\n") {
@@ -208,15 +208,15 @@ func TestCLIShowSetResetHistory(t *testing.T) {
 
 	code, out, _ = cli(t, get, "show", "antispam")
 	if code != 0 || !regexp.MustCompile(`^antispam \(Anti-spam\): revision 3, cli`+stamp).MatchString(out) ||
-		!hasRow(out, "shadow", "false", "bool") || !hasRow(out, "honeypot_action", "ban", `ban\|softban`, "default") {
+		!hasRow(out, "honeypot_action", "ban", `ban\|softban`, "default") {
 		t.Errorf("show antispam = %d:\n%s", code, out)
 	}
 
 	// reset records --by too.
-	if code, _, errOut := cli(t, get, "reset", "--by", "43", "antispam", "shadow"); code != 0 || errOut != "" {
+	if code, _, errOut := cli(t, get, "reset", "--by", "43", "antispam", "duplicate_channels"); code != 0 || errOut != "" {
 		t.Fatalf("reset --by = %d, %q", code, errOut)
 	}
-	if doc := stored(t, pool, "antispam"); doc.Version != 4 || doc.UpdatedBy != 43 || doc.Values["shadow"] != nil {
+	if doc := stored(t, pool, "antispam"); doc.Version != 4 || doc.UpdatedBy != 43 || doc.Values["duplicate_channels"] != nil {
 		t.Errorf("after reset --by: %+v", doc)
 	}
 }
@@ -233,23 +233,23 @@ func TestCLIRefused(t *testing.T) {
 	}{
 		{
 			"one good value, one bad",
-			[]string{"set", "antispam", "shadow", "false", "duplicate_channels", "x"},
+			[]string{"set", "antispam", "honeypot_action", "softban", "duplicate_channels", "x"},
 			"kei-kun settings: refused, antispam unchanged:\n  duplicate_channels: must be a whole number\n",
 		},
 		{
 			"one good value, one invalid",
-			[]string{"set", "antispam", "shadow", "false", "duplicate_channels", "1"},
+			[]string{"set", "antispam", "honeypot_action", "softban", "duplicate_channels", "1"},
 			"kei-kun settings: refused, antispam unchanged:\n  duplicate_channels: must be at least 2\n",
 		},
 		{
 			"does not parse",
-			[]string{"set", "antispam", "shadow", "maybe", "alert_role", "x"},
-			"kei-kun settings: refused, antispam unchanged:\n  shadow: must be true or false\n  alert_role: must be an ID, not \"x\"\n",
+			[]string{"set", "antispam", "duplicate_min_text_length", "maybe", "alert_role", "x"},
+			"kei-kun settings: refused, antispam unchanged:\n  duplicate_min_text_length: must be a whole number\n  alert_role: must be an ID, not \"x\"\n",
 		},
 		{
 			"unknown key",
 			[]string{"set", "antispam", "shadw", "false"},
-			"kei-kun settings: refused, antispam unchanged:\n  unknown setting \"shadw\" (keys: shadow, honeypot_channel, " +
+			"kei-kun settings: refused, antispam unchanged:\n  unknown setting \"shadw\" (keys: honeypot_channel, " +
 				"honeypot_action, honeypot_delete_messages, duplicate_channels, duplicate_window, duplicate_min_text_length, " +
 				"duplicate_timeout, alert_role)\n",
 		},
@@ -279,8 +279,8 @@ func TestCLIRefused(t *testing.T) {
 			t.Errorf("%s at version %d after refused writes", g, doc.Version)
 		}
 	}
-	if doc := stored(t, pool, "antispam"); string(doc.Values["shadow"]) != "true" {
-		t.Errorf("shadow = %s after refused writes", doc.Values["shadow"])
+	if doc := stored(t, pool, "antispam"); string(doc.Values["honeypot_action"]) != `"ban"` {
+		t.Errorf("honeypot_action = %s after refused writes", doc.Values["honeypot_action"])
 	}
 }
 
@@ -296,7 +296,7 @@ func (r racingEditor) Load(ctx context.Context) (settings.Doc, error) {
 		return doc, err
 	}
 	if _, err := r.Write(ctx, settings.Actor{Via: settings.ViaDashboard, UserID: 5},
-		settings.Patch{BaseVersion: doc.Version, Values: map[string]json.RawMessage{"shadow": json.RawMessage("false")}}); err != nil {
+		settings.Patch{BaseVersion: doc.Version, Values: map[string]json.RawMessage{"duplicate_channels": json.RawMessage("5")}}); err != nil {
 		r.t.Errorf("racing write: %v", err)
 	}
 	return doc, nil
@@ -364,7 +364,7 @@ func TestCLIConnection(t *testing.T) {
 	t.Parallel()
 	_, get := cliDB(t, map[string]string{})
 	if code, _, errOut := cli(t, get, "show", "nosuch"); code != 2 ||
-		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, access, antispam, modlog, extensions, extannounce, github, tags, levels)\nusage:") {
+		!strings.HasPrefix(errOut, "kei-kun settings: unknown group \"nosuch\" (groups: shared, access, modules, antispam, modlog, extensions, extannounce, github, tags, levels)\nusage:") {
 		t.Errorf("unknown group = %d, %q", code, errOut)
 	}
 	u, err := url.Parse(get("DATABASE_URL"))

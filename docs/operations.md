@@ -57,7 +57,7 @@ or newer):
 | State | Meaning |
 |---|---|
 | `starting` | waiting for Postgres, connecting to the gateway |
-| `healthy` | gateway ready, no module down |
+| `healthy` | gateway ready, no module down (an Off module never counts) |
 | `unhealthy` | gateway lost, a module down, or the process hung |
 
 `docker inspect --format '{{json .State.Health}}' <container>` shows the probe's last results
@@ -70,8 +70,10 @@ the bot unhealthy, a restart doesn't fix it, and every restart re-registers the 
 
 `/status` in Discord, under `status.view` (Staff by default; [access.md](access.md)), as an ephemeral reply in the member's Discord language
 (else the server's, `shared.locale`, else English): the version, uptime, gateway latency and one
-field per module with its state (`OK`, `Degraded`, `Down`), any detail, and `Label: value` lines
-such as `Shadow mode: on`, `Cached messages: ~12`, `Handled: 40 · Errors: 2`. Members without
+field per module with its state (`OK`, `Degraded`, `Down`; `Off` alone for an Off feature
+module, `OK · Shadow` for one in Shadow), any detail, a `Silent: tags.shadow` line for inner
+switches that keep a running feature silent, and `Label: value` lines such as `Cached messages:
+~12`, `Handled: 40 · Errors: 2`. Members without
 the capability get `Not allowed.` The module's own detail and fields stay as the module writes them (English)
 for now.
 
@@ -156,6 +158,18 @@ limit without bucket` warnings mean a route keeps doing that; frequent ones are 
 modules finish their current work (up to 10 s), sends the queued log posts and exits, within
 compose's 25-second grace period. In setup mode it disconnects, stops the guard, the health
 report and the setup dashboard, and exits.
+
+## Restart
+
+A feature module's mode ([architecture.md](architecture.md#module-modes)) applies at start. The
+dashboard's Modules page restarts the bot for whoever holds `dashboard.setup`
+([dashboard.md](dashboard.md#modules-page)): the bot shuts down as above and exits with status 75,
+and Docker starts it again. That needs a restart policy that does: compose.yaml sets the container's
+`restart:` and the bot's `RESTART_POLICY` from the same `.env` value, `${RESTART_POLICY:-unless-stopped}`
+(`unless-stopped`, `always` and `on-failure` restart it; `no` hides the button, and the bot refuses a
+restart). `on-failure:N` is accepted but hides the button too: Docker doesn't reset its restart
+count while the container runs, so the (N+1)th restart would leave the bot down. The bot also refuses one in its first minute, so a stale tab or a crash loop can't keep
+restarting it. By hand: `docker compose restart kei-kun`.
 
 ## Backups
 

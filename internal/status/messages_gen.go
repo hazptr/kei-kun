@@ -104,6 +104,14 @@ func msgList(head, tail core.Msg) core.Msg {
 	}
 }
 
+// msgOff: "Off"
+func msgOff() core.Msg {
+	return core.Msg{
+		ID:      "status.off",
+		Pattern: "Off",
+	}
+}
+
 // msgPanics: "Panics: {n}"
 func msgPanics(n int) core.Msg {
 	return core.Msg{
@@ -140,6 +148,15 @@ func msgQueuedSize(size core.Size) core.Msg {
 	}
 }
 
+// msgSilent: "Silent: {keys}"
+func msgSilent(keys string) core.Msg {
+	return core.Msg{
+		ID:      "status.silent",
+		Args:    []core.Arg{{Name: "keys", Value: keys}},
+		Pattern: "Silent: {keys}",
+	}
+}
+
 // msgState: "{state, select, ok {OK} degraded {Degraded} down {Down} other {Unknown}}"
 func msgState(state string) core.Msg {
 	return core.Msg{
@@ -155,6 +172,15 @@ func msgStateDetail(state core.Msg, detail string) core.Msg {
 		ID:      "status.state_detail",
 		Args:    []core.Arg{{Name: "state", Value: state}, {Name: "detail", Value: detail}},
 		Pattern: "{state}: {detail}",
+	}
+}
+
+// msgStateShadow: "{state} · Shadow"
+func msgStateShadow(state core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "status.state_shadow",
+		Args:    []core.Arg{{Name: "state", Value: state}},
+		Pattern: "{state} · Shadow",
 	}
 }
 

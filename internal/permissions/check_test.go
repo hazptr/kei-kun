@@ -19,10 +19,17 @@ import (
 	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
-// need is a fixed required set.
+// need is a fixed required set, every module running.
 type need discord.Permissions
 
-func (n need) Permissions() discord.Permissions { return discord.Permissions(n) }
+func (n need) Permissions() discord.Permissions       { return discord.Permissions(n) }
+func (n need) ActivePermissions() discord.Permissions { return discord.Permissions(n) }
+
+// partNeed is a required set whose modules that aren't Off need only active.
+type partNeed struct{ all, active discord.Permissions }
+
+func (n partNeed) Permissions() discord.Permissions       { return n.all }
+func (n partNeed) ActivePermissions() discord.Permissions { return n.active }
 
 // self is the bot's user ID; 0 before READY.
 type self snowflake.ID
@@ -113,6 +120,20 @@ func TestCheckFollowsCache(t *testing.T) {
 	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID}, GuildID: discordtest.GuildID, RoleIDs: []snowflake.ID{roleA}})
 	if h := chk.Health(t.Context()); h.State != core.StateOK || len(h.Fields) != 0 {
 		t.Errorf("after: %+v", h)
+	}
+}
+
+// TestCheckActiveOnly (ADR 0020 §1): the check compares the bot's permissions with what the
+// modules that aren't Off need, and its invite link still grants every module's.
+func TestCheckActiveOnly(t *testing.T) {
+	t.Parallel()
+	c := guildCaches(t)
+	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID}, GuildID: discordtest.GuildID, RoleIDs: []snowflake.ID{roleA}})
+	all := discord.PermissionKickMembers | discord.PermissionModerateMembers
+	r := permissions.NewCheck(testApp, discordtest.GuildID, partNeed{all: all, active: discord.PermissionKickMembers}, c,
+		self(discordtest.SelfID)).Report()
+	if !r.Checked || len(r.Missing) != 0 || r.InviteURL != permissions.InviteURL(testApp, discordtest.GuildID, all) {
+		t.Errorf("Report = %+v, want nothing missing and the full invite", r)
 	}
 }
 

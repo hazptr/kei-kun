@@ -127,6 +127,7 @@ that may change its groups.
 | `github.dismiss` | github | Dismiss hints | staff | – | – |
 | `settings.view` | settings | View settings | staff | – | – |
 | `settings.shared` | settings | Edit Shared settings | staff | – | – |
+| `settings.modules` | settings | Edit Modules settings | staff | – | – |
 | `settings.antispam` | settings | Edit Anti-spam settings | staff | – | – |
 | `settings.modlog` | settings | Edit Logging settings | staff | – | – |
 | `settings.extensions` | settings | Edit Extensions settings | staff | – | – |

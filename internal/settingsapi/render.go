@@ -27,7 +27,7 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 	edits := v.Can(CapGroup(g.Name()))
 	out := Group{
 		Name: g.Name(), Module: g.Module(), Title: p.Text(g.Title()),
-		Version: doc.Version, UpdatedAt: savedAt(doc.UpdatedAt), Via: doc.Via, Restart: doc.Restart,
+		Version: doc.Version, UpdatedAt: savedAt(doc.UpdatedAt), Via: doc.Via, Restart: doc.Restart || a.modeRestart(g),
 		Problems: a.fieldErrors(p, fields, doc.Problems, sees),
 		Sections: []Section{},
 	}
