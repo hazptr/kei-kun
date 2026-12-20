@@ -59,10 +59,11 @@ func replyConfig(global actionq.GlobalLimit) actionq.Config {
 }
 
 // replyJob is a prefix reply to send: tag's rendered message in channel, replying to reference
-// (0: none), admitted at at.
+// (0: none) and pinging its author replied (0: none), admitted at at.
 type replyJob struct {
 	channel   snowflake.ID
 	reference snowflake.ID
+	replied   snowflake.ID
 	tagID     int64
 	name      string
 	msg       rendered
@@ -112,9 +113,22 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	}
 	if dm.Type == discord.MessageTypeReply && dm.MessageReference != nil && dm.MessageReference.MessageID != nil {
 		j.reference = *dm.MessageReference.MessageID
+		if s.ReplyPing {
+			j.replied = pingable(dm.ReferencedMessage, dm.Author.ID)
+		}
 	}
 	m.queueReply(ctx, j)
 	return core.Claim, nil
+}
+
+// pingable is the author of ref, the message a call by caller replied to, when the tag's reply
+// may ping them: a member other than the caller. 0 for a bot, a webhook, the system, the caller,
+// or a message the event didn't carry.
+func pingable(ref *discord.Message, caller snowflake.ID) snowflake.ID {
+	if ref == nil || ref.Author.Bot || ref.Author.System || ref.WebhookID != nil || ref.Author.ID == caller {
+		return 0
+	}
+	return ref.Author.ID
 }
 
 // shadowEvery is how often shadow mode logs a call at Info; the calls between are counted
@@ -174,10 +188,10 @@ func (m *Module) queueReply(ctx context.Context, j *replyJob) {
 	})
 }
 
-// reply sends j's message, as a reply to the message the call replied to when there is one
-// (without the reference if that message is gone), then counts the use on the queue's
-// bookkeeping context. A refusal for permissions pauses the channel; another failure gives the
-// cooldown back.
+// reply sends j's message, as a reply to the message the call replied to when there is one,
+// pinging its author when j says so (without the reference if that message is gone, their
+// mention leading the text instead), then counts the use on the queue's bookkeeping context. A
+// refusal for permissions pauses the channel; another failure gives the cooldown back.
 func (m *Module) reply(ctx context.Context, j *replyJob) error {
 	mc := discord.MessageCreate{
 		Content: j.msg.text, AllowedMentions: allowedMentions(j.msg, j.caller), Flags: j.msg.flags(0),
@@ -185,8 +199,9 @@ func (m *Module) reply(ctx context.Context, j *replyJob) error {
 	if j.reference != 0 {
 		ref := j.reference
 		mc.MessageReference = &discord.MessageReference{MessageID: &ref}
+		mc.AllowedMentions.RepliedUser = j.replied != 0
 	}
-	err := m.send(ctx, j.channel, mc)
+	err := m.send(ctx, j.channel, mc, j.replied)
 	switch {
 	case err == nil:
 	case discorderr.MissingPermissions(err):
@@ -207,12 +222,16 @@ func (m *Module) reply(ctx context.Context, j *replyJob) error {
 }
 
 // send posts mc in ch, once more without the reference when Discord says the message it
-// replies to is unknown. Each call is observed under the send route.
-func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCreate) error {
+// replies to is unknown: then replied (0: none), whom the reply pinged, is mentioned at the
+// start instead. Each call is observed under the send route.
+func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCreate, replied snowflake.ID) error {
 	_, err := m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeSend, err)
 	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
 		mc.MessageReference = nil
+		if replied != 0 {
+			mc.Content, mc.AllowedMentions = mentionFirst(mc.Content, *mc.AllowedMentions, replied)
+		}
 		_, err = m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
 		actionq.Observe(ctx, routeSend, err)
 	}

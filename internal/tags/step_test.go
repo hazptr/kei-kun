@@ -17,6 +17,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
@@ -40,6 +41,10 @@ type msgOpts struct {
 	reference snowflake.ID
 	claimed   string
 	nick      string
+	// refAuthor, when set, is the author of the message replied to, carried as the event's
+	// referenced message; refWebhook makes that message a webhook's.
+	refAuthor  *discord.User
+	refWebhook bool
 }
 
 // step runs the chain step on content by memberID in ch.
@@ -63,6 +68,13 @@ func (e *env) step(ch snowflake.ID, content string, opts ...msgOpts) core.Verdic
 	if o.reference != 0 {
 		ref := o.reference
 		msg.MessageReference = &discord.MessageReference{MessageID: &ref}
+		if o.refAuthor != nil {
+			msg.ReferencedMessage = &discord.Message{ID: ref, ChannelID: ch, Author: *o.refAuthor, Content: "help?"}
+			if o.refWebhook {
+				w := snowflake.ID(78)
+				msg.ReferencedMessage.WebhookID = &w
+			}
+		}
 	}
 	v, err := e.m.OnMessage(e.t.Context(), &core.Message{Event: discordtest.GuildMessage(e.client, msg), Claimed: o.claimed})
 	if err != nil {
@@ -261,6 +273,101 @@ func TestStepReplyReference(t *testing.T) {
 	e.settle()
 	if sent = e.sent(); sent[len(sent)-1].MessageReference != nil {
 		t.Error("a default message got a reply")
+	}
+}
+
+// asker is the member a call replies to in the reply ping tests.
+const asker = snowflake.ID(1215000000000000024)
+
+// TestStepReplyPing: a call sent as a reply pings the replied member with reply_ping on; never
+// with it off, nor a bot, a webhook or the caller themself.
+func TestStepReplyPing(t *testing.T) {
+	t.Parallel()
+	const ref = snowflake.ID(1215000000000000900)
+	member := &discord.User{ID: asker, Username: "asker"}
+	for _, tt := range []struct {
+		name    string
+		off     bool
+		author  *discord.User
+		webhook bool
+		ping    bool
+	}{
+		{"member", false, member, false, true},
+		{"reply_ping off", true, member, false, false},
+		{"bot", false, &discord.User{ID: asker, Username: "bot", Bot: true}, false, false},
+		{"webhook", false, member, true, false},
+		{"system", false, &discord.User{ID: asker, Username: "system", System: true}, false, false},
+		{"caller", false, &discord.User{ID: memberID, Username: "someone"}, false, false},
+		{"author unknown", false, nil, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.create("cf", "Cloudflare")
+			e.set.change(func(s *Settings) { s.ReplyPing = !tt.off })
+			e.start()
+			e.step(chanA, "!cf", msgOpts{typ: discord.MessageTypeReply, reference: ref, refAuthor: tt.author, refWebhook: tt.webhook})
+			e.settle()
+			sent := e.sent()
+			if len(sent) != 1 || sent[0].MessageReference == nil || *sent[0].MessageReference.MessageID != ref {
+				t.Fatalf("sent %+v", sent)
+			}
+			want := discord.AllowedMentions{RepliedUser: tt.ping}
+			if got := sent[0].AllowedMentions; !reflect.DeepEqual(*got, want) || sent[0].Content != "Cloudflare" {
+				t.Errorf("content %q allowed mentions %+v, want %+v", sent[0].Content, *got, want)
+			}
+		})
+	}
+}
+
+// TestStepReplyPingUnknownReference: when the replied message is gone, the reply goes out
+// without its reference and the member it would have pinged is mentioned first, the only user
+// pinged besides the caller's {mention}; the whole stays within 2000 units.
+func TestStepReplyPingUnknownReference(t *testing.T) {
+	t.Parallel()
+	const ref = snowflake.ID(1215000000000000900)
+	long := strings.Repeat("a", maxMessage)
+	for _, tt := range []struct {
+		name, body, want string
+		users            []snowflake.ID
+	}{
+		{"plain", "Cloudflare", "<@" + asker.String() + "> Cloudflare", []snowflake.ID{asker}},
+		{"with mention", "Hi {mention}", "<@" + asker.String() + "> Hi <@" + memberID.String() + ">", []snowflake.ID{memberID, asker}},
+		{"heading", "# Cloudflare", "<@" + asker.String() + ">\n# Cloudflare", []snowflake.ID{asker}},
+		{"quote", "> Cloudflare", "<@" + asker.String() + ">\n> Cloudflare", []snowflake.ID{asker}},
+		{"numbered", "1. Cloudflare", "<@" + asker.String() + ">\n1. Cloudflare", []snowflake.ID{asker}},
+		{"hashtag-like", "#general", "<@" + asker.String() + "> #general", []snowflake.ID{asker}},
+		{"long", long, "<@" + asker.String() + "> " + strings.Repeat("a", maxMessage-len("<@"+asker.String()+"> ")-1) + "…", []snowflake.ID{asker}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.create("cf", tt.body)
+			e.set.change(func(s *Settings) { s.ReplyPing = true })
+			e.start()
+			e.rest.FailWhere(discordtest.MethodCreateMessage, unknownReference(), func(c discordtest.Call) bool {
+				return c.Message.MessageReference != nil
+			})
+			e.step(chanA, "!cf", msgOpts{typ: discord.MessageTypeReply, reference: ref, refAuthor: &discord.User{ID: asker, Username: "asker"}})
+			e.settle()
+			sent := e.sent()
+			if len(sent) != 2 || sent[0].MessageReference == nil || !sent[0].AllowedMentions.RepliedUser {
+				t.Fatalf("sent %+v", sent)
+			}
+			mc := sent[1]
+			if mc.MessageReference != nil || mc.Content != tt.want {
+				t.Errorf("retry ref %v content %q, want %q", mc.MessageReference, mc.Content, tt.want)
+			}
+			if n := discordfmt.Units(mc.Content); n > maxMessage {
+				t.Errorf("retry is %d units", n)
+			}
+			if want := (discord.AllowedMentions{Users: tt.users}); !reflect.DeepEqual(*mc.AllowedMentions, want) {
+				t.Errorf("retry allowed mentions %+v, want %+v", *mc.AllowedMentions, want)
+			}
+			if first := sent[0].AllowedMentions.Users; tt.name == "with mention" && !slices.Equal(first, []snowflake.ID{memberID}) {
+				t.Errorf("first send's users %v", first)
+			}
+		})
 	}
 }
 

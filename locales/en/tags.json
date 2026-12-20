@@ -357,6 +357,14 @@
   "@settings.cooldown.help": {
     "description": "Settings help."
   },
+  "settings.reply_ping.label": "Ping replied member",
+  "@settings.reply_ping.label": {
+    "description": "Settings form: label of the toggle that makes a prefix call sent as a Discord reply ping the author of the message it replies to."
+  },
+  "settings.reply_ping.help": "A tag called in a reply pings the member replied to.",
+  "@settings.reply_ping.help": {
+    "description": "Settings form: help under the reply ping toggle. Bots and the caller themself are never pinged."
+  },
   "cap_manage": "Manage tags",
   "@cap_manage": {
     "description": "Capability label (tags.manage): create, edit, delete and alias tags."

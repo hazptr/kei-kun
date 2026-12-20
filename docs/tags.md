@@ -9,8 +9,9 @@ import reads the old bot's export.
 
 - **Prefix form**: a message that starts with the prefix (`!` by default) followed at once by a
   tag's name or alias, in any case: `!cf`, `!CF please`. The bot posts the tag in the channel. If
-  the message is a reply, the tag replies to the message it replied to, without pinging anyone.
-  The text after the name is `{args}`. Messages from bots, webhooks and the system are ignored, as
+  the message is a reply, the tag replies to the message it replied to and, with `reply_ping` on,
+  pings its author (never a bot, a webhook, a system message or the caller themself). The text after the name is
+  `{args}`. Messages from bots, webhooks and the system are ignored, as
   are messages anti-spam dropped or another step claimed.
 - **`/tag name:<tag>`**, with autocomplete of names and aliases (those starting with what was typed,
   then those containing it, at most 25). The tag is posted in the channel. Members who can't send
@@ -30,9 +31,11 @@ Each posted tag counts one use, ephemeral answers included.
 
 Any other text in braces is sent as written; there is no TagScript.
 
-**Mentions**: a tag message pings at most the caller, and only when the body uses `{mention}`.
-`@everyone`, `@here`, role and user mentions in a body or in `{args}` render as mentions and ping
-no one.
+**Mentions**: a tag message pings the caller only when the body uses `{mention}`, and a prefix
+call's reply pings the member it answers when `reply_ping` is on. If that member's message is gone,
+the tag goes out without the reference and their mention leads the text instead (the whole cut to
+2,000 units). `@everyone`, `@here`, role and user mentions in a body or in `{args}` render as
+mentions and ping no one.
 
 **Link previews**: when the body uses `{args}` and the arguments hold an `http://` or `https://`
 link, the message is sent with embeds suppressed, so a member can't make the bot post a preview
@@ -133,6 +136,8 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
   anyway).
 - `prefix` (`!`): up to 5 characters with no white space. Empty turns the prefix form off.
 - `cooldown` (`5s`): from 0 to 10 minutes.
+- `reply_ping` (on), labelled *Ping replied member*: a prefix call sent as a reply pings the author
+  of the message it replies to, unless that is a bot, a webhook or the caller.
 
 ## Import
 
@@ -191,7 +196,7 @@ within 30 s.
   dropped reply gives the channel's cooldown back. Repeated transient failures pause the queue for
   up to a minute. Its fields appear in health.
 - **Reference gone**: if the message a reply answers has been deleted, the tag is sent once more
-  without the reference.
+  without the reference; a member the reply would have pinged is mentioned at its start instead.
 - **Missing permissions**: if Discord refuses a reply with `50001` or `50013`, that channel gets no
   prefix replies for 10 minutes, with a warning; health shows `Paused channels`. Any other failure
   is logged and gives the cooldown back.

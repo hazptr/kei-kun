@@ -18,7 +18,7 @@ func TestSettingsSpec(t *testing.T) {
 	if err := settings.CheckSpec(SettingsSpec(), i18ntest.English(t)); err != nil {
 		t.Fatal(err)
 	}
-	if d := DefaultSettings(); !d.Shadow || d.Prefix != "!" || d.Cooldown != 5*time.Second {
+	if d := DefaultSettings(); !d.Shadow || d.Prefix != "!" || d.Cooldown != 5*time.Second || !d.ReplyPing {
 		t.Errorf("defaults = %+v", d)
 	}
 	if err := DefaultSettings().Validate(); err != nil {

@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -73,13 +74,45 @@ func (r rendered) flags(base discord.MessageFlags) discord.MessageFlags {
 
 // allowedMentions is every tag message's: no @everyone, @here, roles or replied user, and only
 // the caller among users, when the body asks for {mention}. Mentions in a body or the
-// arguments render without pinging.
+// arguments render without pinging. A prefix reply may allow its replied user (reply_ping).
 func allowedMentions(r rendered, c caller) *discord.AllowedMentions {
 	am := &discord.AllowedMentions{}
 	if r.mention {
 		am.Users = []snowflake.ID{c.userID}
 	}
 	return am
+}
+
+// mentionFirst puts user's mention before text, cut to Discord's 2000 units as a whole, and
+// adds user to am's users: the ping a reply would have carried, for a message sent without its
+// reference. am allows no replied user then. A text opening with line-start markdown (a heading,
+// quote, list or code fence) goes on the next line, so it keeps its formatting.
+func mentionFirst(text string, am discord.AllowedMentions, user snowflake.ID) (string, *discord.AllowedMentions) {
+	am.RepliedUser = false
+	if !slices.Contains(am.Users, user) {
+		am.Users = append(slices.Clone(am.Users), user)
+	}
+	sep := " "
+	if lineStartMarkdown(text) {
+		sep = "\n"
+	}
+	out := discordfmt.Cut("<@"+user.String()+">"+sep+text, maxMessage, func(s string) string { return s })
+	return out, &am
+}
+
+// lineStartMarkdown reports whether text opens with markdown Discord renders only at a line's
+// start: a heading or subtext (#, -#), a quote (>), a list item (-, *, 1.) or a code fence.
+func lineStartMarkdown(text string) bool {
+	for _, p := range []string{"# ", "## ", "### ", "-# ", "> ", ">>> ", "- ", "* ", "```"} {
+		if strings.HasPrefix(text, p) {
+			return true
+		}
+	}
+	i := 0
+	for i < len(text) && text[i] >= '0' && text[i] <= '9' {
+		i++
+	}
+	return i > 0 && strings.HasPrefix(text[i:], ". ")
 }
 
 // shownName is the name a member shows: their nickname, global name, then username.

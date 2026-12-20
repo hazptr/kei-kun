@@ -13,8 +13,9 @@ import (
 
 // Setting keys that Validate names.
 const (
-	keyPrefix   = "prefix"
-	keyCooldown = "cooldown"
+	keyPrefix    = "prefix"
+	keyCooldown  = "cooldown"
+	keyReplyPing = "reply_ping"
 )
 
 // Bounds of the settings (ADR 0016).
@@ -31,11 +32,13 @@ type Settings struct {
 	Prefix string
 	// Cooldown is a channel's quiet time after a tag was posted there; 0 is none.
 	Cooldown time.Duration
+	// ReplyPing pings the member a prefix call replied to, in the tag's reply.
+	ReplyPing bool
 }
 
-// DefaultSettings are the defaults: shadow mode, the "!" prefix, a 5 s cooldown.
+// DefaultSettings are the defaults: shadow mode, the "!" prefix, a 5 s cooldown, reply pings on.
 func DefaultSettings() Settings {
-	return Settings{Shadow: true, Prefix: "!", Cooldown: 5 * time.Second}
+	return Settings{Shadow: true, Prefix: "!", Cooldown: 5 * time.Second, ReplyPing: true}
 }
 
 // SettingsSpec describes the module's settings group.
@@ -51,6 +54,7 @@ func SettingsSpec() settings.Spec[Settings] {
 				Section: calls, Optional: true, MaxLen: maxPrefix,
 			}),
 			settings.Duration(keyCooldown, func(s *Settings) *time.Duration { return &s.Cooldown }, settings.Opts{Section: calls}),
+			settings.Bool(keyReplyPing, func(s *Settings) *bool { return &s.ReplyPing }, settings.Opts{Section: calls}),
 		},
 	}
 }
