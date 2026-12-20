@@ -971,6 +971,19 @@ no sleeps. See [code-standard.md](code-standard.md#tests).
 - CI (`.github/workflows/ci.yml`: format and lint, tests with Postgres, web, Docker build) must be green
   before merge.
 
+## Releases
+
+A signed version tag on a commit of `main` whose CI is green publishes the image
+(`.github/workflows/release.yml`): `ghcr.io/hazptr/kei-kun` for amd64 and arm64, tagged `1.2.3`, `1.2`
+and `latest`. A pre-release tag (`v1.2.3-rc.1`) gets only its own tag.
+
+```sh
+git tag -s v1.2.3 -m v1.2.3 && git push origin v1.2.3
+```
+
+The binary reports the tag as its version (`/status`, the log's `running` line). The package's
+visibility is set once on GitHub (Package settings): public, or deployments `docker login ghcr.io`.
+
 ## Private docs submodule
 
 `private-docs/` points at a private repository with operational notes for the maintainers. It's marked

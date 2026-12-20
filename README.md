@@ -38,7 +38,7 @@ Requires Docker with Compose and a Discord application with a bot token ([setup]
 
 ```sh
 cp .env.example .env    # set DISCORD_TOKEN, POSTGRES_PASSWORD and the dashboard
-docker compose up -d --build
+docker compose pull && docker compose up -d   # the release image (or: up -d --build from source)
 docker compose logs -f kei-kun
 ```
 

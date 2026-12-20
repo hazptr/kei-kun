@@ -20,8 +20,9 @@ services:
       start_period: 10s
 
   kei-kun:
+    # A release image by default (KEIKUN_VERSION in .env); `--build` builds this checkout instead.
     build: .
-    image: kei-kun:latest
+    image: ghcr.io/hazptr/kei-kun:${KEIKUN_VERSION:-latest}
     restart: unless-stopped
     # Shutdown drains the modules for up to 10 s, then the log posts; 15 s more covers the rest.
     stop_grace_period: 25s

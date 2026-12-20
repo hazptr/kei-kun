@@ -102,7 +102,7 @@ jobs:
       - name: Node versions match
         run: |
           want=$(cat web/.node-version)
-          got=$(sed -n 's/^FROM node:\([^-]*\)-.* AS web$/\1/p' Dockerfile)
+          got=$(sed -n 's/^FROM .*node:\([^-]*\)-.* AS web$/\1/p' Dockerfile)
           if [ "$want" != "$got" ]; then
             echo "::error::web/.node-version is $want, the Dockerfile's web stage uses node:$got"
             exit 1

@@ -137,9 +137,13 @@ repositories are configured, reports `No token`.
 ## First start
 
 ```sh
-docker compose up -d --build
+docker compose pull && docker compose up -d
 docker compose logs -f kei-kun
 ```
+
+This runs the release image `ghcr.io/hazptr/kei-kun` at `KEIKUN_VERSION` from `.env` (default
+`latest`; pin a version such as `1.2.3` in production). To run this checkout instead, build it:
+`docker compose up -d --build`.
 
 The bot needs a restart policy: keep `restart: unless-stopped` from `compose.yaml` (or its
 equivalent in your own deployment), so the process comes back after it exits.

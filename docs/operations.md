@@ -5,7 +5,7 @@ Running a deployed kei-kun with Docker Compose. Deploying it: [setup.md](setup.m
 ## Running
 
 ```sh
-docker compose up -d --build     # start, or apply a new version or .env
+docker compose pull && docker compose up -d   # start, or apply a new version or .env
 docker compose logs -f kei-kun   # follow the log
 docker compose restart kei-kun   # apply a settings change
 ```

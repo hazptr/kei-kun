@@ -68,7 +68,7 @@ through a Cloudflare Tunnel. It shares the bot's network namespace: it reaches t
    - *Bot Fight Mode*: it can challenge the app's API calls, which then fail. The free version is
      zone-wide (*Security → Settings*) and no rule skips it; Super Bot Fight Mode can be skipped
      for the hostname with a WAF custom rule.
-6. **Start**: `docker compose up -d --build`. With the profile on and no `tunnel-token`, `up` fails
+6. **Start**: `docker compose up -d`. With the profile on and no `tunnel-token`, `up` fails
    naming the file; without the profile nothing needs it. `cloudflared` is healthy once connected
    to Cloudflare (`cloudflared tunnel ready` against its metrics on `127.0.0.1:2000`).
 
