@@ -64,7 +64,7 @@ func TestHungDatabase(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var bans atomic.Int32
 		r := &fakeREST{ban: func(context.Context) error { bans.Add(1); return nil }}
-		m, logs := fakeModule(r, nil)
+		m, logs := fakeModule(r, nil, time.Now)
 		hung := &hungDB{}
 		m.db = hung
 		m.cases = cases.NewService(hung, m.shared, nopCasePoster{}, &discordtest.Rest{}, m.now, m.log)

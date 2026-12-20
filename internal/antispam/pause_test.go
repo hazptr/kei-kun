@@ -61,7 +61,7 @@ func TestGlobalPause(t *testing.T) {
 			sent.Add(1)
 			return nil
 		}}
-		m, _ := fakeModule(r, nil)
+		m, _ := fakeModule(r, nil, time.Now)
 		m.queue = newActionQueue(m.now, actionQueueBytes, g, nil, m.log)
 		startQueue(t, m.queue)
 		const raiders = 20

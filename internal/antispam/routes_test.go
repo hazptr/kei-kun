@@ -128,7 +128,7 @@ func (o *orderedREST) entries() ([]string, time.Time) {
 // routeModule is the module on fakes with r as its REST, its alerts and notices recorded and the
 // mod log set, and its settings switchable.
 func routeModule(r discordREST) (*Module, *logRecorder, *bot.Client, *recordingPoster, *liveSettings) {
-	m, logs, c := fakeModuleClient(&fakeREST{}, nil)
+	m, logs, c := fakeModuleClient(&fakeREST{}, nil, time.Now)
 	m.rest = r
 	live := &liveSettings{v: m.settings.Current()}
 	posts := &recordingPoster{}

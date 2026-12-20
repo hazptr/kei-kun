@@ -494,17 +494,23 @@ func TestProfileCases(t *testing.T) {
 	pool := testdb.Pool(t)
 	ctx := t.Context()
 	cs := cases.NewService(pool, core.Fixed(core.Shared{}), nil, nil, clock, slog.New(slog.DiscardHandler))
+	// Cases are opened and aged in one transaction, so now() is one instant: ago is how long
+	// before now. Separate statements would each age from a later now() and blur the 1 s margins.
+	tx, beginErr := pool.Begin(ctx)
+	if beginErr != nil {
+		t.Fatal(beginErr)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var now time.Time
-	if err := pool.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
 		t.Fatal(err)
 	}
-	// Cases are opened at the database's now(), then aged: ago is how long before now.
 	open := func(action string, target snowflake.ID, ago time.Duration) int {
-		c, err := cs.Create(ctx, pool, cases.New{GuildID: guildID, Action: action, TargetID: target, ModeratorID: moderatorID})
+		c, err := cs.Create(ctx, tx, cases.New{GuildID: guildID, Action: action, TargetID: target, ModeratorID: moderatorID})
 		if err != nil {
 			t.Fatal(err)
 		}
-		casestest.Age(t, pool, c.ID, ago, nil)
+		casestest.Age(t, tx, c.ID, ago, nil)
 		return c.Number
 	}
 	h := time.Hour
@@ -515,6 +521,9 @@ func TestProfileCases(t *testing.T) {
 	softban := open("softban", authorID, 4*h-2*time.Second) // 2 s after the ban
 	_ = open("ban", authorID, 3*h+30*time.Second)           // a ban case 30 s from the unban: wrong action
 	_ = open("kick", authorID, 2*h+61*time.Second)          // 61 s from the last kick: too far
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
 	// The kick's leave comes 2 s after the kick's entry; the softban's ban and unban 1 s apart.
 	entry := snowflake.ID(700)
 	audit := func(kind string, ago time.Duration) memberEvent {

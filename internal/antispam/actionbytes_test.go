@@ -206,15 +206,16 @@ func (f *fakeREST) callLog() []string {
 	return slices.Clone(f.calls)
 }
 
-// fakeModule is the module on fakes, its honeypot banning, on the clock of the test (a bubble's
-// inside synctest). size replaces the estimate unless nil.
-func fakeModule(r *fakeREST, size func(any) int64) (*Module, *logRecorder) {
-	m, logs, _ := fakeModuleClient(r, size)
+// fakeModule is the module on fakes, its honeypot banning, on now: time.Now inside a synctest
+// bubble (the bubble's clock), clock outside, where the real clock would leave the test messages'
+// IDs behind. size replaces the estimate unless nil.
+func fakeModule(r *fakeREST, size func(any) int64, now func() time.Time) (*Module, *logRecorder) {
+	m, logs, _ := fakeModuleClient(r, size, now)
 	return m, logs
 }
 
 // fakeModuleClient is fakeModule, also returning the client whose caches the module reads.
-func fakeModuleClient(r *fakeREST, size func(any) int64) (*Module, *logRecorder, *bot.Client) {
+func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (*Module, *logRecorder, *bot.Client) {
 	c := discordtest.Client(&discordtest.Rest{})
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: guildID, OwnerID: ownerID}})
 	c.Caches.AddRole(discord.Role{ID: staffRole, GuildID: guildID})
@@ -224,7 +225,7 @@ func fakeModuleClient(r *fakeREST, size func(any) int64) (*Module, *logRecorder,
 		HoneypotChannel: honeypotCh, HoneypotAction: ActionBan, HoneypotDeleteSpan: time.Hour,
 		Dup: DupConfig{Channels: 3, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
-	m := New(settings, core.Fixed(core.Shared{}), testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c, nopPoster{}, nil, time.Now, slog.New(logs))
+	m := New(settings, core.Fixed(core.Shared{}), testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c, nopPoster{}, nil, now, slog.New(logs))
 	if size != nil {
 		m.size = size
 	}
@@ -270,7 +271,7 @@ func TestDeleteBatchCharges(t *testing.T) {
 		ban:  func(context.Context) error { close(banHeld); <-openBan; return nil },
 		bulk: func(context.Context) error { close(bulkHeld); <-openBulk; return nil },
 	}
-	m, logs := fakeModule(r, func(any) int64 { return stub })
+	m, logs := fakeModule(r, func(any) int64 { return stub }, clock)
 	// The ban, the batch and one more delete fit the low share; the third delete doesn't.
 	m.queue = newActionQueue(m.now, 2*(stub+stub+actionOverhead+stubBatchItem+stubDelete+stubDelete/2), nil, nil, m.log)
 	startQueue(t, m.queue)
@@ -317,7 +318,7 @@ func TestDeleteBatchReleases(t *testing.T) {
 	t.Parallel()
 	queueBatch := func(t *testing.T) (*Module, *logRecorder) {
 		t.Helper()
-		m, logs := fakeModule(&fakeREST{}, func(any) int64 { return stub })
+		m, logs := fakeModule(&fakeREST{}, func(any) int64 { return stub }, clock)
 		for n := 1; n <= 3; n++ { // the queue isn't started: the batch waits
 			m.queueDelete(t.Context(), userID, testDelete(n, honeypotCh, honeypotReason))
 		}
@@ -363,7 +364,7 @@ func TestDeleteBatchReleases(t *testing.T) {
 func TestDeleteBatchConcurrent(t *testing.T) {
 	t.Parallel()
 	r := &fakeREST{}
-	m, logs := fakeModule(r, func(any) int64 { return stub })
+	m, logs := fakeModule(r, func(any) int64 { return stub }, clock)
 	m.queue = newActionQueue(m.now, 200*stubBatchItem, nil, nil, m.log) // the low share refuses some joins
 	endJob := startQueue(t, m.queue)
 	var wg sync.WaitGroup
@@ -475,7 +476,7 @@ func TestRaidBytes(t *testing.T) {
 	t.Run("once each at 523 KiB", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			m, logs := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(523*kib))
+			m, logs := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(523*kib), time.Now)
 			startQueue(t, m.queue)
 			start := time.Now()
 			st := raid(t, m, 1000, 1, 60*time.Millisecond)
@@ -496,7 +497,7 @@ func TestRaidBytes(t *testing.T) {
 	t.Run("two repeats each at 194 KiB", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			m, _ := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(194*kib))
+			m, _ := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(194*kib), time.Now)
 			startQueue(t, m.queue)
 			st := raid(t, m, 1000, 3, 60*time.Millisecond)
 			t.Logf("low drops %v, protected drops %v, peak %d MiB", st.low, st.protected, st.peak>>20)
@@ -511,7 +512,7 @@ func TestRaidBytes(t *testing.T) {
 	t.Run("two repeats each at 523 KiB", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
-			m, logs := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(523*kib))
+			m, logs := fakeModule(&fakeREST{ban: banBucket()}, shapeSize(523*kib), time.Now)
 			posts := &recordingPoster{}
 			m.posts, m.shared = posts, core.Fixed(core.Shared{Logs: core.LogChannels{Mod: alertCh}})
 			startQueue(t, m.queue)
@@ -568,7 +569,7 @@ func TestOutageBytes(t *testing.T) {
 			r := &fakeREST{ban: func(context.Context) error {
 				return fmt.Errorf("error locking bucket in rest client: %w", context.DeadlineExceeded)
 			}}
-			m, logs := fakeModule(r, shapeSize(shape))
+			m, logs := fakeModule(r, shapeSize(shape), time.Now)
 			endJob := startQueue(t, m.queue)
 			const raiders = 1200
 			st := raid(t, m, raiders, 1, 10*time.Millisecond)
@@ -607,7 +608,7 @@ func TestOutageBytes(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			r := &fakeREST{ban: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
-			m, logs := fakeModule(r, shapeSize(shape))
+			m, logs := fakeModule(r, shapeSize(shape), time.Now)
 			endJob := startQueue(t, m.queue)
 			st := raid(t, m, 1200, 1, 10*time.Millisecond)
 			got := queueBytes(m.queue)
@@ -638,7 +639,7 @@ func worstMessage(tb testing.TB, seed uint64) discord.Message {
 // limit, a full batch of them under 1/4, and no part reaches the walker's visit budget.
 func TestWorstItems(t *testing.T) {
 	t.Parallel()
-	m, _ := fakeModule(&fakeREST{}, nil)
+	m, _ := fakeModule(&fakeREST{}, nil, clock)
 	msg := worstMessage(t, 1)
 	who := sender{User: msg.Author, Member: msg.Member}
 	refs := make([]MessageRef, 25)

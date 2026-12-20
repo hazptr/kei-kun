@@ -195,7 +195,7 @@ func raidStalledFetch(t *testing.T, perDeparted int) {
 		gate := newFetchGate()
 		bans := newTimedBans()
 		r := &fakeREST{ban: bans.ban, member: gate.fetch}
-		m, logs, c := fakeModuleClient(r, nil)
+		m, logs, c := fakeModuleClient(r, nil, time.Now)
 		startQueue(t, m.queue)
 		hst := chainHost(t, m)
 
@@ -378,7 +378,7 @@ func TestOutageAppMember(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			g := &fakeGlobal{}
 			r := &fakeREST{}
-			m, _ := fakeModule(r, nil)
+			m, _ := fakeModule(r, nil, time.Now)
 			m.queue = newActionQueue(m.now, actionQueueBytes, g, nil, m.log)
 			startQueue(t, m.queue)
 			until := time.Now().Add(time.Minute)
@@ -416,7 +416,7 @@ func TestOutageAppMember(t *testing.T) {
 				}
 				return nil, discordtest.ErrUnknownMember
 			}}
-			m, logs := fakeModule(r, nil)
+			m, logs := fakeModule(r, nil, time.Now)
 			startQueue(t, m.queue)
 			stepApp(t, m, 1, userID)
 			<-m.queue.Settled()
@@ -446,7 +446,7 @@ func TestShutdownUnansweredFetch(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}}
-		m, logs := fakeModule(r, nil)
+		m, logs := fakeModule(r, nil, time.Now)
 		endJob := startQueue(t, m.queue)
 		stepApp(t, m, 1, userID)
 		<-started

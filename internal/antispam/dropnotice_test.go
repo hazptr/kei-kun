@@ -125,7 +125,7 @@ func withUnits(r dropnote.Report, units map[string]int64) dropnote.Report {
 // none: dropped at shutdown, only the first two are listed.
 func TestItemSubjects(t *testing.T) {
 	t.Parallel()
-	m, _ := fakeModule(&fakeREST{}, nil)
+	m, _ := fakeModule(&fakeREST{}, nil, clock)
 	var got []actionq.DropReport
 	m.queue = newActionQueue(m.now, actionQueueBytes, nil, func(_ context.Context, r actionq.DropReport) {
 		got = append(got, r)
@@ -253,7 +253,7 @@ func TestDropNoticePost(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m, logs := fakeModule(&fakeREST{}, nil)
+			m, logs := fakeModule(&fakeREST{}, nil, clock)
 			posts := &recordingPoster{}
 			shared := &liveShared{}
 			m.posts, m.shared = posts, shared
@@ -317,7 +317,7 @@ func TestDropNoticePost(t *testing.T) {
 // carries the reason, the count (with + when capped), the IDs and the span.
 func TestDropNoticeNoChannel(t *testing.T) {
 	t.Parallel()
-	m, logs := fakeModule(&fakeREST{}, nil)
+	m, logs := fakeModule(&fakeREST{}, nil, clock)
 	posts := &recordingPoster{}
 	m.posts = posts
 	r := report(ids(1215000000000300000, 3), 3, false)
@@ -450,7 +450,7 @@ func TestShutdownNotice(t *testing.T) {
 		r := &fakeREST{ban: hang, member: func(ctx context.Context, _ snowflake.ID) (*discord.Member, error) {
 			return nil, hang(ctx)
 		}}
-		m, logs := fakeModule(r, nil)
+		m, logs := fakeModule(r, nil, time.Now)
 		ch := &slowSender{}
 		poster := logpost.New(ch, time.Now, slog.New(slog.DiscardHandler))
 		posts := &recordingPoster{next: poster}
@@ -541,7 +541,7 @@ func TestDropNoticeQuietDay(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		bans := &fakeREST{ban: banBucket()}
-		m, logs := fakeModule(bans, nil)
+		m, logs := fakeModule(bans, nil, time.Now)
 		posts := &recordingPoster{}
 		m.posts, m.shared = posts, core.Fixed(core.Shared{Logs: core.LogChannels{Mod: alertCh}})
 		startQueue(t, m.queue)
@@ -579,7 +579,7 @@ func TestDropNoticeCappedRaid(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		hold := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
-		m, logs := fakeModule(&fakeREST{ban: hold}, shapeSize(1000))
+		m, logs := fakeModule(&fakeREST{ban: hold}, shapeSize(1000), time.Now)
 		posts := &recordingPoster{}
 		m.posts, m.shared = posts, core.Fixed(core.Shared{Logs: core.LogChannels{Mod: alertCh}})
 		startQueue(t, m.queue)
@@ -609,7 +609,7 @@ func TestDropNoticeGlobalPause(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g := &fakeGlobal{}
-		m, _ := fakeModule(&fakeREST{}, shapeSize(1000))
+		m, _ := fakeModule(&fakeREST{}, shapeSize(1000), time.Now)
 		posts := &recordingPoster{}
 		m.posts, m.shared = posts, core.Fixed(core.Shared{Logs: core.LogChannels{Mod: alertCh}})
 		m.queue = newActionQueue(m.now, actionQueueBytes, g, m.reportDropped, m.log)

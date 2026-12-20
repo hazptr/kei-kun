@@ -187,7 +187,7 @@ func emptyActionQueue(t *testing.T, m *Module) {
 // 569 MiB (ADR 0014 G9c).
 func TestScaleActionQueueBytes(t *testing.T) { //nolint:paralleltest // measures the heap, which other tests would skew
 	testdb.Scale(t)
-	m, _ := fakeModule(&fakeREST{}, nil)
+	m, _ := fakeModule(&fakeREST{}, nil, clock)
 	before := heapAfterGC()
 	est := fillActionQueue(t, m)
 	grew := heapAfterGC() - before
@@ -218,7 +218,7 @@ func TestScaleActionQueueCollector(t *testing.T) { //nolint:paralleltest // sets
 			ballast[i][j] = 1 // touched: resident, as the rows it stands for
 		}
 	}
-	m, _ := fakeModule(&fakeREST{}, nil)
+	m, _ := fakeModule(&fakeREST{}, nil, clock)
 	fillActionQueue(t, m)
 
 	samples := []metrics.Sample{
