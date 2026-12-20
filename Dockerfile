@@ -1,6 +1,6 @@
 # The dashboard SPA (ADR 0006 §12). Node's version is web/.node-version's; CI checks they match.
 # Built on the runner's platform: its output is the same for every target.
-FROM --platform=$BUILDPLATFORM node:26.14.0-trixie-slim AS web
+FROM --platform=$BUILDPLATFORM node:26.15.0-trixie-slim AS web
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 # pnpm at the version package.json's packageManager names, without install scripts.
