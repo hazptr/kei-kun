@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -28,9 +29,10 @@ import (
 )
 
 // Permissions is what the module's own calls need: posting tags (View Channels, Send Messages,
-// Send Messages in Threads) and replying to the message a call answers (Read Message History).
+// Send Messages in Threads), replying to the message a call answers (Read Message History) and
+// deleting the prefix calls of tags set to (Manage Messages: another member's message).
 const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
-	discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory
+	discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory | discord.PermissionManageMessages
 
 // indexEvery is how often the index job looks for writes by another process (the import).
 const indexEvery = 30 * time.Second
@@ -38,6 +40,7 @@ const indexEvery = 30 * time.Second
 // discordREST is what the module does on Discord (the client's REST API).
 type discordREST interface {
 	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
+	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 }
 
 // locales picks each output's printer (i18n.Locales).
@@ -59,8 +62,12 @@ type Deps struct {
 	Pool     *pgxpool.Pool
 	GuildID  snowflake.ID // the bound server
 	REST     discordREST
-	Locales  locales
-	People   peopleResolver // the dashboard's names; nil without the dashboard
+	// Access answers tags.manage for the members a restricted tag's roles don't open; Caches
+	// builds their member (core.MemberFromCache) and lists the roles the dashboard offers.
+	Access  accessChecker
+	Caches  guildCache
+	Locales locales
+	People  peopleResolver // the dashboard's names; nil without the dashboard
 	// Global pauses the reply queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
@@ -75,11 +82,14 @@ type Module struct {
 	reader   func(ctx context.Context, fn func(q db.DBTX) error) error
 	guild    snowflake.ID
 	rest     discordREST
+	access   accessChecker
+	caches   guildCache
 	locales  locales
 	people   peopleResolver
 	index    *index
 	cool     *cooldowns
-	shadow   shadowLog
+	shadow   throttle       // shadow mode's "would answer tag" lines
+	deletes  throttle       // the "tag call not deleted" warnings
 	queue    *actionq.Queue // the prefix replies, off the chain, keyed by channel
 	size     func(any) int64
 	now      func() time.Time
@@ -88,6 +98,9 @@ type Module struct {
 	// registered and fixed for the run: the prefix logs what it would answer, whatever
 	// tags.shadow says.
 	inShadow bool
+	// accessMisses counts the tags.manage checks the cache couldn't resolve (read as not
+	// holding it); deleteFails the prefix calls a tag set to delete them left in place.
+	accessMisses, deleteFails atomic.Int64
 }
 
 var (
@@ -108,8 +121,8 @@ func New(d Deps) *Module {
 	pool := d.Pool
 	read := func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) }
 	return &Module{
-		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST,
-		locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
+		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST, access: d.Access,
+		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
 		cool: &cooldowns{}, queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
 		now: d.Now, log: log,
 	}
@@ -154,7 +167,8 @@ func (m *Module) Drain(ctx context.Context) error {
 
 // Health implements core.Reporter: the tag count, tags.shadow as silent while it keeps the prefix
 // silent in a module On (ADR 0020 §1; in Shadow the host shows the mode), the prefix off, the
-// paused channels and the reply queue's fields. It loads the tags if the index job hasn't yet;
+// paused channels, the prefix calls left undeleted, the access checks the cache missed and the
+// reply queue's fields. It loads the tags if the index job hasn't yet;
 // Degraded while they can't be loaded, and while the queue is.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
@@ -179,6 +193,12 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	}
 	if n := m.cool.paused(m.now()); n > 0 {
 		h.Fields = append(h.Fields, core.Field{Name: "Paused channels", Value: strconv.Itoa(n)})
+	}
+	if n := m.deleteFails.Load(); n > 0 {
+		h.Fields = append(h.Fields, core.Field{Name: "Calls not deleted", Value: strconv.FormatInt(n, 10)})
+	}
+	if n := m.accessMisses.Load(); n > 0 {
+		h.Fields = append(h.Fields, core.Field{Name: "Access cache misses", Value: strconv.FormatInt(n, 10)})
 	}
 	state, detail, fields := m.queue.Health(ctx)
 	h.Fields = append(h.Fields, fields...)

@@ -37,7 +37,7 @@ func TestCreate(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	before := e.version()
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(modID), "  Rules ", "Be nice.\n\n")
+	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(modID), "  Rules ", "Be nice.\n\n", Options{})
 	if err != nil || refused(refusal) {
 		t.Fatalf("PrepareCreate = %v %q", err, refusal.English())
 	}
@@ -63,7 +63,7 @@ func TestCreate(t *testing.T) {
 	// Any case of a taken name is taken, and an alias's too.
 	e.create("cf", "Cloudflare", "cloudflare")
 	for _, name := range []string{"RULES", "Cloudflare", "CF"} {
-		_, msg, gotErr := e.m.PrepareCreate(ctx, e.actor(staffID), name, "x")
+		_, msg, gotErr := e.m.PrepareCreate(ctx, e.actor(staffID), name, "x", Options{})
 		wantRefusal(t, "PrepareCreate "+name, msg, gotErr, msgNameTaken(core.Quoted(name)))
 	}
 	for name, want := range map[string]core.Msg{
@@ -74,12 +74,12 @@ func TestCreate(t *testing.T) {
 		"..":                           msgNameDots(),
 		"nul\x00":                      msgNameChars(),
 	} {
-		_, msg, gotErr := e.m.PrepareCreate(ctx, e.actor(staffID), name, "x")
+		_, msg, gotErr := e.m.PrepareCreate(ctx, e.actor(staffID), name, "x", Options{})
 		wantRefusal(t, "PrepareCreate "+name, msg, gotErr, want)
 	}
-	_, refusal, err = e.m.PrepareCreate(ctx, e.actor(staffID), "new", " \n")
+	_, refusal, err = e.m.PrepareCreate(ctx, e.actor(staffID), "new", " \n", Options{})
 	wantRefusal(t, "PrepareCreate blank", refusal, err, msgContentEmpty())
-	_, refusal, err = e.m.PrepareCreate(ctx, e.actor(staffID), "new", strings.Repeat("x", MaxContent+1))
+	_, refusal, err = e.m.PrepareCreate(ctx, e.actor(staffID), "new", strings.Repeat("x", MaxContent+1), Options{})
 	wantRefusal(t, "PrepareCreate long", refusal, err, msgContentLong(MaxContent))
 }
 
@@ -87,11 +87,11 @@ func TestCreateRacesAName(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	ctx := t.Context()
-	first, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "cf", "one")
+	first, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "cf", "one", Options{})
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
-	second, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "CF", "two")
+	second, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "CF", "two", Options{})
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
@@ -112,18 +112,18 @@ func TestTagsFull(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	e.bulk(MaxTags - 1)
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "last", "x")
+	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "last", "x", Options{})
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
-	late, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "later", "x")
+	late, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "later", "x", Options{})
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
 	if _, msg, gotErr := p.Run(ctx); gotErr != nil || refused(msg) {
 		t.Fatal(gotErr, msg.English())
 	}
-	_, refusal, err = e.m.PrepareCreate(ctx, e.actor(staffID), "over", "x")
+	_, refusal, err = e.m.PrepareCreate(ctx, e.actor(staffID), "over", "x", Options{})
 	wantRefusal(t, "PrepareCreate at the cap", refusal, err, msgTagsFull(MaxTags))
 	// Prepared before the cap was reached: Run's own count, under the lock, refuses it.
 	_, refusal, err = late.Run(ctx)
@@ -142,7 +142,7 @@ func TestEditAndDelete(t *testing.T) {
 	if _, err := e.pool.Exec(ctx, `UPDATE tags SET review = true WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(modID), id, "new {user}  \n", time.Time{})
+	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(modID), id, "new {user}  \n", Options{}, time.Time{})
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
@@ -157,14 +157,14 @@ func TestEditAndDelete(t *testing.T) {
 	if hit, _ := e.m.index.get().lookup("cloudflare"); hit.content != "new {user}" {
 		t.Errorf("index body %q", hit.content)
 	}
-	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, "", time.Time{})
+	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, "", Options{}, time.Time{})
 	wantRefusal(t, "PrepareEdit blank", refusal, err, msgContentEmpty())
 
 	del, refusal, err := e.m.PrepareDelete(ctx, e.actor(staffID), id)
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
-	edit, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, "late", time.Time{})
+	edit, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, "late", Options{}, time.Time{})
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
@@ -185,7 +185,7 @@ func TestEditAndDelete(t *testing.T) {
 	wantRefusal(t, "edit after delete", refusal, err, msgGone())
 	_, refusal, err = e.m.PrepareDelete(ctx, e.actor(staffID), id)
 	wantRefusal(t, "PrepareDelete gone", refusal, err, msgGone())
-	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, "x", time.Time{})
+	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, "x", Options{}, time.Time{})
 	wantRefusal(t, "PrepareEdit gone", refusal, err, msgGone())
 	// The freed names can be used again.
 	e.create("CloudFlare", "again")
@@ -291,7 +291,7 @@ func TestTagsFullUnderConcurrentCreates(t *testing.T) {
 	const n = 6
 	preps := make([]Prepared, n)
 	for i := range preps {
-		p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "race"+string(rune('a'+i)), "x")
+		p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), "race"+string(rune('a'+i)), "x", Options{})
 		if err != nil || refused(refusal) {
 			t.Fatal(err, refusal.English())
 		}
@@ -337,12 +337,12 @@ func TestEditRefusesAStaleSave(t *testing.T) {
 	id := e.create("cf", "first")
 	opened, _ := e.tag(id)
 	// Opened with the current version: saved.
-	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, "second", opened.UpdatedAt)
+	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, "second", Options{}, opened.UpdatedAt)
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
 	// Another save lands between this one's Prepare and Run.
-	other, refusal, err := e.m.PrepareEdit(ctx, e.actor(modID), id, "other", opened.UpdatedAt)
+	other, refusal, err := e.m.PrepareEdit(ctx, e.actor(modID), id, "other", Options{}, opened.UpdatedAt)
 	if err != nil || refused(refusal) {
 		t.Fatal(err, refusal.English())
 	}
@@ -351,7 +351,7 @@ func TestEditRefusesAStaleSave(t *testing.T) {
 	}
 	_, refusal, err = p.Run(ctx)
 	wantRefusal(t, "Run after another save", refusal, err, msgEditStale())
-	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, "third", opened.UpdatedAt)
+	_, refusal, err = e.m.PrepareEdit(ctx, e.actor(staffID), id, "third", Options{}, opened.UpdatedAt)
 	wantRefusal(t, "PrepareEdit stale", refusal, err, msgEditStale())
 	if got, _ := e.tag(id); got.Content != "other" {
 		t.Errorf("stored %q", got.Content)

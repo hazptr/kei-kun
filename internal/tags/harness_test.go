@@ -163,7 +163,8 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	}
 	e.doc = accesstest.NewDoc(accesstest.Roles([]snowflake.ID{staffRole}, nil))
 	e.m = New(Deps{
-		Settings: e.set, Pool: pool, GuildID: g, REST: r,
+		Settings: e.set, Pool: pool, GuildID: g, REST: r, Caches: c.Caches,
+		Access:  accesstest.Live(t, e.doc, accesstest.Declaring("tags", Capabilities(), nil)),
 		Locales: testLocales{i18ntest.Fixed{Printer: o.printer}}, People: e.people, Now: e.clk.now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
@@ -224,8 +225,14 @@ func managers() accesstest.Settings {
 // create makes a tag as staff, with aliases, and returns its ID.
 func (e *env) create(name, content string, aliases ...string) int64 {
 	e.t.Helper()
+	return e.createWith(name, content, Options{}, aliases...)
+}
+
+// createWith is create with options o.
+func (e *env) createWith(name, content string, o Options, aliases ...string) int64 {
+	e.t.Helper()
 	ctx := e.t.Context()
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, content)
+	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, content, o)
 	if err != nil || refused(refusal) {
 		e.t.Fatalf("PrepareCreate(%q) = %v, %q", name, err, refusal.English())
 	}

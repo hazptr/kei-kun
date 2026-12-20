@@ -1,4 +1,13 @@
-import { MaxContent, MaxName, PathAlias, PathAliases, PathTag, PathTags } from "@/api/gen/tags";
+import {
+  MaxAllowedRoles,
+  MaxContent,
+  MaxName,
+  PathAlias,
+  PathAliases,
+  PathRoles,
+  PathTag,
+  PathTags,
+} from "@/api/gen/tags";
 
 // The tags section's requests and the client-side limits its forms hint at; the server is
 // authoritative on both.
@@ -18,8 +27,9 @@ export const maxQuery = 100;
 /** How long typing in the search pauses before the list is asked. */
 export const searchDelayMs = 300;
 
-/** The query keys: every list (any search) and one tag. */
+/** The query keys: every list (any search), the roles and one tag. */
 export const listKey = ["tags", "list"] as const;
+export const rolesKey = ["tags", "roles"] as const;
 export function tagKey(id: number): readonly [string, string, number] {
   return ["tags", "tag", id];
 }
@@ -63,6 +73,9 @@ export function aliasPath(id: number, name: string): string {
   return `${apiBase}${PathAlias.replace("{id}", String(id)).replace("{name}", encodeURIComponent(name))}`;
 }
 
+/** GET /roles's path: the roles allowed roles may name. */
+export const rolesPath = `${apiBase}${PathRoles}`;
+
 /** The app's path of a tag. */
 export function tagPage(id: number): string {
   return `${listPath}/${id}`;
@@ -96,4 +109,17 @@ export function nameOk(name: string): boolean {
 /** Whether `content` may be sent: not blank, at most MaxContent UTF-16 code units. */
 export function contentOk(content: string): boolean {
   return content.trim() !== "" && contentLength(content) <= MaxContent;
+}
+
+/** Whether `roles` may be sent as a tag's allowed roles: at most MaxAllowedRoles. */
+export function rolesOk(roles: readonly string[]): boolean {
+  return roles.length <= MaxAllowedRoles;
+}
+
+/** A role's name from `roles` (the GET /roles list), or undefined for one it lacks (deleted). */
+export function roleNameOf(
+  roles: readonly { readonly id: string; readonly name: string }[],
+  id: string,
+): string | undefined {
+  return roles.find((r) => r.id === id)?.name;
 }

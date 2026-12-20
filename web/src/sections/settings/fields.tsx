@@ -1,6 +1,7 @@
 import { Check, Lock, RotateCcw } from "lucide-react";
 import type { Field } from "@/api/gen/settingsapi";
 import { t } from "@/app/strings";
+import type { PickerKind } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,6 @@ import {
   ChannelPicker,
   ChannelsPicker,
   channelKind,
-  type PickerKind,
   RolePicker,
   RolesPicker,
   roleKind,

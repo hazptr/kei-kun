@@ -20,7 +20,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, NameField, Problem } from "./fields";
+import { BodyField, DeleteCallField, NameField, Problem, RoleBadges, RolesField } from "./fields";
 import {
   aliasesPath,
   aliasPath,
@@ -28,12 +28,14 @@ import {
   listKey,
   listPath,
   nameOk,
+  rolesOk,
   tagId,
   tagKey,
   tagPath,
 } from "./model";
 
-// A tag: its names, body and history, with Edit, Add alias, alias removal and Delete.
+// A tag: its names, body, options and history, with Edit (body and options), Add alias, alias
+// removal and Delete.
 
 /** /m/tags/<id>. */
 export function TagPage() {
@@ -121,13 +123,21 @@ function TagDetail({ tag }: { readonly tag: Tag }) {
         <Row label={t("tags.aliases")}>
           <Aliases tag={tag} />
         </Row>
-        <Row label={t("tags.body")}>
+        <Row label={t(editing ? "tags.edit" : "tags.body")}>
           {editing ? (
-            <EditBody tag={tag} onDone={() => setEditing(false)} />
+            <EditTagForm tag={tag} onDone={() => setEditing(false)} />
           ) : (
             <pre className="whitespace-pre-wrap break-words font-mono text-sm">{tag.content}</pre>
           )}
         </Row>
+        {!editing && (
+          <>
+            <Row label={t("tags.allowedRoles")}>
+              <RoleBadges ids={tag.allowedRoles} />
+            </Row>
+            <Row label={t("tags.deleteCall")}>{t(tag.deleteCall ? "tags.on" : "tags.off")}</Row>
+          </>
+        )}
         <Row label={t("tags.owner")}>
           <PersonName id={tag.ownerId} person={people[tag.ownerId]} />
         </Row>
@@ -166,12 +176,14 @@ function TagDetail({ tag }: { readonly tag: Tag }) {
   );
 }
 
-/** The body's editor, prefilled; Save sends it, Cancel drops it. */
-function EditBody({ tag, onDone }: { readonly tag: Tag; readonly onDone: () => void }) {
+/** The body and options' editor, prefilled; Save sends them, Cancel drops them. */
+function EditTagForm({ tag, onDone }: { readonly tag: Tag; readonly onDone: () => void }) {
   const api = useApi();
   const changed = useTagChange();
   const id = useId();
   const [content, setContent] = useState(tag.content);
+  const [roles, setRoles] = useState<readonly string[]>(tag.allowedRoles);
+  const [deleteCall, setDeleteCall] = useState(tag.deleteCall);
   const save = useMutation({
     mutationFn: (body: EditTag) => api.send<Tag>("PATCH", tagPath(tag.id), body),
     onSuccess: async (next) => {
@@ -179,16 +191,18 @@ function EditBody({ tag, onDone }: { readonly tag: Tag; readonly onDone: () => v
       onDone();
     },
   });
-  const ready = contentOk(content) && !save.isPending;
+  const ready = contentOk(content) && rolesOk(roles) && !save.isPending;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      save.mutate({ content });
+      save.mutate({ content, allowedRoles: [...roles], deleteCall });
     }
   };
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
+    <form onSubmit={submit} className="flex flex-col gap-4">
       <BodyField id={`${id}-body`} label={t("tags.body")} value={content} onChange={setContent} />
+      <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
+      <DeleteCallField id={`${id}-delete`} value={deleteCall} onChange={setDeleteCall} />
       {save.isError && <Problem error={save.error} />}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onDone}>

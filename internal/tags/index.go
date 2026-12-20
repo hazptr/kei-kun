@@ -3,6 +3,7 @@ package tags
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,8 +20,11 @@ type entry struct {
 	id      int64
 	name    string // the primary name
 	content string
-	updated time.Time // the body's last change: the edit modal's version
+	updated time.Time // the last change: the edit modal's version
 	review  bool
+	roles   []snowflake.ID // the allowed roles, ascending; empty: everyone
+	// deleteCall deletes a prefix call the tag answered.
+	deleteCall bool
 }
 
 // snapshot is the index at one version: every name's tag, keyed by SQL's lower() of the name.
@@ -28,10 +32,16 @@ type entry struct {
 type snapshot struct {
 	version int64
 	byName  map[string]*entry
-	names   []string // every name as stored, sorted by its key: autocomplete's order
-	// primaries are the tags' primary names, sorted by key: /tags list's order
-	primaries []string
+	names   []name // every name as stored with its tag, sorted by its key: autocomplete's order
+	// primaries are the tags, sorted by their primary name's key: /tags list's order
+	primaries []*entry
 	tags      int
+}
+
+// name is one name of a tag, as stored.
+type name struct {
+	name string
+	tag  *entry
 }
 
 // index keeps every tag of the server in memory, so the prefix step and autocomplete read no
@@ -113,45 +123,54 @@ func build(v int64, rows []stored) *snapshot {
 	s := &snapshot{version: v, byName: make(map[string]*entry, 2*len(rows)), tags: len(rows)}
 	type named struct {
 		key, name string
+		tag       *entry
 		primary   bool
 	}
 	all := make([]named, 0, 2*len(rows))
 	for i := range rows {
 		t := &rows[i]
-		e := &entry{id: t.ID, name: t.Name, content: t.Content, updated: t.UpdatedAt, review: t.Review}
+		e := &entry{
+			id: t.ID, name: t.Name, content: t.Content, updated: t.UpdatedAt, review: t.Review,
+			roles: sortedRoles(t.AllowedRoles), deleteCall: t.DeleteCall,
+		}
 		names := append([]string{t.Name}, t.Aliases...)
 		for j, key := range t.Folds {
 			s.byName[key] = e
-			all = append(all, named{key: key, name: names[j], primary: j == 0})
+			all = append(all, named{key: key, name: names[j], tag: e, primary: j == 0})
 		}
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].key < all[j].key })
-	s.names = make([]string, len(all))
-	s.primaries = make([]string, 0, len(rows))
+	s.names = make([]name, len(all))
+	s.primaries = make([]*entry, 0, len(rows))
 	for i, n := range all {
-		s.names[i] = n.name
+		s.names[i] = name{name: n.name, tag: n.tag}
 		if n.primary {
-			s.primaries = append(s.primaries, n.name)
+			s.primaries = append(s.primaries, n.tag)
 		}
 	}
 	return s
 }
 
-// match returns up to limit names (as stored) whose key starts with typed's, then those that
-// contain it, each group in key order; every name for "" (up to limit).
-func (s *snapshot) match(typed string, limit int) []string {
+// match returns up to limit names (as stored) of the tags keep accepts (nil: every tag) whose
+// key starts with typed's, then those that contain it, each group in key order; every name for
+// "" (up to limit).
+func (s *snapshot) match(typed string, limit int, keep func(*entry) bool) []string {
 	if s == nil {
 		return nil
 	}
 	key := foldKey(strings.TrimSpace(typed))
 	out := make([]string, 0, min(limit, len(s.names)))
 	var rest []string
-	for _, n := range s.names {
+	for _, nm := range s.names {
+		n := nm.name
 		k := foldKey(n)
+		if !strings.Contains(k, key) || keep != nil && !keep(nm.tag) {
+			continue
+		}
 		switch {
 		case strings.HasPrefix(k, key):
 			out = append(out, n)
-		case len(rest) < limit && strings.Contains(k, key):
+		case len(rest) < limit:
 			rest = append(rest, n)
 		}
 		if len(out) == limit {
@@ -159,4 +178,12 @@ func (s *snapshot) match(typed string, limit int) []string {
 		}
 	}
 	return append(out, rest[:min(len(rest), limit-len(out))]...)
+}
+
+// sortedRoles is roles ascending, as user.may searches them, whatever order the writer stored.
+func sortedRoles(roles []snowflake.ID) []snowflake.ID {
+	if slices.IsSorted(roles) {
+		return roles
+	}
+	return slices.Sorted(slices.Values(roles))
 }

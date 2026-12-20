@@ -1,7 +1,7 @@
-import { screen } from "@testing-library/react";
-import { afterEach, describe, it, vi } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
-import type { Tag, Tags } from "@/api/gen/tags";
+import type { Roles, Tag, Tags } from "@/api/gen/tags";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
 import { fakeApi, me, renderApp } from "@/test/app";
@@ -17,6 +17,8 @@ const rowan = "1100000000000000001";
 const now = new Date(2026, 11, 13, 18, 0);
 const created = new Date(2026, 11, 1, 10, 0).toISOString();
 const updated = new Date(2026, 11, 12, 9, 0).toISOString();
+const helper = "1188000000000000600";
+const gone = "1188000000000000699";
 const people: Record<string, Person> = {
   [sora]: { id: sora, name: "sora", avatar: "", left: false },
   [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
@@ -33,6 +35,8 @@ const list: Tags = {
       uses: 1234,
       updatedAt: updated,
       review: true,
+      allowedRoles: [helper, gone],
+      deleteCall: true,
     },
   ],
   next: "c1",
@@ -50,15 +54,20 @@ const tag: Tag = {
   updatedAt: updated,
   updatedBy: rowan,
   review: true,
+  allowedRoles: [helper, gone],
+  deleteCall: true,
   people,
 };
+
+const roles: Roles = { roles: [{ id: helper, name: "Helper", color: 0, position: 1 }] };
 
 function render(path: string) {
   return renderApp(
     fakeApi({
       me: () =>
         Promise.resolve(me({ sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }] })),
-      get: <T,>(p: string) => Promise.resolve((p.endsWith("/5") ? tag : list) as T),
+      get: <T,>(p: string) =>
+        Promise.resolve((p.endsWith("/5") ? tag : p.endsWith("/roles") ? roles : list) as T),
     }),
     { path, sections: [section] },
   );
@@ -92,6 +101,7 @@ describe("tags section in en-XA", () => {
     render("/m/tags");
     await screen.findByRole("heading", { name: pseudo("Tags"), level: 1 });
     await screen.findByText("read the pins");
+    await waitFor(() => expect(document.body.textContent).toContain("Helper"));
     expectNoEnglish(renderedTexts(), values);
   });
 
@@ -100,6 +110,12 @@ describe("tags section in en-XA", () => {
     const { user } = render("/m/tags/5");
     await screen.findByRole("heading", { name: "faq", level: 1 });
     await user.click(screen.getByRole("button", { name: pseudo("Add alias") }));
+    await waitFor(() => expect(document.body.textContent).toContain("Helper"));
+    expectNoEnglish(renderedTexts(), values);
+    await user.click(screen.getByRole("button", { name: pseudo("Edit") }));
+    await screen.findByRole("checkbox", { name: pseudo("Delete prefix call") });
+    await user.click(screen.getByRole("button", { name: pseudo("Add role") }));
+    await screen.findByRole("option", { name: "Helper" });
     expectNoEnglish(renderedTexts(), values);
   });
 

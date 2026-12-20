@@ -237,6 +237,10 @@
   "@edit_stale": {
     "description": "Refusal: someone else saved the tag between opening the edit form and saving it; nothing was saved."
   },
+  "roles_unloaded": "Server roles not loaded yet. Try again in a moment.",
+  "@roles_unloaded": {
+    "description": "Answer to /tags edit: the bot hasn't loaded the server's roles yet (just started or reconnecting), so it can't show the tag's allowed roles without dropping them; no form opened."
+  },
   "modal_create": "New tag",
   "@modal_create": {
     "description": "Modal title: creating a tag.",
@@ -372,5 +376,66 @@
   "cap_manage_help": "Create, edit, delete, alias, export and import tags, by command or on the dashboard.",
   "@cap_manage_help": {
     "description": "Capability help (tags.manage)."
+  },
+  "roles_full": "Allowed roles over {max, number}.",
+  "@roles_full": {
+    "description": "Refusal: a tag names more allowed roles than allowed.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "roles_invalid": "Allowed roles hold an invalid ID.",
+  "@roles_invalid": {
+    "description": "Refusal: one of a tag's allowed roles isn't a role ID."
+  },
+  "roles_everyone": "Allowed roles can't include @everyone.",
+  "@roles_everyone": {
+    "description": "Refusal: @everyone (every member) was picked as an allowed role; no allowed roles already means everyone."
+  },
+  "field_roles": "Allowed roles",
+  "@field_roles": {
+    "description": "Modal field label: the roles whose members may use the tag.",
+    "x-max": 45
+  },
+  "field_roles_empty": "Everyone",
+  "@field_roles_empty": {
+    "description": "Modal role select placeholder: no allowed roles picked, so every member may use the tag.",
+    "x-max": 150
+  },
+  "field_delete": "Delete prefix call",
+  "@field_delete": {
+    "description": "Modal checkbox label: delete the member's !name message once the tag answered it.",
+    "x-max": 45
+  },
+  "info_roles": "Allowed roles",
+  "@info_roles": {
+    "description": "/tags info (tag managers only): field name, the roles whose members may use the tag."
+  },
+  "info_everyone": "Everyone",
+  "@info_everyone": {
+    "description": "/tags info: the tag has no allowed roles, so every member may use it."
+  },
+  "info_delete": "Delete prefix call",
+  "@info_delete": {
+    "description": "/tags info (tag managers only): field name, whether the !name message is deleted once answered."
+  },
+  "info_on": "On",
+  "@info_on": {
+    "description": "/tags info: an option is on."
+  },
+  "info_off": "Off",
+  "@info_off": {
+    "description": "/tags info: an option is off."
+  },
+  "list_restricted": "`{name}` (restricted)",
+  "@list_restricted": {
+    "description": "/tags list (tag managers only): a tag limited to some roles, its name as code.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   }
 }

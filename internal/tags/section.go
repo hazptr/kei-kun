@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,7 +23,8 @@ import (
 
 // The dashboard's Tags section (ADR 0016, ADR 0013 §13): the list and a tag, read inside
 // db.Read; create, edit, delete and aliases through the commands' cores, with the viewer as the
-// actor (Via dashboard). Reading is dashboard.use, changing tags.manage, each route's Need.
+// actor (Via dashboard). Reading is dashboard.use, changing tags.manage, each route's Need; a
+// viewer reads only the tags they may use, as in Discord (viewer).
 
 // maxPreview is how many characters of a body a list row carries.
 const maxPreview = 200
@@ -35,7 +37,8 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 // Cap implements webapi.Provider: every staff member may view the section (dashboard.use).
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
-// API implements webapi.Provider: the list and a tag under dashboard.use, the changes under
+// API implements webapi.Provider: the list and a tag under dashboard.use (the tags the viewer may
+// use), the changes under
 // tags.manage. A module built without People can't name owners: listing it is a wiring bug,
 // which fails the dashboard's start (webapi.Collect turns the panic into an error).
 func (m *Module) API(r *webapi.Router) {
@@ -50,6 +53,31 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Delete(w, PathTag, m.deleteTag)
 	webapi.Post(w, PathAliases, m.addAlias)
 	webapi.Delete(w, PathAlias, m.removeAlias)
+	webapi.Get(all, PathRoles, m.roles)
+}
+
+// roles answers GET /roles: the cached roles but @everyone (every member: no allowed roles
+// says that), highest first.
+func (m *Module) roles(*http.Request) (Roles, error) {
+	out := Roles{Roles: []Role{}}
+	for r := range m.caches.Roles(m.guild) {
+		if r.ID == m.guild {
+			continue
+		}
+		out.Roles = append(out.Roles, Role{ID: r.ID, Name: r.Name, Color: r.Color, Position: r.Position})
+	}
+	slices.SortFunc(out.Roles, func(x, y Role) int {
+		return cmp.Or(cmp.Compare(y.Position, x.Position), cmp.Compare(x.ID, y.ID))
+	})
+	return out, nil
+}
+
+// wireRoles is roles for the wire: never null.
+func wireRoles(roles []snowflake.ID) []snowflake.ID {
+	if roles == nil {
+		return []snowflake.ID{}
+	}
+	return roles
 }
 
 // tagCursor is the list's position: the last row's primary name.
@@ -80,7 +108,7 @@ func (m *Module) listTags(r *http.Request) (Tags, error) {
 	var rows []listRow
 	if err := m.read(ctx, func(dq db.DBTX) error {
 		var err error
-		rows, err = listTags(ctx, dq, m.guild, after.Name, likeEscape(q), limit+1)
+		rows, err = listTags(ctx, dq, m.guild, viewerOf(r), after.Name, likeEscape(q), limit+1)
 		return err
 	}); err != nil {
 		return Tags{}, fmt.Errorf("tag list: %w", err)
@@ -95,7 +123,8 @@ func (m *Module) listTags(r *http.Request) (Tags, error) {
 		row := &rows[i]
 		page.Items = append(page.Items, TagRow{
 			ID: row.ID, Name: row.Name, Aliases: row.Aliases, Preview: preview(row.Content), OwnerID: db.FromDB(row.OwnerID),
-			Uses: row.Uses, UpdatedAt: row.UpdatedAt, Review: row.Review,
+			Uses: row.Uses, UpdatedAt: row.UpdatedAt, Review: row.Review, AllowedRoles: wireRoles(fromIDs(row.AllowedRoles)),
+			DeleteCall: row.DeleteCall,
 		})
 		ids = append(ids, db.FromDB(row.OwnerID))
 	}
@@ -103,17 +132,40 @@ func (m *Module) listTags(r *http.Request) (Tags, error) {
 	return page, nil
 }
 
-// getTag answers GET /tags/{id}: the tag in full; 404 without one.
+// getTag answers GET /tags/{id}: the tag in full; 404 without one, or for a tag the viewer may
+// not use.
 func (m *Module) getTag(r *http.Request) (Tag, error) {
 	id, err := pathID(r)
 	if err != nil {
 		return Tag{}, err
 	}
-	return m.tagView(r.Context(), id)
+	v := viewerOf(r)
+	return m.tagView(r.Context(), id, &v)
 }
 
-// tagView reads tag id for an answer: 404 without one.
-func (m *Module) tagView(ctx context.Context, id int64) (Tag, error) {
+// viewer is a dashboard viewer as the tags they may see: the same rule as in Discord (user.may),
+// their roles from the session's member, tags.manage from their capabilities.
+type viewer struct {
+	roles   []snowflake.ID
+	manager bool
+}
+
+// viewerOf is r's viewer as tags see them.
+func viewerOf(r *http.Request) viewer {
+	v := webapi.ViewerOf(r)
+	return viewer{roles: v.Member.RoleIDs, manager: v.Can(CapManage)}
+}
+
+// may reports whether v may use a tag with allowed roles roles.
+func (v *viewer) may(roles []snowflake.ID) bool {
+	if len(roles) == 0 || v.manager {
+		return true
+	}
+	return slices.ContainsFunc(v.roles, func(r snowflake.ID) bool { return slices.Contains(roles, r) })
+}
+
+// tagView reads tag id for an answer: 404 without one, or when v (nil: anyone) may not use it.
+func (m *Module) tagView(ctx context.Context, id int64, v *viewer) (Tag, error) {
 	var (
 		t     stored
 		found bool
@@ -125,12 +177,13 @@ func (m *Module) tagView(ctx context.Context, id int64) (Tag, error) {
 	}); err != nil {
 		return Tag{}, fmt.Errorf("tag %d: %w", id, err)
 	}
-	if !found {
+	if !found || (v != nil && !v.may(t.AllowedRoles)) {
 		return Tag{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	}
 	out := Tag{
 		ID: t.ID, Name: t.Name, Aliases: t.Aliases, Content: t.Content, OwnerID: t.OwnerID, Uses: t.Uses,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, UpdatedBy: t.UpdatedBy, Review: t.Review,
+		AllowedRoles: wireRoles(t.AllowedRoles), DeleteCall: t.DeleteCall,
 	}
 	if out.Aliases == nil {
 		out.Aliases = []string{}
@@ -149,16 +202,17 @@ func (m *Module) createTag(r *http.Request, req CreateTag) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	prep, refusal, err := m.PrepareCreate(r.Context(), a, req.Name, req.Content)
+	prep, refusal, err := m.PrepareCreate(r.Context(), a, req.Name, req.Content,
+		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall})
 	out, err := m.run(r, prep, refusal, err, "create tag")
 	if err != nil {
 		return Tag{}, err
 	}
 	webapi.SetAuditSummary(r, "tag "+out.Name+": create")
-	return m.tagView(r.Context(), out.ID)
+	return m.tagView(r.Context(), out.ID, nil)
 }
 
-// editTag answers PATCH /tags/{id}: the tag with its new body.
+// editTag answers PATCH /tags/{id}: the tag with its new body and options.
 func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
 	id, err := pathID(r)
 	if err != nil {
@@ -168,13 +222,14 @@ func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	prep, refusal, err := m.PrepareEdit(r.Context(), a, id, req.Content, time.Time{})
+	prep, refusal, err := m.PrepareEdit(r.Context(), a, id, req.Content,
+		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall}, time.Time{})
 	out, err := m.run(r, prep, refusal, err, "edit tag")
 	if err != nil {
 		return Tag{}, err
 	}
 	webapi.SetAuditSummary(r, "tag "+out.Name+": edit")
-	return m.tagView(r.Context(), out.ID)
+	return m.tagView(r.Context(), out.ID, nil)
 }
 
 // deleteTag answers DELETE /tags/{id}.
@@ -212,7 +267,7 @@ func (m *Module) addAlias(r *http.Request, req AddAlias) (Tag, error) {
 		return Tag{}, err
 	}
 	webapi.SetAuditSummary(r, "tag "+out.Name+": alias "+out.Alias)
-	return m.tagView(r.Context(), out.ID)
+	return m.tagView(r.Context(), out.ID, nil)
 }
 
 // removeAlias answers DELETE /tags/{id}/aliases/{name}: the tag without the alias.
@@ -231,7 +286,7 @@ func (m *Module) removeAlias(r *http.Request) (Tag, error) {
 		return Tag{}, err
 	}
 	webapi.SetAuditSummary(r, "tag "+out.Name+": unalias "+out.Alias)
-	return m.tagView(r.Context(), out.ID)
+	return m.tagView(r.Context(), out.ID, nil)
 }
 
 // run carries out a prepared change for the dashboard, then reloads the index (a page has no

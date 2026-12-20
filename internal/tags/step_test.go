@@ -45,6 +45,11 @@ type msgOpts struct {
 	// referenced message; refWebhook makes that message a webhook's.
 	refAuthor  *discord.User
 	refWebhook bool
+	// id is the message's ID (0: one from the calls so far); author its author (0: memberID),
+	// roles the author's roles as the event's member carries them.
+	id     snowflake.ID
+	author snowflake.ID
+	roles  []snowflake.ID
 }
 
 // step runs the chain step on content by memberID in ch.
@@ -54,9 +59,15 @@ func (e *env) step(ch snowflake.ID, content string, opts ...msgOpts) core.Verdic
 	if len(opts) > 0 {
 		o = opts[0]
 	}
+	if o.id == 0 {
+		o.id = snowflake.ID(1215000000000001000 + len(e.rest.Calls()))
+	}
+	if o.author == 0 {
+		o.author = memberID
+	}
 	msg := discord.Message{
-		ID: snowflake.ID(1215000000000001000 + len(e.rest.Calls())), ChannelID: ch, Content: content, Type: o.typ,
-		Author: discord.User{ID: memberID, Username: "someone", Bot: o.bot}, Member: &discord.Member{},
+		ID: o.id, ChannelID: ch, Content: content, Type: o.typ,
+		Author: discord.User{ID: o.author, Username: "someone", Bot: o.bot}, Member: &discord.Member{RoleIDs: o.roles},
 	}
 	if o.nick != "" {
 		msg.Member.Nick = &o.nick
@@ -177,7 +188,7 @@ func TestStepShadow(t *testing.T) {
 	if n := strings.Count(e.logs.String(), `level=DEBUG msg="would answer tag"`); n != 3 {
 		t.Errorf("%d Debug lines:\n%s", n, e.logs)
 	}
-	e.clk.advance(shadowEvery)
+	e.clk.advance(logEvery)
 	e.step(chanA, "!cf")
 	if !strings.Contains(e.logs.String(), `unlogged=3`) {
 		t.Errorf("no summary of the unlogged calls:\n%s", e.logs)

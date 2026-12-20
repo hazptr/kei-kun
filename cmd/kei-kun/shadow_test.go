@@ -169,10 +169,10 @@ func waitUpTo(d time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-// TestTagsShadowThroughHost: tags on the host main builds, tags.shadow off. In Shadow a prefix
-// call reaches Discord with no write (only reads and mod log posts get through) and /tag isn't
-// registered; On, the same call is answered in the channel, so the test sees the write it
-// guards against.
+// TestTagsShadowThroughHost: tags on the host main builds, tags.shadow off, the tag set to
+// delete its calls. In Shadow a prefix call reaches Discord with no write (no reply, no delete;
+// only reads and mod log posts get through) and /tag isn't registered; On, the same call is
+// answered in the channel and then deleted, so the test sees the writes it guards against.
 func TestTagsShadowThroughHost(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
@@ -183,7 +183,8 @@ func TestTagsShadowThroughHost(t *testing.T) {
 			s := startShadowHost(t, "tags", mode, set, nil)
 			s.checkRegistered(t, "tags", mode, "tag", "tags")
 			addTag(t, s, "cf", "Cloudflare")
-			s.say(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC), "!cf")
+			at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+			s.say(at, "!cf")
 			stopHost(t, s.h, s.posts)
 			w := s.writes()
 			switch mode {
@@ -195,8 +196,9 @@ func TestTagsShadowThroughHost(t *testing.T) {
 					t.Error("no would answer tag log")
 				}
 			default:
-				if len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat {
-					t.Errorf("writes On %+v, want the tag's reply", w)
+				if len(w) != 2 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat ||
+					w[1].Method != discordtest.MethodDeleteMessage || w[1].MessageID != snowflake.New(at) {
+					t.Errorf("writes On %+v, want the tag's reply, then the call deleted", w)
 				}
 			}
 			if errs := s.errs.errors(); len(errs) != 0 {
@@ -207,7 +209,7 @@ func TestTagsShadowThroughHost(t *testing.T) {
 }
 
 // addTag creates a tag through the built module's cores, as the Tags page does (a DB-only
-// action, which works in Shadow too), and reloads its index.
+// action, which works in Shadow too), set to delete its calls, and reloads its index.
 func addTag(t *testing.T, s *shadowHost, name, content string) {
 	t.Helper()
 	for _, m := range s.h.Modules() {
@@ -215,7 +217,8 @@ func addTag(t *testing.T, s *shadowHost, name, content string) {
 		if !ok {
 			continue
 		}
-		p, refusal, err := tm.PrepareCreate(t.Context(), tags.Actor{ID: shadowMember, Via: tags.ViaDashboard}, name, content)
+		p, refusal, err := tm.PrepareCreate(t.Context(), tags.Actor{ID: shadowMember, Via: tags.ViaDashboard}, name, content,
+			tags.Options{DeleteCall: true})
 		if err != nil || refusal.ID != "" {
 			t.Fatalf("prepare: %v %v", refusal, err)
 		}

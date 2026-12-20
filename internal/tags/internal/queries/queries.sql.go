@@ -26,7 +26,7 @@ func (q *Queries) AddUse(ctx context.Context, db DBTX, arg AddUseParams) error {
 
 const allNames = `-- name: AllNames :many
 SELECT t.id, n.name, lower(n.name)::text AS fold, n.is_primary, t.content, t.owner_id, t.uses, t.created_at,
-       t.updated_at, t.review
+       t.updated_at, t.review, t.allowed_roles, t.delete_call
 FROM tags t
 JOIN tag_names n ON n.tag_id = t.id AND n.guild_id = t.guild_id
 WHERE t.guild_id = $1
@@ -34,16 +34,18 @@ ORDER BY t.id, n.is_primary DESC, n.name
 `
 
 type AllNamesRow struct {
-	ID        int64
-	Name      string
-	Fold      string
-	IsPrimary bool
-	Content   string
-	OwnerID   int64
-	Uses      int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Review    bool
+	ID           int64
+	Name         string
+	Fold         string
+	IsPrimary    bool
+	Content      string
+	OwnerID      int64
+	Uses         int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Review       bool
+	AllowedRoles []int64
+	DeleteCall   bool
 }
 
 // Every name of the server's tags with its tag, primary names first per tag: the index, the
@@ -68,6 +70,8 @@ func (q *Queries) AllNames(ctx context.Context, db DBTX, guildID int64) ([]AllNa
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Review,
+			&i.AllowedRoles,
+			&i.DeleteCall,
 		); err != nil {
 			return nil, err
 		}
@@ -205,7 +209,7 @@ func (q *Queries) Folds(ctx context.Context, db DBTX, names []string) ([]string,
 }
 
 const getTag = `-- name: GetTag :one
-SELECT id, content, owner_id, uses, created_at, updated_at, updated_by, review
+SELECT id, content, owner_id, uses, created_at, updated_at, updated_by, review, allowed_roles, delete_call
 FROM tags
 WHERE guild_id = $1 AND id = $2
 `
@@ -216,14 +220,16 @@ type GetTagParams struct {
 }
 
 type GetTagRow struct {
-	ID        int64
-	Content   string
-	OwnerID   int64
-	Uses      int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	UpdatedBy *int64
-	Review    bool
+	ID           int64
+	Content      string
+	OwnerID      int64
+	Uses         int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	UpdatedBy    *int64
+	Review       bool
+	AllowedRoles []int64
+	DeleteCall   bool
 }
 
 func (q *Queries) GetTag(ctx context.Context, db DBTX, arg GetTagParams) (GetTagRow, error) {
@@ -238,6 +244,8 @@ func (q *Queries) GetTag(ctx context.Context, db DBTX, arg GetTagParams) (GetTag
 		&i.UpdatedAt,
 		&i.UpdatedBy,
 		&i.Review,
+		&i.AllowedRoles,
+		&i.DeleteCall,
 	)
 	return i, err
 }
@@ -266,19 +274,21 @@ func (q *Queries) InsertName(ctx context.Context, db DBTX, arg InsertNameParams)
 }
 
 const insertTag = `-- name: InsertTag :one
-INSERT INTO tags (guild_id, content, owner_id, uses, review, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()),
-        COALESCE($6::timestamptz, now()))
+INSERT INTO tags (guild_id, content, owner_id, uses, review, allowed_roles, delete_call, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6::bigint[], $7,
+        COALESCE($8::timestamptz, now()), COALESCE($8::timestamptz, now()))
 RETURNING id
 `
 
 type InsertTagParams struct {
-	GuildID   int64
-	Content   string
-	OwnerID   int64
-	Uses      int64
-	Review    bool
-	CreatedAt *time.Time
+	GuildID      int64
+	Content      string
+	OwnerID      int64
+	Uses         int64
+	Review       bool
+	AllowedRoles []int64
+	DeleteCall   bool
+	CreatedAt    *time.Time
 }
 
 // created_at, when given, is an imported tag's; uses likewise.
@@ -289,6 +299,8 @@ func (q *Queries) InsertTag(ctx context.Context, db DBTX, arg InsertTagParams) (
 		arg.OwnerID,
 		arg.Uses,
 		arg.Review,
+		arg.AllowedRoles,
+		arg.DeleteCall,
 		arg.CreatedAt,
 	)
 	var id int64
@@ -298,44 +310,53 @@ func (q *Queries) InsertTag(ctx context.Context, db DBTX, arg InsertTagParams) (
 
 const listTags = `-- name: ListTags :many
 SELECT t.id, p.name, left(t.content, 400)::text AS content, t.owner_id, t.uses, t.updated_at, t.review,
+       t.allowed_roles, t.delete_call,
        COALESCE((SELECT array_agg(a.name ORDER BY a.name) FROM tag_names a
                  WHERE a.guild_id = t.guild_id AND a.tag_id = t.id AND NOT a.is_primary), '{}')::text[] AS aliases
 FROM tags t
 JOIN tag_names p ON p.tag_id = t.id AND p.guild_id = t.guild_id AND p.is_primary
 WHERE t.guild_id = $1
-  AND ($2::text IS NULL OR p.name > $2::text)
-  AND ($3::text IS NULL
-       OR t.content ILIKE '%' || $3::text || '%'
+  AND (cardinality(t.allowed_roles) = 0 OR $2::boolean OR t.allowed_roles && $3::bigint[])
+  AND ($4::text IS NULL OR p.name > $4::text)
+  AND ($5::text IS NULL
+       OR t.content ILIKE '%' || $5::text || '%'
        OR EXISTS (SELECT 1 FROM tag_names n
-                  WHERE n.guild_id = t.guild_id AND n.tag_id = t.id AND n.name ILIKE '%' || $3::text || '%'))
+                  WHERE n.guild_id = t.guild_id AND n.tag_id = t.id AND n.name ILIKE '%' || $5::text || '%'))
 ORDER BY p.name
-LIMIT $4
+LIMIT $6
 `
 
 type ListTagsParams struct {
 	GuildID int64
+	Manager bool
+	Roles   []int64
 	After   *string
 	Q       *string
 	Lim     int32
 }
 
 type ListTagsRow struct {
-	ID        int64
-	Name      string
-	Content   string
-	OwnerID   int64
-	Uses      int64
-	UpdatedAt time.Time
-	Review    bool
-	Aliases   []string
+	ID           int64
+	Name         string
+	Content      string
+	OwnerID      int64
+	Uses         int64
+	UpdatedAt    time.Time
+	Review       bool
+	AllowedRoles []int64
+	DeleteCall   bool
+	Aliases      []string
 }
 
 // The dashboard's list: by primary name from after (exclusive), q matching a name (primary or
-// alias) or the body, already escaped for ILIKE. At most 1000 tags a server, so the q scan is
-// small.
+// alias) or the body, already escaped for ILIKE, and only the tags the viewer may use: a tag
+// without allowed roles, one of roles among them, or every tag for a manager. At most 1000 tags a
+// server, so the q scan is small.
 func (q *Queries) ListTags(ctx context.Context, db DBTX, arg ListTagsParams) ([]ListTagsRow, error) {
 	rows, err := db.Query(ctx, listTags,
 		arg.GuildID,
+		arg.Manager,
+		arg.Roles,
 		arg.After,
 		arg.Q,
 		arg.Lim,
@@ -355,6 +376,8 @@ func (q *Queries) ListTags(ctx context.Context, db DBTX, arg ListTagsParams) ([]
 			&i.Uses,
 			&i.UpdatedAt,
 			&i.Review,
+			&i.AllowedRoles,
+			&i.DeleteCall,
 			&i.Aliases,
 		); err != nil {
 			return nil, err
@@ -414,27 +437,32 @@ func (q *Queries) TagNames(ctx context.Context, db DBTX, arg TagNamesParams) ([]
 	return items, nil
 }
 
-const updateContent = `-- name: UpdateContent :execrows
-UPDATE tags SET content = $3, updated_by = $4, review = $5, updated_at = now()
+const updateTag = `-- name: UpdateTag :execrows
+UPDATE tags SET content = $3, updated_by = $4, review = $5,
+                allowed_roles = $6::bigint[], delete_call = $7, updated_at = now()
 WHERE guild_id = $1 AND id = $2
 `
 
-type UpdateContentParams struct {
-	GuildID   int64
-	ID        int64
-	Content   string
-	UpdatedBy *int64
-	Review    bool
+type UpdateTagParams struct {
+	GuildID      int64
+	ID           int64
+	Content      string
+	UpdatedBy    *int64
+	Review       bool
+	AllowedRoles []int64
+	DeleteCall   bool
 }
 
-// An edit clears the review flag: the body is someone's now.
-func (q *Queries) UpdateContent(ctx context.Context, db DBTX, arg UpdateContentParams) (int64, error) {
-	result, err := db.Exec(ctx, updateContent,
+// The body and the options. An edit clears the review flag: the body is someone's now.
+func (q *Queries) UpdateTag(ctx context.Context, db DBTX, arg UpdateTagParams) (int64, error) {
+	result, err := db.Exec(ctx, updateTag,
 		arg.GuildID,
 		arg.ID,
 		arg.Content,
 		arg.UpdatedBy,
 		arg.Review,
+		arg.AllowedRoles,
+		arg.DeleteCall,
 	)
 	if err != nil {
 		return 0, err

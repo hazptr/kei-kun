@@ -6,10 +6,20 @@ import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, NameField, Problem } from "./fields";
-import { contentOk, createPath, listKey, listPath, nameOk, tagKey, tagPage } from "./model";
+import { BodyField, DeleteCallField, NameField, Problem, RolesField } from "./fields";
+import {
+  contentOk,
+  createPath,
+  listKey,
+  listPath,
+  nameOk,
+  rolesOk,
+  tagKey,
+  tagPage,
+} from "./model";
 
-// A new tag: its name and body; the server's refusal shows above the buttons.
+// A new tag: its name, body, allowed roles and whether its prefix calls are deleted; the server's
+// refusal shows above the buttons.
 
 /** /m/tags/new. */
 export function NewTagPage() {
@@ -19,6 +29,8 @@ export function NewTagPage() {
   const id = useId();
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
+  const [roles, setRoles] = useState<readonly string[]>([]);
+  const [deleteCall, setDeleteCall] = useState(false);
   const create = useMutation({
     mutationFn: (body: CreateTag) => api.send<Tag>("POST", createPath, body),
     onSuccess: async (tag) => {
@@ -27,11 +39,11 @@ export function NewTagPage() {
       await navigate(tagPage(tag.id), { replace: true });
     },
   });
-  const ready = nameOk(name) && contentOk(content) && !create.isPending;
+  const ready = nameOk(name) && contentOk(content) && rolesOk(roles) && !create.isPending;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      create.mutate({ name: name.trim(), content });
+      create.mutate({ name: name.trim(), content, allowedRoles: [...roles], deleteCall });
     }
   };
   return (
@@ -43,6 +55,8 @@ export function NewTagPage() {
       <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border p-4 md:p-6">
         <NameField id={`${id}-name`} label={t("tags.name")} value={name} onChange={setName} />
         <BodyField id={`${id}-body`} label={t("tags.body")} value={content} onChange={setContent} />
+        <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
+        <DeleteCallField id={`${id}-delete`} value={deleteCall} onChange={setDeleteCall} />
         {create.isError && <Problem error={create.error} />}
         <div className="flex justify-end gap-2">
           <Button asChild variant="outline" size="sm">

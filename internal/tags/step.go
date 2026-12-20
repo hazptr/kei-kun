@@ -34,8 +34,11 @@ const (
 	replyBacklogAge   = 30 * time.Second
 	// replyMaxAge expires a reply queued this long: the conversation has moved on.
 	replyMaxAge = time.Minute
-	// routeSend is the replies' one route: CreateMessage, the retry included.
+	// routeSend is the replies' route: CreateMessage, the retry included.
 	routeSend actionq.Route = "send"
+	// routeDelete is the deletion of a call after its reply (Options.DeleteCall). No item lists
+	// it: a paused delete route skips the deletions (actionq.Attempt) and holds no reply.
+	routeDelete actionq.Route = "delete"
 	// pauseFor is how long a channel gets no prefix replies after Discord refused one there for
 	// missing access or permissions.
 	pauseFor = 10 * time.Minute
@@ -44,7 +47,7 @@ const (
 	maxChannels = 1000
 )
 
-// sendRoutes is every reply's Item.Routes.
+// sendRoutes is a reply's Item.Routes, also one that deletes its call after (routeDelete).
 var sendRoutes = []actionq.Route{routeSend} //nolint:gochecknoglobals // shared by every item, never written
 
 // replyConfig is the reply queue's configuration: paused by global and on transient send
@@ -59,11 +62,13 @@ func replyConfig(global actionq.GlobalLimit) actionq.Config {
 }
 
 // replyJob is a prefix reply to send: tag's rendered message in channel, replying to reference
-// (0: none) and pinging its author replied (0: none), admitted at at.
+// (0: none) and pinging its author replied (0: none), then deleting the call (0: keep it),
+// admitted at at.
 type replyJob struct {
 	channel   snowflake.ID
 	reference snowflake.ID
 	replied   snowflake.ID
+	call      snowflake.ID
 	tagID     int64
 	name      string
 	msg       rendered
@@ -74,10 +79,12 @@ type replyJob struct {
 
 // OnMessage implements core.Trigger: the prefix step (ADR 0016). A member's message starting
 // with the prefix and a tag's name claims the message and queues the tag's reply, keyed by
-// channel; in the channel's cooldown or pause it claims and sends nothing. It reads the
-// settings, the index and the cooldowns only: no database, no Discord (ADR 0014 §1). In Shadow,
-// and with tags.shadow on, it logs what it would post (throttled: shadowHit) and passes without
-// claiming, so a later step (references) may answer the message.
+// channel; in the channel's cooldown or pause it claims and sends nothing. A tag the author may
+// not use (its allowed roles) is passed like an unknown name: no claim, no cooldown, no log line
+// at Info. It reads the settings, the index, the cooldowns and the gateway caches only: no
+// database, no Discord (ADR 0014 §1). In Shadow, and with tags.shadow on, it logs what it would
+// post (throttled: shadowHit) and passes without claiming, so a later step (references) may
+// answer the message.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	if msg.Claimed != "" {
 		return core.Pass, nil
@@ -96,6 +103,11 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	if !ok {
 		return core.Pass, nil
 	}
+	if !m.userOf(dm.Author.ID, dm.Member).may(t) {
+		m.log.DebugContext(ctx, "tag call not allowed", slog.String("tag", t.name),
+			slog.Uint64("channel", uint64(e.ChannelID)), slog.Uint64("user", uint64(dm.Author.ID)))
+		return core.Pass, nil
+	}
 	if m.silentPrefix(&s) {
 		m.shadowHit(ctx, t.name, e.ChannelID, dm.Author.ID)
 		return core.Pass, nil
@@ -110,6 +122,9 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	j := &replyJob{
 		channel: e.ChannelID, tagID: t.id, name: t.name, msg: render(t.content, who), caller: who, at: now,
 		cooldown: s.Cooldown,
+	}
+	if t.deleteCall {
+		j.call = dm.ID
 	}
 	if dm.Type == discord.MessageTypeReply && dm.MessageReference != nil && dm.MessageReference.MessageID != nil {
 		j.reference = *dm.MessageReference.MessageID
@@ -131,38 +146,37 @@ func pingable(ref *discord.Message, caller snowflake.ID) snowflake.ID {
 	return ref.Author.ID
 }
 
-// shadowEvery is how often shadow mode logs a call at Info; the calls between are counted
-// into the next line's "unlogged" and logged at Debug.
-const shadowEvery = time.Minute
+// logEvery is how often a throttled line (shadow mode's calls, the calls not deleted) is logged
+// at its level; the ones between are counted into the next line's "unlogged" and logged at
+// Debug.
+const logEvery = time.Minute
 
-// shadowLog throttles shadow mode's Info lines. Safe for concurrent use.
-type shadowLog struct {
+// throttle limits one kind of line to one at its level per logEvery. Safe for concurrent use.
+type throttle struct {
 	mu       sync.Mutex
-	last     time.Time // the last Info line; zero before the first
-	unlogged int       // calls since then not logged at Info
+	last     time.Time // the last line at its level; zero before the first
+	unlogged int       // lines since then logged at Debug only
 }
 
-// shadowHit logs a call shadow mode doesn't answer: at Info at most once per shadowEvery, with
-// how many calls since the previous Info line went unlogged; at Debug otherwise.
+// next is how to log the next line, at now, with attrs: at level at most once per logEvery, with
+// how many lines since the previous one went unlogged added; at Debug, attrs as given, otherwise.
+func (t *throttle) next(now time.Time, level slog.Level, attrs []slog.Attr) (slog.Level, []slog.Attr) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.last.IsZero() && now.Sub(t.last) < logEvery {
+		t.unlogged++
+		return slog.LevelDebug, attrs
+	}
+	unlogged := t.unlogged
+	t.last, t.unlogged = now, 0
+	return level, append(attrs, slog.Int("unlogged", unlogged))
+}
+
+// shadowHit logs a call shadow mode doesn't answer, throttled at Info.
 func (m *Module) shadowHit(ctx context.Context, tag string, ch, user snowflake.ID) {
-	now := m.now()
-	sl := &m.shadow
-	sl.mu.Lock()
-	info := sl.last.IsZero() || now.Sub(sl.last) >= shadowEvery
-	unlogged := sl.unlogged
-	if info {
-		sl.last, sl.unlogged = now, 0
-	} else {
-		sl.unlogged++
-	}
-	sl.mu.Unlock()
-	attrs := make([]slog.Attr, 0, 4)
-	attrs = append(attrs, slog.String("tag", tag), slog.Uint64("channel", uint64(ch)), slog.Uint64("user", uint64(user)))
-	if !info {
-		m.log.LogAttrs(ctx, slog.LevelDebug, "would answer tag", attrs...)
-		return
-	}
-	m.log.LogAttrs(ctx, slog.LevelInfo, "would answer tag", append(attrs, slog.Int("unlogged", unlogged))...)
+	level, attrs := m.shadow.next(m.now(), slog.LevelInfo,
+		[]slog.Attr{slog.String("tag", tag), slog.Uint64("channel", uint64(ch)), slog.Uint64("user", uint64(user))})
+	m.log.LogAttrs(ctx, level, "would answer tag", attrs...)
 }
 
 // memberText reports whether msg is a member's own text: a default message or a reply, not
@@ -173,7 +187,7 @@ func memberText(msg *discord.Message) bool {
 }
 
 // queueReply queues j's reply, keyed by its channel. Dropped or expired, it gives the channel's
-// cooldown back.
+// cooldown back (and leaves the call).
 func (m *Module) queueReply(ctx context.Context, j *replyJob) {
 	m.queue.Enqueue(ctx, actionq.Item{
 		Key:    j.channel,
@@ -190,8 +204,10 @@ func (m *Module) queueReply(ctx context.Context, j *replyJob) {
 
 // reply sends j's message, as a reply to the message the call replied to when there is one,
 // pinging its author when j says so (without the reference if that message is gone, their
-// mention leading the text instead), then counts the use on the queue's bookkeeping context. A
-// refusal for permissions pauses the channel; another failure gives the cooldown back.
+// mention leading the text instead), deletes the call when j says so (only once the reply went
+// out: the reply never references the call, so it stands without it), then counts the use on
+// the queue's bookkeeping context. A refusal for permissions pauses the channel; another failure
+// gives the cooldown back; neither deletes the call.
 func (m *Module) reply(ctx context.Context, j *replyJob) error {
 	mc := discord.MessageCreate{
 		Content: j.msg.text, AllowedMentions: allowedMentions(j.msg, j.caller), Flags: j.msg.flags(0),
@@ -212,6 +228,9 @@ func (m *Module) reply(ctx context.Context, j *replyJob) error {
 	default:
 		m.cool.release(j.channel, j.at, j.cooldown)
 		return fmt.Errorf("send tag %s in %d: %w", j.name, j.channel, err)
+	}
+	if j.call != 0 {
+		m.deleteCall(ctx, j)
 	}
 	bk, cancel := m.queue.Bookkeeping(ctx)
 	defer cancel()
@@ -236,6 +255,35 @@ func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCr
 		actionq.Observe(ctx, routeSend, err)
 	}
 	return err //nolint:wrapcheck // the callers name the send
+}
+
+// deleteCall deletes j's call after its reply went out, observed under the delete route; while
+// that route is paused it isn't tried (actionq.Attempt). The call already gone (its author
+// deleted it) is no failure; any other failure, and a deletion not tried, is counted for health
+// (Calls not deleted) and logged, the warnings throttled (logEvery); the reply stays.
+func (m *Module) deleteCall(ctx context.Context, j *replyJob) {
+	attrs := []slog.Attr{slog.String("tag", j.name), slog.Uint64("channel", uint64(j.channel)), slog.Uint64("message", uint64(j.call))}
+	if !actionq.Attempt(ctx, routeDelete) {
+		m.deleteFails.Add(1)
+		level, all := m.deletes.next(m.now(), slog.LevelWarn, attrs)
+		m.log.LogAttrs(ctx, level, "tag call not deleted: deletes paused", all...)
+		return
+	}
+	err := m.rest.DeleteMessage(j.channel, j.call, rest.WithCtx(ctx))
+	actionq.Observe(ctx, routeDelete, err)
+	switch {
+	case err == nil:
+	case discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownMessage:
+		m.log.LogAttrs(ctx, slog.LevelDebug, "tag call gone before its delete", attrs...)
+	case discorderr.MissingPermissions(err):
+		m.deleteFails.Add(1)
+		level, all := m.deletes.next(m.now(), slog.LevelWarn, append(attrs, slog.Int("code", int(discorderr.Classify(err).Code))))
+		m.log.LogAttrs(ctx, level, "tag call not deleted: missing permissions", all...)
+	default:
+		m.deleteFails.Add(1)
+		level, all := m.deletes.next(m.now(), slog.LevelWarn, append(attrs, slog.Any("err", err)))
+		m.log.LogAttrs(ctx, level, "tag call not deleted", all...)
+	}
 }
 
 // countUse counts one use of tag id from an interaction, on ctx.

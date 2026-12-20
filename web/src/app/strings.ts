@@ -317,6 +317,13 @@ const messages = {
   "tags.deleteTitle": "Delete {name}?",
   "tags.addAlias": "Add alias",
   "tags.removeAlias": "Remove alias {name}",
+  "tags.allowedRoles": "Allowed roles",
+  "tags.everyone": "Everyone",
+  "tags.deletedRole": "Deleted role",
+  "tags.deleteCall": "Delete prefix call",
+  "tags.deletesCall": "Deletes call",
+  "tags.on": "On",
+  "tags.off": "Off",
 
   "levels.rewards": "Rewards",
   "levels.level": "Level",

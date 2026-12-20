@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { relativeTime } from "@/app/strings";
+import { filterGroups } from "@/components/picker";
 import { field, kindsGroup, recordsGroup } from "@/test/settings";
 import {
   afterSave,
@@ -18,7 +19,7 @@ import {
   withGroup,
   withoutKey,
 } from "./model";
-import { channelGroups, filterGroups } from "./pickers";
+import { channelGroups } from "./pickers";
 
 describe("problemPath", () => {
   const fields = fieldsOf(recordsGroup());

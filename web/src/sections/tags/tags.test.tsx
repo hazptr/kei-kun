@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
-import type { Tag, TagRow, Tags } from "@/api/gen/tags";
+import type { Roles, Tag, TagRow, Tags } from "@/api/gen/tags";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import { section } from "./routes";
 
@@ -27,9 +27,22 @@ function row(over: Partial<TagRow> = {}): TagRow {
     uses: 1234,
     updatedAt: "2026-12-11T21:15:00Z",
     review: false,
+    allowedRoles: [],
+    deleteCall: false,
     ...over,
   };
 }
+
+const helper = "1188000000000000600";
+const mods = "1188000000000000601";
+const gone = "1188000000000000699";
+const roles: Roles = {
+  roles: [
+    { id: mods, name: "Moderators", color: 0x3498db, position: 4 },
+    { id: helper, name: "Helper", color: 0, position: 2 },
+  ],
+};
+const rolesPath = "/api/m/tags/roles";
 
 function page(items: TagRow[], next = ""): Tags {
   return { items, next, people };
@@ -47,6 +60,8 @@ function tag(over: Partial<Tag> = {}): Tag {
     updatedAt: "2026-12-11T21:15:00Z",
     updatedBy: rowan,
     review: false,
+    allowedRoles: [],
+    deleteCall: false,
     people,
     ...over,
   };
@@ -98,7 +113,10 @@ const base = "/api/m/tags/tags";
 function items(): HTMLElement[] {
   return within(screen.getByRole("main"))
     .getAllByRole("listitem")
-    .filter((li) => li.parentElement?.getAttribute("aria-label") !== "Aliases");
+    .filter(
+      (li) =>
+        !["Aliases", "Allowed roles"].includes(li.parentElement?.getAttribute("aria-label") ?? ""),
+    );
 }
 
 afterEach(() => {
@@ -181,7 +199,11 @@ describe("new tag", () => {
     await user.click(create);
     await waitFor(() => expect(router.state.location.pathname).toBe("/m/tags/9"));
     expect(sent).toEqual([
-      { method: "POST", path: base, body: { name: "rules", content: "Be nice." } },
+      {
+        method: "POST",
+        path: base,
+        body: { name: "rules", content: "Be nice.", allowedRoles: [], deleteCall: false },
+      },
     ]);
     expect(await screen.findByRole("heading", { level: 1, name: "rules" })).toBeDefined();
     expect(screen.getByText("Be nice.")).toBeDefined();
@@ -223,6 +245,8 @@ describe("tag page", () => {
     expect(terms).toEqual([
       "Aliases",
       "Body",
+      "Allowed roles",
+      "Delete prefix call",
       "Owner",
       "Uses",
       "Created",
@@ -252,7 +276,13 @@ describe("tag page", () => {
     await user.type(box, "Ask in #help.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(document.querySelector("pre")?.textContent).toBe("Ask in #help."));
-    expect(sent).toEqual([{ method: "PATCH", path, body: { content: "Ask in #help." } }]);
+    expect(sent).toEqual([
+      {
+        method: "PATCH",
+        path,
+        body: { content: "Ask in #help.", allowedRoles: [], deleteCall: false },
+      },
+    ]);
     expect(screen.queryByRole("textbox", { name: "Body" })).toBeNull();
   });
 
@@ -335,5 +365,116 @@ describe("tag page", () => {
     render(api, "/m/tags/5");
     const add = await screen.findByRole("button", { name: "Add alias" });
     expect(add.hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("tag options", () => {
+  const path = `${base}/5`;
+
+  it("badges restricted tags with their roles and tags that delete their calls", async () => {
+    const { api, calls } = tagsApi({
+      [base]: page([
+        row({ allowedRoles: [helper, gone], deleteCall: true }),
+        row({ id: 6, name: "rules", aliases: [], preview: "" }),
+      ]),
+      [rolesPath]: roles,
+    });
+    render(api);
+    await screen.findByRole("link", { name: "faq" });
+    const [first, second] = items();
+    const badges = within(first as HTMLElement).getByRole("list", { name: "Allowed roles" });
+    await waitFor(() => expect(badges.textContent).toBe("HelperDeleted role"));
+    expect(within(first as HTMLElement).getByText("Deletes call")).toBeDefined();
+    expect(second?.textContent).not.toContain("Deletes call");
+    expect(within(second as HTMLElement).queryByRole("list", { name: "Allowed roles" })).toBeNull();
+    expect(calls).toContain(rolesPath);
+  });
+
+  it("asks for no roles while no tag is restricted", async () => {
+    const { api, calls } = tagsApi({ [base]: page([row()]) });
+    render(api);
+    await screen.findByRole("link", { name: "faq" });
+    expect(calls).toEqual([base]);
+  });
+
+  it("creates a tag with allowed roles picked and its calls deleted", async () => {
+    const created = tag({ id: 9, name: "mods", allowedRoles: [helper], deleteCall: true });
+    const { api, sent } = tagsApi({ [rolesPath]: roles }, () => created);
+    const { user } = render(api, "/m/tags/new");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "mods");
+    await user.type(screen.getByRole("textbox", { name: "Body" }), "x");
+    expect(screen.getByText("Everyone")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Add role" }));
+    await user.click(await screen.findByRole("option", { name: "Helper" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Remove Helper" })).toBeDefined();
+    expect(screen.getByText("1 / 25")).toBeDefined();
+    const box = screen.getByRole("checkbox", { name: "Delete prefix call" });
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    await user.click(box);
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      name: "mods",
+      content: "x",
+      allowedRoles: [helper],
+      deleteCall: true,
+    });
+  });
+
+  it("shows and edits the options: roles prefilled, the checkbox set, Save patches all", async () => {
+    const restricted = tag({ allowedRoles: [helper, gone], deleteCall: true });
+    const { api, sent } = tagsApi({ [path]: restricted, [rolesPath]: roles }, (s) =>
+      tag({ ...(s.body as Partial<Tag>) }),
+    );
+    const { user } = render(api, "/m/tags/5");
+    const shown = await screen.findByRole("list", { name: "Allowed roles" });
+    await waitFor(() => expect(shown.textContent).toBe("HelperDeleted role"));
+    expect(screen.getByText("On")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Remove Helper" })).toBeDefined();
+    const box = screen.getByRole("checkbox", { name: "Delete prefix call" });
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "Remove Deleted role" }));
+    await user.click(screen.getByRole("button", { name: "Add role" }));
+    await user.click(await screen.findByRole("option", { name: "Moderators" }));
+    await user.keyboard("{Escape}");
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      method: "PATCH",
+      path,
+      body: { content: restricted.content, allowedRoles: [helper, mods], deleteCall: false },
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("list", { name: "Allowed roles" }).textContent).toBe(
+        "HelperModerators",
+      ),
+    );
+    expect(screen.getByText("Off")).toBeDefined();
+  });
+
+  it("names roles by ID, not Deleted role, while the roles can't be read", async () => {
+    const { api } = tagsApi({
+      [path]: tag({ allowedRoles: [helper] }),
+      [rolesPath]: apiError(500, "internal"),
+    });
+    const { user } = render(api, "/m/tags/5");
+    const shown = await screen.findByRole("list", { name: "Allowed roles" });
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: `Remove ${helper}` })).toBeDefined(),
+    );
+    expect(shown.textContent).not.toContain("Deleted role");
+    expect(screen.queryByText("Deleted role")).toBeNull();
+  });
+
+  it("labels the body once while editing", async () => {
+    const { api } = tagsApi({ [path]: tag() });
+    const { user } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.getAllByText("Body")).toHaveLength(1);
   });
 });

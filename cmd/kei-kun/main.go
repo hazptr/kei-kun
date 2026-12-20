@@ -273,14 +273,15 @@ func repoModules(fb *featureBuild, cfg Config, guild snowflake.ID, set botSettin
 }
 
 // tagsModule builds the tags module in its mode with its chain step and dashboard section, or
-// its stand-in alone.
-func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, pick *i18n.Locales,
-	ppl *people.Resolver, global actionq.GlobalLimit, log *slog.Logger,
+// its stand-in alone. acc answers tags.manage for the members a restricted tag's roles don't
+// open.
+func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
+	pick *i18n.Locales, acc *access.Service, ppl *people.Resolver, global actionq.GlobalLimit, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider) {
 	var t *tags.Module
 	m, built := fb.feature("tags", set.tags.problems, func(out discordOut) core.Module {
 		t = tags.New(tags.Deps{
-			Settings: set.tags.src, Pool: pool, GuildID: guild, REST: out.rest,
+			Settings: set.tags.src, Pool: pool, GuildID: guild, REST: out.rest, Access: acc, Caches: client.Caches,
 			Locales: pick, People: ppl, Global: global, Now: time.Now, Log: log,
 		})
 		return t
@@ -474,7 +475,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 		chain = append(chain, as)
 	}
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
-	tagsMod, tagsStep, tagsPages := tagsModule(fb, d.guild, d.set, d.pool, d.pick, d.ppl, d.global, d.log)
+	tagsMod, tagsStep, tagsPages := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.log)
 	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
 	repoMods, refs := repoModules(fb, d.cfg, d.guild, d.set, d.pool, d.client, d.acc, d.global, d.log)
 	mods = append(mods, repoMods...)

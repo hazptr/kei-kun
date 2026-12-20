@@ -12,6 +12,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -34,8 +35,10 @@ const (
 	optAlias  = "alias"
 
 	// Modal input custom IDs.
-	inputName = "name"
-	inputBody = "body"
+	inputName   = "name"
+	inputBody   = "body"
+	inputRoles  = "roles"
+	inputDelete = "delete"
 )
 
 // Discord's limits that /tags list, the info embed and /tags export keep to.
@@ -50,7 +53,7 @@ const (
 
 // Commands implements core.Commander: /tag for everyone, and /tags, whose create, edit,
 // delete, alias and export are under tags.manage (their name autocomplete too) and info and list
-// for everyone.
+// for everyone. /tag, /tags info and /tags list leave out the tags a member may not use.
 // A command with subcommands takes no option of its own, so posting and managing are two.
 func (m *Module) Commands() []core.Command {
 	guildOnly := []discord.InteractionContextType{discord.InteractionContextTypeGuild}
@@ -76,7 +79,7 @@ func (m *Module) Commands() []core.Command {
 			Caps: map[string]core.CapID{"/" + cmdTag: core.Public},
 			Mount: func(r handler.Router) {
 				r.SlashCommand("/"+cmdTag, m.slashTag)
-				r.Autocomplete("/"+cmdTag, m.autocomplete)
+				r.Autocomplete("/"+cmdTag, m.autocompleteUsable)
 			},
 		},
 		{
@@ -109,9 +112,10 @@ func (m *Module) Commands() []core.Command {
 				r.SlashCommand("/tags/"+subInfo, m.slashInfo)
 				r.SlashCommand("/tags/"+subList, m.slashList)
 				r.SlashCommand("/tags/"+subExport, m.slashExport)
-				for _, s := range []string{subEdit, subDelete, subAlias, subInfo} {
+				for _, s := range []string{subEdit, subDelete, subAlias} {
 					r.Autocomplete("/tags/"+s, m.autocomplete)
 				}
+				r.Autocomplete("/tags/"+subInfo, m.autocompleteUsable)
 			},
 		},
 	}
@@ -131,11 +135,22 @@ func (*Module) ComponentCaps() map[string]core.CapID {
 }
 
 // autocomplete offers up to 25 names (primary and aliases) starting with, then containing, the
-// typed text, from the index; none before it loads.
+// typed text, from the index; none before it loads. The management subcommands' (their gate
+// checked tags.manage, so every tag).
 func (m *Module) autocomplete(e *handler.AutocompleteEvent) error {
+	return m.offer(e, nil)
+}
+
+// autocompleteUsable is autocomplete over the tags the member may use: /tag's and /tags info's.
+func (m *Module) autocompleteUsable(e *handler.AutocompleteEvent) error {
+	return m.offer(e, m.interactionUser(e.Member(), e.User()).may)
+}
+
+// offer answers an autocomplete with the names of the tags keep accepts (nil: every tag).
+func (m *Module) offer(e *handler.AutocompleteEvent, keep func(*entry) bool) error {
 	choices := []discord.AutocompleteChoice{}
 	if e.Data.Focused().Name == optName {
-		for _, n := range m.index.get().match(e.Data.String(optName), maxChoices) {
+		for _, n := range m.index.get().match(e.Data.String(optName), maxChoices, keep) {
 			choices = append(choices, discord.AutocompleteChoiceString{Name: n, Value: n})
 		}
 	}
@@ -145,18 +160,29 @@ func (m *Module) autocomplete(e *handler.AutocompleteEvent) error {
 	return nil
 }
 
+// interactionUser is an interaction's member as a tags user: their roles from the interaction
+// (rm nil, outside a server: none).
+func (m *Module) interactionUser(rm *discord.ResolvedMember, u discord.User) *user {
+	if rm == nil {
+		return m.userOf(u.ID, nil)
+	}
+	return m.userOf(rm.User.ID, &rm.Member)
+}
+
 // slashTag answers /tag <name>: the tag in the channel when the member may send messages there
 // and the channel isn't cooling down (which this answer then starts), else ephemerally under
-// "Posted privately.". Either way the use is counted. The index answers, so it doesn't defer.
+// "Posted privately.". Either way the use is counted. A tag the member may not use answers as an
+// unknown name does, and starts no cooldown. The index answers, so it doesn't defer.
 func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	snap, err := m.snapshot()
 	if err != nil {
 		return fmt.Errorf("/tag: %w", err)
 	}
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	t, ok := snap.lookup(cleanName(data.String(optName)))
-	if !ok {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tag")
+	typed := cleanName(data.String(optName))
+	t, ok := snap.lookup(typed)
+	if !ok || !m.interactionUser(e.Member(), e.User()).may(t) {
+		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tag")
 	}
 	who := caller{userID: e.User().ID, name: e.User().Username, channelID: e.Channel().ID()}
 	if mem := e.Member(); mem != nil {
@@ -202,7 +228,9 @@ func (m *Module) slashCreate(data discord.SlashCommandInteractionData, e *handle
 		WithValue(strings.TrimSpace(data.String(optName)))
 	bodyIn := discord.NewParagraphTextInput(inputBody).WithRequired(true).WithMaxLength(MaxContent)
 	modal := discord.NewModalCreate("/tags/"+subCreate, p.Text(msgModalCreate()),
-		discord.NewLabel(p.Text(msgFieldName()), nameIn), discord.NewLabel(p.Text(msgFieldBody()), bodyIn))
+		append([]discord.LayoutComponent{
+			discord.NewLabel(p.Text(msgFieldName()), nameIn), discord.NewLabel(p.Text(msgFieldBody()), bodyIn),
+		}, optionInputs(p, Options{})...)...)
 	if err := e.Modal(modal); err != nil {
 		return fmt.Errorf("/tags create: modal: %w", err)
 	}
@@ -215,13 +243,15 @@ func (m *Module) modalCreate(e *handler.ModalEvent) error {
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
-	prep, refusal, err := m.PrepareCreate(ctx, a, e.Data.Text(inputName), e.Data.Text(inputBody))
+	prep, refusal, err := m.PrepareCreate(ctx, a, e.Data.Text(inputName), e.Data.Text(inputBody), modalOptions(e.Data))
 	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "create tag", func(o Outcome) core.Msg {
 		return msgCreated(core.Quoted(o.Name))
 	})
 }
 
-// slashEdit answers /tags edit <name>: the modal with the current body.
+// slashEdit answers /tags edit <name>: the modal with the current body and options. Without the
+// server's roles in the cache it opens none (Roles not loaded): the role select would drop every
+// allowed role it can't show.
 func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	t, ok, err := m.find(data.String(optName))
@@ -231,24 +261,78 @@ func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.
 	if !ok {
 		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags edit")
 	}
+	roles, ok := m.cachedRoles(t.roles)
+	if !ok {
+		return reply(e.CreateMessage, ephemeral(p.Text(msgRolesUnloaded())), "answer /tags edit")
+	}
 	bodyIn := discord.NewParagraphTextInput(inputBody).WithRequired(true).WithMaxLength(MaxContent).WithValue(t.content)
 	title := discordfmt.Truncate(p.Text(msgModalEdit(t.name)), 45)
 	modal := discord.NewModalCreate(editModalID(t), title,
-		discord.NewLabel(p.Text(msgFieldBody()), bodyIn))
+		append([]discord.LayoutComponent{discord.NewLabel(p.Text(msgFieldBody()), bodyIn)},
+			optionInputs(p, Options{AllowedRoles: roles, DeleteCall: t.deleteCall})...)...)
 	if err := e.Modal(modal); err != nil {
 		return fmt.Errorf("/tags edit: modal: %w", err)
 	}
 	return nil
 }
 
-// editModalID is the edit modal's custom ID for t: "/tags/edit/<tag id>/<the body's last
+// optionInputs are a modal's inputs for the options, showing o: the allowed roles (a role
+// select, empty reading Everyone) and Delete the call (a checkbox).
+func optionInputs(p *i18n.Printer, o Options) []discord.LayoutComponent {
+	none := 0
+	roles := discord.NewRoleSelectMenu(inputRoles, p.Text(msgFieldRolesEmpty())).SetDefaultValues(o.AllowedRoles...)
+	roles.MinValues, roles.MaxValues = &none, MaxAllowedRoles
+	return []discord.LayoutComponent{
+		discord.NewLabel(p.Text(msgFieldRoles()), roles),
+		discord.NewLabel(p.Text(msgFieldDelete()), discord.CheckboxComponent{CustomID: inputDelete, Default: o.DeleteCall}),
+	}
+}
+
+// cachedRoles are the roles of ids the cache holds: a role select's defaults may name no deleted
+// role, so a role deleted in Discord drops out of a tag saved through the edit modal. Only a
+// loaded server (the guild and its @everyone role cached) shows a role gone; before that, false.
+func (m *Module) cachedRoles(ids []snowflake.ID) ([]snowflake.ID, bool) {
+	if len(ids) == 0 {
+		return nil, true
+	}
+	if _, ok := m.caches.Guild(m.guild); !ok {
+		return nil, false
+	}
+	if _, ok := m.caches.Role(m.guild, m.guild); !ok {
+		return nil, false
+	}
+	out := make([]snowflake.ID, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := m.caches.Role(m.guild, id); ok {
+			out = append(out, id)
+		}
+	}
+	return out, true
+}
+
+// modalOptions are the options a create or edit modal submitted: no roles and no deletion for
+// inputs it lacks.
+func modalOptions(d discord.ModalSubmitInteractionData) Options {
+	var o Options
+	if roles, ok := d.RoleSelectMenu(inputRoles); ok {
+		o.AllowedRoles = roles.Values
+	}
+	if c, ok := d.Component(inputDelete); ok {
+		if box, ok := c.(discord.CheckboxComponent); ok {
+			o.DeleteCall = box.Value
+		}
+	}
+	return o
+}
+
+// editModalID is the edit modal's custom ID for t: "/tags/edit/<tag id>/<the tag's last
 // change, Unix microseconds>", so a save over someone else's newer one is refused.
 func editModalID(t *entry) string {
 	return "/tags/" + subEdit + "/" + strconv.FormatInt(t.id, 10) + "/" + strconv.FormatInt(t.updated.UnixMicro(), 10)
 }
 
-// modalEdit sets the body of the tag the edit modal names, unless it changed since the modal
-// opened.
+// modalEdit sets the body and options of the tag the edit modal names, unless it changed since
+// the modal opened.
 func (m *Module) modalEdit(e *handler.ModalEvent) error {
 	id, err := strconv.ParseInt(e.Vars["id"], 10, 64)
 	if err != nil {
@@ -262,7 +346,7 @@ func (m *Module) modalEdit(e *handler.ModalEvent) error {
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
-	prep, refusal, err := m.PrepareEdit(ctx, a, id, e.Data.Text(inputBody), time.UnixMicro(us))
+	prep, refusal, err := m.PrepareEdit(ctx, a, id, e.Data.Text(inputBody), modalOptions(e.Data), time.UnixMicro(us))
 	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "edit tag", func(o Outcome) core.Msg {
 		return msgUpdated(core.Quoted(o.Name))
 	})
@@ -348,13 +432,18 @@ func (m *Module) find(name string) (*entry, bool, error) {
 	return t, ok, nil
 }
 
-// slashInfo answers /tags info <name>: its names, owner, uses and dates, from one bounded read.
+// slashInfo answers /tags info <name>: its names, owner, uses and dates, from one bounded read;
+// its options too, but a restricted tag's (its roles) only for holders of tags.manage: only that
+// case asks the access check, so an open tag's info never counts a cache miss. A tag the member
+// may not use answers as an unknown name does.
 func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	t, ok, err := m.find(data.String(optName))
 	if err != nil {
 		return fmt.Errorf("/tags info: %w", err)
 	}
+	u := m.interactionUser(e.Member(), e.User())
+	ok = ok && u.may(t)
 	var full stored
 	if ok {
 		ctx, cancel := db.Bound(e.Ctx)
@@ -371,13 +460,14 @@ func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.
 	if !ok {
 		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags info")
 	}
-	mc := discord.NewMessageCreate().WithEmbeds(infoEmbed(p, &full)).WithEphemeral(true).
+	options := len(full.AllowedRoles) == 0 || u.manager()
+	mc := discord.NewMessageCreate().WithEmbeds(infoEmbed(p, &full, options)).WithEphemeral(true).
 		WithAllowedMentions(&discord.AllowedMentions{})
 	return reply(e.CreateMessage, mc, "answer /tags info")
 }
 
-// infoEmbed is /tags info's embed for t.
-func infoEmbed(p *i18n.Printer, t *stored) discord.Embed {
+// infoEmbed is /tags info's embed for t, with its options when options.
+func infoEmbed(p *i18n.Printer, t *stored, options bool) discord.Embed {
 	aliases := p.Text(msgInfoNone())
 	if len(t.Aliases) > 0 {
 		names := make([]string, len(t.Aliases))
@@ -393,43 +483,68 @@ func infoEmbed(p *i18n.Printer, t *stored) discord.Embed {
 		AddField(p.Text(msgInfoUses()), p.Text(msgInfoCount(int(t.Uses))), true).
 		AddField(p.Text(msgInfoCreated()), discordfmt.Full(t.CreatedAt), true).
 		AddField(p.Text(msgInfoUpdated()), discordfmt.Full(updated), true)
+	if options {
+		roles := p.Text(msgInfoEveryone())
+		if len(t.AllowedRoles) > 0 {
+			mentions := make([]string, len(t.AllowedRoles))
+			for i, r := range t.AllowedRoles {
+				mentions[i] = "<@&" + r.String() + ">"
+			}
+			roles = discordfmt.Truncate(strings.Join(mentions, p.Text(msgListSep())), 1024)
+		}
+		deletes := p.Text(msgInfoOff())
+		if t.DeleteCall {
+			deletes = p.Text(msgInfoOn())
+		}
+		e = e.AddField(p.Text(msgInfoRoles()), roles, false).AddField(p.Text(msgInfoDelete()), deletes, true)
+	}
 	if t.Review {
 		e = e.WithDescription(p.Text(msgInfoReview()))
 	}
 	return e
 }
 
-// slashList answers /tags list: the primary names in order, as many as an embed holds.
+// slashList answers /tags list: the primary names in order, as many as an embed holds, of the
+// tags the member may use; holders of tags.manage get every tag, the restricted ones marked.
 func (m *Module) slashList(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	snap, err := m.snapshot()
 	if err != nil {
 		return fmt.Errorf("/tags list: %w", err)
 	}
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
+	u := m.interactionUser(e.Member(), e.User())
+	items := make([]string, 0, len(snap.primaries))
+	for _, t := range snap.primaries {
+		switch {
+		case len(t.roles) > 0 && u.manager():
+			items = append(items, p.Text(msgListRestricted(t.name)))
+		case u.may(t):
+			items = append(items, p.Text(msgListName(t.name)))
+		}
+	}
 	embed := discord.NewEmbed().WithTitle(p.Text(msgListTitle())).WithColor(discordfmt.ColorBlue).
-		WithDescription(listText(p, snap.primaries))
+		WithDescription(listText(p, items))
 	return reply(e.CreateMessage, discord.NewMessageCreate().WithEmbeds(embed).WithEphemeral(true), "answer /tags list")
 }
 
-// listText joins names for an embed's description, closing with "and N more" when the rest
-// don't fit.
-func listText(p *i18n.Printer, names []string) string {
-	if len(names) == 0 {
+// listText joins items (each a name as printed) for an embed's description, closing with "and N
+// more" when the rest don't fit.
+func listText(p *i18n.Printer, items []string) string {
+	if len(items) == 0 {
 		return p.Text(msgListEmpty())
 	}
 	sep := p.Text(msgListSep())
 	var b strings.Builder
-	for i, n := range names {
-		item := p.Text(msgListName(n))
+	for i, item := range items {
 		if i > 0 {
 			item = sep + item
 		}
 		more := ""
-		if i < len(names)-1 {
-			more = sep + p.Text(msgListMore(len(names)-i-1))
+		if i < len(items)-1 {
+			more = sep + p.Text(msgListMore(len(items)-i-1))
 		}
 		if discordfmt.Units(b.String()+item+more) > maxDescription {
-			return b.String() + sep + p.Text(msgListMore(len(names)-i))
+			return b.String() + sep + p.Text(msgListMore(len(items)-i))
 		}
 		b.WriteString(item)
 	}

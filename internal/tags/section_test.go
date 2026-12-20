@@ -17,6 +17,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -49,7 +50,7 @@ func (e *env) serve(method, pattern string, vars map[string]string, query string
 	}
 	r := httptest.NewRequestWithContext(e.t.Context(), method, "/x?"+query, rd)
 	r.Header.Set("Content-Type", "application/json")
-	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: viewer, Name: "viewer"}))
+	r = r.WithContext(webapi.WithViewer(r.Context(), e.viewer(viewer)))
 	for k, v := range vars {
 		r.SetPathValue(k, v)
 	}
@@ -66,6 +67,25 @@ func (e *env) serve(method, pattern string, vars map[string]string, query string
 		webapi.WriteError(rec, p, ae, "")
 	}
 	return rec
+}
+
+// viewer is id as the dashboard's gate sets them: their cached member, tags.manage among their
+// capabilities when the access document grants it (a member the cache lacks: neither).
+func (e *env) viewer(id snowflake.ID) webapi.Viewer {
+	v := webapi.Viewer{UserID: id, Name: "viewer"}
+	var member *discord.Member
+	if cached, ok := e.client.Caches.Member(discordtest.GuildID, id); ok {
+		member = &cached
+	}
+	mem, err := core.MemberFromCache(e.client.Caches, discordtest.GuildID, id, member)
+	if err != nil {
+		return v
+	}
+	v.Member = mem
+	if e.m.access.Can(mem, CapManage) {
+		v.Caps = []core.CapID{CapManage}
+	}
+	return v
 }
 
 // decode reads rec's body into v, failing unless the status is want.
@@ -209,6 +229,7 @@ func TestSectionCaps(t *testing.T) {
 	want := []string{
 		"GET /tags dashboard.use", "POST /tags tags.manage", "GET /tags/{id} dashboard.use", "PATCH /tags/{id} tags.manage",
 		"DELETE /tags/{id} tags.manage", "POST /tags/{id}/aliases tags.manage", "DELETE /tags/{id}/aliases/{name} tags.manage",
+		"GET /roles dashboard.use",
 	}
 	if s.Cap != webapi.CapUse || !slices.Equal(got, want) {
 		t.Errorf("section %s, endpoints %q, want %q", s.Cap, got, want)

@@ -11,8 +11,9 @@ import type * as people from "./people";
  */
 export const PathTags = "/tags";
 /**
- * PathTag is one tag ({id}): GET answers Tag, PATCH (EditTag) changes its body and answers
- * Tag, DELETE removes it with its aliases and answers Deleted; 404 not_found without one.
+ * PathTag is one tag ({id}): GET answers Tag, PATCH (EditTag) changes its body and options
+ * and answers Tag, DELETE removes it with its aliases and answers Deleted; 404 not_found
+ * without one.
  */
 export const PathTag = "/tags/{id}";
 /**
@@ -23,6 +24,10 @@ export const PathAliases = "/tags/{id}/aliases";
  * PathAlias removes the alias {name} from the tag (DELETE), answered with the Tag.
  */
 export const PathAlias = "/tags/{id}/aliases/{name}";
+/**
+ * PathRoles is GET: the roles a tag's allowed roles may name (Roles).
+ */
+export const PathRoles = "/roles";
 /**
  * CodeRefused is the error code the section adds to webapi's: a change the rules refuse (a name
  * taken or invalid, a cap reached, the tag gone), 409, its message the refusal.
@@ -44,6 +49,10 @@ export const MaxAliases = 10;
  * MaxTags is how many tags a server may have.
  */
 export const MaxTags = 1000;
+/**
+ * MaxAllowedRoles is how many allowed roles one tag may have.
+ */
+export const MaxAllowedRoles = 25;
 /**
  * Tags is GET /tags: a webapi.Page of TagRow (Items, Next) and the people its rows name.
  */
@@ -74,6 +83,15 @@ export interface TagRow {
    * clears when the body is edited.
    */
   review: boolean;
+  /**
+   * AllowedRoles are the roles whose members may use the tag, ascending; empty: everyone.
+   * Holders of tags.manage may use every tag.
+   */
+  allowedRoles: string[];
+  /**
+   * DeleteCall deletes a prefix call once the tag's reply went out.
+   */
+  deleteCall: boolean;
 }
 /**
  * Tag is GET /tags/{id}, and the answer to every change but a delete: the tag in full.
@@ -92,29 +110,51 @@ export interface Tag {
    */
   updatedBy: string | null;
   review: boolean;
+  allowedRoles: string[]; // as TagRow's
+  deleteCall: boolean;
   /**
    * People names the owner and the last editor, keyed by ID.
    */
   people: { [key: string]: people.Person};
 }
 /**
- * CreateTag is POST /tags.
+ * CreateTag is POST /tags. AllowedRoles and DeleteCall may be left out: everyone, calls kept.
  */
 export interface CreateTag {
   name: string;
   content: string;
+  allowedRoles?: string[];
+  deleteCall?: boolean;
 }
 /**
- * EditTag is PATCH /tags/{id}.
+ * EditTag is PATCH /tags/{id}: the body and the options, all three replaced (a field left out
+ * is empty: no roles, calls kept).
  */
 export interface EditTag {
   content: string;
+  allowedRoles: string[];
+  deleteCall: boolean;
 }
 /**
  * AddAlias is POST /tags/{id}/aliases.
  */
 export interface AddAlias {
   alias: string;
+}
+/**
+ * Roles is GET /roles: the server's roles but @everyone, highest first.
+ */
+export interface Roles {
+  roles: Role[];
+}
+/**
+ * Role is one role of Roles.
+ */
+export interface Role {
+  id: string;
+  name: string;
+  color: number /* int */;
+  position: number /* int */;
 }
 /**
  * Deleted is DELETE /tags/{id}: the tag removed.

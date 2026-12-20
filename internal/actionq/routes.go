@@ -149,6 +149,34 @@ func Observe(ctx context.Context, route Route, err error) {
 	r.q.observe(ctx, r, route, outcomeOf(err), err)
 }
 
+// Attempt reports whether the running item ctx belongs to may make an optional call on route, a
+// route its Item.Routes leave out so that a pause there holds no item (a follow-up whose failure
+// doesn't undo the item): false while route is open, or probing with another item's probe
+// running; when its pause has ended, the item becomes its probe, whose observation decides. True
+// outside an item, without pauses (Config.Pause), and for a route never observed or closed.
+func Attempt(ctx context.Context, route Route) bool {
+	r, _ := ctx.Value(runKey{}).(*run)
+	if r == nil {
+		return true
+	}
+	q := r.q
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	rs := q.routes[route]
+	if q.cfg.Pause.After == 0 || rs == nil || r.done {
+		return true
+	}
+	now := q.now()
+	q.phaseLocked(rs, now)
+	switch {
+	case rs.phase == routeOpen, rs.phase == routeProbing && rs.probe != nil && rs.probe != r:
+		return false
+	case rs.phase == routeProbing && rs.probe == nil:
+		q.startProbeLocked(r, []*routeState{rs}, now)
+	}
+	return true
+}
+
 // observe records what r's call on route told. An observation after r finished, after r's own
 // context ended or while a global reset is pending says nothing about the route.
 func (q *Queue) observe(ctx context.Context, r *run, route Route, o outcome, err error) {

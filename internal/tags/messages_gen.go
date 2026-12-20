@@ -132,11 +132,35 @@ func msgFieldBody() core.Msg {
 	}
 }
 
+// msgFieldDelete: "Delete prefix call"
+func msgFieldDelete() core.Msg {
+	return core.Msg{
+		ID:      "tags.field_delete",
+		Pattern: "Delete prefix call",
+	}
+}
+
 // msgFieldName: "Name"
 func msgFieldName() core.Msg {
 	return core.Msg{
 		ID:      "tags.field_name",
 		Pattern: "Name",
+	}
+}
+
+// msgFieldRoles: "Allowed roles"
+func msgFieldRoles() core.Msg {
+	return core.Msg{
+		ID:      "tags.field_roles",
+		Pattern: "Allowed roles",
+	}
+}
+
+// msgFieldRolesEmpty: "Everyone"
+func msgFieldRolesEmpty() core.Msg {
+	return core.Msg{
+		ID:      "tags.field_roles_empty",
+		Pattern: "Everyone",
 	}
 }
 
@@ -173,11 +197,43 @@ func msgInfoCreated() core.Msg {
 	}
 }
 
+// msgInfoDelete: "Delete prefix call"
+func msgInfoDelete() core.Msg {
+	return core.Msg{
+		ID:      "tags.info_delete",
+		Pattern: "Delete prefix call",
+	}
+}
+
+// msgInfoEveryone: "Everyone"
+func msgInfoEveryone() core.Msg {
+	return core.Msg{
+		ID:      "tags.info_everyone",
+		Pattern: "Everyone",
+	}
+}
+
 // msgInfoNone: "None"
 func msgInfoNone() core.Msg {
 	return core.Msg{
 		ID:      "tags.info_none",
 		Pattern: "None",
+	}
+}
+
+// msgInfoOff: "Off"
+func msgInfoOff() core.Msg {
+	return core.Msg{
+		ID:      "tags.info_off",
+		Pattern: "Off",
+	}
+}
+
+// msgInfoOn: "On"
+func msgInfoOn() core.Msg {
+	return core.Msg{
+		ID:      "tags.info_on",
+		Pattern: "On",
 	}
 }
 
@@ -194,6 +250,14 @@ func msgInfoReview() core.Msg {
 	return core.Msg{
 		ID:      "tags.info_review",
 		Pattern: "Needs review",
+	}
+}
+
+// msgInfoRoles: "Allowed roles"
+func msgInfoRoles() core.Msg {
+	return core.Msg{
+		ID:      "tags.info_roles",
+		Pattern: "Allowed roles",
 	}
 }
 
@@ -236,6 +300,15 @@ func msgListName(name string) core.Msg {
 		ID:      "tags.list_name",
 		Args:    []core.Arg{{Name: "name", Value: name}},
 		Pattern: "`{name}`",
+	}
+}
+
+// msgListRestricted: "`{name}` (restricted)"
+func msgListRestricted(name string) core.Msg {
+	return core.Msg{
+		ID:      "tags.list_restricted",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "`{name}` (restricted)",
 	}
 }
 
@@ -362,6 +435,39 @@ func msgPostedPrivately(text string) core.Msg {
 		ID:      "tags.posted_privately",
 		Args:    []core.Arg{{Name: "text", Value: text}},
 		Pattern: "{text}\n\n-# Posted privately.",
+	}
+}
+
+// msgRolesEveryone: "Allowed roles can't include @everyone."
+func msgRolesEveryone() core.Msg {
+	return core.Msg{
+		ID:      "tags.roles_everyone",
+		Pattern: "Allowed roles can't include @everyone.",
+	}
+}
+
+// msgRolesFull: "Allowed roles over {max, number}."
+func msgRolesFull(max int) core.Msg {
+	return core.Msg{
+		ID:      "tags.roles_full",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Allowed roles over {max, number}.",
+	}
+}
+
+// msgRolesInvalid: "Allowed roles hold an invalid ID."
+func msgRolesInvalid() core.Msg {
+	return core.Msg{
+		ID:      "tags.roles_invalid",
+		Pattern: "Allowed roles hold an invalid ID.",
+	}
+}
+
+// msgRolesUnloaded: "Server roles not loaded yet. Try again in a moment."
+func msgRolesUnloaded() core.Msg {
+	return core.Msg{
+		ID:      "tags.roles_unloaded",
+		Pattern: "Server roles not loaded yet. Try again in a moment.",
 	}
 }
 

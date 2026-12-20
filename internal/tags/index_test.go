@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hazptr/kei-kun/internal/db"
@@ -42,8 +44,12 @@ func TestSnapshotLookupAndMatch(t *testing.T) {
 	if _, ok := s.lookup("nope"); ok {
 		t.Error("lookup(nope) found a tag")
 	}
-	if want := []string{"cf", "Extensions", "Rules", "ua"}; !reflect.DeepEqual(s.primaries, want) {
-		t.Errorf("primaries = %q, want %q", s.primaries, want)
+	primaries := make([]string, len(s.primaries))
+	for i, e := range s.primaries {
+		primaries[i] = e.name
+	}
+	if want := []string{"cf", "Extensions", "Rules", "ua"}; !reflect.DeepEqual(primaries, want) {
+		t.Errorf("primaries = %q, want %q", primaries, want)
 	}
 	for _, c := range []struct {
 		typed string
@@ -59,13 +65,28 @@ func TestSnapshotLookupAndMatch(t *testing.T) {
 		{"flare", 25, []string{"cloudflare"}},
 		{"zz", 25, []string{}},
 	} {
-		if got := s.match(c.typed, c.limit); !reflect.DeepEqual(got, c.want) {
+		if got := s.match(c.typed, c.limit, nil); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("match(%q, %d) = %q, want %q", c.typed, c.limit, got, c.want)
 		}
 	}
 	var none *snapshot
-	if _, ok := none.lookup("cf"); ok || none.match("", 5) != nil {
+	if _, ok := none.lookup("cf"); ok || none.match("", 5, nil) != nil {
 		t.Error("an unloaded index answered")
+	}
+}
+
+// TestSnapshotSortsRoles: the index holds a tag's allowed roles ascending whatever order they
+// were stored in, so user.may's binary search finds each.
+func TestSnapshotSortsRoles(t *testing.T) {
+	t.Parallel()
+	rows := rowsOf([]string{"cf"})
+	rows[0].AllowedRoles = []snowflake.ID{modRole, staffRole, mgrRole}
+	e, _ := build(1, rows).lookup("cf")
+	if want := []snowflake.ID{staffRole, mgrRole, modRole}; !reflect.DeepEqual(e.roles, want) {
+		t.Errorf("roles %v, want %v", e.roles, want)
+	}
+	if !(&user{member: &discord.Member{RoleIDs: []snowflake.ID{staffRole}}}).may(e) {
+		t.Error("the lowest role doesn't open the tag")
 	}
 }
 
@@ -132,7 +153,7 @@ func TestIndexConcurrentLoads(t *testing.T) {
 	}
 	for i := range 6 {
 		wg.Go(func() {
-			p, refusal, err := e.m.PrepareCreate(ctx, staff, "tag"+string(rune('a'+i)), "body")
+			p, refusal, err := e.m.PrepareCreate(ctx, staff, "tag"+string(rune('a'+i)), "body", Options{})
 			if err == nil && !refused(refusal) {
 				_, refusal, err = p.Run(ctx)
 			}

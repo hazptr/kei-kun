@@ -31,6 +31,7 @@ type stored struct {
 	UpdatedAt time.Time
 	UpdatedBy *snowflake.ID
 	Review    bool
+	Options
 }
 
 // version is the server's tag version: it moves with every write but uses.
@@ -71,7 +72,7 @@ func allTags(ctx context.Context, q db.DBTX, guild snowflake.ID) ([]stored, erro
 		if len(out) == 0 || out[len(out)-1].ID != r.ID {
 			out = append(out, stored{
 				ID: r.ID, Content: r.Content, OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses, CreatedAt: r.CreatedAt,
-				UpdatedAt: r.UpdatedAt, Review: r.Review,
+				UpdatedAt: r.UpdatedAt, Review: r.Review, Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
 			})
 		}
 		t := &out[len(out)-1]
@@ -130,7 +131,7 @@ func getTag(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) (store
 	}
 	t := stored{
 		ID: r.ID, Content: r.Content, OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses, CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt, Review: r.Review,
+		UpdatedAt: r.UpdatedAt, Review: r.Review, Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
 	}
 	if r.UpdatedBy != nil {
 		by := db.FromDB(*r.UpdatedBy)
@@ -164,6 +165,7 @@ type newTag struct {
 	Uses      int64
 	CreatedAt *time.Time
 	Review    bool
+	Options   Options
 }
 
 // insertTag inserts t with its primary name and aliases (created by t's owner) and returns its
@@ -172,7 +174,7 @@ func insertTag(ctx context.Context, q db.DBTX, guild snowflake.ID, t *newTag) (i
 	qs := queries.New()
 	id, err := qs.InsertTag(ctx, q, queries.InsertTagParams{
 		GuildID: db.ID64(guild), Content: t.Content, OwnerID: db.ID64(t.OwnerID), Uses: t.Uses, Review: t.Review,
-		CreatedAt: t.CreatedAt,
+		AllowedRoles: toIDs(t.Options.AllowedRoles), DeleteCall: t.Options.DeleteCall, CreatedAt: t.CreatedAt,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("insert tag %q: %w", t.Name, err)
@@ -212,9 +214,9 @@ func insertName(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, na
 	return nil
 }
 
-// updateContent sets tag id's body, by (0: no one, an import), and its review flag; ok is false
-// when the tag is gone.
-func updateContent(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, content string, by snowflake.ID,
+// updateTag sets tag id's body and options, by (0: no one, an import), and its review flag; ok is
+// false when the tag is gone.
+func updateTag(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, content string, o Options, by snowflake.ID,
 	review bool,
 ) (bool, error) {
 	var updatedBy *int64
@@ -222,8 +224,9 @@ func updateContent(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64,
 		v := db.ID64(by)
 		updatedBy = &v
 	}
-	n, err := queries.New().UpdateContent(ctx, q, queries.UpdateContentParams{
+	n, err := queries.New().UpdateTag(ctx, q, queries.UpdateTagParams{
 		GuildID: db.ID64(guild), ID: id, Content: content, UpdatedBy: updatedBy, Review: review,
+		AllowedRoles: toIDs(o.AllowedRoles), DeleteCall: o.DeleteCall,
 	})
 	if err != nil {
 		return false, fmt.Errorf("update tag %d: %w", id, err)
@@ -261,10 +264,13 @@ func addUse(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) error 
 // listRow is one row of the dashboard's list.
 type listRow = queries.ListTagsRow
 
-// listTags reads up to limit tags by primary name after after ("" from the start), matching q
-// ("" any; escaped for ILIKE already).
-func listTags(ctx context.Context, q db.DBTX, guild snowflake.ID, after, match string, limit int) ([]listRow, error) {
-	p := queries.ListTagsParams{GuildID: db.ID64(guild), Lim: int32(min(limit, MaxTags+1))} //nolint:gosec // bounded above
+// listTags reads up to limit tags v may use by primary name after after ("" from the start),
+// matching q ("" any; escaped for ILIKE already).
+func listTags(ctx context.Context, q db.DBTX, guild snowflake.ID, v viewer, after, match string, limit int) ([]listRow, error) {
+	p := queries.ListTagsParams{
+		GuildID: db.ID64(guild), Manager: v.manager, Roles: toIDs(v.roles),
+		Lim: int32(min(limit, MaxTags+1)), //nolint:gosec // bounded above
+	}
 	if after != "" {
 		p.After = &after
 	}
@@ -276,4 +282,25 @@ func listTags(ctx context.Context, q db.DBTX, guild snowflake.ID, after, match s
 		return nil, fmt.Errorf("list tags: %w", err)
 	}
 	return rows, nil
+}
+
+// toIDs is ids as the database stores them; never nil, so an empty list is '{}'.
+func toIDs(ids []snowflake.ID) []int64 {
+	out := make([]int64, len(ids))
+	for i, id := range ids {
+		out[i] = db.ID64(id)
+	}
+	return out
+}
+
+// fromIDs is the stored ids; nil for none.
+func fromIDs(v []int64) []snowflake.ID {
+	if len(v) == 0 {
+		return nil
+	}
+	out := make([]snowflake.ID, len(v))
+	for i, id := range v {
+		out[i] = db.FromDB(id)
+	}
+	return out
 }

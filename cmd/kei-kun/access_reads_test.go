@@ -53,6 +53,12 @@ func accessReadExceptions() []string {
 		"github/search.go:memberPermissions: Permissions",
 		"levels/rank.go:mayPost: Permissions",
 		"tags/commands.go:slashTag: Permissions",
+		// A tag's allowed roles (ADR 0016 amendment tags-options): Discord roles picked per tag,
+		// a deliberate exception to ADR 0018 §5's groups-only scopes.
+		"tags/options.go:may: RoleIDs",
+		// The dashboard applies the same rule to the session's roles (ADR 0016 amendment
+		// tags-options).
+		"tags/section.go:viewerOf: RoleIDs",
 		// Log content: the roles a leaving member had and a member update's role changes.
 		"modlog/embeds.go:LeaveEmbed: RoleIDs",
 		"modlog/embeds.go:MemberUpdateEmbeds: RoleIDs",

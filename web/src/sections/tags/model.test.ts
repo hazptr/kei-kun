@@ -6,6 +6,9 @@ import {
   contentOk,
   nameLength,
   nameOk,
+  roleNameOf,
+  rolesOk,
+  rolesPath,
   searchOf,
   searchParams,
   tagId,
@@ -73,5 +76,23 @@ describe("limits", () => {
     expect(contentOk(" \n")).toBe(false);
     expect(contentOk("a".repeat(2000))).toBe(true);
     expect(contentOk("😀".repeat(1001))).toBe(false);
+  });
+});
+
+describe("allowed roles", () => {
+  it("takes at most 25 roles", () => {
+    expect(rolesOk([])).toBe(true);
+    expect(rolesOk(Array.from({ length: 25 }, (_, i) => String(i + 1)))).toBe(true);
+    expect(rolesOk(Array.from({ length: 26 }, (_, i) => String(i + 1)))).toBe(false);
+  });
+
+  it("names a role from the list, undefined for one it lacks", () => {
+    const roles = [{ id: "1", name: "Helper" }];
+    expect(roleNameOf(roles, "1")).toBe("Helper");
+    expect(roleNameOf(roles, "2")).toBeUndefined();
+  });
+
+  it("asks the section's roles", () => {
+    expect(rolesPath).toBe("/api/m/tags/roles");
   });
 });

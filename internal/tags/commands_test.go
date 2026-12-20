@@ -411,7 +411,7 @@ func TestInfoAndList(t *testing.T) {
 		t.Fatal(err)
 	}
 	em := embedOf(t, only(t, e.sub("info", memberID, opt(optName, "C", false))))
-	if em.Title != "cf" || em.Description != english(msgInfoReview()) || len(em.Fields) != 5 {
+	if em.Title != "cf" || em.Description != english(msgInfoReview()) || len(em.Fields) != 7 {
 		t.Fatalf("info embed %+v", em)
 	}
 	if em.Fields[0].Value != "`c`, `cloudflare`" && em.Fields[0].Value != "`cloudflare`, `c`" {
@@ -442,7 +442,7 @@ func TestListText(t *testing.T) {
 	p := i18ntest.Catalog(t).Printer()
 	names := make([]string, 400)
 	for i := range names {
-		names[i] = fmt.Sprintf("tag-%03d-%s", i, strings.Repeat("x", 20))
+		names[i] = english(msgListName(fmt.Sprintf("tag-%03d-%s", i, strings.Repeat("x", 20))))
 	}
 	got := listText(p, names)
 	if n := len([]rune(got)); n > maxDescription {
@@ -452,7 +452,7 @@ func TestListText(t *testing.T) {
 	if !strings.HasPrefix(got, "`tag-000-") || !strings.HasSuffix(got, english(msgListMore(len(names)-shown))) {
 		t.Errorf("%d shown, list ends %q", shown, got[len(got)-40:])
 	}
-	if listText(p, []string{"a"}) != "`a`" {
+	if listText(p, []string{english(msgListName("a"))}) != "`a`" {
 		t.Error("one name")
 	}
 }

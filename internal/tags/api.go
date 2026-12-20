@@ -17,13 +17,16 @@ const (
 	// part, or the body; before, the cursor; limit) and creates one (POST: CreateTag, answered
 	// with the new Tag).
 	PathTags = "/tags"
-	// PathTag is one tag ({id}): GET answers Tag, PATCH (EditTag) changes its body and answers
-	// Tag, DELETE removes it with its aliases and answers Deleted; 404 not_found without one.
+	// PathTag is one tag ({id}): GET answers Tag, PATCH (EditTag) changes its body and options
+	// and answers Tag, DELETE removes it with its aliases and answers Deleted; 404 not_found
+	// without one.
 	PathTag = "/tags/{id}"
 	// PathAliases adds an alias to the tag (POST: AddAlias), answered with the Tag.
 	PathAliases = "/tags/{id}/aliases"
 	// PathAlias removes the alias {name} from the tag (DELETE), answered with the Tag.
 	PathAlias = "/tags/{id}/aliases/{name}"
+	// PathRoles is GET: the roles a tag's allowed roles may name (Roles).
+	PathRoles = "/roles"
 )
 
 // CodeRefused is the error code the section adds to webapi's: a change the rules refuse (a name
@@ -40,6 +43,8 @@ const (
 	MaxAliases = 10
 	// MaxTags is how many tags a server may have.
 	MaxTags = 1000
+	// MaxAllowedRoles is how many allowed roles one tag may have.
+	MaxAllowedRoles = 25
 )
 
 // Tags is GET /tags: a webapi.Page of TagRow (Items, Next) and the people its rows name.
@@ -63,6 +68,11 @@ type TagRow struct {
 	// Review is set on an imported tag whose body uses template syntax the bot doesn't run; it
 	// clears when the body is edited.
 	Review bool `json:"review"`
+	// AllowedRoles are the roles whose members may use the tag, ascending; empty: everyone.
+	// Holders of tags.manage may use every tag.
+	AllowedRoles []snowflake.ID `json:"allowedRoles"`
+	// DeleteCall deletes a prefix call once the tag's reply went out.
+	DeleteCall bool `json:"deleteCall"`
 }
 
 // Tag is GET /tags/{id}, and the answer to every change but a delete: the tag in full.
@@ -76,26 +86,46 @@ type Tag struct {
 	CreatedAt time.Time    `json:"createdAt"`
 	UpdatedAt time.Time    `json:"updatedAt"`
 	// UpdatedBy is who last changed the body; null if no one has since it was created.
-	UpdatedBy *snowflake.ID `json:"updatedBy" tstype:"string | null,required"`
-	Review    bool          `json:"review"`
+	UpdatedBy    *snowflake.ID  `json:"updatedBy" tstype:"string | null,required"`
+	Review       bool           `json:"review"`
+	AllowedRoles []snowflake.ID `json:"allowedRoles"` // as TagRow's
+	DeleteCall   bool           `json:"deleteCall"`
 	// People names the owner and the last editor, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`
 }
 
-// CreateTag is POST /tags.
+// CreateTag is POST /tags. AllowedRoles and DeleteCall may be left out: everyone, calls kept.
 type CreateTag struct {
-	Name    string `json:"name"`
-	Content string `json:"content"`
+	Name         string         `json:"name"`
+	Content      string         `json:"content"`
+	AllowedRoles []snowflake.ID `json:"allowedRoles,omitempty"`
+	DeleteCall   bool           `json:"deleteCall,omitempty"`
 }
 
-// EditTag is PATCH /tags/{id}.
+// EditTag is PATCH /tags/{id}: the body and the options, all three replaced (a field left out
+// is empty: no roles, calls kept).
 type EditTag struct {
-	Content string `json:"content"`
+	Content      string         `json:"content"`
+	AllowedRoles []snowflake.ID `json:"allowedRoles"`
+	DeleteCall   bool           `json:"deleteCall"`
 }
 
 // AddAlias is POST /tags/{id}/aliases.
 type AddAlias struct {
 	Alias string `json:"alias"`
+}
+
+// Roles is GET /roles: the server's roles but @everyone, highest first.
+type Roles struct {
+	Roles []Role `json:"roles"`
+}
+
+// Role is one role of Roles.
+type Role struct {
+	ID       snowflake.ID `json:"id"`
+	Name     string       `json:"name"`
+	Color    int          `json:"color"`
+	Position int          `json:"position"`
 }
 
 // Deleted is DELETE /tags/{id}: the tag removed.

@@ -77,7 +77,7 @@ The required set, for reference:
 | View Channels | `logpost`, `modlog`, `antispam` | log posts; the messages logging caches and anti-spam watches |
 | Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `levels` (Send Messages) | log posts and bulk-delete transcripts; replies to issue references; level-up announcements |
 | Send Messages in Threads | `github`, `levels` | replies to issue references in threads; level-up announcements in threads |
-| Manage Messages | `antispam` | deleting duplicate-spam copies and repeated honeypot messages |
+| Manage Messages | `antispam`, `tags` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix calls of tags set to |
 | Kick Members | `mod` | `/kick` |
 | Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
 | Moderate Members | `antispam`, `mod` | duplicate-spam timeouts; `/timeout`, `/untimeout` |

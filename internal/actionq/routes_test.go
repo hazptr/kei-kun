@@ -1028,3 +1028,55 @@ func TestRouteExpireWhileHeld(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+// TestAttempt: an optional call on a route the item doesn't list is skipped while the route is
+// open and holds no item; once the pause ends the first item to attempt it probes it, and its
+// answer closes the route. Outside an item it is always attempted.
+func TestAttempt(t *testing.T) {
+	t.Parallel()
+	if !Attempt(t.Context(), routeA) {
+		t.Error("outside an item: not attempted")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		q := New(routeConfig(1), time.Now, slog.New(&logRecorder{}))
+		startQueue(t, q)
+		openRoute(t, q, routeA)
+		var mu sync.Mutex
+		var tried []bool
+		attempt := func(err error) Item {
+			return Item{Key: 1, Name: "optional", Routes: onB, Size: 100, Run: func(ctx context.Context) error {
+				Observe(ctx, routeB, nil)
+				ok := Attempt(ctx, routeA)
+				if ok {
+					Observe(ctx, routeA, err)
+				}
+				mu.Lock()
+				tried = append(tried, ok)
+				mu.Unlock()
+				return nil
+			}}
+		}
+		q.Enqueue(t.Context(), attempt(nil))
+		synctest.Wait()
+		if got := stateOf(q, routeA); got != "open" {
+			t.Fatalf("route %s, want open", got)
+		}
+		time.Sleep(testPause.First)
+		q.Enqueue(t.Context(), attempt(errServer))
+		synctest.Wait()
+		if got := stateOf(q, routeA); got != "open" {
+			t.Fatalf("after a failed probe %s, want open again", got)
+		}
+		time.Sleep(2 * testPause.First)
+		q.Enqueue(t.Context(), attempt(nil))
+		synctest.Wait()
+		if got := stateOf(q, routeA); got != "closed" {
+			t.Fatalf("after an answered probe %s, want closed", got)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(tried, []bool{false, true, true}) {
+			t.Errorf("attempted %v, want skipped while open, then the probes", tried)
+		}
+	})
+}

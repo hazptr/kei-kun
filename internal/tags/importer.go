@@ -29,14 +29,16 @@ type File struct {
 }
 
 // FileTag is one tag of a File. OwnerID 0 takes the import's --owner; Uses 0 and CreatedAt nil
-// start fresh.
+// start fresh; no AllowedRoles is everyone, DeleteCall false keeps calls (Options).
 type FileTag struct {
-	Name      string       `json:"name"`
-	Content   string       `json:"content"`
-	Aliases   []string     `json:"aliases,omitempty"`
-	OwnerID   snowflake.ID `json:"owner_id,omitzero"`
-	Uses      int64        `json:"uses,omitempty"`
-	CreatedAt *time.Time   `json:"created_at,omitempty"`
+	Name         string         `json:"name"`
+	Content      string         `json:"content"`
+	Aliases      []string       `json:"aliases,omitempty"`
+	OwnerID      snowflake.ID   `json:"owner_id,omitzero"`
+	Uses         int64          `json:"uses,omitempty"`
+	CreatedAt    *time.Time     `json:"created_at,omitempty"`
+	AllowedRoles []snowflake.ID `json:"allowed_roles,omitempty"`
+	DeleteCall   bool           `json:"delete_call,omitempty"`
 }
 
 // Formats a file to import may have.
@@ -79,6 +81,7 @@ func exportJSON(rows []stored) ([]byte, error) {
 		created := t.CreatedAt
 		f.Tags[i] = FileTag{
 			Name: t.Name, Content: t.Content, Aliases: t.Aliases, OwnerID: t.OwnerID, Uses: t.Uses, CreatedAt: &created,
+			AllowedRoles: t.AllowedRoles, DeleteCall: t.DeleteCall,
 		}
 	}
 	slices.SortFunc(f.Tags, func(a, b FileTag) int { return cmp.Compare(a.Name, b.Name) })
@@ -117,8 +120,8 @@ const (
 	ActCreated   = "created"
 	ActUnchanged = "unchanged"
 	ActReplaced  = "replaced"
-	ActConflict  = "conflict" // the body differs (without Replace), or the name is another tag's alias
-	ActSkipped   = "skipped"  // invalid, a duplicate in the file, no owner, or past the tag limit
+	ActConflict  = "conflict" // the body or options differ (without Replace), or the name is another tag's alias
+	ActSkipped   = "skipped"  // invalid (options included), a duplicate in the file, no owner, or past the tag limit
 	ActAlias     = "alias"    // an alias added to a tag
 	ActNoAlias   = "alias skipped"
 )
@@ -152,8 +155,9 @@ var errDryRun = errors.New("dry run")
 
 // Import writes f's tags for guild in one transaction (rolled back for a dry run), by the
 // store's rules: a tag whose primary name is free is created with the aliases that are free; a
-// tag stored under that primary name with the same body is left alone, its missing aliases
-// added; one with another body is a conflict, or replaced with Replace; a name that is another
+// tag stored under that primary name with the same body and options is left alone, its missing
+// aliases added; one with another body or other options is a conflict, or replaced (body and
+// options) with Replace; a name that is another
 // tag's alias is a conflict. So a second run of the same file writes nothing. A body with
 // TagScript is stored as written with review set. It holds the server's tag lock (lockState),
 // so the tag limit holds against the bot's changes. Anything written moves the tag version, so
@@ -223,6 +227,10 @@ func (im *importer) tag(ctx context.Context, ft *FileTag) error {
 	if !refused(refusal) {
 		refusal = contentRefusal(content)
 	}
+	var opts Options
+	if !refused(refusal) {
+		opts, refusal = cleanOptions(Options{AllowedRoles: ft.AllowedRoles, DeleteCall: ft.DeleteCall}, im.guild)
+	}
 	if refused(refusal) {
 		line.Action, line.Detail = ActSkipped, refusal.English()
 		im.rep.Lines = append(im.rep.Lines, line)
@@ -239,7 +247,7 @@ func (im *importer) tag(ctx context.Context, ft *FileTag) error {
 		return nil
 	}
 	im.seen[folds[0]] = true
-	id, err := im.store(ctx, ft, name, content, folds, &line)
+	id, err := im.store(ctx, ft, name, content, opts, folds, &line)
 	if err != nil {
 		return err
 	}
@@ -291,40 +299,45 @@ func (im *importer) folds(ctx context.Context, name string, aliases []fileAlias)
 
 // store creates, leaves or replaces the tag named by folds[0] and says which in line; the ID is
 // that of the tag stored under the name now, 0 when the file's tag isn't (a conflict, a skip).
-func (im *importer) store(ctx context.Context, ft *FileTag, name, content string, folds []string, line *ReportLine,
+func (im *importer) store(ctx context.Context, ft *FileTag, name, content string, opts Options, folds []string,
+	line *ReportLine,
 ) (int64, error) {
 	cur, ok := im.owners[folds[0]]
 	switch {
 	case ok && cur.Folds[0] != folds[0]:
 		line.Action, line.Detail = ActConflict, "an alias of "+cur.Name
-	case ok && cur.Content == content:
+	case ok && cur.Content == content && cur.equal(opts):
 		line.Action = ActUnchanged
 		return cur.ID, nil
 	case ok && !im.o.Replace:
 		line.Action, line.Detail = ActConflict, "body differs"
+		if cur.Content == content {
+			line.Detail = "options differ"
+		}
 	case ok:
-		if _, err := updateContent(ctx, im.q, im.guild, cur.ID, content, 0, line.Review); err != nil {
+		if _, err := updateTag(ctx, im.q, im.guild, cur.ID, content, opts, 0, line.Review); err != nil {
 			return 0, err
 		}
 		line.Action, im.wrote = ActReplaced, true
 		return cur.ID, nil
 	default:
-		id, err := createImported(ctx, im.q, im.guild, ft, name, content, im.o, im.count, line)
+		id, err := createImported(ctx, im.q, im.guild, ft, name, content, opts, im.o, im.count, line)
 		if err != nil || id == 0 {
 			return 0, err
 		}
 		im.count++
 		im.wrote = true
-		im.owners[folds[0]] = &stored{ID: id, Name: name, Folds: folds[:1], Content: content}
+		im.owners[folds[0]] = &stored{ID: id, Name: name, Folds: folds[:1], Content: content, Options: opts}
 		return id, nil
 	}
 	return 0, nil
 }
 
-// createImported creates ft as name with content, unless it has no owner or the server is at
-// the tag limit (count tags now); line says which. The ID is 0 when nothing was created.
+// createImported creates ft as name with content and options opts, unless it has no owner or
+// the server is at the tag limit (count tags now); line says which. The ID is 0 when nothing was
+// created.
 func createImported(ctx context.Context, q db.DBTX, guild snowflake.ID, ft *FileTag, name, content string,
-	o ImportOptions, count int, line *ReportLine,
+	opts Options, o ImportOptions, count int, line *ReportLine,
 ) (int64, error) {
 	owner := cmp.Or(ft.OwnerID, o.Owner)
 	switch {
@@ -337,6 +350,7 @@ func createImported(ctx context.Context, q db.DBTX, guild snowflake.ID, ft *File
 	}
 	id, err := insertTag(ctx, q, guild, &newTag{
 		Name: name, Content: content, OwnerID: owner, Uses: max(ft.Uses, 0), CreatedAt: ft.CreatedAt, Review: line.Review,
+		Options: opts,
 	})
 	if err != nil {
 		return 0, err
