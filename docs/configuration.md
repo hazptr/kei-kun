@@ -407,6 +407,7 @@ removing it and adding another: its index is deleted and the new key backfills f
 | `github` `references` | `false` | | Reply to issue and pull request references in `reference_channels`. |
 | `github` `reference_channels` | empty | at most 25 text, announcement or forum channels; required while `references` is on | Where references are answered; threads under them count too. |
 | `github` `search` | `true` | | `/issue search`; off, it answers `Off.` |
+| `github` `embed_image` | `true` | | GitHub's card image on the compact embed (references and a picked search choice) ([github.md](github.md#replies)). |
 | `github` `hints` | `off` | `off`, `trial`, `on` | Support hints; `trial` (*Hints: trial*, and `on` while the module runs in Shadow) logs would-be hints (and shows the last 5 in health), checked against the stored limits but posting and storing nothing. Members in `github.hint_exempt` (Staff by default, [access](access.md)) never get a hint. |
 | `github` `hint_channels` | empty | at most 25 text or forum channels; required while `hints` is `trial` or `on` | Where hints are given; threads under them count too. |
 | `github` `hint_ignore` | empty | names separated by commas, at most 200 names and 1000 characters | Extension names that never trigger a hint. |

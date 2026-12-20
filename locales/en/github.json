@@ -161,6 +161,10 @@
   "@settings.section.search": {
     "description": "Settings form: heading of the section about the issue search command."
   },
+  "settings.section.embeds": "Embeds",
+  "@settings.section.embeds": {
+    "description": "Settings form: heading of the section about the embed showing one issue or pull request."
+  },
   "settings.section.hints": "Support hints",
   "@settings.section.hints": {
     "description": "Settings form: heading of the section about pointing members to open issues for the extensions they name."
@@ -236,6 +240,14 @@
   "settings.search.help": "The /issue search command.",
   "@settings.search.help": {
     "description": "Settings form: help under the issue search toggle. /issue search is a command name."
+  },
+  "settings.embed_image.label": "Card image",
+  "@settings.embed_image.label": {
+    "description": "Settings form: label of the toggle that adds GitHub's preview card image to an issue or pull request embed."
+  },
+  "settings.embed_image.help": "GitHub's preview image on issue and pull request embeds.",
+  "@settings.embed_image.help": {
+    "description": "Settings form: help under the card image toggle."
   },
   "settings.hints.label": "Hints",
   "@settings.hints.label": {

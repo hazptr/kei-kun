@@ -577,6 +577,32 @@ func TestReferencesOff(t *testing.T) {
 	}
 }
 
+// TestReferencesEmbedImage: a reply's embeds carry GitHub's card image while embed_image is on,
+// and none once it is off.
+func TestReferencesEmbedImage(t *testing.T) {
+	t.Parallel()
+	h := newRefsHarness(t)
+	h.start()
+	h.post(1, refsA, member, "#1")
+	s := h.set.Current()
+	s.EmbedImage = false
+	h.set.set(s)
+	h.post(2, refsB, member, "#1")
+	images := map[snowflake.ID]*discord.EmbedResource{}
+	for _, c := range h.rest.Created() {
+		if len(c.Message.Embeds) == 1 {
+			images[c.ChannelID] = c.Message.Embeds[0].Image
+		}
+	}
+	if img := images[refsA]; img == nil || !strings.HasPrefix(img.URL, "https://opengraph.githubassets.com/") ||
+		!strings.HasSuffix(img.URL, "/issues/1") {
+		t.Errorf("image on = %+v, want the card of #1", img)
+	}
+	if img, ok := images[refsB]; !ok || img != nil {
+		t.Errorf("image off = %+v (replied %v), want a reply without an image", img, ok)
+	}
+}
+
 // TestReferencesRowsNotInUse: a repository whose rows aren't in use is ignored by the step and
 // by Lookup, its stored items included.
 func TestReferencesRowsNotInUse(t *testing.T) {

@@ -25,6 +25,7 @@ const (
 	keyHints             = "hints"
 	keyHintChannels      = "hint_channels"
 	keyHintIgnore        = "hint_ignore"
+	keyEmbedImage        = "embed_image"
 
 	fieldRepo       = "repo"
 	fieldAlias      = "alias"
@@ -81,6 +82,7 @@ type Settings struct {
 	References        bool
 	ReferenceChannels []snowflake.ID
 	Search            bool
+	EmbedImage        bool // GitHub's card image on the compact embed
 	Hints             HintMode
 	HintChannels      []snowflake.ID
 	HintIgnore        string // names separated by commas
@@ -102,13 +104,13 @@ func (s *Settings) IgnoreNames() []string { return splitTrim(s.HintIgnore, ignor
 
 // DefaultSettings are the defaults: no repositories, so nothing is requested.
 func DefaultSettings() Settings {
-	return Settings{Search: true, Hints: HintsOff}
+	return Settings{Search: true, EmbedImage: true, Hints: HintsOff}
 }
 
 // SettingsSpec describes the module's settings group. Its scopes show as lines closing their
 // sections (ADR 0018 §8).
 func SettingsSpec() settings.Spec[Settings] {
-	const repos, refs, search, hints = "repositories", "references", "search", "hints"
+	const repos, refs, search, embeds, hints = "repositories", "references", "search", "embeds", "hints"
 	record := []settings.Field[Repository]{
 		settings.String(fieldRepo, func(r *Repository) *string { return &r.Repo }, settings.Opts{MaxLen: maxRepo, NaturalKey: true}),
 		settings.String(fieldAlias, func(r *Repository) *string { return &r.Alias }, settings.Opts{Optional: true, MaxLen: maxAlias}),
@@ -131,6 +133,7 @@ func SettingsSpec() settings.Spec[Settings] {
 				ChannelTypes: []discord.ChannelType{discord.ChannelTypeGuildText, discord.ChannelTypeGuildNews, discord.ChannelTypeGuildForum},
 			}),
 			settings.Bool("search", func(s *Settings) *bool { return &s.Search }, settings.Opts{Section: search}),
+			settings.Bool(keyEmbedImage, func(s *Settings) *bool { return &s.EmbedImage }, settings.Opts{Section: embeds}),
 			settings.Enum(keyHints, func(s *Settings) *HintMode { return &s.Hints }, []settings.Choice{
 				{Value: string(HintsOff)}, {Value: string(HintsTrial)}, {Value: string(HintsOn)},
 			}, settings.Opts{Section: hints, Silent: true}),

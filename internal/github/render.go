@@ -1,6 +1,7 @@
 package github
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
@@ -27,8 +28,11 @@ const (
 	maxAuthor      = 256 // units of an embed's author line: Discord's limit
 )
 
-// githubURL is the prefix of every link a reply makes.
-const githubURL = "https://github.com/"
+// githubURL is the prefix of every link a reply makes; cardURL that of an embed's card image.
+const (
+	githubURL = "https://github.com/"
+	cardURL   = "https://opengraph.githubassets.com/"
+)
 
 // State select keys of the catalog's state message.
 const (
@@ -46,20 +50,29 @@ type Ref struct {
 }
 
 // ReferenceReply is the reply to a message with references (§6): one compact embed per
-// reference, at most 3, as a reply to replyTo that pings nobody.
-func ReferenceReply(replyTo snowflake.ID, refs []Ref) discord.MessageCreate {
+// reference, at most 3, with GitHub's card image when image is set, as a reply to replyTo that
+// pings nobody.
+func ReferenceReply(replyTo snowflake.ID, refs []Ref, image bool) discord.MessageCreate {
 	r := newRenderer(core.Msg.English)
 	refs = refs[:min(len(refs), maxRefs)]
 	embeds := make([]discord.Embed, len(refs))
 	for i := range refs {
 		embeds[i] = r.itemEmbed(&refs[i])
+		if image {
+			embeds[i].Image = card(&refs[i])
+		}
 	}
 	return reply(replyTo, embeds)
 }
 
-// ItemReply is /issue search's answer for a chosen item (§7): its compact embed, pinging nobody.
-func ItemReply(ref Ref) discord.MessageCreate {
-	return message(newRenderer(core.Msg.English).itemEmbed(&ref))
+// ItemReply is /issue search's answer for a chosen item (§7): its compact embed, with GitHub's
+// card image when image is set, pinging nobody.
+func ItemReply(ref Ref, image bool) discord.MessageCreate {
+	e := newRenderer(core.Msg.English).itemEmbed(&ref)
+	if image {
+		e.Image = card(&ref)
+	}
+	return message(e)
 }
 
 // SearchReply is /issue search's answer for free text (§7): the first 10 items of repo, one line
@@ -243,6 +256,19 @@ func color(it *Item) int {
 // bytes, of letters, digits and "-._/" only (discordfmt.SafeLink). GitHub's html_url always is
 // one.
 func link(u string) string { return discordfmt.SafeLink(u, githubURL, maxURL) }
+
+// card is the item's GitHub card image, the one GitHub's own link preview shows:
+// `https://opengraph.githubassets.com/<key>/<owner>/<name>/issues/<n>` (`/pull/<n>` for a pull
+// request). The key only names the cached copy; it is the item's last update, so Discord's media
+// proxy fetches a new card once the item changes. nil when the item's link wouldn't be made.
+func card(ref *Ref) *discord.EmbedResource {
+	u := link(itemURL(ref.Repo, ref.Item.Number, ref.Item.IsPR))
+	if u == "" {
+		return nil
+	}
+	key := strconv.FormatInt(ref.Item.Updated.Unix(), 10)
+	return &discord.EmbedResource{URL: cardURL + key + "/" + strings.TrimPrefix(u, githubURL)}
+}
 
 // author is an embed's author line: the repository, through the text rule and cut to
 // Discord's 256 units. Discord doesn't render markdown there, so it isn't escaped.

@@ -270,7 +270,7 @@ func (m *Module) reply(ctx context.Context, j *refJob) error {
 		}
 	}
 	if len(refs) > 0 {
-		if _, err := m.send(ctx, j.channel, ReferenceReply(j.message, refs)); err != nil {
+		if _, err := m.send(ctx, j.channel, ReferenceReply(j.message, refs, s.EmbedImage)); err != nil {
 			if !errors.Is(err, errPaused) {
 				errs = append(errs, err)
 			}

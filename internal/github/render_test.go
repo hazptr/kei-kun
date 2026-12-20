@@ -72,7 +72,7 @@ func TestItemReplyStates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m := ItemReply(Ref{Repo: "example-org/app", Item: tt.item})
+			m := ItemReply(Ref{Repo: "example-org/app", Item: tt.item}, true)
 			e := m.Embeds[0]
 			if want := tt.state + " · bug, help wanted · by octo · 3 comments"; e.Description != want {
 				t.Errorf("description %q, want %q", e.Description, want)
@@ -86,7 +86,7 @@ func TestItemReplyStates(t *testing.T) {
 
 func TestItemEmbed(t *testing.T) {
 	t.Parallel()
-	m := ItemReply(Ref{Repo: "example-org/app", Item: issue(123, "Example Scans doesn't load")})
+	m := ItemReply(Ref{Repo: "example-org/app", Item: issue(123, "Example Scans doesn't load")}, true)
 	if len(m.Embeds) != 1 {
 		t.Fatalf("%d embeds", len(m.Embeds))
 	}
@@ -110,7 +110,7 @@ func TestItemEmbed(t *testing.T) {
 	bare := with(issue(7, "T"), func(it *Item) {
 		it.Labels, it.Author, it.Comments, it.URL, it.Created = nil, "", 1, "", time.Time{}
 	})
-	e = ItemReply(Ref{Repo: "example-org/app", Item: bare}).Embeds[0]
+	e = ItemReply(Ref{Repo: "example-org/app", Item: bare}, true).Embeds[0]
 	if e.Description != "Open · 1 comment" {
 		t.Errorf("no labels, no author: %q", e.Description)
 	}
@@ -121,7 +121,7 @@ func TestItemEmbed(t *testing.T) {
 	many := with(issue(8, "T"), func(it *Item) {
 		it.Labels, it.Comments = []string{"a", "b", "c", "d", "e", "f", "g"}, 12345
 	})
-	if got := ItemReply(Ref{Repo: "r/r", Item: many}).Embeds[0].Description; got != "Open · a, b, c, d, e · by octo · 12,345 comments" {
+	if got := ItemReply(Ref{Repo: "r/r", Item: many}, true).Embeds[0].Description; got != "Open · a, b, c, d, e · by octo · 12,345 comments" {
 		t.Errorf("seven labels: %q", got)
 	}
 }
@@ -136,7 +136,7 @@ func TestEscaping(t *testing.T) {
 		it.Labels = []string{hostile, "@everyone", "<@&456>"}
 		it.Author = "<@123>@here"
 	})
-	r := ItemReply(Ref{Repo: "example-org/app", Item: it})
+	r := ItemReply(Ref{Repo: "example-org/app", Item: it}, true)
 	l := SearchReply("example-org/app", []Item{it}, 1)
 	h := HintReply(1, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}})
 	for _, s := range []string{r.Embeds[0].Title, r.Embeds[0].Description, l.Embeds[0].Description, h.Embeds[0].Description} {
@@ -159,13 +159,71 @@ func TestEscaping(t *testing.T) {
 	}
 }
 
+// TestCardImage pins the compact embed's card image: GitHub's opengraph card for the issue or
+// pull request, keyed by the item's last update so a changed item gets a new card, and none with
+// the setting off.
+func TestCardImage(t *testing.T) {
+	t.Parallel()
+	updated := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	key := strconv.FormatInt(updated.Unix(), 10)
+	at := func(it Item) Item { it.Updated = updated; return it }
+	for _, tt := range []struct {
+		name string
+		ref  Ref
+		want string
+	}{
+		{"issue", Ref{Repo: "example-org/app", Item: at(issue(123, "T"))}, "https://opengraph.githubassets.com/" + key + "/example-org/app/issues/123"},
+		{"pull", Ref{Repo: "Example-Org/Extensions", Item: at(pull(45, "T"))}, "https://opengraph.githubassets.com/" + key + "/Example-Org/Extensions/pull/45"},
+		{"unlinked", Ref{Repo: "example-org/app\n#x", Item: at(issue(1, "T"))}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			for name, m := range map[string]discord.MessageCreate{
+				"item": ItemReply(tt.ref, true), "reference": ReferenceReply(1, []Ref{tt.ref}, true),
+			} {
+				img := m.Embeds[0].Image
+				switch {
+				case tt.want == "" && img != nil:
+					t.Errorf("%s: image %+v, want none", name, img)
+				case tt.want != "" && (img == nil || img.URL != tt.want):
+					t.Errorf("%s: image %+v, want %s", name, img, tt.want)
+				}
+			}
+		})
+	}
+
+	it := at(issue(123, "T"))
+	before := ItemReply(Ref{Repo: "example-org/app", Item: it}, true).Embeds[0].Image.URL
+	it.Updated = updated.Add(time.Second)
+	if after := ItemReply(Ref{Repo: "example-org/app", Item: it}, true).Embeds[0].Image.URL; after == before {
+		t.Errorf("image %s unchanged after an update", after)
+	}
+
+	refs := []Ref{{Repo: "example-org/app", Item: it}, {Repo: "example-org/app", Item: pull(2, "T")}}
+	if e := ItemReply(refs[0], false).Embeds[0]; e.Image != nil {
+		t.Errorf("item with the image off: %+v", e.Image)
+	}
+	for i, e := range ReferenceReply(1, refs, false).Embeds {
+		if e.Image != nil {
+			t.Errorf("reference %d with the image off: %+v", i, e.Image)
+		}
+	}
+	body, err := json.Marshal(ReferenceReply(1, refs, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), `"image"`) {
+		t.Errorf("image sent with the setting off: %s", body)
+	}
+}
+
 func TestNoPing(t *testing.T) {
 	t.Parallel()
 	const replyTo = snowflake.ID(1234567890123456789)
 	refs := []Ref{{Repo: "example-org/app", Item: issue(1, "@everyone <@1>")}}
 	msgs := map[string]discord.MessageCreate{
-		"reference": ReferenceReply(replyTo, refs),
-		"item":      ItemReply(refs[0]),
+		"reference": ReferenceReply(replyTo, refs, true),
+		"item":      ItemReply(refs[0], true),
 		"search":    SearchReply("example-org/app", []Item{refs[0].Item}, 1),
 		"hint":      HintReply(replyTo, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: "@here"}}),
 	}
@@ -194,7 +252,7 @@ func TestReferenceReplyCap(t *testing.T) {
 		{Repo: "example-org/app", Item: issue(3, "Three")},
 		{Repo: "example-org/app", Item: issue(4, "Four")},
 	}
-	m := ReferenceReply(1, refs)
+	m := ReferenceReply(1, refs, true)
 	if len(m.Embeds) != 3 {
 		t.Fatalf("%d embeds, want 3", len(m.Embeds))
 	}
@@ -409,7 +467,7 @@ func TestWorstCase(t *testing.T) {
 			Author: long(maxLogin), URL: url, Labels: labels, Comments: math.MaxInt32, Created: created,
 		}
 		refs := []Ref{{repo, item}, {repo, item}, {repo, item}}
-		ref := ReferenceReply(1, refs)
+		ref := ReferenceReply(1, refs, true)
 		items := make([]Item, maxListItems)
 		for i := range items {
 			items[i] = item
@@ -485,7 +543,7 @@ func TestTextRule(t *testing.T) {
 		it.Labels = []string{"bug\n# x", "\u202Eright"}
 		it.Author = "octo\ncat"
 	})
-	ref := ItemReply(Ref{Repo: "example-org/app\n#x", Item: it}).Embeds[0]
+	ref := ItemReply(Ref{Repo: "example-org/app\n#x", Item: it}, true).Embeds[0]
 	list := SearchReply("example-org/app", []Item{it, it}, 2).Embeds[0]
 	hint := HintReply(1, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}}).Embeds[0]
 	if n := strings.Count(list.Description, "\n"); n != 1 {
@@ -528,7 +586,7 @@ func TestTextRule(t *testing.T) {
 // default (true) applies and the sender retries without the reference (ADR 0011 §6).
 func TestWire(t *testing.T) {
 	t.Parallel()
-	m := ReferenceReply(1234567890123456789, []Ref{{Repo: "example-org/app", Item: issue(1, "T")}})
+	m := ReferenceReply(1234567890123456789, []Ref{{Repo: "example-org/app", Item: issue(1, "T")}}, true)
 	body, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)

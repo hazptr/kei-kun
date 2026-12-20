@@ -26,8 +26,8 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 ## Settings and token
 
 The `github` settings group: the repositories (at most 10 records of `repo`, `alias`, `match` and
-`form_fields`), `references` and `reference_channels`, `search`, `hints`, `hint_channels`
-and `hint_ignore`. Keys, defaults and limits: [configuration.md](configuration.md#github).
+`form_fields`), `references` and `reference_channels`, `search`, `embed_image`, `hints`,
+`hint_channels` and `hint_ignore`. Keys, defaults and limits: [configuration.md](configuration.md#github).
 Access ([access.md](access.md#catalog)): the capability `github.dismiss` and the scopes
 `github.hint_exempt` and `github.reference_limit_exempt`, all Staff by default, the scopes edited
 with `settings.github` (the settings page shows each as a read-only line, the reference limit's
@@ -416,7 +416,14 @@ The author line isn't escaped (Discord renders no markdown there); it gets the t
 **The compact embed** (a reference, or a search choice picked): title `#123 <title>` linking to the
 item, the repository (`owner/name`) as author line, the description `<state> · <labels> · by <login> ·
 <n> comments` (up to 5 labels, a part left out when there are no labels or no login), coloured by state
-and dated by the item's creation.
+and dated by the item's creation. With `embed_image` on (the default) its image is GitHub's card for the
+item, the one GitHub's own link preview shows:
+`https://opengraph.githubassets.com/<key>/<owner>/<name>/issues/<n>` (`/pull/<n>` for a pull request),
+from the same repository name as the item's link, and none when the item isn't linked. The key only
+names GitHub's cached copy; it is the item's `updated_at` in Unix seconds, so a changed item (state,
+title, labels, comments) gets a new URL and Discord's media proxy, which caches by URL, fetches a new
+card. Discord fetches the image, not the bot: it costs no GitHub request. The search list and the hint
+carry no image.
 
 | State | When | Colour |
 |---|---|---|

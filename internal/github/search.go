@@ -142,7 +142,7 @@ func (m *Module) answer(ctx context.Context, q db.DBTX, s *Settings, conf Reposi
 		return discord.MessageCreate{}, false, err
 	}
 	if held {
-		return ItemReply(ref), true, nil
+		return ItemReply(ref, s.EmbedImage), true, nil
 	}
 	row := findRow(rows, conf.Repo)
 	if row == nil || !inUse(row) {

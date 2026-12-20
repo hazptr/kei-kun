@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -451,6 +452,16 @@ func TestSearchAnswer(t *testing.T) {
 		mc.Embeds[0].URL != "https://github.com/Example-Org/App/issues/2" || mc.Content != "" {
 		t.Errorf("chosen = %+v, want #2's embed, ephemeral", mc)
 	}
+	if img, want := mc.Embeds[0].Image, "https://opengraph.githubassets.com/"+strconv.FormatInt(at(20).Unix(), 10)+"/Example-Org/App/issues/2"; img == nil || img.URL != want {
+		t.Errorf("chosen image = %+v, want %s", img, want)
+	}
+	noImage := searchSettings()
+	noImage.EmbedImage = false
+	e.set.set(noImage)
+	if got := e.search(opts{query: "5#2"}); len(got.Embeds) != 1 || got.Embeds[0].Image != nil {
+		t.Errorf("chosen with embed_image off = %+v, want no image", got)
+	}
+	e.set.set(searchSettings())
 	if got := e.search(opts{query: "9#1", repo: "app"}); len(got.Embeds) != 1 || got.Embeds[0].Title != "#1 Extension crash" {
 		t.Errorf("chosen in another repository = %+v, want its embed", got)
 	}

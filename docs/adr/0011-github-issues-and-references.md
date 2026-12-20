@@ -1026,3 +1026,8 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   rule.** Dismissing someone else's hint needs `github.dismiss`; the staff exemptions become the
   scopes `github.hint_exempt` and `github.reference_limit_exempt` (Staff by default), and an author
   the cache can't resolve is in no scope, so hinted and counted (`Scope cache misses`).
+- 2026-12-20, `github-embed-image`: **the compact embed carries GitHub's card image** (§6), as
+  GitHub's own link preview does: `https://opengraph.githubassets.com/<key>/<full_name>/issues/<n>`
+  (`/pull/<n>`), the key the item's `updated_at` in Unix seconds so Discord's media proxy refetches a
+  changed item's card. Discord fetches it, not the bot. The setting `embed_image` (on by default) turns
+  it off; the search list and the hint carry none.
