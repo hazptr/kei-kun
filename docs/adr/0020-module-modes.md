@@ -54,7 +54,8 @@ commands are the live ones; staff prepare data on the dashboard.
 
 ## Decision
 
-A2, B2, C2.
+A2, B2, C2. The module mode is the outer switch; the per-feature switches inside a module stay
+(operator, 2026-12-20: "keep everything individually configurable").
 
 ### 1. Modes
 
@@ -73,27 +74,49 @@ const (
 type Shadowable interface{ EnterShadow() }
 
 // Resumer is a feature module with work to skip after a time it didn't run. The host calls
-// Resume once, before Start, when the module last ran Off or never ran.
+// Resume once, before Start, when the module's last run was Off, Down or absent (§4).
 type Resumer interface{ Resume(ctx context.Context) error }
 ```
 
 - **Off**: the module isn't built. A stand-in (`settings.Unavailable` generalised to
   `settings.StandIn(name, static, mode, problems)`) keeps its name, capabilities and scopes (grants
-  stay editable) and declares **no permissions**: the permission check and `kei-kun invite` cover
-  the modules not Off. Health is OK with detail `Off`; `healthcheck` ignores it. An Off module whose
-  group is invalid is Off, not Down; its settings page shows the problems.
+  stay editable) and its static permissions: `kei-kun invite` keeps asking for the full union (ADR
+  0009, the `Permissioned` contract unchanged); only the permissions health row checks modules that
+  aren't Off. Health is OK with detail `Off`; `healthcheck` ignores it. An Off module whose group is
+  invalid is Off, not Down; its settings page shows the problems. Its inner switches are ignored.
 - **Shadow**: built, `EnterShadow` called. The host registers its listeners, chain step, jobs,
   drainer, reporter and dashboard section, **not its commands or components** (a stale button gets
-  the host's "This no longer works"), and turns its chain verdict into `Pass`. The module makes no
-  Discord write and sends no reply; it logs what it would do (throttled, as tags' `shadowLog`),
-  records its own rows, and posts only its skipped-action alerts to a staff log channel (ADR 0001
-  §4 and its amendment). Its dashboard actions that would write to Discord answer `409`
-  `module_shadow`; DB-only actions (editing tags) work.
+  the host's "This no longer works"), and turns its chain verdict into `Pass`. The module logs what
+  it would do (throttled, as tags' `shadowLog`) and records its own rows. Enforced in code:
+  `buildHost` gives a Shadow module a REST client and a `logpost.Poster` that refuse every write
+  (logged refusal) except its skipped-action alerts to a staff log channel (ADR 0001 §4 and its
+  amendment) and the host's drop notices (`EventsDropped` to `log_mod`), both staff-only. Dashboard
+  actions that would write to Discord answer `409` `module_shadow`, except levels' *Resync*, which
+  runs and logs `would sync`; DB-only actions (editing tags) work.
 - **On**: built, as today. On or Shadow with its group (or `shared`) invalid: `StandIn` Down with the
   problems, as `Unavailable` is today.
-- **Static declarations**: `staticModules()` gains `Shadow bool` per module. The `modules` group's
-  choices are built from it, so the CLI and the settings API know them without building modules; a
-  test checks each built module implements `core.Shadowable` exactly when it declares `Shadow`.
+- **Static declarations**: `staticModules()` (`cmd/kei-kun`) lists `status`, a core service, and
+  lacks `extlookup`. Each entry gains `Feature bool` and `Shadow bool`; `extlookup` is added
+  (Feature, no Shadow), `status` stays with Feature false. The `modules` group's keys and choices are
+  built from the Feature entries only, so the CLI and the settings API know them without building
+  modules; a test checks each built module implements `core.Shadowable` exactly when it declares
+  `Shadow`.
+
+**Mode × inner switch.** The inner switches are `tags.shadow` (prefix silent, `/tag` live),
+`levels.shadow` (no roles, no announcements), `github.hints` `off`/`trial`/`on`, `github.references`,
+`search` and per-repo `match`, `extannounce.enabled`, `levels.announce` and the `shared.log_*`
+channels. They keep the `settings.Shadow` builtin (default true) where they use it today, and stay
+live (a dashboard save applies without a restart).
+
+| Module mode | Inner switch off | Inner switch on / trial / shadow |
+|---|---|---|
+| Off | ignored | ignored |
+| Shadow | feature doesn't run | runs as would-do: logged, never sent (`hints` `on` behaves as `trial`) |
+| On | as today | as today |
+
+Under On, `extannounce.enabled=false` is Shadow without the `would announce` log. A module On with an
+inner switch silent reports it in `core.Health.Silent` (labels, replacing `Health.Shadow`); Health
+and the Modules page show "On, prefix shadow", "On, roles shadow", "On, hints trial".
 
 ### 2. Modules and services
 
@@ -102,24 +125,22 @@ Feature modules (mode-controlled), all **default Off**:
 | Module | Modes | Shadow does | Commands |
 |---|---|---|---|
 | `antispam` | off, shadow, on | detects and records hits; posts "skipped (shadow mode)" alerts to `log_mod`; no delete, timeout or ban, no case, never drops | none today |
-| `modlog` | off, shadow, on | caches messages, writes `message_log` and `member_events`; posts nothing (warms the cache before On) | none |
-| `tags` | off, shadow, on | prefix step logs `would answer` and passes; Tags page and its DB edits work, export and import too | `/tag`, `/tags` On only |
-| `levels` | off, shadow, on | counts XP; role changes and announcements logged, not made (ADR 0015 §7, §16); Resync refused | `/rank`, `/leaderboard` On only |
-| `github` | off, shadow, on | sync job runs (GitHub reads, `github_*` rows); references and hints logged `would reply`, not sent | `/issue` On only |
-| `extannounce` | off, shadow, on | handoff runs, posts rendered and logged `would announce`, unsent rows deleted (today's `enabled=false` path plus the log) | none |
+| `modlog` | off, on | (On with no `log_*` channel set caches and records `message_log` and `member_events`, posts nothing) | none |
+| `tags` | off, shadow, on | prefix step logs `would answer` and passes without claiming (so `github` references may answer the message); Tags page and its DB edits work, export and import too | `/tag`, `/tags` On only |
+| `levels` | off, shadow, on | counts XP; role changes and announcements logged, not made (ADR 0015 §7, §16); *Resync* logs `would sync` | `/rank`, `/leaderboard` On only |
+| `github` | off, shadow, on | sync job runs (GitHub reads, `github_*` rows); references and hints logged `would reply`, not sent; no dismiss component | `/issue` On only |
+| `extannounce` | off, shadow, on | handoff runs, posts rendered and logged `would announce`, unsent rows deleted | none |
 | `extlookup` | off, on | (no passive path) | `/ext` |
 | `mod` | off, on | (commands only) | `/warn`, `/timeout`, `/case`, … |
 
 Core services, never mode-controlled: the binding guard, `logpost`, `access`, `cases`, `people`,
-`extindex` (ADR 0017: a shared service registered as a module, built whatever its group's state),
-`status` (`/status`), `healthcheck`, `permissions`, `cmdsync`, `dashboard`, `settingsapi`.
+`extindex` (ADR 0017: a shared service registered as a module, built whatever its group's state; it
+keeps fetching while its consumers are Off), `status` (`/status`), `healthcheck`, `permissions`,
+`cmdsync`, `dashboard`, `settingsapi`.
 
-Replaced: `antispam.shadow`, `tags.shadow`, `levels.shadow`, `levels.enabled`,
-`extannounce.enabled`, `settings.Shadow` with `FieldInfo.Shadow` and its `CheckSpec` rule, and
-`core.Health.Shadow` (the host fills `core.ModuleHealth.Mode`). `github.hints` becomes a bool:
-`trial` is the module's Shadow. Sub-feature switches stay (`github.references`, `search`, per-repo
-`match`, `levels.announce`, `shared.log_*`): they choose what a running module does, not whether it
-runs.
+**Replaced** (now literally redundant): `antispam.shadow` (antispam's Shadow is the module's),
+`levels.enabled` (levels Off), and `core.Health.Shadow` (the host fills `core.ModuleHealth.Mode`;
+inner silence is `Health.Silent`). Everything else above stays.
 
 **Dependencies.** No feature module depends on another (ADR 0003); with `github` Off, `extlookup`
 gets a literal nil issue finder, as with `github` down today. A module On whose shared service is
@@ -132,20 +153,27 @@ for it, so configuration order is free.
 Group `modules` (spec in `internal/settings`, `Module: "core"`), one enum key per feature module,
 choices from §1, default `off`, every key **Protected**. `kei-kun settings set modules.tags on` is the
 break-glass path (it prints today's `RestartHint`). Its history is the settings history (ADR 0013
-slice 16), with `Via`. Pre-deployment: no compat or migration of the removed keys; the test database
-is reset, **except the `github_*` tables** (the backfill is hours of rate-limited GitHub reads).
+slice 16), with `Via`. The group is decoded per key: an invalid key is Off and the others keep their
+stored mode; start never fails on this group, and the Modules page shows the problems.
+Pre-deployment: no compat or migration of the removed keys; the test database is reset, **except the
+`github_*` tables** (the backfill is hours of rate-limited GitHub reads).
 
 ### 4. Applying a change
 
 - `buildHost` reads `modules` once and builds each module in its mode. A stored mode that differs
   from the running one sets `Restart` on the group and on the module's own settings page.
-- **Module runs.** Table `module_runs (guild_id, module, mode, started_at)`, owner core, written at
-  each start after `Register`. Before `Start` the host calls `Resume` on each module now Shadow or On
-  whose last run was Off or absent, then posts one embed to `log_mod` (none when unset) listing the
-  modes that changed since the last run, with who changed them and when (the group's latest audit
-  rows). Posting at start covers the dashboard and the CLI alike and says when a change took effect.
-- **Restart**: `POST /api/restart` (ADR 0019 §4, built here): the normal shutdown drain, exit 0, the
-  restart policy (`restart: unless-stopped`) starts it again.
+- **Module runs.** Table `module_runs (guild_id, module, mode, built, started_at)`, owner core, one
+  row per module (upsert on `(guild_id, module)`: only the last run is needed, the history is the
+  settings audit). At start the host reads the last runs, then calls `Resume` on each module now
+  Shadow or On whose last run was Off, Down (`built` false) or absent, then upserts each module's
+  run. A `Resume` error makes the module Down for this run and writes no row, so the next start
+  retries. It then posts one embed to `log_mod` (none when unset) listing the modes that changed
+  since the last run, with who changed them and when (the group's latest audit rows).
+- **Restart**: `POST /api/restart` (ADR 0019 §4, built here) answers `202`, then runs the normal
+  shutdown drain and exits with code 75, so both `on-failure` and `unless-stopped` start it again.
+  It answers `409` while shutting down or with uptime under 60 s. The *Restart* button shows only
+  when the deployment declares a restart policy (`RESTART_POLICY`, set in `compose.yaml`); otherwise
+  the banner says to restart the container.
 
 **Hard cases.**
 
@@ -166,18 +194,25 @@ is reset, **except the `github_*` tables** (the backfill is hours of rate-limite
 ### 5. Dashboard (ADR 0019)
 
 - **Modules page** (`/modules`, nav under Settings, `settings.view`): every feature module with its
-  running mode, stored mode when different ("Shadow at restart"), health line (Degraded reasons
-  such as missing repositories), and a link to its settings page; a mode control per row; then the
-  core services with their health, no control. `GET /api/modules`, `PUT /api/modules/{name}`
-  (`{mode}`) writing the `modules` key through the settings core, so audit and validation are the
-  settings API's.
+  running mode and inner silence ("On, prefix shadow"), stored mode when different ("Shadow at
+  restart"), "running since" from `module_runs`, health line (Degraded reasons such as missing
+  repositories) and a link to its settings page; a mode control per row; the `modules` group's
+  problems; then the core services with their health, no control. `GET /api/modules` (dashboard:
+  health and runs) and `PUT /api/modules/{name}` (`{mode}`, in `settingsapi`, which owns
+  `settings.protected`) writing the `modules` key through the settings core, so audit and validation
+  are the settings API's.
 - **Each module's settings page** opens with the same mode control (`mod` and `extlookup` have no
   group: their control is on the Modules page only).
 - **Restart required**: the banner on both pages names the modules whose mode changes and has
-  *Restart* behind a confirmation; saving a mode offers *Save and restart*.
+  *Restart* behind a confirmation. Saving a mode offers *Save and restart* only to a user with both
+  `settings.protected` and `dashboard.setup`; with `settings.protected` alone it is *Save* and the
+  banner without the button; with `dashboard.setup` alone the control is read-only and the banner
+  keeps *Restart* (it applies modes others saved). With only `settings.<module>` the control is
+  read-only.
 - **Off modules' other pages are hidden** (their `webapi.Provider` isn't registered, as for
   `Unavailable` today): they would show data nothing maintains and actions nothing runs. To prepare
-  data before members see it, use Shadow (tags' import, levels' rewards).
+  data before members see it, use Shadow (levels' rewards) or On with the inner switch silent (tags
+  with `tags.shadow`).
 - **Logs read clearly**: the `shared` page's log channel pickers show *Off* when empty and their
   help says "No channel: off"; the `modlog` row on the Modules page lists the categories that post
   ("Posting: Messages").
@@ -191,55 +226,68 @@ deployment step that can ban members, the same weight as the log channels. *Rest
 
 ### 7. The first rollout, worked
 
+Before the restart (settings saved on the dashboard or with the CLI):
+
 ```
-modules.tags         on      # the Tags page imports the old bot's export (ADR 0016 tags-io)
+modules.tags         on      # tags.shadow true (default): prefix silent beside the old bot's
 modules.github       on      # github.repositories set; references on with reference_channels;
                              # hints on with hint_channels; search on
 modules.extannounce  on      # extannounce.channel (and routes)
 modules.extlookup    on
-modules.modlog       on
+modules.modlog       on      # every shared.log_* unset: caches and records, posts nothing
 modules.antispam     off     # default
 modules.levels       off     # default
 modules.mod          off     # default
 extensions.repositories      # the repositories the three repo modules read
-shared.log_messages  #message-log
-shared.log_members, shared.log_member_updates, shared.log_mod   unset (off)
 ```
 
-`modlog` On with only `log_messages` set posts edits, deletes and bulk deletes and nothing else;
-it still records `member_events` and `message_log` for the dashboard (no Discord writes). The
-existing "no channel = off" is enough for the categories, with §5's *Off* labels; a per-category
-switch would be a second way to say the same thing. With `log_mod` unset, mode changes are in the
-settings history only. Order: set the settings, set the modes, *Save and restart*; before the
-restart, turn off the old bot's tags (same `!` prefix) and message log.
+1. *Save and restart*. At the same time switch off the old bots' features the new modules take over
+   at once, where the old bots have them: GitHub references and hints, extension announcements and
+   `/ext`.
+2. Import the old bot's tags on the Tags page (or `kei-kun tags import`, which works while Off).
+3. When the old bot's prefix goes off, set `tags.shadow=false` on the Tags settings page: live, no
+   second restart.
+4. With the cache warm, set `shared.log_messages` and turn the old message log off at once (live).
+   `modlog` then posts edits, deletes and bulk deletes and nothing else; the other `log_*` stay
+   unset (*Off*), so mode changes are in the settings history only.
 
 ## Consequences
 
-- One place says what is live; a fresh install does nothing until an admin turns modules on.
+- One place says what is live; a fresh install does nothing until an admin turns modules on. Inside
+  a running module everything stays individually configurable.
 - Every mode change costs a restart (~10 s without events, the gateway's new session). Acceptable
-  for rollout steps; a live switch is a later ADR if a module ever needs one.
-- Removed: `settings.Shadow`, `FieldInfo.Shadow`, `core.Health.Shadow` and the five module flags;
-  `github.hints` loses `trial`. ADR 0004 §9, 0011 §2, 0010's `enabled`, 0015's `enabled`/`shadow` and
-  0016's `shadow` are superseded on those points; docs (`architecture.md` Shadow mode,
-  `configuration.md`, `setup.md`, each module's doc) are rewritten to modes.
-- New: `core.Mode`, `core.Shadowable`, `core.Resumer`, `ModuleHealth.Mode`, `settings.StandIn`,
-  group `modules`, table `module_runs` (owner core), routes `GET /api/modules`, `PUT
-  /api/modules/{name}`, `POST /api/restart`, the Modules page.
+  for rollout steps; a live switch is a later ADR if a module ever needs one. Inner switches stay
+  live.
+- Removed: `antispam.shadow`, `levels.enabled`, `core.Health.Shadow`. `settings.Shadow`,
+  `FieldInfo.Shadow` and its default-true rule stay for `tags.shadow` and `levels.shadow`. ADR 0004
+  §9 (for antispam), 0015's `enabled` and the module-level reading of 0011 §2 `trial` are superseded
+  on those points; docs (`architecture.md` Shadow mode, `configuration.md`, `setup.md`, each
+  converted module's doc) describe modes and the mode × inner switch table.
+- New: `core.Mode`, `core.Shadowable`, `core.Resumer`, `ModuleHealth.Mode`, `Health.Silent`,
+  `settings.StandIn`, group `modules`, table `module_runs` (owner core), routes `GET /api/modules`,
+  `PUT /api/modules/{name}`, `POST /api/restart`, the Modules page, `RESTART_POLICY`.
 
 ### Slices
 
-1. **`modes-core`**: §1, §3–§6 and the conversion of `antispam` and `tags` (the `settings.Shadow`
-   users, so the builtin goes in one step): core types, `StandIn`, host (Shadow: no commands or
-   components, verdict `Pass`; `Resume` before `Start`; `Mode` in health), `buildHost` by mode,
-   permission check and `invite` by mode, `module_runs` and the start post, the `modules` group,
-   the restart route, the Modules page, the settings pages' control and banner, `status` and
-   `healthcheck`. *Done*: Go tests (each mode per module kind registers what §1 says; Off
-   registers nothing and needs no permission; Shadow's verdict; `Resume` only after Off; the start
-   post; restart drains and exits 0; route refusals), each converted module's Shadow test asserting
-   no Discord write on `discordtest.Rest`; Vitest in `en-XA`; phone and desktop screenshots of the
-   Modules page, a settings page's control and the restart flow; docs.
-2. **`modes-modules`**: `levels`, `github` (hints bool, Shadow), `extannounce` (Shadow, `Resume`),
-   `modlog` (new Shadow), and the `shared` page's *Off* labels and the `modlog` row's categories.
-   *Done*: per-module Shadow tests (no Discord write), `extannounce.Resume` (no old post after Off),
-   Vitest, screenshots of the levels and github settings pages and the Modules page with the
-   rollout configuration of §7; docs.
+1. **`modes-core`**: §1, §3–§6 for every feature module, with Shadow declared only by `antispam`;
+   the others offer off and on until slice 2 (their inner switches unchanged). Core types,
+   `StandIn`, `staticModules()` `Feature`/`Shadow` and `extlookup`, host (Shadow: no commands or
+   components, verdict `Pass`, write-refusing REST and `Poster`; `Resume` before `Start`; `Mode` in
+   health), `buildHost` by mode, the permissions row by mode, `module_runs` and the start post, the
+   `modules` group (per-key decode), the restart route (exit 75, `RESTART_POLICY`), the Modules
+   page, the settings pages' control and banner, `status` and `healthcheck`. Converts `antispam`
+   (drops `antispam.shadow`, `cfg.Shadow` becomes the module's mode) and removes
+   `core.Health.Shadow` for `Health.Silent` (`tags/tags.go:147`, `antispam/antispam.go:163`,
+   `dashboard` `own.go`/`api.go`, the web overview's shadow banner). *Done*: Go tests (each mode per
+   module kind registers what §1 says; Off registers nothing and is skipped by the permissions row
+   but not by `invite`; Shadow's verdict and refused writes; `Resume` after Off, Down or absent, and
+   its error path; per-key decode; the start post; restart answers 202, drains and exits 75, 409
+   early; route refusals), antispam's Shadow test asserting no Discord write on
+   `discordtest.Rest`; Vitest in `en-XA`; phone and desktop screenshots of the Modules page, a
+   settings page's control and the restart flow; docs.
+2. **`modes-modules`**: Shadow for `tags`, `levels` (drops `levels.enabled`; `levels.shadow` stays),
+   `github` (hints `on` as `trial` in Shadow) and `extannounce` (with `Resume`); the `shared` page's
+   *Off* labels and the `modlog` row's categories. *Done*: per-module Shadow tests (no Discord
+   write, inner switches per the table), `extannounce.Resume` (no old post after Off), Vitest,
+   screenshots of the levels and github settings pages and the Modules page with the rollout
+   configuration of §7; docs.
