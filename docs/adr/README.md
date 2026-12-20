@@ -46,3 +46,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0017](0017-extension-index-service.md) | The extension index as a shared service | Accepted (2026-12-13) |
 | [0018](0018-access-control.md) | Access control: capabilities and role groups | Accepted (2026-12-13) |
 | [0019](0019-dashboard-first.md) | Dashboard first | Accepted |
+| [0020](0020-module-modes.md) | Module modes: Off, Shadow, On | Proposed |
