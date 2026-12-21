@@ -24,6 +24,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
 	"github.com/hazptr/kei-kun/internal/httpbody"
+	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
 const (
@@ -333,11 +334,11 @@ func retryAfter(v string, now time.Time) time.Duration {
 	return min(max(t.Sub(now), 0), maxRetryAfter)
 }
 
-// NewHTTPClient returns the client a Fetcher sends through: no proxy, no cookies, https
-// redirects only and at most three, its own gzip handling, and every dialled address checked
-// by the filter (allowPrivate: EXTREPOS_ALLOW_PRIVATE_ADDRESSES).
+// NewHTTPClient returns the client a Fetcher sends through (outbound): any host, no proxy, no
+// cookies, https redirects only and at most three, its own gzip handling, and every dialled
+// address checked by the filter (allowPrivate: EXTREPOS_ALLOW_PRIVATE_ADDRESSES).
 func NewHTTPClient(allowPrivate bool) *http.Client {
-	return newHTTPClient(dialFilter(allowPrivate).Control, nil)
+	return outbound.NewClient(outbound.Options{Filter: dialFilter(allowPrivate), CheckRedirect: checkRedirect})
 }
 
 // dialFilter is the address check of §5: private ranges only on the opt-in, IPv4-mapped
@@ -346,27 +347,13 @@ func dialFilter(allowPrivate bool) addrfilter.Filter {
 	return addrfilter.New(addrfilter.Options{AllowPrivate: allowPrivate})
 }
 
-// newHTTPClient builds the client with control checking each dial and tlsConf, nil for the
-// system roots; tests pass their own of both. The dialer has no timeout of its own: the fetch's
-// context bounds it.
+// newHTTPClient is NewHTTPClient with control checking each dial and tlsConf, nil for the system
+// roots; tests pass their own of both. The dialer has no timeout of its own: the fetch's context
+// bounds it.
 func newHTTPClient(control func(network, address string, c syscall.RawConn) error, tlsConf *tls.Config) *http.Client {
-	if tlsConf == nil {
-		tlsConf = &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-	dialer := &net.Dialer{Control: control}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         dialer.DialContext,
-			TLSClientConfig:     tlsConf,
-			ForceAttemptHTTP2:   true,
-			DisableCompression:  true,
-			TLSHandshakeTimeout: 10 * time.Second,
-			MaxIdleConns:        10,
-			IdleConnTimeout:     90 * time.Second,
-		},
-		CheckRedirect: checkRedirect,
-	}
+	return outbound.NewClient(outbound.Options{
+		CheckRedirect: checkRedirect, Hooks: outbound.Hooks{TLS: tlsConf, Control: control},
+	})
 }
 
 func checkRedirect(req *http.Request, via []*http.Request) error {

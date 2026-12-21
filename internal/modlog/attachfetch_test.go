@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
+	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
 func TestAttachmentURL(t *testing.T) {
@@ -80,11 +81,11 @@ type fakeDialer struct {
 	dialed []string
 }
 
-func (f *fakeDialer) dialer() attachDialer {
-	return attachDialer{
-		lookup: func(context.Context, string) ([]netip.Addr, error) { return f.addrs, nil },
-		filter: attachFilter(),
-		dial: func(ctx context.Context, _, address string) (net.Conn, error) {
+// hooks are the client's resolver and dial: the real filter runs between them.
+func (f *fakeDialer) hooks() outbound.Hooks {
+	return outbound.Hooks{
+		Resolve: func(context.Context, string) ([]netip.Addr, error) { return f.addrs, nil },
+		Dial: func(ctx context.Context, _, address string) (net.Conn, error) {
 			f.mu.Lock()
 			f.dialed = append(f.dialed, address)
 			f.mu.Unlock()
@@ -100,6 +101,14 @@ func (f *fakeDialer) calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.dialed...)
+}
+
+// fetch downloads cdnURL through the attachment client over f, its retry wait counted in waits.
+func (f *fakeDialer) fetch(t *testing.T, waits *int) error {
+	t.Helper()
+	fetch := newAttachmentFetcher(newAttachmentClient(f.hooks()), "test")
+	fetch.wait = func(context.Context, time.Duration) error { *waits++; return nil }
+	return fetch.Fetch(t.Context(), cdnURL, 100, &memSink{})
 }
 
 // TestAttachDialerRefuses resolves the CDN host to each refused range of ADR 0013 §16 through a
@@ -118,9 +127,10 @@ func TestAttachDialerRefuses(t *testing.T) {
 		t.Run(a, func(t *testing.T) {
 			t.Parallel()
 			f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr(a)}}
-			_, err := f.dialer().DialContext(t.Context(), "tcp", "cdn.discordapp.com:443")
-			if !errors.Is(err, addrfilter.ErrRefused) {
-				t.Errorf("error = %v, want ErrRefused", err)
+			var waits int
+			err := f.fetch(t, &waits)
+			if !errors.Is(err, ErrAttachAddress) || !errors.Is(err, addrfilter.ErrRefused) || waits != 0 {
+				t.Errorf("error = %v after %d waits, want ErrAttachAddress unretried", err, waits)
 			}
 			if c := f.calls(); len(c) != 0 {
 				t.Errorf("dialled %v", c)
@@ -132,8 +142,9 @@ func TestAttachDialerRefuses(t *testing.T) {
 func TestAttachDialerSkipsRefused(t *testing.T) {
 	t.Parallel()
 	f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("162.159.130.233")}}
-	if _, err := f.dialer().DialContext(t.Context(), "tcp", "cdn.discordapp.com:443"); err == nil {
-		t.Error("dialled without a network")
+	var waits int
+	if err := f.fetch(t, &waits); err == nil {
+		t.Error("fetched without a network")
 	}
 	if c := f.calls(); len(c) != 1 || c[0] != "162.159.130.233:443" {
 		t.Errorf("dialled %v, want only the public address", c)
@@ -144,7 +155,8 @@ func TestAttachDialerSkipsRefused(t *testing.T) {
 func TestAttachDialerUnmaps(t *testing.T) {
 	t.Parallel()
 	f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("::ffff:162.159.130.233")}}
-	_, _ = f.dialer().DialContext(t.Context(), "tcp", "cdn.discordapp.com:443")
+	var waits int
+	_ = f.fetch(t, &waits)
 	if c := f.calls(); len(c) != 1 || c[0] != "162.159.130.233:443" {
 		t.Errorf("dialled %v, want the IPv4 address", c)
 	}
@@ -160,15 +172,10 @@ func TestAttachDialerRefusalDoesntMask(t *testing.T) {
 			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNRESET}
 		},
 	}
-	_, err := f.dialer().DialContext(t.Context(), "tcp", "cdn.discordapp.com:443")
-	if !errors.Is(err, syscall.ECONNRESET) || errors.Is(err, addrfilter.ErrRefused) {
-		t.Errorf("error = %v, want the reset alone", err)
-	}
-	fetch := newAttachmentFetcher(newAttachmentClient(f.dialer(), nil), "test")
 	var waits int
-	fetch.wait = func(context.Context, time.Duration) error { waits++; return nil }
-	if err := fetch.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrAttachConnect) || waits != 1 {
-		t.Errorf("fetch error = %v after %d waits, want a retried connect failure", err, waits)
+	err := f.fetch(t, &waits)
+	if !errors.Is(err, ErrAttachConnect) || !errors.Is(err, syscall.ECONNRESET) || errors.Is(err, addrfilter.ErrRefused) || waits != 1 {
+		t.Errorf("fetch error = %v after %d waits, want a retried connect failure, the reset alone", err, waits)
 	}
 }
 
@@ -176,32 +183,54 @@ func TestAttachDialerRefusalDoesntMask(t *testing.T) {
 func TestAttachDialerIPv4First(t *testing.T) {
 	t.Parallel()
 	f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("2606:4700::6810:1"), netip.MustParseAddr("162.159.130.233")}}
-	_, _ = f.dialer().DialContext(t.Context(), "tcp", "cdn.discordapp.com:443")
+	var waits int
+	_ = f.fetch(t, &waits)
 	if c := f.calls(); len(c) != 2 || c[0] != "162.159.130.233:443" || c[1] != "[2606:4700::6810:1]:443" {
 		t.Errorf("dialled %v, want IPv4 first", c)
 	}
 }
 
-func TestAttachDialerPortAndEmptyAnswer(t *testing.T) {
+func TestAttachDialerEmptyAnswer(t *testing.T) {
 	t.Parallel()
-	f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("162.159.130.233")}}
-	if _, err := f.dialer().DialContext(t.Context(), "tcp", "cdn.discordapp.com:80"); !errors.Is(err, addrfilter.ErrRefused) {
-		t.Errorf("port 80: error = %v, want ErrRefused", err)
-	}
 	empty := &fakeDialer{}
-	if _, err := empty.dialer().DialContext(t.Context(), "tcp", "cdn.discordapp.com:443"); !errors.Is(err, addrfilter.ErrRefused) {
+	var waits int
+	if err := empty.fetch(t, &waits); !errors.Is(err, addrfilter.ErrRefused) {
 		t.Errorf("no address: error = %v, want ErrRefused", err)
 	}
-	if c := append(f.calls(), empty.calls()...); len(c) != 0 {
+	if c := empty.calls(); len(c) != 0 {
 		t.Errorf("dialled %v", c)
 	}
 }
 
-// TestAttachControl checks the socket-level hook the production dialer carries, on a real
-// connect to a loopback listener: refused before the connection is made.
-func TestAttachControl(t *testing.T) {
+// TestProductionClientRefuses resolves the CDN host to loopback addresses through the production
+// client (its filter, dialer and socket check; only the resolver replaced): refused as
+// ErrAttachAddress, nothing retried.
+func TestProductionClientRefuses(t *testing.T) {
 	t.Parallel()
-	ctl := attachControl(attachFilter())
+	for _, a := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1"} {
+		t.Run(a, func(t *testing.T) {
+			t.Parallel()
+			addr := netip.MustParseAddr(a)
+			c := newAttachmentClient(outbound.Hooks{Resolve: func(context.Context, string) ([]netip.Addr, error) {
+				return []netip.Addr{addr}, nil
+			}})
+			f := newAttachmentFetcher(c, "test")
+			var waits int
+			f.wait = func(context.Context, time.Duration) error { waits++; return nil }
+			err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+			if !errors.Is(err, ErrAttachAddress) || !errors.Is(err, addrfilter.ErrRefused) || waits != 0 {
+				t.Errorf("error = %v after %d waits, want ErrAttachAddress unretried", err, waits)
+			}
+		})
+	}
+}
+
+// TestAttachSocketCheck checks the socket-level hook the production client's dialer carries: the
+// port rule, the public-unicast rule and an IPv4-mapped address refused as itself (RefuseMapped),
+// then a real connect to a loopback listener, refused before the connection is made.
+func TestAttachSocketCheck(t *testing.T) {
+	t.Parallel()
+	ctl := attachOptions(outbound.Hooks{}).SocketCheck()
 	for _, tt := range []struct {
 		addr string
 		ok   bool
@@ -238,33 +267,9 @@ func TestAttachControl(t *testing.T) {
 	}
 }
 
-// TestProductionDialerControl dials a loopback listener through the production dialer's own
-// net.Dialer: its Control refuses before the connection is made.
-func TestProductionDialerControl(t *testing.T) {
-	t.Parallel()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = l.Close() })
-	if c, err := productionAttachDialer().dial(t.Context(), "tcp", l.Addr().String()); err == nil {
-		_ = c.Close()
-		t.Error("dialled a loopback listener")
-	} else if !errors.Is(err, addrfilter.ErrRefused) {
-		t.Errorf("error = %v, want ErrRefused", err)
-	}
-}
-
 func TestNewAttachmentClient(t *testing.T) {
 	t.Parallel()
 	c := NewAttachmentClient()
-	tr, ok := c.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("transport %T", c.Transport)
-	}
-	if tr.Proxy != nil || !tr.DisableCompression || tr.TLSClientConfig.InsecureSkipVerify || tr.TLSClientConfig.RootCAs != nil {
-		t.Errorf("transport: proxy %v, compression off %v, tls %+v", tr.Proxy != nil, tr.DisableCompression, tr.TLSClientConfig)
-	}
 	if c.CheckRedirect == nil || !errors.Is(c.CheckRedirect(nil, nil), ErrAttachRedirect) {
 		t.Error("redirects not refused")
 	}
@@ -328,7 +333,9 @@ func cdnServerProto(tb testing.TB, h2 bool, h http.HandlerFunc) (*attachmentFetc
 func cdnFetcher(tb testing.TB, pool *x509.CertPool, conn func(ctx context.Context) (net.Conn, error)) (*attachmentFetcher, *[]time.Duration) {
 	tb.Helper()
 	fd := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("162.159.130.233")}, conn: conn}
-	client := newAttachmentClient(fd.dialer(), &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
+	h := fd.hooks()
+	h.TLS = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	client := newAttachmentClient(h)
 	tb.Cleanup(client.CloseIdleConnections)
 	f := newAttachmentFetcher(client, "test")
 	var waits []time.Duration
@@ -605,7 +612,7 @@ func (l *pipeListener) Close() error {
 }
 
 func (l *pipeListener) Addr() net.Addr {
-	return &net.TCPAddr{IP: net.IPv4(162, 159, 130, 233), Port: attachPort}
+	return &net.TCPAddr{IP: net.IPv4(162, 159, 130, 233), Port: 443}
 }
 
 func (l *pipeListener) dial(ctx context.Context) (net.Conn, error) {
@@ -674,7 +681,7 @@ func TestAttachFetchUntrusted(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
 		},
 	}
-	f := newAttachmentFetcher(newAttachmentClient(fd.dialer(), nil), "test")
+	f := newAttachmentFetcher(newAttachmentClient(fd.hooks()), "test")
 	f.wait = func(context.Context, time.Duration) error { t.Error("retried"); return nil }
 	if err := f.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrAttachConnect) {
 		t.Errorf("error = %v, want ErrAttachConnect", err)
@@ -686,7 +693,7 @@ func TestAttachFetchUntrusted(t *testing.T) {
 func TestAttachFetchAddressRefused(t *testing.T) {
 	t.Parallel()
 	fd := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("64:ff9b::7f00:1")}}
-	f := newAttachmentFetcher(newAttachmentClient(fd.dialer(), nil), "test")
+	f := newAttachmentFetcher(newAttachmentClient(fd.hooks()), "test")
 	f.wait = func(context.Context, time.Duration) error { t.Error("retried"); return nil }
 	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
 	if !errors.Is(err, ErrAttachAddress) || err.Error() != ErrAttachAddress.Error() || len(fd.calls()) != 0 {

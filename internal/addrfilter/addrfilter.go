@@ -1,6 +1,6 @@
 // Package addrfilter decides which IP addresses an outgoing connection may dial: public unicast
 // only, judged on the address actually dialled, so a DNS answer that changes between lookups can't
-// get past it. extindex and modlog's attachment fetch both use it.
+// get past it. outbound's clients dial through it.
 package addrfilter
 
 import (

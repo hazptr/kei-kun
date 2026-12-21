@@ -2,19 +2,18 @@ package modlog
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/addrfilter"
+	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
 const (
@@ -22,8 +21,6 @@ const (
 	attachFetchTimeout = 30 * time.Second
 	// attachRetryWait is the pause before the one retry of a transient failure.
 	attachRetryWait = 5 * time.Second
-	// attachPort is the only port dialled: https's default.
-	attachPort = 443
 )
 
 // The errors a download returns besides *AttachStatusError and the caller's context error. Their
@@ -37,7 +34,7 @@ var (
 	// ErrAttachTooLarge is a file over the size cap, by its Content-Length or by its body.
 	ErrAttachTooLarge = errors.New("attachment too large")
 	// ErrAttachRedirect is a redirect: never followed.
-	ErrAttachRedirect = errors.New("redirect refused")
+	ErrAttachRedirect = outbound.ErrRedirect
 	// ErrAttachAddress is a dial to an address that isn't public unicast.
 	ErrAttachAddress = errors.New("address not allowed")
 	// ErrAttachTimeout is an attempt that ran past its own time limit.
@@ -82,128 +79,23 @@ func attachmentURL(raw string) (*url.URL, error) {
 	return nil, ErrAttachURL
 }
 
-// NewAttachmentClient returns the HTTP client attachment downloads use: no proxy from the
-// environment, no redirects, TLS verified, and every address dialled checked to be public unicast
-// (IPv4-mapped, NAT64, 6to4 and Teredo forms refused) on port 443.
-func NewAttachmentClient() *http.Client { return newAttachmentClient(productionAttachDialer(), nil) }
+// NewAttachmentClient returns the HTTP client attachment downloads use (outbound, ADR 0013
+// §16): the two CDN hosts on port 443, no redirects, TLS verified, the host resolved first and
+// every address dialled checked to be public unicast (IPv4-mapped, NAT64, 6to4 and Teredo forms
+// refused).
+func NewAttachmentClient() *http.Client { return newAttachmentClient(outbound.Hooks{}) }
 
-// productionAttachDialer resolves through the system resolver and dials through a net.Dialer
-// whose Control is attachControl.
-func productionAttachDialer() attachDialer {
-	r := &net.Resolver{}
-	f := attachFilter()
-	return attachDialer{
-		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
-			ips, err := r.LookupNetIP(ctx, "ip", host)
-			if err != nil {
-				return nil, fmt.Errorf("look up %s: %w", host, err)
-			}
-			return ips, nil
-		},
-		filter: f,
-		// A per-address limit, so one unreachable address doesn't use up the attempt.
-		dial: (&net.Dialer{Timeout: 5 * time.Second, Control: attachControl(f)}).DialContext,
-	}
+// newAttachmentClient is NewAttachmentClient over h; tests pass their resolver, dial and TLS.
+func newAttachmentClient(h outbound.Hooks) *http.Client {
+	return outbound.NewClient(attachOptions(h))
 }
 
-// attachFilter is the address check of ADR 0013 §16.
-func attachFilter() addrfilter.Filter { return addrfilter.New(addrfilter.Options{RefuseMapped: true}) }
-
-// attachControl is the dialer's Control hook: f checks the socket's address once more, just
-// before the connect (the address the kernel dials, whatever resolved it), and the port is 443.
-func attachControl(f addrfilter.Filter) func(network, address string, c syscall.RawConn) error {
-	return func(network, address string, c syscall.RawConn) error {
-		ap, err := netip.ParseAddrPort(address)
-		if err != nil || ap.Port() != attachPort {
-			return fmt.Errorf("%w: %s", addrfilter.ErrRefused, address)
-		}
-		if err := f.Control(network, address, c); err != nil {
-			return fmt.Errorf("dial: %w", err)
-		}
-		return nil
+// attachOptions are the attachment client's rules over h.
+func attachOptions(h outbound.Hooks) outbound.Options {
+	return outbound.Options{
+		Hosts: []string{"cdn.discordapp.com", "media.discordapp.net"}, Port443: true,
+		Filter: addrfilter.New(addrfilter.Options{RefuseMapped: true}), ResolveFirst: true, Hooks: h,
 	}
-}
-
-// newAttachmentClient builds the client over d with tlsConf, nil for the system roots; tests pass
-// their own of both.
-func newAttachmentClient(d attachDialer, tlsConf *tls.Config) *http.Client {
-	if tlsConf == nil {
-		tlsConf = &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         d.DialContext,
-			TLSClientConfig:     tlsConf,
-			ForceAttemptHTTP2:   true,
-			DisableCompression:  true,
-			TLSHandshakeTimeout: 10 * time.Second,
-			MaxIdleConns:        10,
-			IdleConnTimeout:     90 * time.Second,
-		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrAttachRedirect },
-	}
-}
-
-// attachDialer resolves the host itself and dials only addresses the filter passes, each through
-// a dialer that checks again at the socket (Control), so neither a resolver answer nor a changed
-// one gets a private address dialled.
-type attachDialer struct {
-	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
-	filter addrfilter.Filter
-	dial   func(ctx context.Context, network, address string) (net.Conn, error)
-}
-
-// DialContext dials address ("host:443") on the first resolved address the filter passes.
-func (d attachDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil || port != strconv.Itoa(attachPort) {
-		return nil, fmt.Errorf("%w: %s", addrfilter.ErrRefused, address)
-	}
-	ips, err := d.lookup(ctx, host)
-	if err != nil {
-		return nil, err
-	}
-	refused := []error{fmt.Errorf("%w: %s has no address", addrfilter.ErrRefused, host)}
-	var dialErrs []error
-	for _, ip := range ipv4First(ips) {
-		if err := d.filter.Check(ip); err != nil {
-			refused = append(refused, err)
-			continue
-		}
-		c, err := d.dial(ctx, network, netip.AddrPortFrom(ip.WithZone(""), attachPort).String())
-		if err == nil {
-			return c, nil
-		}
-		dialErrs = append(dialErrs, err)
-	}
-	// A refusal is the answer only when no address passed: a real connect failure (a reset,
-	// retried) mustn't read as one.
-	if len(dialErrs) > 0 {
-		return nil, errors.Join(dialErrs...)
-	}
-	if len(refused) > 1 {
-		refused = refused[1:]
-	}
-	return nil, errors.Join(refused...)
-}
-
-// ipv4First is ips unmapped, IPv4 before IPv6, so a host whose IPv6 route is unreachable still
-// connects within the attempt. The resolver answers a hosts-file entry IPv4-mapped; dialled, it
-// is the IPv4 address, which is what the filter judges here and Control again at the socket.
-func ipv4First(ips []netip.Addr) []netip.Addr {
-	out := make([]netip.Addr, 0, len(ips))
-	for _, ip := range ips {
-		if ip.Unmap().Is4() {
-			out = append(out, ip.Unmap())
-		}
-	}
-	for _, ip := range ips {
-		if !ip.Unmap().Is4() {
-			out = append(out, ip)
-		}
-	}
-	return out
 }
 
 // attachDoer is the HTTP client a download sends through: NewAttachmentClient's in production.

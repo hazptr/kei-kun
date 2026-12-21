@@ -218,6 +218,7 @@ linters:
             - github.com/hazptr/kei-kun/internal/extindex
             - github.com/hazptr/kei-kun/internal/extmatch
             - github.com/hazptr/kei-kun/internal/httpbody
+            - github.com/hazptr/kei-kun/internal/outbound
             - github.com/hazptr/kei-kun/internal/settings
         # The access service is consumed through interfaces (ADR 0018): only cmd/kei-kun builds
         # it; features declare capabilities and scopes in core terms. Tests use accesstest.
@@ -282,12 +283,21 @@ linters:
           allow:
             - $gostd
             - github.com/disgoorg/disgo/rest
-        # The dial address filter is a leaf (ADR 0013 amendments): extindex and modlog both use it.
+        # The dial address filter is a leaf (ADR 0013 amendments): outbound dials through it.
         addrfilter-leaf:
           list-mode: strict
           files: ["**/internal/addrfilter/**"]
           allow:
             - $gostd
+        # The outbound HTTP client is a leaf over the address filter and the body reader (ADR 0022
+        # §8): extindex, modlog and emoji build their clients with it.
+        outbound-leaf:
+          list-mode: strict
+          files: ["**/internal/outbound/**"]
+          allow:
+            - $gostd
+            - github.com/hazptr/kei-kun/internal/addrfilter
+            - github.com/hazptr/kei-kun/internal/httpbody
         # The memory estimate is a leaf (ADR 0014 G9c): the host and anti-spam both use it.
         memsize-leaf:
           list-mode: strict
