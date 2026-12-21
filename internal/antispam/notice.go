@@ -261,16 +261,31 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildReady) snowflake.ID { return e.GuildID }, s.onNoticeReady)
 }
 
-// onNoticeDelete unverifies the notice when its message was deleted: one ID compare.
+// onNoticeDelete unverifies the notice when its message was deleted: one ID compare. While an
+// item is queued or running, any delete in the honeypot channel unverifies it too: the message
+// it just posted or found may not be recorded yet.
 func (s *Module) onNoticeDelete(_ context.Context, e *events.GuildMessageDelete) error {
-	if id := s.noticeMessage(); id != 0 && e.MessageID == id {
+	if id := s.noticeMessage(); id != 0 && e.MessageID == id || s.noticeBusyIn(e.ChannelID) {
 		s.unverifyNotice()
 	}
 	return nil
 }
 
+// noticeBusyIn reports whether a notice item is queued or running and channelID is the honeypot
+// channel.
+func (s *Module) noticeBusyIn(channelID snowflake.ID) bool {
+	s.notice.mu.Lock()
+	queued := s.notice.queued
+	s.notice.mu.Unlock()
+	return queued && channelID == s.settings.Current().HoneypotChannel
+}
+
 // onNoticeBulkDelete unverifies the notice when a bulk delete names its message.
 func (s *Module) onNoticeBulkDelete(_ context.Context, e *gwext.GuildMessageDeleteBulk) error {
+	if s.noticeBusyIn(e.ChannelID) {
+		s.unverifyNotice()
+		return nil
+	}
 	id := s.noticeMessage()
 	if id == 0 {
 		return nil
@@ -315,6 +330,8 @@ func (e *noticeErr) Unwrap() error { return e.err }
 
 // reconcileNotice is the notice item: it reads the settings now and brings the message and its
 // row to them (ADR 0021 §3), then records what it settled on, or the failure and when to retry.
+// A failure is the notice's to show (health, a warning, its own retry), not the queue's: the item
+// returns nil, so "Failed actions" stays about members' actions.
 func (s *Module) reconcileNotice(ctx context.Context) error {
 	want, ok := s.noticeWanted()
 	if !ok {
@@ -327,7 +344,7 @@ func (s *Module) reconcileNotice(ctx context.Context) error {
 	out, err := r.run(ctx)
 	s.settleNotice(ctx, want, gen, out, err)
 	if err != nil {
-		return fmt.Errorf("honeypot notice: %w", err)
+		s.log.WarnContext(ctx, "honeypot notice failed", slog.Uint64("channel", uint64(want.channel)), slog.Any("err", err))
 	}
 	return nil
 }
@@ -646,8 +663,11 @@ func (r *noticeRun) adoptOrPost(ctx context.Context) (noticeOutcome, error) {
 		if err != nil || found {
 			return out, err
 		}
+		s.log.InfoContext(ctx, "honeypot notice: adopted message gone", slog.Uint64("channel", uint64(row.ChannelID)),
+			slog.Uint64("message", uint64(row.MessageID)))
+	} else {
+		s.log.InfoContext(ctx, "honeypot notice: scan found no notice", slog.Uint64("channel", uint64(r.want.channel)))
 	}
-	s.log.InfoContext(ctx, "honeypot notice: scan found no notice", slog.Uint64("channel", uint64(r.want.channel)))
 	if s.shadow {
 		return r.would(wouldPost, r.want.channel), nil
 	}
@@ -678,10 +698,13 @@ func (r *noticeRun) post(ctx context.Context) (noticeOutcome, error) {
 
 // plainBotMessage reports whether m could be the notice: the bot's, of the default type,
 // without a rich embed (a link preview is fine), components, attachments, stickers or a
-// message reference. A github reference reply resent without its reference has a rich embed.
+// message reference, and not sent through a webhook or for an interaction (a tag's reply without
+// its reference, an interaction's follow-up). A github reference reply resent without its
+// reference has a rich embed.
 func plainBotMessage(m *discord.Message, self snowflake.ID) bool {
 	if m.Author.ID != self || m.Type != discord.MessageTypeDefault || len(m.Components) > 0 ||
-		len(m.Attachments) > 0 || len(m.StickerItems) > 0 || m.MessageReference != nil {
+		len(m.Attachments) > 0 || len(m.StickerItems) > 0 || m.MessageReference != nil ||
+		m.WebhookID != nil || m.InteractionMetadata != nil || m.Interaction != nil { //nolint:staticcheck // Interaction: older messages carry only it
 		return false
 	}
 	for i := range m.Embeds {

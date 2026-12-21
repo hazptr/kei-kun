@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -542,5 +543,33 @@ func TestNewValidates(t *testing.T) {
 	q.mu.Unlock()
 	if got != 3 {
 		t.Errorf("cap = %d after the caller's map changed, want 3", got)
+	}
+}
+
+// TestDropOfNothing: an item refused whose Drop gives up no units (the honeypot notice's) leaves
+// the drop count, reason and health alone, and doesn't hide a real drop's reason.
+func TestDropOfNothing(t *testing.T) {
+	t.Parallel()
+	logs := &logRecorder{}
+	tc := &testClock{t: clock()}
+	q := newActionQueue(tc.now, actionQueueBytes, slog.New(logs)) // no workers: nothing leaves the queue
+	noop := func(context.Context) error { return nil }
+	for i := range actionQueueSize / 2 {
+		q.Enqueue(t.Context(), Item{Key: snowflake.ID(i + 1), Low: true, Run: noop})
+	}
+	nothing := Item{Key: 1, Low: true, Run: noop, Drop: func() int { return 0 }}
+	q.Enqueue(t.Context(), nothing)
+	// The backlog alone may make it Degraded; never a drop.
+	if _, detail, _ := q.Health(t.Context()); strings.HasPrefix(detail, "dropping") || q.Stats().Reason != "" {
+		t.Errorf("after a refusal of nothing: %q, reason %q; want no drop", detail, q.Stats().Reason)
+	}
+	q.Enqueue(t.Context(), Item{Key: 2, Low: true, Run: noop, Drop: func() int { return 1 }})
+	tc.advance(time.Second)
+	q.Enqueue(t.Context(), nothing)
+	if st := q.Stats(); st.Dropped != 1 || st.Reason != "low-priority share full" {
+		t.Errorf("stats %+v, want the real drop and its reason", st)
+	}
+	if n := logs.count(slog.LevelWarn); n != 1 {
+		t.Errorf("warnings = %d, want 1 for the real drop", n)
 	}
 }

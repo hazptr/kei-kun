@@ -662,6 +662,13 @@ func TestNoticeRetry(t *testing.T) {
 				if st := e.m.queue.Stats().Routes[routeMessages]; st.Failures != 0 || st.Answers != 0 {
 					t.Errorf("messages route %+v, want untouched", st)
 				}
+				// The notice's failures are its own: not the queue's Failed actions, no error log.
+				if got := failedActions(t, e.m); got != "0" {
+					t.Errorf("Failed actions = %s, want 0", got)
+				}
+				if e.logs.errors() != 0 || e.logs.find("honeypot notice failed") != 3 {
+					t.Errorf("%d error logs, %d warnings; want none, one per try", e.logs.errors(), e.logs.find("honeypot notice failed"))
+				}
 			})
 		})
 	}
@@ -730,8 +737,9 @@ func TestNoticeShadowAdopts(t *testing.T) {
 
 // TestNoticeAdoption (must-fix 3): the newest plain bot message is adopted, a link preview
 // included; a github reference reply resent without its reference (a rich embed) and bot
-// messages with components, attachments or a reference are skipped, others counted; with none,
-// the scan is logged.
+// messages with components, attachments, a reference, a webhook or interaction metadata are
+// skipped, others counted; with none, the scan is logged; an adopted message gone at its edit is
+// logged as such and a notice posted.
 func TestNoticeAdoption(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -751,7 +759,12 @@ func TestNoticeAdoption(t *testing.T) {
 		replied.MessageReference = &discord.MessageReference{MessageID: &replyTo}
 		member := botMessage(7, "A member's message.")
 		member.Author = discord.User{ID: userID}
-		for _, m := range []discord.Message{older, preview, fallback, buttons, file, replied, member} {
+		hook := snowflake.ID(77)
+		webhook := botMessage(8, "Through a webhook.")
+		webhook.WebhookID = &hook
+		followUp := botMessage(9, "A tag's reply, its reference gone.")
+		followUp.InteractionMetadata = &discord.InteractionMetadata{ID: 5, Type: discord.InteractionTypeApplicationCommand}
+		for _, m := range []discord.Message{older, preview, fallback, buttons, file, replied, member, webhook, followUp} {
 			r.SetMessage(m)
 		}
 		store := newMemNotices()
@@ -765,6 +778,21 @@ func TestNoticeAdoption(t *testing.T) {
 		if e.logs.find("honeypot notice: other bot messages left") != 1 || e.logs.find("honeypot notice: scan found no notice") != 0 {
 			t.Error("want the older bot message counted and no scan-found-none line")
 		}
+	})
+	t.Run("adopted, gone at the edit", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r := &discordtest.Rest{}
+			r.SetMessage(botMessage(1, "Old text."))
+			r.FailWhere(mEdit, discordtest.ErrUnknownMessage, func(c discordtest.Call) bool { return c.MessageID == messageID(1) })
+			e := newNoticeEnv(t, noticeOpts{rest: r})
+			if got := e.methods(0); !slices.Equal(got, []string{mScan, mEdit, mPost}) {
+				t.Errorf("calls %v, want the scan, the failed edit, a post", got)
+			}
+			if e.logs.find("honeypot notice: adopted message gone") != 1 || e.logs.find("honeypot notice: scan found no notice") != 0 {
+				t.Error("want the adopted message logged gone, not the scan finding none")
+			}
+		})
 	})
 	t.Run("none", func(t *testing.T) {
 		t.Parallel()
@@ -934,8 +962,11 @@ func TestNoticeLowShare(t *testing.T) {
 		e.m.notice.mu.Lock()
 		queued := e.m.notice.queued
 		e.m.notice.mu.Unlock()
-		if st := e.m.queue.Stats(); st.Dropped != 0 || queued {
-			t.Errorf("dropped %d, notice queued %v; want it refused uncounted", st.Dropped, queued)
+		if st := e.m.queue.Stats(); st.Dropped != 0 || st.Reason != "" || queued {
+			t.Errorf("dropped %d (%q), notice queued %v; want it refused uncounted", st.Dropped, st.Reason, queued)
+		}
+		if h := e.m.Health(t.Context()); strings.HasPrefix(h.Detail, "dropping") {
+			t.Errorf("health %s %q after a refused notice, want no drop", h.State, h.Detail)
 		}
 		ban := make(chan struct{})
 		e.m.queue.Enqueue(t.Context(), actionq.Item{
@@ -987,8 +1018,7 @@ func TestNoticeShutdown(t *testing.T) {
 	})
 }
 
-// heldREST holds the notice's calls of method until released: a post before it is sent, a read
-// after it is answered.
+// heldREST holds the notice's calls of method, once answered, until released.
 type heldREST struct {
 	*discordtest.Rest
 	method  string
@@ -1011,8 +1041,9 @@ func (h *heldREST) hold(method string) {
 }
 
 func (h *heldREST) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error) {
+	m, err := h.Rest.CreateMessage(channelID, mc, opts...)
 	h.hold(mPost)
-	return h.Rest.CreateMessage(channelID, mc, opts...)
+	return m, err
 }
 
 func (h *heldREST) GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error) {
@@ -1055,6 +1086,52 @@ func TestNoticeChanges(t *testing.T) {
 			e.advance(time.Hour)
 			if got := e.methods(0); !slices.Equal(got, []string{mScan, mPost, mEdit}) {
 				t.Errorf("calls %v, want the post, then an edit without a read", got)
+			}
+		})
+	})
+	t.Run("deleted before its post was recorded", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			// The post landed; before the item records it, it is deleted: the delete in the
+			// honeypot while the item runs unverifies, so the next item reads it and reposts.
+			r := &discordtest.Rest{}
+			h := newHeldREST(r, mPost)
+			e := newNoticeEnv(t, noticeOpts{rest: r, stopped: true})
+			e.m.rest = h
+			e.startQueue()
+			e.startJob()
+			<-h.held
+			r.RemoveMessage(1)
+			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, 1)); err != nil {
+				t.Fatal(err)
+			}
+			close(h.release)
+			e.advance(time.Hour)
+			if got := e.methods(0); !slices.Equal(got, []string{mScan, mPost, mGet, mScan, mPost}) {
+				t.Errorf("calls %v, want a read after the post, then a repost", got)
+			}
+			if row, ok := e.store.row(); !ok || row.MessageID != 2 {
+				t.Errorf("row %+v %v, want the repost", row, ok)
+			}
+		})
+	})
+	t.Run("other channels' deletes during an item", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r := &discordtest.Rest{}
+			h := newHeldREST(r, mPost)
+			e := newNoticeEnv(t, noticeOpts{rest: r, stopped: true})
+			e.m.rest = h
+			e.startQueue()
+			e.startJob()
+			<-h.held
+			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, chanA, 1)); err != nil {
+				t.Fatal(err)
+			}
+			close(h.release)
+			e.advance(time.Hour)
+			if got := e.methods(0); !slices.Equal(got, []string{mScan, mPost}) {
+				t.Errorf("calls %v, want the post alone", got)
 			}
 		})
 	})

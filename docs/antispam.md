@@ -119,8 +119,8 @@ queues it again. The item reads the settings when it runs and, with 5 s per Disc
 2. reads the stored message and edits it when its text (trimmed) differs, it shows embeds or it lacks
    the no-previews flag; settled and only the text changed, it edits without reading;
 3. with no message, **adopts** before posting: among the channel's last 100 messages, the newest
-   plain message of the bot's (default type, no rich embed, components, attachments or reply) is
-   taken and brought up to date, and other such messages are left alone and counted in an info
+   plain message of the bot's (default type, no rich embed, components, attachments or reply, not
+   through a webhook or for an interaction) is taken and brought up to date, and other such messages are left alone and counted in an info
    line. None found (`honeypot notice: scan found no notice`), it posts one.
 
 A notice posted by hand through the bot's token is adopted the same way, so moving to the feature
@@ -128,8 +128,10 @@ needs nothing. One with more than 100 newer messages after it isn't found and a 
 posted; delete the old one by hand.
 
 Once applied, nothing is read again until something may have changed it: a delete or bulk delete
-naming the message, a new gateway session (`GuildReady`), or the host dropping such an event. Each
-makes the next item read the message again, and repost it if it is gone.
+naming the message, any delete in the honeypot channel while a notice item is queued or running (the
+message it just posted or found may not be recorded yet), a new gateway session (`GuildReady`), or
+the host dropping such an event. Each makes the next item read the message again, and repost it if
+it is gone.
 
 **Modes.** In Shadow the item reads but writes nothing to Discord: each delete, edit or post is a
 would-do, logged once per state (`honeypot notice: would post`, `would edit`, `would delete`) and
@@ -146,7 +148,8 @@ supported yet); in Shadow `Would post`, `Would edit`, `Would delete` or `Up to d
 <link>` names a notice the bot couldn't delete, until a restart. Anti-spam is **Degraded** while the
 notice failed, its channel isn't found or is a log channel.
 
-**Failures.** A transient failure (5xx, network, timeout, 429 after retries) retries no sooner than
+**Failures.** A failure is logged at warn (`honeypot notice failed`) and shown in the status; it
+isn't counted in `Failed actions`, which stays about members' actions. A transient failure (5xx, network, timeout, 429 after retries) retries no sooner than
 a minute later; a refusal (another 4xx) ten minutes later, with Missing Permissions or Missing Access
 naming what the bot lacks in the channel when the caches can tell. A settings change or a delete
 event goes at once. An old notice whose delete is refused is warned about (`honeypot notice: old

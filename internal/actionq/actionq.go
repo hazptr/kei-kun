@@ -587,13 +587,18 @@ func (q *Queue) dropLocked(ctx context.Context, why string, n int64, protected b
 	}
 }
 
-// countDropLocked counts n units dropped for why. q.mu must be held.
+// countDropLocked counts n units dropped for why. A drop of no units (an item whose Drop gave
+// up nothing, as the honeypot notice's) leaves the reason and the last drop's time alone, so it
+// neither makes the queue Degraded nor hides a real drop's reason. q.mu must be held.
 func (q *Queue) countDropLocked(why string, n int64, protected bool) {
+	if n == 0 {
+		return
+	}
 	now := q.now()
 	q.dropped += n
 	q.unwarned += n
 	q.dropWhy, q.lastDrop = why, now
-	if protected && n > 0 {
+	if protected {
 		q.droppedProt += n
 		q.unwarnedProt += n
 		q.protWhy, q.lastProtDrop = why, now
