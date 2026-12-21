@@ -1,6 +1,6 @@
 # 0022. Emoji: adding emoji from messages, links, 7TV and BTTV
 
-- Status: Proposed
+- Status: Accepted (2026-12-21)
 - Date: 2026-12-21
 - Deciders: the maintainer
 
@@ -178,7 +178,16 @@ no flag from a client (animated or static, a name, "already checked") is believe
 | `7tv` | `7tv:<id>` (autocomplete, button), `7tv.app/emotes/<id>`, `cdn.7tv.app/emote/<id>/…` | `defaultName` |
 | `bttv` | `betterttv.com/emotes/<id>`, `cdn.betterttv.net/emote/<id>/…` | required (the anonymous API has no metadata) |
 
-**Prepare**, no Discord write, no semaphore:
+**Admission and budgets.** An add first takes one of **3 admission slots** (a weighted semaphore,
+`TryAcquire`), held from before its download to the end of its Run; none free: `Busy.` (dashboard
+`503` `busy`), nothing downloaded. So at most 3 downloaded images exist at once, one holding the
+lock and at most 2 waiting. Each add's time is bounded by fixed per-step budgets, each also cut by
+the caller's deadline: Prepare's reads and downloads share **15 s** (each request gets the smaller
+of its own timeout, §8, and what is left of the 15 s); the wait for the lock **40 s** (2 waiters ×
+the 20 s hold); the hold **20 s** (list 5 s, create 10 s, re-list 5 s). One add takes at most
+**75 s**.
+
+**Prepare**, no Discord write, no lock:
 
 1. The name given, else the default with every character outside `[A-Za-z0-9_]` dropped; 2–32
    characters or refused (`Name: 2–32 letters, digits or _.`). The source switched on (§5).
@@ -194,12 +203,16 @@ no flag from a client (animated or static, a name, "already checked") is believe
    WebP with an `ANIM` chunk, AVIF with the `avis` brand; static otherwise. A `discord` input's `a`
    prefix and 7TV's `flags.animated` choose which renditions to try, never the slot.
 
-**Run**, holding the module's one-slot semaphore (`golang.org/x/sync/semaphore`, acquired with the
-caller's context) **only for the list and the create**:
+**Run**, holding the module's one-slot lock (`golang.org/x/sync/semaphore`, acquired within the
+40 s wait budget) **only for the list, the create and the re-list**, at most 20 s. Every Discord call
+under the lock goes through the **no-retry client** (step 7) with its own context, so none of them
+waits on or retries a `429` while the lock is held:
 
 6. The backoff checked again; the bot's Create Expressions from the cache (`core.EffectivePermissions`
    on the bot member; missing: `Missing permission: Create Expressions.`, no call). `GET
-   /guilds/{id}/emojis` (refreshes the slot cache). Refused: the name in use, compared
+   /guilds/{id}/emojis` through the no-retry client with its own 5 s (refreshes the slot cache); a
+   `429` or the limiter's `DeadlineExceeded` sets the backoff as for the create (the table below)
+   and releases the lock, any other failure answers `Discord unavailable.`. Refused: the name in use, compared
    case-insensitively (`Name in use: <:name:id>.`); no free slot of the sniffed kind (`No free
    animated slots.`). Slots count non-managed emoji by `animated`; the maximum is the tier table,
    `MORE_EMOJI` raising the base to 200 (an estimate: Discord's `30008`/`30018` is the final word).
@@ -217,10 +230,10 @@ caller's context) **only for the list and the create**:
    | `429` | the backoff set from `Retry-After` (the body's `retry_after` when the header is missing; at least 5 s, at most 1 h), `Rate limited until <time>.`; adds refused until it passes (step 2), as ADR 0013's lookups back off |
    | limiter `DeadlineExceeded` with the caller's context live | the same backoff, 30 s |
    | `30008`, `30018` | `No free animated slots.` (or static) |
-   | `50045`, `50138` | the next smaller rendition once (downloaded after the semaphore is released, then Run again), else `Over 256 KiB.` |
+   | `50045`, `50138` | `Over 256 KiB.` (no second attempt: the add's budget has no room for one) |
    | `50035`, `50046` | `Image refused.` |
    | `50001`, `50013` | `Missing permission: Create Expressions.` |
-   | `ServerError`, `Network`, `Timeout` (ambiguous) | the **detached re-list**: `GET /guilds/{id}/emojis` on `context.WithoutCancel(ctx)` with its own 5 s (as ADR 0013's detached lookups), so a caller's cut deadline doesn't skip it; an emoji with the name created by the bot (the `user` field, sent with Create Expressions) that the step 6 list lacked is the result, else `Not added.` |
+   | `ServerError`, `Network`, `Timeout` (ambiguous) | the **detached re-list**, still under the lock: `GET /guilds/{id}/emojis` through the no-retry client on `context.WithoutCancel(ctx)` with its own 5 s (as ADR 0013's detached lookups), so a caller's cut deadline doesn't skip it; an emoji with the name created by the bot (the `user` field, sent with Create Expressions) that the step 6 list lacked is the result, else `Not added.` |
 
 8. On success: the slot cache updated, one `logpost` post to `shared.log_mod` (`ForServer`):
    `Emoji added: <:name:id> name · <source> · by <@user> (Dashboard)`, pinging nobody; no case
@@ -228,7 +241,8 @@ caller's context) **only for the list and the create**:
    (<source>)`). Discord's audit log has the create with the reason.
 
 Several emoji in one call (`/emoji add`, the multi-select) run one after another, each its own
-Prepare and Run, at most 10; one line each in the answer.
+admission, Prepare and Run, at most 10; one line each in the answer. The next add starts only with
+at least 75 s of the interaction's timeout left; the rest answer `Not added: out of time.`.
 
 ### 4. Renditions (`pick.go`, pure)
 
@@ -255,9 +269,10 @@ and refuses its links. No protected key.
 ### 6. Commands and components
 
 All ephemeral (`ForInteraction`), all under `emoji.add`. One timeout for the whole module:
-`core.Limits.Timeout` 2 minutes, and the same 2 minutes as `Command.Timeout` and
-`MessageCommand.Timeout` (10 adds of a download and a create each); autocomplete keeps the host's
-2 s. The interaction token lasts 15 minutes.
+`core.Limits.Timeout` 5 minutes, and the same 5 minutes as `Command.Timeout` and
+`MessageCommand.Timeout` (4 adds at their 75 s worst, far more at their usual few seconds; §3 stops a
+batch before an add that couldn't finish); autocomplete keeps the host's 2 s. The interaction token
+lasts 15 minutes.
 
 - **`/emoji add emoji:<text> [name]`**: up to 10 custom emoji, or one link of §3's hosts. `name`
   only with one. Deferred, then added.
@@ -289,11 +304,12 @@ Section `emoji` (`webapi.Provider`, view capability `dashboard.use`), nav entry 
 | `GET /api/m/emoji/search?q=&page=` | `emoji.add` | 7TV results, 24 a page: ID, name, animated, the chosen rendition's px and bytes, `fits` |
 | `GET /api/m/emoji/preview/{source}/{id}` | `emoji.add` | `Raw`, `Files`: the smallest rendition (7TV `1x`, BTTV `1x`) streamed through the fetcher, capped at 64 KiB, served with the sniffed type, `nosniff` and `Cache-Control: private, max-age=86400` (IDs are immutable) |
 | `POST /api/m/emoji/resolve` | `emoji.add` | `{text}` → the candidates `/emoji add` would see (kind, ID, default name, preview path); a 7TV link costs its `emote(id)` read, nothing is downloaded |
-| `POST /api/m/emoji` | `emoji.add` | `{source, ref, name}` → `201` the emoji; `409` `refused` with the core's message; `503` `source_unavailable` |
-| `POST /api/m/emoji/upload` | `emoji.add` | `Raw` multipart `{file, name}`, body limit 300 KiB, 60 s |
+| `POST /api/m/emoji` | `emoji.add` | `Raw` JSON `{source, ref, name}`, timeout 90 s → `201` the emoji; `409` `refused` with the core's message; `503` `source_unavailable`, `busy` |
+| `POST /api/m/emoji/upload` | `emoji.add` | `Raw` multipart `{file, name}`, body limit 300 KiB, timeout 90 s |
 
-The typed `POST /api/m/emoji` keeps the dashboard's 15 s request timeout: one add's downloads (two
-5 s attempts at most on this path) and its create fit, and a cut create gets the detached re-list.
+Both adds are `Raw` routes because the typed `Post`'s 15 s request timeout can't hold an add's 75 s
+worst case (§3); 90 s leaves the response its margin. The handler decodes with the JSON rules of
+`webapi` (`encoding/json/v2`, unknown members refused) as the typed routes do.
 
 The page: a header line `Static: 37/50 · Animated: 12/50`; the server's emoji as a grid (Discord's
 CDN, already in `img-src`); *Add* with three tabs: **Search** (7TV; query, result grid of proxied
@@ -306,20 +322,31 @@ refresh the grid and the counts; a running backoff shows as a notice with its en
 ### 8. Outbound HTTP
 
 **A shared fetcher, extracted now**: `internal/outbound`, from `modlog`'s attachment fetch and
-`extindex`'s client, which move onto it unchanged in behaviour (their tests stay):
-`outbound.NewClient(outbound.Options{Hosts, Filter, CheckRedirect, DialTimeout})` gives an
-`http.Client` with `https` only, port 443, no user info, the host in `Hosts` (checked per request,
-redirects included), no proxy, `DisableCompression`, every dialled address through `addrfilter`
-(the dialer's `Control`), and redirects refused unless the caller's `CheckRedirect` allows one
-(`extindex`'s rule). Bodies are read through `httpbody.Open`, so a cap counts **decompressed**
-bytes; `httpbody.Gzipped` refuses any encoding but one gzip, and image bodies refuse every encoding.
-A leaf over `addrfilter` and `httpbody` (depguard).
+`extindex`'s client. Each caller's behaviour stays as today; what they share is the construction:
+`outbound.NewClient(outbound.Options{…})` gives an `http.Client` with `https` only, no user info, no
+proxy, `DisableCompression`, the transport's timeouts, and the options:
+
+| Option | Meaning | `extindex` | `modlog` attachments | `emoji` |
+|---|---|---|---|---|
+| `Hosts` | allowed hosts, checked per request and per redirect; nil: any host | nil (admin-configured repositories) | the two Discord CDN hosts | §8's five |
+| `Port443` | refuse any other port | off | on | on |
+| `Filter` | the `addrfilter.Filter` (its `AllowPrivate`, `RefuseMapped`) | `AllowPrivate` on its opt-in | `RefuseMapped` | default |
+| `ResolveFirst` | resolve, filter every address, dial IPv4 first, then the `Control` check again at the socket (`modlog`'s dialer); off: the `Control` check only (`extindex`'s) | off | on | on |
+| `CheckRedirect` | nil: every redirect refused | its same-path rule | nil | nil |
+
+The shared package keeps both dialers, chosen by `ResolveFirst`; every dial ends in the filter's
+`Control`, so neither can reach an address the filter refuses. Bodies are read through
+`httpbody.Open`, so a cap counts **decompressed** bytes; `httpbody.Gzipped` refuses any encoding but
+one gzip, and image bodies refuse every encoding. A leaf over `addrfilter` and `httpbody`
+(depguard).
 
 The emoji module's client: hosts exactly `7tv.io`, `cdn.7tv.app`, `cdn.betterttv.net`,
 `cdn.discordapp.com`, `media.discordapp.net`; paths checked per source (`/v4/gql`, `/emote/<id>/…`,
 `/emojis/<id>.<ext>`, `/attachments/…`); no redirects. Caps: 256 KiB per image (one byte more
 refuses it), 64 KiB per preview, 1 MiB per JSON answer decompressed. Timeouts: 5 s per API call
-(1.5 s inside autocomplete), 10 s per image; at most 4 requests at once (a weighted semaphore).
+(1.5 s inside autocomplete), 10 s per image, each also cut by what is left of the add's 15 s
+download budget (§3), so an add tries at most as many renditions as fit in it; at most 4 requests
+at once (a weighted semaphore; previews and searches share it with adds).
 
 **Search cache**: per `(folded query, page)`, 10 minutes, 256 entries, least recently used out
 (~2 MiB at 25 results). Concurrent identical searches share one request
@@ -374,13 +401,14 @@ not the bot's fault; the Emoji page shows it as a notice.
   answers with the existing emoji, so no duplicate.
 - **A create cut by its deadline**: the detached re-list (5 s, its own context) decides between the
   emoji and `Not added.`; it runs even when the caller's context is gone.
-- **Two adds for the last slot**: the semaphore runs one list-and-create at a time, so the second
+- **Two adds for the last slot**: the lock runs one list-and-create at a time, so the second
   sees the first's emoji. An admin adding in Discord meanwhile is caught by Discord (`30008`/`30018`).
-- **Same name twice**: the same list check under the semaphore; the bot doesn't rely on Discord to
+- **Same name twice**: the same list check under the lock; the bot doesn't rely on Discord to
   refuse a duplicate name.
-- **Emoji rate limits**: the semaphore is held for one list and one create, at most ~15 s; disgo
-  never retries the create (`MaxRetries() == 1`), so a `429` comes back at once, sets the module's
-  backoff from `Retry-After` and releases the semaphore. While it runs, adds are refused in Prepare
+- **Emoji rate limits**: the lock is held for one list, one create and at most one re-list, all
+  through the no-retry client, so at most 20 s; disgo never retries any of them (`MaxRetries() ==
+  1`), so a `429` on the list or the create comes back at once, sets the module's backoff from
+  `Retry-After` and releases the lock. While it runs, adds are refused in Prepare
   with the time it ends, before any download; nobody waits on Discord's per-guild limit inside the
   hold. A command with 10 emoji stops at the first `429` and reports the rest not added.
 - **Forged input**: a button, autocomplete value, modal value or dashboard `ref` naming an NSFW,
@@ -391,9 +419,10 @@ not the bot's fault; the Emoji page shows it as a notice.
   every byte count capped, JSON after decompression; no image decoded; the mod-log line escapes the
   name and pings nobody; previews served with the sniffed type and `nosniff`.
 - **Scale** (50 000 members, the 1536 MiB container): no per-message or per-member path. Memory:
-  the search cache ≤ ~2 MiB; downloads outside the semaphore are bounded by the fetcher's 4
-  concurrent requests at ≤ 256 KiB each, plus ~350 KiB of base64 for the one create in flight;
-  previews stream. Autocomplete is staff-only (Discord hides the command), cached and budgeted.
+  the search cache ≤ ~2 MiB; downloaded images are held from the download to the end of Run, so
+  they are bounded by the 3 admission slots, not the fetcher: ≤ 3 × 256 KiB, plus ~350 KiB of base64
+  for the one create in flight, < 1.2 MiB; previews stream (≤ 64 KiB each through the fetcher's 4
+  requests). A fourth concurrent add is refused `Busy.` before downloading. Autocomplete is staff-only (Discord hides the command), cached and budgeted.
 
 ## Consequences
 
@@ -432,8 +461,10 @@ Each ships its tests and docs together, and its dashboard half where it has one 
    /api/m/emoji/resolve`, `POST /api/m/emoji`, `POST /api/m/emoji/upload`. *Done*: unit tests for
    `parse.go` (every input form, hostile text) and `pick.go` (order, sniff: a lying `a|s` flag and a
    lying `Content-Type` corrected by the bytes); the core against `discordtest.Rest`: name taken, no
-   slot, each Discord code, **a create `429` sets the backoff from `Retry-After` without a second
-   request or a wait, and the next add is refused before downloading**, **a create timeout leads to
+   slot, each Discord code, **a create `429` and a list `429` each set the backoff from
+   `Retry-After` without a second request or a wait and release the lock, and the next add is
+   refused before downloading**, **a fourth concurrent add refused `Busy.` with nothing downloaded**,
+   **a slow source cut by the 15 s download budget**, **a create timeout leads to
    the detached re-list** (found and not found, the caller's context already cancelled), two
    concurrent Runs for the last slot, an upload refused by `Size` before any download; route
    refusals and `TestEveryRouteGated`; Vitest in `en-XA`; phone and desktop screenshots; **one real

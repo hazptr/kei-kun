@@ -48,4 +48,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0019](0019-dashboard-first.md) | Dashboard first | Accepted |
 | [0020](0020-module-modes.md) | Module modes: Off, Shadow, On | Proposed |
 | [0021](0021-honeypot-notice.md) | Honeypot notice | Accepted |
-| [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV | Proposed |
+| [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV | Accepted (2026-12-21) |
