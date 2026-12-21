@@ -221,6 +221,7 @@ skipped silently.
 | Capability | Method | For |
 |---|---|---|
 | `core.Commander` | `Commands() []core.Command` | top-level slash commands; `Mount` registers every full path of `Create` and its autocomplete (never the router's `Mount` or `With`); `Caps` names each full path's capability or `core.Public` |
+| `core.MessageCommander` | `MessageCommands() []core.MessageCommand` | message context-menu commands ([ADR 0022](adr/0022-emoji.md) §1): `Create.Name` is the English name, a code constant (the path `/<name>` and the gate key; only `NameLocalizations` from the catalog); the host mounts `Handle` itself; `Cap` names its capability or `core.Public`, and a `Required` one hides it in Discord's picker as it does a slash command; `Timeout` as a `Command`'s. Its name may not be a slash command's (`/pin` both ways is refused); at most 5 per server |
 | `core.Interactive` | `Components(r handler.Router)`, `ComponentCaps() map[string]core.CapID` | buttons, selects and modals, mounted under `/<name>`: a pattern `/again` matches the custom ID `/<name>/again`; `ComponentCaps` names each pattern's capability or `core.Public` |
 | `core.Capable` | `Capabilities() []core.Capability` | the capabilities it declares ([access.md](access.md)); static, listed in `staticModules` in `cmd/kei-kun` |
 | `core.Scoped` | `Scopes() []core.Scope` | the scopes it declares; static, like `Capabilities` |

@@ -1,4 +1,4 @@
-// Package cmdsync registers the bot's slash commands as guild commands for the bound server:
+// Package cmdsync registers the bot's slash and message commands as guild commands for the bound server:
 // once at start, and again from its job on each of the server's GUILD_CREATEs (every READY, and
 // a join after the bot was added, removed and re-added). A bot whose commands Discord refuses for want
 // of access stays up, logs the invite link and reports Degraded until a registration succeeds.
@@ -36,8 +36,8 @@ type setter interface {
 		opts ...rest.RequestOpt) ([]discord.ApplicationCommand, error)
 }
 
-// registry is the host's slash commands, the capability gating each command path, and the
-// required permissions (host.Host).
+// registry is the host's slash and message commands, the capability gating each command path,
+// and the required permissions (host.Host).
 type registry interface {
 	Commands() []discord.ApplicationCommandCreate
 	CommandCap(path string) (core.CapID, bool)
@@ -106,24 +106,27 @@ func (m *Module) State() State {
 	return m.state
 }
 
-// Commands are the host's commands as registered (ADR 0018 §6): a command whose root path is
-// gated by a Required capability has default_member_permissions set to that capability's
-// Permission, so Discord's picker shows it only to members who may run it by hand; every other
-// command leaves it unset, visible to everyone, the bot's gate refusing whoever lacks the
-// capability. Registration is static: a grant change re-registers nothing.
+// Commands are the host's slash and message commands as registered (ADR 0018 §6, ADR 0022 §1):
+// a command whose root path ("/<name>") is gated by a Required capability has
+// default_member_permissions set to that capability's Permission, so Discord's picker shows it
+// only to members who may run it by hand; every other command leaves it unset, visible to
+// everyone, the bot's gate refusing whoever lacks the capability. Registration is static: a
+// grant change re-registers nothing.
 func (m *Module) Commands() []discord.ApplicationCommandCreate {
 	cmds := m.host.Commands()
 	for i, c := range cmds {
-		sc, ok := c.(discord.SlashCommandCreate)
+		cp, ok := m.required("/" + c.CommandName())
 		if !ok {
 			continue
 		}
-		cp, ok := m.required("/" + sc.Name)
-		if !ok {
-			continue
+		switch c := c.(type) {
+		case discord.SlashCommandCreate:
+			c.DefaultMemberPermissions = omit.NewPtr(cp.Permission)
+			cmds[i] = c
+		case discord.MessageCommandCreate:
+			c.DefaultMemberPermissions = omit.NewPtr(cp.Permission)
+			cmds[i] = c
 		}
-		sc.DefaultMemberPermissions = omit.NewPtr(cp.Permission)
-		cmds[i] = sc
 	}
 	return cmds
 }

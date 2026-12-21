@@ -11,13 +11,19 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/omit"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access"
+	"github.com/hazptr/kei-kun/internal/cmdsync"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -271,7 +277,8 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 // TestCommandPickerVisibility: the commands as registered, of the real module set: the six
 // member actions carry their Required capability's permission as default_member_permissions,
 // every other command none (ADR 0018 §6, ADR 0013 P2). It runs with every feature module On and
-// in Shadow where it has one.
+// in Shadow where it has one. A message command is registered the same way, over the real
+// catalog (ADR 0022 §1).
 func TestCommandPickerVisibility(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []core.Mode{core.ModeOn, core.ModeShadow} {
@@ -280,7 +287,37 @@ func TestCommandPickerVisibility(t *testing.T) {
 			commandPickerVisibility(t, mode)
 		})
 	}
+	t.Run("message command", func(t *testing.T) {
+		t.Parallel()
+		acc := testAccess(t, discordtest.GuildID)
+		client := discordtest.Client(&discordtest.Rest{})
+		h := host.New(host.Config{
+			GuildID: discordtest.GuildID, Intents: intents, Locales: i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(core.Shared{})),
+			Access: acc, Members: client.Caches,
+		}, slog.New(slog.DiscardHandler))
+		noop := func(discord.MessageCommandInteractionData, *handler.CommandEvent) error { return nil }
+		if err := h.Register(messageCommands{
+			{Create: discord.MessageCommandCreate{Name: "Ban author"}, Handle: noop, Cap: mod.CapBan},
+			{Create: discord.MessageCommandCreate{Name: "Warn author"}, Handle: noop, Cap: mod.CapWarn},
+			{Create: discord.MessageCommandCreate{Name: "Quote"}, Handle: noop, Cap: core.Public},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]*discord.Permissions{}
+		for _, c := range cmdsync.New(client.Rest, client.ApplicationID, discordtest.GuildID, h, acc, slog.New(slog.DiscardHandler)).Commands() {
+			got[c.CommandName()] = memberPermissions(t, c)
+		}
+		if p := got["Ban author"]; p == nil || *p != discord.PermissionBanMembers || got["Warn author"] != nil || got["Quote"] != nil {
+			t.Errorf("default_member_permissions %v, want Ban Members on Ban author only", got)
+		}
+	})
 }
+
+// messageCommands is a module with message commands only.
+type messageCommands []core.MessageCommand
+
+func (messageCommands) Name() string                             { return "messages" }
+func (m messageCommands) MessageCommands() []core.MessageCommand { return m }
 
 func commandPickerVisibility(t *testing.T, mode core.Mode) {
 	t.Helper()
@@ -304,17 +341,13 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 	}
 	seen := 0
 	for _, c := range cs.Commands() {
-		sc, ok := c.(discord.SlashCommandCreate)
-		if !ok {
-			t.Fatalf("command %T, want a slash command", c)
-		}
-		got := memberPermissions(sc)
-		w, hidden := want[sc.Name]
+		got := memberPermissions(t, c)
+		w, hidden := want[c.CommandName()]
 		if hidden {
 			seen++
 		}
 		if hidden && (got == nil || *got != w) || !hidden && got != nil {
-			t.Errorf("/%s: default_member_permissions %v, want %v (set %v)", sc.Name, got, w, hidden)
+			t.Errorf("%s: default_member_permissions %v, want %v (set %v)", c.CommandName(), got, w, hidden)
 		}
 	}
 	if seen != len(want) {
@@ -322,12 +355,23 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 	}
 }
 
-// memberPermissions is sc's default_member_permissions, nil when unset.
-func memberPermissions(sc discord.SlashCommandCreate) *discord.Permissions {
-	if sc.DefaultMemberPermissions.IsZero() {
+// memberPermissions is c's default_member_permissions, nil when unset; it fails for a command
+// type the bot doesn't register.
+func memberPermissions(t *testing.T, c discord.ApplicationCommandCreate) *discord.Permissions {
+	t.Helper()
+	var p omit.Omit[*discord.Permissions]
+	switch c := c.(type) {
+	case discord.SlashCommandCreate:
+		p = c.DefaultMemberPermissions
+	case discord.MessageCommandCreate:
+		p = c.DefaultMemberPermissions
+	default:
+		t.Fatalf("command %T", c)
+	}
+	if p.IsZero() {
 		return nil
 	}
-	return sc.DefaultMemberPermissions.Value
+	return p.Value
 }
 
 func ids(caps []core.Capability) []core.CapID {

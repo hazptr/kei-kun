@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
@@ -46,11 +47,13 @@ type group struct {
 // module whose capabilities the access service doesn't know, an invalid or duplicate name, an event the host doesn't support or whose
 // intent isn't in Config.Intents, a command path its Mount doesn't handle, reaches through a
 // shorter path's handler, or an earlier mount already takes, a command route that would take
-// a module's components or modals, invalid limits or jobs, shards whose part of the queue bytes
-// can't admit the largest estimate of an event the module subscribes to, and a Listener, Commander,
-// Interactive or Trigger on a host whose Config.GuildID is 0 (it drops every guild event and
-// interaction). A module Config.Modes names Shadow has its commands and components left out,
-// unchecked. Call it before Chain and Start.
+// a module's components or modals, a message command whose path is a slash command's root (in
+// either order, across modules) or that an earlier route takes, invalid limits or jobs, shards
+// whose part of the queue bytes can't admit the largest estimate of an event the module
+// subscribes to, and a Listener, Commander, MessageCommander, Interactive or Trigger on a host
+// whose Config.GuildID is 0 (it drops every guild event and interaction). A module Config.Modes
+// names Shadow has its commands and components left out, unchecked. Call it before Chain and
+// Start.
 func (h *Host) Register(mods ...core.Module) error {
 	if h.started || h.stopping || h.chain != nil {
 		return errors.New("register: call before Chain and Start")
@@ -62,8 +65,12 @@ func (h *Host) Register(mods ...core.Module) error {
 	for _, m := range h.mods {
 		names[m.name] = true
 	}
+	roots := make(map[string]discord.ApplicationCommandType)
+	for _, c := range h.cmds {
+		roots["/"+c.CommandName()] = c.Type()
+	}
 	for _, mod := range mods {
-		s, err := h.stage(mod, names, routes)
+		s, err := h.stage(mod, names, roots, routes)
 		if err != nil {
 			return err
 		}
@@ -100,9 +107,12 @@ func (h *Host) Register(mods ...core.Module) error {
 	return nil
 }
 
-// stage checks mod against names already taken and routes already mounted, and builds what
-// Register commits.
-func (h *Host) stage(mod core.Module, names map[string]bool, routes []handler.Route) (staged, error) {
+// stage checks mod against names already taken, command roots already registered (each
+// command's "/<name>" and type, which stage adds mod's to) and routes already mounted, and
+// builds what Register commits.
+func (h *Host) stage(mod core.Module, names map[string]bool, roots map[string]discord.ApplicationCommandType,
+	routes []handler.Route,
+) (staged, error) {
 	name := mod.Name()
 	if err := checkName(name); err != nil {
 		return staged{}, err
@@ -128,7 +138,10 @@ func (h *Host) stage(mod core.Module, names map[string]bool, routes []handler.Ro
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
 	if m.mode != core.ModeShadow { // Shadow registers no command or component (ADR 0020 §1)
-		if err := h.stageCommands(&s, routes); err != nil {
+		if err := h.stageCommands(&s, roots, routes); err != nil {
+			return staged{}, fmt.Errorf("register %q: %w", name, err)
+		}
+		if err := h.stageMessageCommands(&s, roots, routes); err != nil {
 			return staged{}, fmt.Errorf("register %q: %w", name, err)
 		}
 		if err := h.stageComponents(&s); err != nil {
@@ -167,6 +180,8 @@ func (h *Host) checkGuild(mod core.Module) error {
 		capability = "Listener"
 	case core.Commander:
 		capability = "Commander"
+	case core.MessageCommander:
+		capability = "MessageCommander"
 	case core.Interactive:
 		capability = "Interactive"
 	case core.Trigger:
@@ -239,14 +254,18 @@ func (h *Host) stageListener(s *staged) error {
 // must reach the handler registered for exactly that path in the group (not a shorter path's,
 // which would take it by prefix), and no route mounted before may match it as a command or
 // its autocomplete. Patterns match by prefix, so the second check also catches a route
-// shadowing another module's command.
-func (h *Host) stageCommands(s *staged, routes []handler.Route) error {
+// shadowing another module's command. A command whose root is a message command's path is
+// refused (claimRoot).
+func (h *Host) stageCommands(s *staged, roots map[string]discord.ApplicationCommandType, routes []handler.Route) error {
 	c, ok := s.m.mod.(core.Commander)
 	if !ok {
 		return nil
 	}
 	all := c.Commands()
 	for i := range all {
+		if err := claimRoot(roots, all[i].Create.Name, discord.ApplicationCommandTypeSlash); err != nil {
+			return err
+		}
 		g, err := h.stageCommand(s, &all[i], routes)
 		if err != nil {
 			return err
@@ -280,7 +299,7 @@ func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route
 		return nil, fmt.Errorf("command %q: %w", cmd.Create.Name, err)
 	}
 	for _, p := range paths {
-		if err := checkPath(p, g, rec, routes); err != nil {
+		if err := checkPath(p, discord.ApplicationCommandTypeSlash, g, rec, routes); err != nil {
 			return nil, err
 		}
 	}
@@ -293,8 +312,31 @@ func (h *Host) stageCommand(s *staged, cmd *core.Command, routes []handler.Route
 	return g, nil
 }
 
-func checkPath(p string, g *handler.Mux, rec []recorded, routes []handler.Route) error {
-	if !g.Match(p, discord.InteractionTypeApplicationCommand, int(discord.ApplicationCommandTypeSlash)) {
+// claimRoot records the command name of type t in roots, refusing one whose path another type
+// already took: paths are untyped in Caps, the gates and CommandCap, so a slash command and a
+// message command may not share one (ADR 0022 §1). The same name and type twice is left to
+// earlierMatch.
+func claimRoot(roots map[string]discord.ApplicationCommandType, name string, t discord.ApplicationCommandType) error {
+	p := "/" + name
+	if other, ok := roots[p]; ok && other != t {
+		return fmt.Errorf("command path %s is both a %s and a %s command", p, typeName(other), typeName(t))
+	}
+	roots[p] = t
+	return nil
+}
+
+func typeName(t discord.ApplicationCommandType) string {
+	if t == discord.ApplicationCommandTypeMessage {
+		return "message"
+	}
+	return "slash"
+}
+
+// checkPath checks the command path p of type t (slash or message) against its group g, what
+// its Mount recorded (nil for a message command, which has no Mount) and the routes staged
+// before it.
+func checkPath(p string, t discord.ApplicationCommandType, g *handler.Mux, rec []recorded, routes []handler.Route) error {
+	if !g.Match(p, discord.InteractionTypeApplicationCommand, int(t)) {
 		return fmt.Errorf("command path %s has no handler in its Mount", p)
 	}
 	for _, r := range rec {
@@ -306,21 +348,115 @@ func checkPath(p string, g *handler.Mux, rec []recorded, routes []handler.Route)
 		}
 		break
 	}
-	if earlierMatch(p, routes) {
+	if earlierMatch(p, t, routes) {
 		return fmt.Errorf("command path %s is already handled by an earlier route", p)
 	}
 	return nil
 }
 
-// earlierMatch reports whether an earlier route would take p's command or its autocomplete.
-func earlierMatch(p string, routes []handler.Route) bool {
+// earlierMatch reports whether an earlier route would take p's command of type t or, for a
+// slash command, its autocomplete.
+func earlierMatch(p string, t discord.ApplicationCommandType, routes []handler.Route) bool {
 	for _, r := range routes {
-		if r.Match(p, discord.InteractionTypeApplicationCommand, int(discord.ApplicationCommandTypeSlash)) ||
-			r.Match(p, discord.InteractionTypeAutocomplete, 0) {
+		if r.Match(p, discord.InteractionTypeApplicationCommand, int(t)) ||
+			t == discord.ApplicationCommandTypeSlash && r.Match(p, discord.InteractionTypeAutocomplete, 0) {
 			return true
 		}
 	}
 	return false
+}
+
+// Discord's limits: a context-menu command's name, and message commands per guild (a sixth
+// fails cmdsync's whole overwrite).
+const (
+	maxMessageCommandName = 32
+	maxMessageCommands    = 5
+)
+
+// stageMessageCommands mounts each message command in its own group, after the module's slash
+// commands, and checks it (stageMessageCommand) against the routes staged before it, the
+// module's slash commands included.
+func (h *Host) stageMessageCommands(s *staged, roots map[string]discord.ApplicationCommandType, routes []handler.Route) error {
+	mc, ok := s.m.mod.(core.MessageCommander)
+	if !ok {
+		return nil
+	}
+	routes = slices.Clone(routes)
+	for _, r := range s.routes {
+		routes = append(routes, r)
+	}
+	all := mc.MessageCommands()
+	for i := range all {
+		g, err := h.stageMessageCommand(s, &all[i], roots, routes)
+		if err != nil {
+			return err
+		}
+		routes = append(routes, g)
+	}
+	return nil
+}
+
+// stageMessageCommand stages one message command of s's module at "/<name>", with the guard
+// and the gate of its Cap: a valid name, a Cap that is Public or declared, a path no slash
+// command's root takes (claimRoot) and no earlier route takes.
+func (h *Host) stageMessageCommand(s *staged, cmd *core.MessageCommand, roots map[string]discord.ApplicationCommandType,
+	routes []handler.Route,
+) (*handler.Mux, error) {
+	name := cmd.Create.Name
+	if err := checkMessageCommandName(name); err != nil {
+		return nil, err
+	}
+	if cmd.Handle == nil || cmd.Timeout < 0 {
+		return nil, fmt.Errorf("message command %q: nil Handle or negative timeout", name)
+	}
+	if h.cfg.Access == nil || h.cfg.Members == nil {
+		return nil, errNoAccess
+	}
+	p := "/" + name
+	caps := map[string]core.CapID{p: cmd.Cap}
+	if err := h.checkCaps("message command "+p+" Cap", caps, []string{p}); err != nil {
+		return nil, err
+	}
+	n := 0
+	for _, t := range roots {
+		if t == discord.ApplicationCommandTypeMessage {
+			n++
+		}
+	}
+	if n >= maxMessageCommands {
+		return nil, fmt.Errorf("message command %q: over Discord's %d message commands", name, maxMessageCommands)
+	}
+	if err := claimRoot(roots, name, discord.ApplicationCommandTypeMessage); err != nil {
+		return nil, err
+	}
+	timeout := cmd.Timeout
+	if timeout == 0 {
+		timeout = defaultTimeout
+	}
+	g := handler.New()
+	g.Use(h.guard(s.m, timeout), h.gate(s.m, "", caps))
+	if err := mount(func() { g.MessageCommand(p, cmd.Handle) }); err != nil {
+		return nil, fmt.Errorf("message command %q: %w", name, err)
+	}
+	if err := checkPath(p, discord.ApplicationCommandTypeMessage, g, nil, routes); err != nil {
+		return nil, err
+	}
+	s.routes = append(s.routes, g)
+	s.gates = append(s.gates, Gate{Module: s.m.name, Kind: GateCommand, Key: p, Cap: cmd.Cap})
+	s.cmds = append(s.cmds, cmd.Create)
+	return g, nil
+}
+
+// checkMessageCommandName refuses a name Discord or the router can't take: empty or blank,
+// with leading or trailing white space, over 32 characters, holding a "/" (a path separator) or
+// a "{var}" (it would match every name).
+func checkMessageCommandName(name string) error {
+	if strings.TrimSpace(name) != name || name == "" || utf8.RuneCountInString(name) > maxMessageCommandName ||
+		strings.Contains(name, "/") || isVar(name) {
+		return fmt.Errorf("message command %q: name empty, padded, over %d characters, holding a / or a {var}",
+			name, maxMessageCommandName)
+	}
+	return nil
 }
 
 // componentTypes are the component types a route can be registered for.

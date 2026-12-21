@@ -2,6 +2,7 @@ package cmdsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/events"
 	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/omit"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
@@ -53,13 +55,16 @@ func (gatedHost) Commands() []discord.ApplicationCommandCreate {
 			discord.ApplicationCommandOptionSubCommand{Name: "create"},
 		}},
 		discord.SlashCommandCreate{Name: "odd"},
+		discord.MessageCommandCreate{Name: "Ban author"},
+		discord.MessageCommandCreate{Name: "Note"},
+		discord.MessageCommandCreate{Name: "Quote"},
 	}
 }
 
 func (gatedHost) CommandCap(p string) (core.CapID, bool) {
 	c, ok := map[string]core.CapID{
 		"/ban": "m.ban", "/warn": "m.warn", "/tag": "m.manage", "/info": core.Public, "/tags/create": "m.ban",
-		"/odd": "m.gone",
+		"/odd": "m.gone", "/Ban author": "m.ban", "/Note": "m.manage", "/Quote": core.Public,
 	}[p]
 	return c, ok
 }
@@ -77,27 +82,33 @@ func (gatedCaps) Capability(c core.CapID) (core.Capability, bool) {
 	return cp, ok
 }
 
-// TestCommandsPickerVisibility: a command's default_member_permissions is the Permission of the
-// Required capability gating its root path, unset otherwise: no permission, a permission that
-// only grants, Public, a root path with subcommands, an undeclared capability (ADR 0018 §6).
+// TestCommandsPickerVisibility: a slash or message command's default_member_permissions is the
+// Permission of the Required capability gating its root path, unset otherwise: no permission, a
+// permission that only grants, Public, a root path with subcommands, an undeclared capability
+// (ADR 0018 §6, ADR 0022 §1).
 func TestCommandsPickerVisibility(t *testing.T) {
 	t.Parallel()
 	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
 	got := map[string]string{}
 	for _, c := range m.Commands() {
-		sc, ok := c.(discord.SlashCommandCreate)
-		if !ok {
+		var p omit.Omit[*discord.Permissions]
+		switch c := c.(type) {
+		case discord.SlashCommandCreate:
+			p = c.DefaultMemberPermissions
+		case discord.MessageCommandCreate:
+			p = c.DefaultMemberPermissions
+		default:
 			t.Fatalf("%T", c)
 		}
 		v := "unset"
-		if p := sc.DefaultMemberPermissions; !p.IsZero() && p.Value != nil {
+		if !p.IsZero() && p.Value != nil {
 			v = p.Value.String()
 		}
-		got[sc.Name] = v
+		got[c.CommandName()] = v
 	}
 	want := map[string]string{
 		"ban": discord.PermissionBanMembers.String(), "warn": "unset", "tag": "unset", "info": "unset", "tags": "unset",
-		"odd": "unset",
+		"odd": "unset", "Ban author": discord.PermissionBanMembers.String(), "Note": "unset", "Quote": "unset",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("default_member_permissions = %v, want %v", got, want)
@@ -105,6 +116,42 @@ func TestCommandsPickerVisibility(t *testing.T) {
 	// The host's commands are untouched.
 	if sc, ok := (gatedHost{}).Commands()[0].(discord.SlashCommandCreate); !ok || !sc.DefaultMemberPermissions.IsZero() {
 		t.Error("host command changed")
+	}
+}
+
+// TestSyncPayload: the commands go to Discord with their type and, for a command a Required
+// capability gates, default_member_permissions as Discord reads it; the others without the
+// field.
+func TestSyncPayload(t *testing.T) {
+	t.Parallel()
+	r := &discordtest.Rest{}
+	m := New(r, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
+	if err := m.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, c := range r.GuildCommands(discordtest.GuildID) {
+		b, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[c.CommandName()] = string(b)
+	}
+	ban := fmt.Sprintf(`"default_member_permissions":"%d"`, discord.PermissionBanMembers)
+	for name, want := range map[string][]string{
+		"Ban author": {`"type":3`, ban},
+		"ban":        {`"type":1`, ban},
+		"Quote":      {`"type":3`},
+		"warn":       {`"type":1`},
+	} {
+		for _, w := range want {
+			if !strings.Contains(got[name], w) {
+				t.Errorf("%s: %s, want %s", name, got[name], w)
+			}
+		}
+		if len(want) == 1 && strings.Contains(got[name], "default_member_permissions") {
+			t.Errorf("%s: %s, want no default_member_permissions", name, got[name])
+		}
 	}
 }
 

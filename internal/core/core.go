@@ -47,6 +47,26 @@ type Command struct {
 	Caps map[string]CapID
 }
 
+// MessageCommander owns message context-menu commands (ADR 0022 §1).
+type MessageCommander interface {
+	MessageCommands() []MessageCommand
+}
+
+// MessageCommand is one message context-menu command. Its path is "/" + Create.Name.
+type MessageCommand struct {
+	// Create.Name is the English name, a code constant: the route path and Caps key.
+	// NameLocalizations come from the catalog. Register fails for a name that is empty,
+	// padded with white space, over 32 characters, holds a "/" or is a "{var}", for one whose
+	// path is a slash command's root, and for a sixth message command (Discord's limit).
+	Create discord.MessageCommandCreate
+	// Timeout bounds each interaction; 0 means 30 s, as Command.Timeout.
+	Timeout time.Duration
+	// Handle runs the command; the host mounts it at the path itself.
+	Handle handler.MessageCommandHandler
+	// Cap gates the path on a capability or Public, as a Command's Caps entry.
+	Cap CapID
+}
+
 // Interactive owns components and modals. The host mounts it under "/<name>", so its custom
 // IDs are "/<name>/…" by construction and a pattern "/again" matches "/<name>/again".
 type Interactive interface {

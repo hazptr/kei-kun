@@ -46,7 +46,7 @@ import (
 type Config struct {
 	// GuildID is the one guild served; events from others are dropped. With 0 (the setup host)
 	// every guild event and interaction is dropped and Register takes only modules without
-	// Listener, Commander, Interactive or Trigger.
+	// Listener, Commander, MessageCommander, Interactive or Trigger.
 	GuildID snowflake.ID
 	// Intents are the gateway intents the client runs with; Register fails for an event
 	// that needs another.
@@ -207,7 +207,7 @@ func New(cfg Config, log *slog.Logger) *Host {
 // at is shared, not held.
 func newSizer() *memsize.Sizer { return memsize.New(reflect.TypeFor[*bot.Client]()) }
 
-// Commands returns every registered slash command, to sync as guild commands.
+// Commands returns every registered slash and message command, to sync as guild commands.
 func (h *Host) Commands() []discord.ApplicationCommandCreate {
 	out := make([]discord.ApplicationCommandCreate, len(h.cmds))
 	copy(out, h.cmds)
@@ -365,6 +365,9 @@ func capabilities(mod *module) []string {
 	var out []string
 	if _, ok := m.(core.Commander); ok {
 		out = append(out, "commands")
+	}
+	if _, ok := m.(core.MessageCommander); ok {
+		out = append(out, "message commands")
 	}
 	if _, ok := m.(core.Interactive); ok {
 		out = append(out, "components")
