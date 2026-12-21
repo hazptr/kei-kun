@@ -1,6 +1,6 @@
 # 0021. Honeypot notice
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-21
 - Deciders: the maintainer
 
@@ -201,12 +201,15 @@ A job `notice` (`core.Worker`, beside `actions`), a `Listener` and a `DropObserv
      recorded. A failed write leaves the ID in memory and the item failed: the next item writes it.
 - **Shadow writes a row only by adopting** (step 6, and only with no row at all, since the table
   holds one row per server and a kept row in step 2 must stay); never for a would-post or
-  would-delete.
+  would-delete. With a row kept for another channel, Shadow skips step 6's scan (it couldn't
+  adopt anyway) and settles on would-post.
 - **Retry**, the notice's own: after a transient failure (5xx, network, time, 429 after disgo's
   retries) the job enqueues again no sooner than 1 minute after; after a definite one (another
-  4xx) 10 minutes; a wanted-state change or an unverify goes at once. On top, every call is
-  observed under `notice`, so failures closer together than that (within one item) pause the
-  route by the queue's rule and hold the item until a probe answers.
+  4xx) 10 minutes; a wanted-state change or an unverify goes at once. These floors are the
+  notice's backoff: an item stops at its first transient failure and retries are at least a
+  minute apart, so the queue's route pause (5 failures, each within a minute of the last) never
+  triggers on `notice`. The route keeps the notice's calls out of the deletes' `messages` streak
+  and under the global-reset pause.
 
 ### 4. Modes (ADR 0020)
 
@@ -253,8 +256,8 @@ a channel overwrite denying one shows as `failed` until `perms-channels` checks 
 
 ### 7. Hard cases
 
-- **Outage, REST failing**: the item fails; the next try is at least a minute away, failures
-  inside one item pause `notice` and hold the item until a probe answers. Status `retrying`.
+- **Outage, REST failing**: the item fails; the next try is at least a minute away (the
+  notice's own backoff, §3 Retry). Status `retrying`.
   Nothing is lost: the wanted state is the settings. The deletes' `messages` route is untouched.
 - **Global rate limit**: the queue's pause; the item waits like any other.
 - **Restart or shutdown mid-post**: queued at shutdown, the item runs in the drain or is dropped
@@ -330,8 +333,7 @@ a channel overwrite denying one shows as `failed` until `perms-channels` checks 
     attachments or a reference; a link preview doesn't stop adoption; `scan found no notice`
     logged.
   - Must-fix 4: the item lists route `notice`; notice failures neither count in nor pause
-    `messages`, and a notice success doesn't resume a paused `messages`; failures within one item
-    pause `notice`.
+    `messages`, and a notice success doesn't resume a paused `messages`.
   - PATCH answering `10008`: row deleted, scan, POST.
   - Short calls: a hung GET is cut at 5 s and the worker is free well before the action timeout.
   - Shadow: every case above with no write on the fake (and through `buildHost` in
