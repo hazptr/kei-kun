@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -440,6 +442,68 @@ func TestCSRF(t *testing.T) {
 	}
 	if n := len(h.logs.find("csrf check failed")); n != 16 {
 		t.Errorf("%d csrf log records after three in one window, want 16", n)
+	}
+	if _, status := h.me(ck); status != http.StatusOK {
+		t.Errorf("session gone after refusals: %d", status)
+	}
+}
+
+// TestCSRFMultipart: a route registered with RawOpts.Multipart takes a multipart/form-data body
+// through the real session and CSRF checks, which still need the same-origin fetch and the
+// token; every other route still refuses one (ADR 0006 Amendments, emoji-steal).
+func TestCSRFMultipart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "", provider{name: "files", title: "Files", api: func(r *webapi.Router) {
+		webapi.Raw(r, http.MethodPost, "/upload", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			f, _, err := r.FormFile("file")
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			b, _ := io.ReadAll(f)
+			_ = webapi.WriteJSON(w, http.StatusCreated, map[string]string{"name": r.FormValue("name"), "file": string(b)})
+		}), webapi.RawOpts{Multipart: true})
+		webapi.Post(r, "/json", func(*http.Request, struct{}) (string, error) { return "ok", nil })
+	}})
+	ck := h.signIn(5, false)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if err := mw.WriteField("name", "cat"); err != nil {
+		t.Fatal(err)
+	}
+	fw, err := mw.CreateFormFile("file", "cat.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("png bytes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	form := map[string]string{"Content-Type": mw.FormDataContentType()}
+	with := func(extra map[string]string) map[string]string {
+		out := maps.Clone(form)
+		maps.Copy(out, extra)
+		return out
+	}
+	upload := req{method: "POST", path: "/api/m/files/upload", ck: ck, body: body.String(), header: form}
+	rec := h.do(upload)
+	expect(t, "multipart upload", rec, http.StatusCreated, "")
+	if got := rec.Body.String(); !strings.Contains(got, `"name":"cat"`) || !strings.Contains(got, `"file":"png bytes"`) {
+		t.Errorf("upload answered %s", got)
+	}
+	for _, tt := range []struct {
+		name string
+		q    req
+	}{
+		{"multipart without token", req{method: "POST", path: upload.path, ck: ck, body: upload.body, header: with(map[string]string{dashboard.CSRFHeader: ""})}},
+		{"multipart cross-site", req{method: "POST", path: upload.path, ck: ck, body: upload.body, header: with(map[string]string{"Sec-Fetch-Site": "cross-site"})}},
+		{"form-urlencoded on the multipart route", req{method: "POST", path: upload.path, ck: ck, body: "name=cat", header: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}}},
+		{"multipart on a JSON route", req{method: "POST", path: "/api/m/files/json", ck: ck, body: upload.body, header: form}},
+	} {
+		expect(t, tt.name, h.do(tt.q), http.StatusForbidden, "csrf")
+		h.clock.advance(time.Minute)
 	}
 	if _, status := h.me(ck); status != http.StatusOK {
 		t.Errorf("session gone after refusals: %d", status)

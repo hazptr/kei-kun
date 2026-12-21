@@ -42,7 +42,7 @@ type noCaps struct{}
 
 func (noCaps) Capability(core.CapID) (core.Capability, bool) { return core.Capability{}, false }
 
-// gatedHost has commands gated every way a root path can be.
+// gatedHost has commands gated every way a root path or a set of subcommands can be.
 type gatedHost struct{ fakeHost }
 
 func (gatedHost) Commands() []discord.ApplicationCommandCreate {
@@ -53,6 +53,25 @@ func (gatedHost) Commands() []discord.ApplicationCommandCreate {
 		discord.SlashCommandCreate{Name: "info"},
 		discord.SlashCommandCreate{Name: "tags", Options: []discord.ApplicationCommandOption{
 			discord.ApplicationCommandOptionSubCommand{Name: "create"},
+			discord.ApplicationCommandOptionSubCommand{Name: "info"},
+		}},
+		discord.SlashCommandCreate{Name: "emoji", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionSubCommand{Name: "add"},
+			discord.ApplicationCommandOptionSubCommandGroup{Name: "pack", Options: []discord.ApplicationCommandOptionSubCommand{
+				{Name: "upload"},
+			}},
+		}},
+		discord.SlashCommandCreate{Name: "mixed", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionSubCommand{Name: "ban"},
+			discord.ApplicationCommandOptionSubCommand{Name: "kick"},
+		}},
+		discord.SlashCommandCreate{Name: "partial", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionSubCommand{Name: "ban"},
+			discord.ApplicationCommandOptionSubCommand{Name: "warn"},
+		}},
+		discord.SlashCommandCreate{Name: "ungated", Options: []discord.ApplicationCommandOption{
+			discord.ApplicationCommandOptionSubCommand{Name: "ban"},
+			discord.ApplicationCommandOptionSubCommand{Name: "none"},
 		}},
 		discord.SlashCommandCreate{Name: "odd"},
 		discord.MessageCommandCreate{Name: "Ban author"},
@@ -64,7 +83,10 @@ func (gatedHost) Commands() []discord.ApplicationCommandCreate {
 func (gatedHost) CommandCap(p string) (core.CapID, bool) {
 	c, ok := map[string]core.CapID{
 		"/ban": "m.ban", "/warn": "m.warn", "/tag": "m.manage", "/info": core.Public, "/tags/create": "m.ban",
-		"/odd": "m.gone", "/Ban author": "m.ban", "/Note": "m.manage", "/Quote": core.Public,
+		"/tags/info": core.Public, "/emoji/add": "m.ban", "/emoji/pack/upload": "m.ban",
+		"/mixed/ban": "m.ban", "/mixed/kick": "m.kick", "/partial/ban": "m.ban", "/partial/warn": "m.warn",
+		"/ungated/ban": "m.ban",
+		"/odd":         "m.gone", "/Ban author": "m.ban", "/Note": "m.manage", "/Quote": core.Public,
 	}[p]
 	return c, ok
 }
@@ -77,15 +99,17 @@ func (gatedCaps) Capability(c core.CapID) (core.Capability, bool) {
 	cp, ok := map[core.CapID]core.Capability{
 		"m.ban":    {ID: "m.ban", Permission: discord.PermissionBanMembers, Required: true},
 		"m.warn":   {ID: "m.warn"},
+		"m.kick":   {ID: "m.kick", Permission: discord.PermissionKickMembers, Required: true},
 		"m.manage": {ID: "m.manage", Permission: discord.PermissionManageMessages},
 	}[c]
 	return cp, ok
 }
 
 // TestCommandsPickerVisibility: a slash or message command's default_member_permissions is the
-// Permission of the Required capability gating its root path, unset otherwise: no permission, a
-// permission that only grants, Public, a root path with subcommands, an undeclared capability
-// (ADR 0018 §6, ADR 0022 §1).
+// one Permission of the Required capabilities gating every path it has (its root, or each
+// subcommand, in groups too), unset otherwise: no permission, a permission that only grants,
+// Public, an undeclared capability, a subcommand Public, ungated or without a required
+// permission, subcommands requiring different permissions (ADR 0018 §6, ADR 0022 §1).
 func TestCommandsPickerVisibility(t *testing.T) {
 	t.Parallel()
 	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
@@ -108,6 +132,7 @@ func TestCommandsPickerVisibility(t *testing.T) {
 	}
 	want := map[string]string{
 		"ban": discord.PermissionBanMembers.String(), "warn": "unset", "tag": "unset", "info": "unset", "tags": "unset",
+		"emoji": discord.PermissionBanMembers.String(), "mixed": "unset", "partial": "unset", "ungated": "unset",
 		"odd": "unset", "Ban author": discord.PermissionBanMembers.String(), "Note": "unset", "Quote": "unset",
 	}
 	if !maps.Equal(got, want) {

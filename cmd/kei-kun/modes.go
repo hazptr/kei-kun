@@ -38,6 +38,8 @@ var errRestart = errors.New("restart requested")
 type hostOps struct {
 	runs    map[string]modes.Run
 	restart *restarter
+	// emojiREST is the emoji module's no-retry client (noRetryREST); nil uses the client's.
+	emojiREST rest.Rest
 }
 
 // features are the feature modules as the modules group lists them (staticModules' Feature

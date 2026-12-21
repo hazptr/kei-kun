@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -170,7 +171,7 @@ func TestEveryRouteGated(t *testing.T) {
 	}{
 		{core.ModeOn, allOpen, nil},
 		{core.ModeShadow, []string{"command /ext"}, []string{"antispam", "tags", "levels", "github", "extannounce"}},
-		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "levels", "github", "extannounce", "extlookup", "mod"}},
+		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "levels", "github", "extannounce", "extlookup", "mod", "emoji"}},
 	} {
 		t.Run(string(tt.mode), func(t *testing.T) {
 			t.Parallel()
@@ -275,8 +276,9 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 }
 
 // TestCommandPickerVisibility: the commands as registered, of the real module set: the six
-// member actions carry their Required capability's permission as default_member_permissions,
-// every other command none (ADR 0018 §6, ADR 0013 P2). It runs with every feature module On and
+// member actions, /emoji (both its subcommands need emoji.add) and Add emoji carry their
+// Required capability's permission as default_member_permissions, every other command none,
+// /tags and /issue included: some of their subcommands are public (ADR 0018 §6, ADR 0013 P2). It runs with every feature module On and
 // in Shadow where it has one. A message command is registered the same way, over the real
 // catalog (ADR 0022 §1).
 func TestCommandPickerVisibility(t *testing.T) {
@@ -338,6 +340,7 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 		"timeout": discord.PermissionModerateMembers, "untimeout": discord.PermissionModerateMembers,
 		"kick": discord.PermissionKickMembers, "ban": discord.PermissionBanMembers, "softban": discord.PermissionBanMembers,
 		"unban": discord.PermissionBanMembers,
+		"emoji": discord.PermissionCreateGuildExpressions, emoji.CmdAddEmoji: discord.PermissionCreateGuildExpressions,
 	}
 	seen := 0
 	for _, c := range cs.Commands() {
@@ -351,7 +354,7 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 		}
 	}
 	if seen != len(want) {
-		t.Errorf("%d member-action commands registered, want %d", seen, len(want))
+		t.Errorf("%d commands with a required permission registered, want %d", seen, len(want))
 	}
 }
 

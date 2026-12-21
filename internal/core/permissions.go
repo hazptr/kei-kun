@@ -27,6 +27,7 @@ func namedPermissions() []namedPermission {
 		{discord.PermissionBanMembers, "Ban Members"},
 		{discord.PermissionModerateMembers, "Moderate Members"},
 		{discord.PermissionViewAuditLog, "View Audit Log"},
+		{discord.PermissionCreateGuildExpressions, "Create Expressions"},
 		{discord.PermissionAdministrator, "Administrator"},
 	}
 }

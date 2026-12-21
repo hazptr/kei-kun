@@ -1,0 +1,255 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/emoji",
+  "section_title": "Emoji",
+  "@section_title": {
+    "description": "Dashboard: the Emoji section's navigation heading."
+  },
+  "cap_add": "Add emoji",
+  "@cap_add": {
+    "description": "Access: the capability to add emoji to the server."
+  },
+  "cap_add_help": "Add emoji from messages, emoji links and image files, by command or on the dashboard.",
+  "@cap_add_help": {
+    "description": "Access: what the emoji.add capability lets a member do."
+  },
+  "cmd_emoji": "Add emoji to the server",
+  "@cmd_emoji": {
+    "description": "Discord command description of /emoji.",
+    "x-discord": "description"
+  },
+  "sub_add": "Add custom emoji or emoji links",
+  "@sub_add": {
+    "description": "Discord command description of /emoji add.",
+    "x-discord": "description"
+  },
+  "sub_upload": "Add an image file as an emoji",
+  "@sub_upload": {
+    "description": "Discord command description of /emoji upload.",
+    "x-discord": "description"
+  },
+  "opt_emoji": "Up to 10 custom emoji, or one emoji link",
+  "@opt_emoji": {
+    "description": "Discord option description: /emoji add's emoji text.",
+    "x-discord": "description"
+  },
+  "opt_name": "Name, with one emoji only: 2–32 letters, digits or _",
+  "@opt_name": {
+    "description": "Discord option description: /emoji add's optional name.",
+    "x-discord": "description"
+  },
+  "opt_file": "PNG, JPEG, GIF, WebP or AVIF, at most 256 KiB",
+  "@opt_file": {
+    "description": "Discord option description: /emoji upload's image file.",
+    "x-discord": "description"
+  },
+  "opt_upload_name": "Name: 2–32 letters, digits or _",
+  "@opt_upload_name": {
+    "description": "Discord option description: /emoji upload's name.",
+    "x-discord": "description"
+  },
+  "cmd_add_emoji": "Add emoji",
+  "@cmd_add_emoji": {
+    "description": "Discord message command name (right-click a message, Apps): adds the custom emoji in the message. At most 32 characters.",
+    "x-max": 32
+  },
+  "modal_title": "Add emoji",
+  "@modal_title": {
+    "description": "Modal title: adding the emoji of a message.",
+    "x-max": 45
+  },
+  "field_name": "Name",
+  "@field_name": {
+    "description": "Modal field label: the emoji's name.",
+    "x-max": 45
+  },
+  "field_pick": "Emoji to add",
+  "@field_pick": {
+    "description": "Modal field label: the multi-select of the message's emoji.",
+    "x-max": 45
+  },
+  "pick_animated": "Animated",
+  "@pick_animated": {
+    "description": "Select option description: the emoji moves.",
+    "x-max": 100
+  },
+  "added": "Added: {emoji}.",
+  "@added": {
+    "description": "Result: the emoji was added; emoji is the emoji itself.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      }
+    }
+  },
+  "line": "{name}: {result}",
+  "@line": {
+    "description": "One line of a several-emoji answer: the emoji's name and its result.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "result": {
+        "type": "Msg"
+      }
+    }
+  },
+  "busy": "Busy.",
+  "@busy": {
+    "description": "Refusal: three adds already run; try again in a moment."
+  },
+  "name_invalid": "Name: 2–32 letters, digits or _.",
+  "@name_invalid": {
+    "description": "Refusal: an emoji name must be 2 to 32 characters of letters, digits and underscores."
+  },
+  "name_with_many": "A name only with one emoji.",
+  "@name_with_many": {
+    "description": "Refusal: /emoji add was given a name and more than one emoji."
+  },
+  "paused": "Rate limited until {until}.",
+  "@paused": {
+    "description": "Refusal: Discord rate-limited adding emoji; until is a time Discord shows in the reader's time zone.",
+    "placeholders": {
+      "until": {
+        "type": "String"
+      }
+    }
+  },
+  "rate_limited": "Rate limited.",
+  "@rate_limited": {
+    "description": "Dashboard refusal: Discord rate-limited adding emoji; the page shows until when."
+  },
+  "name_in_use": "Name in use: {emoji}.",
+  "@name_in_use": {
+    "description": "Refusal: the server already has an emoji with this name (any case); emoji is that emoji.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      }
+    }
+  },
+  "no_static_slots": "No free static slots.",
+  "@no_static_slots": {
+    "description": "Refusal: the server has as many still emoji as its boost level allows."
+  },
+  "no_animated_slots": "No free animated slots.",
+  "@no_animated_slots": {
+    "description": "Refusal: the server has as many animated emoji as its boost level allows."
+  },
+  "too_large": "Over 256 KiB.",
+  "@too_large": {
+    "description": "Refusal: the image is larger than Discord's emoji limit."
+  },
+  "not_image": "Not a PNG, JPEG, GIF, WebP or AVIF image.",
+  "@not_image": {
+    "description": "Refusal: the file isn't one of the image formats Discord takes for emoji."
+  },
+  "image_refused": "Image refused.",
+  "@image_refused": {
+    "description": "Refusal: Discord refused the image."
+  },
+  "missing_permission": "Missing permission: Create Expressions.",
+  "@missing_permission": {
+    "description": "Refusal: the bot lacks Discord's Create Expressions permission."
+  },
+  "discord_unavailable": "Discord unavailable.",
+  "@discord_unavailable": {
+    "description": "Refusal: Discord didn't answer; try again later."
+  },
+  "not_added": "Not added.",
+  "@not_added": {
+    "description": "Result: the emoji wasn't added (Discord failed, or an earlier add of the same answer was rate-limited)."
+  },
+  "out_of_time": "Not added: out of time.",
+  "@out_of_time": {
+    "description": "Result: no time was left in the command to add this emoji."
+  },
+  "not_found": "Image not found.",
+  "@not_found": {
+    "description": "Refusal: the emoji or file no longer exists."
+  },
+  "download_failed": "Download failed.",
+  "@download_failed": {
+    "description": "Refusal: the image couldn't be downloaded."
+  },
+  "no_input": "Nothing to add.",
+  "@no_input": {
+    "description": "Refusal: the request named no emoji."
+  },
+  "unrecognised": "Not an emoji or emoji link: {text}.",
+  "@unrecognised": {
+    "description": "Refusal: part of the text is neither a custom emoji nor a Discord emoji link.",
+    "placeholders": {
+      "text": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "one_link": "One link at a time.",
+  "@one_link": {
+    "description": "Refusal: more than one link, or a link with emoji."
+  },
+  "too_many": "Over {max, number} emoji.",
+  "@too_many": {
+    "description": "Refusal: too many emoji in one request.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "no_custom_emoji": "No custom emoji.",
+  "@no_custom_emoji": {
+    "description": "Refusal: the message holds no custom emoji."
+  },
+  "log_added": "Emoji added: {emoji} {name} · {source} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+  "@log_added": {
+    "description": "Mod-log line: an emoji was added; source is where it came from, user the member's ID, via how they asked.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      },
+      "source": {
+        "type": "Msg"
+      },
+      "user": {
+        "type": "String"
+      },
+      "via": {
+        "type": "String"
+      }
+    }
+  },
+  "reason": "{user} ({id}) via {via, select, dashboard {dashboard} other {command}}: {source} {ref}",
+  "@reason": {
+    "description": "Discord audit log reason of an emoji create: the member, how they asked, the source and what they named.",
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "id": {
+        "type": "String"
+      },
+      "via": {
+        "type": "String"
+      },
+      "source": {
+        "type": "Msg"
+      },
+      "ref": {
+        "type": "String"
+      }
+    }
+  },
+  "source_discord": "Discord emoji",
+  "@source_discord": {
+    "description": "Source label: an emoji from Discord (a message or an emoji link)."
+  },
+  "source_upload": "upload",
+  "@source_upload": {
+    "description": "Source label: an uploaded image file."
+  }
+}

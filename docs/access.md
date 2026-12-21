@@ -81,9 +81,11 @@ not applied. It reads `DISCORD_TOKEN` and `DATABASE_URL` and writes nothing.
 Discord's own gate (Server Settings → Integrations) runs before the bot's: a member Discord hides a
 command from can't run it whatever they hold. Widening a command there doesn't grant anything; the
 bot still checks the capability. The bot sets a command's `default_member_permissions` to the
-permission of the capability gating it when that permission is required (the six member actions:
-Moderate Members, Kick Members, Ban Members), so the picker hides them from members who couldn't
-run them by hand; other commands stay visible to everyone. Registration doesn't change with the
+permission of the capability gating it when that permission is required, and for a command with
+subcommands when every subcommand is gated by such a capability with the same permission (the six
+member actions: Moderate Members, Kick Members, Ban Members; `/emoji` and *Add emoji*: Create
+Expressions), so the picker hides them from members who couldn't run them by hand; other commands
+stay visible to everyone. Registration doesn't change with the
 grants.
 
 ## Scopes on settings pages
@@ -125,6 +127,7 @@ that may change its groups.
 | `levels.xp` | levels | Change XP | staff | – | – |
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
 | `github.dismiss` | github | Dismiss hints | staff | – | – |
+| `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |
 | `settings.view` | settings | View settings | staff | – | – |
 | `settings.shared` | settings | Edit Shared settings | staff | – | – |
 | `settings.modules` | settings | Edit Modules settings | staff | – | – |

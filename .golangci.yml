@@ -201,6 +201,8 @@ linters:
             - pkg: github.com/hazptr/kei-kun/internal/tags$
             - pkg: github.com/hazptr/kei-kun/internal/levels$
               desc: features don't import each other; move shared code to a shared package
+            - pkg: github.com/hazptr/kei-kun/internal/emoji$
+              desc: features don't import each other; move shared code to a shared package
         # The extension index is a shared service (ADR 0017 §1): features read it, it never imports
         # a feature. A strict list, so a new import is a decision.
         extindex-no-features:

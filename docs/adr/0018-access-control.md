@@ -1065,3 +1065,9 @@ refused when a record that passed in the base fails in the result, a stale base 
     on the health row (a role exemption, unlike a channel's, fails open).
   - **The grep test** is `TestNoAccessReadsInFeatures` (`cmd/kei-kun`), an AST walk with its
     exceptions listed by declaration; an exception nothing matches fails it too.
+- 2026-12-21, `emoji-steal` ([ADR 0022](0022-emoji.md) §9): **§6 covers commands with
+  subcommands.** `cmdsync` walks every path of a slash command (its root, or each subcommand, in
+  groups too) and sets `default_member_permissions` only when every path is gated by a `Required`
+  capability and all share one `Permission`; a path ungated or Public, or two permissions, leaves
+  it unset. `/emoji` (both subcommands `emoji.add`) is hidden from members without Create
+  Expressions; `/tags` and `/issue`, with public subcommands, stay visible.

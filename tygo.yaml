@@ -62,3 +62,7 @@ packages:
     include_files: [api.go]
     output_path: web/src/api/gen/levels.ts
     type_mappings: *types
+  - path: github.com/hazptr/kei-kun/internal/emoji
+    include_files: [api.go]
+    output_path: web/src/api/gen/emoji.ts
+    type_mappings: *types

@@ -100,6 +100,9 @@ type RawOpts struct {
 	// doesn't starve the API calls. Only on a GET (and the HEAD it answers); an explicit Raw
 	// HEAD can't set it and counts as a read.
 	Files bool
+	// Multipart lets an unsafe request's body be multipart/form-data (an upload) as well as
+	// JSON; the cross-origin and token checks still apply (ADR 0006 §11). Not on a GET or HEAD.
+	Multipart bool
 }
 
 // Endpoint is one registered route, as the dashboard mounts it.
@@ -119,6 +122,8 @@ type Endpoint struct {
 	// Files counts the request in the viewer's file bucket instead of the reads
 	// (RawOpts.Files).
 	Files bool
+	// Multipart takes a multipart/form-data body besides JSON (RawOpts.Multipart).
+	Multipart bool
 	// Serve answers the request. A typed endpoint writes nothing when it fails: it returns the
 	// error, and the dashboard writes the envelope (an *Error as it is, anything else as 500).
 	// A Raw endpoint writes its own response and returns nil. Serve itself checks nothing:
@@ -190,6 +195,8 @@ func checkEndpoint(e *Endpoint) error {
 		return errors.New("negative body limit or timeout")
 	case e.Files && e.Method != http.MethodGet:
 		return errors.New("file bucket only on a GET")
+	case e.Multipart && (e.Method == http.MethodGet || e.Method == http.MethodHead):
+		return errors.New("multipart only on an unsafe method")
 	}
 	return nil
 }

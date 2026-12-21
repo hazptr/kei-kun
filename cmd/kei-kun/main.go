@@ -39,6 +39,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extlookup"
@@ -192,7 +193,8 @@ func run() error {
 	restart := newRestarter(ctx, stop, cfg.RestartPolicy)
 	p := process{
 		open: client, gateway: client.Gateway, rest: client.Rest, pool: pool, guard: guard, store: store, log: log,
-		build: fullBuilder(cfg, pool, catalog, client, guard, limiter, os.Getenv, restart, log),
+		build: fullBuilder(cfg, pool, catalog, client, guard, limiter, os.Getenv, restart, log,
+			noRetryREST(cfg.Token, client.Rest, limiter, log)),
 	}
 	if !bound {
 		sh, err := newSetupHost(cfg, setupHostDeps{
@@ -374,9 +376,15 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	// while shared is invalid).
 	pick := i18n.NewLocales(catalog, orEmpty(set.shared.src))
 	// ctx is Resume's (fb); the modules' own jobs and handlers start from the host's contexts.
+	// The emoji module's calls go through the no-retry client; tests' hosts have none and use
+	// the client's (a fake).
+	emojiREST := ops.emojiREST
+	if emojiREST == nil {
+		emojiREST = client.Rest
+	}
 	features, chain, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
-		read: read, pick: pick, global: global, log: log,
+		read: read, pick: pick, global: global, emojiREST: emojiREST, log: log,
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -446,7 +454,9 @@ type featureDeps struct {
 	read   func(ctx context.Context, fn func(q db.DBTX) error) error
 	pick   *i18n.Locales
 	global actionq.GlobalLimit
-	log    *slog.Logger
+	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
+	emojiREST rest.Rest
+	log       *slog.Logger
 }
 
 // featureModules builds the feature modules in their modes through fb (or their stand-ins), in
@@ -485,8 +495,35 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, mod.Section{GuildID: d.guild, People: d.ppl, Read: d.read}, d.log)
-	mods, pages = append(mods, modMod), slices.Concat(pages, modPages, tagsPages, lvPages)
+	emMod, emPages := emojiModule(fb, d)
+	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, lvPages, emPages)
 	return mods, chain, pages
+}
+
+// emojiModule is the emoji module in its mode and its dashboard section, or its stand-in while
+// Off or shared (its mod-log channel and language) is invalid. It has no Shadow: its Discord
+// calls go through the no-retry client (d.emojiREST), its mod-log line through the poster.
+func emojiModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provider) {
+	var e *emoji.Module
+	m, built := fb.feature(emoji.Name, d.set.shared.problems, func(out discordOut) core.Module {
+		e = emoji.New(emoji.Deps{
+			GuildID: d.guild, REST: d.emojiREST, Caches: d.client.Caches, Self: botSelf{d.client}, Posts: out.posts,
+			Shared: d.set.shared.src, Locales: d.pick, HTTP: emoji.NewHTTPClient(), Version: version, Now: time.Now, Log: d.log,
+		})
+		return e
+	})
+	if !built {
+		return m, nil
+	}
+	return e, []webapi.Provider{e}
+}
+
+// noRetryREST is the REST client the emoji module calls Discord through (ADR 0022 §3 step 7):
+// the token, HTTP client and rate limiter of the bot's, the limiter behind restlimit.NoRetry,
+// so a 429 comes back at once, neither waited out nor retried.
+func noRetryREST(token string, c rest.Client, limiter *restlimit.Limiter, log *slog.Logger) rest.Rest {
+	return rest.New(rest.NewClient(token, rest.WithHTTPClient(c.HTTPClient()),
+		rest.WithRateLimiter(restlimit.NoRetry(limiter)), rest.WithLogger(log)))
 }
 
 // accessCatalog is every declarer's static declarations (ADR 0018 §1, §11), in the catalog's
@@ -567,6 +604,7 @@ func staticModules() []staticModule {
 		}},
 		{name: extannounce.Name, feature: true, shadow: true, st: settings.Static{Permissions: extannounce.Permissions}},
 		{name: extlookup.Name, feature: true},
+		{name: emoji.Name, feature: true, st: settings.Static{Permissions: emoji.Permissions, Capabilities: emoji.Capabilities()}},
 	}
 }
 

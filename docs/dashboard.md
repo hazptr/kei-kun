@@ -417,13 +417,15 @@ Sign-out needs no check.
 
 Each section names the capability that views it, required on every route of the section, and
 each route may need one more: Moderation `mod.cases.view`, Messages `modlog.messages`, Settings
-`settings.view`, Tags `dashboard.use` (changes `tags.manage`). A viewer without one is refused
+`settings.view`, Tags `dashboard.use` (changes `tags.manage`), Emoji `dashboard.use` (adds
+`emoji.add`). A viewer without one is refused
 `403` `missing_capability` (`Needs <label>.`, `data` `{"capability": "<id>"}`), and `/api/me`
 doesn't list a section they can't view. A required Discord permission is checked on the session's
 member too, as of its last access check.
 
 Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api` must come from the dashboard's own origin
-(`Sec-Fetch-Site`, else `Origin`), with `Content-Type: application/json`, and carry the session's
+(`Sec-Fetch-Site`, else `Origin`), with `Content-Type: application/json` (or
+`multipart/form-data` on a route registered with `RawOpts.Multipart`: the emoji upload), and carry the session's
 token from `/api/me` in `X-CSRF-Token` (a `DELETE` without a body too); otherwise it is refused
 with `403` `csrf`, before anything else about the request is looked at. The server sends
 no CORS headers.
@@ -749,6 +751,12 @@ holders of `levels.rewards` (Manage Roles required) adding and removing rewards 
 dashboard's `kei-kun levels resync`; on the member page, for the same holders, a **Levels** panel
 with **Resync roles** for that member. Pages, API and errors:
 [levels.md](levels.md#dashboard).
+
+## Emoji
+
+The `emoji` module's section, "Emoji", under `dashboard.use`: the server's emoji and slots, and for
+holders of `emoji.add` adding by **Paste** and **Upload**. Pages, API and errors:
+[emoji.md](emoji.md#dashboard).
 
 ## Audit trail
 

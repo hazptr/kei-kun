@@ -156,5 +156,21 @@
   "settings.mod.on": "On",
   "@settings.mod.on": {
     "description": "Settings form: the mod module's mode: running."
+  },
+  "settings.emoji.label": "Emoji",
+  "@settings.emoji.label": {
+    "description": "Settings form: label of the emoji module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.emoji.help": "/emoji, Add emoji and the Emoji page.",
+  "@settings.emoji.help": {
+    "description": "Settings form: help under the emoji module's mode: what the module does."
+  },
+  "settings.emoji.off": "Off",
+  "@settings.emoji.off": {
+    "description": "Settings form: the emoji module's mode: not running; its pages are hidden."
+  },
+  "settings.emoji.on": "On",
+  "@settings.emoji.on": {
+    "description": "Settings form: the emoji module's mode: running."
   }
 }

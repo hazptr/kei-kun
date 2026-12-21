@@ -153,7 +153,7 @@ type MessageCommand struct {
 
 `internal/emoji`, module `emoji`: `Commander` (`/emoji`), `MessageCommander` (*Add emoji*),
 `Interactive` (the *Add* button, the modals), `Reporter`, `Permissioned`, `Capable`, `Limited`
-(`Timeout` 2 minutes, §6), and `webapi.Provider` (section `emoji`). No `Listener`, chain step,
+(`Timeout` 5 minutes, §6), and `webapi.Provider` (section `emoji`). No `Listener`, chain step,
 `Worker` job, `Drainer`, table or migration. Files: `emoji.go` the module and health; `add.go` the
 add core; `parse.go` the input parser (pure); `pick.go` the rendition choice and the sniff (pure);
 `seventv.go`, `bttv.go` the sources; `commands.go`, `section.go`, `access.go`, `settings.go`,

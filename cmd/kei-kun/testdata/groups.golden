@@ -433,6 +433,37 @@
               "readOnly": false,
               "items": [],
               "maxItems": 0
+            },
+            {
+              "key": "emoji",
+              "kind": "enum",
+              "label": "Emoji",
+              "help": "/emoji, Add emoji and the Emoji page.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
             }
           ],
           "scopes": []

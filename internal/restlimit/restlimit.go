@@ -243,3 +243,30 @@ func limitHeaders(h http.Header) []slog.Attr {
 	}
 	return attrs
 }
+
+// ErrNotSent marks a call NoRetry's limiter stopped before it was sent: the bucket's or the
+// global wait ran past the call's deadline, or its context ended while waiting.
+var ErrNotSent = errors.New("not sent")
+
+// NoRetry wraps l for a client that must never wait on or retry a 429 (ADR 0022 §3): it shares
+// l's buckets and global reset, reports MaxRetries 1, so disgo returns the first 429 as a
+// *rest.Error, and marks a wait that didn't end in a send with ErrNotSent. Close and Reset do
+// nothing: l belongs to the client it was built for.
+func NoRetry(l rest.RateLimiter) rest.RateLimiter { return noRetry{l} }
+
+type noRetry struct{ l rest.RateLimiter }
+
+func (noRetry) MaxRetries() int       { return 1 }
+func (noRetry) Close(context.Context) {}
+func (noRetry) Reset()                {}
+
+func (n noRetry) Wait(ctx context.Context, endpoint *rest.CompiledEndpoint) error {
+	if err := n.l.Wait(ctx, endpoint); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotSent, err)
+	}
+	return nil
+}
+
+func (n noRetry) Unlock(endpoint *rest.CompiledEndpoint, rs *http.Response) error {
+	return n.l.Unlock(endpoint, rs) //nolint:wrapcheck // the wrapped limiter's own error, passed through as disgo expects
+}

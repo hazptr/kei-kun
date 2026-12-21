@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "levels", "extindex",
+		"github", "tags", "levels", "extindex", "emoji",
 	}
 }
 
@@ -34,18 +34,21 @@ func accessReadExceptions() []string {
 		"github/github.go:Permissions: discord.Permission",
 		"tags/tags.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
+		"emoji/emoji.go:Permissions: discord.Permission",
 		"cmdsync/cmdsync.go:invite: Permissions",
 		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
 		// A capability's Discord permission, in its declaration (§6, §11).
 		"mod/access.go:Capabilities: discord.Permission",
 		"tags/access.go:Capabilities: discord.Permission",
 		"levels/access.go:Capabilities: discord.Permission",
+		"emoji/access.go:Capabilities: discord.Permission",
 		// Discord's own gates: the permission the bot needs for a member action, and the role
 		// hierarchy of the bot and the caller against a target or a reward role.
 		"mod/members.go:commandPermission: discord.Permission",
 		"mod/members.go:targetRefusal: RoleIDs",
 		"mod/members.go:hierarchyRefusal: RoleIDs",
 		"levels/roles.go:botTop: RoleIDs",
+		"emoji/add.go:botMay: discord.Permission",
 		"levels/section.go:viewerTop: RoleIDs",
 		// Reward roles the member holds, to add and remove the difference (not an access check).
 		"levels/roles.go:syncRoles: RoleIDs",

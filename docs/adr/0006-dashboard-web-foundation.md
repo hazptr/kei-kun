@@ -1168,3 +1168,8 @@ the audit wrapper on state-changing routes.
   values debounced and shows the problems per field before *Save*. *Done*: the problems equal to a
   `PATCH`'s `422` fields for the same values, nothing written or audited, the permission tests,
   Vitest, screenshots.
+- 2026-12-21, `emoji-steal` ([ADR 0022](0022-emoji.md)): **the `multipart/form-data` allowance is
+  built** (§11, the `d1b-sessions` note above). `RawOpts.Multipart` (`Endpoint.Multipart`) lets an
+  unsafe `Raw` route's body be `multipart/form-data` besides JSON; the cross-origin and token
+  checks are unchanged, every other route still refuses it, and a `GET` or `HEAD` can't set it.
+  The first user is `POST /api/m/emoji/emoji/upload`.

@@ -38,7 +38,8 @@ func Delete[Resp any](r *Router, path string, h func(r *http.Request) (Resp, err
 // limit; o.Timeout replaces the 15 s request timeout and sets the connection's read and write
 // deadlines to match, so a stream may run past the server's 30 s write timeout. The handler may
 // flush (http.ResponseController) as it streams. o.Files moves a GET into the viewer's file
-// bucket; on another method the registration is refused.
+// bucket; on another method the registration is refused. o.Multipart lets an unsafe method's body
+// be multipart/form-data; on a GET or HEAD the registration is refused.
 func Raw(r *Router, method, path string, h http.Handler, o RawOpts) {
 	kind := KindChange
 	switch {
@@ -49,6 +50,7 @@ func Raw(r *Router, method, path string, h http.Handler, o RawOpts) {
 	}
 	r.add(Endpoint{
 		Method: method, Path: path, Kind: kind, BodyLimit: o.BodyLimit, Timeout: o.Timeout, Files: o.Files,
+		Multipart: o.Multipart,
 		Serve: func(w http.ResponseWriter, req *http.Request) error {
 			h.ServeHTTP(w, req)
 			return nil

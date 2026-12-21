@@ -661,3 +661,47 @@ func TestDelegates(t *testing.T) {
 		t.Errorf("reset %v after Reset", u)
 	}
 }
+
+// TestNoRetry: a client on NoRetry gets a route 429 back at once, sent once; a global reset the
+// shared limiter recorded holds a NoRetry call past its deadline unsent and marked ErrNotSent;
+// NoRetry's Close leaves the shared limiter open.
+func TestNoRetry(t *testing.T) {
+	t.Parallel()
+	inner := newInner(nil)
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t, inner)
+		nr := rest.NewClient(token, rest.WithURL("http://discord.test"), rest.WithHTTPClient(&http.Client{Transport: e.srv}),
+			rest.WithRateLimiter(NoRetry(e.l)), rest.WithLogger(slog.New(slog.DiscardHandler)))
+		if got := NoRetry(e.l).MaxRetries(); got != 1 {
+			t.Errorf("MaxRetries = %d, want 1", got)
+		}
+
+		e.srv.answer("/emojis", with(route(), "Retry-After", "3", "X-Ratelimit-Reset-After", "3"))
+		start := time.Now()
+		err := nr.Do(endpoint("/emojis"), nil, nil, rest.WithCtx(t.Context()))
+		var re *rest.Error
+		if !errors.As(err, &re) || re.Response == nil || re.Response.StatusCode != http.StatusTooManyRequests {
+			t.Errorf("err %v, want the 429", err)
+		}
+		if n := len(e.srv.hitTimes("/emojis")); n != 1 || time.Since(start) != 0 {
+			t.Errorf("%d requests after %v, want one at once", n, time.Since(start))
+		}
+
+		e.srv.answer("/a", with(globalBucket(), "Retry-After", "30"))
+		_ = e.do(t, "/a", time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		err = nr.Do(endpoint("/emojis"), nil, nil, rest.WithCtx(ctx))
+		if !errors.Is(err, ErrNotSent) || !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			t.Errorf("err %v (ctx %v), want ErrNotSent and DeadlineExceeded at once", err, ctx.Err())
+		}
+		if n := len(e.srv.hitTimes("/emojis")); n != 1 {
+			t.Errorf("%d requests, want the first only", n)
+		}
+		nr.Close(t.Context())
+		time.Sleep(31 * time.Second)
+		if err := e.do(t, "/b", time.Second); err != nil {
+			t.Errorf("shared limiter after NoRetry's Close: %v", err)
+		}
+	})
+}

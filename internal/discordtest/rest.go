@@ -53,6 +53,9 @@ const (
 	MethodCreateFollowupMessage = "CreateFollowupMessage"
 	// MethodLeaveGuild removes the bot from a guild.
 	MethodLeaveGuild = "LeaveGuild"
+
+	MethodGetEmojis   = "GetEmojis"
+	MethodCreateEmoji = "CreateEmoji"
 )
 
 // Call is one recorded REST call. Only the fields the method takes are set.
@@ -109,6 +112,9 @@ type Rest struct {
 	guilds  map[snowflake.ID]discord.RestGuild
 	cmds    map[snowflake.ID][]discord.ApplicationCommandCreate
 	msgs    map[snowflake.ID]discord.Message
+	emojis  map[snowflake.ID][]discord.Emoji
+	creates []discord.EmojiCreate
+	creator snowflake.ID
 	forbid  *window
 }
 
@@ -723,4 +729,70 @@ func (r *Rest) GuildCommands(guildID snowflake.ID) []discord.ApplicationCommandC
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.cmds[guildID]
+}
+
+// SetEmojis makes GetEmojis return list for guildID; CreateEmoji appends to it.
+func (r *Rest) SetEmojis(guildID snowflake.ID, list []discord.Emoji) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.emojis == nil {
+		r.emojis = map[snowflake.ID][]discord.Emoji{}
+	}
+	r.emojis[guildID] = slices.Clone(list)
+}
+
+// SetEmojiCreator makes CreateEmoji's emoji name userID as their creator (Discord's "user"),
+// as Discord does for the bot that created it.
+func (r *Rest) SetEmojiCreator(userID snowflake.ID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.creator = userID
+}
+
+// Emojis are guildID's emoji: SetEmojis's and the ones CreateEmoji added.
+func (r *Rest) Emojis(guildID snowflake.ID) []discord.Emoji {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.emojis[guildID])
+}
+
+// EmojiCreates are the CreateEmoji calls' emoji in order, failed ones included.
+func (r *Rest) EmojiCreates() []discord.EmojiCreate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.creates)
+}
+
+// GetEmojis records the fetch and returns guildID's emoji.
+func (r *Rest) GetEmojis(guildID snowflake.ID, opts ...rest.RequestOpt) ([]discord.Emoji, error) {
+	if err := r.record(Call{Method: MethodGetEmojis, GuildID: guildID}, opts); err != nil {
+		return nil, err
+	}
+	return r.Emojis(guildID), nil
+}
+
+// CreateEmoji records the create and adds the emoji with a new ID: animated when the image is a
+// GIF data URI, its creator SetEmojiCreator's user. Neither the image nor the slots are checked.
+func (r *Rest) CreateEmoji(guildID snowflake.ID, ec discord.EmojiCreate, opts ...rest.RequestOpt,
+) (*discord.Emoji, error) {
+	err := r.record(Call{Method: MethodCreateEmoji, GuildID: guildID}, opts)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.creates = append(r.creates, ec)
+	if err != nil {
+		return nil, err
+	}
+	r.nextID++
+	e := discord.Emoji{
+		ID: r.nextID, Name: ec.Name, Available: true, GuildID: guildID,
+		Animated: strings.HasPrefix(ec.Image.String(), "data:image/gif"),
+	}
+	if r.creator != 0 {
+		e.Creator = &discord.User{ID: r.creator}
+	}
+	if r.emojis == nil {
+		r.emojis = map[snowflake.ID][]discord.Emoji{}
+	}
+	r.emojis[guildID] = append(r.emojis[guildID], e)
+	return &e, nil
 }

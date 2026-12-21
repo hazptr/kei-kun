@@ -26,7 +26,8 @@ func csrfToken(token []byte) string {
 
 // checkCSRF applies the three checks of ADR 0006 §11 to an unsafe request: Go's
 // CrossOriginProtection (Sec-Fetch-Site, else Origin against Host), Content-Type
-// application/json, and the X-CSRF-Token header equal to the session's token (constant time).
+// application/json (or multipart/form-data on a route that takes it, webapi.RawOpts.Multipart),
+// and the X-CSRF-Token header equal to the session's token (constant time).
 // A failure is 403 csrf, logged at info with the check that failed, at most once per user in
 // the rate limit's window (a flood of forged requests can't flood the log).
 func (d *Dashboard) checkCSRF(r *http.Request, s *session) *webapi.Error {
@@ -34,7 +35,7 @@ func (d *Dashboard) checkCSRF(r *http.Request, s *session) *webapi.Error {
 	switch {
 	case d.crossOrigin.Check(r) != nil:
 		failed = "cross_origin"
-	case !isJSON(r.Header.Get("Content-Type")):
+	case !bodyType(r.Header.Get("Content-Type"), stateOf(r).multipart):
 		failed = "content_type"
 	case subtle.ConstantTimeCompare([]byte(r.Header.Get(CSRFHeader)), []byte(csrfToken(s.token))) != 1:
 		failed = "token"
@@ -55,8 +56,9 @@ func errCSRF() *webapi.Error {
 	return &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeCSRF}
 }
 
-// isJSON reports whether a Content-Type header names application/json (parameters allowed).
-func isJSON(contentType string) bool {
+// bodyType reports whether a Content-Type header names application/json, or with multipart
+// multipart/form-data (parameters allowed).
+func bodyType(contentType string, multipart bool) bool {
 	mt, _, err := mime.ParseMediaType(contentType)
-	return err == nil && mt == "application/json"
+	return err == nil && (mt == "application/json" || multipart && mt == "multipart/form-data")
 }

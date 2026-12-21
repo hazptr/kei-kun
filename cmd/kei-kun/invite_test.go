@@ -80,13 +80,13 @@ func TestInviteCommand(t *testing.T) {
 		{
 			"bound", bound, 0,
 			"https://discord.com/oauth2/authorize?client_id=123456789012345678&scope=bot+applications.commands" +
-				"&permissions=1374658096262&guild_id=349436576037732353&disable_guild_select=true\n",
+				"&permissions=10170751118470&guild_id=349436576037732353&disable_guild_select=true\n",
 			"",
 		},
 		{
 			"unbound", unbound, 0,
 			"https://discord.com/oauth2/authorize?client_id=123456789012345678&scope=bot+applications.commands" +
-				"&permissions=1374658096262\n",
+				"&permissions=10170751118470\n",
 			"not bound\n",
 		},
 		{"no tables", testdb.URL(t), 1, "", "kei-kun invite: no binding table (bot not started yet)\n"},

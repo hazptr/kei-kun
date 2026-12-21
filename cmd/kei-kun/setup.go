@@ -305,7 +305,7 @@ func newBot(cfg Config, guild snowflake.ID, store *binding.Store, check appCheck
 // last runs, the full host with the guard, added to the client as its listener after the guard.
 // restart is the dashboard's way to restart the process.
 func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *bot.Client, guard *binding.Guard,
-	global actionq.GlobalLimit, get func(string) string, restart *restarter, log *slog.Logger,
+	global actionq.GlobalLimit, get func(string) string, restart *restarter, log *slog.Logger, emojiREST rest.Rest,
 ) func(ctx context.Context, b binding.Binding) (fullBot, error) {
 	return func(ctx context.Context, b binding.Binding) (fullBot, error) {
 		set, err := loadSettings(ctx, settings.NewRegistry(pool, b.Guild, catalog.English, log), localeChoices(catalog),
@@ -318,7 +318,7 @@ func fullBuilder(cfg Config, pool *pgxpool.Pool, catalog *i18n.Catalog, client *
 			return fullBot{}, err //nolint:wrapcheck // Runs names the step
 		}
 		built, err := buildHost(ctx, cfg, b.Guild, set, pool, catalog, client, client.Gateway, guard, global, log,
-			hostOps{runs: runs, restart: restart})
+			hostOps{runs: runs, restart: restart, emojiREST: emojiREST})
 		if err != nil {
 			return fullBot{}, err
 		}

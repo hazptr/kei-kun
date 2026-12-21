@@ -62,6 +62,7 @@ func TestModeRestart(t *testing.T) {
 				{Name: "extlookup"},
 				{Name: "github"},
 				{Name: "levels"},
+				{Name: "emoji"},
 			}))}
 			mods.snap = settings.Doc{Exists: true, Version: 1, Values: raw("tags", `"on"`)}
 			if tt.stored != "" {

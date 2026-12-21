@@ -206,7 +206,7 @@ func (d *Dashboard) endpoint(s *webapi.Section, e webapi.Endpoint, g func() gate
 		defer cancel()
 		r = r.WithContext(ctx)
 		st := stateOf(r)
-		st.section, st.files = section, e.Files
+		st.section, st.files, st.multipart = section, e.Files, e.Multipart
 		if e.Kind == webapi.KindChange {
 			d.withAudit(w, r, section, serve)
 			return

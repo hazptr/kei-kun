@@ -1,0 +1,172 @@
+// Package emoji adds emoji to the server (ADR 0022): /emoji add takes custom emoji or their
+// Discord CDN links, /emoji upload an image file, and the Add emoji message command the custom
+// emoji in a message; the dashboard's Emoji page shows the server's emoji and slots and adds by
+// Paste and Upload. Every add runs one core (add.go): an admission slot, the image downloaded
+// before any lock, then the list and the create under the module's lock through a client that
+// never waits on or retries a 429.
+package emoji
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+	"golang.org/x/sync/semaphore"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/logpost"
+)
+
+// Name is the module's name.
+const Name = "emoji"
+
+// Permissions is what the module's own calls need: creating emoji (Create Expressions). Not
+// Manage Expressions: it never edits or deletes one.
+const Permissions = discord.PermissionCreateGuildExpressions
+
+// timeout bounds every interaction of the module: the commands, the message command and the
+// modals (§6): 4 adds at their worst, far more at their usual few seconds.
+const timeout = 5 * time.Minute
+
+// emojiREST is what the module calls on Discord: the no-retry client (restlimit.NoRetry), so a
+// 429 comes back at once instead of being waited out under the lock.
+type emojiREST interface {
+	GetEmojis(guildID snowflake.ID, opts ...rest.RequestOpt) ([]discord.Emoji, error)
+	CreateEmoji(guildID snowflake.ID, emojiCreate discord.EmojiCreate, opts ...rest.RequestOpt) (*discord.Emoji, error)
+}
+
+// guildCache is what the module reads from the gateway caches: the server's boost level and
+// features (its slots) and the bot's own permissions.
+type guildCache interface {
+	core.RoleCache
+}
+
+// identity is the bot's own user ID; 0 until READY, so read it per use.
+type identity interface {
+	ID() snowflake.ID
+}
+
+// poster queues the mod-log line (logpost.Poster).
+type poster interface {
+	Enqueue(ctx context.Context, channelID snowflake.ID, post logpost.Post)
+}
+
+// locales picks each output's printer (i18n.Locales).
+type locales interface {
+	ForInteraction(i discord.Interaction) *i18n.Printer
+	ForServer() *i18n.Printer
+	ForRequest(r *http.Request) *i18n.Printer
+	Descriptions(m core.Msg) map[discord.Locale]string
+}
+
+// Deps are the module's dependencies.
+type Deps struct {
+	GuildID snowflake.ID // the bound server
+	// REST is the no-retry client (restlimit.NoRetry over the process's limiter).
+	REST    emojiREST
+	Caches  guildCache
+	Self    identity
+	Posts   poster
+	Shared  core.Source[core.Shared] // the mod log and the server's language
+	Locales locales
+	// HTTP is the fetcher's client: NewHTTPClient in production.
+	HTTP    httpDoer
+	Version string
+	Now     func() time.Time
+	Log     *slog.Logger
+}
+
+// slotCache is the last list of the server's emoji and when it was read.
+type slotCache struct {
+	list []discord.Emoji
+	at   time.Time
+}
+
+// Module is the emoji module.
+type Module struct {
+	guild   snowflake.ID
+	rest    emojiREST
+	caches  guildCache
+	self    identity
+	posts   poster
+	shared  core.Source[core.Shared]
+	locales locales
+	fetch   *fetcher
+	now     func() time.Time
+	log     *slog.Logger
+	// admit holds the adds in flight, each with its image (§3); lock runs one list and create at
+	// a time.
+	admit, lock *semaphore.Weighted
+
+	mu     sync.Mutex
+	paused time.Time // the adds' backoff end
+	slots  slotCache
+}
+
+var (
+	_ core.Commander        = (*Module)(nil)
+	_ core.MessageCommander = (*Module)(nil)
+	_ core.Interactive      = (*Module)(nil)
+	_ core.Reporter         = (*Module)(nil)
+	_ core.Permissioned     = (*Module)(nil)
+	_ core.Capable          = (*Module)(nil)
+	_ core.Limited          = (*Module)(nil)
+)
+
+// New returns the module.
+func New(d Deps) *Module {
+	return &Module{
+		guild: d.GuildID, rest: d.REST, caches: d.Caches, self: d.Self, posts: d.Posts, shared: d.Shared,
+		locales: d.Locales, fetch: newFetcher(d.HTTP, d.Version), now: d.Now,
+		log:   d.Log.With(slog.String("module", Name)),
+		admit: semaphore.NewWeighted(admissions), lock: semaphore.NewWeighted(1),
+	}
+}
+
+// Name implements core.Module.
+func (*Module) Name() string { return Name }
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
+
+// Limits implements core.Limited: the modals' and components' timeout, the commands' own.
+func (*Module) Limits() core.Limits { return core.Limits{Timeout: timeout} }
+
+// Health implements core.Reporter: OK, with the slots from the last list and its age, and the
+// adds' backoff while it runs. A full server is a field value, not Degraded: it is the
+// server's state, not the bot's fault (§11). A missing Create Expressions is the host's
+// permissions row.
+func (m *Module) Health(context.Context) core.Health {
+	var h core.Health
+	if list, at, ok := m.cachedList(); ok {
+		s, a := m.slotCounts(list)
+		h.Fields = append(h.Fields, core.Field{Name: "Slots", Value: slotText(s, a) + " (" +
+			duration.Format(m.now().Sub(at).Truncate(time.Second)) + " ago)"})
+	}
+	if until := m.pausedUntil(); !until.IsZero() {
+		h.Fields = append(h.Fields, core.Field{Name: "Adds paused until", Value: until.UTC().Format(time.RFC3339)})
+	}
+	return h
+}
+
+// slotText is "static 37/50, animated 12/50".
+func slotText(s, a Slots) string {
+	var b strings.Builder
+	b.WriteString("static ")
+	b.WriteString(ratio(s))
+	b.WriteString(", animated ")
+	b.WriteString(ratio(a))
+	return b.String()
+}
+
+func ratio(s Slots) string {
+	return itoa(s.Used) + "/" + itoa(s.Max)
+}

@@ -436,7 +436,7 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Errorf("error records = %+v", e)
 	}
 	rows, names := health(t, set, pool)
-	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	if as := rows["antispam"]; as.State != core.StateDown || !slices.Equal(fieldNames(as), []string{"antispam.duplicate_channels"}) {
@@ -516,16 +516,16 @@ func TestBuildHostSharedDown(t *testing.T) {
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
 	set.tags = group[tags.Settings]{problems: []core.FieldError{core.ErrText("tags.prefix", "x")}}
 	rows, names := health(t, set, nil)
-	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	for _, m := range []string{"modlog", "antispam", "levels", "mod"} {
+	for _, m := range []string{"modlog", "antispam", "levels", "mod", "emoji"} {
 		if h := rows[m]; h.State != core.StateDown || h.Detail != "invalid settings: shared.log_mod: not a channel" {
 			t.Errorf("%s health = %+v", m, h)
 		}
 	}
 	// The stand-ins keep their modules' permissions: the invite asks for the full set.
-	if h := rows["permissions"]; len(h.Fields) != 1 || !strings.Contains(h.Fields[0].Value, "&permissions=1374658096262&") {
+	if h := rows["permissions"]; len(h.Fields) != 1 || !strings.Contains(h.Fields[0].Value, "&permissions=10170751118470&") {
 		t.Errorf("permissions health = %+v", h)
 	}
 }

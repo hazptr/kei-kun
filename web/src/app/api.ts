@@ -79,7 +79,10 @@ export interface Api {
   logout(): Promise<void>;
   /** A section's GET under /api/m/<section>/. */
   get<T>(path: string, signal?: AbortSignal): Promise<T>;
-  /** Any other method; the CSRF header and JSON content type are always sent. */
+  /**
+   * Any other method; the CSRF header is always sent. A FormData body goes as multipart, as the
+   * browser encodes it; any other body as JSON.
+   */
   send<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
 }
 
@@ -100,12 +103,17 @@ export function createApi(fetchFn: FetchFn = (input, init) => fetch(input, init)
 
   async function call<T>(method: string, path: string, body: unknown, signal?: AbortSignal) {
     const headers: Record<string, string> = { Accept: "application/json" };
+    const form = body instanceof FormData;
     if (method !== "GET" && method !== "HEAD") {
-      headers["Content-Type"] = "application/json";
+      if (!form) {
+        headers["Content-Type"] = "application/json";
+      }
       headers[CSRFHeader] = csrfToken;
     }
     const init: RequestInit = { method, headers, credentials: "same-origin" };
-    if (body !== undefined) {
+    if (form) {
+      init.body = body;
+    } else if (body !== undefined) {
       init.body = JSON.stringify(body);
     }
     if (signal !== undefined) {

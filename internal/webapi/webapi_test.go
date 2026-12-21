@@ -139,6 +139,9 @@ func TestCollectErrors(t *testing.T) {
 		{"file bucket on a HEAD", provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Raw(r.Need(webapi.CapUse), http.MethodHead, "/x", http.NotFoundHandler(), webapi.RawOpts{Files: true})
 		}}, "HEAD /x: file bucket only on a GET"},
+		{"multipart on a GET", provider{name: "a", title: "T", api: func(r *webapi.Router) {
+			webapi.Raw(r.Need(webapi.CapUse), http.MethodGet, "/x", http.NotFoundHandler(), webapi.RawOpts{Multipart: true})
+		}}, "GET /x: multipart only on an unsafe method"},
 		{"lower-case method", provider{name: "a", title: "T", api: func(r *webapi.Router) {
 			webapi.Raw(r.Need(webapi.CapUse), "get", "/x", http.NotFoundHandler(), webapi.RawOpts{})
 		}}, "get /x: method not one of GET, HEAD, POST, PUT, PATCH, DELETE"},

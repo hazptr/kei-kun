@@ -1,8 +1,9 @@
 # Commands
 
-Every slash command the bot registers, as guild commands. Discord's picker shows `/timeout`,
-`/untimeout`, `/kick`, `/ban`, `/softban` and `/unban` only to members with the command's Discord
-permission (Moderate Members, Kick Members, Ban Members): the bot sets their
+Every slash command the bot registers, as guild commands, and its one message command (*Add
+emoji*, under right-click → Apps). Discord's picker shows `/timeout`, `/untimeout`, `/kick`, `/ban`,
+`/softban`, `/unban`, `/emoji` and *Add emoji* only to members with the command's Discord
+permission (Moderate Members, Kick Members, Ban Members, Create Expressions): the bot sets their
 `default_member_permissions` to the permission their capability requires ([ADR 0018](adr/0018-access-control.md)
 §6). Server admins can widen or narrow that under Server Settings → Integrations; widening grants
 nothing, the bot still checks the capability. Everyone sees the other commands. Each is gated on a capability ([access.md](access.md)), checked before it runs, or is public:
@@ -33,6 +34,9 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |
 | `/rank [member] [public]` | Shows a member's level, rank and XP. | public | [levels.md](levels.md#rank) |
 | `/leaderboard [public]` | Lists the members by XP, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
+| `/emoji add <emoji> [name]` | Adds up to 10 custom emoji, or one emoji link, to the server. | `emoji.add` | [emoji.md](emoji.md#adding) |
+| `/emoji upload <file> <name>` | Adds an image file (≤ 256 KiB) as an emoji. | `emoji.add` | [emoji.md](emoji.md#adding) |
+| *Add emoji* (message) | Adds custom emoji of the message: one, or up to 10 picked. | `emoji.add` | [emoji.md](emoji.md#adding) |
 
 ## Member actions
 

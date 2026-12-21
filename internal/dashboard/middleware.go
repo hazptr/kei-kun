@@ -31,6 +31,8 @@ type reqState struct {
 	w       *statusWriter
 	section string // the /api route's section; "" for the dashboard's own
 	files   bool   // the /api route counts in the file bucket (webapi.RawOpts.Files)
+	// multipart: the /api route takes a multipart/form-data body (webapi.RawOpts.Multipart).
+	multipart bool
 	// retryAfter is the wait a gate's 429 rate_limited refusal carries, for Retry-After.
 	retryAfter time.Duration
 	session    *session     // the live session, once the gate found it

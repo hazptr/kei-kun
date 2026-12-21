@@ -215,15 +215,15 @@ func TestBuildHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The CLI's set (no modules built) is the host's, and the one setup.md documents.
-	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 1374658096262 {
-		t.Errorf("Permissions = %d, requiredPermissions = %d, want 1374658096262", p, cli)
+	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 10170751118470 {
+		t.Errorf("Permissions = %d, requiredPermissions = %d, want 10170751118470", p, cli)
 	}
 	created := h.Commands()
 	cmds := make([]string, 0, len(created))
 	for _, c := range created {
 		cmds = append(cmds, c.CommandName())
 	}
-	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "softban", "unban", "status"}; !slices.Equal(cmds, want) {
+	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "softban", "unban", "emoji", "Add emoji", "status"}; !slices.Equal(cmds, want) {
 		t.Errorf("commands = %v, want %v", cmds, want)
 	}
 	rows := h.Health(t.Context())
@@ -234,7 +234,7 @@ func TestBuildHost(t *testing.T) {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)
@@ -343,7 +343,7 @@ func TestBuildHostDashboard(t *testing.T) {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
-	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
+	if want := []string{"binding", "logpost", "access", "modlog", "antispam", "tags", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "dashboard", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	stopHost(t, h, posts)

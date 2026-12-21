@@ -80,6 +80,19 @@ describe("createApi", () => {
     expect(del?.init.body).toBeUndefined();
   });
 
+  it("sends a FormData body as it is, with the token and no JSON content type", async () => {
+    const f = fakeFetch(json(meBody), json({ ok: true }, 201));
+    const api = createApi(f.fn);
+    await api.me();
+    const form = new FormData();
+    form.set("name", "cat");
+    await api.send("POST", "/api/m/x/upload", form);
+    const post = f.calls[1];
+    expect(headers(post)["X-CSRF-Token"]).toBe("tok-1");
+    expect(headers(post)["Content-Type"]).toBeUndefined();
+    expect(post?.init.body).toBe(form);
+  });
+
   it("posts /api/logout with the token", async () => {
     const f = fakeFetch(json(meBody), new Response(null));
     const api = createApi(f.fn);

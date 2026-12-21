@@ -480,7 +480,7 @@ func TestSetupSequence(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantURL := "https://discord.com/oauth2/authorize?client_id=123456789012345678" +
-		"&scope=bot+applications.commands&permissions=1374658096262"
+		"&scope=bot+applications.commands&permissions=10170751118470"
 	if w := logs.find(slog.LevelWarn, "binding: not bound"); len(w) != 1 || w[0]["invite_url"] != wantURL {
 		t.Errorf("setup warnings = %v", w)
 	}
@@ -496,7 +496,7 @@ func TestSetupSequence(t *testing.T) {
 		client.EventManager.DispatchEvent(&events.Ready{GenericEvent: events.NewGenericEvent(client, 0, 0)})
 		client.EventManager.DispatchEvent(join())
 	}}
-	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, env(nil), nil, log)
+	build := fullBuilder(cfg, pool, i18ntest.Catalog(t), client, guard, nil, env(nil), nil, log, nil)
 	built := make(chan binding.Binding, 1)
 	p := process{
 		open: gw, gateway: gw, rest: client.Rest, pool: poolStep{o: o}, log: log, store: binding.NewStore(pool),

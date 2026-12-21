@@ -107,41 +107,70 @@ func (m *Module) State() State {
 }
 
 // Commands are the host's slash and message commands as registered (ADR 0018 §6, ADR 0022 §1):
-// a command whose root path ("/<name>") is gated by a Required capability has
-// default_member_permissions set to that capability's Permission, so Discord's picker shows it
-// only to members who may run it by hand; every other command leaves it unset, visible to
-// everyone, the bot's gate refusing whoever lacks the capability. Registration is static: a
-// grant change re-registers nothing.
+// a command whose every path (its root, or each subcommand, in groups too) is gated by a Required
+// capability, all with one Permission, has default_member_permissions set to that Permission,
+// so Discord's picker shows it only to members who may run it by hand; every other command (a
+// path ungated or Public, a capability without a required permission, paths that disagree)
+// leaves it unset, visible to everyone, the bot's gate refusing whoever lacks the capability.
+// Registration is static: a grant change re-registers nothing.
 func (m *Module) Commands() []discord.ApplicationCommandCreate {
 	cmds := m.host.Commands()
 	for i, c := range cmds {
-		cp, ok := m.required("/" + c.CommandName())
-		if !ok {
-			continue
-		}
 		switch c := c.(type) {
 		case discord.SlashCommandCreate:
-			c.DefaultMemberPermissions = omit.NewPtr(cp.Permission)
-			cmds[i] = c
+			if p, ok := m.required(slashPaths(c)); ok {
+				c.DefaultMemberPermissions = omit.NewPtr(p)
+				cmds[i] = c
+			}
 		case discord.MessageCommandCreate:
-			c.DefaultMemberPermissions = omit.NewPtr(cp.Permission)
-			cmds[i] = c
+			if p, ok := m.required([]string{"/" + c.Name}); ok {
+				c.DefaultMemberPermissions = omit.NewPtr(p)
+				cmds[i] = c
+			}
 		}
 	}
 	return cmds
 }
 
-// required is the Required capability gating the command path p, if one does.
-func (m *Module) required(p string) (core.Capability, bool) {
-	c, ok := m.host.CommandCap(p)
-	if !ok || c == core.Public {
-		return core.Capability{}, false
+// slashPaths are a slash command's paths as the host gates them: "/<name>/<sub>" and
+// "/<name>/<group>/<sub>" for its subcommands, "/<name>" when it has none.
+func slashPaths(c discord.SlashCommandCreate) []string {
+	base := "/" + c.Name
+	var out []string
+	for _, o := range c.Options {
+		switch o := o.(type) {
+		case discord.ApplicationCommandOptionSubCommand:
+			out = append(out, base+"/"+o.Name)
+		case discord.ApplicationCommandOptionSubCommandGroup:
+			for _, sub := range o.Options {
+				out = append(out, base+"/"+o.Name+"/"+sub.Name)
+			}
+		default: // a plain option: the command itself is the path
+		}
 	}
-	cp, ok := m.caps.Capability(c)
-	if !ok || !cp.Required || cp.Permission == 0 {
-		return core.Capability{}, false
+	if len(out) == 0 {
+		out = []string{base}
 	}
-	return cp, true
+	return out
+}
+
+// required is the one Permission the Required capabilities gating every path in paths share;
+// false when a path is ungated or Public, its capability undeclared or without a required
+// permission, or two paths' permissions differ.
+func (m *Module) required(paths []string) (discord.Permissions, bool) {
+	var perm discord.Permissions
+	for _, p := range paths {
+		c, ok := m.host.CommandCap(p)
+		if !ok || c == core.Public {
+			return 0, false
+		}
+		cp, ok := m.caps.Capability(c)
+		if !ok || !cp.Required || cp.Permission == 0 || perm != 0 && cp.Permission != perm {
+			return 0, false
+		}
+		perm = cp.Permission
+	}
+	return perm, perm != 0
 }
 
 // Sync registers the commands at start: one try. A refusal with Missing Access or Unknown Guild

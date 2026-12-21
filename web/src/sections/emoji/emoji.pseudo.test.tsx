@@ -1,0 +1,72 @@
+import { screen } from "@testing-library/react";
+import { describe, it, vi } from "vitest";
+import { MaxImage } from "@/api/gen/emoji";
+import { fakeApi, me, renderApp } from "@/test/app";
+import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import { candidates, emojiSection, list } from "./fixtures";
+import { resolvePath } from "./model";
+import { section } from "./routes";
+
+vi.mock("@/app/strings", async (importOriginal) =>
+  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
+);
+
+// Data shown as it comes: the section title, the viewer, the bot, emoji and creator names, numbers.
+const values = [
+  "Emoji",
+  "Rowan",
+  "Helper",
+  "dance",
+  "lost",
+  "sub_hype",
+  "wave",
+  "rowan",
+  "sam",
+  "cat",
+  "party",
+  ...[37, 50, 12, 256].map((n) => n.toLocaleString()),
+  // Avatars' initials (the viewer's, the bot's while its avatar loads), last: they are in names too.
+  "R",
+  "H",
+];
+
+function render() {
+  return renderApp(
+    fakeApi({
+      me: () => Promise.resolve(me({ sections: [emojiSection] })),
+      get: <T,>() => Promise.resolve(list({ pausedUntil: "2026-12-21T14:05:09Z" }) as T),
+      send: <T,>(_: string, path: string) =>
+        Promise.resolve((path === resolvePath ? { candidates } : {}) as T),
+    }),
+    { path: "/m/emoji", sections: [section] },
+  );
+}
+
+describe("emoji page in en-XA", () => {
+  it("leaves no English on the list, the pause and Paste's rows", async () => {
+    const { user } = render();
+    await screen.findByRole("heading", { name: pseudo("Emoji"), level: 1 });
+    await screen.findByText("wave");
+    const time = new Date("2026-12-21T14:05:09Z").toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    expectNoEnglish(renderedTexts(), [...values, time]);
+    await user.type(screen.getByLabelText(pseudo("Emoji or links")), "x");
+    await user.click(screen.getByRole("button", { name: pseudo("Read") }));
+    await screen.findByRole("textbox", { name: pseudo("Name: {emoji}", { emoji: "cat" }) });
+    // The typed text is the viewer's.
+    expectNoEnglish(renderedTexts(), [...values, time, "x"]);
+  });
+
+  it("leaves no English on Upload and its refusal", async () => {
+    const { user } = render();
+    await screen.findByText("wave");
+    await user.click(screen.getByRole("radio", { name: pseudo("Upload") }));
+    const big = new File([new Uint8Array(MaxImage + 1)], "big.png", { type: "image/png" });
+    await user.upload(screen.getByLabelText(pseudo("File")), big);
+    await screen.findByText(pseudo("Over {kib} KiB.", { kib: 256 }));
+    expectNoEnglish(renderedTexts(), [...values, "big"]);
+  });
+});

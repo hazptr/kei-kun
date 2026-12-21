@@ -82,9 +82,10 @@ The required set, for reference:
 | Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
 | Moderate Members | `antispam`, `mod` | duplicate-spam timeouts; `/timeout`, `/untimeout` |
 | View Audit Log | `modlog` | moderator and reason of bans, kicks and timeouts |
+| Create Expressions | `emoji` | adding emoji (`/emoji`, *Add emoji*, the Emoji page) |
 | Manage Roles | `levels` | giving and removing level reward roles |
 
-Permission integer: `1374658096262`. The invite doesn't depend on the settings: it asks for every
+Permission integer: `10170751118470`. The invite doesn't depend on the settings: it asks for every
 module's permissions whatever their modes, so turning a module on later needs no new invite. The
 Overview's permissions banner checks only the modules that run.
 

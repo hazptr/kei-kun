@@ -1,0 +1,302 @@
+package emoji
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/disgoorg/disgo/cache"
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/logpost"
+)
+
+// IDs of the tests.
+const (
+	modLog   = snowflake.ID(1215000000000000060)
+	actorID  = snowflake.ID(1215000000000000020)
+	otherBot = snowflake.ID(1215000000000000099)
+	emojiA   = snowflake.ID(1215000000000000101)
+	emojiB   = snowflake.ID(1215000000000000102)
+)
+
+// Image fixtures: the magic bytes and enough structure for Sniff, padded to n bytes.
+
+func pad(b []byte, n int) []byte {
+	if len(b) < n {
+		b = append(b, make([]byte, n-len(b))...)
+	}
+	return b
+}
+
+func pngImage(n int) []byte  { return pad([]byte("\x89PNG\r\n\x1a\n"), n) }
+func jpegImage(n int) []byte { return pad([]byte{0xFF, 0xD8, 0xFF, 0xE0}, n) }
+func gifImage(n int) []byte  { return pad([]byte("GIF89a"), n) }
+
+// webpImage is a WebP whose chunks are VP8X, ANIM when animated, and one VP8 chunk filling it
+// to n bytes.
+func webpImage(animated bool, n int) []byte {
+	chunk := func(fourcc string, size int) []byte {
+		b := append([]byte(fourcc), 0, 0, 0, 0)
+		binary.LittleEndian.PutUint32(b[4:], uint32(size))
+		return append(b, make([]byte, size+size&1)...)
+	}
+	body := []byte("WEBP")
+	body = append(body, chunk("VP8X", 10)...)
+	if animated {
+		body = append(body, chunk("ANIM", 6)...)
+	}
+	fill := max(n-8-len(body)-8, 0)
+	body = append(body, chunk("VP8 ", fill)...)
+	out := append([]byte("RIFF"), 0, 0, 0, 0)
+	binary.LittleEndian.PutUint32(out[4:], uint32(len(body)))
+	return append(out, body...)
+}
+
+// avifImage is an ISO BMFF file whose ftyp box has the major brand and the compatible brands.
+func avifImage(major string, compatible ...string) []byte {
+	box := []byte{0, 0, 0, 0}
+	box = append(box, "ftyp"+major...)
+	box = append(box, 0, 0, 0, 0)
+	for _, c := range compatible {
+		box = append(box, c...)
+	}
+	binary.BigEndian.PutUint32(box, uint32(len(box)))
+	return append(box, "\x00\x00\x00\x08mdat"...)
+}
+
+// served is one URL's answer on fakeHTTP.
+type served struct {
+	status int
+	body   []byte
+	ctype  string
+	// delay holds the answer that long, or until the request's context ends.
+	delay time.Duration
+	// hold holds the answer until it is closed or the request's context ends.
+	hold chan struct{}
+}
+
+// fakeHTTP is the fetcher's client: the answers by URL, 404 for any other, and the URLs asked.
+type fakeHTTP struct {
+	mu      sync.Mutex
+	answers map[string]served
+	gets    []string
+	started chan string
+}
+
+func newFakeHTTP() *fakeHTTP {
+	return &fakeHTTP{answers: map[string]served{}, started: make(chan string, 64)}
+}
+
+func (f *fakeHTTP) serve(url string, s served) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	f.answers[url] = s
+}
+
+func (f *fakeHTTP) urls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.gets...)
+}
+
+func (f *fakeHTTP) Do(req *http.Request) (*http.Response, error) {
+	u := req.URL.String()
+	f.mu.Lock()
+	f.gets = append(f.gets, u)
+	s, ok := f.answers[u]
+	f.mu.Unlock()
+	f.started <- u
+	if !ok {
+		s = served{status: http.StatusNotFound}
+	}
+	ctx := req.Context()
+	if s.delay > 0 {
+		t := time.NewTimer(s.delay)
+		defer t.Stop()
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if s.hold != nil {
+		select {
+		case <-s.hold:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	h := http.Header{}
+	if s.ctype != "" {
+		h.Set("Content-Type", s.ctype)
+	}
+	return &http.Response{
+		StatusCode: s.status, Header: h, Body: io.NopCloser(bytes.NewReader(s.body)),
+		ContentLength: int64(len(s.body)), Request: req,
+	}, nil
+}
+
+// fakePoster records the mod-log posts.
+type fakePoster struct {
+	mu    sync.Mutex
+	posts []post
+}
+
+type post struct {
+	channel snowflake.ID
+	post    logpost.Post
+}
+
+func (p *fakePoster) Enqueue(_ context.Context, ch snowflake.ID, lp logpost.Post) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.posts = append(p.posts, post{ch, lp})
+}
+
+func (p *fakePoster) all() []post {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]post(nil), p.posts...)
+}
+
+// testLocales is i18ntest.Fixed with no command localizations.
+type testLocales struct{ i18ntest.Fixed }
+
+func (testLocales) Descriptions(core.Msg) map[discord.Locale]string { return nil }
+
+// self is the bot's identity.
+type self struct{}
+
+func (self) ID() snowflake.ID { return discordtest.SelfID }
+
+// env is the module over fakes: Discord (REST and caches), the image hosts, the mod log.
+type env struct {
+	t      *testing.T
+	rest   *discordtest.Rest
+	caches cache.Caches
+	http   *fakeHTTP
+	posts  *fakePoster
+	m      *Module
+}
+
+// envOpts change newEnv's module.
+type envOpts struct {
+	// rest replaces the REST client the module calls (a wrapper of env.rest).
+	rest func(*discordtest.Rest) emojiREST
+	// printer renders the module's text; English by default.
+	printer *i18n.Printer
+}
+
+// newEnv is the module with no emoji on the server, the bot the creator of what it creates and
+// no guild in the cache (slots: 50 of each; the bot's permissions unknown, so they pass).
+func newEnv(t *testing.T, opts ...envOpts) *env {
+	t.Helper()
+	var o envOpts
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	r := &discordtest.Rest{}
+	r.SetEmojiCreator(discordtest.SelfID)
+	var api emojiREST = r
+	if o.rest != nil {
+		api = o.rest(r)
+	}
+	p := o.printer
+	if p == nil {
+		p = i18ntest.Catalog(t).Printer()
+	}
+	e := &env{t: t, rest: r, caches: discordtest.Caches(), http: newFakeHTTP(), posts: &fakePoster{}}
+	e.m = New(Deps{
+		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: self{}, Posts: e.posts,
+		Shared:  core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
+		Locales: testLocales{i18ntest.Fixed{Printer: p}}, HTTP: e.http, Version: "test", Now: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	})
+	return e
+}
+
+// rendition is a Discord emoji's CDN URL at size px.
+func rendition(id snowflake.ID, animated bool, size int) string {
+	u := "https://cdn.discordapp.com/emojis/" + id.String() + ".webp?size=" + strconv.Itoa(size)
+	if animated {
+		u += "&animated=true"
+	}
+	return u
+}
+
+// emojis are n server emoji named prefix0.., animated or not, created by otherBot.
+func emojis(prefix string, n int, animated bool, first snowflake.ID) []discord.Emoji {
+	out := make([]discord.Emoji, n)
+	for i := range out {
+		out[i] = discord.Emoji{
+			ID: first + snowflake.ID(i), Name: prefix + strconv.Itoa(i), Animated: animated, Available: true,
+			Creator: &discord.User{ID: otherBot},
+		}
+	}
+	return out
+}
+
+// actor is the tests' member, through a command.
+func actor() Actor { return Actor{ID: actorID, Name: "someone", Via: ViaCommand} }
+
+// discordInput is a custom emoji's input.
+func discordInput(id snowflake.ID, animated bool, name string) Input {
+	return Input{Candidate: Candidate{Kind: KindDiscord, ID: id, Animated: animated, Name: name}}
+}
+
+// add runs Prepare and Run for in, failing the test on an error.
+func (e *env) add(ctx context.Context, in Input, name string) (Result, Refusal) {
+	e.t.Helper()
+	p, refusal, err := e.m.Prepare(ctx, actor(), in, name)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if refusal.Kind != 0 {
+		return Result{}, refusal
+	}
+	res, refusal, err := p.Run(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return res, refusal
+}
+
+// methods are the REST calls the module made.
+func (e *env) methods() []string { return e.rest.Methods() }
+
+// tooMany is a 429 as the no-retry client returns it: Retry-After in the header or the body.
+func tooMany(header, body string) error {
+	h := http.Header{}
+	if header != "" {
+		h.Set("Retry-After", header)
+	}
+	return &rest.Error{
+		Response: &http.Response{StatusCode: http.StatusTooManyRequests, Status: "429 Too Many Requests", Header: h},
+		RsBody:   []byte(body),
+	}
+}
+
+// discordError is a Discord JSON error with code.
+func discordError(status int, code rest.JSONErrorCode) error {
+	return &rest.Error{
+		Response: &http.Response{StatusCode: status, Status: strconv.Itoa(status), Header: http.Header{}},
+		Code:     code, Message: "refused",
+	}
+}
