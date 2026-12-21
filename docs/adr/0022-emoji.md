@@ -7,14 +7,17 @@
 ## Context
 
 Staff want to add emoji to the server without the round trip through Discord's settings: an emoji
-another server uses (seen in a message), an image, or an emote from 7TV or BetterTTV (BTTV), found by
-name. Today the bot has no expression features: no emoji REST calls, no guild emoji cache
-(`cache.FlagGuilds`, `FlagChannels`, `FlagRoles`, `FlagMembers`), no `GuildExpressions` intent, and
-`core.Command.Create` is a `discord.SlashCommandCreate`, so a module can't declare a message context
-menu command although the host's recorder already wraps `MessageCommand` routes (ADR 0018 slice 2).
+another server uses (seen in a message), an image, or an emote from 7TV or BetterTTV (BTTV). Today
+the bot has no expression features: no emoji REST calls, no guild emoji cache (`cache.FlagGuilds`,
+`FlagChannels`, `FlagRoles`, `FlagMembers`), no `GuildExpressions` intent. Modules declare slash
+commands only: `core.Command.Create` is a `discord.SlashCommandCreate`, the host's `checkPath` and
+`earlierMatch` (`internal/host/register.go`) match `ApplicationCommandTypeSlash` only, and command
+paths (`Caps`, `CommandCap`, `Gates`, `interactionPath`) are `/<name>` strings with no type. The
+recorder already wraps `MessageCommand` routes (ADR 0018 slice 2).
 
-Architecture check: **needs this ADR**: a new feature module, a small core change (message commands in
-`core.Command`), a new outbound HTTP client with its own host list, and a dashboard section.
+Architecture check: **needs this ADR**: a new feature module, an additive core contract for message
+commands, a shared outbound HTTP client extracted from `modlog` and `extindex`, and a dashboard
+section.
 
 ### What Discord allows (docs, `discord/discord-api-docs` at 2026-12-21)
 
@@ -34,6 +37,8 @@ Architecture check: **needs this ADR**: a new feature module, a small core chang
 - Emoji routes "are specifically limited on a per-guild basis … you may encounter 429s" that the
   bucket headers don't predict.
 - Names: 2–32 characters of `[A-Za-z0-9_]`.
+- disgo v0.20.0 retries a `429` inside `rest.Client.Do` up to the limiter's `MaxRetries` (10), each
+  retry first waiting in the limiter's `Wait` for the bucket's reset.
 
 ### What 7TV and BTTV offer (probed 2026-12-21 through a VPN exit, no account)
 
@@ -58,10 +63,10 @@ Architecture check: **needs this ADR**: a new feature module, a small core chang
   `emotes/shared/trending` and `emotes/<id>` answer **`401`/`403` `{"message":"unauthorized"}`
   without a signed-in BTTV token** (the site sends `Authorization: Bearer <token>` after a Twitch
   login), from four VPN exits and with a browser TLS fingerprint and `Origin`. Anonymous still: the
-  `cached/` endpoints (`cached/emotes/global`, `cached/users/twitch/<id>` with a channel's emotes)
-  and the CDN `https://cdn.betterttv.net/emote/<id>/<1x|2x|3x>[.webp|.png|.gif]` (no extension: the
-  original type; `.gif` only for animated; Cloudflare, `max-age=15552000, immutable`). Example: an
-  animated emote's `3x` is 98 KiB GIF or 80 KiB WebP. The CDN gives no size before the download.
+  `cached/` endpoints and the CDN `https://cdn.betterttv.net/emote/<id>/<1x|2x|3x>[.webp|.png|.gif]`
+  (no extension: the original type; `.gif` only for animated; Cloudflare, `max-age=15552000,
+  immutable`). Example: an animated emote's `3x` is 98 KiB GIF or 80 KiB WebP. The CDN gives no size
+  before the download.
 
 ## Options
 
@@ -74,10 +79,11 @@ untrusted input is a decompression-bomb surface. (3) A cgo or external encoder (
 breaks the single static binary (ADR 0001). The measured sizes make (1) enough: every source offers a
 smaller rendition, and Discord's CDN resizes on request.
 
-**B. Where the bot may fetch.** (1) **A fixed host list**: the 7TV and BTTV APIs and CDNs, Discord's
-two CDN hosts; any other image arrives as a Discord attachment (`/emoji upload`, the dashboard's
-upload), which is on Discord's CDN. (2) Any `https` URL behind `addrfilter`: the bot then fetches
-for anyone holding the capability from anywhere, for a convenience the upload already covers.
+**B. Where the bot may fetch.** (1) **A fixed host list**: the 7TV API and CDN, BTTV's CDN, Discord's
+two CDN hosts. Any other image reaches the bot as a file: a Discord attachment (`/emoji upload`, on
+Discord's CDN) or the dashboard upload's request body. (2) Any `https` URL behind `addrfilter`: the
+bot then fetches for anyone holding the capability from anywhere, for a convenience the uploads
+already cover.
 
 **C. The server's emoji and slots.** (1) **REST** `GET /guilds/{id}/emojis` when needed (the page,
 each add), cached briefly; no intent or cache change. (2) The `GuildExpressions` intent and disgo's
@@ -85,276 +91,366 @@ emoji cache: live counts, but a process-wide gateway change for one staff featur
 write needs a fresh read anyway (other admins add emoji too).
 
 **D. Previews on the dashboard.** (1) Widen the CSP's `img-src` to `cdn.7tv.app` and
-`cdn.betterttv.net`: staff browsers then contact two more third parties, against the code
-standard's "the only outside origin is Discord's CDN". (2) **Proxy previews** through a
-dashboard route that streams the smallest rendition through the module's fetcher.
+`cdn.betterttv.net`: staff browsers then contact more third parties, against the code standard's
+"the only outside origin is Discord's CDN". (2) **Proxy previews** through a dashboard route that
+streams the smallest rendition through the module's fetcher.
 
-**E. Mode.** (1) Off and On, like `mod` and `extlookup` (no passive path). (2) **Off, Shadow, On**,
-Shadow a dry run: the dashboard runs every step but the create.
+**E. Mode.** (1) **Off and On**, like `mod` and `extlookup`: the module has no passive path, every
+write is a staff request. (2) Off, Shadow, On with Shadow a dashboard dry run: ADR 0020's Shadow is
+for modules that act on members or messages beside an old bot (`architecture.md`, adding a feature
+slice, step 7); a dry run here tests nothing a staff member's first real add doesn't.
+
+**F. Message commands in core.** (1) Make `Command.Create` a `discord.ApplicationCommandCreate`:
+every module and test that reads `.Create.Name`, `.Options`, `.Contexts` or
+`.DefaultMemberPermissions` (`github`, `extlookup`, `mod`, `tags`, `status`, `levels`, `host`,
+`cmdsync`) needs a type assertion. (2) **An additive interface** `core.MessageCommander` beside
+`Commander`: nothing existing changes.
+
+**G. BTTV.** (1) Search through a deployment's BTTV token (a secret file, lifetime unknown). (2)
+**Links only**: BTTV CDN and page links with a typed name; 7TV is the only search.
 
 **Do nothing**: staff keep downloading emotes and uploading them in Discord's settings, one by one,
 resizing by hand when a file is over 256 KiB.
 
 ## Decision
 
-A1, B1, C1, D2, E2. A new feature module `emoji` (`internal/emoji`), default Off.
+A1, B1, C1, D2, E1, F2, G2. A new feature module `emoji` (`internal/emoji`), default Off.
 
-### 1. Module shape (ADR 0003)
+### 1. Message commands in core (ADR 0003 amendment)
 
-`internal/emoji`, module `emoji`: `Commander` (`/emoji` and the message command *Add emoji*),
-`Interactive` (the add button, the modals), `Reporter` (health), `Permissioned`, `Capable`,
-`Shadowable`, and `webapi.Provider` (section `emoji`). No `Listener`, no chain step, no `Worker` job,
-no `Drainer`, no table, no migration. Files: `emoji.go` the module and health; `add.go` the add core;
-`parse.go` the input parser (pure); `pick.go` the rendition choice (pure); `fetch.go` the HTTP
-client; `seventv.go`, `bttv.go` the sources; `commands.go`, `section.go`, `access.go`,
-`settings.go`, `messages.go`. Imports no feature; depguard lists it.
+Additive; `Command` and `Commander` are unchanged.
 
-**Core change (ADR 0003 amendment):** `core.Command.Create` becomes a
-`discord.ApplicationCommandCreate`, either a `SlashCommandCreate` (as today) or a
-`MessageCommandCreate`. `host.commandPaths` gives a message command one path `/<name>`; `Caps` gates
-it like any path; `cmdsync.Commands` sets `default_member_permissions` on a message command the same
-way it does on a slash command (ADR 0018 §6). The name is a catalog message with
-`NameLocalizations`, as command descriptions are today. Every existing module keeps its
-`SlashCommandCreate` literal; nothing else in core changes.
+```go
+// internal/core
+// MessageCommander declares message context-menu commands.
+type MessageCommander interface{ MessageCommands() []MessageCommand }
 
-### 2. The add core (one core, three callers: ADR 0013 §11, ADR 0019 §1)
+// MessageCommand is one message context-menu command. Its path is "/" + Create.Name.
+type MessageCommand struct {
+	// Create.Name is the English name, a code constant (the route path and Caps key);
+	// NameLocalizations come from the catalog.
+	Create  discord.MessageCommandCreate
+	Timeout time.Duration // 0 means 30 s, as Command.Timeout
+	Handle  handler.MessageCommandHandler
+	Cap     CapID // a declared capability or Public
+}
+```
+
+- **The host** mounts `Handle` itself at `/<name>` (no `Mount`, one path), checks it with
+  `checkPath` and `earlierMatch` made **type-aware** (they take the command type:
+  `ApplicationCommandTypeSlash` for `Command` paths, `ApplicationCommandTypeMessage` here), records
+  `Cap` in the same path map as `Caps`, and lists the create in `Commands()`.
+- **Name clash refused at `Register`**: paths stay untyped strings in `Caps`, `CommandCap`, `Gates`
+  and `interactionPath`, so a message command whose `/<name>` equals a registered slash command's
+  root (`/<name>`) is refused, in either order, across modules. Discord's slash names are lower
+  case without spaces, so only a one-word lower-case message command can clash.
+- **`cmdsync.Commands`** sets `default_member_permissions` on a `MessageCommandCreate` exactly as on
+  a slash command (ADR 0018 §6): the `Required` permission of the capability gating its path.
+- `interactionPath` already answers `command`, `/<name>` for a message command; the access gate and
+  the error policy apply unchanged.
+
+### 2. Module shape (ADR 0003)
+
+`internal/emoji`, module `emoji`: `Commander` (`/emoji`), `MessageCommander` (*Add emoji*),
+`Interactive` (the *Add* button, the modals), `Reporter`, `Permissioned`, `Capable`, `Limited`
+(`Timeout` 2 minutes, §6), and `webapi.Provider` (section `emoji`). No `Listener`, chain step,
+`Worker` job, `Drainer`, table or migration. Files: `emoji.go` the module and health; `add.go` the
+add core; `parse.go` the input parser (pure); `pick.go` the rendition choice and the sniff (pure);
+`seventv.go`, `bttv.go` the sources; `commands.go`, `section.go`, `access.go`, `settings.go`,
+`messages.go`. Imports no feature; depguard lists it.
+
+### 3. The add core (one core, three callers: ADR 0013 §11, ADR 0019 §1)
 
 `Prepare(ctx, Actor, Input) (Prepared, core.Msg, error)` and `Prepared.Run(ctx) (Result, core.Msg,
 error)`, called by the commands, the modal and button handlers and the dashboard routes. `Actor`
-carries the user, the member and `Via` (`command`, `dashboard`). `Input` is one of:
+carries the user, the member and `Via` (`command`, `dashboard`).
 
-| Kind | From | Name | Animated |
-|---|---|---|---|
-| `discord` | `<:name:id>`, `<a:name:id>`, `cdn.discordapp.com/emojis/<id>.<ext>` | the emoji's (a link: required) | the `a` prefix; a link: `?animated=true` or `.gif` |
-| `attachment` | `/emoji upload`, the dashboard upload | required | sniffed: GIF, WebP with `ANIM`, AVIF `avis` |
-| `7tv` | an autocomplete choice `7tv:<id>`, `7tv.app/emotes/<id>`, `cdn.7tv.app/emote/<id>/…` | `defaultName` | `flags.animated` |
-| `bttv` | `betterttv.com/emotes/<id>`, `cdn.betterttv.net/emote/<id>/…`, a search choice (§5) | required for a link (the anonymous API has no metadata), `code` from search | the original's type (`image/gif`) |
+**Everything the client sends is untrusted**: autocomplete values, button custom IDs, modal values,
+the dashboard's `ref` and `name`. Every add runs the whole of Prepare, whichever surface started it;
+no flag from a client (animated or static, a name, "already checked") is believed.
 
-**Prepare** (no Discord write): the name given, else the source's with every character outside
-`[A-Za-z0-9_]` dropped; 2–32 characters or refused (`Name: 2–32 letters, digits or _.`); the
-source switched on (§4); for `7tv` one `emote(id)` read when the input wasn't a search result
-(deleted, private or NSFW refused); the rendition list (`pick.go`).
+`Input` is one of:
 
-**Run**, under the module's one-slot semaphore (`golang.org/x/sync/semaphore`, acquired with the
-caller's context), so two adds never race for the last slot or the same name:
+| Kind | From | Default name |
+|---|---|---|
+| `discord` | `<:name:id>`, `<a:name:id>`, `cdn.discordapp.com/emojis/<id>.<ext>` | the emoji's (a link: required) |
+| `attachment` | `/emoji upload`, the dashboard upload | required |
+| `7tv` | `7tv:<id>` (autocomplete, button), `7tv.app/emotes/<id>`, `cdn.7tv.app/emote/<id>/…` | `defaultName` |
+| `bttv` | `betterttv.com/emotes/<id>`, `cdn.betterttv.net/emote/<id>/…` | required (the anonymous API has no metadata) |
 
-1. `GET /guilds/{id}/emojis` (refreshes the slot cache, §6). Refused before any download: a name
-   already in use, compared case-insensitively (`Name in use: <:name:id>.`); no free slot of the
-   input's kind when known (`No free animated slots.`). Slots count non-managed emoji by `animated`;
-   the maximum is the tier table, `MORE_EMOJI` raising the base to 200 (an estimate: Discord's
-   `30008`/`30018` is the final word).
-2. The image: the renditions in order (§3) until one is at most 256 KiB, at most 4 downloads; its
-   magic bytes must be PNG, JPEG, GIF, WebP or AVIF and agree with the `Content-Type` family.
-3. In Shadow: stop, log `would add emoji` (name, source, size), answer `Shadow: not added.` (the
-   dashboard `409` `module_shadow`, ADR 0020 §1's code, first used here).
-4. `CreateEmoji` with the data URI and `rest.WithReason` (`<user> (<id>) via <via>: <source> <ref>`,
-   cut to 512). Failures by `discorderr`: `30008`/`30018` → no free slots; `50045`/`50138` → the
-   next smaller rendition once, else `Over 256 KiB.`; `50035`/`50046` → `Image refused.`;
-   `50001`/`50013` → `Missing permission: Create Expressions.` (and health); a rate limit past the
-   context → `Rate limited.`; an **ambiguous outcome** (`ServerError`, `Network`, `Timeout`) → one
-   more list: an emoji with the name, created by the bot (the `user` field, present with Create
-   Expressions) since step 1, is the result; else `Not added.`.
-5. On success: the slot cache updated, one `logpost` post to `shared.log_mod` (`ForServer`):
+**Prepare**, no Discord write, no semaphore:
+
+1. The name given, else the default with every character outside `[A-Za-z0-9_]` dropped; 2–32
+   characters or refused (`Name: 2–32 letters, digits or _.`). The source switched on (§5).
+2. The adds-paused backoff (step 6) not running, else `Rate limited until <time>.`.
+3. For `7tv`, always one `emote(id)` read: deleted, private or NSFW refused (`Not available.`); its
+   image list replaces anything the client sent.
+4. A pre-check against the slot cache when it is under 60 s old: a name already in use, or no free
+   slot of the kind the source's metadata suggests, refused before any download (the decision is
+   step 6's).
+5. **The download, before any lock**: the renditions in order (§4) until one is at most 256 KiB,
+   at most 4 downloads. The **sniff** decides the format (PNG, JPEG, GIF, WebP, AVIF by magic bytes;
+   anything else refused, whatever `Content-Type` said) and the **slot kind**: animated for GIF,
+   WebP with an `ANIM` chunk, AVIF with the `avis` brand; static otherwise. A `discord` input's `a`
+   prefix and 7TV's `flags.animated` choose which renditions to try, never the slot.
+
+**Run**, holding the module's one-slot semaphore (`golang.org/x/sync/semaphore`, acquired with the
+caller's context) **only for the list and the create**:
+
+6. The backoff checked again; the bot's Create Expressions from the cache (`core.EffectivePermissions`
+   on the bot member; missing: `Missing permission: Create Expressions.`, no call). `GET
+   /guilds/{id}/emojis` (refreshes the slot cache). Refused: the name in use, compared
+   case-insensitively (`Name in use: <:name:id>.`); no free slot of the sniffed kind (`No free
+   animated slots.`). Slots count non-managed emoji by `animated`; the maximum is the tier table,
+   `MORE_EMOJI` raising the base to 200 (an estimate: Discord's `30008`/`30018` is the final word).
+7. `CreateEmoji` with the data URI, `rest.WithReason` (`<user> (<id>) via <via>: <source> <ref>`, cut
+   to 512) and a context of its own 10 s inside the caller's, through the **no-retry client**: a
+   `rest.Client` built in `main` on the shared HTTP client and token, whose rate limiter is the
+   process's `restlimit.Limiter` behind a wrapper reporting `MaxRetries() == 1`, so disgo returns
+   the first `429` as a `rest.Error` instead of waiting and sending again (buckets and the global
+   reset stay shared; a `restlimit.NoRetry(l)` helper of a few lines). A bucket already waiting past
+   the 10 s comes back as `context.DeadlineExceeded` at once (the limiter's rule), unsent.
+
+   | Answer | Result |
+   |---|---|
+   | `201` | the emoji |
+   | `429` | the backoff set from `Retry-After` (the body's `retry_after` when the header is missing; at least 5 s, at most 1 h), `Rate limited until <time>.`; adds refused until it passes (step 2), as ADR 0013's lookups back off |
+   | limiter `DeadlineExceeded` with the caller's context live | the same backoff, 30 s |
+   | `30008`, `30018` | `No free animated slots.` (or static) |
+   | `50045`, `50138` | the next smaller rendition once (downloaded after the semaphore is released, then Run again), else `Over 256 KiB.` |
+   | `50035`, `50046` | `Image refused.` |
+   | `50001`, `50013` | `Missing permission: Create Expressions.` |
+   | `ServerError`, `Network`, `Timeout` (ambiguous) | the **detached re-list**: `GET /guilds/{id}/emojis` on `context.WithoutCancel(ctx)` with its own 5 s (as ADR 0013's detached lookups), so a caller's cut deadline doesn't skip it; an emoji with the name created by the bot (the `user` field, sent with Create Expressions) that the step 6 list lacked is the result, else `Not added.` |
+
+8. On success: the slot cache updated, one `logpost` post to `shared.log_mod` (`ForServer`):
    `Emoji added: <:name:id> name · <source> · by <@user> (Dashboard)`, pinging nobody; no case
-   (cases are about members). The dashboard also writes its audit summary
-   (`emoji <name>: add (<source>)`). Discord's audit log has the create with the reason.
+   (cases are about members). The dashboard writes its audit summary (`emoji <name>: add
+   (<source>)`). Discord's audit log has the create with the reason.
 
-Several emoji in one `/emoji add` run one after another, each its own Prepare and Run, at most 10;
-one line each in the answer.
+Several emoji in one call (`/emoji add`, the multi-select) run one after another, each its own
+Prepare and Run, at most 10; one line each in the answer.
 
-### 3. Renditions (`pick.go`, pure)
+### 4. Renditions (`pick.go`, pure)
 
-The setting `image_size` (128, 96 or 64 px; default 128) caps the size. Candidates are ordered by
-pixel size, largest first, and within a size by format: animated WebP → AVIF → GIF; static WebP →
-PNG → AVIF.
+Always the largest rendition that fits 256 KiB. Candidates are ordered by pixel size, largest first
+(never above 128 px), and within a size by format: animated WebP → AVIF → GIF; static WebP → PNG →
+AVIF.
 
-- `7tv`: the listed images with their sizes; over 256 KiB skipped without a download. For an animated
-  emote the `_static` variants are never used (they would take a static slot for an animated emote).
-- `bttv`: `3x` (112 px), `2x`, `1x` (capped by `image_size`), `.webp`, then the original
-  (`.gif` for animated, extension-less for static).
-- `discord`: `cdn.discordapp.com/emojis/<id>.webp?size=<px>` (`&animated=true` when animated) for
-  `px` = `image_size`, then the smaller of 96 and 64; Discord resizes.
-- `attachment`: the file as sent; over 256 KiB refused (`Over 256 KiB.`), never resized.
+- `7tv`: the images from the `emote(id)` read with their sizes; over 256 KiB skipped without a
+  download. For an animated emote the `_static` variants are never used.
+- `bttv`: `3x`, `2x`, `1x`, each `.webp`, then the original (`.gif`, else extension-less).
+- `discord`: `cdn.discordapp.com/emojis/<id>.webp?size=128` (`&animated=true` when the input says
+  animated), then `size=96`, then `64`; Discord resizes.
+- `attachment`: the file as sent, refused over 256 KiB **by the attachment's resolved `Size` before
+  any download** (the dashboard: by the body limit); never resized.
 
 No image is decoded or transcoded; the module reads headers only.
 
-### 4. Settings (ADR 0004)
+### 5. Settings (ADR 0004)
 
-Group `emoji`: `seventv` (bool, default on), `bttv` (bool, default on), `image_size` (enum 128, 96,
-64; default 128). Live, read per use. A source switched off answers `Off.` to its subcommand and
-autocomplete, hides its search on the dashboard and refuses its links. No protected key.
+Group `emoji`: `seventv` (bool, default on), `bttv` (bool, default on). Live, read per use. A source
+switched off answers `Off.` to its subcommand and autocomplete, hides 7TV search on the dashboard
+and refuses its links. No protected key.
 
-### 5. Commands and components
+### 6. Commands and components
 
-All ephemeral (`ForInteraction`), all under `emoji.add`:
+All ephemeral (`ForInteraction`), all under `emoji.add`. One timeout for the whole module:
+`core.Limits.Timeout` 2 minutes, and the same 2 minutes as `Command.Timeout` and
+`MessageCommand.Timeout` (10 adds of a download and a create each); autocomplete keeps the host's
+2 s. The interaction token lasts 15 minutes.
 
-- **`/emoji add emoji:<text> [name]`**: up to 10 custom emoji, or one link of §2's hosts. `name`
-  only with one. Deferred; added directly (the member pasted what they want).
-- **`/emoji upload file:<attachment> name:<text>`**.
-- **`/emoji 7tv emote:<autocomplete> [name]`** and **`/emoji bttv emote:<autocomplete> [name]`**:
-  autocomplete searches the source (§7), 25 choices `name · animated` valued `7tv:<id>` /
-  `bttv:<id>:<code>`; a typed value that isn't a choice is searched and its first result used. The
-  answer is a preview (the emote's CDN URL as the embed image, name, size, slot kind) with an *Add*
-  button (`/emoji/add/<src>/<id>/<name>`, ≤ 100 characters); *Add* runs the core and edits the
-  message to the result.
-- **Message command *Add emoji***: the custom emoji in the target message's content and its
-  forwarded snapshots (stickers and reactions not read), distinct by ID, at most 25. None: `No
-  custom emoji.` One: a modal with *Name* prefilled (custom ID `/emoji/steal/<a|s>/<id>`). Several:
-  a modal with a multi-select (labels are names, `animated` as the description; options carry no
-  emoji object, since Discord refuses emoji the bot can't use) valued `<a|s>:<id>:<name>`, names kept.
-  The modal is the command's first response (no defer). Everything rides in custom IDs and values,
-  so a modal or button survives a restart.
+- **`/emoji add emoji:<text> [name]`**: up to 10 custom emoji, or one link of §3's hosts. `name`
+  only with one. Deferred, then added.
+- **`/emoji upload file:<attachment> name:<text>`**: the size refused before the defer when over
+  256 KiB, then deferred and added.
+- **`/emoji 7tv emote:<autocomplete> [name]`**: autocomplete searches 7TV (§8), 25 choices
+  `name · animated` valued `7tv:<id>`. Always deferred (Prepare reads `emote(id)`; a typed value that
+  isn't a choice is searched first and its first result used). The answer is a preview (the
+  chosen rendition's CDN URL as the embed image, name, size, slot kind) with an *Add* button
+  (`/emoji/add/7tv/<id>/<name>`, ≤ 100 characters). *Add* answers with a **deferred update** before
+  anything else, runs the core, and edits the message to the result.
+- **Message command *Add emoji*** (`Create.Name` `Add emoji`): the custom emoji in the target
+  message's content and its forwarded snapshots (stickers and reactions not read), distinct by ID, at
+  most 25. None: `No custom emoji.` One: a modal with *Name* prefilled (custom ID
+  `/emoji/steal/<a|s>/<id>`). Several: a modal with a multi-select, `max_values` 10 (labels are
+  names, `animated` as the description; options carry no emoji object, since Discord refuses emoji
+  the bot can't use), valued `<a|s>:<id>:<name>`, names kept. The modal is the command's first
+  response; its **submit defers** before any download. The `a|s` flag only picks Discord CDN
+  renditions (§4); the slot comes from the sniff. Everything rides in custom IDs and values, so a
+  modal or button survives a restart.
 
-`Timeout` 2 minutes for `/emoji add` and the multi-select modal (10 creates), 30 s for the rest;
-autocomplete keeps the host's 2 s.
-
-### 6. Dashboard (ADR 0019): the Emoji page
+### 7. Dashboard (ADR 0019): the Emoji page
 
 Section `emoji` (`webapi.Provider`, view capability `dashboard.use`), nav entry *Emoji*:
 
 | Route | Cap | What |
 |---|---|---|
-| `GET /api/m/emoji` | `dashboard.use` | the server's emoji (ID, name, animated, available, creator when Discord sends it), slots used and maximum per kind, the sources on, the mode, whether the viewer may add |
-| `GET /api/m/emoji/search?source=&q=&page=` | `emoji.add` | 7TV or BTTV results, 24 a page: ID, name, animated, chosen rendition's px and bytes (7TV), `fits` |
-| `GET /api/m/emoji/preview/{source}/{id}` | `emoji.add` | `Raw`, `Files`: the smallest rendition streamed through the fetcher, capped at 64 KiB, `Cache-Control: private, max-age=86400` (IDs are immutable) |
-| `POST /api/m/emoji/resolve` | `emoji.add` | `{text}` → the candidates `/emoji add` would see (kind, ID, name, animated, preview path), no download but a 7TV `emote(id)` |
-| `POST /api/m/emoji` | `emoji.add` | `{source, ref, name}` → `201` the emoji; `409` `refused` with the core's message; `409` `module_shadow` |
-| `POST /api/m/emoji/upload` | `emoji.add` | `Raw` multipart `{file, name}`, body limit 300 KiB, 30 s |
+| `GET /api/m/emoji` | `dashboard.use` | the server's emoji (ID, name, animated, available, creator when Discord sends it), slots used and maximum per kind, the sources on, a running adds backoff, whether the viewer may add |
+| `GET /api/m/emoji/search?q=&page=` | `emoji.add` | 7TV results, 24 a page: ID, name, animated, the chosen rendition's px and bytes, `fits` |
+| `GET /api/m/emoji/preview/{source}/{id}` | `emoji.add` | `Raw`, `Files`: the smallest rendition (7TV `1x`, BTTV `1x`) streamed through the fetcher, capped at 64 KiB, served with the sniffed type, `nosniff` and `Cache-Control: private, max-age=86400` (IDs are immutable) |
+| `POST /api/m/emoji/resolve` | `emoji.add` | `{text}` → the candidates `/emoji add` would see (kind, ID, default name, preview path); a 7TV link costs its `emote(id)` read, nothing is downloaded |
+| `POST /api/m/emoji` | `emoji.add` | `{source, ref, name}` → `201` the emoji; `409` `refused` with the core's message; `503` `source_unavailable` |
+| `POST /api/m/emoji/upload` | `emoji.add` | `Raw` multipart `{file, name}`, body limit 300 KiB, 60 s |
+
+The typed `POST /api/m/emoji` keeps the dashboard's 15 s request timeout: one add's downloads (two
+5 s attempts at most on this path) and its create fit, and a cut create gets the detached re-list.
 
 The page: a header line `Static: 37/50 · Animated: 12/50`; the server's emoji as a grid (Discord's
-CDN, already in `img-src`); *Add* with three tabs: **Search** (source picker, query, result grid of
-proxied previews, a name field prefilled per pick, *Add*), **Paste** (a text box for emoji or links,
-resolved into rows with editable names, *Add* per row) and **Upload** (file, name; a `data:` preview).
-Results refresh the grid and the counts. Without `emoji.add` the page is read-only. The module's
-settings are its generic settings page with ADR 0020's mode control. The CSP is unchanged.
+CDN, already in `img-src`); *Add* with three tabs: **Search** (7TV; query, result grid of proxied
+previews, a name field prefilled per pick, *Add*), **Paste** (a text box for emoji or links, resolved
+into rows with editable names, *Add* per row) and **Upload** (file, name; a `data:` preview). Results
+refresh the grid and the counts; a running backoff shows as a notice with its end. Without
+`emoji.add` the page is read-only. The module's settings are its generic settings page with ADR
+0020's mode control. The CSP is unchanged.
 
-### 7. Outbound HTTP (`fetch.go`)
+### 8. Outbound HTTP
 
-One `http.Client` for the module, built as `modlog`'s attachment fetch and `extindex`'s are: `https`
-only, port 443, no proxy, no redirects, every dialled address through `addrfilter`, no
-`Content-Encoding` on images. Hosts, exactly: `7tv.io`, `cdn.7tv.app`, `api.betterttv.net`,
-`cdn.betterttv.net`, `cdn.discordapp.com`, `media.discordapp.net`; paths checked per source
-(`/v4/gql`, `/emote/<id>/…`, `/3/cached/…`, `/emojis/<id>.<ext>`, `/attachments/…`). Caps: 256 KiB
-per image (one byte more refuses it), 64 KiB per preview, 1 MiB per JSON answer. Timeouts: 5 s per
-API call (1.5 s inside autocomplete), 10 s per image; at most 4 requests at once (a weighted
-semaphore). A shared fetch package across the three fetchers is left for a later ADR.
+**A shared fetcher, extracted now**: `internal/outbound`, from `modlog`'s attachment fetch and
+`extindex`'s client, which move onto it unchanged in behaviour (their tests stay):
+`outbound.NewClient(outbound.Options{Hosts, Filter, CheckRedirect, DialTimeout})` gives an
+`http.Client` with `https` only, port 443, no user info, the host in `Hosts` (checked per request,
+redirects included), no proxy, `DisableCompression`, every dialled address through `addrfilter`
+(the dialer's `Control`), and redirects refused unless the caller's `CheckRedirect` allows one
+(`extindex`'s rule). Bodies are read through `httpbody.Open`, so a cap counts **decompressed**
+bytes; `httpbody.Gzipped` refuses any encoding but one gzip, and image bodies refuse every encoding.
+A leaf over `addrfilter` and `httpbody` (depguard).
 
-**Search cache**: per `(source, folded query, page)`, 10 minutes, 256 entries, least recently used
-out (~2 MiB at 25 results). Concurrent identical searches share one request
+The emoji module's client: hosts exactly `7tv.io`, `cdn.7tv.app`, `cdn.betterttv.net`,
+`cdn.discordapp.com`, `media.discordapp.net`; paths checked per source (`/v4/gql`, `/emote/<id>/…`,
+`/emojis/<id>.<ext>`, `/attachments/…`); no redirects. Caps: 256 KiB per image (one byte more
+refuses it), 64 KiB per preview, 1 MiB per JSON answer decompressed. Timeouts: 5 s per API call
+(1.5 s inside autocomplete), 10 s per image; at most 4 requests at once (a weighted semaphore).
+
+**Search cache**: per `(folded query, page)`, 10 minutes, 256 entries, least recently used out
+(~2 MiB at 25 results). Concurrent identical searches share one request
 (`golang.org/x/sync/singleflight`).
 
 **7TV budget and backoff**: the module reads `x-ratelimit-search-remaining` and `-reset` and stops
 searching (cache only, autocomplete empty, dashboard `503` `source_busy`) when 10 or fewer remain
 until the reset; a `429` (its `Retry-After`), `5xx`, timeout or connection failure starts a backoff
 of 30 s doubling to 10 minutes, cleared by the next success. Emote reads by ID and image downloads
-aren't held by a search pause, only by the backoff. BTTV
-likewise without the headers.
+aren't held by a search pause, only by the backoff. BTTV's CDN failures answer `BTTV unavailable.`
+per add, without a backoff (one request per add, no API).
 
-### 8. Access (ADR 0018) and permissions (ADR 0009)
+### 9. Access (ADR 0018) and permissions (ADR 0009)
 
-- **`emoji.add`**: add emoji, every command, component and write route above, the search and
-  preview routes. Default **Staff + hand**, Permission **Create Expressions, required** (§4 P1, §14
-  Q3: a grant never lets a member make the bot do what Discord wouldn't let them do by hand). So
-  Discord's picker shows `/emoji` and *Add emoji* only to members holding Create Expressions
-  (`cmdsync`), and a holder of the capability without the permission is refused
-  `Missing: Create Expressions.`. Not dangerous (an emoji is one click to delete), not sensitive.
-- **The bot** declares **Create Expressions** (`Permissioned`), in the invite union. Not Manage
-  Expressions: the module never edits or deletes an emoji.
+- **`emoji.add`**: every command, component and write route above, the search and preview routes.
+  Default **Staff + hand**, Permission **Create Expressions, required** (§4 P1, §14 Q3: a grant never
+  lets a member make the bot do what Discord wouldn't let them do by hand). So Discord's picker shows
+  `/emoji` and *Add emoji* only to members holding Create Expressions (`cmdsync`), and a holder of
+  the capability without the permission is refused `Missing: Create Expressions.`. Not dangerous
+  (an emoji is one click to delete), not sensitive.
+- **The bot** declares **Create Expressions** (`Permissioned`), in the invite union; the host's
+  permissions row reports it missing. Not Manage Expressions: the module never edits or deletes an
+  emoji.
 - Settings: `settings.emoji` (Staff), as every group.
 
-### 9. Modes (ADR 0020)
+### 10. Modes (ADR 0020)
 
-`emoji` offers off, shadow and on; `staticModules()` gains it with `Feature` and `Shadow`.
+`emoji` offers **off and on**; `staticModules()` gains it with `Feature` and without `Shadow` (as
+`mod` and `extlookup`; ADR 0020 §1 lets a module declare no Shadow, and adding a feature slice's
+step 7 asks for one only from modules acting on members or messages). Off: the stand-in keeps
+`emoji.add` and Create Expressions, no command, the page hidden. On: everything. No `Resumer`: nothing
+is kept between runs.
 
-| Mode | Commands | Dashboard | Discord writes |
-|---|---|---|---|
-| Off | none | page hidden | none (stand-in keeps `emoji.add` and Create Expressions) |
-| Shadow | none (ADR 0020 C2) | page, search, previews and resolve work; *Add* runs §2 to step 3 and answers `409` `module_shadow` | none: the core stops before the create, and `ShadowREST` refuses `POST` anyway; the mod-log post isn't sent |
-| On | all | all | the create, the mod-log post |
+### 11. Health
 
-No `Resumer`: nothing is kept between runs.
-
-### 10. Health
-
-`Reporter`, OK unless below. Degraded: `Missing permission: Create Expressions` (the bot's
-permissions from the cache, `core.EffectivePermissions`); `7TV: unreachable` or `BTTV: unreachable`
-while its backoff runs (with since when and the last error class); `7TV: search paused` while the
-rate-limit reserve holds it for more than a minute. Fields: `Slots` (`static 37/50, animated 12/50`,
-from the last list with its age, absent before the first), `Added` (since start), `Shadow: would
-add` (count, in Shadow), `Search cache` (entries). Out of slots is a field value, not Degraded: it is
-the server's state, not the bot's fault; the Emoji page shows it as a notice.
+`Reporter`, OK unless below. Degraded: `7TV: unreachable` while its backoff runs (with since when and
+the last error class); `7TV: search paused` while the rate-limit reserve holds it for more than a
+minute. Fields: `Slots` (`static 37/50, animated 12/50`, from the last list with its age, absent
+before the first), `Adds paused until` (while the create backoff runs). A missing Create Expressions
+is the host's permissions row. Out of slots is a field value, not Degraded: it is the server's state,
+not the bot's fault; the Emoji page shows it as a notice.
 
 ### Hard cases
 
-- **Outage**: 7TV or BTTV down: search and their links fail fast in backoff (`7TV unavailable.`),
-  pasted Discord emoji and uploads still work. Discord down: the create's `discorderr` class
-  decides; a global rate limit holds the call through `restlimit` up to the request's deadline.
+- **Outage**: 7TV down: search and 7TV links fail fast in backoff (`7TV unavailable.`), pasted
+  Discord emoji, BTTV links and uploads still work. Discord down: the create's `discorderr` class
+  decides (the table in §3), a global rate limit holds the create within its 10 s, else the backoff.
 - **Restart mid-add**: nothing is persisted; the interaction or request dies with the process (the
-  host and the HTTP server drain within their budgets, ADR 0014 §6). The emoji is either created
-  or not; a retry finds the name in use and answers with the existing emoji, so no duplicate.
-- **Two adds for the last slot**: the semaphore runs one Run at a time, and step 1's list sees the
-  previous add. An admin adding in Discord meanwhile is caught by Discord (`30008`/`30018`).
+  host and the HTTP server drain within their budgets, ADR 0014 §6). The emoji is either created or
+  not. **An emoji created but not confirmed gets no mod-log line and no dashboard audit row**;
+  Discord's audit log has it, with the reason naming the actor. A retry finds the name in use and
+  answers with the existing emoji, so no duplicate.
+- **A create cut by its deadline**: the detached re-list (5 s, its own context) decides between the
+  emoji and `Not added.`; it runs even when the caller's context is gone.
+- **Two adds for the last slot**: the semaphore runs one list-and-create at a time, so the second
+  sees the first's emoji. An admin adding in Discord meanwhile is caught by Discord (`30008`/`30018`).
 - **Same name twice**: the same list check under the semaphore; the bot doesn't rely on Discord to
   refuse a duplicate name.
-- **Emoji rate limits**: Discord's per-guild emoji limits answer `429`; the call waits within the
-  context (disgo's bucket, `restlimit`), else `Rate limited.`. Ten adds in one command are the most
-  one caller can queue, and a second caller waits on the semaphore within their own deadline.
+- **Emoji rate limits**: the semaphore is held for one list and one create, at most ~15 s; disgo
+  never retries the create (`MaxRetries() == 1`), so a `429` comes back at once, sets the module's
+  backoff from `Retry-After` and releases the semaphore. While it runs, adds are refused in Prepare
+  with the time it ends, before any download; nobody waits on Discord's per-guild limit inside the
+  hold. A command with 10 emoji stops at the first `429` and reports the rest not added.
+- **Forged input**: a button, autocomplete value, modal value or dashboard `ref` naming an NSFW,
+  private or deleted 7TV emote is refused by Prepare's `emote(id)` read; an `a|s` flag that lies only
+  changes which Discord renditions are tried, never the slot, which the bytes decide; names are
+  checked as typed ones.
 - **Hostile input**: emoji text and links parsed by fixed patterns; unknown hosts never fetched;
-  every byte count capped; no image decoded; names from sources sanitised; the mod-log line escapes
-  the name and pings nobody; previews served with the sniffed type and `nosniff`.
+  every byte count capped, JSON after decompression; no image decoded; the mod-log line escapes the
+  name and pings nobody; previews served with the sniffed type and `nosniff`.
 - **Scale** (50 000 members, the 1536 MiB container): no per-message or per-member path. Memory:
-  the search cache ≤ ~2 MiB; one add at a time holds ≤ 256 KiB of image and ~350 KiB of base64;
+  the search cache ≤ ~2 MiB; downloads outside the semaphore are bounded by the fetcher's 4
+  concurrent requests at ≤ 256 KiB each, plus ~350 KiB of base64 for the one create in flight;
   previews stream. Autocomplete is staff-only (Discord hides the command), cached and budgeted.
 
 ## Consequences
 
-- Staff add emoji from a message, a link, an upload or a 7TV/BTTV search, in Discord or on the
+- Staff add emoji from a message, a link, an upload or a 7TV search, in Discord or on the
   dashboard, with the same checks, mod-log line and audit reason.
-- New: module `emoji` (default Off), group `emoji`, capability `emoji.add`, the `module_shadow` error
-  code, `core.Command.Create` as `ApplicationCommandCreate` (ADR 0003 amendment), the Emoji page,
-  rows in `architecture.md` (package, memory budget), `docs/emoji.md`, `configuration.md`,
-  `access.md`'s catalog (ADR 0018 §11 gains `emoji.add`), `README.md`; `tygo.yaml` lists
-  `internal/emoji`. No migration, no new intent, no CSP change.
+- New: `core.MessageCommander` and `core.MessageCommand` (ADR 0003 amendment), type-aware command
+  path checks and the slash/message name-clash refusal in the host, `cmdsync` for message commands;
+  `internal/outbound` (`modlog` and `extindex` moved onto it); `restlimit.NoRetry`; module `emoji`
+  (default Off), group `emoji`, capability `emoji.add`, the Emoji page; rows in `architecture.md`
+  (packages, memory budget), `docs/emoji.md`, `configuration.md`, `access.md`'s catalog (ADR 0018
+  §11 gains `emoji.add`), `README.md`; `tygo.yaml` lists `internal/emoji`. No migration, no new
+  intent, no CSP change.
 - The invite asks for Create Expressions; servers that don't run the module can untick it.
-- BTTV search depends on a token (open question 1); without one, BTTV is links only.
-- Follow-ups, not in this ADR: stickers (a separate endpoint: multipart, 512 KiB, PNG/APNG/GIF/Lottie,
-  separate slots), renaming and deleting emoji (Manage Expressions), restricting an emoji to roles,
-  a shared outbound fetch package.
+- Follow-ups, not in this ADR: BTTV search (needs a BTTV token), stickers (a separate endpoint:
+  multipart, 512 KiB, PNG/APNG/GIF/Lottie, separate slots), renaming and deleting emoji (Manage
+  Expressions), restricting an emoji to roles.
 
 ### Slices
 
-Each ships backend, dashboard, tests and docs together (ADR 0019 §1).
+Each ships its tests and docs together, and its dashboard half where it has one (ADR 0019 §1).
 
-1. **`emoji-steal`**: the core change (message commands); the module with settings `image_size`,
-   access, permissions, modes and health; `fetch.go` with Discord's hosts only; the add core;
-   `/emoji add` (custom emoji and Discord CDN links), `/emoji upload`, *Add emoji*; the Emoji page
-   with the grid, slots, Paste and Upload; `GET /api/m/emoji`, `POST /api/m/emoji/resolve`, `POST
-   /api/m/emoji`, `POST /api/m/emoji/upload`. *Done*: unit tests for `parse.go` (every input form,
-   hostile text) and `pick.go`; the core against `discordtest.Rest` (name taken, no slot, each
-   Discord code, the ambiguous outcome found and not found, two concurrent Runs for the last slot);
-   Shadow makes no write (through `buildHost`, `shadow_test.go`); the fetcher refuses other hosts,
-   redirects, private addresses and oversize bodies (httptest + `addrfilter`); the message command
-   registered with its `default_member_permissions` (`TestCommandPickerVisibility`); route refusals
-   and `TestEveryRouteGated`; Vitest in `en-XA`; phone and desktop screenshots; **one real create on
-   the test server for each upload format (PNG, GIF, animated WebP, AVIF) before merge**, recorded in
-   the branch description; `docs/emoji.md`, `configuration.md`, `access.md`, `architecture.md`.
-2. **`emoji-7tv`**: `seventv`; the 7TV client (search, `emote(id)`), the search cache, singleflight,
-   budget and backoff; `/emoji 7tv` with autocomplete, preview and *Add*; 7TV links in `/emoji add`
-   and Paste; the Search tab and `GET /api/m/emoji/search`, `GET /api/m/emoji/preview/…`. *Done*:
-   recorded 7TV answers as fixtures (search, emote, a `429` with headers); budget and backoff tests
-   on a test clock; the size choice on the probe's real size lists; health rows; Vitest; screenshots;
+1. **`message-commands`** (core, no feature): §1. `core.MessageCommander`/`MessageCommand`, the
+   host's type-aware `checkPath`/`earlierMatch`, mounting, the name-clash refusal, `Commands()`,
+   `cmdsync`'s `default_member_permissions`. *Done*: registration tests (a message command
+   registers and routes; a clash with a slash root refused in both orders and across modules; an
+   unknown `Cap` refused; a message route an earlier route shadows refused); the gate refuses a
+   member without the capability; `TestCommandPickerVisibility` and the `cmdsync` test cover a
+   message command with a `Required` capability; `architecture.md` and `development.md` (writing a
+   module). No dashboard half: nothing an admin configures.
+2. **`emoji-steal`**: two commits. First `internal/outbound`, with `modlog` and `extindex` moved
+   onto it (their tests unchanged and green; new tests: a host outside the list, a redirect, a
+   private address, a gzipped JSON body over the cap after decompression, an encoded image body,
+   all refused). Then the module: settings, access, permissions, mode (off, on), health,
+   `restlimit.NoRetry`, the add core, Discord inputs and uploads; `/emoji add`, `/emoji upload`,
+   *Add emoji*; the Emoji page with the grid, slots, Paste and Upload; `GET /api/m/emoji`, `POST
+   /api/m/emoji/resolve`, `POST /api/m/emoji`, `POST /api/m/emoji/upload`. *Done*: unit tests for
+   `parse.go` (every input form, hostile text) and `pick.go` (order, sniff: a lying `a|s` flag and a
+   lying `Content-Type` corrected by the bytes); the core against `discordtest.Rest`: name taken, no
+   slot, each Discord code, **a create `429` sets the backoff from `Retry-After` without a second
+   request or a wait, and the next add is refused before downloading**, **a create timeout leads to
+   the detached re-list** (found and not found, the caller's context already cancelled), two
+   concurrent Runs for the last slot, an upload refused by `Size` before any download; route
+   refusals and `TestEveryRouteGated`; Vitest in `en-XA`; phone and desktop screenshots; **one real
+   create on the test server for each upload format (PNG, GIF, animated WebP, AVIF) before merge**,
+   recorded in the branch description; `docs/emoji.md`, `configuration.md`, `access.md`,
+   `architecture.md`.
+3. **`emoji-7tv`**: `seventv` and `bttv`; the 7TV client (search, `emote(id)`), the search cache,
+   singleflight, budget and backoff; `/emoji 7tv` with autocomplete, preview and *Add*; 7TV and BTTV
+   links in `/emoji add` and Paste; the Search tab, `GET /api/m/emoji/search`, `GET
+   /api/m/emoji/preview/…`. *Done*: recorded 7TV answers as fixtures (search, emote, a `429` with
+   headers); **a forged *Add* button and a forged autocomplete value naming an NSFW, a private and a
+   deleted emote each refused**; budget and backoff tests on a test clock; the size choice on the
+   probe's real size lists; BTTV links with and without a name; health rows; Vitest; screenshots;
    docs.
-3. **`emoji-bttv`**: `bttv`; BTTV links (CDN only, name required) in `/emoji add` and Paste, and,
-   per question 1, search through the token (`/emoji bttv`, the Search tab's BTTV source).
-   *Done*: as slice 2 for BTTV.
 
 ## Open questions for the maintainer
 
-1. **BTTV search needs a BTTV login.** Every search endpoint answers `unauthorized` without a
-   bearer token from a Twitch sign-in to betterttv.com. Either the deployment provides one
-   (`BTTV_TOKEN_FILE`, a secret per ADR 0019 §2; its lifetime is unknown until one exists, so the
-   health row would say when it's refused), or BTTV ships as links only (paste
-   `betterttv.com/emotes/<id>`, name typed) and 7TV is the only search.
-2. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 Q3), so staff without
+1. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 Q3), so staff without
    it can't add through the bot either. Letting Staff add without the permission would be the first
    exception to Q3.
