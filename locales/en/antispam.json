@@ -59,6 +59,23 @@
       }
     }
   },
+  "honeypot_notice": "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.} other {This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.}}",
+  "@honeypot_notice": {
+    "description": "The notice the bot posts in the honeypot channel, a trap channel that only spam bots post in: everyone in the server reads it. action is the honeypot's action: softban (the member is banned and unbanned at once, which removes them and deletes their recent messages) or ban (other). Keep both texts identical to the two halves of settings.honeypot_notice_text.placeholder.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    },
+    "x-max": 2000,
+    "example": {
+      "action": "softban"
+    }
+  },
+  "off_note": "Off leaves the honeypot notice posted.",
+  "@off_note": {
+    "description": "Dashboard, under anti-spam's Off/Shadow/On mode control: switching anti-spam off doesn't remove the notice the bot posted in the honeypot channel."
+  },
   "settings.title": "Anti-spam",
   "@settings.title": {
     "description": "Settings form: heading of the anti-spam settings group."
@@ -110,6 +127,26 @@
   "settings.honeypot_delete_messages.help": "Message history deleted with the ban.",
   "@settings.honeypot_delete_messages.help": {
     "description": "Settings form: help under the honeypot's delete history."
+  },
+  "settings.honeypot_notice.label": "Notice",
+  "@settings.honeypot_notice.label": {
+    "description": "Settings form: label of the switch that has the bot post a notice in the honeypot channel saying what the channel is."
+  },
+  "settings.honeypot_notice.help": "Post a notice in the honeypot channel.",
+  "@settings.honeypot_notice.help": {
+    "description": "Settings form: help under the honeypot notice switch."
+  },
+  "settings.honeypot_notice_text.label": "Notice text",
+  "@settings.honeypot_notice_text.label": {
+    "description": "Settings form: label of the text of the notice the bot posts in the honeypot channel."
+  },
+  "settings.honeypot_notice_text.help": "Empty: the default text for the action, in the server language.",
+  "@settings.honeypot_notice_text.help": {
+    "description": "Settings form: help under the honeypot notice text: left empty, the bot posts its own text, which depends on the honeypot action and is in the server's language."
+  },
+  "settings.honeypot_notice_text.placeholder": "Ban: This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.\nSoftban: This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.",
+  "@settings.honeypot_notice_text.placeholder": {
+    "description": "Settings form: shown in the empty honeypot notice text box: the two default notice texts, one line per honeypot action. Ban and Softban are the action choices' labels; each text after them must be the same as in honeypot_notice."
   },
   "settings.duplicate_channels.label": "Channels",
   "@settings.duplicate_channels.label": {

@@ -60,6 +60,12 @@ func TestCheckSpec(t *testing.T) {
 		{"silent int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", Silent: true})), `key "count": Opts.Silent is for a bool or an enum`},
 		{"unset off channel", replace("room", Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "main", UnsetOff: true})), ""},
 		{"unset off role", replace("role", Role("role", func(s *sample) *snowflake.ID { return &s.Role }, Opts{Section: "main", UnsetOff: true})), `key "role": UnsetOff is for a channel`},
+		{"multiline placeholder string", replace("note", String("note", func(s *sample) *string { return &s.Note }, Opts{
+			Section: "main", Optional: true, MaxLen: 3, Multiline: true, Placeholder: true,
+		})), ""},
+		{"multiline int", replace("count", Int("count", func(s *sample) *int { return &s.Count }, Opts{Section: "main", Multiline: true})), `key "count": Opts.Multiline is for a string`},
+		{"placeholder duration", replace("wait", Duration("wait", func(s *sample) *time.Duration { return &s.Wait }, Opts{Section: "main", Placeholder: true})), `key "wait": Opts.Placeholder is for a string`},
+		{"placeholder channel", replace("room", Channel("room", func(s *sample) *snowflake.ID { return &s.Room }, Opts{Section: "main", Placeholder: true})), `key "room": Opts.Placeholder is for a string`},
 		{"bad group name", func(s *Spec[sample]) { s.Name = "my_group" }, `group name "my_group"`},
 		{"group settings", func(s *Spec[sample]) { s.Name = "settings" }, `group name "settings": the namespace of the shadow section's heading`},
 		{"no module", func(s *Spec[sample]) { s.Module = "" }, `module ""`},
@@ -263,5 +269,47 @@ func TestMessageIDs(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("MessageIDs =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestPlaceholderMessage: a string with Opts.Placeholder has the message
+// <group>.settings.<key>.placeholder, among MessageIDs after its help and required in English;
+// Multiline is carried as it is; a field without either has neither.
+func TestPlaceholderMessage(t *testing.T) {
+	t.Parallel()
+	s := sampleSpec()
+	for i := range s.Fields {
+		if s.Fields[i].Info().Key == "note" {
+			s.Fields[i] = String("note", func(s *sample) *string { return &s.Note }, Opts{
+				Section: "main", Optional: true, MaxLen: 3, Multiline: true, Placeholder: true,
+			})
+		}
+	}
+	ids := MessageIDs(s)
+	help := slices.Index(ids, "sample.settings.note.help")
+	if help < 0 || help+1 >= len(ids) || ids[help+1] != "sample.settings.note.placeholder" {
+		t.Errorf("message IDs = %v, want sample.settings.note.placeholder after the note's help", ids)
+	}
+	for _, f := range resolved(t, s) {
+		switch f.Key {
+		case "note":
+			if !f.Multiline || f.Placeholder.ID != "sample.settings.note.placeholder" || f.Placeholder.Pattern == "" {
+				t.Errorf("note = multiline %v, placeholder %+v; want multiline and its placeholder", f.Multiline, f.Placeholder)
+			}
+		default:
+			if f.Multiline || f.Placeholder.ID != "" {
+				t.Errorf("%s = multiline %v, placeholder %+v; want neither", f.Key, f.Multiline, f.Placeholder)
+			}
+		}
+	}
+	all := testEnglish(t)
+	without := func(id core.MsgID) (string, bool) {
+		if id == "sample.settings.note.placeholder" {
+			return "", false
+		}
+		return all(id)
+	}
+	if err := CheckSpec(s, without); err == nil || !strings.Contains(err.Error(), "message sample.settings.note.placeholder: not in the English catalog") {
+		t.Errorf("CheckSpec without the placeholder = %v", err)
 	}
 }

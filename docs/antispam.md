@@ -10,8 +10,9 @@ in shadow mode it always passes the message on. The chain step only decides: wha
 on Discord and in the database runs on the [action queue](#action-queue). Its `/status` row shows
 its mode (`· Shadow` after the state in Shadow), the queue's counters (`Queued actions`, `Queued size`, `Dropped
 actions`, `Dropped protected actions` when nonzero, `Failed actions`) and the detector's (`Tracked posts`, and when nonzero `Detector evictions` and `Claims
-forgotten`, [below](#cross-channel-duplicates)), and its health row carries the mode the
-dashboard's banner reads.
+forgotten`, [below](#cross-channel-duplicates)), the [honeypot notice](#honeypot-notice)'s status
+(`Honeypot notice`, and `Old notice` while one couldn't be deleted), and its health row carries the
+mode the dashboard's banner reads.
 
 ## Who is checked
 
@@ -89,6 +90,68 @@ characters even after a reason edit) and an *Attachments* field with each file n
 
 A failed delete of an app's message adds a `delete <id>: …` line to the *Error* field without changing
 the title.
+
+## Honeypot notice
+
+The bot keeps one message in the honeypot channel saying what the channel is ([ADR
+0021](adr/0021-honeypot-notice.md), `notice.go`). It is on by default (`honeypot_notice`) and
+posted once a honeypot channel is set. The text is `honeypot_notice_text` as written, or, empty,
+the default for the action in the server language:
+
+- `ban`: "This channel is a trap for spam bots. Anyone who posts here is banned automatically.
+  Don't post in this channel."
+- `softban`: "This channel is a trap for spam bots. Anyone who posts here is removed from the
+  server automatically and their recent messages are deleted. Don't post in this channel."
+
+The message pings nobody and shows no link previews. It follows the settings: a new text, action or
+server language edits it; a new channel deletes the old one and posts in the new; turning the notice
+off, or unsetting the channel, deletes it. Its ID is kept in the `honeypot_notice` table, one row per
+server. The bot's own message is never a honeypot hit.
+
+**How it is kept.** A job compares the wanted state with the one last applied every 5 s and on a
+wake, and queues a `notice` item on the [action queue](#action-queue) when they differ: low priority,
+keyed by the server, on its own route `notice`, so its failures never pause the deletes and a raid's
+bans go first. A refused or shutdown-dropped notice item isn't counted in `Dropped actions`; the job
+queues it again. The item reads the settings when it runs and, with 5 s per Discord call:
+
+1. deletes a notice left in another channel, or one no longer wanted (Unknown Message or Unknown
+   Channel counts as deleted);
+2. reads the stored message and edits it when its text (trimmed) differs, it shows embeds or it lacks
+   the no-previews flag; settled and only the text changed, it edits without reading;
+3. with no message, **adopts** before posting: among the channel's last 100 messages, the newest
+   plain message of the bot's (default type, no rich embed, components, attachments or reply) is
+   taken and brought up to date, and other such messages are left alone and counted in an info
+   line. None found (`honeypot notice: scan found no notice`), it posts one.
+
+A notice posted by hand through the bot's token is adopted the same way, so moving to the feature
+needs nothing. One with more than 100 newer messages after it isn't found and a second notice is
+posted; delete the old one by hand.
+
+Once applied, nothing is read again until something may have changed it: a delete or bulk delete
+naming the message, a new gateway session (`GuildReady`), or the host dropping such an event. Each
+makes the next item read the message again, and repost it if it is gone.
+
+**Modes.** In Shadow the item reads but writes nothing to Discord: each delete, edit or post is a
+would-do, logged once per state (`honeypot notice: would post`, `would edit`, `would delete`) and
+shown in health. It stores a row only by adopting, so a hand-posted notice is adopted in Shadow and
+going On edits it rather than posting a second; a row left for another channel is kept for On to
+delete. Off, anti-spam isn't built and a posted notice stays up, promising a ban nothing enforces:
+the mode control says so at Off. To remove the notice, turn `honeypot_notice` off while anti-spam
+runs, then switch the module Off.
+
+**Status** (the `Honeypot notice` health field): `Off`, `Pending`, `Posted: <link>`, `Retrying at
+<time>: <Discord's message>`, `Failed: <reason>`, `Not posted: channel not found`, `Not posted: log
+channel` (a `shared` log channel is never used), `Not posted: forum channel` (forum honeypots aren't
+supported yet); in Shadow `Would post`, `Would edit`, `Would delete` or `Up to date`. `Old notice:
+<link>` names a notice the bot couldn't delete, until a restart. Anti-spam is **Degraded** while the
+notice failed, its channel isn't found or is a log channel.
+
+**Failures.** A transient failure (5xx, network, timeout, 429 after retries) retries no sooner than
+a minute later; a refusal (another 4xx) ten minutes later, with Missing Permissions or Missing Access
+naming what the bot lacks in the channel when the caches can tell. A settings change or a delete
+event goes at once. An old notice whose delete is refused is warned about (`honeypot notice: old
+message not deleted`), shown as *Old notice* and given up. A failed row write keeps the message's ID
+in memory for the next item, which writes it without posting again.
 
 ## Cross-channel duplicates
 
@@ -309,7 +372,9 @@ live mode would do. Its Discord REST client refuses every write but reads, and i
 only posts to the mod log, so a missed check can't act either. A mode is fixed for a run: switching
 between Shadow and On takes a restart, and nothing queued in one mode runs in the other. Going live:
 [setup.md](setup.md#going-live). Event logging ([logging.md](logging.md)) is not affected by
-anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads Off.
+anti-spam's mode. Off: anti-spam isn't built, checks nothing and its row reads Off; a posted
+[honeypot notice](#honeypot-notice) stays up. The notice's would-dos in Shadow:
+[above](#honeypot-notice).
 
 ## Access
 
@@ -322,7 +387,8 @@ scope's groups as a read-only line under Exemptions; they are edited in the `acc
 
 `HONEYPOT_CHANNEL_ID`, `HONEYPOT_ACTION`, `HONEYPOT_DELETE_MESSAGES`, `DUPLICATE_CHANNELS`,
 `DUPLICATE_WINDOW`, `DUPLICATE_MIN_TEXT_LENGTH`, `DUPLICATE_TIMEOUT`, `ANTISPAM_ALERT_ROLE_ID`;
-alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). These variables
+alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). The honeypot notice's `honeypot_notice` and
+`honeypot_notice_text` have no variable: set them on the dashboard or with the CLI. These variables
 seed the `antispam` and `shared` settings groups on the first start (`STAFF_ROLE_IDS` seeds the
 `access` group's Staff, which `antispam.exempt` names by default); after that the database holds
 them. Details and limits: [configuration.md](configuration.md).
@@ -335,6 +401,7 @@ them. Details and limits: [configuration.md](configuration.md).
 | Moderate Members | duplicate-spam timeout |
 | Manage Messages | deleting duplicate copies, honeypot repeats and app messages in the honeypot |
 | View Channel in the honeypot channel and every watched channel | receiving the messages |
+| Send Messages and Read Message History in the honeypot channel | the [honeypot notice](#honeypot-notice): posting it, and reading the channel to find it |
 | View Channel, Send Messages, Embed Links in the mod log channel | alerts |
 | Mention Everyone, or a mentionable alert role | the alert ping; without either, Discord sends the alert without pinging |
 

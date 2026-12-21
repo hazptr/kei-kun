@@ -154,6 +154,8 @@ func TestSettingsSpec(t *testing.T) {
 		{"honeypot_channel", settings.KindChannel, true, "Honeypot", nil},
 		{"honeypot_action", settings.KindEnum, false, "Honeypot", []string{"ban=Ban", "softban=Softban"}},
 		{"honeypot_delete_messages", settings.KindDuration, false, "Honeypot", nil},
+		{"honeypot_notice", settings.KindBool, false, "Honeypot", nil},
+		{"honeypot_notice_text", settings.KindString, true, "Honeypot", nil},
 		{"duplicate_channels", settings.KindInt, false, "Duplicate messages", nil},
 		{"duplicate_window", settings.KindDuration, false, "Duplicate messages", nil},
 		{"duplicate_min_text_length", settings.KindInt, false, "Duplicate messages", nil},
@@ -173,6 +175,11 @@ func TestSettingsSpec(t *testing.T) {
 		if w := want[i]; !reflect.DeepEqual(got, w) || f.Shadow {
 			t.Errorf("field %d = %+v, want %+v", i, got, w)
 		}
+	}
+	// The notice's text: a text area, up to a message's 2000 characters, its placeholder the
+	// default texts (TestNoticePlaceholder).
+	if f := fields[4]; !f.Multiline || f.MaxLen != 2000 || f.Placeholder.ID != "antispam.settings.honeypot_notice_text.placeholder" {
+		t.Errorf("honeypot_notice_text = multiline %v, max %d, placeholder %q", f.Multiline, f.MaxLen, f.Placeholder.ID)
 	}
 	if s := SettingsSpec(); s.Name != "antispam" || s.Module != "antispam" {
 		t.Errorf("group %q of module %q", s.Name, s.Module)

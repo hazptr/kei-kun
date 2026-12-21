@@ -349,6 +349,8 @@ The settings have no variables: they start at their defaults and are set on the 
 | `HONEYPOT_CHANNEL_ID` | `antispam` `honeypot_channel` | none (off) | ID | The channel nobody should post in; threads and forum posts under it count too. |
 | `HONEYPOT_ACTION` | `antispam` `honeypot_action` | `ban` | `ban`, `softban` (any case) | `softban` bans and immediately unbans, which only deletes the author's recent messages. |
 | `HONEYPOT_DELETE_MESSAGES` | `antispam` `honeypot_delete_messages` | `1h` | `0` to `1w`; above `0` with `softban` | Message history Discord deletes with the ban. `0` with `softban` is an error: that softban would delete nothing and amount to a kick. |
+| none | `antispam` `honeypot_notice` | `true` | `true`, `false` | Keep a notice in the honeypot channel saying what it is ([antispam.md](antispam.md#honeypot-notice)). Posted once a channel is set; off deletes it. |
+| none | `antispam` `honeypot_notice_text` | empty | up to 2000 characters, several lines | The notice's text, used as written. Empty: the default for `honeypot_action`, in the server language (`shared` `locale`). The dashboard shows both defaults as the empty field's placeholder and trims the text it sends. |
 
 ## Anti-spam: cross-channel duplicates
 

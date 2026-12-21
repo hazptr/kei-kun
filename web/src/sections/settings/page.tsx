@@ -263,7 +263,7 @@ function GroupForm({ current }: { readonly current: Group }) {
       for (const [k, v] of Object.entries(sent.values)) {
         const f = byKey.get(k);
         if (f !== undefined) {
-          values[k] = wireValue(f.kind, v);
+          values[k] = wireValue(f, v);
         }
       }
       const body: Patch = { baseVersion: sent.base.version, values, reset: [...sent.reset] };
@@ -324,7 +324,7 @@ function GroupForm({ current }: { readonly current: Group }) {
     setDraft((d) => {
       const base = d ?? empty(current);
       const values = { ...base.values };
-      if (sameValue(f.kind, v, formValue(f, f.value))) {
+      if (sameValue(f, v, formValue(f, f.value))) {
         delete values[f.key];
       } else {
         values[f.key] = v;
@@ -653,6 +653,7 @@ function ModeCard({ feature, readOnly, modules }: ModeCardProps) {
               value={shownMode(draft.draft, feature)}
               readOnly={readOnly || draft.save.isPending}
               onChange={(m) => draft.set(feature, m)}
+              offNote={feature.offNote}
             />
             {readOnly && <Badge variant="secondary">{t("modes.readOnly")}</Badge>}
             {changed && (

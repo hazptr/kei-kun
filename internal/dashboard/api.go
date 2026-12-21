@@ -255,6 +255,9 @@ type FeatureModule struct {
 	// Group is its own settings group, the settings page the row links to; "" none (mod and
 	// extlookup have no group).
 	Group string `json:"group"`
+	// OffNote is shown under its mode control's Off: what switching it off leaves behind; ""
+	// none.
+	OffNote string `json:"offNote"`
 }
 
 // ServiceModule is a core service's health row: no mode controls it.

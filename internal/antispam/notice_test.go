@@ -1,0 +1,1128 @@
+package antispam
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+)
+
+// The honeypot notice's tests (ADR 0021) run the module's queue and notice job in a synctest
+// bubble, on discordtest.Rest and an in-memory row; the row's queries are TestNoticeQueries'.
+
+const (
+	noticeBan = "This channel is a trap for spam bots. Anyone who posts here is banned automatically. " +
+		"Don't post in this channel."
+	forumCh = snowflake.ID(1215000000000000045)
+
+	mGet  = discordtest.MethodGetMessage
+	mScan = discordtest.MethodGetMessages
+	mPost = discordtest.MethodCreateMessage
+	mEdit = discordtest.MethodUpdateMessage
+	mDel  = discordtest.MethodDeleteMessage
+)
+
+// memNotices is the notice's row in memory (a noticeStore); fail makes its writes fail.
+type memNotices struct {
+	mu     sync.Mutex
+	rows   map[snowflake.ID]noticeRow
+	fail   error
+	writes int
+}
+
+func newMemNotices() *memNotices { return &memNotices{rows: map[snowflake.ID]noticeRow{}} }
+
+func (s *memNotices) notice(_ context.Context, guildID snowflake.ID) (noticeRow, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.rows[guildID]
+	return r, ok, nil
+}
+
+func (s *memNotices) saveNotice(_ context.Context, guildID snowflake.ID, r noticeRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writes++
+	if s.fail != nil {
+		return s.fail
+	}
+	s.rows[guildID] = r
+	return nil
+}
+
+func (s *memNotices) deleteNotice(_ context.Context, guildID, messageID snowflake.ID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writes++
+	if s.fail != nil {
+		return s.fail
+	}
+	if s.rows[guildID].MessageID == messageID {
+		delete(s.rows, guildID)
+	}
+	return nil
+}
+
+func (s *memNotices) row() (noticeRow, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.rows[guildID]
+	return r, ok
+}
+
+func (s *memNotices) set(r noticeRow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rows[guildID] = r
+}
+
+func (s *memNotices) setFail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = err
+}
+
+func (s *memNotices) writeCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writes
+}
+
+// noticeShared is the shared settings of a notice test; set changes them as a save would.
+type noticeShared struct {
+	mu sync.Mutex
+	v  core.Shared
+}
+
+func (l *noticeShared) Current() core.Shared {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.v
+}
+
+func (l *noticeShared) set(f func(*core.Shared)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f(&l.v)
+}
+
+// noticeOpts configure newNoticeEnv.
+type noticeOpts struct {
+	shadow bool
+	rest   *discordtest.Rest // nil: a new one; shared by two starts of one deployment
+	store  *memNotices       // likewise
+	cfg    func(*Settings)
+	shared core.Shared
+	// overwrites is the honeypot channel's permission overwrites as JSON; "" none.
+	overwrites string
+	// stopped: neither the queue's workers nor the job start.
+	stopped bool
+}
+
+// noticeEnv is the module with its action queue and notice job in a synctest bubble.
+type noticeEnv struct {
+	t      *testing.T
+	m      *Module
+	rest   *discordtest.Rest
+	caches interface {
+		RemoveChannel(snowflake.ID) (discord.GuildChannel, bool)
+	}
+	live  *liveSettings
+	store *memNotices
+	logs  *logRecorder
+}
+
+// guildChannel is a cached channel of kind with the permission overwrites given as JSON.
+func guildChannel(tb testing.TB, id snowflake.ID, kind discord.ChannelType, overwrites string) discord.GuildChannel {
+	tb.Helper()
+	if overwrites == "" {
+		overwrites = "[]"
+	}
+	var ch discord.UnmarshalChannel
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":%d,"guild_id":"%d","name":"c","permission_overwrites":%s}`,
+		id, kind, guildID, overwrites), &ch); err != nil {
+		tb.Fatal(err)
+	}
+	gc, ok := ch.Channel.(discord.GuildChannel)
+	if !ok {
+		tb.Fatalf("%T isn't a guild channel", ch.Channel)
+	}
+	return gc
+}
+
+// newNoticeEnv builds the module with the guild cached (@everyone may view, send and read
+// history; the bot a member without roles), honeypotCh and chanA text channels and forumCh a
+// forum, and the notice on in honeypotCh; unless stopped it starts it. Call it in a bubble.
+func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
+	t.Helper()
+	r, store := o.rest, o.store
+	if r == nil {
+		r = &discordtest.Rest{}
+	}
+	if store == nil {
+		store = newMemNotices()
+	}
+	c := discordtest.Client(r)
+	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: guildID, OwnerID: ownerID}})
+	c.Caches.AddRole(discord.Role{ID: guildID, GuildID: guildID, Permissions: discord.PermissionViewChannel |
+		discord.PermissionSendMessages | discord.PermissionReadMessageHistory})
+	c.Caches.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID, Bot: true}, GuildID: guildID})
+	c.Caches.AddChannel(guildChannel(t, honeypotCh, discord.ChannelTypeGuildText, o.overwrites))
+	c.Caches.AddChannel(guildChannel(t, chanA, discord.ChannelTypeGuildText, ""))
+	c.Caches.AddChannel(guildChannel(t, forumCh, discord.ChannelTypeGuildForum, ""))
+	set := DefaultSettings()
+	set.HoneypotChannel = honeypotCh
+	if o.cfg != nil {
+		o.cfg(&set)
+	}
+	live := &liveSettings{v: set}
+	shared := &noticeShared{v: o.shared}
+	logs := &logRecorder{}
+	m := New(guildID, live, shared, i18n.NewLocales(i18ntest.Catalog(t), shared), testAccess(staffRole), nopDB{},
+		nopCases{}, r, c.Caches, c, nopPoster{}, nil, time.Now, slog.New(logs))
+	m.notices = store
+	if o.shadow {
+		m.EnterShadow()
+	}
+	e := &noticeEnv{t: t, m: m, rest: r, caches: c.Caches, live: live, store: store, logs: logs}
+	if !o.stopped {
+		e.startQueue()
+		e.startJob()
+	}
+	return e
+}
+
+func (e *noticeEnv) startQueue() {
+	startQueue(e.t, e.m.queue)
+	synctest.Wait()
+}
+
+// startJob starts the notice job; cleanup stops it, before the queue's drain.
+func (e *noticeEnv) startJob() {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(e.t.Context()))
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		if err := e.m.noticeJob().Run(ctx); err != nil {
+			e.t.Errorf("notice job = %v", err)
+		}
+	})
+	e.t.Cleanup(func() {
+		cancel()
+		wg.Wait()
+	})
+	synctest.Wait()
+}
+
+// advance moves the bubble's clock on by d and lets everything due run.
+func (*noticeEnv) advance(d time.Duration) {
+	time.Sleep(d)
+	synctest.Wait()
+}
+
+// methods are the REST calls' methods from the n-th on.
+func (e *noticeEnv) methods(from int) []string {
+	m := e.rest.Methods()
+	if from >= len(m) {
+		return nil
+	}
+	return m[from:]
+}
+
+// status is the health field.
+func (e *noticeEnv) status() string {
+	return field(e.m.Health(e.t.Context()).Fields, "Honeypot notice")
+}
+
+// writes are the calls that changed Discord.
+func (e *noticeEnv) writes() []discordtest.Call {
+	var out []discordtest.Call
+	for _, c := range e.rest.Calls() {
+		if !strings.HasPrefix(c.Method, "Get") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// settled reports whether the last item settled on the wanted state now.
+func (e *noticeEnv) settled() bool {
+	want, _ := e.m.noticeWanted()
+	e.m.notice.mu.Lock()
+	defer e.m.notice.mu.Unlock()
+	return e.m.notice.settled && e.m.notice.settledWant == want
+}
+
+// botMessage is the bot's message n in honeypotCh with content, embeds suppressed.
+func botMessage(n int, content string) discord.Message {
+	return discord.Message{
+		ID: messageID(n), ChannelID: honeypotCh, Content: content, Type: discord.MessageTypeDefault,
+		Author: discord.User{ID: discordtest.SelfID, Bot: true}, Flags: discord.MessageFlagSuppressEmbeds,
+	}
+}
+
+func apiErr(status int, code rest.JSONErrorCode, msg string) error {
+	return &rest.Error{
+		Response: &http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status))},
+		Code:     code, Message: msg,
+	}
+}
+
+func missingPerms() error {
+	return apiErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, "Missing Permissions")
+}
+
+func noticeLink(channelID, messageID snowflake.ID) string {
+	return messageLink(guildID, channelID, messageID)
+}
+
+// checkPlain fails unless every post and edit of the notice pings nobody and has no embeds.
+func checkPlain(t *testing.T, r *discordtest.Rest) {
+	t.Helper()
+	for _, c := range r.Created() {
+		if c.Message.AllowedMentions == nil || len(c.Message.AllowedMentions.Parse) != 0 || c.Message.AllowedMentions.RepliedUser ||
+			!c.Message.Flags.Has(discord.MessageFlagSuppressEmbeds) || len(c.Message.Embeds) != 0 {
+			t.Errorf("post %+v: want no mentions, embeds suppressed, no embeds", c.Message)
+		}
+	}
+	updated := r.Updated()
+	for i := range updated {
+		u := &updated[i]
+		if u.Update.AllowedMentions == nil || len(u.Update.AllowedMentions.Parse) != 0 || u.Update.Flags == nil ||
+			!u.Update.Flags.Has(discord.MessageFlagSuppressEmbeds) || u.Update.Embeds == nil || len(*u.Update.Embeds) != 0 {
+			t.Errorf("edit %+v: want no mentions, embeds suppressed and none", u.Update)
+		}
+	}
+}
+
+// TestNoticeText: the default text per action in the server locale, read at each item, and an
+// override as written whatever the action and locale.
+func TestNoticeText(t *testing.T) {
+	t.Parallel()
+	cat := i18ntest.Translated(t, "de", map[string]string{
+		"antispam.honeypot_notice": "{action, select, softban {Softban-Falle.} other {Bann-Falle.}}",
+	})
+	shared := &noticeShared{}
+	m := &Module{locales: i18n.NewLocales(cat, shared)}
+	softban := "This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically " +
+		"and their recent messages are deleted. Don't post in this channel."
+	tests := []struct {
+		name, locale, override string
+		action                 Action
+		want                   string
+	}{
+		{"ban", "", "", ActionBan, noticeBan},
+		{"softban", "en", "", ActionSoftban, softban},
+		{"ban in the server locale", "de", "", ActionBan, "Bann-Falle."},
+		{"softban in the server locale", "de", "", ActionSoftban, "Softban-Falle."},
+		{"override", "de", "Keep out.\n@everyone", ActionSoftban, "Keep out.\n@everyone"},
+	}
+	for _, tt := range tests {
+		shared.set(func(s *core.Shared) { s.Locale = tt.locale })
+		if got := m.noticeText(noticeWant{override: tt.override, action: tt.action, locale: tt.locale}); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestNoticePlaceholder: the text field's placeholder is the two default texts the notice
+// renders.
+func TestNoticePlaceholder(t *testing.T) {
+	t.Parallel()
+	p := i18ntest.Catalog(t).Printer()
+	for _, f := range specFields(t) {
+		if f.Key != keyHoneypotNoticeText {
+			continue
+		}
+		want := "Ban: " + p.Text(msgHoneypotNotice(string(ActionBan))) + "\nSoftban: " + p.Text(msgHoneypotNotice(string(ActionSoftban)))
+		if got := p.Text(f.Placeholder); got != want {
+			t.Errorf("placeholder = %q\nwant %q", got, want)
+		}
+		return
+	}
+	t.Fatal("no honeypot_notice_text")
+}
+
+// noticeStep is one case of TestNoticeSteps.
+type noticeStep struct {
+	name    string
+	row     *noticeRow
+	msgs    []discord.Message
+	fail    map[string]error // method: the error of all its calls
+	cfg     func(*Settings)
+	shared  core.Shared
+	over    string // the honeypot channel's permission overwrites
+	calls   []string
+	wantRow *noticeRow // nil: none
+	status  string
+	degr    string // the Degraded detail; "" OK
+	// In Shadow: the calls and the status; the row stays as it was.
+	shadowCalls  []string
+	shadowStatus string
+	oldKept      bool // the old notice's delete refused: warned, shown
+}
+
+func rowOf(channelID, id snowflake.ID) *noticeRow {
+	return &noticeRow{ChannelID: channelID, MessageID: id}
+}
+
+// noticeSteps are ADR 0021 §3's steps. The fake gives a post ID 1.
+func noticeSteps() []noticeStep {
+	posted := rowOf(honeypotCh, 1)
+	postedAt := "Posted: " + noticeLink(honeypotCh, 1)
+	old := rowOf(honeypotCh, messageID(1))
+	oldAt := "Posted: " + noticeLink(honeypotCh, messageID(1))
+	stale := botMessage(1, "Old text.")
+	// unadoptable is stale with a button: a scan won't adopt it again.
+	unadoptable := stale
+	unadoptable.Components = []discord.LayoutComponent{discord.ActionRowComponent{}}
+	embeds := botMessage(1, noticeBan)
+	embeds.Flags = 0
+	elsewhere := rowOf(chanA, messageID(1))
+	return []noticeStep{
+		{
+			name: "post and row", calls: []string{mScan, mPost}, wantRow: posted, status: postedAt,
+			shadowCalls: []string{mScan}, shadowStatus: "Would post",
+		},
+		{
+			name: "nothing to do, trailing space trimmed", row: old, msgs: []discord.Message{botMessage(1, noticeBan+"\n")},
+			calls: []string{mGet}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Up to date",
+		},
+		{
+			name: "edit", row: old, msgs: []discord.Message{stale},
+			calls: []string{mGet, mEdit}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "edit: embeds shown", row: old, msgs: []discord.Message{embeds},
+			calls: []string{mGet, mEdit}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "deleted, then reposted", row: old,
+			calls: []string{mGet, mScan, mPost}, wantRow: posted, status: postedAt, shadowCalls: []string{mGet}, shadowStatus: "Would post",
+		},
+		{
+			name: "edit answering 10008", row: old, msgs: []discord.Message{unadoptable},
+			fail:  map[string]error{mEdit: discordtest.ErrUnknownMessage},
+			calls: []string{mGet, mEdit, mScan, mPost}, wantRow: posted, status: postedAt,
+			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "channel change", row: elsewhere,
+			calls: []string{mDel, mScan, mPost}, wantRow: posted, status: postedAt, shadowStatus: "Would post",
+		},
+		{
+			name: "old delete 10008", row: elsewhere, fail: map[string]error{mDel: discordtest.ErrUnknownMessage},
+			calls: []string{mDel, mScan, mPost}, wantRow: posted, status: postedAt, shadowStatus: "Would post",
+		},
+		{
+			name: "old delete 10003", row: elsewhere, fail: map[string]error{mDel: discordtest.ErrUnknownChannel},
+			calls: []string{mDel, mScan, mPost}, wantRow: posted, status: postedAt, shadowStatus: "Would post",
+		},
+		{
+			name: "old delete 403", row: elsewhere, fail: map[string]error{mDel: missingPerms()},
+			calls: []string{mDel, mScan, mPost}, wantRow: posted, status: postedAt, shadowStatus: "Would post", oldKept: true,
+		},
+		{
+			name: "notice off", row: old, cfg: func(s *Settings) { s.HoneypotNotice = false },
+			calls: []string{mDel}, status: "Off", shadowStatus: "Would delete",
+		},
+		{
+			name: "channel unset", row: old, cfg: func(s *Settings) { s.HoneypotChannel = 0 },
+			calls: []string{mDel}, status: "Off", shadowStatus: "Would delete",
+		},
+		{name: "off, no row", cfg: func(s *Settings) { s.HoneypotNotice = false }, status: "Off", shadowStatus: "Off"},
+		{
+			name: "50013 names the missing permission",
+			over: fmt.Sprintf(`[{"id":"%d","type":0,"allow":"0","deny":"%d"}]`, guildID, discord.PermissionSendMessages),
+			fail: map[string]error{mPost: missingPerms()}, calls: []string{mScan, mPost},
+			status: "Failed: missing Send Messages", degr: "honeypot notice: missing Send Messages",
+			shadowCalls: []string{mScan}, shadowStatus: "Would post",
+		},
+		{
+			name: "50013, nothing missing in the cache", fail: map[string]error{mScan: missingPerms()},
+			calls: []string{mScan}, status: "Failed: Missing Permissions", degr: "honeypot notice: Missing Permissions",
+			shadowCalls: []string{mScan}, shadowStatus: "Failed: Missing Permissions",
+		},
+		{
+			name: "log channel", shared: core.Shared{Logs: core.LogChannels{Mod: honeypotCh}},
+			status: "Not posted: log channel", degr: "honeypot notice: channel is a log channel",
+			shadowStatus: "Not posted: log channel",
+		},
+		{
+			name: "forum", cfg: func(s *Settings) { s.HoneypotChannel = forumCh },
+			status: "Not posted: forum channel", shadowStatus: "Not posted: forum channel",
+		},
+		{
+			name: "channel not found", row: rowOf(chanB, messageID(1)), cfg: func(s *Settings) { s.HoneypotChannel = chanB },
+			fail:  map[string]error{mGet: discordtest.ErrUnknownChannel},
+			calls: []string{mGet}, status: "Not posted: channel not found", degr: "honeypot notice: channel not found",
+			shadowCalls: []string{mGet}, shadowStatus: "Not posted: channel not found",
+		},
+		{
+			name: "channel not found, no row", cfg: func(s *Settings) { s.HoneypotChannel = chanB },
+			status: "Not posted: channel not found", degr: "honeypot notice: channel not found",
+			shadowStatus: "Not posted: channel not found",
+		},
+	}
+}
+
+// TestNoticeSteps: each step of ADR 0021 §3 from a fresh start, On and in Shadow: the calls, the
+// row left, the health field and state; every post and edit plain with the text; in Shadow no
+// write and the row as it was.
+func TestNoticeSteps(t *testing.T) {
+	t.Parallel()
+	for _, tt := range noticeSteps() {
+		for _, shadow := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s shadow=%v", tt.name, shadow), func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) { runStep(t, tt, shadow) })
+			})
+		}
+	}
+}
+
+func runStep(t *testing.T, tt noticeStep, shadow bool) {
+	t.Helper()
+	r := &discordtest.Rest{}
+	for i := range tt.msgs {
+		r.SetMessage(tt.msgs[i])
+	}
+	for method, err := range tt.fail {
+		r.Fail(method, err)
+	}
+	store := newMemNotices()
+	if tt.row != nil {
+		store.set(*tt.row)
+	}
+	e := newNoticeEnv(t, noticeOpts{shadow: shadow, rest: r, store: store, cfg: tt.cfg, shared: tt.shared, overwrites: tt.over})
+	want, status, wantRow, degr := tt.calls, tt.status, tt.wantRow, tt.degr
+	if shadow {
+		want, status, wantRow = tt.shadowCalls, tt.shadowStatus, tt.row
+		if status != tt.status {
+			degr = ""
+		}
+		if w := e.writes(); len(w) != 0 {
+			t.Errorf("writes in Shadow: %+v", w)
+		}
+	}
+	if got := e.methods(0); !slices.Equal(got, want) {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+	row, ok := store.row()
+	if (wantRow != nil) != ok || ok && row != *wantRow {
+		t.Errorf("row = %+v %v, want %+v", row, ok, wantRow)
+	}
+	h := e.m.Health(t.Context())
+	if got := field(h.Fields, "Honeypot notice"); got != status {
+		t.Errorf("status = %q, want %q", got, status)
+	}
+	if (h.State == core.StateDegraded) != (degr != "") || h.Detail != degr {
+		t.Errorf("health %s %q, want detail %q", h.State, h.Detail, degr)
+	}
+	checkPlain(t, r)
+	updated := r.Updated()
+	for i := range updated {
+		if u := &updated[i]; u.Update.Content == nil || *u.Update.Content != noticeBan {
+			t.Errorf("edit content %v, want the ban text", u.Update.Content)
+		}
+	}
+	for _, c := range r.Created() {
+		if c.ChannelID != honeypotCh || c.Message.Content != noticeBan {
+			t.Errorf("post in %d: %q, want the ban text in the honeypot", c.ChannelID, c.Message.Content)
+		}
+	}
+	kept := tt.oldKept && !shadow
+	if got := field(h.Fields, "Old notice"); (got == noticeLink(chanA, messageID(1))) != kept || !kept && got != "" {
+		t.Errorf("Old notice = %q", got)
+	}
+	if n := e.logs.find("honeypot notice: old message not deleted"); (n == 1) != kept {
+		t.Errorf("old message not deleted logged %d times", n)
+	}
+	if !strings.HasPrefix(status, "Failed") && !e.settled() {
+		t.Error("not settled")
+	}
+}
+
+// TestNoticeSettles (must-fix 1): a settled state makes no call over hours, On and in Shadow,
+// and logs a Shadow would-do once; an unverify, then a wanted-state change, each make one item
+// and settle again.
+func TestNoticeSettles(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name                 string
+		shadow               bool
+		cfg                  func(*Settings)
+		shared               core.Shared
+		status               string
+		unverified, afterSet []string // the calls of the item an unverify and a change make
+	}{
+		{name: "posted", status: "Posted: " + noticeLink(honeypotCh, 1), unverified: []string{mGet}, afterSet: []string{mEdit}},
+		{name: "shadow", shadow: true, status: "Would post", unverified: []string{mScan}, afterSet: []string{mScan}},
+		{name: "unsupported", cfg: func(s *Settings) { s.HoneypotChannel = forumCh }, status: "Not posted: forum channel"},
+		{name: "log channel", shared: core.Shared{Logs: core.LogChannels{Messages: honeypotCh}}, status: "Not posted: log channel"},
+		{name: "channel not found", cfg: func(s *Settings) { s.HoneypotChannel = chanB }, status: "Not posted: channel not found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				e := newNoticeEnv(t, noticeOpts{shadow: tt.shadow, cfg: tt.cfg, shared: tt.shared})
+				if got := e.status(); got != tt.status {
+					t.Fatalf("status = %q, want %q", got, tt.status)
+				}
+				quiet := func(what string) {
+					t.Helper()
+					if !e.settled() {
+						t.Errorf("%s: not settled", what)
+					}
+					n := len(e.rest.Calls())
+					e.advance(6 * time.Hour)
+					if got := e.methods(n); len(got) != 0 {
+						t.Errorf("%s: calls over 6 hours settled: %v", what, got)
+					}
+				}
+				quiet("start")
+
+				n := len(e.rest.Calls())
+				e.m.unverifyNotice()
+				synctest.Wait()
+				if got := e.methods(n); !slices.Equal(got, tt.unverified) {
+					t.Errorf("unverify: calls %v, want %v", got, tt.unverified)
+				}
+				quiet("unverify")
+
+				n = len(e.rest.Calls())
+				e.live.set(func(s *Settings) { s.HoneypotAction = ActionSoftban })
+				e.advance(noticeTick)
+				if got := e.methods(n); !slices.Equal(got, tt.afterSet) {
+					t.Errorf("change: calls %v, want %v", got, tt.afterSet)
+				}
+				quiet("change")
+				if tt.shadow && e.logs.find("honeypot notice: would post") != 1 {
+					t.Errorf("would post logged %d times, want once", e.logs.find("honeypot notice: would post"))
+				}
+			})
+		})
+	}
+}
+
+// TestNoticeRetry: after a definite failure the next item waits 10 minutes, after a transient
+// one a minute; a wanted-state change goes at once; the messages route isn't touched.
+func TestNoticeRetry(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		err    error
+		floor  time.Duration
+		status string
+	}{
+		{"failed", missingPerms(), noticeRetryFailed, "Failed: Missing Permissions"},
+		{"retrying", apiErr(http.StatusInternalServerError, 0, "Internal Server Error"), noticeRetryTransient, "Retrying at "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				r := &discordtest.Rest{}
+				r.Fail(mPost, tt.err)
+				e := newNoticeEnv(t, noticeOpts{rest: r})
+				if got := e.status(); !strings.HasPrefix(got, tt.status) {
+					t.Fatalf("status = %q, want %q…", got, tt.status)
+				}
+				posts := func() int { return len(e.rest.Created()) }
+				e.advance(tt.floor - noticeTick)
+				if posts() != 1 {
+					t.Errorf("%d posts before the floor, want 1", posts())
+				}
+				e.advance(2 * noticeTick)
+				if posts() != 2 {
+					t.Errorf("%d posts past the floor, want 2", posts())
+				}
+				e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Keep out." })
+				e.advance(noticeTick)
+				if posts() != 3 {
+					t.Errorf("%d posts after a change, want 3", posts())
+				}
+				if st := e.m.queue.Stats().Routes[routeMessages]; st.Failures != 0 || st.Answers != 0 {
+					t.Errorf("messages route %+v, want untouched", st)
+				}
+			})
+		})
+	}
+}
+
+// TestNoticeShadowKeepsRow (must-fix 2): Shadow keeps a row of another channel, showing would
+// post, then would delete when the notice is turned off, and writes nothing; the next start On
+// deletes that old notice and posts.
+func TestNoticeShadowKeepsRow(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &discordtest.Rest{}
+		old := botMessage(1, noticeBan)
+		old.ChannelID = chanA
+		r.SetMessage(old)
+		store := newMemNotices()
+		store.set(*rowOf(chanA, messageID(1)))
+		shadow := newNoticeEnv(t, noticeOpts{shadow: true, rest: r, store: store})
+		if got := shadow.status(); got != "Would post" {
+			t.Errorf("Shadow status = %q, want Would post", got)
+		}
+		shadow.live.set(func(s *Settings) { s.HoneypotNotice = false })
+		shadow.advance(noticeTick)
+		if got := shadow.status(); got != "Would delete" {
+			t.Errorf("Shadow, notice off: %q, want Would delete", got)
+		}
+		if row, ok := store.row(); !ok || row != *rowOf(chanA, messageID(1)) || store.writeCount() != 0 || len(r.Calls()) != 0 {
+			t.Errorf("Shadow: row %+v %v, %d row writes, calls %v; want the row kept, no call", row, ok, store.writeCount(), r.Methods())
+		}
+
+		on := newNoticeEnv(t, noticeOpts{rest: r, store: store})
+		w := on.writes()
+		if len(w) != 2 || w[0].Method != mDel || w[0].MessageID != messageID(1) || w[0].ChannelID != chanA ||
+			w[1].Method != mPost || w[1].ChannelID != honeypotCh {
+			t.Errorf("On writes %+v, want the old notice deleted, then a post", w)
+		}
+		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, 1) {
+			t.Errorf("row %+v %v, want the new notice", row, ok)
+		}
+	})
+}
+
+// TestNoticeShadowAdopts (must-fix 2): Shadow writes a row only by adopting; a message gone
+// later in Shadow is would post, its row kept.
+func TestNoticeShadowAdopts(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &discordtest.Rest{}
+		r.SetMessage(botMessage(3, "Hand-posted notice."))
+		store := newMemNotices()
+		e := newNoticeEnv(t, noticeOpts{shadow: true, rest: r, store: store})
+		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, messageID(3)) {
+			t.Errorf("row %+v %v, want the adopted message", row, ok)
+		}
+		if got := e.status(); got != "Would edit" || len(e.writes()) != 0 {
+			t.Errorf("status %q, writes %+v; want Would edit, none", got, e.writes())
+		}
+		r.RemoveMessage(messageID(3))
+		e.m.unverifyNotice()
+		synctest.Wait()
+		if got := e.status(); got != "Would post" || store.writeCount() != 1 || len(e.writes()) != 0 {
+			t.Errorf("status %q, %d row writes; want Would post, the adoption's only", got, store.writeCount())
+		}
+	})
+}
+
+// TestNoticeAdoption (must-fix 3): the newest plain bot message is adopted, a link preview
+// included; a github reference reply resent without its reference (a rich embed) and bot
+// messages with components, attachments or a reference are skipped, others counted; with none,
+// the scan is logged.
+func TestNoticeAdoption(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &discordtest.Rest{}
+		older := botMessage(1, "An older bot message.")
+		preview := botMessage(2, noticeBan)
+		preview.Flags = 0
+		preview.Embeds = []discord.Embed{{Type: discord.EmbedTypeLink, URL: "https://example.org"}}
+		fallback := botMessage(3, "")
+		fallback.Embeds = []discord.Embed{{Type: discord.EmbedTypeRich, Title: "example/app#123"}}
+		buttons := botMessage(4, "With a button.")
+		buttons.Components = []discord.LayoutComponent{discord.ActionRowComponent{}}
+		file := botMessage(5, "With a file.")
+		file.Attachments = []discord.Attachment{{ID: 9, Filename: "a.txt"}}
+		replyTo := messageID(1)
+		replied := botMessage(6, "A reply.")
+		replied.MessageReference = &discord.MessageReference{MessageID: &replyTo}
+		member := botMessage(7, "A member's message.")
+		member.Author = discord.User{ID: userID}
+		for _, m := range []discord.Message{older, preview, fallback, buttons, file, replied, member} {
+			r.SetMessage(m)
+		}
+		store := newMemNotices()
+		e := newNoticeEnv(t, noticeOpts{rest: r, store: store})
+		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, messageID(2)) {
+			t.Errorf("row %+v %v, want the link preview's message", row, ok)
+		}
+		if got := e.methods(0); !slices.Equal(got, []string{mScan, mEdit}) {
+			t.Errorf("calls %v, want the scan and an edit hiding its preview", got)
+		}
+		if e.logs.find("honeypot notice: other bot messages left") != 1 || e.logs.find("honeypot notice: scan found no notice") != 0 {
+			t.Error("want the older bot message counted and no scan-found-none line")
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			e := newNoticeEnv(t, noticeOpts{})
+			if e.logs.find("honeypot notice: scan found no notice") != 1 {
+				t.Error("no scan-found-none line")
+			}
+		})
+	})
+}
+
+// TestNoticeRoute (must-fix 4): the notice's calls are observed under its own route: it runs
+// while messages is paused, and its success leaves messages paused.
+func TestNoticeRoute(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newNoticeEnv(t, noticeOpts{stopped: true})
+		e.startQueue()
+		for i := range 5 {
+			e.m.queue.Enqueue(t.Context(), actionq.Item{
+				Key: snowflake.ID(i + 1), Name: "deletes", Low: true, Routes: deleteRoutes,
+				Run: func(ctx context.Context) error {
+					actionq.Observe(ctx, routeMessages, apiErr(http.StatusBadGateway, 0, "Bad Gateway"))
+					return nil
+				},
+			})
+		}
+		synctest.Wait()
+		if st := e.m.queue.Stats().Routes[routeMessages]; st.State != "open" {
+			t.Fatalf("messages %+v, want open", st)
+		}
+		e.startJob()
+		st := e.m.queue.Stats().Routes
+		if len(e.rest.Created()) != 1 || st[routeNotice].Successes != 2 || st[routeMessages].State != "open" ||
+			st[routeMessages].Successes != 0 {
+			t.Errorf("posts %d, routes %+v; want the notice posted, messages still open", len(e.rest.Created()), st)
+		}
+	})
+}
+
+// TestNoticeShortCalls: a hung read is cut at noticeCallTimeout, freeing the worker long before
+// the action's minute; the item retries at its floor.
+func TestNoticeShortCalls(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &discordtest.Rest{}
+		r.Block(mScan)
+		start := time.Now()
+		e := newNoticeEnv(t, noticeOpts{rest: r})
+		if got := e.status(); got != "Pending" {
+			t.Errorf("status %q while the read hangs, want Pending", got)
+		}
+		e.advance(noticeCallTimeout)
+		want := "Retrying at " + start.Add(noticeCallTimeout+noticeRetryTransient).UTC().Format(time.RFC3339)
+		if got := e.status(); !strings.HasPrefix(got, want) {
+			t.Errorf("status %q, want %q…", got, want)
+		}
+		if b := e.m.queue.Stats().Bytes; b != 0 {
+			t.Errorf("queue holds %d bytes, want the item done", b)
+		}
+		if c := r.Calls(); len(c) != 1 || !c[0].HasDeadline {
+			t.Errorf("calls %+v, want one with a deadline", c)
+		}
+	})
+}
+
+// TestNoticeEvents: the applied message's delete, or a bulk delete naming it, makes the next item
+// read it and repost; other deletes make no item; GuildReady and dropped deletes make one read;
+// other drops nothing.
+func TestNoticeEvents(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		send  func(e *noticeEnv, id snowflake.ID) error
+		gone  bool
+		calls []string
+	}{
+		{"delete", func(e *noticeEnv, id snowflake.ID) error {
+			return e.m.onNoticeDelete(e.t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, id))
+		}, true, []string{mGet, mScan, mPost}},
+		{"bulk delete", func(e *noticeEnv, id snowflake.ID) error {
+			return e.m.onNoticeBulkDelete(e.t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(9), id))
+		}, true, []string{mGet, mScan, mPost}},
+		{"other delete", func(e *noticeEnv, _ snowflake.ID) error {
+			return e.m.onNoticeDelete(e.t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, messageID(9)))
+		}, false, nil},
+		{"other bulk delete", func(e *noticeEnv, _ snowflake.ID) error {
+			return e.m.onNoticeBulkDelete(e.t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(9), messageID(10)))
+		}, false, nil},
+		{"ready", func(e *noticeEnv, _ snowflake.ID) error {
+			return e.m.onNoticeReady(e.t.Context(), discordtest.GuildReady(nil, guildID))
+		}, false, []string{mGet}},
+		{"dropped deletes", func(e *noticeEnv, _ snowflake.ID) error {
+			e.m.EventsDropped(e.t.Context(), core.EventDrops{Events: map[string]int64{"GuildMessageDeleteBulk": 2}})
+			return nil
+		}, false, []string{mGet}},
+		{"dropped ready", func(e *noticeEnv, _ snowflake.ID) error {
+			e.m.EventsDropped(e.t.Context(), core.EventDrops{Events: map[string]int64{"GuildReady": 1}})
+			return nil
+		}, false, []string{mGet}},
+		{"dropped leaves", func(e *noticeEnv, _ snowflake.ID) error {
+			e.m.EventsDropped(e.t.Context(), core.EventDrops{Events: map[string]int64{"GuildMemberLeave": 2}})
+			return nil
+		}, false, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				e := newNoticeEnv(t, noticeOpts{})
+				row, _ := e.store.row()
+				n := len(e.rest.Calls())
+				if tt.gone {
+					e.rest.RemoveMessage(row.MessageID)
+				}
+				if err := tt.send(e, row.MessageID); err != nil {
+					t.Fatal(err)
+				}
+				e.advance(time.Hour)
+				if got := e.methods(n); !slices.Equal(got, tt.calls) {
+					t.Errorf("calls %v, want %v", got, tt.calls)
+				}
+			})
+		})
+	}
+}
+
+// TestNoticeSeam: the event handlers and the drop observer make no Discord call (ADR 0014 §2).
+func TestNoticeSeam(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newNoticeEnv(t, noticeOpts{stopped: true})
+		e.m.notice.has, e.m.notice.row = true, *rowOf(honeypotCh, 1)
+		done := e.rest.Forbid(t)
+		ctx := t.Context()
+		for _, err := range []error{
+			e.m.onNoticeDelete(ctx, discordtest.GuildMessageDelete(nil, guildID, honeypotCh, 1)),
+			e.m.onNoticeBulkDelete(ctx, discordtest.BulkDelete(nil, guildID, honeypotCh, 1, 2)),
+			e.m.onNoticeReady(ctx, discordtest.GuildReady(nil, guildID)),
+		} {
+			if err != nil {
+				t.Error(err)
+			}
+		}
+		e.m.EventsDropped(ctx, core.EventDrops{Events: map[string]int64{"GuildMessageDelete": 1}})
+		done()
+		if c := e.rest.Calls(); len(c) != 0 {
+			t.Errorf("calls %+v, want none", c)
+		}
+	})
+}
+
+// TestNoticeLowShare: past the queue's low share the notice item is refused uncounted while a
+// ban is still admitted, and the job queues it again once the backlog is worked off.
+func TestNoticeLowShare(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newNoticeEnv(t, noticeOpts{stopped: true})
+		for i := range actionQueueSize / 2 {
+			e.m.queue.Enqueue(t.Context(), actionq.Item{
+				Key: snowflake.ID(i + 1), Name: "deletes", Low: true,
+				Run: func(context.Context) error { return nil },
+			})
+		}
+		e.m.noticeCheck(t.Context())
+		e.m.notice.mu.Lock()
+		queued := e.m.notice.queued
+		e.m.notice.mu.Unlock()
+		if st := e.m.queue.Stats(); st.Dropped != 0 || queued {
+			t.Errorf("dropped %d, notice queued %v; want it refused uncounted", st.Dropped, queued)
+		}
+		ban := make(chan struct{})
+		e.m.queue.Enqueue(t.Context(), actionq.Item{
+			Key: userID, Name: "honeypot", Class: classBan, Subject: userID,
+			Run: func(context.Context) error { close(ban); return nil },
+		})
+		e.startQueue()
+		waitFor(t, ban, "the ban")
+		e.startJob()
+		if c := e.rest.Created(); len(c) != 1 {
+			t.Errorf("%d posts, want the notice once the backlog is gone", len(c))
+		}
+		if st := e.m.queue.Stats(); st.Dropped != 0 {
+			t.Errorf("dropped %d, want none", st.Dropped)
+		}
+	})
+}
+
+// TestNoticeShutdown: a notice item still queued at shutdown is dropped uncounted; a post that
+// landed though its call was cut is adopted by the next start, not posted again.
+func TestNoticeShutdown(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &discordtest.Rest{}
+		store := newMemNotices()
+		first := newNoticeEnv(t, noticeOpts{rest: r, store: store, stopped: true})
+		first.m.noticeCheck(t.Context())
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_ = first.m.queue.Drain(ctx) // cut on purpose: it reports the drop
+		first.m.notice.mu.Lock()
+		queued := first.m.notice.queued
+		first.m.notice.mu.Unlock()
+		if st := first.m.queue.Stats(); st.Dropped != 0 || queued {
+			t.Errorf("dropped %d, queued %v; want the notice dropped uncounted", st.Dropped, queued)
+		}
+
+		r.SetMessage(botMessage(4, noticeBan)) // the cut post, landed, with no row
+		second := newNoticeEnv(t, noticeOpts{rest: r, store: store})
+		if c := r.Created(); len(c) != 0 {
+			t.Errorf("%d posts, want the landed one adopted", len(c))
+		}
+		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, messageID(4)) {
+			t.Errorf("row %+v %v, want the adopted message", row, ok)
+		}
+		if got := second.status(); got != "Posted: "+noticeLink(honeypotCh, messageID(4)) {
+			t.Errorf("status %q", got)
+		}
+	})
+}
+
+// heldREST holds the notice's calls of method until released: a post before it is sent, a read
+// after it is answered.
+type heldREST struct {
+	*discordtest.Rest
+	method  string
+	release chan struct{}
+	held    chan struct{}
+}
+
+func newHeldREST(r *discordtest.Rest, method string) *heldREST {
+	return &heldREST{Rest: r, method: method, release: make(chan struct{}), held: make(chan struct{}, 1)}
+}
+
+func (h *heldREST) hold(method string) {
+	if method == h.method {
+		select {
+		case h.held <- struct{}{}:
+		default:
+		}
+		<-h.release
+	}
+}
+
+func (h *heldREST) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error) {
+	h.hold(mPost)
+	return h.Rest.CreateMessage(channelID, mc, opts...)
+}
+
+func (h *heldREST) GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error) {
+	m, err := h.Rest.GetMessage(channelID, messageID, opts...)
+	h.hold(mGet)
+	return m, err
+}
+
+// TestNoticeChanges: two changes inside one tick make one edit; a change while an item runs
+// makes a second item; the channel leaving the cache makes one item, which deletes the row.
+func TestNoticeChanges(t *testing.T) {
+	t.Parallel()
+	t.Run("two within a tick", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			e := newNoticeEnv(t, noticeOpts{})
+			n := len(e.rest.Calls())
+			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "First." })
+			e.advance(2 * time.Second)
+			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Second." })
+			e.advance(time.Hour)
+			u := e.rest.Updated()
+			if got := e.methods(n); !slices.Equal(got, []string{mEdit}) || len(u) != 1 || *u[0].Update.Content != "Second." {
+				t.Errorf("calls %v, want one edit to Second.", got)
+			}
+		})
+	})
+	t.Run("during an item", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r := &discordtest.Rest{}
+			h := newHeldREST(r, mPost)
+			e := newNoticeEnv(t, noticeOpts{rest: r, stopped: true})
+			e.m.rest = h
+			e.startQueue()
+			e.startJob()
+			<-h.held
+			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Changed." })
+			close(h.release)
+			e.advance(time.Hour)
+			if got := e.methods(0); !slices.Equal(got, []string{mScan, mPost, mEdit}) {
+				t.Errorf("calls %v, want the post, then an edit without a read", got)
+			}
+		})
+	})
+	t.Run("unverified during an item", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			// A ready unverifies; once its read found the message, the message is deleted: the
+			// read's answer settles nothing, so the next item reads again and reposts.
+			r := &discordtest.Rest{}
+			e := newNoticeEnv(t, noticeOpts{rest: r})
+			h := newHeldREST(r, mGet)
+			e.m.rest = h
+			row, _ := e.store.row()
+			n := len(r.Calls())
+			if err := e.m.onNoticeReady(t.Context(), discordtest.GuildReady(nil, guildID)); err != nil {
+				t.Fatal(err)
+			}
+			<-h.held
+			r.RemoveMessage(row.MessageID)
+			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, row.MessageID)); err != nil {
+				t.Fatal(err)
+			}
+			close(h.release)
+			e.advance(time.Hour)
+			if got := e.methods(n); !slices.Equal(got, []string{mGet, mGet, mScan, mPost}) {
+				t.Errorf("calls %v, want a second read, then a repost", got)
+			}
+		})
+	})
+	t.Run("channel leaves the cache", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			e := newNoticeEnv(t, noticeOpts{})
+			n := len(e.rest.Calls())
+			e.rest.Fail(mGet, discordtest.ErrUnknownChannel)
+			e.caches.RemoveChannel(honeypotCh)
+			e.advance(time.Hour)
+			if got := e.methods(n); !slices.Equal(got, []string{mGet}) {
+				t.Errorf("calls %v, want one read", got)
+			}
+			if _, ok := e.store.row(); ok {
+				t.Error("row kept, want it deleted")
+			}
+			if h := e.m.Health(t.Context()); h.State != core.StateDegraded || e.status() != "Not posted: channel not found" {
+				t.Errorf("health %s %q", h.State, e.status())
+			}
+		})
+	})
+}
+
+// TestNoticeRowWriteFails: a failed row write keeps the row in memory and fails the item; the
+// next writes it without posting again.
+func TestNoticeRowWriteFails(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		store := newMemNotices()
+		store.setFail(errors.New("database down"))
+		e := newNoticeEnv(t, noticeOpts{store: store})
+		if !strings.HasPrefix(e.status(), "Retrying at ") {
+			t.Errorf("status %q, want retrying", e.status())
+		}
+		store.setFail(nil)
+		e.advance(noticeRetryTransient + noticeTick)
+		if row, ok := store.row(); !ok || row.MessageID != 1 || len(e.rest.Created()) != 1 {
+			t.Errorf("row %+v %v, %d posts; want the first post's row, one post", row, ok, len(e.rest.Created()))
+		}
+		if got := e.status(); got != "Posted: "+noticeLink(honeypotCh, 1) {
+			t.Errorf("status %q", got)
+		}
+	})
+}

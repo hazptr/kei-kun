@@ -130,8 +130,14 @@ type Field struct {
 	// Optional: a string may be "" (unset). IDs and lists are always optional.
 	Optional bool `json:"optional"`
 	// MaxLen bounds a string, in characters; 0 is no bound.
-	MaxLen  int      `json:"maxLen"`
-	Choices []Choice `json:"choices"` // an enum's values, in order
+	MaxLen int `json:"maxLen"`
+	// Multiline: a string that may run over several lines, edited in a text area and sent
+	// trimmed.
+	Multiline bool `json:"multiline"`
+	// Placeholder is what the empty input shows (a string's: what an empty value stands for);
+	// "" none.
+	Placeholder string   `json:"placeholder"`
+	Choices     []Choice `json:"choices"` // an enum's values, in order
 	// ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.
 	ChannelTypes []int `json:"channelTypes"`
 	// Shadow: the module's shadow toggle, an inner switch that keeps part of the running module

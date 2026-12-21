@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extannounce"
@@ -268,6 +271,54 @@ func TestLevelsShadowThroughHost(t *testing.T) {
 			default:
 				if len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat {
 					t.Errorf("writes On %+v, want the announcement", w)
+				}
+			}
+		})
+	}
+}
+
+// TestAntispamNoticeShadowThroughHost: anti-spam on the host main builds with a honeypot channel
+// and its notice on. In Shadow the notice's job reads the channel, logs that it would post and
+// writes nothing; On it posts the notice in the honeypot.
+func TestAntispamNoticeShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	const honeypot = snowflake.ID(1215000000000000046)
+	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			set := defaultSettings()
+			as := antispam.DefaultSettings()
+			as.HoneypotChannel = honeypot
+			set.antispam.src = core.Fixed(as)
+			var ch discord.UnmarshalChannel
+			if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":0,"guild_id":"%d","name":"honeypot"}`,
+				honeypot, discordtest.GuildID), &ch); err != nil {
+				t.Fatal(err)
+			}
+			text, ok := ch.Channel.(discord.GuildChannel)
+			if !ok {
+				t.Fatalf("%T", ch.Channel)
+			}
+			s := startShadowHost(t, "antispam", mode, set, func(c *bot.Client) { c.Caches.AddChannel(text) })
+			done := func() bool {
+				if mode == core.ModeShadow {
+					return s.logs.has("honeypot notice: would post")
+				}
+				return len(s.writes()) > 0
+			}
+			if !waitUpTo(30*time.Second, done) {
+				t.Fatalf("%s: no notice handled", mode)
+			}
+			stopHost(t, s.h, s.posts)
+			w := s.writes()
+			switch mode {
+			case core.ModeShadow:
+				if len(w) != 0 {
+					t.Errorf("Discord writes in Shadow: %+v", w)
+				}
+			default:
+				if len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != honeypot {
+					t.Errorf("writes On %+v, want the notice", w)
 				}
 			}
 		})

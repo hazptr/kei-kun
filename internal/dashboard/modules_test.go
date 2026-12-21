@@ -25,8 +25,9 @@ func withModes(tb testing.TB, deps *dashboard.Deps) {
 	deps.Caps = testCaps(tb, staffDoc(), accesstest.Declaring("settings", settingsapi.Capabilities([]*settings.Group(nil)), nil))
 }
 
-// fakeModes is main's modules view: antispam running in Shadow and saved On, tags On, levels
-// Off, mod Off without a group, modlog On posting two categories, and one unknown key.
+// fakeModes is main's modules view: antispam running in Shadow and saved On with a note under
+// Off, tags On, levels Off, mod Off without a group, modlog On posting two categories, and one
+// unknown key.
 type fakeModes struct{}
 
 func (fakeModes) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
@@ -34,7 +35,10 @@ func (fakeModes) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
 	three := []core.Mode{core.ModeOff, core.ModeShadow, core.ModeOn}
 	two := []core.Mode{core.ModeOff, core.ModeOn}
 	return []dashboard.ModuleMode{
-		{Name: "antispam", Label: core.Literal("Anti-spam"), Modes: three, Running: core.ModeShadow, Stored: core.ModeOn, Since: since, Group: "antispam"},
+		{
+			Name: "antispam", Label: core.Literal("Anti-spam"), Modes: three, Running: core.ModeShadow, Stored: core.ModeOn, Since: since, Group: "antispam",
+			OffNote: core.Literal("Off leaves the honeypot notice posted."),
+		},
 		{Name: "tags", Label: core.Literal("Tags"), Modes: two, Running: core.ModeOn, Stored: core.ModeOn, Group: "tags"},
 		{Name: "levels", Label: core.Literal("Levels"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff, Group: "levels"},
 		{Name: "mod", Label: core.Literal("Moderation"), Modes: two, Running: core.ModeOff, Stored: core.ModeOff},
@@ -58,7 +62,7 @@ func (r *fakeRestarter) Restart() error {
 
 // TestModulesRoute: /api/modules lists each feature module with its modes, the running and the
 // stored one, since when it runs so (null when not recorded), its health row's state, detail and
-// silent switches (a module the host has no row for is OK), and its group; the modules group's
+// silent switches (a module the host has no row for is OK), its group and its Off note ("" none); the modules group's
 // problems rendered; the other rows as core services; and the restart's availability and the
 // process's start.
 func TestModulesRoute(t *testing.T) {
@@ -74,15 +78,16 @@ func TestModulesRoute(t *testing.T) {
 	rec := do(t, d, http.MethodGet, dashboard.PathModules, nil)
 	const want = `{"features":[` +
 		`{"name":"antispam","label":"Anti-spam","modes":["off","shadow","on"],"running":"shadow","stored":"on",` +
-		`"since":"2026-12-20T10:00:00Z","state":"ok","detail":"","silent":[],"posting":null,"group":"antispam"},` +
+		`"since":"2026-12-20T10:00:00Z","state":"ok","detail":"","silent":[],"posting":null,"group":"antispam",` +
+		`"offNote":"Off leaves the honeypot notice posted."},` +
 		`{"name":"tags","label":"Tags","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"detail":"","silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"posting":null,"group":"tags"},` +
+		`"detail":"","silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"posting":null,"group":"tags","offNote":""},` +
 		`{"name":"levels","label":"Levels","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"posting":null,"group":"levels"},` +
+		`"detail":"","silent":[],"posting":null,"group":"levels","offNote":""},` +
 		`{"name":"mod","label":"Moderation","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"posting":null,"group":""},` +
+		`"detail":"","silent":[],"posting":null,"group":"","offNote":""},` +
 		`{"name":"modlog","label":"Mod log","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"posting":["Messages","Moderation"],"group":""}],` +
+		`"detail":"","silent":[],"posting":["Messages","Moderation"],"group":"","offNote":""}],` +
 		`"problems":["bogus is not a setting"],` +
 		`"services":[{"name":"dashboard","state":"degraded","detail":"not serving: listen tcp :1: in use"}],` +
 		`"restart":{"available":true,"startedAt":"2023-11-14T22:13:20Z"}}`

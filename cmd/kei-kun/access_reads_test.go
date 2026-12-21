@@ -35,6 +35,7 @@ func accessReadExceptions() []string {
 		"tags/tags.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
 		"cmdsync/cmdsync.go:invite: Permissions",
+		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
 		// A capability's Discord permission, in its declaration (§6, §11).
 		"mod/access.go:Capabilities: discord.Permission",
 		"tags/access.go:Capabilities: discord.Permission",

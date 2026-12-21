@@ -19,7 +19,7 @@ const builtinNamespace = "settings"
 // <group>.settings.title; each section <group>.settings.section.<key> (section "mode"
 // settings.settings.section.mode), a scope line's section among them; each field's
 // <group>.settings.<key>.label and .help, a silent field's .silent (none for Shadow, whose label
-// it is), an enum's choices
+// it is), a field with a placeholder's .placeholder, an enum's choices
 // <group>.settings.<key>.<value> (none for a LiteralEnum's), and a records field's record fields
 // <group>.settings.<key>.<item>.label, .help and .<value>. The English catalog must have each
 // (CheckSpec).
@@ -74,6 +74,9 @@ func resolve[T core.Settings](s Spec[T], english English) resolution {
 			fields[i].Silent = fields[i].Label
 		case info.silent:
 			fields[i].Silent = r.msg(core.MsgID(s.Name + ".settings." + info.Key + ".silent"))
+		}
+		if info.placeholder {
+			fields[i].Placeholder = r.msg(core.MsgID(s.Name + ".settings." + info.Key + ".placeholder"))
 		}
 	}
 	scopes := make([]ScopeInfo, len(s.Scopes))

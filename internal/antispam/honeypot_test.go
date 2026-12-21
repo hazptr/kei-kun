@@ -593,6 +593,9 @@ func TestExemptAuthors(t *testing.T) {
 		modify func(m *discord.Message)
 	}{
 		{"bot", func(m *discord.Message) { m.Author.Bot = true }},
+		{"the bot's own notice", func(m *discord.Message) {
+			m.Author, m.Member, m.Flags = discord.User{ID: discordtest.SelfID, Bot: true}, nil, discord.MessageFlagSuppressEmbeds
+		}},
 		{"system user", func(m *discord.Message) { m.Author.System = true }},
 		{"webhook", func(m *discord.Message) { m.WebhookID = &webhook }},
 		{"system message", func(m *discord.Message) { m.Type = discord.MessageTypeUserJoin }},

@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/dropnote"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
 )
@@ -188,6 +189,24 @@ func (f *fakeREST) GetMember(_, userID snowflake.ID, opts ...rest.RequestOpt) (*
 	return f.member(discordtest.RequestContext(opts), userID)
 }
 
+// The notice's calls: these tests never start its job.
+
+func (*fakeREST) CreateMessage(snowflake.ID, discord.MessageCreate, ...rest.RequestOpt) (*discord.Message, error) {
+	return nil, errors.New("fakeREST: CreateMessage")
+}
+
+func (*fakeREST) UpdateMessage(snowflake.ID, snowflake.ID, discord.MessageUpdate, ...rest.RequestOpt) (*discord.Message, error) {
+	return nil, errors.New("fakeREST: UpdateMessage")
+}
+
+func (*fakeREST) GetMessage(snowflake.ID, snowflake.ID, ...rest.RequestOpt) (*discord.Message, error) {
+	return nil, errors.New("fakeREST: GetMessage")
+}
+
+func (*fakeREST) GetMessages(snowflake.ID, snowflake.ID, snowflake.ID, snowflake.ID, int, ...rest.RequestOpt) ([]discord.Message, error) {
+	return nil, errors.New("fakeREST: GetMessages")
+}
+
 func (f *fakeREST) deletedIDs() []snowflake.ID {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -225,7 +244,9 @@ func fakeModuleClient(r *fakeREST, size func(any) int64, now func() time.Time) (
 		HoneypotChannel: honeypotCh, HoneypotAction: ActionBan, HoneypotDeleteSpan: time.Hour,
 		Dup: DupConfig{Channels: 3, Window: time.Minute}, DupMinTextLen: 10, DupTimeout: 10 * time.Minute,
 	})
-	m := New(settings, core.Fixed(core.Shared{}), testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c, nopPoster{}, nil, now, slog.New(logs))
+	// No printer: these tests never start the notice's job.
+	m := New(guildID, settings, core.Fixed(core.Shared{}), i18ntest.Fixed{}, testAccess(staffRole), nopDB{}, nopCases{}, r, c.Caches, c,
+		nopPoster{}, nil, now, slog.New(logs))
 	if size != nil {
 		m.size = size
 	}

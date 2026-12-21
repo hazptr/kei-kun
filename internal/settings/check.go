@@ -202,7 +202,8 @@ func checkKindFit(i FieldInfo) []error {
 	return append(errs, checkMarkFit(i)...)
 }
 
-// checkMarkFit refuses StaleAsDefault, Silent and UnsetOff on a field they don't apply to.
+// checkMarkFit refuses StaleAsDefault, Silent, UnsetOff, Multiline and Placeholder on a field
+// they don't apply to.
 func checkMarkFit(i FieldInfo) []error {
 	var errs []error
 	if i.staleAsDefault && !i.literal {
@@ -213,6 +214,12 @@ func checkMarkFit(i FieldInfo) []error {
 	}
 	if i.UnsetOff && i.Kind != KindChannel {
 		errs = append(errs, errors.New("UnsetOff is for a channel"))
+	}
+	if i.Multiline && i.Kind != KindString {
+		errs = append(errs, errors.New("Opts.Multiline is for a string"))
+	}
+	if i.placeholder && i.Kind != KindString {
+		errs = append(errs, errors.New("Opts.Placeholder is for a string"))
 	}
 	return errs
 }
@@ -281,8 +288,8 @@ func checkItem(i *FieldInfo) []error {
 	default:
 		return append(errs, fmt.Errorf("kind %s: want enum, duration, string, channel, bool, roles or names", i.Kind))
 	}
-	if i.section != "" || i.MaxItems != 0 || i.Protected || i.Shadow || i.silent || i.UnsetOff {
-		errs = append(errs, errors.New("no Section, MaxItems, Protected, Silent or UnsetOff on a record field"))
+	if i.section != "" || i.MaxItems != 0 || i.Protected || i.Shadow || i.silent || i.UnsetOff || i.Multiline || i.placeholder {
+		errs = append(errs, errors.New("no Section, MaxItems, Protected, Silent, UnsetOff, Multiline or Placeholder on a record field"))
 	}
 	errs = append(errs, checkKindFit(*i)...)
 	if err := checkNaturalKey(i); err != nil {

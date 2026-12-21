@@ -495,7 +495,7 @@ func TestRecordsCheckSpec(t *testing.T) {
 		{
 			"record field with a section", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
 				Duration("span", func(s *badStep) *time.Duration { return &s.Span }, Opts{Section: "x"})),
-			`record field "span": no Section, MaxItems, Protected, Silent or UnsetOff on a record field`,
+			`record field "span": no Section, MaxItems, Protected, Silent, UnsetOff, Multiline or Placeholder on a record field`,
 		},
 		{"record field key not a key part", spec(Opts{MaxItems: 5}, action("a"), noteAsEnum,
 			Duration("Span", func(s *badStep) *time.Duration { return &s.Span }, Opts{})), `record field "Span": key "Span": want [a-z][a-z0-9_]*`},

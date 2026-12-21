@@ -36,6 +36,9 @@ type ModuleMode struct {
 	// Posting are the log categories it posts to now (their settings labels); nil for a module
 	// without log categories, empty when none is set.
 	Posting []core.Msg
+	// OffNote is what its mode control shows under Off: what switching it off leaves behind;
+	// zero for none.
+	OffNote core.Msg
 }
 
 // modulesView gives the Modules page the feature modules, in the modules group's order, and
@@ -93,6 +96,9 @@ func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.Mo
 		Name: m.Name, Label: p.Text(m.Label), Modes: make([]string, len(m.Modes)),
 		Running: string(m.Running), Stored: string(m.Stored), State: core.StateOK.String(), Silent: []SilentSwitch{},
 		Group: m.Group,
+	}
+	if m.OffNote.ID != "" || m.OffNote.Pattern != "" {
+		f.OffNote = p.Text(m.OffNote)
 	}
 	if m.Posting != nil {
 		posting := make([]string, len(m.Posting))

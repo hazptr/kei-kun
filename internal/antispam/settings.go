@@ -16,6 +16,8 @@ import (
 const (
 	keyHoneypotAction         = "honeypot_action"
 	keyHoneypotDeleteMessages = "honeypot_delete_messages"
+	keyHoneypotNotice         = "honeypot_notice"
+	keyHoneypotNoticeText     = "honeypot_notice_text"
 	keyDuplicateChannels      = "duplicate_channels"
 	keyDuplicateWindow        = "duplicate_window"
 	keyDuplicateMinTextLength = "duplicate_min_text_length"
@@ -27,6 +29,11 @@ type Settings struct {
 	HoneypotChannel    snowflake.ID
 	HoneypotAction     Action
 	HoneypotDeleteSpan time.Duration // message history deleted with the ban
+	// HoneypotNotice posts a notice in the honeypot channel saying what it is (ADR 0021).
+	HoneypotNotice bool
+	// HoneypotNoticeText is the notice's text, as written; "" is the default text for the
+	// action, in the server language.
+	HoneypotNoticeText string
 
 	Dup           DupConfig
 	DupMinTextLen int
@@ -59,11 +66,12 @@ func (s Settings) Validate() error {
 }
 
 // DefaultSettings are anti-spam's defaults: no honeypot channel, so the honeypot is off until
-// one is set. Whether anti-spam acts is its module mode (ADR 0020).
+// one is set; the notice on, so a honeypot channel says what it is once set. Whether anti-spam acts is its module mode (ADR 0020).
 func DefaultSettings() Settings {
 	return Settings{
 		HoneypotAction:     ActionBan,
 		HoneypotDeleteSpan: time.Hour,
+		HoneypotNotice:     true,
 		Dup:                DupConfig{Channels: 3, Window: 30 * time.Second},
 		DupMinTextLen:      10,
 		DupTimeout:         time.Hour,
@@ -86,6 +94,10 @@ func SettingsSpec() settings.Spec[Settings] {
 			settings.Enum(keyHoneypotAction, func(s *Settings) *Action { return &s.HoneypotAction },
 				[]settings.Choice{{Value: string(ActionBan)}, {Value: string(ActionSoftban)}}, settings.Opts{Section: honeypot}),
 			settings.Duration(keyHoneypotDeleteMessages, func(s *Settings) *time.Duration { return &s.HoneypotDeleteSpan }, settings.Opts{Section: honeypot}),
+			settings.Bool(keyHoneypotNotice, func(s *Settings) *bool { return &s.HoneypotNotice }, settings.Opts{Section: honeypot}),
+			settings.String(keyHoneypotNoticeText, func(s *Settings) *string { return &s.HoneypotNoticeText }, settings.Opts{
+				Section: honeypot, Optional: true, MaxLen: noticeMaxLen, Multiline: true, Placeholder: true,
+			}),
 			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup}),
 			settings.Duration(keyDuplicateWindow, func(s *Settings) *time.Duration { return &s.Dup.Window }, settings.Opts{Section: dup}),
 			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup}),

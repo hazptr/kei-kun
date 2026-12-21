@@ -247,9 +247,10 @@ function ModuleRow({ module: m }: { readonly module: ModuleStatus }) {
       )}
       {(m.fields.length > 0 || shown.length > 0) && (
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground text-xs">
+          {/* A value may be a long link (the honeypot notice's): it wraps rather than overflow. */}
           {m.fields.map((f, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: names can repeat; the list is the server's order and never reorders
-            <span key={`f-${i}-${f.name}`}>
+            <span key={`f-${i}-${f.name}`} className="min-w-0 wrap-anywhere">
               {t("overview.field", { name: f.name, value: f.value })}
             </span>
           ))}

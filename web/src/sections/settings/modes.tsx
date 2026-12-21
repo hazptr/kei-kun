@@ -184,11 +184,17 @@ interface ModeControlProps {
   readonly value: string;
   readonly readOnly: boolean;
   readonly onChange: (mode: string) => void;
+  /** What Off leaves behind, shown under the control while it shows Off; "" for nothing. */
+  readonly offNote?: string;
 }
 
-/** A feature module's mode: one toggle per mode it offers; read-only shows them disabled. */
-export function ModeControl({ module, label, modes, value, readOnly, onChange }: ModeControlProps) {
-  return (
+/** A feature module's mode: one toggle per mode it offers; read-only shows them disabled. Under
+ * Off, the module's Off note. */
+export function ModeControl(p: ModeControlProps) {
+  const { module, label, modes, value, readOnly, onChange } = p;
+  const note = value === "off" && p.offNote ? p.offNote : "";
+  const noteId = `mode-off-note-${module}`;
+  const group = (
     <ToggleGroup
       type="single"
       variant="outline"
@@ -197,6 +203,7 @@ export function ModeControl({ module, label, modes, value, readOnly, onChange }:
       value={value}
       disabled={readOnly}
       aria-label={t("modes.modeOf", { module: label })}
+      aria-describedby={note !== "" ? noteId : undefined}
       data-module={module}
       onValueChange={(v) => {
         if (v !== "") {
@@ -210,6 +217,17 @@ export function ModeControl({ module, label, modes, value, readOnly, onChange }:
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
+  );
+  // One tree with or without the note, so choosing Off doesn't remount the group (and lose focus).
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {group}
+      {note !== "" && (
+        <p id={noteId} className="text-muted-foreground text-xs">
+          {note}
+        </p>
+      )}
+    </div>
   );
 }
 

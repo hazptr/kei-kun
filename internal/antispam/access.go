@@ -36,3 +36,7 @@ func (*Module) Capabilities() []core.Capability { return Capabilities() }
 
 // Scopes implements core.Scoped.
 func (*Module) Scopes() []core.Scope { return Scopes() }
+
+// OffNote is the note anti-spam's mode control shows under Off (ADR 0021 §4): the module Off
+// leaves a posted honeypot notice in place.
+func OffNote() core.Msg { return msgOffNote() }

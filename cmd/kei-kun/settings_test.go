@@ -140,7 +140,7 @@ func TestSeedEquivalence(t *testing.T) {
 	t.Parallel()
 	asDefault, mlDefault := antispam.DefaultSettings(), modlog.DefaultSettings()
 	full := antispam.Settings{
-		HoneypotChannel: 40, HoneypotAction: antispam.ActionSoftban, HoneypotDeleteSpan: 2 * time.Hour,
+		HoneypotChannel: 40, HoneypotAction: antispam.ActionSoftban, HoneypotDeleteSpan: 2 * time.Hour, HoneypotNotice: true,
 		Dup: antispam.DupConfig{Channels: 4, Window: time.Minute}, DupMinTextLen: 5, DupTimeout: 90 * time.Minute,
 		AlertRoleID: 41,
 	}

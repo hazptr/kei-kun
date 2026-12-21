@@ -172,6 +172,16 @@ export interface Field {
    * MaxLen bounds a string, in characters; 0 is no bound.
    */
   maxLen: number /* int */;
+  /**
+   * Multiline: a string that may run over several lines, edited in a text area and sent
+   * trimmed.
+   */
+  multiline: boolean;
+  /**
+   * Placeholder is what the empty input shows (a string's: what an empty value stands for);
+   * "" none.
+   */
+  placeholder: string;
   choices: Choice[]; // an enum's values, in order
   /**
    * ChannelTypes filter a channel picker (Discord's channel type numbers); empty is any.

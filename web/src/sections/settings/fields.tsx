@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { DurationInput } from "./duration-input";
 import {
@@ -291,10 +292,21 @@ function FieldInput(p: InputProps) {
         />
       );
     case "string":
-      return (
+      return field.multiline ? (
+        <Textarea
+          id={id}
+          rows={4}
+          value={String(value ?? "")}
+          placeholder={field.placeholder || undefined}
+          aria-required={!field.optional || undefined}
+          onChange={(e) => onChange(e.target.value)}
+          {...aria}
+        />
+      ) : (
         <Input
           id={id}
           value={String(value ?? "")}
+          placeholder={field.placeholder || undefined}
           aria-required={!field.optional || undefined}
           onChange={(e) => onChange(e.target.value)}
           {...aria}

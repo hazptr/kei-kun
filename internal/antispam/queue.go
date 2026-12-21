@@ -31,6 +31,10 @@ const (
 	// memberFetchTimeout bounds an action's fetch of an app owner the member cache lacks, cut from
 	// its actionTimeout: a hung member route holds a worker this long, not the minute (ADR 0014 G2).
 	memberFetchTimeout = 5 * time.Second
+	// noticeCallTimeout bounds each Discord call of a honeypot notice item, like
+	// memberFetchTimeout: in a raid the notice holds the worker the bans leave free for seconds,
+	// not the action's minute (ADR 0021 §3).
+	noticeCallTimeout = 5 * time.Second
 	// bookkeepingTimeout bounds an action's database writes and alert, which run on their own
 	// context: a ban that used up the action's time, or shutdown cancelling it, still gets its hit
 	// row, case and alert.
@@ -51,6 +55,7 @@ const (
 	routeTimeout  actionq.Route = "timeout"  // UpdateMember
 	routeMessages actionq.Route = "messages" // DeleteMessage, BulkDeleteMessages
 	routeMember   actionq.Route = "member"   // GetMember
+	routeNotice   actionq.Route = "notice"   // the honeypot notice's GetMessage(s), CreateMessage, UpdateMessage, DeleteMessage
 )
 
 // The actions' Item.Routes, one slice per combination, never written: what each action's outcome

@@ -6,10 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -75,5 +78,82 @@ func TestQueryRecordHoneypotHit(t *testing.T) {
 		Action: "timeout",
 	}); err == nil {
 		t.Error("action outside ban/softban: want a check constraint error")
+	}
+}
+
+// TestQueryHoneypotNotice: one row per server, replaced by a save; a delete naming another
+// message keeps it.
+func TestQueryHoneypotNotice(t *testing.T) {
+	t.Parallel()
+	d := dbNotices{q: testdb.Pool(t)}
+	ctx := t.Context()
+	if _, ok, err := d.notice(ctx, 1); err != nil || ok {
+		t.Fatalf("empty: %v %v", ok, err)
+	}
+	for _, r := range []noticeRow{{ChannelID: 2, MessageID: 3}, {ChannelID: 4, MessageID: 5}} {
+		if err := d.saveNotice(ctx, 1, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.saveNotice(ctx, 9, noticeRow{ChannelID: 2, MessageID: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok, err := d.notice(ctx, 1); err != nil || !ok || r != (noticeRow{ChannelID: 4, MessageID: 5}) {
+		t.Errorf("after two saves: %+v %v %v, want the second", r, ok, err)
+	}
+	if err := d.deleteNotice(ctx, 1, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := d.notice(ctx, 1); !ok {
+		t.Error("a delete naming the old message deleted the new row")
+	}
+	if err := d.deleteNotice(ctx, 1, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := d.notice(ctx, 1); ok {
+		t.Error("row kept after its delete")
+	}
+	if _, ok, _ := d.notice(ctx, 9); !ok {
+		t.Error("another server's row deleted")
+	}
+}
+
+// TestNoticeHarness: through the host with the database, the notice is posted and its row stored;
+// its delete makes the job repost it and store the new row.
+func TestNoticeHarness(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig()
+	cfg.HoneypotNotice = true
+	h, m, posts := buildHarness(t, cfg)
+	c := h.client.Caches
+	c.AddRole(discord.Role{ID: guildID, GuildID: guildID, Permissions: discord.PermissionViewChannel |
+		discord.PermissionSendMessages | discord.PermissionReadMessageHistory})
+	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID, Bot: true}, GuildID: guildID})
+	c.AddChannel(guildChannel(t, honeypotCh, discord.ChannelTypeGuildText, ""))
+	h.svc = newDispatcher(t, cfg.GuildID, m, slog.New(h.logs), posts)
+	stored := func(not snowflake.ID) noticeRow {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			r, ok, err := m.notices.notice(t.Context(), guildID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok && r.MessageID != not {
+				return r
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("no notice row stored")
+		return noticeRow{}
+	}
+	first := stored(0)
+	if first.ChannelID != honeypotCh || len(h.rest.Created()) != 1 {
+		t.Fatalf("row %+v, %d posts; want one post in the honeypot", first, len(h.rest.Created()))
+	}
+	h.rest.RemoveMessage(first.MessageID)
+	h.svc.OnEvent(discordtest.GuildMessageDelete(h.client, guildID, honeypotCh, first.MessageID))
+	if second := stored(first.MessageID); second.ChannelID != honeypotCh || len(h.rest.Created()) != 2 {
+		t.Errorf("row %+v, %d posts; want the reposted notice", second, len(h.rest.Created()))
 	}
 }

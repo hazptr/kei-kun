@@ -1,4 +1,4 @@
-import type { Channel, Field, Group, Index, Item, Kind, Role } from "@/api/gen/settingsapi";
+import type { Channel, Field, Group, Index, Item, Role } from "@/api/gen/settingsapi";
 import { PathChannels, PathGroup, PathGroups, PathRoles } from "@/api/gen/settingsapi";
 import type { FieldError } from "@/api/gen/webapi";
 import { list, type MessageId, t } from "@/app/strings";
@@ -87,26 +87,30 @@ export function formValue(field: Field, value: unknown): FormValue {
 
 const intPattern = /^[+-]?\d+$/;
 
+/** What wireValue needs of a field. */
+export type WireField = Pick<Field, "kind" | "multiline">;
+
 /**
  * The JSON a PATCH sends for a form value. An int that isn't a whole number in JavaScript's safe
- * range is sent as typed, so the server's problem names it; a duration is trimmed. The app never
- * decides what is valid.
+ * range is sent as typed, so the server's problem names it; a duration and a multi-line string
+ * are trimmed (a textarea's trailing newline isn't padding). The app never decides what is valid.
  */
-export function wireValue(kind: Kind, v: FormValue): unknown {
+export function wireValue(field: WireField, v: FormValue): unknown {
+  const kind = field.kind;
   if (kind === "int" && typeof v === "string") {
     const s = v.trim();
     const n = Number(s);
     return intPattern.test(s) && Number.isSafeInteger(n) ? n : v;
   }
-  if (kind === "duration" && typeof v === "string") {
+  if ((kind === "duration" || (kind === "string" && field.multiline)) && typeof v === "string") {
     return v.trim();
   }
   return v;
 }
 
 /** Whether two form values of a field send the same JSON. */
-export function sameValue(kind: Kind, a: FormValue, b: FormValue): boolean {
-  return JSON.stringify(wireValue(kind, a)) === JSON.stringify(wireValue(kind, b));
+export function sameValue(field: WireField, a: FormValue, b: FormValue): boolean {
+  return JSON.stringify(wireValue(field, a)) === JSON.stringify(wireValue(field, b));
 }
 
 /** Names for IDs: the pickers' lists; an ID they lack shows bare. */
@@ -347,7 +351,7 @@ export function unsent(d: Draft, sent: Draft): Draft {
   for (const [k, v] of Object.entries(d.values)) {
     const f = fields.get(k);
     const was = sent.values[k];
-    if (f === undefined || was === undefined || !sameValue(f.kind, v, was)) {
+    if (f === undefined || was === undefined || !sameValue(f, v, was)) {
       values[k] = v;
     }
   }
@@ -400,7 +404,7 @@ export function rebase(d: Draft, g: Group, mark: boolean): Draft | null {
   };
   for (const [k, v] of Object.entries(d.values)) {
     const f = fields.get(k);
-    if (f === undefined || sameValue(f.kind, v, formValue(f, f.value))) {
+    if (f === undefined || sameValue(f, v, formValue(f, f.value))) {
       continue;
     }
     values[k] = v;

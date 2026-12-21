@@ -124,7 +124,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/members` | The member search (below); `dashboard.use`. |
 | `/api/logout` | `POST`: ends the session and clears its cookie. |
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
-| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `detail`, `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, and `group`), `problems`, `services` and `restart`. |
+| `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `detail`, `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote`: what Off leaves behind, in the request's locale, `""` none), `problems`, `services` and `restart`. |
 | `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
@@ -468,7 +468,8 @@ A **group** is `name`, `module`, `title`, `version` (its revision: a number each
 history row), `restart`, `problems` (the stored document's, as field errors below) and `sections`, each a `title`, its `fields` in the spec's order and its `scopes` (the module's scopes placed there: `scope`, `label`, `groups`, the names of the groups assigned to it, and `isDefault`, no override in the `access` group; `[]` none). A section may hold only scopes. A
 **field** is `key`, `kind`, `label`, `help`, `value` (in use: the stored value, or the default),
 `default`, `stored` (false: it follows its default), `isDefault` (the value in use equals the
-default), `optional`, `maxLen` (strings; `0` none), `choices` (`[{"value", "label"}]`, enums),
+default), `optional`, `maxLen` (strings; `0` none), `multiline` (a string of several lines),
+`placeholder` (what the empty input shows, rendered in the request's locale; `""` none), `choices` (`[{"value", "label"}]`, enums),
 `channelTypes` (Discord type numbers a channel picker offers; empty any), `shadow`, `unsetOff`
 (unset turns its feature off, as a log channel: the form reads *Off* rather than "Not set"), `protected`,
 `readOnly` (this viewer can't change it: no `settings.<group>`, or a protected field without
@@ -559,7 +560,9 @@ descriptions: the app has no validation rules of its own.
   when it isn't a whole number JavaScript holds exactly, so the server's problem names it);
   `duration` a text field with its units inside (`m/h/d/w`; screen readers get `e.g. 30m, 1h, 2d,
   1w`), trimmed when sent; `string` a text field, its length limit in the state line (a longer
-  value is the server's to refuse); `enum` a select over `choices`; `channel` and `role` a button
+  value is the server's to refuse), a growing text area for a `multiline` one, trimmed when sent
+  (a trailing newline isn't refused as padding, and one typed onto the value in use is no
+  change), and the field's `placeholder` in either while it is empty; `enum` a select over `choices`; `channel` and `role` a button
   opening a search box over a listbox (on the selected option; arrow keys, Home and End move,
   Enter picks, typing filters by name or category), with a clear button that returns focus to
   it; `channels` and `roles` chips with remove buttons and an add button opening a multi-select
@@ -615,8 +618,11 @@ descriptions: the app has no validation rules of its own.
   switches ("Prefix: silent"), for `modlog` the categories that post ("Posting: Messages, Mod
   actions", "Posting: off"), "<mode> at restart" when the saved mode differs, "Since <when>"
   (`module_runs`: since when it runs in this mode, across restarts), a **Settings** link to its
-  group's page, and its mode control: a toggle per mode it offers. The controls are read-only
-  without `settings.modules` and `settings.protected` (the keys are Protected).
+  group's page, and its mode control: a toggle per mode it offers. While a control shows Off, the
+  module's Off note (`offNote`) is shown under it and names what Off leaves behind (anti-spam:
+  "Off leaves the honeypot notice posted."); the group page's Mode card shows the same. The
+  controls are read-only without `settings.modules` and `settings.protected` (the keys are
+  Protected).
 - **Saving**: picked modes collect in a bar under the list ("Unsaved changes: N", **Discard**,
   **Save**); Save sends the existing `PATCH /api/m/settings/groups/modules` with the picked keys,
   audited as any settings change. **Save and restart** (behind a confirmation) is offered only to a

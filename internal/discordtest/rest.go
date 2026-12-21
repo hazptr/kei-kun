@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,9 @@ const (
 	MethodGetMember          = "GetMember"
 	MethodGetUser            = "GetUser"
 	MethodGetGuild           = "GetGuild"
+	// MethodGetMessage reads one message; MethodGetMessages a channel's newest.
+	MethodGetMessage  = "GetMessage"
+	MethodGetMessages = "GetMessages"
 	// MethodSetGuildCommands replaces an application's commands in a guild.
 	MethodSetGuildCommands = "SetGuildCommands"
 	// MethodCreateDMChannel opens a DM channel with a user.
@@ -104,7 +108,48 @@ type Rest struct {
 	bans    map[snowflake.ID]bool
 	guilds  map[snowflake.ID]discord.RestGuild
 	cmds    map[snowflake.ID][]discord.ApplicationCommandCreate
+	msgs    map[snowflake.ID]discord.Message
 	forbid  *window
+}
+
+// ErrUnknownMessage is what GetMessage returns for a message the fake doesn't hold: the 404
+// Discord answers, as disgo returns it.
+var ErrUnknownMessage = notFound(rest.JSONErrorCodeUnknownMessage, "Unknown Message")
+
+// ErrUnknownChannel is the 404 Discord answers for a channel that doesn't exist, as disgo
+// returns it; tests fail a call with it.
+var ErrUnknownChannel = notFound(rest.JSONErrorCodeUnknownChannel, "Unknown Channel")
+
+// SetMessage makes the fake hold m (in its ChannelID): GetMessage and GetMessages find it,
+// UpdateMessage changes it, DeleteMessage and BulkDeleteMessages remove it. CreateMessage holds
+// what it creates the same way, authored by SelfID.
+func (r *Rest) SetMessage(m discord.Message) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.setMessageLocked(m)
+}
+
+func (r *Rest) setMessageLocked(m discord.Message) {
+	if r.msgs == nil {
+		r.msgs = make(map[snowflake.ID]discord.Message)
+	}
+	r.msgs[m.ID] = m
+}
+
+// RemoveMessage makes the fake forget the message id, as a delete nobody recorded would (one by
+// hand in the client).
+func (r *Rest) RemoveMessage(id snowflake.ID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.msgs, id)
+}
+
+// Message returns the message the fake holds with id.
+func (r *Rest) Message(id snowflake.ID) (discord.Message, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m, ok := r.msgs[id]
+	return m, ok
 }
 
 // SetBanned makes GetBan find a ban of userID.
@@ -282,8 +327,13 @@ func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, o
 	r.mu.Lock()
 	r.nextID++
 	id := r.nextID
+	m := discord.Message{
+		ID: id, ChannelID: channelID, Content: mc.Content, Embeds: mc.Embeds, Flags: mc.Flags,
+		Author: discord.User{ID: SelfID, Username: "kei-kun", Bot: true}, Type: discord.MessageTypeDefault,
+	}
+	r.setMessageLocked(m)
 	r.mu.Unlock()
-	return &discord.Message{ID: id, ChannelID: channelID, Content: mc.Content, Embeds: mc.Embeds}, nil
+	return &m, nil
 }
 
 // Updated returns the successful UpdateMessage calls in order, with their updates.
@@ -301,18 +351,126 @@ func (r *Rest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.Messa
 		return nil, err
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.updates = append(r.updates, MessageEdit{Call: r.calls[len(r.calls)-1], Update: mu})
-	r.mu.Unlock()
-	m := &discord.Message{ID: messageID, ChannelID: channelID}
+	m, held := r.msgs[messageID]
+	if !held {
+		m = discord.Message{ID: messageID, ChannelID: channelID}
+	}
+	if mu.Content != nil {
+		m.Content = *mu.Content
+	}
 	if mu.Embeds != nil {
 		m.Embeds = *mu.Embeds
 	}
-	return m, nil
+	if mu.Flags != nil {
+		m.Flags = *mu.Flags
+	}
+	if held {
+		r.msgs[messageID] = m
+	}
+	return &m, nil
 }
 
-// DeleteMessage records the delete.
+// DeleteMessage records the delete; a message the fake holds is gone.
 func (r *Rest) DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error {
-	return r.record(Call{Method: MethodDeleteMessage, ChannelID: channelID, MessageID: messageID}, opts)
+	if err := r.record(Call{Method: MethodDeleteMessage, ChannelID: channelID, MessageID: messageID}, opts); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	delete(r.msgs, messageID)
+	r.mu.Unlock()
+	return nil
+}
+
+// GetMessage records the read and returns the message the fake holds, or ErrUnknownMessage.
+func (r *Rest) GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error) {
+	if err := r.record(Call{Method: MethodGetMessage, ChannelID: channelID, MessageID: messageID}, opts); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m, ok := r.msgs[messageID]
+	if !ok || m.ChannelID != channelID {
+		return nil, ErrUnknownMessage
+	}
+	return &m, nil
+}
+
+// GetMessages records the read and returns the channel's messages the fake holds, newest
+// (highest ID) first, at most limit (Discord's default 50 for 0). around, before and after are
+// ignored.
+func (r *Rest) GetMessages(channelID, _, _, _ snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error) {
+	if err := r.record(Call{Method: MethodGetMessages, ChannelID: channelID}, opts); err != nil {
+		return nil, err
+	}
+	if limit == 0 {
+		limit = 50
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []discord.Message
+	for id := range r.msgs {
+		if r.msgs[id].ChannelID == channelID {
+			out = append(out, r.msgs[id])
+		}
+	}
+	slices.SortFunc(out, func(a, b discord.Message) int { return compareIDs(b.ID, a.ID) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func compareIDs(a, b snowflake.ID) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// Do answers the requests a rest.Rest built over the fake as its client sends (modes.ShadowREST
+// over it): GetMessage and GetMessages, through the methods above. Any other endpoint fails.
+func (r *Rest) Do(endpoint *rest.CompiledEndpoint, _, rsBody any, opts ...rest.RequestOpt) error {
+	u, err := url.Parse(endpoint.URL)
+	if err != nil {
+		return fmt.Errorf("discordtest: %s: %w", endpoint.URL, err)
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	ids := map[string]snowflake.ID{}
+	for i := 0; i+1 < len(parts); i++ {
+		if id, perr := snowflake.Parse(parts[i+1]); perr == nil {
+			ids[parts[i]] = id
+		}
+	}
+	one, isOne := rsBody.(**discord.Message)
+	many, isMany := rsBody.(*[]discord.Message)
+	switch {
+	case endpoint.Endpoint == rest.GetMessage && isOne:
+		m, gerr := r.GetMessage(ids["channels"], ids["messages"], opts...)
+		if gerr != nil {
+			return gerr
+		}
+		*one = m
+		return nil
+	case endpoint.Endpoint == rest.GetMessages && isMany:
+		limit := 0
+		if l := u.Query().Get("limit"); l != "" {
+			if limit, err = strconv.Atoi(l); err != nil {
+				return fmt.Errorf("discordtest: limit %q: %w", l, err)
+			}
+		}
+		ms, err := r.GetMessages(ids["channels"], 0, 0, 0, limit, opts...)
+		if err != nil {
+			return err
+		}
+		*many = ms
+		return nil
+	}
+	return fmt.Errorf("discordtest: Do: %s %s not faked", endpoint.Endpoint.Method, endpoint.Endpoint.Route)
 }
 
 // BulkDeleteMessages records the bulk delete: the call, and its messages for BulkDeletes.
@@ -320,7 +478,15 @@ func (r *Rest) BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake
 	r.mu.Lock()
 	r.bulks = append(r.bulks, BulkDeleteCall{ChannelID: channelID, MessageIDs: slices.Clone(messageIDs)})
 	r.mu.Unlock()
-	return r.record(Call{Method: MethodBulkDeleteMessages, ChannelID: channelID}, opts)
+	if err := r.record(Call{Method: MethodBulkDeleteMessages, ChannelID: channelID}, opts); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	for _, id := range messageIDs {
+		delete(r.msgs, id)
+	}
+	r.mu.Unlock()
+	return nil
 }
 
 // BulkDeleteCall is a recorded bulk delete's channel and messages, failed ones included.
@@ -501,6 +667,12 @@ func (r *Rest) LeaveGuild(guildID snowflake.ID, opts ...rest.RequestOpt) error {
 func RequestContext(opts []rest.RequestOpt) context.Context {
 	_, ctx := inspect(opts)
 	return ctx
+}
+
+// RequestReason is the audit log reason a call's options carry (rest.WithReason), "" if none.
+func RequestReason(opts []rest.RequestOpt) string {
+	reason, _ := inspect(opts)
+	return reason
 }
 
 // inspect applies request options to a scratch request config and reads back the audit log

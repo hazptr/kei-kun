@@ -9,6 +9,36 @@ import (
 	"context"
 )
 
+const deleteHoneypotNotice = `-- name: DeleteHoneypotNotice :exec
+DELETE FROM honeypot_notice WHERE guild_id = $1 AND message_id = $2
+`
+
+type DeleteHoneypotNoticeParams struct {
+	GuildID   int64
+	MessageID int64
+}
+
+func (q *Queries) DeleteHoneypotNotice(ctx context.Context, db DBTX, arg DeleteHoneypotNoticeParams) error {
+	_, err := db.Exec(ctx, deleteHoneypotNotice, arg.GuildID, arg.MessageID)
+	return err
+}
+
+const honeypotNotice = `-- name: HoneypotNotice :one
+SELECT channel_id, message_id FROM honeypot_notice WHERE guild_id = $1
+`
+
+type HoneypotNoticeRow struct {
+	ChannelID int64
+	MessageID int64
+}
+
+func (q *Queries) HoneypotNotice(ctx context.Context, db DBTX, guildID int64) (HoneypotNoticeRow, error) {
+	row := db.QueryRow(ctx, honeypotNotice, guildID)
+	var i HoneypotNoticeRow
+	err := row.Scan(&i.ChannelID, &i.MessageID)
+	return i, err
+}
+
 const recordHoneypotHit = `-- name: RecordHoneypotHit :exec
 INSERT INTO honeypot_hits (guild_id, user_id, user_tag, channel_id, message_id, content, attachments,
                            action, shadow, error, case_id)
@@ -43,5 +73,23 @@ func (q *Queries) RecordHoneypotHit(ctx context.Context, db DBTX, arg RecordHone
 		arg.Error,
 		arg.CaseID,
 	)
+	return err
+}
+
+const saveHoneypotNotice = `-- name: SaveHoneypotNotice :exec
+INSERT INTO honeypot_notice (guild_id, channel_id, message_id)
+VALUES ($1, $2, $3)
+ON CONFLICT (guild_id) DO UPDATE SET channel_id = excluded.channel_id, message_id = excluded.message_id,
+                                     updated_at = now()
+`
+
+type SaveHoneypotNoticeParams struct {
+	GuildID   int64
+	ChannelID int64
+	MessageID int64
+}
+
+func (q *Queries) SaveHoneypotNotice(ctx context.Context, db DBTX, arg SaveHoneypotNoticeParams) error {
+	_, err := db.Exec(ctx, saveHoneypotNotice, arg.GuildID, arg.ChannelID, arg.MessageID)
 	return err
 }

@@ -46,12 +46,15 @@ func (a *API) wireGroup(g Editor, doc settings.Doc, v webapi.Viewer, p settings.
 			Key: f.Key, Kind: Kind(f.Kind), Label: p.Text(f.Label), Help: p.Text(f.Help),
 			Value: value, Default: def,
 			Stored: stored, IsDefault: settings.SameValue(*f, value, def),
-			Optional: f.Optional, MaxLen: f.MaxLen,
+			Optional: f.Optional, MaxLen: f.MaxLen, Multiline: f.Multiline,
 			Shadow: f.Shadow, UnsetOff: f.UnsetOff, Protected: f.Protected, ReadOnly: !edits || f.Protected && !v.Can(CapProtected),
 			Items:    make([]Item, len(f.Items)),
 			MaxItems: f.MaxItems,
 		}
 		field.Choices = wireChoices(p, f.Choices)
+		if f.Placeholder.ID != "" {
+			field.Placeholder = p.Text(f.Placeholder)
+		}
 		for i := range f.Items {
 			it := &f.Items[i]
 			field.Items[i] = Item{

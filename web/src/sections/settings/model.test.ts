@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Kind } from "@/api/gen/settingsapi";
 import { relativeTime } from "@/app/strings";
 import { filterGroups } from "@/components/picker";
 import { field, kindsGroup, recordsGroup } from "@/test/settings";
@@ -20,6 +21,11 @@ import {
   withoutKey,
 } from "./model";
 import { channelGroups } from "./pickers";
+
+/** A single-line field of kind, for wireValue. */
+function kindOnly(kind: Kind) {
+  return { kind, multiline: false };
+}
 
 describe("problemPath", () => {
   const fields = fieldsOf(recordsGroup());
@@ -62,8 +68,8 @@ describe("values", () => {
   it("keeps ints as text and sends whole numbers as numbers", () => {
     const f = field({ key: "n", kind: "int", label: "N" });
     expect(formValue(f, 3)).toBe("3");
-    expect(wireValue("int", " 12 ")).toBe(12);
-    expect(wireValue("int", "1.5")).toBe("1.5");
+    expect(wireValue(kindOnly("int"), " 12 ")).toBe(12);
+    expect(wireValue(kindOnly("int"), "1.5")).toBe("1.5");
   });
 
   it("reads records rows in item order, channels as ID or null", () => {
@@ -102,10 +108,12 @@ describe("values", () => {
 });
 
 describe("wire values", () => {
-  it("sends ints outside the safe range as typed and trims durations", () => {
-    expect(wireValue("int", "9007199254740991")).toBe(9007199254740991);
-    expect(wireValue("int", "9007199254740992")).toBe("9007199254740992");
-    expect(wireValue("duration", " 1w ")).toBe("1w");
+  it("sends ints outside the safe range as typed and trims durations and multi-line strings", () => {
+    expect(wireValue(kindOnly("int"), "9007199254740991")).toBe(9007199254740991);
+    expect(wireValue(kindOnly("int"), "9007199254740992")).toBe("9007199254740992");
+    expect(wireValue(kindOnly("duration"), " 1w ")).toBe("1w");
+    expect(wireValue({ kind: "string", multiline: true }, "Keep out.\n")).toBe("Keep out.");
+    expect(wireValue(kindOnly("string"), "padded ")).toBe("padded ");
   });
 });
 

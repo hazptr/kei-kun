@@ -11,6 +11,8 @@ export function field(over: Partial<Field> & Pick<Field, "key" | "kind" | "label
     isDefault: true,
     optional: false,
     maxLen: 0,
+    multiline: false,
+    placeholder: "",
     choices: [],
     channelTypes: [],
     shadow: false,
@@ -290,6 +292,7 @@ export function modulesFixture(available = true): Modules {
         silent: [],
         posting: null,
         group: "antispam",
+        offNote: "Off leaves the honeypot notice posted.",
       },
       {
         name: "tags",
@@ -303,6 +306,7 @@ export function modulesFixture(available = true): Modules {
         silent: [{ key: "tags.shadow", label: "Prefix: silent" }],
         posting: null,
         group: "tags",
+        offNote: "",
       },
       {
         name: "modlog",
@@ -316,6 +320,7 @@ export function modulesFixture(available = true): Modules {
         silent: [],
         posting: ["Messages", "Moderation"],
         group: "",
+        offNote: "",
       },
     ],
     problems: ["bogus is not a setting"],

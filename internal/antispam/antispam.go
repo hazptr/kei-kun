@@ -39,17 +39,26 @@ type discordREST interface {
 	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
 	BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake.ID, opts ...rest.RequestOpt) error
 	GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
+	// The honeypot notice's (ADR 0021).
+	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
+	UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
+	GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
+	GetMessages(channelID, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
 }
 
 // guildCache answers the staff check (core.MemberFromCache) and the honeypot's threads (the
 // client's caches). Guild owner, role permissions and a thread's parent aren't changed by the
 // events anti-spam handles, so reading them later is safe. Member gives a member's roles as they
 // are now: for a user-installed app's message, which carries no member, and again when an action
-// runs (an uncached app owner is fetched by the action, never by the chain step).
+// runs (an uncached app owner is fetched by the action, never by the chain step). Channel and
+// MemberPermissionsInChannel give the honeypot notice its channel and name the permissions the
+// bot lacks there.
 type guildCache interface {
 	core.MemberCache
 	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 	GuildThread(channelID snowflake.ID) (discord.GuildThread, bool)
+	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
@@ -71,10 +80,13 @@ type poster interface {
 
 // Module is anti-spam: the first step of the message chain.
 type Module struct {
+	guildID  snowflake.ID
 	settings core.Source[Settings]
 	shared   core.Source[core.Shared]
+	locales  serverLocale
 	access   scopeChecker
 	db       db.DBTX
+	notices  noticeStore
 	cases    caseService
 	rest     discordREST
 	caches   guildCache
@@ -97,6 +109,8 @@ type Module struct {
 	evictions overflow // the detector's posts forgotten inside the window
 	forgotten overflow // recent's settled claims forgotten before recentFor
 
+	notice *noticeState // the honeypot notice (ADR 0021)
+
 	// shadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
 	// registered and fixed for the run: it detects and records, alerts the mod log "skipped
 	// (shadow mode)", and deletes, times out and bans nobody.
@@ -106,6 +120,7 @@ type Module struct {
 var (
 	_ core.Shadowable   = (*Module)(nil)
 	_ core.Trigger      = (*Module)(nil)
+	_ core.Listener     = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
 	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
@@ -115,23 +130,27 @@ var (
 )
 
 // Permissions is what anti-spam's actions need: deleting messages, banning and softbanning,
-// timing out. Fixed whatever the settings and the mode: switching to Shadow or an action needs
+// timing out; and the honeypot notice: posting it, and reading the channel's history to find it
+// (ADR 0021 §6). Fixed whatever the settings and the mode: switching to Shadow or an action needs
 // no new invite.
 const Permissions = discord.PermissionViewChannel | discord.PermissionManageMessages |
-	discord.PermissionBanMembers | discord.PermissionModerateMembers
+	discord.PermissionBanMembers | discord.PermissionModerateMembers |
+	discord.PermissionSendMessages | discord.PermissionReadMessageHistory
 
-// New returns the module. acc answers antispam.exempt. global pauses its actions while a global
+// New returns the module for the server guildID. acc answers antispam.exempt; locales renders the
+// honeypot notice's default text in the server locale. global pauses its actions while a global
 // rate-limit reset is pending (main's restlimit.Limiter; nil never pauses). now is the clock.
-func New(settings core.Source[Settings], shared core.Source[core.Shared], acc scopeChecker, q db.DBTX,
-	cs caseService, r discordREST, caches guildCache, self identity, posts poster, global actionq.GlobalLimit,
-	now func() time.Time, log *slog.Logger,
+func New(guildID snowflake.ID, settings core.Source[Settings], shared core.Source[core.Shared], locales serverLocale,
+	acc scopeChecker, q db.DBTX, cs caseService, r discordREST, caches guildCache, self identity, posts poster,
+	global actionq.GlobalLimit, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "antispam"))
 	dupCfg := settings.Current().Dup
 	s := &Module{
-		settings: settings, shared: shared, access: acc, db: q, cases: cs, rest: r, caches: caches, self: self, posts: posts,
+		guildID: guildID, settings: settings, shared: shared, locales: locales, access: acc, db: q, notices: dbNotices{q: q},
+		cases: cs, rest: r, caches: caches, self: self, posts: posts,
 		now: now, log: log, recent: newRecent(), size: memsize.New().Of,
-		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg,
+		deletes: map[snowflake.ID]*deleteBatch{}, dup: NewDetector(dupCfg), dupCfg: dupCfg, notice: newNoticeState(),
 	}
 	s.queue = newActionQueue(now, actionQueueBytes, global, s.reportDropped, log)
 	return s
@@ -147,9 +166,9 @@ func (s *Module) EnterShadow() { s.shadow = true }
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
-// Jobs implements core.Worker: the job starts the action queue's workers, which outlive it
-// until Drain.
-func (s *Module) Jobs() []core.Job { return []core.Job{s.queue.Job()} }
+// Jobs implements core.Worker: the first job starts the action queue's workers, which outlive it
+// until Drain; the second keeps the honeypot notice (ADR 0021).
+func (s *Module) Jobs() []core.Job { return []core.Job{s.queue.Job(), s.noticeJob()} }
 
 // Drain implements core.Drainer: it runs the queued actions within ctx and stops the workers.
 // If ctx ends first it cancels the running actions, drops what is still queued (counted and
@@ -158,12 +177,14 @@ func (s *Module) Drain(ctx context.Context) error {
 	return s.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the action queue and the detector's posts, Degraded for a
-// minute after an action was dropped, a post was evicted inside the window or a settled claim was
-// forgotten early. The host adds the mode it runs in.
+// Health implements core.Reporter: the action queue, the detector's posts and the honeypot
+// notice, Degraded for a minute after an action was dropped, a post was evicted inside the window
+// or a settled claim was forgotten early, and while the notice failed or can't be posted. The
+// host adds the mode it runs in.
 func (s *Module) Health(ctx context.Context) core.Health {
 	state, detail, fields := s.queue.Health(ctx)
 	state, detail, fields = s.boundsHealth(ctx, state, detail, fields)
+	state, detail, fields = s.noticeHealth(state, detail, fields)
 	return core.Health{State: state, Detail: detail, Fields: fields}
 }
 

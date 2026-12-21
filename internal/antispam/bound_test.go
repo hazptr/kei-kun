@@ -353,7 +353,7 @@ func TestBoundHealth(t *testing.T) {
 	d.order = newRing[postSlot](2)
 	m := &Module{
 		settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, actionQueueBytes, nil, nil, slog.New(logs)), now: tc.now,
-		log: slog.New(logs), recent: newRecent(), dup: d,
+		log: slog.New(logs), recent: newRecent(), dup: d, notice: newNoticeState(),
 	}
 	for i := range 5 {
 		observe(d, snowflake.ID(i+1), 10, snowflake.ID(i+1), time.Duration(i)*time.Second, "text:x")

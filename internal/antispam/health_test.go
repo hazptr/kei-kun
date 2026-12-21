@@ -15,7 +15,7 @@ func TestHealth(t *testing.T) {
 	for _, shadow := range []bool{true, false} {
 		m := &Module{
 			settings: core.Fixed(Settings{}), queue: newActionQueue(clock, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
-			now: clock, dup: NewDetector(DupConfig{}),
+			now: clock, dup: NewDetector(DupConfig{}), notice: newNoticeState(),
 		}
 		if shadow {
 			m.EnterShadow()
@@ -29,6 +29,7 @@ func TestHealth(t *testing.T) {
 			{Name: "Failed actions", Value: "0"},
 			{Name: "Paused routes", Value: "none"}, // G3c: the queue pauses per route
 			{Name: "Tracked posts", Value: "0"},
+			{Name: "Honeypot notice", Value: "Pending"}, // ADR 0021: no item has run yet
 		}
 		if h.State != core.StateOK || h.Silent != nil || !reflect.DeepEqual(h.Fields, wantFields) {
 			t.Errorf("shadow %v: %+v", shadow, h)

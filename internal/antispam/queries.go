@@ -3,9 +3,11 @@ package antispam
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hazptr/kei-kun/internal/antispam/internal/queries"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -58,6 +60,50 @@ func recordHoneypotHit(ctx context.Context, q db.DBTX, h honeypotHit) error {
 	})
 	if err != nil {
 		return fmt.Errorf("record honeypot hit: %w", err)
+	}
+	return nil
+}
+
+// noticeRow is the honeypot notice the bot posted or adopted: its channel and message.
+type noticeRow struct {
+	ChannelID snowflake.ID
+	MessageID snowflake.ID
+}
+
+// dbNotices keeps the honeypot notice's row in the honeypot_notice table.
+type dbNotices struct{ q db.DBTX }
+
+// notice returns guildID's row; ok is false when there is none.
+func (d dbNotices) notice(ctx context.Context, guildID snowflake.ID) (noticeRow, bool, error) {
+	r, err := queries.New().HoneypotNotice(ctx, d.q, db.ID64(guildID))
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return noticeRow{}, false, nil
+	case err != nil:
+		return noticeRow{}, false, fmt.Errorf("read honeypot notice: %w", err)
+	}
+	return noticeRow{ChannelID: db.FromDB(r.ChannelID), MessageID: db.FromDB(r.MessageID)}, true, nil
+}
+
+// saveNotice stores guildID's row, replacing the one there was.
+func (d dbNotices) saveNotice(ctx context.Context, guildID snowflake.ID, r noticeRow) error {
+	err := queries.New().SaveHoneypotNotice(ctx, d.q, queries.SaveHoneypotNoticeParams{
+		GuildID: db.ID64(guildID), ChannelID: db.ID64(r.ChannelID), MessageID: db.ID64(r.MessageID),
+	})
+	if err != nil {
+		return fmt.Errorf("save honeypot notice: %w", err)
+	}
+	return nil
+}
+
+// deleteNotice deletes guildID's row if it still names messageID: a row saved since for another
+// message stays.
+func (d dbNotices) deleteNotice(ctx context.Context, guildID, messageID snowflake.ID) error {
+	err := queries.New().DeleteHoneypotNotice(ctx, d.q, queries.DeleteHoneypotNoticeParams{
+		GuildID: db.ID64(guildID), MessageID: db.ID64(messageID),
+	})
+	if err != nil {
+		return fmt.Errorf("delete honeypot notice: %w", err)
 	}
 	return nil
 }

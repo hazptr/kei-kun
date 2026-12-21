@@ -73,6 +73,23 @@ func msgDroppedTitle(n int) core.Msg {
 	}
 }
 
+// msgHoneypotNotice: "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.} other {This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.}}"
+func msgHoneypotNotice(action string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.honeypot_notice",
+		Args:    []core.Arg{{Name: "action", Value: action}},
+		Pattern: "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.} other {This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.}}",
+	}
+}
+
+// msgOffNote: "Off leaves the honeypot notice posted."
+func msgOffNote() core.Msg {
+	return core.Msg{
+		ID:      "antispam.off_note",
+		Pattern: "Off leaves the honeypot notice posted.",
+	}
+}
+
 // msgScopeExempt: "Anti-spam exempt"
 func msgScopeExempt() core.Msg {
 	return core.Msg{

@@ -44,8 +44,9 @@ type hostOps struct {
 // entries, in order).
 func features() []settings.Feature {
 	var out []settings.Feature
-	for _, m := range staticModules() {
-		if m.feature {
+	mods := staticModules()
+	for i := range mods {
+		if m := &mods[i]; m.feature {
 			out = append(out, settings.Feature{Name: m.name, Shadow: m.shadow})
 		}
 	}
@@ -342,7 +343,7 @@ func (v modesView) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
 		}
 		m := dashboard.ModuleMode{
 			Name: f.Name, Label: label, Modes: offered, Running: v.running[f.Name], Stored: stored[f.Name],
-			Since: v.since[f.Name], Group: v.groups[f.Name],
+			Since: v.since[f.Name], Group: v.groups[f.Name], OffNote: offNoteOf(f.Name),
 		}
 		if f.Name == "modlog" {
 			m.Posting = v.posting()
@@ -350,6 +351,17 @@ func (v modesView) Modules() ([]dashboard.ModuleMode, []core.FieldError) {
 		out = append(out, m)
 	}
 	return out, problems
+}
+
+// offNoteOf is the note name's mode control shows under Off (staticModules); zero for none.
+func offNoteOf(name string) core.Msg {
+	mods := staticModules()
+	for i := range mods {
+		if mods[i].name == name {
+			return mods[i].offNote
+		}
+	}
+	return core.Msg{}
 }
 
 // posting are the labels of modlog's log categories whose channel is set now; empty, not nil,

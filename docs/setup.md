@@ -75,7 +75,7 @@ The required set, for reference:
 | Permission | Module | Used for |
 |---|---|---|
 | View Channels | `logpost`, `modlog`, `antispam` | log posts; the messages logging caches and anti-spam watches |
-| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `levels` (Send Messages) | log posts and bulk-delete transcripts; replies to issue references; level-up announcements |
+| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `levels` (Send Messages), `antispam` (Send Messages, Read Message History) | log posts and bulk-delete transcripts; replies to issue references; level-up announcements; the honeypot notice |
 | Send Messages in Threads | `github`, `levels` | replies to issue references in threads; level-up announcements in threads |
 | Manage Messages | `antispam`, `tags` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix calls of tags set to |
 | Kick Members | `mod` | `/kick` |
@@ -88,8 +88,11 @@ Permission integer: `1374658096262`. The invite doesn't depend on the settings: 
 module's permissions whatever their modes, so turning a module on later needs no new invite. The
 Overview's permissions banner checks only the modules that run.
 
-The bot also needs to see the honeypot channel and every channel it watches, and to post in the log
-channels; channel overrides that deny these take precedence and aren't part of the check yet.
+The bot also needs to see the honeypot channel and every channel it watches, to send messages and
+read message history in the honeypot channel (the [honeypot notice](antispam.md#honeypot-notice)),
+and to post in the log channels; channel overrides that deny these take precedence and aren't part
+of the check yet. A denied notice permission shows in anti-spam's health as `Failed: missing Send
+Messages` (or whichever is missing).
 
 ## Role order
 

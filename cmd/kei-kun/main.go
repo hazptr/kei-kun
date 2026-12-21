@@ -466,7 +466,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	}
 	var as *antispam.Module
 	asMod, asBuilt := fb.feature("antispam", slices.Concat(d.set.shared.problems, d.set.antispam.problems), func(out discordOut) core.Module {
-		as = antispam.New(d.set.antispam.src, d.set.shared.src, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
+		as = antispam.New(d.guild, d.set.antispam.src, d.set.shared.src, d.pick, d.acc, d.pool, d.cs, out.rest, d.client.Caches,
 			botSelf{d.client}, out.posts, d.global, time.Now, d.log)
 		return as
 	})
@@ -500,8 +500,9 @@ func accessCatalog(catalog *i18n.Catalog, guild snowflake.ID) (*access.Catalog, 
 		return nil, err
 	}
 	ds := []access.Declarer{{Name: "dashboard", Caps: dashboard.Capabilities()}}
-	for _, m := range staticModules() {
-		if len(m.st.Capabilities)+len(m.st.Scopes) > 0 {
+	mods := staticModules()
+	for i := range mods {
+		if m := &mods[i]; len(m.st.Capabilities)+len(m.st.Scopes) > 0 {
 			ds = append(ds, access.Declarer{Name: m.name, Caps: m.st.Capabilities, Scopes: m.st.Scopes})
 		}
 	}
@@ -517,13 +518,15 @@ func accessCatalog(catalog *i18n.Catalog, guild snowflake.ID) (*access.Catalog, 
 }
 
 // staticModule is a module's static declarations: its permissions and access, whether it is a
-// feature module the modules group sets the mode of (ADR 0020 §2), and whether it offers Shadow
-// (a built one implements core.Shadowable exactly then).
+// feature module the modules group sets the mode of (ADR 0020 §2), whether it offers Shadow
+// (a built one implements core.Shadowable exactly then), and the note its mode control shows
+// under Off (zero: none).
 type staticModule struct {
 	name    string
 	st      settings.Static
 	feature bool
 	shadow  bool
+	offNote core.Msg
 }
 
 // modModule is the mod module in its mode and its dashboard section, or its stand-in while Off
@@ -552,7 +555,7 @@ func staticModules() []staticModule {
 			Permissions: mod.Permissions, Capabilities: mod.Capabilities(), Scopes: mod.Scopes(),
 		}},
 		{name: "modlog", feature: true, st: settings.Static{Permissions: modlog.Permissions, Capabilities: modlog.Capabilities()}},
-		{name: "antispam", feature: true, shadow: true, st: settings.Static{
+		{name: "antispam", feature: true, shadow: true, offNote: antispam.OffNote(), st: settings.Static{
 			Permissions: antispam.Permissions, Capabilities: antispam.Capabilities(), Scopes: antispam.Scopes(),
 		}},
 		{name: "tags", feature: true, shadow: true, st: settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},

@@ -185,6 +185,7 @@ function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) 
         value={value}
         readOnly={readOnly}
         onChange={onChange}
+        offNote={f.offNote}
       />
     </li>
   );

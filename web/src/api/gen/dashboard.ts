@@ -327,6 +327,11 @@ export interface FeatureModule {
    * extlookup have no group).
    */
   group: string;
+  /**
+   * OffNote is shown under its mode control's Off: what switching it off leaves behind; ""
+   * none.
+   */
+  offNote: string;
 }
 /**
  * ServiceModule is a core service's health row: no mode controls it.

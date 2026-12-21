@@ -107,6 +107,12 @@ type Opts struct {
 	Silent bool
 	// UnsetOff, on a Channel: unset turns the feature off, so forms show it as Off.
 	UnsetOff bool
+	// Multiline, on a String: the text may run over several lines, so forms give it a text
+	// area and trim the value they send (a trailing newline isn't padding to refuse).
+	Multiline bool
+	// Placeholder, on a String: the field has the message <group>.settings.<key>.placeholder,
+	// shown in the empty input (what an empty value stands for).
+	Placeholder bool
 }
 
 // Kind is a field's value type.
@@ -142,12 +148,15 @@ type FieldInfo struct {
 	// Silent is the switch's state that keeps a feature of its running module silent, as Health
 	// and the Modules page name it ("Prefix: silent", "Hints: trial"); zero for a field that
 	// isn't an inner switch (Opts.Silent).
-	Silent     core.Msg
-	UnsetOff   bool        // Opts.UnsetOff: unset is Off
-	Protected  bool        // Opts.Protected
-	Items      []FieldInfo // Records: the record's fields, in order
-	MaxItems   int         // Records: the most records the value holds
-	NaturalKey bool        // a record field: its records' identity
+	Silent    core.Msg
+	UnsetOff  bool // Opts.UnsetOff: unset is Off
+	Multiline bool // Opts.Multiline: a text area
+	// Placeholder is the text the empty input shows (Opts.Placeholder); zero for none.
+	Placeholder core.Msg
+	Protected   bool        // Opts.Protected
+	Items       []FieldInfo // Records: the record's fields, in order
+	MaxItems    int         // Records: the most records the value holds
+	NaturalKey  bool        // a record field: its records' identity
 
 	section string // Opts.Section, the section's key
 	// silent: Opts.Silent, or a Shadow field.
@@ -156,6 +165,8 @@ type FieldInfo struct {
 	literal bool
 	// staleAsDefault: Opts.StaleAsDefault.
 	staleAsDefault bool
+	// placeholder: Opts.Placeholder.
+	placeholder bool
 }
 
 // clone is i with its own slices, so a caller can't change the field's description.
@@ -294,9 +305,11 @@ func newField[T, V any](key string, kind Kind, ptr func(*T) *V, o Opts, c codec[
 			Protected:    o.Protected,
 			NaturalKey:   o.NaturalKey,
 			UnsetOff:     o.UnsetOff,
+			Multiline:    o.Multiline,
 
 			silent:         o.Silent,
 			staleAsDefault: o.StaleAsDefault,
+			placeholder:    o.Placeholder,
 		},
 		ptr:   ptr,
 		codec: c,

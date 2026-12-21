@@ -76,6 +76,10 @@ type Config struct {
 	HoneypotChannel    snowflake.ID
 	HoneypotAction     Action
 	HoneypotDeleteSpan time.Duration
+	// HoneypotNotice: off in baseConfig, so the other tests' channels see no notice.
+	HoneypotNotice     bool
+	HoneypotNoticeText string
+	Locale             string
 
 	Dup           DupConfig
 	DupMinTextLen int
@@ -167,14 +171,15 @@ func buildHarness(tb testing.TB, cfg Config, opts ...func(*Module)) (*harness, *
 	posts := logpost.New(r, tc.now, log)
 	settings := Settings{
 		HoneypotChannel: cfg.HoneypotChannel, HoneypotAction: cfg.HoneypotAction, HoneypotDeleteSpan: cfg.HoneypotDeleteSpan,
+		HoneypotNotice: cfg.HoneypotNotice, HoneypotNoticeText: cfg.HoneypotNoticeText,
 		Dup: cfg.Dup, DupMinTextLen: cfg.DupMinTextLen, DupTimeout: cfg.DupTimeout, AlertRoleID: cfg.AlertRoleID,
 	}
-	shared := core.Shared{Logs: core.LogChannels{Mod: cfg.AlertChannel}}
+	shared := core.Shared{Locale: cfg.Locale, Logs: core.LogChannels{Mod: cfg.AlertChannel}}
 	gates := &gatedRest{Rest: r}
 	live := &liveSettings{v: settings}
 	doc, acc := liveAccess(tb, cfg.StaffRoles, cfg.ExemptRoles)
-	m := New(live, core.Fixed(shared), acc, pool, cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates,
-		c.Caches, c, posts, nil, tc.now, log)
+	m := New(guildID, live, core.Fixed(shared), i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, acc, pool,
+		cases.NewService(pool, core.Fixed(shared), posts, r, time.Now, log), gates, c.Caches, c, posts, nil, tc.now, log)
 	if cfg.Shadow {
 		m.EnterShadow()
 	}
@@ -213,7 +218,10 @@ type dispatcher struct {
 
 func newDispatcher(tb testing.TB, guildID snowflake.ID, m *Module, log *slog.Logger, posts ...*logpost.Poster) *dispatcher {
 	tb.Helper()
-	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: guildID, Intents: gateway.IntentGuildMessages, Inline: true, Access: hostAccess(tb)}, log)
+	h := host.New(host.Config{
+		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(tb).Printer()}, GuildID: guildID,
+		Intents: gateway.IntentGuildMessages | gateway.IntentGuilds, Inline: true, Access: hostAccess(tb),
+	}, log)
 	if err := h.Register(m); err != nil {
 		tb.Fatal(err)
 	}
@@ -450,7 +458,7 @@ func checkObserved(tb testing.TB, q *actionq.Queue, g *gatedRest) {
 	stats := q.Stats().Routes
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, route := range []actionq.Route{routeBan, routeTimeout, routeMessages, routeMember} {
+	for _, route := range []actionq.Route{routeBan, routeTimeout, routeMessages, routeMember, routeNotice} {
 		st := stats[route]
 		if seen := st.Successes + st.Answers + st.Failures + st.Ignored; seen != g.calls[route] {
 			tb.Errorf("route %s: %d calls, %d observed (%+v); want every call observed", route, g.calls[route], seen, st)
@@ -533,9 +541,41 @@ func (g *gatedRest) DeleteBan(guildID, userID snowflake.ID, opts ...rest.Request
 	return g.Rest.DeleteBan(guildID, userID, opts...)
 }
 
+// DeleteMessage counts an action's delete (with an audit log reason) under messages, the
+// notice's (without one) under notice.
 func (g *gatedRest) DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error {
-	g.count(routeMessages)
+	if discordtest.RequestReason(opts) == "" {
+		g.count(routeNotice)
+	} else {
+		g.count(routeMessages)
+	}
 	return g.Rest.DeleteMessage(channelID, messageID, opts...)
+}
+
+func (g *gatedRest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt,
+) (*discord.Message, error) {
+	g.count(routeNotice)
+	if err := g.wait(discordtest.MethodCreateMessage, opts); err != nil {
+		return nil, err
+	}
+	return g.Rest.CreateMessage(channelID, mc, opts...)
+}
+
+func (g *gatedRest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt,
+) (*discord.Message, error) {
+	g.count(routeNotice)
+	return g.Rest.UpdateMessage(channelID, messageID, mu, opts...)
+}
+
+func (g *gatedRest) GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error) {
+	g.count(routeNotice)
+	return g.Rest.GetMessage(channelID, messageID, opts...)
+}
+
+func (g *gatedRest) GetMessages(channelID, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt,
+) ([]discord.Message, error) {
+	g.count(routeNotice)
+	return g.Rest.GetMessages(channelID, around, before, after, limit, opts...)
 }
 
 func (g *gatedRest) BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake.ID, opts ...rest.RequestOpt) error {
