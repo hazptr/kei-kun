@@ -1134,3 +1134,8 @@ refused when a record that passed in the base fails in the result, a stale base 
   `settings.filing`, and the scopes `github.filing_trusted` (Staff) and `github.filing_only` (none),
   both with the editor `settings.filing`. The repositories issues can be filed to are chosen under
   `github.connect`, not a setting.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard, Proposed; in force once it is
+  accepted): **a save on the Access page sends the revision its record was opened on** (§8), not the
+  newest one loaded. While other people's changes leave that record alone the base follows them; once
+  they touch it the page shows the conflict before saving, and the `409` stays. A grant changed by the
+  CLI applies without a restart.

@@ -950,3 +950,10 @@ Not decided here; each needs its own ADR when it is wanted:
 - 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **`internal/secrets` joins the shared
   packages** (§4): it owns the table `secrets` and stores credentials an administrator connects at run
   time, encrypted. It imports `core` and `db`, never a feature.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard, Proposed; in force once it is
+  accepted): **`core` gains `Topic` and `Announcer`**, and the core service `internal/changes` joins
+  the shared packages (§1, §4). A module announces stored state with one `announce_changes` line per
+  table in its migration, and state held only in memory through `Announcer.Changed`, which never
+  blocks. A topic is named by the package that owns the data; the announcer never learns who listens,
+  so §4's rule stands. `Changed` isn't an event bus for modules: only the dashboard reads topics, and
+  a module that needs another's changes still pulls from a shared service's log.

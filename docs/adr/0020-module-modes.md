@@ -395,3 +395,7 @@ extensions.repositories      # the repositories the three repo modules read
 - 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **`github` in Shadow files nothing** (§2):
   `/issue new`, `/issue mine` and the filing components aren't registered and queued filings wait;
   connecting the account, its test and reading the forms work.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard, Proposed; in force once it is
+  accepted): **a restart under way is over when `/api/changes` answers with another process's
+  cursor**; the 2 s poll of `GET /api/modules` goes. The Modules page samples health every 15 s and
+  hears `settings` for the stored modes.

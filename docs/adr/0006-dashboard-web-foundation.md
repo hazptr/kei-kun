@@ -1177,3 +1177,11 @@ the audit wrapper on state-changing routes.
   `POST /api/m/github/account` and `…/account/check` take a GitHub token in the JSON body; no response, log or
   audit summary holds any part of it. §10 stays true: no sealing key is configured, `internal/secrets`
   derives its key from `DISCORD_TOKEN`.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard, Proposed; in force once it is accepted):
+  - **`GET /api/changes`** joins §3's own routes, under `dashboard.use`; `/api/me` carries its first
+    cursor and the built app's hash. The app polls it while its tab is visible.
+  - **`seen_at` (§4) moves only for a change, or a request with `X-Active: 1`**, which the app sends
+    after real input. A tab nobody touches for 24 hours is signed out.
+  - **`Router.On` and `Router.Unwatched` (§2)**: every `GET` of a section names the topics it depends
+    on, or that it has none; one with neither fails `dashboard.New`.
+  - The per-user limits gain a bucket for `/api/changes`, 120 a minute.

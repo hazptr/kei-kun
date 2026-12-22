@@ -693,3 +693,10 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   the dashboard is stored encrypted by `internal/secrets`, never in a settings document, its audit rows
   or the CLI. A module may own a second settings group (`filing`, `Module: "github"`); while that one is
   invalid only its feature is off, and the module runs.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard, Proposed; in force once it is
+  accepted): **option E1 (in-process only) ends.** `Registry.Sync` installs a revision another process
+  committed: on a database notification for `guild_settings`, each group whose stored version differs
+  from its snapshot is read again under the group's lock, its snapshot stored and its value installed
+  if valid. `kei-kun settings set` and `reset` therefore apply to the running bot without a restart. A
+  module down since start (§7) and a stored mode still wait for one; an invalid document changes the
+  snapshot only. Install order stays commit order.

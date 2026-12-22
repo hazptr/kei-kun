@@ -132,3 +132,7 @@ screenshots; `setup.md` requiring `restart: unless-stopped`.
 - 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **§2's "Secrets stay in env files" excepts
   credentials connected from the dashboard**, stored encrypted by `internal/secrets`. The variables it
   lists stay in the environment.
+- 2026-12-22, [ADR 0029](0029-live-dashboard.md) (live dashboard, Proposed; in force once it is
+  accepted): **live is part of the dashboard half** (§1). A slice that adds a page names its topics,
+  or how often it is sampled, and its form keeps its base while someone edits; the gate asks "who sees
+  this change, and when?".
