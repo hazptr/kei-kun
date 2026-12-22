@@ -413,8 +413,8 @@ func (m *Module) write(ctx context.Context, fn func(q db.DBTX) (stored, error)) 
 }
 
 // Health implements core.Reporter: how many stickies there are, run and were posted, Degraded
-// before the first load, after a failed one and while a channel fails (named), and the queue's
-// fields.
+// before the first load (tried here when the job hasn't yet), after a failed one and while a
+// channel fails (named), and the queue's fields.
 func (m *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
 	degrade := func(detail string) {
@@ -425,6 +425,9 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.Detail += detail
 	}
 	total, active, posts, failing, loaded := m.summary()
+	if !loaded && m.load(ctx) == nil { // a failure is logged by the job, which tries it again
+		total, active, posts, failing, loaded = m.summary()
+	}
 	if !loaded {
 		degrade("Stickies not loaded")
 	} else {

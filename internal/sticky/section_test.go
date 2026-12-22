@@ -357,7 +357,7 @@ func TestLostCommit(t *testing.T) {
 }
 
 // TestNotLoaded: without a database the section and health say so, and a load is tried again
-// every reloadEvery.
+// every reloadEvery. Health before the first tick loads them itself.
 func TestNotLoaded(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -367,18 +367,22 @@ func TestNotLoaded(t *testing.T) {
 	if err := e.m.tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if h := e.m.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "Stickies not loaded" {
+	if h := e.m.Health(ctx); h.State != core.StateDegraded || h.Detail != "Stickies not loaded" {
 		t.Errorf("health %+v", h)
 	}
 	if _, err := e.m.listStickies(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)); !errors.Is(err, errNotYet) {
 		t.Errorf("list error %v", err)
 	}
 	e.after(reloadEvery - time.Second)
-	if e.m.Health(t.Context()).State == core.StateOK {
+	if e.m.Health(ctx).State == core.StateOK {
 		t.Error("loaded early")
 	}
 	e.after(time.Second)
-	if h := e.m.Health(t.Context()); h.State != core.StateOK {
+	if h := e.m.Health(ctx); h.State != core.StateOK {
 		t.Errorf("health %+v", h)
+	}
+	e.m.loaded = false
+	if h := e.m.Health(t.Context()); h.State != core.StateOK {
+		t.Errorf("health before the first tick %+v", h)
 	}
 }
