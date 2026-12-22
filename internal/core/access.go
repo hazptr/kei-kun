@@ -47,13 +47,17 @@ type Capability struct {
 	// holding it grant the capability.
 	Permission discord.Permissions
 	Required   bool
-	// Dangerous: hard to undo, or widens what the bot does for its holder. Never @everyone.
+	// Dangerous: hard to undo, or widens what the bot does for its holder.
 	Dangerous bool
 	// Locked: the owner and Administrators only; no grant may name it.
 	Locked bool
 	// Sensitive: a read of other members' content or records (messages, honeypot hits, cases).
-	// Never @everyone, like Dangerous.
 	Sensitive bool
+	// EveryoneOK: a grant may reach @everyone (the role whose ID is the guild's), which then
+	// means every member. Without it no grant reaches @everyone, directly or through a group
+	// (ADR 0018 slice 2b): such a record is refused on save and ignored when stored. Never with
+	// Dangerous, Sensitive or Locked.
+	EveryoneOK bool
 }
 
 // Grant is who holds a capability, besides the owner and Administrators.

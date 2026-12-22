@@ -1071,3 +1071,18 @@ refused when a record that passed in the base fails in the result, a stale base 
   capability and all share one `Permission`; a path ungated or Public, or two permissions, leaves
   it unset. `/emoji` (both subcommands `emoji.add`) is hidden from members without Create
   Expressions; `/tags` and `/issue`, with public subcommands, stay visible.
+- 2026-12-22, slice 2b (`access-everyone`), where the code differs from the text above:
+  - **"Refused by `Validate`"** is a declaration rule, not a document rule: `Validate` doesn't see
+    the declarations (§7 keeps the two apart, so a release changing a flag can't make a stored
+    document invalid and fail it closed). A grant reaching `@everyone` for a capability without
+    `EveryoneOK`, or a scope record naming a group that holds it, is ignored when stored
+    (`names @everyone`, in the report and the health row) and refused on a save by the Access
+    page's `PATCH` (slice 3). A CLI write stores it, and the service ignores it.
+  - **`@everyone`'s entry**: the snapshot keeps the role whose ID is the guild's apart and adds
+    its capabilities and groups to every member's in `Check` and `In` (no extra map read); a
+    custom group may still hold `@everyone`, and every member is then in it, which only an
+    everyone-OK grant can use. `NewCatalog` refuses `EveryoneOK` together with `Dangerous`,
+    `Sensitive` or `Locked`.
+  - The catalog on `main` at this slice (with `autoresp.manage`, `emoji.add`, `emoji.manage` and
+    the `settings.*` of every group) marks only `status.view` and `github.dismiss` everyone OK.
+    The benchmark with a grant to `@everyone`: `Can` 70 ns, `In` 63 ns, 0 allocations.

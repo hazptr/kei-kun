@@ -48,7 +48,7 @@ const CapView core.CapID = "status.view"
 func Capabilities() []core.Capability {
 	return []core.Capability{{
 		ID: CapView, Label: msgCapView(), Help: msgCapViewHelp(),
-		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}},
+		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}}, EveryoneOK: true,
 	}}
 }
 

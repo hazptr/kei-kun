@@ -15,7 +15,7 @@ const CapUse = webapi.CapUse
 func Capabilities() []core.Capability {
 	staff := core.Grant{Groups: []core.GroupID{core.GroupStaff}}
 	return []core.Capability{
-		{ID: CapUse, Label: msgCapUse(), Help: msgCapUseHelp(), Default: staff},
+		{ID: CapUse, Label: msgCapUse(), Help: msgCapUseHelp(), Default: staff, Sensitive: true},
 		{ID: CapHealth, Label: msgCapHealth(), Help: msgCapHealthHelp(), Default: staff},
 		{ID: CapAudit, Label: msgCapAudit(), Help: msgCapAuditHelp(), Default: staff},
 		{ID: CapSetup, Label: msgCapSetup(), Help: msgCapSetupHelp()},

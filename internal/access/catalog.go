@@ -52,6 +52,7 @@ type Catalog struct {
 // NewCatalog checks the declarations and indexes them. It fails for a capability or scope whose
 // ID isn't its declarer's name, a dot and [a-z0-9_.], one declared twice, core.Public as an ID,
 // a Required or Hand capability without a Permission, a locked capability with a default grant,
+// an EveryoneOK one that is also dangerous, sensitive or locked,
 // a default naming a group other than Staff and Moderators or naming roles, a scope whose editor
 // is core.Public or names a capability nobody declared ("" is "settings.<declarer>", which must
 // be declared too), more than 128 capabilities, and more groups than the group bitset holds.
@@ -122,7 +123,18 @@ func checkCap(owner string, cp *core.Capability) error {
 	case cp.Label.ID == "" || cp.Help.ID == "":
 		return fmt.Errorf("access: capability %s: label and help are catalog messages", cp.ID)
 	}
+	if err := checkFlags(cp); err != nil {
+		return err
+	}
 	return checkBuiltin(string(cp.ID), cp.Default.Groups)
+}
+
+// checkFlags refuses EveryoneOK beside a flag that keeps @everyone out.
+func checkFlags(cp *core.Capability) error {
+	if cp.EveryoneOK && (cp.Dangerous || cp.Sensitive || cp.Locked) {
+		return fmt.Errorf("access: capability %s: everyone OK with dangerous, sensitive or locked", cp.ID)
+	}
+	return nil
 }
 
 // checkBuiltin refuses a default naming a group other than the built-in ones.

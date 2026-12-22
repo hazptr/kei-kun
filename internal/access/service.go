@@ -135,8 +135,9 @@ func sameSlice[E any](a, b []E) bool {
 // Check is whether m holds c, and when not, the Discord permission it lacks (Required) or 0 for
 // no grant (ADR 0018 §2): an undeclared c is false (logged once at error); the owner and
 // Administrators hold every capability, locked ones included; a locked one nobody else; then a
-// grant (one of m's roles in the grant's roles or groups, or a hand grant and m holding the
-// Permission), and for a Required capability the Permission too.
+// grant (one of m's roles, or @everyone, which every member holds, in the grant's roles or
+// groups, or a hand grant and m holding the Permission), and for a Required capability the
+// Permission too.
 func (s *Service) Check(m core.Member, c core.CapID) (ok bool, missing discord.Permissions) {
 	i, declared := s.cat.capIdx[c]
 	if !declared {

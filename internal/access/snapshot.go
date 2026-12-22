@@ -59,6 +59,10 @@ type snapshot struct {
 	// problem is the first document problem, when invalid.
 	problem string
 	roles   map[snowflake.ID]roleEntry
+	// everyone is @everyone's entry (the role whose ID is the guild's), which every member
+	// holds: Discord leaves it out of a member's roles. Only capabilities marked EveryoneOK and
+	// groups holding @everyone reach it (ADR 0018 slice 2b).
+	everyone roleEntry
 	// hand are the capabilities a hand grant gives, each to the holders of its Permission.
 	hand capBits
 	// scopes are each scope's groups, by catalog index; scopeGroups the same groups as named
@@ -118,7 +122,10 @@ func build(c *Catalog, doc Settings) *snapshot {
 		}
 	}
 	s.applyGrants(c, s.overrides(c, doc, members), members)
-	s.applyScopes(c, doc)
+	s.applyScopes(c, doc, members)
+	if doc.guild != 0 {
+		s.everyone = s.roles[doc.guild]
+	}
 	return s
 }
 
@@ -148,15 +155,20 @@ func (s *snapshot) applyGrants(c *Catalog, grants map[core.CapID]core.Grant, mem
 }
 
 // applyScopes resolves each scope's groups: its override in doc, else its default; a record for
-// an undeclared scope is stale.
-func (s *snapshot) applyScopes(c *Catalog, doc Settings) {
+// an undeclared scope is stale, and one naming a group that holds @everyone is ignored: exempting
+// or protecting every member is the feature switched off, which its own setting does.
+func (s *snapshot) applyScopes(c *Catalog, doc Settings, members map[core.GroupID][]snowflake.ID) {
 	scopes := map[core.ScopeID][]core.GroupID{}
 	for _, r := range doc.Scopes {
-		if _, ok := c.scopeIdx[core.ScopeID(r.Scope)]; !ok {
+		groups := groupIDs(r.Groups)
+		switch _, ok := c.scopeIdx[core.ScopeID(r.Scope)]; {
+		case !ok:
 			s.skipped = append(s.skipped, Record{Kind: "scope", ID: r.Scope, Stale: true})
-			continue
+		case namesEveryone(core.Grant{Groups: groups}, members, doc.guild):
+			s.skipped = append(s.skipped, Record{Kind: "scope", ID: r.Scope, Reason: reasonEveryone})
+		default:
+			scopes[core.ScopeID(r.Scope)] = groups
 		}
-		scopes[core.ScopeID(r.Scope)] = groupIDs(r.Groups)
 	}
 	s.scopes, s.scopeGroups, s.scopeChanged = make([]uint64, len(c.scopes)), make([][]core.GroupID, len(c.scopes)), make([]bool, len(c.scopes))
 	for i := range c.scopes {
@@ -167,6 +179,13 @@ func (s *snapshot) applyScopes(c *Catalog, doc Settings) {
 		s.scopes[i], s.scopeGroups[i], s.scopeChanged[i] = s.groupSet(groups), s.defined(groups), ok
 	}
 }
+
+// The reasons an override record is ignored.
+const (
+	reasonLocked   = "locked"
+	reasonHand     = "hand without a permission"
+	reasonEveryone = "names @everyone"
+)
 
 // overrides judges each grant record by the declaration rules and returns those that apply.
 func (s *snapshot) overrides(c *Catalog, doc Settings, members map[core.GroupID][]snowflake.ID) map[core.CapID]core.Grant {
@@ -180,11 +199,11 @@ func (s *snapshot) overrides(c *Catalog, doc Settings, members map[core.GroupID]
 			s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Stale: true})
 			continue
 		case cp.Locked:
-			reason = "locked"
+			reason = reasonLocked
 		case r.Hand && cp.Permission == 0:
-			reason = "hand without a permission"
-		case (cp.Dangerous || cp.Sensitive) && namesEveryone(g, members, doc.guild):
-			reason = "names @everyone"
+			reason = reasonHand
+		case !cp.EveryoneOK && namesEveryone(g, members, doc.guild):
+			reason = reasonEveryone
 		default:
 			out[cp.ID] = g
 			continue
@@ -261,7 +280,7 @@ func (s *snapshot) check(cp *core.Capability, i int, m *core.Member) (bool, disc
 	if cp.Locked {
 		return false, 0
 	}
-	granted := !s.invalid && s.hand.has(i) && m.Permissions.Has(cp.Permission)
+	granted := s.everyone.caps.has(i) || !s.invalid && s.hand.has(i) && m.Permissions.Has(cp.Permission)
 	for _, r := range m.RoleIDs {
 		if granted {
 			break
@@ -277,10 +296,10 @@ func (s *snapshot) check(cp *core.Capability, i int, m *core.Member) (bool, disc
 	return true, 0
 }
 
-// memberGroups is the set of groups m is in: its roles', and Staff for the owner and
-// Administrators.
+// memberGroups is the set of groups m is in: its roles' and @everyone's, and Staff for the owner
+// and Administrators.
 func (s *snapshot) memberGroups(m *core.Member) uint64 {
-	var g uint64
+	g := s.everyone.groups
 	if m.OwnerOrAdmin() {
 		g |= 1 << staffBit
 	}

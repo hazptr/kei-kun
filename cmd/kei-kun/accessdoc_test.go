@@ -108,7 +108,7 @@ func flags(c *core.Capability) string {
 	for _, f := range []struct {
 		on   bool
 		name string
-	}{{c.Locked, "locked"}, {c.Dangerous, "dangerous"}, {c.Sensitive, "sensitive"}} {
+	}{{c.Locked, "locked"}, {c.Dangerous, "dangerous"}, {c.Sensitive, "sensitive"}, {c.EveryoneOK, "everyone OK"}} {
 		if f.on {
 			fs = append(fs, f.name)
 		}

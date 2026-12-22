@@ -385,3 +385,58 @@ func ids(caps []core.Capability) []core.CapID {
 	}
 	return out
 }
+
+// TestEveryoneOnRealCatalog: on the real catalog only status.view and github.dismiss may reach
+// @everyone (ADR 0018 slice 2b); a grant of status.view to it holds for a member with no roles,
+// and dashboard.use (sensitive), levels.xp and mod.warn granted to it, directly or through a
+// custom group, are ignored and reported.
+func TestEveryoneOnRealCatalog(t *testing.T) {
+	t.Parallel()
+	const guild snowflake.ID = 1215000000000000001
+	cat, err := accessCatalog(i18ntest.Catalog(t), guild)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var everyoneOK []core.CapID
+	for _, c := range cat.Capabilities() {
+		if c.EveryoneOK {
+			everyoneOK = append(everyoneOK, c.ID)
+		}
+		if c.ID == dashboard.CapUse && (!c.Sensitive || c.EveryoneOK) {
+			t.Errorf("dashboard.use: sensitive %v, everyone OK %v", c.Sensitive, c.EveryoneOK)
+		}
+	}
+	if want := []core.CapID{"status.view", "github.dismiss"}; !slices.Equal(everyoneOK, want) {
+		t.Errorf("everyone OK = %v, want %v", everyoneOK, want)
+	}
+	doc := access.SettingsSpec(guild).Default()
+	doc.Groups = []access.Group{{ID: "all", Name: "All", Roles: []snowflake.ID{guild}}}
+	doc.Grants = []access.GrantRecord{
+		{Capability: "status.view", Roles: []snowflake.ID{guild}},
+		{Capability: string(dashboard.CapUse), Roles: []snowflake.ID{guild}},
+		{Capability: "levels.xp", Roles: []snowflake.ID{guild}},
+		{Capability: "mod.warn", Groups: []string{"all"}},
+	}
+	svc := access.New(cat, core.Fixed(doc), nil, slog.New(slog.DiscardHandler))
+	nobody := core.Member{UserID: 1215000000000000500}
+	if !svc.Can(nobody, "status.view") {
+		t.Error("status.view to @everyone refused a member with no roles")
+	}
+	for _, c := range []core.CapID{dashboard.CapUse, "levels.xp", "mod.warn"} {
+		if svc.Can(nobody, c) {
+			t.Errorf("%s reached @everyone", c)
+		}
+	}
+	skipped := svc.Skipped()
+	got := make([]string, 0, len(skipped))
+	for _, r := range skipped {
+		got = append(got, r.String())
+	}
+	want := []string{
+		"grant dashboard.use ignored: names @everyone", "grant levels.xp ignored: names @everyone",
+		"grant mod.warn ignored: names @everyone",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("skipped = %q, want %q", got, want)
+	}
+}

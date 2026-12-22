@@ -22,7 +22,7 @@ type accessChecker interface {
 func Capabilities() []core.Capability {
 	return []core.Capability{{
 		ID: CapDismiss, Label: msgCapDismiss(), Help: msgCapDismissHelp(),
-		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}},
+		Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}}, EveryoneOK: true,
 	}}
 }
 

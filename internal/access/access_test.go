@@ -34,6 +34,7 @@ const (
 	capTags    core.CapID   = "test.tags"     // Staff + hand, Manage Messages grants
 	capRead    core.CapID   = "test.read"     // Staff, sensitive
 	capAdmin   core.CapID   = "test.admin"    // nobody but the owner and Administrators
+	capStatus  core.CapID   = "test.status"   // Staff, everyone OK
 	scopeExem  core.ScopeID = "test.exempt"   // Staff
 	scopeNone  core.ScopeID = "test.no_xp"    // none
 	capSetTest core.CapID   = "settings.test" // the scopes' editor
@@ -58,6 +59,7 @@ func testCatalog(tb testing.TB) *Catalog {
 			},
 			{ID: capRead, Label: msg("r"), Help: msg("r"), Default: core.Grant{Groups: staff}, Sensitive: true},
 			{ID: capAdmin, Label: msg("a"), Help: msg("a")},
+			{ID: capStatus, Label: msg("st"), Help: msg("st"), Default: core.Grant{Groups: staff}, EveryoneOK: true},
 		}, Scopes: []core.Scope{
 			{ID: scopeExem, Label: msg("e"), Help: msg("e"), Default: staff},
 			{ID: scopeNone, Label: msg("n"), Help: msg("n")},
@@ -158,6 +160,24 @@ func TestCheck(t *testing.T) {
 			d.Groups[0].Roles = roles(helpRole, guild)
 			return d
 		}(), member(roles(guild), 0), capRead, false, 0},
+		{
+			"everyone OK: @everyone holds it for a member with no roles", withGrant(GrantRecord{Capability: string(capStatus), Roles: roles(guild)}),
+			member(nil, 0), capStatus, true, 0,
+		},
+		{"everyone OK through a group", func() Settings {
+			d := withGrant(GrantRecord{Capability: string(capStatus), Groups: []string{"helpers"}})
+			d.Groups[0].Roles = roles(guild)
+			return d
+		}(), member(roles(plainRole), 0), capStatus, true, 0},
+		{
+			"ignored record: everyone on a plain cap", withGrant(GrantRecord{Capability: string(capWarn), Roles: roles(guild)}),
+			member(nil, 0), capWarn, false, 0,
+		},
+		{"ignored record: everyone on a plain cap via a group", func() Settings {
+			d := withGrant(GrantRecord{Capability: string(capWarn), Groups: []string{"helpers"}})
+			d.Groups[0].Roles = roles(helpRole, guild)
+			return d
+		}(), member(roles(helpRole), 0), capWarn, false, 0},
 		{
 			"stale record leaves the rest", withGrant(GrantRecord{Capability: "gone.cap"}, GrantRecord{Capability: string(capWarn), Groups: []string{"helpers"}}),
 			member(roles(helpRole), 0), capWarn, true, 0,
@@ -309,9 +329,16 @@ func TestDeclarationRules(t *testing.T) {
 		{Capability: string(capView), Hand: true},
 		{Capability: string(capBan), Groups: []string{"helpers"}},
 		{Capability: string(capRead), Roles: roles(guild)},
-		{Capability: string(capWarn), Groups: []string{"helpers"}}, // not dangerous: @everyone is fine
+		{Capability: string(capWarn), Groups: []string{"helpers"}},
+		{Capability: string(capStatus), Groups: []string{"helpers"}}, // everyone OK
+		{Capability: string(capTags), Groups: []string{"mods"}},
 	}
-	doc.Scopes = []ScopeRecord{{Scope: "gone.scope"}}
+	doc.Groups = append(doc.Groups, Group{ID: "mods", Name: "Mods", Roles: roles(modRole)})
+	doc.Scopes = []ScopeRecord{
+		{Scope: "gone.scope"},
+		{Scope: string(scopeNone), Groups: []string{"helpers"}},
+		{Scope: string(scopeExem), Groups: []string{"mods"}},
+	}
 	s := newService(t, doc)
 	skipped := s.Skipped()
 	got := make([]string, len(skipped))
@@ -321,13 +348,17 @@ func TestDeclarationRules(t *testing.T) {
 	want := []string{
 		"grant gone.cap: stale", "grant access.manage ignored: locked",
 		"grant test.view ignored: hand without a permission", "grant test.ban ignored: names @everyone",
-		"grant test.read ignored: names @everyone", "scope gone.scope: stale",
+		"grant test.read ignored: names @everyone", "grant test.warn ignored: names @everyone",
+		"scope gone.scope: stale", "scope test.no_xp ignored: names @everyone",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("skipped = %q\nwant %q", got, want)
 	}
-	if s.Can(member(roles(plainRole), 0), capWarn) || !s.Can(member(roles(helpRole), 0), capWarn) {
-		t.Error("the valid record didn't apply")
+	if !s.Can(member(nil, 0), capStatus) || !s.Can(member(roles(modRole), 0), capTags) || s.Can(member(roles(staffRole), 0), capTags) {
+		t.Error("the valid records didn't apply")
+	}
+	if s.Can(member(roles(helpRole), 0), capWarn) || s.In(member(nil, 0), scopeNone) || !s.In(member(roles(modRole), 0), scopeExem) {
+		t.Error("a record naming @everyone applied")
 	}
 	if !s.Can(member(roles(staffRole), 0), capView) {
 		t.Error("an ignored record's capability isn't on its default")
@@ -416,6 +447,8 @@ func TestCatalogRefuses(t *testing.T) {
 		{"locked with a default", []Declarer{{Name: "x", Caps: []core.Capability{{ID: "x.a", Label: msg("l"), Help: msg("h"), Locked: true, Default: core.Grant{Groups: []core.GroupID{core.GroupStaff}}}}}}, "locked"},
 		{"default names a custom group", []Declarer{{Name: "x", Caps: []core.Capability{{ID: "x.a", Label: msg("l"), Help: msg("h"), Default: core.Grant{Groups: []core.GroupID{"helpers"}}}}}}, "built-in group"},
 		{"no label", []Declarer{{Name: "x", Caps: []core.Capability{{ID: "x.a"}}}}, "catalog messages"},
+		{"everyone OK and dangerous", []Declarer{{Name: "x", Caps: []core.Capability{{ID: "x.a", Label: msg("l"), Help: msg("h"), EveryoneOK: true, Dangerous: true}}}}, "everyone OK with"},
+		{"everyone OK and sensitive", []Declarer{{Name: "x", Caps: []core.Capability{{ID: "x.a", Label: msg("l"), Help: msg("h"), EveryoneOK: true, Sensitive: true}}}}, "everyone OK with"},
 		{"too many capabilities", []Declarer{tooMany}, "exceed the 128-bit"},
 		{"public scope editor", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Editor: core.Public}}}}, "editor core.Public"},
 		{"undeclared scope editor", []Declarer{set, {Name: "x", Scopes: []core.Scope{{ID: "x.s", Label: msg("l"), Help: msg("h"), Editor: "x.nothing"}}}}, "editor x.nothing is no declared"},
@@ -436,7 +469,7 @@ func TestCatalogRefuses(t *testing.T) {
 }
 
 // BenchmarkCheck is the hot path (ADR 0018 §9): 250 roles of which 40 granted, members with 8
-// roles; under 200 ns and no allocation.
+// roles, a grant to @everyone; under 200 ns and no allocation.
 func BenchmarkCheck(b *testing.B) {
 	doc := Settings{guild: guild}
 	for i := range 20 {
@@ -445,6 +478,8 @@ func BenchmarkCheck(b *testing.B) {
 	for i := range 20 {
 		doc.ModeratorRoles = append(doc.ModeratorRoles, snowflake.ID(6000+i))
 	}
+	// @everyone holds an everyone-OK capability (slice 2b), so every check reads its entry too.
+	doc.Grants = []GrantRecord{{Capability: string(capStatus), Roles: roles(guild)}}
 	s := New(testCatalog(b), core.Fixed(doc), nil, slog.New(slog.DiscardHandler))
 	rs := make([]snowflake.ID, 0, 8)
 	for i := range 7 {
@@ -456,6 +491,14 @@ func BenchmarkCheck(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			if !s.Can(m, capWarn) {
+				b.Fatal("refused")
+			}
+		}
+	})
+	b.Run("Can everyone", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !s.Can(m, capStatus) {
 				b.Fatal("refused")
 			}
 		}
