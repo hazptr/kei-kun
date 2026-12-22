@@ -8,6 +8,8 @@ import {
   base,
   deletedRole,
   helpers,
+  importApi,
+  report,
   row,
   rule,
   rules,
@@ -101,5 +103,22 @@ describe("auto responses in en-XA", () => {
     render("/m/autoresp/new");
     await screen.findByRole("heading", { name: pseudo("New rule"), level: 1 });
     expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in the import and its report", async () => {
+    const { user } = renderApp(importApi().api, {
+      path: "/m/autoresp/import",
+      sections: [section],
+    });
+    await screen.findByRole("heading", { name: pseudo("Import auto responses"), level: 1 });
+    await user.upload(
+      screen.getByLabelText(pseudo("File")),
+      new File(["{}"], "dry.json", { type: "application/json" }),
+    );
+    await user.click(screen.getByRole("button", { name: pseudo("Dry run") }));
+    await screen.findByText("helpers only");
+    // The report's lines come as the server writes them.
+    const lines = report.lines.flatMap((l) => [l.name, l.detail, ...l.translated, ...l.off]);
+    expectNoEnglish(renderedTexts(), [...lines, ...report.warnings, ...values]);
   });
 });

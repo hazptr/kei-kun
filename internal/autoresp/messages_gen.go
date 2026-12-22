@@ -53,6 +53,40 @@ func msgAuditEnabled(name string) core.Msg {
 	}
 }
 
+// msgAuditImport: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped"
+func msgAuditImport(created, replaced, unchanged, conflicts, skipped int) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.audit_import",
+		Args:    []core.Arg{{Name: "created", Value: created}, {Name: "replaced", Value: replaced}, {Name: "unchanged", Value: unchanged}, {Name: "conflicts", Value: conflicts}, {Name: "skipped", Value: skipped}},
+		Pattern: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped",
+	}
+}
+
+// msgAuditImportDry: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; dry run"
+func msgAuditImportDry(created, replaced, unchanged, conflicts, skipped int) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.audit_import_dry",
+		Args:    []core.Arg{{Name: "created", Value: created}, {Name: "replaced", Value: replaced}, {Name: "unchanged", Value: unchanged}, {Name: "conflicts", Value: conflicts}, {Name: "skipped", Value: skipped}},
+		Pattern: "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; dry run",
+	}
+}
+
+// msgCapImport: "Import auto responses"
+func msgCapImport() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.cap_import",
+		Pattern: "Import auto responses",
+	}
+}
+
+// msgCapImportHelp: "Import Carl-bot triggers on the dashboard; can replace stored rules."
+func msgCapImportHelp() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.cap_import_help",
+		Pattern: "Import Carl-bot triggers on the dashboard; can replace stored rules.",
+	}
+}
+
 // msgCapManage: "Manage auto responses"
 func msgCapManage() core.Msg {
 	return core.Msg{
@@ -118,6 +152,24 @@ func msgGroupReserved(name string) core.Msg {
 		ID:      "autoresp.group_reserved",
 		Args:    []core.Arg{{Name: "name", Value: name}},
 		Pattern: "Group name reserved: {name}.",
+	}
+}
+
+// msgImportTooBig: "File over {max}."
+func msgImportTooBig(max core.Size) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.import_too_big",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "File over {max}.",
+	}
+}
+
+// msgImportUnreadable: "File unreadable: {reason}"
+func msgImportUnreadable(reason string) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.import_unreadable",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "File unreadable: {reason}",
 	}
 }
 

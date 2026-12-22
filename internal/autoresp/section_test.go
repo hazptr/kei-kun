@@ -119,7 +119,7 @@ func errorOf(e *env, q request, status int, code string) webapi.ErrorBody {
 }
 
 // TestSectionRoutes: every staff member reads the section (dashboard.use); each change and the
-// test need autoresp.manage. The kinds are what the dashboard checks CSRF and audits by: a change
+// test need autoresp.manage, the import autoresp.import. The kinds are what the dashboard checks CSRF and audits by: a change
 // both, the test CSRF only (ADR 0018 §8).
 func TestSectionRoutes(t *testing.T) {
 	t.Parallel()
@@ -146,6 +146,7 @@ func TestSectionRoutes(t *testing.T) {
 		{"POST /test", CapManage, webapi.KindQuery},
 		{"GET /channels", webapi.CapUse, webapi.KindRead},
 		{"GET /roles", webapi.CapUse, webapi.KindRead},
+		{"POST /import", CapImport, webapi.KindChange},
 	}
 	if s.Cap != webapi.CapUse || !slices.Equal(got, want) {
 		t.Errorf("section %s, routes %+v, want %+v", s.Cap, got, want)
@@ -160,9 +161,13 @@ func TestSectionRoutes(t *testing.T) {
 func TestDeclarations(t *testing.T) {
 	t.Parallel()
 	c := Capabilities()
-	if len(c) != 1 || c[0].ID != "autoresp.manage" || fmt.Sprint(c[0].Default) != "{[staff] [] true}" ||
+	if len(c) != 2 || c[0].ID != "autoresp.manage" || fmt.Sprint(c[0].Default) != "{[staff] [] true}" ||
 		c[0].Permission != discord.PermissionManageMessages || c[0].Required || c[0].Dangerous || c[0].Sensitive {
 		t.Errorf("capabilities %+v", c)
+	}
+	if imp := c[1]; imp.ID != "autoresp.import" || fmt.Sprint(imp.Default) != "{[] [] false}" || imp.Permission != 0 ||
+		!imp.Dangerous || imp.Required || imp.Sensitive {
+		t.Errorf("import capability %+v", imp)
 	}
 	s := Scopes()
 	if len(s) != 1 || s[0].ID != "autoresp.exempt" || len(s[0].Default) != 0 || s[0].Editor != "access.manage" {

@@ -23,7 +23,7 @@ import (
 )
 
 // The dashboard's Auto responses section (ADR 0023): the rules, read by every staff member
-// (dashboard.use); their changes and the test under autoresp.manage. A refused rule is 422
+// (dashboard.use); their changes and the test under autoresp.manage, the import under autoresp.import (io.go). A refused rule is 422
 // validation naming its fields; a rule changed since the editor opened it is 409 conflict.
 
 // maxPreview is how many characters of a response a list row carries.
@@ -45,9 +45,9 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
 // API implements webapi.Provider: reading under dashboard.use, the changes and the test under
-// autoresp.manage.
+// autoresp.manage, the import under autoresp.import.
 func (m *Module) API(r *webapi.Router) {
-	all, w := r.Need(webapi.CapUse), r.Need(CapManage)
+	all, w, imp := r.Need(webapi.CapUse), r.Need(CapManage), r.Need(CapImport)
 	webapi.Get(all, PathRules, m.listRules)
 	webapi.Post(w, PathRules, m.createRule)
 	webapi.Get(all, PathRule, m.getRule)
@@ -57,6 +57,8 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Query(w, PathTest, m.testRule)
 	webapi.Get(all, PathChannels, m.channels)
 	webapi.Get(all, PathRoles, m.roles)
+	webapi.Raw(imp, http.MethodPost, PathImport, http.HandlerFunc(m.importTriggers),
+		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
 }
 
 // listRules answers GET /rules: a page in match order.

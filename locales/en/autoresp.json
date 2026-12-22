@@ -238,5 +238,73 @@
         "type": "String"
       }
     }
+  },
+  "cap_import": "Import auto responses",
+  "@cap_import": {
+    "description": "Capability label (autoresp.import): import the old bot's triggers on the dashboard."
+  },
+  "cap_import_help": "Import Carl-bot triggers on the dashboard; can replace stored rules.",
+  "@cap_import_help": {
+    "description": "Capability help (autoresp.import). Carl-bot is a product name."
+  },
+  "import_unreadable": "File unreadable: {reason}",
+  "@import_unreadable": {
+    "description": "Dashboard import refusal: the file isn't one the import reads; the reason in English as the reader gives it.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "import_too_big": "File over {max}.",
+  "@import_too_big": {
+    "description": "Dashboard import refusal: the file is larger than the import reads.",
+    "placeholders": {
+      "max": {
+        "type": "Size"
+      }
+    }
+  },
+  "audit_import": "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped",
+  "@audit_import": {
+    "description": "Dashboard audit trail: a triggers file was imported, with how many rules each outcome had.",
+    "placeholders": {
+      "created": {
+        "type": "int"
+      },
+      "replaced": {
+        "type": "int"
+      },
+      "unchanged": {
+        "type": "int"
+      },
+      "conflicts": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "audit_import_dry": "auto responses import: {created, number} created, {replaced, number} replaced, {unchanged, number} unchanged, {conflicts, number} conflicts, {skipped, number} skipped; dry run",
+  "@audit_import_dry": {
+    "description": "Dashboard audit trail: a dry run of an import, which wrote nothing.",
+    "placeholders": {
+      "created": {
+        "type": "int"
+      },
+      "replaced": {
+        "type": "int"
+      },
+      "unchanged": {
+        "type": "int"
+      },
+      "conflicts": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
   }
 }

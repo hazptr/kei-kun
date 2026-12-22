@@ -92,7 +92,7 @@ each list, 25 roles.
 
 ## Dashboard
 
-The Auto responses section, under `dashboard.use`, has three pages:
+The Auto responses section, under `dashboard.use`, has four pages:
 
 - **Auto responses** (`/m/autoresp`): the rules in the order they are tried, with their match type,
   pattern, the response's start, the roles they are not for, uses and a switch. The search looks in
@@ -103,6 +103,9 @@ The Auto responses section, under `dashboard.use`, has three pages:
   so the page always asks the bot. The test looks at the text only, not at channels, roles, the
   scope, the cooldown or other rules. A rule's page also shows its uses and who made and last
   changed it.
+- **Import** (`/m/autoresp/import`, `autoresp.import`): a file with Carl-bot's triggers and *Replace
+  differing rules*. *Dry run* shows the report without writing; *Import* then runs the same file and
+  choice. See [Import](#import).
 
 Without `autoresp.manage` the fields are read only, and the switches, Test and Delete are left out.
 
@@ -117,15 +120,88 @@ Without `autoresp.manage` the fields are read only, and the switches, Test and D
 | `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response"}`. |
 | `GET /api/m/autoresp/channels` | The channels the lists may name: those the viewer may see, threads aside, by position. |
 | `GET /api/m/autoresp/roles` | The roles a rule may be kept from: `{"roles": [{"id", "name", "color", "position"}]}`, highest first, without `@everyone`. |
+| `POST /api/m/autoresp/import` | Multipart: `file` (at most 32 MiB), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "off"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "off"}`. `autoresp.import`. |
 
 Errors:
 
-- `403` `missing_capability`: a change or a test without `autoresp.manage`.
+- `400` `bad_request`: an import without a file, or with an unknown or repeated part.
+- `403` `missing_capability`: a change or a test without `autoresp.manage`, an import without
+  `autoresp.import`.
 - `404` `not_found`: no such rule.
 - `409` `conflict`: the rule changed since `baseUpdatedAt`. The page offers **Reload**.
+- `409` `refused`: an import file that can't be read, with the reason, or over 32 MiB.
+- `413` `too_large`: a request past the import's body limit.
 - `422` `validation`: a field was refused, each reason in `fields`; the rule limit has no field.
 
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `auto response help: edit`.
+An import is one entry with its counts (`auto responses import: 12 created, …`, `; dry run` for one).
+
+## Import
+
+The Import page reads Carl-bot's triggers, through `internal/carl`: a dashboard snapshot
+(`{"endpoints": {"triggers": {"status", "body"}}}`) or the triggers endpoint's body
+(`{"triggers": [...], "guild_roles": [...], "channels": [...]}`). TagScript is not run.
+
+**Match types**
+
+| Carl-bot | Rule |
+|---|---|
+| Contains (1) | Contains |
+| Strict (2) | Word |
+| Channel (3) | Contains, only in its channel; the trigger's channel lists and the server's ignored channels don't apply to it, as in Carl-bot |
+| Exact (4) | Exact |
+| Starts with (5) | Starts with |
+| Ends with (6) | Regex: the text, quoted, at the message's end; white space may follow |
+| Regex (7) | Regex, as written |
+| Role (8), any other | skipped |
+
+Every rule ignores case. Carl-bot doesn't document whether its regexes do; the report says so on each.
+Its regexes are Python's: one RE2 refuses is skipped with the reason, and in RE2 `\w`, `\d`, `\s` and
+`\b` know ASCII only.
+
+**What becomes a field**
+
+| Carl-bot | Rule |
+|---|---|
+| Channel allow-list, deny list | Only in, Not in |
+| The server's ignored channels | Not in |
+| Role deny list, `{blacklist:role, …}` | Not for roles (`{blacklist}` by mention, ID or name; a name matched exactly, then without case, then without invisible characters). Its message is dropped. |
+| `{blacklist:channel, …}` | Not in |
+| `{delete}`, `{del}` | Delete message |
+| The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | Send as reply; off without it, as Carl-bot posts plain messages |
+| `{user}`, `{user(name)}` | `{user}` |
+| `{mention}`, `{user(mention)}` | `{mention}` |
+| `{channel}`, `{channel(mention)}` | `{channel}` |
+| `{=():}`, `{override}` | dropped |
+
+White space around a removed block is tidied. The cooldown is the default, `10s`. The name is the
+trigger's text on one line, cut to 64 characters, with a number when an earlier trigger of the file
+has it.
+
+**Switched off**: a rule that would answer more members or channels than its trigger did is imported
+switched off, with the reason: a role allow-list or `{require}` (a rule has no equivalent), a role or
+channel of a deny list the export doesn't know, a channel allow-list with no known channel, a channel
+trigger without its channel, or an answer in another channel. An unknown channel in an allow-list with
+known ones is only left out, and the report names it.
+
+**Skipped**: a trigger that can't work as a rule, with the reason: an embed, an empty response or one
+over 2000 units, any other TagScript (conditions, `{random}`, arguments, `{silent}`, `{react}`, …), a
+pattern a rule can't have.
+
+One transaction and one reload, under the checks and limits of a save:
+
+| Case | Result |
+|---|---|
+| The name is free | **created** |
+| A rule of that name (in any case) with the same fields | **unchanged** |
+| A rule of that name with other fields | **conflict**, naming them. With *Replace differing rules* they are **replaced**; its uses stay. |
+| Refused by a check, past 200 rules, or past the enabled regexes' instructions | **skipped** |
+
+Importing the same file twice changes nothing the second time. A rule edited or switched on since is a
+conflict; *Replace differing rules* would undo that.
+
+Rules are tried by match type and only one answers a message ([Matching](#matching)), which may differ
+from the order Carl-bot answered in.
 
 ## Modes
 

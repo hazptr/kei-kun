@@ -262,7 +262,7 @@ lists them in the report (`translated: …`):
 |---|---|
 | `{delete}`, `{del}` | Delete prefix call on |
 | The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | dropped: a prefix call sent as a reply pings the replied member already (`reply_ping`) |
-| `{require(message):role, …}` | Allowed roles (mentions, IDs or names; a name matched exactly, then without case); with `role_wl` or another `{require}`, only the roles in all of them (Carl checks each). None left: kept for review. |
+| `{require(message):role, …}` | Allowed roles (mentions, IDs or names; a name matched exactly, then without case, then without invisible characters); with `role_wl` or another `{require}`, only the roles in all of them (Carl checks each). None left: kept for review. |
 | Carl's dashboard embed, `{embed(title\|description\|url\|color):…}` with a plain value | the tag's [embed](#embeds); the blocks build one when the tag has none |
 | `{args}`, `{args(1)}`, `{1}`, `{message}` | `{args}` |
 | `{user(name)}`, `{target}`, `{target(name)}` | `{user}` |

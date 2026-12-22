@@ -31,7 +31,25 @@ const (
 	PathChannels = "/channels"
 	// PathRoles is GET: the roles a rule may be kept from (Roles).
 	PathRoles = "/roles"
+	// PathImport imports Carl-bot's triggers (POST, multipart: ImportFile, ImportDryRun and
+	// ImportReplace parts), answered with ImportReport; under autoresp.import.
+	PathImport = "/import"
 )
+
+// The import form's parts (PathImport).
+const (
+	ImportFile    = "file"    // the file, at most MaxImportFile bytes
+	ImportDryRun  = "dryRun"  // "true": write nothing, answer what would happen
+	ImportReplace = "replace" // "true": a stored rule that differs gets the file's fields
+)
+
+// MaxImportFile is the largest file an import reads: a dashboard snapshot of a large server is well
+// under it.
+const MaxImportFile = 32 << 20
+
+// CodeRefused is the error code the import adds to webapi's: a file it can't read, 409, its
+// message the reason.
+const CodeRefused = "refused"
 
 // Limits of a rule, shared with the app's forms.
 const (
@@ -209,4 +227,44 @@ type Role struct {
 	Name     string       `json:"name"`
 	Color    int          `json:"color"` // 0: none
 	Position int          `json:"position"`
+}
+
+// Action is what an import did with a trigger.
+type Action string
+
+// The import's actions.
+const (
+	ActionCreated   Action = "created"
+	ActionReplaced  Action = "replaced"
+	ActionUnchanged Action = "unchanged"
+	ActionConflict  Action = "conflict" // the rule of that name differs, and Replace is off
+	ActionSkipped   Action = "skipped"  // it can't work as a rule, or a limit is reached
+)
+
+// ImportReport is POST /import: what the import did, or would do (DryRun), a line per trigger.
+type ImportReport struct {
+	DryRun bool         `json:"dryRun"`
+	Lines  []ImportLine `json:"lines"`
+	// Warnings are the file's entries without a trigger text, left out.
+	Warnings []string `json:"warnings"`
+	// The counts of Lines by action.
+	Created   int `json:"created"`
+	Replaced  int `json:"replaced"`
+	Unchanged int `json:"unchanged"`
+	Conflicts int `json:"conflicts"`
+	Skipped   int `json:"skipped"`
+	// Off is how many of the created and replaced rules came switched off.
+	Off int `json:"off"`
+}
+
+// ImportLine is one trigger of an ImportReport.
+type ImportLine struct {
+	Action Action `json:"action"`
+	Name   string `json:"name"`   // the rule's
+	Detail string `json:"detail"` // why, for a conflict or a skip
+	// Translated names what became a rule's option, or was dropped without widening the rule.
+	Translated []string `json:"translated"`
+	// Off are the reasons the file's rule is switched off: it would answer more members or
+	// channels than the trigger did. Empty for one that is on.
+	Off []string `json:"off"`
 }

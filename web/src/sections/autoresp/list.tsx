@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Ban, Plus } from "lucide-react";
+import { Ban, Plus, Upload } from "lucide-react";
 import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Rule, RuleRow, Rules, SetEnabled } from "@/api/gen/autoresp";
@@ -14,8 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useRoles } from "./fields";
 import {
+  capImport,
   capManage,
   enabledPath,
+  importPage,
   listKey,
   newPath,
   ruleKey,
@@ -27,10 +29,11 @@ import {
 // The rule list: the search (in the URL), the rules in match order each with its switch, Load
 // more.
 
-/** /m/autoresp: the search, New rule and the rules. */
+/** /m/autoresp: the search, Import (with autoresp.import), New rule and the rules. */
 export function RulesPage() {
   const { me } = useSession();
   const canManage = me.caps.includes(capManage);
+  const canImport = me.caps.includes(capImport);
   const [params, setParams] = useSearchParams();
   const q = searchOf(params);
   const path = rulesPath(q);
@@ -40,14 +43,24 @@ export function RulesPage() {
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-semibold text-2xl">{t("autoresp.title")}</h1>
-        {canManage && (
-          <Button asChild size="sm">
-            <Link to={newPath}>
-              <Plus aria-hidden />
-              {t("autoresp.new")}
-            </Link>
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canImport && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={importPage}>
+                <Upload aria-hidden />
+                {t("autoresp.import")}
+              </Link>
+            </Button>
+          )}
+          {canManage && (
+            <Button asChild size="sm">
+              <Link to={newPath}>
+                <Plus aria-hidden />
+                {t("autoresp.new")}
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
       <div className="flex flex-col gap-4">
         <SearchBox

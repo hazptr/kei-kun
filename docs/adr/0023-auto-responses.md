@@ -128,4 +128,23 @@ View Channels, Send Messages, Send Messages in Threads, Read Message History, Ma
   adds `updated_by`. `ignored_role_ids` from `00005` holds the roles a rule is not for.
 - New rows in `architecture.md`, `configuration.md`, `access.md`; new page `docs/autoresp.md`.
 - Follow-ups if wanted: a Discord command, embeds, reactions as a response, the old bot's import
-  (needs a real export).
+  (needs a real export; done, see Amendments).
+
+## Amendments
+
+- 2026-12-22, `autoresp-import` (the maintainer): **Carl-bot's triggers import on the dashboard**,
+  `POST /api/m/autoresp/import` (multipart; dry run and replace) under a new **dangerous** capability
+  `autoresp.import` (owner and Administrators, as `tags.import`). No CLI and no other format. The
+  rules are in [autoresp.md](../autoresp.md#import); the choices behind them:
+  - **Never wider.** A trigger with a restriction a rule can't express (a role allow-list,
+    `{require}`, an unknown role or channel) is imported switched off with the reason, not left out
+    and not imported open: the text is worth keeping, and a person decides whom it answers.
+  - **Skipped, not flagged.** TagScript without an equivalent skips the trigger. Tags keep such a
+    body for review, since a tag is only sent when asked for; a rule would answer members with it.
+  - **Names from the file alone.** A rule's name is its trigger's text, numbered within the file, so a
+    second import finds every rule and changes nothing.
+  - **One write**: the module's own (`write`), so an import can't race a save past the limits, and the
+    step gets the rules in one reload.
+  - The triggers are read in `autoresp/carl.go` on `internal/carl`, which gains `Server.Channel` and
+    `Server.ChannelID` and matches a role name also without invisible characters (U+200E and the
+    like), for the tags import too.

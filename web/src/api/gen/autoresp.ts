@@ -35,9 +35,31 @@ export const PathChannels = "/channels";
  */
 export const PathRoles = "/roles";
 /**
+ * PathImport imports Carl-bot's triggers (POST, multipart: ImportFile, ImportDryRun and
+ * ImportReplace parts), answered with ImportReport; under autoresp.import.
+ */
+export const PathImport = "/import";
+/**
  * The section's routes, under /api/m/autoresp.
  */
-export type Path = typeof PathRules | typeof PathRule | typeof PathEnabled | typeof PathTest | typeof PathChannels | typeof PathRoles;
+export type Path = typeof PathRules | typeof PathRule | typeof PathEnabled | typeof PathTest | typeof PathChannels | typeof PathRoles | typeof PathImport;
+export const ImportFile = "file"; // the file, at most MaxImportFile bytes
+export const ImportDryRun = "dryRun"; // "true": write nothing, answer what would happen
+export const ImportReplace = "replace"; // "true": a stored rule that differs gets the file's fields
+/**
+ * The import form's parts (PathImport).
+ */
+export type Import = typeof ImportFile | typeof ImportDryRun | typeof ImportReplace;
+/**
+ * MaxImportFile is the largest file an import reads: a dashboard snapshot of a large server is well
+ * under it.
+ */
+export const MaxImportFile = 32 << 20;
+/**
+ * CodeRefused is the error code the import adds to webapi's: a file it can't read, 409, its
+ * message the reason.
+ */
+export const CodeRefused = "refused";
 /**
  * MaxRules is how many rules a server may have.
  */
@@ -281,4 +303,56 @@ export interface Role {
   name: string;
   color: number /* int */; // 0: none
   position: number /* int */;
+}
+/**
+ * Action is what an import did with a trigger.
+ */
+export const ActionCreated = "created";
+export const ActionReplaced = "replaced";
+export const ActionUnchanged = "unchanged";
+export const ActionConflict = "conflict"; // the rule of that name differs, and Replace is off
+export const ActionSkipped = "skipped"; // it can't work as a rule, or a limit is reached
+/**
+ * The import's actions.
+ */
+export type Action = typeof ActionCreated | typeof ActionReplaced | typeof ActionUnchanged | typeof ActionConflict | typeof ActionSkipped;
+/**
+ * ImportReport is POST /import: what the import did, or would do (DryRun), a line per trigger.
+ */
+export interface ImportReport {
+  dryRun: boolean;
+  lines: ImportLine[];
+  /**
+   * Warnings are the file's entries without a trigger text, left out.
+   */
+  warnings: string[];
+  /**
+   * The counts of Lines by action.
+   */
+  created: number /* int */;
+  replaced: number /* int */;
+  unchanged: number /* int */;
+  conflicts: number /* int */;
+  skipped: number /* int */;
+  /**
+   * Off is how many of the created and replaced rules came switched off.
+   */
+  off: number /* int */;
+}
+/**
+ * ImportLine is one trigger of an ImportReport.
+ */
+export interface ImportLine {
+  action: Action;
+  name: string; // the rule's
+  detail: string; // why, for a conflict or a skip
+  /**
+   * Translated names what became a rule's option, or was dropped without widening the rule.
+   */
+  translated: string[];
+  /**
+   * Off are the reasons the file's rule is switched off: it would answer more members or
+   * channels than the trigger did. Empty for one that is on.
+   */
+  off: string[];
 }

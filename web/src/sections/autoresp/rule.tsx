@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, RotateCw, Trash2 } from "lucide-react";
+import { RotateCw, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import type { Deleted, EditRule, Rule, RuleInput } from "@/api/gen/autoresp";
@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { BackLink } from "./back";
 import { RuleFields } from "./fields";
 import {
   capManage,
@@ -51,13 +52,7 @@ function Page({ title, children }: { readonly title: string; readonly children?:
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-3">
-        <Link
-          to={listPath}
-          className="inline-flex min-h-8 w-fit items-center gap-1 text-muted-foreground text-sm hover:text-foreground"
-        >
-          <ChevronLeft aria-hidden className="size-4" />
-          {t("autoresp.title")}
-        </Link>
+        <BackLink />
         <h1 className="break-all font-semibold text-2xl">{title}</h1>
       </div>
       {children}

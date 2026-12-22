@@ -31,7 +31,7 @@ in Go with Postgres, as one container.
 - **Auto responses** ([docs](docs/autoresp.md)): rules answering messages that match an exact text, a
   start, a word, a part or a regular expression, with captures and placeholders in the response,
   channel lists and a cooldown, and optionally deleting the message. Made on the dashboard, with a
-  test box. Off by default, with a shadow mode.
+  test box and an import of Carl-bot's triggers. Off by default, with a shadow mode.
 - **Emoji** ([docs](docs/emoji.md)): staff add emoji from a message (*Add emoji*), pasted emoji or
   their links, 7TV and BTTV links (`/emoji add`), a 7TV search (`/emoji 7tv`), or an image file
   (`/emoji upload`), in Discord or on the dashboard's Emoji page, checked for name, size, format

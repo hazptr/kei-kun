@@ -1,5 +1,8 @@
 import {
   type Capture,
+  ImportDryRun,
+  ImportFile,
+  ImportReplace,
   type Match,
   MatchContains,
   MatchExact,
@@ -13,6 +16,7 @@ import {
   MaxRoles,
   PathChannels,
   PathEnabled,
+  PathImport,
   PathRoles,
   PathRule,
   PathRules,
@@ -30,12 +34,20 @@ import type { MessageId } from "@/app/strings";
 /** The capability every change and the test need. */
 export const capManage = "autoresp.manage";
 
+/** The capability the import needs (dangerous: Administrators unless granted). */
+export const capImport = "autoresp.import";
+
 const apiBase = "/api/m/autoresp";
 
 /** The app's paths of the list and the new rule form. */
 export const listPath = "/m/autoresp";
 export const newPath = `${listPath}/new`;
 
+/** The app's path of the import page. */
+export const importPage = `${listPath}/import`;
+
+/** Every query of the section. */
+export const sectionKey = ["autoresp"] as const;
 /** The query keys: every list (any search), the channels, the roles and one rule. */
 export const listKey = ["autoresp", "list"] as const;
 export const channelsKey = ["autoresp", "channels"] as const;
@@ -53,6 +65,16 @@ export function rulesPath(q = ""): string {
 export const channelsPath = `${apiBase}${PathChannels}`;
 export const rolesPath = `${apiBase}${PathRoles}`;
 export const testPath = `${apiBase}${PathTest}`;
+export const importPath = `${apiBase}${PathImport}`;
+
+/** POST /import's multipart body. */
+export function importBody(file: File, dryRun: boolean, replace: boolean): FormData {
+  const form = new FormData();
+  form.set(ImportDryRun, String(dryRun));
+  form.set(ImportReplace, String(replace));
+  form.set(ImportFile, file);
+  return form;
+}
 
 /** /rules/{id}'s path. */
 export function rulePath(id: number): string {

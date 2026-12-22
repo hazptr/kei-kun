@@ -24,6 +24,9 @@ import (
 // maxCooldown is the longest cooldown.
 const maxCooldown = 24 * time.Hour
 
+// defaultCooldown is a new rule's cooldown, as the table's default and the dashboard's form have it.
+const defaultCooldown = "10s"
+
 // The fields a refusal names, as RuleInput and Test have them on the wire.
 const (
 	fieldName      = "name"
@@ -297,7 +300,13 @@ func checkTotal(rows []stored, id int64, f *fields) error {
 		other, _ := compile(r.MatchType, r.Pattern, r.IgnoreCase) // one that doesn't compile doesn't run
 		total += other.insts
 	}
-	if m.insts > 0 && total > maxTotalInsts {
+	return tooComplex(m.insts, total)
+}
+
+// tooComplex refuses an enabled rule of insts instructions that takes the enabled rules to total,
+// over maxTotalInsts.
+func tooComplex(insts, total int) error {
+	if insts > 0 && total > maxTotalInsts {
 		return refusals{{field: fieldPattern, msg: msgRulesComplex(total, maxTotalInsts)}}
 	}
 	return nil

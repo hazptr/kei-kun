@@ -108,6 +108,53 @@ func TestRoles(t *testing.T) {
 	}
 }
 
+// Names with invisible characters, in the list or on the server, resolve when one role fits.
+func TestInvisibleNames(t *testing.T) {
+	t.Parallel()
+	id := func(n string) json.RawMessage { return json.RawMessage(`"` + n + `"`) }
+	s := NewServer([]Named{
+		{ID: id("1"), Name: "\u200eHelper"},
+		{ID: id("2"), Name: "Staff"},
+		{ID: id("3"), Name: "\u200eTwin"},
+		{ID: id("4"), Name: "Twin\u200b"},
+		{ID: id("5"), Name: "\u200e"},
+	}, []Named{{ID: id("9"), Name: "general"}}, true)
+	for item, want := range map[string]snowflake.ID{
+		"Helper": 1, "\u200eHelper": 1, "helper": 1, "\u200eStaff": 2, "\u200e staff": 2,
+		"\u200eTwin": 3, "Twin": 0, "\u200b": 0,
+	} {
+		ids, why := s.Roles([]string{item})
+		if want == 0 && (len(ids) != 0 || len(why) != 1) || want != 0 && !slices.Equal(ids, []snowflake.ID{want}) {
+			t.Errorf("Roles(%q) = %v, %q", item, ids, why)
+		}
+	}
+	for item, want := range map[string]snowflake.ID{"<#9>": 9, "9": 9, "General": 9, "<@&9>": 0, "8": 0, "Staff": 0} {
+		if got, ok := s.Channel(item); got != want || ok != (want != 0) {
+			t.Errorf("Channel(%q) = %v, %v", item, got, ok)
+		}
+	}
+}
+
+func TestChannelID(t *testing.T) {
+	t.Parallel()
+	list := []Named{{ID: json.RawMessage(`"1215000000000000100"`), Name: "general"}}
+	for _, c := range []struct {
+		raw   string
+		exact bool
+		want  snowflake.ID
+	}{
+		{`"1215000000000000999"`, false, 1215000000000000999},
+		{`1215000000000000999`, true, 1215000000000000999},
+		{`1215000000000000000`, false, 1215000000000000100}, // the one that rounds to it
+		{`1315000000000000000`, false, 0},
+		{`"general"`, true, 0},
+	} {
+		if got, ok := NewServer(nil, list, c.exact).ChannelID(json.RawMessage(c.raw)); got != c.want || ok != (c.want != 0) {
+			t.Errorf("ChannelID(%s), exact %v = %v, %v", c.raw, c.exact, got, ok)
+		}
+	}
+}
+
 func TestSplitAndParse(t *testing.T) {
 	t.Parallel()
 	got := Split("a {b} c {d{e}f} {g")

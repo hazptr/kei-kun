@@ -1,5 +1,6 @@
 import type {
   Channels,
+  ImportReport,
   Roles,
   Rule,
   RuleInput,
@@ -11,7 +12,7 @@ import type {
 import type { FieldError } from "@/api/gen/webapi";
 import { type Api, ApiError } from "@/app/api";
 import { fakeApi, me } from "@/test/app";
-import { capManage, emptyRule } from "./model";
+import { capImport, capManage, emptyRule } from "./model";
 
 // The auto responses tests' data and fake API.
 
@@ -104,6 +105,65 @@ export const tested: Tested = {
   ],
   response: "See the guide for kei",
 };
+
+/** An import's report: a rule, one switched off, a conflict and a skip. */
+export const report: ImportReport = {
+  dryRun: true,
+  lines: [
+    {
+      action: "created",
+      name: "guide",
+      detail: "",
+      translated: ["{blacklist}: Not for roles"],
+      off: [],
+    },
+    {
+      action: "created",
+      name: "helpers only",
+      detail: "",
+      translated: [],
+      off: ["{require}: no equivalent: Volunteers"],
+    },
+    {
+      action: "conflict",
+      name: "faq",
+      detail: "differs: response",
+      translated: [],
+      off: [],
+    },
+    { action: "skipped", name: "card", detail: "embed", translated: [], off: [] },
+  ],
+  warnings: ["entry 5: no trigger text, skipped"],
+  created: 2,
+  replaced: 0,
+  unchanged: 0,
+  conflicts: 1,
+  skipped: 1,
+  off: 1,
+};
+
+/** An API whose viewer may import: every send answers `report`, a dry run or not as asked. */
+export function importApi(): { api: Api; forms: Record<string, string>[]; paths: string[] } {
+  const forms: Record<string, string>[] = [];
+  const paths: string[] = [];
+  const viewer = me({
+    caps: ["dashboard.use", capManage, capImport],
+    sections: [{ name: "autoresp", title: "Auto responses", cap: "dashboard.use" }],
+  });
+  const api = fakeApi({
+    me: () => Promise.resolve(viewer),
+    get: <T>() => Promise.resolve(rules([]) as T),
+    send: <T>(method: string, path: string, body?: unknown) => {
+      paths.push(`${method} ${path}`);
+      const f = body as FormData;
+      forms.push(
+        Object.fromEntries([...f].map(([k, v]) => [k, typeof v === "string" ? v : v.name])),
+      );
+      return Promise.resolve({ ...report, dryRun: f.get("dryRun") === "true" } as T);
+    },
+  });
+  return { api, forms, paths };
+}
 
 /** A 422 with `fields`, as the server sends one. */
 export function refusal(...fields: [string, string][]): ApiError {
