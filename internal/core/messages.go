@@ -90,7 +90,16 @@ func (e FieldError) Render(name Namer, text func(Msg) string) string {
 	return e.render(subject, name, text)
 }
 
+// Named is the message with the setting (its subject), every other setting, each value and the
+// setting's role or channel IDs named by name, as Render names them: the message to keep where the
+// text is rendered later.
+func (e FieldError) Named(name Namer) Msg { return e.named(KeyRef(e.field).Msg(name), name) }
+
 func (e FieldError) render(subject Msg, name Namer, text func(Msg) string) string {
+	return strings.TrimSpace(dropSubject(text(e.named(subject, name))))
+}
+
+func (e FieldError) named(subject Msg, name Namer) Msg {
 	m := e.msg
 	m.Args = make([]Arg, len(e.msg.Args))
 	for i, a := range e.msg.Args {
@@ -109,7 +118,7 @@ func (e FieldError) render(subject Msg, name Namer, text func(Msg) string) strin
 		}
 		m.Args[i] = a
 	}
-	return strings.TrimSpace(dropSubject(text(m)))
+	return m
 }
 
 // Bound is the type of a numeric bound in a message: a number or a duration.

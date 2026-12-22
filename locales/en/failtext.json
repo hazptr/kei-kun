@@ -1,0 +1,102 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/failtext",
+  "unreachable": "Can't be reached",
+  "@unreachable": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the connection failed."
+  },
+  "address": "Private address refused",
+  "@address": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: its address is a private or local one, which the bot never calls."
+  },
+  "certificate": "Certificate not valid",
+  "@certificate": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the secure connection failed."
+  },
+  "timeout": "No answer in time",
+  "@timeout": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: it took too long."
+  },
+  "redirect": "Moved. Enter the new address",
+  "@redirect": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the address redirects somewhere the bot does not follow."
+  },
+  "unreadable": "Answer can't be read",
+  "@unreadable": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: what it sent is broken or cannot be stored."
+  },
+  "too_large": "Answer too large",
+  "@too_large": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: what it sent is over the size limit."
+  },
+  "invalid_index": "Not a valid extension index",
+  "@invalid_index": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the file at the address is not an extension index."
+  },
+  "token": "Token rejected",
+  "@token": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: GitHub refused the token."
+  },
+  "not_text": "Not a text or announcement channel",
+  "@not_text": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the channel is of a type the bot cannot post in."
+  },
+  "no_channel": "Channel deleted",
+  "@no_channel": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: Discord does not know the channel any more."
+  },
+  "discord": "Refused by Discord (error {code})",
+  "@discord": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: Discord refused the call; code is Discord's number.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "not_found": "Not found (HTTP {code})",
+  "@not_found": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: nothing is at the address.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "forbidden": "Access refused (HTTP {code})",
+  "@forbidden": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the server refused access.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "limited": "Asked to wait (HTTP {code})",
+  "@limited": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the server limits requests.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "server": "Server error (HTTP {code})",
+  "@server": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: the server failed.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "http": "HTTP {code}",
+  "@http": {
+    "description": "Why a repository or channel failed, after its name on /status and the dashboard: any other HTTP status.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  }
+}

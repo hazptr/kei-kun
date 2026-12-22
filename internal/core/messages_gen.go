@@ -170,6 +170,31 @@ func MsgForbiddenChar(field Ref, input Quoted) Msg {
 	}
 }
 
+// MsgHealthMissingPermissions: "Missing permissions"
+func MsgHealthMissingPermissions() Msg {
+	return Msg{
+		ID:      "core.health.missing_permissions",
+		Pattern: "Missing permissions",
+	}
+}
+
+// MsgHealthMore: "and {n, number} more"
+func MsgHealthMore(n int) Msg {
+	return Msg{
+		ID:      "core.health.more",
+		Args:    []Arg{{Name: "n", Value: n}},
+		Pattern: "and {n, number} more",
+	}
+}
+
+// MsgHealthNoStatus: "Status not available"
+func MsgHealthNoStatus() Msg {
+	return Msg{
+		ID:      "core.health.no_status",
+		Pattern: "Status not available",
+	}
+}
+
 // MsgHoldsEveryone: "{field} holds @everyone"
 func MsgHoldsEveryone(field Ref) Msg {
 	return Msg{

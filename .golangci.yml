@@ -224,6 +224,7 @@ linters:
             - github.com/hazptr/kei-kun/internal/duration
             - github.com/hazptr/kei-kun/internal/extindex
             - github.com/hazptr/kei-kun/internal/extmatch
+            - github.com/hazptr/kei-kun/internal/failtext
             - github.com/hazptr/kei-kun/internal/httpbody
             - github.com/hazptr/kei-kun/internal/outbound
             - github.com/hazptr/kei-kun/internal/settings
@@ -323,7 +324,7 @@ linters:
         # never imports a feature.
         imagetext-no-features:
           list-mode: strict
-          files: ["**/internal/imagetext/**"]
+          files: ["**/internal/imagetext/**", "!$test"]
           allow:
             - $gostd
             - github.com/disgoorg/disgo/discord
@@ -462,8 +463,11 @@ linters:
         # Test helpers: fakes and throwaway databases never reach the binary.
         test-only:
           list-mode: lax
-          files: ["$all", "!$test"]
+          # healthtest checks its goldens against the catalogs with i18ntest.
+          files: ["$all", "!$test", "!**/internal/healthtest/*.go"]
           deny:
+            - pkg: github.com/hazptr/kei-kun/internal/healthtest$
+              desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/discordtest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/testdb$
@@ -475,8 +479,6 @@ linters:
             - pkg: github.com/hazptr/kei-kun/internal/settings/settingstest$
               desc: test-only package; import it from _test.go files
             - pkg: github.com/hazptr/kei-kun/internal/extindex/extindextest$
-              desc: test-only package; import it from _test.go files
-            - pkg: github.com/hazptr/kei-kun/internal/extannounce/extannouncetest$
               desc: test-only package; import it from _test.go files
     cyclop:
       max-complexity: 15

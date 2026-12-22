@@ -314,5 +314,22 @@
   "@list": {
     "description": "Values in a list, such as the choices of a setting: the first value, then the rest (another list, or the last value). Applied once per comma.",
     "placeholders": { "head": { "type": "Msg" }, "tail": { "type": "Msg" } }
+  },
+  "health.no_status": "Status not available",
+  "@health.no_status": {
+    "description": "Health problem of a module whose own report could not be read; the cause is in the bot's log."
+  },
+  "health.more": "and {n, number} more",
+  "@health.more": {
+    "description": "The last entry of a bounded list on /status and the dashboard: how many problems, repositories or names are not listed.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "health.missing_permissions": "Missing permissions",
+  "@health.missing_permissions": {
+    "description": "Health problem of a channel, named before it: the bot lacks permissions there."
   }
 }

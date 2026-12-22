@@ -48,9 +48,12 @@ func names() []core.Msg {
 }
 
 // replies is one message per catalog message that answers an interaction (the host's access
-// refusals): whole sentences, not about a setting.
+// refusals), and those of health: not about a setting.
 func replies() []core.Msg {
-	return []core.Msg{core.MsgNotAllowed(), core.MsgMissingPermission("Ban Members")}
+	return []core.Msg{
+		core.MsgNotAllowed(), core.MsgMissingPermission("Ban Members"),
+		core.MsgHealthMissingPermissions(), core.MsgHealthMore(2), core.MsgHealthNoStatus(),
+	}
 }
 
 // TestCatalog: every message of core's namespace (locales/en/core.json) has a constructor, and
