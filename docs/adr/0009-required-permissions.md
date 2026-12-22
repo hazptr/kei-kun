@@ -132,3 +132,9 @@ Capability, static, the token, every read, stay up, server-wide now with per-cha
   list likewise. **Consequences**: the log is the only place for the link only with the dashboard
   off, bound or not (from `bind-dashboard`, which serves the setup link; until then setup mode
   logs it whether or not the dashboard is on).
+- 2026-12-22, [ADR 0025](0025-moderation-tools.md) (**Proposed**; in force once that ADR is
+  accepted): `mod` also declares View Channels, Read Message History, Manage Messages, Manage
+  Channels, Manage Roles, Manage Threads, Send Messages, Send Messages in Threads, Create Public
+  Threads and Create Private Threads, each with the slice that uses it. New in the union: Manage
+  Channels, Manage Threads and the two Create Threads permissions, which a lock can only deny while
+  the bot holds them. `core.PermissionName` gains their names. A running server edits the bot's role.

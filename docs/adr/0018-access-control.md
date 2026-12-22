@@ -1118,3 +1118,11 @@ refused when a record that passed in the base fails in the result, a stale base 
     registered with `default_member_permissions`.
   - The catalog on `main` at this slice also holds `autoresp.import`. The page is per-row: each
     group, grant and scope saves on its own, and widening a dangerous grant asks to confirm.
+- 2026-12-22, [ADR 0025](0025-moderation-tools.md) (**Proposed**; in force once that ADR is
+  accepted): the catalog gains `mod.purge` (Manage Messages), `mod.channels` and `mod.lockdown` (both
+  Manage Channels), each `Required`, for Moderators and by hand, purge and lockdown dangerous; `mod.ban`
+  also covers `/tempban`. New scope `mod.lock_exempt`, Staff by default, edited with `access.manage`.
+  - **`Service.Roles(scope) []snowflake.ID`**: the roles of the scope's groups, Moderators' roles
+    included for Staff. A channel lock writes role overwrites, so it needs roles, not a member.
+  - **§2's exceptions** gain the actor's permission in the channel acted on, for purge, slowmode and
+    lock: one of Discord's own gates, checked besides the capability.

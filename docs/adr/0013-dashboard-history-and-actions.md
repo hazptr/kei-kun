@@ -1905,3 +1905,22 @@ sections (§13) are amendments with their modules.
   order, each recording a case. Slice 9's dashboard actor is the session member too, not a
   member-cache read.
   Slice 16 also serves the per-group history route and a *History* link on each settings page.
+- 2026-12-22, [ADR 0025](0025-moderation-tools.md) (**Proposed**; in force once that ADR is
+  accepted): the actions, regrouped, with temporary bans and channels.
+  - **Slices**: ADR 0025 slice 1 `mod-core` replaces 8, 9 and 24a; its slice 2 `mod-members-web`
+    replaces 10, 24b and 24c. 21 and 22 follow slice 1. 23 is done: `cmdsync` derives the picker's
+    visibility from the capability (ADR 0018 §6).
+  - **§5, §9, routes**: one route per member action, `POST /members/{user}/{action}`. `POST
+    /cases/{n}/untimeout` and `POST /active/{user}/untimeout` aren't built; a case page calls the
+    member route.
+  - **§9**: `GET /active` becomes `GET /active/timeouts`, `/active/bans` and `/active/channels`.
+    Pending unbans have *Unban*, which is the member route; locks and timed slowmodes have *Undo*.
+  - **§11, Prepare**: "never Discord" gets two exceptions. On the dashboard a target missing from the
+    member cache is fetched (`GetMember`), so a staff member the cache hasn't loaded isn't taken for
+    someone who left; and a purge collects its messages in `Prepare`, after the deferral. "The staff
+    rule" in the order of checks is the capability (ADR 0018).
+  - **§11, results**: `502` `discord_failed` ("nothing done") only for a definite refusal
+    (`discorderr`); a call without a clear answer is `502` `discord_no_answer`. Channel actions may
+    answer `200` `{running: true}`.
+  - **`active`** of a case is kept up to date for `tempban` cases only. The `active` list filter still
+    means running timeouts, so its 29-day window stands.

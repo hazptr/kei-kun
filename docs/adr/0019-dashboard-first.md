@@ -122,3 +122,10 @@ screenshots; `setup.md` requiring `restart: unless-stopped`.
   `tags-rename`) and ADR 0018 (slice 2b `access-everyone`, `access-web`'s additions).
 - `docs/access.md` and `docs/setup.md` say the Access page is coming and give the CLI as the interim
   path until `access-web` lands; then they teach the page.
+
+## Amendments
+
+- 2026-12-22, [ADR 0025](0025-moderation-tools.md) (**Proposed**; in force once that ADR is
+  accepted): §2's *Planned elsewhere* is designed there: pending unbans and *Unban* on the Active
+  page, with purge, slowmode, locks and lockdown on a Channels page. §3's items 5 and 9 (ADR 0013
+  slices 8, 9, 10 and 24a–24c) become ADR 0025 slices 1 and 2.

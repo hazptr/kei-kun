@@ -644,7 +644,9 @@ The tables of packages still to come carry rules those packages build on (the mi
 `internal/db` pin them):
 
 - **Scheduled actions** (`scheduled_actions`): `unban` (a tempban's end) and `unlock` (a timed channel
-  lock); timeouts aren't scheduled, Discord ends them. A row is `pending` until it ends as `done`,
+  lock); timeouts aren't scheduled, Discord ends them. No code uses it yet;
+  [ADR 0025](adr/0025-moderation-tools.md) (Proposed) changes how it is claimed and in which order
+  the ban, the case and the row are written. A row is `pending` until it ends as `done`,
   `failed` or `cancelled`, with `finished_at` set. A target has at most one pending row per action
   (a partial unique index), so a stale unban never lifts a later ban:
   - A tempban schedules its end in the transaction that opens its case, with one upsert that replaces

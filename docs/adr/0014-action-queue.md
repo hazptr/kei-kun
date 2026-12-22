@@ -3172,3 +3172,15 @@ G3b don't depend on the answer.
 
 **Recommended: never expire**, the default: the bounds already bound memory, and expiring the items
 a pause holds undoes what the pause keeps; the late timeout and the double case are the costs.
+
+### `mod`'s channel queue and the scheduler (Proposed 2026-12-22)
+
+[ADR 0025](0025-moderation-tools.md); in force once that ADR is accepted.
+
+- **§5, the scheduler** stays a durable runner, not an `actionq`, but without `FOR UPDATE SKIP
+  LOCKED`: one goroutine, a per-member lock in memory, and writes conditional on the row still
+  being pending. No transaction is open during a Discord call.
+- **§5 gains `mod`'s channel queue** (purge, slowmode, lock, unlock), keyed by channel: 4 workers,
+  600 items, 4 MiB, 2 minutes an item, a `Drainer` inside the host's existing 10 s. What it drops is
+  durable (a lock is picked up again) or recorded as failed (a purge).
+- **§7** gains the rows of ADR 0025 §11, about 22 MiB with every bound full.
