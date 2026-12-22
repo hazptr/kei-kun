@@ -680,3 +680,8 @@ has never run against real data, so slice 1 carries nothing over:
   row); health reads `Off, N unsent posts deleted at the next run` until then.
 - `extannounce_posts` has `UNIQUE (guild_id, change_id)`; a repeated handoff of a change set is a
   no-op.
+
+## Amendment (2026-12-22, Proposed): fix links per problem
+
+§7's `core.Health.Fix *SettingsRef` becomes `core.Problem.Fix`, one per problem, built with the overview
+([ADR 0003](0003-module-architecture.md), same date). Slice 2 keeps the settings pages' health banner, over the same problems.

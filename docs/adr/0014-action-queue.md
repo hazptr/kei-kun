@@ -3184,3 +3184,9 @@ a pause holds undoes what the pause keeps; the late timeout and the double case 
   1 MiB, 2 minutes an item, a `Drainer` inside the host's existing 10 s. Locks are durable rows fed to
   it at most 16 at a time, so a dropped one is fed again; a purge it refuses is recorded as failed.
 - **§7** gains about 2 MiB with every bound full (ADR 0025 §12).
+
+### Typed queue health (2026-12-22, Proposed)
+
+§4's `Queue.Health` becomes `Queue.Report(ctx, *core.Health, label core.Msg)`: a typed
+`core.QueueHealth` instead of string fields, Degraded under the same conditions ([ADR 0003](0003-module-architecture.md),
+same date). `Health` stays until its last caller has moved.
