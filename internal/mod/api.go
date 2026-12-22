@@ -45,6 +45,57 @@ const (
 // ActionReason is the case action editing its reason (Case.Actions).
 const ActionReason = "reason"
 
+// The routes of the Channels page. A channel, and a row of one, the viewer can't see is left out, and
+// 404 not_found by its ID.
+const (
+	// PathChannels is the server's channels and active threads: Channels.
+	PathChannels = "/channels"
+	// PathChannelActions is what staff did to channels: ChannelActions, newest first. Filters: channel
+	// and moderator (IDs, at most MaxFilterIDs each) and action, each repeated for a set; before (the
+	// cursor) and limit.
+	PathChannelActions = "/channel-actions"
+	// PathChannelAction is one of them ({id}), ChannelAction.
+	PathChannelAction = "/channel-actions/{id}"
+	// PathPurgePreview picks the messages a purge would delete (POST PurgeFilter, mod.purge):
+	// PurgePreview. Nothing is deleted.
+	PathPurgePreview = "/channels/{channel}/purge/preview"
+	// PathPurge deletes the messages of a preview (POST PurgeConfirm, mod.purge), once, for its
+	// viewer: the ChannelAction, StateRunning when it isn't over after some 10 seconds; 409 refused
+	// when the preview expired.
+	PathPurge = "/channels/{channel}/purge"
+	// PathSlowmode sets a channel's slowmode (POST Slowmode, mod.channels): the ChannelAction.
+	PathSlowmode = "/channels/{channel}/slowmode"
+)
+
+// The channel actions, as Channel.Actions and ChannelAction.Action name them.
+const (
+	ActionPurge    = "purge"
+	ActionSlowmode = "slowmode"
+)
+
+// The states of a channel action.
+const (
+	StateRunning     = "running"
+	StateDone        = "done"
+	StatePartial     = "partial" // some of it done
+	StateFailed      = "failed"  // nothing done
+	StateInterrupted = "interrupted"
+)
+
+// What a purge takes only, beside its other filters: messages of bots and webhooks, with a link, or
+// with a file.
+const (
+	OnlyBots        = "bots"
+	OnlyLinks       = "links"
+	OnlyAttachments = "attachments"
+)
+
+// MaxPurge is the most messages one purge deletes.
+const MaxPurge = 500
+
+// MaxContains is the most characters of the text a purge looks for.
+const MaxContains = 100
+
 // Error codes of the actions, beside webapi's.
 const (
 	// CodeRefused: the action's checks refuse it (409); the message is the refusal, as the command
@@ -189,4 +240,90 @@ type Case struct {
 	Actions []string `json:"actions"`
 	// People names the target, the moderator and the last reason editor, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// Channels is GET /channels.
+type Channels struct {
+	Channels []Channel `json:"channels"` // by position
+}
+
+// Channel is a channel, category or active thread the viewer can see.
+type Channel struct {
+	ID       snowflake.ID  `json:"id"`
+	Name     string        `json:"name"`
+	Type     int           `json:"type"`                                     // Discord's channel type
+	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"` // its category, a thread's channel; null for none
+	Delay    int           `json:"delay"`                                    // the slowmode, in seconds; 0 none
+	Actions  []string      `json:"actions"`                                  // ActionPurge and ActionSlowmode, those the viewer may take in it
+}
+
+// ChannelActions is GET /channel-actions: a webapi.Page of ChannelAction and the people it names.
+type ChannelActions struct {
+	Items []ChannelAction `json:"items"`
+	Next  string          `json:"next"` // the cursor of the following page (?before=); "" on the last
+	// People names each moderator, and each member purged, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// ChannelAction is what a moderator did to a channel, and what came of it.
+type ChannelAction struct {
+	ID          string        `json:"id"`
+	ChannelID   *snowflake.ID `json:"channelId" tstype:"string | null,required"` // null for the whole server
+	ChannelName string        `json:"channelName"`                               // its name now, or then for one gone
+	Action      string        `json:"action"`
+	ModeratorID snowflake.ID  `json:"moderatorId"`
+	Source      string        `json:"source"` // bot or dashboard
+	State       string        `json:"state"`
+	// Cause is why it stopped or failed: permissions, rate_limited, unknown_channel, archived, stopped,
+	// busy or other; "" none.
+	Cause string `json:"cause"`
+	// Unclear: Discord gave no clear answer, so more may have happened than the row says.
+	Unclear    bool       `json:"unclear"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	FinishedAt *time.Time `json:"finishedAt" tstype:"string | null,required"` // null while running
+	Delay      *int       `json:"delay" tstype:"number | null,required"`      // a slowmode's, in seconds; null for another action
+	Purge      *Purge     `json:"purge" tstype:"Purge | null,required"`       // null for another action
+}
+
+// Purge is what a purge was asked, and what it did.
+type Purge struct {
+	Asked    int           `json:"asked"`                                  // the messages it picked
+	Deleted  int           `json:"deleted"`                                // of them, those Discord confirmed as deleted
+	From     time.Time     `json:"from"`                                   // the oldest message picked
+	To       time.Time     `json:"to"`                                     // the newest
+	Member   *snowflake.ID `json:"member" tstype:"string | null,required"` // only their messages; null everyone's
+	Only     string        `json:"only"`                                   // an Only constant; "" none
+	Contains string        `json:"contains"`                               // "" none
+}
+
+// PurgeFilter is POST /channels/{channel}/purge/preview: which messages to delete, newest first.
+type PurgeFilter struct {
+	Count    *int         `json:"count,omitempty"`    // 1 to MaxPurge matching ones; absent: all of them, which needs After
+	Member   snowflake.ID `json:"member,omitempty"`   // only theirs
+	Only     string       `json:"only,omitempty"`     // an Only constant
+	Contains string       `json:"contains,omitempty"` // with this text, ignoring case: 1 to MaxContains characters
+	Before   string       `json:"before,omitempty"`   // older than this message, a link or an ID
+	After    string       `json:"after,omitempty"`    // newer than this message
+}
+
+// PurgePreview is what the purge would delete; Token does it, for ten minutes.
+type PurgePreview struct {
+	Token string    `json:"token"`
+	Count int       `json:"count"`
+	From  time.Time `json:"from"` // the oldest message
+	To    time.Time `json:"to"`   // the newest
+	// Kept is what ended the search before the count or After: age (older than 14 days, which can't be
+	// deleted) or scan (Scanned messages searched); "" neither.
+	Kept    string `json:"kept"`
+	Scanned int    `json:"scanned"`
+}
+
+// PurgeConfirm is POST /channels/{channel}/purge: a PurgePreview's Token.
+type PurgeConfirm struct {
+	Token string `json:"token"`
+}
+
+// Slowmode is POST /channels/{channel}/slowmode.
+type Slowmode struct {
+	Delay string `json:"delay"` // "0" (off) to "6h", whole seconds
 }

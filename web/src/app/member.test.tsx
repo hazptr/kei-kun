@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import "@/app/App"; // before a section, which the app's shell finds
 import type { Me, Members } from "@/api/gen/dashboard";
 import type { CaseRow, Cases } from "@/api/gen/mod";
 import type { MemberEvent, MessageEntry, Messages, Profile } from "@/api/gen/modlog";

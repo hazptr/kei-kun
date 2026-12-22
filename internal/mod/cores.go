@@ -76,6 +76,10 @@ type Outcome struct {
 	Change string
 	// Msg is what Answer says, for an action with an answer of its own; zero for the general one.
 	Msg core.Msg
+	// Audit is the audit trail's line, for an action with one of its own; zero for the general one.
+	Audit core.Msg
+	// Row is a channel action's row; 0 for any other action.
+	Row int64
 }
 
 // Unanswered reports whether Discord gave no clear answer to the action (a timeout, a lost

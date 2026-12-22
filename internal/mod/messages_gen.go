@@ -103,6 +103,24 @@ func msgAuditNoAnswer(action, member string) core.Msg {
 	}
 }
 
+// msgAuditPurge: "purge: channel {channel}, {deleted, number} of {asked, number} messages"
+func msgAuditPurge(channel string, deleted, asked int) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.purge",
+		Args:    []core.Arg{{Name: "channel", Value: channel}, {Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}},
+		Pattern: "purge: channel {channel}, {deleted, number} of {asked, number} messages",
+	}
+}
+
+// msgAuditPurgeRunning: "purge: channel {channel}, {asked, number} messages, running"
+func msgAuditPurgeRunning(channel string, asked int) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.purge_running",
+		Args:    []core.Arg{{Name: "channel", Value: channel}, {Name: "asked", Value: asked}},
+		Pattern: "purge: channel {channel}, {asked, number} messages, running",
+	}
+}
+
 // msgAuditReason: "case {number}: reason"
 func msgAuditReason(number string) core.Msg {
 	return core.Msg{
@@ -112,12 +130,46 @@ func msgAuditReason(number string) core.Msg {
 	}
 }
 
+// msgAuditSlowmode: "slowmode: channel {channel}, {delay}{outcome, select, failed {, failed} unknown {, no answer} other {}}"
+func msgAuditSlowmode(channel string, delay time.Duration, outcome string) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.slowmode",
+		Args:    []core.Arg{{Name: "channel", Value: channel}, {Name: "delay", Value: delay}, {Name: "outcome", Value: outcome}},
+		Pattern: "slowmode: channel {channel}, {delay}{outcome, select, failed {, failed} unknown {, no answer} other {}}",
+	}
+}
+
 // msgBotLacks: "Bot lacks {permission}."
 func msgBotLacks(permission string) core.Msg {
 	return core.Msg{
 		ID:      "mod.bot_lacks",
 		Args:    []core.Arg{{Name: "permission", Value: permission}},
 		Pattern: "Bot lacks {permission}.",
+	}
+}
+
+// msgBotLacksHere: "Bot lacks {permissions} here."
+func msgBotLacksHere(permissions string) core.Msg {
+	return core.Msg{
+		ID:      "mod.bot_lacks_here",
+		Args:    []core.Arg{{Name: "permissions", Value: permissions}},
+		Pattern: "Bot lacks {permissions} here.",
+	}
+}
+
+// msgBotNoAccess: "Bot has no access here."
+func msgBotNoAccess() core.Msg {
+	return core.Msg{
+		ID:      "mod.bot_no_access",
+		Pattern: "Bot has no access here.",
+	}
+}
+
+// msgBusy: "Busy. Nothing done."
+func msgBusy() core.Msg {
+	return core.Msg{
+		ID:      "mod.busy",
+		Pattern: "Busy. Nothing done.",
 	}
 }
 
@@ -185,6 +237,22 @@ func msgCapCasesVoidHelp() core.Msg {
 	}
 }
 
+// msgCapChannels: "Manage channels"
+func msgCapChannels() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_channels",
+		Pattern: "Manage channels",
+	}
+}
+
+// msgCapChannelsHelp: "Set slowmode with /slowmode or on the Channels page."
+func msgCapChannelsHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_channels_help",
+		Pattern: "Set slowmode with /slowmode or on the Channels page.",
+	}
+}
+
 // msgCapKick: "Kick members"
 func msgCapKick() core.Msg {
 	return core.Msg{
@@ -198,6 +266,22 @@ func msgCapKickHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.cap_kick_help",
 		Pattern: "Kick members with /kick.",
+	}
+}
+
+// msgCapPurge: "Purge messages"
+func msgCapPurge() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_purge",
+		Pattern: "Purge messages",
+	}
+}
+
+// msgCapPurgeHelp: "Delete messages in bulk with /purge, Purge to here or on the Channels page."
+func msgCapPurgeHelp() core.Msg {
+	return core.Msg{
+		ID:      "mod.cap_purge_help",
+		Pattern: "Delete messages in bulk with /purge, Purge to here or on the Channels page.",
 	}
 }
 
@@ -242,12 +326,53 @@ func msgCaseNotFound(number string) core.Msg {
 	}
 }
 
+// msgChannelFailed: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}."
+func msgChannelFailed(action, cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.channel_failed",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "cause", Value: cause}},
+		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+	}
+}
+
+// msgChannelUnknown: "Unknown channel."
+func msgChannelUnknown() core.Msg {
+	return core.Msg{
+		ID:      "mod.channel_unknown",
+		Pattern: "Unknown channel.",
+	}
+}
+
 // msgChecking: "No answer from Discord. Checking.{sent, select, yes { DM already sent.} other {}}"
 func msgChecking(sent string) core.Msg {
 	return core.Msg{
 		ID:      "mod.checking",
 		Args:    []core.Arg{{Name: "sent", Value: sent}},
 		Pattern: "No answer from Discord. Checking.{sent, select, yes { DM already sent.} other {}}",
+	}
+}
+
+// msgChoiceAttachments: "Attachments"
+func msgChoiceAttachments() core.Msg {
+	return core.Msg{
+		ID:      "mod.choice_attachments",
+		Pattern: "Attachments",
+	}
+}
+
+// msgChoiceBots: "Bots"
+func msgChoiceBots() core.Msg {
+	return core.Msg{
+		ID:      "mod.choice_bots",
+		Pattern: "Bots",
+	}
+}
+
+// msgChoiceLinks: "Links"
+func msgChoiceLinks() core.Msg {
+	return core.Msg{
+		ID:      "mod.choice_links",
+		Pattern: "Links",
 	}
 }
 
@@ -291,11 +416,35 @@ func msgCmdNote() core.Msg {
 	}
 }
 
+// msgCmdPurge: "Delete messages of this channel"
+func msgCmdPurge() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_purge",
+		Pattern: "Delete messages of this channel",
+	}
+}
+
+// msgCmdPurgeHere: "Purge to here"
+func msgCmdPurgeHere() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_purge_here",
+		Pattern: "Purge to here",
+	}
+}
+
 // msgCmdReason: "Set a case's reason"
 func msgCmdReason() core.Msg {
 	return core.Msg{
 		ID:      "mod.cmd_reason",
 		Pattern: "Set a case's reason",
+	}
+}
+
+// msgCmdSlowmode: "Set a channel's slowmode"
+func msgCmdSlowmode() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_slowmode",
+		Pattern: "Set a channel's slowmode",
 	}
 }
 
@@ -406,6 +555,14 @@ func msgEndChanged(number string) core.Msg {
 	}
 }
 
+// msgExpired: "Expired."
+func msgExpired() core.Msg {
+	return core.Msg{
+		ID:      "mod.expired",
+		Pattern: "Expired.",
+	}
+}
+
 // msgFailed: "{action, select, timeout {Timeout} untimeout {Timeout removal} kick {Kick} ban {Ban} tempban {Temporary ban} unban {Unban} softban {Softban} other {{action}}} failed{cause, select, permissions {: missing permissions} not_member {: not a member} not_banned {: not banned} unknown_user {: unknown user} other {}}.{sent, select, yes { DM already sent.} other {}}"
 func msgFailed(action, cause, sent string) core.Msg {
 	return core.Msg{
@@ -442,6 +599,123 @@ func msgHistoryTitle(count int) core.Msg {
 	}
 }
 
+// msgLogChannel: "Channel"
+func msgLogChannel() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.channel",
+		Pattern: "Channel",
+	}
+}
+
+// msgLogContains: "Contains"
+func msgLogContains() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.contains",
+		Pattern: "Contains",
+	}
+}
+
+// msgLogDashboard: "via dashboard"
+func msgLogDashboard() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.dashboard",
+		Pattern: "via dashboard",
+	}
+}
+
+// msgLogDelay: "{delay}"
+func msgLogDelay(delay time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.delay",
+		Args:    []core.Arg{{Name: "delay", Value: delay}},
+		Pattern: "{delay}",
+	}
+}
+
+// msgLogDelayOff: "Off"
+func msgLogDelayOff() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.delay_off",
+		Pattern: "Off",
+	}
+}
+
+// msgLogDelayUnconfirmed: "{delay}, no answer from Discord"
+func msgLogDelayUnconfirmed(delay time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.delay_unconfirmed",
+		Args:    []core.Arg{{Name: "delay", Value: delay}},
+		Pattern: "{delay}, no answer from Discord",
+	}
+}
+
+// msgLogDeleted: "{deleted, number} deleted"
+func msgLogDeleted(deleted int) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.deleted",
+		Args:    []core.Arg{{Name: "deleted", Value: deleted}},
+		Pattern: "{deleted, number} deleted",
+	}
+}
+
+// msgLogFailed: "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} other {Failed}}"
+func msgLogFailed(cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.failed",
+		Args:    []core.Arg{{Name: "cause", Value: cause}},
+		Pattern: "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} other {Failed}}",
+	}
+}
+
+// msgLogInterrupted: "Interrupted: bot restarted"
+func msgLogInterrupted() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.interrupted",
+		Pattern: "Interrupted: bot restarted",
+	}
+}
+
+// msgLogMember: "Member"
+func msgLogMember() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.member",
+		Pattern: "Member",
+	}
+}
+
+// msgLogMessages: "Messages"
+func msgLogMessages() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.messages",
+		Pattern: "Messages",
+	}
+}
+
+// msgLogModerator: "Moderator"
+func msgLogModerator() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.moderator",
+		Pattern: "Moderator",
+	}
+}
+
+// msgLogOnly: "Only"
+func msgLogOnly() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.only",
+		Pattern: "Only",
+	}
+}
+
+// msgLogPartial: "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}"
+func msgLogPartial(deleted, asked int, cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.partial",
+		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}, {Name: "cause", Value: cause}},
+		Pattern: "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}",
+	}
+}
+
 // msgLogPermanent: "Temporary ban now permanent: {member}{known, select, yes {, case {number}} other {}}."
 func msgLogPermanent(member, known, number string) core.Msg {
 	return core.Msg{
@@ -451,12 +725,47 @@ func msgLogPermanent(member, known, number string) core.Msg {
 	}
 }
 
+// msgLogResult: "Result"
+func msgLogResult() core.Msg {
+	return core.Msg{
+		ID:      "mod.log.result",
+		Pattern: "Result",
+	}
+}
+
+// msgLogSpan: "{from} to {to}"
+func msgLogSpan(from, to string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.span",
+		Args:    []core.Arg{{Name: "from", Value: from}, {Name: "to", Value: to}},
+		Pattern: "{from} to {to}",
+	}
+}
+
+// msgLogTitle: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}}"
+func msgLogTitle(action string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.title",
+		Args:    []core.Arg{{Name: "action", Value: action}},
+		Pattern: "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}}",
+	}
+}
+
 // msgLogUnbanFailing: "Unban failing: {member}{known, select, yes {, case {number}} other {}}{cause, select, permissions {, missing permissions} other {}}."
 func msgLogUnbanFailing(member, known, number, cause string) core.Msg {
 	return core.Msg{
 		ID:      "mod.log.unban_failing",
 		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "known", Value: known}, {Name: "number", Value: number}, {Name: "cause", Value: cause}},
 		Pattern: "Unban failing: {member}{known, select, yes {, case {number}} other {}}{cause, select, permissions {, missing permissions} other {}}.",
+	}
+}
+
+// msgLogUnconfirmed: "{deleted, number} of {asked, number} confirmed, no answer from Discord"
+func msgLogUnconfirmed(deleted, asked int) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.unconfirmed",
+		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}},
+		Pattern: "{deleted, number} of {asked, number} confirmed, no answer from Discord",
 	}
 }
 
@@ -475,6 +784,15 @@ func msgLogReasonNone(moderator string) core.Msg {
 		ID:      "mod.log_reason_none",
 		Args:    []core.Arg{{Name: "moderator", Value: moderator}},
 		Pattern: "By {moderator}",
+	}
+}
+
+// msgMissingHere: "Missing here: {permissions}."
+func msgMissingHere(permissions string) core.Msg {
+	return core.Msg{
+		ID:      "mod.missing_here",
+		Args:    []core.Arg{{Name: "permissions", Value: permissions}},
+		Pattern: "Missing here: {permissions}.",
 	}
 }
 
@@ -504,6 +822,14 @@ func msgNoCase(action string) core.Msg {
 	}
 }
 
+// msgNoMessagesHere: "No messages here."
+func msgNoMessagesHere() core.Msg {
+	return core.Msg{
+		ID:      "mod.no_messages_here",
+		Pattern: "No messages here.",
+	}
+}
+
 // msgNotBanned: "Not banned."
 func msgNotBanned() core.Msg {
 	return core.Msg{
@@ -517,6 +843,14 @@ func msgNotBot() core.Msg {
 	return core.Msg{
 		ID:      "mod.not_bot",
 		Pattern: "Not for bots.",
+	}
+}
+
+// msgNotLogChannel: "Log channel."
+func msgNotLogChannel() core.Msg {
+	return core.Msg{
+		ID:      "mod.not_log_channel",
+		Pattern: "Log channel.",
 	}
 }
 
@@ -577,6 +911,15 @@ func msgOffNote() core.Msg {
 	}
 }
 
+// msgOnly: "{only, select, bots {Bots} links {Links} attachments {Attachments} other {{only}}}"
+func msgOnly(only string) core.Msg {
+	return core.Msg{
+		ID:      "mod.only",
+		Args:    []core.Arg{{Name: "only", Value: only}},
+		Pattern: "{only, select, bots {Bots} links {Links} attachments {Attachments} other {{only}}}",
+	}
+}
+
 // msgOptDelete: "Delete their messages of the last {low} to {high} (default: {def})"
 func msgOptDelete(low, high, def time.Duration) core.Msg {
 	return core.Msg{
@@ -619,6 +962,54 @@ func msgOptNumber() core.Msg {
 	}
 }
 
+// msgOptPurgeAfter: "Newer than this message (link or ID)"
+func msgOptPurgeAfter() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_purge_after",
+		Pattern: "Newer than this message (link or ID)",
+	}
+}
+
+// msgOptPurgeBefore: "Older than this message (link or ID)"
+func msgOptPurgeBefore() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_purge_before",
+		Pattern: "Older than this message (link or ID)",
+	}
+}
+
+// msgOptPurgeContains: "With this text"
+func msgOptPurgeContains() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_purge_contains",
+		Pattern: "With this text",
+	}
+}
+
+// msgOptPurgeCount: "How many, newest first (needed without after)"
+func msgOptPurgeCount() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_purge_count",
+		Pattern: "How many, newest first (needed without after)",
+	}
+}
+
+// msgOptPurgeMember: "By this user"
+func msgOptPurgeMember() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_purge_member",
+		Pattern: "By this user",
+	}
+}
+
+// msgOptPurgeOnly: "Only this kind"
+func msgOptPurgeOnly() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_purge_only",
+		Pattern: "Only this kind",
+	}
+}
+
 // msgOptReason: "Reason"
 func msgOptReason() core.Msg {
 	return core.Msg{
@@ -632,6 +1023,23 @@ func msgOptReasonLog() core.Msg {
 	return core.Msg{
 		ID:      "mod.opt_reason_log",
 		Pattern: "Reason, also in the audit log",
+	}
+}
+
+// msgOptSlowmodeChannel: "The channel (default: this one)"
+func msgOptSlowmodeChannel() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_slowmode_channel",
+		Pattern: "The channel (default: this one)",
+	}
+}
+
+// msgOptSlowmodeDelay: "0 to {high}, such as 30s or 5m"
+func msgOptSlowmodeDelay(high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_slowmode_delay",
+		Args:    []core.Arg{{Name: "high", Value: high}},
+		Pattern: "0 to {high}, such as 30s or 5m",
 	}
 }
 
@@ -667,12 +1075,143 @@ func msgProtected() core.Msg {
 	}
 }
 
+// msgPurgeAsk: "Delete {count, plural, one {# message} other {# messages}}, {from} to {to}?{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}"
+func msgPurgeAsk(count int, from, to, kept string, scanned int) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.ask",
+		Args:    []core.Arg{{Name: "count", Value: count}, {Name: "from", Value: from}, {Name: "to", Value: to}, {Name: "kept", Value: kept}, {Name: "scanned", Value: scanned}},
+		Pattern: "Delete {count, plural, one {# message} other {# messages}}, {from} to {to}?{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}",
+	}
+}
+
+// msgPurgeContains: "Contains: 1 to {max, number} characters."
+func msgPurgeContains(max int) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.contains",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Contains: 1 to {max, number} characters.",
+	}
+}
+
+// msgPurgeCount: "Count: 1 to {max, number}."
+func msgPurgeCount(max int) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.count",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Count: 1 to {max, number}.",
+	}
+}
+
+// msgPurgeCountNeeded: "Count or After needed."
+func msgPurgeCountNeeded() core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.count_needed",
+		Pattern: "Count or After needed.",
+	}
+}
+
+// msgPurgeDelete: "Delete"
+func msgPurgeDelete() core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.delete",
+		Pattern: "Delete",
+	}
+}
+
+// msgPurgeDone: "Purge: {deleted, number} deleted.{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}"
+func msgPurgeDone(deleted int, kept string, scanned int) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.done",
+		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "kept", Value: kept}, {Name: "scanned", Value: scanned}},
+		Pattern: "Purge: {deleted, number} deleted.{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}",
+	}
+}
+
+// msgPurgeEdgeChannel: "{edge, select, before {Before} other {After}}: another channel."
+func msgPurgeEdgeChannel(edge string) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.edge_channel",
+		Args:    []core.Arg{{Name: "edge", Value: edge}},
+		Pattern: "{edge, select, before {Before} other {After}}: another channel.",
+	}
+}
+
+// msgPurgeEdgeInvalid: "{edge, select, before {Before} other {After}}: not a message link or ID."
+func msgPurgeEdgeInvalid(edge string) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.edge_invalid",
+		Args:    []core.Arg{{Name: "edge", Value: edge}},
+		Pattern: "{edge, select, before {Before} other {After}}: not a message link or ID.",
+	}
+}
+
+// msgPurgeEdgeMissing: "{edge, select, before {Before} other {After}}: message not found."
+func msgPurgeEdgeMissing(edge string) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.edge_missing",
+		Args:    []core.Arg{{Name: "edge", Value: edge}},
+		Pattern: "{edge, select, before {Before} other {After}}: message not found.",
+	}
+}
+
+// msgPurgeNone: "No messages.{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}"
+func msgPurgeNone(kept string, scanned int) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.none",
+		Args:    []core.Arg{{Name: "kept", Value: kept}, {Name: "scanned", Value: scanned}},
+		Pattern: "No messages.{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}",
+	}
+}
+
+// msgPurgeOnlyInvalid: "Only: invalid."
+func msgPurgeOnlyInvalid() core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.only_invalid",
+		Pattern: "Only: invalid.",
+	}
+}
+
+// msgPurgeOver: "Over {max, number} messages."
+func msgPurgeOver(max int) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.over",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Over {max, number} messages.",
+	}
+}
+
+// msgPurgePartial: "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}."
+func msgPurgePartial(deleted, asked int, cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.partial",
+		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}, {Name: "cause", Value: cause}},
+		Pattern: "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+	}
+}
+
+// msgPurgeUnconfirmed: "Purge: {deleted, number} of {asked, number} confirmed. No answer from Discord."
+func msgPurgeUnconfirmed(deleted, asked int) core.Msg {
+	return core.Msg{
+		ID:      "mod.purge.unconfirmed",
+		Args:    []core.Arg{{Name: "deleted", Value: deleted}, {Name: "asked", Value: asked}},
+		Pattern: "Purge: {deleted, number} of {asked, number} confirmed. No answer from Discord.",
+	}
+}
+
 // msgQueryShort: "Search needs 3 letters or digits in a row, a member, or a range of at most {days, plural, one {# day} other {# days}}."
 func msgQueryShort(days int) core.Msg {
 	return core.Msg{
 		ID:      "mod.query_short",
 		Args:    []core.Arg{{Name: "days", Value: days}},
 		Pattern: "Search needs 3 letters or digits in a row, a member, or a range of at most {days, plural, one {# day} other {# days}}.",
+	}
+}
+
+// msgQueued: "Queued."
+func msgQueued() core.Msg {
+	return core.Msg{
+		ID:      "mod.queued",
+		Pattern: "Queued.",
 	}
 }
 
@@ -723,6 +1262,48 @@ func msgSectionTitle() core.Msg {
 	return core.Msg{
 		ID:      "mod.section_title",
 		Pattern: "Moderation",
+	}
+}
+
+// msgSlowmodeArchived: "Archived."
+func msgSlowmodeArchived() core.Msg {
+	return core.Msg{
+		ID:      "mod.slowmode.archived",
+		Pattern: "Archived.",
+	}
+}
+
+// msgSlowmodeNoneHere: "No slowmode here."
+func msgSlowmodeNoneHere() core.Msg {
+	return core.Msg{
+		ID:      "mod.slowmode.none_here",
+		Pattern: "No slowmode here.",
+	}
+}
+
+// msgSlowmodeOff: "Slowmode: off."
+func msgSlowmodeOff() core.Msg {
+	return core.Msg{
+		ID:      "mod.slowmode.off",
+		Pattern: "Slowmode: off.",
+	}
+}
+
+// msgSlowmodeRange: "Slowmode: 0 to {high}, whole seconds."
+func msgSlowmodeRange(high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.slowmode.range",
+		Args:    []core.Arg{{Name: "high", Value: high}},
+		Pattern: "Slowmode: 0 to {high}, whole seconds.",
+	}
+}
+
+// msgSlowmodeSet: "Slowmode: {delay}."
+func msgSlowmodeSet(delay time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.slowmode.set",
+		Args:    []core.Arg{{Name: "delay", Value: delay}},
+		Pattern: "Slowmode: {delay}.",
 	}
 }
 

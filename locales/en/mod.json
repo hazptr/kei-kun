@@ -425,5 +425,326 @@
     "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" }, "def": { "type": "Duration", "format": "value" } },
     "example": { "low": "1s", "high": "1w", "def": "1d" },
     "x-discord": "description"
+  },
+  "cap_purge": "Purge messages",
+  "@cap_purge": {
+    "description": "Capability label (mod.purge): delete a channel's messages in bulk."
+  },
+  "cap_purge_help": "Delete messages in bulk with /purge, Purge to here or on the Channels page.",
+  "@cap_purge_help": {
+    "description": "Capability help (mod.purge)."
+  },
+  "cap_channels": "Manage channels",
+  "@cap_channels": {
+    "description": "Capability label (mod.channels): set a channel's slowmode."
+  },
+  "cap_channels_help": "Set slowmode with /slowmode or on the Channels page.",
+  "@cap_channels_help": {
+    "description": "Capability help (mod.channels)."
+  },
+  "purge.ask": "Delete {count, plural, one {# message} other {# messages}}, {from} to {to}?{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}",
+  "@purge.ask": {
+    "description": "/purge's preview, above its Delete button: how many messages, the times of the oldest and the newest. kept is age when messages older than 14 days, which Discord doesn't delete in bulk, ended the search, scan when the limit of messages searched did, empty otherwise; scanned is how many were searched.",
+    "placeholders": { "count": { "type": "int" }, "from": { "type": "String" }, "to": { "type": "String" }, "kept": { "type": "String" }, "scanned": { "type": "int" } }
+  },
+  "purge.delete": "Delete",
+  "@purge.delete": {
+    "description": "Button under /purge's preview: deletes the messages it counted.",
+    "x-max": 80
+  },
+  "purge.done": "Purge: {deleted, number} deleted.{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}",
+  "@purge.done": {
+    "description": "Reply to a purge that deleted every message it picked. kept is age when messages older than 14 days, which Discord doesn't delete in bulk, ended the search, scan when the limit of messages searched did, empty otherwise; scanned is how many were searched.",
+    "placeholders": { "deleted": { "type": "int" }, "kept": { "type": "String" }, "scanned": { "type": "int" } }
+  },
+  "purge.partial": "Purge: {deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+  "@purge.partial": {
+    "description": "Reply to a purge that stopped halfway. cause is why Discord refused, empty when it is none of those.",
+    "placeholders": { "deleted": { "type": "int" }, "asked": { "type": "int" }, "cause": { "type": "String" } }
+  },
+  "purge.unconfirmed": "Purge: {deleted, number} of {asked, number} confirmed. No answer from Discord.",
+  "@purge.unconfirmed": {
+    "description": "Reply to a purge that stopped as Discord gave no clear answer: more may have been deleted than it confirmed.",
+    "placeholders": { "deleted": { "type": "int" }, "asked": { "type": "int" } }
+  },
+  "purge.none": "No messages.{kept, select, age { Older than 14 days: kept.} scan { Scanned: {scanned, number}.} other {}}",
+  "@purge.none": {
+    "description": "Refusal: no message matches the purge. kept is age when messages older than 14 days, which Discord doesn't delete in bulk, ended the search, scan when the limit of messages searched did, empty otherwise; scanned is how many were searched.",
+    "placeholders": { "kept": { "type": "String" }, "scanned": { "type": "int" } }
+  },
+  "purge.over": "Over {max, number} messages.",
+  "@purge.over": {
+    "description": "Refusal: a purge without a count found more messages than one purge deletes.",
+    "placeholders": { "max": { "type": "int" } }
+  },
+  "purge.count": "Count: 1 to {max, number}.",
+  "@purge.count": {
+    "description": "Refusal: a purge's count is out of range.",
+    "placeholders": { "max": { "type": "int" } }
+  },
+  "purge.count_needed": "Count or After needed.",
+  "@purge.count_needed": {
+    "description": "Refusal: a purge was given neither how many messages nor where to stop."
+  },
+  "purge.only_invalid": "Only: invalid.",
+  "@purge.only_invalid": {
+    "description": "Refusal: a purge's kind of messages is none it knows."
+  },
+  "purge.contains": "Contains: 1 to {max, number} characters.",
+  "@purge.contains": {
+    "description": "Refusal: the text a purge looks for is blank or too long.",
+    "placeholders": { "max": { "type": "int" } }
+  },
+  "purge.edge_invalid": "{edge, select, before {Before} other {After}}: not a message link or ID.",
+  "@purge.edge_invalid": {
+    "description": "Refusal: the message a purge stops at isn't given as one. edge is the option.",
+    "placeholders": { "edge": { "type": "String" } }
+  },
+  "purge.edge_channel": "{edge, select, before {Before} other {After}}: another channel.",
+  "@purge.edge_channel": {
+    "description": "Refusal: the message a purge stops at is in another channel. edge is the option.",
+    "placeholders": { "edge": { "type": "String" } }
+  },
+  "purge.edge_missing": "{edge, select, before {Before} other {After}}: message not found.",
+  "@purge.edge_missing": {
+    "description": "Refusal: the message a purge stops at doesn't exist in the channel. edge is the option.",
+    "placeholders": { "edge": { "type": "String" } }
+  },
+  "not_log_channel": "Log channel.",
+  "@not_log_channel": {
+    "description": "Refusal: a log channel's messages can't be purged."
+  },
+  "no_messages_here": "No messages here.",
+  "@no_messages_here": {
+    "description": "Refusal: the channel is of a kind that holds no messages of its own (a category, a forum)."
+  },
+  "missing_here": "Missing here: {permissions}.",
+  "@missing_here": {
+    "description": "Refusal: the moderator lacks Discord permissions in the channel. permissions is Discord's names for them, comma-separated.",
+    "placeholders": { "permissions": { "type": "String" } }
+  },
+  "bot_lacks_here": "Bot lacks {permissions} here.",
+  "@bot_lacks_here": {
+    "description": "Refusal: the bot lacks Discord permissions in the channel. permissions is Discord's names for them, comma-separated.",
+    "placeholders": { "permissions": { "type": "String" } }
+  },
+  "bot_no_access": "Bot has no access here.",
+  "@bot_no_access": {
+    "description": "Refusal: Discord doesn't let the bot read the channel's messages."
+  },
+  "channel_unknown": "Unknown channel.",
+  "@channel_unknown": {
+    "description": "Refusal: the channel isn't one of the server's."
+  },
+  "busy": "Busy. Nothing done.",
+  "@busy": {
+    "description": "Refusal: too much channel work is waiting."
+  },
+  "queued": "Queued.",
+  "@queued": {
+    "description": "Reply to a purge still waiting or running after 10 seconds: its result is posted to the mod log."
+  },
+  "expired": "Expired.",
+  "@expired": {
+    "description": "Reply to a purge's Delete button once its preview is too old or used, and the dashboard's."
+  },
+  "slowmode.set": "Slowmode: {delay}.",
+  "@slowmode.set": {
+    "description": "Reply to /slowmode: the channel's new delay between a member's messages.",
+    "placeholders": { "delay": { "type": "Duration", "format": "value" } }
+  },
+  "slowmode.off": "Slowmode: off.",
+  "@slowmode.off": {
+    "description": "Reply to /slowmode 0."
+  },
+  "slowmode.range": "Slowmode: 0 to {high}, whole seconds.",
+  "@slowmode.range": {
+    "description": "Refusal: /slowmode's delay isn't a duration, is out of range or has a part of a second.",
+    "placeholders": { "high": { "type": "Duration", "format": "value" } }
+  },
+  "slowmode.none_here": "No slowmode here.",
+  "@slowmode.none_here": {
+    "description": "Refusal: the channel is of a kind Discord has no slowmode for (an announcement channel, a category)."
+  },
+  "slowmode.archived": "Archived.",
+  "@slowmode.archived": {
+    "description": "Refusal: the thread is archived, so its slowmode can't be set."
+  },
+  "channel_failed": "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}} failed{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}.",
+  "@channel_failed": {
+    "description": "Reply to a channel action Discord refused: nothing was done. cause is why Discord refused, empty when it is none of those.",
+    "placeholders": { "action": { "type": "String" }, "cause": { "type": "String" } }
+  },
+  "log.title": "{action, select, purge {Purge} slowmode {Slowmode} other {{action}}}",
+  "@log.title": {
+    "description": "Title of the mod log's post about what staff did to a channel.",
+    "placeholders": { "action": { "type": "String" } }
+  },
+  "log.channel": "Channel",
+  "@log.channel": {
+    "description": "Field name in the mod log's post about what staff did to a channel."
+  },
+  "log.moderator": "Moderator",
+  "@log.moderator": {
+    "description": "Field name in the mod log's post about what staff did to a channel: who did it."
+  },
+  "log.result": "Result",
+  "@log.result": {
+    "description": "Field name in the mod log's post about what staff did to a channel: what came of it."
+  },
+  "log.member": "Member",
+  "@log.member": {
+    "description": "Field name in the mod log's post about a purge: only this member's messages."
+  },
+  "log.only": "Only",
+  "@log.only": {
+    "description": "Field name in the mod log's post about a purge: only this kind of messages."
+  },
+  "log.contains": "Contains",
+  "@log.contains": {
+    "description": "Field name in the mod log's post about a purge: only messages with this text."
+  },
+  "log.messages": "Messages",
+  "@log.messages": {
+    "description": "Field name in the mod log's post about a purge: the times of the oldest and the newest message."
+  },
+  "log.span": "{from} to {to}",
+  "@log.span": {
+    "description": "The mod log's post about a purge: the times of the oldest and the newest message.",
+    "placeholders": { "from": { "type": "String" }, "to": { "type": "String" } }
+  },
+  "log.deleted": "{deleted, number} deleted",
+  "@log.deleted": {
+    "description": "The mod log's post about a purge that deleted every message it picked.",
+    "placeholders": { "deleted": { "type": "int" } }
+  },
+  "log.partial": "{deleted, number} of {asked, number} deleted{cause, select, permissions {: missing permissions} rate_limited {: rate limited} unknown_channel {: channel deleted} archived {: archived} stopped {: stopped} other {}}",
+  "@log.partial": {
+    "description": "The mod log's post about a purge that stopped halfway. cause is why Discord refused, empty when it is none of those.",
+    "placeholders": { "deleted": { "type": "int" }, "asked": { "type": "int" }, "cause": { "type": "String" } }
+  },
+  "log.unconfirmed": "{deleted, number} of {asked, number} confirmed, no answer from Discord",
+  "@log.unconfirmed": {
+    "description": "The mod log's post about a purge that stopped as Discord gave no clear answer: more may have been deleted.",
+    "placeholders": { "deleted": { "type": "int" }, "asked": { "type": "int" } }
+  },
+  "log.delay": "{delay}",
+  "@log.delay": {
+    "description": "The mod log's post about a slowmode: the new delay.",
+    "placeholders": { "delay": { "type": "Duration", "format": "value" } }
+  },
+  "log.delay_off": "Off",
+  "@log.delay_off": {
+    "description": "The mod log's post about a slowmode turned off."
+  },
+  "log.delay_unconfirmed": "{delay}, no answer from Discord",
+  "@log.delay_unconfirmed": {
+    "description": "The mod log's post about a slowmode Discord gave no clear answer to: it may have been set.",
+    "placeholders": { "delay": { "type": "Duration", "format": "value" } }
+  },
+  "log.failed": "{cause, select, permissions {Failed: missing permissions} rate_limited {Failed: rate limited} unknown_channel {Failed: channel deleted} archived {Failed: archived} stopped {Failed: stopped} busy {Failed: busy} other {Failed}}",
+  "@log.failed": {
+    "description": "The mod log's post about a channel action that did nothing. cause is why, empty when it is none of those.",
+    "placeholders": { "cause": { "type": "String" } }
+  },
+  "log.interrupted": "Interrupted: bot restarted",
+  "@log.interrupted": {
+    "description": "The mod log's post about a channel action the bot stopped in the middle of: how far it came isn't known."
+  },
+  "log.dashboard": "via dashboard",
+  "@log.dashboard": {
+    "description": "Footer of the mod log's post about a channel action taken on the dashboard."
+  },
+  "only": "{only, select, bots {Bots} links {Links} attachments {Attachments} other {{only}}}",
+  "@only": {
+    "description": "The kind of messages a purge deletes, in the mod log's post.",
+    "placeholders": { "only": { "type": "String" } }
+  },
+  "audit.purge": "purge: channel {channel}, {deleted, number} of {asked, number} messages",
+  "@audit.purge": {
+    "description": "The dashboard's audit trail: a purge of a channel (its ID), how many messages Discord confirmed as deleted of those picked.",
+    "placeholders": { "channel": { "type": "String" }, "deleted": { "type": "int" }, "asked": { "type": "int" } }
+  },
+  "audit.purge_running": "purge: channel {channel}, {asked, number} messages, running",
+  "@audit.purge_running": {
+    "description": "The dashboard's audit trail: a purge of a channel (its ID) that was still running when the request was answered.",
+    "placeholders": { "channel": { "type": "String" }, "asked": { "type": "int" } }
+  },
+  "audit.slowmode": "slowmode: channel {channel}, {delay}{outcome, select, failed {, failed} unknown {, no answer} other {}}",
+  "@audit.slowmode": {
+    "description": "The dashboard's audit trail: a channel's (its ID) new slowmode delay, and whether Discord refused it or gave no clear answer.",
+    "placeholders": { "channel": { "type": "String" }, "delay": { "type": "Duration", "format": "value" }, "outcome": { "type": "String" } }
+  },
+  "cmd_purge": "Delete messages of this channel",
+  "@cmd_purge": {
+    "description": "Discord command description of /purge.",
+    "x-discord": "description"
+  },
+  "cmd_purge_here": "Purge to here",
+  "@cmd_purge_here": {
+    "description": "Name of the message command that deletes a message and everything after it.",
+    "x-max": 32
+  },
+  "cmd_slowmode": "Set a channel's slowmode",
+  "@cmd_slowmode": {
+    "description": "Discord command description of /slowmode.",
+    "x-discord": "description"
+  },
+  "opt_purge_count": "How many, newest first (needed without after)",
+  "@opt_purge_count": {
+    "description": "Discord option description: how many matching messages /purge deletes.",
+    "x-discord": "description"
+  },
+  "opt_purge_member": "By this user",
+  "@opt_purge_member": {
+    "description": "Discord option description: /purge only deletes this user's messages.",
+    "x-discord": "description"
+  },
+  "opt_purge_only": "Only this kind",
+  "@opt_purge_only": {
+    "description": "Discord option description: /purge only deletes messages of one kind.",
+    "x-discord": "description"
+  },
+  "opt_purge_contains": "With this text",
+  "@opt_purge_contains": {
+    "description": "Discord option description: /purge only deletes messages containing this text.",
+    "x-discord": "description"
+  },
+  "opt_purge_before": "Older than this message (link or ID)",
+  "@opt_purge_before": {
+    "description": "Discord option description: /purge starts below this message, which stays.",
+    "x-discord": "description"
+  },
+  "opt_purge_after": "Newer than this message (link or ID)",
+  "@opt_purge_after": {
+    "description": "Discord option description: /purge stops at this message, which stays.",
+    "x-discord": "description"
+  },
+  "choice_bots": "Bots",
+  "@choice_bots": {
+    "description": "Discord choice of /purge's only option: messages by bots and webhooks.",
+    "x-discord": "choice"
+  },
+  "choice_links": "Links",
+  "@choice_links": {
+    "description": "Discord choice of /purge's only option: messages with a link.",
+    "x-discord": "choice"
+  },
+  "choice_attachments": "Attachments",
+  "@choice_attachments": {
+    "description": "Discord choice of /purge's only option: messages with a file.",
+    "x-discord": "choice"
+  },
+  "opt_slowmode_delay": "0 to {high}, such as 30s or 5m",
+  "@opt_slowmode_delay": {
+    "description": "Discord option description: /slowmode's delay between a member's messages; 0 turns it off.",
+    "placeholders": { "high": { "type": "Duration", "format": "value" } },
+    "example": { "high": "6h" },
+    "x-discord": "description"
+  },
+  "opt_slowmode_channel": "The channel (default: this one)",
+  "@opt_slowmode_channel": {
+    "description": "Discord option description: the channel whose slowmode is set.",
+    "x-discord": "description"
   }
 }

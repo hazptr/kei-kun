@@ -215,15 +215,15 @@ func TestBuildHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The CLI's set (no modules built) is the host's, and the one setup.md documents.
-	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 10171824860294 {
-		t.Errorf("Permissions = %d, requiredPermissions = %d, want 10171824860294", p, cli)
+	if p, cli := h.Permissions(), requiredPermissions(); p != cli || p != 10189004729494 {
+		t.Errorf("Permissions = %d, requiredPermissions = %d, want 10189004729494", p, cli)
 	}
 	created := h.Commands()
 	cmds := make([]string, 0, len(created))
 	for _, c := range created {
 		cmds = append(cmds, c.CommandName())
 	}
-	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "emoji", "emoji-manage", "Add emoji", "status"}; !slices.Equal(cmds, want) {
+	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode", "Purge to here", "emoji", "emoji-manage", "Add emoji", "status"}; !slices.Equal(cmds, want) {
 		t.Errorf("commands = %v, want %v", cmds, want)
 	}
 	rows := h.Health(t.Context())

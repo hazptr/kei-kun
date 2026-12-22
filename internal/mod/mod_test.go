@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,8 +51,8 @@ const (
 	guildName = "Some *server*"
 )
 
-// botPermissions are the bot role's: what the member actions need.
-const botPermissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
+// botPermissions are the bot role's and the staff role's: what the actions need.
+const botPermissions = Permissions
 
 // testNow is the tests' clock.
 func testNow() time.Time { return time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC) }
@@ -74,10 +75,12 @@ func (e testEnv) restarted() testEnv {
 	return e
 }
 
-// jobless is the module without its unban loop, whose steps the tests take one by one.
-type jobless struct{ *Module }
+// unbanless is the module without its unban loop, whose steps the tests take one by one.
+type unbanless struct{ *Module }
 
-func (jobless) Jobs() []core.Job { return nil }
+func (m unbanless) Jobs() []core.Job {
+	return slices.DeleteFunc(m.Module.Jobs(), func(j core.Job) bool { return j.Name == "unban" })
+}
 
 // newEnv builds the module on an inline host over a fresh database, with the guild and its roles
 // cached for the staff rule and the mod log on.
@@ -98,6 +101,7 @@ type envOpts struct {
 	now     func() time.Time
 	rest    func(discordREST) discordREST
 	global  actionq.GlobalLimit
+	wait    time.Duration // how long a purge waits for its result, purgeWait when 0
 }
 
 // twoLocales answer the member with one printer and write what the server reads with another.
@@ -174,7 +178,10 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 		Posts: posts, Shared: shared, Global: o.global, Section: sec, Now: o.now, Log: modLogger,
 	}
 	m := New(deps)
-	if err := h.Register(jobless{m}); err != nil {
+	if o.wait != 0 {
+		m.purgeWait = o.wait
+	}
+	if err := h.Register(unbanless{m}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
@@ -277,11 +284,11 @@ func TestCommands(t *testing.T) {
 				c.Create.DefaultMemberPermissions, c.Create.Contexts)
 		}
 	}
-	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban"}
+	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "purge", "slowmode"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("commands = %v, want %v", names, want)
 	}
-	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 5, 4, 2} {
+	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 5, 4, 2, 6, 2} {
 		if len(cmds[i].Create.Options) != n {
 			t.Errorf("/%s options = %+v, want %d", cmds[i].Create.Name, cmds[i].Create.Options, n)
 		}
@@ -312,7 +319,7 @@ func TestCommands(t *testing.T) {
 	if o, ok := cmds[4].Create.Options[2].(discord.ApplicationCommandOptionBool); !ok || o.Name != "dm" || o.Required {
 		t.Errorf("/warn dm = %+v, want an optional boolean", cmds[4].Create.Options[2])
 	}
-	checkMemberCommands(t, cmds[5:])
+	checkMemberCommands(t, cmds[5:11])
 }
 
 // checkMemberCommands checks the member actions' options: the target first (a user, required),
@@ -417,9 +424,15 @@ func TestGates(t *testing.T) {
 		{"tempban", memberAction("tempban"), action("Ban Members", true)},
 		{"softban", memberAction("softban"), action("Ban Members", true)},
 		{"unban", memberAction("unban"), action("Ban Members", true)},
+		{"purge", inChannel("purge", `{"type":4,"name":"count","value":1}`), action("Manage Messages", true)},
+		{"purge to here", purgeHereBy, action("Manage Messages", true)},
+		{"purge button", func(c *bot.Client, u snowflake.ID, r ...snowflake.ID) (*events.InteractionCreate, *discordtest.Responses) {
+			return pressIn(c, general, "/mod/purge/x", testNow(), u, r...)
+		}, []string{"Expired.", "Expired.", "Expired.", "Expired.", "Missing: Manage Messages.", refused, failed}},
+		{"slowmode", inChannel("slowmode", `{"type":3,"name":"delay","value":"30s"}`), action("Manage Channels", false)},
 	}
 	// One database and host for every caller: cases are read or added, never edited.
-	e := newEnv(t)
+	e := newChannelEnv(t, envOpts{})
 	e.openCases(t, 11)
 	for _, use := range uses {
 		for i, tt := range callers {
@@ -686,6 +699,8 @@ func TestDeclarations(t *testing.T) {
 		fmt.Sprintf("mod.timeout {[moderators] [] true} perm=%d req=true danger=false sens=false", discord.PermissionModerateMembers),
 		fmt.Sprintf("mod.kick {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionKickMembers),
 		fmt.Sprintf("mod.ban {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionBanMembers),
+		fmt.Sprintf("mod.purge {[moderators] [] true} perm=%d req=true danger=true sens=false", discord.PermissionManageMessages),
+		fmt.Sprintf("mod.channels {[moderators] [] true} perm=%d req=true danger=false sens=false", discord.PermissionManageChannels),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("capabilities\n got %v\nwant %v", got, want)
@@ -700,11 +715,11 @@ func TestDeclarations(t *testing.T) {
 		maps.Copy(caps, c.Caps)
 	}
 	if got := fmt.Sprint(caps); got != "map[/ban:mod.ban /case:mod.cases.view /history:mod.cases.view /kick:mod.kick "+
-		"/note:mod.warn /reason:mod.cases.edit /softban:mod.ban /tempban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
+		"/note:mod.warn /purge:mod.purge /reason:mod.cases.edit /slowmode:mod.channels /softban:mod.ban /tempban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
 		"/untimeout:mod.timeout /warn:mod.warn]" {
 		t.Errorf("Caps %s", got)
 	}
-	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/history/{user}/{page}:mod.cases.view]" {
+	if got := fmt.Sprint(m.ComponentCaps()); got != "map[/history/{user}/{page}:mod.cases.view /purge/{token}:mod.purge]" {
 		t.Errorf("ComponentCaps %s", got)
 	}
 	if m.Cap() != CapCasesView {

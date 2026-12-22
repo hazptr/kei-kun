@@ -28,6 +28,9 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/tempban <user> <duration> [reason] [delete_messages] [dm]` | Bans a user for a time, or moves the end. | `mod.ban` | [below](#temporary-bans) |
 | `/softban <member> [reason] [delete_messages] [dm]` | Bans and unbans a member, deleting their messages. | `mod.ban` | [below](#member-actions) |
 | `/unban <user> [reason]` | Lifts a user's ban. | `mod.ban` | [below](#member-actions) |
+| `/purge [count] [member] [only] [contains] [before] [after]` | Deletes messages of this channel. | `mod.purge` | [channels.md](channels.md#purge) |
+| *Purge to here* (message) | Deletes a message and everything after it. | `mod.purge` | [channels.md](channels.md#purge) |
+| `/slowmode <delay> [channel]` | Sets a channel's slowmode. | `mod.channels` | [channels.md](channels.md#slowmode) |
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | `status.view` | [operations.md](operations.md#status) |
 | `/issue search <query> [repo] [state] [show]` | Searches the GitHub index's issues and pull requests. | public | [github.md](github.md#search) |
 | `/ext <name> [show]` | Looks up an extension in the stored extension repositories. | public | [extensions.md](extensions.md#ext) |

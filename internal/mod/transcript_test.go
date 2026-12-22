@@ -342,5 +342,12 @@ func TestRegisteredGolden(t *testing.T) {
 		}
 		fmt.Fprintf(&b, "%s\n", out)
 	}
+	for _, c := range e.mod.MessageCommands() {
+		out, err := json.MarshalIndent(c.Create, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&b, "%s\n", out)
+	}
 	golden(t, filepath.Join("testdata", "registered.golden"), b.String())
 }

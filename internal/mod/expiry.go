@@ -38,10 +38,8 @@ const (
 	failingAfter = 3
 )
 
-// Jobs implements core.Worker: the loop that ends temporary bans. Due bans of a downtime, or of a
-// time with the module Off, end at once.
-func (m *Module) Jobs() []core.Job { return []core.Job{{Name: "unban", Run: m.unbanLoop}} }
-
+// unbanLoop ends temporary bans. Due bans of a downtime, or of a time with the module Off, end at
+// once.
 func (m *Module) unbanLoop(ctx context.Context) error {
 	for ctx.Err() == nil {
 		wait, err := m.unbanStep(ctx)
@@ -262,9 +260,9 @@ func (m *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 	return err
 }
 
-// Health implements core.Reporter: how many temporary bans there are, Degraded while ending or
-// checking some of them keeps failing.
-func (m *Module) Health(ctx context.Context) core.Health {
+// unbanHealth is how many temporary bans there are, Degraded while ending or checking some of them
+// keeps failing.
+func (m *Module) unbanHealth(ctx context.Context) core.Health {
 	pending, failing, err := countUnbans(ctx, m.db, m.guild)
 	if err != nil {
 		return core.Health{State: core.StateDegraded, Detail: "temporary bans: " + err.Error()}

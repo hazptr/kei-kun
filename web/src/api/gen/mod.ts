@@ -53,6 +53,86 @@ export const ActionTempban = "tempban";
  */
 export const ActionReason = "reason";
 /**
+ * PathChannels is the server's channels and active threads: Channels.
+ */
+export const PathChannels = "/channels";
+/**
+ * PathChannelActions is what staff did to channels: ChannelActions, newest first. Filters: channel
+ * and moderator (IDs, at most MaxFilterIDs each) and action, each repeated for a set; before (the
+ * cursor) and limit.
+ */
+export const PathChannelActions = "/channel-actions";
+/**
+ * PathChannelAction is one of them ({id}), ChannelAction.
+ */
+export const PathChannelAction = "/channel-actions/{id}";
+/**
+ * PathPurgePreview picks the messages a purge would delete (POST PurgeFilter, mod.purge):
+ * PurgePreview. Nothing is deleted.
+ */
+export const PathPurgePreview = "/channels/{channel}/purge/preview";
+/**
+ * PathPurge deletes the messages of a preview (POST PurgeConfirm, mod.purge), once, for its
+ * viewer: the ChannelAction, StateRunning when it isn't over after some 10 seconds; 409 refused
+ * when the preview expired.
+ */
+export const PathPurge = "/channels/{channel}/purge";
+/**
+ * PathSlowmode sets a channel's slowmode (POST Slowmode, mod.channels): the ChannelAction.
+ */
+export const PathSlowmode = "/channels/{channel}/slowmode";
+/**
+ * The channel actions, as Channel.Actions and ChannelAction.Action name them.
+ */
+export const ActionPurge = "purge";
+/**
+ * The channel actions, as Channel.Actions and ChannelAction.Action name them.
+ */
+export const ActionSlowmode = "slowmode";
+/**
+ * The states of a channel action.
+ */
+export const StateRunning = "running";
+/**
+ * The states of a channel action.
+ */
+export const StateDone = "done";
+/**
+ * The states of a channel action.
+ */
+export const StatePartial = "partial"; // some of it done
+/**
+ * The states of a channel action.
+ */
+export const StateFailed = "failed"; // nothing done
+/**
+ * The states of a channel action.
+ */
+export const StateInterrupted = "interrupted";
+/**
+ * What a purge takes only, beside its other filters: messages of bots and webhooks, with a link, or
+ * with a file.
+ */
+export const OnlyBots = "bots";
+/**
+ * What a purge takes only, beside its other filters: messages of bots and webhooks, with a link, or
+ * with a file.
+ */
+export const OnlyLinks = "links";
+/**
+ * What a purge takes only, beside its other filters: messages of bots and webhooks, with a link, or
+ * with a file.
+ */
+export const OnlyAttachments = "attachments";
+/**
+ * MaxPurge is the most messages one purge deletes.
+ */
+export const MaxPurge = 500;
+/**
+ * MaxContains is the most characters of the text a purge looks for.
+ */
+export const MaxContains = 100;
+/**
  * CodeRefused: the action's checks refuse it (409); the message is the refusal, as the command
  * gives it.
  */
@@ -240,4 +320,107 @@ export interface Case {
    * People names the target, the moderator and the last reason editor, keyed by ID.
    */
   people: { [key: string]: people.Person};
+}
+/**
+ * Channels is GET /channels.
+ */
+export interface Channels {
+  channels: Channel[]; // by position
+}
+/**
+ * Channel is a channel, category or active thread the viewer can see.
+ */
+export interface Channel {
+  id: string;
+  name: string;
+  type: number /* int */; // Discord's channel type
+  parentId: string | null; // its category, a thread's channel; null for none
+  delay: number /* int */; // the slowmode, in seconds; 0 none
+  actions: string[]; // ActionPurge and ActionSlowmode, those the viewer may take in it
+}
+/**
+ * ChannelActions is GET /channel-actions: a webapi.Page of ChannelAction and the people it names.
+ */
+export interface ChannelActions {
+  items: ChannelAction[];
+  next: string; // the cursor of the following page (?before=); "" on the last
+  /**
+   * People names each moderator, and each member purged, keyed by ID.
+   */
+  people: { [key: string]: people.Person};
+}
+/**
+ * ChannelAction is what a moderator did to a channel, and what came of it.
+ */
+export interface ChannelAction {
+  id: string;
+  channelId: string | null; // null for the whole server
+  channelName: string; // its name now, or then for one gone
+  action: string;
+  moderatorId: string;
+  source: string; // bot or dashboard
+  state: string;
+  /**
+   * Cause is why it stopped or failed: permissions, rate_limited, unknown_channel, archived, stopped,
+   * busy or other; "" none.
+   */
+  cause: string;
+  /**
+   * Unclear: Discord gave no clear answer, so more may have happened than the row says.
+   */
+  unclear: boolean;
+  createdAt: string;
+  finishedAt: string | null; // null while running
+  delay: number | null; // a slowmode's, in seconds; null for another action
+  purge: Purge | null; // null for another action
+}
+/**
+ * Purge is what a purge was asked, and what it did.
+ */
+export interface Purge {
+  asked: number /* int */; // the messages it picked
+  deleted: number /* int */; // of them, those Discord confirmed as deleted
+  from: string; // the oldest message picked
+  to: string; // the newest
+  member: string | null; // only their messages; null everyone's
+  only: string; // an Only constant; "" none
+  contains: string; // "" none
+}
+/**
+ * PurgeFilter is POST /channels/{channel}/purge/preview: which messages to delete, newest first.
+ */
+export interface PurgeFilter {
+  count?: number /* int */; // 1 to MaxPurge matching ones; absent: all of them, which needs After
+  member?: string; // only theirs
+  only?: string; // an Only constant
+  contains?: string; // with this text, ignoring case: 1 to MaxContains characters
+  before?: string; // older than this message, a link or an ID
+  after?: string; // newer than this message
+}
+/**
+ * PurgePreview is what the purge would delete; Token does it, for ten minutes.
+ */
+export interface PurgePreview {
+  token: string;
+  count: number /* int */;
+  from: string; // the oldest message
+  to: string; // the newest
+  /**
+   * Kept is what ended the search before the count or After: age (older than 14 days, which can't be
+   * deleted) or scan (Scanned messages searched); "" neither.
+   */
+  kept: string;
+  scanned: number /* int */;
+}
+/**
+ * PurgeConfirm is POST /channels/{channel}/purge: a PurgePreview's Token.
+ */
+export interface PurgeConfirm {
+  token: string;
+}
+/**
+ * Slowmode is POST /channels/{channel}/slowmode.
+ */
+export interface Slowmode {
+  delay: string; // "0" (off) to "6h", whole seconds
 }

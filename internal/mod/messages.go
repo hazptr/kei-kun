@@ -26,6 +26,10 @@ const (
 	cmdTempban   = "tempban"
 	cmdSoftban   = "softban"
 	cmdUnban     = "unban"
+	cmdPurge     = ActionPurge
+	cmdSlowmode  = ActionSlowmode
+	// cmdPurgeHere is the message command's name in English: its path and its key.
+	cmdPurgeHere = "Purge to here"
 
 	optNumber         = "number"
 	optCase           = "case"
@@ -36,6 +40,13 @@ const (
 	optDM             = "dm"
 	optDuration       = "duration"
 	optDeleteMessages = "delete_messages"
+	optCount          = "count"
+	optOnly           = "only"
+	optContains       = "contains"
+	optBefore         = "before"
+	optAfter          = "after"
+	optDelay          = "delay"
+	optChannel        = "channel"
 )
 
 // failCause is why Discord refused a member action, as the answer names it: a key of
@@ -93,6 +104,8 @@ func (o Outcome) Answer() core.Msg {
 // and refused or not clearly answered by Discord.
 func (o Outcome) auditSummary(user string) core.Msg {
 	switch {
+	case refused(o.Audit):
+		return o.Audit
 	case o.Unanswered():
 		return msgAuditNoAnswer(o.Asked, user)
 	case !o.Done:

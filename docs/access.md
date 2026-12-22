@@ -155,6 +155,8 @@ that may change its groups.
 | `mod.timeout` | mod | Time out members | moderators, hand | Moderate Members (required) | – |
 | `mod.kick` | mod | Kick members | moderators, hand | Kick Members (required) | dangerous |
 | `mod.ban` | mod | Ban members | moderators, hand | Ban Members (required) | dangerous |
+| `mod.purge` | mod | Purge messages | moderators, hand | Manage Messages (required) | dangerous |
+| `mod.channels` | mod | Manage channels | moderators, hand | Manage Channels (required) | – |
 | `modlog.messages` | modlog | View logged messages | staff | – | sensitive |
 | `antispam.hits` | antispam | View honeypot hits | staff | – | sensitive |
 | `tags.manage` | tags | Manage tags | staff, hand | Manage Messages | – |

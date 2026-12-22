@@ -63,6 +63,13 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Post(warn, PathWarn, m.warnMember)
 	webapi.Post(warn, PathNote, m.noteMember)
 	webapi.Post(r.Need(CapBan), PathTempban, m.tempbanMember)
+	webapi.Get(view, PathChannels, m.listChannels)
+	webapi.Get(view, PathChannelActions, m.listChannelActions)
+	webapi.Get(view, PathChannelAction, m.getChannelAction)
+	purge := r.Need(CapPurge)
+	webapi.Query(purge, PathPurgePreview, m.previewPurge)
+	webapi.Post(purge, PathPurge, m.purgeChannel)
+	webapi.Post(r.Need(CapChannels), PathSlowmode, m.setSlowmode)
 }
 
 // caseCursor is the case list's position: the last case's number.
@@ -265,31 +272,40 @@ func parseCaseFilter(r *http.Request) (cases.Filter, error) {
 	return f, nil
 }
 
-// parseWho reads member and moderator, user IDs, into f: repeats dropped, at most MaxFilterIDs
-// of each.
+// parseWho reads member and moderator, user IDs, into f.
 func parseWho(q url.Values, f *cases.Filter) error {
 	for _, p := range []struct {
 		name string
 		to   *[]snowflake.ID
 	}{{"member", &f.Targets}, {"moderator", &f.Moderators}} {
-		vals := q[p.name]
-		if len(vals) > maxIDValues {
-			return tooManyIDs(p.name)
-		}
-		for _, v := range vals {
-			id, err := snowflake.Parse(v)
-			if err != nil || id == 0 || id > 1<<63-1 {
-				return badParam(p.name)
-			}
-			if !slices.Contains(*p.to, id) {
-				*p.to = append(*p.to, id)
-			}
-		}
-		if len(*p.to) > MaxFilterIDs {
-			return tooManyIDs(p.name)
+		var err error
+		if *p.to, err = parseIDs(q, p.name); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// parseIDs reads name's values, IDs: repeats dropped, at most MaxFilterIDs of them.
+func parseIDs(q url.Values, name string) ([]snowflake.ID, error) {
+	vals := q[name]
+	if len(vals) > maxIDValues {
+		return nil, tooManyIDs(name)
+	}
+	var out []snowflake.ID
+	for _, v := range vals {
+		id, err := snowflake.Parse(v)
+		if err != nil || id == 0 || id > 1<<63-1 {
+			return nil, badParam(name)
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	if len(out) > MaxFilterIDs {
+		return nil, tooManyIDs(name)
+	}
+	return out, nil
 }
 
 // maxIDValues bounds how many values of member or moderator are read at all, repeats included.

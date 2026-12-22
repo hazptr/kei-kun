@@ -1,8 +1,11 @@
 // Package mod holds the moderation commands: /case shows one case, /history a member's cases a
 // page at a time, /reason edits a case's reason, /note and /warn open a case about a member (a
 // warning DMs them), and /timeout, /untimeout, /kick, /ban, /tempban, /softban and /unban act on
-// a member through Discord and open the action's case; a loop ends the temporary bans (expiry.go). Each is gated on a capability (ADR 0018: the
-// host's gate checks it before the handler runs) and answers ephemerally. The dashboard's
+// a member through Discord and open the action's case; a loop ends the temporary bans (expiry.go).
+// Each is gated on a capability (ADR 0018: the host's gate checks it before the handler runs) and
+// answers ephemerally. /purge and the message command Purge to here delete a channel's messages
+// (purge.go), /slowmode sets its delay (slowmode.go); each needs its Discord permission in that
+// channel (place.go) and leaves a row and a mod-log post (channelactions.go). The dashboard's
 // Moderation section (section.go) shows the cases and takes the same actions through the same
 // cores (cores.go, acts.go).
 package mod
@@ -49,8 +52,8 @@ type caseStore interface {
 	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
 }
 
-// discordREST is what the member actions call on Discord, and the read of a dashboard action's
-// target (the client's Rest).
+// discordREST is what the actions call on Discord, and the read of a dashboard action's target (the
+// client's Rest).
 type discordREST interface {
 	UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error)
 	RemoveMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
@@ -59,6 +62,11 @@ type discordREST interface {
 	GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error)
 	GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
 	GetUser(userID snowflake.ID, opts ...rest.RequestOpt) (*discord.User, error)
+	GetMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) (*discord.Message, error)
+	GetMessages(channelID, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
+	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
+	BulkDeleteMessages(channelID snowflake.ID, messageIDs []snowflake.ID, opts ...rest.RequestOpt) error
+	UpdateChannel(channelID snowflake.ID, update discord.ChannelUpdate, opts ...rest.RequestOpt) (discord.Channel, error)
 }
 
 // locales picks each output's printer (i18n.Locales).
@@ -69,9 +77,10 @@ type locales interface {
 }
 
 // memberCache resolves a target for mod.protected (core.MemberFromCache) and answers the role
-// hierarchy, which needs the bot's own member (the client's Caches).
+// hierarchy, which needs the bot's own member, and the channels' permissions (the client's Caches).
 type memberCache interface {
 	core.RoleCache
+	channelCache
 }
 
 // identity is the bot's own user ID (the client); it is 0 until READY, so read it per use.
@@ -84,8 +93,8 @@ type poster interface {
 	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
 }
 
-// Module is the moderation commands, the dashboard's Moderation section and the end of temporary
-// bans.
+// Module is the moderation commands, the dashboard's Moderation section, the end of temporary bans
+// and the purges.
 type Module struct {
 	guild   snowflake.ID
 	db      *pgxpool.Pool
@@ -104,7 +113,15 @@ type Module struct {
 	once    *onceStore // the dashboard's warnings and notes, by their dialog's ID
 	now     func() time.Time
 	log     *slog.Logger
+
+	queue     *actionq.Queue // the purges, keyed by channel
+	previews  previewStore
+	started   time.Time     // rows begun before it are an earlier run's
+	purgeWait time.Duration // how long a purge's answer waits for its result; tests shorten it
 }
+
+// purgeWait is Module.purgeWait outside the tests: the dashboard's requests end after 15 s.
+const purgeWait = 10 * time.Second
 
 // Deps are the module's dependencies.
 type Deps struct {
@@ -116,14 +133,14 @@ type Deps struct {
 	Caches  memberCache  // the client's Caches; answers the role hierarchy too
 	Self    identity     // the bot (the client)
 	Locales locales
-	Posts   poster                   // the mod log's lines about temporary bans
-	Shared  core.Source[core.Shared] // its channel
-	// Global has the end of temporary bans wait while a global rate-limit reset is pending (main's
-	// restlimit.Limiter); nil never waits.
+	Posts   poster                   // the mod log's lines about temporary bans and channel actions
+	Shared  core.Source[core.Shared] // its channel, and the other log channels, which are never purged
+	// Global has the end of temporary bans and the purges wait while a global rate-limit reset is
+	// pending (main's restlimit.Limiter); nil never waits.
 	Global  actionq.GlobalLimit
 	Section Section // the zero Section while the module isn't listed as a dashboard section
-	// Now dates reason edits, timeouts and every time of a temporary ban; a case's opening time is the database's clock
-	// (cases.Service.Create).
+	// Now dates reason edits, timeouts, channel actions and every time of a temporary ban; a case's
+	// opening time is the database's clock (cases.Service.Create).
 	Now func() time.Time
 	Log *slog.Logger
 }
@@ -136,21 +153,28 @@ var (
 	_ core.Scoped       = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
 	_ core.Listener     = (*Module)(nil)
+	_ core.Drainer      = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
+
+	_ core.MessageCommander = (*Module)(nil)
 )
 
-// Permissions is what the member actions need: /timeout and /untimeout, /kick, and /ban, /tempban,
-// /softban and /unban (botPermission); and View Audit Log, for the bans and unbans done outside the
-// bot (onAudit).
+// Permissions is what the actions need: /timeout and /untimeout, /kick, and /ban, /tempban,
+// /softban and /unban (botPermission); View Audit Log, for the bans and unbans done outside the bot
+// (onAudit); and purges, and slowmode in channels and in threads. Connect, which a purge or slowmode
+// in a voice or stage channel needs too, is checked there (place.needs).
 const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers |
-	discord.PermissionViewAuditLog
+	discord.PermissionViewAuditLog | discord.PermissionViewChannel | discord.PermissionReadMessageHistory |
+	discord.PermissionManageMessages | discord.PermissionManageChannels | discord.PermissionManageThreads
 
 // New returns the module.
 func New(d Deps) *Module {
+	log := d.Log.With(slog.String("module", "mod"))
 	return &Module{
 		guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
 		locales: d.Locales, posts: d.Posts, shared: d.Shared, global: d.Global, locks: newBanLocks(), woken: make(chan struct{}, 1),
-		section: d.Section, once: newOnceStore(), now: d.Now, log: d.Log.With(slog.String("module", "mod")),
+		section: d.Section, once: newOnceStore(), now: d.Now, log: log,
+		queue: actionq.New(queueConfig(d.Global), d.Now, log), started: d.Now(), purgeWait: purgeWait,
 	}
 }
 
@@ -160,8 +184,26 @@ func (m *Module) Name() string { return "mod" }
 // Permissions implements core.Permissioned.
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
+// Jobs implements core.Worker: the loop that ends temporary bans, the queue's workers (actions,
+// which outlive it until Drain), and at start the end of what an earlier run left running.
+func (m *Module) Jobs() []core.Job {
+	return []core.Job{{Name: "unban", Run: m.unbanLoop}, m.queue.Job(), {Name: "interrupted", Run: m.interrupt}}
+}
+
+// Health implements core.Reporter: the temporary bans' and the purge queue's, Degraded when either is.
+func (m *Module) Health(ctx context.Context) core.Health {
+	h := m.unbanHealth(ctx)
+	state, detail, fields := m.queue.Health(ctx)
+	h.Fields = append(h.Fields, fields...)
+	if h.State == core.StateOK {
+		h.State, h.Detail = state, detail
+	}
+	return h
+}
+
 // Commands implements core.Commander: /case, /history, /reason, /note, /warn, /timeout,
-// /untimeout, /kick, /ban, /tempban, /softban and /unban, each under its capability.
+// /untimeout, /kick, /ban, /tempban, /softban, /unban, /purge and /slowmode, each under its
+// capability.
 func (m *Module) Commands() []core.Command {
 	minNumber := 1
 	return append([]core.Command{
@@ -170,19 +212,20 @@ func (m *Module) Commands() []core.Command {
 			Required: true, MinValue: &minNumber,
 		}),
 		m.command(cmdHistory, msgCmdHistory(), CapCasesView, m.slashHistory, m.userOption(optMember, msgOptMember())),
-	}, m.actionCommands()...)
+	}, append(m.actionCommands(), m.channelCommands()...)...)
 }
 
 // Components implements core.Interactive: the /history page buttons, custom ID
-// "/mod/history/<user>/<page>".
+// "/mod/history/<user>/<page>", and a purge preview's Delete, "/mod/purge/<token>".
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent("/history/{user}/{page}", m.historyPage)
+	r.ButtonComponent("/purge/{token}", m.purgeButton)
 }
 
-// ComponentCaps implements core.Interactive: a page button is mod.cases.view, checked on each
-// press (the ephemeral message outlives the role that opened it).
+// ComponentCaps implements core.Interactive: a page button is mod.cases.view and Delete mod.purge,
+// checked on each press (the ephemeral message outlives the role that opened it).
 func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{"/history/{user}/{page}": CapCasesView}
+	return map[string]core.CapID{"/history/{user}/{page}": CapCasesView, "/purge/{token}": CapPurge}
 }
 
 // slashCase answers /case <number>: the case's embed, or that there is no such case. One bounded

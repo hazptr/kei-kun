@@ -77,6 +77,62 @@ func (q *Queries) EndUnban(ctx context.Context, db DBTX, arg EndUnbanParams) (in
 	return result.RowsAffected(), nil
 }
 
+const finishChannelAction = `-- name: FinishChannelAction :execrows
+UPDATE mod_channel_actions
+SET state = $1, details = $2, finished_at = $3::timestamptz
+WHERE id = $4 AND state = 'running'
+`
+
+type FinishChannelActionParams struct {
+	State      string
+	Details    []byte
+	FinishedAt time.Time
+	ID         int64
+}
+
+// Its result, once: no row when it isn't running any more.
+func (q *Queries) FinishChannelAction(ctx context.Context, db DBTX, arg FinishChannelActionParams) (int64, error) {
+	result, err := db.Exec(ctx, finishChannelAction,
+		arg.State,
+		arg.Details,
+		arg.FinishedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getChannelAction = `-- name: GetChannelAction :one
+SELECT id, guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at, finished_at FROM mod_channel_actions WHERE guild_id = $1 AND id = $2
+`
+
+type GetChannelActionParams struct {
+	GuildID int64
+	ID      int64
+}
+
+func (q *Queries) GetChannelAction(ctx context.Context, db DBTX, arg GetChannelActionParams) (ModChannelAction, error) {
+	row := db.QueryRow(ctx, getChannelAction, arg.GuildID, arg.ID)
+	var i ModChannelAction
+	err := row.Scan(
+		&i.ID,
+		&i.GuildID,
+		&i.ChannelID,
+		&i.Action,
+		&i.ModeratorID,
+		&i.Source,
+		&i.Reason,
+		&i.State,
+		&i.EndsAt,
+		&i.Details,
+		&i.CreatedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const getPendingUnban = `-- name: GetPendingUnban :one
 SELECT id, guild_id, case_id, action, target_id, payload, run_at, created_at, state, finished_at, attempts, last_error, wake_at, started_at FROM scheduled_actions
 WHERE guild_id = $1 AND target_id = $2 AND action = 'unban' AND state = 'pending'
@@ -107,6 +163,41 @@ func (q *Queries) GetPendingUnban(ctx context.Context, db DBTX, arg GetPendingUn
 		&i.StartedAt,
 	)
 	return i, err
+}
+
+const insertChannelAction = `-- name: InsertChannelAction :one
+
+INSERT INTO mod_channel_actions (guild_id, channel_id, action, moderator_id, source, state, details, created_at)
+VALUES ($1, $2::bigint, $3, $4, $5,
+        'running', $6, $7)
+RETURNING id
+`
+
+type InsertChannelActionParams struct {
+	GuildID     int64
+	ChannelID   int64
+	Action      string
+	ModeratorID int64
+	Source      string
+	Details     []byte
+	CreatedAt   time.Time
+}
+
+// What staff did to channels (channelactions.go).
+// A channel action about to start: running.
+func (q *Queries) InsertChannelAction(ctx context.Context, db DBTX, arg InsertChannelActionParams) (int64, error) {
+	row := db.QueryRow(ctx, insertChannelAction,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.Action,
+		arg.ModeratorID,
+		arg.Source,
+		arg.Details,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertUnban = `-- name: InsertUnban :one
@@ -159,6 +250,125 @@ func (q *Queries) InsertUnban(ctx context.Context, db DBTX, arg InsertUnbanParam
 		&i.StartedAt,
 	)
 	return i, err
+}
+
+const interruptChannelActions = `-- name: InterruptChannelActions :many
+UPDATE mod_channel_actions
+SET state = 'interrupted', finished_at = $1::timestamptz
+WHERE guild_id = $2 AND state = 'running' AND action IN ('purge', 'slowmode')
+  AND created_at < $3::timestamptz
+RETURNING id, guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at, finished_at
+`
+
+type InterruptChannelActionsParams struct {
+	FinishedAt time.Time
+	GuildID    int64
+	Started    time.Time
+}
+
+// The purges and slowmodes an earlier run left running: it stopped before it knew the result.
+func (q *Queries) InterruptChannelActions(ctx context.Context, db DBTX, arg InterruptChannelActionsParams) ([]ModChannelAction, error) {
+	rows, err := db.Query(ctx, interruptChannelActions, arg.FinishedAt, arg.GuildID, arg.Started)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModChannelAction
+	for rows.Next() {
+		var i ModChannelAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.ChannelID,
+			&i.Action,
+			&i.ModeratorID,
+			&i.Source,
+			&i.Reason,
+			&i.State,
+			&i.EndsAt,
+			&i.Details,
+			&i.CreatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChannelActions = `-- name: ListChannelActions :many
+SELECT id, guild_id, channel_id, action, moderator_id, source, reason, state, ends_at, details, created_at, finished_at FROM mod_channel_actions
+WHERE guild_id = $1 AND id < $2
+  AND ($3::bigint[] IS NULL OR channel_id = ANY($3::bigint[]))
+  AND ($4::bigint[] IS NULL OR moderator_id = ANY($4::bigint[]))
+  AND ($5::text[] IS NULL OR action = ANY($5::text[]))
+  AND ($6::boolean OR channel_id IS NULL
+    OR CASE WHEN details ? 'private' THEN (details->>'parent')::bigint = ANY($7::bigint[])
+       ELSE coalesce((details->>'parent')::bigint, channel_id) = ANY($8::bigint[]) END)
+ORDER BY id DESC
+LIMIT $9
+`
+
+type ListChannelActionsParams struct {
+	GuildID     int64
+	Before      int64
+	Channels    []int64
+	Moderators  []int64
+	Actions     []string
+	SeesAll     bool
+	SeesPrivate []int64
+	Sees        []int64
+	MaxRows     int32
+}
+
+// The dashboard's history, newest first. Unless every channel is visible, a row is shown by its
+// channel, a thread's by its parent, a private thread's by the parents whose private threads are
+// visible; a lockdown has no channel.
+func (q *Queries) ListChannelActions(ctx context.Context, db DBTX, arg ListChannelActionsParams) ([]ModChannelAction, error) {
+	rows, err := db.Query(ctx, listChannelActions,
+		arg.GuildID,
+		arg.Before,
+		arg.Channels,
+		arg.Moderators,
+		arg.Actions,
+		arg.SeesAll,
+		arg.SeesPrivate,
+		arg.Sees,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModChannelAction
+	for rows.Next() {
+		var i ModChannelAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.GuildID,
+			&i.ChannelID,
+			&i.Action,
+			&i.ModeratorID,
+			&i.Source,
+			&i.Reason,
+			&i.State,
+			&i.EndsAt,
+			&i.Details,
+			&i.CreatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const moveUnban = `-- name: MoveUnban :execrows

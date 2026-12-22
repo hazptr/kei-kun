@@ -1,0 +1,516 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import {
+  type Channel,
+  type ChannelAction,
+  type Channels,
+  MaxContains,
+  MaxPurge,
+  type PurgeConfirm,
+  type PurgeFilter,
+  type PurgePreview,
+  type Slowmode,
+  StateRunning,
+} from "@/api/gen/mod";
+import { useApi } from "@/app/api";
+import { useInstall, useRecordForm } from "@/app/form-base";
+import { fullTime } from "@/app/list";
+import { MemberPicker, nameOf, useNames } from "@/app/people";
+import { pollEvery } from "@/app/query";
+import { t } from "@/app/strings";
+import { ConflictNotice, Labelled, Problem } from "@/components/form";
+import { ChannelIcon } from "@/components/picker";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { cn } from "@/lib/utils";
+import {
+  actionKey,
+  actionPath,
+  channelsKey,
+  delayText,
+  deletedText,
+  historyKey,
+  labelOfOnly,
+  onlyLabels,
+  previewPath,
+  purgePath,
+  slowmodePath,
+  stateOf,
+} from "./channels-model";
+
+// The Channels page's dialogs (ADR 0025 §10): a channel's slowmode, and a purge, which shows what it
+// would delete before its Delete. The server refuses in its command's words, shown in the dialog.
+
+interface ChannelDialogProps {
+  /** The channel as it is now, or as it was last seen. */
+  readonly channel: Channel;
+  /** The channel is no longer listed. */
+  readonly gone: boolean;
+  /** What the focus returns to. */
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly onClose: () => void;
+}
+
+const delayOf = (c: Pick<Channel, "delay">) => ({ delay: delayText(c.delay) });
+const sameDelay = (a: Pick<Channel, "delay">, b: Pick<Channel, "delay">) => a.delay === b.delay;
+
+/** A channel's slowmode. */
+export function SlowmodeDialog({ channel, gone, trigger, onClose }: ChannelDialogProps) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const install = useInstall();
+  const id = useId();
+  const form = useRecordForm<Pick<Channel, "delay">, { delay: string }>({
+    current: channel,
+    same: sameDelay,
+    gone,
+    fields: delayOf,
+    save: async ({ delay }) => {
+      try {
+        const body: Slowmode = { delay: delay.trim() };
+        const done = await api.send<ChannelAction>("POST", slowmodePath(channel.id), body);
+        return { delay: done.delay ?? 0 };
+      } finally {
+        // After a failure too: it may be in the history.
+        void queryClient.invalidateQueries({ queryKey: historyKey });
+      }
+    },
+    onSaved: async ({ delay }) => {
+      // Not read again: the bot hears of its own change from Discord a moment later.
+      await install<Channels>(channelsKey, (old) =>
+        old === undefined
+          ? old
+          : { channels: old.channels.map((c) => (c.id === channel.id ? { ...c, delay } : c)) },
+      );
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      title={t("mod.slowmode")}
+      channel={channel}
+      pending={form.saving}
+      trigger={trigger}
+      onClose={onClose}
+      onSubmit={() => form.edited && form.submit()}
+      footer={
+        <>
+          <Cancel pending={form.saving} />
+          <Button type="submit" disabled={!form.ready || !form.edited || form.value.delay === ""}>
+            {t("mod.save")}
+          </Button>
+        </>
+      }
+    >
+      <ConflictNotice conflict={form.conflict} onReload={form.reload} />
+      <Labelled
+        id={id}
+        label={t("mod.delay")}
+        aside={<Aside id={id} text={t("mod.delayRange")} />}
+        errors={undefined}
+      >
+        <Input
+          id={id}
+          aria-describedby={`${id}-aside`}
+          autoComplete="off"
+          maxLength={20}
+          value={form.value.delay}
+          onChange={(e) => form.change({ delay: e.target.value })}
+        />
+      </Labelled>
+      {form.problem !== null && <Problem error={form.problem} />}
+    </Dialog>
+  );
+}
+
+/** What is typed in the purge's form. */
+interface PurgeFields {
+  readonly count: string;
+  readonly member: readonly string[]; // one at most
+  readonly only: string;
+  readonly contains: string;
+  readonly after: string;
+  readonly before: string;
+}
+
+const noFields: PurgeFields = {
+  count: "",
+  member: [],
+  only: "",
+  contains: "",
+  after: "",
+  before: "",
+};
+
+/** The request for the fields; those left empty are left out. */
+function filterOf(f: PurgeFields): PurgeFilter {
+  const [member] = f.member;
+  const after = f.after.trim();
+  const before = f.before.trim();
+  return {
+    ...(f.count !== "" && { count: Number(f.count) }),
+    ...(member !== undefined && { member }),
+    ...(f.only !== "" && { only: f.only }),
+    ...(f.contains !== "" && { contains: f.contains }),
+    ...(after !== "" && { after }),
+    ...(before !== "" && { before }),
+  };
+}
+
+/** Whether the form may be sent: a count in range, or none with where to stop. */
+function complete(f: PurgeFields): boolean {
+  return f.count === "" ? f.after.trim() !== "" : /^\d+$/.test(f.count) && inRange(Number(f.count));
+}
+
+const inRange = (n: number) => n >= 1 && n <= MaxPurge;
+
+/** A purge of a channel: which messages, then what that finds, then what became of it. */
+export function PurgeDialog({ channel, trigger, onClose }: ChannelDialogProps) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [fields, setFields] = useState(noFields);
+  const reload = () => void queryClient.invalidateQueries({ queryKey: historyKey });
+  const preview = useMutation({
+    mutationFn: (f: PurgeFields) =>
+      api.send<PurgePreview>("POST", previewPath(channel.id), filterOf(f)),
+  });
+  const purge = useMutation({
+    mutationFn: (token: string) => {
+      const body: PurgeConfirm = { token };
+      return api.send<ChannelAction>("POST", purgePath(channel.id), body);
+    },
+    // After a failure too: one without a clear answer may have been done.
+    onSettled: reload,
+  });
+  const pending = preview.isPending || purge.isPending;
+  const frame = { title: t("mod.purge"), channel, pending, trigger, onClose };
+
+  if (purge.data !== undefined) {
+    return (
+      <Dialog {...frame} footer={<AlertDialogCancel>{t("mod.close")}</AlertDialogCancel>}>
+        <PurgeResult action={purge.data} onEnd={reload} />
+      </Dialog>
+    );
+  }
+  if (preview.data !== undefined) {
+    const { token } = preview.data;
+    return (
+      <Dialog
+        {...frame}
+        footer={
+          <>
+            <BackButton
+              disabled={pending}
+              onClick={() => {
+                preview.reset();
+                purge.reset();
+              }}
+            />
+            {/* Used once, whatever came of it: the next Delete takes a new preview. */}
+            <DeleteButton
+              key={token}
+              disabled={pending || purge.isError}
+              onClick={() => purge.mutate(token)}
+            />
+          </>
+        }
+      >
+        <Preview preview={preview.data} fields={fields} />
+        {purge.isError && <Problem error={purge.error} />}
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog
+      {...frame}
+      onSubmit={() => complete(fields) && !pending && preview.mutate(fields)}
+      footer={
+        <>
+          <Cancel pending={pending} />
+          <Button type="submit" disabled={pending || !complete(fields)}>
+            {t("mod.preview")}
+          </Button>
+        </>
+      }
+    >
+      <PurgeForm fields={fields} onChange={(c) => setFields((f) => ({ ...f, ...c }))} />
+      {preview.isError && <Problem error={preview.error} />}
+    </Dialog>
+  );
+}
+
+interface ButtonProps {
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}
+
+/** Back, which takes the focus from Preview: a second Enter goes back rather than deletes. */
+function BackButton({ disabled, onClick }: ButtonProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => button.current?.focus(), []);
+  return (
+    <Button ref={button} type="button" variant="outline" disabled={disabled} onClick={onClick}>
+      {t("mod.back")}
+    </Button>
+  );
+}
+
+/** How long Delete stays off once shown. */
+export const armMs = 600;
+
+/** Delete, where Preview was: off at first, so a double click on Preview can't press it. */
+function DeleteButton({ disabled, onClick }: ButtonProps) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setArmed(true), armMs);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <Button type="button" variant="destructive" disabled={disabled || !armed} onClick={onClick}>
+      {t("mod.delete")}
+    </Button>
+  );
+}
+
+function PurgeForm({
+  fields,
+  onChange,
+}: {
+  readonly fields: PurgeFields;
+  readonly onChange: (change: Partial<PurgeFields>) => void;
+}) {
+  const id = useId();
+  const people = useNames(fields.member, {}, true);
+  const badCount = fields.count !== "" && !inRange(Number(fields.count));
+  const text = (name: "contains" | "after" | "before", label: string, placeholder?: string) => (
+    <Labelled id={`${id}-${name}`} label={label} errors={undefined}>
+      <Input
+        id={`${id}-${name}`}
+        autoComplete="off"
+        placeholder={placeholder}
+        maxLength={name === "contains" ? MaxContains : 200}
+        value={fields[name]}
+        onChange={(e) => onChange({ [name]: e.target.value })}
+      />
+    </Labelled>
+  );
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-4">
+        <Labelled
+          id={`${id}-count`}
+          label={t("mod.count")}
+          aside={<Aside id={`${id}-count`} text={t("mod.countRange", { max: MaxPurge })} />}
+          errors={undefined}
+        >
+          <Input
+            id={`${id}-count`}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={3}
+            aria-invalid={badCount || undefined}
+            aria-describedby={`${id}-count-aside`}
+            value={fields.count}
+            onChange={(e) => onChange({ count: e.target.value.replace(/\D/g, "") })}
+          />
+        </Labelled>
+        <Labelled id={`${id}-only`} label={t("mod.only")} errors={undefined}>
+          <NativeSelect
+            id={`${id}-only`}
+            className="w-full"
+            value={fields.only}
+            onChange={(e) => onChange({ only: e.target.value })}
+          >
+            <option value="">{t("mod.onlyAny")}</option>
+            {Object.keys(onlyLabels).map((o) => (
+              <option key={o} value={o}>
+                {labelOfOnly(o)}
+              </option>
+            ))}
+          </NativeSelect>
+        </Labelled>
+      </div>
+      <Labelled id={`${id}-member`} label={t("mod.member")} group errors={undefined}>
+        <MemberPicker
+          id={`${id}-member`}
+          labelId={`${id}-member-label`}
+          value={fields.member}
+          people={people}
+          max={1}
+          onChange={(member) => onChange({ member })}
+        />
+      </Labelled>
+      {text("contains", t("mod.contains"))}
+      {text("after", t("mod.after"), t("mod.messageLink"))}
+      {text("before", t("mod.before"), t("mod.messageLink"))}
+    </>
+  );
+}
+
+/** What the purge would delete: how many, their times, and what it was limited to. */
+function Preview({
+  preview: p,
+  fields,
+}: {
+  readonly preview: PurgePreview;
+  readonly fields: PurgeFields;
+}) {
+  const people = useNames(fields.member, {}, true);
+  const [member] = fields.member;
+  const kept =
+    p.kept === "age"
+      ? t("mod.kept.age")
+      : p.kept === "scan" && t("mod.kept.scan", { count: p.scanned });
+  return (
+    <div className="flex min-w-0 flex-col gap-3 text-sm">
+      <p role="status" className="font-medium text-base">
+        {t("mod.messages", { count: p.count })}
+      </p>
+      <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+        <Fact label={t("mod.newest")} value={fullTime(p.to)} />
+        <Fact label={t("mod.oldest")} value={fullTime(p.from)} />
+        {member !== undefined && <Fact label={t("mod.member")} value={nameOf(people, member)} />}
+        {fields.only !== "" && <Fact label={t("mod.only")} value={labelOfOnly(fields.only)} />}
+        {fields.contains !== "" && <Fact label={t("mod.contains")} value={fields.contains} />}
+      </dl>
+      {kept !== false && <p className="text-muted-foreground">{kept}</p>}
+    </div>
+  );
+}
+
+function Fact({ label, value }: { readonly label: string; readonly value: string }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">{value}</dd>
+    </>
+  );
+}
+
+/** How often a running action is read again. */
+export const runningPollMs = 2000;
+
+/** The action as it is now: one still running is read until it ends. */
+export function useAction(action: ChannelAction): ChannelAction {
+  const api = useApi();
+  const running = action.state === StateRunning;
+  const { data } = useQuery({
+    queryKey: actionKey(action.id),
+    queryFn: ({ signal }) => api.get<ChannelAction>(actionPath(action.id), signal),
+    initialData: action,
+    enabled: (q) => running && q.state.data?.state === StateRunning,
+    refetchInterval: pollEvery(runningPollMs),
+  });
+  return running ? data : action;
+}
+
+/** What became of a purge, followed until it ends. */
+function PurgeResult({
+  action,
+  onEnd,
+}: {
+  readonly action: ChannelAction;
+  readonly onEnd: () => void;
+}) {
+  const now = useAction(action);
+  const state = stateOf(now);
+  const ended = action.state === StateRunning && now.state !== StateRunning;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when it ends
+  useEffect(() => {
+    if (ended) {
+      onEnd();
+    }
+  }, [ended]);
+  return (
+    <div role="status" className="flex flex-col gap-1 text-sm">
+      {now.purge !== null && (
+        <span className="font-medium text-base">{deletedText(now, now.purge)}</span>
+      )}
+      <span className={cn(state.bad ? "text-destructive" : "text-muted-foreground")}>
+        {state.text}
+      </span>
+    </div>
+  );
+}
+
+function Aside({ id, text }: { readonly id: string; readonly text: string }) {
+  return (
+    <span id={`${id}-aside`} className="text-muted-foreground text-xs tabular-nums">
+      {text}
+    </span>
+  );
+}
+
+function Cancel({ pending }: { readonly pending: boolean }) {
+  return (
+    <AlertDialogCancel type="button" disabled={pending}>
+      {t("mod.cancel")}
+    </AlertDialogCancel>
+  );
+}
+
+/** A dialog about a channel. It stays open while a request runs and when it fails. */
+function Dialog({
+  title,
+  channel,
+  pending,
+  trigger,
+  onClose,
+  onSubmit,
+  footer,
+  children,
+}: {
+  readonly title: string;
+  readonly channel: Channel;
+  readonly pending: boolean;
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly onClose: () => void;
+  readonly onSubmit?: () => void;
+  readonly footer: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    onSubmit?.();
+  };
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <AlertDialogContent
+        aria-describedby={undefined}
+        className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md"
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          trigger.current?.focus();
+        }}
+      >
+        <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <AlertDialogTitle>{title}</AlertDialogTitle>
+            <span className="flex min-w-0 items-center gap-1.5 text-sm">
+              <ChannelIcon type={channel.type} />
+              <span className="truncate">{channel.name}</span>
+            </span>
+          </div>
+          {children}
+          <AlertDialogFooter>{footer}</AlertDialogFooter>
+        </form>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

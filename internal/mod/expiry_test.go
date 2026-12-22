@@ -556,7 +556,7 @@ func TestBackoff(t *testing.T) {
 		if i+1 >= failingAfter {
 			wantHealth, wantLines = core.StateDegraded, []string{line}
 		}
-		if h := e.mod.Health(t.Context()); h.State != wantHealth || (h.Detail == "Unban failing: 1") != (wantHealth == core.StateDegraded) {
+		if h := e.mod.unbanHealth(t.Context()); h.State != wantHealth || (h.Detail == "Unban failing: 1") != (wantHealth == core.StateDegraded) {
 			t.Errorf("failure %d: health %+v", i+1, h)
 		}
 		if got := e.logLines(t); !slices.Equal(got, wantLines) {
@@ -573,7 +573,7 @@ func TestBackoff(t *testing.T) {
 	down = false
 	e.looks(t)
 	e.wantState(t, "free done tempban:over/2 unban(expiry)")
-	if h := e.mod.Health(t.Context()); h.State != core.StateOK || !reflect.DeepEqual(h.Fields, []core.Field{{Name: "Temporary bans", Value: "0"}}) {
+	if h := e.mod.unbanHealth(t.Context()); h.State != core.StateOK || !reflect.DeepEqual(h.Fields, []core.Field{{Name: "Temporary bans", Value: "0"}}) {
 		t.Errorf("health %+v", h)
 	}
 }
@@ -854,7 +854,7 @@ func TestHealthDatabase(t *testing.T) {
 	e := newBanEnv(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if h := e.mod.Health(ctx); h.State != core.StateDegraded || !strings.HasPrefix(h.Detail, "temporary bans: ") {
+	if h := e.mod.unbanHealth(ctx); h.State != core.StateDegraded || !strings.HasPrefix(h.Detail, "temporary bans: ") {
 		t.Errorf("health %+v", h)
 	}
 }

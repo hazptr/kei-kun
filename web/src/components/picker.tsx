@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   type LucideIcon,
   Megaphone,
+  MessageSquareText,
   MessagesSquare,
   Plus,
   Radio,
@@ -477,18 +478,22 @@ export interface ChannelOption {
   readonly parentId: string | null;
 }
 
-/** Discord's channel type numbers the pickers draw. */
+/** Discord's channel type numbers drawn with an icon of their own. */
 const channelIcons: Readonly<Record<number, LucideIcon>> = {
   2: Volume2,
   4: Folder,
   5: Megaphone,
+  10: MessageSquareText,
+  11: MessageSquareText,
+  12: MessageSquareText,
   13: Radio,
   15: MessagesSquare,
   16: Image,
 };
 const categoryType = 4;
 
-function ChannelIcon({ type }: { readonly type: number | undefined }) {
+/** A channel's icon by its type; # for a text channel. */
+export function ChannelIcon({ type }: { readonly type: number | undefined }) {
   const Icon = (type !== undefined ? channelIcons[type] : undefined) ?? Hash;
   return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
 }

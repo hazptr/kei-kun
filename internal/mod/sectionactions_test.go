@@ -35,7 +35,7 @@ func staffViewer() webapi.Viewer {
 	return webapi.Viewer{
 		UserID: staffID, Name: "Nick", Username: "someone",
 		Member: core.Member{UserID: staffID, RoleIDs: []snowflake.ID{staffRole}, Permissions: botPermissions},
-		Caps:   []core.CapID{CapBan, CapCasesEdit, CapCasesView, CapWarn},
+		Caps:   []core.CapID{CapBan, CapCasesEdit, CapCasesView, CapChannels, CapPurge, CapWarn},
 	}
 }
 
@@ -44,6 +44,8 @@ type change struct {
 	path, value string // the route's pattern and its path value ({n} or {user})
 	body        string
 	ctx         context.Context //nolint:containedctx // the request's own, nil for the test's
+	viewer      *webapi.Viewer  // nil for staffViewer
+	query       string          // a read's parameters
 }
 
 // done is what a change answered and left in the audit trail.
@@ -78,11 +80,16 @@ func (e testEnv) send(t *testing.T, c change) done {
 	if c.ctx == nil {
 		c.ctx = t.Context()
 	}
-	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(c.ctx, staffViewer()))
-	r := httptest.NewRequestWithContext(ctx, s.Endpoints[i].Method, "/x", strings.NewReader(c.body))
+	if c.viewer == nil {
+		v := staffViewer()
+		c.viewer = &v
+	}
+	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(c.ctx, *c.viewer))
+	r := httptest.NewRequestWithContext(ctx, s.Endpoints[i].Method, "/x?"+c.query, strings.NewReader(c.body))
 	r.Header.Set("Content-Type", "application/json")
-	r.SetPathValue("n", c.value)
-	r.SetPathValue("user", c.value)
+	for _, name := range []string{"n", "user", "channel", "id"} {
+		r.SetPathValue(name, c.value)
+	}
 	rec := httptest.NewRecorder()
 	err = s.Endpoints[i].Serve(rec, r)
 	var ae *webapi.Error

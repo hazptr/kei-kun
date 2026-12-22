@@ -141,27 +141,21 @@ func actionResult(out Outcome) ActionResult {
 	return res
 }
 
-// carryOut runs a prepared action for a request and puts it in the audit trail; user is the
-// target's ID. A refusal, from Prepare or Run, is 409 refused with the command's text; an action
+// carryOut runs a prepared action for a request and puts it in the audit trail; target is the user's
+// ID, or the channel's. A refusal, from Prepare or Run, is 409 refused with the command's text; an action
 // Discord refused 502 discord_failed, and one it gave no clear answer to 502 discord_no_answer, both
 // in the audit trail too; one not tried because Discord couldn't be read 503 discord_unavailable.
-func (m *Module) carryOut(r *http.Request, user string, prep Prepared, refusal core.Msg, err error) (Outcome, error) {
+func (m *Module) carryOut(r *http.Request, target string, prep Prepared, refusal core.Msg, err error) (Outcome, error) {
 	var out Outcome
 	if err == nil && !refused(refusal) {
 		ctx, cancel := attached(r.Context())
 		defer cancel()
 		out, refusal, err = prep.Run(ctx)
 	}
-	switch {
-	case errors.Is(err, errDiscordUnavailable):
-		m.log.WarnContext(r.Context(), "action not tried", slog.String("user", user), slog.Any("err", err))
-		return Outcome{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
-	case err != nil:
-		return Outcome{}, err
-	case refused(refusal):
-		return Outcome{}, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: refusal}
+	if failure := m.notTried(r, target, refusal, err); failure != nil {
+		return Outcome{}, failure
 	}
-	m.audit(r, out, user)
+	m.audit(r, out, target)
 	switch {
 	case out.Unanswered():
 		return Outcome{}, &webapi.Error{Status: http.StatusBadGateway, Code: CodeDiscordNoAnswer, Msg: out.Answer()}
@@ -169,6 +163,21 @@ func (m *Module) carryOut(r *http.Request, user string, prep Prepared, refusal c
 		return Outcome{}, &webapi.Error{Status: http.StatusBadGateway, Code: CodeDiscordFailed, Msg: out.Answer()}
 	}
 	return out, nil
+}
+
+// notTried is why an action did nothing, in its Prepare or its Run, for the request's viewer; nil when
+// it goes on.
+func (m *Module) notTried(r *http.Request, target string, refusal core.Msg, err error) error {
+	switch {
+	case errors.Is(err, errDiscordUnavailable):
+		m.log.WarnContext(r.Context(), "action not tried", slog.String("target", target), slog.Any("err", err))
+		return &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
+	case err != nil:
+		return err
+	case refused(refusal):
+		return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: refusal}
+	}
+	return nil
 }
 
 // audit puts what an action about user came to in the request's row of the audit trail.

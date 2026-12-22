@@ -8,6 +8,21 @@ import (
 	"time"
 )
 
+type ModChannelAction struct {
+	ID          int64
+	GuildID     int64
+	ChannelID   *int64
+	Action      string
+	ModeratorID int64
+	Source      string
+	Reason      *string
+	State       string
+	EndsAt      *time.Time
+	Details     []byte
+	CreatedAt   time.Time
+	FinishedAt  *time.Time
+}
+
 type ScheduledAction struct {
 	ID         int64
 	GuildID    int64

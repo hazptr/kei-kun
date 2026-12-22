@@ -18,6 +18,9 @@ in Go with Postgres, as one container.
   and users not in the server), `/tempban` (the bot lifts it at its end), `/softban` and `/unban`, each recorded as a case with the reason in
   Discord's audit log; timeouts, kicks and bans DM the member. Staff, the owner and members at or
   above the bot's or the moderator's highest role are refused. For staff only.
+- **Channel actions** ([docs](docs/channels.md)): `/purge` deletes a channel's messages by count,
+  member, kind or text, over 50 only after a preview; `/slowmode`. Both also on the dashboard, with
+  their history. For staff only.
 - **Shadow mode** ([docs](docs/antispam.md#shadow-mode)): anti-spam detects and alerts without
   acting. On by default.
 - **Event logging** ([docs](docs/logging.md)): message edits, deletes and bulk deletes; joins and
@@ -68,7 +71,7 @@ live: [docs/setup.md](docs/setup.md).
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
-  [sticky messages](docs/sticky.md), [emoji](docs/emoji.md) and
+  [sticky messages](docs/sticky.md), [channel actions](docs/channels.md), [emoji](docs/emoji.md) and
   [text in images](docs/imagetext.md)
 - [Architecture](docs/architecture.md), [development](docs/development.md),
   [code standard](docs/code-standard.md), [translating](docs/translating.md),

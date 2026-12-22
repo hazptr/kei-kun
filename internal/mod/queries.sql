@@ -90,3 +90,43 @@ WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND acti
 SELECT count(*)::bigint AS pending, (count(*) FILTER (WHERE attempts >= sqlc.arg(failing)::integer))::bigint AS failing
 FROM scheduled_actions
 WHERE guild_id = sqlc.arg(guild_id) AND action = 'unban' AND state = 'pending';
+-- What staff did to channels (channelactions.go).
+
+-- name: InsertChannelAction :one
+-- A channel action about to start: running.
+INSERT INTO mod_channel_actions (guild_id, channel_id, action, moderator_id, source, state, details, created_at)
+VALUES (sqlc.arg(guild_id), sqlc.arg(channel_id)::bigint, sqlc.arg(action), sqlc.arg(moderator_id), sqlc.arg(source),
+        'running', sqlc.arg(details), sqlc.arg(created_at))
+RETURNING id;
+
+-- name: FinishChannelAction :execrows
+-- Its result, once: no row when it isn't running any more.
+UPDATE mod_channel_actions
+SET state = sqlc.arg(state), details = sqlc.arg(details), finished_at = sqlc.arg(finished_at)::timestamptz
+WHERE id = sqlc.arg(id) AND state = 'running';
+
+-- name: InterruptChannelActions :many
+-- The purges and slowmodes an earlier run left running: it stopped before it knew the result.
+UPDATE mod_channel_actions
+SET state = 'interrupted', finished_at = sqlc.arg(finished_at)::timestamptz
+WHERE guild_id = sqlc.arg(guild_id) AND state = 'running' AND action IN ('purge', 'slowmode')
+  AND created_at < sqlc.arg(started)::timestamptz
+RETURNING *;
+
+-- name: GetChannelAction :one
+SELECT * FROM mod_channel_actions WHERE guild_id = sqlc.arg(guild_id) AND id = sqlc.arg(id);
+
+-- name: ListChannelActions :many
+-- The dashboard's history, newest first. Unless every channel is visible, a row is shown by its
+-- channel, a thread's by its parent, a private thread's by the parents whose private threads are
+-- visible; a lockdown has no channel.
+SELECT * FROM mod_channel_actions
+WHERE guild_id = sqlc.arg(guild_id) AND id < sqlc.arg(before)
+  AND (sqlc.narg(channels)::bigint[] IS NULL OR channel_id = ANY(sqlc.narg(channels)::bigint[]))
+  AND (sqlc.narg(moderators)::bigint[] IS NULL OR moderator_id = ANY(sqlc.narg(moderators)::bigint[]))
+  AND (sqlc.narg(actions)::text[] IS NULL OR action = ANY(sqlc.narg(actions)::text[]))
+  AND (sqlc.arg(sees_all)::boolean OR channel_id IS NULL
+    OR CASE WHEN details ? 'private' THEN (details->>'parent')::bigint = ANY(sqlc.arg(sees_private)::bigint[])
+       ELSE coalesce((details->>'parent')::bigint, channel_id) = ANY(sqlc.arg(sees)::bigint[]) END)
+ORDER BY id DESC
+LIMIT sqlc.arg(max_rows);

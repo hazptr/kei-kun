@@ -346,7 +346,7 @@ Codes, tokens, the state and cookies never appear in logs or responses.
   a pasted ID.
 - **Member page** (`/members/<id>`): one person's history, [below](#member-page). Every person's
   name in the case list and a case, the Messages log and the audit opens it.
-- **Moderation** (`/m/mod/cases`): the case list and a case, [below](#moderation).
+- **Moderation** (`/m/mod/cases`): the case list, a case and the channels, [below](#moderation).
 - **Settings** (`/m/settings/<group>`): [below](#settings-pages).
 - **Messages** (`/m/modlog/messages`; `/m/modlog` opens it): the [Messages API](#messages-api)
   as a chat log, newest first: a divider per day (again when recorded times run out of order,
@@ -408,7 +408,7 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 | 30 s | `/api/me`, the settings groups |
 | 5 s | the GitHub account while a token is being revoked, its forms until they were read once |
 | 3 s | the rewards while role syncs are due, stickies being posted |
-| 2 s | a restart under way |
+| 2 s | a restart under way, a purge still running |
 | 5 minutes | the bot's name and avatar (every 5 s until known) |
 | never | searches, previews, the members a resync would queue, people's names |
 
@@ -785,7 +785,7 @@ row containing it, about 190 ms at 750,000 rows (`TestScaleMemberEvents`).
 ## Moderation
 
 The `mod` module's section, "Moderation", under `mod.cases.view` ([ADR 0013](adr/0013-dashboard-history-and-actions.md)
-§5); listed while the module runs (not while it is down for invalid settings), with **Cases** under
+§5); listed while the module runs (not while it is down for invalid settings), with **Cases** and **Channels** under
 it in the navigation (`/m/mod` opens it).
 
 - **Cases** (`/m/mod/cases`): a search field (the reason, sent on Enter) and the [list
@@ -816,6 +816,13 @@ it in the navigation (`/m/mod` opens it).
   (Reason, DM) and **Note** (Text), both `mod.warn`, and **Tempban** (Duration, Reason, Delete messages, DM), `mod.ban`; it isn't there when there is nothing. Each opens a
   dialog that stays open while the request runs and shows a refusal in the command's words (`Protected
   member.`); done, the menu shows the case (a link) and the DM's fate beside it.
+- **Channels** (`/m/mod/channels`): the channels the viewer can see, by category, each with its slowmode and
+  what the viewer may do there ([channels.md](channels.md)); active threads open under "Threads: 2",
+  and the search finds them too. **Slowmode** edits the delay. **Purge** takes the filters, **Preview** shows how many
+  messages with the times of the newest and the oldest, **Delete** (off for the first 0.6 s, as it stands where Preview was) deletes those; the dialog follows a purge
+  still running, which goes on when it is closed. **History** below lists what was done, with Channel, Moderator
+  and Action filters; with `modlog.messages` a purge links to the [Messages](#messages-api) of its channel on
+  that day.
 
 The API:
 
@@ -827,6 +834,15 @@ The API:
 | `POST /api/m/mod/members/{user}/warn` | `{"reason", "dm"?, "once"?}` (`mod.warn`; `dm` true by default): `/warn`. Answers an action result. |
 | `POST /api/m/mod/members/{user}/note` | `{"text", "once"?}` (`mod.warn`): `/note`, about anyone, in the server or not. Answers an action result. |
 | `POST /api/m/mod/members/{user}/tempban` | `{"duration", "reason"?, "deleteMessages"?, "dm"?, "once"?}` (`mod.ban`; `dm` true by default): `/tempban`, about anyone. Answers an action result, or `502` when Discord refused or didn't answer. |
+| `GET /api/m/mod/channels` | `{"channels": [{"id", "name", "type", "parentId", "delay", "actions"}]}`: the channels, categories and active threads the viewer can see, by position; `delay` is the slowmode in seconds, `actions` what they may do there (`purge`, `slowmode`). |
+| `POST /api/m/mod/channels/{id}/purge/preview` | `{"count"?, "member"?, "only"?, "contains"?, "before"?, "after"?}` (`mod.purge`; `only` is `bots`, `links` or `attachments`): `{"token", "count", "from", "to", "kept", "scanned"}`, `kept` being what ended the search early (`age`, `scan`, `""`). Deletes nothing. |
+| `POST /api/m/mod/channels/{id}/purge` | `{"token"}` (`mod.purge`): deletes the preview's messages, once, and answers the channel action; its `state` is `running` when that takes over 10 s. |
+| `POST /api/m/mod/channels/{id}/slowmode` | `{"delay"}` (`mod.channels`; `0` to `6h`): `/slowmode`. Answers the channel action. |
+| `GET /api/m/mod/channel-actions` | The history, newest first: `{"items", "next", "people"}`. Filters `channel`, `moderator` (at most 25 each) and `action`, each repeatable; `before`, `limit`. |
+| `GET /api/m/mod/channel-actions/{id}` | One channel action: `id`, `channelId`, `channelName`, `action`, `moderatorId`, `source`, `state` (`running`, `done`, `partial`, `failed`, `interrupted`), `cause`, `unclear` (Discord gave no clear answer), `createdAt`, `finishedAt`, `delay` (a slowmode's) and `purge` (`asked`, `deleted`, `from`, `to` and the filters). |
+
+A channel the viewer can't see, and a history row of one, is left out of the lists and `404` `not_found` by
+its ID. A purge that stopped or failed on Discord's side still answers `200` with its row, which says so.
 
 An action runs the same checks and the same steps as its command
 ([architecture.md](architecture.md#moderation-actions)); its case has the source `dashboard`, and the

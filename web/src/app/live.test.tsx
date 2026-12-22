@@ -113,6 +113,8 @@ function answers(): Record<string, unknown> {
       actions: [],
       people,
     },
+    "/api/m/mod/channels": { channels: [] },
+    "/api/m/mod/channel-actions": { items: [], next: "", people: {} },
     "/api/m/modlog/messages": {
       items: [],
       next: "",
@@ -269,6 +271,7 @@ describe("a minute of each page", () => {
     ],
     ["/m/mod/cases", { "/api/m/mod/cases": 6 }],
     ["/m/mod/cases/42", { "/api/m/mod/cases/42": 6 }],
+    ["/m/mod/channels", { "/api/m/mod/channels": 1 }],
     ["/m/modlog/messages", { "/api/m/modlog/messages": 6, "/api/m/modlog/channels": 1 }],
     ["/m/modlog/messages?q=hello", { "/api/m/modlog/messages": 1, "/api/m/modlog/channels": 1 }],
     ["/m/tags", { "/api/m/tags/tags": 6 }],

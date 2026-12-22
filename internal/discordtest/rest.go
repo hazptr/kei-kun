@@ -43,6 +43,8 @@ const (
 	// MethodGetMessage reads one message; MethodGetMessages a channel's newest.
 	MethodGetMessage  = "GetMessage"
 	MethodGetMessages = "GetMessages"
+	// MethodUpdateChannel changes a channel or thread.
+	MethodUpdateChannel = "UpdateChannel"
 	// MethodSetGuildCommands replaces an application's commands in a guild.
 	MethodSetGuildCommands = "SetGuildCommands"
 	// MethodCreateDMChannel opens a DM channel with a user.
@@ -110,6 +112,7 @@ type Rest struct {
 	mu      sync.Mutex
 	calls   []Call
 	bulks   []BulkDeleteCall
+	chans   []discord.ChannelUpdate // UpdateChannel's, in order
 	edits   []discord.MessageUpdate
 	updates []MessageEdit
 	roles   []RoleChange
@@ -477,9 +480,9 @@ func (r *Rest) GetMessage(channelID, messageID snowflake.ID, opts ...rest.Reques
 }
 
 // GetMessages records the read and returns the channel's messages the fake holds, newest
-// (highest ID) first, at most limit (Discord's default 50 for 0): the newest, or with after the
-// oldest ones that follow it. around and before are ignored.
-func (r *Rest) GetMessages(channelID, _, _, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error) {
+// (highest ID) first, at most limit (Discord's default 50 for 0): the newest, with before the newest
+// older than it, or with after the oldest ones that follow it. around is ignored.
+func (r *Rest) GetMessages(channelID, _, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error) {
 	if err := r.record(Call{Method: MethodGetMessages, ChannelID: channelID}, opts); err != nil {
 		return nil, err
 	}
@@ -490,7 +493,7 @@ func (r *Rest) GetMessages(channelID, _, _, after snowflake.ID, limit int, opts 
 	defer r.mu.Unlock()
 	var out []discord.Message
 	for id := range r.msgs {
-		if r.msgs[id].ChannelID == channelID && id > after {
+		if r.msgs[id].ChannelID == channelID && id > after && (before == 0 || id < before) {
 			out = append(out, r.msgs[id])
 		}
 	}
@@ -594,6 +597,21 @@ func (r *Rest) BulkDeletes() []BulkDeleteCall {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.bulks)
+}
+
+// UpdateChannel records the change (ChannelUpdates) and returns no channel: nothing reads it.
+func (r *Rest) UpdateChannel(channelID snowflake.ID, update discord.ChannelUpdate, opts ...rest.RequestOpt) (discord.Channel, error) {
+	r.mu.Lock()
+	r.chans = append(r.chans, update)
+	r.mu.Unlock()
+	return nil, r.record(Call{Method: MethodUpdateChannel, ChannelID: channelID}, opts)
+}
+
+// ChannelUpdates are the changes of the UpdateChannel calls so far, in order.
+func (r *Rest) ChannelUpdates() []discord.ChannelUpdate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.chans)
 }
 
 // AddBan records the ban and sets it with its reason; a user banned already keeps the ban they

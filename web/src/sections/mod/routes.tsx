@@ -6,26 +6,33 @@ import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/comp
 import { MemberActions } from "./actions";
 import { CasePage } from "./case";
 import { CasesPage } from "./cases";
+import { ChannelsPage } from "./channels";
 import { MemberCases } from "./member";
 
-/** The Moderation section's entries under its own: Cases (Active comes with its page). */
+const entries = [
+  { to: "/m/mod/cases", label: "mod.cases" },
+  { to: "/m/mod/channels", label: "mod.channels" },
+] as const;
+
+/** The Moderation section's entries under its own (Active comes with its page). */
 function ModNav({ onNavigate }: SectionNavProps) {
   const { pathname } = useLocation();
-  const to = "/m/mod/cases";
   return (
     <SidebarMenuSub>
-      <SidebarMenuSubItem>
-        <SidebarMenuSubButton asChild isActive={pathname === to || pathname.startsWith(`${to}/`)}>
-          <NavLink to={to} onClick={onNavigate}>
-            <span>{t("mod.cases")}</span>
-          </NavLink>
-        </SidebarMenuSubButton>
-      </SidebarMenuSubItem>
+      {entries.map(({ to, label }) => (
+        <SidebarMenuSubItem key={to}>
+          <SidebarMenuSubButton asChild isActive={pathname === to || pathname.startsWith(`${to}/`)}>
+            <NavLink to={to} onClick={onNavigate}>
+              <span>{t(label)}</span>
+            </NavLink>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      ))}
     </SidebarMenuSub>
   );
 }
 
-/** The Moderation section (ADR 0013 §2): the case list and a case, for all staff; the member page's Cases
+/** The Moderation section (ADR 0013 §2): the case list, a case and the channels, for all staff; the member page's Cases
  * and Actions. */
 export const section: Section = {
   name: "mod",
@@ -44,5 +51,6 @@ export const section: Section = {
     { index: true, element: <Navigate to="cases" replace /> },
     { path: "cases", element: <CasesPage /> },
     { path: "cases/:n", element: <CasePage /> },
+    { path: "channels", element: <ChannelsPage /> },
   ],
 };

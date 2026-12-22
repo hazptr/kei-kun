@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
+import "@/app/App"; // before a section, which the app's shell finds
 import type { Cases } from "@/api/gen/mod";
 import type { MemberEvent, Profile } from "@/api/gen/modlog";
 import { section as modSection } from "@/sections/mod/routes";

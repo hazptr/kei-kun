@@ -23,6 +23,10 @@ const (
 	CapKick core.CapID = "mod.kick"
 	// CapBan is /ban, /tempban, /softban and /unban, and the dashboard's temporary ban.
 	CapBan core.CapID = "mod.ban"
+	// CapPurge is /purge, Purge to here, their previews' button and the dashboard's Purge.
+	CapPurge core.CapID = "mod.purge"
+	// CapChannels is /slowmode and the dashboard's.
+	CapChannels core.CapID = "mod.channels"
 	// ScopeProtected can't be the target of the mod commands.
 	ScopeProtected core.ScopeID = "mod.protected"
 )
@@ -55,6 +59,14 @@ func Capabilities() []core.Capability {
 		{
 			ID: CapBan, Label: msgCapBan(), Help: msgCapBanHelp(), Default: byHand,
 			Permission: discord.PermissionBanMembers, Required: true, Dangerous: true,
+		},
+		{
+			ID: CapPurge, Label: msgCapPurge(), Help: msgCapPurgeHelp(), Default: byHand,
+			Permission: discord.PermissionManageMessages, Required: true, Dangerous: true,
+		},
+		{
+			ID: CapChannels, Label: msgCapChannels(), Help: msgCapChannelsHelp(), Default: byHand,
+			Permission: discord.PermissionManageChannels, Required: true,
 		},
 	}
 }

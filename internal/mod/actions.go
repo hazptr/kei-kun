@@ -157,10 +157,14 @@ func (m *Module) slashUnban(data discord.SlashCommandInteractionData, e *handler
 	return m.runAction(data, e, cmdUnban, optUser, m.PrepareUnban)
 }
 
-// commandActor is the member who ran the command, with the roles Discord sent along and the
-// server-wide permissions those give (the interaction's own are the channel's).
+// commandActor is the member who ran the command (memberActor).
 func (m *Module) commandActor(e *handler.CommandEvent) (Actor, error) {
-	rm := e.Member()
+	return m.memberActor(e.Member())
+}
+
+// memberActor is an interaction's member, with the roles Discord sent along and the server-wide
+// permissions those give (the interaction's own are the channel's).
+func (m *Module) memberActor(rm *discord.ResolvedMember) (Actor, error) {
 	mem, err := core.MemberFromCache(m.caches, m.guild, rm.User.ID, &rm.Member)
 	if err != nil {
 		return Actor{}, fmt.Errorf("actor: %w", err)
@@ -215,6 +219,12 @@ func (m *Module) runAction(data discord.SlashCommandInteractionData, e *handler.
 		return fmt.Errorf("/%s: %w", cmd, err)
 	}
 	prep, refusal, err := prepare(e.Ctx, a, commandTarget(data, opt), commandOptions(data))
+	return m.runPrepared(e, cmd, prep, refusal, err)
+}
+
+// runPrepared answers a command with refusal, the zero Msg for none, at once, or defers and runs the
+// prepared action; err is its Prepare's.
+func (m *Module) runPrepared(e *handler.CommandEvent, cmd string, prep Prepared, refusal core.Msg, err error) error {
 	if err != nil {
 		return fmt.Errorf("/%s: %w", cmd, err)
 	}
@@ -231,23 +241,33 @@ func (m *Module) runAction(data discord.SlashCommandInteractionData, e *handler.
 // its refusal, the zero Msg for none, and err its Prepare's, which may itself come after the
 // deferral.
 func (m *Module) runDeferred(e *handler.CommandEvent, cmd string, prep Prepared, msg core.Msg, err error) error {
-	if err == nil && !refused(msg) {
-		var out Outcome
-		if out, msg, err = prep.Run(e.Ctx); err == nil && !refused(msg) {
-			msg = out.Answer()
-		}
-	}
-	switch {
-	case errors.Is(err, errDiscordUnavailable):
-		m.log.WarnContext(e.Ctx, "action not tried", slog.String("command", cmd), slog.Any("err", err))
-		msg = msgUnavailable()
-	case err != nil:
-		return fmt.Errorf("/%s: %w", cmd, err)
+	msg, err = m.deferredAnswer(e.Ctx, cmd, prep, msg, err)
+	if err != nil {
+		return err
 	}
 	// The action may have spent the interaction's deadline; the answer has its own.
 	ctx, cancel := bookkeeping(e.Ctx)
 	defer cancel()
 	return editAnswer(ctx, e, m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(msg), "answer /"+cmd)
+}
+
+// deferredAnswer runs a prepared action and is what to answer: msg, its refusal, if that isn't the
+// zero Msg; that Discord is unavailable, if err or Run's error says so; else what Run did.
+func (m *Module) deferredAnswer(ctx context.Context, cmd string, prep Prepared, msg core.Msg, err error) (core.Msg, error) {
+	if err == nil && !refused(msg) {
+		var out Outcome
+		if out, msg, err = prep.Run(ctx); err == nil && !refused(msg) {
+			msg = out.Answer()
+		}
+	}
+	switch {
+	case errors.Is(err, errDiscordUnavailable):
+		m.log.WarnContext(ctx, "action not tried", slog.String("command", cmd), slog.Any("err", err))
+		return msgUnavailable(), nil
+	case err != nil:
+		return core.Msg{}, fmt.Errorf("/%s: %w", cmd, err)
+	}
+	return msg, nil
 }
 
 // editAnswer edits the deferred answer to msg on ctx, mentioning nobody, wrapping a failure with

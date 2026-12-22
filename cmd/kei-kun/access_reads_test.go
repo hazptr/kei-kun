@@ -51,6 +51,15 @@ func accessReadExceptions() []string {
 		// hierarchy of the bot and the caller against a target or a reward role.
 		"mod/checks.go:botPermission: discord.Permission",
 		"mod/checks.go:hierarchyRefusal: RoleIDs",
+		// A channel action's permissions in the very channel, of the bot and the caller, and the
+		// channels a viewer of the dashboard can see (ADR 0025 §4, §10).
+		"mod/place.go:needs: discord.Permission",
+		"mod/place.go:actorLacks: RoleIDs",
+		"mod/place.go:visibilityOf: RoleIDs",
+		"mod/place.go:visibilityOf: discord.Permission",
+		"mod/purge.go:purgePermission: discord.Permission",
+		"mod/purge.go:purgeRefusal: discord.Permission",
+		"mod/slowmode.go:slowmodePermission: discord.Permission",
 		"levels/roles.go:botTop: RoleIDs",
 		"emoji/add.go:botMay: discord.Permission",
 		"levels/section.go:viewerTop: RoleIDs",
