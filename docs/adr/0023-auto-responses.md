@@ -1,0 +1,117 @@
+# 0023. Auto responses
+
+- Status: Accepted (2026-12-22)
+- Date: 2026-12-22
+- Deciders: the maintainer
+
+## Context
+
+The bot answers messages whose text matches a stored rule: an exact text, a word, a part of the
+message or a regular expression. Migration `00005` created `autoresponses` and nothing uses it.
+ADR 0003 and ADR 0016 place the module as a chain step after `tags` that skips claimed messages.
+
+Scale to design for: 50,000 members, 100,000 messages a day (peaks of ~20 a second), every one
+checked against every enabled rule. A server keeps tens of rules, at most 200.
+
+## Options
+
+1. **Regex engine**: Go's `regexp` (RE2: time linear in the text, no lookaround or
+   backreferences), or a backtracking engine (both features, but one pattern can hang a worker).
+   RE2.
+2. **Which rule answers**: every match, or **one per message**. One: several bot messages for one
+   member message is noise.
+3. **Order**: a position staff maintain, or **a fixed order**, the more specific match type first.
+   Fixed: nothing to maintain, and a broad regex can't hide an exact rule.
+4. **Management**: slash commands with a modal, or **the dashboard only** (ADR 0019 §1). A pattern
+   needs a form with a test box, which a modal can't give. A command can be added on request.
+
+## Decision
+
+### Module
+
+`internal/autoresp`, module `autoresp`, Off by default, with Shadow (ADR 0020): `Trigger`, `Worker`
+(jobs `rules` and `actions`), `Drainer`, `Reporter`, `Permissioned`, `Capable`, `Shadowable`,
+`webapi.Provider`. It owns `autoresponses` and imports no feature. The chain is `antispam, tags,
+autoresp, github, levels` (ADR 0011 §6: references come after every step that answers messages).
+
+What `tags` has and this module needs too (cooldowns and channel pauses, the throttled log line,
+the member-text check, the shown name, the link check) moves to a shared non-feature package,
+`internal/reply`, without a change in behaviour; `tags` uses it from there.
+
+### A rule
+
+| Field | |
+|---|---|
+| name | 1 to 64 characters, unique without case |
+| match type | `exact`, `starts_with`, `word`, `contains`, `regex` |
+| pattern | 1 to 500 characters |
+| ignore case | default on |
+| response | text, at most 2,000 UTF-16 units |
+| only in / not in channels | at most 25 each; a thread counts as its parent; not-in wins |
+| reply | answer as a reply to the message (default on), without pinging its author |
+| delete message | default off: delete the matched message once the response was sent |
+| cooldown | per rule and channel, default 10 s, 0 to 24 h |
+| enabled | default on |
+
+- Text and literal patterns are compared in NFC. `exact` ignores surrounding white space. `word` is
+  the pattern with no letter, digit or `_` of any script next to it (RE2's `\b` knows ASCII only).
+- **Regex** is RE2 syntax, matched anywhere in the message; ignore case adds `(?i)`. Refused when
+  saved: a pattern that doesn't compile (with the engine's reason), one that matches the empty
+  text (it would answer every message), one over 1,000 compiled instructions, and one that takes
+  the enabled rules over 10,000 in total.
+- **Placeholders**: `{user}`, `{mention}`, `{channel}` as in tags; for `regex` also `{0}` (the
+  match), `{1}` to `{9}` and `{name}` for a named group. A group that took no part is empty. A
+  group named `user`, `mention` or `channel` is refused. Filled in one pass; other braces are sent
+  as written.
+
+### The step
+
+Skipped: claimed messages, everything but a member's default message or reply, and members in the
+scope `autoresp.exempt` (ADR 0018; no group by default). A cache miss there reads as not exempt.
+Edits don't trigger.
+
+Rules are tried by match type in the table's order, then oldest first; the first that is allowed in
+the channel and matches decides. It queues the response and claims. In its cooldown, or in a paused
+channel, it claims and sends nothing: a later rule doesn't step in. Shadow logs `would answer`
+(throttled) and passes.
+
+Responses go through an `actionq` keyed by channel, configured as the tag replies are, with the
+same handling of a gone reference (sent without it), missing permissions (the channel pauses 10
+minutes), a drop (the cooldown is given back) and the delete route. The use is counted after the
+send.
+
+### Hard cases
+
+- **No database or Discord call per message.** The compiled rules are in memory behind an atomic
+  pointer, swapped whole. Every write goes through this process, one at a time, and reloads after
+  commit; the job retries a failed reload every 30 s. Health is Degraded until the first load. A
+  stored rule that no longer compiles is skipped and named in health.
+- **CPU**: the text is normalised once per message. Measured on a 4,000-character message, the
+  worst pattern of ~1,000 instructions takes ~33 ms and an ordinary one ~0.1 ms, so the total cap
+  bounds a message at about 0.3 s, on its author's shard only.
+- **Pings and previews**: mentions are allowed for the author only, and only with `{mention}`. If a
+  capture the response uses holds a link, the message is sent with embeds suppressed.
+- **Loops**: bots and webhooks never trigger a rule.
+- **An empty result** (a response of only empty captures) sends nothing.
+
+### Dashboard
+
+Capability `autoresp.manage`: Staff, and by hand Manage Messages. Section *Auto responses* under
+`dashboard.use`: the list (name, match type, pattern, response start, uses, enabled switch, search)
+and a create and edit page with every field above. The page has a **Test** box: a sample message is
+checked against the unsaved rule by `POST /api/m/autoresp/test` (`autoresp.manage`), which runs the
+module's own matcher and answers whether it matches, the captures and the response. Browser
+regexes differ from RE2, so the page never matches by itself. An edit carries `baseUpdatedAt`; a
+rule changed since is `409`. Changes are in the audit trail.
+
+### Permissions
+
+View Channels, Send Messages, Send Messages in Threads, Read Message History, Manage Messages.
+
+## Consequences
+
+- Migration `00035` (owner `autoresp`) drops `response_embed` and `ignored_role_ids`, makes
+  `response_text` required and adds `updated_by`.
+- New rows in `architecture.md`, `configuration.md`, `access.md`; new page `docs/autoresp.md`.
+- Follow-ups if wanted: a Discord command, embeds, reactions as a response, the old bot's import
+  (needs a real export).
