@@ -1,15 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import type { ComponentProps } from "react";
+import type { Embed } from "@/api/gen/reply";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
 import { Counter } from "@/components/form";
 import { ListPicker, RoleDot, rolesKind } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
+import { EmbedEditor, EmbedPreview } from "./embed";
+import {
+  contentLength,
+  nameLength,
+  newEmbed,
+  roleNameOf,
+  rolesKey,
+  rolesPath,
+  trimEmbed,
+} from "./model";
 
 // The tag forms' fields, and the allowed roles as badges.
 
@@ -69,6 +81,39 @@ export function BodyField({ id, label, value, onChange }: FieldProps) {
         onChange={(e) => onChange(e.target.value)}
         className="min-h-40 font-mono"
       />
+    </div>
+  );
+}
+
+/** A tag's embed in a form: Add embed while there is none, else its editor and preview. */
+export function EmbedPart({
+  id,
+  value,
+  onChange,
+}: {
+  readonly id: string;
+  readonly value: Embed | null;
+  readonly onChange: (v: Embed | null) => void;
+}) {
+  if (value === null) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={() => onChange(newEmbed())}
+      >
+        <Plus aria-hidden />
+        {t("tags.embed.add")}
+      </Button>
+    );
+  }
+  const shown = trimEmbed(value);
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <EmbedEditor id={id} value={value} onChange={onChange} onRemove={() => onChange(null)} />
+      {shown !== null && <EmbedPreview embed={shown} />}
     </div>
   );
 }

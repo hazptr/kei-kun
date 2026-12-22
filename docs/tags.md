@@ -1,9 +1,10 @@
 # Tags
 
 Package `internal/tags` ([ADR 0016](adr/0016-tags.md)). A tag is a stored text a member posts by
-name: `!cf` in a message, or `/tag cf`. Tags have aliases, an owner, a uses counter, four
-placeholders and two options: the roles allowed to use it, and whether a prefix call is deleted. Holders of `tags.manage` change them with `/tags` or in the dashboard's Tags section, and a one-time
-import reads the old bot's export.
+name: `!cf` in a message, or `/tag cf`. Tags have aliases, an owner, a uses counter, five
+placeholders, an optional [embed](#embeds) and two options: the roles allowed to use it, and
+whether a prefix call is deleted. Holders of `tags.manage` change them with `/tags` or in the
+dashboard's Tags section, and an [import](#import) reads Carl-bot's tags.
 
 ## Using a tag
 
@@ -64,8 +65,25 @@ Each tag has two options, set in the create and edit modals or on the dashboard:
 | `{mention}` | A mention of the caller, which pings them |
 | `{channel}` | A mention of the channel |
 | `{args}` | The text after the name, as typed (empty for `/tag`) |
+| `{avatar}` | A link to the caller's avatar (their server avatar, else their own); for an embed's icons and images |
 
 Any other text in braces is sent as written; there is no TagScript.
+
+## Embeds
+
+A tag may have one embed: title, title link, color, description, up to 25 fields (name, value,
+inline), author (name, icon), footer (text, icon), image and thumbnail. With an embed the body may
+be empty. Discord's limits apply on save: title and author 256 characters, description 4,096,
+field name 256 and value 1,024, footer 2,048, all texts together 6,000. Each link is
+`http://`/`https://` or starts with `{avatar}` or `{args}`. Empty parts are dropped.
+
+The placeholders fill the embed's texts and links as they fill the body. A text the placeholders
+make too long is cut to its limit (the description last, so the whole fits 6,000), and a link that
+isn't one once filled (`{args}` holding no link) is left out. An embed's text never previews a
+link.
+
+Embeds are made and edited on the dashboard. `/tags create` makes text tags; `/tags edit` keeps
+the stored embed, and its body may be emptied when the tag has one.
 
 **Mentions**: a tag message pings the caller only when the body uses `{mention}`, and a prefix
 call's reply pings the member it answers when `reply_ping` is on. If that member's message is gone,
@@ -76,7 +94,8 @@ mentions and ping no one.
 **Link previews**: when the body uses `{args}` and the arguments hold an `http://` or `https://`
 link, the message is sent with embeds suppressed, so a member can't make the bot post a preview
 of a page of their choice. Discord suppresses per message, so the body's own links show no
-preview in that message either.
+preview in that message either. A tag with an embed would lose it that way, so there the
+arguments' links are put in `<…>` instead, which shows no preview.
 
 **Length**: a body is at most 2,000 UTF-16 units when saved. If the placeholders make the text
 longer (a long `{args}`), it is cut to 2,000 with `…`.
@@ -90,7 +109,7 @@ answers it) and gets no reply. `/tag` during the cooldown answers ephemerally.
 | Command | Who | What |
 |---|---|---|
 | `/tags create [name]` | `tags.manage` | Opens a modal for the name, body, allowed roles (a role select) and Delete prefix call (a checkbox). |
-| `/tags edit <name>` | `tags.manage` | Opens a modal with the current body and options. |
+| `/tags edit <name>` | `tags.manage` | Opens a modal with the current body and options. The tag's embed is kept; with one, the body may be emptied. |
 | `/tags delete <name>` | `tags.manage` | An alias's name removes that alias; a primary name deletes the tag and its aliases. |
 | `/tags alias <name> <alias>` | `tags.manage` | Adds an alias, at most 10 per tag. |
 | `/tags info <name>` | everyone | Names, owner, uses, created and updated, whether the body needs review, and the options (a restricted tag's for `tags.manage` holders only). A tag the member may not use answers as an unknown name. Ephemeral. |
@@ -122,14 +141,24 @@ command, autocomplete and modal submit, and the dashboard before each change.
 
 The Tags section, under `dashboard.use`, has three pages:
 
-- **Tags** (`/m/tags`): search names, aliases and bodies. Each row shows the name, its aliases,
-  the start of the body, uses and when it was last changed. An imported tag still using template
-  syntax shows "Needs review"; a restricted tag its allowed roles, and a tag that deletes its
-  calls "Deletes call".
-- **New tag** (`/m/tags/new`): name, body, allowed roles (the settings pages' role picker; none
-  reads Everyone) and Delete prefix call.
-- **Tag** (`/m/tags/<id>`): the whole tag with its options. Holders of `tags.manage` can edit the
-  body and options, add and remove aliases, and delete the tag.
+- **Tags** (`/m/tags`): search names, aliases, bodies and embed texts. Each row shows the name,
+  its aliases, the start of the body (an embed-only tag's title and description), uses and when it
+  was last changed. An imported tag still needing review shows "Needs review"; a tag with an embed
+  "Embed", a restricted tag its allowed roles, and a tag that deletes its calls "Deletes call".
+  *Export* downloads `tags.json`; *Import* (holders of `tags.import`) opens the import.
+- **New tag** (`/m/tags/new`): name, body, the embed (*Add embed*: every part, with a preview
+  shaped like Discord's, the placeholders as written), allowed roles (the settings pages' role
+  picker; none reads Everyone) and Delete prefix call.
+- **Tag** (`/m/tags/<id>`): the whole tag with its embed's preview, the review notes of an
+  imported tag, and its options. Holders of `tags.manage` can edit the body, embed and options,
+  add and remove aliases, and delete the tag.
+- **Import** (`/m/tags/import`, `tags.import`): a file, its format (Carl-bot or a kei-kun export)
+  and *Replace differing tags*. *Dry run* shows the report (each tag's action, the Carl idioms
+  translated, why a body needs review, the file's warnings and the counts) and writes nothing;
+  *Import* then runs the same file and choices. Changing either asks for a new dry run.
+
+The preview loads images only from Discord's CDN (the dashboard's content policy); other image
+links show as their address.
 
 Reading needs `dashboard.use` and shows only the tags the viewer may use, by the same rule as in
 Discord (the session's roles; every tag for `tags.manage` holders); every change needs
@@ -137,22 +166,26 @@ Discord (the session's roles; every tag for `tags.manage` holders); every change
 
 | Route | What |
 |---|---|
-| `GET /api/m/tags` | The list by primary name: `{"items": [row…], "next", "people"}`. A row is `id`, `name`, `aliases`, `preview` (the body's first 200 characters on one line, `…` after a cut), `ownerId`, `uses`, `updatedAt`, `review`, `allowedRoles` (role IDs; `[]`: everyone) and `deleteCall`. Takes `q` (matching a name, an alias or the body; `%` and `_` literal), `before` and `limit`. Only the tags the viewer may use. |
-| `POST /api/m/tags` | Creates a tag (`{"name", "content", "allowedRoles", "deleteCall"}`, the options optional) and answers it in full. |
-| `GET /api/m/tags/{id}` | The tag in full: the row's fields plus `content`, `createdAt`, `updatedBy` (`null` until edited) and `people`. `404` `not_found` without one, or for a tag the viewer may not use. |
-| `PATCH /api/m/tags/{id}` | Sets the body and options (`{"content", "allowedRoles", "deleteCall"}`, all three replaced). |
+| `GET /api/m/tags` | The list by primary name: `{"items": [row…], "next", "people"}`. A row is `id`, `name`, `aliases`, `preview` (the body's first 200 characters on one line, `…` after a cut; an embed-only tag's title and description), `ownerId`, `uses`, `updatedAt`, `review`, `embed` (whether it has one), `allowedRoles` (role IDs; `[]`: everyone) and `deleteCall`. Takes `q` (matching a name, an alias, the body or an embed text; `%` and `_` literal), `before` and `limit`. Only the tags the viewer may use. |
+| `POST /api/m/tags` | Creates a tag (`{"name", "content", "embed", "allowedRoles", "deleteCall"}`; the embed and options optional, the content empty only with an embed) and answers it in full. |
+| `GET /api/m/tags/{id}` | The tag in full: the row's fields plus `content`, `embed` (the embed object, `null` without one), `reviewNotes`, `createdAt`, `updatedBy` (`null` until edited) and `people`. `404` `not_found` without one, or for a tag the viewer may not use. |
+| `PATCH /api/m/tags/{id}` | Sets the body, embed and options (`{"content", "embed", "allowedRoles", "deleteCall"}`, all replaced; no `embed` removes it). |
 | `DELETE /api/m/tags/{id}` | Deletes the tag and its aliases: `{"id", "name"}`. |
 | `POST /api/m/tags/{id}/aliases` | Adds an alias (`{"alias"}`). |
 | `DELETE /api/m/tags/{id}/aliases/{name}` | Removes an alias. |
+| `GET /api/m/tags/export` | Every tag as `tags.json` in the [import shape](#import), a download. `tags.manage`. |
+| `POST /api/m/tags/import` | Multipart: `file` (at most 32 MiB), `format` (`carl`, the default, or `kei`), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "review"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "aliases"}`. Tags the file names no owner for are the viewer's. `tags.import`. `400` for a missing file or an unknown or repeated part; `409` `refused` for an unknown format, a file too big or one that doesn't read. |
 | `GET /api/m/tags/roles` | The roles allowed roles may name: `{"roles": [{"id", "name", "color", "position"}]}`, highest first, without `@everyone`. |
 
 Errors on a change:
 
-- `403` `missing_capability`: the viewer doesn't hold `tags.manage`.
+- `403` `missing_capability`: the viewer doesn't hold `tags.manage` (`tags.import` for the
+  import).
 - `409` `refused`: the change was refused, with the reason as the message (a name taken or
   invalid, a limit reached, `@everyone` among the allowed roles, the tag gone).
 
-Every change is in the [audit trail](dashboard.md#audit-trail), for example `tag cf: edit`.
+Every change is in the [audit trail](dashboard.md#audit-trail), for example `tag cf: edit`; an
+import with its summary (`tags import: 3 created, …`, `; dry run` for one).
 
 ## Modes
 
@@ -182,9 +215,11 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
 
 ## Import
 
-`kei-kun tags import [--format carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE` imports a
-tags file for the bound server. It reads `DATABASE_URL`. It doesn't migrate, so the bot must have
-started once.
+The dashboard's Import page ([above](#dashboard)) and, for operators,
+`kei-kun tags import [--format carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE` import a
+tags file for the bound server through the same code. The command reads `DATABASE_URL`. It doesn't
+migrate, so the bot must have started once. A tag the file names no owner for goes to `--owner`
+(on the dashboard: the importing member).
 
 The documented shape (`--format kei`, also what `/tags export` writes):
 
@@ -192,25 +227,60 @@ The documented shape (`--format kei`, also what `/tags export` writes):
 {"tags": [
   {"name": "cf", "content": "Cloudflare: …", "aliases": ["cloudflare"],
    "owner_id": "123456789012345678", "uses": 12, "created_at": "2024-03-01T10:00:00Z",
-   "allowed_roles": ["234567890123456789"], "delete_call": true}
+   "allowed_roles": ["234567890123456789"], "delete_call": true,
+   "embed": {"title": "Cloudflare", "color": 16753920}, "review_notes": []}
 ]}
 ```
 
-Only `name` and `content` are required; no `allowed_roles` is everyone, no `delete_call` keeps
-calls. Unknown fields are refused.
+Only `name` and `content` (or `embed`) are required; no `allowed_roles` is everyone, no
+`delete_call` keeps calls, `embed` is the [embed](#embeds) under Discord's names, `review_notes`
+say why the body needs review. Unknown fields are refused.
 
-`--format carl` (the default) reads the old bot's dashboard export through `internal/tags/carl`.
-This adapter is **unverified**: no real export has been seen yet, so it reads each field under the
-names it most likely has, and warns about entries it can't place. It reads no options: its tags
-import open to everyone, calls kept.
+### Carl-bot
+
+`--format carl` (the default) reads Carl-bot's tags through `internal/tags/carltags` (on the shared reader `internal/carl`): either a
+dashboard snapshot, `{"guild", "taken_at", "endpoints": {"tags": {"status", "body", "body_raw"}}}`,
+or the tags endpoint's body itself (`{"tags": [...], "guild_roles": [...], ...}`).
+
+**IDs**: Carl sends user and role IDs as JSON numbers too large for JavaScript, which a browser's
+`JSON.parse` rounds. The snapshot's `body_raw` (the server's text) is read first and keeps them
+exact; with only the parsed `body`, an owner ID that may have been rounded is a warning and the
+tag goes to the import's owner, and an allowed role is matched to the one server role that rounds
+the same (none or several: a warning). `owner_id` may be a number or a string. Carl's `uses` and
+creation time carry over. Carl's API has no aliases; add them afterwards.
+
+**Translation**: the common TagScript idioms become kei-kun's own features. Each translated tag
+lists them in the report (`translated: …`):
+
+| Carl | kei-kun |
+|---|---|
+| `{delete}`, `{del}` | Delete prefix call on |
+| The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | dropped: a prefix call sent as a reply pings the replied member already (`reply_ping`) |
+| `{require(message):role, …}` | Allowed roles (mentions, IDs or names; a name matched exactly, then without case) |
+| Carl's dashboard embed, `{embed(title\|description\|url\|color):…}` | the tag's [embed](#embeds) |
+| `{args}`, `{args(1)}`, `{1}`, `{message}` | `{args}` |
+| `{user(name)}`, `{target}`, `{target(name)}` | `{user}` |
+| `{user(mention)}` | `{mention}` |
+| `{user(avatar)}`, `{user(icon)}`, `{target(avatar)}` | `{avatar}` |
+| `{=():}`, `{override}` (without a command block) | dropped |
+| `role_wl` | Allowed roles |
+
+Carl's `{target}` means the member mentioned in the call; kei-kun has no such placeholder, so it
+becomes the caller (noted in the report). Everything else (conditions, `{random}`, `{range}`,
+variables, `{c:…}` commands, `{strf}`, a `{require}` naming channels or roles the server lacks, …)
+stays as written: the report gives a one-line reason per block, and the tag is flagged "Needs
+review" with those reasons as its review notes. kei-kun runs no TagScript.
+
+Carl's `channel_wl`, `channel_bl`, `role_bl`, `nsfw` and `restricted` have no equivalent: each is a
+warning in the report, and the tag imports without it.
 
 One transaction, under the same name and length rules as the commands:
 
 | Case | Result |
 |---|---|
 | The name is free | **created**, with its free aliases |
-| Stored under that name with the same body and options | **unchanged**; missing aliases are added |
-| Stored with another body or other options | **conflict**, skipped. With `--replace` the body and options are **replaced**. |
+| Stored under that name with the same body, embed and options | **unchanged**; missing aliases are added |
+| Stored with another body, embed or other options | **conflict** (`body differs`, `embed differs`, `options differ`), skipped. With `--replace` they are **replaced**. |
 | The name is another tag's alias | **conflict** |
 | Invalid (options included), named twice in the file, no owner (pass `--owner`), or past the tag limit | **skipped** |
 | An alias that is invalid (a control character, NUL included, or only dots) | **alias skipped**, the rest imports |
@@ -218,8 +288,9 @@ One transaction, under the same name and length rules as the commands:
 Running the same file twice changes nothing the second time. `--dry-run` runs the whole import and
 rolls it back, so the report shows what would happen.
 
-A body with brace blocks other than the four placeholders is TagScript. It is stored as written,
-marked `(review: template syntax)` in the report, and flagged "Needs review" until edited.
+A body or embed with brace blocks other than the five placeholders is TagScript. It is stored as
+written, marked `(review: …)` in the report with the reasons (or `template syntax`), and flagged
+"Needs review" until edited.
 
 The command prints a line per tag and alias, then a summary such as `tags import: 58 created, 0
 replaced, 0 unchanged, 0 conflicts, 2 skipped, 31 aliases added`. A running bot picks the import up

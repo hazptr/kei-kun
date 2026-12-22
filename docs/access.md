@@ -124,6 +124,7 @@ that may change its groups.
 | `modlog.messages` | modlog | View logged messages | staff | – | sensitive |
 | `antispam.hits` | antispam | View honeypot hits | staff | – | sensitive |
 | `tags.manage` | tags | Manage tags | staff, hand | Manage Messages | – |
+| `tags.import` | tags | Import tags | – | – | dangerous |
 | `autoresp.manage` | autoresp | Manage auto responses | staff, hand | Manage Messages | – |
 | `levels.xp` | levels | Change XP | staff | – | – |
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |

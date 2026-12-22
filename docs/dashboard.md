@@ -417,7 +417,7 @@ Sign-out needs no check.
 
 Each section names the capability that views it, required on every route of the section, and
 each route may need one more: Moderation `mod.cases.view`, Messages `modlog.messages`, Settings
-`settings.view`, Tags `dashboard.use` (changes `tags.manage`), Auto responses `dashboard.use` (changes and the test
+`settings.view`, Tags `dashboard.use` (changes and the export `tags.manage`, the import `tags.import`), Auto responses `dashboard.use` (changes and the test
 `autoresp.manage`), Emoji `dashboard.use` (adds
 `emoji.add`). A viewer without one is refused
 `403` `missing_capability` (`Needs <label>.`, `data` `{"capability": "<id>"}`), and `/api/me`
@@ -740,8 +740,9 @@ statement timeout is `422` `too_broad`. How each filter is answered: [cases.md](
 
 ## Tags
 
-The `tags` module's section, "Tags", under `dashboard.use`: the list with search, a new tag, and a tag's
-page, where holders of `tags.manage` edit the body, add and remove aliases and delete it. Pages, API and errors:
+The `tags` module's section, "Tags", under `dashboard.use`: the list with search and Export, a new tag,
+a tag's page, where holders of `tags.manage` edit the body, embed and options, add and remove aliases
+and delete it, and the import (dry run, then import) for holders of `tags.import`. Pages, API and errors:
 [tags.md](tags.md#dashboard).
 
 ## Auto responses

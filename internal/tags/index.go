@@ -20,6 +20,7 @@ type entry struct {
 	id      int64
 	name    string // the primary name
 	content string
+	embed   *Embed    // nil: none
 	updated time.Time // the last change: the edit modal's version
 	review  bool
 	roles   []snowflake.ID // the allowed roles, ascending; empty: everyone
@@ -60,6 +61,9 @@ func newIndex(guild snowflake.ID, read func(ctx context.Context, fn func(q db.DB
 
 // get returns the snapshot; nil before the first load.
 func (x *index) get() *snapshot { return x.cur.Load() }
+
+// body is t's text and embed.
+func (t *entry) body() Body { return Body{Content: t.content, Embed: t.embed} }
 
 // lookup returns the tag a typed name (folded with foldKey) belongs to.
 func (s *snapshot) lookup(name string) (*entry, bool) {
@@ -130,7 +134,7 @@ func build(v int64, rows []stored) *snapshot {
 	for i := range rows {
 		t := &rows[i]
 		e := &entry{
-			id: t.ID, name: t.Name, content: t.Content, updated: t.UpdatedAt, review: t.Review,
+			id: t.ID, name: t.Name, content: t.Content, embed: t.Embed, updated: t.UpdatedAt, review: t.Review,
 			roles: sortedRoles(t.AllowedRoles), deleteCall: t.DeleteCall,
 		}
 		names := append([]string{t.Name}, t.Aliases...)

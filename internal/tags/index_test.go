@@ -153,7 +153,7 @@ func TestIndexConcurrentLoads(t *testing.T) {
 	}
 	for i := range 6 {
 		wg.Go(func() {
-			p, refusal, err := e.m.PrepareCreate(ctx, staff, "tag"+string(rune('a'+i)), "body", Options{})
+			p, refusal, err := e.m.PrepareCreate(ctx, staff, "tag"+string(rune('a'+i)), Body{Content: "body"}, Options{})
 			if err == nil && !refused(refusal) {
 				_, refusal, err = p.Run(ctx)
 			}

@@ -232,7 +232,7 @@ func (e *env) create(name, content string, aliases ...string) int64 {
 func (e *env) createWith(name, content string, o Options, aliases ...string) int64 {
 	e.t.Helper()
 	ctx := e.t.Context()
-	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, content, o)
+	p, refusal, err := e.m.PrepareCreate(ctx, e.actor(staffID), name, Body{Content: content}, o)
 	if err != nil || refused(refusal) {
 		e.t.Fatalf("PrepareCreate(%q) = %v, %q", name, err, refusal.English())
 	}

@@ -31,6 +31,22 @@ func msgAliasesFull(max int) core.Msg {
 	}
 }
 
+// msgCapImport: "Import tags"
+func msgCapImport() core.Msg {
+	return core.Msg{
+		ID:      "tags.cap_import",
+		Pattern: "Import tags",
+	}
+}
+
+// msgCapImportHelp: "Import a tags file on the dashboard; can replace stored bodies."
+func msgCapImportHelp() core.Msg {
+	return core.Msg{
+		ID:      "tags.cap_import_help",
+		Pattern: "Import a tags file on the dashboard; can replace stored bodies.",
+	}
+}
+
 // msgCapManage: "Manage tags"
 func msgCapManage() core.Msg {
 	return core.Msg{
@@ -39,11 +55,11 @@ func msgCapManage() core.Msg {
 	}
 }
 
-// msgCapManageHelp: "Create, edit, delete, alias, export and import tags, by command or on the dashboard."
+// msgCapManageHelp: "Create, edit, delete, alias and export tags, by command or on the dashboard."
 func msgCapManageHelp() core.Msg {
 	return core.Msg{
 		ID:      "tags.cap_manage_help",
-		Pattern: "Create, edit, delete, alias, export and import tags, by command or on the dashboard.",
+		Pattern: "Create, edit, delete, alias and export tags, by command or on the dashboard.",
 	}
 }
 
@@ -103,6 +119,50 @@ func msgEditStale() core.Msg {
 	return core.Msg{
 		ID:      "tags.edit_stale",
 		Pattern: "Tag changed since you opened it. Open the editor again.",
+	}
+}
+
+// msgEmbedColor: "Embed color invalid."
+func msgEmbedColor() core.Msg {
+	return core.Msg{
+		ID:      "tags.embed_color",
+		Pattern: "Embed color invalid.",
+	}
+}
+
+// msgEmbedFieldEmpty: "Field {n, number}: name and value required."
+func msgEmbedFieldEmpty(n int) core.Msg {
+	return core.Msg{
+		ID:      "tags.embed_field_empty",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "Field {n, number}: name and value required.",
+	}
+}
+
+// msgEmbedFieldsFull: "Embed over {max, number} fields."
+func msgEmbedFieldsFull(max int) core.Msg {
+	return core.Msg{
+		ID:      "tags.embed_fields_full",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Embed over {max, number} fields.",
+	}
+}
+
+// msgEmbedLink: "Embed link invalid: {link}."
+func msgEmbedLink(link string) core.Msg {
+	return core.Msg{
+		ID:      "tags.embed_link",
+		Args:    []core.Arg{{Name: "link", Value: link}},
+		Pattern: "Embed link invalid: {link}.",
+	}
+}
+
+// msgEmbedLong: "{part, select, title {Embed title} description {Embed description} field_name {Field name} field_value {Field value} footer {Footer} author {Author} other {Embed}} over {max, number} characters."
+func msgEmbedLong(part string, max int) core.Msg {
+	return core.Msg{
+		ID:      "tags.embed_long",
+		Args:    []core.Arg{{Name: "part", Value: part}, {Name: "max", Value: max}},
+		Pattern: "{part, select, title {Embed title} description {Embed description} field_name {Field name} field_value {Field value} footer {Footer} author {Author} other {Embed}} over {max, number} characters.",
 	}
 }
 
@@ -169,6 +229,32 @@ func msgGone() core.Msg {
 	return core.Msg{
 		ID:      "tags.gone",
 		Pattern: "Tag gone.",
+	}
+}
+
+// msgImportFormat: "Unknown format."
+func msgImportFormat() core.Msg {
+	return core.Msg{
+		ID:      "tags.import_format",
+		Pattern: "Unknown format.",
+	}
+}
+
+// msgImportTooBig: "File over {max}."
+func msgImportTooBig(max core.Size) core.Msg {
+	return core.Msg{
+		ID:      "tags.import_too_big",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "File over {max}.",
+	}
+}
+
+// msgImportUnreadable: "File unreadable: {reason}"
+func msgImportUnreadable(reason string) core.Msg {
+	return core.Msg{
+		ID:      "tags.import_unreadable",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "File unreadable: {reason}",
 	}
 }
 

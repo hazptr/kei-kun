@@ -225,7 +225,7 @@ func addTag(t *testing.T, s *shadowHost, name, content string) {
 		if !ok {
 			continue
 		}
-		p, refusal, err := tm.PrepareCreate(t.Context(), tags.Actor{ID: shadowMember, Via: tags.ViaDashboard}, name, content,
+		p, refusal, err := tm.PrepareCreate(t.Context(), tags.Actor{ID: shadowMember, Via: tags.ViaDashboard}, name, tags.Body{Content: content},
 			tags.Options{DeleteCall: true})
 		if err != nil || refusal.ID != "" {
 			t.Fatalf("prepare: %v %v", refusal, err)

@@ -15,18 +15,15 @@ import (
 	"github.com/hazptr/kei-kun/internal/tags"
 )
 
-// maxImportFile bounds the file `kei-kun tags import` reads: 1000 tags of 2000 characters are
-// well under it.
-const maxImportFile = 32 << 20
-
 // tagsUsage is `kei-kun tags`' usage line.
 const tagsUsage = "usage: kei-kun tags import [--format carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE"
 
 // tagsCommand runs `kei-kun tags import`: it imports a tags file (docs/tags.md#import) for the
-// server bound in the database get's environment names, printing a line per tag and alias and
-// a summary to out. --format carl (the default) reads the old bot's export through the
-// unverified adapter, kei the documented shape. Nothing is written with --dry-run; with
-// --replace a stored tag whose body differs gets the file's. It never migrates.
+// server bound in the database get's environment names, printing a line per tag and alias (with
+// the Carl idioms translated and why a body needs review) and a summary to out. --format carl
+// (the default) reads Carl-bot's tags (a dashboard snapshot or the tags endpoint's body), kei the
+// documented shape. Nothing is written with --dry-run; with --replace a stored tag whose body,
+// embed or options differ gets the file's. It never migrates.
 func tagsCommand(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer) int {
 	ia, err := parseImportArgs(args)
 	if err != nil {
@@ -119,11 +116,11 @@ func readLimited(path string) ([]byte, error) {
 		return nil, fmt.Errorf("open: %w", err)
 	}
 	defer func() { _ = fh.Close() }() // read only: a close error changes nothing
-	data, err := io.ReadAll(io.LimitReader(fh, maxImportFile+1))
+	data, err := io.ReadAll(io.LimitReader(fh, tags.MaxImportFile+1))
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("read %s: %w", path, err)
-	case len(data) > maxImportFile:
+	case len(data) > tags.MaxImportFile:
 		return nil, errors.New("file over 32 MiB")
 	}
 	return data, nil
@@ -138,9 +135,12 @@ func printReport(out io.Writer, rep *tags.Report, dryRun bool) {
 			b.WriteString(": " + strings.ToLower(strings.TrimSuffix(l.Detail, ".")))
 		}
 		if l.Review {
-			b.WriteString(" (review: template syntax)")
+			b.WriteString(" (review: " + strings.Join(l.Notes, "; ") + ")")
 		}
 		b.WriteByte('\n')
+		if len(l.Translated) > 0 {
+			b.WriteString("  translated: " + strings.Join(l.Translated, "; ") + "\n")
+		}
 	}
 	fmt.Fprintf(&b, "tags import: %d created, %d replaced, %d unchanged, %d conflicts, %d skipped, %d aliases added",
 		rep.Count(tags.ActCreated), rep.Count(tags.ActReplaced), rep.Count(tags.ActUnchanged),

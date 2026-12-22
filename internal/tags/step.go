@@ -114,9 +114,12 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 			slog.Uint64("channel", uint64(e.ChannelID)))
 		return core.Claim, nil
 	}
-	who := caller{userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args}
+	who := caller{
+		userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args,
+		avatar: avatarOf(dm.Author, dm.Member, m.guild),
+	}
 	j := &replyJob{
-		channel: e.ChannelID, tagID: t.id, name: t.name, msg: render(t.content, who), caller: who, at: now,
+		channel: e.ChannelID, tagID: t.id, name: t.name, msg: render(t.body(), who), caller: who, at: now,
 		cooldown: s.Cooldown,
 	}
 	if t.deleteCall {
@@ -173,7 +176,8 @@ func (m *Module) queueReply(ctx context.Context, j *replyJob) {
 // gives the cooldown back; neither deletes the call.
 func (m *Module) reply(ctx context.Context, j *replyJob) error {
 	mc := discord.MessageCreate{
-		Content: j.msg.text, AllowedMentions: allowedMentions(j.msg, j.caller), Flags: j.msg.flags(0),
+		Content: j.msg.text, Embeds: j.msg.embeds(), AllowedMentions: allowedMentions(j.msg, j.caller),
+		Flags: j.msg.flags(0),
 	}
 	if j.reference != 0 {
 		ref := j.reference

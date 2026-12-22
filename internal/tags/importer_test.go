@@ -23,8 +23,8 @@ func TestUsesTemplates(t *testing.T) {
 		"{random:a,b}":                      true,
 		"hi {User}":                         true,
 	} {
-		if got := usesTemplates(content); got != want {
-			t.Errorf("usesTemplates(%q) = %v", content, got)
+		if got := usesTemplates(Body{Content: content}); got != want {
+			t.Errorf("usesTemplates(Body{Content: %q}) = %v", content, got)
 		}
 	}
 }
@@ -36,14 +36,14 @@ func TestReadFile(t *testing.T) {
 	if err != nil || warnings != nil || len(f.Tags) != 1 || f.Tags[0].OwnerID != staffID || f.Tags[0].CreatedAt == nil {
 		t.Fatalf("ReadFile = %+v, %q, %v", f, warnings, err)
 	}
-	if _, _, readErr := ReadFile([]byte(`{"tags":[{"name":"cf","content":"x","embed":{}}]}`), FormatKei); readErr == nil {
+	if _, _, readErr := ReadFile([]byte(`{"tags":[{"name":"cf","content":"x","bogus":{}}]}`), FormatKei); readErr == nil {
 		t.Error("kei format took an unknown field")
 	}
 	if _, _, readErr := ReadFile([]byte(`[]`), "yaml"); readErr == nil {
 		t.Error("unknown format read")
 	}
-	f, _, err = ReadFile([]byte(`[{"name":"cf","content":"x","owner_id":"1215000000000000020"}]`), FormatCarl)
-	if err != nil || len(f.Tags) != 1 || f.Tags[0].OwnerID != staffID {
+	f, _, err = ReadFile([]byte(`{"tags":[{"name":"cf","content":"x {delete}","owner_id":"1215000000000000020","embed":"{}"}]}`), FormatCarl)
+	if err != nil || len(f.Tags) != 1 || f.Tags[0].OwnerID != staffID || !f.Tags[0].DeleteCall || f.Tags[0].Content != "x" {
 		t.Errorf("carl = %+v, %v", f, err)
 	}
 }

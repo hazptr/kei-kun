@@ -6,6 +6,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // The Tags section's API (ADR 0016): paths and wire types. tygo turns this file into
@@ -27,7 +28,30 @@ const (
 	PathAlias = "/tags/{id}/aliases/{name}"
 	// PathRoles is GET: the roles a tag's allowed roles may name (Roles).
 	PathRoles = "/roles"
+	// PathImport imports a tags file (POST, multipart: ImportFile, ImportFormat, ImportDryRun and
+	// ImportReplace parts), answered with ImportReport; under tags.import.
+	PathImport = "/tags/import"
+	// PathExport is GET: every tag as the import shape's JSON file (tags.json); under tags.manage.
+	PathExport = "/tags/export"
 )
+
+// The import form's parts (PathImport).
+const (
+	ImportFile    = "file"    // the file, at most MaxImportFile bytes
+	ImportFormat  = "format"  // FormatCarl or FormatKei
+	ImportDryRun  = "dryRun"  // "true": write nothing, answer what would happen
+	ImportReplace = "replace" // "true": a stored tag whose body, embed or options differ gets the file's
+)
+
+// Formats a file to import may have.
+const (
+	FormatKei  = "kei"  // the import shape (docs/tags.md#import), what an export writes
+	FormatCarl = "carl" // Carl-bot's dashboard tags: a full snapshot or its tags endpoint's body
+)
+
+// MaxImportFile is the largest file an import reads: 1,000 tags with their embeds are well under
+// it.
+const MaxImportFile = 32 << 20
 
 // CodeRefused is the error code the section adds to webapi's: a change the rules refuse (a name
 // taken or invalid, a cap reached, the tag gone), 409, its message the refusal.
@@ -68,6 +92,8 @@ type TagRow struct {
 	// Review is set on an imported tag whose body uses template syntax the bot doesn't run; it
 	// clears when the body is edited.
 	Review bool `json:"review"`
+	// Embed is set when the tag has an embed.
+	Embed bool `json:"embed"`
 	// AllowedRoles are the roles whose members may use the tag, ascending; empty: everyone.
 	// Holders of tags.manage may use every tag.
 	AllowedRoles []snowflake.ID `json:"allowedRoles"`
@@ -77,35 +103,42 @@ type TagRow struct {
 
 // Tag is GET /tags/{id}, and the answer to every change but a delete: the tag in full.
 type Tag struct {
-	ID        int64        `json:"id"`
-	Name      string       `json:"name"`
-	Aliases   []string     `json:"aliases"`
-	Content   string       `json:"content"`
+	ID      int64    `json:"id"`
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases"`
+	Content string   `json:"content"`
+	// Embed is the tag's embed; null without one.
+	Embed     *reply.Embed `json:"embed" tstype:"reply.Embed | null,required"`
 	OwnerID   snowflake.ID `json:"ownerId"`
 	Uses      int64        `json:"uses"`
 	CreatedAt time.Time    `json:"createdAt"`
 	UpdatedAt time.Time    `json:"updatedAt"`
 	// UpdatedBy is who last changed the body; null if no one has since it was created.
-	UpdatedBy    *snowflake.ID  `json:"updatedBy" tstype:"string | null,required"`
-	Review       bool           `json:"review"`
+	UpdatedBy *snowflake.ID `json:"updatedBy" tstype:"string | null,required"`
+	Review    bool          `json:"review"`
+	// ReviewNotes say why the body needs review (an import's reasons); empty without review.
+	ReviewNotes  []string       `json:"reviewNotes"`
 	AllowedRoles []snowflake.ID `json:"allowedRoles"` // as TagRow's
 	DeleteCall   bool           `json:"deleteCall"`
 	// People names the owner and the last editor, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`
 }
 
-// CreateTag is POST /tags. AllowedRoles and DeleteCall may be left out: everyone, calls kept.
+// CreateTag is POST /tags. Content may be empty with an Embed; Embed, AllowedRoles and
+// DeleteCall may be left out: no embed, everyone, calls kept.
 type CreateTag struct {
 	Name         string         `json:"name"`
 	Content      string         `json:"content"`
+	Embed        *reply.Embed   `json:"embed,omitempty"`
 	AllowedRoles []snowflake.ID `json:"allowedRoles,omitempty"`
 	DeleteCall   bool           `json:"deleteCall,omitempty"`
 }
 
-// EditTag is PATCH /tags/{id}: the body and the options, all three replaced (a field left out
-// is empty: no roles, calls kept).
+// EditTag is PATCH /tags/{id}: the body, the embed and the options, all replaced (a field left
+// out is empty: no embed, no roles, calls kept).
 type EditTag struct {
 	Content      string         `json:"content"`
+	Embed        *reply.Embed   `json:"embed"`
 	AllowedRoles []snowflake.ID `json:"allowedRoles"`
 	DeleteCall   bool           `json:"deleteCall"`
 }
@@ -132,4 +165,32 @@ type Role struct {
 type Deleted struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+}
+
+// ImportReport is POST /tags/import: what the import did, or would do (DryRun), tag by tag.
+type ImportReport struct {
+	DryRun bool         `json:"dryRun"`
+	Lines  []ImportLine `json:"lines"`
+	// Warnings are the file's entries and settings the import couldn't carry (an entry without a
+	// name, a Carl restriction kei-kun has no equivalent for, an owner ID that lost precision).
+	Warnings []string `json:"warnings"`
+	// The counts of Lines by action.
+	Created   int `json:"created"`
+	Replaced  int `json:"replaced"`
+	Unchanged int `json:"unchanged"`
+	Conflicts int `json:"conflicts"`
+	Skipped   int `json:"skipped"`
+	Aliases   int `json:"aliases"`
+}
+
+// ImportLine is one tag or alias of an ImportReport.
+type ImportLine struct {
+	// Action is created, replaced, unchanged, conflict, skipped, alias or "alias skipped".
+	Action string `json:"action"`
+	Name   string `json:"name"`
+	Detail string `json:"detail"` // why, for a conflict or a skip; the tag, for an alias
+	// Translated names the Carl idioms turned into kei-kun's own features.
+	Translated []string `json:"translated"`
+	// Review says why the body needs review; empty when it doesn't.
+	Review []string `json:"review"`
 }

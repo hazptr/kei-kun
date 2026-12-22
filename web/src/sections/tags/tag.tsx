@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, XIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import type { Embed } from "@/api/gen/reply";
 import { type AddAlias, type Deleted, type EditTag, MaxAliases, type Tag } from "@/api/gen/tags";
 import { CodeNotFound } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
@@ -21,11 +22,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, DeleteCallField, NameField, RoleBadges, RolesField } from "./fields";
+import { EmbedPreview } from "./embed";
+import { BodyField, DeleteCallField, EmbedPart, NameField, RoleBadges, RolesField } from "./fields";
 import {
   aliasesPath,
   aliasPath,
-  contentOk,
+  bodyOk,
   listKey,
   listPath,
   nameOk,
@@ -33,9 +35,10 @@ import {
   tagId,
   tagKey,
   tagPath,
+  trimEmbed,
 } from "./model";
 
-// A tag: its names, body, options and history, with Edit (body and options), Add alias, alias
+// A tag: its names, body, embed, review notes, options and history, with Edit (body and options), Add alias, alias
 // removal and Delete.
 
 /** /m/tags/<id>. */
@@ -128,9 +131,27 @@ function TagDetail({ tag }: { readonly tag: Tag }) {
           {editing ? (
             <EditTagForm tag={tag} onDone={() => setEditing(false)} />
           ) : (
-            <pre className="whitespace-pre-wrap break-words font-mono text-sm">{tag.content}</pre>
+            <div className="flex flex-col gap-3">
+              {tag.content !== "" && (
+                <pre className="whitespace-pre-wrap break-words font-mono text-sm">
+                  {tag.content}
+                </pre>
+              )}
+              {tag.embed !== null && <EmbedPreview embed={tag.embed} />}
+            </div>
           )}
         </Row>
+        {tag.reviewNotes.length > 0 && (
+          <Row label={t("tags.reviewNotes")}>
+            <ul className="list-disc pl-4">
+              {tag.reviewNotes.map((n) => (
+                <li key={n} className="break-words">
+                  {n}
+                </li>
+              ))}
+            </ul>
+          </Row>
+        )}
         {!editing && (
           <>
             <Row label={t("tags.allowedRoles")}>
@@ -183,6 +204,7 @@ function EditTagForm({ tag, onDone }: { readonly tag: Tag; readonly onDone: () =
   const changed = useTagChange();
   const id = useId();
   const [content, setContent] = useState(tag.content);
+  const [embed, setEmbed] = useState<Embed | null>(tag.embed);
   const [roles, setRoles] = useState<readonly string[]>(tag.allowedRoles);
   const [deleteCall, setDeleteCall] = useState(tag.deleteCall);
   const save = useMutation({
@@ -192,16 +214,22 @@ function EditTagForm({ tag, onDone }: { readonly tag: Tag; readonly onDone: () =
       onDone();
     },
   });
-  const ready = contentOk(content) && rolesOk(roles) && !save.isPending;
+  const ready = bodyOk(content, embed) && rolesOk(roles) && !save.isPending;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      save.mutate({ content, allowedRoles: [...roles], deleteCall });
+      const sent = embed === null ? null : trimEmbed(embed);
+      const body: EditTag = { content, allowedRoles: [...roles], deleteCall };
+      if (sent !== null) {
+        body.embed = sent;
+      }
+      save.mutate(body);
     }
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <BodyField id={`${id}-body`} label={t("tags.body")} value={content} onChange={setContent} />
+      <EmbedPart id={`${id}-embed`} value={embed} onChange={setEmbed} />
       <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
       <DeleteCallField id={`${id}-delete`} value={deleteCall} onChange={setDeleteCall} />
       {save.isError && <Problem error={save.error} />}

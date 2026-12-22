@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,17 +74,26 @@ func TestTagsCommandOffline(t *testing.T) {
 func TestTagsImportCLI(t *testing.T) {
 	t.Parallel()
 	_, get := cliDB(t, nil)
-	file := writeFile(t, `[
-		{"name": "cf", "content": "Cloudflare", "owner_id": "1215000000000000020", "aliases": ["cloudflare"]},
-		{"name": "script", "content": "{random:a,b}"},
-		{"name": "ghost", "alias_of": "nowhere"}
-	]`)
+	// A Carl snapshot as the browser script saves it: the server's text kept in body_raw.
+	raw := `{"guild_roles": [], "channels": [], "tags": [
+		{"name": "cf", "content": "{delete}\nCloudflare {if({user(id)} != {target(id)}):<@{target(id)}>}", "embed": "{}",
+		 "owner_id": 1215000000000000020},
+		{"name": "script", "content": "{random:a,b}", "embed": null},
+		{"name": "", "content": "x"}]}`
+	snap, err := json.Marshal(map[string]any{"guild": "1", "endpoints": map[string]any{
+		"tags": map[string]any{"status": 200, "body": map[string]any{}, "body_raw": raw},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := writeFile(t, string(snap))
 	code, out, errOut := tagsCLI(t, get, "import", "--dry-run", "--owner", "1215000000000000021", file)
-	if code != exitOK || !strings.Contains(errOut, `warning: alias "ghost"`) {
+	if code != exitOK || !strings.Contains(errOut, "warning: entry 3: no name, skipped") {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
-	want := "created: cf\nalias: cloudflare: cf\ncreated: script (review: template syntax)\n" +
-		"tags import: 2 created, 0 replaced, 0 unchanged, 0 conflicts, 0 skipped, 1 aliases added; dry run, nothing written\n"
+	want := "created: cf\n  translated: {delete}: Delete prefix call; reply-target mention: dropped (reply ping)\n" +
+		"created: script (review: {random}: random choice)\n" +
+		"tags import: 2 created, 0 replaced, 0 unchanged, 0 conflicts, 0 skipped, 0 aliases added; dry run, nothing written\n"
 	if out != want {
 		t.Errorf("dry run output:\n%s\nwant:\n%s", out, want)
 	}

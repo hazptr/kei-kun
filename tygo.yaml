@@ -50,14 +50,20 @@ packages:
       people.Person: people.Person
     frontmatter: |
       import type * as people from "./people";
+  - path: github.com/hazptr/kei-kun/internal/reply
+    include_files: [api.go]
+    output_path: web/src/api/gen/reply.ts
+    type_mappings: *types
   - path: github.com/hazptr/kei-kun/internal/tags
     include_files: [api.go]
     output_path: web/src/api/gen/tags.ts
     type_mappings:
       <<: *types
       people.Person: people.Person
+      reply.Embed: reply.Embed
     frontmatter: |
       import type * as people from "./people";
+      import type * as reply from "./reply";
   - path: github.com/hazptr/kei-kun/internal/autoresp
     include_files: [api.go]
     output_path: web/src/api/gen/autoresp.ts

@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
-import type { Roles, Tag, TagRow, Tags } from "@/api/gen/tags";
+import type { ImportReport, Roles, Tag, TagRow, Tags } from "@/api/gen/tags";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import { section } from "./routes";
 
@@ -29,6 +29,7 @@ function row(over: Partial<TagRow> = {}): TagRow {
     review: false,
     allowedRoles: [],
     deleteCall: false,
+    embed: false,
     ...over,
   };
 }
@@ -62,6 +63,8 @@ function tag(over: Partial<Tag> = {}): Tag {
     review: false,
     allowedRoles: [],
     deleteCall: false,
+    embed: null,
+    reviewNotes: [],
     people,
     ...over,
   };
@@ -476,5 +479,220 @@ describe("tag options", () => {
     const { user } = render(api, "/m/tags/5");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     expect(screen.getAllByText("Body")).toHaveLength(1);
+  });
+});
+
+describe("tag embeds", () => {
+  const path = `${base}/5`;
+  const card = {
+    title: "Rules",
+    description: "Read them, {user}.",
+    color: 0x5865f2,
+    fields: [{ name: "Where", value: "#rules", inline: true }],
+    footer: { text: "staff" },
+  };
+
+  it("badges tags with an embed", async () => {
+    const { api } = tagsApi({ [base]: page([row({ embed: true })]) });
+    render(api);
+    const item = (await screen.findAllByText("faq"))[0]?.closest("li");
+    expect(item && within(item).getByText("Embed")).toBeDefined();
+  });
+
+  it("creates an embed-only tag: Add embed, its parts, the preview, Create sends it", async () => {
+    const { api, sent } = tagsApi({}, () => tag({ id: 9, content: "", embed: card }));
+    const { user } = render(api, "/m/tags/new");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "rules");
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create.hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Add embed" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Rules");
+    await user.type(screen.getByRole("textbox", { name: "Color" }), "#5865f2");
+    await user.click(screen.getByRole("button", { name: "Add field" }));
+    await user.type(screen.getByRole("textbox", { name: "Field name" }), "Where");
+    // A field with a name and no value holds Create.
+    expect(create.hasAttribute("disabled")).toBe(true);
+    await user.type(screen.getByRole("textbox", { name: "Field value" }), "#rules");
+    await user.click(screen.getByRole("checkbox", { name: "Inline" }));
+    const preview = screen.getByRole("figure", { name: "Embed preview" });
+    expect(within(preview).getByText("Rules")).toBeDefined();
+    expect(within(preview).getByText("#rules")).toBeDefined();
+    await user.click(create);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      name: "rules",
+      content: "",
+      allowedRoles: [],
+      deleteCall: false,
+      embed: {
+        title: "Rules",
+        color: 0x5865f2,
+        fields: [{ name: "Where", value: "#rules", inline: true }],
+      },
+    });
+  });
+
+  it("drops an embed removed before Create", async () => {
+    const { api, sent } = tagsApi({}, () => tag({ id: 9 }));
+    const { user } = render(api, "/m/tags/new");
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "x");
+    await user.type(screen.getByRole("textbox", { name: "Body" }), "text");
+    await user.click(screen.getByRole("button", { name: "Add embed" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "t");
+    await user.click(screen.getByRole("button", { name: "Remove embed" }));
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).not.toHaveProperty("embed");
+  });
+
+  it("shows the embed and the review notes; Edit keeps the embed", async () => {
+    const shown = tag({ embed: card, review: true, reviewNotes: ["{random}: random choice"] });
+    const { api, sent } = tagsApi({ [path]: shown }, (s) => tag({ ...(s.body as Partial<Tag>) }));
+    const { user } = render(api, "/m/tags/5");
+    const preview = await screen.findByRole("figure", { name: "Embed preview" });
+    expect(within(preview).getByText("Read them, {user}.")).toBeDefined();
+    expect(within(preview).getByText("staff")).toBeDefined();
+    expect(screen.getByText("{random}: random choice")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect((screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement).value).toBe(
+      "Rules",
+    );
+    // A cleared footer is left out.
+    await user.clear(screen.getByRole("textbox", { name: "Footer" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({
+      content: shown.content,
+      allowedRoles: [],
+      deleteCall: false,
+      embed: {
+        title: "Rules",
+        description: "Read them, {user}.",
+        color: 0x5865f2,
+        fields: [{ name: "Where", value: "#rules", inline: true }],
+      },
+    });
+  });
+});
+
+describe("tag import", () => {
+  const report: ImportReport = {
+    dryRun: true,
+    lines: [
+      {
+        action: "created",
+        name: "cf",
+        detail: "",
+        translated: ["{delete}: Delete prefix call"],
+        review: [],
+      },
+      {
+        action: "conflict",
+        name: "faq",
+        detail: "body differs",
+        translated: [],
+        review: ["{random}: random choice"],
+      },
+    ],
+    warnings: ["entry 3: no name, skipped"],
+    created: 1,
+    replaced: 0,
+    unchanged: 0,
+    conflicts: 1,
+    skipped: 0,
+    aliases: 0,
+  };
+  const importer = () =>
+    me({
+      caps: ["dashboard.use", "tags.manage", "tags.import"],
+      sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }],
+    });
+
+  function importApi() {
+    const forms: Record<string, string>[] = [];
+    const api = fakeApi({
+      me: () => Promise.resolve(importer()),
+      get: <T,>() => Promise.resolve(page([]) as T),
+      send: <T,>(_method: string, _path: string, body?: unknown) => {
+        const f = body as FormData;
+        forms.push({
+          format: String(f.get("format")),
+          dryRun: String(f.get("dryRun")),
+          replace: String(f.get("replace")),
+          file: (f.get("file") as File).name,
+        });
+        return Promise.resolve({ ...report, dryRun: f.get("dryRun") === "true" } as T);
+      },
+    });
+    return { api, forms };
+  }
+
+  it("shows Import and Export on the list only with tags.import for Import", async () => {
+    const { api } = importApi();
+    render(api);
+    const exp = await screen.findByRole("link", { name: "Export" });
+    expect(exp.getAttribute("href")).toBe("/api/m/tags/tags/export");
+    expect(screen.getByRole("link", { name: "Import" }).getAttribute("href")).toBe(
+      "/m/tags/import",
+    );
+    cleanup();
+    const { api: staff } = tagsApi({ [base]: page([]) });
+    render(staff);
+    await screen.findByRole("link", { name: "Export" });
+    expect(screen.queryByRole("link", { name: "Import" })).toBeNull();
+  });
+
+  it("sends a dry run, shows the report, then imports; a change asks for a new dry run", async () => {
+    const { api, forms } = importApi();
+    const { user } = renderApp(api, { path: "/m/tags/import", sections: [section] });
+    const run = await screen.findByRole("button", { name: "Import" });
+    expect(run.hasAttribute("disabled")).toBe(true);
+    await user.upload(
+      screen.getByLabelText("File"),
+      new File(["{}"], "carl.json", { type: "application/json" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await screen.findByText("Dry run: nothing written.");
+    expect(screen.getByText("entry 3: no name, skipped")).toBeDefined();
+    expect(screen.getByText("Translated: {delete}: Delete prefix call")).toBeDefined();
+    expect(screen.getByText("body differs")).toBeDefined();
+    expect(
+      screen.getByText("1 created, 0 replaced, 0 unchanged, 1 conflicts, 0 skipped, 0 aliases"),
+    ).toBeDefined();
+    expect(forms).toEqual([
+      { format: "carl", dryRun: "true", replace: "false", file: "carl.json" },
+    ]);
+    // Replace changes what Import would do: the report goes, Import waits for a new dry run.
+    await user.click(screen.getByRole("checkbox", { name: "Replace differing tags" }));
+    expect(screen.queryByText("Dry run: nothing written.")).toBeNull();
+    expect(run.hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await screen.findByText("Dry run: nothing written.");
+    await user.click(run);
+    await screen.findByText("Imported.");
+    expect(forms.map((f) => [f.dryRun, f.replace])).toEqual([
+      ["true", "false"],
+      ["true", "true"],
+      ["false", "true"],
+    ]);
+  });
+
+  it("sends the kei format when picked", async () => {
+    const { api, forms } = importApi();
+    const { user } = renderApp(api, { path: "/m/tags/import", sections: [section] });
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Format" }), "kei");
+    await user.upload(
+      screen.getByLabelText("File"),
+      new File(["{}"], "tags.json", { type: "application/json" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await waitFor(() => expect(forms).toHaveLength(1));
+    expect(forms[0]?.format).toBe("kei");
+  });
+
+  it("sends a viewer without tags.import back to the list", async () => {
+    const { api } = tagsApi({ [base]: page([]) });
+    renderApp(api, { path: "/m/tags/import", sections: [section] });
+    await screen.findByRole("heading", { name: "Tags", level: 1 });
   });
 });

@@ -227,7 +227,7 @@ func TestSectionCaps(t *testing.T) {
 		got = append(got, ep.Method+" "+ep.Path+" "+string(ep.Cap))
 	}
 	want := []string{
-		"GET /tags dashboard.use", "POST /tags tags.manage", "GET /tags/{id} dashboard.use", "PATCH /tags/{id} tags.manage",
+		"POST /tags/import tags.import", "GET /tags/export tags.manage", "GET /tags dashboard.use", "POST /tags tags.manage", "GET /tags/{id} dashboard.use", "PATCH /tags/{id} tags.manage",
 		"DELETE /tags/{id} tags.manage", "POST /tags/{id}/aliases tags.manage", "DELETE /tags/{id}/aliases/{name} tags.manage",
 		"GET /roles dashboard.use",
 	}
@@ -240,8 +240,10 @@ func TestSectionCaps(t *testing.T) {
 func TestDeclarations(t *testing.T) {
 	t.Parallel()
 	c := Capabilities()
-	if len(c) != 1 || c[0].ID != "tags.manage" || fmt.Sprint(c[0].Default) != "{[staff] [] true}" ||
-		c[0].Permission != discord.PermissionManageMessages || c[0].Required || c[0].Dangerous || c[0].Sensitive {
+	if len(c) != 2 || c[0].ID != "tags.manage" || fmt.Sprint(c[0].Default) != "{[staff] [] true}" ||
+		c[0].Permission != discord.PermissionManageMessages || c[0].Required || c[0].Dangerous || c[0].Sensitive ||
+		c[1].ID != "tags.import" || fmt.Sprint(c[1].Default) != "{[] [] false}" || c[1].Permission != 0 ||
+		!c[1].Dangerous || c[1].Sensitive {
 		t.Errorf("capabilities %+v", c)
 	}
 	e := newEnv(t)

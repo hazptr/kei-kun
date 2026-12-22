@@ -1,4 +1,4 @@
-import { Lock, Plus, Trash2 } from "lucide-react";
+import { Download, Lock, PanelTop, Plus, Trash2, Upload } from "lucide-react";
 import { memo, useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Person } from "@/api/gen/people";
@@ -6,16 +6,27 @@ import type { Role, TagRow, Tags } from "@/api/gen/tags";
 import { ListState, useList, When } from "@/app/list";
 import { type People, PersonName } from "@/app/people";
 import { SearchBox, searchOf, searchParams } from "@/app/search";
+import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useTagRoles } from "./fields";
-import { listKey, newPath, roleNameOf, tagPage, tagsQuery } from "./model";
+import {
+  capImport,
+  exportPath,
+  importPage,
+  listKey,
+  newPath,
+  roleNameOf,
+  tagPage,
+  tagsQuery,
+} from "./model";
 
 // The tag list: the search (in the URL), the tags by primary name, Load more.
 
-/** /m/tags: the search, New tag and the tags. */
+/** /m/tags: the search, New tag, Export, Import (with tags.import) and the tags. */
 export function TagsPage() {
+  const canImport = useSession().me.caps.includes(capImport);
   const [params, setParams] = useSearchParams();
   const q = searchOf(params);
   const path = tagsQuery(q);
@@ -39,12 +50,28 @@ export function TagsPage() {
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-semibold text-2xl">{t("tags.title")}</h1>
-        <Button asChild size="sm">
-          <Link to={newPath}>
-            <Plus aria-hidden />
-            {t("tags.new")}
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <a href={exportPath} download>
+              <Download aria-hidden />
+              {t("tags.export")}
+            </a>
+          </Button>
+          {canImport && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={importPage}>
+                <Upload aria-hidden />
+                {t("tags.import")}
+              </Link>
+            </Button>
+          )}
+          <Button asChild size="sm">
+            <Link to={newPath}>
+              <Plus aria-hidden />
+              {t("tags.new")}
+            </Link>
+          </Button>
+        </div>
       </div>
       <div className="flex flex-col gap-4">
         <SearchBox
@@ -119,6 +146,12 @@ const TagItem = memo(function TagItem({
           </ul>
         )}
         {r.review && <Badge variant="secondary">{t("tags.needsReview")}</Badge>}
+        {r.embed && (
+          <Badge variant="outline" className="gap-1">
+            <PanelTop aria-hidden />
+            {t("tags.embed")}
+          </Badge>
+        )}
         {r.allowedRoles.length > 0 && <RolesBadges ids={r.allowedRoles} roles={roles} />}
         {r.deleteCall && (
           <Badge variant="outline" className="gap-1">

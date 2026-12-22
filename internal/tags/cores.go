@@ -46,15 +46,15 @@ const (
 
 // Prepared is a change whose checks passed; Run carries it out.
 type Prepared struct {
-	m       *Module
-	actor   Actor
-	op      op
-	id      int64     // the tag, but for opCreate
-	name    string    // the tag's primary name (the new one for opCreate)
-	alias   string    // opAlias, opUnalias
-	content string    // opCreate, opEdit
-	opts    Options   // opCreate, opEdit
-	since   time.Time // opEdit: the tag's last change the editor saw; zero: no check
+	m     *Module
+	actor Actor
+	op    op
+	id    int64     // the tag, but for opCreate
+	name  string    // the tag's primary name (the new one for opCreate)
+	alias string    // opAlias, opUnalias
+	body  Body      // opCreate, opEdit
+	opts  Options   // opCreate, opEdit
+	since time.Time // opEdit: the tag's last change the editor saw; zero: no check
 }
 
 // Outcome is what Run did: the tag's ID and primary name, and the alias for an alias change.
@@ -64,17 +64,18 @@ type Outcome struct {
 	Alias string
 }
 
-// PrepareCreate checks a new tag named name with body content and options o. Its one read (the
-// tag count and the name) runs on ctx.
-func (m *Module) PrepareCreate(ctx context.Context, a Actor, name, content string, o Options) (Prepared, core.Msg, error) {
-	name, content = cleanName(name), cleanContent(content)
+// PrepareCreate checks a new tag named name with body b (its text, its embed) and options o. Its
+// one read (the tag count and the name) runs on ctx.
+func (m *Module) PrepareCreate(ctx context.Context, a Actor, name string, b Body, o Options) (Prepared, core.Msg, error) {
+	name = cleanName(name)
 	if r := nameRefusal(name); refused(r) {
 		return Prepared{}, r, nil
 	}
-	if r := contentRefusal(content); refused(r) {
+	b, r := cleanBody(b)
+	if refused(r) {
 		return Prepared{}, r, nil
 	}
-	o, r := cleanOptions(o, m.guild)
+	o, r = cleanOptions(o, m.guild)
 	if refused(r) {
 		return Prepared{}, r, nil
 	}
@@ -97,19 +98,19 @@ func (m *Module) PrepareCreate(ctx context.Context, a Actor, name, content strin
 	if err != nil || refused(refusal) {
 		return Prepared{}, refusal, err
 	}
-	return Prepared{m: m, actor: a, op: opCreate, name: name, content: content, opts: o}, core.Msg{}, nil
+	return Prepared{m: m, actor: a, op: opCreate, name: name, body: b, opts: o}, core.Msg{}, nil
 }
 
-// PrepareEdit checks a new body and options for tag id. since, unless zero, is when the tag the
-// editor started from was last changed: a tag changed after it is refused as stale, here and in
-// Run.
-func (m *Module) PrepareEdit(ctx context.Context, a Actor, id int64, content string, o Options, since time.Time,
+// PrepareEdit checks a new body (text and embed) and options for tag id. since, unless zero, is
+// when the tag the editor started from was last changed: a tag changed after it is refused as
+// stale, here and in Run.
+func (m *Module) PrepareEdit(ctx context.Context, a Actor, id int64, b Body, o Options, since time.Time,
 ) (Prepared, core.Msg, error) {
-	content = cleanContent(content)
-	if r := contentRefusal(content); refused(r) {
+	b, r := cleanBody(b)
+	if refused(r) {
 		return Prepared{}, r, nil
 	}
-	o, r := cleanOptions(o, m.guild)
+	o, r = cleanOptions(o, m.guild)
 	if refused(r) {
 		return Prepared{}, r, nil
 	}
@@ -120,7 +121,7 @@ func (m *Module) PrepareEdit(ctx context.Context, a Actor, id int64, content str
 	if stale(t.UpdatedAt, since) {
 		return Prepared{}, msgEditStale(), nil
 	}
-	return Prepared{m: m, actor: a, op: opEdit, id: id, name: t.Name, content: content, opts: o, since: since}, core.Msg{}, nil
+	return Prepared{m: m, actor: a, op: opEdit, id: id, name: t.Name, body: b, opts: o, since: since}, core.Msg{}, nil
 }
 
 // PrepareDelete checks deleting tag id with its aliases.
@@ -292,7 +293,7 @@ func (p *Prepared) write(ctx context.Context, q db.DBTX, out *Outcome) error {
 			}
 			return err
 		}
-		id, err := insertTag(ctx, q, m.guild, &newTag{Name: p.name, Content: p.content, OwnerID: p.actor.ID, Options: p.opts})
+		id, err := insertTag(ctx, q, m.guild, &newTag{Name: p.name, Body: p.body, OwnerID: p.actor.ID, Options: p.opts})
 		out.ID = id
 		return err
 	case opEdit:
@@ -307,7 +308,7 @@ func (p *Prepared) write(ctx context.Context, q db.DBTX, out *Outcome) error {
 				return errStale
 			}
 		}
-		return gone(updateTag(ctx, q, m.guild, p.id, p.content, p.opts, p.actor.ID, false))
+		return gone(updateTag(ctx, q, m.guild, p.id, p.body, p.opts, p.actor.ID, false, nil))
 	case opDelete:
 		return gone(deleteTag(ctx, q, m.guild, p.id))
 	case opAlias:

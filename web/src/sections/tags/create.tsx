@@ -1,15 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import type { Embed } from "@/api/gen/reply";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
 import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, DeleteCallField, NameField, RolesField } from "./fields";
+import { BodyField, DeleteCallField, EmbedPart, NameField, RolesField } from "./fields";
 import {
-  contentOk,
+  bodyOk,
   createPath,
   listKey,
   listPath,
@@ -17,9 +18,10 @@ import {
   rolesOk,
   tagKey,
   tagPage,
+  trimEmbed,
 } from "./model";
 
-// A new tag: its name, body, allowed roles and whether its prefix calls are deleted; the server's
+// A new tag: its name, body, embed, allowed roles and whether its prefix calls are deleted; the server's
 // refusal shows above the buttons.
 
 /** /m/tags/new. */
@@ -30,6 +32,7 @@ export function NewTagPage() {
   const id = useId();
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
+  const [embed, setEmbed] = useState<Embed | null>(null);
   const [roles, setRoles] = useState<readonly string[]>([]);
   const [deleteCall, setDeleteCall] = useState(false);
   const create = useMutation({
@@ -40,11 +43,16 @@ export function NewTagPage() {
       await navigate(tagPage(tag.id), { replace: true });
     },
   });
-  const ready = nameOk(name) && contentOk(content) && rolesOk(roles) && !create.isPending;
+  const ready = nameOk(name) && bodyOk(content, embed) && rolesOk(roles) && !create.isPending;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      create.mutate({ name: name.trim(), content, allowedRoles: [...roles], deleteCall });
+      const body: CreateTag = { name: name.trim(), content, allowedRoles: [...roles], deleteCall };
+      const sent = embed === null ? null : trimEmbed(embed);
+      if (sent !== null) {
+        body.embed = sent;
+      }
+      create.mutate(body);
     }
   };
   return (
@@ -56,6 +64,7 @@ export function NewTagPage() {
       <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border p-4 md:p-6">
         <NameField id={`${id}-name`} label={t("tags.name")} value={name} onChange={setName} />
         <BodyField id={`${id}-body`} label={t("tags.body")} value={content} onChange={setContent} />
+        <EmbedPart id={`${id}-embed`} value={embed} onChange={setEmbed} />
         <RolesField id={`${id}-roles`} value={roles} onChange={setRoles} />
         <DeleteCallField id={`${id}-delete`} value={deleteCall} onChange={setDeleteCall} />
         {create.isError && <Problem error={create.error} />}

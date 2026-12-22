@@ -38,14 +38,16 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
 // API implements webapi.Provider: the list and a tag under dashboard.use (the tags the viewer may
-// use), the changes under
-// tags.manage. A module built without People can't name owners: listing it is a wiring bug,
+// use), the changes and the export under tags.manage, the import under tags.import. A module built without People can't name owners: listing it is a wiring bug,
 // which fails the dashboard's start (webapi.Collect turns the panic into an error).
 func (m *Module) API(r *webapi.Router) {
 	if m.people == nil {
 		panic("tags: listed as a dashboard section without People") //nolint:forbidigo // a wiring bug, see above
 	}
-	all, w := r.Need(webapi.CapUse), r.Need(CapManage)
+	all, w, imp := r.Need(webapi.CapUse), r.Need(CapManage), r.Need(CapImport)
+	webapi.Raw(imp, http.MethodPost, PathImport, http.HandlerFunc(m.importTags),
+		webapi.RawOpts{BodyLimit: MaxImportFile + 1<<20, Timeout: importTimeout, Multipart: true})
+	webapi.Raw(w, http.MethodGet, PathExport, http.HandlerFunc(m.exportTags), webapi.RawOpts{Timeout: importTimeout})
 	webapi.Get(all, PathTags, m.listTags)
 	webapi.Post(w, PathTags, m.createTag)
 	webapi.Get(all, PathTag, m.getTag)
@@ -123,8 +125,8 @@ func (m *Module) listTags(r *http.Request) (Tags, error) {
 		row := &rows[i]
 		page.Items = append(page.Items, TagRow{
 			ID: row.ID, Name: row.Name, Aliases: row.Aliases, Preview: preview(row.Content), OwnerID: db.FromDB(row.OwnerID),
-			Uses: row.Uses, UpdatedAt: row.UpdatedAt, Review: row.Review, AllowedRoles: wireRoles(fromIDs(row.AllowedRoles)),
-			DeleteCall: row.DeleteCall,
+			Uses: row.Uses, UpdatedAt: row.UpdatedAt, Review: row.Review, Embed: row.HasEmbed,
+			AllowedRoles: wireRoles(fromIDs(row.AllowedRoles)), DeleteCall: row.DeleteCall,
 		})
 		ids = append(ids, db.FromDB(row.OwnerID))
 	}
@@ -181,9 +183,12 @@ func (m *Module) tagView(ctx context.Context, id int64, v *viewer) (Tag, error) 
 		return Tag{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	}
 	out := Tag{
-		ID: t.ID, Name: t.Name, Aliases: t.Aliases, Content: t.Content, OwnerID: t.OwnerID, Uses: t.Uses,
+		ID: t.ID, Name: t.Name, Aliases: t.Aliases, Content: t.Content, Embed: t.Embed, OwnerID: t.OwnerID, Uses: t.Uses,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, UpdatedBy: t.UpdatedBy, Review: t.Review,
-		AllowedRoles: wireRoles(t.AllowedRoles), DeleteCall: t.DeleteCall,
+		ReviewNotes: t.ReviewNotes, AllowedRoles: wireRoles(t.AllowedRoles), DeleteCall: t.DeleteCall,
+	}
+	if out.ReviewNotes == nil {
+		out.ReviewNotes = []string{}
 	}
 	if out.Aliases == nil {
 		out.Aliases = []string{}
@@ -202,7 +207,7 @@ func (m *Module) createTag(r *http.Request, req CreateTag) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	prep, refusal, err := m.PrepareCreate(r.Context(), a, req.Name, req.Content,
+	prep, refusal, err := m.PrepareCreate(r.Context(), a, req.Name, Body{Content: req.Content, Embed: req.Embed},
 		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall})
 	out, err := m.run(r, prep, refusal, err, "create tag")
 	if err != nil {
@@ -212,7 +217,7 @@ func (m *Module) createTag(r *http.Request, req CreateTag) (Tag, error) {
 	return m.tagView(r.Context(), out.ID, nil)
 }
 
-// editTag answers PATCH /tags/{id}: the tag with its new body and options.
+// editTag answers PATCH /tags/{id}: the tag with its new body, embed and options.
 func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
 	id, err := pathID(r)
 	if err != nil {
@@ -222,7 +227,7 @@ func (m *Module) editTag(r *http.Request, req EditTag) (Tag, error) {
 	if err != nil {
 		return Tag{}, err
 	}
-	prep, refusal, err := m.PrepareEdit(r.Context(), a, id, req.Content,
+	prep, refusal, err := m.PrepareEdit(r.Context(), a, id, Body{Content: req.Content, Embed: req.Embed},
 		Options{AllowedRoles: req.AllowedRoles, DeleteCall: req.DeleteCall}, time.Time{})
 	out, err := m.run(r, prep, refusal, err, "edit tag")
 	if err != nil {

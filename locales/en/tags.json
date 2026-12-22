@@ -373,7 +373,7 @@
   "@cap_manage": {
     "description": "Capability label (tags.manage): create, edit, delete and alias tags."
   },
-  "cap_manage_help": "Create, edit, delete, alias, export and import tags, by command or on the dashboard.",
+  "cap_manage_help": "Create, edit, delete, alias and export tags, by command or on the dashboard.",
   "@cap_manage_help": {
     "description": "Capability help (tags.manage)."
   },
@@ -435,6 +435,79 @@
     "placeholders": {
       "name": {
         "type": "String"
+      }
+    }
+  },
+  "embed_color": "Embed color invalid.",
+  "@embed_color": {
+    "description": "Refusal: a tag embed's color is not a 24-bit RGB value."
+  },
+  "embed_fields_full": "Embed over {max, number} fields.",
+  "@embed_fields_full": {
+    "description": "Refusal: a tag embed has more fields than Discord allows.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "embed_field_empty": "Field {n, number}: name and value required.",
+  "@embed_field_empty": {
+    "description": "Refusal: a tag embed's field (numbered from 1) has a name without a value or a value without a name.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "embed_link": "Embed link invalid: {link}.",
+  "@embed_link": {
+    "description": "Refusal: a link in a tag embed is not an http(s) link or a placeholder; the link as given.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
+  "embed_long": "{part, select, title {Embed title} description {Embed description} field_name {Field name} field_value {Field value} footer {Footer} author {Author} other {Embed}} over {max, number} characters.",
+  "@embed_long": {
+    "description": "Refusal: a part of a tag embed (or the whole embed) is longer than Discord allows.",
+    "placeholders": {
+      "part": {
+        "type": "String"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "cap_import": "Import tags",
+  "@cap_import": {
+    "description": "Capability label (tags.import): import a tags file on the dashboard."
+  },
+  "cap_import_help": "Import a tags file on the dashboard; can replace stored bodies.",
+  "@cap_import_help": {
+    "description": "Capability help (tags.import)."
+  },
+  "import_format": "Unknown format.",
+  "@import_format": {
+    "description": "Dashboard import refusal: the format is neither of the two the import reads."
+  },
+  "import_unreadable": "File unreadable: {reason}",
+  "@import_unreadable": {
+    "description": "Dashboard import refusal: the file isn't one of the import's shapes; the reason in English as the reader gives it.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "import_too_big": "File over {max}.",
+  "@import_too_big": {
+    "description": "Dashboard import refusal: the file is larger than the import reads.",
+    "placeholders": {
+      "max": {
+        "type": "Size"
       }
     }
   }

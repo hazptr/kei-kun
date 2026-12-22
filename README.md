@@ -24,9 +24,10 @@ in Go with Postgres, as one container.
   leaves; nickname, role and server avatar changes; bans, unbans, kicks and timeouts with moderator
   and reason from the audit log.
 - **Tags** ([docs](docs/tags.md)): stored texts members post with `!name` or `/tag`, with aliases,
-  an owner, a uses counter and the placeholders `{user}`, `{mention}`, `{channel}` and `{args}`.
-  Managers edit them with `/tags` or in the dashboard; `kei-kun tags import` reads the old bot's
-  export. Starts in shadow mode.
+  an owner, a uses counter, an optional embed and the placeholders `{user}`, `{mention}`,
+  `{channel}`, `{args}` and `{avatar}`. Managers edit them with `/tags` or in the dashboard; the
+  dashboard's import and `kei-kun tags import` read Carl-bot's tags, translating its common
+  TagScript idioms. Starts in shadow mode.
 - **Auto responses** ([docs](docs/autoresp.md)): rules answering messages that match an exact text, a
   start, a word, a part or a regular expression, with captures and placeholders in the response,
   channel lists and a cooldown, and optionally deleting the message. Made on the dashboard, with a

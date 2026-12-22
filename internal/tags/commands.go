@@ -185,16 +185,18 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	if !ok || !m.interactionUser(e.Member(), e.User()).may(t) {
 		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tag")
 	}
-	who := caller{userID: e.User().ID, name: e.User().Username, channelID: e.Channel().ID()}
+	who := caller{userID: e.User().ID, name: e.User().Username, channelID: e.Channel().ID(), avatar: avatarOf(e.User(), nil, m.guild)}
 	if mem := e.Member(); mem != nil {
 		who.name = reply.ShownName(mem.User, &mem.Member)
+		who.avatar = avatarOf(mem.User, &mem.Member, m.guild)
 	}
-	r := render(t.content, who)
+	r := render(t.body(), who)
 	s, now := m.settings.Current(), m.now()
 	public := e.Member() != nil && core.CanPostIn(e.Channel(), e.Member().Permissions) && m.cool.Allow(who.channelID, who.channelID, now, s.Cooldown)
-	mc := discord.MessageCreate{Content: r.text, AllowedMentions: allowedMentions(r, who)}
+	mc := discord.MessageCreate{Content: r.text, Embeds: r.embeds(), AllowedMentions: allowedMentions(r, who)}
 	if !public {
 		mc = ephemeral(privately(p, r.text))
+		mc.Embeds = r.embeds()
 		mc.AllowedMentions = allowedMentions(r, who)
 	}
 	mc.Flags = r.flags(mc.Flags)
@@ -244,7 +246,7 @@ func (m *Module) modalCreate(e *handler.ModalEvent) error {
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
-	prep, refusal, err := m.PrepareCreate(ctx, a, e.Data.Text(inputName), e.Data.Text(inputBody), modalOptions(e.Data))
+	prep, refusal, err := m.PrepareCreate(ctx, a, e.Data.Text(inputName), Body{Content: e.Data.Text(inputBody)}, modalOptions(e.Data))
 	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "create tag", func(o Outcome) core.Msg {
 		return msgCreated(core.Quoted(o.Name))
 	})
@@ -252,7 +254,8 @@ func (m *Module) modalCreate(e *handler.ModalEvent) error {
 
 // slashEdit answers /tags edit <name>: the modal with the current body and options. Without the
 // server's roles in the cache it opens none (Roles not loaded): the role select would drop every
-// allowed role it can't show.
+// allowed role it can't show. A tag's embed isn't in the modal: a save keeps it, and with one the
+// body may be left empty (an embed-only tag).
 func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	t, ok, err := m.find(data.String(optName))
@@ -266,7 +269,8 @@ func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.
 	if !ok {
 		return answer(e.CreateMessage, ephemeral(p.Text(msgRolesUnloaded())), "answer /tags edit")
 	}
-	bodyIn := discord.NewParagraphTextInput(inputBody).WithRequired(true).WithMaxLength(MaxContent).WithValue(t.content)
+	bodyIn := discord.NewParagraphTextInput(inputBody).WithRequired(t.embed == nil).WithMaxLength(MaxContent).
+		WithValue(t.content)
 	title := discordfmt.Truncate(p.Text(msgModalEdit(t.name)), 45)
 	modal := discord.NewModalCreate(editModalID(t), title,
 		append([]discord.LayoutComponent{discord.NewLabel(p.Text(msgFieldBody()), bodyIn)},
@@ -333,7 +337,7 @@ func editModalID(t *entry) string {
 }
 
 // modalEdit sets the body and options of the tag the edit modal names, unless it changed since
-// the modal opened.
+// the modal opened; its embed stays.
 func (m *Module) modalEdit(e *handler.ModalEvent) error {
 	id, err := strconv.ParseInt(e.Vars["id"], 10, 64)
 	if err != nil {
@@ -347,7 +351,14 @@ func (m *Module) modalEdit(e *handler.ModalEvent) error {
 	p := m.locales.ForInteraction(e.ModalSubmitInteraction)
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
-	prep, refusal, err := m.PrepareEdit(ctx, a, id, e.Data.Text(inputBody), modalOptions(e.Data), time.UnixMicro(us))
+	// The modal has no embed: the save keeps the stored one, which is the one the modal opened
+	// with unless the tag changed since, which PrepareEdit refuses.
+	cur, refusal, err := m.existing(ctx, id)
+	if err != nil || refused(refusal) {
+		return m.finish(ctx, e.CreateMessage, p, Prepared{}, refusal, err, "edit tag", nil)
+	}
+	body := Body{Content: e.Data.Text(inputBody), Embed: cur.Embed}
+	prep, refusal, err := m.PrepareEdit(ctx, a, id, body, modalOptions(e.Data), time.UnixMicro(us))
 	return m.finish(ctx, e.CreateMessage, p, prep, refusal, err, "edit tag", func(o Outcome) core.Msg {
 		return msgUpdated(core.Quoted(o.Name))
 	})
@@ -560,21 +571,11 @@ func (m *Module) slashExport(_ discord.SlashCommandInteractionData, e *handler.C
 	if err := e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /tags export: %w", err)
 	}
-	var rows []stored
-	ctx, cancel := db.Bound(e.Ctx)
-	defer cancel()
-	if err := m.read(ctx, func(q db.DBTX) error {
-		var readErr error
-		rows, readErr = allTags(ctx, q, m.guild)
-		return readErr
-	}); err != nil {
-		return fmt.Errorf("/tags export: %w", err)
-	}
-	body, err := exportJSON(rows)
+	body, n, err := m.export(e.Ctx)
 	if err != nil {
 		return fmt.Errorf("/tags export: %w", err)
 	}
-	content := p.Text(msgExported(len(rows)))
+	content := p.Text(msgExported(n))
 	mu := discord.MessageUpdate{Content: &content, Files: []*discord.File{discord.NewFile("tags.json", "", bytes.NewReader(body))}}
 	if len(body) > maxAttachment {
 		content = p.Text(msgExportTooBig(core.Size(len(body)), core.Size(maxAttachment)))

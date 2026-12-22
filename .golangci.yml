@@ -338,6 +338,16 @@ linters:
             - $gostd
             - github.com/disgoorg/disgo/discord
             - github.com/disgoorg/snowflake
+            # Render cuts an embed's texts to Discord's limits (ADR 0016 amendment tags-carl).
+            - github.com/hazptr/kei-kun/internal/discordfmt
+        # Carl-bot's dashboard data and TagScript blocks are a leaf (ADR 0016 amendment tags-carl):
+        # the tags and auto responses imports both read them.
+        carl-leaf:
+          list-mode: strict
+          files: ["**/internal/carl/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/snowflake
         # The global rate limit is a leaf (ADR 0014 §3a): main wraps disgo's limiter in it.
         restlimit-leaf:
           list-mode: strict

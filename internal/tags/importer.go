@@ -18,7 +18,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/tags/carl"
+	"github.com/hazptr/kei-kun/internal/reply"
+	"github.com/hazptr/kei-kun/internal/tags/carltags"
 	"github.com/hazptr/kei-kun/internal/tags/internal/queries"
 )
 
@@ -28,24 +29,25 @@ type File struct {
 	Tags []FileTag `json:"tags"`
 }
 
-// FileTag is one tag of a File. OwnerID 0 takes the import's --owner; Uses 0 and CreatedAt nil
-// start fresh; no AllowedRoles is everyone, DeleteCall false keeps calls (Options).
+// FileTag is one tag of a File. Content may be empty with an Embed. OwnerID 0 takes the import's
+// owner; Uses 0 and CreatedAt nil start fresh; no AllowedRoles is everyone, DeleteCall false keeps
+// calls (Options). ReviewNotes say why the body needs review (an export carries them, so it
+// imports back unchanged); a body with template syntax needs it anyway.
 type FileTag struct {
 	Name         string         `json:"name"`
 	Content      string         `json:"content"`
+	Embed        *Embed         `json:"embed,omitempty"`
 	Aliases      []string       `json:"aliases,omitempty"`
 	OwnerID      snowflake.ID   `json:"owner_id,omitzero"`
 	Uses         int64          `json:"uses,omitempty"`
 	CreatedAt    *time.Time     `json:"created_at,omitempty"`
 	AllowedRoles []snowflake.ID `json:"allowed_roles,omitempty"`
 	DeleteCall   bool           `json:"delete_call,omitempty"`
+	ReviewNotes  []string       `json:"review_notes,omitempty"`
+	// Translated names what an adapter turned into kei-kun's features (the Carl idioms); not in
+	// the file.
+	Translated []string `json:"-"`
 }
-
-// Formats a file to import may have.
-const (
-	FormatKei  = "kei"  // File
-	FormatCarl = "carl" // Carl-bot's dashboard export, through the unverified adapter (package carl)
-)
 
 // ReadFile reads data in format into a File, with the adapter's warnings. A kei file refuses
 // unknown members.
@@ -60,17 +62,46 @@ func ReadFile(data []byte, format string) (File, []string, error) {
 		}
 		return f, nil, nil
 	case FormatCarl:
-		ts, warnings, err := carl.Parse(data)
+		ts, warnings, err := carltags.Parse(data)
 		if err != nil {
 			return File{}, nil, err //nolint:wrapcheck // carl names the export
 		}
 		f := File{Tags: make([]FileTag, len(ts))}
-		for i, t := range ts {
-			f.Tags[i] = FileTag{Name: t.Name, Content: t.Content, Aliases: t.Aliases, OwnerID: t.OwnerID, Uses: t.Uses, CreatedAt: t.CreatedAt}
+		for i := range ts {
+			t := &ts[i]
+			f.Tags[i] = FileTag{
+				Name: t.Name, Content: t.Content, Embed: fromCarl(t.Embed), OwnerID: t.OwnerID, Uses: t.Uses,
+				CreatedAt: t.CreatedAt, AllowedRoles: t.AllowedRoles, DeleteCall: t.DeleteCall, ReviewNotes: t.Review,
+				Translated: t.Translated,
+			}
 		}
 		return f, warnings, nil
 	}
 	return File{}, nil, fmt.Errorf("unknown format %q (formats: %s, %s)", format, FormatKei, FormatCarl)
+}
+
+// fromCarl is Carl's embed as a tag's; nil for none.
+func fromCarl(e *carltags.Embed) *Embed {
+	if e == nil {
+		return nil
+	}
+	out := &reply.Embed{Title: e.Title, Description: e.Description, URL: e.URL, Color: e.Color}
+	for _, f := range e.Fields {
+		out.Fields = append(out.Fields, reply.EmbedField{Name: f.Name, Value: f.Value, Inline: f.Inline})
+	}
+	if e.Author != nil {
+		out.Author = &reply.EmbedAuthor{Name: e.Author.Name, URL: e.Author.URL, IconURL: e.Author.IconURL}
+	}
+	if e.Footer != nil {
+		out.Footer = &reply.EmbedFooter{Text: e.Footer.Text, IconURL: e.Footer.IconURL}
+	}
+	if e.Image != nil {
+		out.Image = &reply.EmbedImage{URL: e.Image.URL}
+	}
+	if e.Thumbnail != nil {
+		out.Thumbnail = &reply.EmbedImage{URL: e.Thumbnail.URL}
+	}
+	return out
 }
 
 // exportJSON is rows as a File, by primary name, indented, with <, > and & as written.
@@ -80,8 +111,8 @@ func exportJSON(rows []stored) ([]byte, error) {
 		t := &rows[i]
 		created := t.CreatedAt
 		f.Tags[i] = FileTag{
-			Name: t.Name, Content: t.Content, Aliases: t.Aliases, OwnerID: t.OwnerID, Uses: t.Uses, CreatedAt: &created,
-			AllowedRoles: t.AllowedRoles, DeleteCall: t.DeleteCall,
+			Name: t.Name, Content: t.Content, Embed: t.Embed, Aliases: t.Aliases, OwnerID: t.OwnerID, Uses: t.Uses,
+			CreatedAt: &created, AllowedRoles: t.AllowedRoles, DeleteCall: t.DeleteCall, ReviewNotes: t.ReviewNotes,
 		}
 	}
 	slices.SortFunc(f.Tags, func(a, b FileTag) int { return cmp.Compare(a.Name, b.Name) })
@@ -98,20 +129,43 @@ func exportJSON(rows []stored) ([]byte, error) {
 // templateBlock is text in braces on one line.
 var templateBlock = regexp.MustCompile(`\{[^{}\n]+\}`)
 
-// placeholders removes the four placeholders from a body.
-var placeholders = strings.NewReplacer(phUser, "", phMention, "", phChannel, "", phArgs, "") //nolint:gochecknoglobals // never written
+// placeholders removes the placeholders from a body.
+var placeholders = strings.NewReplacer(phUser, "", phMention, "", phChannel, "", phArgs, "", phAvatar, "") //nolint:gochecknoglobals // never written
 
-// usesTemplates reports whether content holds a brace block once the placeholders are taken
-// out (so a block around one, "{if({args}):…}", counts): the old bot's TagScript, which is
+// noteTemplates is the review note of a body with template syntax and no other note.
+const noteTemplates = "template syntax"
+
+// usesTemplates reports whether b's text or embed holds a brace block once the placeholders are
+// taken out (so a block around one, "{if({args}):…}", counts): the old bot's TagScript, which is
 // stored as written and flagged for review.
-func usesTemplates(content string) bool {
-	return templateBlock.MatchString(placeholders.Replace(content))
+func usesTemplates(b Body) bool {
+	if templateBlock.MatchString(placeholders.Replace(b.Content)) {
+		return true
+	}
+	for _, s := range b.Embed.Texts() {
+		if templateBlock.MatchString(placeholders.Replace(s)) {
+			return true
+		}
+	}
+	return false
+}
+
+// reviewNotes are why ft's body b needs review: the file's notes, or noteTemplates when b uses
+// template syntax and the file names none; none when it doesn't need it.
+func reviewNotes(ft *FileTag, b Body) []string {
+	if len(ft.ReviewNotes) > 0 {
+		return slices.Clone(ft.ReviewNotes)
+	}
+	if usesTemplates(b) {
+		return []string{noteTemplates}
+	}
+	return nil
 }
 
 // ImportOptions change what Import does.
 type ImportOptions struct {
 	DryRun  bool         // write nothing: the report says what would happen
-	Replace bool         // a tag whose body differs gets the file's
+	Replace bool         // a tag whose body, embed or options differ gets the file's
 	Owner   snowflake.ID // the owner of tags the file names none for
 }
 
@@ -120,7 +174,7 @@ const (
 	ActCreated   = "created"
 	ActUnchanged = "unchanged"
 	ActReplaced  = "replaced"
-	ActConflict  = "conflict" // the body or options differ (without Replace), or the name is another tag's alias
+	ActConflict  = "conflict" // the body, embed or options differ (without Replace), or the name is another tag's alias
 	ActSkipped   = "skipped"  // invalid (options included), a duplicate in the file, no owner, or past the tag limit
 	ActAlias     = "alias"    // an alias added to a tag
 	ActNoAlias   = "alias skipped"
@@ -131,7 +185,11 @@ type ReportLine struct {
 	Action string
 	Name   string
 	Detail string // why, for a conflict or a skip
-	Review bool   // the body uses TagScript: stored as written, flagged
+	Review bool   // the body needs review (TagScript kept as written): flagged
+	// Translated names what the adapter turned into kei-kun's features; Notes why the body
+	// needs review.
+	Translated []string
+	Notes      []string
 }
 
 // Report is an import's outcome, line by line in file order.
@@ -221,11 +279,16 @@ func importTx(ctx context.Context, q db.DBTX, guild snowflake.ID, f *File, o Imp
 
 // tag imports ft and reports it, then its aliases when it is stored.
 func (im *importer) tag(ctx context.Context, ft *FileTag) error {
-	name, content := cleanName(ft.Name), cleanContent(ft.Content)
-	line := ReportLine{Name: name, Review: usesTemplates(content)}
+	name := cleanName(ft.Name)
+	line := ReportLine{Name: name, Translated: ft.Translated}
 	refusal := nameRefusal(name)
+	var body Body
 	if !refused(refusal) {
-		refusal = contentRefusal(content)
+		body, refusal = cleanBody(Body{Content: ft.Content, Embed: ft.Embed})
+	}
+	if !refused(refusal) {
+		line.Notes = reviewNotes(ft, body)
+		line.Review = len(line.Notes) > 0
 	}
 	var opts Options
 	if !refused(refusal) {
@@ -247,7 +310,7 @@ func (im *importer) tag(ctx context.Context, ft *FileTag) error {
 		return nil
 	}
 	im.seen[folds[0]] = true
-	id, err := im.store(ctx, ft, name, content, opts, folds, &line)
+	id, err := im.store(ctx, ft, name, body, opts, folds, &line)
 	if err != nil {
 		return err
 	}
@@ -299,44 +362,53 @@ func (im *importer) folds(ctx context.Context, name string, aliases []fileAlias)
 
 // store creates, leaves or replaces the tag named by folds[0] and says which in line; the ID is
 // that of the tag stored under the name now, 0 when the file's tag isn't (a conflict, a skip).
-func (im *importer) store(ctx context.Context, ft *FileTag, name, content string, opts Options, folds []string,
+func (im *importer) store(ctx context.Context, ft *FileTag, name string, b Body, opts Options, folds []string,
 	line *ReportLine,
 ) (int64, error) {
 	cur, ok := im.owners[folds[0]]
 	switch {
 	case ok && cur.Folds[0] != folds[0]:
 		line.Action, line.Detail = ActConflict, "an alias of "+cur.Name
-	case ok && cur.Content == content && cur.equal(opts):
+	case ok && cur.Content == b.Content && equalEmbed(cur.Embed, b.Embed) && cur.equal(opts):
 		line.Action = ActUnchanged
 		return cur.ID, nil
 	case ok && !im.o.Replace:
-		line.Action, line.Detail = ActConflict, "body differs"
-		if cur.Content == content {
-			line.Detail = "options differ"
-		}
+		line.Action, line.Detail = ActConflict, differs(cur, b)
 	case ok:
-		if _, err := updateTag(ctx, im.q, im.guild, cur.ID, content, opts, 0, line.Review); err != nil {
+		if _, err := updateTag(ctx, im.q, im.guild, cur.ID, b, opts, 0, line.Review, line.Notes); err != nil {
 			return 0, err
 		}
 		line.Action, im.wrote = ActReplaced, true
 		return cur.ID, nil
 	default:
-		id, err := createImported(ctx, im.q, im.guild, ft, name, content, opts, im.o, im.count, line)
+		id, err := createImported(ctx, im.q, im.guild, ft, name, b, opts, im.o, im.count, line)
 		if err != nil || id == 0 {
 			return 0, err
 		}
 		im.count++
 		im.wrote = true
-		im.owners[folds[0]] = &stored{ID: id, Name: name, Folds: folds[:1], Content: content, Options: opts}
+		im.owners[folds[0]] = &stored{ID: id, Name: name, Folds: folds[:1], Content: b.Content, Embed: b.Embed, Options: opts}
 		return id, nil
 	}
 	return 0, nil
 }
 
+// differs says what of a stored tag differs from the file's body b: the body, else the embed,
+// else the options.
+func differs(cur *stored, b Body) string {
+	switch {
+	case cur.Content != b.Content:
+		return "body differs"
+	case !equalEmbed(cur.Embed, b.Embed):
+		return "embed differs"
+	}
+	return "options differ"
+}
+
 // createImported creates ft as name with content and options opts, unless it has no owner or
 // the server is at the tag limit (count tags now); line says which. The ID is 0 when nothing was
 // created.
-func createImported(ctx context.Context, q db.DBTX, guild snowflake.ID, ft *FileTag, name, content string,
+func createImported(ctx context.Context, q db.DBTX, guild snowflake.ID, ft *FileTag, name string, b Body,
 	opts Options, o ImportOptions, count int, line *ReportLine,
 ) (int64, error) {
 	owner := cmp.Or(ft.OwnerID, o.Owner)
@@ -349,8 +421,8 @@ func createImported(ctx context.Context, q db.DBTX, guild snowflake.ID, ft *File
 		return 0, nil
 	}
 	id, err := insertTag(ctx, q, guild, &newTag{
-		Name: name, Content: content, OwnerID: owner, Uses: max(ft.Uses, 0), CreatedAt: ft.CreatedAt, Review: line.Review,
-		Options: opts,
+		Name: name, Body: b, OwnerID: owner, Uses: max(ft.Uses, 0), CreatedAt: ft.CreatedAt, Review: line.Review,
+		ReviewNotes: line.Notes, Options: opts,
 	})
 	if err != nil {
 		return 0, err

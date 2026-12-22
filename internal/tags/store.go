@@ -25,12 +25,15 @@ type stored struct {
 	Aliases   []string // by name
 	Folds     []string // SQL's lower() of Name, then of each alias, in that order
 	Content   string
+	Embed     *Embed // nil: none
 	OwnerID   snowflake.ID
 	Uses      int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	UpdatedBy *snowflake.ID
 	Review    bool
+	// ReviewNotes say why the body needs review; empty without review.
+	ReviewNotes []string
 	Options
 }
 
@@ -71,8 +74,9 @@ func allTags(ctx context.Context, q db.DBTX, guild snowflake.ID) ([]stored, erro
 		r := &rows[i]
 		if len(out) == 0 || out[len(out)-1].ID != r.ID {
 			out = append(out, stored{
-				ID: r.ID, Content: r.Content, OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses, CreatedAt: r.CreatedAt,
-				UpdatedAt: r.UpdatedAt, Review: r.Review, Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
+				ID: r.ID, Content: r.Content, Embed: storedEmbed(r.Embed), OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses,
+				CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Review: r.Review, ReviewNotes: notesOf(r.ReviewNotes),
+				Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
 			})
 		}
 		t := &out[len(out)-1]
@@ -130,8 +134,9 @@ func getTag(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) (store
 		return stored{}, false, fmt.Errorf("read names of tag %d: %w", id, err)
 	}
 	t := stored{
-		ID: r.ID, Content: r.Content, OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses, CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt, Review: r.Review, Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
+		ID: r.ID, Content: r.Content, Embed: storedEmbed(r.Embed), OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Review: r.Review, ReviewNotes: notesOf(r.ReviewNotes),
+		Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
 	}
 	if r.UpdatedBy != nil {
 		by := db.FromDB(*r.UpdatedBy)
@@ -156,25 +161,32 @@ func countAliases(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) 
 	return int(n), nil
 }
 
-// newTag is a tag to insert. CreatedAt nil is now; Uses and CreatedAt are an import's.
+// newTag is a tag to insert. CreatedAt nil is now; Uses, CreatedAt, Review and ReviewNotes are
+// an import's.
 type newTag struct {
-	Name      string
-	Aliases   []string
-	Content   string
-	OwnerID   snowflake.ID
-	Uses      int64
-	CreatedAt *time.Time
-	Review    bool
-	Options   Options
+	Name        string
+	Aliases     []string
+	Body        Body
+	OwnerID     snowflake.ID
+	Uses        int64
+	CreatedAt   *time.Time
+	Review      bool
+	ReviewNotes []string
+	Options     Options
 }
 
 // insertTag inserts t with its primary name and aliases (created by t's owner) and returns its
 // ID. A name taken is errNameTaken.
 func insertTag(ctx context.Context, q db.DBTX, guild snowflake.ID, t *newTag) (int64, error) {
+	embed, err := embedJSON(t.Body.Embed)
+	if err != nil {
+		return 0, err
+	}
 	qs := queries.New()
 	id, err := qs.InsertTag(ctx, q, queries.InsertTagParams{
-		GuildID: db.ID64(guild), Content: t.Content, OwnerID: db.ID64(t.OwnerID), Uses: t.Uses, Review: t.Review,
-		AllowedRoles: toIDs(t.Options.AllowedRoles), DeleteCall: t.Options.DeleteCall, CreatedAt: t.CreatedAt,
+		GuildID: db.ID64(guild), Content: t.Body.Content, Embed: embed, OwnerID: db.ID64(t.OwnerID), Uses: t.Uses,
+		Review: t.Review, ReviewNotes: toNotes(t.ReviewNotes), AllowedRoles: toIDs(t.Options.AllowedRoles),
+		DeleteCall: t.Options.DeleteCall, CreatedAt: t.CreatedAt,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("insert tag %q: %w", t.Name, err)
@@ -214,19 +226,23 @@ func insertName(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, na
 	return nil
 }
 
-// updateTag sets tag id's body and options, by (0: no one, an import), and its review flag; ok is
-// false when the tag is gone.
-func updateTag(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, content string, o Options, by snowflake.ID,
-	review bool,
+// updateTag sets tag id's body (text and embed) and options, by (0: no one, an import), and its
+// review flag and notes; ok is false when the tag is gone.
+func updateTag(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, b Body, o Options, by snowflake.ID,
+	review bool, notes []string,
 ) (bool, error) {
 	var updatedBy *int64
 	if by != 0 {
 		v := db.ID64(by)
 		updatedBy = &v
 	}
+	embed, err := embedJSON(b.Embed)
+	if err != nil {
+		return false, err
+	}
 	n, err := queries.New().UpdateTag(ctx, q, queries.UpdateTagParams{
-		GuildID: db.ID64(guild), ID: id, Content: content, UpdatedBy: updatedBy, Review: review,
-		AllowedRoles: toIDs(o.AllowedRoles), DeleteCall: o.DeleteCall,
+		GuildID: db.ID64(guild), ID: id, Content: b.Content, Embed: embed, UpdatedBy: updatedBy, Review: review,
+		ReviewNotes: toNotes(notes), AllowedRoles: toIDs(o.AllowedRoles), DeleteCall: o.DeleteCall,
 	})
 	if err != nil {
 		return false, fmt.Errorf("update tag %d: %w", id, err)
@@ -303,4 +319,20 @@ func fromIDs(v []int64) []snowflake.ID {
 		out[i] = db.FromDB(id)
 	}
 	return out
+}
+
+// toNotes is notes as the database stores them; never nil, so none is '{}'.
+func toNotes(notes []string) []string {
+	if notes == nil {
+		return []string{}
+	}
+	return notes
+}
+
+// notesOf is the stored notes; nil for none.
+func notesOf(v []string) []string {
+	if len(v) == 0 {
+		return nil
+	}
+	return v
 }

@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Person } from "@/api/gen/people";
-import type { Roles, Tag, Tags } from "@/api/gen/tags";
+import type { ImportReport, Roles, Tag, Tags } from "@/api/gen/tags";
 import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
 import { fakeApi, me, renderApp } from "@/test/app";
@@ -37,6 +37,7 @@ const list: Tags = {
       review: true,
       allowedRoles: [helper, gone],
       deleteCall: true,
+      embed: true,
     },
   ],
   next: "c1",
@@ -48,6 +49,14 @@ const tag: Tag = {
   name: "faq",
   aliases: ["questions"],
   content: "read the pins",
+  embed: {
+    title: "Pins",
+    description: "two pins",
+    fields: [{ name: "Where", value: "here", inline: true }],
+    footer: { text: "by staff" },
+    image: { url: "https://example.com/a.png" },
+  },
+  reviewNotes: ["{random}: random choice"],
   ownerId: sora,
   uses: 1234,
   createdAt: created,
@@ -84,6 +93,18 @@ const values = [
   "faq",
   "questions",
   "read the pins",
+  "Pins",
+  "two pins",
+  "Where",
+  "here",
+  "by staff",
+  "https://example.com/a.png",
+  "tags.json",
+  "dry.json",
+  "cf",
+  "{delete}: Delete prefix call",
+  "{random}: random choice",
+  "entry 3: no name, skipped",
   (1234).toLocaleString(),
   relativeTime(created, now.getTime()),
   relativeTime(updated, now.getTime()),
@@ -120,8 +141,60 @@ describe("tags section in en-XA", () => {
   });
 
   it("leaves no English in the new tag form", async () => {
-    render("/m/tags/new");
+    const { user } = render("/m/tags/new");
     await screen.findByRole("heading", { name: pseudo("New tag"), level: 1 });
+    await user.click(screen.getByRole("button", { name: pseudo("Add embed") }));
+    await user.click(screen.getByRole("button", { name: pseudo("Add field") }));
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in the import report", async () => {
+    const report: ImportReport = {
+      dryRun: true,
+      lines: [
+        {
+          action: "created",
+          name: "cf",
+          detail: "",
+          translated: ["{delete}: Delete prefix call"],
+          review: [],
+        },
+        {
+          action: "conflict",
+          name: "faq",
+          detail: "",
+          translated: [],
+          review: ["{random}: random choice"],
+        },
+      ],
+      warnings: ["entry 3: no name, skipped"],
+      created: 1,
+      replaced: 0,
+      unchanged: 0,
+      conflicts: 1,
+      skipped: 0,
+      aliases: 0,
+    };
+    const { user } = renderApp(
+      fakeApi({
+        me: () =>
+          Promise.resolve(
+            me({
+              caps: ["dashboard.use", "tags.manage", "tags.import"],
+              sections: [{ name: "tags", title: "Tags", cap: "dashboard.use" }],
+            }),
+          ),
+        send: <T,>() => Promise.resolve(report as T),
+      }),
+      { path: "/m/tags/import", sections: [section] },
+    );
+    await screen.findByRole("heading", { name: pseudo("Import tags"), level: 1 });
+    await user.upload(
+      screen.getByLabelText(pseudo("File")),
+      new File(["{}"], "dry.json", { type: "application/json" }),
+    );
+    await user.click(screen.getByRole("button", { name: pseudo("Dry run") }));
+    await screen.findByText("entry 3: no name, skipped");
     expectNoEnglish(renderedTexts(), values);
   });
 });

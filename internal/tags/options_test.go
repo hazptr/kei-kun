@@ -67,9 +67,9 @@ func TestOptionsStored(t *testing.T) {
 	if hit, _ := e.m.index.get().lookup("cf"); !slices.Equal(hit.roles, tag.AllowedRoles) || !hit.deleteCall {
 		t.Errorf("indexed %+v", hit)
 	}
-	_, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, "x", Options{AllowedRoles: []snowflake.ID{discordtest.GuildID}}, tag.UpdatedAt)
+	_, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{AllowedRoles: []snowflake.ID{discordtest.GuildID}}, tag.UpdatedAt)
 	wantRefusal(t, "edit with @everyone", refusal, err, msgRolesEveryone())
-	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, "x", Options{}, tag.UpdatedAt)
+	p, refusal, err := e.m.PrepareEdit(ctx, e.actor(staffID), id, Body{Content: "x"}, Options{}, tag.UpdatedAt)
 	if err != nil || refused(refusal) {
 		t.Fatalf("PrepareEdit %v %q", err, refusal.English())
 	}
