@@ -4,6 +4,10 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/disgoorg/disgo/discord"
+
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
 func TestEmbedEmptyAndOver(t *testing.T) {
@@ -98,6 +102,65 @@ func TestWrapLinks(t *testing.T) {
 	} {
 		if got := WrapLinks(in); got != want {
 			t.Errorf("WrapLinks(%q) = %q", in, got)
+		}
+	}
+}
+
+// total is what Discord counts against MaxEmbedTotal.
+func total(e *discord.Embed) int {
+	n := discordfmt.Units(e.Title) + discordfmt.Units(e.Description)
+	for _, f := range e.Fields {
+		n += discordfmt.Units(f.Name) + discordfmt.Units(f.Value)
+	}
+	if e.Author != nil {
+		n += discordfmt.Units(e.Author.Name)
+	}
+	if e.Footer != nil {
+		n += discordfmt.Units(e.Footer.Text)
+	}
+	return n
+}
+
+func TestRenderKeepsTheTotal(t *testing.T) {
+	t.Parallel()
+	e := &Embed{Title: "{args}", Description: "{args}", Footer: &EmbedFooter{Text: "{args}"}, Author: &EmbedAuthor{Name: "{args}"}}
+	for range 10 {
+		e.Fields = append(e.Fields, EmbedField{Name: "{args}", Value: "{args}"})
+	}
+	for _, n := range []int{2000, 3000} {
+		args := strings.Repeat("x", n)
+		out := Render(e, func(s string) string { return strings.ReplaceAll(s, "{args}", args) })
+		if out == nil || total(out) > MaxEmbedTotal {
+			t.Fatalf("args %d: total %d", n, total(out))
+		}
+		if out.Title == "" || out.Author == nil || out.Footer == nil || len(out.Fields) == 0 || len(out.Fields) == 10 {
+			t.Errorf("args %d: parts %q author %v footer %v fields %d", n, out.Title, out.Author, out.Footer, len(out.Fields))
+		}
+		for _, f := range out.Fields {
+			if f.Name == "" || f.Value == "" {
+				t.Errorf("args %d: empty field %+v", n, f)
+			}
+		}
+	}
+}
+
+func TestSentLink(t *testing.T) {
+	t.Parallel()
+	for s, want := range map[string]bool{
+		"https://example.com/a":    true,
+		"HTTP://example.com":       true,
+		"https://":                 false,
+		"https:///path":            false,
+		"https://exa mple.com":     false,
+		`https://example.com\a`:    false,
+		"https://example.com/%5Ca": false,
+		"https://[::1":             false,
+		"ftp://example.com":        false,
+		"https://:80/x":            false,
+		"https://" + strings.Repeat("a", MaxEmbedURL): false,
+	} {
+		if got := sentLink(s); got != want {
+			t.Errorf("sentLink(%q) = %v", s, got)
 		}
 	}
 }

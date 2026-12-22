@@ -34,7 +34,7 @@ type importForm struct {
 	replace bool
 }
 
-// importTags answers POST /tags/import: the file read in its format (carl when none) and imported
+// importTags answers POST /tags/import: the file read in its format (detected when none) and imported
 // with the viewer as the owner of tags the file names none for; the report, the warnings and the
 // counts. A file that doesn't read is 409 refused; a dry run writes nothing.
 func (m *Module) importTags(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +76,7 @@ func readImportForm(r *http.Request) (importForm, error) {
 	if err != nil {
 		return importForm{}, bad
 	}
-	form := importForm{format: FormatCarl}
+	form := importForm{format: FormatAuto}
 	seen := map[string]bool{}
 	for {
 		part, err := mr.NextPart()
@@ -120,7 +120,7 @@ func (form *importForm) set(name string, b []byte, bad error) error {
 		form.file = b
 	case ImportFormat:
 		form.format = string(b)
-		if form.format != FormatCarl && form.format != FormatKei {
+		if form.format != FormatAuto && form.format != FormatCarl && form.format != FormatKei {
 			return &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msgImportFormat()}
 		}
 	case ImportDryRun, ImportReplace:

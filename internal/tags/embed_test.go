@@ -316,7 +316,7 @@ func (e *env) upload(parts ...[2]string) *httptest.ResponseRecorder {
 
 // carlBody is a synthetic Carl tags body: one tag deleting its call, one with TagScript, one
 // without a name.
-const carlBody = `{"tags":[{"name":"cf","content":"{delete}Cloudflare","owner_id":"1215000000000000123","uses":3},` +
+const carlBody = `{"guild_roles":[],"tags":[{"name":"guide","content":"{delete}Read the guide","owner_id":"1215000000000000123","uses":3},` +
 	`{"name":"pick","content":"{random:a~b}"},{"content":"x"}]}`
 
 func TestImportRoute(t *testing.T) {
@@ -327,7 +327,7 @@ func TestImportRoute(t *testing.T) {
 		t.Fatalf("dry run %+v", dry)
 	}
 	cf, pick := dry.Lines[0], dry.Lines[1]
-	if cf.Name != "cf" || len(cf.Translated) != 1 || len(cf.Review) != 0 || pick.Name != "pick" || len(pick.Review) != 1 {
+	if cf.Name != "guide" || len(cf.Translated) != 1 || len(cf.Review) != 0 || pick.Name != "pick" || len(pick.Review) != 1 {
 		t.Errorf("lines %+v", dry.Lines)
 	}
 	if got := decode[Tags](t, e.serve(http.MethodGet, PathTags, nil, "", nil, staffID), http.StatusOK); len(got.Items) != 0 {
@@ -338,7 +338,7 @@ func TestImportRoute(t *testing.T) {
 		t.Fatalf("import %+v", done)
 	}
 	// The module reloaded: the tag answers at once. Its owner is the file's; the other's the viewer.
-	c, ok := e.m.index.get().lookup("cf")
+	c, ok := e.m.index.get().lookup("guide")
 	if !ok || !c.deleteCall {
 		t.Fatalf("cf after import %+v, %v", c, ok)
 	}

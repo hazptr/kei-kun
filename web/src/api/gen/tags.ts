@@ -63,6 +63,11 @@ export const FormatKei = "kei"; // the import shape (docs/tags.md#import), what 
  */
 export const FormatCarl = "carl"; // Carl-bot's dashboard tags: a full snapshot or its tags endpoint's body
 /**
+ * FormatAuto, the default, detects the format: a Carl snapshot (endpoints) or tags body
+ * (guild_roles) is carl, anything else kei.
+ */
+export const FormatAuto = "auto";
+/**
  * MaxImportFile is the largest file an import reads: 1,000 tags with their embeds are well under
  * it.
  */

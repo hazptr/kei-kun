@@ -78,8 +78,9 @@ field name 256 and value 1,024, footer 2,048, all texts together 6,000. Each lin
 `http://`/`https://` or starts with `{avatar}` or `{args}`. Empty parts are dropped.
 
 The placeholders fill the embed's texts and links as they fill the body. A text the placeholders
-make too long is cut to its limit (the description last, so the whole fits 6,000), and a link that
-isn't one once filled (`{args}` holding no link) is left out. An embed's text never previews a
+make too long is cut to its limit and to what is left of the 6,000 total, filled in the order
+title, author, footer, fields, description (fields stop once nothing is left), and a link that
+isn't one once filled (`{args}` holding no link, or a malformed address) is left out. An embed's text never previews a
 link.
 
 Embeds are made and edited on the dashboard. `/tags create` makes text tags; `/tags edit` keeps
@@ -152,7 +153,7 @@ The Tags section, under `dashboard.use`, has three pages:
 - **Tag** (`/m/tags/<id>`): the whole tag with its embed's preview, the review notes of an
   imported tag, and its options. Holders of `tags.manage` can edit the body, embed and options,
   add and remove aliases, and delete the tag.
-- **Import** (`/m/tags/import`, `tags.import`): a file, its format (Carl-bot or a kei-kun export)
+- **Import** (`/m/tags/import`, `tags.import`): a file, its format (Detect, the default, Carl-bot or a kei-kun export)
   and *Replace differing tags*. *Dry run* shows the report (each tag's action, the Carl idioms
   translated, why a body needs review, the file's warnings and the counts) and writes nothing;
   *Import* then runs the same file and choices. Changing either asks for a new dry run.
@@ -174,7 +175,7 @@ Discord (the session's roles; every tag for `tags.manage` holders); every change
 | `POST /api/m/tags/{id}/aliases` | Adds an alias (`{"alias"}`). |
 | `DELETE /api/m/tags/{id}/aliases/{name}` | Removes an alias. |
 | `GET /api/m/tags/export` | Every tag as `tags.json` in the [import shape](#import), a download. `tags.manage`. |
-| `POST /api/m/tags/import` | Multipart: `file` (at most 32 MiB), `format` (`carl`, the default, or `kei`), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "review"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "aliases"}`. Tags the file names no owner for are the viewer's. `tags.import`. `400` for a missing file or an unknown or repeated part; `409` `refused` for an unknown format, a file too big or one that doesn't read. |
+| `POST /api/m/tags/import` | Multipart: `file` (at most 32 MiB), `format` (`auto`, the default, `carl` or `kei`), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "review"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "aliases"}`. Tags the file names no owner for are the viewer's. `tags.import`. `400` for a missing file or an unknown or repeated part; `409` `refused` for an unknown format, a file too big or one that doesn't read. |
 | `GET /api/m/tags/roles` | The roles allowed roles may name: `{"roles": [{"id", "name", "color", "position"}]}`, highest first, without `@everyone`. |
 
 Errors on a change:
@@ -216,7 +217,7 @@ The `tags` group. Keys, defaults and limits: [configuration.md](configuration.md
 ## Import
 
 The dashboard's Import page ([above](#dashboard)) and, for operators,
-`kei-kun tags import [--format carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE` import a
+`kei-kun tags import [--format auto|carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE` import a
 tags file for the bound server through the same code. The command reads `DATABASE_URL`. It doesn't
 migrate, so the bot must have started once. A tag the file names no owner for goes to `--owner`
 (on the dashboard: the importing member).
@@ -225,10 +226,10 @@ The documented shape (`--format kei`, also what `/tags export` writes):
 
 ```json
 {"tags": [
-  {"name": "cf", "content": "Cloudflare: …", "aliases": ["cloudflare"],
+  {"name": "guide", "content": "Read the guide: …", "aliases": ["howto"],
    "owner_id": "123456789012345678", "uses": 12, "created_at": "2024-03-01T10:00:00Z",
    "allowed_roles": ["234567890123456789"], "delete_call": true,
-   "embed": {"title": "Cloudflare", "color": 16753920}, "review_notes": []}
+   "embed": {"title": "Guide", "color": 3833813}, "review_notes": []}
 ]}
 ```
 
@@ -238,9 +239,14 @@ say why the body needs review. Unknown fields are refused.
 
 ### Carl-bot
 
-`--format carl` (the default) reads Carl-bot's tags through `internal/tags/carltags` (on the shared reader `internal/carl`): either a
-dashboard snapshot, `{"guild", "taken_at", "endpoints": {"tags": {"status", "body", "body_raw"}}}`,
-or the tags endpoint's body itself (`{"tags": [...], "guild_roles": [...], ...}`).
+`--format carl` reads Carl-bot's tags through `internal/tags/carltags` (on the shared reader
+`internal/carl`): either a dashboard snapshot, `{"guild", "taken_at", "endpoints": {"tags":
+{"status", "body", "body_raw"}}}`, or the tags endpoint's body itself (`{"tags": [...],
+"guild_roles": [...], ...}`). The default, `auto` (the dashboard's *Detect*), reads a file with a
+top-level `endpoints` or `guild_roles` as Carl's and any other as the kei-kun shape, so an export
+imports back as itself. A file read as Carl's that is a kei-kun export (a bare body without
+`guild_roles` and `channels`, or a tag with `allowed_roles`, `aliases`, `delete_call` or
+`review_notes`) is refused, naming `kei`.
 
 **IDs**: Carl sends user and role IDs as JSON numbers too large for JavaScript, which a browser's
 `JSON.parse` rounds. The snapshot's `body_raw` (the server's text) is read first and keeps them
@@ -256,14 +262,14 @@ lists them in the report (`translated: …`):
 |---|---|
 | `{delete}`, `{del}` | Delete prefix call on |
 | The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | dropped: a prefix call sent as a reply pings the replied member already (`reply_ping`) |
-| `{require(message):role, …}` | Allowed roles (mentions, IDs or names; a name matched exactly, then without case) |
-| Carl's dashboard embed, `{embed(title\|description\|url\|color):…}` | the tag's [embed](#embeds) |
+| `{require(message):role, …}` | Allowed roles (mentions, IDs or names; a name matched exactly, then without case); with `role_wl` or another `{require}`, only the roles in all of them (Carl checks each). None left: kept for review. |
+| Carl's dashboard embed, `{embed(title\|description\|url\|color):…}` with a plain value | the tag's [embed](#embeds); the blocks build one when the tag has none |
 | `{args}`, `{args(1)}`, `{1}`, `{message}` | `{args}` |
 | `{user(name)}`, `{target}`, `{target(name)}` | `{user}` |
 | `{user(mention)}` | `{mention}` |
 | `{user(avatar)}`, `{user(icon)}`, `{target(avatar)}` | `{avatar}` |
 | `{=():}`, `{override}` (without a command block) | dropped |
-| `role_wl` | Allowed roles |
+| `role_wl` | Allowed roles (narrowed by `{require}`) |
 
 Carl's `{target}` means the member mentioned in the call; kei-kun has no such placeholder, so it
 becomes the caller (noted in the report). Everything else (conditions, `{random}`, `{range}`,

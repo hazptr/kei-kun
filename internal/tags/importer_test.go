@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/snowflake/v2"
+
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
@@ -31,20 +33,66 @@ func TestUsesTemplates(t *testing.T) {
 
 func TestReadFile(t *testing.T) {
 	t.Parallel()
-	f, warnings, err := ReadFile([]byte(`{"tags":[{"name":"cf","content":"x","aliases":["c"],"owner_id":"1215000000000000020","uses":3,
+	f, warnings, err := ReadFile([]byte(`{"tags":[{"name":"guide","content":"x","aliases":["c"],"owner_id":"1215000000000000020","uses":3,
 		"created_at":"2024-03-01T10:00:00Z"}]}`), FormatKei)
 	if err != nil || warnings != nil || len(f.Tags) != 1 || f.Tags[0].OwnerID != staffID || f.Tags[0].CreatedAt == nil {
 		t.Fatalf("ReadFile = %+v, %q, %v", f, warnings, err)
 	}
-	if _, _, readErr := ReadFile([]byte(`{"tags":[{"name":"cf","content":"x","bogus":{}}]}`), FormatKei); readErr == nil {
+	if _, _, readErr := ReadFile([]byte(`{"tags":[{"name":"guide","content":"x","bogus":{}}]}`), FormatKei); readErr == nil {
 		t.Error("kei format took an unknown field")
 	}
 	if _, _, readErr := ReadFile([]byte(`[]`), "yaml"); readErr == nil {
 		t.Error("unknown format read")
 	}
-	f, _, err = ReadFile([]byte(`{"tags":[{"name":"cf","content":"x {delete}","owner_id":"1215000000000000020","embed":"{}"}]}`), FormatCarl)
-	if err != nil || len(f.Tags) != 1 || f.Tags[0].OwnerID != staffID || !f.Tags[0].DeleteCall || f.Tags[0].Content != "x" {
-		t.Errorf("carl = %+v, %v", f, err)
+	carlBody := `{"guild_roles":[],"tags":[{"name":"guide","content":"x {delete}","owner_id":"1215000000000000020","embed":"{}"}]}`
+	for _, format := range []string{FormatCarl, FormatAuto} {
+		f, _, err = ReadFile([]byte(carlBody), format)
+		if err != nil || len(f.Tags) != 1 || f.Tags[0].OwnerID != staffID || !f.Tags[0].DeleteCall || f.Tags[0].Content != "x" {
+			t.Errorf("carl (%s) = %+v, %v", format, f, err)
+		}
+	}
+	// A kei-kun export is no Carl body: refused as one, naming the format to use.
+	for _, kei := range []string{
+		`{"tags":[{"name":"guide","content":"x"}]}`,
+		`{"guild_roles":[],"tags":[{"name":"guide","content":"x","allowed_roles":["1"]}]}`,
+		`{"guild_roles":[],"tags":[{"name":"guide","content":"x","delete_call":true}]}`,
+	} {
+		if _, _, err := ReadFile([]byte(kei), FormatCarl); err == nil || !strings.Contains(err.Error(), "format kei") {
+			t.Errorf("kei file %s read as carl: %v", kei, err)
+		}
+	}
+}
+
+func TestDetectFormat(t *testing.T) {
+	t.Parallel()
+	for data, want := range map[string]string{
+		`{"endpoints":{}}`:             FormatCarl,
+		`{"guild_roles":[],"tags":[]}`: FormatCarl,
+		`{"tags":[]}`:                  FormatKei,
+		`not json`:                     FormatKei,
+	} {
+		if got := DetectFormat([]byte(data)); got != want {
+			t.Errorf("DetectFormat(%s) = %s", data, got)
+		}
+	}
+}
+
+// An export imports back unchanged under the default format, options and all.
+func TestExportImportsBackDetected(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.createWith("guide", "Read the guide", Options{AllowedRoles: []snowflake.ID{mgrRole}, DeleteCall: true}, "howto")
+	body, _, err := e.m.export(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := ReadFile(body, FormatAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Import(t.Context(), e.pool, discordtest.GuildID, &f, ImportOptions{})
+	if err != nil || !slices.Equal(lines(rep), []string{"unchanged guide"}) {
+		t.Errorf("re-import %q, %v", lines(rep), err)
 	}
 }
 

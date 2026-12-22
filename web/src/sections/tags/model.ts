@@ -11,6 +11,7 @@ import {
   MaxEmbedTotal,
 } from "@/api/gen/reply";
 import {
+  FormatAuto,
   FormatCarl,
   FormatKei,
   ImportDryRun,
@@ -85,8 +86,8 @@ export const importPath = `${apiBase}${PathImport}`;
 /** GET /tags/export's path: a download. */
 export const exportPath = `${apiBase}${PathExport}`;
 
-/** The formats an import reads, Carl's first (the default). */
-export const importFormats = [FormatCarl, FormatKei] as const;
+/** The formats an import reads, detection first (the default). */
+export const importFormats = [FormatAuto, FormatCarl, FormatKei] as const;
 export type ImportFormatName = (typeof importFormats)[number];
 
 /** POST /tags/import's multipart body. */

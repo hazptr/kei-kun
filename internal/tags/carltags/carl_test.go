@@ -58,7 +58,7 @@ func parseOne(t *testing.T, content, embed string) Tag {
 
 func TestParseShapes(t *testing.T) {
 	t.Parallel()
-	body := bodyJSON(t, tag("cf", "Cloudflare", "{}"))
+	body := bodyJSON(t, tag("guide", "Read the guide", "{}"))
 	want := snowflake.MustParse(owner)
 
 	// The bare body: the server's text, exact.
@@ -204,7 +204,7 @@ func TestTranslate(t *testing.T) {
 			review: []string{`{require}: unknown role "Nobody"`, "{require}: no role resolved, kept"},
 		},
 		{name: "blacklist", content: "{blacklist:Staff}x", want: "{blacklist:Staff}x", review: []string{"{blacklist}: no equivalent"}},
-		{name: "color without embed", content: "{embed(color):#bdcf47}\nx", want: "x", translated: []string{"{embed(color)} without an embed: dropped"}},
+		{name: "color without embed", content: "{embed(color):#3a7bd5}\nx", want: "x", translated: []string{"{embed(color)}: embed color"}},
 		{name: "override alone", content: "{override}x", want: "x", translated: []string{"{override}: no-op without a command block, dropped"}},
 		{
 			name: "override with command", content: "{override}\n{command:mute {args}}", want: "{override}\n{command:mute {args}}",
@@ -253,15 +253,15 @@ func sorted(ids []snowflake.ID) []snowflake.ID {
 
 func TestTranslateEmbed(t *testing.T) {
 	t.Parallel()
-	embed := `{"color": 5198940, "title": "Guide", "url": "https://example.com/guide",
+	embed := `{"color": 3833813, "title": "Guide", "url": "https://example.com/guide",
 		"description": "Read it, {user}.", "fields": [{"name": "Step", "value": "{strf:%Y}", "inline": true}],
 		"footer": {"text": "Sent by {user(name)}", "icon_url": "{user(icon)}"},
 		"author": {"name": "{target(user)}", "icon_url": "{target(icon)}"},
 		"thumbnail": {"url": "https://example.com/t.png"}, "image": {"url": "https://example.com/i.png"},
 		"timestamp": "2024-01-01T00:00:00Z"}`
-	got := parseOne(t, "{delete}\n{embed(color):#f48120}\n{embed(title):Fixed}\n{embed(description):{args}}", embed)
+	got := parseOne(t, "{delete}\n{embed(color):#2e8b57}\n{embed(title):Fixed}\n{embed(description):{args}}", embed)
 	e := got.Embed
-	if e == nil || e.Color != 0xf48120 || e.Title != "Fixed" || e.Description != "Read it, {user}." ||
+	if e == nil || e.Color != 0x2e8b57 || e.Title != "Fixed" || e.Description != "Read it, {user}." ||
 		e.Footer.Text != "Sent by {user}" || e.Footer.IconURL != "{avatar}" || e.Author.Name != "{user}" ||
 		e.Author.IconURL != "{avatar}" || e.Thumbnail.URL == "" || e.Image.URL == "" || e.URL == "" ||
 		len(e.Fields) != 1 || !e.Fields[0].Inline || e.Fields[0].Value != "{strf:%Y}" {
@@ -297,5 +297,52 @@ func TestTranslateEmbed(t *testing.T) {
 	}
 	if got := parseOne(t, "x", "{nope"); got.Embed != nil || !slices.Equal(got.Review, []string{"embed unreadable"}) {
 		t.Errorf("bad embed %+v %q", got.Embed, got.Review)
+	}
+}
+
+func TestEmbedBlocksBuildAnEmbed(t *testing.T) {
+	t.Parallel()
+	for _, embed := range []string{"{}", ""} {
+		got := parseOne(t, "{embed(title):Guide}\n{embed(description):Read it first.}\n{embed(color):#3a7bd5}", embed)
+		if got.Content != "" || got.Embed == nil || got.Embed.Title != "Guide" || got.Embed.Description != "Read it first." ||
+			got.Embed.Color != 0x3a7bd5 || len(got.Review) > 0 {
+			t.Errorf("embed %q: content %q embed %+v review %q", embed, got.Content, got.Embed, got.Review)
+		}
+	}
+}
+
+func TestRequireNarrowsTheAllowList(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, content string
+		wl            []any
+		want          string
+		roles         []snowflake.ID
+		review        []string
+	}{
+		{"both", "{require:Helpers,Staff}x", []any{roleB.String()}, "x", []snowflake.ID{roleB}, nil},
+		{"allow-list only", "x", []any{roleA.String(), roleB.String()}, "x", []snowflake.ID{roleA, roleB}, nil},
+		{"require only", "{require:Staff}x", nil, "x", []snowflake.ID{roleB}, nil},
+		{
+			"disjoint", "{require:Helpers}x",
+			[]any{roleB.String()},
+			"{require:Helpers}x",
+			[]snowflake.ID{roleB},
+			[]string{"{require}: no role also allowed by the role allow-list, kept"},
+		},
+		{"two requires", "{require:Helpers,Staff}{require:Staff}x", nil, "x", []snowflake.ID{roleB}, nil},
+	} {
+		x := tag("t", c.content, "")
+		if c.wl != nil {
+			x["role_wl"] = c.wl
+		}
+		tags, _, err := Parse([]byte(bodyJSON(t, x)))
+		if err != nil || len(tags) != 1 {
+			t.Fatalf("%s: %v %v", c.name, tags, err)
+		}
+		got := tags[0]
+		if got.Content != c.want || !slices.Equal(got.AllowedRoles, c.roles) || !slices.Equal(got.Review, c.review) {
+			t.Errorf("%s: content %q roles %v review %q", c.name, got.Content, got.AllowedRoles, got.Review)
+		}
 	}
 }

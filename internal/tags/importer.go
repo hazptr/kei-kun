@@ -52,6 +52,9 @@ type FileTag struct {
 // ReadFile reads data in format into a File, with the adapter's warnings. A kei file refuses
 // unknown members.
 func ReadFile(data []byte, format string) (File, []string, error) {
+	if format == FormatAuto {
+		format = DetectFormat(data)
+	}
 	switch format {
 	case FormatKei:
 		var f File
@@ -77,7 +80,23 @@ func ReadFile(data []byte, format string) (File, []string, error) {
 		}
 		return f, warnings, nil
 	}
-	return File{}, nil, fmt.Errorf("unknown format %q (formats: %s, %s)", format, FormatKei, FormatCarl)
+	return File{}, nil, fmt.Errorf("unknown format %q (formats: %s, %s, %s)", format, FormatAuto, FormatKei, FormatCarl)
+}
+
+// DetectFormat is data's format: carl for a Carl dashboard snapshot (a top-level endpoints) or
+// tags body (guild_roles), kei for anything else (an export; a file that doesn't read fails
+// there).
+func DetectFormat(data []byte) string {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(data, &top) == nil {
+		if _, ok := top["endpoints"]; ok {
+			return FormatCarl
+		}
+		if _, ok := top["guild_roles"]; ok {
+			return FormatCarl
+		}
+	}
+	return FormatKei
 }
 
 // fromCarl is Carl's embed as a tag's; nil for none.

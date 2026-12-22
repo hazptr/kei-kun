@@ -24,14 +24,18 @@ type translation struct {
 	content    string
 	embed      *Embed
 	deleteCall bool
+	// roles are the allowed roles: the role allow-list's, narrowed by each {require} (Carl
+	// enforces all of them); restricted says whether any applies.
 	roles      []snowflake.ID
+	restricted bool
 	translated []string
 	review     []string
 }
 
-// translate translates content and embed (nil: none) with v's roles and channels.
-func translate(content string, embed *Embed, v *env) translation {
-	t := &translation{embed: embed}
+// translate translates content and embed (nil: none) with v's roles and channels; wl are the
+// role allow-list's roles (nil: no allow-list).
+func translate(content string, embed *Embed, wl []snowflake.ID, v *env) translation {
+	t := &translation{embed: embed, roles: wl, restricted: wl != nil}
 	if embed != nil {
 		t.embedTexts()
 	}
@@ -189,9 +193,10 @@ func (t *translation) substitute(b carl.Block) (string, bool) {
 // hexColor is an embed color in hex.
 var hexColor = regexp.MustCompile(`^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$`)
 
-// require turns {require(message):role,…} into allowed roles (carl.Server.Roles). A channel or an
-// unknown entry is a review reason; the block goes once at least one role resolved (the tag is
-// then only stricter than Carl's).
+// require turns {require(message):role,…} into allowed roles (carl.Server.Roles), narrowing the
+// roles already allowed (the allow-list, an earlier {require}): Carl enforces every one. A channel
+// or an unknown entry is a review reason; the block goes once at least one role resolved (the tag
+// is then only stricter than Carl's), and stays with a review reason when none is left.
 func (t *translation) require(l carl.RoleList, v *env) bool {
 	got, unresolved := v.Roles(l.Items)
 	for _, u := range unresolved {
@@ -201,7 +206,14 @@ func (t *translation) require(l carl.RoleList, v *env) bool {
 		t.review = append(t.review, "{require}: no role resolved, kept")
 		return false
 	}
-	t.roles = append(t.roles, got...)
+	if t.restricted {
+		got = slices.DeleteFunc(got, func(id snowflake.ID) bool { return !slices.Contains(t.roles, id) })
+		if len(got) == 0 {
+			t.review = append(t.review, "{require}: no role also allowed by the role allow-list, kept")
+			return false
+		}
+	}
+	t.roles, t.restricted = got, true
 	t.translated = append(t.translated, "{require}: allowed roles")
 	if l.Message != "" {
 		t.translated = append(t.translated, "{require} message dropped")
@@ -210,7 +222,7 @@ func (t *translation) require(l carl.RoleList, v *env) bool {
 }
 
 // embedBlock applies {embed(color|title|description|url):value} with a plain value to the
-// embed; without one (Carl applies embed blocks only to a dashboard embed) it is dropped. It
+// embed, starting one when the tag has none. It
 // reports whether the block goes; one it can't apply stays with a review reason.
 func (t *translation) embedBlock(b carl.Block) bool {
 	attr := strings.ToLower(strings.TrimSpace(b.Param))
@@ -220,11 +232,11 @@ func (t *translation) embedBlock(b carl.Block) bool {
 		t.review = append(t.review, "{embed("+attr+")}: no equivalent")
 		return false
 	case t.embed == nil:
-		t.translated = append(t.translated, "{embed("+attr+")} without an embed: dropped")
-	default:
-		set(t.embed)
-		t.translated = append(t.translated, "{embed("+attr+")}: embed "+attr)
+		// Carl's attribute blocks build an embed of their own.
+		t.embed = &Embed{}
 	}
+	set(t.embed)
+	t.translated = append(t.translated, "{embed("+attr+")}: embed "+attr)
 	return true
 }
 

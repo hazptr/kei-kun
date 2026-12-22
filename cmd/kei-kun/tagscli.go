@@ -16,13 +16,13 @@ import (
 )
 
 // tagsUsage is `kei-kun tags`' usage line.
-const tagsUsage = "usage: kei-kun tags import [--format carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE"
+const tagsUsage = "usage: kei-kun tags import [--format auto|carl|kei] [--dry-run] [--replace] [--owner USER_ID] FILE"
 
 // tagsCommand runs `kei-kun tags import`: it imports a tags file (docs/tags.md#import) for the
 // server bound in the database get's environment names, printing a line per tag and alias (with
 // the Carl idioms translated and why a body needs review) and a summary to out. --format carl
-// (the default) reads Carl-bot's tags (a dashboard snapshot or the tags endpoint's body), kei the
-// documented shape. Nothing is written with --dry-run; with --replace a stored tag whose body,
+// reads Carl-bot's tags (a dashboard snapshot or the tags endpoint's body), kei the documented
+// shape; auto (the default) tells them apart (DetectFormat). Nothing is written with --dry-run; with --replace a stored tag whose body,
 // embed or options differ gets the file's. It never migrates.
 func tagsCommand(ctx context.Context, args []string, get func(string) string, out, errOut io.Writer) int {
 	ia, err := parseImportArgs(args)
@@ -70,7 +70,7 @@ func parseImportArgs(args []string) (importArgs, error) {
 	}
 	fs := flag.NewFlagSet("kei-kun tags import", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	format := fs.String("format", tags.FormatCarl, "")
+	format := fs.String("format", tags.FormatAuto, "")
 	dryRun := fs.Bool("dry-run", false, "")
 	replace := fs.Bool("replace", false, "")
 	owner := fs.String("owner", "", "")

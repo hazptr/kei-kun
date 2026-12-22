@@ -34,7 +34,7 @@ func TestParseImportArgs(t *testing.T) {
 	if err != nil || ia.format != tags.FormatKei || !ia.opts.DryRun || !ia.opts.Replace || ia.opts.Owner != 1215000000000000020 || ia.file != "f.json" {
 		t.Errorf("parse = %+v, %v", ia, err)
 	}
-	if ia, err := parseImportArgs([]string{"import", "f.json"}); err != nil || ia.format != tags.FormatCarl {
+	if ia, err := parseImportArgs([]string{"import", "f.json"}); err != nil || ia.format != tags.FormatAuto {
 		t.Errorf("default format = %+v, %v", ia, err)
 	}
 	for _, bad := range [][]string{
@@ -62,7 +62,7 @@ func TestTagsCommandOffline(t *testing.T) {
 		!strings.Contains(errOut, "kei-kun tags: open:") {
 		t.Errorf("missing file: %d %q", code, errOut)
 	}
-	bad := writeFile(t, `{"tags":[{"name":"cf","content":"x","embed":1}]}`)
+	bad := writeFile(t, `{"tags":[{"name":"guide","content":"x","embed":1}]}`)
 	if code, _, errOut := tagsCLI(t, get, "import", "--format", "kei", bad); code != exitFailed || !strings.Contains(errOut, "read tags file") {
 		t.Errorf("unknown field: %d %q", code, errOut)
 	}
@@ -76,7 +76,7 @@ func TestTagsImportCLI(t *testing.T) {
 	_, get := cliDB(t, nil)
 	// A Carl snapshot as the browser script saves it: the server's text kept in body_raw.
 	raw := `{"guild_roles": [], "channels": [], "tags": [
-		{"name": "cf", "content": "{delete}\nCloudflare {if({user(id)} != {target(id)}):<@{target(id)}>}", "embed": "{}",
+		{"name": "guide", "content": "{delete}\nRead the guide {if({user(id)} != {target(id)}):<@{target(id)}>}", "embed": "{}",
 		 "owner_id": 1215000000000000020},
 		{"name": "script", "content": "{random:a,b}", "embed": null},
 		{"name": "", "content": "x"}]}`
@@ -91,7 +91,7 @@ func TestTagsImportCLI(t *testing.T) {
 	if code != exitOK || !strings.Contains(errOut, "warning: entry 3: no name, skipped") {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
-	want := "created: cf\n  translated: {delete}: Delete prefix call; reply-target mention: dropped (reply ping)\n" +
+	want := "created: guide\n  translated: {delete}: Delete prefix call; reply-target mention: dropped (reply ping)\n" +
 		"created: script (review: {random}: random choice)\n" +
 		"tags import: 2 created, 0 replaced, 0 unchanged, 0 conflicts, 0 skipped, 0 aliases added; dry run, nothing written\n"
 	if out != want {

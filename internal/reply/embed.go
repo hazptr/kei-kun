@@ -1,6 +1,7 @@
 package reply
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -120,101 +121,122 @@ func LinkOK(s string, placeholders ...string) bool {
 
 func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }
 
-// sentLink reports whether a filled-in link is one Discord takes: http(s) with a host part, no
-// white space, at most MaxEmbedURL bytes.
+// sentLink reports whether a filled-in link is one Discord takes: an http(s) URL that parses,
+// with a host, no white space and no backslash (escaped or not), at most MaxEmbedURL bytes. A
+// link Discord would refuse fails the whole message, so Render drops it instead.
 func sentLink(s string) bool {
 	l := strings.ToLower(s)
-	return (strings.HasPrefix(l, "https://") && len(s) > len("https://") ||
-		strings.HasPrefix(l, "http://") && len(s) > len("http://")) &&
-		len(s) <= MaxEmbedURL && !strings.ContainsFunc(s, isSpace)
+	if len(s) > MaxEmbedURL || strings.ContainsFunc(s, isSpace) || strings.Contains(s, `\`) ||
+		strings.Contains(l, "%5c") {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.Hostname() != ""
 }
 
-// Render is e (nil: none) as sent: its texts filled by fill and cut to Discord's limits (the
-// description last, so the whole fits), its links filled by fill and dropped when they make no
+// Render is e (nil: none) as sent: its texts filled by fill and cut to Discord's limits, each to
+// its own and to what is left of the 6,000 total, in the order title, author, footer, fields,
+// description (fields stop once the total is spent), its links filled by fill and dropped when they make no
 // link Discord takes, a field or part filled with nothing left out; nil when nothing is left
 // (Discord refuses an empty embed).
 func Render(e *Embed, fill func(string) string) *discord.Embed {
 	if e == nil {
 		return nil
 	}
-	f := filler(fill)
+	f := &filler{fill: fill, left: MaxEmbedTotal}
 	out := &discord.Embed{Title: f.cut(e.Title, MaxEmbedTitle), URL: f.link(e.URL), Color: e.Color}
-	var n [3]int
-	out.Fields, n[0] = f.fields(e.Fields)
-	out.Author, n[1] = f.author(e.Author)
-	out.Footer, n[2] = f.footer(e.Footer)
+	out.Author = f.author(e.Author)
+	out.Footer = f.footer(e.Footer)
+	out.Fields = f.fields(e.Fields)
+	out.Description = f.cut(e.Description, MaxEmbedDescription)
 	out.Image, out.Thumbnail = f.image(e.Image), f.image(e.Thumbnail)
-	used := discordfmt.Units(out.Title) + n[0] + n[1] + n[2]
-	out.Description = f.cut(e.Description, min(MaxEmbedDescription, max(MaxEmbedTotal-used, 0)))
 	if blank(out) {
 		return nil
 	}
 	return out
 }
 
-// filler fills an embed's texts and links for Render.
-type filler func(string) string
+// filler fills an embed's texts and links for Render, keeping the units left of the embed's
+// total (MaxEmbedTotal): each text is cut to its own limit or what is left, whichever is less,
+// in the order Render fills them (title, author, footer, fields, description).
+type filler struct {
+	fill func(string) string
+	left int
+}
 
-// cut is s filled and cut to n units.
-func (f filler) cut(s string, n int) string {
-	return discordfmt.Cut(f(s), n, func(s string) string { return s })
+// cut is s filled and cut to n units or what is left of the total; "" once nothing is.
+func (f *filler) cut(s string, n int) string {
+	n = min(n, f.left)
+	if n <= 0 {
+		return ""
+	}
+	out := discordfmt.Cut(f.fill(s), n, func(s string) string { return s })
+	f.left -= discordfmt.Units(out)
+	return out
 }
 
 // link is s filled, or "" when that is no link Discord takes.
-func (f filler) link(s string) string {
+func (f *filler) link(s string) string {
 	if s == "" {
 		return ""
 	}
-	if out := f(s); sentLink(out) {
+	if out := f.fill(s); sentLink(out) {
 		return out
 	}
 	return ""
 }
 
-// fields are in as sent, those filled with nothing left out, and their units.
-func (f filler) fields(in []EmbedField) ([]discord.EmbedField, int) {
-	var (
-		out  []discord.EmbedField
-		used int
-	)
+// fields are in as sent: those filled with nothing left out, and none once the total is spent
+// (a field's name is never cut to nothing while its value shows).
+func (f *filler) fields(in []EmbedField) []discord.EmbedField {
+	var out []discord.EmbedField
 	for _, fl := range in {
-		name, value := f.cut(fl.Name, MaxEmbedFieldName), f.cut(fl.Value, MaxEmbedFieldValue)
+		if f.left < 2 {
+			break
+		}
+		save := f.left
+		name := f.cut(fl.Name, MaxEmbedFieldName)
+		value := f.cut(fl.Value, MaxEmbedFieldValue)
 		if strings.TrimSpace(name) == "" || strings.TrimSpace(value) == "" {
+			f.left = save
 			continue
 		}
 		inline := fl.Inline
 		out = append(out, discord.EmbedField{Name: name, Value: value, Inline: &inline})
-		used += discordfmt.Units(name) + discordfmt.Units(value)
 	}
-	return out, used
+	return out
 }
 
-// author is a as sent (nil when its name fills with nothing), and its units.
-func (f filler) author(a *EmbedAuthor) (*discord.EmbedAuthor, int) {
+// author is a as sent; nil when its name fills with nothing.
+func (f *filler) author(a *EmbedAuthor) *discord.EmbedAuthor {
 	if a == nil {
-		return nil, 0
+		return nil
 	}
+	save := f.left
 	name := f.cut(a.Name, MaxEmbedAuthor)
 	if strings.TrimSpace(name) == "" {
-		return nil, 0
+		f.left = save
+		return nil
 	}
-	return &discord.EmbedAuthor{Name: name, URL: f.link(a.URL), IconURL: f.link(a.IconURL)}, discordfmt.Units(name)
+	return &discord.EmbedAuthor{Name: name, URL: f.link(a.URL), IconURL: f.link(a.IconURL)}
 }
 
-// footer is ft as sent (nil when its text fills with nothing), and its units.
-func (f filler) footer(ft *EmbedFooter) (*discord.EmbedFooter, int) {
+// footer is ft as sent; nil when its text fills with nothing.
+func (f *filler) footer(ft *EmbedFooter) *discord.EmbedFooter {
 	if ft == nil {
-		return nil, 0
+		return nil
 	}
+	save := f.left
 	text := f.cut(ft.Text, MaxEmbedFooter)
 	if strings.TrimSpace(text) == "" {
-		return nil, 0
+		f.left = save
+		return nil
 	}
-	return &discord.EmbedFooter{Text: text, IconURL: f.link(ft.IconURL)}, discordfmt.Units(text)
+	return &discord.EmbedFooter{Text: text, IconURL: f.link(ft.IconURL)}
 }
 
 // image is img as sent; nil when its link fills to none.
-func (f filler) image(img *EmbedImage) *discord.EmbedResource {
+func (f *filler) image(img *EmbedImage) *discord.EmbedResource {
 	if img == nil {
 		return nil
 	}

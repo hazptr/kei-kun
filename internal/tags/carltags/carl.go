@@ -94,7 +94,20 @@ type entry struct {
 	ChannelBL  []json.RawMessage `json:"channel_bl"`
 	RoleWL     []json.RawMessage `json:"role_wl"`
 	RoleBL     []json.RawMessage `json:"role_bl"`
+	// kei-kun's own export keys, which no Carl tag has: a kei file read as Carl's.
+	AllowedRoles json.RawMessage `json:"allowed_roles"`
+	Aliases      json.RawMessage `json:"aliases"`
+	DeleteCall   json.RawMessage `json:"delete_call"`
+	ReviewNotes  json.RawMessage `json:"review_notes"`
 }
+
+// keiOnly reports whether e has a key only kei-kun's export writes.
+func (e *entry) keiOnly() bool {
+	return e.AllowedRoles != nil || e.Aliases != nil || e.DeleteCall != nil || e.ReviewNotes != nil
+}
+
+// errKeiFile is a kei-kun export read as Carl's tags.
+var errKeiFile = errors.New("carl tags: this is a kei-kun export, not Carl's tags; import it with format kei")
 
 // Parse reads data, a snapshot or a tags body, and translates each tag. The warnings name what
 // the import can't carry: an entry without a name, Carl's channel lists, role deny list, NSFW and
@@ -113,6 +126,9 @@ func Parse(data []byte) ([]Tag, []string, error) {
 	}
 	if b.Tags == nil {
 		return nil, nil, errors.New("carl tags: no tags list")
+	}
+	if raw.Bare && b.GuildRoles == nil && b.Channels == nil || slices.ContainsFunc(b.Tags, func(e entry) bool { return e.keiOnly() }) {
+		return nil, nil, errKeiFile
 	}
 	env := &env{Server: carl.NewServer(b.GuildRoles, b.Channels, raw.Exact)}
 	var (
@@ -146,10 +162,13 @@ func (v *env) tag(e *entry) (Tag, []string) {
 	}
 	v.meta(e, &t, warn)
 	embed, embedReview := parseEmbed(e.Embed)
-	tr := translate(e.Content, embed, v)
+	wl := v.allowList(e, &t)
+	tr := translate(e.Content, embed, wl, v)
 	t.Content, t.Embed, t.DeleteCall = tr.content, tr.embed, tr.deleteCall
-	t.Translated, t.Review = tr.translated, slices.Concat(embedReview, tr.review)
-	v.allowed(e, tr.roles, &t)
+	t.Translated, t.Review = slices.Concat(t.Translated, tr.translated), slices.Concat(t.Review, embedReview, tr.review)
+	roles := slices.Clone(tr.roles)
+	slices.Sort(roles)
+	t.AllowedRoles = slices.Compact(roles)
 	restrictions(e, warn)
 	t.Review = dedupe(t.Review)
 	t.Translated = dedupe(t.Translated)
@@ -185,10 +204,10 @@ func (v *env) meta(e *entry, t *Tag, warn func(string, ...any)) {
 	}
 }
 
-// allowed sets t's allowed roles: the roles {require} gave and e's role allow-list (an entry
-// naming no server role is a review reason).
-func (v *env) allowed(e *entry, roles []snowflake.ID, t *Tag) {
-	roles = slices.Clone(roles)
+// allowList is e's role allow-list as roles (nil: none, or none of its roles known); an entry
+// naming no server role is a review reason.
+func (v *env) allowList(e *entry, t *Tag) []snowflake.ID {
+	var roles []snowflake.ID
 	for _, raw := range e.RoleWL {
 		if id, ok := v.RoleID(raw); ok {
 			roles = append(roles, id)
@@ -196,11 +215,10 @@ func (v *env) allowed(e *entry, roles []snowflake.ID, t *Tag) {
 			t.Review = append(t.Review, "role allow-list: unknown role "+strings.Trim(string(raw), `"`))
 		}
 	}
-	if len(e.RoleWL) > 0 {
+	if len(roles) > 0 {
 		t.Translated = append(t.Translated, "role allow-list: allowed roles")
 	}
-	slices.Sort(roles)
-	t.AllowedRoles = slices.Compact(roles)
+	return roles
 }
 
 // restrictions warns about e's restrictions kei-kun has no equivalent for.

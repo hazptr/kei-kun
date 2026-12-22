@@ -101,7 +101,7 @@ const values = [
   "https://example.com/a.png",
   "tags.json",
   "dry.json",
-  "cf",
+  "guide",
   "{delete}: Delete prefix call",
   "{random}: random choice",
   "entry 3: no name, skipped",
@@ -154,7 +154,7 @@ describe("tags section in en-XA", () => {
       lines: [
         {
           action: "created",
-          name: "cf",
+          name: "guide",
           detail: "",
           translated: ["{delete}: Delete prefix call"],
           review: [],

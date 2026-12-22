@@ -403,6 +403,7 @@ const messages = {
   "tags.import": "Import",
   "tags.export": "Export",
   "tags.import.title": "Import tags",
+  "tags.import.format.auto": "Detect",
   "tags.import.format.carl": "Carl-bot",
   "tags.import.format.kei": "kei-kun export",
   "tags.import.replace": "Replace differing tags",

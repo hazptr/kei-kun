@@ -581,7 +581,7 @@ describe("tag import", () => {
     lines: [
       {
         action: "created",
-        name: "cf",
+        name: "guide",
         detail: "",
         translated: ["{delete}: Delete prefix call"],
         review: [],
@@ -660,7 +660,7 @@ describe("tag import", () => {
       screen.getByText("1 created, 0 replaced, 0 unchanged, 1 conflicts, 0 skipped, 0 aliases"),
     ).toBeDefined();
     expect(forms).toEqual([
-      { format: "carl", dryRun: "true", replace: "false", file: "carl.json" },
+      { format: "auto", dryRun: "true", replace: "false", file: "carl.json" },
     ]);
     // Replace changes what Import would do: the report goes, Import waits for a new dry run.
     await user.click(screen.getByRole("checkbox", { name: "Replace differing tags" }));

@@ -24,6 +24,9 @@ import (
 type Body struct {
 	Raw   json.RawMessage
 	Exact bool
+	// Bare is set when the file was the body itself, not a snapshot: whether it is Carl's at all
+	// is for the reader to check (another bot's export can look alike).
+	Bare bool
 }
 
 // snapshot is a dashboard snapshot, {guild, taken_at, endpoints: {name: {status, body,
@@ -48,7 +51,7 @@ func Endpoint(data []byte, endpoint, bareKey string) (Body, error) {
 		if _, ok := top[bareKey]; !ok {
 			return Body{}, fmt.Errorf("carl %s: neither a snapshot (endpoints) nor a %s body (%s)", endpoint, endpoint, bareKey)
 		}
-		return Body{Raw: data, Exact: true}, nil
+		return Body{Raw: data, Exact: true, Bare: true}, nil
 	}
 	var s snapshot
 	if err := json.Unmarshal(data, &s); err != nil {
