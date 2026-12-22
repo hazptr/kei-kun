@@ -145,6 +145,7 @@ func TestSectionRoutes(t *testing.T) {
 		{"PATCH /rules/{id}/enabled", CapManage, webapi.KindChange},
 		{"POST /test", CapManage, webapi.KindQuery},
 		{"GET /channels", webapi.CapUse, webapi.KindRead},
+		{"GET /roles", webapi.CapUse, webapi.KindRead},
 	}
 	if s.Cap != webapi.CapUse || !slices.Equal(got, want) {
 		t.Errorf("section %s, routes %+v, want %+v", s.Cap, got, want)
@@ -364,6 +365,40 @@ func TestSectionTest(t *testing.T) {
 	}
 	if n := len(e.active()); n != 0 {
 		t.Errorf("a test saved %d rules", n)
+	}
+}
+
+// TestSectionRoles: the picker's roles leave @everyone out, highest first; a rule keeps its roles
+// through the API, one the server no longer has included, and a refusal is at its field.
+func TestSectionRoles(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	out, _ := get[Roles](e, request{method: http.MethodGet, pattern: PathRoles})
+	ids := make([]snowflake.ID, 0, len(out.Roles))
+	for _, r := range out.Roles {
+		ids = append(ids, r.ID)
+	}
+	if want := []snowflake.ID{staffRole, modRole, exemptRole}; !slices.Equal(ids, want) || out.Roles[0].Position != 5 {
+		t.Errorf("roles %+v, want %v", out.Roles, want)
+	}
+
+	const deleted = snowflake.ID(1215000000000000039)
+	want := []snowflake.ID{modRole, deleted}
+	in := input("a", "a", "a")
+	in.NotForRoles = []snowflake.ID{deleted, modRole}
+	made, _ := get[Rule](e, request{method: http.MethodPost, pattern: PathRules, body: in})
+	in.NotForRoles, in.Response = made.NotForRoles, "b"
+	saved, _ := get[Rule](e, request{method: http.MethodPatch, pattern: PathRule, id: made.ID, body: EditRule{Rule: in, BaseUpdatedAt: made.UpdatedAt}})
+	list, _ := get[Rules](e, request{method: http.MethodGet, pattern: PathRules})
+	if !slices.Equal(made.NotForRoles, want) || !slices.Equal(saved.NotForRoles, want) || len(list.Items) != 1 ||
+		!slices.Equal(list.Items[0].NotForRoles, want) {
+		t.Errorf("created %v, saved %v, list %+v; want %v", made.NotForRoles, saved.NotForRoles, list.Items, want)
+	}
+
+	in.Name, in.NotForRoles = "b", []snowflake.ID{discordtest.GuildID}
+	body := errorOf(e, request{method: http.MethodPost, pattern: PathRules, body: in}, http.StatusUnprocessableEntity, webapi.CodeValidation)
+	if len(body.Fields) != 1 || body.Fields[0].Field != fieldNotFor || body.Fields[0].Message != "Roles can't include @everyone." {
+		t.Errorf("fields %+v", body.Fields)
 	}
 }
 

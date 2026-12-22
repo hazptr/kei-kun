@@ -110,6 +110,15 @@
       }
     }
   },
+  "group_number": "Group name can't be a number: {name}.",
+  "@group_number": {
+    "description": "Refusal: a named group of a regular expression is named by digits only, which a placeholder reads as a group's number.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "response_empty": "Response empty.",
   "@response_empty": {
     "description": "Refusal: the text a rule answers with was empty."
@@ -135,6 +144,23 @@
   "channels_invalid": "Channel invalid.",
   "@channels_invalid": {
     "description": "Refusal: a rule's channel list holds an ID that is no channel."
+  },
+  "roles_full": "Roles over {max, number}.",
+  "@roles_full": {
+    "description": "Refusal: a rule names too many roles it is not for.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "roles_invalid": "Role invalid.",
+  "@roles_invalid": {
+    "description": "Refusal: one of the roles a rule is not for is no role ID."
+  },
+  "roles_everyone": "Roles can't include @everyone.",
+  "@roles_everyone": {
+    "description": "Refusal: @everyone (every member) was picked as a role a rule is not for."
   },
   "cooldown_invalid": "Cooldown: 0s to {max}, in whole seconds.",
   "@cooldown_invalid": {

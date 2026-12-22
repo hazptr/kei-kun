@@ -220,6 +220,88 @@ func TestStepCooldown(t *testing.T) {
 	}
 }
 
+// TestStepNotForRoles: a member with a role a rule is not for is passed by that rule only; the
+// next one that matches answers them.
+func TestStepNotForRoles(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	first := input("first", "help", "first")
+	first.NotForRoles = []snowflake.ID{modRole}
+	e.add(first)
+	e.add(input("second", "help me", "second"))
+	e.start()
+	mod := func(_ *core.Message, dm *discord.Message) { dm.Member.RoleIDs = []snowflake.ID{modRole} }
+	if v := e.step(chanA, "help", mod); v != core.Pass {
+		t.Errorf("only the first matches: verdict %v, want pass", v)
+	}
+	if v := e.step(chanA, "help me", mod); v != core.Claim {
+		t.Errorf("both match: verdict %v, want claim", v)
+	}
+	e.settle()
+	e.wantSent("to a moderator", 1)
+	e.wantStep(core.Claim, chanA, "help me")
+	e.wantSent("to a member too", 2)
+	created := e.rest.Created()
+	if created[0].Message.Content != "second" || created[1].Message.Content != "first" {
+		t.Errorf("responses %q, %q", created[0].Message.Content, created[1].Message.Content)
+	}
+}
+
+// resave saves in as rule id with cooldown, switched on or off.
+func (e *env) resave(id int64, in RuleInput, cooldown string, on bool) {
+	e.t.Helper()
+	in.Cooldown, in.Enabled = cooldown, on
+	if err := e.m.edit(e.t.Context(), staffID, id, &in, e.base(id)); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// TestStepCooldownChanged: changing a rule's cooldown ends its running ones, once the new rule is
+// in use: also when that takes the job's retry, and when the rule was off meanwhile. Another
+// change, and another rule's cooldown, stay.
+func TestStepCooldownChanged(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	in, other := input("a", "alpha", "x"), input("b", "beta", "x")
+	in.Cooldown, other.Cooldown = "1d", "1d"
+	id := e.add(in)
+	e.add(other)
+	e.start()
+	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.Claim, chanA, "beta")
+	e.wantSent("both cooldowns started", 2)
+
+	in.Response = "y"
+	e.resave(id, in, "1d", true)
+	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantSent("another field changed", 2)
+
+	e.resave(id, in, "0s", true)
+	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantStep(core.Claim, chanA, "beta")
+	e.wantSent("a's cooldown gone, b's not", 3)
+
+	e.resave(id, in, "1d", true)
+	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantSent("a day again", 4)
+	e.resave(id, in, "1h", false)
+	e.resave(id, in, "1h", true)
+	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantSent("changed while off", 5)
+
+	read := e.m.reader
+	e.m.reader = func(context.Context, func(db.DBTX) error) error { return errors.New("database down") }
+	e.resave(id, in, "0s", true)
+	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantSent("the old rule still in use", 5)
+	e.m.reader = read
+	if err := e.m.refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.wantStep(core.Claim, chanA, "alpha")
+	e.wantSent("the retry loaded it", 6)
+}
+
 // TestStepEmptyResponse: a response whose captures are all empty claims and sends nothing.
 func TestStepEmptyResponse(t *testing.T) {
 	t.Parallel()

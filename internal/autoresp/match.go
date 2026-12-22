@@ -42,7 +42,7 @@ type matcher struct {
 
 // compile makes the matcher of pattern, or the refusal: an unknown type, a blank pattern, and for a
 // regex one that doesn't compile (with the engine's reason), one over maxInsts, one that matches
-// the empty text (it would answer every message), and a group named as a placeholder.
+// the empty text (it would answer every message), and a group named as a placeholder or by a number.
 func compile(kind Match, pattern string, ignoreCase bool) (matcher, core.Msg) {
 	switch {
 	case !slices.Contains(matchOrder(), kind):
@@ -53,7 +53,7 @@ func compile(kind Match, pattern string, ignoreCase bool) (matcher, core.Msg) {
 		return compileRegex(pattern, ignoreCase)
 	}
 	lit := norm.NFC.String(pattern)
-	if kind == MatchExact {
+	if kind == MatchExact || kind == MatchWord {
 		lit = strings.TrimSpace(lit)
 	}
 	if ignoreCase {
@@ -93,6 +93,9 @@ func compileRegex(pattern string, ignoreCase bool) (matcher, core.Msg) {
 		if n == keyUser || n == keyMention || n == keyChannel {
 			return matcher{}, msgGroupReserved(n)
 		}
+		if n != "" && strings.Trim(n, "0123456789") == "" { // {1} is the first group, whatever its name
+			return matcher{}, msgGroupNumber(n)
+		}
 	}
 	return matcher{kind: MatchRegex, ignoreCase: ignoreCase, re: re, insts: len(prog.Inst)}, core.Msg{}
 }
@@ -111,9 +114,28 @@ func reason(err error) string {
 type subject struct {
 	text   string // in NFC
 	folded string // fold(text); "" until asked
+	head   string // what a regex reads: the first MaxSample characters of text
 }
 
-func newSubject(content string) subject { return subject{text: norm.NFC.String(content)} }
+func newSubject(content string) subject {
+	text := norm.NFC.String(content)
+	return subject{text: text, head: firstChars(text, MaxSample)}
+}
+
+// firstChars is the first n characters of s. NFC can make a text three times as long, which would
+// cost a regex three times the instructions the caps allow for.
+func firstChars(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for i := range s {
+		if n == 0 {
+			return s[:i]
+		}
+		n--
+	}
+	return s
+}
 
 func (s *subject) forCase(ignore bool) string {
 	if !ignore {
@@ -128,7 +150,7 @@ func (s *subject) forCase(ignore bool) string {
 // match reports whether s matches.
 func (m *matcher) match(s *subject) bool {
 	if m.kind == MatchRegex {
-		return m.re.MatchString(s.text)
+		return m.re.MatchString(s.head)
 	}
 	text := s.forCase(m.ignoreCase)
 	switch m.kind {
@@ -167,8 +189,12 @@ func containsWord(text, word string) bool {
 // wordRune reports whether r is part of a word; utf8.RuneError, a text's end, isn't.
 func wordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
+// iotaMark is U+0345, the combining iota subscript.
+const iotaMark = '\u0345'
+
 // fold is s with every character replaced by the smallest of its case variants (Unicode simple
-// folding, as RE2's (?i)), so texts that differ in case only are equal.
+// folding, as RE2's (?i)), so texts that differ in case only are equal. Never U+0345, a combining
+// mark that is a variant of the letter iota: as one, iota would end a word.
 func fold(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r <= unicode.MaxASCII {
@@ -177,11 +203,15 @@ func fold(s string) string {
 			}
 			return r
 		}
-		least := r
-		for v := unicode.SimpleFold(r); v != r; v = unicode.SimpleFold(v) {
-			least = min(least, v)
+		least := unicode.MaxRune
+		for v := unicode.SimpleFold(r); ; v = unicode.SimpleFold(v) {
+			if v != iotaMark {
+				least = min(least, v)
+			}
+			if v == r {
+				return least
+			}
 		}
-		return least
 	}, s)
 }
 
@@ -190,7 +220,7 @@ func (m *matcher) captures(s *subject) captures {
 	if m.kind != MatchRegex {
 		return captures{}
 	}
-	return captures{names: m.re.SubexpNames(), text: s.text, at: m.re.FindStringSubmatchIndex(s.text)}
+	return captures{names: m.re.SubexpNames(), text: s.head, at: m.re.FindStringSubmatchIndex(s.head)}
 }
 
 // captures are a regex's groups in one match: group 0 is the whole match.
@@ -240,26 +270,32 @@ type rule struct {
 	response    string
 	onlyIn      []snowflake.ID
 	notIn       []snowflake.ID
+	notFor      []snowflake.ID // roles
 	reply       bool
 	deleteMatch bool
 	cooldown    time.Duration
 }
 
-// place is where a message was posted: its channel, a thread's parent (0: no thread), and whether
-// the cache knew the channel (a thread's parent included).
+// place is where a message was posted and by whom: its channel, a thread's parent (0: no thread),
+// whether the cache knew the channel (a thread's parent included), and the author's roles.
 type place struct {
 	channel, parent snowflake.ID
 	known           bool
+	roles           []snowflake.ID
 }
 
 func (p place) in(ids []snowflake.ID) bool {
 	return slices.Contains(ids, p.channel) || p.parent != 0 && slices.Contains(ids, p.parent)
 }
 
-// allowed reports whether r answers in p. A channel the cache lacks may be a thread under a
+// allowed reports whether r answers in p, which a role of the author it is not for keeps it from
+// like a channel. A channel the cache lacks may be a thread under a
 // channel r must not answer in, so a rule with a not-in list doesn't answer there.
 func (r *rule) allowed(p place) bool {
 	if len(r.notIn) > 0 && (!p.known || p.in(r.notIn)) {
+		return false
+	}
+	if slices.ContainsFunc(r.notFor, func(id snowflake.ID) bool { return slices.Contains(p.roles, id) }) {
 		return false
 	}
 	return len(r.onlyIn) == 0 || p.in(r.onlyIn)
@@ -270,13 +306,16 @@ type ruleset struct {
 	rules []*rule
 	total int      // stored rules, disabled ones too
 	bad   []string // names of enabled rules that no longer compile, skipped
+	// cooldowns are every stored rule's, by ID: a reload ends the running ones of a changed rule.
+	cooldowns map[int64]time.Duration
 }
 
 // build compiles the enabled ones of rows, which are oldest first.
 func build(rows []stored) *ruleset {
-	set := &ruleset{total: len(rows)}
+	set := &ruleset{total: len(rows), cooldowns: make(map[int64]time.Duration, len(rows))}
 	for i := range rows {
 		r := &rows[i]
+		set.cooldowns[r.ID] = r.Cooldown
 		if !r.Enabled {
 			continue
 		}
@@ -286,7 +325,7 @@ func build(rows []stored) *ruleset {
 			continue
 		}
 		set.rules = append(set.rules, &rule{
-			matcher: m, id: r.ID, name: r.Name, response: r.Response, onlyIn: r.OnlyIn, notIn: r.NotIn,
+			matcher: m, id: r.ID, name: r.Name, response: r.Response, onlyIn: r.OnlyIn, notIn: r.NotIn, notFor: r.NotForRoles,
 			reply: r.Reply, deleteMatch: r.DeleteMessage, cooldown: r.Cooldown,
 		})
 	}

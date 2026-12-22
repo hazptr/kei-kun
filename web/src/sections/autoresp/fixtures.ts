@@ -1,4 +1,13 @@
-import type { Channels, Rule, RuleInput, RuleRow, Rules, Test, Tested } from "@/api/gen/autoresp";
+import type {
+  Channels,
+  Roles,
+  Rule,
+  RuleInput,
+  RuleRow,
+  Rules,
+  Test,
+  Tested,
+} from "@/api/gen/autoresp";
 import type { FieldError } from "@/api/gen/webapi";
 import { type Api, ApiError } from "@/app/api";
 import { fakeApi, me } from "@/test/app";
@@ -10,6 +19,8 @@ export const rowan = "1100000000000000001";
 export const sora = "1188000000000000101";
 export const support = "1188000000000000201";
 export const general = "1188000000000000202";
+export const helpers = "1188000000000000301";
+export const deletedRole = "1188000000000000399";
 export const updated = "2026-12-11T21:15:00.123456Z";
 
 export function row(over: Partial<RuleRow> = {}): RuleRow {
@@ -19,6 +30,7 @@ export function row(over: Partial<RuleRow> = {}): RuleRow {
     matchType: "regex",
     pattern: "install (?P<app>\\w+)",
     preview: "See the guide",
+    notForRoles: [],
     uses: 1234,
     enabled: true,
     updatedAt: updated,
@@ -68,6 +80,13 @@ export const channels: Channels = {
   ],
 };
 
+export const roles: Roles = {
+  roles: [
+    { id: "1188000000000000300", name: "Moderators", color: 0x3498db, position: 2 },
+    { id: helpers, name: "Volunteers", color: 0, position: 1 },
+  ],
+};
+
 export const test: Test = {
   matchType: "regex",
   pattern: "install (?P<app>\\w+)",
@@ -98,13 +117,19 @@ export function refusal(...fields: [string, string][]): ApiError {
 
 export const base = "/api/m/autoresp";
 
+const pickers: Record<string, unknown> = {
+  [`${base}/channels`]: channels,
+  [`${base}/roles`]: roles,
+};
+
 export interface Sent {
   readonly method: string;
   readonly path: string;
   readonly body: unknown;
 }
 
-/** A fake API for a viewer who may change rules (or not): GETs answered from `gets` by path, any
+/** A fake API for a viewer who may change rules (or not): GETs answered from `gets` by path, the
+ * channels and roles unless it says otherwise, any
  * other call by `answer`; both recorded. */
 export function rulesApi(
   gets: Record<string, unknown>,
@@ -129,7 +154,7 @@ export function rulesApi(
       Promise.resolve(canManage ? { ...viewer, caps: [...viewer.caps, capManage] } : viewer),
     get: <T>(path: string) => {
       calls.push(path);
-      return settle<T>(path === `${base}/channels` ? channels : gets[path], path);
+      return settle<T>({ ...pickers, ...gets }[path], path);
     },
     send: <T>(method: string, path: string, body?: unknown) => {
       const s = { method, path, body };

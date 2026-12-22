@@ -29,6 +29,8 @@ const (
 	PathTest = "/test"
 	// PathChannels is GET: the channels a rule may name that the viewer may see (Channels).
 	PathChannels = "/channels"
+	// PathRoles is GET: the roles a rule may be kept from (Roles).
+	PathRoles = "/roles"
 )
 
 // Limits of a rule, shared with the app's forms.
@@ -43,6 +45,8 @@ const (
 	MaxResponse = 2000
 	// MaxChannels is how many channels each of a rule's lists may have.
 	MaxChannels = 25
+	// MaxRoles is how many roles a rule may be kept from.
+	MaxRoles = 25
 	// MaxSample is a test message's length in characters, Discord's longest message.
 	MaxSample = 4000
 )
@@ -77,10 +81,11 @@ type RuleRow struct {
 	MatchType Match  `json:"matchType"`
 	Pattern   string `json:"pattern"`
 	// Preview is the response's first 200 characters on one line, ending in "…" when cut.
-	Preview   string    `json:"preview"`
-	Uses      int64     `json:"uses"`
-	Enabled   bool      `json:"enabled"`
-	UpdatedAt time.Time `json:"updatedAt"` // as Rule's
+	Preview     string         `json:"preview"`
+	NotForRoles []snowflake.ID `json:"notForRoles"` // as Rule's
+	Uses        int64          `json:"uses"`
+	Enabled     bool           `json:"enabled"`
+	UpdatedAt   time.Time      `json:"updatedAt"` // as Rule's
 }
 
 // RuleInput is a rule's fields as the form sends them: POST /rules.
@@ -92,6 +97,8 @@ type RuleInput struct {
 	Response   string         `json:"response"`
 	OnlyIn     []snowflake.ID `json:"onlyIn"` // empty: every channel
 	NotIn      []snowflake.ID `json:"notIn"`  // wins over OnlyIn
+	// NotForRoles are the roles whose holders the rule passes over; a later one may answer them.
+	NotForRoles []snowflake.ID `json:"notForRoles"`
 	// Reply answers as a reply to the message.
 	Reply bool `json:"reply"`
 	// DeleteMessage deletes the matched message once the response was sent.
@@ -103,14 +110,16 @@ type RuleInput struct {
 
 // Rule is GET /rules/{id}, and the answer to every change but a delete: the rule in full.
 type Rule struct {
-	ID            int64          `json:"id"`
-	Name          string         `json:"name"`
-	MatchType     Match          `json:"matchType"`
-	Pattern       string         `json:"pattern"`
-	IgnoreCase    bool           `json:"ignoreCase"`
-	Response      string         `json:"response"`
-	OnlyIn        []snowflake.ID `json:"onlyIn"`
-	NotIn         []snowflake.ID `json:"notIn"`
+	ID         int64          `json:"id"`
+	Name       string         `json:"name"`
+	MatchType  Match          `json:"matchType"`
+	Pattern    string         `json:"pattern"`
+	IgnoreCase bool           `json:"ignoreCase"`
+	Response   string         `json:"response"`
+	OnlyIn     []snowflake.ID `json:"onlyIn"`
+	NotIn      []snowflake.ID `json:"notIn"`
+	// NotForRoles is ascending; a role deleted in Discord stays in it.
+	NotForRoles   []snowflake.ID `json:"notForRoles"`
 	Reply         bool           `json:"reply"`
 	DeleteMessage bool           `json:"deleteMessage"`
 	Cooldown      string         `json:"cooldown"`
@@ -187,4 +196,17 @@ type Channel struct {
 	Position int          `json:"position"`
 	// ParentID is the channel's category; null for none.
 	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`
+}
+
+// Roles is GET /roles: the server's roles but @everyone, highest first.
+type Roles struct {
+	Roles []Role `json:"roles"`
+}
+
+// Role is one role of Roles.
+type Role struct {
+	ID       snowflake.ID `json:"id"`
+	Name     string       `json:"name"`
+	Color    int          `json:"color"` // 0: none
+	Position int          `json:"position"`
 }

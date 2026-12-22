@@ -1,13 +1,14 @@
 package autoresp
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // The placeholders every response may use, without braces; a regex's response also uses its
@@ -27,9 +28,10 @@ type filled struct {
 type rendered struct {
 	text    string // "": nothing to send
 	mention bool   // it mentions the author through {mention}
-	// noEmbeds: a capture it uses holds a link, so the message is sent with SUPPRESS_EMBEDS and a
-	// member can't make the bot post a preview of a page of their choice.
+	// noEmbeds: with a member's text in it, it holds a link the rule doesn't, so the message is sent
+	// with SUPPRESS_EMBEDS and a member can't make the bot post a preview of a page of their choice.
 	noEmbeds bool
+	member   bool // it uses text the member chose: their name or a capture
 }
 
 // render fills response's placeholders in one pass (text a placeholder brings in is never read
@@ -66,13 +68,29 @@ func render(response string, f filled, c captures) rendered {
 	if strings.TrimSpace(out.text) == "" {
 		return rendered{}
 	}
+	out.noEmbeds = out.member && newLink(out.text, response)
 	return out
+}
+
+// link matches what Discord may embed, up to the next white space or <: in the whole text, so one
+// put together from several placeholders is found.
+var link = regexp.MustCompile(`(?i)https?://[^\s<]+`)
+
+// newLink reports whether text holds a link response, its template, doesn't.
+func newLink(text, response string) bool {
+	found := link.FindAllString(text, -1)
+	if len(found) == 0 {
+		return false
+	}
+	own := link.FindAllString(response, -1)
+	return slices.ContainsFunc(found, func(l string) bool { return !slices.Contains(own, l) })
 }
 
 // value is the text of the placeholder key, noting what its use means for the message.
 func (r *rendered) value(key string, f filled, c *captures) (string, bool) {
 	switch key {
 	case keyUser:
+		r.member = true
 		return f.user, true
 	case keyMention:
 		r.mention = true
@@ -81,7 +99,7 @@ func (r *rendered) value(key string, f filled, c *captures) (string, bool) {
 		return f.channel, true
 	}
 	v, ok := c.lookup(key)
-	r.noEmbeds = r.noEmbeds || ok && reply.HasLink(v)
+	r.member = r.member || ok
 	return v, ok
 }
 

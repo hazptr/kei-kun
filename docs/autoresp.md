@@ -9,20 +9,21 @@ responses section, with a test box that runs the bot's own matcher; there is no 
 Only messages by members are read: bots, webhooks and system messages are ignored, and so are
 messages an earlier step took (anti-spam, a tag call).
 
-At most one rule answers a message: the first one that is enabled, allowed in the channel and
-matches. Rules are tried by match type, the oldest first within one type:
+At most one rule answers a message: the first one that is enabled, allowed in the channel and for
+the member's roles, and matches. Rules are tried by match type, the oldest first within one type:
 
 | Match type | Matches |
 |---|---|
 | Exact | the whole message, surrounding white space aside |
 | Starts with | the message's start |
-| Word | the text anywhere, with no letter, digit or `_` of any script next to it |
+| Word | the text anywhere, surrounding white space aside, with no letter, digit or `_` of any script next to it |
 | Contains | the text anywhere |
 | Regex | an [RE2](https://github.com/google/re2/wiki/Syntax) pattern, anywhere (`^` and `$` tie it to the message's ends) |
 
 - **Ignore case** compares by Unicode simple folding: `É` is `é`, but `ß` isn't `ss`.
 - A message and a text pattern are compared in NFC, so a character typed composed or as a letter
-  with a combining mark is the same. A regex is taken as written.
+  with a combining mark is the same. A regex is taken as written. It reads the first
+  4,000 characters of the message so normalised, which can be up to three times as long as typed.
 - A vowel sign of scripts that write them as marks (Devanagari, Thai) counts as no letter, so Word
   can match inside such a word.
 
@@ -31,8 +32,13 @@ wins over *Only in*. A thread counts as its parent channel. A rule with a
 *Not in* list doesn't answer in a channel the bot's cache doesn't know, which may be a thread of one
 of them.
 
-**Members** in the scope `autoresp.exempt` ([access.md](access.md)) get no responses. No group is in
-it by default.
+**Roles**: a member holding one of a rule's *Not for roles* is passed over by that rule only, as in
+a channel it isn't allowed in; a later rule may still answer. The roles are picked directly, as
+tags' allowed roles are, and never `@everyone`. A role deleted in Discord stays on the rule as
+*Deleted role* until it is removed.
+
+**Members** in the scope `autoresp.exempt` ([access.md](access.md)) get no responses from any rule.
+No group is in it by default.
 
 ### Regexes
 
@@ -43,7 +49,7 @@ message's length and the pattern's size. A pattern is refused when it:
 - matches the empty text, since it would answer every message;
 - compiles to more than 1,000 instructions (`a{1000}` does), or takes the enabled rules past 10,000
   together;
-- names a group `user`, `mention` or `channel`.
+- names a group `user`, `mention` or `channel`, or by digits only (`(?P<1>…)`).
 
 ## Responses
 
@@ -63,8 +69,9 @@ response longer than Discord allows once filled in is cut, ending in `…`; one 
 isn't sent.
 
 **Mentions**: only `{mention}` pings, and only the author. `@everyone`, roles and other members ping
-no one, wherever the text came from. A response that uses a capture holding a link is sent without
-embeds.
+no one, wherever the text came from. A response with a member's text in it (`{user}` or a capture)
+that holds a link the rule's own text doesn't is sent without embeds, however the link was put
+together.
 
 Each rule also has:
 
@@ -72,7 +79,8 @@ Each rule also has:
 - **Delete message**: the message is deleted once the response was sent, never without one. A delete
   Discord refuses leaves both and is counted.
 - **Cooldown** (`0s` to `1d`, default `10s`, whole seconds): the rule's quiet time per channel. A
-  message matched during it is taken and gets no answer; a later rule doesn't step in.
+  message matched during it is taken and gets no answer; a later rule doesn't step in. Changing a
+  rule's cooldown ends the ones running.
 
 A message a rule matches is claimed: later steps (a `github` reference) leave it alone. It still
 earns XP.
@@ -80,33 +88,35 @@ earns XP.
 ## Limits
 
 200 rules, names of 64 characters (one rule per name, in any case), patterns of 500, 25 channels in
-each list.
+each list, 25 roles.
 
 ## Dashboard
 
 The Auto responses section, under `dashboard.use`, has three pages:
 
 - **Auto responses** (`/m/autoresp`): the rules in the order they are tried, with their match type,
-  pattern, the response's start, uses and a switch. The search looks in names, patterns and
-  responses.
+  pattern, the response's start, the roles they are not for, uses and a switch. The search looks in
+  names, patterns and responses.
 - **New rule** (`/m/autoresp/new`) and **a rule** (`/m/autoresp/<id>`): every field, and **Test**,
   which checks a sample message against the fields as they are, saved or not: whether it matches,
-  what each placeholder of a regex captured and the response. A browser's regexes differ from RE2, so
-  the page always asks the bot. The test looks at the text only, not at channels, the scope, the
-  cooldown or other rules. A rule's page also shows its uses and who made and last changed it.
+  what each placeholder of a regex captured and the response. A browser's regexes differ from RE2,
+  so the page always asks the bot. The test looks at the text only, not at channels, roles, the
+  scope, the cooldown or other rules. A rule's page also shows its uses and who made and last
+  changed it.
 
 Without `autoresp.manage` the fields are read only, and the switches, Test and Delete are left out.
 
 | Route | What |
 |---|---|
-| `GET /api/m/autoresp/rules` | The list in match order: `{"items": [row…], "next"}`. A row is `id`, `name`, `matchType` (`exact`, `starts_with`, `word`, `contains`, `regex`), `pattern`, `preview` (the response's first 200 characters on one line, ending in `…` when cut), `uses`, `enabled` and `updatedAt`. Takes `q` (`%` and `_` literal), `before` and `limit`. |
-| `POST /api/m/autoresp/rules` | Creates a rule and answers it in full. The body: `name`, `matchType`, `pattern`, `ignoreCase`, `response`, `onlyIn` and `notIn` (channel IDs), `reply`, `deleteMessage`, `cooldown` (`"30s"`, `"1h30m"`) and `enabled`. |
+| `GET /api/m/autoresp/rules` | The list in match order: `{"items": [row…], "next"}`. A row is `id`, `name`, `matchType` (`exact`, `starts_with`, `word`, `contains`, `regex`), `pattern`, `preview` (the response's first 200 characters on one line, ending in `…` when cut), `notForRoles`, `uses`, `enabled` and `updatedAt`. Takes `q` (`%` and `_` literal), `before` and `limit`. |
+| `POST /api/m/autoresp/rules` | Creates a rule and answers it in full. The body: `name`, `matchType`, `pattern`, `ignoreCase`, `response`, `onlyIn` and `notIn` (channel IDs), `notForRoles` (role IDs), `reply`, `deleteMessage`, `cooldown` (`"30s"`, `"1h30m"`) and `enabled`. |
 | `GET /api/m/autoresp/rules/{id}` | The rule in full: those fields, `id`, `uses`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy` (`null` until changed) and `people`. |
 | `PATCH /api/m/autoresp/rules/{id}` | Replaces every field: `{"rule", "baseUpdatedAt"}`, `baseUpdatedAt` the `updatedAt` the editor started from. |
 | `PATCH /api/m/autoresp/rules/{id}/enabled` | Switches the rule: `{"enabled", "baseUpdatedAt"}`. |
 | `DELETE /api/m/autoresp/rules/{id}` | Deletes the rule: `{"id", "name"}`. |
 | `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response"}`. |
 | `GET /api/m/autoresp/channels` | The channels the lists may name: those the viewer may see, threads aside, by position. |
+| `GET /api/m/autoresp/roles` | The roles a rule may be kept from: `{"roles": [{"id", "name", "color", "position"}]}`, highest first, without `@everyone`. |
 
 Errors:
 
@@ -152,8 +162,9 @@ start; [architecture.md](architecture.md#module-modes)):
 exempt), then the queue's fields.
 
 **Cost per message**, 200 rules of every type, 40 of them regexes, on a Ryzen 7 5800XT
-(`BenchmarkStep`): about 0.11 ms for a 70-character message and 6.4 ms for one of 4,000. The worst
-patterns the instruction limit lets through took 0.24 s on 4,000 characters.
+(`BenchmarkStep`): about 0.1 ms for a 70-character message and 6 ms for one of 4,000. The worst
+patterns the instruction limit lets through took 0.24 s on 4,000 characters, and no longer on ones
+NFC triples.
 
 ## Permissions
 

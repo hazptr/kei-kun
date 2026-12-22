@@ -18,6 +18,7 @@ func TestRender(t *testing.T) {
 	for _, tt := range []struct {
 		name, message, response, want string
 		mention, noEmbeds             bool
+		user                          string // Ann when empty
 	}{
 		{name: "plain", message: "a b", response: "Hi", want: "Hi"},
 		{name: "built-in", message: "a b", response: "{user} {channel}", want: "Ann <#2>"},
@@ -30,14 +31,25 @@ func TestRender(t *testing.T) {
 		{name: "capture's link", message: "see https://example.com", response: "{2}", want: "https://example.com", noEmbeds: true},
 		{name: "capture's link, unused", message: "see https://example.com", response: "{1}", want: "see"},
 		{name: "staff's link", message: "a b", response: "https://example.org {1}", want: "https://example.org a"},
+		{name: "link of two captures", message: "https //evil.example", response: "{1}:{2}", want: "https://evil.example", noEmbeds: true},
+		{name: "protocol and capture", message: "a evil.example", response: "https://{2}", want: "https://evil.example", noEmbeds: true},
+		{name: "staff's link with a member's end", message: "a b", response: "https://example.org/{1}", want: "https://example.org/a", noEmbeds: true},
+		{name: "staff's link twice", message: "see https://example.org", response: "{2} https://example.org", want: "https://example.org https://example.org"},
+		{name: "staff's link with the channel", message: "a b", response: "https://example.org/{channel}", want: "https://example.org/<#2>"},
+		{name: "name", message: "a b", response: "Hi {user}", want: "Hi https://evil.example", user: "https://evil.example", noEmbeds: true},
+		{name: "name, unused", message: "a b", response: "https://example.org", want: "https://example.org", user: "https://evil.example"},
 		{name: "blank", message: "a b", response: "{3} \n", want: ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := newSubject(tt.message)
-			want := rendered{text: tt.want, mention: tt.mention, noEmbeds: tt.noEmbeds}
-			if got := render(tt.response, f, m.captures(&s)); got != want {
-				t.Errorf("render = %+v, want %+v", got, want)
+			f := f
+			if tt.user != "" {
+				f.user = tt.user
+			}
+			got := render(tt.response, f, m.captures(&s))
+			if got.text != tt.want || got.mention != tt.mention || got.noEmbeds != tt.noEmbeds {
+				t.Errorf("render = %+v, want %q, mention %v, no embeds %v", got, tt.want, tt.mention, tt.noEmbeds)
 			}
 		})
 	}

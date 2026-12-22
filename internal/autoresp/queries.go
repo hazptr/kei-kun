@@ -24,6 +24,7 @@ type fields struct {
 	IgnoreCase    bool
 	Response      string
 	OnlyIn, NotIn []snowflake.ID // ascending
+	NotForRoles   []snowflake.ID // ascending
 	Reply         bool
 	DeleteMessage bool
 	Cooldown      time.Duration
@@ -43,7 +44,8 @@ func fromRow(r *queries.GetRuleRow) stored {
 	return stored{
 		fields: fields{
 			Name: r.Name, MatchType: Match(r.MatchType), Pattern: r.Pattern, IgnoreCase: r.CaseInsensitive,
-			Response: r.ResponseText, OnlyIn: fromIDs(r.AllowChannelIds), NotIn: fromIDs(r.DenyChannelIds), Reply: r.Reply,
+			Response: r.ResponseText, OnlyIn: fromIDs(r.AllowChannelIds), NotIn: fromIDs(r.DenyChannelIds),
+			NotForRoles: fromIDs(r.IgnoredRoleIds), Reply: r.Reply,
 			DeleteMessage: r.DeleteTrigger, Cooldown: time.Duration(r.CooldownSeconds) * time.Second, Enabled: r.Enabled,
 		},
 		ID: r.ID, Uses: r.Uses, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -92,7 +94,7 @@ func nameErr(err error) error {
 func insertRule(ctx context.Context, q db.DBTX, guild snowflake.ID, f *fields, by snowflake.ID) (int64, error) {
 	id, err := queries.New().InsertRule(ctx, q, queries.InsertRuleParams{
 		GuildID: db.ID64(guild), Name: f.Name, MatchType: string(f.MatchType), Pattern: f.Pattern, CaseInsensitive: f.IgnoreCase,
-		AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), ResponseText: f.Response, Reply: f.Reply,
+		AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.Response, Reply: f.Reply,
 		DeleteTrigger: f.DeleteMessage, CooldownSeconds: seconds(f.Cooldown), Enabled: f.Enabled, CreatedBy: db.ID64(by),
 	})
 	if err != nil {
@@ -106,7 +108,7 @@ func insertRule(ctx context.Context, q db.DBTX, guild snowflake.ID, f *fields, b
 func updateRule(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, f *fields, by snowflake.ID) (bool, error) {
 	n, err := queries.New().UpdateRule(ctx, q, queries.UpdateRuleParams{
 		GuildID: db.ID64(guild), ID: id, Name: f.Name, MatchType: string(f.MatchType), Pattern: f.Pattern,
-		CaseInsensitive: f.IgnoreCase, AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), ResponseText: f.Response,
+		CaseInsensitive: f.IgnoreCase, AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.Response,
 		Reply: f.Reply, DeleteTrigger: f.DeleteMessage, CooldownSeconds: seconds(f.Cooldown), Enabled: f.Enabled,
 		UpdatedBy: db.ID64(by),
 	})

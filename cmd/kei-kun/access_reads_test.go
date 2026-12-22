@@ -65,6 +65,8 @@ func accessReadExceptions() []string {
 		// The dashboard applies the same rule to the session's roles (ADR 0016 amendment
 		// tags-options).
 		"tags/section.go:viewerOf: RoleIDs",
+		// The roles an auto response is not for (ADR 0023): picked per rule, the same exception.
+		"autoresp/step.go:OnMessage: RoleIDs",
 		// The channel picker lists the channels the viewer may see, as the settings' does.
 		"autoresp/section.go:channels: discord.Permission",
 		"autoresp/section.go:channels: RoleIDs",

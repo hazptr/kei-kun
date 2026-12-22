@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Ban, Plus } from "lucide-react";
 import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Rule, RuleRow, Rules, SetEnabled } from "@/api/gen/autoresp";
@@ -12,6 +12,7 @@ import { Problem } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { useRoles } from "./fields";
 import {
   capManage,
   enabledPath,
@@ -94,7 +95,7 @@ function useToggle() {
 }
 
 /** A rule in the list: its name (opening it), match type, uses and switch (a badge for a viewer
- * who can't change it), its pattern and the response's start. */
+ * who can't change it), its pattern, the response's start and the roles it is not for. */
 const RuleItem = memo(function RuleItem({
   r,
   enabled,
@@ -134,6 +135,24 @@ const RuleItem = memo(function RuleItem({
       </div>
       <p className="truncate font-mono text-sm">{r.pattern}</p>
       <p className="truncate text-muted-foreground text-sm">{r.preview}</p>
+      {r.notForRoles.length > 0 && <NotForRoles ids={r.notForRoles} />}
     </li>
   );
 });
+
+/** The roles a rule is not for, by name. */
+function NotForRoles({ ids }: { readonly ids: readonly string[] }) {
+  const { nameOf } = useRoles();
+  return (
+    <ul aria-label={t("autoresp.notForRoles")} className="flex flex-wrap gap-1">
+      {ids.map((id) => (
+        <li key={id}>
+          <Badge variant="outline" className="gap-1">
+            <Ban aria-hidden />
+            {nameOf(id)}
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}

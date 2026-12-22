@@ -101,11 +101,12 @@ function RuleView({ id }: { readonly id: number }) {
   if (query.isPending) {
     return <Loading />;
   }
+  // Also when the rule shown before is still at hand: Reload found it deleted.
+  if (query.error instanceof ApiError && query.error.code === CodeNotFound) {
+    return <Page title={t("state.notFound")} />;
+  }
   const rule = query.data;
   if (rule === undefined) {
-    if (query.error instanceof ApiError && query.error.code === CodeNotFound) {
-      return <Page title={t("state.notFound")} />;
-    }
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   }
   return (

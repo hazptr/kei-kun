@@ -26,10 +26,6 @@ export function TestBox({
   const api = useApi();
   const id = useId();
   const [message, setMessage] = useState("");
-  const test = useMutation({
-    mutationFn: (body: Test) => api.send<Tested>("POST", testPath, body),
-    onError: (err) => onRefused(fieldErrors(err)),
-  });
   const body: Test = {
     matchType: rule.matchType,
     pattern: rule.pattern,
@@ -37,7 +33,17 @@ export function TestBox({
     response: rule.response,
     message,
   };
-  const current = JSON.stringify(test.variables) === JSON.stringify(body);
+  const isCurrent = (tested: Test | undefined) => JSON.stringify(tested) === JSON.stringify(body);
+  const test = useMutation({
+    mutationFn: (sent: Test) => api.send<Tested>("POST", testPath, sent),
+    // The latest render's: an answer to fields changed since marks nothing.
+    onError: (err, tested) => {
+      if (isCurrent(tested)) {
+        onRefused(fieldErrors(err));
+      }
+    },
+  });
+  const current = isCurrent(test.variables);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     test.mutate(body);

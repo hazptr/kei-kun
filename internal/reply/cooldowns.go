@@ -1,6 +1,7 @@
 package reply
 
 import (
+	"maps"
 	"sync"
 	"time"
 
@@ -63,6 +64,14 @@ func (c *Cooldowns[K]) Release(key K, at time.Time, d time.Duration) {
 	if t, ok := c.until[key]; ok && t.Equal(at.Add(d)) {
 		delete(c.until, key)
 	}
+}
+
+// Forget ends the cooldown of every key match reports true for; paused channels stay paused. match
+// runs under the lock: it must not call c.
+func (c *Cooldowns[K]) Forget(match func(key K) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.until, func(k K, _ time.Time) bool { return match(k) })
 }
 
 // Pause holds ch's answers for PauseFor from now.

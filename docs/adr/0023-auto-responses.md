@@ -48,21 +48,32 @@ the member-text check, the shown name, the link check) moves to a shared non-fea
 | ignore case | default on |
 | response | text, at most 2,000 UTF-16 units |
 | only in / not in channels | at most 25 each; a thread counts as its parent; not-in wins |
+| not for roles | at most 25, never `@everyone` |
 | reply | answer as a reply to the message (default on), without pinging its author |
 | delete message | default off: delete the matched message once the response was sent |
 | cooldown | per rule and channel, default 10 s, 0 to 24 h |
 | enabled | default on |
 
 - Text and literal patterns are compared in NFC. `exact` ignores surrounding white space. `word` is
-  the pattern with no letter, digit or `_` of any script next to it (RE2's `\b` knows ASCII only).
+  the pattern, trimmed, with no letter, digit or `_` of any script next to it (RE2's `\b` knows
+  ASCII only).
 - **Regex** is RE2 syntax, matched anywhere in the message; ignore case adds `(?i)`. Refused when
   saved: a pattern that doesn't compile (with the engine's reason), one that matches the empty
   text (it would answer every message), one over 1,000 compiled instructions, and one that takes
-  the enabled rules over 10,000 in total.
+  the enabled rules over 10,000 in total. A regex reads the first 4,000 characters of the normalised
+  text, which NFC can make three times as long as the message.
+- **Not for roles**: a member holding one of them is passed over by that rule only, as in a channel
+  it isn't allowed in, and a later rule may answer. A server's real triggers differ in the roles
+  they leave out, which the module-wide scope can't say. The roles are Discord's, picked on the
+  rule: **the same deliberate exception to [ADR 0018](0018-access-control.md) §5 as tags' allowed
+  roles** ([ADR 0016](0016-tags.md), amendment `tags-options`), as a group per rule would fill the
+  custom groups with sets nobody reads as people, and the choice belongs to who edits the rule.
+  Checked against the event's member, no REST; `autoresp/step.go:OnMessage` joins the documented
+  role reads. A role deleted in Discord stays on the rule until someone removes it.
 - **Placeholders**: `{user}`, `{mention}`, `{channel}` as in tags; for `regex` also `{0}` (the
-  match), `{1}` to `{9}` and `{name}` for a named group. A group that took no part is empty. A
-  group named `user`, `mention` or `channel` is refused. Filled in one pass; other braces are sent
-  as written.
+  match), `{1}` to `{9}` and `{name}` for a named group. A group that took no part is empty. A group
+  named `user`, `mention` or `channel`, or by digits only, is refused. Filled in one pass; other
+  braces are sent as written.
 
 ### The step
 
@@ -71,14 +82,14 @@ scope `autoresp.exempt` (ADR 0018; no group by default). A cache miss there read
 Edits don't trigger.
 
 Rules are tried by match type in the table's order, then oldest first; the first that is allowed in
-the channel and matches decides. It queues the response and claims. In its cooldown, or in a paused
-channel, it claims and sends nothing: a later rule doesn't step in. Shadow logs `would answer`
-(throttled) and passes.
+the channel and for the member's roles, and matches, decides. It queues the response and claims. In
+its cooldown, or in a paused channel, it claims and sends nothing: a later rule doesn't step in.
+Shadow logs `would answer` (throttled) and passes.
 
 Responses go through an `actionq` keyed by channel, configured as the tag replies are, with the
 same handling of a gone reference (sent without it), missing permissions (the channel pauses 10
 minutes), a drop (the cooldown is given back) and the delete route. The use is counted after the
-send.
+send. Changing a rule's cooldown ends its running ones.
 
 ### Hard cases
 
@@ -87,10 +98,12 @@ send.
   commit; the job retries a failed reload every 30 s. Health is Degraded until the first load. A
   stored rule that no longer compiles is skipped and named in health.
 - **CPU**: the text is normalised once per message. Measured on a 4,000-character message, the
-  worst pattern of ~1,000 instructions takes ~33 ms and an ordinary one ~0.1 ms, so the total cap
-  bounds a message at about 0.3 s, on its author's shard only.
-- **Pings and previews**: mentions are allowed for the author only, and only with `{mention}`. If a
-  capture the response uses holds a link, the message is sent with embeds suppressed.
+  worst pattern of ~1,000 instructions takes ~24 ms and an ordinary one ~0.1 ms, so the total cap
+  bounds a message at about 0.25 s, on its author's shard only. That holds for text NFC makes
+  longer, as a regex reads 4,000 characters of it.
+- **Pings and previews**: mentions are allowed for the author only, and only with `{mention}`. If
+  the response uses `{user}` or a capture and holds, once filled in, a link its template doesn't,
+  the message is sent with embeds suppressed.
 - **Loops**: bots and webhooks never trigger a rule.
 - **An empty result** (a response of only empty captures) sends nothing.
 
@@ -99,10 +112,11 @@ send.
 Capability `autoresp.manage`: Staff, and by hand Manage Messages. Section *Auto responses* under
 `dashboard.use`: the list (name, match type, pattern, response start, uses, enabled switch, search)
 and a create and edit page with every field above. The page has a **Test** box: a sample message is
-checked against the unsaved rule by `POST /api/m/autoresp/test` (`autoresp.manage`), which runs the
-module's own matcher and answers whether it matches, the captures and the response. Browser
-regexes differ from RE2, so the page never matches by itself. An edit carries `baseUpdatedAt`; a
-rule changed since is `409`. Changes are in the audit trail.
+checked against the unsaved rule (its text only: not channels, roles or cooldown) by
+`POST /api/m/autoresp/test` (`autoresp.manage`), which runs the module's own matcher and answers whether
+it matches, the captures and the response. Browser regexes differ from RE2, so the page never
+matches by itself. An edit carries `baseUpdatedAt`; a rule changed since is `409`. Changes are in
+the audit trail.
 
 ### Permissions
 
@@ -110,8 +124,8 @@ View Channels, Send Messages, Send Messages in Threads, Read Message History, Ma
 
 ## Consequences
 
-- Migration `00035` (owner `autoresp`) drops `response_embed` and `ignored_role_ids`, makes
-  `response_text` required and adds `updated_by`.
+- Migration `00035` (owner `autoresp`) drops `response_embed`, makes `response_text` required and
+  adds `updated_by`. `ignored_role_ids` from `00005` holds the roles a rule is not for.
 - New rows in `architecture.md`, `configuration.md`, `access.md`; new page `docs/autoresp.md`.
 - Follow-ups if wanted: a Discord command, embeds, reactions as a response, the old bot's import
   (needs a real export).

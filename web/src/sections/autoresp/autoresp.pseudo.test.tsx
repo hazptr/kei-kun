@@ -4,7 +4,17 @@ import { fullTime } from "@/app/list";
 import { relativeTime } from "@/app/strings";
 import { renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { base, row, rule, rules, rulesApi, tested, updated } from "./fixtures";
+import {
+  base,
+  deletedRole,
+  helpers,
+  row,
+  rule,
+  rules,
+  rulesApi,
+  tested,
+  updated,
+} from "./fixtures";
 import { section } from "./routes";
 
 vi.mock("@/app/strings", async (importOriginal) =>
@@ -27,6 +37,8 @@ const values = [
   "install",
   "support",
   "general",
+  "Moderators",
+  "Volunteers",
   "Questions",
   "kei",
   "{0}",
@@ -44,8 +56,11 @@ const values = [
 function render(path: string, canManage = true) {
   const { api } = rulesApi(
     {
-      [`${base}/rules`]: rules([row(), row({ id: 6, enabled: false })], "c1"),
-      [`${base}/rules/5`]: rule(),
+      [`${base}/rules`]: rules(
+        [row({ notForRoles: [helpers, deletedRole] }), row({ id: 6, enabled: false })],
+        "c1",
+      ),
+      [`${base}/rules/5`]: rule({ notForRoles: [helpers, deletedRole] }),
     },
     () => tested,
     canManage,
@@ -61,6 +76,7 @@ describe("auto responses in en-XA", () => {
   it.each([true, false])("leaves no English in the list (manage: %s)", async (canManage) => {
     render("/m/autoresp", canManage);
     await screen.findAllByText("See the guide");
+    await screen.findByText(pseudo("Deleted role"));
     expectNoEnglish(renderedTexts(), values);
   });
 

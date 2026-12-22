@@ -103,6 +103,15 @@ func msgEditStale() core.Msg {
 	}
 }
 
+// msgGroupNumber: "Group name can't be a number: {name}."
+func msgGroupNumber(name string) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.group_number",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Group name can't be a number: {name}.",
+	}
+}
+
 // msgGroupReserved: "Group name reserved: {name}."
 func msgGroupReserved(name string) core.Msg {
 	return core.Msg{
@@ -203,6 +212,31 @@ func msgResponseLong(max int) core.Msg {
 		ID:      "autoresp.response_long",
 		Args:    []core.Arg{{Name: "max", Value: max}},
 		Pattern: "Response over {max, number} characters.",
+	}
+}
+
+// msgRolesEveryone: "Roles can't include @everyone."
+func msgRolesEveryone() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.roles_everyone",
+		Pattern: "Roles can't include @everyone.",
+	}
+}
+
+// msgRolesFull: "Roles over {max, number}."
+func msgRolesFull(max int) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.roles_full",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Roles over {max, number}.",
+	}
+}
+
+// msgRolesInvalid: "Role invalid."
+func msgRolesInvalid() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.roles_invalid",
+		Pattern: "Role invalid.",
 	}
 }
 

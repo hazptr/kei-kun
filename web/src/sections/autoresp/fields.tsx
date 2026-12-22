@@ -7,19 +7,30 @@ import {
   MaxName,
   MaxPattern,
   MaxResponse,
+  MaxRoles,
+  type Roles,
   type RuleInput,
 } from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
 import { Counter } from "@/components/form";
-import { channelsKind, ListPicker } from "@/components/picker";
+import { channelsKind, ListPicker, type PickerKind, rolesKind } from "@/components/picker";
 import { describedBy, ProblemText } from "@/components/problem-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { channelsKey, channelsPath, chars, type FieldErrors, matchTypes, typeLabel } from "./model";
+import {
+  channelsKey,
+  channelsPath,
+  chars,
+  type FieldErrors,
+  matchTypes,
+  rolesKey,
+  rolesPath,
+  typeLabel,
+} from "./model";
 
 // A rule's fields, each with the server's refusal under it.
 
@@ -171,6 +182,11 @@ export function RuleFields({ id, value, errors, onChange }: FieldsProps) {
           value={value.notIn}
           onChange={(notIn) => onChange({ notIn })}
         />
+        <RolesField
+          {...labelled("notForRoles")}
+          value={value.notForRoles}
+          onChange={(notForRoles) => onChange({ notForRoles })}
+        />
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Labelled {...labelled("cooldown")} label={t("autoresp.cooldown")}>
@@ -228,28 +244,80 @@ function Check({
   );
 }
 
-/** A channel list: the settings pages' picker over the channels the viewer may see; `empty` says
- * what none means. */
-function ChannelsField({
-  id,
-  label,
-  empty,
-  value,
-  errors,
-  onChange,
-}: {
+interface ListFieldProps {
   readonly id: string;
-  readonly label: string;
-  readonly empty: string;
   readonly value: readonly string[];
   readonly errors: readonly string[] | undefined;
   readonly onChange: (v: string[]) => void;
-}) {
+}
+
+/** A channel list: the settings pages' picker over the channels the viewer may see; `empty` says
+ * what none means. */
+function ChannelsField({
+  label,
+  empty,
+  ...field
+}: ListFieldProps & { readonly label: string; readonly empty: string }) {
   const api = useApi();
   const channels = useQuery({
     queryKey: channelsKey,
     queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
   });
+  return (
+    <ListField
+      {...field}
+      label={label}
+      empty={empty}
+      max={MaxChannels}
+      kind={channelsKind(channels.data?.channels ?? [], [], channels.status)}
+    />
+  );
+}
+
+/** The roles a rule may name, highest first, and each one's name: Deleted role for one the server
+ * lacks, the ID until they are read. */
+export function useRoles() {
+  const api = useApi();
+  const { data, status } = useQuery({
+    queryKey: rolesKey,
+    queryFn: ({ signal }) => api.get<Roles>(rolesPath, signal),
+  });
+  const roles = data?.roles ?? [];
+  const nameOf = (id: string) =>
+    roles.find((r) => r.id === id)?.name ?? (data === undefined ? id : t("autoresp.deletedRole"));
+  return { roles, status, nameOf };
+}
+
+/** The roles a rule is not for. One deleted in Discord stays listed until it is removed. */
+function RolesField(field: ListFieldProps) {
+  const { roles, status, nameOf } = useRoles();
+  return (
+    <ListField
+      {...field}
+      label={t("autoresp.notForRoles")}
+      empty={t("autoresp.none")}
+      max={MaxRoles}
+      kind={{ ...rolesKind(roles, status), nameOf }}
+    />
+  );
+}
+
+/** A list with the settings pages' picker: how many it has of `max`, or `empty` for none. */
+function ListField({
+  id,
+  label,
+  empty,
+  max,
+  kind,
+  value,
+  errors,
+  onChange,
+}: ListFieldProps & {
+  readonly label: string;
+  readonly empty: string;
+  readonly max: number;
+  readonly kind: PickerKind;
+}) {
   return (
     <Labelled
       id={id}
@@ -262,7 +330,7 @@ function ChannelsField({
             {empty}
           </span>
         ) : (
-          <Counter id={`${id}-aside`} count={value.length} max={MaxChannels} />
+          <Counter id={`${id}-aside`} count={value.length} max={max} />
         )
       }
     >
@@ -272,9 +340,9 @@ function ChannelsField({
         label={label}
         value={value}
         onChange={(v) => onChange([...v])}
-        invalid={value.length > MaxChannels || errors !== undefined}
+        invalid={value.length > max || errors !== undefined}
         describedBy={describe(id, errors)}
-        {...channelsKind(channels.data?.channels ?? [], [], channels.status)}
+        {...kind}
       />
     </Labelled>
   );

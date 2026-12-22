@@ -10,8 +10,10 @@ import {
   MaxName,
   MaxPattern,
   MaxResponse,
+  MaxRoles,
   PathChannels,
   PathEnabled,
+  PathRoles,
   PathRule,
   PathRules,
   PathTest,
@@ -34,9 +36,10 @@ const apiBase = "/api/m/autoresp";
 export const listPath = "/m/autoresp";
 export const newPath = `${listPath}/new`;
 
-/** The query keys: every list (any search), the channels and one rule. */
+/** The query keys: every list (any search), the channels, the roles and one rule. */
 export const listKey = ["autoresp", "list"] as const;
 export const channelsKey = ["autoresp", "channels"] as const;
+export const rolesKey = ["autoresp", "roles"] as const;
 export function ruleKey(id: number): readonly [string, string, number] {
   return ["autoresp", "rule", id];
 }
@@ -48,6 +51,7 @@ export function rulesPath(q = ""): string {
 }
 
 export const channelsPath = `${apiBase}${PathChannels}`;
+export const rolesPath = `${apiBase}${PathRoles}`;
 export const testPath = `${apiBase}${PathTest}`;
 
 /** /rules/{id}'s path. */
@@ -94,7 +98,8 @@ export const emptyRule: RuleInput = {
   response: "",
   onlyIn: [],
   notIn: [],
-  reply: false,
+  notForRoles: [],
+  reply: true,
   deleteMessage: false,
   cooldown: "10s",
   enabled: true,
@@ -110,6 +115,7 @@ export function inputOf(r: Rule): RuleInput {
     response: r.response,
     onlyIn: r.onlyIn,
     notIn: r.notIn,
+    notForRoles: r.notForRoles,
     reply: r.reply,
     deleteMessage: r.deleteMessage,
     cooldown: r.cooldown,
@@ -133,6 +139,7 @@ export function ruleOk(r: RuleInput): boolean {
     r.response.length <= MaxResponse &&
     r.onlyIn.length <= MaxChannels &&
     r.notIn.length <= MaxChannels &&
+    r.notForRoles.length <= MaxRoles &&
     r.cooldown.trim() !== ""
   );
 }

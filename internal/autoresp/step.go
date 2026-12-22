@@ -73,7 +73,7 @@ type response struct {
 }
 
 // OnMessage implements core.Trigger (ADR 0023): the first rule in match order that is allowed in
-// the channel and matches a member's message claims it and queues its response; in the rule's
+// the channel, isn't kept from the member's roles and matches their message claims it and queues its response; in the rule's
 // cooldown, in a paused channel, or with nothing to send it claims and sends nothing. A member in
 // autoresp.exempt is passed. It reads the rules, the cooldowns and the gateway caches only: no
 // database, no Discord (ADR 0014 §1). In Shadow it logs what it would answer and passes.
@@ -88,7 +88,11 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	}
 	ch, author := msg.Event.ChannelID, dm.Author.ID
 	text := newSubject(dm.Content)
-	r := set.find(&text, m.placeOf(ch))
+	at := m.placeOf(ch)
+	if dm.Member != nil {
+		at.roles = dm.Member.RoleIDs
+	}
+	r := set.find(&text, at)
 	if r == nil || m.exempt(author, dm.Member) {
 		return core.Pass, nil
 	}

@@ -1,9 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import type { EditRule } from "@/api/gen/autoresp";
 import { apiError, renderApp } from "@/test/app";
 import {
   base,
+  deletedRole,
   general,
+  helpers,
   input,
   refusal,
   row,
@@ -42,6 +45,19 @@ describe("rule list", () => {
     await user.click(screen.getByRole("button", { name: "Load more" }));
     await screen.findByRole("link", { name: "zeta" });
     expect(calls).toEqual([list, `${list}?before=c1`]);
+  });
+
+  it("names the roles a rule is not for, a deleted one too", async () => {
+    const { api, calls } = rulesApi({
+      [list]: rules([row({ notForRoles: [helpers, deletedRole] }), row({ id: 6, name: "hi" })]),
+    });
+    render(api);
+    await screen.findByText("Deleted role");
+    const names = screen.getAllByRole("list", { name: "Not for roles" });
+    expect(names.map((l) => [...l.children].map((c) => c.textContent))).toEqual([
+      ["Volunteers", "Deleted role"],
+    ]);
+    expect(calls.filter((c) => c === `${base}/roles`)).toHaveLength(1);
   });
 
   it("searches", async () => {
@@ -118,10 +134,15 @@ describe("rule form", () => {
     await user.click(within(not).getByRole("button", { name: "Add channel" }));
     await user.click(await screen.findByRole("option", { name: "general" }));
     await user.keyboard("{Escape}");
+    const roles = screen.getByRole("group", { name: "Not for roles" });
+    await user.click(within(roles).getByRole("button", { name: "Add role" }));
+    await user.click(await screen.findByRole("option", { name: "Volunteers" }));
+    await user.keyboard("{Escape}");
     const cooldown = screen.getByRole("textbox", { name: "Cooldown" });
     await user.clear(cooldown);
     await user.type(cooldown, "1m");
-    await user.click(screen.getByRole("checkbox", { name: "Send as reply" }));
+    // On to start with, as the server's default.
+    expect(screen.getByRole("checkbox", { name: "Send as reply" }).ariaChecked).toBe("true");
     await user.click(screen.getByRole("checkbox", { name: "Delete message" }));
     await user.click(screen.getByRole("checkbox", { name: "Enabled" }));
     await user.click(create);
@@ -138,6 +159,7 @@ describe("rule form", () => {
           response: "Hi {user}",
           onlyIn: [support],
           notIn: [general],
+          notForRoles: [helpers],
           reply: true,
           deleteMessage: true,
           cooldown: "1m",
@@ -162,6 +184,27 @@ describe("rule form", () => {
         path: `${list}/5`,
         body: { rule: input({ response: "See the guide!" }), baseUpdatedAt: updated },
       },
+    ]);
+  });
+
+  it("keeps a role deleted in Discord through a save, until it is removed", async () => {
+    const { api, sent } = rulesApi(
+      { [`${list}/5`]: rule({ notForRoles: [helpers, deletedRole] }), [list]: rules([]) },
+      () => apiError(500, "internal"),
+    );
+    const { user } = render(api, "/m/autoresp/5");
+    const roles = await screen.findByRole("group", { name: "Not for roles" });
+    const remove = await within(roles).findByRole("button", { name: "Remove Deleted role" });
+    expect(within(roles).getByRole("button", { name: "Remove Volunteers" })).toBeDefined();
+    const save = screen.getByRole("button", { name: "Save" });
+    await user.click(save);
+    await screen.findByRole("alert");
+    await user.click(remove);
+    await user.click(save);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((s) => (s.body as EditRule).rule.notForRoles)).toEqual([
+      [helpers, deletedRole],
+      [helpers],
     ]);
   });
 
@@ -203,6 +246,19 @@ describe("rule form", () => {
       "theirs",
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says a rule is not found when Reload finds it deleted", async () => {
+    const gets: Record<string, unknown> = { [`${list}/5`]: rule() };
+    const { api } = rulesApi(gets, () =>
+      apiError(409, "conflict", "Rule changed since you opened it."),
+    );
+    const { user } = render(api, "/m/autoresp/5");
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    gets[`${list}/5`] = apiError(404, "not_found");
+    await user.click(await screen.findByRole("button", { name: "Reload" }));
+    await screen.findByRole("heading", { name: "Not found" });
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
   });
 
   it("deletes after a confirmation", async () => {
@@ -263,6 +319,28 @@ describe("Test box", () => {
     await user.type(pattern, "?");
     expect(screen.queryByText("Matches")).toBeNull();
     expect(sent).toHaveLength(1);
+  });
+
+  it("drops an answer to fields changed since", async () => {
+    const answers: { resolve: (v: unknown) => void; reject: (e: Error) => void }[] = [];
+    const { api } = rulesApi(
+      { [`${list}/5`]: rule() },
+      () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+    );
+    const { user } = render(api, "/m/autoresp/5");
+    const pattern = await screen.findByRole("textbox", { name: "Pattern" });
+    const button = screen.getByRole("button", { name: "Test" });
+    await user.click(button);
+    await user.type(pattern, "x");
+    answers[0]?.reject(refusal(["pattern", "Pattern invalid: x"]));
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByText("Pattern invalid: x")).toBeNull();
+    expect(pattern.getAttribute("aria-invalid")).toBe("false");
+    await user.click(button);
+    await user.type(pattern, "y");
+    answers[1]?.resolve(tested);
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByText("Matches")).toBeNull();
   });
 
   it("says no match, and an empty response", async () => {

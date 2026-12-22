@@ -29,9 +29,10 @@ import (
 // maxPreview is how many characters of a response a list row carries.
 const maxPreview = 200
 
-// channelLister is what the channel picker reads from the gateway caches.
-type channelLister interface {
+// pickerCache is what the channel and role pickers read from the gateway caches.
+type pickerCache interface {
 	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
+	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
@@ -55,6 +56,7 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Patch(w, PathEnabled, m.switchRule)
 	webapi.Query(w, PathTest, m.testRule)
 	webapi.Get(all, PathChannels, m.channels)
+	webapi.Get(all, PathRoles, m.roles)
 }
 
 // listRules answers GET /rules: a page in match order.
@@ -95,8 +97,8 @@ func (m *Module) listRules(r *http.Request) (Rules, error) {
 		row := &rows[i]
 		page.Items = append(page.Items, RuleRow{
 			ID: row.ID, Name: row.Name, MatchType: Match(row.MatchType), Pattern: row.Pattern,
-			Preview: discordfmt.Truncate(strings.Join(strings.Fields(row.Response), " "), maxPreview),
-			Uses:    row.Uses, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
+			Preview:     discordfmt.Truncate(strings.Join(strings.Fields(row.Response), " "), maxPreview),
+			NotForRoles: fromIDs(row.IgnoredRoleIds), Uses: row.Uses, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 		})
 	}
 	return page, nil
@@ -135,7 +137,7 @@ func (m *Module) ruleView(ctx context.Context, id int64) (Rule, error) {
 	}
 	return Rule{
 		ID: s.ID, Name: s.Name, MatchType: s.MatchType, Pattern: s.Pattern, IgnoreCase: s.IgnoreCase, Response: s.Response,
-		OnlyIn: s.OnlyIn, NotIn: s.NotIn, Reply: s.Reply, DeleteMessage: s.DeleteMessage, Cooldown: duration.Format(s.Cooldown),
+		OnlyIn: s.OnlyIn, NotIn: s.NotIn, NotForRoles: s.NotForRoles, Reply: s.Reply, DeleteMessage: s.DeleteMessage, Cooldown: duration.Format(s.Cooldown),
 		Enabled: s.Enabled, Uses: s.Uses, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, CreatedBy: s.CreatedBy,
 		UpdatedBy: s.UpdatedBy, People: m.people.Resolve(ctx, ids, nil),
 	}, nil
@@ -263,6 +265,22 @@ func (m *Module) channels(r *http.Request) (Channels, error) {
 	}
 	slices.SortFunc(out.Channels, func(x, y Channel) int {
 		return cmp.Or(cmp.Compare(x.Position, y.Position), cmp.Compare(x.ID, y.ID))
+	})
+	return out, nil
+}
+
+// roles answers GET /roles: the cached roles but @everyone, highest first. For display only: a
+// saved ID is checked like any value.
+func (m *Module) roles(*http.Request) (Roles, error) {
+	out := Roles{Roles: []Role{}}
+	for r := range m.caches.Roles(m.guild) {
+		if r.ID == m.guild {
+			continue
+		}
+		out.Roles = append(out.Roles, Role{ID: r.ID, Name: r.Name, Color: r.Color, Position: r.Position})
+	}
+	slices.SortFunc(out.Roles, func(x, y Role) int {
+		return cmp.Or(cmp.Compare(y.Position, x.Position), cmp.Compare(x.ID, y.ID))
 	})
 	return out, nil
 }

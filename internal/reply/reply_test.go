@@ -123,6 +123,20 @@ func TestCooldownsByKey(t *testing.T) {
 	}
 }
 
+// TestCooldownsForget: only the matching keys' cooldowns end, and no pause.
+func TestCooldownsForget(t *testing.T) {
+	t.Parallel()
+	c := reply.NewCooldowns[string](10)
+	now := time.Unix(1000, 0)
+	c.Allow("a", 1, now, time.Hour)
+	c.Allow("b", 1, now, time.Hour)
+	c.Pause(2, now)
+	c.Forget(func(k string) bool { return k == "a" })
+	if !c.Allow("a", 1, now, 0) || c.Allow("b", 1, now, 0) || c.Allow("a", 2, now, 0) {
+		t.Error("want a's cooldown ended, b's and channel 2's pause running")
+	}
+}
+
 func TestThrottle(t *testing.T) {
 	t.Parallel()
 	var th reply.Throttle

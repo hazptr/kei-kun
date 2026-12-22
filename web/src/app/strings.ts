@@ -314,6 +314,8 @@ const messages = {
   "autoresp.notIn": "Not in",
   "autoresp.allChannels": "All channels",
   "autoresp.none": "None",
+  "autoresp.notForRoles": "Not for roles",
+  "autoresp.deletedRole": "Deleted role",
   "autoresp.reply": "Send as reply",
   "autoresp.deleteMessage": "Delete message",
   "autoresp.cooldown": "Cooldown",

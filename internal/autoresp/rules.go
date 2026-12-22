@@ -27,6 +27,7 @@ const maxCooldown = 24 * time.Hour
 // The fields a refusal names, as RuleInput and Test have them on the wire.
 const (
 	fieldName      = "name"
+	fieldNotFor    = "notForRoles"
 	fieldMatchType = "matchType"
 	fieldPattern   = "pattern"
 	fieldResponse  = "response"
@@ -60,8 +61,8 @@ var (
 	errStale = errors.New("auto response changed since the editor opened")
 )
 
-// clean is in as saved, with every refusal of its fields.
-func clean(in *RuleInput) (fields, refusals) {
+// clean is in as saved on the server guild, with every refusal of its fields.
+func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
 	f := fields{
 		Name: norm.NFC.String(strings.TrimSpace(plain(in.Name))), MatchType: in.MatchType, Pattern: plain(in.Pattern),
 		IgnoreCase: in.IgnoreCase, Response: cleanResponse(in.Response), Reply: in.Reply, DeleteMessage: in.DeleteMessage,
@@ -85,6 +86,8 @@ func clean(in *RuleInput) (fields, refusals) {
 	bad.add(fieldOnlyIn, msg)
 	f.NotIn, msg = cleanChannels(in.NotIn)
 	bad.add(fieldNotIn, msg)
+	f.NotForRoles, msg = cleanRoles(in.NotForRoles, guild)
+	bad.add(fieldNotFor, msg)
 	d, err := duration.Parse(strings.TrimSpace(in.Cooldown))
 	if err != nil || d < 0 || d > maxCooldown || d%time.Second != 0 {
 		bad.add(fieldCooldown, msgCooldownInvalid(maxCooldown))
@@ -141,10 +144,27 @@ func cleanChannels(ids []snowflake.ID) ([]snowflake.ID, core.Msg) {
 	return ids, core.Msg{}
 }
 
+// cleanRoles is ids sorted, each once; or the refusal: an ID that is no role (0), the server's
+// @everyone (a rule for nobody is one switched off), or more than MaxRoles.
+func cleanRoles(ids []snowflake.ID, guild snowflake.ID) ([]snowflake.ID, core.Msg) {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	switch {
+	case len(ids) > MaxRoles:
+		return nil, msgRolesFull(MaxRoles)
+	case slices.Contains(ids, 0):
+		return nil, msgRolesInvalid()
+	case slices.Contains(ids, guild):
+		return nil, msgRolesEveryone()
+	}
+	return ids, core.Msg{}
+}
+
 // create saves a new rule made by by and returns its ID; refusals when its fields or a cap refuse
 // it.
 func (m *Module) create(ctx context.Context, by snowflake.ID, in *RuleInput) (int64, error) {
-	f, bad := clean(in)
+	f, bad := clean(in, m.guild)
 	if len(bad) > 0 {
 		return 0, bad
 	}
@@ -172,7 +192,7 @@ func (m *Module) create(ctx context.Context, by snowflake.ID, in *RuleInput) (in
 
 // edit replaces rule id's fields with in's, changed by by, if the rule is still as of base.
 func (m *Module) edit(ctx context.Context, by snowflake.ID, id int64, in *RuleInput, base time.Time) error {
-	f, bad := clean(in)
+	f, bad := clean(in, m.guild)
 	if len(bad) > 0 {
 		return bad
 	}

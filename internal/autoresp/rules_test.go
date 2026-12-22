@@ -57,6 +57,10 @@ func TestClean(t *testing.T) {
 		{"channels at the limit", func(in *RuleInput) { in.OnlyIn = ids(MaxChannels) }, nil},
 		{"channels over", func(in *RuleInput) { in.OnlyIn, in.NotIn = ids(MaxChannels+1), ids(MaxChannels+1) }, []string{fieldOnlyIn, fieldNotIn}},
 		{"channel 0", func(in *RuleInput) { in.NotIn = []snowflake.ID{0} }, []string{fieldNotIn}},
+		{"roles at the limit", func(in *RuleInput) { in.NotForRoles = append(ids(MaxRoles), 1) }, nil},
+		{"roles over", func(in *RuleInput) { in.NotForRoles = ids(MaxRoles + 1) }, []string{fieldNotFor}},
+		{"role 0", func(in *RuleInput) { in.NotForRoles = []snowflake.ID{0} }, []string{fieldNotFor}},
+		{"role @everyone", func(in *RuleInput) { in.NotForRoles = []snowflake.ID{modRole, discordtest.GuildID} }, []string{fieldNotFor}},
 		{"cooldown of a day", func(in *RuleInput) { in.Cooldown = "24h" }, nil},
 		{"cooldown over a day", func(in *RuleInput) { in.Cooldown = "24h1s" }, []string{fieldCooldown}},
 		{"cooldown below a second", func(in *RuleInput) { in.Cooldown = "1500ms" }, []string{fieldCooldown}},
@@ -71,7 +75,7 @@ func TestClean(t *testing.T) {
 			t.Parallel()
 			in := input("name", "pattern", "response")
 			tt.modify(&in)
-			_, bad := clean(&in)
+			_, bad := clean(&in, discordtest.GuildID)
 			got := make([]string, 0, len(bad))
 			for _, b := range bad {
 				got = append(got, b.field)
@@ -85,7 +89,7 @@ func TestClean(t *testing.T) {
 	}
 	in := input(" cafe\u0301\x00 ", " a\x00b ", "x\xff \n")
 	in.OnlyIn = []snowflake.ID{3, 1, 3}
-	f, bad := clean(&in)
+	f, bad := clean(&in, discordtest.GuildID)
 	if len(bad) != 0 || f.Name != "caf\u00e9" || f.Pattern != " ab " || f.Response != "x\ufffd" || !slices.Equal(f.OnlyIn, []snowflake.ID{1, 3}) {
 		t.Errorf("clean = %+v, %v", f, bad)
 	}
@@ -99,28 +103,32 @@ func TestStore(t *testing.T) {
 	ctx := t.Context()
 	in := RuleInput{
 		Name: "Install", MatchType: MatchRegex, Pattern: `install (\w+)`, IgnoreCase: true, Response: "See {1}",
-		OnlyIn: []snowflake.ID{chanB, chanA}, NotIn: []snowflake.ID{threadA}, Reply: true, DeleteMessage: true, Cooldown: "1h30m",
+		OnlyIn: []snowflake.ID{chanB, chanA}, NotIn: []snowflake.ID{threadA}, NotForRoles: []snowflake.ID{staffRole, modRole, staffRole},
+		Reply: true, DeleteMessage: true, Cooldown: "1h30m",
 		Enabled: true,
 	}
 	id := e.add(in)
 	e.wantActive("after a create", "Install")
 	r, _ := e.rule(id)
-	want, _ := clean(&in)
+	want, _ := clean(&in, discordtest.GuildID)
 	if fmt.Sprintf("%+v", r.fields) != fmt.Sprintf("%+v", want) || r.Cooldown != 90*time.Minute {
 		t.Errorf("stored %+v, want %+v", r.fields, want)
+	}
+	if !slices.Equal(r.NotForRoles, []snowflake.ID{staffRole, modRole}) {
+		t.Errorf("not for roles %v", r.NotForRoles)
 	}
 	if r.CreatedBy == nil || *r.CreatedBy != staffID || r.UpdatedBy != nil || r.Uses != 0 {
 		t.Errorf("created %+v", r)
 	}
 
-	in.Name, in.MatchType, in.Pattern, in.OnlyIn, in.NotIn = "Setup", MatchWord, "setup", nil, nil
+	in.Name, in.MatchType, in.Pattern, in.OnlyIn, in.NotIn, in.NotForRoles = "Setup", MatchWord, "setup", nil, nil, nil
 	if err := e.m.edit(ctx, modID, id, &in, r.UpdatedAt); err != nil {
 		t.Fatal(err)
 	}
 	e.wantActive("after an edit", "Setup")
 	edited, _ := e.rule(id)
 	if edited.UpdatedBy == nil || *edited.UpdatedBy != modID || !edited.UpdatedAt.After(r.UpdatedAt) || *edited.CreatedBy != staffID ||
-		len(edited.OnlyIn) != 0 || edited.Pattern != "setup" {
+		len(edited.OnlyIn)+len(edited.NotForRoles) != 0 || edited.Pattern != "setup" {
 		t.Errorf("edited %+v", edited)
 	}
 
@@ -200,7 +208,7 @@ func TestStoreRuleCap(t *testing.T) {
 	if err := db.InTx(t.Context(), e.pool, func(tx pgx.Tx) error {
 		for i := range MaxRules - 1 {
 			in := input(fmt.Sprint("r", i), "x", "x")
-			f, _ := clean(&in)
+			f, _ := clean(&in, discordtest.GuildID)
 			if _, err := insertRule(t.Context(), tx, discordtest.GuildID, &f, staffID); err != nil {
 				return err
 			}

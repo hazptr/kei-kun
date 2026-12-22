@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
 
@@ -77,6 +79,16 @@ func TestMatch(t *testing.T) {
 		{MatchContains, "k", true, "\u212a", true},
 		{MatchContains, "straße", true, "STRASSE", false}, // full folding, not simple
 
+		// U+0345 is a variant of iota, and no letter.
+		{MatchWord, "κα", true, "και", false},
+		{MatchWord, "κα", true, "ικα", false},
+		{MatchWord, "και", true, "ΚΑΙ", true},
+		{MatchContains, "ι", true, "\u0345", true},
+
+		// Typed with a space around it, a word is the word.
+		{MatchWord, " cat ", false, "a cat.", true},
+		{MatchWord, " cat ", false, "concat", false},
+
 		// NFC: composed and decomposed text match each other.
 		{MatchExact, "caf\u00e9", false, "cafe\u0301", true},
 		{MatchExact, "cafe\u0301", false, "caf\u00e9", true},
@@ -122,6 +134,8 @@ func TestCompileRefusals(t *testing.T) {
 		{"optional group", MatchRegex, "(hello)?", msgPatternMatchesEmpty()},
 		{"group user", MatchRegex, "(?P<user>a)", msgGroupReserved("user")},
 		{"group mention", MatchRegex, "(?<mention>a)", msgGroupReserved("mention")},
+		{"group by number", MatchRegex, "(?P<1>a)", msgGroupNumber("1")},
+		{"group by a longer number", MatchRegex, "(a)(?<12>b)", msgGroupNumber("12")},
 		{"group channel", MatchRegex, "(a)(?P<channel>b)", msgGroupReserved("channel")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -135,6 +149,45 @@ func TestCompileRefusals(t *testing.T) {
 	}
 	// The groups' own names may differ from the reserved ones in case.
 	compiled(t, MatchRegex, "(?P<User>a)", false)
+	compiled(t, MatchRegex, "(?P<v1>a)", false)
+}
+
+// TestFoldKeepsWords: folding never turns a letter or digit into a mark or back, which would move
+// a word's ends; U+0345 itself becomes the letter it is a variant of.
+func TestFoldKeepsWords(t *testing.T) {
+	t.Parallel()
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if !utf8.ValidRune(r) || r == iotaMark {
+			continue
+		}
+		f, _ := utf8.DecodeRuneInString(fold(string(r)))
+		if wordRune(r) != wordRune(f) {
+			t.Errorf("%U folds to %U", r, f)
+		}
+	}
+}
+
+// TestRegexReadsSampleOnly: NFC makes this text three times as long; a regex reads the first
+// MaxSample characters of it, a literal all.
+func TestRegexReadsSampleOnly(t *testing.T) {
+	t.Parallel()
+	s := newSubject(strings.Repeat("\ufb2c", MaxSample-1) + "é")
+	if n := utf8.RuneCountInString(s.text); n != 3*(MaxSample-1)+1 {
+		t.Fatalf("%d characters after NFC", n)
+	}
+	all := compiled(t, MatchRegex, `(?s)^.+$`, false)
+	c := all.captures(&s)
+	if v, _ := c.lookup("0"); !all.match(&s) || utf8.RuneCountInString(v) != MaxSample {
+		t.Errorf("the regex read %d characters", utf8.RuneCountInString(v))
+	}
+	end, lit := compiled(t, MatchRegex, "é", false), compiled(t, MatchContains, "é", false)
+	if end.match(&s) || !lit.match(&s) {
+		t.Errorf("past the limit: regex %v, literal %v", end.match(&s), lit.match(&s))
+	}
+	whole := newSubject(strings.Repeat("é", MaxSample))
+	if whole.head != whole.text {
+		t.Error("a message of MaxSample characters was cut")
+	}
 }
 
 func TestCompileInstructionCap(t *testing.T) {
@@ -179,31 +232,37 @@ func TestAllowed(t *testing.T) {
 	inA := place{channel: chanA, known: true}
 	inThread := place{channel: threadA, parent: chanA, known: true}
 	inUnknown := place{channel: unknown}
+	byMod := place{channel: chanA, known: true, roles: in(exemptRole, modRole)}
 	for _, tt := range []struct {
 		name          string
 		onlyIn, notIn []snowflake.ID
+		notFor        []snowflake.ID
 		at            place
 		want          bool
 	}{
-		{"no lists", nil, nil, inA, true},
-		{"no lists, uncached", nil, nil, inUnknown, true},
-		{"only-in", in(chanA), nil, inA, true},
-		{"only-in another", in(chanB), nil, inA, false},
-		{"only-in, thread of it", in(chanA), nil, inThread, true},
-		{"only-in the thread", in(threadA), nil, inThread, true},
-		{"only-in the thread, parent", in(threadA), nil, inA, false},
-		{"not-in", nil, in(chanA), inA, false},
-		{"not-in another", nil, in(chanB), inA, true},
-		{"not-in, thread of it", nil, in(chanA), inThread, false},
-		{"not-in wins", in(chanA), in(chanA), inA, false},
-		{"not-in the parent wins over the thread", in(threadA), in(chanA), inThread, false},
-		{"only-in the parent, not in the thread", in(chanA), in(threadA), inThread, false},
-		{"not-in, uncached", nil, in(chanB), inUnknown, false},
-		{"only-in, uncached", in(chanB), nil, inUnknown, false},
+		{"no lists", nil, nil, nil, inA, true},
+		{"no lists, uncached", nil, nil, nil, inUnknown, true},
+		{"only-in", in(chanA), nil, nil, inA, true},
+		{"only-in another", in(chanB), nil, nil, inA, false},
+		{"only-in, thread of it", in(chanA), nil, nil, inThread, true},
+		{"only-in the thread", in(threadA), nil, nil, inThread, true},
+		{"only-in the thread, parent", in(threadA), nil, nil, inA, false},
+		{"not-in", nil, in(chanA), nil, inA, false},
+		{"not-in another", nil, in(chanB), nil, inA, true},
+		{"not-in, thread of it", nil, in(chanA), nil, inThread, false},
+		{"not-in wins", in(chanA), in(chanA), nil, inA, false},
+		{"not-in the parent wins over the thread", in(threadA), in(chanA), nil, inThread, false},
+		{"only-in the parent, not in the thread", in(chanA), in(threadA), nil, inThread, false},
+		{"not-in, uncached", nil, in(chanB), nil, inUnknown, false},
+		{"only-in, uncached", in(chanB), nil, nil, inUnknown, false},
+		{"not for a role of the author", nil, nil, in(staffRole, modRole), byMod, false},
+		{"not for another role", nil, nil, in(staffRole), byMod, true},
+		{"not for the role, only-in the channel", in(chanA), nil, in(modRole), byMod, false},
+		{"not for a role, author without roles", nil, nil, in(modRole), inA, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			r := rule{onlyIn: tt.onlyIn, notIn: tt.notIn}
+			r := rule{onlyIn: tt.onlyIn, notIn: tt.notIn, notFor: tt.notFor}
 			if got := r.allowed(tt.at); got != tt.want {
 				t.Errorf("allowed = %v, want %v", got, tt.want)
 			}

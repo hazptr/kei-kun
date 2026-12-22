@@ -31,9 +31,13 @@ export const PathTest = "/test";
  */
 export const PathChannels = "/channels";
 /**
+ * PathRoles is GET: the roles a rule may be kept from (Roles).
+ */
+export const PathRoles = "/roles";
+/**
  * The section's routes, under /api/m/autoresp.
  */
-export type Path = typeof PathRules | typeof PathRule | typeof PathEnabled | typeof PathTest | typeof PathChannels;
+export type Path = typeof PathRules | typeof PathRule | typeof PathEnabled | typeof PathTest | typeof PathChannels | typeof PathRoles;
 /**
  * MaxRules is how many rules a server may have.
  */
@@ -55,13 +59,17 @@ export const MaxResponse = 2000;
  */
 export const MaxChannels = 25;
 /**
+ * MaxRoles is how many roles a rule may be kept from.
+ */
+export const MaxRoles = 25;
+/**
  * MaxSample is a test message's length in characters, Discord's longest message.
  */
 export const MaxSample = 4000;
 /**
  * Limits of a rule, shared with the app's forms.
  */
-export type Max = typeof MaxRules | typeof MaxName | typeof MaxPattern | typeof MaxResponse | typeof MaxChannels | typeof MaxSample;
+export type Max = typeof MaxRules | typeof MaxName | typeof MaxPattern | typeof MaxResponse | typeof MaxChannels | typeof MaxRoles | typeof MaxSample;
 /**
  * Match is how a rule's pattern is compared with a message.
  */
@@ -108,6 +116,7 @@ export interface RuleRow {
    * Preview is the response's first 200 characters on one line, ending in "…" when cut.
    */
   preview: string;
+  notForRoles: string[]; // as Rule's
   uses: number /* int64 */;
   enabled: boolean;
   updatedAt: string; // as Rule's
@@ -123,6 +132,10 @@ export interface RuleInput {
   response: string;
   onlyIn: string[]; // empty: every channel
   notIn: string[]; // wins over OnlyIn
+  /**
+   * NotForRoles are the roles whose holders the rule passes over; a later one may answer them.
+   */
+  notForRoles: string[];
   /**
    * Reply answers as a reply to the message.
    */
@@ -149,6 +162,10 @@ export interface Rule {
   response: string;
   onlyIn: string[];
   notIn: string[];
+  /**
+   * NotForRoles is ascending; a role deleted in Discord stays in it.
+   */
+  notForRoles: string[];
   reply: boolean;
   deleteMessage: boolean;
   cooldown: string;
@@ -249,4 +266,19 @@ export interface Channel {
    * ParentID is the channel's category; null for none.
    */
   parentId: string | null;
+}
+/**
+ * Roles is GET /roles: the server's roles but @everyone, highest first.
+ */
+export interface Roles {
+  roles: Role[];
+}
+/**
+ * Role is one role of Roles.
+ */
+export interface Role {
+  id: string;
+  name: string;
+  color: number /* int */; // 0: none
+  position: number /* int */;
 }

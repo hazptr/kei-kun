@@ -56,11 +56,11 @@ type discordREST interface {
 }
 
 // guildCache is what the module reads from the gateway caches (the client's Caches): the members
-// the exemption needs, a thread's parent, and the channels the dashboard offers.
+// the exemption needs, a thread's parent, and the channels and roles the dashboard offers.
 type guildCache interface {
 	core.MemberCache
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
-	channelLister
+	pickerCache
 }
 
 // locales picks each output's printer (i18n.Locales).
@@ -192,8 +192,27 @@ func (m *Module) load(ctx context.Context) error {
 	if len(set.bad) > 0 {
 		m.log.WarnContext(ctx, "auto responses skipped: pattern invalid", slog.Any("rules", set.bad))
 	}
-	m.rules.Store(set)
+	old := m.rules.Swap(set)
+	m.endCooldowns(old, set)
 	return nil
+}
+
+// endCooldowns ends the running cooldowns of the rules whose cooldown changed from old (nil: none
+// loaded before) to set, or that are gone: a rule set from a day to none answers at once. After the
+// swap, so no new message starts the old one again.
+func (m *Module) endCooldowns(old, set *ruleset) {
+	if old == nil {
+		return
+	}
+	changed := map[int64]bool{}
+	for id, d := range old.cooldowns {
+		if now, ok := set.cooldowns[id]; !ok || now != d {
+			changed[id] = true
+		}
+	}
+	if len(changed) > 0 {
+		m.cool.Forget(func(k coolKey) bool { return changed[k.rule] })
+	}
 }
 
 // write runs fn in a transaction, one write at a time in the process (which holds the caps: no
