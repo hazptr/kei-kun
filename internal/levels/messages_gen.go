@@ -13,6 +13,24 @@ func msgAnnounce(member string, level int) core.Msg {
 	}
 }
 
+// msgAuditImport: "Amari import: {rows, plural, one {# member} other {# members}}, {inserted, number} added, {changed, number} changed"
+func msgAuditImport(rows, inserted, changed int) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.import",
+		Args:    []core.Arg{{Name: "rows", Value: rows}, {Name: "inserted", Value: inserted}, {Name: "changed", Value: changed}},
+		Pattern: "Amari import: {rows, plural, one {# member} other {# members}}, {inserted, number} added, {changed, number} changed",
+	}
+}
+
+// msgAuditImportRefused: "Amari import refused: {reasons}"
+func msgAuditImportRefused(reasons string) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.import_refused",
+		Args:    []core.Arg{{Name: "reasons", Value: reasons}},
+		Pattern: "Amari import refused: {reasons}",
+	}
+}
+
 // msgAuditResync: "resync: {n, plural, one {# member} other {# members}}"
 func msgAuditResync(n int) core.Msg {
 	return core.Msg{
@@ -54,6 +72,22 @@ func msgBot() core.Msg {
 	return core.Msg{
 		ID:      "levels.bot",
 		Pattern: "Bots earn no XP.",
+	}
+}
+
+// msgCapImport: "Import from Amari"
+func msgCapImport() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_import",
+		Pattern: "Import from Amari",
+	}
+}
+
+// msgCapImportHelp: "Replace members' XP with Amari's leaderboard export."
+func msgCapImportHelp() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_import_help",
+		Pattern: "Replace members' XP with Amari's leaderboard export.",
 	}
 }
 
@@ -102,6 +136,31 @@ func msgCmdRank() core.Msg {
 	return core.Msg{
 		ID:      "levels.cmd_rank",
 		Pattern: "Show a member's level and rank",
+	}
+}
+
+// msgImportBadFile: "Not an Amari leaderboard export: {detail}"
+func msgImportBadFile(detail string) core.Msg {
+	return core.Msg{
+		ID:      "levels.import_bad_file",
+		Args:    []core.Arg{{Name: "detail", Value: detail}},
+		Pattern: "Not an Amari leaderboard export: {detail}",
+	}
+}
+
+// msgImportReason: "Amari import"
+func msgImportReason() core.Msg {
+	return core.Msg{
+		ID:      "levels.import_reason",
+		Pattern: "Amari import",
+	}
+}
+
+// msgImportRunning: "Another import is running."
+func msgImportRunning() core.Msg {
+	return core.Msg{
+		ID:      "levels.import_running",
+		Pattern: "Another import is running.",
 	}
 }
 

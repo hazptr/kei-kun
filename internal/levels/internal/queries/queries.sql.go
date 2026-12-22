@@ -211,6 +211,85 @@ func (q *Queries) DueSyncs(ctx context.Context, db DBTX, arg DueSyncsParams) ([]
 	return items, nil
 }
 
+const importCurrent = `-- name: ImportCurrent :many
+SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY($2::bigint[])
+`
+
+type ImportCurrentParams struct {
+	GuildID int64
+	UserIds []int64
+}
+
+type ImportCurrentRow struct {
+	UserID int64
+	Xp     int64
+}
+
+// The stored XP of the members among user_ids who have a row (the import's dry run).
+func (q *Queries) ImportCurrent(ctx context.Context, db DBTX, arg ImportCurrentParams) ([]ImportCurrentRow, error) {
+	rows, err := db.Query(ctx, importCurrent, arg.GuildID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ImportCurrentRow
+	for rows.Next() {
+		var i ImportCurrentRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const importedCount = `-- name: ImportedCount :one
+SELECT count(*)::bigint FROM xp_changes WHERE guild_id = $1 AND via = 'import'
+`
+
+// How many XP changes earlier Amari imports wrote for the guild.
+func (q *Queries) ImportedCount(ctx context.Context, db DBTX, guildID int64) (int64, error) {
+	row := db.QueryRow(ctx, importedCount, guildID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const insertImportChanges = `-- name: InsertImportChanges :execrows
+INSERT INTO xp_changes (guild_id, user_id, actor_id, via, old_xp, new_xp, reason)
+SELECT $1::bigint, u.user_id, $2::bigint, 'import',
+       ($3::bigint[])[u.n], ($4::bigint[])[u.n], $5::text
+FROM unnest($6::bigint[]) WITH ORDINALITY AS u (user_id, n)
+`
+
+type InsertImportChangesParams struct {
+	GuildID int64
+	ActorID *int64
+	OldXps  []int64
+	NewXps  []int64
+	Reason  string
+	UserIds []int64
+}
+
+// One xp_changes row per member the import changed, via 'import'.
+func (q *Queries) InsertImportChanges(ctx context.Context, db DBTX, arg InsertImportChangesParams) (int64, error) {
+	result, err := db.Exec(ctx, insertImportChanges,
+		arg.GuildID,
+		arg.ActorID,
+		arg.OldXps,
+		arg.NewXps,
+		arg.Reason,
+		arg.UserIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertReward = `-- name: InsertReward :exec
 INSERT INTO level_roles (guild_id, role_id, level) VALUES ($1, $2, $3)
 `
@@ -491,6 +570,44 @@ func (q *Queries) LockFlushSeq(ctx context.Context, db DBTX, guildID int64) (int
 	var seq int64
 	err := row.Scan(&seq)
 	return seq, err
+}
+
+const lockImportCurrent = `-- name: LockImportCurrent :many
+SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY($2::bigint[])
+ORDER BY user_id
+FOR UPDATE
+`
+
+type LockImportCurrentParams struct {
+	GuildID int64
+	UserIds []int64
+}
+
+type LockImportCurrentRow struct {
+	UserID int64
+	Xp     int64
+}
+
+// The stored XP of the members among user_ids who have a row, the rows locked in user_id order (the
+// order the flush writes in) until the transaction ends.
+func (q *Queries) LockImportCurrent(ctx context.Context, db DBTX, arg LockImportCurrentParams) ([]LockImportCurrentRow, error) {
+	rows, err := db.Query(ctx, lockImportCurrent, arg.GuildID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockImportCurrentRow
+	for rows.Next() {
+		var i LockImportCurrentRow
+		if err := rows.Scan(&i.UserID, &i.Xp); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockRewards = `-- name: LockRewards :exec
@@ -864,4 +981,40 @@ func (q *Queries) SyncState(ctx context.Context, db DBTX, arg SyncStateParams) (
 		return nil, err
 	}
 	return items, nil
+}
+
+const tryImportLock = `-- name: TryImportLock :one
+SELECT pg_try_advisory_xact_lock(hashtextextended('levels_import', $1::bigint))::boolean AS locked
+`
+
+// The Amari import's lock, held until the transaction ends: false when another import holds it.
+func (q *Queries) TryImportLock(ctx context.Context, db DBTX, guildID int64) (bool, error) {
+	row := db.QueryRow(ctx, tryImportLock, guildID)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const writeImportedXP = `-- name: WriteImportedXP :execrows
+INSERT INTO xp AS x (guild_id, user_id, xp)
+SELECT $1::bigint, u.user_id, ($2::bigint[])[u.n]
+FROM unnest($3::bigint[]) WITH ORDINALITY AS u (user_id, n)
+ORDER BY u.user_id
+ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = EXCLUDED.xp
+`
+
+type WriteImportedXPParams struct {
+	GuildID int64
+	Xps     []int64
+	UserIds []int64
+}
+
+// The import's rows, sorted by user_id: each member's XP set, a new row in the server with no
+// messages (reconcile corrects left_at); messages and left_at of a held row untouched.
+func (q *Queries) WriteImportedXP(ctx context.Context, db DBTX, arg WriteImportedXPParams) (int64, error) {
+	result, err := db.Exec(ctx, writeImportedXP, arg.GuildID, arg.Xps, arg.UserIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

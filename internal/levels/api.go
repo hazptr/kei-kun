@@ -143,3 +143,142 @@ type AddReward struct {
 	Level int          `json:"level"`
 	Role  snowflake.ID `json:"role"`
 }
+
+// The Amari import's routes (ADR 0015 §12 and its 2026-12-22 amendment), under levels.import.
+// Both take a multipart/form-data body: "file", Amari's leaderboard export (at most
+// MaxImportFile bytes), and optionally "map" (MapLevels, the default, or MapRaw), "replace" and
+// "allowIncomplete" ("true" or absent). Both answer an ImportReport; a run another import holds
+// the lock against is 409 import_running, a file that isn't an export 400 bad_request.
+const (
+	// PathImportDryRun reports what an import would do and writes nothing (POST; a query, not
+	// audited).
+	PathImportDryRun = "/import/dry-run"
+	// PathImport imports the file (POST; audited), unless the report has refusals, in which case
+	// it writes nothing and answers the report with Written false.
+	PathImport = "/import"
+)
+
+// The ways an import maps Amari's XP onto ours (ADR 0015 E, Q14).
+const (
+	// MapLevels keeps each member's Amari level and their progress through it (E2, the default).
+	MapLevels = "levels"
+	// MapRaw takes Amari's XP as it is, levels recomputed on our curve (E1).
+	MapRaw = "raw"
+)
+
+// MaxImportFile is the largest export the import reads, in bytes: 20 MiB, about 100,000 members.
+const MaxImportFile = 20 << 20
+
+// CodeImportRunning is another import (the CLI's or the dashboard's) holding the lock: 409.
+const CodeImportRunning = "import_running"
+
+// ImportProblem is a reason an import isn't written.
+type ImportProblem string
+
+// The import's problems.
+const (
+	// ProblemGuild: the file is another server's.
+	ProblemGuild ImportProblem = "guild"
+	// ProblemIncomplete: the export says it missed pages or read rows out of order. A warning
+	// with allowIncomplete.
+	ProblemIncomplete ImportProblem = "incomplete"
+	// ProblemCurve: a row's level isn't Amari's curve's at its XP (Mismatches).
+	ProblemCurve ImportProblem = "curve"
+	// ProblemImported: an earlier import wrote rows (Imported), and replace wasn't given.
+	ProblemImported ImportProblem = "imported"
+)
+
+// ImportReport is what an import did, or a dry run would do.
+type ImportReport struct {
+	DryRun bool `json:"dryRun"`
+	// Written is whether the rows were written: never for a dry run or a refused run.
+	Written bool `json:"written"`
+	// Map is MapLevels or MapRaw.
+	Map  string     `json:"map"`
+	File ImportFile `json:"file"`
+	// Refusals keep the file from being written; Warnings are refusals allowIncomplete
+	// overrode.
+	Refusals []ImportProblem `json:"refusals"`
+	Warnings []ImportProblem `json:"warnings"`
+	// Rows are the file's members: Insert get a row, Change have theirs changed, Unchanged hold
+	// the XP the mapping gives already (or none, at 0 XP).
+	Rows      int `json:"rows"`
+	Insert    int `json:"insert"`
+	Change    int `json:"change"`
+	Unchanged int `json:"unchanged"`
+	// Imported is how many XP changes earlier imports wrote.
+	Imported int64 `json:"imported"`
+	// Mismatches are the first rows whose level isn't Amari's curve's at their XP; MismatchCount
+	// counts them all.
+	Mismatches    []Mismatch `json:"mismatches"`
+	MismatchCount int        `json:"mismatchCount"`
+	// Levels count the file's members per level: Amari's, ours after the mapping, and ours now.
+	Levels []LevelCount `json:"levels"`
+	// Top are the members with the most Amari XP, most first.
+	Top []TopRow `json:"top"`
+	// Rewards are Amari's rewards beside the configured ones (RewardMatch).
+	Rewards []RewardMatch `json:"rewards"`
+}
+
+// ImportFile is what the file says about itself, and the bound server it is checked against.
+type ImportFile struct {
+	Guild   snowflake.ID `json:"guild"`
+	Name    string       `json:"name"`
+	TakenAt string       `json:"takenAt"`
+	Bound   snowflake.ID `json:"bound"`
+	Pages   ImportPages  `json:"pages"`
+}
+
+// ImportPages is the export's record of reading Amari's leaderboard: the members Amari counted,
+// the pages read of those available, the pages that failed and the rows out of order; Members
+// the rows the file holds, Recorded whether it has the record (a file without counts as
+// incomplete).
+type ImportPages struct {
+	Recorded        bool `json:"recorded"`
+	Members         int  `json:"members"`
+	Total           int  `json:"total"`
+	Read            int  `json:"read"`
+	Available       int  `json:"available"`
+	Failed          int  `json:"failed"`
+	OrderViolations int  `json:"orderViolations"`
+}
+
+// Mismatch is a row whose level isn't Amari's curve's (Curve) at its XP.
+type Mismatch struct {
+	User  snowflake.ID `json:"user"`
+	Name  string       `json:"name"`
+	Exp   int64        `json:"exp"`
+	Level int          `json:"level"`
+	Curve int          `json:"curve"`
+}
+
+// LevelCount is how many of the file's members are at Level: by Amari, by us after the mapping,
+// and by us now.
+type LevelCount struct {
+	Level   int `json:"level"`
+	Amari   int `json:"amari"`
+	Mapped  int `json:"mapped"`
+	Current int `json:"current"`
+}
+
+// TopRow is one member of the top: Amari's XP and level, our XP before and after, and our level
+// after.
+type TopRow struct {
+	User       snowflake.ID `json:"user"`
+	Name       string       `json:"name"`
+	Exp        int64        `json:"exp"`
+	AmariLevel int          `json:"amariLevel"`
+	OldXP      int64        `json:"oldXp"`
+	NewXP      int64        `json:"newXp"`
+	Level      int          `json:"level"`
+}
+
+// RewardMatch is a reward role: its level at Amari and here (0: none). Name and Color are the
+// live role's, else the file's ("" and 0 when neither knows it).
+type RewardMatch struct {
+	Role  snowflake.ID `json:"role"`
+	Name  string       `json:"name"`
+	Color int          `json:"color"`
+	Amari int          `json:"amari"`
+	Ours  int          `json:"ours"`
+}

@@ -5,7 +5,8 @@
 // container's healthcheck), `kei-kun settings` shows and changes the stored settings
 // (settingscli.go), `kei-kun invite` prints the link that adds the bot with the permissions
 // its modules need (invite.go), `kei-kun tags import` imports tags (tagscli.go), `kei-kun
-// levels resync` queues role syncs (levelscli.go) and `kei-kun access check` explains a member's
+// levels resync` queues role syncs and `kei-kun levels import-amari` imports Amari's XP
+// (levelscli.go), and `kei-kun access check` explains a member's
 // access (accesscli.go).
 package main
 

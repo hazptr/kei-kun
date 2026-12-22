@@ -1,15 +1,21 @@
 import { Trophy } from "lucide-react";
 import { Navigate, NavLink, useLocation } from "react-router";
 import type { Section, SectionNavProps } from "@/app/sections";
+import { useSession } from "@/app/session";
 import { t } from "@/app/strings";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
-import { capRewards, rewardsPage } from "./model";
+import { ImportPage } from "./import";
+import { capImport, capRewards, importPage, rewardsPage } from "./model";
 import { MemberLevels } from "./resync";
 import { RewardsPage } from "./rewards";
 
-/** The Levels section's entries under its own: Rewards (Leaderboard comes with its page). */
+/**
+ * The Levels section's entries under its own: Rewards, and Import for levels.import (Leaderboard
+ * comes with its page).
+ */
 function LevelsNav({ onNavigate }: SectionNavProps) {
   const { pathname } = useLocation();
+  const { me } = useSession();
   return (
     <SidebarMenuSub>
       <SidebarMenuSubItem>
@@ -19,12 +25,22 @@ function LevelsNav({ onNavigate }: SectionNavProps) {
           </NavLink>
         </SidebarMenuSubButton>
       </SidebarMenuSubItem>
+      {me.caps.includes(capImport) && (
+        <SidebarMenuSubItem>
+          <SidebarMenuSubButton asChild isActive={pathname === importPage}>
+            <NavLink to={importPage} onClick={onNavigate}>
+              <span>{t("levels.import")}</span>
+            </NavLink>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      )}
     </SidebarMenuSub>
   );
 }
 
 /**
  * The Levels section (ADR 0015 §11): the role rewards, for all staff; changes for levels.rewards;
+ * the Amari import for levels.import;
  * the member page's Levels panel (Resync roles) for levels.rewards.
  */
 export const section: Section = {
@@ -44,5 +60,6 @@ export const section: Section = {
   routes: [
     { index: true, element: <Navigate to="rewards" replace /> },
     { path: "rewards", element: <RewardsPage /> },
+    { path: "import", element: <ImportPage /> },
   ],
 };

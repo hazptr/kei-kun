@@ -516,7 +516,7 @@ func job(t *testing.T, m *Module, name string) core.Job {
 }
 
 // TestReconcileSchedule: the job runs reconcile an hour after it starts and every hour after a
-// run, and two minutes after a GuildReady; two GuildReadys in a row are one run.
+// run, two minutes after a GuildReady (two in a row are one run), and at once when woken.
 func TestReconcileSchedule(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -563,6 +563,13 @@ func TestReconcileSchedule(t *testing.T) {
 		runs(2, "just before an hour after the last run")
 		time.Sleep(time.Millisecond)
 		runs(3, "an hour after the last run")
+
+		h.m.wakeReconcile()
+		runs(4, "woken")
+		time.Sleep(reconcileEvery - time.Millisecond)
+		runs(4, "just before an hour after the woken run")
+		time.Sleep(time.Millisecond)
+		runs(5, "an hour after the woken run")
 	})
 }
 

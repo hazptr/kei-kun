@@ -256,3 +256,38 @@ SELECT count(*) FILTER (WHERE next_at <= now())::bigint AS due,
        count(*) FILTER (WHERE next_at > now())::bigint AS retrying
 FROM level_role_syncs
 WHERE guild_id = $1;
+
+-- name: TryImportLock :one
+-- The Amari import's lock, held until the transaction ends: false when another import holds it.
+SELECT pg_try_advisory_xact_lock(hashtextextended('levels_import', sqlc.arg(guild_id)::bigint))::boolean AS locked;
+
+-- name: ImportedCount :one
+-- How many XP changes earlier Amari imports wrote for the guild.
+SELECT count(*)::bigint FROM xp_changes WHERE guild_id = $1 AND via = 'import';
+
+-- name: ImportCurrent :many
+-- The stored XP of the members among user_ids who have a row (the import's dry run).
+SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[]);
+
+-- name: LockImportCurrent :many
+-- The stored XP of the members among user_ids who have a row, the rows locked in user_id order (the
+-- order the flush writes in) until the transaction ends.
+SELECT user_id, xp FROM xp WHERE guild_id = $1 AND user_id = ANY(sqlc.arg(user_ids)::bigint[])
+ORDER BY user_id
+FOR UPDATE;
+
+-- name: WriteImportedXP :execrows
+-- The import's rows, sorted by user_id: each member's XP set, a new row in the server with no
+-- messages (reconcile corrects left_at); messages and left_at of a held row untouched.
+INSERT INTO xp AS x (guild_id, user_id, xp)
+SELECT sqlc.arg(guild_id)::bigint, u.user_id, (sqlc.arg(xps)::bigint[])[u.n]
+FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n)
+ORDER BY u.user_id
+ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = EXCLUDED.xp;
+
+-- name: InsertImportChanges :execrows
+-- One xp_changes row per member the import changed, via 'import'.
+INSERT INTO xp_changes (guild_id, user_id, actor_id, via, old_xp, new_xp, reason)
+SELECT sqlc.arg(guild_id)::bigint, u.user_id, sqlc.narg(actor_id)::bigint, 'import',
+       (sqlc.arg(old_xps)::bigint[])[u.n], (sqlc.arg(new_xps)::bigint[])[u.n], sqlc.arg(reason)::text
+FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n);

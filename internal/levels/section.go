@@ -33,7 +33,7 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
 // API implements webapi.Provider: the rewards under dashboard.use, their changes under
-// levels.rewards.
+// levels.rewards, the Amari import under levels.import.
 func (m *Module) API(r *webapi.Router) {
 	all, w := r.Need(webapi.CapUse), r.Need(CapRewards)
 	webapi.Get(all, PathRewards, m.getRewards)
@@ -41,6 +41,7 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Delete(w, PathReward, m.removeReward)
 	webapi.Get(w, PathResync, m.resyncPreview)
 	webapi.Post(w, PathResync, m.resync)
+	m.importRoutes(r.Need(CapImport))
 }
 
 // errNotCached is a request before the guild, its roles and the bot's member are cached: 503,

@@ -385,6 +385,40 @@
     "description": "Dashboard, adding a role reward: the server already has the most role rewards allowed.",
     "placeholders": { "max": { "type": "int" } }
   },
+  "cap_import": "Import from Amari",
+  "@cap_import": {
+    "description": "Capability label (levels.import): replace members' XP with an Amari leaderboard export."
+  },
+  "cap_import_help": "Replace members' XP with Amari's leaderboard export.",
+  "@cap_import_help": {
+    "description": "Capability help (levels.import)."
+  },
+  "import_reason": "Amari import",
+  "@import_reason": {
+    "description": "Reason stored with each member's XP change made by the import from Amari (another levelling bot whose XP is carried over); written once in the server's language and kept.",
+    "x-max": 512
+  },
+  "import_running": "Another import is running.",
+  "@import_running": {
+    "description": "Dashboard, Amari import: another import (from the dashboard or the command line) is running; nothing was read or written."
+  },
+  "import_bad_file": "Not an Amari leaderboard export: {detail}",
+  "@import_bad_file": {
+    "description": "Dashboard, Amari import: the uploaded file can't be read as Amari's leaderboard export. detail is the technical reason, in English; not translated.",
+    "placeholders": { "detail": { "type": "String" } }
+  },
+  "audit.import": "Amari import: {rows, plural, one {# member} other {# members}}, {inserted, number} added, {changed, number} changed",
+  "@audit.import": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: staff imported members' XP from Amari's leaderboard export; rows is the file's members, inserted got XP for the first time, changed had their XP replaced.",
+    "placeholders": { "rows": { "type": "int" }, "inserted": { "type": "int" }, "changed": { "type": "int" } },
+    "example": { "rows": 12000, "inserted": 9000, "changed": 2500 }
+  },
+  "audit.import_refused": "Amari import refused: {reasons}",
+  "@audit.import_refused": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: an Amari import wrote nothing because of these refusals (codes such as guild, incomplete, curve, imported); not translated.",
+    "placeholders": { "reasons": { "type": "String" } },
+    "example": { "reasons": "curve, imported" }
+  },
   "audit.reward_added": "reward: level {level, number} {role}",
   "@audit.reward_added": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a role reward was added at a level. role is the role as @name (ID), or its ID alone; not translated.",

@@ -1,0 +1,265 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { type ImportReport, MaxImportFile } from "@/api/gen/levels";
+import { ApiError } from "@/app/api";
+import { fakeApi, me, renderApp } from "@/test/app";
+import { importGuild, importReport, levelsSection, rewards, settingsSection } from "./fixtures";
+import { importDryRunPath, importPath } from "./model";
+import { section } from "./routes";
+
+interface Sent {
+  readonly method: string;
+  readonly path: string;
+  readonly body: unknown;
+}
+
+/** A fake API for the page: every send answered by `answer`, recorded. `caps` are the viewer's
+ * besides staff's. */
+function importApi(
+  answer: (s: Sent) => unknown,
+  { caps = ["levels.import"] }: { caps?: string[] } = {},
+) {
+  const sent: Sent[] = [];
+  const api = fakeApi({
+    me: () => {
+      const m = me({ sections: [levelsSection, settingsSection] });
+      return Promise.resolve({ ...m, caps: [...m.caps, ...caps, "settings.view"] });
+    },
+    get: <T,>() => Promise.resolve(rewards() as T),
+    send: <T,>(method: string, path: string, body?: unknown) => {
+      const s = { method, path, body };
+      sent.push(s);
+      const v = answer(s);
+      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
+    },
+  });
+  return { api, sent };
+}
+
+function render(api: ReturnType<typeof importApi>["api"], path = "/m/levels/import") {
+  return renderApp(api, { path, sections: [section] });
+}
+
+function exportFile(size?: number): File {
+  const f = new File(['{"guild":"1"}'], "amari.json", { type: "application/json" });
+  if (size !== undefined) {
+    Object.defineProperty(f, "size", { value: size });
+  }
+  return f;
+}
+
+/** The answers of a dry run and an import of the default report. */
+function answers(dry: ImportReport = importReport()) {
+  return (s: Sent) =>
+    s.path === importDryRunPath ? dry : importReport({ dryRun: false, written: true });
+}
+
+function table(name: string): string[] {
+  return within(screen.getByRole("table", { name }))
+    .getAllByRole("row")
+    .map((r) =>
+      Array.from(r.querySelectorAll("th, td"))
+        .map((c) => c.textContent?.trim() ?? "")
+        .join(" "),
+    );
+}
+
+describe("import page", () => {
+  it("shows the cutover steps with their links, and the nav entry", async () => {
+    const { api } = importApi(answers());
+    render(api);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Import from Amari" }),
+    ).toBeDefined();
+    const steps = within(screen.getByRole("region", { name: "Cutover" })).getAllByRole("listitem");
+    expect(steps.map((s) => s.textContent)).toEqual([
+      "Rewards set as Amari'sRewards",
+      "Levels on, role changes not silentModulesSettings",
+      "Amari levelling stopped",
+      "Leaderboard exported, dry run, import",
+      "Left members marked (reconcile, minutes)",
+      "ResyncRewards",
+    ]);
+    expect(
+      within(steps[1] as HTMLElement)
+        .getByRole("link", { name: "Modules" })
+        .getAttribute("href"),
+    ).toBe("/m/settings/modules");
+    expect(
+      within(steps[5] as HTMLElement)
+        .getByRole("link", { name: "Rewards" })
+        .getAttribute("href"),
+    ).toBe("/m/levels/rewards");
+    expect(
+      within(screen.getByRole("navigation", { hidden: true }))
+        .getAllByRole("link", { name: "Import", hidden: true })
+        .every((a) => a.getAttribute("href") === "/m/levels/import"),
+    ).toBe(true);
+  });
+
+  it("lists no Import without levels.import", async () => {
+    const { api } = importApi(answers(), { caps: [] });
+    render(api, "/m/levels/rewards");
+    await screen.findByRole("heading", { level: 1, name: "Rewards" });
+    expect(screen.queryByRole("link", { name: "Import", hidden: true })).toBeNull();
+  });
+
+  it("dry runs the file with the choices, shows the report, then imports after asking", async () => {
+    const { api, sent } = importApi(answers());
+    const { user } = render(api);
+    const run = await screen.findByRole("button", { name: "Import" });
+    expect((run as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Dry run" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await user.upload(screen.getByLabelText("Export file"), exportFile());
+    await user.click(screen.getByRole("checkbox", { name: "Replace earlier import" }));
+    await user.selectOptions(screen.getByLabelText("XP"), "raw");
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await screen.findByRole("heading", { name: "Report" });
+    const body = sent[0]?.body as FormData;
+    expect(sent[0]?.path).toBe(importDryRunPath);
+    expect(body.get("file")).toBeInstanceOf(File);
+    expect([body.get("map"), body.get("replace"), body.get("allowIncomplete")]).toEqual([
+      "raw",
+      "true",
+      "false",
+    ]);
+    expect(screen.getByText(`Test server (${importGuild})`)).toBeDefined();
+    expect(screen.getByText((1100).toLocaleString())).toBeDefined();
+    const n = (v: number) => v.toLocaleString();
+    expect(table("Levels")).toEqual([
+      "Level Amari After Now",
+      `0 ${n(1000)} ${n(1000)} ${n(1210)}`,
+      "5 200 200 40",
+      "12 50 50 0",
+    ]);
+    expect(table("Rewards")).toEqual([
+      "Role Amari Here State",
+      "Newcomer 5 5 Match",
+      "Regular 12 10 Differs",
+      "Role 1215000000000000310 20 None Missing",
+      "Admins None 30 Not at Amari",
+    ]);
+    expect(table("Top members")[1]).toBe(
+      `Avery 22 ${(9349).toLocaleString()} 120 ${(32384).toLocaleString()} 22`,
+    );
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(`Import ${(1250).toLocaleString()} members?`)).toBeDefined();
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    expect(
+      await screen.findByText(`Imported: ${(1100).toLocaleString()} added, 140 changed`),
+    ).toBeDefined();
+    expect(sent[1]?.path).toBe(importPath);
+    expect(sent[1]?.body instanceof FormData && sent[1].body.get("map")).toBe("raw");
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it("names an export without its page record as incomplete", async () => {
+    const refused = importReport({
+      refusals: ["incomplete"],
+      file: {
+        ...importReport().file,
+        pages: {
+          recorded: false,
+          members: 1250,
+          total: 0,
+          read: 0,
+          available: 0,
+          failed: 0,
+          orderViolations: 0,
+        },
+      },
+    });
+    const { api } = importApi(answers(refused));
+    const { user } = render(api);
+    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    expect(await screen.findByText("Export incomplete: no page record")).toBeDefined();
+  });
+
+  it("keeps Import off for a refused dry run, naming the refusals and mismatches", async () => {
+    const refused = importReport({
+      refusals: ["guild", "incomplete", "curve", "imported"],
+      file: {
+        ...importReport().file,
+        guild: "1215000000000000002",
+        pages: {
+          recorded: true,
+          members: 1200,
+          total: 1250,
+          read: 24,
+          available: 25,
+          failed: 1,
+          orderViolations: 0,
+        },
+      },
+      imported: 300,
+      mismatchCount: 101,
+      mismatches: [{ user: "1215000000000000702", name: "Casey", exp: 100, level: 7, curve: 2 }],
+    });
+    const { api } = importApi(answers(refused));
+    const { user } = render(api);
+    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    await screen.findByText("Refused");
+    for (const line of [
+      `Another server's export: 1215000000000000002; bound: ${importGuild}`,
+      `Export incomplete: 24 / 25 pages read, ${(1200).toLocaleString()} / ${(1250).toLocaleString()} members, 1 failed, 0 out of order`,
+      "Curve mismatches: 101",
+      "Imported before: 300 changes; Replace required",
+    ]) {
+      expect(screen.getByText(line)).toBeDefined();
+    }
+    expect(table("Curve mismatches")[1]).toBe("Casey 100 7 2");
+    expect(screen.getByText("…and 100 more")).toBeDefined();
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it("drops the report when a choice changes, and warns of an incomplete export allowed", async () => {
+    const { api } = importApi(answers(importReport({ warnings: ["incomplete"] })));
+    const { user } = render(api);
+    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    expect(await screen.findByText("Warning")).toBeDefined();
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Allow incomplete export" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Report" })).toBeNull());
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it("refuses a file over the limit before sending", async () => {
+    const { api, sent } = importApi(answers());
+    const { user } = render(api);
+    await user.upload(await screen.findByLabelText("Export file"), exportFile(MaxImportFile + 1));
+    expect(screen.getByText("File over 20 MiB")).toBeDefined();
+    expect((screen.getByRole("button", { name: "Dry run" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it("shows the server's refusal", async () => {
+    const { api } = importApi(
+      () =>
+        new ApiError(409, {
+          code: "import_running",
+          message: "Another import is running.",
+          fields: [],
+        }),
+    );
+    const { user } = render(api);
+    await user.upload(await screen.findByLabelText("Export file"), exportFile());
+    await user.click(screen.getByRole("button", { name: "Dry run" }));
+    expect(await screen.findByText("Another import is running.")).toBeDefined();
+  });
+});

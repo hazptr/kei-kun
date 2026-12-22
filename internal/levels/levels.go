@@ -75,13 +75,14 @@ type Module struct {
 	start time.Time
 
 	// guild is the bound server. members writes left_at; reconcile reads memberCache and xp a
-	// page of pageSize rows (reconcilePage) at a time, and readyWake makes it due after a
-	// GuildReady.
-	guild       snowflake.ID
-	members     membersDB
-	memberCache memberCache
-	pageSize    int
-	readyWake   chan struct{}
+	// page of pageSize rows (reconcilePage) at a time, readyWake makes it due after a GuildReady
+	// and reconcileWake runs it now (after an import).
+	guild         snowflake.ID
+	members       membersDB
+	memberCache   memberCache
+	pageSize      int
+	readyWake     chan struct{}
+	reconcileWake chan struct{}
 
 	// evMu orders the handlers against reconcile's writes and markPendingLeft (members.go).
 	// events is each member's last join or leave handled (mono), kept until a reconcile run
@@ -109,11 +110,15 @@ type Module struct {
 	self      identity
 	roleCache core.RoleCache
 	// roleList lists the server's roles for the Rewards page (section.go).
-	roleList  roleLister
-	roleQueue *actionq.Queue
-	syncWake  chan struct{}
-	syncMu    sync.Mutex
-	queued    map[snowflake.ID]struct{}
+	roleList roleLister
+	// imports runs the Amari import for the Import page (importsection.go); importBusy is held
+	// while one upload is read and run.
+	imports    importDB
+	importBusy atomic.Bool
+	roleQueue  *actionq.Queue
+	syncWake   chan struct{}
+	syncMu     sync.Mutex
+	queued     map[snowflake.ID]struct{}
 	// rewardSnap is the rewards rolesync last read, for health; would counts shadow's syncs;
 	// rolesChanged and rolesRefused count role calls done and refused since the start.
 	rewardSnap                 atomic.Pointer[[]reward]
@@ -207,6 +212,7 @@ type deps struct {
 	roles    rolesDB
 	rank     rankDB
 	board    leaderboardDB
+	imports  importDB
 	caches   gatewayCaches
 	rest     discordREST
 	self     identity
@@ -236,7 +242,8 @@ func New(settings core.Source[Settings], shared core.Source[core.Shared], acc sc
 	return newModule(deps{
 		settings: settings, shared: shared, access: acc, guild: guild, db: pgFlush{pool: pool, guild: guild},
 		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
-		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild}, caches: caches,
+		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
+		imports: pgImport{pool: pool, guild: guild}, caches: caches,
 		rest: rest, self: self, posts: posts, locales: locales, global: global, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
@@ -246,12 +253,12 @@ func newModule(d deps) *Module {
 	log := d.log.With(slog.String("module", "levels"))
 	m := &Module{
 		settings: d.settings, shared: d.shared, access: d.access, guild: d.guild, db: d.db, members: d.members, caches: d.caches,
-		memberCache: d.caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1),
+		memberCache: d.caches, pageSize: d.pageSize, readyWake: make(chan struct{}, 1), reconcileWake: make(chan struct{}, 1),
 		events: map[snowflake.ID]time.Time{}, pendingLeft: map[snowflake.ID]struct{}{}, rest: d.rest,
 		posts: d.posts, locales: d.locales, now: d.now, log: log, start: d.now(),
 		buf: newBuffer(d.maxHeld, d.seed), sem: make(chan struct{}, 1),
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
-		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, syncWake: make(chan struct{}, 1),
+		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
 		rankDB: d.rank, renderer: EmbedRenderer{}, public: newPublicLimit(), board: d.board, boardRenderer: TextLeaderboard{},
 	}

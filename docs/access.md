@@ -128,6 +128,7 @@ that may change its groups.
 | `autoresp.manage` | autoresp | Manage auto responses | staff, hand | Manage Messages | – |
 | `levels.xp` | levels | Change XP | staff | – | – |
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
+| `levels.import` | levels | Import from Amari | – | – | dangerous |
 | `github.dismiss` | github | Dismiss hints | staff | – | – |
 | `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |
 | `emoji.manage` | emoji | Manage emoji | staff, hand | Manage Expressions (required) | dangerous |

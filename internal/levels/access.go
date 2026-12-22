@@ -7,12 +7,15 @@ import (
 )
 
 // The module's capabilities and scope (ADR 0018 §11, §13): the dashboard's reward and resync
-// routes need CapRewards (section.go); /xp declares CapXP in its Caps when it lands.
+// routes need CapRewards, the Amari import's CapImport (section.go); /xp declares CapXP in its
+// Caps when it lands.
 const (
 	// CapXP is /xp set, add and remove.
 	CapXP core.CapID = "levels.xp"
 	// CapRewards adds and removes role rewards; Manage Roles is required besides the grant.
 	CapRewards core.CapID = "levels.rewards"
+	// CapImport runs the Amari import; dangerous, the owner and Administrators only.
+	CapImport core.CapID = "levels.import"
 	// ScopeNoXP earns no XP; no group by default (staff earn like anyone), edited by
 	// settings.levels.
 	ScopeNoXP core.ScopeID = "levels.no_xp"
@@ -32,6 +35,7 @@ func Capabilities() []core.Capability {
 			ID: CapRewards, Label: msgCapRewards(), Help: msgCapRewardsHelp(), Default: staff,
 			Permission: discord.PermissionManageRoles, Required: true,
 		},
+		{ID: CapImport, Label: msgCapImport(), Help: msgCapImportHelp(), Dangerous: true},
 	}
 }
 

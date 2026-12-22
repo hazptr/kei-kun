@@ -6,8 +6,8 @@ level-ups, answers `/rank` and `/leaderboard`, and configures the rewards on the
 chain step, the buffer of unsaved XP, the flush to the database, the last flush at shutdown, the
 reward roles of the levels members reach (with the dashboard's resync and `kei-kun levels resync`), the level-up
 announcements, the Rewards page, health and the notices of dropped XP; and it keeps track of
-members who leave and rejoin. `/xp`, the dashboard's leaderboard and member panel, and the Amari
-import come in later slices.
+members who leave and rejoin; and it imports Amari's XP from its leaderboard export. `/xp` and the
+dashboard's leaderboard and member panel come in later slices.
 
 ## Earning XP
 
@@ -290,12 +290,92 @@ Members already right cost no call, so a resync of the whole server costs Discor
 changes. Run it after adding a reward that members already passed, and when role changes stop
 being silent (the module On, `shadow` off).
 
+## Importing from Amari
+
+Members' XP comes over from Amari once, at cutover, from Amari's **leaderboard export**: the JSON
+file the server's admin saves from Amari's website. kei-kun never calls Amari. The dashboard's
+**Import** page (`levels.import`) and the command
+
+```sh
+docker compose exec kei-kun /kei-kun levels import-amari [--dry-run] [--replace] [--allow-incomplete] [--map levels|raw] [--by USER_ID] FILE
+```
+
+run the same import (the command reads `DATABASE_URL` and the binding, never migrates; the file is
+inside the container, for example in a mounted directory).
+
+**The file**: at most 20 MiB and 200,000 members. Read: `guild` (the server), `guild_name`,
+`taken_at`, `rewards` (`roleID`, `level`), `roles` (`name`, `color`), and `leaderboard`: `members`
+(`id` as a string, `exp`, `level`) and the export's own paging record, `total_count`,
+`pages_read`, `pages_available`, `failed_pages` and `order_violations`. `weekly_leaderboard`,
+`weeklyExp` and anything else are ignored. A file that isn't such an object, a member without an
+ID, XP or level, a negative or huge value, a member listed twice, or more than 1,000 rewards or
+roles is refused as a whole. `failed_pages` and `order_violations` are only counted.
+
+**Amari's curve**: level `L` from `35 + 20(L − 1)²` XP (level 1 at 35, 2 at 55, 10 at 1,655), level
+0 below 35. Every row's level is checked against it at the row's XP.
+
+**The mapping** (`--map levels`, the default): each member keeps their Amari level and their
+progress through it, as a share of our level's need: Amari level 10 at 1,845 XP (half way to 11) is
+our level 10 half way, 5,225 XP. Order is kept. `--map raw` takes Amari's XP as it is, so levels
+change with the curve. Both are capped at 1,000,000,000.
+
+**Refusals**: nothing is written when
+
+- the file is another server's (`guild` isn't the bound server);
+- a row's level isn't the curve's at its XP (the mismatches are listed);
+- the export is incomplete: no paging record (`total_count`, `pages_read` or `pages_available`
+  missing), a failed page, fewer pages read than available, rows out of order, or fewer members
+  than `total_count`. `--allow-incomplete` (the page's *Allow incomplete export*) imports it anyway, with a
+  warning;
+- an earlier import wrote XP (`xp_changes` rows `via 'import'`), unless `--replace`.
+
+**The run** is one transaction. It takes the import lock first: a second import while one runs,
+from the dashboard or the command, is refused (`409` `import_running`; the command exits 1 with
+`import running`). The dashboard also reads one upload at a time: another upload while one is read
+is `409` `import_running` too. A write then takes the flush's lock, so a flush waits and adds its XP on top, and
+locks the members' rows in user order. Every member whose XP differs from the mapping's gets it
+(a member without a row gets one, in the server until reconcile says otherwise; messages and
+`left_at` of a held row are kept; a written dashboard import runs reconcile at once, the command's
+waits for the hourly run), with one `xp_changes` row each (`via 'import'`, the actor:
+the dashboard's viewer or `--by`, reason `Amari import`). Members kept here that the file lacks are
+left alone. No role sync is queued and nothing is announced. A second run with `--replace` and the
+same file writes nothing.
+
+**The report** (the dry run's, and the import's): the file's server, export time and pages; the
+refusals and warnings; members to add, to change and unchanged; earlier imported changes; curve
+mismatches (the first 100 listed); members per level at Amari, after the mapping and here now;
+the 20 members with the most Amari XP with their XP before and after; and Amari's rewards beside
+the configured ones (by role: Amari's level, ours, and whether they match). Rewards are never
+written: configure them on the Rewards page. The dry run runs in a `READ ONLY` transaction and
+exits 0 whatever it would refuse; a refused import exits 1. The command prints the report; the
+page shows it, and the dashboard's import is in the audit trail (`Amari import: 12,000 members,
+9,000 added, 2,500 changed`, or `Amari import refused: imported`).
+
+### Cutover
+
+In this order:
+
+1. rewards configured as Amari's (the report lists Amari's); the module in Shadow, counting beside
+   Amari;
+2. the module On with `shadow` off, while Amari still runs, so a member is never without a bot
+   giving roles (both give the same roles for a few minutes);
+3. Amari's levelling stopped;
+4. the leaderboard exported, then a dry run and the import;
+5. reconcile run, so imported members who have left are marked left: a minute or two after a
+   dashboard import (it runs reconcile at once), up to an hour after the command's;
+6. **Resync** on the Rewards page: every member's roles matched to their imported level.
+
+XP kei-kun counted before the import is replaced (Amari counted the same messages); XP earned
+between stopping Amari and the import is lost (minutes). The Import page lists these steps with
+links to Rewards, Modules and Settings.
+
 ## Commands
 
 The module declares the capabilities `levels.xp` (changing XP) and `levels.rewards` (managing role
-rewards, Manage Roles required), Staff by default ([access.md](access.md#catalog)), and the scope
-`levels.no_xp`. `levels.rewards` gates the [dashboard's](#dashboard) reward changes and resyncs; no
-command uses `levels.xp` yet.
+rewards, Manage Roles required), Staff by default, `levels.import` (the Amari import; dangerous, the
+owner and Administrators only; [access.md](access.md#catalog)), and the scope `levels.no_xp`.
+`levels.rewards` gates the [dashboard's](#dashboard) reward changes and resyncs, `levels.import` the
+Import page; no command uses `levels.xp` yet.
 
 ### /rank
 
@@ -374,8 +454,14 @@ opens it). Listed while the module runs (not while it is down for invalid settin
   the list having changed meanwhile (another member added that role, or removed the reward) the
   list reloads beside it.
 
+- **Import** (`/m/levels/import`, `levels.import`): the cutover steps with their links; the export
+  file (refused over 20 MiB before sending), *XP* (*Levels kept* or *Raw XP*), *Replace earlier
+  import* and *Allow incomplete export*; **Dry run**, which shows the report; **Import**, enabled
+  after a dry run without refusals of the same file and choices, which asks first with the
+  counts and sends the file again. Changing the file or a choice drops the report.
+
 Reading needs `dashboard.use`; adding, removing and resyncing need `levels.rewards`, which also
-requires Manage Roles: the permission a person needs to give roles by hand.
+requires Manage Roles: the permission a person needs to give roles by hand. The import needs `levels.import`.
 
 | Route | What |
 |---|---|
@@ -384,6 +470,8 @@ requires Manage Roles: the permission a person needs to give roles by hand.
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
 | `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
 | `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are silent: the rows are logged. |
+| `POST /api/m/levels/import/dry-run` | The report of [Importing from Amari](#importing-from-amari), nothing written. Body `multipart/form-data`: `file` (the export, at most 20 MiB), and optionally `map` (`levels`, `raw`), `replace` and `allowIncomplete` (`true`, `false`). Not audited. |
+| `POST /api/m/levels/import` | The import, the same body, answering the report: `written` is `false`, with `refusals`, when it wrote nothing. Audited. `400` `bad_request` for another field, a value out of range or a file that isn't an export (the message says why), `409` `import_running` while another import runs, `413` `too_large` past the limit. |
 
 Errors on a change:
 
@@ -441,6 +529,9 @@ WHERE left_at IS NULL AND xp > 0`: the rows any list shows, in the leaderboard's
 gen)`, the role syncs' outbox (`from_level` NULL: a full sync), indexed by `(guild_id, next_at)`,
 and the function `levels_cum(level)`, the curve's total for a level, against which the statements
 that queue full syncs compare a member's XP. The rewards are `level_roles` (`00007_levels.sql`).
+Migration `00037_levels_changes.sql` adds `xp_changes (id, guild_id, user_id, actor_id, via, old_xp,
+new_xp, reason, at)`, every XP change staff or an import make (`via` `command`, `cli`, `dashboard`
+or `import`; today only the import writes it), indexed by `(guild_id, user_id, id DESC)`.
 
 ## Permissions
 

@@ -161,8 +161,16 @@ func (m *Module) onReady(context.Context, *events.GuildReady) error {
 	return nil
 }
 
+// wakeReconcile makes reconcile run now (a wake already waiting covers it).
+func (m *Module) wakeReconcile() {
+	select {
+	case m.reconcileWake <- struct{}{}:
+	default:
+	}
+}
+
 // reconcileJob runs reconcile every reconcileEvery, reconcileAfterReady after each GuildReady,
-// and reconcileRetry after a run skipped for a partial cache.
+// at once when woken (wakeReconcile), and reconcileRetry after a run skipped for a partial cache.
 func (m *Module) reconcileJob(ctx context.Context) error {
 	t := time.NewTimer(reconcileEvery)
 	defer t.Stop()
@@ -172,14 +180,20 @@ func (m *Module) reconcileJob(ctx context.Context) error {
 			return nil
 		case <-m.readyWake:
 			t.Reset(reconcileAfterReady)
+		case <-m.reconcileWake:
+			t.Reset(m.runReconcile(ctx))
 		case <-t.C:
-			next := reconcileEvery
-			if m.reconcile(ctx) {
-				next = reconcileRetry
-			}
-			t.Reset(next)
+			t.Reset(m.runReconcile(ctx))
 		}
 	}
+}
+
+// runReconcile runs reconcile once and answers when the next run is due.
+func (m *Module) runReconcile(ctx context.Context) time.Duration {
+	if m.reconcile(ctx) {
+		return reconcileRetry
+	}
+	return reconcileEvery
 }
 
 // reconcile walks the guild's xp rows by primary key, a page at a time, and corrects left_at

@@ -757,7 +757,9 @@ The `levels` module's section, "Levels", under `dashboard.use`, with **Rewards**
 navigation: the role rewards by level with each role's state and the role syncs waiting, and for
 holders of `levels.rewards` (Manage Roles required) adding and removing rewards and **Resync**, the
 dashboard's `kei-kun levels resync`; on the member page, for the same holders, a **Levels** panel
-with **Resync roles** for that member. Pages, API and errors:
+with **Resync roles** for that member; for holders of `levels.import` (owner and Administrators),
+**Import**: Amari's leaderboard export uploaded to a dry run with its report, then imported
+([levels.md](levels.md#importing-from-amari)). Pages, API and errors:
 [levels.md](levels.md#dashboard).
 
 ## Emoji

@@ -107,6 +107,7 @@ func TestDeclarations(t *testing.T) {
 	want := []string{
 		"levels.xp {[staff] [] false} perm=0 req=false",
 		fmt.Sprintf("levels.rewards {[staff] [] false} perm=%d req=true", discord.PermissionManageRoles),
+		"levels.import {[] [] false} perm=0 req=false",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("capabilities %v, want %v", got, want)

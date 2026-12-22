@@ -1,5 +1,5 @@
 import type { Section } from "@/api/gen/dashboard";
-import type { Reward, RewardRole, Rewards } from "@/api/gen/levels";
+import type { ImportReport, Reward, RewardRole, Rewards } from "@/api/gen/levels";
 
 // The levels tests' data: a server with rewards in every state and roles the viewer can and
 // can't add.
@@ -73,3 +73,71 @@ export const settingsSection: Section = {
   title: "Settings",
   cap: "settings.view",
 };
+
+// The import tests' data: a synthetic export's report (no real server's members or roles).
+
+export const importGuild = "1215000000000000001";
+
+export function importReport(over: Partial<ImportReport> = {}): ImportReport {
+  return {
+    dryRun: true,
+    written: false,
+    map: "levels",
+    file: {
+      guild: importGuild,
+      name: "Test server",
+      takenAt: "2026-12-22T05:00:00.000Z",
+      bound: importGuild,
+      pages: {
+        recorded: true,
+        members: 1250,
+        total: 1250,
+        read: 25,
+        available: 25,
+        failed: 0,
+        orderViolations: 0,
+      },
+    },
+    refusals: [],
+    warnings: [],
+    rows: 1250,
+    insert: 1100,
+    change: 140,
+    unchanged: 10,
+    imported: 0,
+    mismatches: [],
+    mismatchCount: 0,
+    levels: [
+      { level: 0, amari: 1000, mapped: 1000, current: 1210 },
+      { level: 5, amari: 200, mapped: 200, current: 40 },
+      { level: 12, amari: 50, mapped: 50, current: 0 },
+    ],
+    top: [
+      {
+        user: "1215000000000000700",
+        name: "Avery",
+        exp: 9349,
+        amariLevel: 22,
+        oldXp: 120,
+        newXp: 32384,
+        level: 22,
+      },
+      {
+        user: "1215000000000000701",
+        name: "Blake",
+        exp: 3326,
+        amariLevel: 13,
+        oldXp: 0,
+        newXp: 9761,
+        level: 13,
+      },
+    ],
+    rewards: [
+      { role: roleIds.newcomer, name: "Newcomer", color: 0x3498db, amari: 5, ours: 5 },
+      { role: roleIds.regular, name: "Regular", color: 0x2ecc71, amari: 12, ours: 10 },
+      { role: roleIds.free, name: "", color: 0, amari: 20, ours: 0 },
+      { role: roleIds.high, name: "Admins", color: 0xe74c3c, amari: 0, ours: 30 },
+    ],
+    ...over,
+  };
+}

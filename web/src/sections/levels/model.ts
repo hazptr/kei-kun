@@ -1,6 +1,10 @@
 import {
+  MapLevels,
+  MaxImportFile,
   MaxRewardLevel,
   type Outbox,
+  PathImport,
+  PathImportDryRun,
   PathResync,
   PathReward,
   PathRewards,
@@ -62,4 +66,60 @@ export function levelOf(s: string): number | undefined {
 /** A role colour (RGB) as CSS; undefined for none (0). */
 export function roleColor(color: number): string | undefined {
   return color === 0 ? undefined : `#${color.toString(16).padStart(6, "0")}`;
+}
+
+/** The app's path of the Import page. */
+export const importPage = "/m/levels/import";
+
+/** The capability that runs the Amari import (levels.import). */
+export const capImport = "levels.import";
+
+/** POST /import/dry-run's and POST /import's paths. */
+export const importDryRunPath = `${apiBase}${PathImportDryRun}`;
+export const importPath = `${apiBase}${PathImport}`;
+
+/** The import's choices besides the file. */
+export interface ImportChoices {
+  readonly map: string;
+  readonly replace: boolean;
+  readonly allowIncomplete: boolean;
+}
+
+/** The choices a fresh page starts with. */
+export const defaultChoices: ImportChoices = {
+  map: MapLevels,
+  replace: false,
+  allowIncomplete: false,
+};
+
+/** The upload form of the dry run and the import. */
+export function importBody(file: File, c: ImportChoices): FormData {
+  const form = new FormData();
+  form.set("file", file);
+  form.set("map", c.map);
+  form.set("replace", String(c.replace));
+  form.set("allowIncomplete", String(c.allowIncomplete));
+  return form;
+}
+
+/** Whether a file is over the import's limit. */
+export function tooLarge(file: File): boolean {
+  return file.size > MaxImportFile;
+}
+
+/** The import's limit in MiB, for the refusal. */
+export const maxImportMiB = MaxImportFile / (1 << 20);
+
+/** How a reward compares between Amari and here. */
+export type RewardCompare = "match" | "differs" | "missing" | "extra";
+
+/** A reward row's comparison: Amari's level against ours (0: none). */
+export function compareReward(amari: number, ours: number): RewardCompare {
+  if (amari === 0) {
+    return "extra";
+  }
+  if (ours === 0) {
+    return "missing";
+  }
+  return amari === ours ? "match" : "differs";
 }

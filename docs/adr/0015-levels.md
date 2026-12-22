@@ -1000,3 +1000,50 @@ L5 and L6 may run beside L3 and L4.
   Staff covers the owner and Administrators); a member the cache can't resolve earns XP, counted
   as `Scope cache misses` on the health row. The settings page shows the scope as a read-only line
   under Exemptions, beside `exempt_channels`; its groups are edited in the `access` group.
+- 2026-12-22, slice `levels-import` (L10a and L10b in one): **the Amari import reads Amari's
+  leaderboard export file, not Amari's API.** The server's admin exports the full leaderboard from
+  Amari's website (no API key); kei-kun never calls Amari. §12 changes as follows; the rest of §12
+  stands (E2 levels preserved with `--map raw` for E1, refused twice unless `--replace`, the
+  count read under the lock, the write transaction locking rows in `user_id` order, one
+  `xp_changes` row per changed member with `via 'import'`, members Amari lacks left alone, no syncs
+  queued, the dry run in a `READ ONLY` transaction, the cutover order).
+  - **Source**: a JSON file with the server (`guild`), the export time, Amari's rewards and role
+    names, and `leaderboard.members` (`id` as a string, `exp`, `level`) with the export's paging
+    record (`pages_read`, `pages_available`, `failed_pages`, `order_violations`). The key
+    (`AMARI_API_KEY_FILE`, `AMARI_API_KEY`), the fetch, paging, `429` and the request caps are
+    dropped. At most 200,000 rows; the file at most 20 MiB.
+  - **Curve**: `cumA(0) = 0`, `cumA(L) = 35 + 20(L − 1)²` for `L ≥ 1`, checked against a full
+    export (every row's level matched its XP). It stays a checked function: a row whose level
+    isn't the curve's at its XP is listed and refuses the write. The derived-thresholds and
+    progress-0 fallbacks are dropped: the curve is known.
+  - **Refusals**: a file whose `guild` isn't the bound server, always (another server's XP never
+    belongs here); a curve mismatch, always; an incomplete export (a failed page, fewer pages read
+    than available, an order violation, no paging record (`total_count`, `pages_read` or
+    `pages_available` missing), fewer members than `total_count`) unless `--allow-incomplete`
+    (the page's checkbox), which
+    turns it into a warning in the report; earlier imported rows unless `--replace`. The dry run
+    reports each one it would hit.
+  - **Synchronous, no background job**: the work is bounded by the file (seconds at 50,000 rows),
+    and the job existed for a paged, rate-limited fetch. The page uploads the file to `POST
+    /api/m/levels/import/dry-run` (multipart, a query: changes nothing, not audited) and `POST
+    /api/m/levels/import` (multipart, a change, audited with the summary), both under
+    `levels.import`, 20 MiB, 2 minutes, each answering the report; §11's `GET /import` and the job
+    state, the `import started`/`import finished` rows and the interrupted state are dropped.
+  - **One at a time**: `pg_try_advisory_xact_lock` taken first in the run's one transaction, in
+    place of a session lock on a held connection (the run is that transaction, so the effect is
+    the same and nothing outlives it). Taken: the route answers `409` `import_running`, the CLI
+    exits 1 with `import running`; dry runs take it too. Before reading the upload the routes take
+    the module's own try-flag, also `409` `import_running`, so parallel uploads never each hold a
+    decoded file; the file's arrays decode capped (members, rewards, roles), and `failed_pages`
+    and `order_violations` are counted without keeping their elements.
+    A write then takes the flush's row lock (`levels_flush`, §5) before locking the members' rows,
+    so a flush waits for the import and adds its delta on top, and the two never deadlock on a
+    member row the flush inserts.
+  - **Rewards** in the file are shown in the report beside the configured rewards (by role, the
+    live role's name, else the file's); never written. `weekly_leaderboard` and `weeklyExp` are
+    ignored.
+  - **Reconcile after an import**: a written dashboard import wakes `reconcile` (§6), so imported
+    members who have left are marked within minutes, before the cutover's Resync; the CLI can't
+    reach the running bot, so after a CLI import Resync waits for the hourly run.
+  - **`xp_changes`**: L8 hasn't landed, so this slice brings its migration with §6's shape; `/xp`,
+    *Adjust XP* and the member panel stay with L8 and L9.

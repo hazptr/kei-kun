@@ -186,3 +186,170 @@ export interface AddReward {
   level: number /* int */;
   role: string;
 }
+/**
+ * PathImportDryRun reports what an import would do and writes nothing (POST; a query, not
+ * audited).
+ */
+export const PathImportDryRun = "/import/dry-run";
+/**
+ * PathImport imports the file (POST; audited), unless the report has refusals, in which case
+ * it writes nothing and answers the report with Written false.
+ */
+export const PathImport = "/import";
+/**
+ * MapLevels keeps each member's Amari level and their progress through it (E2, the default).
+ */
+export const MapLevels = "levels";
+/**
+ * MapRaw takes Amari's XP as it is, levels recomputed on our curve (E1).
+ */
+export const MapRaw = "raw";
+/**
+ * MaxImportFile is the largest export the import reads, in bytes: 20 MiB, about 100,000 members.
+ */
+export const MaxImportFile = 20 << 20;
+/**
+ * CodeImportRunning is another import (the CLI's or the dashboard's) holding the lock: 409.
+ */
+export const CodeImportRunning = "import_running";
+/**
+ * ImportProblem is a reason an import isn't written.
+ */
+export type ImportProblem = string;
+/**
+ * ProblemGuild: the file is another server's.
+ */
+export const ProblemGuild: ImportProblem = "guild";
+/**
+ * ProblemIncomplete: the export says it missed pages or read rows out of order. A warning
+ * with allowIncomplete.
+ */
+export const ProblemIncomplete: ImportProblem = "incomplete";
+/**
+ * ProblemCurve: a row's level isn't Amari's curve's at its XP (Mismatches).
+ */
+export const ProblemCurve: ImportProblem = "curve";
+/**
+ * ProblemImported: an earlier import wrote rows (Imported), and replace wasn't given.
+ */
+export const ProblemImported: ImportProblem = "imported";
+/**
+ * ImportReport is what an import did, or a dry run would do.
+ */
+export interface ImportReport {
+  dryRun: boolean;
+  /**
+   * Written is whether the rows were written: never for a dry run or a refused run.
+   */
+  written: boolean;
+  /**
+   * Map is MapLevels or MapRaw.
+   */
+  map: string;
+  file: ImportFile;
+  /**
+   * Refusals keep the file from being written; Warnings are refusals allowIncomplete
+   * overrode.
+   */
+  refusals: ImportProblem[];
+  warnings: ImportProblem[];
+  /**
+   * Rows are the file's members: Insert get a row, Change have theirs changed, Unchanged hold
+   * the XP the mapping gives already (or none, at 0 XP).
+   */
+  rows: number /* int */;
+  insert: number /* int */;
+  change: number /* int */;
+  unchanged: number /* int */;
+  /**
+   * Imported is how many XP changes earlier imports wrote.
+   */
+  imported: number /* int64 */;
+  /**
+   * Mismatches are the first rows whose level isn't Amari's curve's at their XP; MismatchCount
+   * counts them all.
+   */
+  mismatches: Mismatch[];
+  mismatchCount: number /* int */;
+  /**
+   * Levels count the file's members per level: Amari's, ours after the mapping, and ours now.
+   */
+  levels: LevelCount[];
+  /**
+   * Top are the members with the most Amari XP, most first.
+   */
+  top: TopRow[];
+  /**
+   * Rewards are Amari's rewards beside the configured ones (RewardMatch).
+   */
+  rewards: RewardMatch[];
+}
+/**
+ * ImportFile is what the file says about itself, and the bound server it is checked against.
+ */
+export interface ImportFile {
+  guild: string;
+  name: string;
+  takenAt: string;
+  bound: string;
+  pages: ImportPages;
+}
+/**
+ * ImportPages is the export's record of reading Amari's leaderboard: the members Amari counted,
+ * the pages read of those available, the pages that failed and the rows out of order; Members
+ * the rows the file holds, Recorded whether it has the record (a file without counts as
+ * incomplete).
+ */
+export interface ImportPages {
+  recorded: boolean;
+  members: number /* int */;
+  total: number /* int */;
+  read: number /* int */;
+  available: number /* int */;
+  failed: number /* int */;
+  orderViolations: number /* int */;
+}
+/**
+ * Mismatch is a row whose level isn't Amari's curve's (Curve) at its XP.
+ */
+export interface Mismatch {
+  user: string;
+  name: string;
+  exp: number /* int64 */;
+  level: number /* int */;
+  curve: number /* int */;
+}
+/**
+ * LevelCount is how many of the file's members are at Level: by Amari, by us after the mapping,
+ * and by us now.
+ */
+export interface LevelCount {
+  level: number /* int */;
+  amari: number /* int */;
+  mapped: number /* int */;
+  current: number /* int */;
+}
+/**
+ * TopRow is one member of the top: Amari's XP and level, our XP before and after, and our level
+ * after.
+ */
+export interface TopRow {
+  user: string;
+  name: string;
+  exp: number /* int64 */;
+  amariLevel: number /* int */;
+  oldXp: number /* int64 */;
+  newXp: number /* int64 */;
+  level: number /* int */;
+}
+/**
+ * RewardMatch is a reward role: its level at Amari and here (0: none). Name and Color are the
+ * live role's, else the file's ("" and 0 when neither knows it).
+ */
+export interface RewardMatch {
+  role: string;
+  name: string;
+  color: number /* int */;
+  amari: number /* int */;
+  ours: number /* int */;
+}
