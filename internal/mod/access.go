@@ -11,11 +11,11 @@ import (
 const (
 	// CapCasesView reads cases: /case, /history and its page buttons, the Moderation section.
 	CapCasesView core.CapID = "mod.cases.view"
-	// CapCasesEdit edits a case's reason: /reason.
+	// CapCasesEdit edits a case's reason: /reason, a case's page.
 	CapCasesEdit core.CapID = "mod.cases.edit"
 	// CapCasesVoid voids and un-voids a case.
 	CapCasesVoid core.CapID = "mod.cases.void"
-	// CapWarn is /warn and /note.
+	// CapWarn is /warn and /note, and the dashboard's.
 	CapWarn core.CapID = "mod.warn"
 	// CapTimeout is /timeout and /untimeout.
 	CapTimeout core.CapID = "mod.timeout"
@@ -26,18 +26,6 @@ const (
 	// ScopeProtected can't be the target of the mod commands.
 	ScopeProtected core.ScopeID = "mod.protected"
 )
-
-// memberCap is the capability gating the member action name.
-func memberCap(name string) core.CapID {
-	switch name {
-	case cmdTimeout, cmdUntimeout:
-		return CapTimeout
-	case cmdKick:
-		return CapKick
-	default: // ban, softban, unban
-		return CapBan
-	}
-}
 
 // scopeChecker is what the module asks the access service (access.Service).
 type scopeChecker interface {

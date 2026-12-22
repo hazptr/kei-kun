@@ -14,6 +14,8 @@ mount.go endpoint: body too large
   envelope: 413 {"error":{"code":"too_large","message":"Request body too large.","fields":[]}}
 mount.go answer: timed out
   envelope: 503 {"error":{"code":"timeout","message":"Timed out.","fields":[],"requestId":"…"}}
+mount.go answer: Discord failed a section
+  envelope: 502 {"error":{"code":"discord_failed","message":"Discord unavailable.","fields":[]}}
 mount.go answer: internal error
   envelope: 500 {"error":{"code":"internal","message":"Internal error.","fields":[],"requestId":"…"}}
 ratelimit.go rateLimited
@@ -28,6 +30,8 @@ access.go admit: revoked
   envelope: 401 {"error":{"code":"revoked","message":"Access revoked.","fields":[]}}
 access.go discordUnavailable
   envelope: 503 {"error":{"code":"discord_unavailable","message":"Discord unavailable.","fields":[]}}
+access.go signedIn: timed out
+  envelope: 403 {"error":{"code":"timed_out","message":"You're timed out.","fields":[]}}
 sessions.go notSignedIn
   envelope: 401 {"error":{"code":"unauthenticated","message":"Not signed in.","fields":[]}}
 sessions.go storeFailed

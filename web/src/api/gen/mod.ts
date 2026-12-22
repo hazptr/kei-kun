@@ -17,6 +17,88 @@ export const PathCases = "/cases";
  */
 export const PathCase = "/cases/{n}";
 /**
+ * PathCaseReason edits a case's reason (PATCH EditReason, mod.cases.edit): the Case as it is
+ * then; 404 not_found without one.
+ */
+export const PathCaseReason = "/cases/{n}/reason";
+/**
+ * PathWarn warns a member (POST Warn, mod.warn): ActionResult. {user} is their ID, as in every
+ * member action's path, /members/{user}/{action}; 404 not_found for one Discord doesn't know.
+ */
+export const PathWarn = "/members/{user}/warn";
+/**
+ * PathNote adds a note about anyone, in the server or not (POST Note, mod.warn): ActionResult.
+ */
+export const PathNote = "/members/{user}/note";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionWarn = "warn";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionNote = "note";
+/**
+ * ActionReason is the case action editing its reason (Case.Actions).
+ */
+export const ActionReason = "reason";
+/**
+ * CodeRefused: the action's checks refuse it (409); the message is the refusal, as the command
+ * gives it.
+ */
+export const CodeRefused = "refused";
+/**
+ * CodeDiscordFailed: Discord refused the action (502), and nothing was done to the member; the
+ * message says why.
+ */
+export const CodeDiscordFailed = "discord_failed";
+/**
+ * CodeDiscordNoAnswer: Discord gave no clear answer (502), so the action may have happened.
+ */
+export const CodeDiscordNoAnswer = "discord_no_answer";
+/**
+ * MaxReason is the most characters of a reason or a note.
+ */
+export const MaxReason = 512;
+/**
+ * EditReason is PATCH /cases/{n}/reason.
+ */
+export interface EditReason {
+  reason: string;
+}
+/**
+ * Warn is POST /members/{user}/warn.
+ */
+export interface Warn {
+  reason: string;
+  dm?: boolean; // DM the member; absent: yes
+}
+/**
+ * Note is POST /members/{user}/note.
+ */
+export interface Note {
+  text: string;
+}
+/**
+ * ProblemCaseNotRecorded: the action happened, but its case couldn't be opened.
+ */
+export const ProblemCaseNotRecorded = "case_not_recorded";
+/**
+ * ProblemDMNotRecorded: the case says the DM is pending, since its fate couldn't be stored.
+ */
+export const ProblemDMNotRecorded = "dm_not_recorded";
+/**
+ * ActionResult is what an action about a person did.
+ */
+export interface ActionResult {
+  case: number | null; // the case opened; null if it couldn't be
+  dm: string; // sent, failed, off or skipped; "" for an action that sends none
+  /**
+   * Problem is one of the Problem constants; "" none.
+   */
+  problem: string;
+}
+/**
  * MaxFilterIDs is how many members, and how many moderators, one case list may filter by.
  */
 export const MaxFilterIDs = 25;
@@ -84,7 +166,8 @@ export interface Case {
    */
   extra: { [key: string]: unknown };
   /**
-   * Actions are what the viewer may do with the case now; none until the case actions exist.
+   * Actions are what the viewer may do from the case: ActionReason, and the actions about its
+   * target (ActionWarn, ActionNote).
    */
   actions: string[];
   /**

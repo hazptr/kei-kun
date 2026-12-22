@@ -753,16 +753,16 @@ func TestHierarchyUncached(t *testing.T) {
 
 func TestMsgFailed(t *testing.T) {
 	t.Parallel()
-	if got := msgFailed("unban", causeUnknownUser, false); got != "Unban failed: unknown user." {
+	if got := msgFailed("unban", string(causeUnknownUser), "no").English(); got != "Unban failed: unknown user." {
 		t.Errorf("unknown user: %q", got)
 	}
 	if got := causeOf(fmt.Errorf("ban: %w", &rest.Error{Code: rest.JSONErrorCodeUnknownUser})); got != causeUnknownUser {
 		t.Errorf("wrapped unknown user: %v", got)
 	}
-	if got := msgSoftbanStuck(2, cases.DMOff); got != "Case 2: ban, unban failed, DM off." {
+	if got := msgSoftbanStuck("2", string(cases.DMOff)).English(); got != "Case 2: ban, unban failed, DM off." {
 		t.Errorf("stuck: %q", got)
 	}
-	if got := msgSoftbanStuck(2, cases.DMSkipped); got != "Case 2: ban, unban failed, DM skipped." {
+	if got := msgSoftbanStuck("2", string(cases.DMSkipped)).English(); got != "Case 2: ban, unban failed, DM skipped." {
 		t.Errorf("stuck, skipped: %q", got)
 	}
 }

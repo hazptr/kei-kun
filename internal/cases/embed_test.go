@@ -127,6 +127,29 @@ func TestEmbed(t *testing.T) {
 	}
 }
 
+// TestEmbedDashboard: a case staff opened on the dashboard says so in its footer alone; every other
+// source has none.
+func TestEmbedDashboard(t *testing.T) {
+	t.Parallel()
+	for _, source := range cases.Sources() {
+		c := cases.Case{Number: 14, Action: "warn", TargetID: 5, ModeratorID: 6, Source: source, Active: true}
+		footer := ""
+		if f := cases.Embed(c).Footer; f != nil {
+			footer = f.Text
+		}
+		want := ""
+		if source == cases.SourceDashboard {
+			want = "via dashboard"
+			if got := strings.Join(fields(c), "\n"); strings.Contains(got, "Source=") {
+				t.Errorf("fields %q", got)
+			}
+		}
+		if footer != want {
+			t.Errorf("%s: footer %q, want %q", source, footer, want)
+		}
+	}
+}
+
 func TestEmbedLongReason(t *testing.T) {
 	t.Parallel()
 	c := cases.Case{Number: 1, Action: "ban", Reason: strings.Repeat("x", 3000)}

@@ -522,11 +522,11 @@ func TestMsgActed(t *testing.T) {
 		cases.DMSent: "Case 3: warning, DM sent.", cases.DMFailed: "Case 3: warning, DM failed.", cases.DMOff: "Case 3: warning, DM off.",
 		cases.DMSkipped: "Case 3: warning, DM skipped.",
 	} {
-		if got := msgActed(3, "warn", dm); got != want {
+		if got := msgActed("3", "warn", string(dm)).English(); got != want {
 			t.Errorf("msgActed(%q) = %q, want %q", dm, got, want)
 		}
 	}
-	if got := msgActed(4, "untimeout", cases.DMNone); got != "Case 4: timeout removed." {
+	if got := msgActed("4", "untimeout", string(cases.DMNone)).English(); got != "Case 4: timeout removed." {
 		t.Errorf("no DM: %q", got)
 	}
 }
@@ -650,10 +650,10 @@ func TestWarnCreateFails(t *testing.T) {
 
 func TestMsgActedUnrecorded(t *testing.T) {
 	t.Parallel()
-	if got := msgActedUnrecorded(3, "warn", cases.DMFailed); got != "Case 3: warning, DM failed, result not recorded." {
+	if got := msgActedUnrecorded("3", "warn", string(cases.DMFailed)).English(); got != "Case 3: warning, DM failed, result not recorded." {
 		t.Errorf("failed: %q", got)
 	}
-	if got := msgActedUnrecorded(3, "warn", cases.DMSkipped); got != "Case 3: warning, DM skipped, result not recorded." {
+	if got := msgActedUnrecorded("3", "warn", string(cases.DMSkipped)).English(); got != "Case 3: warning, DM skipped, result not recorded." {
 		t.Errorf("skipped: %q", got)
 	}
 }

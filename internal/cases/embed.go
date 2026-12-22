@@ -35,7 +35,8 @@ func actionColor(action string) int {
 	}
 }
 
-// sourceLabel names where a case came from, "" for a slash command (the common case).
+// sourceLabel names where a case that staff didn't open came from, "" for a slash command (the
+// common case) and for the dashboard, which the footer names.
 func sourceLabel(source string) string {
 	switch source {
 	case SourceAntispam:
@@ -80,7 +81,8 @@ func ReasonText(c Case, n int) string {
 
 // Embed is a case as its mod-log post and /case show it: title, member, moderator, where it came
 // from, when it expires, what became of its DM, the reason and its last edit, the time it was
-// opened. It reads nothing but c, so the same case always gives the same embed.
+// opened, and in the footer that staff opened it on the dashboard. It reads nothing but c, so the
+// same case always gives the same embed.
 func Embed(c Case) discord.Embed {
 	e := discord.NewEmbed().
 		WithTitle(Title(c)).
@@ -102,6 +104,9 @@ func Embed(c Case) discord.Embed {
 	e = e.AddField(fieldReason, ReasonText(c, maxReason), false)
 	if c.ReasonEditedAt != nil {
 		e = e.AddField(fieldReasonEdited, msgReasonEdited(c.ReasonEditedBy, *c.ReasonEditedAt), false)
+	}
+	if c.Source == SourceDashboard {
+		e = e.WithFooter(footerDashboard, "")
 	}
 	return e.WithTimestamp(c.CreatedAt)
 }

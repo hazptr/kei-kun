@@ -21,7 +21,71 @@ const (
 	PathCases = "/cases"
 	// PathCase is one case ({n}: its number), Case; 404 not_found without one.
 	PathCase = "/cases/{n}"
+	// PathCaseReason edits a case's reason (PATCH EditReason, mod.cases.edit): the Case as it is
+	// then; 404 not_found without one.
+	PathCaseReason = "/cases/{n}/reason"
+	// PathWarn warns a member (POST Warn, mod.warn): ActionResult. {user} is their ID, as in every
+	// member action's path, /members/{user}/{action}; 404 not_found for one Discord doesn't know.
+	PathWarn = "/members/{user}/warn"
+	// PathNote adds a note about anyone, in the server or not (POST Note, mod.warn): ActionResult.
+	PathNote = "/members/{user}/note"
 )
+
+// The actions about a person by the names their cases, their routes and Case.Actions use.
+const (
+	ActionWarn = "warn"
+	ActionNote = "note"
+)
+
+// ActionReason is the case action editing its reason (Case.Actions).
+const ActionReason = "reason"
+
+// Error codes of the actions, beside webapi's.
+const (
+	// CodeRefused: the action's checks refuse it (409); the message is the refusal, as the command
+	// gives it.
+	CodeRefused = "refused"
+	// CodeDiscordFailed: Discord refused the action (502), and nothing was done to the member; the
+	// message says why.
+	CodeDiscordFailed = "discord_failed"
+	// CodeDiscordNoAnswer: Discord gave no clear answer (502), so the action may have happened.
+	CodeDiscordNoAnswer = "discord_no_answer"
+)
+
+// MaxReason is the most characters of a reason or a note.
+const MaxReason = 512
+
+// EditReason is PATCH /cases/{n}/reason.
+type EditReason struct {
+	Reason string `json:"reason"`
+}
+
+// Warn is POST /members/{user}/warn.
+type Warn struct {
+	Reason string `json:"reason"`
+	DM     *bool  `json:"dm,omitempty"` // DM the member; absent: yes
+}
+
+// Note is POST /members/{user}/note.
+type Note struct {
+	Text string `json:"text"`
+}
+
+// The problems of an action that was done.
+const (
+	// ProblemCaseNotRecorded: the action happened, but its case couldn't be opened.
+	ProblemCaseNotRecorded = "case_not_recorded"
+	// ProblemDMNotRecorded: the case says the DM is pending, since its fate couldn't be stored.
+	ProblemDMNotRecorded = "dm_not_recorded"
+)
+
+// ActionResult is what an action about a person did.
+type ActionResult struct {
+	Case *int   `json:"case" tstype:"number | null,required"` // the case opened; null if it couldn't be
+	DM   string `json:"dm"`                                   // sent, failed, off or skipped; "" for an action that sends none
+	// Problem is one of the Problem constants; "" none.
+	Problem string `json:"problem"`
+}
 
 // MaxFilterIDs is how many members, and how many moderators, one case list may filter by.
 const MaxFilterIDs = 25
@@ -72,7 +136,8 @@ type Case struct {
 	AuditEntryID *snowflake.ID `json:"auditEntryId" tstype:"string | null,required"`
 	// Extra is what the acting feature recorded with the case (anti-spam: honeypot_message_id).
 	Extra map[string]any `json:"extra" tstype:"{ [key: string]: unknown }"`
-	// Actions are what the viewer may do with the case now; none until the case actions exist.
+	// Actions are what the viewer may do from the case: ActionReason, and the actions about its
+	// target (ActionWarn, ActionNote).
 	Actions []string `json:"actions"`
 	// People names the target, the moderator and the last reason editor, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`

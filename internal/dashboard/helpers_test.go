@@ -302,6 +302,7 @@ type fakeAccess struct {
 	refuse  map[snowflake.ID]bool
 	admin   map[snowflake.ID]bool
 	roles   map[snowflake.ID][]snowflake.ID // instead of testStaffRole
+	timeout map[snowflake.ID]time.Time      // when their timeout ends
 	err     error                           // returned for everyone (Discord failing)
 	hold    chan struct{}                   // when set, each call waits for it to close
 	started chan struct{}                   // when set, each call sends on it first
@@ -312,6 +313,7 @@ func (f *fakeAccess) Check(ctx context.Context, id snowflake.ID) (dashboard.Staf
 	f.calls++
 	refused, admin, err, hold, started := f.refuse[id], f.admin[id], f.err, f.hold, f.started
 	roles, own := f.roles[id]
+	timeout := f.timeout[id]
 	f.mu.Unlock()
 	if started != nil {
 		started <- struct{}{}
@@ -330,6 +332,7 @@ func (f *fakeAccess) Check(ctx context.Context, id snowflake.ID) (dashboard.Staf
 		return dashboard.Staff{}, fmt.Errorf("member: %w", dashboard.ErrRefused)
 	}
 	st := dashboard.Staff{Name: "staff-" + id.String(), Avatar: "a1b2", Admin: admin, RoleIDs: []snowflake.ID{testStaffRole}}
+	st.Username, st.TimeoutUntil = "user-"+id.String(), timeout
 	switch {
 	case admin:
 		st.RoleIDs, st.Permissions = nil, discord.PermissionAdministrator

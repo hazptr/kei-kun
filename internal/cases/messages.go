@@ -30,6 +30,7 @@ const (
 	valueDMSkipped    = "Skipped"
 	sourceAntispam    = "Anti-spam"
 	sourceAuditLog    = "Audit log"
+	footerDashboard   = "via dashboard"
 )
 
 // actionLabels names each action for people; an action not listed is shown as stored.

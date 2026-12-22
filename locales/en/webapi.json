@@ -58,9 +58,13 @@
   "@timeout": {
     "description": "Dashboard error: the server took too long to answer."
   },
+  "timed_out": "You're timed out.",
+  "@timed_out": {
+    "description": "Dashboard error: the signed-in staff member is timed out on the server, and may change nothing on the dashboard until that ends."
+  },
   "discord_unavailable": "Discord unavailable.",
   "@discord_unavailable": {
-    "description": "Dashboard error: the server couldn't reach Discord to check the user's access; trying again later may work."
+    "description": "Dashboard error: the server couldn't reach Discord to check the user's access or read the member an action is about; trying again later may work."
   },
   "rate_limited": "Rate limited.",
   "@rate_limited": {

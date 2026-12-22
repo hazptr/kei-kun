@@ -39,7 +39,7 @@
   "@cap_warn": {
     "description": "Capability label (mod.warn): the /warn and /note commands."
   },
-  "cap_warn_help": "Warn a member or add a note about them with /warn and /note.",
+  "cap_warn_help": "Warn a member or add a note about them.",
   "@cap_warn_help": {
     "description": "Capability help (mod.warn)."
   },
@@ -74,5 +74,281 @@
   "scope_protected_help": "The moderation commands can't warn, note, time out, kick or ban them.",
   "@scope_protected_help": {
     "description": "Scope help (mod.protected)."
+  },
+  "acted": "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
+  "@acted": {
+    "description": "Reply to a moderation command: the case it opened, its action and what became of the DM. action is the case's action as stored (warn, ban, …). dm is what became of the direct message (sent, failed, skipped, off; empty for an action that sends none).",
+    "placeholders": { "number": { "type": "String" }, "action": { "type": "String" }, "dm": { "type": "String" } }
+  },
+  "acted_unrecorded": "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}, result not recorded.",
+  "@acted_unrecorded": {
+    "description": "Reply to a moderation command whose DM result couldn't be stored on the case. action is the case's action as stored (warn, ban, …). dm is what became of the direct message (sent, failed, skipped, off; empty for an action that sends none).",
+    "placeholders": { "number": { "type": "String" }, "action": { "type": "String" }, "dm": { "type": "String" } }
+  },
+  "softban_stuck": "Case {number}: ban, unban failed{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
+  "@softban_stuck": {
+    "description": "Reply to /softban when lifting the ban failed: the member stays banned and the case is a ban. dm is what became of the direct message (sent, failed, skipped, off; empty for an action that sends none).",
+    "placeholders": { "number": { "type": "String" }, "dm": { "type": "String" } }
+  },
+  "no_case": "Case not opened: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}} done.",
+  "@no_case": {
+    "description": "Reply to a moderation command that was carried out on Discord but whose case couldn't be stored. action is the case's action as stored (warn, ban, …).",
+    "placeholders": { "action": { "type": "String" } }
+  },
+  "failed": "{action, select, timeout {Timeout} untimeout {Timeout removal} kick {Kick} ban {Ban} tempban {Temporary ban} unban {Unban} softban {Softban} other {{action}}} failed{cause, select, permissions {: missing permissions} not_member {: not a member} not_banned {: not banned} unknown_user {: unknown user} other {}}.{sent, select, yes { DM already sent.} other {}}",
+  "@failed": {
+    "description": "Reply to a moderation command Discord didn't carry out: what failed, why when Discord named it, and whether the member was already sent the DM. action is the case's action as stored (warn, ban, …).",
+    "placeholders": { "action": { "type": "String" }, "cause": { "type": "String" }, "sent": { "type": "String" } }
+  },
+  "no_answer": "No answer from Discord.",
+  "@no_answer": {
+    "description": "Dashboard error: a moderation action was sent to Discord and no clear answer came back, so it may or may not have happened."
+  },
+  "reason_updated": "Case {number}: reason updated.",
+  "@reason_updated": {
+    "description": "Reply to /reason.",
+    "placeholders": { "number": { "type": "String" } }
+  },
+  "case_not_found": "Case {number}: not found.",
+  "@case_not_found": {
+    "description": "Reply to /case and /reason for a number without a case.",
+    "placeholders": { "number": { "type": "String" } }
+  },
+  "reason_empty": "Reason: empty.",
+  "@reason_empty": {
+    "description": "Refusal: a reason was only white space."
+  },
+  "reason_long": "Reason: over {max} characters.",
+  "@reason_long": {
+    "description": "Refusal: a reason is too long.",
+    "placeholders": { "max": { "type": "int" } }
+  },
+  "note_empty": "Note: empty.",
+  "@note_empty": {
+    "description": "Refusal: a note's text was only white space."
+  },
+  "note_long": "Note: over {max} characters.",
+  "@note_long": {
+    "description": "Refusal: a note's text is too long.",
+    "placeholders": { "max": { "type": "int" } }
+  },
+  "not_self": "Not for yourself.",
+  "@not_self": {
+    "description": "Refusal: a moderator aimed a moderation command at themselves."
+  },
+  "not_bot": "Not for bots.",
+  "@not_bot": {
+    "description": "Refusal: the target of a moderation command is a bot."
+  },
+  "not_owner": "Not for the server owner.",
+  "@not_owner": {
+    "description": "Refusal: the target of a moderation command owns the server."
+  },
+  "not_member": "Not a member.",
+  "@not_member": {
+    "description": "Refusal: the target of a moderation command isn't in the server."
+  },
+  "protected": "Protected member.",
+  "@protected": {
+    "description": "Refusal: the target is among the members moderation commands can't act on."
+  },
+  "above_bot": "Role not below the bot's.",
+  "@above_bot": {
+    "description": "Refusal: the target's highest role is at or above the bot's."
+  },
+  "above_you": "Role not below yours.",
+  "@above_you": {
+    "description": "Refusal: the target's highest role is at or above the moderator's."
+  },
+  "not_timed_out": "Not timed out.",
+  "@not_timed_out": {
+    "description": "Refusal: /untimeout of a member who has no timeout."
+  },
+  "already_banned": "Already banned.",
+  "@already_banned": {
+    "description": "Refusal: /ban of a user who is banned."
+  },
+  "bot_lacks": "Bot lacks {permission}.",
+  "@bot_lacks": {
+    "description": "Refusal: the bot doesn't hold the Discord permission the action needs. permission is Discord's name for it.",
+    "placeholders": { "permission": { "type": "String" } }
+  },
+  "duration_invalid": "Duration: invalid.",
+  "@duration_invalid": {
+    "description": "Refusal: /timeout's duration isn't one."
+  },
+  "duration_range": "Duration: {low} to {high}.",
+  "@duration_range": {
+    "description": "Refusal: /timeout's duration is outside its range, durations as they are typed (27d23h59m).",
+    "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
+  },
+  "delete_invalid": "Delete messages: invalid.",
+  "@delete_invalid": {
+    "description": "Refusal: how far back to delete a banned member's messages isn't a duration."
+  },
+  "delete_range": "Delete messages: {low} to {high}.",
+  "@delete_range": {
+    "description": "Refusal: how far back to delete a banned member's messages is outside its range, durations as they are typed (1w).",
+    "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
+  },
+  "delete_seconds": "Delete messages: whole seconds.",
+  "@delete_seconds": {
+    "description": "Refusal: how far back to delete a banned member's messages has a fraction of a second."
+  },
+  "history_title": "History: {count, plural, one {# case} other {# cases}}",
+  "@history_title": {
+    "description": "/history title: how many moderation cases the member has.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "history_member": "Member: {member}",
+  "@history_member": {
+    "description": "/history line naming the member. member is a mention and ID; not translated.",
+    "placeholders": { "member": { "type": "String" } }
+  },
+  "history_page": "Page {page} of {last}",
+  "@history_page": {
+    "description": "/history footer.",
+    "placeholders": { "page": { "type": "int" }, "last": { "type": "int" } }
+  },
+  "previous": "Previous",
+  "@previous": {
+    "description": "/history button: the page before."
+  },
+  "next": "Next",
+  "@next": {
+    "description": "/history button: the page after."
+  },
+  "dm_ends": "Ends",
+  "@dm_ends": {
+    "description": "Field name in the direct message about a timeout: when it ends."
+  },
+  "log_reason": "By {moderator}: {reason}",
+  "@log_reason": {
+    "description": "Reason in Discord's audit log of a moderation action, in the server's language. moderator is a user name.",
+    "placeholders": { "moderator": { "type": "String" }, "reason": { "type": "String" } }
+  },
+  "log_reason_none": "By {moderator}",
+  "@log_reason_none": {
+    "description": "Reason in Discord's audit log of a moderation action taken without a reason, in the server's language. moderator is a user name.",
+    "placeholders": { "moderator": { "type": "String" } }
+  },
+  "audit.acted": "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case {number}",
+  "@audit.acted": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a moderation action taken on the dashboard. action is the case's action as stored (warn, ban, …). member is a user ID; not translated.",
+    "placeholders": { "action": { "type": "String" }, "member": { "type": "String" }, "number": { "type": "String" } }
+  },
+  "audit.acted_no_case": "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case not recorded",
+  "@audit.acted_no_case": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a moderation action taken on the dashboard whose case couldn't be stored. action is the case's action as stored (warn, ban, …). member is a user ID; not translated.",
+    "placeholders": { "action": { "type": "String" }, "member": { "type": "String" } }
+  },
+  "audit.reason": "case {number}: reason",
+  "@audit.reason": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a case's reason was changed.",
+    "placeholders": { "number": { "type": "String" } }
+  },
+  "cmd_case": "One moderation case",
+  "@cmd_case": {
+    "description": "Discord command description of /case.",
+    "x-discord": "description"
+  },
+  "cmd_history": "A member's moderation cases",
+  "@cmd_history": {
+    "description": "Discord command description of /history.",
+    "x-discord": "description"
+  },
+  "cmd_reason": "Set a case's reason",
+  "@cmd_reason": {
+    "description": "Discord command description of /reason.",
+    "x-discord": "description"
+  },
+  "cmd_note": "Add a note about a member",
+  "@cmd_note": {
+    "description": "Discord command description of /note.",
+    "x-discord": "description"
+  },
+  "cmd_warn": "Warn a member",
+  "@cmd_warn": {
+    "description": "Discord command description of /warn.",
+    "x-discord": "description"
+  },
+  "cmd_timeout": "Time a member out",
+  "@cmd_timeout": {
+    "description": "Discord command description of /timeout.",
+    "x-discord": "description"
+  },
+  "cmd_untimeout": "Remove a member's timeout",
+  "@cmd_untimeout": {
+    "description": "Discord command description of /untimeout.",
+    "x-discord": "description"
+  },
+  "cmd_kick": "Kick a member",
+  "@cmd_kick": {
+    "description": "Discord command description of /kick.",
+    "x-discord": "description"
+  },
+  "cmd_ban": "Ban a user",
+  "@cmd_ban": {
+    "description": "Discord command description of /ban.",
+    "x-discord": "description"
+  },
+  "cmd_softban": "Ban and unban a member, deleting their messages",
+  "@cmd_softban": {
+    "description": "Discord command description of /softban.",
+    "x-discord": "description"
+  },
+  "cmd_unban": "Unban a user",
+  "@cmd_unban": {
+    "description": "Discord command description of /unban.",
+    "x-discord": "description"
+  },
+  "opt_number": "Case number",
+  "@opt_number": {
+    "description": "Discord option description: the case to show or edit.",
+    "x-discord": "description"
+  },
+  "opt_member": "Member",
+  "@opt_member": {
+    "description": "Discord option description: the member a moderation command is about.",
+    "x-discord": "description"
+  },
+  "opt_user": "User",
+  "@opt_user": {
+    "description": "Discord option description: the user to ban or unban, in the server or not.",
+    "x-discord": "description"
+  },
+  "opt_reason": "Reason",
+  "@opt_reason": {
+    "description": "Discord option description: a required reason.",
+    "x-discord": "description"
+  },
+  "opt_reason_log": "Reason, also in the audit log",
+  "@opt_reason_log": {
+    "description": "Discord option description: an optional reason, which Discord's audit log shows too.",
+    "x-discord": "description"
+  },
+  "opt_text": "Note",
+  "@opt_text": {
+    "description": "Discord option description: the note's text.",
+    "x-discord": "description"
+  },
+  "opt_dm": "DM the member (default: on)",
+  "@opt_dm": {
+    "description": "Discord option description: whether to send the member a direct message.",
+    "x-discord": "description"
+  },
+  "opt_duration": "Length, {low} to {high}: 10m, 1h, 1d",
+  "@opt_duration": {
+    "description": "Discord option description: /timeout's duration, its range and examples of what to type; keep the examples as they are.",
+    "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } },
+    "example": { "low": "1s", "high": "27d23h59m" },
+    "x-discord": "description"
+  },
+  "opt_delete": "Delete their messages of the last {low} to {high} (default: {def})",
+  "@opt_delete": {
+    "description": "Discord option description: how far back to delete a banned member's messages, its range and default.",
+    "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" }, "def": { "type": "Duration", "format": "value" } },
+    "example": { "low": "1s", "high": "1w", "def": "1d" },
+    "x-discord": "description"
   }
 }

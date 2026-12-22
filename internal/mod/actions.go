@@ -3,8 +3,6 @@ package mod
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -13,171 +11,219 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/duration"
 )
 
-// actionCommands are the commands that open or edit cases: /reason, /note and /warn.
+// The commands that change something: each reads its options, runs its core (cores.go, acts.go)
+// and answers with the refusal or the Outcome. No check of who may do what to whom lives here.
+
+// actionCommands are /reason, /note, /warn, /timeout, /untimeout, /kick, /ban, /softban and
+// /unban.
 func (m *Module) actionCommands() []core.Command {
-	guildOnly := []discord.InteractionContextType{discord.InteractionContextTypeGuild}
-	minNumber, minText, maxText := 1, 1, cases.MaxReason
-	member := discord.ApplicationCommandOptionUser{Name: optMember, Description: optMemberDesc, Required: true}
-	text := func(name, desc string) discord.ApplicationCommandOptionString {
-		return discord.ApplicationCommandOptionString{
-			Name: name, Description: desc, Required: true, MinLength: &minText, MaxLength: &maxText,
-		}
+	minNumber, maxText := 1, cases.MaxReason
+	member, user := m.userOption(optMember, msgOptMember()), m.userOption(optUser, msgOptUser())
+	dm := discord.ApplicationCommandOptionBool{
+		Name: optDM, Description: msgOptDm().English(), DescriptionLocalizations: m.describe(msgOptDm()),
 	}
+	reason := m.stringOption(optReason, msgOptReasonLog(), maxText)
+	deletes := func(lo, def time.Duration) discord.ApplicationCommandOptionString {
+		return m.stringOption(optDeleteMessages, msgOptDelete(lo, duration.MaxBanDelete, def), maxDurationText)
+	}
+	length := m.stringOption(optDuration, msgOptDuration(time.Second, duration.MaxTimeout), maxDurationText)
+	length.Required = true
 	return []core.Command{
-		{
-			Create: discord.SlashCommandCreate{
-				Name:        cmdReason,
-				Description: cmdReasonDesc,
-				Contexts:    guildOnly,
-				Options: []discord.ApplicationCommandOption{
-					discord.ApplicationCommandOptionInt{Name: optCase, Description: optNumberDesc, Required: true, MinValue: &minNumber},
-					text(optReason, optReasonDesc),
-				},
-			},
-			Caps:  map[string]core.CapID{"/reason": CapCasesEdit},
-			Mount: func(r handler.Router) { r.SlashCommand("/reason", m.slashReason) },
-		},
-		{
-			Create: discord.SlashCommandCreate{
-				Name:        cmdNote,
-				Description: cmdNoteDesc,
-				Contexts:    guildOnly,
-				Options:     []discord.ApplicationCommandOption{member, text(optText, optTextDesc)},
-			},
-			Caps:  map[string]core.CapID{"/note": CapWarn},
-			Mount: func(r handler.Router) { r.SlashCommand("/note", m.slashNote) },
-		},
-		{
-			Create: discord.SlashCommandCreate{
-				Name:        cmdWarn,
-				Description: cmdWarnDesc,
-				Contexts:    guildOnly,
-				Options: []discord.ApplicationCommandOption{
-					member, text(optReason, optReasonDesc),
-					discord.ApplicationCommandOptionBool{Name: optDM, Description: optDMDesc},
-				},
-			},
-			Caps:  map[string]core.CapID{"/warn": CapWarn},
-			Mount: func(r handler.Router) { r.SlashCommand("/warn", m.slashWarn) },
-		},
+		m.command(cmdReason, msgCmdReason(), CapCasesEdit, m.slashReason, discord.ApplicationCommandOptionInt{
+			Name: optCase, Description: msgOptNumber().English(), DescriptionLocalizations: m.describe(msgOptNumber()),
+			Required: true, MinValue: &minNumber,
+		}, m.textOption(optReason, msgOptReason())),
+		m.command(cmdNote, msgCmdNote(), CapWarn, m.slashNote, member, m.textOption(optText, msgOptText())),
+		m.command(cmdWarn, msgCmdWarn(), CapWarn, m.slashWarn, member, m.textOption(optReason, msgOptReason()), dm),
+		m.command(cmdTimeout, msgCmdTimeout(), CapTimeout, m.slashTimeout, member, length, reason, dm),
+		m.command(cmdUntimeout, msgCmdUntimeout(), CapTimeout, m.slashUntimeout, member, reason),
+		m.command(cmdKick, msgCmdKick(), CapKick, m.slashKick, member, reason, dm),
+		m.command(cmdBan, msgCmdBan(), CapBan, m.slashBan, user, reason, deletes(0, 0), dm),
+		m.command(cmdSoftban, msgCmdSoftban(), CapBan, m.slashSoftban, member, reason, deletes(time.Second, softbanDeleteSpan), dm),
+		m.command(cmdUnban, msgCmdUnban(), CapBan, m.slashUnban, user, reason),
 	}
 }
 
-// slashReason answers /reason <case> <reason>: sets the case's reason, recording who and when,
-// and queues the edit of its post. One database write comes before the answer, so it doesn't
-// defer. A case whose post is gone still gets the new reason; the edit finds the post missing
-// and the case forgets it (cases.Service.RefreshPost).
+// maxDurationText is the longest duration an option takes, as typed.
+const maxDurationText = 32
+
+// command is a slash command of the server, named name, under capability c.
+func (m *Module) command(name string, desc core.Msg, c core.CapID, h handler.SlashCommandHandler,
+	opts ...discord.ApplicationCommandOption,
+) core.Command {
+	return core.Command{
+		Create: discord.SlashCommandCreate{
+			Name: name, Description: desc.English(), DescriptionLocalizations: m.describe(desc),
+			Contexts: []discord.InteractionContextType{discord.InteractionContextTypeGuild}, Options: opts,
+		},
+		Caps:  map[string]core.CapID{"/" + name: c},
+		Mount: func(r handler.Router) { r.SlashCommand("/"+name, h) },
+	}
+}
+
+func (m *Module) describe(desc core.Msg) map[discord.Locale]string {
+	return m.locales.Descriptions(desc)
+}
+
+// userOption is a required user option.
+func (m *Module) userOption(name string, desc core.Msg) discord.ApplicationCommandOptionUser {
+	return discord.ApplicationCommandOptionUser{
+		Name: name, Description: desc.English(), DescriptionLocalizations: m.describe(desc), Required: true,
+	}
+}
+
+// stringOption is an optional text of at most maxLen characters.
+func (m *Module) stringOption(name string, desc core.Msg, maxLen int) discord.ApplicationCommandOptionString {
+	return discord.ApplicationCommandOptionString{
+		Name: name, Description: desc.English(), DescriptionLocalizations: m.describe(desc), MaxLength: &maxLen,
+	}
+}
+
+// textOption is a required reason or note, of at most cases.MaxReason characters.
+func (m *Module) textOption(name string, desc core.Msg) discord.ApplicationCommandOptionString {
+	minText := 1
+	o := m.stringOption(name, desc, cases.MaxReason)
+	o.Required, o.MinLength = true, &minText
+	return o
+}
+
+// slashReason answers /reason <case> <reason> (PrepareReason).
 func (m *Module) slashReason(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, err := guildOf(e.GuildID())
+	a, err := m.commandActor(e)
 	if err != nil {
 		return fmt.Errorf("/reason: %w", err)
 	}
-	reason := strings.TrimSpace(data.String(optReason))
-	if refusal := textRefusal(reason, msgReasonEmpty, msgReasonTooLong); refusal != "" {
-		return answer(e.CreateMessage, ephemeral(refusal), "refuse /reason")
-	}
-	number := data.Int(optCase)
-	c, found, err := m.cases.UpdateReason(e.Ctx, m.db, guildID, number, cases.ReasonEdit{
-		Reason: reason, By: e.Member().User.ID, At: m.now(),
-	})
-	switch {
-	case err != nil:
-		return fmt.Errorf("/reason %d: %w", number, err)
-	case !found:
-		return answer(e.CreateMessage, ephemeral(msgCaseNotFound(number)), "answer /reason")
-	}
-	m.cases.RefreshPost(e.Ctx, c)
-	return answer(e.CreateMessage, ephemeral(msgReasonUpdated(c.Number)), "answer /reason")
+	p, refusal, err := m.PrepareReason(e.Ctx, a, data.Int(optCase), data.String(optReason))
+	return m.answerNow(e, cmdReason, p, refusal, err)
 }
 
-// slashNote answers /note <member> <text>: a note case, posted to the mod log. Nothing is sent to
-// the member. One database write and one read come before the answer, so it doesn't defer.
+// slashNote answers /note <member> <text> (PrepareNote).
 func (m *Module) slashNote(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, err := guildOf(e.GuildID())
+	a, err := m.commandActor(e)
 	if err != nil {
 		return fmt.Errorf("/note: %w", err)
 	}
-	text := strings.TrimSpace(data.String(optText))
-	if refusal := textRefusal(text, msgNoteEmpty, msgNoteTooLong); refusal != "" {
-		return answer(e.CreateMessage, ephemeral(refusal), "refuse /note")
-	}
-	target := data.Snowflake(optMember)
-	c, err := m.cases.Create(e.Ctx, m.db, cases.New{
-		GuildID: guildID, Action: "note", TargetID: target, ModeratorID: e.Member().User.ID, Reason: text,
-	})
-	if err != nil {
-		return fmt.Errorf("/note about %d: %w", target, err)
-	}
-	m.cases.Post(e.Ctx, c.ID, logpost.Post{})
-	return answer(e.CreateMessage, ephemeral(msgNoted(c.Number)), "answer /note")
+	p, refusal, err := m.PrepareNote(e.Ctx, a, commandTarget(data, optMember), Options{Reason: data.String(optText)})
+	return m.answerNow(e, cmdNote, p, refusal, err)
 }
 
-// slashWarn answers /warn <member> <reason> [dm]: a warning case, and unless dm is false a DM to
-// the member with the server, the reason and the case number. The case is opened with its DM
-// pending, and what became of it is recorded before the case is posted, so the post shows it.
-// Members in mod.protected, bots and the moderator themselves are refused, as are an empty or over-long reason.
-// It defers once the checks pass: the DM is two Discord calls.
+// slashWarn answers /warn <member> <reason> [dm] (PrepareWarn).
 func (m *Module) slashWarn(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, err := guildOf(e.GuildID())
-	if err != nil {
-		return fmt.Errorf("/warn: %w", err)
-	}
-	moderator := e.Member().User.ID
-	refusal, err := m.targetRefusal(guildID, e.Member(), data, optMember, targetRules{member: true})
-	if err != nil {
-		return fmt.Errorf("/warn: %w", err)
-	}
-	if refusal != "" {
-		return answer(e.CreateMessage, ephemeral(refusal), "refuse /warn")
-	}
-	reason := strings.TrimSpace(data.String(optReason))
-	if refusal := textRefusal(reason, msgReasonEmpty, msgReasonTooLong); refusal != "" {
-		return answer(e.CreateMessage, ephemeral(refusal), "refuse /warn")
-	}
-	g, ok := m.caches.Guild(guildID)
-	if !ok {
-		return fmt.Errorf("/warn: guild %d not cached", guildID)
-	}
-	if err = e.DeferCreateMessage(true); err != nil {
-		return fmt.Errorf("defer /warn: %w", err)
-	}
+	return m.runAction(data, e, cmdWarn, optMember, m.PrepareWarn)
+}
 
-	// The case is opened with its DM pending, so a stop mid-send shows as such.
-	dm := cases.DMOff
-	if send, set := data.OptBool(optDM); send || !set {
-		dm = cases.DMPending
-	}
-	target := data.Snowflake(optMember)
-	c, err := m.cases.Create(e.Ctx, m.db, cases.New{
-		GuildID: guildID, Action: "warn", TargetID: target, ModeratorID: moderator, Reason: reason, DM: dm,
-	})
+// slashTimeout answers /timeout <member> <duration> [reason] [dm] (PrepareTimeout).
+func (m *Module) slashTimeout(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	return m.runAction(data, e, cmdTimeout, optMember, m.PrepareTimeout)
+}
+
+// slashUntimeout answers /untimeout <member> [reason] (PrepareUntimeout).
+func (m *Module) slashUntimeout(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	return m.runAction(data, e, cmdUntimeout, optMember, m.PrepareUntimeout)
+}
+
+// slashKick answers /kick <member> [reason] [dm] (PrepareKick).
+func (m *Module) slashKick(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	return m.runAction(data, e, cmdKick, optMember, m.PrepareKick)
+}
+
+// slashBan answers /ban <user> [reason] [delete_messages] [dm] (PrepareBan).
+func (m *Module) slashBan(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	return m.runAction(data, e, cmdBan, optUser, m.PrepareBan)
+}
+
+// slashSoftban answers /softban <member> [reason] [delete_messages] [dm] (PrepareSoftban).
+func (m *Module) slashSoftban(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	return m.runAction(data, e, cmdSoftban, optMember, m.PrepareSoftban)
+}
+
+// slashUnban answers /unban <user> [reason] (PrepareUnban).
+func (m *Module) slashUnban(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	return m.runAction(data, e, cmdUnban, optUser, m.PrepareUnban)
+}
+
+// commandActor is the member who ran the command, with the roles Discord sent along and the
+// server-wide permissions those give (the interaction's own are the channel's).
+func (m *Module) commandActor(e *handler.CommandEvent) (Actor, error) {
+	rm := e.Member()
+	mem, err := core.MemberFromCache(m.caches, m.guild, rm.User.ID, &rm.Member)
 	if err != nil {
-		return fmt.Errorf("/warn %d: %w", target, err)
+		return Actor{}, fmt.Errorf("actor: %w", err)
 	}
-	// The case stands whatever follows, so recording and posting it outlive the interaction's
-	// deadline, which the DM may have spent.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.Ctx), bookkeepingTimeout)
-	defer cancel()
-	recorded := true
-	if dm == cases.DMPending {
-		dm = m.cases.SendDM(e.Ctx, target, cases.DMModerator, cases.DMEmbed(cases.DMContent{
-			Action: "warn", Server: g.Name, Body: discordfmt.Escape(reason), Case: c.Number,
-		}))
-		if err = m.cases.SetDM(ctx, m.db, c.ID, dm); err != nil {
-			m.log.ErrorContext(ctx, "record warning DM", slog.Int("case", c.Number), slog.Any("err", err))
-			recorded = false
+	return Actor{Username: rm.User.Username, Member: mem, Via: cases.SourceBot}, nil
+}
+
+// commandTarget is the user in option opt as Discord resolved them for the interaction.
+func commandTarget(data discord.SlashCommandInteractionData, opt string) Target {
+	t := Target{ID: data.Snowflake(opt)}
+	if u, ok := data.OptUser(opt); ok {
+		t.Bot = u.Bot || u.System
+	}
+	if rm, ok := data.OptMember(opt); ok {
+		t.Member = &rm.Member
+	}
+	return t
+}
+
+// commandOptions are the options an action's command may have; one it lacks is absent.
+func commandOptions(data discord.SlashCommandInteractionData) Options {
+	dm, set := data.OptBool(optDM)
+	return Options{
+		Reason: data.String(optReason), NoDM: set && !dm, Duration: data.String(optDuration),
+		DeleteMessages: data.String(optDeleteMessages),
+	}
+}
+
+// answerNow answers a command whose Run is a write or two in the database, so it doesn't defer;
+// msg is its refusal, the zero Msg for none.
+func (m *Module) answerNow(e *handler.CommandEvent, cmd string, prep Prepared, msg core.Msg, err error) error {
+	if err == nil && !refused(msg) {
+		var out Outcome
+		if out, msg, err = prep.Run(e.Ctx); err == nil && !refused(msg) {
+			msg = out.Answer()
 		}
 	}
-	m.cases.Post(ctx, c.ID, logpost.Post{})
-	msg := msgActed(c.Number, "warn", dm)
-	if !recorded {
-		msg = msgActedUnrecorded(c.Number, "warn", dm)
+	if err != nil {
+		return fmt.Errorf("/%s: %w", cmd, err)
 	}
-	return editAnswer(ctx, e, msg, "answer /warn")
+	text := m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(msg)
+	return answer(e.CreateMessage, ephemeral(text), "answer /"+cmd)
+}
+
+// runAction runs an action about the user in option opt: a refusal is answered at once; else it
+// defers, since the action calls Discord, and edits the answer in.
+func (m *Module) runAction(data discord.SlashCommandInteractionData, e *handler.CommandEvent, cmd, opt string,
+	prepare prepareFunc,
+) error {
+	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
+	a, err := m.commandActor(e)
+	if err != nil {
+		return fmt.Errorf("/%s: %w", cmd, err)
+	}
+	prep, refusal, err := prepare(e.Ctx, a, commandTarget(data, opt), commandOptions(data))
+	if err != nil {
+		return fmt.Errorf("/%s: %w", cmd, err)
+	}
+	if refused(refusal) {
+		return answer(e.CreateMessage, ephemeral(p.Text(refusal)), "refuse /"+cmd)
+	}
+	if err = e.DeferCreateMessage(true); err != nil {
+		return fmt.Errorf("defer /%s: %w", cmd, err)
+	}
+	out, msg, err := prep.Run(e.Ctx)
+	if err != nil {
+		return fmt.Errorf("/%s: %w", cmd, err)
+	}
+	if !refused(msg) {
+		msg = out.Answer()
+	}
+	// The action may have spent the interaction's deadline; the answer has its own.
+	ctx, cancel := bookkeeping(e.Ctx)
+	defer cancel()
+	return editAnswer(ctx, e, p.Text(msg), "answer /"+cmd)
 }
 
 // editAnswer edits the deferred answer to msg on ctx, mentioning nobody, wrapping a failure with
@@ -188,20 +234,4 @@ func editAnswer(ctx context.Context, e *handler.CommandEvent, msg, what string) 
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
-}
-
-// bookkeepingTimeout bounds what /warn and the member actions record and queue once the case
-// stands, apart from the interaction's own deadline.
-const bookkeepingTimeout = 5 * time.Second
-
-// textRefusal is why a reason or note's text is refused, "" if it isn't: empty (after trimming)
-// or over cases.MaxReason characters.
-func textRefusal(text, empty string, tooLong func(int) string) string {
-	if text == "" {
-		return empty
-	}
-	if cases.CheckReason(text) != nil {
-		return tooLong(cases.MaxReason)
-	}
-	return ""
 }

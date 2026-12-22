@@ -404,8 +404,8 @@ gets a new token. Expired sessions are deleted hourly.
 Access is by capability ([access.md](access.md)): signing in and every request need `dashboard.use`
 (Staff by default); a member still pending membership screening is refused. The access check reads
 the member and the server's roles over the bot's REST API, so it works while the gateway is down,
-and stores the member's roles, server-wide permissions and whether they own the server on the
-session. Each request computes the viewer's capabilities from that member and the access document
+and stores the member's name, roles, server-wide permissions, timeout and whether they own the server
+on the session. Each request computes the viewer's capabilities from that member and the access document
 in force: a grant change applies at the next request, and a viewer who lost `dashboard.use` loses
 every session then (`401` `revoked`). It runs at
 sign-in and again during the session: before any request when the last
@@ -415,6 +415,9 @@ the session's capabilities there; while Discord can't be
 reached the dashboard refuses those requests (`503` `discord_unavailable`, for 10 seconds without
 asking again) and keeps the session.
 Sign-out needs no check.
+
+A member who is timed out can read but not change anything until it ends: `403` `timed_out` ("You're
+timed out."), as Discord refuses them its commands. Admins can't be timed out.
 
 Each section names the capability that views it, required on every route of the section, and
 each route may need one more: Moderation `mod.cases.view`, Messages `modlog.messages`, Settings
@@ -711,7 +714,8 @@ its own ("Panel failed" with Retry when one throws). An ID the API wouldn't take
 
 Without the Messages section the page's title is the person's name from the member search, else
 the ID. On wide screens the header spans the top, the timeline sits in the left column and the
-other panels in the right one; on phones the header comes first, then a tab per panel (arrow keys,
+other panels in the right one; **Actions** (the Moderation section's, for holders of
+`mod.warn`) sits beside Check access; on phones the header comes first, then a tab per panel (arrow keys,
 Home and End move between them), only the open one loaded. Anti-spam hits and active timeouts
 aren't panels yet: their endpoints don't exist.
 
@@ -758,20 +762,48 @@ it in the navigation (`/m/mod` opens it).
   would refuse (`query_short`) isn't sent: the page says "Short search: add a member or a range
   of 90 days at most.", as it does for the server's `query_short`; From after To says "From is
   after To.".
-- **Case** (`/m/mod/cases/<n>`, read-only): the number and action; **Jump** (the case's post in
+- **Case** (`/m/mod/cases/<n>`): the number and action; **Edit reason** (with `mod.cases.edit`),
+  **Actions** about the member (below); **Jump** (the case's post in
   the mod log, in a new tab; absent without one) and **All cases** (the list filtered by the
   member); then Member and Moderator (each opening their [member page](#member-page)), the whole Reason, Opened, Ends
   (or Expired), Source (Command, Anti-spam, Audit log, Dashboard), DM (Pending, Sent, Failed,
   Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
   when). The back link returns to the list with the filters it was opened from. A missing case
   or a path that isn't a number says "Not found".
+- **Actions**, on a member page and a case, lists what the viewer may do about the person: **Warn**
+  (Reason, DM) and **Note** (Text), both `mod.warn`; it isn't there when there is nothing. Each opens a
+  dialog that stays open while the request runs and shows a refusal in the command's words (`Protected
+  member.`); done, the menu shows the case (a link) and the DM's fate beside it.
 
 The API:
 
 | Route | What |
 |---|---|
 | `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId`, `source`, `createdAt`, `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) and `dm` (`""` for an action that sends none). `people` names the page's members and moderators, as the member search does. |
-| `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do with it now: none yet) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
+| `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do from it: `reason`, `warn`, `note`) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
+| `PATCH /api/m/mod/cases/{n}/reason` | `{"reason"}` (`mod.cases.edit`): sets the reason and edits the case's post, like `/reason`; answers the case. `404` `not_found` without one. |
+| `POST /api/m/mod/members/{user}/warn` | `{"reason", "dm"?}` (`mod.warn`; `dm` true by default): `/warn`. Answers an action result. |
+| `POST /api/m/mod/members/{user}/note` | `{"text"}` (`mod.warn`): `/note`, about anyone, in the server or not. Answers an action result. |
+
+An action runs the same checks and the same steps as its command
+([architecture.md](architecture.md#moderation-actions)); its case has the source `dashboard`, and the
+viewer as its moderator. The person is read from Discord for each request, never from the bot's cache:
+one who isn't in the server is refused or taken as the command does, an ID no account has is `404`
+`not_found`, and while Discord can't answer the request is `503` `discord_unavailable` and nothing is
+done. A page closed halfway doesn't stop an action.
+
+An action result is `{"case", "dm", "problem"}`: the case's number (`null` if it couldn't be opened),
+the DM's fate (`sent`, `failed`, `off`, `skipped`, `""` for none) and what couldn't be recorded
+(`case_not_recorded`, `dm_not_recorded`, else `""`). An action that wasn't done is an error:
+
+| Error | Meaning |
+|---|---|
+| `409` `refused` | A check refused it; the message is the command's answer. |
+| `502` `discord_failed` | Discord refused it; the message says why. |
+| `502` `discord_no_answer` | Discord gave no clear answer: it may have happened. |
+
+Neither `502` can come from a warning, a note or a reason, whose only Discord call is the DM. Each
+action done is a row in the [audit trail](#audit-trail) (`warning: 123, case 44`).
 
 The list's filters: `member` and `moderator` (IDs), `action` and `source`, each repeatable for a
 set; `active` (`true`: timeouts still running, opened in the last 29 days; `false`); `from` (inclusive) and `to` (exclusive) as
@@ -947,7 +979,7 @@ declared, fails `dashboard.New`; the module declares its capabilities (`core.Cap
 `Viewer.Can`. A handler that changes
 something calls `webapi.SetAuditSummary` with a one-line summary for its audit row. They mount under
 `/api/m/<name>/`. Handlers return a value (sent as JSON) or an error: a `*webapi.Error` is shown as
-it is (status, code, message, per-field problems), anything else is a logged `500`. `Get` routes
+it is (status, code, message, per-field problems), anything else is a logged `500` (a `502` or `503` of a section, Discord failing, is logged at warn). `Get` routes
 answer `HEAD` too. Request bodies
 are decoded refusing unknown fields; responses write empty lists as `[]`, never `null`. Providers
 are listed in `buildHost` (`cmd/kei-kun/main.go`), in navigation order.
@@ -974,10 +1006,10 @@ Its pages are a folder `web/src/sections/<name>/` whose `routes.ts` (or `routes.
 optionally a navigation `icon` and `nav`, a component rendering entries under the section's own
 (the settings section lists its groups there; it calls `onNavigate` when one is followed), and
 `memberPanels`, the section's panels on the [member page](#member-page): each an `id`, a `title`
-(a catalog message), a `place` (`header`, `side` or `main`, by default `main`), an `order` (lower
+(a catalog message), a `place` (`header`, `side`, `main` or `actions`, beside the page's buttons without a heading; by default `main`), an `order` (lower
 first, by default 100; then by section name), an optional `cap` (shown only to viewers holding that
-capability; the panel's routes still check it) and a `component` given `userId` and `hasSection(name)`
-(whether the viewer has that section, for links into it). A panel calls its own section's endpoints;
+capability; the panel's routes still check it) and a `component` given `userId`, `hasSection(name)`
+(whether the viewer has that section, for links into it) and `can(cap)`. A panel calls its own section's endpoints;
 the page adds its heading, card, phone tab and error boundary. The navigation title is the provider's `Title()`, a catalog message (`core.Msg`) the server renders per request in `/api/me`. Pages call the API
 through `useApi()` (`get`, `send`) inside TanStack Query; the client adds the CSRF header and turns
 failures into `ApiError`.

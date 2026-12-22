@@ -12,8 +12,9 @@ import (
 
 // Viewer is the signed-in staff member a request is for.
 type Viewer struct {
-	UserID snowflake.ID
-	Name   string
+	UserID   snowflake.ID
+	Name     string // as the server shows them: nickname, else global name, else user name
+	Username string // the account's user name, for Discord's audit log
 	// Admin: the guild owner or a member with Administrator. A display fact; no check reads it.
 	Admin bool
 	// Member is the session's member (roles, server-wide permissions, owner) as of its last

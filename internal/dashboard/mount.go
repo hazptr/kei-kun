@@ -258,7 +258,8 @@ func (d *Dashboard) withTimeout(ctx context.Context, w http.ResponseWriter, time
 	return context.WithTimeout(ctx, timeout)
 }
 
-// answer writes the envelope for an endpoint's error: a 4xx *webapi.Error as it is; a query past
+// answer writes the envelope for an endpoint's error: a 4xx *webapi.Error as it is, and a 502
+// or 503 one (Discord failed the section), logged at warn; a query past
 // db.ReadTimeout 422 too_broad, logged at info; a timeout 503 timeout, logged at warn; a client
 // that went away nothing (debug log); anything else 500 internal with the request ID, logged with
 // its cause. Nothing is written when the endpoint already wrote (its response failed half-way).
@@ -284,6 +285,9 @@ func (d *Dashboard) answer(w http.ResponseWriter, r *http.Request, section strin
 		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api request timed out", attrs...)
 		d.writeError(w, r, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout}, st.id)
 	case errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500:
+		d.writeAPIError(w, r, ae)
+	case errors.As(err, &ae) && (ae.Status == http.StatusBadGateway || ae.Status == http.StatusServiceUnavailable):
+		d.log.LogAttrs(r.Context(), slog.LevelWarn, "api request failed on Discord", attrs...)
 		d.writeAPIError(w, r, ae)
 	default:
 		d.log.LogAttrs(r.Context(), slog.LevelError, "api request failed", attrs...)

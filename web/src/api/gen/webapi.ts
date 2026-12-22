@@ -89,6 +89,10 @@ export const CodeBadCursor = "bad_cursor";
  */
 export const CodeTooBroad = "too_broad";
 /**
+ * CodeTimedOut: the viewer is timed out on the server, so may change nothing meanwhile (403).
+ */
+export const CodeTimedOut = "timed_out";
+/**
  * CodeInvalidValue is the code of a field problem whose message has no ID (text from outside
  * the catalog). Any other field problem's code is its message ID ("core.above_zero"): IDs are
  * stable, so the app may branch on them (ADR 0007 §6).

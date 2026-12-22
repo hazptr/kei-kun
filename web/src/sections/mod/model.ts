@@ -1,4 +1,4 @@
-import { MaxFilterIDs, PathCase, PathCases } from "@/api/gen/mod";
+import { MaxFilterIDs, PathCase, PathCaseReason, PathCases } from "@/api/gen/mod";
 import { dayStart, isId, validDay } from "@/app/list";
 import { type MessageId, t } from "@/app/strings";
 
@@ -7,6 +7,9 @@ import { type MessageId, t } from "@/app/strings";
 
 /** Where the section's API is mounted. */
 export const apiBase = "/api/m/mod";
+
+/** The capability of Warn and Note (mod.CapWarn). */
+export const capWarn = "mod.warn";
 
 /** The actions a case may record (cases.Actions()), in the filter's order, with their labels. */
 export const actionLabels: Readonly<Record<string, MessageId>> = {
@@ -160,6 +163,26 @@ export function casesQuery(f: CaseFilters): string {
 /** GET /cases/{n}'s path. */
 export function caseQuery(n: number): string {
   return `${apiBase}${PathCase.replace("{n}", String(n))}`;
+}
+
+/** The query key of case `n`. */
+export function caseKey(n: number): readonly [string, string, number] {
+  return ["mod", "case", n];
+}
+
+/** PATCH /cases/{n}/reason's path. */
+export function reasonPath(n: number): string {
+  return `${apiBase}${PathCaseReason.replace("{n}", String(n))}`;
+}
+
+/** The path of an action about a person: `path` is its route, /members/{user}/<action>. */
+export function memberActionPath(path: string, userId: string): string {
+  return `${apiBase}${path.replace("{user}", encodeURIComponent(userId))}`;
+}
+
+/** The app's path of case `n`. */
+export function casePath(n: number): string {
+  return `/m/mod/cases/${n}`;
 }
 
 /** A case number from the URL: a positive whole number, else undefined. */

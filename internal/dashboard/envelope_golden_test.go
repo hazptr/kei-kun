@@ -21,13 +21,16 @@ import (
 )
 
 // refusals is a section whose endpoints fail the ways the dashboard answers for them: a
-// timeout, an internal error, a panic, a body to refuse, and a change to rate-limit.
+// timeout, Discord failing it, an internal error, a panic, a body to refuse, and a change to rate-limit.
 func refusals() provider {
 	return provider{name: "refusals", title: "Refusals", api: func(r *webapi.Router) {
 		webapi.Get(r, "/slow", func(*http.Request) (string, error) {
 			return "", fmt.Errorf("slow: %w", context.DeadlineExceeded)
 		})
 		webapi.Get(r, "/broken", func(*http.Request) (string, error) { return "", errors.New("broken") })
+		webapi.Get(r, "/discord", func(*http.Request) (string, error) {
+			return "", &webapi.Error{Status: http.StatusBadGateway, Code: "discord_failed", Msg: webapi.MsgDiscordUnavailable()}
+		})
 		webapi.Get(r, "/panics", func(*http.Request) (string, error) {
 			panic("handler bug") //nolint:forbidigo // the panic under test
 		})
@@ -99,6 +102,7 @@ func envelopeRows() []envelopeRow {
 		}},
 		{"mount.go endpoint: body too large", open(http.MethodPost, "/api/m/refusals/change", `{"x":"`+strings.Repeat("x", 70<<10)+`"}`)},
 		{"mount.go answer: timed out", open(http.MethodGet, "/api/m/refusals/slow", "")},
+		{"mount.go answer: Discord failed a section", open(http.MethodGet, "/api/m/refusals/discord", "")},
 		{"mount.go answer: internal error", open(http.MethodGet, "/api/m/refusals/broken", "")},
 		{"ratelimit.go rateLimited", func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
 			t.Helper()
@@ -146,6 +150,14 @@ func envelopeRows() []envelopeRow {
 			h := newHarnessWith(t, "", over, refusals())
 			ck := h.signIn(43, false)
 			h.access.set(func(f *fakeAccess) { f.err = errors.New("discord 502") })
+			h.clock.advance(31 * time.Second)
+			return h.do(req{method: http.MethodPost, path: "/api/m/refusals/change", ck: ck})
+		}},
+		{"access.go signedIn: timed out", func(t *testing.T, over func(*dashboard.Deps)) *httptest.ResponseRecorder {
+			t.Helper()
+			h := newHarnessWith(t, "", over, refusals())
+			ck := h.signIn(44, false)
+			h.access.set(func(f *fakeAccess) { f.timeout = map[snowflake.ID]time.Time{44: h.clock.Now().Add(time.Hour)} })
 			h.clock.advance(31 * time.Second)
 			return h.do(req{method: http.MethodPost, path: "/api/m/refusals/change", ck: ck})
 		}},

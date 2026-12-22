@@ -7,7 +7,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// Error is a failure the user sees: Status (4xx), a stable Code ("conflict", "validation",
+// Error is a failure the user sees: Status (4xx, or 502 and 503 for a failure on Discord's side), a stable Code ("conflict", "validation",
 // "not_found") the app may branch on, Msg, the message rendered for the viewer when the envelope
 // is written (zero: the code's default, webapi.<code>, which only the codes listed in api.go
 // have; an error with a code of its own carries its Msg), per-field problems, and Data the
@@ -74,6 +74,8 @@ func codeMsg(code string) (core.Msg, bool) {
 		return MsgBadCursor(), true
 	case CodeTooBroad:
 		return MsgTooBroad(), true
+	case CodeTimedOut:
+		return MsgTimedOut(), true
 	}
 	return core.Msg{}, false
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // The guild of the access tests: its owner, a role with Administrator, a staff role (Staff's in
@@ -31,6 +33,9 @@ const (
 	staffRole   snowflake.ID = 202
 	managerRole snowflake.ID = 203
 )
+
+// timeoutEnd is when staffID's timeout ends.
+var timeoutEnd = time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // a constant time
 
 func ptr[T any](v T) *T { return &v }
 
@@ -51,9 +56,10 @@ func accessGuild() *discordtest.Rest {
 		User: discord.User{ID: adminID, Username: "admin", GlobalName: ptr("Admin Global")}, RoleIDs: []snowflake.ID{adminRole},
 	})
 	r.SetMember(discord.Member{
-		User:    discord.User{ID: staffID, Username: "staff", GlobalName: ptr("Staff Global"), Avatar: ptr("stf")},
-		Nick:    ptr("Staff Nick"),
-		RoleIDs: []snowflake.ID{staffRole},
+		User:                       discord.User{ID: staffID, Username: "staff", GlobalName: ptr("Staff Global"), Avatar: ptr("stf")},
+		Nick:                       ptr("Staff Nick"),
+		CommunicationDisabledUntil: ptr(timeoutEnd),
+		RoleIDs:                    []snowflake.ID{staffRole},
 	})
 	r.SetMember(discord.Member{User: discord.User{ID: memberID, Username: "member"}})
 	r.SetMember(discord.Member{User: discord.User{ID: managerID, Username: "manager"}, RoleIDs: []snowflake.ID{managerRole}})
@@ -67,7 +73,7 @@ func staffAccess() *accesstest.Doc {
 }
 
 // TestNewAccess: the member and the guild from REST: name, avatar, roles, server-wide
-// permissions and the owner flag; only a non-member or pending screening is refused (what the
+// permissions, the owner flag and the timeout's end; only a non-member or pending screening is refused (what the
 // member holds is the access service's).
 func TestNewAccess(t *testing.T) {
 	t.Parallel()
@@ -80,16 +86,17 @@ func TestNewAccess(t *testing.T) {
 		want    dashboard.Staff
 		refused bool
 	}{
-		{"owner", ownerID, dashboard.Staff{Name: "owner", Avatar: "own", Admin: true, Owner: true, Permissions: everyone}, false},
+		{"owner", ownerID, dashboard.Staff{Name: "owner", Username: "owner", Avatar: "own", Admin: true, Owner: true, Permissions: everyone}, false},
 		{"Administrator", adminID, dashboard.Staff{
-			Name: "Admin Global", Admin: true, RoleIDs: []snowflake.ID{adminRole}, Permissions: everyone | discord.PermissionAdministrator,
+			Name: "Admin Global", Username: "admin", Admin: true, RoleIDs: []snowflake.ID{adminRole}, Permissions: everyone | discord.PermissionAdministrator,
 		}, false},
 		{"staff role", staffID, dashboard.Staff{
-			Name: "Staff Nick", Avatar: "stf", RoleIDs: []snowflake.ID{staffRole}, Permissions: everyone | discord.PermissionKickMembers,
+			Name: "Staff Nick", Username: "staff", Avatar: "stf", RoleIDs: []snowflake.ID{staffRole}, Permissions: everyone | discord.PermissionKickMembers,
+			TimeoutUntil: timeoutEnd,
 		}, false},
-		{"member", memberID, dashboard.Staff{Name: "member", Permissions: everyone}, false},
+		{"member", memberID, dashboard.Staff{Name: "member", Username: "member", Permissions: everyone}, false},
 		{"every permission but Administrator", managerID, dashboard.Staff{
-			Name: "manager", RoleIDs: []snowflake.ID{managerRole}, Permissions: everyone | discord.PermissionsAll&^discord.PermissionAdministrator,
+			Name: "manager", Username: "manager", RoleIDs: []snowflake.ID{managerRole}, Permissions: everyone | discord.PermissionsAll&^discord.PermissionAdministrator,
 		}, false},
 		{"pending screening", pendingID, dashboard.Staff{}, true},
 		{"not a member", strangerID, dashboard.Staff{}, true},
@@ -164,5 +171,75 @@ func TestNewAccessDiscordFailing(t *testing.T) {
 	r.Fail(discordtest.MethodGetMember, status(http.StatusNotFound, rest.JSONErrorCodeUnknownUser))
 	if _, err := dashboard.NewAccess(r, testGuild).Check(t.Context(), staffID); !errors.Is(err, dashboard.ErrRefused) {
 		t.Errorf("unknown user: err = %v, want ErrRefused", err)
+	}
+}
+
+// TestTimedOut: while the member is timed out every change is refused, 403 timed_out, from the
+// first access check that says so, on every session; reading and signing out go on. The refusal
+// ends with the timeout, or with the check after it is lifted. Administrators aren't held.
+func TestTimedOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, "", things())
+	ck, second, admin := h.signIn(30, false), h.signIn(30, false), h.signIn(31, true)
+	read := func(ck *http.Cookie) req { return req{method: "GET", path: "/api/m/things/things/1", ck: ck} }
+	query := func(ck *http.Cookie) req { return req{method: "POST", path: "/api/m/things/things/search", ck: ck} }
+	change := func(ck *http.Cookie) req { return req{method: "POST", path: "/api/m/things/things", ck: ck} }
+	until := func(at time.Time) {
+		h.access.set(func(f *fakeAccess) {
+			f.admin, f.timeout = map[snowflake.ID]bool{31: true}, map[snowflake.ID]time.Time{30: at, 31: at}
+		})
+	}
+	until(h.clock.Now().Add(2 * time.Minute))
+	expect(t, "checked less than 30 s ago", h.do(change(ck)), http.StatusOK, "")
+	h.clock.advance(31 * time.Second)
+	expect(t, "change", h.do(change(ck)), http.StatusForbidden, "timed_out")
+	calls := h.access.callCount()
+	expect(t, "other session, from the row", h.do(change(second)), http.StatusForbidden, "timed_out")
+	if n := h.access.callCount(); n != calls {
+		t.Errorf("%d more checks", n-calls)
+	}
+	expect(t, "read", h.do(read(ck)), http.StatusOK, "")
+	expect(t, "query", h.do(query(ck)), http.StatusOK, "")
+	expect(t, "Administrator", h.do(change(admin)), http.StatusOK, "")
+	if got := h.audit(); !slices.Contains(got, "30 POST /api/m/things/things things 403 NULL") {
+		t.Errorf("audit %q", got)
+	}
+
+	// Its end passes: allowed, though Discord still names the past end.
+	h.clock.advance(2 * time.Minute)
+	expect(t, "over", h.do(change(ck)), http.StatusOK, "")
+
+	// Lifted early: the next check finds none.
+	until(h.clock.Now().Add(time.Hour))
+	h.clock.advance(31 * time.Second)
+	expect(t, "again", h.do(change(ck)), http.StatusForbidden, "timed_out")
+	until(time.Time{})
+	expect(t, "lifted, not checked yet", h.do(change(ck)), http.StatusForbidden, "timed_out")
+	h.clock.advance(31 * time.Second)
+	expect(t, "lifted", h.do(change(ck)), http.StatusOK, "")
+	until(h.clock.Now().Add(time.Hour))
+	h.clock.advance(31 * time.Second)
+	expect(t, "sign out", h.do(req{method: "POST", path: dashboard.PathLogout, ck: ck}), http.StatusOK, "")
+}
+
+// TestViewerUsername: a section's viewer carries the user name the last access check found, from
+// the check itself and from the stored session.
+func TestViewerUsername(t *testing.T) {
+	t.Parallel()
+	var got webapi.Viewer
+	h := newHarness(t, "", provider{name: "who", title: "Who", api: func(r *webapi.Router) {
+		webapi.Post(r, "/who", func(r *http.Request, _ struct{}) (bool, error) {
+			got = webapi.ViewerOf(r)
+			return true, nil
+		})
+	}})
+	ck := h.signIn(32, false)
+	h.clock.advance(31 * time.Second)
+	for _, what := range []string{"checked", "stored"} {
+		got = webapi.Viewer{}
+		expect(t, what, h.do(req{method: "POST", path: "/api/m/who/who", ck: ck}), http.StatusOK, "")
+		if got.Username != "user-32" || got.Name != "staff-32" {
+			t.Errorf("%s: viewer %+v", what, got)
+		}
 	}
 }

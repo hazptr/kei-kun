@@ -119,8 +119,8 @@ func (d *Dashboard) lookup(r *http.Request) (*session, *webapi.Error) {
 		return nil, notSignedIn()
 	}
 	s := &session{token: token, hash: hash, row: row, staff: Staff{
-		Name: row.name, Avatar: row.avatar, Admin: row.admin,
-		RoleIDs: row.roleIDs, Permissions: row.permissions, Owner: row.owner,
+		Name: row.name, Username: row.username, Avatar: row.avatar, Admin: row.admin,
+		RoleIDs: row.roleIDs, Permissions: row.permissions, Owner: row.owner, TimeoutUntil: row.timeoutUntil,
 	}}
 	stateOf(r).session = s
 	return s, nil

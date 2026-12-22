@@ -35,7 +35,7 @@ export interface MemberPanel {
   readonly title: MessageId;
   /**
    * Where it sits. "header": on top (the person). "side": under the header on desktop, beside
-   * the main panels. "main" (the default): the right-hand column on desktop. Phones show the
+   * the main panels. "actions": controls beside the person. "main" (the default): the right-hand column on desktop. Phones show the
    * header, then a tab per side and main panel, side ones first.
    */
   readonly place?: MemberPanelPlace;
@@ -46,7 +46,7 @@ export interface MemberPanel {
   readonly component: ComponentType<MemberPanelProps>;
 }
 
-export type MemberPanelPlace = "header" | "side" | "main";
+export type MemberPanelPlace = "header" | "actions" | "side" | "main";
 
 /** What the member page gives a panel. */
 export interface MemberPanelProps {
@@ -54,6 +54,8 @@ export interface MemberPanelProps {
   readonly userId: string;
   /** Whether the viewer has the named section: a panel links into another section only then. */
   readonly hasSection: (name: string) => boolean;
+  /** Whether the viewer holds the capability. */
+  readonly can: (cap: string) => boolean;
 }
 
 /** What the shell gives a section's nav entries. */

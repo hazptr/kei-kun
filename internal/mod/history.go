@@ -9,6 +9,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
 // historyReason bounds each case's reason in the /history list.
@@ -24,10 +25,10 @@ type HistoryView struct {
 // History builds the /history message for page p of target's cases: a title with the count,
 // the member, a line per case (number, action, date, reason on one line) and the page number,
 // plus Previous and Next buttons (custom ID "/mod/history/<user>/<page>"), disabled at either
-// end.
-func History(target snowflake.ID, p cases.Page) HistoryView {
+// end. tr is the reader's; the cases' titles are cases' own.
+func History(tr *i18n.Printer, target snowflake.ID, p cases.Page) HistoryView {
 	page, last := p.Number, p.Pages
-	lines := []string{msgHistoryMember(target)}
+	lines := []string{tr.Text(msgHistoryMember(discordfmt.UserLine(target, "")))}
 	if len(p.Cases) > 0 {
 		lines = append(lines, "")
 	}
@@ -35,18 +36,18 @@ func History(target snowflake.ID, p cases.Page) HistoryView {
 		c := &p.Cases[i]
 		oneLine := *c
 		oneLine.Reason = strings.Join(strings.Fields(c.Reason), " ")
-		lines = append(lines, msgHistoryLine(cases.Title(*c), c.CreatedAt.Unix(), cases.ReasonText(oneLine, historyReason)))
+		lines = append(lines, historyLine(cases.Title(*c), c.CreatedAt.Unix(), cases.ReasonText(oneLine, historyReason)))
 	}
 	e := discord.NewEmbed().
-		WithTitle(msgHistoryTitle(p.Total)).
+		WithTitle(tr.Text(msgHistoryTitle(p.Total))).
 		WithColor(discordfmt.ColorBlue).
 		WithDescription(strings.Join(lines, "\n")).
-		WithFooter(msgPage(page, last), "")
+		WithFooter(tr.Text(msgHistoryPage(page, last)), "")
 	v := HistoryView{Embeds: []discord.Embed{e}}
 	if last > 1 {
 		v.Components = []discord.LayoutComponent{discord.NewActionRow(
-			discord.NewSecondaryButton(buttonPrevious, pageID(target, page-1)).WithDisabled(page <= 1),
-			discord.NewSecondaryButton(buttonNext, pageID(target, page+1)).WithDisabled(page >= last),
+			discord.NewSecondaryButton(tr.Text(msgPrevious()), pageID(target, page-1)).WithDisabled(page <= 1),
+			discord.NewSecondaryButton(tr.Text(msgNext()), pageID(target, page+1)).WithDisabled(page >= last),
 		)}
 	}
 	return v

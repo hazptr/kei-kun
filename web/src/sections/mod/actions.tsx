@@ -1,0 +1,406 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, NotebookPen, Pencil, TriangleAlert } from "lucide-react";
+import {
+  type ComponentType,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { Link } from "react-router";
+import {
+  ActionNote,
+  type ActionResult,
+  ActionWarn,
+  type Case,
+  type EditReason,
+  MaxReason,
+  type Note,
+  PathNote,
+  PathWarn,
+  ProblemCaseNotRecorded,
+  ProblemDMNotRecorded,
+  type Warn,
+} from "@/api/gen/mod";
+import type { Person } from "@/api/gen/people";
+import { useApi } from "@/app/api";
+import { PersonName, useNames } from "@/app/people";
+import type { MemberPanelProps } from "@/app/sections";
+import { type MessageId, t } from "@/app/strings";
+import { Check, Counter, Labelled, Problem } from "@/components/form";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  capWarn,
+  caseKey,
+  casePath,
+  dmLabels,
+  labelOf,
+  memberActionPath,
+  reasonPath,
+} from "./model";
+
+// The moderation actions (ADR 0025 §10): the Actions menu of a member page and a case, a dialog per
+// action, and a case's Edit reason. An action the viewer may not take isn't listed. The server
+// refuses in its command's words, shown in the dialog.
+
+/** What an action's dialog gets. */
+interface ActionDialogProps {
+  readonly userId: string;
+  readonly person: Person | undefined;
+  /** What the focus returns to. */
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly onDone: (result: ActionResult) => void;
+  readonly onClose: () => void;
+}
+
+interface Action {
+  readonly label: MessageId;
+  readonly icon: ComponentType<{ "aria-hidden"?: boolean }>;
+  readonly dialog: ComponentType<ActionDialogProps>;
+}
+
+/** The actions about a person by name, in the menu's order. A new one is its entry here. */
+const actions: ReadonlyMap<string, Action> = new Map([
+  [ActionWarn, { label: "mod.action.warn", icon: TriangleAlert, dialog: WarnDialog }],
+  [ActionNote, { label: "mod.action.note", icon: NotebookPen, dialog: NoteDialog }],
+]);
+
+/** The member page's Actions. */
+export function MemberActions({ userId, can }: MemberPanelProps) {
+  const allowed = can(capWarn) ? [ActionWarn, ActionNote] : [];
+  return <ActionsMenu userId={userId} person={undefined} allowed={allowed} />;
+}
+
+/** The Actions menu about a person (looked up when a dialog opens, if not known), with what the last
+ * action did beside it; nothing when none of `allowed` is an action about a person. */
+export function ActionsMenu({
+  userId,
+  person,
+  allowed,
+}: {
+  readonly userId: string;
+  readonly person: Person | undefined;
+  readonly allowed: readonly string[];
+}) {
+  const [open, setOpen] = useState("");
+  const [result, setResult] = useState<ActionResult | undefined>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Choosing an item moves the focus into its dialog; closing the menu without one returns it.
+  const chose = useRef(false);
+  const listed = [...actions].filter(([name]) => allowed.includes(name));
+  if (listed.length === 0) {
+    return null;
+  }
+  const Dialog = actions.get(open)?.dialog;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button ref={trigger} type="button" variant="outline" size="sm">
+            {t("mod.actions")}
+            <ChevronDown aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          onCloseAutoFocus={(e) => {
+            if (chose.current) {
+              e.preventDefault();
+              chose.current = false;
+            }
+          }}
+        >
+          {listed.map(([name, { label, icon: Icon }]) => (
+            <DropdownMenuItem
+              key={name}
+              onSelect={() => {
+                chose.current = true;
+                setResult(undefined);
+                setOpen(name);
+              }}
+            >
+              <Icon aria-hidden />
+              {t(label)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {result !== undefined && <Result result={result} />}
+      {Dialog !== undefined && (
+        <Dialog
+          userId={userId}
+          person={person}
+          trigger={trigger}
+          onDone={(r) => {
+            setResult(r);
+            setOpen("");
+          }}
+          onClose={() => setOpen("")}
+        />
+      )}
+    </div>
+  );
+}
+
+/** What an action did: its case, what became of its DM, and what couldn't be recorded. */
+function Result({ result }: { readonly result: ActionResult }) {
+  return (
+    <span role="status" className="flex flex-wrap items-center gap-x-2 text-sm">
+      {result.case !== null && (
+        <Link to={casePath(result.case)} className="font-medium underline underline-offset-4">
+          {t("mod.case", { number: result.case })}
+        </Link>
+      )}
+      {result.dm !== "" && (
+        <span className={result.dm === "failed" ? "text-destructive" : "text-muted-foreground"}>
+          {t("mod.dmState", { state: labelOf(dmLabels, result.dm) })}
+        </span>
+      )}
+      {result.problem === ProblemCaseNotRecorded && (
+        <span className="text-destructive">{t("mod.caseNotRecorded")}</span>
+      )}
+      {result.problem === ProblemDMNotRecorded && (
+        <span className="text-destructive">{t("mod.dmNotRecorded")}</span>
+      )}
+    </span>
+  );
+}
+
+function WarnDialog(props: ActionDialogProps) {
+  const [dm, setDM] = useState(true);
+  const id = useId();
+  return (
+    <ActionForm
+      {...props}
+      path={memberActionPath(PathWarn, props.userId)}
+      title={t("mod.action.warn")}
+      label={t("mod.reason")}
+      body={(reason): Warn => ({ reason, dm })}
+    >
+      <Check id={`${id}-dm`} label={t("mod.dm")} value={dm} onChange={setDM} />
+    </ActionForm>
+  );
+}
+
+function NoteDialog(props: ActionDialogProps) {
+  return (
+    <ActionForm
+      {...props}
+      path={memberActionPath(PathNote, props.userId)}
+      title={t("mod.action.note")}
+      label={t("mod.text")}
+      body={(text): Note => ({ text })}
+    />
+  );
+}
+
+/** The dialog of an action about a person: who, the text it needs, and the action's own fields. */
+function ActionForm({
+  userId,
+  person,
+  path,
+  title,
+  label,
+  body,
+  children,
+  trigger,
+  onDone,
+  onClose,
+}: ActionDialogProps & {
+  readonly path: string;
+  readonly title: string;
+  readonly label: string;
+  readonly body: (text: string) => unknown;
+  readonly children?: ReactNode;
+}) {
+  const api = useApi();
+  const reload = useReloadCases();
+  const named = useNames([userId], person === undefined ? {} : { [userId]: person }, true);
+  const act = useMutation({
+    mutationFn: (text: string) => api.send<ActionResult>("POST", path, body(text)),
+    onSuccess: onDone,
+    // After a failure too: one without a clear answer may have been done.
+    onSettled: reload,
+  });
+  return (
+    <TextDialog
+      title={title}
+      label={label}
+      initial=""
+      submit={title}
+      pending={act.isPending}
+      error={act.error}
+      trigger={trigger}
+      onSubmit={act.mutate}
+      onClose={onClose}
+      about={<PersonName id={userId} person={named[userId]} />}
+    >
+      {children}
+    </TextDialog>
+  );
+}
+
+/** A case's Edit reason. */
+export function EditReasonButton({ c }: { readonly c: Case }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button ref={trigger} type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <Pencil aria-hidden />
+        {t("mod.editReason")}
+      </Button>
+      {open && <ReasonDialog c={c} trigger={trigger} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function ReasonDialog({
+  c,
+  trigger,
+  onClose,
+}: {
+  readonly c: Case;
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly onClose: () => void;
+}) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const reload = useReloadCases();
+  const edit = useMutation({
+    mutationFn: (reason: string) =>
+      api.send<Case>("PATCH", reasonPath(c.number), { reason } satisfies EditReason),
+    onSuccess: (next) => {
+      queryClient.setQueryData(caseKey(c.number), next);
+      onClose();
+    },
+    onSettled: reload,
+  });
+  return (
+    <TextDialog
+      title={t("mod.editReason")}
+      label={t("mod.reason")}
+      initial={c.reason}
+      submit={t("mod.save")}
+      pending={edit.isPending}
+      error={edit.error}
+      trigger={trigger}
+      onSubmit={edit.mutate}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Loads the case lists again, the member page's included. */
+function useReloadCases() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ["mod", "cases"] });
+  };
+}
+
+/** A dialog around one required text, at most MaxReason characters. It stays open while the request
+ * runs and when it fails. */
+function TextDialog({
+  title,
+  about,
+  label,
+  initial,
+  submit,
+  pending,
+  error,
+  trigger,
+  onSubmit,
+  onClose,
+  children,
+}: {
+  readonly title: string;
+  readonly about?: ReactNode;
+  readonly label: string;
+  readonly initial: string;
+  readonly submit: string;
+  readonly pending: boolean;
+  readonly error: unknown;
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+  readonly onSubmit: (text: string) => void;
+  readonly onClose: () => void;
+  readonly children?: ReactNode;
+}) {
+  const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [value, setValue] = useState(initial);
+  const text = value.trim();
+  const count = [...text].length;
+  const ready = count > 0 && count <= MaxReason && text !== initial && !pending;
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    if (ready) {
+      onSubmit(text);
+    }
+  };
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <AlertDialogContent
+        aria-describedby={undefined}
+        className="sm:max-w-md"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          field.current?.focus();
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          trigger.current?.focus();
+        }}
+      >
+        <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <AlertDialogTitle>{title}</AlertDialogTitle>
+            {about}
+          </div>
+          <Labelled
+            id={id}
+            label={label}
+            aside={<Counter id={`${id}-aside`} count={count} max={MaxReason} />}
+            errors={undefined}
+          >
+            <Textarea
+              id={id}
+              ref={field}
+              aria-describedby={`${id}-aside`}
+              aria-invalid={count > MaxReason}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              className="max-h-[40vh] min-h-24"
+            />
+          </Labelled>
+          {children}
+          {error !== null && <Problem error={error} />}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button" disabled={pending}>
+              {t("mod.cancel")}
+            </AlertDialogCancel>
+            <Button type="submit" disabled={!ready}>
+              {submit}
+            </Button>
+          </AlertDialogFooter>
+        </form>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

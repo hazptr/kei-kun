@@ -2,7 +2,9 @@
 // page at a time, /reason edits a case's reason, /note and /warn open a case about a member (a
 // warning DMs them), and /timeout, /untimeout, /kick, /ban, /softban and /unban act on a member
 // through Discord and open the action's case. Each is gated on a capability (ADR 0018: the
-// host's gate checks it before the handler runs) and answers ephemerally.
+// host's gate checks it before the handler runs) and answers ephemerally. The dashboard's
+// Moderation section (section.go) shows the cases and takes the same actions through the same
+// cores (cores.go, acts.go).
 package mod
 
 import (
@@ -11,7 +13,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"slices"
 	"strconv"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
@@ -42,13 +44,22 @@ type caseStore interface {
 	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
 }
 
-// discordREST is what the member actions call on Discord (the client's Rest).
+// discordREST is what the member actions call on Discord, and the read of a dashboard action's
+// target (the client's Rest).
 type discordREST interface {
 	UpdateMember(guildID, userID snowflake.ID, mu discord.MemberUpdate, opts ...rest.RequestOpt) (*discord.Member, error)
 	RemoveMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
 	AddBan(guildID, userID snowflake.ID, deleteSpan time.Duration, opts ...rest.RequestOpt) error
 	DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
 	GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error)
+	GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
+}
+
+// locales picks each output's printer (i18n.Locales).
+type locales interface {
+	ForInteraction(i discord.Interaction) *i18n.Printer
+	ForServer() *i18n.Printer
+	Descriptions(m core.Msg) map[discord.Locale]string
 }
 
 // memberCache resolves a target for mod.protected (core.MemberFromCache) and answers the role
@@ -62,17 +73,36 @@ type identity interface {
 	ID() snowflake.ID
 }
 
-// Module is the moderation commands.
+// Module is the moderation commands and the dashboard's Moderation section.
 type Module struct {
+	guild   snowflake.ID
 	db      db.DBTX
 	cases   caseStore
 	rest    discordREST
 	access  scopeChecker
 	caches  memberCache
 	self    identity
+	locales locales
 	section Section
 	now     func() time.Time
 	log     *slog.Logger
+}
+
+// Deps are the module's dependencies.
+type Deps struct {
+	GuildID snowflake.ID // the bound server
+	DB      db.DBTX      // the pool
+	Cases   caseStore    // keeps the cases, their posts and the members' DMs
+	REST    discordREST  // the client's Rest
+	Access  scopeChecker // answers mod.protected for a target Caches resolve
+	Caches  memberCache  // the client's Caches; answers the role hierarchy too
+	Self    identity     // the bot (the client)
+	Locales locales
+	Section Section // the zero Section while the module isn't listed as a dashboard section
+	// Now dates reason edits and timeouts; a case's opening time is the database's clock
+	// (cases.Service.Create).
+	Now func() time.Time
+	Log *slog.Logger
 }
 
 var (
@@ -87,17 +117,11 @@ var (
 // /softban and /unban (commandPermission).
 const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
 
-// New returns the module, keeping cases and sending members' DMs through cs, on q (the pool),
-// and acting on members through r (the client's Rest). acc answers mod.protected for a target
-// caches resolve; caches answer the role hierarchy too; self is the bot (the client). sec serves the dashboard's Moderation section (the zero Section while the module isn't
-// listed as one). now dates reason edits and timeouts; a case's opening time is the database's
-// clock (cases.Service.Create).
-func New(q db.DBTX, cs caseStore, r discordREST, acc scopeChecker, caches memberCache, self identity,
-	sec Section, now func() time.Time, log *slog.Logger,
-) *Module {
+// New returns the module.
+func New(d Deps) *Module {
 	return &Module{
-		db: q, cases: cs, rest: r, access: acc, caches: caches, self: self, section: sec, now: now,
-		log: log.With(slog.String("module", "mod")),
+		guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
+		locales: d.Locales, section: d.Section, now: d.Now, log: d.Log.With(slog.String("module", "mod")),
 	}
 }
 
@@ -110,34 +134,14 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 // Commands implements core.Commander: /case, /history, /reason, /note, /warn, /timeout,
 // /untimeout, /kick, /ban, /softban and /unban, each under its capability.
 func (m *Module) Commands() []core.Command {
-	guildOnly := []discord.InteractionContextType{discord.InteractionContextTypeGuild}
 	minNumber := 1
 	return append([]core.Command{
-		{
-			Create: discord.SlashCommandCreate{
-				Name:        cmdCase,
-				Description: cmdCaseDesc,
-				Contexts:    guildOnly,
-				Options: []discord.ApplicationCommandOption{discord.ApplicationCommandOptionInt{
-					Name: optNumber, Description: optNumberDesc, Required: true, MinValue: &minNumber,
-				}},
-			},
-			Caps:  map[string]core.CapID{"/case": CapCasesView},
-			Mount: func(r handler.Router) { r.SlashCommand("/case", m.slashCase) },
-		},
-		{
-			Create: discord.SlashCommandCreate{
-				Name:        cmdHistory,
-				Description: cmdHistoryDesc,
-				Contexts:    guildOnly,
-				Options: []discord.ApplicationCommandOption{discord.ApplicationCommandOptionUser{
-					Name: optMember, Description: optMemberDesc, Required: true,
-				}},
-			},
-			Caps:  map[string]core.CapID{"/history": CapCasesView},
-			Mount: func(r handler.Router) { r.SlashCommand("/history", m.slashHistory) },
-		},
-	}, slices.Concat(m.actionCommands(), m.memberCommands())...)
+		m.command(cmdCase, msgCmdCase(), CapCasesView, m.slashCase, discord.ApplicationCommandOptionInt{
+			Name: optNumber, Description: msgOptNumber().English(), DescriptionLocalizations: m.describe(msgOptNumber()),
+			Required: true, MinValue: &minNumber,
+		}),
+		m.command(cmdHistory, msgCmdHistory(), CapCasesView, m.slashHistory, m.userOption(optMember, msgOptMember())),
+	}, m.actionCommands()...)
 }
 
 // Components implements core.Interactive: the /history page buttons, custom ID
@@ -155,17 +159,13 @@ func (*Module) ComponentCaps() map[string]core.CapID {
 // slashCase answers /case <number>: the case's embed, or that there is no such case. One bounded
 // database read comes before the answer, so it doesn't defer.
 func (m *Module) slashCase(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, err := guildOf(e.GuildID())
-	if err != nil {
-		return fmt.Errorf("/case: %w", err)
-	}
 	number := data.Int(optNumber)
-	c, found, err := m.cases.Get(e.Ctx, m.db, guildID, number)
+	c, found, err := m.cases.Get(e.Ctx, m.db, m.guild, number)
 	if err != nil {
 		return fmt.Errorf("/case %d: %w", number, err)
 	}
 	if !found {
-		return answer(e.CreateMessage, ephemeral(msgCaseNotFound(number)), "answer /case")
+		return answer(e.CreateMessage, ephemeral(m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(caseNotFound(number))), "answer /case")
 	}
 	return answer(e.CreateMessage, discord.NewMessageCreate().WithEmbeds(cases.PostEmbeds(c)...).WithEphemeral(true),
 		"answer /case")
@@ -173,12 +173,8 @@ func (m *Module) slashCase(data discord.SlashCommandInteractionData, e *handler.
 
 // slashHistory answers /history <member> with the first page of the member's cases.
 func (m *Module) slashHistory(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	guildID, err := guildOf(e.GuildID())
-	if err != nil {
-		return fmt.Errorf("/history: %w", err)
-	}
 	target := data.Snowflake(optMember)
-	view, err := m.history(e.Ctx, guildID, target, 1)
+	view, err := m.history(e.Ctx, m.locales.ForInteraction(e.ApplicationCommandInteraction), target, 1)
 	if err != nil {
 		return err
 	}
@@ -188,10 +184,6 @@ func (m *Module) slashHistory(data discord.SlashCommandInteractionData, e *handl
 
 // historyPage turns the /history message to another page.
 func (m *Module) historyPage(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
-	guildID, err := guildOf(e.GuildID())
-	if err != nil {
-		return fmt.Errorf("/history page: %w", err)
-	}
 	target, err := snowflake.Parse(e.Vars["user"])
 	if err != nil {
 		return fmt.Errorf("/history page: user %q: %w", e.Vars["user"], err)
@@ -200,7 +192,7 @@ func (m *Module) historyPage(_ discord.ButtonInteractionData, e *handler.Compone
 	if err != nil {
 		return fmt.Errorf("/history page: %w", err)
 	}
-	view, err := m.history(e.Ctx, guildID, target, page)
+	view, err := m.history(e.Ctx, m.locales.ForInteraction(e.ComponentInteraction), target, page)
 	if err != nil {
 		return err
 	}
@@ -213,12 +205,12 @@ func (m *Module) historyPage(_ discord.ButtonInteractionData, e *handler.Compone
 
 // history reads page (from 1) of the member's cases and builds its message; a page past the
 // last shows the last.
-func (m *Module) history(ctx context.Context, guildID, target snowflake.ID, page int) (HistoryView, error) {
-	p, err := m.cases.History(ctx, m.db, guildID, target, page, pageSize)
+func (m *Module) history(ctx context.Context, p *i18n.Printer, target snowflake.ID, page int) (HistoryView, error) {
+	found, err := m.cases.History(ctx, m.db, m.guild, target, page, pageSize)
 	if err != nil {
 		return HistoryView{}, fmt.Errorf("/history of %d: %w", target, err)
 	}
-	return History(target, p), nil
+	return History(p, target, found), nil
 }
 
 // parsePage reads a page number from a custom ID: a positive decimal, any size (one too large
@@ -232,14 +224,6 @@ func parsePage(s string) (int, error) {
 		return 0, fmt.Errorf("page %q is not a page number", s)
 	}
 	return n, nil
-}
-
-// guildOf is the interaction's guild: the gate let only a member through, so there is one.
-func guildOf(id *snowflake.ID) (snowflake.ID, error) {
-	if id == nil {
-		return 0, errors.New("not in a guild")
-	}
-	return *id, nil
 }
 
 func ephemeral(content string) discord.MessageCreate {

@@ -36,7 +36,12 @@ const defaultOrder = 100;
 function usePanels(): [Record<MemberPanelPlace, Placed[]>, (name: string) => boolean] {
   const { me } = useSession();
   const bundled = useContext(SectionsContext);
-  const out: Record<MemberPanelPlace, Placed[]> = { header: [], side: [], main: [] };
+  const out: Record<MemberPanelPlace, Placed[]> = {
+    header: [],
+    actions: [],
+    side: [],
+    main: [],
+  };
   const visible = visibleSections(me);
   for (const s of visible) {
     const local = bundled.find((b) => b.name === s.name);
@@ -81,14 +86,19 @@ export function MemberPage() {
             ))
           )}
         </div>
-        {me.caps.includes(CapUse) && (
-          <Button asChild variant="outline" size="sm" className="self-start">
-            <Link to={`/access?check=${id}`}>
-              <ShieldCheck aria-hidden />
-              {t("access.check")}
-            </Link>
-          </Button>
-        )}
+        <div className="flex flex-wrap items-start gap-2">
+          {panels.actions.map((p) => (
+            <Frame key={p.panel.id} placed={p} userId={id} hasSection={hasSection} bare />
+          ))}
+          {me.caps.includes(CapUse) && (
+            <Button asChild variant="outline" size="sm">
+              <Link to={`/access?check=${id}`}>
+                <ShieldCheck aria-hidden />
+                {t("access.check")}
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
       {isMobile ? (
         <PanelTabs panels={rest} userId={id} hasSection={hasSection} />
@@ -205,11 +215,12 @@ interface FrameProps {
 
 /** One panel: its heading and card, and a boundary so a panel that throws fails alone. */
 function Frame({ placed: { panel }, userId, hasSection, bare }: FrameProps) {
+  const { me } = useSession();
   const Panel = panel.component;
   const headingId = useId();
   const body = (
     <PanelBoundary>
-      <Panel userId={userId} hasSection={hasSection} />
+      <Panel userId={userId} hasSection={hasSection} can={(cap) => me.caps.includes(cap)} />
     </PanelBoundary>
   );
   if (bare === true) {

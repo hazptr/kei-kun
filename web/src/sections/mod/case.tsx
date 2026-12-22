@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ExternalLink, ListFilter } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router";
-import type { Case } from "@/api/gen/mod";
+import { ActionReason, type Case } from "@/api/gen/mod";
 import { useApi } from "@/app/api";
 import { isNotFound } from "@/app/form-base";
 import { When } from "@/app/list";
@@ -10,11 +10,20 @@ import { memberPath, nameOf, PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
+import { ActionsMenu, EditReasonButton } from "./actions";
 import { ActionBadge, type CaseLinkState } from "./cases";
-import { caseNumber, caseQuery, casesPath, dmLabels, labelOf, sourceLabels } from "./model";
+import {
+  caseKey,
+  caseNumber,
+  caseQuery,
+  casesPath,
+  dmLabels,
+  labelOf,
+  sourceLabels,
+} from "./model";
 
-// A case, read-only (ADR 0013 §5): what the mod log's post says, with its jump link and the
-// member's other cases.
+// A case (ADR 0013 §5): what the mod log's post says, with its jump link, the member's other cases
+// and what the viewer may do from it (ADR 0025 §10).
 
 /** /m/mod/cases/<n>. */
 export function CasePage() {
@@ -34,7 +43,7 @@ function NotFound() {
 function CaseView({ n }: { readonly n: number }) {
   const api = useApi();
   const query = useQuery({
-    queryKey: ["mod", "case", n],
+    queryKey: caseKey(n),
     queryFn: ({ signal }) => api.get<Case>(caseQuery(n), signal),
   });
   if (query.data !== undefined) {
@@ -100,6 +109,8 @@ function CaseDetail({ c }: { readonly c: Case }) {
               {t("mod.allCases")}
             </Link>
           </Button>
+          {c.actions.includes(ActionReason) && <EditReasonButton c={c} />}
+          <ActionsMenu userId={c.targetId} person={people[c.targetId]} allowed={c.actions} />
         </div>
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-4 rounded-lg border p-4 sm:grid-cols-[8rem_1fr] md:p-6">

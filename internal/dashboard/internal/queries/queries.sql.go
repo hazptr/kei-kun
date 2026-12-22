@@ -80,24 +80,26 @@ func (q *Queries) CountSessions(ctx context.Context, db DBTX, arg CountSessionsP
 
 const createSession = `-- name: CreateSession :exec
 INSERT INTO dashboard_sessions (token_hash, guild_id, user_id, display_name, avatar, admin, role_ids, permissions, owner,
-                                created_at, seen_at, checked_at, expires_at)
+                                username, timeout_until, created_at, seen_at, checked_at, expires_at)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7::bigint[], $8, $9, $10,
-        $10, $10, $11)
+        $11, $12, $12, $12, $13)
 `
 
 type CreateSessionParams struct {
-	TokenHash   []byte
-	GuildID     int64
-	UserID      int64
-	DisplayName string
-	Avatar      *string
-	Admin       bool
-	RoleIds     []int64
-	Permissions int64
-	Owner       bool
-	Now         time.Time
-	ExpiresAt   time.Time
+	TokenHash    []byte
+	GuildID      int64
+	UserID       int64
+	DisplayName  string
+	Avatar       *string
+	Admin        bool
+	RoleIds      []int64
+	Permissions  int64
+	Owner        bool
+	Username     string
+	TimeoutUntil *time.Time
+	Now          time.Time
+	ExpiresAt    time.Time
 }
 
 func (q *Queries) CreateSession(ctx context.Context, db DBTX, arg CreateSessionParams) error {
@@ -111,6 +113,8 @@ func (q *Queries) CreateSession(ctx context.Context, db DBTX, arg CreateSessionP
 		arg.RoleIds,
 		arg.Permissions,
 		arg.Owner,
+		arg.Username,
+		arg.TimeoutUntil,
 		arg.Now,
 		arg.ExpiresAt,
 	)
@@ -149,7 +153,8 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, db DBTX, arg DeleteUse
 }
 
 const getSession = `-- name: GetSession :one
-SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, created_at, seen_at, checked_at, expires_at
+SELECT user_id, display_name, avatar, admin, role_ids, permissions, owner, username, timeout_until, created_at, seen_at,
+       checked_at, expires_at
 FROM dashboard_sessions
 WHERE token_hash = $1 AND guild_id = $2
   AND expires_at > $3 AND seen_at > $4
@@ -163,17 +168,19 @@ type GetSessionParams struct {
 }
 
 type GetSessionRow struct {
-	UserID      int64
-	DisplayName string
-	Avatar      *string
-	Admin       bool
-	RoleIds     []int64
-	Permissions int64
-	Owner       bool
-	CreatedAt   time.Time
-	SeenAt      time.Time
-	CheckedAt   time.Time
-	ExpiresAt   time.Time
+	UserID       int64
+	DisplayName  string
+	Avatar       *string
+	Admin        bool
+	RoleIds      []int64
+	Permissions  int64
+	Owner        bool
+	Username     string
+	TimeoutUntil *time.Time
+	CreatedAt    time.Time
+	SeenAt       time.Time
+	CheckedAt    time.Time
+	ExpiresAt    time.Time
 }
 
 // A live session: before its absolute end and seen since idle_since.
@@ -193,6 +200,8 @@ func (q *Queries) GetSession(ctx context.Context, db DBTX, arg GetSessionParams)
 		&i.RoleIds,
 		&i.Permissions,
 		&i.Owner,
+		&i.Username,
+		&i.TimeoutUntil,
 		&i.CreatedAt,
 		&i.SeenAt,
 		&i.CheckedAt,
@@ -372,20 +381,22 @@ const recordCheck = `-- name: RecordCheck :exec
 UPDATE dashboard_sessions
 SET checked_at = $1, admin = $2, display_name = $3,
     avatar = $4, role_ids = $5::bigint[], permissions = $6,
-    owner = $7
-WHERE guild_id = $8 AND user_id = $9
+    owner = $7, username = $8, timeout_until = $9
+WHERE guild_id = $10 AND user_id = $11
 `
 
 type RecordCheckParams struct {
-	CheckedAt   time.Time
-	Admin       bool
-	DisplayName string
-	Avatar      *string
-	RoleIds     []int64
-	Permissions int64
-	Owner       bool
-	GuildID     int64
-	UserID      int64
+	CheckedAt    time.Time
+	Admin        bool
+	DisplayName  string
+	Avatar       *string
+	RoleIds      []int64
+	Permissions  int64
+	Owner        bool
+	Username     string
+	TimeoutUntil *time.Time
+	GuildID      int64
+	UserID       int64
 }
 
 // An allowed access check, on every session of the user.
@@ -398,6 +409,8 @@ func (q *Queries) RecordCheck(ctx context.Context, db DBTX, arg RecordCheckParam
 		arg.RoleIds,
 		arg.Permissions,
 		arg.Owner,
+		arg.Username,
+		arg.TimeoutUntil,
 		arg.GuildID,
 		arg.UserID,
 	)

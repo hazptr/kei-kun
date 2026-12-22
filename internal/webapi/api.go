@@ -24,6 +24,8 @@ const (
 	CodeRateLimited        = "rate_limited"
 	CodeBadCursor          = "bad_cursor"
 	CodeTooBroad           = "too_broad"
+	// CodeTimedOut: the viewer is timed out on the server, so may change nothing meanwhile (403).
+	CodeTimedOut = "timed_out"
 )
 
 // CodeInvalidValue is the code of a field problem whose message has no ID (text from outside

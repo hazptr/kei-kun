@@ -12,9 +12,9 @@ timeout it carries out; the commands open theirs the same way. Every command: [c
 |---|---|
 | Number | Sequential per guild, from 1. Never reused: a case is never deleted. |
 | Action | `warn`, `note`, `timeout`, `untimeout`, `kick`, `ban`, `tempban`, `unban`, `softban`. Shown as `warning`, `note`, `timeout`, `timeout removed`, `kick`, `ban`, `temporary ban`, `unban`, `softban`. |
-| Member, moderator | User IDs. For anti-spam's cases the moderator is the bot; for a command's, the member who ran it. |
+| Member, moderator | User IDs. For anti-spam's cases the moderator is the bot; for a command's or the dashboard's, the staff member who acted. |
 | Reason | Free text, up to 512 characters; none is allowed. |
-| Source | `bot` (a command), `antispam`, `audit` (an action taken outside the bot, read from the audit log; not opened yet), or `dashboard` (a staff action from the dashboard; none yet, [ADR 0013](adr/0013-dashboard-history-and-actions.md) §11). |
+| Source | `bot` (a command), `antispam`, `audit` (an action taken outside the bot, read from the audit log; not opened yet), or `dashboard` (a staff action from the dashboard, [Moderation](dashboard.md#moderation)). |
 | Opened, expires | When it was opened; when a timeout or temporary ban ends. |
 | Active | False once the action was undone or ran out (set by later slices). |
 | Mod-log post | The channel and message of its post, once sent. |
@@ -88,7 +88,7 @@ Every new case is posted to the mod log channel (`shared.log_mod`) as an embed:
 
 - title `Case <number>: <action>`, coloured by action (red for bans, orange for kicks and timeouts,
   yellow for warnings, green for lifting one, grey for notes);
-- *Member* and *Moderator* (mention and ID); *Source* for anti-spam and audit-log cases; *Expires* (date
+- *Member* and *Moderator* (mention and ID); *Source* for anti-spam and audit-log cases; `via dashboard` in the footer of a dashboard case; *Expires* (date
   and relative time) when set; *Active: No* once undone; *DM* (`Pending`, `Sent`, `Failed`,
   `Off` or `Skipped`) for an action that DMs;
 - *Reason* (Markdown escaped, `None` without one), and *Reason edited* with who and when after an
@@ -121,7 +121,12 @@ All are guild commands that everyone in the server sees, each gated on a capabil
 ([access.md](access.md#catalog)): `/case` and `/history` on `mod.cases.view` and `/reason` on
 `mod.cases.edit` (Staff by default), `/warn` and `/note` on `mod.warn` (Moderators by default), the
 member actions on `mod.timeout`, `mod.kick` and `mod.ban` ([commands.md](commands.md)). Anyone else
-gets `Not allowed.` Answers are ephemeral: only the member who ran the command sees them.
+gets `Not allowed.` Answers are ephemeral: only the member who ran the command sees them, in their own
+language; the DMs, the mod log and Discord's audit log use the server's ([translating.md](translating.md)).
+
+The dashboard gives staff the same edit of a reason, warning and note ([dashboard.md](dashboard.md#moderation)).
+Both run one core per action (`Prepare…` and its `Run`, [architecture.md](architecture.md#moderation-actions)),
+so the refusals below, the case, the DM and the post are the same on both.
 
 | Command | Answer |
 |---|---|
@@ -167,7 +172,7 @@ of a member who has since lost it, and its buttons would otherwise keep working 
 
 Every DM to a member about an action goes through `SendDM`, the bot's one DM sender, with a class
 (`DMClass`): `DMAutomatic` (the zero value) for a feature acting on its own, such as anti-spam, and
-`DMModerator` for a moderator's command (`/warn`, `/timeout`, `/kick`, `/ban`, `/softban`). It is
+`DMModerator` for a moderator's action (`/warn`, `/timeout`, `/kick`, `/ban`, `/softban`, and the dashboard's). It is
 rate limited:
 
 - an automatic DM takes a token from the shared bucket: 10 tokens, one back every 5 s;
@@ -190,7 +195,7 @@ why (`no_token`, `cool_off`).
 
 Discord writes an audit log entry for every ban, unban, kick and timeout, the bot's own included.
 The bot's own entries (executor: the bot) are skipped by the audit path in `modlog`, so an action
-taken by a command or by anti-spam has one case and one mod-log post: the one its module opens. Audit
+taken by a command, the dashboard or by anti-spam has one case and one mod-log post: the one its module opens. Audit
 log entries by anyone else are logged as mod actions ([logging.md](logging.md#mod-actions)); they don't
 open cases yet.
 

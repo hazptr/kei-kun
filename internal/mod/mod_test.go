@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
+	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -72,11 +73,27 @@ func newEnv(t *testing.T) testEnv {
 }
 
 // envOpts change the module newEnvWith builds: a store wrapped around the cases service, the
-// module's log handler, and the section's resolver (a fakePeople when nil).
+// module's log handler, the section's resolver (a fakePeople when nil) and the module's locales
+// (testLocales when nil).
 type envOpts struct {
-	wrap   func(caseStore) caseStore
-	log    slog.Handler
-	people peopleResolver
+	wrap    func(caseStore) caseStore
+	log     slog.Handler
+	people  peopleResolver
+	locales locales
+}
+
+// twoLocales answer the member with one printer and write what the server reads with another.
+type twoLocales struct{ member, server *i18n.Printer }
+
+func (l twoLocales) ForInteraction(discord.Interaction) *i18n.Printer { return l.member }
+func (l twoLocales) ForServer() *i18n.Printer                         { return l.server }
+func (twoLocales) Descriptions(core.Msg) map[discord.Locale]string    { return nil }
+
+// testLocales are the shipped English for both.
+func testLocales(tb testing.TB) twoLocales {
+	tb.Helper()
+	en := i18ntest.Catalog(tb).Printer()
+	return twoLocales{member: en, server: en}
 }
 
 // newEnvWith is newEnv with o.
@@ -118,13 +135,19 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.log != nil {
 		modLogger = slog.New(o.log)
 	}
-	sec := Section{GuildID: discordtest.GuildID, People: o.people, Read: func(ctx context.Context, fn func(q db.DBTX) error) error {
+	sec := Section{People: o.people, Read: func(ctx context.Context, fn func(q db.DBTX) error) error {
 		return db.Read(ctx, pool, fn)
 	}}
 	if sec.People == nil {
 		sec.People = &fakePeople{}
 	}
-	m := New(pool, store, r, acc, c.Caches, c, sec, testNow, modLogger)
+	if o.locales == nil {
+		o.locales = testLocales(t)
+	}
+	m := New(Deps{
+		GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: r, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
+		Section: sec, Now: testNow, Log: modLogger,
+	})
 	if err := h.Register(m); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +237,7 @@ func ephemeralMessage(t *testing.T, r discordtest.Response) discord.MessageCreat
 
 func TestCommands(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, nil, nil, nil, Section{}, testNow, slog.New(slog.DiscardHandler))
+	m := New(Deps{Locales: testLocales(t), Now: testNow, Log: slog.New(slog.DiscardHandler)})
 	if m.Name() != "mod" {
 		t.Errorf("name = %q", m.Name())
 	}
@@ -600,7 +623,7 @@ func TestHistoryView(t *testing.T) {
 	p := cases.Page{Number: 1, Pages: 1, Total: 1, Cases: []cases.Case{
 		{Number: 4, Action: "tempban", Reason: "  x_y\n\n  second\tline ", CreatedAt: created},
 	}}
-	v := History(memberID, p)
+	v := History(testLocales(t).ForServer(), memberID, p)
 	want := fmt.Sprintf("Member: <@%d> (`%d`)\n\n**Case 4: temporary ban** · <t:%d:d> · x\\_y second line", memberID, memberID,
 		created.Unix())
 	if len(v.Embeds) != 1 || v.Embeds[0].Description != want || len(v.Components) != 0 {
@@ -643,7 +666,7 @@ func TestDeclarations(t *testing.T) {
 		sc[0].Editor != "access.manage" {
 		t.Errorf("scopes %+v", sc)
 	}
-	m := &Module{}
+	m := &Module{locales: testLocales(t)}
 	caps := map[string]core.CapID{}
 	for _, c := range m.Commands() {
 		maps.Copy(caps, c.Caps)

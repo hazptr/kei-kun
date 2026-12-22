@@ -85,7 +85,9 @@ entries by the bot, so each action has one case and one mod-log post
 
 ### Refusals
 
-Checked before anything is deferred, sent or written, in this order (after the capability):
+Checked before anything is deferred, sent or written, in this order (after the capability), by the
+action's `Prepare` ([architecture.md](architecture.md#moderation-actions)), which the dashboard's
+actions run too:
 
 | Target | Answer |
 |---|---|

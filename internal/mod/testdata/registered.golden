@@ -1,0 +1,282 @@
+{
+  "type": 1,
+  "name": "case",
+  "description": "One moderation case",
+  "options": [
+    {
+      "type": 4,
+      "name": "number",
+      "description": "Case number",
+      "required": true,
+      "min_value": 1
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "history",
+  "description": "A member's moderation cases",
+  "options": [
+    {
+      "type": 6,
+      "name": "member",
+      "description": "Member",
+      "required": true
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "reason",
+  "description": "Set a case's reason",
+  "options": [
+    {
+      "type": 4,
+      "name": "case",
+      "description": "Case number",
+      "required": true,
+      "min_value": 1
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason",
+      "required": true,
+      "min_length": 1,
+      "max_length": 512
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "note",
+  "description": "Add a note about a member",
+  "options": [
+    {
+      "type": 6,
+      "name": "member",
+      "description": "Member",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "text",
+      "description": "Note",
+      "required": true,
+      "min_length": 1,
+      "max_length": 512
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "warn",
+  "description": "Warn a member",
+  "options": [
+    {
+      "type": 6,
+      "name": "member",
+      "description": "Member",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason",
+      "required": true,
+      "min_length": 1,
+      "max_length": 512
+    },
+    {
+      "type": 5,
+      "name": "dm",
+      "description": "DM the member (default: on)"
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "timeout",
+  "description": "Time a member out",
+  "options": [
+    {
+      "type": 6,
+      "name": "member",
+      "description": "Member",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "duration",
+      "description": "Length, 1s to 27d23h59m: 10m, 1h, 1d",
+      "required": true,
+      "max_length": 32
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason, also in the audit log",
+      "max_length": 512
+    },
+    {
+      "type": 5,
+      "name": "dm",
+      "description": "DM the member (default: on)"
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "untimeout",
+  "description": "Remove a member's timeout",
+  "options": [
+    {
+      "type": 6,
+      "name": "member",
+      "description": "Member",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason, also in the audit log",
+      "max_length": 512
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "kick",
+  "description": "Kick a member",
+  "options": [
+    {
+      "type": 6,
+      "name": "member",
+      "description": "Member",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason, also in the audit log",
+      "max_length": 512
+    },
+    {
+      "type": 5,
+      "name": "dm",
+      "description": "DM the member (default: on)"
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "ban",
+  "description": "Ban a user",
+  "options": [
+    {
+      "type": 6,
+      "name": "user",
+      "description": "User",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason, also in the audit log",
+      "max_length": 512
+    },
+    {
+      "type": 3,
+      "name": "delete_messages",
+      "description": "Delete their messages of the last 0 to 1w (default: 0)",
+      "max_length": 32
+    },
+    {
+      "type": 5,
+      "name": "dm",
+      "description": "DM the member (default: on)"
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "softban",
+  "description": "Ban and unban a member, deleting their messages",
+  "options": [
+    {
+      "type": 6,
+      "name": "member",
+      "description": "Member",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason, also in the audit log",
+      "max_length": 512
+    },
+    {
+      "type": 3,
+      "name": "delete_messages",
+      "description": "Delete their messages of the last 1s to 1w (default: 1d)",
+      "max_length": 32
+    },
+    {
+      "type": 5,
+      "name": "dm",
+      "description": "DM the member (default: on)"
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
+  "name": "unban",
+  "description": "Unban a user",
+  "options": [
+    {
+      "type": 6,
+      "name": "user",
+      "description": "User",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason, also in the audit log",
+      "max_length": 512
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}

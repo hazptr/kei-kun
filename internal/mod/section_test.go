@@ -165,7 +165,7 @@ func seedSection(t *testing.T, e testEnv) []cases.Case {
 // TestSectionUnwired: a module built without its Section can't be listed as a section.
 func TestSectionUnwired(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, nil, nil, nil, Section{}, testNow, slog.New(slog.DiscardHandler))
+	m := New(Deps{Now: testNow, Log: slog.New(slog.DiscardHandler)})
 	if _, err := webapi.Collect(m); err == nil || !strings.Contains(err.Error(), "without its Section") {
 		t.Errorf("collect: %v", err)
 	}
@@ -185,7 +185,11 @@ func TestSectionProvider(t *testing.T) {
 	for _, ep := range s.Endpoints {
 		got = append(got, ep.Method+" "+ep.Path+" "+ep.Kind.String()+" "+string(ep.Cap))
 	}
-	want := []string{"GET /cases read mod.cases.view", "GET /cases/{n} read mod.cases.view"}
+	want := []string{
+		"GET /cases read mod.cases.view", "GET /cases/{n} read mod.cases.view",
+		"PATCH /cases/{n}/reason change mod.cases.edit", "POST /members/{user}/warn change mod.warn",
+		"POST /members/{user}/note change mod.warn",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("endpoints %q, want %q", got, want)
 	}

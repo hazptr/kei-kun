@@ -28,8 +28,7 @@ import (
 
 // Section is what the Moderation section uses beside the commands' dependencies.
 type Section struct {
-	GuildID snowflake.ID // the bound server
-	People  peopleResolver
+	People peopleResolver
 	// Read runs fn in a bounded read-only transaction: db.Read on the pool.
 	Read func(ctx context.Context, fn func(q db.DBTX) error) error
 }
@@ -48,16 +47,21 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 // Cap implements webapi.Provider: the section is mod.cases.view.
 func (*Module) Cap() core.CapID { return CapCasesView }
 
-// API implements webapi.Provider: the case list and a case, under mod.cases.view. A module built
+// API implements webapi.Provider: the case list and a case, under mod.cases.view, and the actions
+// (sectionactions.go), each under its own capability. A module built
 // without its Section can't serve them: listing it is a wiring bug, which fails the dashboard's
 // start (webapi.Collect turns the panic into an error).
 func (m *Module) API(r *webapi.Router) {
-	if m.section.GuildID == 0 || m.section.People == nil || m.section.Read == nil {
+	if m.section.People == nil || m.section.Read == nil {
 		panic("mod: listed as a dashboard section without its Section") //nolint:forbidigo // a wiring bug, see above
 	}
 	view := r.Need(CapCasesView)
 	webapi.Get(view, PathCases, m.listCases)
 	webapi.Get(view, PathCase, m.getCase)
+	webapi.Patch(r.Need(CapCasesEdit), PathCaseReason, m.editReason)
+	warn := r.Need(CapWarn)
+	webapi.Post(warn, PathWarn, m.warnMember)
+	webapi.Post(warn, PathNote, m.noteMember)
 }
 
 // caseCursor is the case list's position: the last case's number.
@@ -86,7 +90,7 @@ func (m *Module) listCases(r *http.Request) (Cases, error) {
 	var found []cases.Case
 	err = m.section.Read(ctx, func(q db.DBTX) error {
 		var searchErr error
-		found, searchErr = m.cases.Search(ctx, q, m.section.GuildID, f)
+		found, searchErr = m.cases.Search(ctx, q, m.guild, f)
 		if searchErr != nil {
 			return fmt.Errorf("search: %w", searchErr)
 		}
@@ -115,15 +119,16 @@ func (m *Module) listCases(r *http.Request) (Cases, error) {
 
 // getCase answers GET /cases/{n}: the case in full; 404 without one.
 func (m *Module) getCase(r *http.Request) (Case, error) {
-	notFound := &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	n := r.PathValue("n")
-	if !caseNumber(n) {
-		return Case{}, notFound
-	}
 	number, err := strconv.Atoi(n)
-	if err != nil {
-		return Case{}, notFound // past int: no such case
+	if !caseNumber(n) || err != nil { // err: past int, so no such case
+		return Case{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	}
+	return m.caseView(r, number)
+}
+
+// caseView is case number in full, for the request's viewer; 404 without one.
+func (m *Module) caseView(r *http.Request, number int) (Case, error) {
 	ctx := r.Context()
 	var (
 		c     cases.Case
@@ -131,7 +136,7 @@ func (m *Module) getCase(r *http.Request) (Case, error) {
 	)
 	if err := m.section.Read(ctx, func(q db.DBTX) error {
 		var getErr error
-		c, found, getErr = m.cases.Get(ctx, q, m.section.GuildID, number)
+		c, found, getErr = m.cases.Get(ctx, q, m.guild, number)
 		if getErr != nil {
 			return fmt.Errorf("get: %w", getErr)
 		}
@@ -140,19 +145,19 @@ func (m *Module) getCase(r *http.Request) (Case, error) {
 		return Case{}, fmt.Errorf("case %d: %w", number, err)
 	}
 	if !found {
-		return Case{}, notFound
+		return Case{}, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	}
 	out := Case{
 		Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: c.ModeratorID, Reason: c.Reason,
 		Source: c.Source, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, DM: string(c.DM),
 		ReasonEditedAt: c.ReasonEditedAt, ReasonEditedBy: optionalID(c.ReasonEditedBy),
-		AuditEntryID: optionalID(c.AuditEntryID), Extra: c.Extra, Actions: []string{},
+		AuditEntryID: optionalID(c.AuditEntryID), Extra: c.Extra, Actions: caseActions(webapi.ViewerOf(r)),
 	}
 	if out.Extra == nil {
 		out.Extra = map[string]any{}
 	}
 	if c.LogMessageID != 0 {
-		out.JumpURL = discord.MessageURL(m.section.GuildID, c.LogChannelID, c.LogMessageID)
+		out.JumpURL = discord.MessageURL(m.guild, c.LogChannelID, c.LogMessageID)
 	}
 	ids := []snowflake.ID{c.TargetID, c.ModeratorID}
 	if c.ReasonEditedBy != 0 {

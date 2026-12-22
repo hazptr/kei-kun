@@ -28,14 +28,21 @@ type Access interface {
 
 // Staff is what an allowed access check found about the member.
 type Staff struct {
-	Name   string // server nickname, else global name, else user name
-	Avatar string // Discord avatar hash; "" none
-	Admin  bool   // the guild owner or a member with Administrator; a display fact
+	Name     string // server nickname, else global name, else user name
+	Username string // the account's user name
+	Avatar   string // Discord avatar hash; "" none
+	Admin    bool   // the guild owner or a member with Administrator, whom no timeout holds
 	// RoleIDs, Permissions (server-wide) and Owner are the member capabilities are checked on.
 	RoleIDs     []snowflake.ID
 	Permissions discord.Permissions
 	Owner       bool
+	// TimeoutUntil is when the member's timeout ends, past or not; zero without one.
+	TimeoutUntil time.Time
 }
+
+// timedOut reports whether the member is timed out at now. Discord times out neither the owner nor
+// a member with Administrator; one given Administrator during a timeout is no longer held by it.
+func (st Staff) timedOut(now time.Time) bool { return !st.Admin && st.TimeoutUntil.After(now) }
 
 // Member is the core.Member of userID that st describes: the owner gets GuildOwnerID, so Check
 // passes them without an Administrator role.
@@ -96,6 +103,7 @@ func (a *restAccess) Check(ctx context.Context, userID snowflake.ID) (Staff, err
 	}
 	st := Staff{
 		Name:        m.EffectiveName(), // server nickname, else global name, else user name
+		Username:    m.User.Username,
 		RoleIDs:     m.RoleIDs,
 		Permissions: memberPermissions(a.guildID, g.Roles, m.RoleIDs),
 		Owner:       userID == g.OwnerID,
@@ -103,6 +111,9 @@ func (a *restAccess) Check(ctx context.Context, userID snowflake.ID) (Staff, err
 	st.Admin = st.Owner || st.Permissions.Has(discord.PermissionAdministrator)
 	if m.User.Avatar != nil {
 		st.Avatar = *m.User.Avatar
+	}
+	if m.CommunicationDisabledUntil != nil {
+		st.TimeoutUntil = *m.CommunicationDisabledUntil
 	}
 	return st, nil
 }
@@ -150,7 +161,8 @@ func recheckDue(k webapi.Kind, checkedAt, now time.Time) bool {
 // signedIn is the dashboard's gate: the request's live session (401 unauthenticated without
 // one), CSRF on every kind but a read, the user's rate limit (429 rate_limited, ADR 0013 §3),
 // then access rechecked when due (401 revoked when refused, 503 discord_unavailable when Discord
-// fails). CSRF comes straight after the lookup, so a forged request changes nothing: no count,
+// fails), and a change by a member who is timed out refused (403 timed_out, ADR 0025 §10), as
+// Discord refuses their commands; reading goes on. CSRF comes straight after the lookup, so a forged request changes nothing: no count,
 // no seen_at, no access check, no audit row. A request over the limit changes nothing either:
 // no seen_at, no access check, no audit row (so the limit bounds the audit writes too).
 func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *webapi.Error) {
@@ -179,6 +191,9 @@ func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *we
 		// dashboard.use taken away since the session's last check: the grant applies now.
 		return webapi.Viewer{}, d.revoke(r, k, s.row.userID)
 	}
+	if k == webapi.KindChange && s.staff.timedOut(d.now()) {
+		return webapi.Viewer{}, &webapi.Error{Status: http.StatusForbidden, Code: webapi.CodeTimedOut}
+	}
 	return v, nil
 }
 
@@ -186,7 +201,10 @@ func (d *Dashboard) signedIn(r *http.Request, k webapi.Kind) (webapi.Viewer, *we
 // holds under the access document in force now.
 func (d *Dashboard) viewer(s *session) webapi.Viewer {
 	m := s.staff.Member(s.row.userID)
-	return webapi.Viewer{UserID: s.row.userID, Name: s.staff.Name, Admin: s.staff.Admin, Member: m, Caps: d.caps.Caps(m)}
+	return webapi.Viewer{
+		UserID: s.row.userID, Name: s.staff.Name, Username: s.staff.Username, Admin: s.staff.Admin, Member: m,
+		Caps: d.caps.Caps(m),
+	}
 }
 
 // revoke ends every session of userID, whose member lost dashboard.use, and answers 401 revoked:

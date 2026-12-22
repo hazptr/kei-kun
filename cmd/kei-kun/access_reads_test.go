@@ -49,9 +49,8 @@ func accessReadExceptions() []string {
 		"emoji/access.go:Capabilities: discord.Permission",
 		// Discord's own gates: the permission the bot needs for a member action, and the role
 		// hierarchy of the bot and the caller against a target or a reward role.
-		"mod/members.go:commandPermission: discord.Permission",
-		"mod/members.go:targetRefusal: RoleIDs",
-		"mod/members.go:hierarchyRefusal: RoleIDs",
+		"mod/checks.go:botPermission: discord.Permission",
+		"mod/checks.go:hierarchyRefusal: RoleIDs",
 		"levels/roles.go:botTop: RoleIDs",
 		"emoji/add.go:botMay: discord.Permission",
 		"levels/section.go:viewerTop: RoleIDs",

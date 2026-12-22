@@ -553,7 +553,8 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	mods, chain = append(mods, repoMods...), append(chain, refs...)
 	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
-	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, mod.Section{GuildID: d.guild, People: d.ppl, Read: d.read}, d.log)
+	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, d.guild, d.pick,
+		mod.Section{People: d.ppl, Read: d.read}, d.log)
 	emMod, emPages := emojiModule(fb, d)
 	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, stPages, ghPages, lvPages, emPages)
 	return mods, chain, pages
@@ -629,11 +630,14 @@ type staticModule struct {
 // modModule is the mod module in its mode and its dashboard section, or its stand-in while Off
 // or shared is invalid (it opens cases).
 func modModule(fb *featureBuild, set botSettings, pool *pgxpool.Pool, cs *cases.Service, client *bot.Client,
-	acc *access.Service, sec mod.Section, log *slog.Logger,
+	acc *access.Service, guild snowflake.ID, pick *i18n.Locales, sec mod.Section, log *slog.Logger,
 ) (core.Module, []webapi.Provider) {
 	var m *mod.Module
 	sm, built := fb.feature("mod", set.shared.problems, func(out discordOut) core.Module {
-		m = mod.New(pool, cs, out.rest, acc, client.Caches, botSelf{client}, sec, time.Now, log)
+		m = mod.New(mod.Deps{
+			GuildID: guild, DB: pool, Cases: cs, REST: out.rest, Access: acc, Caches: client.Caches, Self: botSelf{client},
+			Locales: pick, Section: sec, Now: time.Now, Log: log,
+		})
 		return m
 	})
 	if !built {

@@ -3,9 +3,11 @@ import { Navigate, NavLink, useLocation } from "react-router";
 import type { Section, SectionNavProps } from "@/app/sections";
 import { t } from "@/app/strings";
 import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
+import { MemberActions } from "./actions";
 import { CasePage } from "./case";
 import { CasesPage } from "./cases";
 import { MemberCases } from "./member";
+import { capWarn } from "./model";
 
 /** The Moderation section's entries under its own: Cases (Active comes with its page). */
 function ModNav({ onNavigate }: SectionNavProps) {
@@ -24,12 +26,20 @@ function ModNav({ onNavigate }: SectionNavProps) {
   );
 }
 
-/** The Moderation section (ADR 0013 §2): the case list and a case, for all staff; the member page's Cases. */
+/** The Moderation section (ADR 0013 §2): the case list and a case, for all staff; the member page's Cases
+ * and Actions. */
 export const section: Section = {
   name: "mod",
   icon: Gavel,
   nav: ModNav,
   memberPanels: [
+    {
+      id: "actions",
+      title: "mod.actions",
+      place: "actions",
+      cap: capWarn,
+      component: MemberActions,
+    },
     { id: "cases", title: "member.cases", place: "main", order: 10, component: MemberCases },
   ],
   routes: [

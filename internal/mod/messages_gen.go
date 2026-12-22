@@ -2,7 +2,89 @@
 
 package mod
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
+
+// msgAboveBot: "Role not below the bot's."
+func msgAboveBot() core.Msg {
+	return core.Msg{
+		ID:      "mod.above_bot",
+		Pattern: "Role not below the bot's.",
+	}
+}
+
+// msgAboveYou: "Role not below yours."
+func msgAboveYou() core.Msg {
+	return core.Msg{
+		ID:      "mod.above_you",
+		Pattern: "Role not below yours.",
+	}
+}
+
+// msgActed: "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}."
+func msgActed(number, action, dm string) core.Msg {
+	return core.Msg{
+		ID:      "mod.acted",
+		Args:    []core.Arg{{Name: "number", Value: number}, {Name: "action", Value: action}, {Name: "dm", Value: dm}},
+		Pattern: "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
+	}
+}
+
+// msgActedUnrecorded: "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}, result not recorded."
+func msgActedUnrecorded(number, action, dm string) core.Msg {
+	return core.Msg{
+		ID:      "mod.acted_unrecorded",
+		Args:    []core.Arg{{Name: "number", Value: number}, {Name: "action", Value: action}, {Name: "dm", Value: dm}},
+		Pattern: "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}, result not recorded.",
+	}
+}
+
+// msgAlreadyBanned: "Already banned."
+func msgAlreadyBanned() core.Msg {
+	return core.Msg{
+		ID:      "mod.already_banned",
+		Pattern: "Already banned.",
+	}
+}
+
+// msgAuditActed: "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case {number}"
+func msgAuditActed(action, member, number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.acted",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "member", Value: member}, {Name: "number", Value: number}},
+		Pattern: "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case {number}",
+	}
+}
+
+// msgAuditActedNoCase: "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case not recorded"
+func msgAuditActedNoCase(action, member string) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.acted_no_case",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "member", Value: member}},
+		Pattern: "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case not recorded",
+	}
+}
+
+// msgAuditReason: "case {number}: reason"
+func msgAuditReason(number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.reason",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "case {number}: reason",
+	}
+}
+
+// msgBotLacks: "Bot lacks {permission}."
+func msgBotLacks(permission string) core.Msg {
+	return core.Msg{
+		ID:      "mod.bot_lacks",
+		Args:    []core.Arg{{Name: "permission", Value: permission}},
+		Pattern: "Bot lacks {permission}.",
+	}
+}
 
 // msgCapBan: "Ban members"
 func msgCapBan() core.Msg {
@@ -108,11 +190,384 @@ func msgCapWarn() core.Msg {
 	}
 }
 
-// msgCapWarnHelp: "Warn a member or add a note about them with /warn and /note."
+// msgCapWarnHelp: "Warn a member or add a note about them."
 func msgCapWarnHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.cap_warn_help",
-		Pattern: "Warn a member or add a note about them with /warn and /note.",
+		Pattern: "Warn a member or add a note about them.",
+	}
+}
+
+// msgCaseNotFound: "Case {number}: not found."
+func msgCaseNotFound(number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.case_not_found",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "Case {number}: not found.",
+	}
+}
+
+// msgCmdBan: "Ban a user"
+func msgCmdBan() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_ban",
+		Pattern: "Ban a user",
+	}
+}
+
+// msgCmdCase: "One moderation case"
+func msgCmdCase() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_case",
+		Pattern: "One moderation case",
+	}
+}
+
+// msgCmdHistory: "A member's moderation cases"
+func msgCmdHistory() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_history",
+		Pattern: "A member's moderation cases",
+	}
+}
+
+// msgCmdKick: "Kick a member"
+func msgCmdKick() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_kick",
+		Pattern: "Kick a member",
+	}
+}
+
+// msgCmdNote: "Add a note about a member"
+func msgCmdNote() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_note",
+		Pattern: "Add a note about a member",
+	}
+}
+
+// msgCmdReason: "Set a case's reason"
+func msgCmdReason() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_reason",
+		Pattern: "Set a case's reason",
+	}
+}
+
+// msgCmdSoftban: "Ban and unban a member, deleting their messages"
+func msgCmdSoftban() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_softban",
+		Pattern: "Ban and unban a member, deleting their messages",
+	}
+}
+
+// msgCmdTimeout: "Time a member out"
+func msgCmdTimeout() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_timeout",
+		Pattern: "Time a member out",
+	}
+}
+
+// msgCmdUnban: "Unban a user"
+func msgCmdUnban() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_unban",
+		Pattern: "Unban a user",
+	}
+}
+
+// msgCmdUntimeout: "Remove a member's timeout"
+func msgCmdUntimeout() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_untimeout",
+		Pattern: "Remove a member's timeout",
+	}
+}
+
+// msgCmdWarn: "Warn a member"
+func msgCmdWarn() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_warn",
+		Pattern: "Warn a member",
+	}
+}
+
+// msgDeleteInvalid: "Delete messages: invalid."
+func msgDeleteInvalid() core.Msg {
+	return core.Msg{
+		ID:      "mod.delete_invalid",
+		Pattern: "Delete messages: invalid.",
+	}
+}
+
+// msgDeleteRange: "Delete messages: {low} to {high}."
+func msgDeleteRange(low, high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.delete_range",
+		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
+		Pattern: "Delete messages: {low} to {high}.",
+	}
+}
+
+// msgDeleteSeconds: "Delete messages: whole seconds."
+func msgDeleteSeconds() core.Msg {
+	return core.Msg{
+		ID:      "mod.delete_seconds",
+		Pattern: "Delete messages: whole seconds.",
+	}
+}
+
+// msgDmEnds: "Ends"
+func msgDmEnds() core.Msg {
+	return core.Msg{
+		ID:      "mod.dm_ends",
+		Pattern: "Ends",
+	}
+}
+
+// msgDurationInvalid: "Duration: invalid."
+func msgDurationInvalid() core.Msg {
+	return core.Msg{
+		ID:      "mod.duration_invalid",
+		Pattern: "Duration: invalid.",
+	}
+}
+
+// msgDurationRange: "Duration: {low} to {high}."
+func msgDurationRange(low, high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.duration_range",
+		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
+		Pattern: "Duration: {low} to {high}.",
+	}
+}
+
+// msgFailed: "{action, select, timeout {Timeout} untimeout {Timeout removal} kick {Kick} ban {Ban} tempban {Temporary ban} unban {Unban} softban {Softban} other {{action}}} failed{cause, select, permissions {: missing permissions} not_member {: not a member} not_banned {: not banned} unknown_user {: unknown user} other {}}.{sent, select, yes { DM already sent.} other {}}"
+func msgFailed(action, cause, sent string) core.Msg {
+	return core.Msg{
+		ID:      "mod.failed",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "cause", Value: cause}, {Name: "sent", Value: sent}},
+		Pattern: "{action, select, timeout {Timeout} untimeout {Timeout removal} kick {Kick} ban {Ban} tempban {Temporary ban} unban {Unban} softban {Softban} other {{action}}} failed{cause, select, permissions {: missing permissions} not_member {: not a member} not_banned {: not banned} unknown_user {: unknown user} other {}}.{sent, select, yes { DM already sent.} other {}}",
+	}
+}
+
+// msgHistoryMember: "Member: {member}"
+func msgHistoryMember(member string) core.Msg {
+	return core.Msg{
+		ID:      "mod.history_member",
+		Args:    []core.Arg{{Name: "member", Value: member}},
+		Pattern: "Member: {member}",
+	}
+}
+
+// msgHistoryPage: "Page {page} of {last}"
+func msgHistoryPage(page, last int) core.Msg {
+	return core.Msg{
+		ID:      "mod.history_page",
+		Args:    []core.Arg{{Name: "page", Value: page}, {Name: "last", Value: last}},
+		Pattern: "Page {page} of {last}",
+	}
+}
+
+// msgHistoryTitle: "History: {count, plural, one {# case} other {# cases}}"
+func msgHistoryTitle(count int) core.Msg {
+	return core.Msg{
+		ID:      "mod.history_title",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "History: {count, plural, one {# case} other {# cases}}",
+	}
+}
+
+// msgLogReason: "By {moderator}: {reason}"
+func msgLogReason(moderator, reason string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log_reason",
+		Args:    []core.Arg{{Name: "moderator", Value: moderator}, {Name: "reason", Value: reason}},
+		Pattern: "By {moderator}: {reason}",
+	}
+}
+
+// msgLogReasonNone: "By {moderator}"
+func msgLogReasonNone(moderator string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log_reason_none",
+		Args:    []core.Arg{{Name: "moderator", Value: moderator}},
+		Pattern: "By {moderator}",
+	}
+}
+
+// msgNext: "Next"
+func msgNext() core.Msg {
+	return core.Msg{
+		ID:      "mod.next",
+		Pattern: "Next",
+	}
+}
+
+// msgNoAnswer: "No answer from Discord."
+func msgNoAnswer() core.Msg {
+	return core.Msg{
+		ID:      "mod.no_answer",
+		Pattern: "No answer from Discord.",
+	}
+}
+
+// msgNoCase: "Case not opened: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}} done."
+func msgNoCase(action string) core.Msg {
+	return core.Msg{
+		ID:      "mod.no_case",
+		Args:    []core.Arg{{Name: "action", Value: action}},
+		Pattern: "Case not opened: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}} done.",
+	}
+}
+
+// msgNotBot: "Not for bots."
+func msgNotBot() core.Msg {
+	return core.Msg{
+		ID:      "mod.not_bot",
+		Pattern: "Not for bots.",
+	}
+}
+
+// msgNotMember: "Not a member."
+func msgNotMember() core.Msg {
+	return core.Msg{
+		ID:      "mod.not_member",
+		Pattern: "Not a member.",
+	}
+}
+
+// msgNotOwner: "Not for the server owner."
+func msgNotOwner() core.Msg {
+	return core.Msg{
+		ID:      "mod.not_owner",
+		Pattern: "Not for the server owner.",
+	}
+}
+
+// msgNotSelf: "Not for yourself."
+func msgNotSelf() core.Msg {
+	return core.Msg{
+		ID:      "mod.not_self",
+		Pattern: "Not for yourself.",
+	}
+}
+
+// msgNotTimedOut: "Not timed out."
+func msgNotTimedOut() core.Msg {
+	return core.Msg{
+		ID:      "mod.not_timed_out",
+		Pattern: "Not timed out.",
+	}
+}
+
+// msgNoteEmpty: "Note: empty."
+func msgNoteEmpty() core.Msg {
+	return core.Msg{
+		ID:      "mod.note_empty",
+		Pattern: "Note: empty.",
+	}
+}
+
+// msgNoteLong: "Note: over {max} characters."
+func msgNoteLong(max int) core.Msg {
+	return core.Msg{
+		ID:      "mod.note_long",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Note: over {max} characters.",
+	}
+}
+
+// msgOptDelete: "Delete their messages of the last {low} to {high} (default: {def})"
+func msgOptDelete(low, high, def time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_delete",
+		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}, {Name: "def", Value: def}},
+		Pattern: "Delete their messages of the last {low} to {high} (default: {def})",
+	}
+}
+
+// msgOptDm: "DM the member (default: on)"
+func msgOptDm() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_dm",
+		Pattern: "DM the member (default: on)",
+	}
+}
+
+// msgOptDuration: "Length, {low} to {high}: 10m, 1h, 1d"
+func msgOptDuration(low, high time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_duration",
+		Args:    []core.Arg{{Name: "low", Value: low}, {Name: "high", Value: high}},
+		Pattern: "Length, {low} to {high}: 10m, 1h, 1d",
+	}
+}
+
+// msgOptMember: "Member"
+func msgOptMember() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_member",
+		Pattern: "Member",
+	}
+}
+
+// msgOptNumber: "Case number"
+func msgOptNumber() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_number",
+		Pattern: "Case number",
+	}
+}
+
+// msgOptReason: "Reason"
+func msgOptReason() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_reason",
+		Pattern: "Reason",
+	}
+}
+
+// msgOptReasonLog: "Reason, also in the audit log"
+func msgOptReasonLog() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_reason_log",
+		Pattern: "Reason, also in the audit log",
+	}
+}
+
+// msgOptText: "Note"
+func msgOptText() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_text",
+		Pattern: "Note",
+	}
+}
+
+// msgOptUser: "User"
+func msgOptUser() core.Msg {
+	return core.Msg{
+		ID:      "mod.opt_user",
+		Pattern: "User",
+	}
+}
+
+// msgPrevious: "Previous"
+func msgPrevious() core.Msg {
+	return core.Msg{
+		ID:      "mod.previous",
+		Pattern: "Previous",
+	}
+}
+
+// msgProtected: "Protected member."
+func msgProtected() core.Msg {
+	return core.Msg{
+		ID:      "mod.protected",
+		Pattern: "Protected member.",
 	}
 }
 
@@ -122,6 +577,32 @@ func msgQueryShort(days int) core.Msg {
 		ID:      "mod.query_short",
 		Args:    []core.Arg{{Name: "days", Value: days}},
 		Pattern: "Search needs 3 letters or digits in a row, a member, or a range of at most {days, plural, one {# day} other {# days}}.",
+	}
+}
+
+// msgReasonEmpty: "Reason: empty."
+func msgReasonEmpty() core.Msg {
+	return core.Msg{
+		ID:      "mod.reason_empty",
+		Pattern: "Reason: empty.",
+	}
+}
+
+// msgReasonLong: "Reason: over {max} characters."
+func msgReasonLong(max int) core.Msg {
+	return core.Msg{
+		ID:      "mod.reason_long",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Reason: over {max} characters.",
+	}
+}
+
+// msgReasonUpdated: "Case {number}: reason updated."
+func msgReasonUpdated(number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.reason_updated",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "Case {number}: reason updated.",
 	}
 }
 
@@ -146,5 +627,14 @@ func msgSectionTitle() core.Msg {
 	return core.Msg{
 		ID:      "mod.section_title",
 		Pattern: "Moderation",
+	}
+}
+
+// msgSoftbanStuck: "Case {number}: ban, unban failed{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}."
+func msgSoftbanStuck(number, dm string) core.Msg {
+	return core.Msg{
+		ID:      "mod.softban_stuck",
+		Args:    []core.Arg{{Name: "number", Value: number}, {Name: "dm", Value: dm}},
+		Pattern: "Case {number}: ban, unban failed{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
 	}
 }

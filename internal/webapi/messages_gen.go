@@ -168,6 +168,14 @@ func MsgRevoked() core.Msg {
 	}
 }
 
+// MsgTimedOut: "You're timed out."
+func MsgTimedOut() core.Msg {
+	return core.Msg{
+		ID:      "webapi.timed_out",
+		Pattern: "You're timed out.",
+	}
+}
+
 // MsgTimeout: "Timed out."
 func MsgTimeout() core.Msg {
 	return core.Msg{
