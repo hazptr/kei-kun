@@ -17,7 +17,7 @@ import (
 )
 
 // sectionPrefix is where a section's endpoints mount: /api/m/<name><path>.
-const sectionPrefix = "/api/m/"
+const sectionPrefix = webapi.SectionPrefix
 
 // mountAPI collects each provider's section, in order (d.sections), and builds the /api dispatcher with the
 // dashboard's own routes (own) and the sections'; missing answers a path none of them has. It fails for a bad or repeated name, a bad or

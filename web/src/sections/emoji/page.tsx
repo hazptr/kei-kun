@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Plus, Search } from "lucide-react";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   type Added,
   type Emoji,
@@ -271,7 +271,7 @@ function ResultGrid({
     <div className="flex flex-col gap-3">
       <ul
         aria-label={t("emoji.results")}
-        className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2"
+        className="grid grid-cols-[repeat(auto-fill,minmax(5rem,1fr))] gap-2"
       >
         {results.items.map((item) => (
           <li key={item.id}>
@@ -297,7 +297,7 @@ function ResultGrid({
                 className="size-10 object-contain"
               />
               <span className="w-full truncate text-center font-medium">{item.name}</span>
-              <span className="text-muted-foreground tabular-nums">
+              <span className="text-center text-muted-foreground tabular-nums">
                 {item.fits
                   ? t("emoji.size", { px: item.px, kib: kib(item.bytes) })
                   : t("emoji.overLimit", { kib: maxImageKiB })}
@@ -349,8 +349,15 @@ function PickedRow({ item, onDone }: { readonly item: SearchItem; readonly onDon
     onSettled: reload,
   });
   const ok = validName(name);
+  const row = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // A pick brings its name into view and focus: on a phone the row sits above a long grid.
+  useEffect(() => {
+    row.current?.scrollIntoView?.({ block: "nearest" });
+    input.current?.focus({ preventScroll: true });
+  }, []);
   return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3">
+    <div ref={row} className="flex scroll-mt-4 flex-col gap-2 rounded-lg border bg-muted/40 p-3">
       <div className="flex flex-wrap items-end gap-3">
         <img
           src={item.preview}
@@ -364,6 +371,7 @@ function PickedRow({ item, onDone }: { readonly item: SearchItem; readonly onDon
             {t("emoji.name")}
           </label>
           <Input
+            ref={input}
             id={`${id}-name`}
             className="font-mono"
             aria-invalid={!ok}

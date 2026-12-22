@@ -2,6 +2,7 @@ package emoji
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -128,11 +129,13 @@ func (m *Module) resolve(r *http.Request, req ResolveText) (Resolved, error) {
 			if ref.Kind != 0 {
 				return Resolved{}, refusalError(ref)
 			}
+			m.shown.add(Source7TV, e.ID)
 			out.Candidates = append(out.Candidates, ResolvedEmoji{
 				Source: Source7TV, Ref: e.ID, ID: e.ID, Animated: e.Flags.Animated, Name: CleanName(e.DefaultName),
 				Preview: previewPath(Source7TV, e.ID),
 			})
 		case KindBTTV:
+			m.shown.add(SourceBTTV, c.Ref)
 			out.Candidates = append(out.Candidates, ResolvedEmoji{
 				Source: SourceBTTV, Ref: c.Ref, ID: c.Ref, Animated: c.Animated, Preview: previewPath(SourceBTTV, c.Ref),
 			})
@@ -148,7 +151,7 @@ func (m *Module) resolve(r *http.Request, req ResolveText) (Resolved, error) {
 
 // previewPath is the section's preview route of an emote, as the page requests it.
 func previewPath(source, id string) string {
-	return "/api/m/emoji" + PathPreview + "/" + source + "/" + id
+	return webapi.SectionPrefix + Name + PathPreview + "/" + source + "/" + id
 }
 
 // postEmoji answers POST /emoji: one candidate added by its source and ref, re-read as untrusted
@@ -209,6 +212,7 @@ func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
 	}
 	out := SearchResults{Items: make([]SearchItem, 0, len(res.Items)), Page: page, Pages: min(res.PageCount, MaxSearchPage)}
 	for _, it := range res.Items {
+		m.shown.add(Source7TV, it.ID)
 		out.Items = append(out.Items, SearchItem{
 			ID: it.ID, Name: CleanName(it.Name), Animated: it.Animated, Px: it.Px, Bytes: it.Size, Fits: it.Fits,
 			Preview: previewPath(Source7TV, it.ID),
@@ -219,51 +223,73 @@ func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
 
 // getPreview answers GET /emoji/preview/{source}/{id}: the emote's smallest image (7TV's or
 // BTTV's 1x) through the fetcher, at most 64 KiB, served with the type its bytes say and cached
-// privately for a day (IDs are immutable). 404 for an ID of the wrong form, a source switched
-// off, or no image within the cap; 503 while 7TV backs off or the CDN fails.
+// privately for a day (IDs are immutable). Only emotes the section listed or resolved in the last
+// 10 minutes (shownSet); 404 for any other, a source switched off, or no image within the cap;
+// 503 while 7TV backs off or the CDN can't be reached.
 func (m *Module) getPreview(w http.ResponseWriter, r *http.Request) {
 	source, id := r.PathValue("source"), r.PathValue("id")
-	set := m.set.Current()
-	var urls []string
-	switch {
-	case source == Source7TV && sevenTVID().MatchString(id) && set.SevenTV:
-		if m.seven.down() {
-			m.writeError(w, r, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgSeventvUnavailable()}))
-			return
-		}
-		urls = sevenTVPreview(id)
-	case source == SourceBTTV && bttvID().MatchString(id) && set.BTTV:
-		urls = bttvPreview(id)
-	default:
+	urls, err := m.previewURLs(source, id)
+	if err != nil {
+		m.writeError(w, r, err)
+		return
+	}
+	b, format, err := m.fetchPreview(r.Context(), urls)
+	if err != nil {
+		m.log.WarnContext(r.Context(), "emoji preview", slog.String("source", source), slog.Any("err", err))
+		m.writeError(w, r, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgDownloadFailed()}))
+		return
+	}
+	if b == nil {
 		m.writeError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
 		return
 	}
-	for _, u := range urls {
-		b, err := m.fetch.file(r.Context(), u, maxPreview)
-		if errors.Is(err, errFetchTooLarge) || errors.Is(err, errFetchGone) {
-			continue
-		}
-		if err != nil {
-			m.log.WarnContext(r.Context(), "emoji preview", slog.String("source", source), slog.Any("err", err))
-			m.writeError(w, r, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgDownloadFailed()}))
-			return
-		}
-		sn, ok := Sniff(b)
-		if !ok {
-			break
-		}
-		h := w.Header()
-		h.Set("Content-Type", "image/"+string(sn.Format))
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Cache-Control", "private, max-age=86400")
-		h.Set("Content-Length", strconv.Itoa(len(b)))
-		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write(b); err != nil {
-			m.log.DebugContext(r.Context(), "write emoji preview", slog.Any("err", err))
-		}
-		return
+	h := w.Header()
+	h.Set("Content-Type", "image/"+string(format))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "private, max-age=86400")
+	h.Set("Content-Length", strconv.Itoa(len(b)))
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(b); err != nil {
+		m.log.DebugContext(r.Context(), "write emoji preview", slog.Any("err", err))
 	}
-	m.writeError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
+}
+
+// previewURLs are the preview files to try for source's emote id: 404 unless the section showed
+// it lately, its ID is of the source's form and the source is on; 503 while 7TV backs off.
+func (m *Module) previewURLs(source, id string) ([]string, error) {
+	set := m.set.Current()
+	switch {
+	case !m.shown.has(source, id):
+	case source == Source7TV && sevenTVID().MatchString(id) && set.SevenTV:
+		if m.seven.down() {
+			return nil, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgSeventvUnavailable()})
+		}
+		return sevenTVPreview(id), nil
+	case source == SourceBTTV && bttvID().MatchString(id) && set.BTTV:
+		return bttvPreview(id), nil
+	}
+	return nil, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
+}
+
+// fetchPreview downloads the first of urls that serves an image: a file missing, refused or too
+// large passes to the next. Nil bytes when none serves one; an error when the CDN can't be
+// reached.
+func (m *Module) fetchPreview(ctx context.Context, urls []string) ([]byte, Format, error) {
+	for _, u := range urls {
+		b, err := m.fetch.preview(ctx, u)
+		var se *fetchStatusError
+		switch {
+		case errors.Is(err, errFetchTooLarge), errors.Is(err, errFetchGone), errors.As(err, &se):
+			continue
+		case err != nil:
+			return nil, "", err
+		}
+		if sn, ok := Sniff(b); ok {
+			return b, sn.Format, nil
+		}
+		return nil, "", nil
+	}
+	return nil, "", nil
 }
 
 // postUpload answers POST /emoji/upload: the multipart form's "file" (over 256 KiB refused

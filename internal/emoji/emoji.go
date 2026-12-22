@@ -104,6 +104,7 @@ type Module struct {
 	locales locales
 	fetch   *fetcher
 	seven   *sevenTV
+	shown   *shownSet // the emotes the preview route may fetch
 	now     func() time.Time
 	log     *slog.Logger
 	// admit holds the adds in flight, each with its image (§3); lock runs one list and create at
@@ -131,7 +132,7 @@ func New(d Deps) *Module {
 	f := newFetcher(d.HTTP, d.Version)
 	return &Module{
 		guild: d.GuildID, rest: d.REST, caches: d.Caches, self: d.Self, posts: d.Posts, shared: d.Shared,
-		set: d.Settings, locales: d.Locales, fetch: f, seven: newSevenTV(f, d.Now, log), now: d.Now, log: log,
+		set: d.Settings, locales: d.Locales, fetch: f, seven: newSevenTV(f, d.Now, log), shown: newShownSet(d.Now), now: d.Now, log: log,
 		admit: semaphore.NewWeighted(admissions), lock: semaphore.NewWeighted(1),
 	}
 }

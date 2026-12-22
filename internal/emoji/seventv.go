@@ -46,6 +46,8 @@ const (
 	maxQuery = MaxQuery
 	// rateLimitCode is the GraphQL error code of 7TV's rate limit, answered with HTTP 200.
 	rateLimitCode = "RATE_LIMIT_EXCEEDED"
+	// idParseError begins the GraphQL error of an ID 7TV can't parse.
+	idParseError = `Failed to parse "Id"`
 )
 
 // The 7TV errors the callers tell apart.
@@ -196,17 +198,24 @@ func (s *sevenTV) status() sourceStatus {
 }
 
 // fail starts or extends the backoff after a failure of class: 30 s, doubling up to 10 minutes,
-// at least wait (a 429's Retry-After).
+// at least wait (a 429's Retry-After). A failure while the backoff runs (a request sent before it
+// began) doesn't double it: it only stretches the end to wait from now.
 func (s *sevenTV) fail(ctx context.Context, class string, wait time.Duration) {
 	s.mu.Lock()
 	now := s.now()
 	b := &s.backoff
-	b.step = min(max(b.step*2, minSourceBackoff), maxSourceBackoff)
-	d := min(max(b.step, wait), maxSourceBackoff)
+	if b.until.After(now) {
+		if until := now.Add(min(wait, maxSourceBackoff)); until.After(b.until) {
+			b.until = until
+		}
+	} else {
+		b.step = min(max(b.step*2, minSourceBackoff), maxSourceBackoff)
+		b.until = now.Add(min(max(b.step, wait), maxSourceBackoff))
+	}
 	if b.since.IsZero() {
 		b.since = now
 	}
-	b.until, b.class = now.Add(d), class
+	b.class = class
 	until := b.until
 	s.mu.Unlock()
 	s.log.WarnContext(ctx, "7tv backing off", slog.String("class", class), slog.Time("until", until))
@@ -265,8 +274,15 @@ func (s *sevenTV) emote(ctx context.Context, id string) (gqlEmote, error) {
 	switch {
 	case err != nil:
 		return gqlEmote{}, err
-	case len(gerrs) > 0, data.Emotes.Emote == nil:
-		// An ID 7TV can't parse is a GraphQL error; an unknown one is null.
+	case len(gerrs) > 0:
+		// An ID 7TV can't parse is a GraphQL error; any other error is 7TV failing.
+		if strings.HasPrefix(gerrs[0].Message, idParseError) {
+			return gqlEmote{}, errNotAvailable
+		}
+		s.log.WarnContext(ctx, "7tv emote refused", slog.String("error", gerrs[0].Message))
+		return gqlEmote{}, errSourceFailed
+	case data.Emotes.Emote == nil:
+		// An unknown ID is null.
 		return gqlEmote{}, errNotAvailable
 	}
 	e := *data.Emotes.Emote
@@ -365,7 +381,8 @@ func (s *sevenTV) cached(key string) (searchResult, bool) {
 }
 
 // query posts one GraphQL document and decodes its data into out. It returns the GraphQL
-// errors; a rate-limit error pauses searching by the headers it carries and is errSearchPaused.
+// errors; a rate-limit error on a search pauses searching by the headers it carries and is
+// errSearchPaused (on an emote read, which the search budget doesn't count, errSourceFailed).
 // A 429, a 5xx, a timeout or a failed connection starts the backoff (errSourceDown after it);
 // any answer read clears it.
 func (s *sevenTV) query(ctx context.Context, doc string, vars map[string]any, out any) ([]gqlError, error) {
@@ -398,18 +415,24 @@ func (s *sevenTV) query(ctx context.Context, doc string, vars map[string]any, ou
 		return nil, errSourceFailed
 	}
 	for i := range a.Errors {
-		if e := &a.Errors[i]; e.Extensions.Code == rateLimitCode || e.Extensions.Status == http.StatusTooManyRequests {
-			// Rate limited (HTTP 200): none left, whatever the copy of the headers says; the
-			// pause runs to their reset.
-			h := e.Extensions.Headers
-			s.budget(func(k string) string {
-				if k == "x-ratelimit-search-remaining" {
-					return "0"
-				}
-				return h[k]
-			})
-			return nil, errSearchPaused
+		e := &a.Errors[i]
+		if e.Extensions.Code != rateLimitCode && e.Extensions.Status != http.StatusTooManyRequests {
+			continue
 		}
+		if doc != searchDoc {
+			s.log.WarnContext(ctx, "7tv emote read rate limited")
+			return nil, errSourceFailed
+		}
+		// Rate limited (HTTP 200): none left, whatever the copy of the headers says; the pause
+		// runs to their reset.
+		h := e.Extensions.Headers
+		s.budget(func(k string) string {
+			if k == "x-ratelimit-search-remaining" {
+				return "0"
+			}
+			return h[k]
+		})
+		return nil, errSearchPaused
 	}
 	if len(a.Data) > 0 && string(a.Data) != "null" {
 		if err := json.Unmarshal(a.Data, out); err != nil {

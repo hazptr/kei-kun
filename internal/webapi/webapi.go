@@ -229,6 +229,9 @@ func checkPath(p string) error {
 	return nil
 }
 
+// SectionPrefix is where a section's endpoints mount: SectionPrefix + name + path.
+const SectionPrefix = "/api/m/"
+
 // Section is a provider's registrations, collected.
 type Section struct {
 	Name  string

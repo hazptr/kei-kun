@@ -166,7 +166,8 @@ func TestSlash7TV(t *testing.T) {
 }
 
 // TestAutocomplete7TV: choices from the search, "name · animated" valued 7tv:<id>; Off.
-// while 7TV is off; none while the budget's pause holds, without a request.
+// while 7TV is off; none while the budget's pause holds, without a request. The Off. choice
+// submitted later isn't searched.
 func TestAutocomplete7TV(t *testing.T) {
 	t.Parallel()
 	c := newClock()
@@ -200,6 +201,13 @@ func TestAutocomplete7TV(t *testing.T) {
 	}
 	if got := e.autocomplete("ca", permsPlain); len(got) != 0 {
 		t.Errorf("without the permission: %+v", got)
+	}
+	// The Off. choice picked, 7TV back on: answered Off., never searched as text.
+	e.set.set(func(s *Settings) { s.SevenTV = true })
+	searches := f.count("Search")
+	e.deferred(e.slash(sub7TV, permsAdd, opt(optEmote, offChoice)))
+	if mu := e.rest.Edits()[len(e.rest.Edits())-1]; *mu.Content != "Off." || f.count("Search") != searches {
+		t.Errorf("stale Off. choice: %q, %d searches", *mu.Content, f.count("Search")-searches)
 	}
 }
 

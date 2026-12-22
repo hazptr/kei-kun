@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Added, type List, MaxImage } from "@/api/gen/emoji";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
 import {
@@ -278,7 +278,7 @@ describe("emoji page", () => {
       "Pick catJAM",
       "Pick huge",
     ]);
-    expect(tiles[0]?.textContent).toBe("Cat96 px · 191 KiBAnimated");
+    expect(tiles[0]?.textContent).toBe("Cat96\u00a0px · 191\u00a0KiBAnimated");
     // Every preview is the bot's route, never 7TV's CDN (the CSP is unchanged).
     const imgs = Array.from(results.querySelectorAll("img"));
     expect(imgs).toHaveLength(3);
@@ -289,10 +289,17 @@ describe("emoji page", () => {
     expect(tiles[2]?.hasAttribute("disabled")).toBe(true);
     expect(tiles[2]?.textContent).toContain("Over 256 KiB");
 
+    // A pick scrolls its name row into view and focuses the name (on a phone it sits above
+    // the grid).
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
     await user.click(tiles[0] as HTMLElement);
     expect(tiles[0]?.getAttribute("aria-pressed")).toBe("true");
     const name = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
     expect(name.value).toBe("Cat");
+    expect(document.activeElement).toBe(name);
+    expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
     await user.clear(name);
     await user.type(name, "kitty");
     await user.click(screen.getByRole("button", { name: "Add Cat" }));

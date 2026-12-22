@@ -480,6 +480,17 @@ Each ships its tests and docs together, and its dashboard half where it has one 
    probe's real size lists; BTTV links with and without a name; health rows; Vitest; screenshots;
    docs.
 
+## Amendment (2026-12-22): 7TV's rate limit
+
+7TV answers its rate limit with HTTP `200`, not `429`: a GraphQL error with `extensions.code`
+`RATE_LIMIT_EXCEEDED` and `extensions.status` `429`, its `extensions.headers` carrying
+`x-ratelimit-search-remaining` (`-1`) and `x-ratelimit-search-reset` (seconds); that HTTP answer
+has no search budget headers of its own (recorded 2026-12-21 as `testdata/7tv/search-ratelimited`).
+On a search it is the budget spent: searching pauses until that reset (at most 10 minutes), the
+cache still serves, emote reads go on, and nothing backs off. On an emote read (which the search
+budget doesn't count) it fails that read as 7TV unavailable and pauses nothing. A real HTTP `429`
+still starts the §8 backoff with its `Retry-After`.
+
 ## Open questions for the maintainer
 
 1. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 Q3), so staff without

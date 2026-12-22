@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/textproto"
 	"os"
@@ -399,6 +400,95 @@ func TestBackoff(t *testing.T) {
 			t.Errorf("%d: %v, down %v", s.status, err, e.m.seven.down())
 		}
 	}
+}
+
+// TestBackoffConcurrent: requests failing together (sent before the backoff began) start it once:
+// 30 s from the last failure, the step not doubled per request; a 429 among them stretches the
+// end to its Retry-After. The next failure after the backoff doubles to 1 minute.
+func TestBackoffConcurrent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		f := e.with7TV()
+		f.set(func(f *fake7TV) { f.emotes[catID] = served{err: errors.New("connection refused"), delay: time.Second} })
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceDown) {
+					t.Errorf("together: %v", err)
+				}
+			})
+		}
+		wg.Wait()
+		if st := e.m.seven.status(); time.Until(st.DownUntil) != 30*time.Second || e.m.seven.backoff.step != 30*time.Second {
+			t.Errorf("4 together: until +%v, step %v", time.Until(st.DownUntil), e.m.seven.backoff.step)
+		}
+		e.m.seven.fail(t.Context(), "rate limited", 100*time.Second)
+		if st := e.m.seven.status(); time.Until(st.DownUntil) != 100*time.Second || e.m.seven.backoff.step != 30*time.Second {
+			t.Errorf("a 429 during it: until +%v, step %v", time.Until(st.DownUntil), e.m.seven.backoff.step)
+		}
+		e.m.seven.fail(t.Context(), "timeout", 0)
+		if st := e.m.seven.status(); time.Until(st.DownUntil) != 100*time.Second {
+			t.Errorf("never shortened: until +%v", time.Until(st.DownUntil))
+		}
+		time.Sleep(100 * time.Second)
+		if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceDown) {
+			t.Fatal(err)
+		}
+		if st := e.m.seven.status(); time.Until(st.DownUntil) != time.Minute {
+			t.Errorf("next run: until +%v, want 1m", time.Until(st.DownUntil))
+		}
+	})
+}
+
+// TestEmoteErrors: a GraphQL error other than an ID 7TV can't parse is 7TV failing, not Not
+// available; 7TV's rate limit on an emote read (which the search budget doesn't count) fails the
+// read and pauses no search. Neither starts the backoff.
+func TestEmoteErrors(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	f := e.with7TV()
+	f.set(func(f *fake7TV) {
+		f.emotes[catID] = served{body: []byte(`{"data":null,"errors":[{"message":"internal server error"}]}`)}
+	})
+	if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceFailed) {
+		t.Errorf("transient: %v", err)
+	}
+	limited := served{body: fixture(t, "search-ratelimited.json.gz"), header: headerFixture(t, "search-ratelimited.headers")}
+	f.set(func(f *fake7TV) { f.emotes[catID] = limited })
+	if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceFailed) {
+		t.Errorf("rate limited read: %v", err)
+	}
+	if e.m.seven.searchPaused() || e.m.seven.down() {
+		t.Errorf("paused %v, down %v", e.m.seven.searchPaused(), e.m.seven.down())
+	}
+	if _, r := e.m.sevenTVEmote(t.Context(), catID); r.Kind != SourceUnavailable {
+		t.Errorf("add's refusal %+v", r)
+	}
+}
+
+// TestPreviewsLeaveSlots: previews hold at most maxPreviews of the request slots, so a page of
+// slow previews leaves autocomplete's search room within its 1.5 s.
+func TestPreviewsLeaveSlots(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.with7TV()
+		var wg sync.WaitGroup
+		for i := range 24 {
+			id := catID[:len(catID)-2] + fmt.Sprintf("%02d", i)
+			u := "https://cdn.7tv.app/emote/" + id + "/1x.avif"
+			e.http.serve(u, served{body: avifImage("avif", "avif"), delay: 3 * time.Second})
+			wg.Go(func() { _, _ = e.m.fetch.preview(context.WithoutCancel(t.Context()), u) })
+		}
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), autocompleteBudget)
+		defer cancel()
+		if _, err := e.m.seven.search(ctx, "cat", 1, maxChoices); err != nil {
+			t.Errorf("search behind 24 previews: %v", err)
+		}
+		wg.Wait()
+	})
 }
 
 // TestGzipOverCap: a gzipped answer small on the wire but over 1 MiB decompressed is refused,

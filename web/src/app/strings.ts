@@ -394,7 +394,7 @@ const messages = {
   "emoji.results": "7TV results",
   "emoji.noResults": "No results",
   "emoji.animated": "Animated",
-  "emoji.size": "{px} px · {kib} KiB",
+  "emoji.size": "{px}\u00a0px · {kib}\u00a0KiB",
   "emoji.overLimit": "Over {kib} KiB",
   "emoji.pick": "Pick {emoji}",
   "emoji.page": "Page {page} of {pages}",

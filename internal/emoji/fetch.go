@@ -25,6 +25,9 @@ const (
 	// maxRequests is how many fetches run at once (a weighted semaphore): adds, searches and
 	// previews share them.
 	maxRequests = 4
+	// maxPreviews is how many of those previews may hold at once, so a page of previews leaves
+	// the rest to the API calls and the adds (autocomplete's 1.5 s among them).
+	maxPreviews = 2
 	// maxPreview caps a preview image.
 	maxPreview = 64 << 10
 )
@@ -75,10 +78,15 @@ type fetcher struct {
 	client    httpDoer
 	userAgent string
 	slots     *semaphore.Weighted
+	// previews gates preview fetches before they take a slot.
+	previews *semaphore.Weighted
 }
 
 func newFetcher(client httpDoer, version string) *fetcher {
-	return &fetcher{client: client, userAgent: "kei-kun/" + version, slots: semaphore.NewWeighted(maxRequests)}
+	return &fetcher{
+		client: client, userAgent: "kei-kun/" + version,
+		slots: semaphore.NewWeighted(maxRequests), previews: semaphore.NewWeighted(maxPreviews),
+	}
 }
 
 // attachmentPath matches a Discord attachment's path, a message's or an interaction's.
@@ -117,6 +125,16 @@ func discordHost(h string) bool { return h == "cdn.discordapp.com" || h == "medi
 // image downloads rawURL, at most maxImage bytes, within imageTimeout and ctx.
 func (f *fetcher) image(ctx context.Context, rawURL string) ([]byte, error) {
 	return f.file(ctx, rawURL, maxImage)
+}
+
+// preview downloads a preview image, at most maxPreview bytes, holding one of the maxPreviews
+// preview turns (waited for within ctx) as well as a request slot.
+func (f *fetcher) preview(ctx context.Context, rawURL string) ([]byte, error) {
+	if err := f.previews.Acquire(ctx, 1); err != nil {
+		return nil, fmt.Errorf("%w: %w", errFetchSlot, err)
+	}
+	defer f.previews.Release(1)
+	return f.file(ctx, rawURL, maxPreview)
 }
 
 // file downloads rawURL, at most limit bytes and no encoding, within imageTimeout and ctx. It

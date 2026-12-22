@@ -127,10 +127,12 @@ the cache).
   until the reset: autocomplete offers nothing new, the dashboard answers `503` `source_busy`, the
   cache still answers. 7TV's own refusal (`RATE_LIMIT_EXCEEDED`, an HTTP 200 GraphQL error
   carrying the same counters) pauses searching the same way. Emote reads and downloads don't
-  count against it.
+  count against it; the same refusal on an emote read fails that read (`7TV unavailable.`) and
+  pauses nothing.
 - **Backoff**: a `429` (its `Retry-After` when longer), a `5xx`, a timeout or a failed connection
   stops every 7TV request for 30 s, doubling to 10 minutes while failures go on; the next answer
-  clears it. During it 7TV searches, links and adds answer `7TV unavailable.` at once; Discord
+  clears it. Requests already sent that fail while it runs don't double it, only stretch it to
+  their own `Retry-After`. During it 7TV searches, links and adds answer `7TV unavailable.` at once; Discord
   emoji, BTTV links and uploads still work.
 
 BTTV's API needs a signed-in BTTV account, so the bot takes BTTV links only. BTTV's CDN failing
@@ -168,7 +170,7 @@ Content-Security-Policy keeps Discord's CDN as its only outside image host.
 | `POST /api/m/emoji/emoji/resolve` | `emoji.add` | `{text}` → the emoji `/emoji add` would see (`source`, `ref`, ID, animated, default name, preview URL). A 7TV link costs its emote read (its name and kind; one 7TV doesn't serve is refused); nothing is downloaded. |
 | `POST /api/m/emoji/emoji` | `emoji.add` | `{source, ref, name}`: `source` `discord` (`ref` from resolve), `7tv` (`ref` the emote's ID) or `bttv` (`ref` the emote's ID; `name` required); `name` empty for the default → `201` `{emoji}`. Timeout 90 s. |
 | `GET /api/m/emoji/emoji/search?q=&page=` | `emoji.add` | 7TV results, 24 a page (pages 1–100): ID, name, animated, the pixel size and bytes of the file an add would take, whether it fits, the preview path. `409` `source_off` while 7TV is off, `503` `source_busy` while searches are paused, `503` `source_unavailable` while 7TV fails. |
-| `GET /api/m/emoji/emoji/preview/{source}/{id}` | `emoji.add` | A 7TV (`7tv`) or BTTV (`bttv`) emote's `1x` image through the bot (7TV: AVIF, else WebP; BTTV: WebP, else as uploaded), at most 64 KiB, served with the type its bytes say, `nosniff` and `Cache-Control: private, max-age=86400`. Counted as a file, not a read. `404` for an ID of the wrong form, a source switched off or no image within the cap. |
+| `GET /api/m/emoji/emoji/preview/{source}/{id}` | `emoji.add` | A 7TV (`7tv`) or BTTV (`bttv`) emote's `1x` image through the bot (7TV: AVIF, else WebP; BTTV: WebP, else as uploaded), at most 64 KiB, served with the type its bytes say, `nosniff` and `Cache-Control: private, max-age=86400`. Counted as a file, not a read. Only for an emote the section listed (a search result) or resolved (a pasted link) in the last 10 minutes, at most 2048 remembered; `404` for any other, an ID of the wrong form, a source switched off or no image within the cap (a rendition missing, refused or too large passes to the next). |
 | `POST /api/m/emoji/emoji/upload` | `emoji.add` | Multipart `name` and `file` → `201` `{emoji}`. Body limit 300 KiB, timeout 90 s. The one route whose CSRF check takes `multipart/form-data` (`RawOpts.Multipart`); the origin and token checks apply as everywhere. |
 
 Every value the page sends is checked again as if typed: `ref` is parsed like a form's value (a
@@ -219,6 +221,6 @@ The module requests only `7tv.io` (`POST /v4/gql`), `cdn.7tv.app` (`/emote/<id>/
 `cdn.betterttv.net` (`/emote/<id>/<1x|2x|3x>[.ext]`), `cdn.discordapp.com` and
 `media.discordapp.net` (the emoji and attachment paths), on port 443, through
 `internal/outbound`: https only, no redirects, private and reserved addresses refused at resolve
-and at the socket, at most 4 requests at once (adds, searches and previews share them). Images:
+and at the socket, at most 4 requests at once (adds, searches and previews share them, previews at most 2 of them, so a page of previews never holds up a search). Images:
 10 s and 256 KiB each (previews 64 KiB), no encoded body. API answers: 5 s, gzip allowed, 1 MiB
 decompressed.

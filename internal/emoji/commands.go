@@ -382,6 +382,9 @@ func (m *Module) slash7TV(data discord.SlashCommandInteractionData, e *handler.C
 	return nil
 }
 
+// offChoice is the value of autocomplete's Off. choice; never searched.
+const offChoice = "7tv:off"
+
 // preview7TV is /emoji 7tv's answer for value (a choice's 7tv:<id>, an ID, a 7TV link, else
 // search text): the emote read as an add reads it, its name and the rendition an add would take
 // (by the listed sizes; nothing is downloaded) with the Add button, or the refusal.
@@ -389,6 +392,10 @@ func (m *Module) preview7TV(ctx context.Context, value, name string, p *i18n.Pri
 	text := func(msg core.Msg) discord.MessageUpdate {
 		s := p.Text(msg)
 		return discord.MessageUpdate{Content: &s, AllowedMentions: &discord.AllowedMentions{}}
+	}
+	if value == offChoice {
+		// The Off. choice, picked while 7TV was off: nothing to search.
+		return text(msgOff())
 	}
 	id, ok := ParseSevenTV(strings.TrimSpace(value))
 	if c, link := linkCandidate(strings.TrimSpace(value)); !ok && link && c.Kind == Kind7TV {
@@ -477,7 +484,7 @@ func (m *Module) autocomplete7TV(e *handler.AutocompleteEvent) error {
 	switch set := m.set.Current(); {
 	case m.guildOf(e.GuildID()) != nil, e.Data.Focused().Name != optEmote:
 	case !set.SevenTV:
-		choices = append(choices, discord.AutocompleteChoiceString{Name: p.Text(msgOff()), Value: "off"})
+		choices = append(choices, discord.AutocompleteChoiceString{Name: p.Text(msgOff()), Value: offChoice})
 	default:
 		ctx, cancel := context.WithTimeout(e.Ctx, autocompleteBudget)
 		res, err := m.seven.search(ctx, e.Data.String(optEmote), 1, maxChoices)

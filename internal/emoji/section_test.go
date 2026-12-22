@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -445,42 +446,86 @@ func TestSearchRoute(t *testing.T) {
 	errorOf(t, e.get(PathSearch+"?q=cat&page=2", CapAdd), http.StatusConflict, CodeSourceOff)
 }
 
-// TestPreviewRoute: an emote's smallest image through the fetcher, served with the type its
-// bytes say, nosniff and a private day's cache; one over 64 KiB steps to the next; an ID of the
-// wrong form, an unknown source or one switched off is 404 without a request.
+// TestPreviewRoute: a preview is served only for an emote the section listed or resolved in the
+// last 10 minutes: the first rendition within 64 KiB (one too large, missing or refused skipped)
+// with the type its bytes say whatever the CDN claimed; bytes that aren't an image, an ID never
+// shown (an NSFW one among them), a bad ID, another source, an expired one or a source switched
+// off are 404 with nothing fetched.
 func TestPreviewRoute(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	c := newClock()
+	e := newEnv(t, envOpts{now: c.now})
 	e.with7TV()
+	preview := func(p string) *httptest.ResponseRecorder { return e.get(PathPreview+p, CapAdd) }
+	before := len(e.http.urls())
+	for _, p := range []string{"/7tv/" + catID, "/7tv/" + nsfwID, "/bttv/" + bttvA} {
+		if rec := preview(p); rec.Code != http.StatusNotFound {
+			t.Errorf("never shown %s: %d", p, rec.Code)
+		}
+	}
+	if got := e.http.urls()[before:]; len(got) != 0 {
+		t.Fatalf("fetched before shown: %v", got)
+	}
+	decode[SearchResults](t, e.get(PathSearch+"?q=cat", CapAdd), http.StatusOK)
 	e.http.serve(catFile("1x.avif"), served{body: pad(avifImage("avis", "avif"), maxPreview+1), ctype: "image/avif"})
 	e.http.serve(catFile("1x.webp"), served{body: webpImage(true, 2000), ctype: "text/html"})
-	rec := e.get(PathPreview+"/7tv/"+catID, CapAdd)
+	rec := preview("/7tv/" + catID)
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/webp" ||
 		rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Cache-Control") != "private, max-age=86400" ||
 		rec.Body.Len() != 2000 {
 		t.Errorf("preview %d %v %d bytes", rec.Code, rec.Header(), rec.Body.Len())
 	}
+	for _, status := range []int{http.StatusForbidden, http.StatusBadGateway} {
+		e.http.serve(catFile("1x.avif"), served{status: status})
+		if rec := preview("/7tv/" + catID); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/webp" {
+			t.Errorf("avif %d: %d %v", status, rec.Code, rec.Header())
+		}
+	}
+	decode[Resolved](t, e.serve(http.MethodPost, PathResolve, ResolveText{Text: "https://cdn.betterttv.net/emote/" + bttvA + "/3x"}, "application/json", CapAdd), http.StatusOK)
 	e.http.serve(bttvFileURL("1x.webp"), served{status: http.StatusNotFound})
 	e.http.serve(bttvFileURL("1x"), served{body: gifImage(300)})
-	if rec := e.get(PathPreview+"/bttv/"+bttvA, CapAdd); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/gif" {
+	if rec := preview("/bttv/" + bttvA); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/gif" {
 		t.Errorf("bttv preview %d %v", rec.Code, rec.Header())
 	}
 	e.http.serve(bttvFileURL("1x.webp"), served{body: []byte("<svg onload=alert(1)>")})
-	if rec := e.get(PathPreview+"/bttv/"+bttvA, CapAdd); rec.Code != http.StatusNotFound {
+	if rec := preview("/bttv/" + bttvA); rec.Code != http.StatusNotFound {
 		t.Errorf("not an image: %d", rec.Code)
 	}
-	before := len(e.http.urls())
-	for _, p := range []string{"/7tv/" + strings.ToLower(catID), "/bttv/" + catID, "/discord/123", "/7tv/" + bttvA + "x"} {
-		if rec := e.get(PathPreview+p, CapAdd); rec.Code != http.StatusNotFound {
+	before = len(e.http.urls())
+	for _, p := range []string{"/7tv/" + strings.ToLower(catID), "/7tv/" + nsfwID, "/bttv/" + catID, "/discord/123", "/7tv/" + bttvA + "x"} {
+		if rec := preview(p); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, rec.Code)
 		}
 	}
 	e.set.set(func(s *Settings) { s.BTTV = false })
-	if rec := e.get(PathPreview+"/bttv/"+bttvA, CapAdd); rec.Code != http.StatusNotFound {
+	if rec := preview("/bttv/" + bttvA); rec.Code != http.StatusNotFound {
 		t.Errorf("off: %d", rec.Code)
+	}
+	c.advance(shownTTL)
+	if rec := preview("/7tv/" + catID); rec.Code != http.StatusNotFound {
+		t.Errorf("expired: %d", rec.Code)
 	}
 	if got := e.http.urls()[before:]; len(got) != 0 {
 		t.Errorf("fetched %v", got)
+	}
+}
+
+// TestShownSet: the set keeps the most recently shown shownSize emotes, each shownTTL.
+func TestShownSet(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	s := newShownSet(c.now)
+	for i := range shownSize + 1 {
+		s.add(Source7TV, strconv.Itoa(i))
+	}
+	if s.has(Source7TV, "0") || !s.has(Source7TV, "1") || !s.has(Source7TV, strconv.Itoa(shownSize)) || s.has(SourceBTTV, "1") {
+		t.Error("eviction")
+	}
+	c.advance(shownTTL - time.Second)
+	s.add(Source7TV, "1")
+	c.advance(time.Second)
+	if !s.has(Source7TV, "1") || s.has(Source7TV, "2") {
+		t.Error("ttl")
 	}
 }
 
