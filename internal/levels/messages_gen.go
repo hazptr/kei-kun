@@ -164,12 +164,21 @@ func msgCapXpHelp() core.Msg {
 	}
 }
 
-// msgCardAlt: "{name}: {level}, {place}, progress {progress}, total {total}, {messages}"
-func msgCardAlt(name string, level, place, progress, total, messages core.Msg) core.Msg {
+// msgCardAlt: "{name}: {level}, {place}, progress {progress}, total {total}"
+func msgCardAlt(name string, level, place, progress, total core.Msg) core.Msg {
 	return core.Msg{
 		ID:      "levels.card.alt",
-		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "level", Value: level}, {Name: "place", Value: place}, {Name: "progress", Value: progress}, {Name: "total", Value: total}, {Name: "messages", Value: messages}},
-		Pattern: "{name}: {level}, {place}, progress {progress}, total {total}, {messages}",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "level", Value: level}, {Name: "place", Value: place}, {Name: "progress", Value: progress}, {Name: "total", Value: total}},
+		Pattern: "{name}: {level}, {place}, progress {progress}, total {total}",
+	}
+}
+
+// msgCardAltMessages: "{card}, {messages}"
+func msgCardAltMessages(card, messages core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.alt_messages",
+		Args:    []core.Arg{{Name: "card", Value: card}, {Name: "messages", Value: messages}},
+		Pattern: "{card}, {messages}",
 	}
 }
 

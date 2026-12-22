@@ -165,7 +165,10 @@ SET from_level = NULL, next_at = now(), attempts = 0, gen = s.gen + 1;
 -- `/rank`: the member's stored XP and messages, whether they are in the server, and their rank:
 -- one plus the members in the server with more XP (equal XP, equal rank), 0 for a member who left
 -- or has no XP. The count repeats xp_rank_idx's predicate, so a generic plan uses the index.
+-- imported is whether an import set their XP, read through xp_changes_member_idx.
 SELECT x.xp, x.messages, (x.left_at IS NULL)::boolean AS in_server,
+       EXISTS (SELECT 1 FROM xp_changes c
+               WHERE c.guild_id = $1 AND c.user_id = $2 AND c.via = 'import')::boolean AS imported,
        (CASE WHEN x.left_at IS NULL AND x.xp > 0
              THEN (SELECT count(*) FROM xp r
                    WHERE r.guild_id = $1 AND r.left_at IS NULL AND r.xp > 0 AND r.xp > x.xp) + 1

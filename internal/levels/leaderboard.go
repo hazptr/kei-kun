@@ -490,7 +490,11 @@ func (m *Module) leaderboardMember(data discord.SelectMenuInteractionData, e *ha
 			text := p.Text(msgNoXp())
 			return discord.MessageUpdate{Content: &text}, nil
 		}
-		return m.rankCard(ctx, p, v, &who)
+		mu, err := m.rankCard(ctx, p, v, &who)
+		// Discord sends the mentioned user along only when the mention is allowed, and an app that
+		// hasn't loaded them can't name them without. An ephemeral edit pings nobody.
+		mu.AllowedMentions = &discord.AllowedMentions{Users: []snowflake.ID{id}}
+		return mu, err
 	}); err != nil {
 		return fmt.Errorf("answer /leaderboard member: %w", err)
 	}

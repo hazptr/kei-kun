@@ -54,6 +54,8 @@ type RankView struct {
 	// not ranked (no stored XP, or left).
 	Rank     int
 	Messages int64
+	// Imported: an import set the XP, so Messages, counted only since, isn't shown.
+	Imported bool
 	// Role is the highest reward role the member holds, "" for none, and RoleColor its colour
 	// (0xRRGGBB, 0 for none).
 	Role      string
@@ -70,6 +72,7 @@ type rankDB interface {
 type storedRank struct {
 	xp, messages int64
 	inServer     bool
+	imported     bool  // an import set their XP
 	rank         int64 // 0: not ranked (left, or no XP)
 }
 
@@ -92,7 +95,7 @@ func (p pgRank) rank(ctx context.Context, user snowflake.ID) (storedRank, bool, 
 	if err != nil {
 		return storedRank{}, false, fmt.Errorf("read rank: %w", err)
 	}
-	return storedRank{xp: r.Xp, messages: r.Messages, inServer: r.InServer, rank: r.Rank}, true, nil
+	return storedRank{xp: r.Xp, messages: r.Messages, inServer: r.InServer, imported: r.Imported, rank: r.Rank}, true, nil
 }
 
 // answerLocales pick the printer of each output (i18n.Locales): the member's for what only they
@@ -201,7 +204,7 @@ func (m *Module) rankView(who *rankMember, stored storedRank) RankView {
 	return RankView{
 		Member: id, Name: cmp.Or(who.person.Name, id.String()), Username: cmp.Or(who.username, id.String()), Avatar: who.person.Avatar,
 		Level: level, XP: total, Into: total - Cum(level), Need: Need(level), Rank: int(stored.rank),
-		Messages: stored.messages + int64(msgs),
+		Messages: stored.messages + int64(msgs), Imported: stored.imported,
 	}
 }
 
@@ -275,7 +278,7 @@ func (m *Module) answerCard(data discord.SlashCommandInteractionData, e *handler
 type updater func(mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 
 // editCard makes the card within cardTimeout and puts it, under content, in the deferred answer in
-// place of what it showed. It pings nobody.
+// place of what it showed. It pings nobody unless build allows a mention.
 func editCard(ctx context.Context, update updater, content string,
 	build func(ctx context.Context) (discord.MessageUpdate, error),
 ) error {
@@ -289,7 +292,9 @@ func editCard(ctx context.Context, update updater, content string,
 		mu.Content = &content
 	}
 	mu.Attachments = &[]discord.AttachmentUpdate{} // the page before's image goes
-	mu.AllowedMentions = &discord.AllowedMentions{}
+	if mu.AllowedMentions == nil {
+		mu.AllowedMentions = &discord.AllowedMentions{}
+	}
 	_, err = update(mu, rest.WithCtx(ctx))
 	return err
 }

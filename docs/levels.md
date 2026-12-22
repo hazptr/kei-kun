@@ -386,9 +386,9 @@ member who ran it.
 The answer is an image, the member's [card](#cards): their avatar and display name (server ones
 first), `Level <level>`, their place (`#<rank>`, gold, silver or bronze for the first three), a bar
 of their progress through the level with `<into> / <need> XP` (at the top level, 838, a full bar and
-`Max level`), all their XP, their messages, and the reward role of the highest level among those
-they hold now, with its colour. Its description (alt text) says the same in words. Numbers are in
-the reader's language.
+`Max level`), all their XP, their messages (left out for a member whose XP an import set, as they
+are counted only since), and the reward role of the highest level among those they hold now, with
+its colour. Its description (alt text) says the same in words. Numbers are in the reader's language.
 
 - **XP and messages** are the stored counts plus what the buffer holds unsaved, so a message's award
   shows at once. **The rank** is by stored XP, up to 10 s behind: one plus the number of members in
@@ -428,7 +428,9 @@ are the buttons *Previous* and *Next*, each disabled when there is no page that 
   the message says `No one has XP yet.` and loses its image and controls.
 - **From a row to the member**: names in an image can't be tapped, so the menu under it, *Member*,
   lists the page's ten. Whoever picks one, not only the member who ran the command, gets that
-  member's rank card ephemerally under their mention, their profile one tap away; it pings nobody.
+  member's rank card ephemerally under their mention, their profile one tap away. That mention alone
+  is allowed (`allowed_mentions` names the member), so that Discord sends the user along with it;
+  an ephemeral edit pings nobody.
 - **Only the member who ran it** may press its buttons; anyone else gets `Not allowed.`
   ephemerally. The buttons keep working after a restart: everything a press needs is in the button.
 - **Refusals**, ephemeral: no member with XP, `No one has XP yet.` (to the command and to a

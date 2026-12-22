@@ -83,7 +83,7 @@ func TestLeaderboardNames(t *testing.T) {
 }
 
 // TestLeaderboardMember: picking a member under a page answers whoever picked with that member's
-// rank card under their mention, ephemeral, pinging nobody and leaving the page alone; from the
+// rank card under their mention, ephemeral, that mention alone allowed, leaving the page alone; from the
 // cache with their reward role, else as people.Resolver knows them; one without XP says so, and a
 // value that names no member is an error.
 func TestLeaderboardMember(t *testing.T) {
@@ -101,8 +101,8 @@ func TestLeaderboardMember(t *testing.T) {
 		return e.press(boardPress{by: member5, id: "/levels/lb-member", pick: id})
 	}
 	a, updated := pick(member1.String())
-	if updated || !a.ephemeral || a.content != discord.UserMention(member1) {
-		t.Errorf("answer %+v, want a new ephemeral message naming the member", a)
+	if updated || !a.ephemeral || a.content != discord.UserMention(member1) || a.mentioned != member1 {
+		t.Errorf("answer %+v, want a new ephemeral message naming the member, their mention allowed", a)
 	}
 	if r := rankOf(t, a); r.Name != "marlowe" || r.Role != "Regular" || r.RoleColor != 0x2ecc71 || r.Total != "5,000 XP" ||
 		!strings.HasSuffix(a.alt, ", role Regular") {
@@ -111,7 +111,7 @@ func TestLeaderboardMember(t *testing.T) {
 	if a, _ = pick(member2.String()); rankOf(t, a).Name != "Juniper Vale" || a.rank.Role != "" {
 		t.Errorf("not cached: %+v", a.rank)
 	}
-	if a, _ = pick(member3.String()); a.rank != nil || a.content != "No XP yet." || !a.ephemeral {
+	if a, _ = pick(member3.String()); a.rank != nil || a.content != "No XP yet." || !a.ephemeral || a.mentioned != 0 {
 		t.Errorf("no XP: %+v", a)
 	}
 	for _, id := range []string{"0", "x"} {

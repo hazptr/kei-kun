@@ -145,7 +145,8 @@ func (e *rankEnv) slash(payload string, fail bool) answered {
 }
 
 // TestRankGolden: a rank card's texts and description in en and en-XA, against testdata/rank.golden
-// (GOLDEN_UPDATE=1 rewrites it): ranked with a role, not ranked at level 0, at the cap.
+// (GOLDEN_UPDATE=1 rewrites it): ranked with a role, not ranked at level 0, at the cap, and with
+// imported XP, which shows no messages.
 func TestRankGolden(t *testing.T) {
 	t.Parallel()
 	views := []RankView{
@@ -157,6 +158,10 @@ func TestRankGolden(t *testing.T) {
 		{
 			Member: member3, Name: "top", Username: "top", Level: MaxLevel, XP: MaxXP, Into: MaxXP - Cum(MaxLevel),
 			Need: Need(MaxLevel), Rank: 1, Messages: 1_000_000,
+		},
+		{
+			Member: member4, Name: "moved", Username: "moved", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
+			Rank: 2, Messages: 1, Imported: true, Role: "Regular", RoleColor: 0x2ecc71,
 		},
 	}
 	h := newHarness(t, enabled(), newClock().now, maxHeld)
@@ -556,7 +561,8 @@ func TestRankQuery(t *testing.T) {
 }
 
 // TestRankCommandPostgres: through the module over Postgres, a member who left is shown with their
-// XP, not ranked; a member with a stored row of 0 XP has none yet.
+// XP, not ranked; a member with a stored row of 0 XP has none yet; one whose XP an import set shows
+// no messages, unlike one whose XP staff changed or another server imported.
 func TestRankCommandPostgres(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
@@ -580,11 +586,24 @@ func TestRankCommandPostgres(t *testing.T) {
 	if mc := e.run(rankCall{by: member1, perms: permSend, target: member3, member: true}); mc.content != "No XP yet." {
 		t.Errorf("0 XP: %+v, want No XP yet.", mc)
 	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO xp_changes (guild_id, user_id, via, old_xp, new_xp)
+		VALUES ($1, $3, 'import', 0, 5000), ($1, $3, 'command', 5000, 5000), ($1, $4, 'command', 0, 300), ($2, $4, 'import', 0, 300)`,
+		db.ID64(discordtest.GuildID), db.ID64(otherGuild), db.ID64(member2), db.ID64(member1)); err != nil {
+		t.Fatal(err)
+	}
+	imported := e.run(rankCall{by: member1, perms: permSend, target: member2})
+	if r := rankOf(t, imported); r.Messages != "" || r.Total != "5,000 XP" || strings.Contains(imported.alt, "message") {
+		t.Errorf("imported: %+v described as %q, want no messages", r, imported.alt)
+	}
+	if mc := e.run(rankCall{by: member1, perms: permSend}); rankOf(t, mc).Messages != "9 messages" || !strings.HasSuffix(mc.alt, ", 9 messages") {
+		t.Errorf("not imported: %+v described as %q, want 9 messages", mc.rank, mc.alt)
+	}
 }
 
 // TestRankPlan: the rank count uses xp_rank_idx under the generic plan a reused prepared
 // statement may get (the count repeats the index's predicate), and under the custom plan, at
-// 50,000 rows (the server's size) plus 10,000 members who left.
+// 50,000 rows (the server's size) plus 10,000 members who left; and the import check looks up the
+// one member in xp_changes_member_idx, every member having been imported.
 func TestRankPlan(t *testing.T) {
 	t.Parallel()
 	pool := testdb.Pool(t)
@@ -597,6 +616,9 @@ func TestRankPlan(t *testing.T) {
 		}
 		return []any{db.ID64(discordtest.GuildID), int64(1_000_000 + i), int64((i * 7919) % 200_000), int64(1), at}
 	})
+	testdb.Seed(t, pool, "xp_changes", []string{"guild_id", "user_id", "via", "old_xp", "new_xp"}, rows+left, func(i int) []any {
+		return []any{db.ID64(discordtest.GuildID), int64(1_000_000 + i), "import", int64(0), int64(1)}
+	})
 	q := generatedQuery(t, "memberRank")
 	err := db.Read(t.Context(), pool, func(tx db.DBTX) error {
 		for _, explain := range []struct {
@@ -604,17 +626,23 @@ func TestRankPlan(t *testing.T) {
 			fn   func(testing.TB, db.DBTX, string, ...any) testdb.Plan
 		}{{"custom", testdb.Explain}, {"generic", testdb.ExplainGeneric}} {
 			p := explain.fn(t, tx, q, db.ID64(discordtest.GuildID), int64(1_000_000+rows/2))
-			found := false
+			found, imported := false, false
 			for _, n := range nodes(p.Root) {
-				if n.Relation == "xp" && strings.HasSuffix(n.Type, "Seq Scan") {
-					t.Errorf("%s: sequential scan of xp in %s", explain.name, p.JSON)
+				if (n.Relation == "xp" || n.Relation == "xp_changes") && strings.HasSuffix(n.Type, "Seq Scan") {
+					t.Errorf("%s: sequential scan of %s in %s", explain.name, n.Relation, p.JSON)
 				}
 				if n.Index == "xp_rank_idx" {
 					found = true
 				}
+				if n.Index == "xp_changes_member_idx" && n.ActualRows == 1 && n.RemovedByFilter == 0 {
+					imported = true
+				}
 			}
 			if !found {
 				t.Errorf("%s: xp_rank_idx not used in %s", explain.name, p.JSON)
+			}
+			if !imported {
+				t.Errorf("%s: xp_changes_member_idx not used by member in %s", explain.name, p.JSON)
 			}
 		}
 		return nil

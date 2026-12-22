@@ -198,18 +198,21 @@ func plainPNG(px int) []byte {
 }
 
 // answered is what a command or a press showed in the end: its text, and the card drawn for it
-// with the image's description.
+// with the image's description. mentioned is the one member its request lets Discord mention, 0
+// for none.
 type answered struct {
 	content   string
 	ephemeral bool
 	alt       string
+	mentioned snowflake.ID
 	comps     []discord.LayoutComponent
 	rank      *card.Rank
 	board     *card.Board
 }
 
 // answerSince reads the answer an interaction gave: resp its first response, edits the edits of
-// the deferred one since. Everything pings nobody.
+// the deferred one since. Everything pings nobody: a mention is allowed only in an ephemeral
+// answer, of the one member its text names.
 func (e *rankEnv) answerSince(resp discordtest.Response, edits []discord.MessageUpdate) answered {
 	e.t.Helper()
 	ranks, boards, _ := e.h.draw.take()
@@ -233,8 +236,13 @@ func (e *rankEnv) answerSince(resp discordtest.Response, edits []discord.Message
 		e.t.Fatalf("edits %+v, want one, its content set and earlier attachments cleared", edits)
 	}
 	mu := edits[0]
-	noMentions(e.t, mu.AllowedMentions)
 	a.content = *mu.Content
+	if am := mu.AllowedMentions; am != nil && a.ephemeral && len(am.Users) == 1 && a.content == discord.UserMention(am.Users[0]) {
+		a.mentioned = am.Users[0]
+		noMentions(e.t, &discord.AllowedMentions{Parse: am.Parse, Roles: am.Roles, RepliedUser: am.RepliedUser})
+	} else {
+		noMentions(e.t, am)
+	}
 	if mu.Components != nil {
 		a.comps = *mu.Components
 	}

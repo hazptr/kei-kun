@@ -270,11 +270,14 @@ func (c *cards) rankImage(ctx context.Context, p *i18n.Printer, look *cardLook, 
 	t := textsOf(v)
 	r := &card.Rank{
 		Person: person(v.Name, v.Username, v.Member), Medal: medal(v.Rank), Level: p.Text(t.level),
-		Progress: progress(v.Level, v.Into, v.Need), Into: p.Text(t.into), Total: p.Text(t.total), Messages: p.Text(t.messages),
+		Progress: progress(v.Level, v.Into, v.Need), Into: p.Text(t.into), Total: p.Text(t.total),
 		Role: v.Role, RoleColor: v.RoleColor,
 	}
 	if v.Rank > 0 {
 		r.Place = p.Text(t.place)
+	}
+	if !v.Imported {
+		r.Messages = p.Text(t.messages)
 	}
 	r.Avatar = c.avatars.get(ctx, []string{v.Avatar}, card.AvatarPx)[0]
 	b, err := c.draw.Rank(ctx, c.theme(look), r)
@@ -292,7 +295,10 @@ func person(name, username string, id snowflake.ID) card.Person {
 // rankAlt describes v's card: every fact on it.
 func rankAlt(p *i18n.Printer, v *RankView) string {
 	t := textsOf(v)
-	alt := msgCardAlt(oneLine(v.Name), t.level, t.place, t.into, t.total, t.messages)
+	alt := msgCardAlt(oneLine(v.Name), t.level, t.place, t.into, t.total)
+	if !v.Imported {
+		alt = msgCardAltMessages(alt, t.messages)
+	}
 	if v.Role != "" {
 		alt = msgCardAltRole(alt, oneLine(v.Role))
 	}

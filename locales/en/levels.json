@@ -421,7 +421,7 @@
       }
     }
   },
-  "card.alt": "{name}: {level}, {place}, progress {progress}, total {total}, {messages}",
+  "card.alt": "{name}: {level}, {place}, progress {progress}, total {total}",
   "@card.alt": {
     "description": "Text description of the rank card image, read by screen readers: the card's facts in its own words. place is '#12' or 'Not ranked'; the others are the card's texts.",
     "placeholders": {
@@ -438,6 +438,15 @@
         "type": "Msg"
       },
       "total": {
+        "type": "Msg"
+      }
+    }
+  },
+  "card.alt_messages": "{card}, {messages}",
+  "@card.alt_messages": {
+    "description": "Text description of the rank card image of a member whose messages are shown: card is the description without them, messages the card's text ('8 messages').",
+    "placeholders": {
+      "card": {
         "type": "Msg"
       },
       "messages": {
