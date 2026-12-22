@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // Command, subcommand and option names: also the interaction paths and data keys.
@@ -182,15 +183,15 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	typed := cleanName(data.String(optName))
 	t, ok := snap.lookup(typed)
 	if !ok || !m.interactionUser(e.Member(), e.User()).may(t) {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tag")
+		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tag")
 	}
 	who := caller{userID: e.User().ID, name: e.User().Username, channelID: e.Channel().ID()}
 	if mem := e.Member(); mem != nil {
-		who.name = shownName(mem.User, &mem.Member)
+		who.name = reply.ShownName(mem.User, &mem.Member)
 	}
 	r := render(t.content, who)
 	s, now := m.settings.Current(), m.now()
-	public := e.Member() != nil && core.CanPostIn(e.Channel(), e.Member().Permissions) && m.cool.allow(who.channelID, now, s.Cooldown)
+	public := e.Member() != nil && core.CanPostIn(e.Channel(), e.Member().Permissions) && m.cool.Allow(who.channelID, who.channelID, now, s.Cooldown)
 	mc := discord.MessageCreate{Content: r.text, AllowedMentions: allowedMentions(r, who)}
 	if !public {
 		mc = ephemeral(privately(p, r.text))
@@ -199,7 +200,7 @@ func (m *Module) slashTag(data discord.SlashCommandInteractionData, e *handler.C
 	mc.Flags = r.flags(mc.Flags)
 	if err := e.CreateMessage(mc); err != nil {
 		if public {
-			m.cool.release(who.channelID, now, s.Cooldown)
+			m.cool.Release(who.channelID, now, s.Cooldown)
 		}
 		return fmt.Errorf("answer /tag: %w", err)
 	}
@@ -259,11 +260,11 @@ func (m *Module) slashEdit(data discord.SlashCommandInteractionData, e *handler.
 		return fmt.Errorf("/tags edit: %w", err)
 	}
 	if !ok {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags edit")
+		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags edit")
 	}
 	roles, ok := m.cachedRoles(t.roles)
 	if !ok {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgRolesUnloaded())), "answer /tags edit")
+		return answer(e.CreateMessage, ephemeral(p.Text(msgRolesUnloaded())), "answer /tags edit")
 	}
 	bodyIn := discord.NewParagraphTextInput(inputBody).WithRequired(true).WithMaxLength(MaxContent).WithValue(t.content)
 	title := discordfmt.Truncate(p.Text(msgModalEdit(t.name)), 45)
@@ -363,7 +364,7 @@ func (m *Module) slashDelete(data discord.SlashCommandInteractionData, e *handle
 		return fmt.Errorf("/tags delete: %w", err)
 	}
 	if !ok {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tags delete")
+		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(typed)))), "answer /tags delete")
 	}
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
@@ -388,7 +389,7 @@ func (m *Module) slashAlias(data discord.SlashCommandInteractionData, e *handler
 		return fmt.Errorf("/tags alias: %w", err)
 	}
 	if !ok {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags alias")
+		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags alias")
 	}
 	ctx, cancel := db.Bound(e.Ctx)
 	defer cancel()
@@ -408,16 +409,16 @@ func (m *Module) finish(ctx context.Context, send func(discord.MessageCreate, ..
 		return fmt.Errorf("%s: %w", what, err)
 	}
 	if refused(refusal) {
-		return reply(send, ephemeral(p.Text(refusal)), what)
+		return answer(send, ephemeral(p.Text(refusal)), what)
 	}
 	out, refusal, err := prep.Run(ctx)
 	switch {
 	case err != nil:
 		return fmt.Errorf("%s: %w", what, err)
 	case refused(refusal):
-		return reply(send, ephemeral(p.Text(refusal)), what)
+		return answer(send, ephemeral(p.Text(refusal)), what)
 	}
-	err = reply(send, ephemeral(p.Text(done(out))), what)
+	err = answer(send, ephemeral(p.Text(done(out))), what)
 	m.Reload(context.WithoutCancel(ctx))
 	return err
 }
@@ -458,12 +459,12 @@ func (m *Module) slashInfo(data discord.SlashCommandInteractionData, e *handler.
 		}
 	}
 	if !ok {
-		return reply(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags info")
+		return answer(e.CreateMessage, ephemeral(p.Text(msgNotFound(core.Quoted(cleanName(data.String(optName)))))), "answer /tags info")
 	}
 	options := len(full.AllowedRoles) == 0 || u.manager()
 	mc := discord.NewMessageCreate().WithEmbeds(infoEmbed(p, &full, options)).WithEphemeral(true).
 		WithAllowedMentions(&discord.AllowedMentions{})
-	return reply(e.CreateMessage, mc, "answer /tags info")
+	return answer(e.CreateMessage, mc, "answer /tags info")
 }
 
 // infoEmbed is /tags info's embed for t, with its options when options.
@@ -524,7 +525,7 @@ func (m *Module) slashList(_ discord.SlashCommandInteractionData, e *handler.Com
 	}
 	embed := discord.NewEmbed().WithTitle(p.Text(msgListTitle())).WithColor(discordfmt.ColorBlue).
 		WithDescription(listText(p, items))
-	return reply(e.CreateMessage, discord.NewMessageCreate().WithEmbeds(embed).WithEphemeral(true), "answer /tags list")
+	return answer(e.CreateMessage, discord.NewMessageCreate().WithEmbeds(embed).WithEphemeral(true), "answer /tags list")
 }
 
 // listText joins items (each a name as printed) for an embed's description, closing with "and N
@@ -590,8 +591,8 @@ func ephemeral(content string) discord.MessageCreate {
 		WithAllowedMentions(&discord.AllowedMentions{})
 }
 
-// reply sends mc with send (the event's CreateMessage), wrapping a failure with what.
-func reply(send func(discord.MessageCreate, ...rest.RequestOpt) error, mc discord.MessageCreate, what string) error {
+// answer sends mc with send (the event's CreateMessage), wrapping a failure with what.
+func answer(send func(discord.MessageCreate, ...rest.RequestOpt) error, mc discord.MessageCreate, what string) error {
 	if err := send(mc); err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}

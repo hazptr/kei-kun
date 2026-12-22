@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // Permissions is what the module's own calls need: posting tags (View Channels, Send Messages,
@@ -87,10 +88,10 @@ type Module struct {
 	locales  locales
 	people   peopleResolver
 	index    *index
-	cool     *cooldowns
-	shadow   throttle       // shadow mode's "would answer tag" lines
-	deletes  throttle       // the "tag call not deleted" warnings
-	queue    *actionq.Queue // the prefix replies, off the chain, keyed by channel
+	cool     *reply.Cooldowns[snowflake.ID] // by channel
+	shadow   reply.Throttle                 // shadow mode's "would answer tag" lines
+	deletes  reply.Throttle                 // the "tag call not deleted" warnings
+	queue    *actionq.Queue                 // the prefix replies, off the chain, keyed by channel
 	size     func(any) int64
 	now      func() time.Time
 	log      *slog.Logger
@@ -123,7 +124,7 @@ func New(d Deps) *Module {
 	return &Module{
 		settings: d.Settings, pool: d.Pool, reader: read, guild: d.GuildID, rest: d.REST, access: d.Access,
 		caches: d.Caches, locales: d.Locales, people: d.People, index: newIndex(d.GuildID, read),
-		cool: &cooldowns{}, queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
+		cool: reply.NewCooldowns[snowflake.ID](maxChannels), queue: actionq.New(replyConfig(d.Global), d.Now, log), size: memsize.New().Of,
 		now: d.Now, log: log,
 	}
 }
@@ -191,7 +192,7 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	if s.Prefix == "" {
 		h.Fields = append(h.Fields, core.Field{Name: "Prefix", Value: "off"})
 	}
-	if n := m.cool.paused(m.now()); n > 0 {
+	if n := m.cool.Paused(m.now()); n > 0 {
 		h.Fields = append(h.Fields, core.Field{Name: "Paused channels", Value: strconv.Itoa(n)})
 	}
 	if n := m.deleteFails.Load(); n > 0 {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -15,6 +14,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discorderr"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // The reply queue's sizes and budgets (docs/tags.md). A channel gets at most one prefix reply
@@ -39,11 +39,7 @@ const (
 	// routeDelete is the deletion of a call after its reply (Options.DeleteCall). No item lists
 	// it: a paused delete route skips the deletions (actionq.Attempt) and holds no reply.
 	routeDelete actionq.Route = "delete"
-	// pauseFor is how long a channel gets no prefix replies after Discord refused one there for
-	// missing access or permissions.
-	pauseFor = 10 * time.Minute
-	// maxChannels bounds the cooldown map; past it, ended entries are dropped first, and a
-	// channel that still finds it full gets no reply.
+	// maxChannels bounds the cooldowns held at once (reply.NewCooldowns).
 	maxChannels = 1000
 )
 
@@ -91,7 +87,7 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 	}
 	e := msg.Event
 	dm := &e.Message
-	if !memberText(dm) {
+	if !reply.MemberText(dm) {
 		return core.Pass, nil
 	}
 	s := m.settings.Current()
@@ -113,12 +109,12 @@ func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict
 		return core.Pass, nil
 	}
 	now := m.now()
-	if !m.cool.allow(e.ChannelID, now, s.Cooldown) {
+	if !m.cool.Allow(e.ChannelID, e.ChannelID, now, s.Cooldown) {
 		m.log.DebugContext(ctx, "tag call in cooldown", slog.String("tag", t.name),
 			slog.Uint64("channel", uint64(e.ChannelID)))
 		return core.Claim, nil
 	}
-	who := caller{userID: dm.Author.ID, name: shownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args}
+	who := caller{userID: dm.Author.ID, name: reply.ShownName(dm.Author, dm.Member), channelID: e.ChannelID, args: c.args}
 	j := &replyJob{
 		channel: e.ChannelID, tagID: t.id, name: t.name, msg: render(t.content, who), caller: who, at: now,
 		cooldown: s.Cooldown,
@@ -146,44 +142,11 @@ func pingable(ref *discord.Message, caller snowflake.ID) snowflake.ID {
 	return ref.Author.ID
 }
 
-// logEvery is how often a throttled line (shadow mode's calls, the calls not deleted) is logged
-// at its level; the ones between are counted into the next line's "unlogged" and logged at
-// Debug.
-const logEvery = time.Minute
-
-// throttle limits one kind of line to one at its level per logEvery. Safe for concurrent use.
-type throttle struct {
-	mu       sync.Mutex
-	last     time.Time // the last line at its level; zero before the first
-	unlogged int       // lines since then logged at Debug only
-}
-
-// next is how to log the next line, at now, with attrs: at level at most once per logEvery, with
-// how many lines since the previous one went unlogged added; at Debug, attrs as given, otherwise.
-func (t *throttle) next(now time.Time, level slog.Level, attrs []slog.Attr) (slog.Level, []slog.Attr) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.last.IsZero() && now.Sub(t.last) < logEvery {
-		t.unlogged++
-		return slog.LevelDebug, attrs
-	}
-	unlogged := t.unlogged
-	t.last, t.unlogged = now, 0
-	return level, append(attrs, slog.Int("unlogged", unlogged))
-}
-
 // shadowHit logs a call shadow mode doesn't answer, throttled at Info.
 func (m *Module) shadowHit(ctx context.Context, tag string, ch, user snowflake.ID) {
-	level, attrs := m.shadow.next(m.now(), slog.LevelInfo,
+	level, attrs := m.shadow.Next(m.now(), slog.LevelInfo,
 		[]slog.Attr{slog.String("tag", tag), slog.Uint64("channel", uint64(ch)), slog.Uint64("user", uint64(user))})
 	m.log.LogAttrs(ctx, level, "would answer tag", attrs...)
-}
-
-// memberText reports whether msg is a member's own text: a default message or a reply, not
-// from a bot, a webhook or the system.
-func memberText(msg *discord.Message) bool {
-	return (msg.Type == discord.MessageTypeDefault || msg.Type == discord.MessageTypeReply) &&
-		!msg.Author.Bot && !msg.Author.System && msg.WebhookID == nil
 }
 
 // queueReply queues j's reply, keyed by its channel. Dropped or expired, it gives the channel's
@@ -195,7 +158,7 @@ func (m *Module) queueReply(ctx context.Context, j *replyJob) {
 		Routes: sendRoutes,
 		Run:    func(ctx context.Context) error { return m.reply(ctx, j) },
 		Drop: func() int {
-			m.cool.release(j.channel, j.at, j.cooldown)
+			m.cool.Release(j.channel, j.at, j.cooldown)
 			return 1
 		},
 		Size: m.size(j),
@@ -221,12 +184,12 @@ func (m *Module) reply(ctx context.Context, j *replyJob) error {
 	switch {
 	case err == nil:
 	case discorderr.MissingPermissions(err):
-		m.cool.pause(j.channel, m.now())
+		m.cool.Pause(j.channel, m.now())
 		m.log.WarnContext(ctx, "tag replies paused: missing permissions", slog.Uint64("channel", uint64(j.channel)),
 			slog.Int("code", int(discorderr.Classify(err).Code)))
 		return nil
 	default:
-		m.cool.release(j.channel, j.at, j.cooldown)
+		m.cool.Release(j.channel, j.at, j.cooldown)
 		return fmt.Errorf("send tag %s in %d: %w", j.name, j.channel, err)
 	}
 	if j.call != 0 {
@@ -260,12 +223,12 @@ func (m *Module) send(ctx context.Context, ch snowflake.ID, mc discord.MessageCr
 // deleteCall deletes j's call after its reply went out, observed under the delete route; while
 // that route is paused it isn't tried (actionq.Attempt). The call already gone (its author
 // deleted it) is no failure; any other failure, and a deletion not tried, is counted for health
-// (Calls not deleted) and logged, the warnings throttled (logEvery); the reply stays.
+// (Calls not deleted) and logged, the warnings throttled (reply.LogEvery); the reply stays.
 func (m *Module) deleteCall(ctx context.Context, j *replyJob) {
 	attrs := []slog.Attr{slog.String("tag", j.name), slog.Uint64("channel", uint64(j.channel)), slog.Uint64("message", uint64(j.call))}
 	if !actionq.Attempt(ctx, routeDelete) {
 		m.deleteFails.Add(1)
-		level, all := m.deletes.next(m.now(), slog.LevelWarn, attrs)
+		level, all := m.deletes.Next(m.now(), slog.LevelWarn, attrs)
 		m.log.LogAttrs(ctx, level, "tag call not deleted: deletes paused", all...)
 		return
 	}
@@ -277,11 +240,11 @@ func (m *Module) deleteCall(ctx context.Context, j *replyJob) {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "tag call gone before its delete", attrs...)
 	case discorderr.MissingPermissions(err):
 		m.deleteFails.Add(1)
-		level, all := m.deletes.next(m.now(), slog.LevelWarn, append(attrs, slog.Int("code", int(discorderr.Classify(err).Code))))
+		level, all := m.deletes.Next(m.now(), slog.LevelWarn, append(attrs, slog.Int("code", int(discorderr.Classify(err).Code))))
 		m.log.LogAttrs(ctx, level, "tag call not deleted: missing permissions", all...)
 	default:
 		m.deleteFails.Add(1)
-		level, all := m.deletes.next(m.now(), slog.LevelWarn, append(attrs, slog.Any("err", err)))
+		level, all := m.deletes.Next(m.now(), slog.LevelWarn, append(attrs, slog.Any("err", err)))
 		m.log.LogAttrs(ctx, level, "tag call not deleted", all...)
 	}
 }
@@ -291,86 +254,4 @@ func (m *Module) countUse(ctx context.Context, id int64) error {
 	ctx, cancel := db.Bound(ctx)
 	defer cancel()
 	return addUse(ctx, m.pool, m.guild, id)
-}
-
-// cooldowns are the channels' quiet times after a tag was posted, and channels paused for
-// missing permissions. In memory, bounded by maxChannels; a restart forgets them.
-type cooldowns struct {
-	mu    sync.Mutex
-	until map[snowflake.ID]time.Time
-	held  map[snowflake.ID]time.Time // paused channels, until when
-}
-
-// allow reports whether ch may get a tag at now, and if so starts its cooldown d. A paused
-// channel never may.
-func (c *cooldowns) allow(ch snowflake.ID, now time.Time, d time.Duration) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if t, ok := c.held[ch]; ok && now.Before(t) {
-		return false
-	}
-	if t, ok := c.until[ch]; ok && now.Before(t) {
-		return false
-	}
-	if d <= 0 {
-		return true
-	}
-	if c.until == nil {
-		c.until = map[snowflake.ID]time.Time{}
-	}
-	if len(c.until) >= maxChannels {
-		prune(c.until, now)
-	}
-	if len(c.until) >= maxChannels {
-		return false
-	}
-	c.until[ch] = now.Add(d)
-	return true
-}
-
-// release gives back the cooldown started for ch at at, unless a later one took its place: the
-// tag it allowed went out to no one.
-func (c *cooldowns) release(ch snowflake.ID, at time.Time, d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if t, ok := c.until[ch]; ok && t.Equal(at.Add(d)) {
-		delete(c.until, ch)
-	}
-}
-
-// pause holds ch's replies for pauseFor from now.
-func (c *cooldowns) pause(ch snowflake.ID, now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.held == nil {
-		c.held = map[snowflake.ID]time.Time{}
-	}
-	if len(c.held) >= maxChannels {
-		prune(c.held, now)
-	}
-	if len(c.held) < maxChannels {
-		c.held[ch] = now.Add(pauseFor)
-	}
-}
-
-// paused is how many channels are paused at now.
-func (c *cooldowns) paused(now time.Time) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	n := 0
-	for _, t := range c.held {
-		if now.Before(t) {
-			n++
-		}
-	}
-	return n
-}
-
-// prune drops the entries of m that ended by now.
-func prune(m map[snowflake.ID]time.Time, now time.Time) {
-	for id, t := range m {
-		if !now.Before(t) {
-			delete(m, id)
-		}
-	}
 }

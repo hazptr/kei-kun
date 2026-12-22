@@ -8,6 +8,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // The placeholders a body may use (ADR 0016); any other brace text is sent as written.
@@ -54,14 +55,8 @@ func render(body string, c caller) rendered {
 	return rendered{
 		text:     discordfmt.Cut(r.Replace(body), maxMessage, func(s string) string { return s }),
 		mention:  strings.Contains(body, phMention),
-		noEmbeds: strings.Contains(body, phArgs) && hasLink(c.args),
+		noEmbeds: strings.Contains(body, phArgs) && reply.HasLink(c.args),
 	}
-}
-
-// hasLink reports whether s holds a link Discord could embed: http:// or https://, in any case.
-func hasLink(s string) bool {
-	s = strings.ToLower(s)
-	return strings.Contains(s, "http://") || strings.Contains(s, "https://")
 }
 
 // flags are a tag message's flags: SUPPRESS_EMBEDS when r says so, added to base.
@@ -113,15 +108,4 @@ func lineStartMarkdown(text string) bool {
 		i++
 	}
 	return i > 0 && strings.HasPrefix(text[i:], ". ")
-}
-
-// shownName is the name a member shows: their nickname, global name, then username.
-func shownName(u discord.User, m *discord.Member) string {
-	if m != nil && m.Nick != nil && *m.Nick != "" {
-		return *m.Nick
-	}
-	if u.GlobalName != nil && *u.GlobalName != "" {
-		return *u.GlobalName
-	}
-	return u.Username
 }

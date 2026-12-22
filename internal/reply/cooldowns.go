@@ -1,0 +1,100 @@
+package reply
+
+import (
+	"sync"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+)
+
+const (
+	// PauseFor is how long a channel gets no answers after Discord refused one there for missing
+	// access or permissions (Cooldowns.Pause).
+	PauseFor = 10 * time.Minute
+	// MaxPaused bounds the paused channels held at once.
+	MaxPaused = 1000
+)
+
+// Cooldowns are quiet times after an answer, by a key of the module's (the channel, a rule in a
+// channel), and channels paused for missing permissions. In memory, bounded; a restart forgets
+// them. Create it with NewCooldowns; safe for concurrent use.
+type Cooldowns[K comparable] struct {
+	mu    sync.Mutex
+	limit int
+	until map[K]time.Time
+	held  map[snowflake.ID]time.Time // paused channels, until when
+}
+
+// NewCooldowns returns cooldowns holding at most limit keys: past it, ended entries are dropped
+// first, and a key that still finds it full gets no answer.
+func NewCooldowns[K comparable](limit int) *Cooldowns[K] {
+	return &Cooldowns[K]{limit: limit, until: map[K]time.Time{}, held: map[snowflake.ID]time.Time{}}
+}
+
+// Allow reports whether key may get an answer in channel ch at now, and if so starts its
+// cooldown d (0 or less: none). In a paused channel it never may.
+func (c *Cooldowns[K]) Allow(key K, ch snowflake.ID, now time.Time, d time.Duration) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t, ok := c.held[ch]; ok && now.Before(t) {
+		return false
+	}
+	if t, ok := c.until[key]; ok && now.Before(t) {
+		return false
+	}
+	if d <= 0 {
+		return true
+	}
+	if len(c.until) >= c.limit {
+		prune(c.until, now)
+	}
+	if len(c.until) >= c.limit {
+		return false
+	}
+	c.until[key] = now.Add(d)
+	return true
+}
+
+// Release gives back the cooldown d started for key at at, unless a later one took its place:
+// the answer it allowed went out to no one.
+func (c *Cooldowns[K]) Release(key K, at time.Time, d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t, ok := c.until[key]; ok && t.Equal(at.Add(d)) {
+		delete(c.until, key)
+	}
+}
+
+// Pause holds ch's answers for PauseFor from now.
+func (c *Cooldowns[K]) Pause(ch snowflake.ID, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.held) >= MaxPaused {
+		prune(c.held, now)
+	}
+	if len(c.held) < MaxPaused {
+		c.held[ch] = now.Add(PauseFor)
+	}
+}
+
+// Paused is how many channels are paused at now.
+func (c *Cooldowns[K]) Paused(now time.Time) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, t := range c.held {
+		if now.Before(t) {
+			n++
+		}
+	}
+	return n
+}
+
+// prune drops the entries of m that ended by now.
+func prune[K comparable](m map[K]time.Time, now time.Time) {
+	for k, t := range m {
+		if !now.Before(t) {
+			delete(m, k)
+		}
+	}
+}

@@ -327,6 +327,15 @@ linters:
             - github.com/hazptr/kei-kun/internal/discorderr
             - github.com/hazptr/kei-kun/internal/dropnote
             - github.com/hazptr/kei-kun/internal/duration
+        # The shared pieces of the modules that answer messages are a leaf (ADR 0023): tags and
+        # autoresp both use it.
+        reply-leaf:
+          list-mode: strict
+          files: ["**/internal/reply/**", "!$test"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/discord
+            - github.com/disgoorg/snowflake
         # The global rate limit is a leaf (ADR 0014 §3a): main wraps disgo's limiter in it.
         restlimit-leaf:
           list-mode: strict

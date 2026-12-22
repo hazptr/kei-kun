@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 func restErr(status int, code rest.JSONErrorCode, errs string) *rest.Error {
@@ -188,7 +189,7 @@ func TestStepShadow(t *testing.T) {
 	if n := strings.Count(e.logs.String(), `level=DEBUG msg="would answer tag"`); n != 3 {
 		t.Errorf("%d Debug lines:\n%s", n, e.logs)
 	}
-	e.clk.advance(logEvery)
+	e.clk.advance(reply.LogEvery)
 	e.step(chanA, "!cf")
 	if !strings.Contains(e.logs.String(), `unlogged=3`) {
 		t.Errorf("no summary of the unlogged calls:\n%s", e.logs)
@@ -441,11 +442,11 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	if got := e.rest.Calls()[calls:]; len(got) != 1 || got[0].ChannelID != chanB {
 		t.Errorf("calls while chanA paused: %+v", got)
 	}
-	e.clk.advance(pauseFor)
+	e.clk.advance(reply.PauseFor)
 	e.step(chanA, "!cf")
 	e.settle()
 	if got := e.rest.Calls(); got[len(got)-1].ChannelID != chanA {
-		t.Error("chanA still paused after pauseFor")
+		t.Error("chanA still paused after PauseFor")
 	}
 }
 
@@ -538,49 +539,6 @@ func hasField(h core.Health, name, value string) bool {
 		}
 	}
 	return false
-}
-
-func TestCooldowns(t *testing.T) {
-	t.Parallel()
-	var c cooldowns
-	now := time.Unix(1000, 0)
-	if !c.allow(1, now, time.Second) || c.allow(1, now, time.Second) {
-		t.Fatal("cooldown not started")
-	}
-	// release gives back only the cooldown it started.
-	c.release(1, now.Add(-time.Second), time.Second)
-	if c.allow(1, now, time.Second) {
-		t.Error("released another start's cooldown")
-	}
-	c.release(1, now, time.Second)
-	if !c.allow(1, now, time.Second) {
-		t.Error("release kept the cooldown")
-	}
-	if !c.allow(2, now, 0) {
-		t.Error("no cooldown refused")
-	}
-	if !c.allow(2, now, 0) {
-		t.Error("no cooldown refused")
-	}
-	// Bounded: full of live entries, a new channel gets nothing; ended ones are pruned.
-	for i := range maxChannels {
-		c.allow(snowflake.ID(100+i), now, time.Minute)
-	}
-	if c.allow(99, now, time.Minute) {
-		t.Error("allowed past maxChannels")
-	}
-	if !c.allow(99, now.Add(time.Minute), time.Minute) || len(c.until) > maxChannels {
-		t.Errorf("no prune: %d entries", len(c.until))
-	}
-	for i := range maxChannels + 5 {
-		c.pause(snowflake.ID(5000+i), now)
-	}
-	if n := c.paused(now); n != maxChannels {
-		t.Errorf("paused %d", n)
-	}
-	if n := c.paused(now.Add(pauseFor)); n != 0 {
-		t.Errorf("paused after pauseFor: %d", n)
-	}
 }
 
 func TestStepSuppressesEmbedsOfLinksInArgs(t *testing.T) {

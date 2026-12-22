@@ -100,24 +100,3 @@ func TestAllowedMentions(t *testing.T) {
 		}
 	}
 }
-
-func TestShownName(t *testing.T) {
-	t.Parallel()
-	nick, global, empty := "nick", "global", ""
-	u := discord.User{Username: "user", GlobalName: &global}
-	for _, c := range []struct {
-		u    discord.User
-		m    *discord.Member
-		want string
-	}{
-		{u, &discord.Member{Nick: &nick}, "nick"},
-		{u, &discord.Member{Nick: &empty}, "global"},
-		{u, nil, "global"},
-		{discord.User{Username: "user", GlobalName: &empty}, nil, "user"},
-		{discord.User{Username: "user"}, &discord.Member{}, "user"},
-	} {
-		if got := shownName(c.u, c.m); got != c.want {
-			t.Errorf("shownName = %q, want %q", got, c.want)
-		}
-	}
-}
