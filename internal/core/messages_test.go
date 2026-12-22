@@ -53,6 +53,7 @@ func replies() []core.Msg {
 	return []core.Msg{
 		core.MsgNotAllowed(), core.MsgMissingPermission("Ban Members"),
 		core.MsgHealthMissingPermissions(), core.MsgHealthMore(2), core.MsgHealthNoStatus(),
+		core.MsgHealthCount(2), core.MsgHealthRatio(1, 2), core.MsgHealthNever(),
 	}
 }
 

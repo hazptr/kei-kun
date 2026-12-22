@@ -25,7 +25,7 @@ const values = [
   "Anti-spam",
   "Settings",
   "Modules",
-  "logpost",
+  "Log posts",
   "slow",
   "Tags",
   "Rowan",

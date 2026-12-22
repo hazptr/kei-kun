@@ -33,9 +33,16 @@ func t0() time.Time { return time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC) }
 
 func TestCheck(t *testing.T) {
 	t.Parallel()
+	row := func(module string, mode core.Mode, problems ...core.Problem) core.ModuleHealth {
+		h := core.Health{Problems: problems}
+		return core.ModuleHealth{Module: module, Mode: mode, State: h.Worst(), Health: h}
+	}
+	broken := core.Problem{State: core.StateDown, Text: core.Literal("cache unreadable")}
 	down := []core.ModuleHealth{
-		{Module: "logpost", Health: core.Health{State: core.StateDegraded, Detail: "dropping posts"}},
-		{Module: "modlog", Health: core.Health{State: core.StateDown, Detail: "cache unreadable"}},
+		row("logpost", "", core.Problem{State: core.StateDegraded, Text: core.Literal("dropping posts")}),
+		row("modlog", core.ModeOn, core.Problem{State: core.StateDegraded, Text: core.Literal("slow")}, broken,
+			core.Problem{State: core.StateDown, Subject: core.Literal("Cache"), Text: core.Literal("gone")},
+			core.Problem{State: core.StateDown, Subject: core.ChannelID(5), Text: core.Literal("not found")}),
 	}
 	tests := []struct {
 		name    string
@@ -51,15 +58,15 @@ func TestCheck(t *testing.T) {
 		{name: "stale report", gateway: gateway.StatusReady, age: MaxAge + time.Second, want: "1m1s old"},
 		{name: "gateway resuming", gateway: gateway.StatusResuming, want: "gateway: Resuming"},
 		{name: "gateway disconnected", gateway: gateway.StatusDisconnected, want: "gateway: Disconnected"},
-		{name: "module down", gateway: gateway.StatusReady, rows: down, want: "down: modlog: cache unreadable"},
+		{name: "module down", gateway: gateway.StatusReady, rows: down, want: "down: modlog: cache unreadable; modlog: Cache: gone; modlog: not found"},
 		{
 			name: "an off module never counts", gateway: gateway.StatusReady,
-			rows: []core.ModuleHealth{{Module: "levels", Mode: core.ModeOff, Health: core.Health{State: core.StateDown}}},
+			rows: []core.ModuleHealth{row("levels", core.ModeOff, broken)},
 		},
 		{
 			name: "a shadow module down counts", gateway: gateway.StatusReady,
-			rows: []core.ModuleHealth{{Module: "antispam", Mode: core.ModeShadow, Health: core.Health{State: core.StateDown, Detail: "x"}}},
-			want: "down: antispam: x",
+			rows: []core.ModuleHealth{row("antispam", core.ModeShadow, broken)},
+			want: "down: antispam: cache unreadable",
 		},
 	}
 	for _, tt := range tests {

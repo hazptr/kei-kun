@@ -331,5 +331,30 @@
   "health.missing_permissions": "Missing permissions",
   "@health.missing_permissions": {
     "description": "Health problem of a channel, named before it: the bot lacks permissions there."
+  },
+  "health.count": "{n, number}",
+  "@health.count": {
+    "description": "A number on /status and the dashboard, such as a health figure (12,345).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "health.ratio": "{n, number} / {of, number}",
+  "@health.ratio": {
+    "description": "A part of a whole on /status and the dashboard: slots used of those there are (12 / 50).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "of": {
+        "type": "int"
+      }
+    }
+  },
+  "health.never": "Never",
+  "@health.never": {
+    "description": "A health figure's value where a time is expected and there is none: it hasn't happened."
   }
 }

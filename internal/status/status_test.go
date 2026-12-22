@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/bot"
 	"github.com/disgoorg/disgo/discord"
@@ -24,12 +23,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
-const (
-	colorRed    = 0xE74C3C
-	colorOrange = 0xE67E22
-	colorBlue   = 0x3498DB
-)
-
 func started() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) }
 
 // testSilent names tags.shadow as the settings do (its label); other keys read as themselves.
@@ -38,107 +31,6 @@ func testSilent(key string) core.Msg {
 		return core.Msg{ID: "tags.settings.shadow.label", Pattern: "Prefix: silent"}
 	}
 	return core.Literal(key)
-}
-
-func TestEmbed(t *testing.T) {
-	t.Parallel()
-	ok := core.ModuleHealth{
-		Module: "modlog",
-		Health: core.Health{Fields: []core.Field{{Name: "Cached messages", Value: "~12"}}},
-		Host:   core.HostStats{Handled: 40, Errors: 2},
-	}
-	idle := core.ModuleHealth{Module: "status"}
-	degraded := core.ModuleHealth{
-		Module: "logpost",
-		Health: core.Health{State: core.StateDegraded, Detail: "last post failed: 403 *Missing* Access"},
-		Host:   core.HostStats{Dropped: 3, JobRestarts: 1},
-	}
-	down := core.ModuleHealth{Module: "x", Health: core.Health{State: core.StateDown, Detail: "gone"}}
-	full := core.ModuleHealth{
-		Module: "modlog",
-		Health: core.Health{State: core.StateDegraded, Detail: "queue full, dropping deletes and member events"},
-		Host:   core.HostStats{Queued: 7496, QueuedBytes: 19 << 20, Dropped: 120, DroppedProtected: 4},
-	}
-	small := core.ModuleHealth{Module: "modlog", Host: core.HostStats{Queued: 1, QueuedBytes: 2458}}
-	edge := core.ModuleHealth{Module: "chain", Host: core.HostStats{Queued: 400, QueuedBytes: 1<<20 - 1}}
-	tests := []struct {
-		name   string
-		rows   []core.ModuleHealth
-		color  int
-		fields []string // name=value of the module fields
-	}{
-		{name: "all ok", rows: []core.ModuleHealth{ok, idle}, color: colorBlue, fields: []string{
-			"modlog=OK\nCached messages: ~12\nHandled: 40 · Errors: 2", "status=OK",
-		}},
-		{name: "degraded", rows: []core.ModuleHealth{ok, degraded}, color: colorOrange, fields: []string{
-			"modlog=OK\nCached messages: ~12\nHandled: 40 · Errors: 2",
-			`logpost=Degraded: last post failed: 403 \*Missing\* Access` + "\nDropped: 3 · Job restarts: 1",
-		}},
-		{name: "down wins", rows: []core.ModuleHealth{degraded, down}, color: colorRed, fields: []string{
-			`logpost=Degraded: last post failed: 403 \*Missing\* Access` + "\nDropped: 3 · Job restarts: 1",
-			"x=Down: gone",
-		}},
-		{name: "queue bytes and protected drops", rows: []core.ModuleHealth{full}, color: colorOrange, fields: []string{
-			"modlog=Degraded: queue full, dropping deletes and member events\nQueued: 7496 · Queued size: 19 MiB · Dropped: 120 · Dropped protected: 4",
-		}},
-		{name: "modes", rows: []core.ModuleHealth{
-			{Module: "levels", Mode: core.ModeOff, Health: core.Health{Detail: "Off"}},
-			{Module: "antispam", Mode: core.ModeShadow, Host: core.HostStats{Handled: 3}},
-			{Module: "github", Mode: core.ModeShadow, Health: core.Health{State: core.StateDown, Detail: "resume: boom"}},
-			{Module: "tags", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow", "tags.x"}}},
-		}, color: colorRed, fields: []string{
-			"levels=Off", "antispam=OK · Shadow\nHandled: 3", "github=Down · Shadow: resume: boom",
-			"tags=OK\nPrefix: silent · tags.x",
-		}},
-		{name: "queue bytes under a MiB in KiB", rows: []core.ModuleHealth{small, edge}, color: colorBlue, fields: []string{
-			"modlog=OK\nQueued: 1 · Queued size: 2.4 KiB", "chain=OK\nQueued: 400 · Queued size: 1 MiB",
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := Embed(i18ntest.Catalog(t).Printer(), "v1.2", started(), 42*time.Millisecond+400*time.Microsecond, tt.rows, testSilent)
-			if e.Title != "kei-kun v1.2" || e.Color != tt.color {
-				t.Errorf("title %q colour %#x, want kei-kun v1.2 and %#x", e.Title, e.Color, tt.color)
-			}
-			want := []string{fmt.Sprintf("Up since=<t:%d:R>", started().Unix()), "Gateway ping=42 ms"}
-			want = append(want, tt.fields...)
-			var got []string
-			for _, f := range e.Fields {
-				got = append(got, f.Name+"="+f.Value)
-			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("fields:\n got %q\nwant %q", got, want)
-			}
-		})
-	}
-}
-
-func TestEmbedFieldLimit(t *testing.T) {
-	t.Parallel()
-	rows := make([]core.ModuleHealth, 30)
-	for i := range rows {
-		rows[i].Module = fmt.Sprintf("m%d", i)
-	}
-	if n := len(Embed(i18ntest.Catalog(t).Printer(), "v", started(), 0, rows, nil).Fields); n != 25 {
-		t.Errorf("%d fields, want Discord's 25", n)
-	}
-}
-
-func TestEmbedCharLimit(t *testing.T) {
-	t.Parallel()
-	rows := make([]core.ModuleHealth, 10)
-	for i := range rows {
-		rows[i] = core.ModuleHealth{Module: fmt.Sprintf("m%d", i), Health: core.Health{Detail: strings.Repeat("x", 1000)}}
-	}
-	e := Embed(i18ntest.Catalog(t).Printer(), "v", started(), 0, rows, nil)
-	n := utf8.RuneCountInString(e.Title)
-	for _, f := range e.Fields {
-		n += utf8.RuneCountInString(f.Name) + utf8.RuneCountInString(f.Value)
-	}
-	if n > 6000 || len(e.Fields) != 7 {
-		t.Errorf("%d characters in %d fields, want the 5 rows that fit under 6000", n, len(e.Fields))
-	}
 }
 
 type fixedHealth []core.ModuleHealth
@@ -221,7 +113,7 @@ func slashFrom(c *bot.Client, locale string, user snowflake.ID, roles ...snowfla
 // TestSlash runs /status through a host: for staff it defers, then edits in the embed.
 func TestSlash(t *testing.T) {
 	t.Parallel()
-	rows := fixedHealth{{Module: "modlog"}}
+	rows := fixedHealth{{Module: "modlog", Label: core.Literal("Mod log")}}
 	h, r, c := slashHost(t, rows)
 	cmds := h.Commands()
 	if len(cmds) != 1 || cmds[0].CommandName() != "status" {
@@ -272,7 +164,7 @@ func TestSlashCap(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h, r, c := slashHost(t, fixedHealth{{Module: "modlog"}})
+			h, r, c := slashHost(t, fixedHealth{{Module: "modlog", Label: core.Literal("Mod log")}})
 			ev, got := slashBy(c, tt.user, tt.roles...)
 			h.OnEvent(ev)
 			resp := got.All()
@@ -299,41 +191,10 @@ func TestSlashCap(t *testing.T) {
 	}
 }
 
-// TestEmbedPseudo: the embed's own text comes from the catalog in en-XA: title, field names, the
-// ping, every state word and counter, the joins, over rows whose health has no text of its own
-// (health text becomes messages with core.Health's slice).
-func TestEmbedPseudo(t *testing.T) {
-	t.Parallel()
-	all := core.HostStats{
-		Handled: 1234, Errors: 1, Panics: 2, Queued: 3, QueuedBytes: 2458, Dropped: 4, DroppedProtected: 5,
-		Discarded: 6, JobRestarts: 7,
-	}
-	rows := []core.ModuleHealth{
-		{Module: "a", Host: all},
-		{Module: "b", Health: core.Health{State: core.StateDegraded}, Host: core.HostStats{QueuedBytes: 19 << 20}},
-		{Module: "c", Health: core.Health{State: core.StateDown}},
-		{Module: "d", Health: core.Health{State: core.State(9)}},
-		{Module: "e", Mode: core.ModeOff},
-		{Module: "f", Health: core.Health{Silent: []string{"tags.shadow"}}},
-	}
-	e := Embed(i18ntest.Pseudo(t), "v1.2", started(), 90*time.Minute, rows, testSilent)
-	texts := []string{e.Title}
-	for i, f := range e.Fields {
-		if i < 2 { // the rest are named by their module
-			texts = append(texts, f.Name)
-		}
-		texts = append(texts, f.Value)
-	}
-	if len(e.Fields) != 8 {
-		t.Fatalf("fields = %+v, want the two of the bot and a row each", e.Fields)
-	}
-	i18ntest.NoEnglish(t, texts...)
-}
-
 // TestSlashPseudo: the refusal comes from the catalog in en-XA.
 func TestSlashPseudo(t *testing.T) {
 	t.Parallel()
-	h, _, c := slashHostIn(t, fixedHealth{{Module: "modlog"}}, i18ntest.Fixed{Printer: i18ntest.Pseudo(t)})
+	h, _, c := slashHostIn(t, fixedHealth{{Module: "modlog", Label: core.Literal("Mod log")}}, i18ntest.Fixed{Printer: i18ntest.Pseudo(t)})
 	ev, got := slashBy(c, userID, plainRole)
 	h.OnEvent(ev)
 	resp := got.All()
@@ -359,7 +220,7 @@ func TestSlashLocale(t *testing.T) {
 	})
 	shared := i18ntest.NewSharedLocale("en")
 	l := i18n.NewLocales(cat, shared)
-	h, r, c := slashHostIn(t, fixedHealth{{Module: "modlog"}}, l)
+	h, r, c := slashHostIn(t, fixedHealth{{Module: "modlog", Label: core.Literal("Mod log")}}, l)
 
 	ev, _ := slashFrom(c, "de", userID, staffRole)
 	h.OnEvent(ev)

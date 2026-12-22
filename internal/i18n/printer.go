@@ -57,6 +57,18 @@ func (p *Printer) Text(m core.Msg) string {
 	return p.Render(string(m.ID), m.Pattern, msgArgs(m.Args))
 }
 
+// List is items, texts of this printer's locale, joined by core.list; "" for none.
+func (p *Printer) List(items []string) string {
+	if len(items) == 0 {
+		return ""
+	}
+	m := core.Literal(items[len(items)-1])
+	for i := len(items) - 2; i >= 0; i-- {
+		m = core.MsgList(core.Literal(items[i]), m)
+	}
+	return p.Text(m)
+}
+
 // FieldError renders e's message for an editor (core.FieldError.Render with Text): the setting,
 // every other setting and each value named by name (nil: by key and value as written), a list
 // of values joined by the locale's core.list, a role or channel ID of the setting named when name

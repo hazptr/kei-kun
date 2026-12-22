@@ -230,7 +230,7 @@ func TestAnnounceChannelLimit(t *testing.T) {
 			t.Errorf("announced %d after 10 s, want 3", a)
 		}
 		if h := e.m.Health(ctx); healthtest.Figure(&h, "Announced") != "3" || healthtest.Figure(&h, "Announcements dropped") != "1" {
-			t.Errorf("health fields %+v, want Announced 3, Announcements dropped 1", h.Fields)
+			t.Errorf("health %s, want Announced 3, Announcements dropped 1", healthtest.Text(&h))
 		}
 	})
 }

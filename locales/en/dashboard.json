@@ -134,5 +134,32 @@
         "type": "int"
       }
     }
+  },
+  "unknown_channel": "Unknown channel {id}",
+  "@unknown_channel": {
+    "description": "Overview: a channel a problem is about that the bot no longer sees, by its ID.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "unknown_role": "Unknown role {id}",
+  "@unknown_role": {
+    "description": "Overview: a role a problem is about that the bot no longer sees, by its ID.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "unknown_member": "Unknown member {id}",
+  "@unknown_member": {
+    "description": "Overview: a member a health figure names whom the bot does not know, by their ID.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
   }
 }

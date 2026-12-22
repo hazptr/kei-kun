@@ -4,7 +4,7 @@ import { CodeRestartRefused, type Modules, PathModules, PathRestart } from "@/ap
 import type { Group, Patch } from "@/api/gen/settingsapi";
 import type { FieldError } from "@/api/gen/webapi";
 import { ApiError } from "@/app/api";
-import { deferred, fakeApi, me, refetched, renderApp, settled } from "@/test/app";
+import { deferred, fakeApi, me, problem, refetched, renderApp, settled } from "@/test/app";
 import { group, modulesFixture, modulesGroupFixture } from "@/test/settings";
 import { groupPath, groupsPath } from "./model";
 import { section } from "./routes";
@@ -113,7 +113,7 @@ function modesApi({
 }
 
 function featureRows() {
-  return within(screen.getByRole("list", { name: "Feature modules" })).getAllByRole("listitem");
+  return [...screen.getByRole("list", { name: "Feature modules" }).children];
 }
 
 describe("Modules page", () => {
@@ -136,18 +136,33 @@ describe("Modules page", () => {
     expect(tags?.textContent).toContain("Off at restart");
     expect(screen.getByText("bogus is not a setting")).toBeDefined();
     const services = screen.getByRole("list", { name: "Core services" });
-    expect(services.textContent).toContain("logpost");
+    expect(services.textContent).toContain("Log posts");
   });
 
-  it("shows the detail of a service that is OK", async () => {
+  it("shows a service's problems and where to fix them", async () => {
     const modules = {
       ...modulesFixture(true),
-      services: [{ name: "imagetext", state: "ok", detail: "Image reader: not running" }],
+      services: [
+        {
+          name: "imagetext",
+          label: "Image reader",
+          state: "degraded",
+          problems: [
+            problem({
+              text: "Not answering",
+              fix: { invite: "", join: false, group: "imagetext", key: "", title: "Image reader" },
+            }),
+          ],
+        },
+      ],
     };
     renderApp(modesApi({ modules }), { path: "/modules", sections: [section] });
     const services = await screen.findByRole("list", { name: "Core services" });
-    expect(services.textContent).toContain("OK");
-    expect(services.textContent).toContain("Image reader: not running");
+    expect(services.textContent).toContain("Degraded");
+    expect(services.textContent).toContain("Not answering");
+    expect(
+      within(services).getByRole("link", { name: "Image reader settings" }).getAttribute("href"),
+    ).toBe("/m/settings/imagetext");
   });
 
   it("shows Posting: off for modlog On with no log channel set", async () => {

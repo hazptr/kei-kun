@@ -13,7 +13,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/permissions"
-	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 const testInvite = "https://discord.com/oauth2/authorize?client_id=1&guild_id=2"
@@ -23,12 +22,7 @@ type report permissions.Report
 
 func (r report) Report() permissions.Report { return permissions.Report(r) }
 
-// commands is a fixed command registration state.
-type commands struct{ pending, refused bool }
-
-func (c commands) CommandsState() (pending, refused bool) { return c.pending, c.refused }
-
-// setupDashboard is a dashboard with over's permissions report and command state (nil: none),
+// setupDashboard is a dashboard with over's permissions report (nil: none),
 // no session store, on the clock c (nil: time.Now).
 func setupDashboard(t *testing.T, over dashboard.Deps, c *clock) *dashboard.Dashboard {
 	t.Helper()
@@ -38,7 +32,6 @@ func setupDashboard(t *testing.T, over dashboard.Deps, c *clock) *dashboard.Dash
 	}
 	deps := testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
 	deps.Permissions = over.Permissions
-	deps.Commands = over.Commands
 	if over.Health != nil {
 		deps.Health = over.Health
 	}
@@ -190,40 +183,5 @@ func TestSetupRouteRateLimitIPv6(t *testing.T) {
 	}
 	if rec := getSetup(t, d, "[2001:db8:1:3::1]:443"); rec.Code != http.StatusOK {
 		t.Errorf("other /64: %d %s", rec.Code, rec.Body)
-	}
-}
-
-// TestStatusRouteDropsInvite: /api/status sends the invite link as permissions.inviteUrl only,
-// never as a row's field; the permissions row's other fields stay.
-func TestStatusRouteDropsInvite(t *testing.T) {
-	t.Parallel()
-	rows := healthRows{
-		{Module: "permissions", Health: core.Health{State: core.StateDegraded, Detail: "Not in the server", Fields: []core.Field{
-			{Name: "Invite", Value: testInvite},
-		}}},
-		{Module: "cmdsync", Health: core.Health{State: core.StateDegraded, Detail: "Commands not registered", Fields: []core.Field{
-			{Name: "Mode", Value: "x"}, {Name: "Invite", Value: testInvite},
-		}}},
-	}
-	d := setupDashboard(t, dashboard.Deps{
-		Permissions: report{Server: permissions.MembershipOut, InviteURL: testInvite}, Health: rows,
-	}, nil)
-	dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann", Admin: true}))
-	rec := do(t, d, http.MethodGet, dashboard.PathStatus, nil)
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK || strings.Count(body, testInvite) != 1 || strings.Contains(body, `"name":"Invite"`) ||
-		!strings.Contains(body, `"name":"Mode"`) || !strings.Contains(body, `"permissions":{"inServer":false,`) {
-		t.Errorf("%d %s", rec.Code, body)
-	}
-}
-
-// TestStatusRouteCommandsPending: /api/status carries the command registration.
-func TestStatusRouteCommandsPending(t *testing.T) {
-	t.Parallel()
-	d := setupDashboard(t, dashboard.Deps{Permissions: fakePermissions{}, Commands: commands{pending: true, refused: true}}, nil)
-	dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann", Admin: true}))
-	rec := do(t, d, http.MethodGet, dashboard.PathStatus, nil)
-	if rec.Code != http.StatusOK || !strings.HasSuffix(rec.Body.String(), `"commands":{"pending":true,"refused":true}}`) {
-		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

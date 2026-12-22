@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -754,8 +755,8 @@ func TestCallbackRefusals(t *testing.T) {
 	if token, me := e.discord.calls(); token != 1 || me != 0 {
 		t.Errorf("token %d, users/@me %d; want 1 and 0", token, me)
 	}
-	if detail := e.d.Health(t.Context()).Detail; strings.Contains(detail, "Discord check failed") {
-		t.Errorf("a refused code made the row Degraded: %s", detail)
+	if h := e.d.Health(t.Context()); strings.Contains(healthtest.Problems(&h), "Discord") {
+		t.Errorf("a refused code made the row Degraded: %s", healthtest.Text(&h))
 	}
 }
 
@@ -837,8 +838,9 @@ func TestSignInDiscordFailing(t *testing.T) {
 			if cookieNamed(resp, "kei_session") != nil {
 				t.Error("session cookie set")
 			}
-			if got := strings.Contains(e.d.Health(t.Context()).Detail, "Discord check failed"); got != tt.degraded {
-				t.Errorf("Degraded for Discord: %t, want %t (%s)", got, tt.degraded, e.d.Health(t.Context()).Detail)
+			h := e.d.Health(t.Context())
+			if got := strings.Contains(healthtest.Problems(&h), "Discord"); got != tt.degraded {
+				t.Errorf("Degraded for Discord: %t, want %t (%s)", got, tt.degraded, healthtest.Text(&h))
 			}
 			if strings.HasPrefix(tt.name, "token invalid_client") || tt.name == "token refuses the client" {
 				if rs := e.logs.find("sign-in client refused"); len(rs) != 1 || rs[0].level != slog.LevelError {

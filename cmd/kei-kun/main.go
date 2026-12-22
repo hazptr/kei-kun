@@ -480,7 +480,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 			SelfCache: client.Caches,
 			SelfREST:  client.Rest,
 			Health:    h, Gateway: gw, Version: version, Started: started,
-			Permissions: pc, Commands: commandsView{sync}, Modules: newModesView(fb, set, text), Silent: text.silentLabel,
+			Permissions: pc, Names: client.Caches, Titles: text.title, Modules: newModesView(fb, set, text), Silent: text.silentLabel,
 			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
 		}
 		if ops.restart != nil { // never a nil pointer in the interface
@@ -714,16 +714,6 @@ func (v bindingLogView) BindingLog(ctx context.Context, guild snowflake.ID, befo
 		out = append(out, dashboard.BindingEntry{ID: r.ID, At: r.At, Action: r.Action, GuildID: r.Guild})
 	}
 	return out, nil
-}
-
-// commandsView gives the dashboard cmdsync's registration state.
-type commandsView struct{ m *cmdsync.Module }
-
-// CommandsState implements the dashboard's commandsState from one cmdsync.State: pending only
-// once a registration has a result (the zero state before the first one is neither).
-func (v commandsView) CommandsState() (pending, refused bool) {
-	st := v.m.State()
-	return !st.Registered && (st.NotInServer || st.Failed), st.NotInServer
 }
 
 // settingsSection is the dashboard's settings section over the registered groups (every

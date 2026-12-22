@@ -142,41 +142,6 @@ export interface Status {
   startedAt: string;
   gateway: GatewayStatus;
   modules: ModuleStatus[];
-  permissions: PermissionsStatus;
-  commands: CommandsStatus;
-}
-/**
- * CommandsStatus is the slash commands' registration for the bound server.
- */
-export interface CommandsStatus {
-  pending: boolean; // not registered after a result: none before the first one
-  /**
-   * Refused is set while pending because Discord refused for want of access (the bot isn't in
-   * the server or lacks the applications.commands scope): the invite link fixes it.
-   */
-  refused: boolean;
-}
-/**
- * PermissionsStatus is the bot's server permissions against the set its modules need. Every
- * viewer gets it whole: the names and the link aren't secret.
- */
-export interface PermissionsStatus {
-  inServer: boolean; // false only once the gateway said the bot isn't in the server
-  checked: boolean; // false while the bot's member and roles aren't cached
-  missing: string[]; // Discord's names of the permissions it lacks; [] when none or unchecked
-  inviteUrl: string; // grants the required set; "" without a report
-  /**
-   * Channels is reserved for per-channel checks (ADR 0009 follow-up perms-channels): the
-   * channels a module needs that deny the bot something. Always [] for now.
-   */
-  channels: ChannelPermissions[];
-}
-/**
- * ChannelPermissions is one channel the bot lacks permissions in.
- */
-export interface ChannelPermissions {
-  id: string;
-  missing: string[]; // Discord's names
 }
 /**
  * GatewayStatus is the gateway's connection.
@@ -186,23 +151,90 @@ export interface GatewayStatus {
   latencyMs: number /* int64 */; // heartbeat latency
 }
 /**
- * ModuleStatus is one row of the host's health report.
+ * ModuleStatus is one row of the host's health report (core.ModuleHealth), its texts rendered for
+ * the request.
  */
 export interface ModuleStatus {
   module: string;
+  label: string; // its name for people
   /**
    * Mode is a feature module's mode: "off", "shadow" or "on"; "" for a core service.
    */
   mode: string;
-  state: string; // "ok", "degraded" or "down"
-  detail: string; // usually "" when OK
+  group: string; // its settings group; "" none
+  state: string; // the worst of Problems: "ok", "degraded" or "down"
+  /**
+   * Problems are what is wrong; [] when OK.
+   */
+  problems: HealthProblem[];
   /**
    * Silent are the inner switches that keep a feature of a running module silent: it logs
    * what it would do and sends nothing. [] none.
    */
   silent: SilentSwitch[];
-  fields: HealthField[];
+  groups: HealthGroup[]; // its figures
+  queues: HealthQueue[]; // its queues of side effects
   host: HostStats;
+}
+/**
+ * HealthProblem is one thing wrong with a module and where to fix it.
+ */
+export interface HealthProblem {
+  state: string; // "degraded" or "down"
+  subject: HealthValue | null; // what it is about; null: the module
+  text: string;
+  retry: string | null; // the next try or the end of a pause; null none
+  fix: HealthFix | null;
+}
+/**
+ * HealthFix is where a problem is fixed: the invite link, or a settings group.
+ */
+export interface HealthFix {
+  invite: string; // the invite link; "": Group
+  join: boolean; // with Invite: the link adds the bot to the server, which it isn't in
+  group: string; // a settings group
+  key: string; // the group's key; "": the group
+  title: string; // the group's title
+}
+/**
+ * HealthGroup is a block of figures.
+ */
+export interface HealthGroup {
+  title: HealthValue | null; // null: the module's own figures
+  state: string; // a badge when not "ok"
+  figures: HealthFigure[];
+}
+/**
+ * HealthFigure is one labelled value.
+ */
+export interface HealthFigure {
+  label: string;
+  value: HealthValue;
+  headline: boolean; // on the module's row too
+}
+/**
+ * HealthValue is a value as text; At, URL and N of Of are what the page adds to it.
+ */
+export interface HealthValue {
+  text: string; // numbers, names and lists as text; "" with At
+  at?: string; // a time, shown relative and ticking
+  url?: string; // a link's address
+  n?: number /* int64 */; // a ratio's part, for its bar
+  of?: number /* int64 */; // a ratio's whole
+}
+/**
+ * HealthQueue is a queue of a module's side effects; its counters are since start.
+ */
+export interface HealthQueue {
+  label: string;
+  waiting: number /* int */;
+  max: number /* int */; // the bound on Waiting; 0: no single one
+  bytes: number /* int64 */;
+  oldestAt: string | null; // when the oldest was queued; null: none waits
+  dropped: number /* int64 */;
+  droppedProtected: number /* int64 */;
+  failed: number /* int64 */;
+  expired: number /* int64 */;
 }
 /**
  * SilentSwitch is an inner switch keeping a feature silent (ADR 0020 §1).
@@ -210,13 +242,6 @@ export interface ModuleStatus {
 export interface SilentSwitch {
   key: string; // its setting key, "<group>.<key>" ("tags.shadow")
   label: string; // its silent state as the settings name it ("Prefix: silent")
-}
-/**
- * HealthField is one name/value pair of a row.
- */
-export interface HealthField {
-  name: string;
-  value: string;
 }
 /**
  * HostStats is what the host counted for a module since start.
@@ -318,7 +343,10 @@ export interface FeatureModule {
    */
   since: string | null;
   state: string; // its health: "ok", "degraded" or "down"
-  detail: string; // usually "" when OK; "" for an Off module
+  /**
+   * Problems are what is wrong; [] when OK and for an Off module.
+   */
+  problems: HealthProblem[];
   /**
    * Silent are its inner switches that keep a feature silent while it runs; [] none.
    */
@@ -344,8 +372,9 @@ export interface FeatureModule {
  */
 export interface ServiceModule {
   name: string;
+  label: string; // its name for people
   state: string;
-  detail: string;
+  problems: HealthProblem[];
 }
 /**
  * RestartState says whether the dashboard can restart the bot.

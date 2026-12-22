@@ -433,7 +433,7 @@ func TestBindLiveJoin(t *testing.T) {
 		}
 		h := wantHealth(t, e.g, core.StateOK, "")
 		if healthtest.Figure(&h, "Servers left") != "3" {
-			t.Errorf("fields = %+v", h.Fields)
+			t.Errorf("health = %s", healthtest.Text(&h))
 		}
 		if err := j.stop(); err != nil {
 			t.Errorf("stop = %v", err)
@@ -712,7 +712,7 @@ func TestLeaveRetry(t *testing.T) {
 		synctest.Wait()
 		h := wantHealth(t, e.g, core.StateDegraded, "Leaving 1 other server")
 		if healthtest.Figure(&h, "Servers left") != "1" {
-			t.Errorf("fields = %+v", h.Fields)
+			t.Errorf("health = %s", healthtest.Text(&h))
 		}
 		e.g.OnEvent(sessionEv()) // a wake
 		synctest.Wait()
@@ -726,7 +726,7 @@ func TestLeaveRetry(t *testing.T) {
 		}
 		h = wantHealth(t, e.g, core.StateOK, "")
 		if healthtest.Figure(&h, "Servers left") != "2" {
-			t.Errorf("fields = %+v", h.Fields)
+			t.Errorf("health = %s", healthtest.Text(&h))
 		}
 		_ = j.stop()
 	})
@@ -1156,7 +1156,7 @@ func TestCacheGoneNotCounted(t *testing.T) {
 		j = e.start(t)
 		h := wantHealth(t, e.g, core.StateOK, "")
 		if healthtest.Figure(&h, "Servers left") != "0" || e.logs.count("binding: left server") != 0 || len(e.rest.left()) != 1 {
-			t.Errorf("fields %+v, left %v, logs %q", h.Fields, e.rest.left(), e.logs.all)
+			t.Errorf("fields %s, left %v, logs %q", healthtest.Text(&h), e.rest.left(), e.logs.all)
 		}
 		_ = j.stop()
 	})

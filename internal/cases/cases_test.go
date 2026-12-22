@@ -603,7 +603,7 @@ func TestPostGone(t *testing.T) {
 	if got := e.get(t, 1); got.LogChannelID != 0 || got.LogMessageID != 0 || got.LogDetail != nil {
 		t.Errorf("case %+v still records the post", got)
 	}
-	if h := e.posts.Health(t.Context()); h.State != core.StateOK {
+	if h := e.posts.Health(t.Context()); len(h.Problems) != 0 {
 		t.Errorf("logpost health = %+v, want OK", h)
 	}
 	// With no post left, a later edit queues nothing.

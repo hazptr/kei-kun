@@ -264,6 +264,8 @@ func TestNewDeps(t *testing.T) {
 		{"no application ID", func(d *dashboard.Deps) { d.ClientID = 0 }},
 		{"no access check", func(d *dashboard.Deps) { d.Access = nil }},
 		{"no health report", func(d *dashboard.Deps) { d.Health = nil }},
+		{"no names", func(d *dashboard.Deps) { d.Names = nil }},
+		{"no names", func(d *dashboard.Deps) { d.Titles = nil }},
 		{"no gateway", func(d *dashboard.Deps) { d.Gateway = nil }},
 		{"no locales", func(d *dashboard.Deps) { d.Locales = nil }},
 	} {

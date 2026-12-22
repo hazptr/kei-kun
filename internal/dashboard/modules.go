@@ -79,7 +79,7 @@ func (d *Dashboard) modules(w http.ResponseWriter, r *http.Request) error {
 			continue
 		}
 		out.Services = append(out.Services, ServiceModule{
-			Name: row.Module, State: row.Health.State.String(), Detail: row.Health.Detail,
+			Name: row.Module, Label: p.Text(row.Label), State: row.State.String(), Problems: d.healthProblems(p, row.Health.Problems),
 		})
 	}
 	out.Restart.Available = d.restart != nil && d.restart.Available()
@@ -91,8 +91,8 @@ func (d *Dashboard) modules(w http.ResponseWriter, r *http.Request) error {
 func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.ModuleHealth) FeatureModule {
 	f := FeatureModule{
 		Name: m.Name, Label: p.Text(m.Label), Modes: make([]string, len(m.Modes)),
-		Running: string(m.Running), Stored: string(m.Stored), State: core.StateOK.String(), Silent: []SilentSwitch{},
-		Group: m.Group,
+		Running: string(m.Running), Stored: string(m.Stored), State: core.StateOK.String(), Problems: []HealthProblem{},
+		Silent: []SilentSwitch{}, Group: m.Group,
 	}
 	if m.OffNote.ID != "" || m.OffNote.Pattern != "" {
 		f.OffNote = p.Text(m.OffNote)
@@ -112,9 +112,8 @@ func (d *Dashboard) featureModule(p *i18n.Printer, m *ModuleMode, rows []core.Mo
 		f.Since = &since
 	}
 	if i := slices.IndexFunc(rows, func(h core.ModuleHealth) bool { return h.Module == m.Name }); i >= 0 {
-		h := rows[i].Health
-		f.State, f.Detail = h.State.String(), h.Detail
-		f.Silent = d.silentSwitches(p, h.Silent)
+		f.State, f.Problems = rows[i].State.String(), d.healthProblems(p, rows[i].Health.Problems)
+		f.Silent = d.silentSwitches(p, rows[i].Health.Silent)
 	}
 	return f
 }

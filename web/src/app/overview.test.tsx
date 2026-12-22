@@ -1,27 +1,64 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModuleStatus } from "@/api/gen/dashboard";
-import { fakeApi, host, renderApp, status } from "@/test/app";
+import { fakeApi, host, me, moduleRow, problem, renderApp, status } from "@/test/app";
 import { ApiError } from "./api";
 import { formatUptime } from "./format";
 
+const queue = {
+  waiting: 0,
+  max: 1000,
+  bytes: 0,
+  oldestAt: null,
+  dropped: 0,
+  droppedProtected: 0,
+  failed: 0,
+  expired: 0,
+};
+
+const text = (value: string) => ({ text: value });
+
 const modules: ModuleStatus[] = [
-  {
+  moduleRow({
     module: "antispam",
-    state: "ok",
-    detail: "",
+    label: "Anti-spam",
     mode: "shadow",
-    silent: [],
-    fields: [{ name: "Cases", value: "4" }],
+    groups: [
+      {
+        title: null,
+        state: "ok",
+        figures: [
+          { label: "Cases", value: text("4"), headline: true },
+          { label: "Last case", value: { text: "", at: "2026-12-12T16:35:00Z" }, headline: false },
+        ],
+      },
+      {
+        title: { text: "owner/repo", url: "https://github.com/owner/repo" },
+        state: "degraded",
+        figures: [{ label: "Read", value: { text: "3 / 8", n: 3, of: 8 }, headline: false }],
+      },
+    ],
+    queues: [
+      { ...queue, label: "Actions" },
+      {
+        ...queue,
+        label: "Images",
+        waiting: 612,
+        max: 1000,
+        bytes: 2458,
+        oldestAt: "2026-12-12T16:43:00Z",
+        dropped: 7,
+        failed: 2,
+      },
+    ],
     host: { ...host, handled: 9412 },
-  },
-  {
+  }),
+  moduleRow({
     module: "modlog",
-    state: "degraded",
-    detail: "queue full",
+    label: "Mod log",
     mode: "on",
-    silent: [],
-    fields: [],
+    state: "degraded",
+    problems: [problem({ text: "Queue full" })],
     host: {
       ...host,
       handled: 3,
@@ -29,16 +66,14 @@ const modules: ModuleStatus[] = [
       queuedBytes: 3 * 1048576 + 104858,
       droppedProtected: 4,
     },
-  },
-  {
+  }),
+  moduleRow({
     module: "tags",
-    state: "down",
-    detail: "invalid settings",
+    label: "Tags",
     mode: "on",
-    silent: [],
-    fields: [],
-    host,
-  },
+    state: "down",
+    problems: [problem({ state: "down", text: "Invalid settings" })],
+  }),
 ];
 
 function rows() {
@@ -50,17 +85,29 @@ describe("overview", () => {
     vi.useRealTimers();
   });
 
-  it("shows each module's state, detail, fields and counters", async () => {
+  it("shows each module's state, figures, queues and counters", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-12T16:45:00Z") });
     renderApp(fakeApi({ status: () => Promise.resolve(status({ modules })) }));
     await screen.findByRole("list", { name: "Modules" });
     const [spam, log, tags] = rows();
     expect(within(spam as HTMLElement).getByText("OK")).toBeDefined();
     expect(within(spam as HTMLElement).getByText("Shadow")).toBeDefined();
     expect(spam?.textContent).toContain("Cases: 4");
+    expect(spam?.textContent).toContain("Last case: 10 minutes ago");
+    expect(
+      within(spam as HTMLElement)
+        .getByRole("link", { name: "owner/repo (opens in a new tab)" })
+        .getAttribute("href"),
+    ).toBe("https://github.com/owner/repo");
+    expect(spam?.textContent).toContain("Read: 3 / 8");
+    expect(spam?.textContent).toContain("Actions: Idle");
+    expect(spam?.textContent).toContain(
+      `Images: 612 / ${(1000).toLocaleString()}Oldest: 2 minutes agoQueued size: ${(2.4).toLocaleString()} KiBDropped: 7Failed: 2`,
+    );
+    expect(spam?.textContent).not.toContain("Expired");
     expect(spam?.textContent).toContain(`Handled: ${(9412).toLocaleString()}`);
     expect(spam?.textContent).not.toContain("Errors");
     expect(within(log as HTMLElement).getByText("Degraded")).toBeDefined();
-    expect(log?.textContent).toContain("queue full");
     expect(log?.textContent).toContain("Errors: 2");
     expect(log?.textContent).toContain(`Queued size: ${(3.1).toLocaleString()} MiB`);
     expect(log?.textContent).toContain("Dropped protected: 4");
@@ -69,33 +116,9 @@ describe("overview", () => {
 
   it("shows a small queue's bytes in KiB", async () => {
     const small: ModuleStatus[] = [
-      {
-        module: "a",
-        state: "ok",
-        detail: "",
-        mode: "",
-        silent: [],
-        fields: [],
-        host: { ...host, queued: 1, queuedBytes: 2458 },
-      },
-      {
-        module: "b",
-        state: "ok",
-        detail: "",
-        mode: "",
-        silent: [],
-        fields: [],
-        host: { ...host, queued: 1, queuedBytes: 300 },
-      },
-      {
-        module: "c",
-        state: "ok",
-        detail: "",
-        mode: "",
-        silent: [],
-        fields: [],
-        host: { ...host, queued: 9, queuedBytes: 1048575 },
-      },
+      moduleRow({ module: "a", host: { ...host, queued: 1, queuedBytes: 2458 } }),
+      moduleRow({ module: "b", host: { ...host, queued: 1, queuedBytes: 300 } }),
+      moduleRow({ module: "c", host: { ...host, queued: 9, queuedBytes: 1048575 } }),
     ];
     renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: small })) }));
     await screen.findByRole("list", { name: "Modules" });
@@ -107,42 +130,38 @@ describe("overview", () => {
     );
   });
 
-  it("raises banners for shadow mode, silent switches and down modules", async () => {
+  it("raises banners for problems, worst first, Shadow and silent switches", async () => {
     const withSilent: ModuleStatus[] = [
       ...modules,
-      {
+      moduleRow({
         module: "levels",
-        state: "ok",
-        detail: "",
+        label: "Levels",
         mode: "on",
         silent: [{ key: "levels.shadow", label: "Roles and announcements: silent" }],
-        fields: [],
-        host,
-      },
+      }),
     ];
     renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: withSilent })) }));
     await screen.findByRole("list", { name: "Modules" });
     const banners = screen.getAllByRole("status");
     expect(banners.map((b) => b.textContent)).toEqual([
-      "antispam · Shadow",
-      "levels · Roles and announcements: silent",
-      "tags · Downinvalid settings",
+      "Tags · DownInvalid settings",
+      "Mod log · DegradedQueue full",
+      "Anti-spam · Shadow",
+      "Levels · Roles and announcements: silent",
     ]);
   });
 
   it("shows an Off module as Off alone, in no count or banner", async () => {
     const off: ModuleStatus[] = [
-      { module: "a", state: "ok", detail: "", mode: "on", silent: [], fields: [], host },
-      {
+      moduleRow({ module: "a", mode: "on" }),
+      moduleRow({
         module: "b",
-        state: "down",
-        detail: "Off",
         mode: "off",
+        state: "down",
+        problems: [problem({ state: "down" })],
         silent: [{ key: "b.x", label: "X: silent" }],
-        fields: [],
-        host,
-      },
-      { module: "core", state: "ok", detail: "", mode: "", silent: [], fields: [], host },
+      }),
+      moduleRow({ module: "core" }),
     ];
     renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: off })) }));
     await screen.findByRole("list", { name: "Modules" });
@@ -227,18 +246,25 @@ describe("formatUptime", () => {
   });
 });
 
-describe("overview invite banners", () => {
+describe("overview fixes", () => {
   const invite =
     "https://discord.com/oauth2/authorize?client_id=1&scope=bot+applications.commands&permissions=8&guild_id=2&disable_guild_select=true";
-  const permissions = {
-    inServer: true,
-    checked: true,
-    missing: ["Kick Members", "Ban Members"],
-    inviteUrl: invite,
-    channels: [],
-  };
-  const missingTitle = "Missing: Kick Members, Ban Members";
   const newTab = "(opens in a new tab)";
+  const grantFix = { invite, join: false, group: "", key: "", title: "" };
+  const permissions = moduleRow({
+    module: "permissions",
+    label: "Permissions",
+    state: "degraded",
+    problems: [problem({ text: "Missing: Kick Members, Ban Members", fix: grantFix })],
+  });
+  const commands = moduleRow({
+    module: "cmdsync",
+    label: "Slash commands",
+    state: "degraded",
+    problems: [problem({ text: "Commands not registered", fix: grantFix })],
+  });
+  const show = (...rows: ModuleStatus[]) =>
+    renderApp(fakeApi({ status: () => Promise.resolve(status({ modules: rows })) }));
 
   function banner(title: string): HTMLElement {
     return screen
@@ -247,21 +273,22 @@ describe("overview invite banners", () => {
   }
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("names the missing permissions with Grant permissions and a copy button", async () => {
-    const { user } = renderApp(fakeApi({ status: () => Promise.resolve(status({ permissions })) }));
-    await screen.findByText(missingTitle);
-    const b = banner(missingTitle);
+  it("links the invite and copies it", async () => {
+    const { user } = show(permissions);
+    await screen.findByText("Missing: Kick Members, Ban Members");
+    const b = banner("Permissions · Degraded");
     const grant = within(b).getByRole("link", {
-      name: `Grant permissions ${newTab} ${missingTitle}`,
+      name: `Grant permissions ${newTab} Permissions · Degraded`,
     });
     expect(grant.getAttribute("href")).toBe(invite);
     expect(grant.getAttribute("target")).toBe("_blank");
     expect(grant.getAttribute("rel")).toBe("noopener noreferrer");
 
-    await user.click(within(b).getByRole("button", { name: `Copy link ${missingTitle}` }));
+    await user.click(within(b).getByRole("button", { name: "Copy link Permissions · Degraded" }));
     expect(await navigator.clipboard.readText()).toBe(invite);
     const said = await within(b).findByText("Copied");
     expect(said.getAttribute("aria-live")).toBe("polite");
@@ -270,123 +297,111 @@ describe("overview invite banners", () => {
   });
 
   it("says when the copy fails", async () => {
-    const { user } = renderApp(fakeApi({ status: () => Promise.resolve(status({ permissions })) }));
-    await screen.findByText(missingTitle);
+    const { user } = show(permissions);
+    await screen.findByText("Permissions · Degraded");
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
     await user.click(screen.getByRole("button", { name: /^Copy link/ }));
     expect(await screen.findByText("Copy failed")).toBeDefined();
   });
 
   it("has no copy button without a clipboard", async () => {
-    renderApp(fakeApi({ status: () => Promise.resolve(status({ permissions })) }));
+    show(permissions);
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
-    await screen.findByText(missingTitle);
+    await screen.findByText("Permissions · Degraded");
     expect(screen.getByRole("link", { name: /^Grant permissions/ })).toBeDefined();
     expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
   });
 
-  it("shows the Missing banner alone when there is no link", async () => {
-    renderApp(
-      fakeApi({
-        status: () => Promise.resolve(status({ permissions: { ...permissions, inviteUrl: "" } })),
+  it("adds the bot to the server when it isn't in it", async () => {
+    show(
+      moduleRow({
+        module: "permissions",
+        label: "Permissions",
+        state: "down",
+        problems: [
+          problem({ state: "down", text: "Not in the server", fix: { ...grantFix, join: true } }),
+        ],
       }),
     );
-    await screen.findByText(missingTitle);
+    expect(await screen.findByRole("link", { name: /^Add to server/ })).toBeDefined();
     expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
   });
 
-  it("raises Commands not registered with Grant permissions when Discord refused", async () => {
+  it("gives two banners' controls distinct names", async () => {
+    show(permissions, commands);
+    await screen.findByText("Permissions · Degraded");
+    const names = [/^Grant permissions .* Permissions/, /^Grant permissions .* Slash commands/];
+    for (const name of names) {
+      expect(screen.getByRole("link", { name })).toBeDefined();
+    }
+    expect(screen.getAllByRole("button", { name: /^Copy link/ })).toHaveLength(2);
+  });
+
+  it("shows no fix for a problem without one", async () => {
+    show(moduleRow({ module: "x", label: "X", state: "degraded", problems: [problem()] }));
+    await screen.findByText("X · Degraded");
+    expect(within(banner("X · Degraded")).queryByRole("link")).toBeNull();
+    expect(within(banner("X · Degraded")).queryByRole("button")).toBeNull();
+  });
+
+  const setting = (group: string, key: string, title: string) => ({
+    invite: "",
+    join: false,
+    group,
+    key,
+    title,
+  });
+  const extensions = moduleRow({
+    module: "extensions",
+    label: "Extension index",
+    state: "degraded",
+    problems: [
+      problem({
+        subject: { text: "Main", url: "https://example.com/index.json" },
+        text: "HTTP 404",
+        retry: "2026-12-12T16:50:00Z",
+        fix: setting("extensions", "repositories", "Extensions"),
+      }),
+      problem({
+        subject: text("Beta"),
+        text: "HTTP 500",
+        fix: setting("extensions", "repositories", "Extensions"),
+      }),
+      problem({ text: "Invalid", fix: setting("access", "groups", "Access") }),
+    ],
+  });
+  const settingsSection = { name: "settings", title: "Settings", cap: "settings.view" };
+
+  it("names what a problem is about, its next try and the settings that fix it, once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-12-12T16:45:00Z") });
     renderApp(
       fakeApi({
-        status: () =>
+        me: () =>
           Promise.resolve(
-            status({
-              permissions: { ...permissions, missing: [] },
-              commands: { pending: true, refused: true },
-            }),
+            me({ caps: ["dashboard.use", "settings.view"], sections: [settingsSection] }),
           ),
+        status: () => Promise.resolve(status({ modules: [extensions] })),
       }),
     );
-    await screen.findByText("Commands not registered", { selector: "[data-slot=alert-title]" });
-    const b = banner("Commands not registered");
-    const link = within(b).getByRole("link", {
-      name: `Grant permissions ${newTab} Commands not registered`,
-    });
-    expect(link.getAttribute("href")).toBe(invite);
+    await screen.findByText("Extension index · Degraded");
+    const b = banner("Extension index · Degraded");
     expect(
-      within(b).getByRole("button", { name: "Copy link Commands not registered" }),
-    ).toBeDefined();
-    expect(screen.queryByText(/^Missing:/)).toBeNull();
+      within(b)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([`Main ${newTab}: HTTP 404 · Retry: in 5 minutes`, "Beta: HTTP 500", "Invalid"]);
+    const links = within(b)
+      .getAllByRole("link")
+      .map((l) => [l.textContent, l.getAttribute("href")]);
+    expect(links.slice(1)).toEqual([
+      ["Extensions settings", "/m/settings/extensions"],
+      ["Access settings", "/access"],
+    ]);
   });
 
-  it("labels the commands banner Add to server when the bot isn't in the server", async () => {
-    renderApp(
-      fakeApi({
-        status: () =>
-          Promise.resolve(
-            status({
-              permissions: { ...permissions, inServer: false, checked: false, missing: [] },
-              commands: { pending: true, refused: true },
-            }),
-          ),
-      }),
-    );
-    expect(
-      await screen.findByRole("link", { name: `Add to server ${newTab} Commands not registered` }),
-    ).toBeDefined();
-    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
-  });
-
-  it("raises Commands not registered without the button when the invite won't fix it", async () => {
-    renderApp(
-      fakeApi({
-        status: () =>
-          Promise.resolve(
-            status({
-              permissions: { ...permissions, missing: [] },
-              commands: { pending: true, refused: false },
-            }),
-          ),
-      }),
-    );
-    expect(
-      await screen.findByText("Commands not registered", { selector: "[data-slot=alert-title]" }),
-    ).toBeDefined();
-    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Copy link/ })).toBeNull();
-  });
-
-  it("gives two banners' controls distinct names and never prints the link", async () => {
-    renderApp(
-      fakeApi({
-        status: () =>
-          Promise.resolve(status({ permissions, commands: { pending: true, refused: true } })),
-      }),
-    );
-    await screen.findByText(missingTitle);
-    const links = screen.getAllByRole("link", { name: /^Grant permissions/ });
-    const buttons = screen.getAllByRole("button", { name: /^Copy link/ });
-    expect(links).toHaveLength(2);
-    expect(new Set(links.map((l) => l.getAttribute("aria-labelledby"))).size).toBe(2);
-    expect(
-      screen.getByRole("link", { name: `Grant permissions ${newTab} ${missingTitle}` }),
-    ).toBeDefined();
-    expect(
-      screen.getByRole("link", { name: `Grant permissions ${newTab} Commands not registered` }),
-    ).toBeDefined();
-    expect(buttons).toHaveLength(2);
-    expect(document.body.textContent).not.toContain("discord.com");
-  });
-
-  it("shows no banner with nothing missing and the commands registered", async () => {
-    renderApp(
-      fakeApi({
-        status: () => Promise.resolve(status({ permissions: { ...permissions, missing: [] } })),
-      }),
-    );
-    await screen.findByText("No modules");
-    expect(screen.queryByRole("link", { name: /^Grant permissions/ })).toBeNull();
-    expect(screen.queryByText("Commands not registered")).toBeNull();
+  it("links no settings for a viewer without them", async () => {
+    show(extensions);
+    await screen.findByText("Extension index · Degraded");
+    expect(screen.queryByRole("link", { name: /settings$/ })).toBeNull();
   });
 });

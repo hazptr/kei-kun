@@ -219,8 +219,8 @@ func TestBackoffUnusableHeader(t *testing.T) {
 	if rs := e.logs.find("client address header unusable"); len(rs) == 0 || rs[0].level != slog.LevelWarn {
 		t.Errorf("header logs %+v, want a warning first", rs)
 	}
-	if detail := e.d.Health(t.Context()).Detail; !strings.Contains(detail, "Client address header: unusable") {
-		t.Errorf("health %q", detail)
+	if h := e.d.Health(t.Context()); !strings.Contains(healthtest.Problems(&h), "Check the client address header") {
+		t.Errorf("health %s", healthtest.Text(&h))
 	}
 }
 

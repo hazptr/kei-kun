@@ -1,0 +1,29 @@
+== one session: degraded
+! degraded Not reachable: the web server isn't running
+* Sessions: 1
+
+== Discord down: degraded
+! degraded Not reachable: the web server isn't running
+! degraded Discord didn't answer when checking a member's access
+* Sessions: 1
+
+== audit failed: degraded
+! degraded Not reachable: the web server isn't running
+! degraded A change couldn't be recorded in the audit log
+* Sessions: 1
+
+== no trusted proxies: degraded
+! degraded Not reachable: the web server isn't running
+! degraded Trusted proxies not set: sign-in attempts aren't limited per visitor
+* Sessions: Unknown
+
+== address header unusable: degraded
+! degraded Not reachable: the web server isn't running
+! degraded The proxy doesn't send visitors' addresses. Check the client address header
+* Sessions: Unknown
+
+== no web files, no database: degraded
+! degraded Not reachable: the web server isn't running
+! degraded Web files missing. Install the bot again
+* Sessions: Unknown
+

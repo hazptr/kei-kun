@@ -14,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -79,7 +80,7 @@ func TestServeAndShutdown(t *testing.T) {
 	if status, body, err := get(t.Context(), client, base+"/"); err != nil || status != 200 || !strings.Contains(body, "<!doctype html>") {
 		t.Fatalf("GET /: %d %q %v", status, body, err)
 	}
-	if row := healthRow(t, h); row.Health.State != core.StateOK || fieldValue(row.Health, "Listen") != addr.String() {
+	if row := healthRow(t, h); row.State != core.StateOK {
 		t.Errorf("health while serving: %+v", row.Health)
 	}
 
@@ -186,13 +187,12 @@ func TestPortInUse(t *testing.T) {
 		t.Fatalf("listening on %v, a taken port", addr)
 	}
 	for _, row := range h.Health(t.Context()) {
-		if row.Health.State == core.StateDown {
+		if row.State == core.StateDown {
 			t.Errorf("down row %s: %+v", row.Module, row.Health)
 		}
 	}
 	row := healthRow(t, h)
-	if row.Health.State != core.StateDegraded || !strings.Contains(row.Health.Detail, "not serving: ") ||
-		!strings.Contains(row.Health.Detail, "address already in use") {
+	if row.State != core.StateDegraded || !strings.Contains(healthtest.Problems(&row.Health), "Not reachable") {
 		t.Errorf("health %+v", row.Health)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -242,13 +242,4 @@ func healthRow(tb testing.TB, h *host.Host) core.ModuleHealth {
 	}
 	tb.Fatal("no dashboard row")
 	return core.ModuleHealth{}
-}
-
-func fieldValue(h core.Health, name string) string {
-	for _, f := range h.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
 }

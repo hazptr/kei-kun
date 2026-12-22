@@ -17,6 +17,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/permissions"
@@ -368,14 +369,13 @@ func TestSetupModeJobsAndHealth(t *testing.T) {
 	if !slices.Equal(names, []string{"serve", "self"}) {
 		t.Errorf("jobs = %v", names)
 	}
-	h, addr, err := startHost(t, d)
+	h, _, err := startHost(t, d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	row := healthRow(t, h)
-	if row.Health.State != core.StateOK || fieldValue(row.Health, "Listen") != addr.String() ||
-		fieldValue(row.Health, "Web directory") == "" || len(row.Health.Fields) != 2 {
-		t.Errorf("health: %+v", row.Health)
+	if len(row.Health.Problems) != 0 || len(row.Health.Groups) != 0 {
+		t.Errorf("health: %s", healthtest.Text(&row.Health))
 	}
 	if err := shutdownHost(t, h); err != nil {
 		t.Error(err)
@@ -448,7 +448,7 @@ func TestSetupHandoffPortBusy(t *testing.T) {
 	if err == nil {
 		t.Fatal("listened on a taken address")
 	}
-	if row := healthRow(t, h); row.Health.State != core.StateDegraded || !strings.Contains(row.Health.Detail, "not serving: listen") {
+	if row := healthRow(t, h); row.State != core.StateDegraded || !strings.Contains(healthtest.Problems(&row.Health), "Not reachable") {
 		t.Errorf("health while taken: %+v", row.Health)
 	}
 	if err = ln.Close(); err != nil {

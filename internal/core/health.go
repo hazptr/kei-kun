@@ -45,17 +45,6 @@ type Health struct {
 	Groups []Group
 	// Queues are the module's queues of side effects (actionq.Queue.Report).
 	Queues []QueueHealth
-
-	// The old form, until every module has moved.
-	State  State
-	Detail string
-	Fields []Field
-}
-
-// Field is one name/value pair of the old form.
-type Field struct {
-	Name  string
-	Value string
 }
 
 // Problem is one thing wrong with a module: what is wrong, in a few words, for a person who runs
@@ -142,6 +131,12 @@ func (ChannelID) healthValue() {}
 func (RoleID) healthValue()    {}
 func (UserID) healthValue()    {}
 func (List) healthValue()      {}
+
+// Msg is the count as text.
+func (c Count) Msg() Msg { return MsgHealthCount(int(c)) }
+
+// Msg is the ratio as text.
+func (r Ratio) Msg() Msg { return MsgHealthRatio(int(r.N), int(r.Of)) }
 
 // MaxListed is how many problems, groups or values of one kind a report lists before "and N more".
 const MaxListed = 10

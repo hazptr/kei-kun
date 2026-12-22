@@ -42,16 +42,16 @@ type healthReader interface {
 }
 
 // permissionsReport is the bot's permissions against its required set (permissions.Check), for
-// /api/status.
+// /api/setup.
 type permissionsReport interface {
 	Report() permissions.Report
 }
 
-// commandsState is the slash commands' registration (cmdsync's State, through main), for
-// /api/status: pending while not registered; refused when Discord refused for want of access
-// (not in the server, or without the applications.commands scope), which the invite link fixes.
-type commandsState interface {
-	CommandsState() (pending, refused bool)
+// nameCache names what a health report is about (the client's Caches).
+type nameCache interface {
+	Channel(id snowflake.ID) (discord.GuildChannel, bool)
+	Role(guildID, roleID snowflake.ID) (discord.Role, bool)
+	Member(guildID, userID snowflake.ID) (discord.Member, bool)
 }
 
 // gatewayState is the gateway's state and latency (the client's gateway), for /api/status.
@@ -99,11 +99,9 @@ type Deps struct {
 	Gateway gatewayState // required: the client's gateway
 	Version string       // the bot's version, for /api/status
 	Started time.Time    // when the process started, for /api/status
-	// Permissions is the bot's permissions report for /api/status and /api/setup
-	// (permissions.Check); nil: none, and /api/setup reports the bot in the server.
+	// Permissions is the bot's permissions report for /api/setup (permissions.Check); nil: none,
+	// the bot counts as in the server.
 	Permissions permissionsReport
-	// Commands is the slash commands' registration for /api/status; nil: none.
-	Commands commandsState
 	// Modules gives /api/modules the feature modules' modes; nil: none listed.
 	Modules modulesView
 	// AccessPage serves the Access page's routes (/api/access...), each with its Cap, mounted as
@@ -114,6 +112,10 @@ type Deps struct {
 	// Silent names an inner switch a health row reports silent, by its setting key, as the
 	// settings name its silent state ("Prefix: silent"); nil: the key itself.
 	Silent func(key string) core.Msg
+	// Names and Titles are required: they name the channels, roles and members, and the settings
+	// groups, that health is about.
+	Names  nameCache
+	Titles func(group string) core.Msg
 	// SelfCache (the client's Caches) and SelfREST (its Rest) are required: the bot's own user
 	// for /api/brand and /favicon.png, from the cache, or over REST once before READY.
 	SelfCache selfCache
@@ -145,8 +147,6 @@ func (deps Deps) check() error {
 		return errors.New("no access check")
 	case deps.Caps == nil:
 		return errors.New("no access service")
-	case deps.Health == nil:
-		return errors.New("no health report")
 	case deps.Gateway == nil:
 		return errors.New("no gateway")
 	case deps.SelfCache == nil || deps.SelfREST == nil:
@@ -155,6 +155,16 @@ func (deps Deps) check() error {
 		return errors.New("no people resolver")
 	case deps.Locales == nil:
 		return errors.New("no locales")
+	}
+	return deps.checkHealth()
+}
+
+func (deps Deps) checkHealth() error {
+	if deps.Health == nil {
+		return errors.New("no health report")
+	}
+	if deps.Names == nil || deps.Titles == nil {
+		return errors.New("no names for the health report")
 	}
 	return nil
 }
@@ -204,7 +214,8 @@ type Dashboard struct {
 	version string
 	started time.Time
 	perms   permissionsReport
-	cmds    commandsState
+	names   nameCache
+	titles  func(group string) core.Msg
 	modes   modulesView
 	page    routeSource
 	restart restarter
@@ -297,7 +308,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.read, d.binding = deps.Read, deps.BindingLog
 	d.access, d.caps, d.health, d.gateway = deps.Access, deps.Caps, deps.Health, deps.Gateway
 	d.version, d.started = deps.Version, deps.Started
-	d.perms, d.cmds = deps.Permissions, deps.Commands
+	d.perms, d.names, d.titles = deps.Permissions, deps.Names, deps.Titles
 	d.modes, d.restart, d.silent = deps.Modules, deps.Restart, deps.Silent
 	d.page = deps.AccessPage
 	d.clientID = deps.ClientID

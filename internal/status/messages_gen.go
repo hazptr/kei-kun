@@ -8,6 +8,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
+// msgAdd: "Add to server"
+func msgAdd() core.Msg {
+	return core.Msg{
+		ID:      "status.add",
+		Pattern: "Add to server",
+	}
+}
+
 // msgCapView: "View bot status"
 func msgCapView() core.Msg {
 	return core.Msg{
@@ -24,48 +32,11 @@ func msgCapViewHelp() core.Msg {
 	}
 }
 
-// msgDiscarded: "Discarded: {n}"
-func msgDiscarded(n int) core.Msg {
+// msgFeatures: "Features"
+func msgFeatures() core.Msg {
 	return core.Msg{
-		ID:      "status.discarded",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Discarded: {n}",
-	}
-}
-
-// msgDropped: "Dropped: {n}"
-func msgDropped(n int) core.Msg {
-	return core.Msg{
-		ID:      "status.dropped",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Dropped: {n}",
-	}
-}
-
-// msgDroppedProtected: "Dropped protected: {n}"
-func msgDroppedProtected(n int) core.Msg {
-	return core.Msg{
-		ID:      "status.dropped_protected",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Dropped protected: {n}",
-	}
-}
-
-// msgErrors: "Errors: {n}"
-func msgErrors(n int) core.Msg {
-	return core.Msg{
-		ID:      "status.errors",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Errors: {n}",
-	}
-}
-
-// msgField: "{name}: {value}"
-func msgField(name, value string) core.Msg {
-	return core.Msg{
-		ID:      "status.field",
-		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "value", Value: value}},
-		Pattern: "{name}: {value}",
+		ID:      "status.features",
+		Pattern: "Features",
 	}
 }
 
@@ -77,21 +48,11 @@ func msgGatewayPing() core.Msg {
 	}
 }
 
-// msgHandled: "Handled: {n}"
-func msgHandled(n int) core.Msg {
+// msgGrant: "Grant permissions"
+func msgGrant() core.Msg {
 	return core.Msg{
-		ID:      "status.handled",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Handled: {n}",
-	}
-}
-
-// msgJobRestarts: "Job restarts: {n}"
-func msgJobRestarts(n int) core.Msg {
-	return core.Msg{
-		ID:      "status.job_restarts",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Job restarts: {n}",
+		ID:      "status.grant",
+		Pattern: "Grant permissions",
 	}
 }
 
@@ -104,20 +65,20 @@ func msgList(head, tail core.Msg) core.Msg {
 	}
 }
 
+// msgMoreModules: "{n, plural, one {and # more module} other {and # more modules}}"
+func msgMoreModules(n int) core.Msg {
+	return core.Msg{
+		ID:      "status.more_modules",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {and # more module} other {and # more modules}}",
+	}
+}
+
 // msgOff: "Off"
 func msgOff() core.Msg {
 	return core.Msg{
 		ID:      "status.off",
 		Pattern: "Off",
-	}
-}
-
-// msgPanics: "Panics: {n}"
-func msgPanics(n int) core.Msg {
-	return core.Msg{
-		ID:      "status.panics",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Panics: {n}",
 	}
 }
 
@@ -130,48 +91,37 @@ func msgPing(ping time.Duration) core.Msg {
 	}
 }
 
-// msgQueued: "Queued: {n}"
-func msgQueued(n int) core.Msg {
+// msgProblemTitle: "{module} · {state, select, degraded {Degraded} down {Down} other {Unknown}}"
+func msgProblemTitle(module, state string) core.Msg {
 	return core.Msg{
-		ID:      "status.queued",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Queued: {n}",
+		ID:      "status.problem_title",
+		Args:    []core.Arg{{Name: "module", Value: module}, {Name: "state", Value: state}},
+		Pattern: "{module} · {state, select, degraded {Degraded} down {Down} other {Unknown}}",
 	}
 }
 
-// msgQueuedSize: "Queued size: {size}"
-func msgQueuedSize(size core.Size) core.Msg {
+// msgServices: "Services"
+func msgServices() core.Msg {
 	return core.Msg{
-		ID:      "status.queued_size",
-		Args:    []core.Arg{{Name: "size", Value: size}},
-		Pattern: "Queued size: {size}",
+		ID:      "status.services",
+		Pattern: "Services",
 	}
 }
 
-// msgState: "{state, select, ok {OK} degraded {Degraded} down {Down} other {Unknown}}"
-func msgState(state string) core.Msg {
+// msgShadow: "Shadow"
+func msgShadow() core.Msg {
 	return core.Msg{
-		ID:      "status.state",
-		Args:    []core.Arg{{Name: "state", Value: state}},
-		Pattern: "{state, select, ok {OK} degraded {Degraded} down {Down} other {Unknown}}",
+		ID:      "status.shadow",
+		Pattern: "Shadow",
 	}
 }
 
-// msgStateDetail: "{state}: {detail}"
-func msgStateDetail(state core.Msg, detail string) core.Msg {
+// msgSubject: "{subject}: {text}"
+func msgSubject(subject, text string) core.Msg {
 	return core.Msg{
-		ID:      "status.state_detail",
-		Args:    []core.Arg{{Name: "state", Value: state}, {Name: "detail", Value: detail}},
-		Pattern: "{state}: {detail}",
-	}
-}
-
-// msgStateShadow: "{state} · Shadow"
-func msgStateShadow(state core.Msg) core.Msg {
-	return core.Msg{
-		ID:      "status.state_shadow",
-		Args:    []core.Arg{{Name: "state", Value: state}},
-		Pattern: "{state} · Shadow",
+		ID:      "status.subject",
+		Args:    []core.Arg{{Name: "subject", Value: subject}, {Name: "text", Value: text}},
+		Pattern: "{subject}: {text}",
 	}
 }
 

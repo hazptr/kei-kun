@@ -276,6 +276,9 @@ func (t fieldText) silentLabel(key string) core.Msg {
 	return core.Literal(key)
 }
 
+// title is the group's title.
+func (t fieldText) title(group string) core.Msg { return t.titles[group] }
+
 // label is the label of the setting key ("shared.log_messages"), or the key itself.
 func (t fieldText) label(key string) core.Msg {
 	if m, ok := t.labels[key]; ok {

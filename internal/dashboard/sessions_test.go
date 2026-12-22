@@ -242,14 +242,8 @@ func (h *harness) audit() []string {
 
 func health(h *harness) core.Health { return h.d.Health(h.t.Context()) }
 
-func fieldOf(hl core.Health, name string) string {
-	for _, f := range hl.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
-}
+// sessionsOf is how many sessions hl counts.
+func sessionsOf(hl core.Health) string { return healthtest.Figure(&hl, "Sessions") }
 
 // TestSession: a sign-in stores only the token's hash, sets the session cookie for the
 // session's lifetime, and /api/me answers with the viewer, the CSRF token and the sections.
@@ -288,7 +282,7 @@ func TestSession(t *testing.T) {
 		if len(me.Sections) != 1 || me.Sections[0] != (dashboard.Section{Name: "things", Title: "Things", Cap: string(dashboard.CapUse)}) {
 			t.Errorf("%s: sections %+v", base, me.Sections)
 		}
-		if got := fieldOf(health(h), "Sessions"); got != "1" {
+		if got := sessionsOf(health(h)); got != "1" {
 			t.Errorf("%s: Sessions field %q", base, got)
 		}
 	}

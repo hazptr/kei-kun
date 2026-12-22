@@ -170,6 +170,15 @@ func MsgForbiddenChar(field Ref, input Quoted) Msg {
 	}
 }
 
+// MsgHealthCount: "{n, number}"
+func MsgHealthCount(n int) Msg {
+	return Msg{
+		ID:      "core.health.count",
+		Args:    []Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number}",
+	}
+}
+
 // MsgHealthMissingPermissions: "Missing permissions"
 func MsgHealthMissingPermissions() Msg {
 	return Msg{
@@ -187,11 +196,28 @@ func MsgHealthMore(n int) Msg {
 	}
 }
 
+// MsgHealthNever: "Never"
+func MsgHealthNever() Msg {
+	return Msg{
+		ID:      "core.health.never",
+		Pattern: "Never",
+	}
+}
+
 // MsgHealthNoStatus: "Status not available"
 func MsgHealthNoStatus() Msg {
 	return Msg{
 		ID:      "core.health.no_status",
 		Pattern: "Status not available",
+	}
+}
+
+// MsgHealthRatio: "{n, number} / {of, number}"
+func MsgHealthRatio(n, of int) Msg {
+	return Msg{
+		ID:      "core.health.ratio",
+		Args:    []Arg{{Name: "n", Value: n}, {Name: "of", Value: of}},
+		Pattern: "{n, number} / {of, number}",
 	}
 }
 

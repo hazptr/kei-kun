@@ -1,0 +1,223 @@
+{
+  "version": "test",
+  "startedAt": "2023-11-14T22:13:20Z",
+  "gateway": {
+    "state": "Ready",
+    "latencyMs": 42
+  },
+  "modules": [
+    {
+      "module": "levels",
+      "label": "Levels",
+      "mode": "on",
+      "group": "levels",
+      "state": "down",
+      "problems": [
+        {
+          "state": "down",
+          "subject": null,
+          "text": "Status not available",
+          "retry": null,
+          "fix": null
+        },
+        {
+          "state": "degraded",
+          "subject": {
+            "text": "#rules"
+          },
+          "text": "Missing permissions",
+          "retry": "2026-12-01T12:00:00Z",
+          "fix": null
+        },
+        {
+          "state": "degraded",
+          "subject": {
+            "text": "Regular"
+          },
+          "text": "x",
+          "retry": null,
+          "fix": {
+            "invite": "",
+            "join": false,
+            "group": "levels",
+            "key": "rewards",
+            "title": "levels"
+          }
+        },
+        {
+          "state": "degraded",
+          "subject": null,
+          "text": "y",
+          "retry": null,
+          "fix": {
+            "invite": "https://discord.com/oauth2/authorize?client_id=1&guild_id=2",
+            "join": true,
+            "group": "",
+            "key": "",
+            "title": ""
+          }
+        }
+      ],
+      "silent": [
+        {
+          "key": "tags.shadow",
+          "label": "Prefix: silent"
+        }
+      ],
+      "groups": [
+        {
+          "title": null,
+          "state": "ok",
+          "figures": [
+            {
+              "label": "Count",
+              "value": {
+                "text": "12,345"
+              },
+              "headline": true
+            },
+            {
+              "label": "Ratio",
+              "value": {
+                "text": "0 / 1,500",
+                "n": 0,
+                "of": 1500
+              },
+              "headline": false
+            },
+            {
+              "label": "At",
+              "value": {
+                "text": "",
+                "at": "2026-12-01T12:00:00Z"
+              },
+              "headline": false
+            },
+            {
+              "label": "Never",
+              "value": {
+                "text": "Never"
+              },
+              "headline": false
+            },
+            {
+              "label": "Word",
+              "value": {
+                "text": "Off"
+              },
+              "headline": false
+            },
+            {
+              "label": "Link",
+              "value": {
+                "text": "Posted",
+                "url": "https://discord.com/channels/1/2"
+              },
+              "headline": false
+            },
+            {
+              "label": "Role",
+              "value": {
+                "text": "Unknown role 66"
+              },
+              "headline": false
+            },
+            {
+              "label": "Member",
+              "value": {
+                "text": "ann"
+              },
+              "headline": false
+            },
+            {
+              "label": "No member",
+              "value": {
+                "text": "Unknown member 77"
+              },
+              "headline": false
+            },
+            {
+              "label": "List",
+              "value": {
+                "text": "Unknown channel 55, ann, 1"
+              },
+              "headline": false
+            }
+          ]
+        },
+        {
+          "title": {
+            "text": "example-org/app"
+          },
+          "state": "degraded",
+          "figures": [
+            {
+              "label": "Items",
+              "value": {
+                "text": "3"
+              },
+              "headline": false
+            }
+          ]
+        }
+      ],
+      "queues": [
+        {
+          "label": "Role changes",
+          "waiting": 0,
+          "max": 1000,
+          "bytes": 0,
+          "oldestAt": null,
+          "dropped": 0,
+          "droppedProtected": 0,
+          "failed": 0,
+          "expired": 0
+        },
+        {
+          "label": "Posts",
+          "waiting": 2,
+          "max": 0,
+          "bytes": 2048,
+          "oldestAt": "2026-12-01T12:00:00Z",
+          "dropped": 3,
+          "droppedProtected": 1,
+          "failed": 4,
+          "expired": 5
+        }
+      ],
+      "host": {
+        "handled": 3,
+        "errors": 0,
+        "panics": 0,
+        "queued": 0,
+        "queuedBytes": 2048,
+        "dropped": 0,
+        "droppedProtected": 1,
+        "discarded": 0,
+        "jobRestarts": 0
+      }
+    },
+    {
+      "module": "status",
+      "label": "Status",
+      "mode": "",
+      "group": "",
+      "state": "ok",
+      "problems": [],
+      "silent": [],
+      "groups": [],
+      "queues": [],
+      "host": {
+        "handled": 0,
+        "errors": 0,
+        "panics": 0,
+        "queued": 0,
+        "queuedBytes": 0,
+        "dropped": 0,
+        "droppedProtected": 0,
+        "discarded": 0,
+        "jobRestarts": 0
+      }
+    }
+  ]
+}

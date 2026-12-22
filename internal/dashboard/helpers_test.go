@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/permissions"
@@ -71,7 +72,7 @@ func testDeps(tb testing.TB, log *slog.Logger, dbtx db.DBTX, access dashboard.Ac
 		Log: log, Now: time.Now, DB: dbtx, Read: read, BindingLog: noBindingLog{}, GuildID: testGuild,
 		ClientID: testClientID, Access: access, Caps: testCaps(tb, staffDoc()),
 		Health: fakeHealth{}, Gateway: fakeGateway{}, Version: "test", Started: time.Unix(1_700_000_000, 0).UTC(),
-		Permissions: fakePermissions{}, Silent: testSilent,
+		Permissions: fakePermissions{}, Silent: testSilent, Names: discordtest.Caches(), Titles: core.Literal,
 		SelfCache: cache.NewSelfUserCache(), SelfREST: &fakeSelfREST{err: errNoDiscord},
 		People: newPeople(log, memberCache{}, fakeUsers{}), Locales: i18n.NewLocales(i18ntest.Catalog(tb), core.Fixed(core.Shared{})),
 	}
@@ -114,17 +115,16 @@ type errRow struct{}
 
 func (errRow) Scan(...any) error { return errNoDB }
 
-// fakeHealth is a host's health report with two rows.
+// fakeHealth is a host's health report: a feature in each mode and a service with a problem.
 type fakeHealth struct{}
 
 func (fakeHealth) Health(context.Context) []core.ModuleHealth {
 	return []core.ModuleHealth{
-		{Module: "antispam", Mode: core.ModeShadow, Health: core.Health{Fields: []core.Field{{Name: "Mode", Value: "live"}}}, Host: core.HostStats{Handled: 3, QueuedBytes: 2048, DroppedProtected: 1}},
-		{Module: "tags", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow"}}},
-		{Module: "levels", Mode: core.ModeOff},
-		{Module: "dashboard", Health: core.Health{
-			State: core.StateDegraded, Detail: "not serving: listen tcp :1: in use",
-			Fields: []core.Field{{Name: "Listen", Value: "127.0.0.1:0"}, {Name: "Web directory", Value: "/srv/web"}},
+		{Module: "antispam", Mode: core.ModeShadow, Label: core.Literal("Anti-spam"), Group: "antispam", Host: core.HostStats{Handled: 3, QueuedBytes: 2048, DroppedProtected: 1}},
+		{Module: "tags", Label: core.Literal("Tags"), Group: "tags", Mode: core.ModeOn, Health: core.Health{Silent: []string{"tags.shadow"}}},
+		{Module: "levels", Label: core.Literal("Levels"), Group: "levels", Mode: core.ModeOff},
+		{Module: "dashboard", Label: core.Literal("Dashboard"), State: core.StateDegraded, Health: core.Health{
+			Problems: []core.Problem{{State: core.StateDegraded, Text: core.Literal("Not reachable")}},
 		}},
 	}
 }

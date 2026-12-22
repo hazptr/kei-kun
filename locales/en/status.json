@@ -19,78 +19,9 @@
     "description": "/status field value: the gateway latency (42 ms).",
     "placeholders": { "ping": { "type": "Duration", "format": "narrow" } }
   },
-  "state": "{state, select, ok {OK} degraded {Degraded} down {Down} other {Unknown}}",
-  "@state": {
-    "description": "/status: a module's state, the first line of its row. Degraded is working with losses (events dropped, a dependency slow).",
-    "placeholders": { "state": { "type": "String" } }
-  },
-  "state_detail": "{state}: {detail}",
-  "@state_detail": {
-    "description": "/status: a module's state followed by what is wrong (Degraded: last post failed: …); detail is the module's own text.",
-    "placeholders": { "state": { "type": "Msg" }, "detail": { "type": "String" } }
-  },
-  "off": "Off",
-  "@off": {
-    "description": "/status: the whole row of a feature module that is off (its mode): not running."
-  },
-  "state_shadow": "{state} · Shadow",
-  "@state_shadow": {
-    "description": "/status: the state of a feature module running in shadow mode (it logs what it would do and acts on nothing), as OK · Shadow.",
-    "placeholders": { "state": { "type": "Msg" } }
-  },
-  "field": "{name}: {value}",
-  "@field": {
-    "description": "/status: one figure a module reports about itself (Cached messages: ~12), its name and value the module's own text.",
-    "placeholders": { "name": { "type": "String" }, "value": { "type": "String" } }
-  },
-  "handled": "Handled: {n}",
-  "@handled": {
-    "description": "/status: a count the bot keeps per module: events, commands and other calls the module finished since start, failed ones included.",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "errors": "Errors: {n}",
-  "@errors": {
-    "description": "/status: a count the bot keeps per module: calls of the module that failed since start.",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "panics": "Panics: {n}",
-  "@panics": {
-    "description": "/status: a count the bot keeps per module: calls of the module that crashed since start.",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "queued": "Queued: {n}",
-  "@queued": {
-    "description": "/status: a count the bot keeps per module: events waiting for the module now.",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "dropped": "Dropped: {n}",
-  "@dropped": {
-    "description": "/status: a count the bot keeps per module: events dropped since start because the module's queue was full.",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "dropped_protected": "Dropped protected: {n}",
-  "@dropped_protected": {
-    "description": "/status: a count the bot keeps per module: of the dropped events, those that weren't new or edited messages (deletes, member events, audit entries).",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "discarded": "Discarded: {n}",
-  "@discarded": {
-    "description": "/status: a count the bot keeps per module: events still queued when the last shutdown ran out of time.",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "job_restarts": "Job restarts: {n}",
-  "@job_restarts": {
-    "description": "/status: a count the bot keeps per module: restarts of the module's background jobs after a failure.",
-    "placeholders": { "n": { "type": "int" } }
-  },
-  "queued_size": "Queued size: {size}",
-  "@queued_size": {
-    "description": "/status: the estimated memory the events waiting for the module take (2.4 KiB, 19 MiB).",
-    "placeholders": { "size": { "type": "Size" } }
-  },
   "list": "{head} · {tail}",
   "@list": {
-    "description": "/status: two items of a row's line joined (Handled: 40 · Errors: 2); applied pairwise for more.",
+    "description": "/status: two items of a row's line joined (Tags: 47 · Shadow); applied pairwise for more.",
     "placeholders": { "head": { "type": "Msg" }, "tail": { "type": "Msg" } }
   },
   "cap_view": "View bot status",
@@ -100,5 +31,62 @@
   "cap_view_help": "Run /status: version, uptime, gateway ping and each module's health.",
   "@cap_view_help": {
     "description": "Capability help (status.view)."
+  },
+  "problem_title": "{module} · {state, select, degraded {Degraded} down {Down} other {Unknown}}",
+  "@problem_title": {
+    "description": "/status field name: a module with problems and its state. Degraded is working with losses (events dropped, a dependency slow).",
+    "placeholders": {
+      "module": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "subject": "{subject}: {text}",
+  "@subject": {
+    "description": "/status: a problem or a figure: what it is about (a setting, repository, channel), then the problem or value (Hints: No extensions read yet; Tags: 47).",
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "shadow": "Shadow",
+  "@shadow": {
+    "description": "/status: a feature module running in shadow mode: it logs what it would do and acts on nothing."
+  },
+  "features": "Features",
+  "@features": {
+    "description": "/status field name: the running feature modules, a line each."
+  },
+  "services": "Services",
+  "@services": {
+    "description": "/status field name: the core services that are OK."
+  },
+  "off": "Off",
+  "@off": {
+    "description": "/status field name: the feature modules that are off."
+  },
+  "grant": "Grant permissions",
+  "@grant": {
+    "description": "/status: a link that invites the bot again with the permissions it lacks."
+  },
+  "add": "Add to server",
+  "@add": {
+    "description": "/status: the link that adds the bot to the server."
+  },
+  "more_modules": "{n, plural, one {and # more module} other {and # more modules}}",
+  "@more_modules": {
+    "description": "/status, its last line: how many modules with problems don't fit.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
   }
 }

@@ -2,7 +2,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
-import type { Brand, Me, Status } from "@/api/gen/dashboard";
+import type { Brand, HealthProblem, Me, ModuleStatus, Status } from "@/api/gen/dashboard";
 import type { ErrorBody } from "@/api/gen/webapi";
 import { App } from "@/app/App";
 import { type Api, ApiError } from "@/app/api";
@@ -30,8 +30,6 @@ export function status(over: Partial<Status> = {}): Status {
     startedAt: "2026-12-09T12:31:00Z",
     gateway: { state: "Ready", latencyMs: 42 },
     modules: [],
-    permissions: { inServer: true, checked: true, missing: [], inviteUrl: "", channels: [] },
-    commands: { pending: false, refused: false },
     ...over,
   };
 }
@@ -58,6 +56,27 @@ export const host = {
   discarded: 0,
   jobRestarts: 0,
 };
+
+/** A row of the health report: a core service that is OK. */
+export function moduleRow(over: Partial<ModuleStatus> & { readonly module: string }): ModuleStatus {
+  return {
+    label: over.module,
+    mode: "",
+    group: "",
+    state: "ok",
+    problems: [],
+    silent: [],
+    groups: [],
+    queues: [],
+    host,
+    ...over,
+  };
+}
+
+/** A problem without a subject, a retry or a fix. */
+export function problem(over: Partial<HealthProblem> = {}): HealthProblem {
+  return { state: "degraded", subject: null, text: "Slow", retry: null, fix: null, ...over };
+}
 
 /** A promise and the function that settles it: an answer still on its way. */
 export function deferred<T>() {

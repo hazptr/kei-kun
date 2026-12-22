@@ -107,38 +107,10 @@ type Members struct {
 
 // Status is GET /api/status: what /status shows.
 type Status struct {
-	Version     string            `json:"version"`
-	StartedAt   time.Time         `json:"startedAt"`
-	Gateway     GatewayStatus     `json:"gateway"`
-	Modules     []ModuleStatus    `json:"modules"`
-	Permissions PermissionsStatus `json:"permissions"`
-	Commands    CommandsStatus    `json:"commands"`
-}
-
-// CommandsStatus is the slash commands' registration for the bound server.
-type CommandsStatus struct {
-	Pending bool `json:"pending"` // not registered after a result: none before the first one
-	// Refused is set while pending because Discord refused for want of access (the bot isn't in
-	// the server or lacks the applications.commands scope): the invite link fixes it.
-	Refused bool `json:"refused"`
-}
-
-// PermissionsStatus is the bot's server permissions against the set its modules need. Every
-// viewer gets it whole: the names and the link aren't secret.
-type PermissionsStatus struct {
-	InServer  bool     `json:"inServer"`  // false only once the gateway said the bot isn't in the server
-	Checked   bool     `json:"checked"`   // false while the bot's member and roles aren't cached
-	Missing   []string `json:"missing"`   // Discord's names of the permissions it lacks; [] when none or unchecked
-	InviteURL string   `json:"inviteUrl"` // grants the required set; "" without a report
-	// Channels is reserved for per-channel checks (ADR 0009 follow-up perms-channels): the
-	// channels a module needs that deny the bot something. Always [] for now.
-	Channels []ChannelPermissions `json:"channels"`
-}
-
-// ChannelPermissions is one channel the bot lacks permissions in.
-type ChannelPermissions struct {
-	ID      snowflake.ID `json:"id"`
-	Missing []string     `json:"missing"` // Discord's names
+	Version   string         `json:"version"`
+	StartedAt time.Time      `json:"startedAt"`
+	Gateway   GatewayStatus  `json:"gateway"`
+	Modules   []ModuleStatus `json:"modules"`
 }
 
 // GatewayStatus is the gateway's connection.
@@ -147,30 +119,83 @@ type GatewayStatus struct {
 	LatencyMs int64  `json:"latencyMs"` // heartbeat latency
 }
 
-// ModuleStatus is one row of the host's health report.
+// ModuleStatus is one row of the host's health report (core.ModuleHealth), its texts rendered for
+// the request.
 type ModuleStatus struct {
 	Module string `json:"module"`
+	Label  string `json:"label"` // its name for people
 	// Mode is a feature module's mode: "off", "shadow" or "on"; "" for a core service.
-	Mode   string `json:"mode"`
-	State  string `json:"state"`  // "ok", "degraded" or "down"
-	Detail string `json:"detail"` // usually "" when OK
+	Mode  string `json:"mode"`
+	Group string `json:"group"` // its settings group; "" none
+	State string `json:"state"` // the worst of Problems: "ok", "degraded" or "down"
+	// Problems are what is wrong; [] when OK.
+	Problems []HealthProblem `json:"problems"`
 	// Silent are the inner switches that keep a feature of a running module silent: it logs
 	// what it would do and sends nothing. [] none.
 	Silent []SilentSwitch `json:"silent"`
-	Fields []HealthField  `json:"fields"`
+	Groups []HealthGroup  `json:"groups"` // its figures
+	Queues []HealthQueue  `json:"queues"` // its queues of side effects
 	Host   HostStats      `json:"host"`
+}
+
+// HealthProblem is one thing wrong with a module and where to fix it.
+type HealthProblem struct {
+	State   string       `json:"state"`                                        // "degraded" or "down"
+	Subject *HealthValue `json:"subject" tstype:"HealthValue | null,required"` // what it is about; null: the module
+	Text    string       `json:"text"`
+	Retry   *time.Time   `json:"retry" tstype:"string | null,required"` // the next try or the end of a pause; null none
+	Fix     *HealthFix   `json:"fix" tstype:"HealthFix | null,required"`
+}
+
+// HealthFix is where a problem is fixed: the invite link, or a settings group.
+type HealthFix struct {
+	Invite string `json:"invite"` // the invite link; "": Group
+	Join   bool   `json:"join"`   // with Invite: the link adds the bot to the server, which it isn't in
+	Group  string `json:"group"`  // a settings group
+	Key    string `json:"key"`    // the group's key; "": the group
+	Title  string `json:"title"`  // the group's title
+}
+
+// HealthGroup is a block of figures.
+type HealthGroup struct {
+	Title   *HealthValue   `json:"title" tstype:"HealthValue | null,required"` // null: the module's own figures
+	State   string         `json:"state"`                                      // a badge when not "ok"
+	Figures []HealthFigure `json:"figures"`
+}
+
+// HealthFigure is one labelled value.
+type HealthFigure struct {
+	Label    string      `json:"label"`
+	Value    HealthValue `json:"value"`
+	Headline bool        `json:"headline"` // on the module's row too
+}
+
+// HealthValue is a value as text; At, URL and N of Of are what the page adds to it.
+type HealthValue struct {
+	Text string     `json:"text"`          // numbers, names and lists as text; "" with At
+	At   *time.Time `json:"at,omitempty"`  // a time, shown relative and ticking
+	URL  string     `json:"url,omitempty"` // a link's address
+	N    *int64     `json:"n,omitempty"`   // a ratio's part, for its bar
+	Of   *int64     `json:"of,omitempty"`  // a ratio's whole
+}
+
+// HealthQueue is a queue of a module's side effects; its counters are since start.
+type HealthQueue struct {
+	Label            string     `json:"label"`
+	Waiting          int        `json:"waiting"`
+	Max              int        `json:"max"` // the bound on Waiting; 0: no single one
+	Bytes            int64      `json:"bytes"`
+	OldestAt         *time.Time `json:"oldestAt" tstype:"string | null,required"` // when the oldest was queued; null: none waits
+	Dropped          int64      `json:"dropped"`
+	DroppedProtected int64      `json:"droppedProtected"`
+	Failed           int64      `json:"failed"`
+	Expired          int64      `json:"expired"`
 }
 
 // SilentSwitch is an inner switch keeping a feature silent (ADR 0020 §1).
 type SilentSwitch struct {
 	Key   string `json:"key"`   // its setting key, "<group>.<key>" ("tags.shadow")
 	Label string `json:"label"` // its silent state as the settings name it ("Prefix: silent")
-}
-
-// HealthField is one name/value pair of a row.
-type HealthField struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
 }
 
 // HostStats is what the host counted for a module since start.
@@ -249,9 +274,10 @@ type FeatureModule struct {
 	Stored  string `json:"stored"`
 	// Since is when it started running so (this mode, built or not) across restarts; null when
 	// not recorded yet.
-	Since  *time.Time `json:"since" tstype:"string | null,required"`
-	State  string     `json:"state"`  // its health: "ok", "degraded" or "down"
-	Detail string     `json:"detail"` // usually "" when OK; "" for an Off module
+	Since *time.Time `json:"since" tstype:"string | null,required"`
+	State string     `json:"state"` // its health: "ok", "degraded" or "down"
+	// Problems are what is wrong; [] when OK and for an Off module.
+	Problems []HealthProblem `json:"problems"`
 	// Silent are its inner switches that keep a feature silent while it runs; [] none.
 	Silent []SilentSwitch `json:"silent"`
 	// Posting are the log categories it posts to, by their settings labels (the log channels
@@ -267,9 +293,10 @@ type FeatureModule struct {
 
 // ServiceModule is a core service's health row: no mode controls it.
 type ServiceModule struct {
-	Name   string `json:"name"`
-	State  string `json:"state"`
-	Detail string `json:"detail"`
+	Name     string          `json:"name"`
+	Label    string          `json:"label"` // its name for people
+	State    string          `json:"state"`
+	Problems []HealthProblem `json:"problems"`
 }
 
 // RestartState says whether the dashboard can restart the bot.

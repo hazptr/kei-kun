@@ -1,9 +1,11 @@
 import { CircleAlert } from "lucide-react";
+import { useId } from "react";
 import { Link } from "react-router";
 import type { FeatureModule, Modules, ServiceModule } from "@/api/gen/dashboard";
 import { useNow } from "@/app/clock";
-import { formatStarted, moduleTone } from "@/app/format";
-import { ModeBadge, modeLabel, StateBadge, silentLabels, toneText } from "@/app/health";
+import { formatStarted } from "@/app/format";
+import { ModeBadge, modeLabel, StateBadge, silentLabels } from "@/app/health";
+import { groupPage, Problems } from "@/app/problems";
 import { ErrorState } from "@/app/states";
 import { list, relativeTime, t } from "@/app/strings";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -139,17 +141,20 @@ interface FeatureRowProps {
 
 function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) {
   const now = useNow();
+  const titleId = useId();
   const off = f.running === "off";
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className={cn("font-medium", off && "text-muted-foreground")}>{f.label}</h3>
+          <h3 id={titleId} className={cn("font-medium", off && "text-muted-foreground")}>
+            {f.label}
+          </h3>
           <ModeBadge mode={f.running} />
           {!off && <StateBadge state={f.state} />}
           {f.group !== "" && (
             <Link
-              to={`/m/settings/${f.group}`}
+              to={groupPage(f.group)}
               className="text-primary text-xs underline-offset-4 hover:underline"
               aria-label={t("modes.settingsOf", { module: f.label })}
             >
@@ -162,9 +167,7 @@ function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) 
             {t("modes.atRestart", { mode: modeLabel(f.stored) })}
           </p>
         )}
-        {!off && f.detail !== "" && (
-          <p className={cn("text-sm", toneText[moduleTone(f.state)])}>{f.detail}</p>
-        )}
+        {!off && <Problems problems={f.problems} titleId={titleId} />}
         {!off && f.silent.length > 0 && (
           <p className="text-amber-700 text-xs dark:text-amber-400">{silentLabels(f.silent)}</p>
         )}
@@ -195,15 +198,16 @@ function FeatureRow({ feature: f, value, readOnly, onChange }: FeatureRowProps) 
 }
 
 function ServiceRow({ service: s }: { readonly service: ServiceModule }) {
+  const titleId = useId();
   return (
     <li className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="font-medium font-mono text-sm">{s.name}</h3>
+        <h3 id={titleId} className="font-medium text-sm">
+          {s.label}
+        </h3>
         <StateBadge state={s.state} />
       </div>
-      {s.detail !== "" && (
-        <p className={cn("text-sm", toneText[moduleTone(s.state)])}>{s.detail}</p>
-      )}
+      <Problems problems={s.problems} titleId={titleId} />
     </li>
   );
 }

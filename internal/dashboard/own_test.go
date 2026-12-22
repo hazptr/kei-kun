@@ -11,39 +11,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
-// TestStatusRoute: /api/status carries the host's rows (a feature module's mode and its silent
-// inner switches, none for a core service), the gateway and
-// the permissions report, as /status shows them; staff who aren't Administrators get the
-// dashboard's own row without its listen address, web directory or listen error.
-func TestStatusRoute(t *testing.T) {
-	t.Parallel()
-	const zero = `"host":{"handled":0,"errors":0,"panics":0,"queued":0,"queuedBytes":0,"dropped":0,"droppedProtected":0,"discarded":0,"jobRestarts":0}`
-	const head = `{"version":"test","startedAt":"2023-11-14T22:13:20Z","gateway":{"state":"Ready","latencyMs":42},` +
-		`"modules":[{"module":"antispam","mode":"shadow","state":"ok","detail":"","silent":[],"fields":[{"name":"Mode","value":"live"}],` +
-		`"host":{"handled":3,"errors":0,"panics":0,"queued":0,"queuedBytes":2048,"dropped":0,"droppedProtected":1,"discarded":0,"jobRestarts":0}},` +
-		`{"module":"tags","mode":"on","state":"ok","detail":"","silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"fields":[],` + zero + `},` +
-		`{"module":"levels","mode":"off","state":"ok","detail":"","silent":[],"fields":[],` + zero + `},`
-	const noStats = zero + `}],` +
-		`"permissions":{"inServer":true,"checked":true,"missing":["Kick Members"],"inviteUrl":"https://discord.com/oauth2/authorize?x","channels":[]},` +
-		`"commands":{"pending":false,"refused":false}}`
-	for _, tt := range []struct {
-		admin bool
-		want  string
-	}{
-		{true, head + `{"module":"dashboard","mode":"","state":"degraded","detail":"not serving: listen tcp :1: in use","silent":[],` +
-			`"fields":[{"name":"Listen","value":"127.0.0.1:0"},{"name":"Web directory","value":"/srv/web"}],` + noStats},
-		{false, head + `{"module":"dashboard","mode":"","state":"degraded","detail":"not serving; not built","silent":[],` +
-			`"fields":[{"name":"Sessions","value":"unknown"}],` + noStats},
-	} {
-		d, _ := newDashboard(t, options{webDir: "/nonexistent-web"})
-		dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann", Admin: tt.admin}))
-		rec := do(t, d, "GET", dashboard.PathStatus, nil)
-		if rec.Code != http.StatusOK || rec.Body.String() != tt.want {
-			t.Errorf("admin %v: %d %s", tt.admin, rec.Code, rec.Body)
-		}
-	}
-}
-
 // TestMeSections: /api/me lists the viewer's capabilities and the sections whose capability they
 // hold, in order, each with its capability, and the viewer's admin flag.
 func TestMeSections(t *testing.T) {
@@ -70,28 +37,6 @@ func TestMeSections(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Body.String() != tt.want {
 			t.Errorf("admin %v: %d %s", tt.admin, rec.Code, rec.Body)
 		}
-	}
-}
-
-// TestStatusRouteNoPermissions: without a permissions report the field is there, unchecked and
-// empty.
-func TestStatusRouteNoPermissions(t *testing.T) {
-	t.Parallel()
-	cfg, err := dashboard.ParseConfig(dashboard.Vars{BaseURL: "http://" + testHost, Listen: "127.0.0.1:0", WebDir: fixture(t), ClientSecret: testSecret})
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps := testDeps(t, slog.New(slog.DiscardHandler), noDB{}, &fakeAccess{})
-	deps.Permissions = nil
-	d, err := dashboard.New(cfg, deps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dashboard.SetGate(d, allow(webapi.Viewer{UserID: 1, Name: "ann", Admin: true}))
-	rec := do(t, d, "GET", dashboard.PathStatus, nil)
-	const want = `"permissions":{"inServer":true,"checked":false,"missing":[],"inviteUrl":"","channels":[]},"commands":{"pending":false,"refused":false}}`
-	if rec.Code != http.StatusOK || !strings.HasSuffix(rec.Body.String(), want) {
-		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
 

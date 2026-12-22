@@ -1,0 +1,27 @@
+title: kei-kun v1.2
+colour: 0x3498db
+
+[Up since] inline true
+<t:1796126400:R>
+
+[Gateway ping] inline true
+42 ms
+
+[Features] inline false
+**F0** · Value: 12,345
+**F1** · Value: 12 / 50
+**F2** · Value: <t:1796130000:R>
+**F3** · Value: Never
+**F4** · Value: \~12 \*x\*
+**F5** · Value: [Posted \[1\]](https://discord.com/channels/1/2)
+**F6** · Value: <#5>
+**F7** · Value: <@&6>
+**F8** · Value: <@7>
+**F9** · Value: <@7>, a, and 2 more
+**Tags** · Shadow · Prefix: silent · tags.x · Tags: 47
+
+[Services] inline false
+Binding, Log posts, Commands
+
+[Off] inline false
+Levels, Emoji

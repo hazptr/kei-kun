@@ -288,7 +288,7 @@ export function modulesFixture(available = true): Modules {
         stored: "on",
         since: "2026-12-18T10:00:00Z",
         state: "ok",
-        detail: "",
+        problems: [],
         silent: [],
         posting: null,
         group: "antispam",
@@ -302,7 +302,15 @@ export function modulesFixture(available = true): Modules {
         stored: "off",
         since: null,
         state: "degraded",
-        detail: "slow",
+        problems: [
+          {
+            state: "degraded",
+            subject: null,
+            text: "slow",
+            retry: null,
+            fix: { invite: "", join: false, group: "tags", key: "shadow", title: "Tags" },
+          },
+        ],
         silent: [{ key: "tags.shadow", label: "Prefix: silent" }],
         posting: null,
         group: "tags",
@@ -316,7 +324,7 @@ export function modulesFixture(available = true): Modules {
         stored: "on",
         since: null,
         state: "ok",
-        detail: "",
+        problems: [],
         silent: [],
         posting: ["Messages", "Moderation"],
         group: "",
@@ -324,7 +332,7 @@ export function modulesFixture(available = true): Modules {
       },
     ],
     problems: ["bogus is not a setting"],
-    services: [{ name: "logpost", state: "ok", detail: "" }],
+    services: [{ name: "logpost", label: "Log posts", state: "ok", problems: [] }],
     restart: { available, startedAt: "2026-12-18T10:00:00Z" },
   };
 }

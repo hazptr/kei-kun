@@ -141,48 +141,6 @@ func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, out)
 }
 
-// status answers GET /api/status: the host's health rows and the gateway, as /status shows
-// them; for a viewer without dashboard.setup the dashboard's own row leaves out the listen
-// address, the web directory and the listen error.
-func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
-	p := d.locales.ForRequest(r)
-	rows := d.health.Health(r.Context())
-	out := Status{
-		Version: d.version, StartedAt: d.started,
-		Gateway: GatewayStatus{State: d.gateway.Status().String(), LatencyMs: d.gateway.Latency().Milliseconds()},
-		Modules: make([]ModuleStatus, 0, len(rows)),
-		// Without a report the bot counts as in the server, as /api/setup has it.
-		Permissions: PermissionsStatus{InServer: true},
-	}
-	for i := range rows {
-		row := &rows[i]
-		m := ModuleStatus{
-			Module: row.Module, Mode: string(row.Mode), State: row.Health.State.String(), Detail: row.Health.Detail,
-			Silent: d.silentSwitches(p, row.Health.Silent),
-			Fields: make([]HealthField, 0, len(row.Health.Fields)),
-			Host: HostStats{
-				Handled: row.Host.Handled, Errors: row.Host.Errors, Panics: row.Host.Panics, Queued: row.Host.Queued,
-				QueuedBytes: row.Host.QueuedBytes, Dropped: row.Host.Dropped, DroppedProtected: row.Host.DroppedProtected,
-				Discarded: row.Host.Discarded, JobRestarts: row.Host.JobRestarts,
-			},
-		}
-		for _, f := range row.Health.Fields {
-			m.Fields = append(m.Fields, HealthField{Name: f.Name, Value: f.Value})
-		}
-		out.Modules = append(out.Modules, m)
-	}
-	if d.perms != nil {
-		p := d.perms.Report()
-		out.Permissions = PermissionsStatus{
-			InServer: p.Server != permissions.MembershipOut, Checked: p.Checked, Missing: p.Missing, InviteURL: p.InviteURL,
-		}
-	}
-	if d.cmds != nil {
-		out.Commands.Pending, out.Commands.Refused = d.cmds.CommandsState()
-	}
-	return writeJSON(w, out)
-}
-
 // logout answers POST /api/logout: the session deleted, its cookie cleared, audited.
 func (d *Dashboard) logout(w http.ResponseWriter, r *http.Request) error {
 	s := stateOf(r).session

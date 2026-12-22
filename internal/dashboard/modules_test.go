@@ -61,7 +61,7 @@ func (r *fakeRestarter) Restart() error {
 }
 
 // TestModulesRoute: /api/modules lists each feature module with its modes, the running and the
-// stored one, since when it runs so (null when not recorded), its health row's state, detail and
+// stored one, since when it runs so (null when not recorded), its health row's state, problems and
 // silent switches (a module the host has no row for is OK), its group and its Off note ("" none); the modules group's
 // problems rendered; the other rows as core services; and the restart's availability and the
 // process's start.
@@ -78,18 +78,18 @@ func TestModulesRoute(t *testing.T) {
 	rec := do(t, d, http.MethodGet, dashboard.PathModules, nil)
 	const want = `{"features":[` +
 		`{"name":"antispam","label":"Anti-spam","modes":["off","shadow","on"],"running":"shadow","stored":"on",` +
-		`"since":"2026-12-20T10:00:00Z","state":"ok","detail":"","silent":[],"posting":null,"group":"antispam",` +
+		`"since":"2026-12-20T10:00:00Z","state":"ok","problems":[],"silent":[],"posting":null,"group":"antispam",` +
 		`"offNote":"Off leaves the honeypot notice posted."},` +
 		`{"name":"tags","label":"Tags","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"detail":"","silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"posting":null,"group":"tags","offNote":""},` +
+		`"problems":[],"silent":[{"key":"tags.shadow","label":"Prefix: silent"}],"posting":null,"group":"tags","offNote":""},` +
 		`{"name":"levels","label":"Levels","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"posting":null,"group":"levels","offNote":""},` +
+		`"problems":[],"silent":[],"posting":null,"group":"levels","offNote":""},` +
 		`{"name":"mod","label":"Moderation","modes":["off","on"],"running":"off","stored":"off","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"posting":null,"group":"","offNote":""},` +
+		`"problems":[],"silent":[],"posting":null,"group":"","offNote":""},` +
 		`{"name":"modlog","label":"Mod log","modes":["off","on"],"running":"on","stored":"on","since":null,"state":"ok",` +
-		`"detail":"","silent":[],"posting":["Messages","Moderation"],"group":"","offNote":""}],` +
+		`"problems":[],"silent":[],"posting":["Messages","Moderation"],"group":"","offNote":""}],` +
 		`"problems":["bogus is not a setting"],` +
-		`"services":[{"name":"dashboard","state":"degraded","detail":"not serving: listen tcp :1: in use"}],` +
+		`"services":[{"name":"dashboard","label":"Dashboard","state":"degraded","problems":[{"state":"degraded","subject":null,"text":"Not reachable","retry":null,"fix":null}]}],` +
 		`"restart":{"available":true,"startedAt":"2023-11-14T22:13:20Z"}}`
 	if rec.Code != http.StatusOK || rec.Body.String() != want {
 		t.Errorf("%d %s\nwant %s", rec.Code, rec.Body, want)

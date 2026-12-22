@@ -33,8 +33,8 @@ type Report struct {
 	At time.Time `json:"at"`
 	// Gateway is the gateway's state; healthy only when "Ready".
 	Gateway string `json:"gateway"`
-	// Down lists the health rows in StateDown, as "module: detail"; an Off module's stand-in is
-	// never one (ADR 0020 §1).
+	// Down lists the problems in StateDown, as "module: text", or "module: subject: text" when it is
+	// about something that has a name in text; none of an Off module (ADR 0020 §1).
 	Down []string `json:"down,omitempty"`
 }
 
@@ -91,8 +91,8 @@ func (m *Module) write(ctx context.Context) error {
 	r := Report{At: m.now(), Gateway: m.gateway.Status().String()}
 	rows := m.health.Health(ctx)
 	for i := range rows {
-		if row := &rows[i]; row.Mode != core.ModeOff && row.Health.State == core.StateDown {
-			r.Down = append(r.Down, row.Module+": "+row.Health.Detail)
+		if row := &rows[i]; row.Mode != core.ModeOff && row.State == core.StateDown {
+			r.Down = append(r.Down, down(row)...)
 		}
 	}
 	b, err := json.Marshal(r)
@@ -107,6 +107,23 @@ func (m *Module) write(ctx context.Context) error {
 		return fmt.Errorf("write health report: %w", err)
 	}
 	return nil
+}
+
+// down is a line per problem that keeps row down.
+func down(row *core.ModuleHealth) []string {
+	var out []string
+	for i := range row.Health.Problems {
+		p := &row.Health.Problems[i]
+		if p.State != core.StateDown {
+			continue
+		}
+		line := row.Module + ": "
+		if subject, ok := p.Subject.(core.Msg); ok {
+			line += subject.English() + ": "
+		}
+		out = append(out, line+p.Text.English())
+	}
+	return out
 }
 
 // Clear removes the report at path, if there is one. The bot calls it at start, so a report

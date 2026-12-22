@@ -261,3 +261,30 @@ func msgSearchRequired() core.Msg {
 		Pattern: "Search required.",
 	}
 }
+
+// msgUnknownChannel: "Unknown channel {id}"
+func msgUnknownChannel(id string) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.unknown_channel",
+		Args:    []core.Arg{{Name: "id", Value: id}},
+		Pattern: "Unknown channel {id}",
+	}
+}
+
+// msgUnknownMember: "Unknown member {id}"
+func msgUnknownMember(id string) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.unknown_member",
+		Args:    []core.Arg{{Name: "id", Value: id}},
+		Pattern: "Unknown member {id}",
+	}
+}
+
+// msgUnknownRole: "Unknown role {id}"
+func msgUnknownRole(id string) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.unknown_role",
+		Args:    []core.Arg{{Name: "id", Value: id}},
+		Pattern: "Unknown role {id}",
+	}
+}
