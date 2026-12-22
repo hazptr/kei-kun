@@ -78,9 +78,9 @@ func TestBoundRealPool(t *testing.T) {
 	if got := pool.Config().MaxConns; got != db.MaxConns {
 		t.Errorf("pool of %d connections, want db.MaxConns (%d)", got, db.MaxConns)
 	}
+	start := time.Now() // before Bound, whose deadline runs from its call
 	ctx, cancel := db.Bound(t.Context())
 	defer cancel()
-	start := time.Now()
 	_, err := pool.Exec(ctx, `SELECT pg_sleep(30)`)
 	took := time.Since(start)
 	if !errors.Is(err, context.DeadlineExceeded) {
