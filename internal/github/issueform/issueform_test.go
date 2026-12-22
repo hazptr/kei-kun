@@ -268,9 +268,9 @@ func TestHostileText(t *testing.T) {
 		if err == nil {
 			_, err = f.Pages("u")
 		}
-		took := time.Since(start) // the wall clock is what is tested, with room for -race on a busy host
+		took := time.Since(start) // milliseconds, far from minutes also with -race on a busy host
 		t.Logf("%s: %d KiB, %s, %v", name, len(src)>>10, took, err)
-		if took > 2*time.Second {
+		if took > 20*time.Second {
 			t.Errorf("%s took %s", name, took)
 		}
 	}

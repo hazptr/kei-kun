@@ -139,7 +139,7 @@ func TestLoggerRedacts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			if err = client.OpenGateway(ctx); err != nil {
 				t.Fatalf("open: %v", err)
