@@ -680,3 +680,22 @@ has never run against real data, so slice 1 carries nothing over:
   row); health reads `Off, N unsent posts deleted at the next run` until then.
 - `extannounce_posts` has `UNIQUE (guild_id, change_id)`; a repeated handoff of a change set is a
   no-op.
+
+## Amendment (2026-12-22): the size of the index in a change set (`ext-bulk`)
+
+- Status: **Proposed**, with the amendment of the same date in
+  [ADR 0010](0010-extension-repository-announcements.md).
+
+A post that says every extension was updated needs to know how many there were at that publish. The
+package table can't tell later: a post may be sent after further polls.
+
+- **`ChangeSet` gains `Listed int`**: the repository's packages listed once the change set was
+  applied, unfiltered, entries kept because their code didn't parse included. The poll writes it in
+  the change log row's `diff` as `listed`, in the same transaction. No migration; a row without it
+  reads as 0, unknown.
+- **§8, Storage**: a sent outbox row's `diff` is emptied only when its message has no `All changes`
+  button. Kept ones go with their row, after 30 days or past the newest 500.
+- **§5's cursor, order and one row per change set are unchanged.** Nothing is combined at the
+  handoff; publishes between two polls are one change set, as before.
+- *Done* in ADR 0010's slice: `Listed` after a poll with additions, removals, re-adds, a rename and
+  an unparsed entry; an old row without it.

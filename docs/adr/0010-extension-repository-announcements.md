@@ -808,3 +808,329 @@ ADR 0011 slice 9's).
   one- and two-letter text (`e`, `eu`, `ka`, `e k`), which scans the listed rows; a word of three
   letters or more takes milliseconds through the trigram index unless it is common (`exa`, about
   0.2 s). Answers stay under 0.2 s (20 000 exact matches listed in 0.13 s).
+
+## Amendment (2026-12-22): large publishes (`ext-bulk`)
+
+- Status: **Proposed**. Replaces §9's full and summary forms and the summary part of the
+  `extrepos-render` amendment; the message, order, nonce, retries and backoff of §7 and §10 stay.
+- Architecture check: fits as-is. `core.Interactive` is an existing seam; the index gains one field
+  ([ADR 0017](0017-extension-index-service.md), amendment of the same date).
+
+### What was measured
+
+The publish history of one public repository, 2026-08-13 to 2026-12-22: 206 publishes with changes,
+1,370 packages growing to 1,733.
+
+| | Median | 75 % | 90 % | 95 % | Largest |
+|---|---|---|---|---|---|
+| Updated per publish | 10 | 27 | 100 | 243 | 1,442 |
+| New and removed per publish | 1 | 3 | 10 | 19 | 69 |
+
+- **Large publishes are normal**: 21 of 206 updated 100 or more, about one every six days; two
+  updated every package there was. Between a fifth of the repository and all of it there is nothing.
+- **A line is about 150 units**, of which the APK's URL is about 100, so one description holds about
+  26 lines, and a whole message about 39.
+- **Today's summary** gives a 265-change publish 3,500 units of names cut in the alphabet's first
+  letters, and its 2 new and 7 removed ones lose version, language and link.
+- **Publishes rarely follow each other closely**: the median gap is 15 hours; 14 gaps of 205 are 30
+  minutes or less, and only one package was updated on both sides of such a gap.
+
+### Options
+
+**A. The updated section of a large publish.** (1) Names until full, as today. (2) **Count and
+languages** past a fixed number of lines. (3) Three steps: lines, then names, then the count: a
+third layout for the 25 to 100 range, where a comma list still can't be searched on a phone.
+
+**B. Reaching every change.** (1) The file. (2) **A button opening a private, paged list.** (3) A
+page on the dashboard: members have no access to it.
+
+**C. Publishes close together.**
+
+1. *A quiet period* before sending. Replayed over the history on top of the 5-minute poll:
+
+   | Quiet, at most | Posts (206 without) | Added delay, average |
+   |---|---|---|
+   | 10 min, 30 min | 196 | 10 min, on every post |
+   | 15 min, 60 min | 196 | 15 min |
+   | 30 min, 120 min | 188 | 32 min |
+
+   The outbox can't fold rows safely once one has been attempted (its message may exist under its
+   nonce), so the wait would sit in the handoff: change sets stay in the log until their repository
+   is quiet, then fold into one outbox row, committed with the cursor. The nonce and the per-channel
+   order would hold. The one cursor would have to become one per repository (a waiting one would hold
+   back the others), `change_id` would become a range, `seeded_at`, the 7-day expiry and `Resume`
+   would act on groups, and renames would need pairing across sets, whose sources the log doesn't
+   store.
+2. **The poll interval, which already does this.** A poll compares the newest index with the stored
+   one, so everything published in between is one change set: first old version to last new one,
+   added then removed gives nothing, a rename across two publishes is paired by source ID. It is
+   atomic and already built and tested. `extensions.interval` (1m to 1d) is the window; at 30 min
+   the history gives 198 posts.
+
+### Decision
+
+A2, B2, C2.
+
+**No quiet period.** It would delay every post to merge one in twenty, and would not have merged the
+265-change publish with its neighbour, 8 h 44 min earlier. A server that wants fewer posts raises
+`interval`; `/ext` is then as old too. The docs say so.
+
+#### 1. The post
+
+One layout, replacing the full and summary forms. At most four embeds, one per non-empty section, in
+the order **New, Renamed, Removed, Updated** (Updated was second), each titled with its count. So a
+removal and an addition that are really a rename or a split stand next to each other when no source
+ID pairs them. Nothing is guessed from names: a wrong "replaced by" is worse than two lines.
+
+- **Lines** are §9's, with their order, marks, links, filters and escaping.
+- **Updated collapses past 25 lines** (after the filters; omitted ones count). It then shows its
+  title and the languages, most first, ties by code: `en 94 · pt-br 34 · es 29`. A package counts
+  under its shown language (`all` for several or none). At most 15 languages, then `N more languages`.
+- **The whole repository.** Collapsed, with the change set's `Listed` known: *base* = `Listed` −
+  new − re-added − renamed, all unfiltered with the omitted ones. Updated (unfiltered) ≥ base: the
+  title is `All 1,300 extensions updated`; ≥ 90 % of base: `Nearly all extensions updated: 1,300`.
+  No languages line in either case. The number is the filtered count.
+- **Room.** 6000 units less the author line, the titles and the collapsed description is shared
+  among the sections that have lines: smallest need first, each takes the smaller of its need, an
+  even share of what is left, and 4096. What it doesn't use goes to the rest. The share is never
+  under one line at its limits (about 1,420 units). A section cut short, or with omitted changes,
+  ends with `and N more`; room for that line is measured first.
+- The continuation embeds, the comma lists and the 3500-unit budget go.
+
+A post is **partial** when Updated is collapsed, a section is cut, or changes were omitted. Only a
+partial post needs a way to the rest:
+
+| Channel, from the cache when sending | The rest |
+|---|---|
+| Text | the button `All changes` |
+| Announcement, or not cached | `changes.md`, as today; no button |
+
+**Why the file stays there.** A published message is copied to servers that follow the channel. A
+press there reaches the bot as an interaction of another server, which the host drops, so the member
+sees Discord's "interaction failed". The file is copied and works. In a text channel the button
+replaces the file. An uncached channel's type is unknown, and the file works in both. Attach Files
+stays required. Crossposting (§12) stays a later slice and needs nothing from this one.
+
+**The minimal form** (§10, after `50035`) stays: the count lines, no button, no file.
+
+#### 2. The list
+
+`All changes` answers with an ephemeral message: one embed, author line the repository, every change
+of the post, not only the updates, since New can be cut too.
+
+- **15 lines a page**, in the post's section order, a section's heading (`**Updated**`) where it
+  starts and at the top of a page it continues on. Footer `Page 2 of 18`. Buttons *Previous* and
+  *Next*, disabled at the ends; no buttons when there is one page.
+- **A line gets 260 units** (4096 less four headings, over 15), 194 being the longest measured.
+  Over it, the link goes; still over, names and versions are cut to 32 units each, which always fits.
+- **Languages**: a select menu, shown for two or more. `All languages`, then languages by count
+  (`en (94)`), a language matching exactly what the breakdown counts. Discord allows 25 options and
+  the measured repository has 26 languages: past 24, the 23 largest and `Other`, which holds the
+  rest. Choosing one goes to page 1.
+- **Omitted changes** (past the 2 MiB cap) are one last line on the last page of `All languages`:
+  `… 12 more lines not shown`.
+- **Current settings apply**: filters, links and repository name are read at each press, so a
+  stricter `content` also applies to old posts. Counts may then differ from the post's.
+- **Locale**: the list renders in the presser's (`Locales.ForInteraction`); `New` gains the
+  locales. The order is the post's, so it is the same for everyone. Posts stay as they are until
+  `extrepos-i18n`.
+
+| Custom ID | Sent by | Answer |
+|---|---|---|
+| `/extannounce/open/{post}` | the post's button | a new ephemeral message, page 1 |
+| `/extannounce/page/{post}/{lang}/{page}` | *Previous*, *Next* | the message updated |
+| `/extannounce/lang/{post}` | the select menu, its value the language | the message updated, page 1 |
+
+`{post}` is the outbox row's `id`, known before the message is sent. `{lang}` is a language, `_`
+for all or `_other`; languages can't contain `_`. `{page}` counts from 1. At most 64 characters.
+All three are parsed as untrusted input: a post that isn't a positive int64 or a page that isn't a
+number is an error; a page out of range goes to the nearest; a language no change has any more reads
+as `_`.
+
+**Access**: all three patterns are `core.Public`. The list shows what the index publishes, through
+the filters `/ext` uses, so a forged ID reveals nothing.
+
+#### 3. Storage and lifetime
+
+No new table and no migration.
+
+- **`diff` is kept** when the message Discord returned carries the button; otherwise it is emptied
+  as today. Judging by the returned message also covers a resend that Discord answered with the
+  first message.
+- **`diff` gains `listed`**, copied from the change set. Rows without it never read as "All".
+- **Sent rows live 30 days, at most the newest 500 per server**, both applied by the daily purge.
+  With them the button answers `Expired.`
+- **Size**: 265 changes are about 140 KB of JSON (10 KB compressed), 1,442 about 780 KB. The measured
+  repository makes about 12 partial posts a month. The worst case, 500 rows at the 2 MiB cap, is
+  1 GiB.
+- **Reading.** A press reads one row by primary key. The decoded changes of the last 4 posts opened
+  are kept in memory, sorted, with one read and decode at a time, so many members pressing at once
+  cost one decode. The wait for it, the row and the repository read share one `db.Bound` (2 s); the
+  wait ends with it. A row never changes while its button exists, so nothing is invalidated. Expected
+  ≤ 24 MiB at the cap and under 8 MiB for real publishes; the slice measures it and adds the row to
+  `architecture.md`'s memory table.
+
+#### 4. What stays the same
+
+- **Outbox**: one row per change set, its nonce, order, crash behaviour and `Resume`. The post is
+  rendered at each attempt, so the button is part of the message from the first one. A press
+  between Discord's answer and the row's update works, since the row still has its `diff`.
+- **Settings**: none added. 25 is a constant: it is what fits in one description.
+- **Shadow**: renders as On; `would announce` gains `partial`. Components aren't registered in
+  Shadow or Off (ADR 0020), so old buttons then answer the host's `Expired.`
+- **`enabled` off**: nothing is posted; buttons of sent posts go on working.
+- **Health**: nothing added. A failed press is an error in the host's counters.
+- **Dashboard**: nothing added. The extension outbox view was dropped in ADR 0019 §2. Waiting,
+  dropped and refused posts show in health and the log, sent ones in their channel, there is
+  nothing to act on, and the list is a member-facing lookup (ADR 0019 §2).
+- **Rate limits**: still one message per post, without an upload in text channels. A press is one
+  interaction response, which doesn't count against the bot's global limit, and no other call.
+
+#### 5. Texts
+
+New messages in `extannounce.json`; `list_sep` and `more_section` go, `list_heading`, `more` and
+`file_more` are reused.
+
+| Message | English |
+|---|---|
+| `updated_all` | `All {count} extensions updated` |
+| `updated_nearly` | `Nearly all extensions updated: {count}` |
+| `lang_count`, `lang_more` | `{lang} {count}`, `{count} more languages` |
+| `button_all` | `All changes` |
+| `page` | `Page {page} of {pages}` |
+| `prev`, `next` | `Previous`, `Next` |
+| `lang_all`, `lang_other` | `All languages`, `Other` |
+| `lang_option` | `{lang} ({count})` |
+| `expired` | `Expired.` |
+| `nothing` | `No changes.` |
+
+#### 6. Failures
+
+| Case | Effect |
+|---|---|
+| Row gone (30 days, or past 500) or its `diff` empty | `Expired.`: ephemeral from the post; on a list, the list becomes that text without components. |
+| Repository Removed | `Expired.` |
+| Repository Unknown (the `extensions` group invalid, or not seeded) | The list without links, named by its URL, safe extensions only (`Filter()` while invalid). |
+| Repository removed and added again | Present: old posts' lists still open. |
+| The filters now hide every change | `No changes.` |
+| `diff` doesn't decode | An error, logged; the host's error reply. |
+| Database slow or down | The 2 s bound ends; the host's error reply. The next press tries again. |
+| Bot restarted | Lists go on working: their state is in the custom IDs. |
+| Post refused (`50035`) | The minimal form, as §10; its `diff` is emptied. |
+| Sent twice (past the nonce window) | Both posts' buttons open the same row. |
+| Channel's type changed after sending | The post keeps what it has; its button works in this server. |
+| Post deleted by staff | Lists already open go on until the row expires. |
+
+### Example posts
+
+Names are invented; the headings stand for embed titles.
+
+**5 updates**: everything listed, no button.
+
+> Example Repository
+>
+> **1 new extension**
+> **Alpha Scans** · en · 1.6.0 · [APK](https://example.org/apk/alpha.apk)
+>
+> **5 extensions updated**
+> **Beta Comics** · en · 1.6.3 → 1.6.4 · [APK](https://example.org/apk/beta.apk)
+> **Delta Reader** · all · 1.6.11 → 1.6.12 · 18+ · [APK](https://example.org/apk/delta.apk)
+> **Gamma Toons** · es · 1.6.1 → 1.6.2 · [APK](https://example.org/apk/gamma.apk)
+> **Kappa Manga** · ja · 1.6.8 → 1.6.9 · [APK](https://example.org/apk/kappa.apk)
+> **Omega Webtoons** · pt-br · 1.6.20 → 1.6.21 · [APK](https://example.org/apk/omega.apk)
+
+**40 updates**
+
+> Example Repository
+>
+> **1 extension renamed**
+> **Old Library** → **New Library** · en · 1.6.4 → 1.6.5 · [APK](https://example.org/apk/newlibrary.apk)
+>
+> **40 extensions updated**
+> en 17 · es 9 · all 6 · id 5 · fr 3
+>
+> `[ All changes ]`
+
+**256 updates**: the counts of the measured 265-change publish.
+
+> Example Repository
+>
+> **2 new extensions**
+> **Alpha Gallery** · all · 1.6.0 · 18+ · [APK](https://example.org/apk/alphagallery.apk)
+> **Sigma (Unofficial)** · en · 1.6.66 · [APK](https://example.org/apk/sigmaunofficial.apk)
+>
+> **7 extensions removed**
+> **Bravo Scans** · en · 1.6.31
+> **Charlie** · all · 1.6.1 · 18+
+> **Echo Club** · en · 1.6.3
+> **Foxtrot** · en · 1.6.1
+> **Lima Toon** · en · 1.6.4
+> **Sigma** · en · 1.6.70
+> **Tango** · en · 1.6.8
+>
+> **256 extensions updated**
+> en 94 · pt-br 34 · es 29 · tr 25 · ar 17 · all 16 · th 14 · vi 9 · fr 7 · id 2 · it 2 · ja 2 · ko 2 · zh 2 · uk 1
+>
+> `[ All changes ]`
+
+**1,300 updates**: the whole repository.
+
+> Example Repository
+>
+> **All 1,300 extensions updated**
+>
+> `[ All changes ]`
+
+**The list**, private, `en` chosen in the 256 case (lines shortened here):
+
+> Example Repository
+>
+> **New**
+> **Sigma (Unofficial)** · en · 1.6.66 · [APK](https://example.org/apk/sigmaunofficial.apk)
+> **Removed**
+> **Bravo Scans** · en · 1.6.31
+> … 5 more
+> **Updated**
+> **Aster Scans** · en · 1.6.7 → 1.6.8 · [APK](https://example.org/apk/aster.apk)
+> … 7 more
+>
+> Page 1 of 7
+>
+> `[ en (101) ▾ ]` `[ Previous ]` `[ Next ]`
+
+### Slice
+
+**`ext-bulk`**, one branch: `extindex`'s `Listed`; `render.go`'s one layout; `list.go` (the list,
+pure) and `components.go` (the handlers and the kept posts); keeping `diff`; the 500 cap; `main`
+passing the locales. Docs: `extannounce.md`, `extensions.md` (`Listed`; `interval` as the way to
+merge publishes), `configuration.md` (the same at `interval`), `architecture.md` (`Interactive`, the
+memory row), `access.md` if it lists public components.
+
+*Done*, beyond the existing tests:
+
+- **Render**: 5, 25, 26, 40, 256 and 1,300 updates; 69 new with 32 removed (both with lines, the cut
+  one ending `and N more`); an unpaired removal and addition, each on its line; 16 languages; all,
+  90 % and just under of base, with and without filters, `Listed` 0; every section at the text
+  limits, omitted changes included, within 4096 and 6000; button, file or neither by channel type
+  and partial.
+- **List**: every change on exactly one page, for each language and for all; the languages' counts
+  equal to the post's; 24, 25 and 26 languages, `Other` holding the rest; the longest line and the
+  longest page in their limits; custom IDs at most 100 characters; bad IDs; stale page and language.
+- **Database**: `diff` kept with a button, emptied without one and after the minimal form; a press
+  before the row is marked sent; a resend inside the nonce window; the 30 days and the 500; each
+  row of the failures table; `Resume` and `enabled` off leaving sent rows.
+- **Concurrency** (`-race -count=200`): 100 presses at once on 4 posts, one decode each; a press
+  whose wait ends at its bound; a fifth post dropping the oldest used.
+- **Scale**: 4 posts at the 2 MiB cap held and a page rendered, within the memory row and well under
+  Discord's 3 s.
+- **Host**: components registered in On only, `core.Public`; the gate list updated.
+
+### Risks
+
+- **A mass update hides one extension's update behind a press.** `/ext` answers for one extension.
+- **The list expires**, where today's file stays with the message. Accepted: after 30 days the
+  versions are out of date.
+- **All or nearly all is judged on the publish, not on the filtered view**: with a `languages`
+  filter, "nearly all" may be off for the listed part. The count is exact.
+- **The measurements are one repository's.** One that publishes on every commit gains more from a
+  longer `interval`; the layout doesn't depend on the numbers.
