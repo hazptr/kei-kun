@@ -291,3 +291,36 @@ INSERT INTO xp_changes (guild_id, user_id, actor_id, via, old_xp, new_xp, reason
 SELECT sqlc.arg(guild_id)::bigint, u.user_id, sqlc.narg(actor_id)::bigint, 'import',
        (sqlc.arg(old_xps)::bigint[])[u.n], (sqlc.arg(new_xps)::bigint[])[u.n], sqlc.arg(reason)::text
 FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n);
+
+-- name: CardLook :one
+-- The cards' look, without the image.
+SELECT accent, background, (image IS NOT NULL)::boolean AS has_image, image_rev
+FROM level_cards WHERE guild_id = $1;
+
+-- name: CardImage :one
+-- The cards' uploaded background; no row without one.
+SELECT image FROM level_cards WHERE guild_id = $1 AND image IS NOT NULL;
+
+-- name: SaveCardLook :exec
+-- The cards' accent and a built-in background; an uploaded image stays.
+INSERT INTO level_cards AS c (guild_id, accent, background) VALUES ($1, $2, $3)
+ON CONFLICT (guild_id) DO UPDATE
+SET accent = EXCLUDED.accent, background = EXCLUDED.background, updated_at = now();
+
+-- name: SaveCustomCardLook :execrows
+-- The cards' accent on the uploaded image: 0 rows without one.
+UPDATE level_cards SET accent = $2, background = 'custom', updated_at = now()
+WHERE guild_id = $1 AND image IS NOT NULL;
+
+-- name: SaveCardImage :exec
+-- The uploaded background, in place of an earlier one; accent and background are a new row's.
+INSERT INTO level_cards AS c (guild_id, accent, background, image, image_rev) VALUES ($1, $2, $3, $4, 1)
+ON CONFLICT (guild_id) DO UPDATE
+SET image = EXCLUDED.image, image_rev = c.image_rev + 1, updated_at = now();
+
+-- name: RemoveCardImage :execrows
+-- Drops the uploaded background, cards using it going to builtin; 0 rows without one.
+UPDATE level_cards
+SET image = NULL, image_rev = image_rev + 1, updated_at = now(),
+    background = CASE WHEN background = 'custom' THEN sqlc.arg(builtin)::text ELSE background END
+WHERE guild_id = $1 AND image IS NOT NULL;

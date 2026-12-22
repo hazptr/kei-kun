@@ -163,6 +163,7 @@ that may change its groups.
 | `sticky.manage` | sticky | Manage sticky messages | staff, hand | Manage Messages | – |
 | `levels.xp` | levels | Change XP | staff | – | – |
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
+| `levels.cards` | levels | Edit level cards | staff | – | – |
 | `levels.import` | levels | Import from Amari | – | – | dangerous |
 | `github.dismiss` | github | Dismiss hints | staff | – | everyone OK |
 | `emoji.add` | emoji | Add emoji | staff, hand | Create Expressions (required) | – |

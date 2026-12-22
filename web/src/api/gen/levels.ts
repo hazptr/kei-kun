@@ -187,6 +187,88 @@ export interface AddReward {
   role: string;
 }
 /**
+ * PathCards is how the cards look (GET: Cards; POST: SaveCards, answered with Cards); a refused
+ * field (accent, background) is 422 validation.
+ */
+export const PathCards = "/cards";
+/**
+ * PathCardImage uploads the custom background (POST, multipart/form-data with one "file": a
+ * PNG or JPEG of at most MaxCardImage bytes), in place of an earlier one, and removes it
+ * (DELETE; 404 not_found without one), cards using it going to the default background. Both are
+ * answered with Cards. A refused image is 422 validation for file; one uploaded while another
+ * is read 409 upload_running.
+ */
+export const PathCardImage = "/cards/image";
+/**
+ * PathCardPreview is a card drawn as the bot would (GET: image/png), with ?card= CardRank or
+ * CardBoard, ?accent= and ?background= as in SaveCards. ?rev= is not read: it tells the
+ * browser a new image from an old one.
+ */
+export const PathCardPreview = "/cards/preview";
+/**
+ * MaxCardImage is the largest background uploaded, in bytes.
+ */
+export const MaxCardImage = 4 << 20;
+/**
+ * CodeUploadRunning is another background being uploaded: 409.
+ */
+export const CodeUploadRunning = "upload_running";
+/**
+ * The cards previewed.
+ */
+export const CardRank = "rank";
+/**
+ * The cards previewed.
+ */
+export const CardBoard = "leaderboard";
+/**
+ * CardBackground names a background of the cards.
+ */
+export type CardBackground = string;
+/**
+ * The backgrounds: the built-in ones, in shades of the accent, and the uploaded image.
+ */
+export const CardPlain: CardBackground = "plain";
+/**
+ * The backgrounds: the built-in ones, in shades of the accent, and the uploaded image.
+ */
+export const CardGlow: CardBackground = "glow";
+/**
+ * The backgrounds: the built-in ones, in shades of the accent, and the uploaded image.
+ */
+export const CardAurora: CardBackground = "aurora";
+/**
+ * The backgrounds: the built-in ones, in shades of the accent, and the uploaded image.
+ */
+export const CardWaves: CardBackground = "waves";
+/**
+ * The backgrounds: the built-in ones, in shades of the accent, and the uploaded image.
+ */
+export const CardRings: CardBackground = "rings";
+/**
+ * The backgrounds: the built-in ones, in shades of the accent, and the uploaded image.
+ */
+export const CardCustom: CardBackground = "custom";
+/**
+ * Cards is how the rank and leaderboard cards look.
+ */
+export interface Cards {
+  accent: string; // #rrggbb
+  background: CardBackground;
+  /**
+   * HasImage is whether a background was uploaded; ImageRev changes with it.
+   */
+  hasImage: boolean;
+  imageRev: number /* int64 */;
+}
+/**
+ * SaveCards is POST /cards. Background custom needs an uploaded image.
+ */
+export interface SaveCards {
+  accent: string; // #rrggbb
+  background: CardBackground;
+}
+/**
  * PathImportDryRun reports what an import would do and writes nothing (POST; a query, not
  * audited).
  */

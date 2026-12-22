@@ -1047,3 +1047,42 @@ L5 and L6 may run beside L3 and L4.
     reach the running bot, so after a CLI import Resync waits for the hourly run.
   - **`xp_changes`**: L8 hasn't landed, so this slice brings its migration with §6's shape; `/xp`,
     *Adjust XP* and the member panel stay with L8 and L9.
+- 2026-12-22, slice `level-cards`: **`/rank` and `/leaderboard` answer with images** (§8, §9). The
+  embed, the text page and their renderer interfaces are gone; one drawing path, no text variant.
+  - **Drawing** in pure Go, no cgo and no browser: `go-text/typesetting` (BSD-3 or Unlicense; the
+    maintained HarfBuzz port behind Gio and Fyne) shapes text and `golang.org/x/image` rasterises and scales.
+    Nothing smaller shapes Arabic or the Indic scripts, and a canvas library on top would add
+    its own font stack for the few shapes a card has. Typesetting is pinned at v0.3.3: v0.3.4 and
+    v0.3.5 lose the joined forms of some Arabic letters (`TestArabicJoined` guards an upgrade).
+  - **Fonts**: Inter for the cards, Noto subsets for the other scripts and Twemoji for emoji, 8.4 MiB
+    embedded (5.1 of it Chinese, Japanese and Korean in one font, 1.1 emoji), each read on first use.
+    Kept: every script with many Discord users. Left out: rare Han (planes 2 and 3), historic scripts and
+    Tibetan, Ethiopic, Cherokee and the like, whose characters are left out of a name, the username
+    standing in for a name with none left. Han has its Japanese forms; one font per region would add
+    5 MiB each. OFL 1.1 and, for Twemoji, CC BY 4.0, the licences beside the files.
+    The stripped binary grows by 10.8 MiB (amd64, 24.1 to 35.0) and 10.7 (arm64), fonts included.
+  - **Avatars** from Discord's CDN through `outbound` (one host, PNG at the size drawn, capped before
+    and after decoding), 1.5 s for a card's together, an initial for what is missing.
+  - **Time**: both commands and the page buttons defer after the one read that decides who sees the
+    answer, then edit the image in. Two cards are drawn at once; 9 ms and 26 ms each when measured.
+  - **From a row to the member**: names are no longer mentions, so a menu under the page lists its
+    members; picking one shows whoever picked that member's rank card under their mention,
+    ephemerally. Chosen over mentions in the text, which would repeat the page in words and
+    resolve badly for members the reader's app hasn't loaded. The menu is `core.Public`, as
+    `/rank member:` is, and shows nothing more.
+  - **Alt text** on every image, from the catalog, with every fact on the card.
+  - **Reward role** on the rank card: the one of the highest level among those the member holds,
+    not the one their level earns, so a card never claims a role Discord doesn't show.
+    Reading the member's roles for it is display, not an access check (ADR 0018 §2; listed with
+    the exceptions in `access_reads_test.go`).
+  - **Announcements stay text** (§16). They are one message per channel for up to ten members, each
+    a mention that must be text to ping; a card a member would fill a busy channel, repeat the
+    line above it, and put 50 to 100 KiB uploads on a queue of 256 KiB with one worker.
+  - **The look** is one row, `level_cards` (migration `00038`): the accent, one of five backgrounds
+    drawn from it, or an uploaded image. Not a settings group: it holds a file, and its form is its
+    preview. New capability `levels.cards`, Staff by default like the levels settings. The accent is
+    adjusted for contrast wherever text or bars use it, so no choice makes a card unreadable.
+  - **Uploads**: PNG or JPEG told by signature, 4 MiB, 4 megapixels checked on the header, one at a
+    time, stored only as a JPEG written anew at the cards' size. Darkened and put behind panels when
+    drawn. The preview is drawn by the commands' renderer, one at a time, so an editor never holds
+    both drawers.

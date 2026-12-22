@@ -1,8 +1,18 @@
 import {
+  CardAurora,
+  type CardBackground,
+  CardCustom,
+  CardGlow,
+  CardPlain,
+  CardRings,
+  CardWaves,
   MapLevels,
   MaxImportFile,
   MaxRewardLevel,
   type Outbox,
+  PathCardImage,
+  PathCardPreview,
+  PathCards,
   PathImport,
   PathImportDryRun,
   PathResync,
@@ -122,4 +132,54 @@ export function compareReward(amari: number, ours: number): RewardCompare {
     return "missing";
   }
   return amari === ours ? "match" : "differs";
+}
+
+/** The app's path of the Level cards page. */
+export const cardsPage = "/m/levels/cards";
+
+/** The capability that changes how the cards look (levels.cards). */
+export const capCards = "levels.cards";
+
+/** The query key of the cards' look. */
+export const cardsKey = ["levels", "cards"] as const;
+
+/** GET and POST /cards's path, and the uploaded background's (POST, DELETE). */
+export const cardsPath = `${apiBase}${PathCards}`;
+export const cardImagePath = `${apiBase}${PathCardImage}`;
+
+/** The backgrounds, in the order offered. */
+export const cardBackgrounds: readonly CardBackground[] = [
+  CardGlow,
+  CardAurora,
+  CardWaves,
+  CardRings,
+  CardPlain,
+  CardCustom,
+];
+
+/** How long the look must stay unchanged before the previews are drawn again. */
+export const previewDelayMs = 250;
+
+/** The colour typed, as #rrggbb; undefined when it isn't one. */
+export function accentOf(s: string): string | undefined {
+  const m = /^#?([0-9a-f]{6})$/i.exec(s.trim());
+  return m?.[1] === undefined ? undefined : `#${m[1].toLowerCase()}`;
+}
+
+/** The upload form of a background. */
+export function cardImageBody(file: File): FormData {
+  const form = new FormData();
+  form.set("file", file);
+  return form;
+}
+
+/** GET /cards/preview: a card (CardRank, CardBoard) in a look. */
+export function cardPreviewUrl(
+  card: string,
+  accent: string,
+  background: CardBackground,
+  rev: number,
+): string {
+  const q = new URLSearchParams({ card, accent, background, rev: String(rev) });
+  return `${apiBase}${PathCardPreview}?${q.toString()}`;
 }

@@ -1,0 +1,160 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { type Cards, MaxCardImage } from "@/api/gen/levels";
+import { ApiError } from "@/app/api";
+import { fakeApi, me, renderApp } from "@/test/app";
+import { cards, levelsSection } from "./fixtures";
+import { accentOf, cardImagePath, cardsPath } from "./model";
+import { section } from "./routes";
+
+interface Sent {
+  readonly method: string;
+  readonly path: string;
+  readonly body: unknown;
+}
+
+/** The page over a fake API: GET answers `start`, every send `answer`, recorded. */
+function render(
+  answer: (s: Sent) => unknown = () => cards(),
+  { start = cards(), caps = ["levels.cards"], path = "/m/levels/cards" } = {},
+) {
+  const sent: Sent[] = [];
+  const api = fakeApi({
+    me: () => {
+      const m = me({ sections: [levelsSection] });
+      return Promise.resolve({ ...m, caps: [...m.caps, ...caps] });
+    },
+    get: <T,>() => Promise.resolve(start as T),
+    send: <T,>(method: string, p: string, body?: unknown) => {
+      const s = { method, path: p, body };
+      sent.push(s);
+      const v = answer(s);
+      return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
+    },
+  });
+  return { sent, ...renderApp(api, { path, sections: [section] }) };
+}
+
+/** The look the preview named alt is drawn in. */
+function drawn(alt: string): Record<string, string> {
+  const src = screen.getByRole("img", { name: alt }).getAttribute("src") ?? "";
+  expect(src.startsWith("/api/m/levels/cards/preview?")).toBe(true);
+  return Object.fromEntries(new URL(src, "http://x").searchParams);
+}
+
+const saveButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+
+describe("level cards page", () => {
+  it("shows the look and both previews, Save waiting for a change", async () => {
+    render();
+    const accent = await screen.findByLabelText<HTMLInputElement>("Accent colour");
+    expect(accent.value).toBe("#6d7cff");
+    expect(screen.getByRole("radio", { name: "Glow" }).getAttribute("aria-checked")).toBe("true");
+    expect(drawn("Rank card preview")).toEqual({
+      card: "rank",
+      accent: "#6d7cff",
+      background: "glow",
+      rev: "0",
+    });
+    expect(drawn("Leaderboard preview")).toMatchObject({ card: "leaderboard" });
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("radio", { name: "Image" }).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("draws the edited look before it is saved, then saves it", async () => {
+    const saved = cards({ accent: "#ff8800", background: "waves" });
+    const { user, sent } = render(() => saved);
+    const accent = await screen.findByLabelText("Accent colour");
+    await user.clear(accent);
+    await user.type(accent, "FF88");
+    expect(accent.getAttribute("aria-invalid")).toBe("true");
+    expect(saveButton().disabled).toBe(true);
+    await user.type(accent, "00");
+    await user.click(screen.getByRole("radio", { name: "Waves" }));
+    await waitFor(() =>
+      expect(drawn("Leaderboard preview")).toMatchObject({
+        accent: "#ff8800",
+        background: "waves",
+      }),
+    );
+    expect(sent).toEqual([]);
+    await user.click(saveButton());
+    expect(sent).toEqual([
+      { method: "POST", path: cardsPath, body: { accent: "#ff8800", background: "waves" } },
+    ]);
+    await waitFor(() => expect(saveButton().disabled).toBe(true));
+  });
+
+  it("uploads an image and picks it, unsaved; removes it after asking", async () => {
+    const answers: Record<string, Cards> = {
+      POST: cards({ hasImage: true, imageRev: 1 }),
+      DELETE: cards({ imageRev: 2 }),
+    };
+    const { user, sent } = render((s) => answers[s.method]);
+    const file = new File(["x"], "bg.png", { type: "image/png" });
+    await user.upload(await screen.findByLabelText("Background file"), file);
+    await waitFor(() =>
+      expect(drawn("Rank card preview")).toMatchObject({ background: "custom", rev: "1" }),
+    );
+    const [sending] = sent;
+    expect(sending?.path).toBe(cardImagePath);
+    const body = sending?.body;
+    expect(body instanceof FormData && body.get("file") instanceof File).toBe(true);
+    expect(saveButton().disabled).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(drawn("Rank card preview")).toMatchObject({ background: "glow", rev: "2" }),
+    );
+    expect(sent[1]).toMatchObject({ method: "DELETE", path: cardImagePath });
+  });
+
+  it("refuses a file too large without sending it, and shows the server's refusal", async () => {
+    const refusal = new ApiError(422, {
+      code: "validation",
+      message: "PNG or JPEG only.",
+      fields: [],
+    });
+    const { user, sent } = render(() => refusal);
+    const input = await screen.findByLabelText("Background file");
+    const large = new File(["x"], "bg.png", { type: "image/png" });
+    Object.defineProperty(large, "size", { value: MaxCardImage + 1 });
+    await user.upload(input, large);
+    expect((await screen.findByRole("alert")).textContent).toBe("File over 4 MiB");
+    expect(sent).toEqual([]);
+    await user.upload(input, new File(["x"], "bg.png", { type: "image/png" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("PNG or JPEG only.");
+  });
+
+  it("says when a preview can't be drawn, until the look changes", async () => {
+    const { user } = render();
+    const img = await screen.findByRole("img", { name: "Rank card preview" });
+    act(() => {
+      fireEvent.error(img);
+    });
+    expect(screen.getByRole("alert").textContent).toBe("No preview");
+    await user.click(screen.getByRole("radio", { name: "Plain" }));
+    expect(await screen.findByRole("img", { name: "Rank card preview" })).toBeDefined();
+  });
+
+  it("lists no Cards without levels.cards", async () => {
+    render(undefined, { caps: ["levels.import"], path: "/m/levels/import" });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("link", { name: "Cards", hidden: true })).toBeNull();
+  });
+});
+
+describe("accentOf", () => {
+  it.each([
+    ["#A0b1C2", "#a0b1c2"],
+    [" a0b1c2 ", "#a0b1c2"],
+    ["#fff", undefined],
+    ["#a0b1cg", undefined],
+    ["", undefined],
+  ])("reads %j as %j", (s, want) => {
+    expect(accentOf(s)).toBe(want);
+  });
+});

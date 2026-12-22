@@ -201,31 +201,6 @@
   "@no_xp": {
     "description": "Answer to /rank for a member who has earned no XP."
   },
-  "rank.level": "Level",
-  "@rank.level": {
-    "description": "/rank answer: name of the field showing the member's level."
-  },
-  "rank.rank": "Rank",
-  "@rank.rank": {
-    "description": "/rank answer: name of the field showing the member's place among the server's members by XP."
-  },
-  "rank.xp": "XP",
-  "@rank.xp": {
-    "description": "/rank answer: name of the field showing the member's total XP."
-  },
-  "rank.messages": "Messages",
-  "@rank.messages": {
-    "description": "/rank answer: name of the field showing how many of the member's messages were counted."
-  },
-  "rank.number": "{n, number}",
-  "@rank.number": {
-    "description": "/rank answer: a number in a field (a level, an amount of XP, a count of messages).",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "rank.place": "#{rank, number}",
   "@rank.place": {
     "description": "/rank answer: the member's place among the server's members by XP (1 is the most XP; equal XP, equal place).",
@@ -238,33 +213,6 @@
   "rank.unranked": "Not ranked",
   "@rank.unranked": {
     "description": "/rank answer, rank field: the member has no place (they left the server, or their XP isn't saved yet)."
-  },
-  "rank.progress": "{bar}\n{into, number}/{need, number} XP to level {next, number}",
-  "@rank.progress": {
-    "description": "/rank answer: a progress bar (bar, a row of block characters; keep it on its own line), then the XP earned within the current level out of the XP the level takes, and the next level.",
-    "placeholders": {
-      "bar": {
-        "type": "String"
-      },
-      "into": {
-        "type": "int"
-      },
-      "need": {
-        "type": "int"
-      },
-      "next": {
-        "type": "int"
-      }
-    }
-  },
-  "rank.max_level": "{bar}\nMax level",
-  "@rank.max_level": {
-    "description": "/rank answer for a member at the highest level there is: a full progress bar (bar, a row of block characters; keep it on its own line), then a label saying no higher level exists.",
-    "placeholders": {
-      "bar": {
-        "type": "String"
-      }
-    }
   },
   "public_cooldown": "Public answers: cooldown {until}",
   "@public_cooldown": {
@@ -283,28 +231,6 @@
   "@cmd_leaderboard": {
     "description": "Discord command description of /leaderboard, which lists the server's members by XP, ten at a time.",
     "x-discord": "description"
-  },
-  "lb.title": "**Leaderboard**",
-  "@lb.title": {
-    "description": "/leaderboard answer: the heading above the list of members by XP."
-  },
-  "lb.line": "**#{rank, number}** {member} · Level {level, number} · {xp, number} XP",
-  "@lb.line": {
-    "description": "/leaderboard answer: one member's line: their place by XP (1 is the most; equal XP, equal place), their mention (shows their name, pings nobody; keep it as it is), their level and their total XP.",
-    "placeholders": {
-      "rank": {
-        "type": "int"
-      },
-      "member": {
-        "type": "String"
-      },
-      "level": {
-        "type": "int"
-      },
-      "xp": {
-        "type": "int"
-      }
-    }
   },
   "lb.empty": "No one has XP yet.",
   "@lb.empty": {
@@ -353,7 +279,11 @@
   "reward.level": "Level must be 1 to {max, number}.",
   "@reward.level": {
     "description": "Dashboard, adding a role reward: the level entered is outside the allowed range.",
-    "placeholders": { "max": { "type": "int" } }
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "reward.unknown_role": "Unknown role.",
   "@reward.unknown_role": {
@@ -378,12 +308,20 @@
   "reward.duplicate": "Already the reward of level {level, number}.",
   "@reward.duplicate": {
     "description": "Dashboard, adding a role reward: the role is already given at another (or the same) level; a role can be the reward of one level only.",
-    "placeholders": { "level": { "type": "int" } }
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
   },
   "reward.full": "At most {max, number} rewards.",
   "@reward.full": {
     "description": "Dashboard, adding a role reward: the server already has the most role rewards allowed.",
-    "placeholders": { "max": { "type": "int" } }
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
   },
   "cap_import": "Import from Amari",
   "@cap_import": {
@@ -405,42 +343,301 @@
   "import_bad_file": "Not an Amari leaderboard export: {detail}",
   "@import_bad_file": {
     "description": "Dashboard, Amari import: the uploaded file can't be read as Amari's leaderboard export. detail is the technical reason, in English; not translated.",
-    "placeholders": { "detail": { "type": "String" } }
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
   },
   "audit.import": "Amari import: {rows, plural, one {# member} other {# members}}, {inserted, number} added, {changed, number} changed",
   "@audit.import": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff imported members' XP from Amari's leaderboard export; rows is the file's members, inserted got XP for the first time, changed had their XP replaced.",
-    "placeholders": { "rows": { "type": "int" }, "inserted": { "type": "int" }, "changed": { "type": "int" } },
-    "example": { "rows": 12000, "inserted": 9000, "changed": 2500 }
+    "placeholders": {
+      "rows": {
+        "type": "int"
+      },
+      "inserted": {
+        "type": "int"
+      },
+      "changed": {
+        "type": "int"
+      }
+    },
+    "example": {
+      "rows": 12000,
+      "inserted": 9000,
+      "changed": 2500
+    }
   },
   "audit.import_refused": "Amari import refused: {reasons}",
   "@audit.import_refused": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: an Amari import wrote nothing because of these refusals (codes such as guild, incomplete, curve, imported); not translated.",
-    "placeholders": { "reasons": { "type": "String" } },
-    "example": { "reasons": "curve, imported" }
+    "placeholders": {
+      "reasons": {
+        "type": "String"
+      }
+    },
+    "example": {
+      "reasons": "curve, imported"
+    }
   },
   "audit.reward_added": "reward: level {level, number} {role}",
   "@audit.reward_added": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a role reward was added at a level. role is the role as @name (ID), or its ID alone; not translated.",
-    "placeholders": { "level": { "type": "int" }, "role": { "type": "String" } },
-    "example": { "level": 10, "role": "@Regular (1215000000000000303)" }
+    "placeholders": {
+      "level": {
+        "type": "int"
+      },
+      "role": {
+        "type": "String"
+      }
+    },
+    "example": {
+      "level": 10,
+      "role": "@Regular (1215000000000000303)"
+    }
   },
   "audit.reward_removed": "reward removed: {role}",
   "@audit.reward_removed": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a role reward was removed (members keep the role). role is the role as @name (ID), or its ID alone for a deleted role; not translated.",
-    "placeholders": { "role": { "type": "String" } },
-    "example": { "role": "@Regular (1215000000000000303)" }
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    },
+    "example": {
+      "role": "@Regular (1215000000000000303)"
+    }
   },
   "audit.resync": "resync: {n, plural, one {# member} other {# members}}",
   "@audit.resync": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for this many members (every member whose XP reaches the lowest reward).",
-    "placeholders": { "n": { "type": "int" } },
-    "example": { "n": 120 }
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    },
+    "example": {
+      "n": 120
+    }
   },
   "audit.resync_member": "resync: member {member}",
   "@audit.resync_member": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for one member, from the member page. member is the member's user ID; not translated.",
-    "placeholders": { "member": { "type": "String" } },
-    "example": { "member": "1215000000000000101" }
+    "placeholders": {
+      "member": {
+        "type": "String"
+      }
+    },
+    "example": {
+      "member": "1215000000000000101"
+    }
+  },
+  "card.level": "Level {level, number}",
+  "@card.level": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): the member's level, large. Keep it short.",
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "card.number": "{n, number}",
+  "@card.number": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): a bare number in a leaderboard column: a place, a level or an amount of XP.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "card.into": "{into, number} / {need, number} XP",
+  "@card.into": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): above the progress bar: the XP earned since reaching the level, and the XP the level takes in all.",
+    "placeholders": {
+      "into": {
+        "type": "int"
+      },
+      "need": {
+        "type": "int"
+      }
+    }
+  },
+  "card.max_level": "Max level",
+  "@card.max_level": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): above the full progress bar of a member at the last level."
+  },
+  "card.total": "{xp, number} XP",
+  "@card.total": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): under the progress bar: all the member's XP.",
+    "placeholders": {
+      "xp": {
+        "type": "int"
+      }
+    }
+  },
+  "card.messages": "{n, plural, one {# message} other {# messages}}",
+  "@card.messages": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): under the progress bar: how many messages of the member were counted.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "card.alt": "{name}: {level}, {place}, progress {progress}, total {total}, {messages}",
+  "@card.alt": {
+    "description": "Text description of the rank card image, read by screen readers: the card's facts in its own words. place is '#12' or 'Not ranked'; the others are the card's texts.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "level": {
+        "type": "Msg"
+      },
+      "place": {
+        "type": "Msg"
+      },
+      "progress": {
+        "type": "Msg"
+      },
+      "total": {
+        "type": "Msg"
+      },
+      "messages": {
+        "type": "Msg"
+      }
+    }
+  },
+  "card.alt_role": "{card}, role {role}",
+  "@card.alt_role": {
+    "description": "Text description of the rank card image of a member with a level reward role: card is the description without it, role the role's name.",
+    "placeholders": {
+      "card": {
+        "type": "Msg"
+      },
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "lb.title": "Leaderboard",
+  "@lb.title": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): heading of the leaderboard."
+  },
+  "lb.level": "Level",
+  "@lb.level": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): heading of the leaderboard column of levels, small."
+  },
+  "lb.xp": "XP",
+  "@lb.xp": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): heading of the leaderboard column of XP, small."
+  },
+  "lb.alt_line": "{place} {name}: {level}, {total}",
+  "@lb.alt_line": {
+    "description": "One member's line in the text description of the leaderboard image, read by screen readers: '#4 Name: Level 45, 165,071 XP'.",
+    "placeholders": {
+      "place": {
+        "type": "Msg"
+      },
+      "name": {
+        "type": "String"
+      },
+      "level": {
+        "type": "Msg"
+      },
+      "total": {
+        "type": "Msg"
+      }
+    }
+  },
+  "lb.member": "Member",
+  "@lb.member": {
+    "description": "Placeholder of the menu under the leaderboard: choosing a member shows their rank card to the one who chose."
+  },
+  "lb.option": "{place} {name}",
+  "@lb.option": {
+    "description": "An entry of the menu under the leaderboard: '#4 Name'.",
+    "placeholders": {
+      "place": {
+        "type": "Msg"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cap_cards": "Edit level cards",
+  "@cap_cards": {
+    "description": "Access page: name of the capability to change how the rank and leaderboard images look."
+  },
+  "cap_cards_help": "Change the colour and background of rank and leaderboard cards.",
+  "@cap_cards_help": {
+    "description": "Access page: help of the capability to change how the rank and leaderboard images look."
+  },
+  "cards.accent": "Colour must be #RRGGBB.",
+  "@cards.accent": {
+    "description": "Dashboard, Level cards page: error under the accent colour. RRGGBB stays as it is."
+  },
+  "cards.background": "Unknown background.",
+  "@cards.background": {
+    "description": "Dashboard, Level cards page: error under the background choice."
+  },
+  "cards.no_image": "No image uploaded.",
+  "@cards.no_image": {
+    "description": "Dashboard, Level cards page: error when the uploaded background is chosen but there is none."
+  },
+  "cards.image_format": "PNG or JPEG only.",
+  "@cards.image_format": {
+    "description": "Dashboard, Level cards page: error for an uploaded background of another format, or a broken one."
+  },
+  "cards.image_size": "Image must be at least {side, number} px a side and at most {megapixels, number} megapixels.",
+  "@cards.image_size": {
+    "description": "Dashboard, Level cards page: error for an uploaded background with too few or too many pixels.",
+    "placeholders": {
+      "side": {
+        "type": "int"
+      },
+      "megapixels": {
+        "type": "int"
+      }
+    }
+  },
+  "cards.upload_running": "Another upload is running.",
+  "@cards.upload_running": {
+    "description": "Dashboard, Level cards page: error while another background is being uploaded."
+  },
+  "cards.sample_name": "Member {n, number}",
+  "@cards.sample_name": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): made-up name on the dashboard preview of the leaderboard.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "cards.sample_role": "Role",
+  "@cards.sample_role": {
+    "description": "Level card image (/rank and /leaderboard answer with a picture): made-up reward role on the dashboard preview of the rank card."
+  },
+  "audit.cards": "level cards: {accent}, {background}",
+  "@audit.cards": {
+    "description": "Dashboard audit summary: the look of the level cards changed. accent is a colour as #rrggbb, background the name of a background.",
+    "placeholders": {
+      "accent": {
+        "type": "String"
+      },
+      "background": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.cards_image": "level cards: background uploaded",
+  "@audit.cards_image": {
+    "description": "Dashboard audit summary: a background image for the level cards was uploaded."
+  },
+  "audit.cards_image_removed": "level cards: background removed",
+  "@audit.cards_image_removed": {
+    "description": "Dashboard audit summary: the uploaded background image of the level cards was removed."
   }
 }

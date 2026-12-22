@@ -334,14 +334,15 @@ func stickyModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provid
 // levelsModule builds the levels module in its mode and returns it as its chain step too, which
 // sees every message anti-spam lets through (ADR 0015 §1), and as its dashboard section; its
 // stand-in alone when Off, or when its group or shared (the mod log its drop notices go to) is
-// invalid. acc answers levels.no_xp; global pauses its announcements and role changes.
+// invalid. acc answers levels.no_xp; global pauses its announcements and role changes; ppl names the
+// members on its cards.
 func levelsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, client *bot.Client,
-	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
+	pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, ppl *people.Resolver, log *slog.Logger,
 ) (core.Module, []core.Trigger, []webapi.Provider) {
 	var lv *levels.Module
 	m, built := fb.feature("levels", slices.Concat(set.shared.problems, set.levels.problems), func(out discordOut) core.Module {
 		lv = levels.New(set.levels.src, set.shared.src, acc, pool, guild, client.Caches, out.rest, botSelf{client}, out.posts,
-			pick, global, time.Now, log)
+			pick, global, levels.CardDeps{People: ppl, HTTP: levels.NewHTTPClient(), Version: version}, time.Now, log)
 		return lv
 	})
 	if !built {
@@ -535,7 +536,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)
 	}
-	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.log) // the chain's last step (ADR 0015 §1)
+	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, mod.Section{GuildID: d.guild, People: d.ppl, Read: d.read}, d.log)
 	emMod, emPages := emojiModule(fb, d)

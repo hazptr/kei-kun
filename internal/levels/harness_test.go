@@ -23,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/people"
 )
 
 const (
@@ -675,6 +676,10 @@ type harness struct {
 	rest    *discordtest.Rest
 	set     *liveSettings
 	global  *fakeGlobal
+	draw    *fakeDrawer
+	cards   *fakeCards
+	people  *fakePeople
+	cdn     *fakeCDN
 }
 
 // fakeGlobal is the global rate limit, its reset set by the test.
@@ -744,7 +749,8 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 	t.Helper()
 	h := &harness{
 		db: newFakeDB(), members: newFakeMembers(), posts: &fakePosts{}, logs: &logs{}, set: &liveSettings{s: s},
-		global: &fakeGlobal{},
+		global: &fakeGlobal{}, draw: &fakeDrawer{}, cards: newFakeCards(),
+		people: &fakePeople{known: map[snowflake.ID]people.Person{}}, cdn: &fakeCDN{},
 	}
 	h.roles = newFakeRoles(h.db)
 	h.rest = &discordtest.Rest{}
@@ -762,6 +768,7 @@ func newHarnessIn(t *testing.T, s Settings, now func() time.Time, maxEntries int
 		settings: h.set, shared: core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}), access: noXPAccess(t),
 		guild: discordtest.GuildID, db: h.db, members: h.members, roles: h.roles, caches: h.client.Caches,
 		rest: h.rest, self: h.client, posts: h.posts, locales: fixedLocales(p), global: h.global, rank: h.db, board: h.db,
+		cards: h.cards, draw: h.draw, people: h.people, http: h.cdn, version: "test",
 		now: now, log: slog.New(h.logs), seed: 1, maxHeld: maxEntries, pageSize: reconcilePage,
 	})
 	return h

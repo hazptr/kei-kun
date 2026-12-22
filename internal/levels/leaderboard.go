@@ -1,13 +1,12 @@
 package levels
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels/internal/queries"
 )
@@ -28,6 +28,10 @@ const (
 	lbPath = "/lb"
 	// lbPageSize is a page's rows (ADR 0015 §9).
 	lbPageSize = 10
+	// lbMemberPath is the path of the menu of a page's members.
+	lbMemberPath = "/lb-member"
+	// maxOption is Discord's limit on a menu entry's label.
+	maxOption = 100
 	// lbNext and lbPrev are the custom ID's directions.
 	lbNext, lbPrev = "n", "p"
 )
@@ -35,6 +39,8 @@ const (
 // LeaderboardView is one page of the leaderboard: its rows in order and the page buttons' custom
 // IDs, each with whether there is a page that way.
 type LeaderboardView struct {
+	// Invoker ran the command; their row is marked.
+	Invoker          snowflake.ID
 	Rows             []LeaderboardRow
 	PrevID, NextID   string
 	HasPrev, HasNext bool
@@ -44,39 +50,29 @@ type LeaderboardView struct {
 type LeaderboardRow struct {
 	Rank   int // equal XP, equal rank (1, 2, 2, 4)
 	Member snowflake.ID
-	Level  int
-	XP     int64 // stored
+	// Name, Username and Avatar are as in RankView.
+	Name, Username, Avatar string
+	Level                  int
+	XP                     int64 // stored
 }
 
-// LeaderboardRenderer builds a leaderboard page; p is the printer of the page's visibility (§13).
-type LeaderboardRenderer interface {
-	RenderLeaderboard(ctx context.Context, p *i18n.Printer, v LeaderboardView) (discord.MessageCreate, error)
-}
-
-// TextLeaderboard renders a page as the message's text: a heading and a line per member with
-// their mention, then the Previous and Next buttons. The mentions are in the text rather than an
-// embed, so Discord resolves every member's name from the message itself, whatever the reader's
-// client has loaded and whether or not the member is still in the server; they ping nobody.
-type TextLeaderboard struct{}
-
-var _ LeaderboardRenderer = TextLeaderboard{}
-
-// RenderLeaderboard implements LeaderboardRenderer. Ten lines of at most ~90 characters stay far
-// inside Discord's 2,000.
-func (TextLeaderboard) RenderLeaderboard(_ context.Context, p *i18n.Printer, v LeaderboardView) (discord.MessageCreate, error) {
-	lines := make([]string, 0, 1+len(v.Rows))
-	lines = append(lines, p.Text(msgLbTitle()))
-	for _, r := range v.Rows {
-		lines = append(lines, p.Text(msgLbLine(r.Rank, discord.UserMention(r.Member), r.Level, int(r.XP))))
+// boardComponents are the controls under a page: a menu of its members, each entry opening that
+// member's rank card for whoever picks it (the image can't be tapped), then the Previous and Next
+// buttons.
+func boardComponents(p *i18n.Printer, v *LeaderboardView) []discord.LayoutComponent {
+	options := make([]discord.StringSelectMenuOption, len(v.Rows))
+	for i := range v.Rows {
+		r := &v.Rows[i]
+		label := discordfmt.Truncate(p.Text(msgLbOption(msgRankPlace(r.Rank), oneLine(r.Name))), maxOption)
+		options[i] = discord.NewStringSelectMenuOption(label, r.Member.String())
 	}
-	return discord.MessageCreate{
-		Content: strings.Join(lines, "\n"),
-		Components: []discord.LayoutComponent{discord.NewActionRow(
+	return []discord.LayoutComponent{
+		discord.NewActionRow(discord.NewStringSelectMenu("/levels"+lbMemberPath, p.Text(msgLbMember()), options...)),
+		discord.NewActionRow(
 			discord.NewSecondaryButton(p.Text(msgLbPrevious()), v.PrevID).WithDisabled(!v.HasPrev),
 			discord.NewSecondaryButton(p.Text(msgLbNext()), v.NextID).WithDisabled(!v.HasNext),
-		)},
-		AllowedMentions: &discord.AllowedMentions{},
-	}, nil
+		),
+	}
 }
 
 // lbRow is a leaderboard row as stored.
@@ -330,6 +326,8 @@ var errBoardEmpty = errors.New("leaderboard empty")
 // boardView reads the page c leads to (nil: the first) in one read and builds its view, its
 // buttons carrying invoker; errBoardEmpty when no member has XP.
 func (m *Module) boardView(ctx context.Context, invoker snowflake.ID, c *lbCursor) (LeaderboardView, error) {
+	ctx, cancel := db.Bound(ctx)
+	defer cancel()
 	var page lbPage
 	err := m.board.readBoard(ctx, func(r lbReader) error {
 		var err error
@@ -344,8 +342,9 @@ func (m *Module) boardView(ctx context.Context, invoker snowflake.ID, c *lbCurso
 	}
 	first, last := page.rows[0], page.rows[len(page.rows)-1]
 	v := LeaderboardView{
-		Rows:   make([]LeaderboardRow, len(page.rows)),
-		PrevID: lbID(lbPrev, invoker, first), NextID: lbID(lbNext, invoker, last),
+		Invoker: invoker,
+		Rows:    make([]LeaderboardRow, len(page.rows)),
+		PrevID:  lbID(lbPrev, invoker, first), NextID: lbID(lbNext, invoker, last),
 		HasPrev: first.ordinal > 1, HasNext: page.more,
 	}
 	for i, e := range page.rows {
@@ -374,101 +373,150 @@ func (m *Module) leaderboardCommand() core.Command {
 // lbPattern is the page buttons' pattern under the module's mount.
 const lbPattern = lbPath + "/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}"
 
-// Components implements core.Interactive: the leaderboard's page buttons (lbID).
+// Components implements core.Interactive: the leaderboard's page buttons (lbID) and its menu of
+// members.
 func (m *Module) Components(r handler.Router) {
 	r.ButtonComponent(lbPattern, m.leaderboardPage)
+	r.SelectMenuComponent(lbMemberPath, m.leaderboardMember)
 }
 
-// ComponentCaps implements core.Interactive: the page buttons are public at the gate; the
-// handler answers only the member who ran the command.
+// ComponentCaps implements core.Interactive: the page buttons are public at the gate, their handler
+// answering only the member who ran the command; the menu answers anyone, ephemerally.
 func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{lbPattern: core.Public}
+	return map[string]core.CapID{lbPattern: core.Public, lbMemberPath: core.Public}
 }
 
-// slashLeaderboard answers /leaderboard [public] (ADR 0015 §9) with the first page: one read, no
-// defer. Ephemeral in the member's locale, unless public is set and mayPost allows it (the
-// channel limit shared with /rank): then in the channel, in the server's locale.
+// slashLeaderboard answers /leaderboard [public] (ADR 0015 §9) with the first page: one read, then
+// the image, deferred (answerCard), under the channel limit shared with /rank.
 func (m *Module) slashLeaderboard(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-	private := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	ctx, cancel := db.Bound(e.Ctx)
-	defer cancel()
-	v, err := m.boardView(ctx, e.User().ID, nil)
+	v, err := m.boardView(e.Ctx, e.User().ID, nil)
 	if errors.Is(err, errBoardEmpty) {
-		return answer(e, ephemeralText(private.Text(msgLbEmpty())), "answer /leaderboard")
+		p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
+		return answer(e, ephemeralText(p.Text(msgLbEmpty())), "answer /leaderboard")
 	}
 	if err != nil {
 		return fmt.Errorf("/leaderboard: %w", err)
 	}
-	public, refusal, at := false, core.Msg{}, time.Time{}
-	if data.Bool(optPublic) {
-		public, refusal, at = m.mayPost(e)
-	}
-	p := private
-	if public {
-		p = m.locales.ForServer()
-	}
-	mc, err := m.boardRenderer.RenderLeaderboard(ctx, p, v)
+	return m.answerCard(data, e, "/leaderboard", func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error) {
+		return m.boardCard(ctx, p, &v)
+	})
+}
+
+// boardCard is the message of v: its image, and the controls under it.
+func (m *Module) boardCard(ctx context.Context, p *i18n.Printer, v *LeaderboardView) (discord.MessageUpdate, error) {
+	m.nameRows(ctx, v.Rows)
+	f, err := m.cards.board(ctx, p, v)
 	if err != nil {
-		if public {
-			m.public.release(e.Channel().ID(), at)
-		}
-		return fmt.Errorf("/leaderboard: render: %w", err)
+		return discord.MessageUpdate{}, err
 	}
-	mc.AllowedMentions = &discord.AllowedMentions{}
-	if !public {
-		mc.Flags |= discord.MessageFlagEphemeral
-		if refusal.ID != "" {
-			mc.Content = p.Text(refusal) + "\n" + mc.Content
+	comps := boardComponents(p, v)
+	return discord.MessageUpdate{Files: []*discord.File{f}, Components: &comps}, nil
+}
+
+// nameRows fills in the rows' names and avatars: from the member cache, else as people.Resolver
+// finds them; a member with no name found is their ID.
+func (m *Module) nameRows(ctx context.Context, rows []LeaderboardRow) {
+	ids := make([]snowflake.ID, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].Member
+	}
+	found := m.people.Resolve(ctx, ids, nil)
+	for i := range rows {
+		r := &rows[i]
+		who := found[r.Member]
+		r.Name, r.Username, r.Avatar = cmp.Or(who.Name, r.Member.String()), r.Member.String(), who.Avatar
+		if mem, ok := m.memberCache.Member(m.guild, r.Member); ok {
+			r.Username = mem.User.Username
 		}
 	}
-	if err := e.CreateMessage(mc); err != nil {
-		if public { // nothing was posted: the channel's slot is given back
-			m.public.release(e.Channel().ID(), at)
-		}
-		return fmt.Errorf("answer /leaderboard: %w", err)
-	}
-	return nil
 }
 
 // leaderboardPage turns a leaderboard message to the page its button leads to (ADR 0015 §9). It
 // needs nothing kept in memory, so a message's buttons work across restarts. Only the member who
-// ran the command may press (anyone else: Not allowed., ephemeral); then one read and
-// UpdateMessage, in the server's locale for a public page and the member's for an ephemeral one. A
-// cursor gone stale finds the nearest page: past the end the last, above the top the first; with
-// no member left on the leaderboard the message says so and loses its buttons.
+// ran the command may press (anyone else: Not allowed., ephemeral); then one read, and the page's
+// image in place of the last, in the server's locale for a public page and the member's for an
+// ephemeral one. A cursor gone stale finds the nearest page: past the end the last, above the top
+// the first; with no member left on the leaderboard the message says so and loses its image and
+// controls.
 func (m *Module) leaderboardPage(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
 	c, err := parseCursor(e.Vars)
 	if err != nil {
 		return fmt.Errorf("/leaderboard page: %w", err)
 	}
-	private := m.locales.ForInteraction(e.ComponentInteraction)
+	p := m.locales.ForInteraction(e.ComponentInteraction)
 	if e.User().ID != c.invoker {
-		return answerComponent(e, ephemeralText(private.Text(msgNotAllowed())), "refuse /leaderboard page")
+		return answerComponent(e, ephemeralText(p.Text(msgNotAllowed())), "refuse /leaderboard page")
 	}
-	p := private
 	if !e.Message.Flags.Has(discord.MessageFlagEphemeral) {
 		p = m.locales.ForServer()
 	}
-	ctx, cancel := db.Bound(e.Ctx)
-	defer cancel()
-	v, err := m.boardView(ctx, c.invoker, &c)
-	var mc discord.MessageCreate
-	switch {
-	case errors.Is(err, errBoardEmpty):
-		mc = discord.MessageCreate{Content: p.Text(msgLbEmpty()), Components: []discord.LayoutComponent{}}
-	case err != nil:
-		return fmt.Errorf("/leaderboard page: %w", err)
-	default:
-		if mc, err = m.boardRenderer.RenderLeaderboard(ctx, p, v); err != nil {
-			return fmt.Errorf("/leaderboard page: render: %w", err)
-		}
+	if err := e.DeferUpdateMessage(); err != nil {
+		return fmt.Errorf("defer /leaderboard page: %w", err)
 	}
-	if err := e.UpdateMessage(discord.MessageUpdate{
-		Content: &mc.Content, Components: &mc.Components, AllowedMentions: &discord.AllowedMentions{},
+	if err := editCard(e.Ctx, e.UpdateInteractionResponse, "", func(ctx context.Context) (discord.MessageUpdate, error) {
+		v, err := m.boardView(ctx, c.invoker, &c)
+		if errors.Is(err, errBoardEmpty) {
+			empty := p.Text(msgLbEmpty())
+			return discord.MessageUpdate{Content: &empty, Components: &[]discord.LayoutComponent{}}, nil
+		}
+		if err != nil {
+			return discord.MessageUpdate{}, err
+		}
+		return m.boardCard(ctx, p, &v)
 	}); err != nil {
 		return fmt.Errorf("answer /leaderboard page: %w", err)
 	}
 	return nil
+}
+
+// leaderboardMember answers a pick in a page's menu, by anyone, with that member's rank card under
+// their mention, ephemeral: the way from a row to the member, their profile one tap away.
+func (m *Module) leaderboardMember(data discord.SelectMenuInteractionData, e *handler.ComponentEvent) error {
+	id, err := pickedMember(data)
+	if err != nil {
+		return fmt.Errorf("/leaderboard member: %w", err)
+	}
+	p := m.locales.ForInteraction(e.ComponentInteraction)
+	if err := e.DeferCreateMessage(true); err != nil {
+		return fmt.Errorf("defer /leaderboard member: %w", err)
+	}
+	if err := editCard(e.Ctx, e.UpdateInteractionResponse, discord.UserMention(id), func(ctx context.Context) (discord.MessageUpdate, error) {
+		who := m.findMember(ctx, id)
+		v, err := m.readRank(ctx, &who)
+		if err != nil {
+			return discord.MessageUpdate{}, err
+		}
+		if v.XP == 0 { // their XP was taken since
+			text := p.Text(msgNoXp())
+			return discord.MessageUpdate{Content: &text}, nil
+		}
+		return m.rankCard(ctx, p, v, &who)
+	}); err != nil {
+		return fmt.Errorf("answer /leaderboard member: %w", err)
+	}
+	return nil
+}
+
+// pickedMember is the one member a menu's data names.
+func pickedMember(data discord.SelectMenuInteractionData) (snowflake.ID, error) {
+	d, ok := data.(discord.StringSelectMenuInteractionData)
+	if !ok || len(d.Values) != 1 {
+		return 0, errors.New("not one member picked")
+	}
+	id, err := snowflake.Parse(d.Values[0])
+	if err != nil || id == 0 {
+		return 0, fmt.Errorf("picked %q", d.Values[0])
+	}
+	return id, nil
+}
+
+// findMember is id as a card shows them: from the member cache, else as people.Resolver finds
+// them.
+func (m *Module) findMember(ctx context.Context, id snowflake.ID) rankMember {
+	if mem, ok := m.memberCache.Member(m.guild, id); ok {
+		return m.memberOf(mem.User, &mem)
+	}
+	return rankMember{person: m.people.Resolve(ctx, []snowflake.ID{id}, nil)[id]}
 }
 
 // answerComponent answers a component interaction with mc.

@@ -57,6 +57,8 @@ func accessReadExceptions() []string {
 		"levels/section.go:viewerTop: RoleIDs",
 		// Reward roles the member holds, to add and remove the difference (not an access check).
 		"levels/roles.go:syncRoles: RoleIDs",
+		// The reward role a member holds, shown on their rank card (not an access check).
+		"levels/rank.go:memberOf: RoleIDs",
 		// A member's channel permissions before a public answer in their name (core.CanPostIn).
 		"extlookup/lookup.go:memberPermissions: Permissions",
 		"github/search.go:memberPermissions: Permissions",

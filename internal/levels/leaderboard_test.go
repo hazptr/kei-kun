@@ -1,12 +1,9 @@
 package levels
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -43,8 +39,8 @@ func noMentions(t *testing.T, am *discord.AllowedMentions) {
 	}
 }
 
-// board sends c and returns its one response's message.
-func (e *rankEnv) board(c boardCall) discord.MessageCreate {
+// board sends c and returns its answer.
+func (e *rankEnv) board(c boardCall) answered {
 	e.t.Helper()
 	if c.ch == 0 {
 		c.ch = chanA
@@ -61,44 +57,28 @@ func (e *rankEnv) board(c boardCall) discord.MessageCreate {
 		"member":{"user":%s,"roles":[],"joined_at":"2026-01-01T00:00:00Z","permissions":"%d"},"locale":%q,
 		"data":{"type":1,"id":"5","name":"leaderboard","options":[%s]}}`,
 		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, userJSON(c.by, false), c.perms, c.locale, opts)
-	ev, got := discordtest.Slash(e.h.client, payload)
-	if c.fail {
-		got.Fail(errors.New("interaction lost"))
-	}
-	e.host.OnEvent(ev)
-	resp := got.All()
-	if len(resp) == 0 || (!c.fail && len(resp) != 1) {
-		e.t.Fatalf("responses = %+v, want one", resp)
-	}
-	mc, ok := resp[0].Data.(discord.MessageCreate)
-	if !ok {
-		e.t.Fatalf("response = %+v, want a message", resp[0])
-	}
-	noMentions(e.t, mc.AllowedMentions)
-	return mc
+	return e.slash(payload, c.fail)
 }
 
-// boardPress is a press of a page button: by whom, its custom ID, on an ephemeral message or a
-// public one, in which client locale.
+// boardPress is a press of a page button, or a pick in its menu: by whom, its custom ID, on an
+// ephemeral message or a public one, in which client locale.
 type boardPress struct {
 	by        snowflake.ID
 	id        string
+	pick      string // the menu's value; a button when ""
 	ephemeral bool
 	locale    string
-	hostErr   bool // the host answers with its error: not ours, no mentions check
 }
 
-// pressResult is a press's one response: the page's update, or a new (ephemeral) message.
-type pressResult struct {
-	update *discord.MessageUpdate
-	create *discord.MessageCreate
-}
-
-// press sends p and returns its one response.
-func (e *rankEnv) press(p boardPress) pressResult {
+// press sends p and returns its answer: an update's when updated, else a new message's.
+func (e *rankEnv) press(p boardPress) (a answered, updated bool) {
 	e.t.Helper()
 	if p.locale == "" {
 		p.locale = "en-US"
+	}
+	data := fmt.Sprintf(`{"component_type":2,"custom_id":%q}`, p.id)
+	if p.pick != "" {
+		data = fmt.Sprintf(`{"component_type":3,"custom_id":%q,"values":[%q]}`, p.id, p.pick)
 	}
 	flags := 0
 	if p.ephemeral {
@@ -110,30 +90,16 @@ func (e *rankEnv) press(p boardPress) pressResult {
 		"message":{"id":"9","channel_id":"%d","type":20,"content":"","flags":%d,"timestamp":"2026-12-13T00:00:00Z",
 			"author":{"id":"1","username":"kei-kun","bot":true},
 			"components":[{"type":1,"components":[{"type":2,"style":2,"label":"Next","custom_id":%q}]}]},
-		"data":{"component_type":2,"custom_id":%q}}`,
+		"data":%s}`,
 		discordtest.GuildID, chanA, chanA, discordtest.GuildID, userJSON(p.by, false), permSend, p.locale, chanA, flags,
-		p.id, p.id))
+		p.id, data))
+	before := len(e.h.rest.Edits())
 	e.host.OnEvent(ev)
 	resp := got.All()
 	if len(resp) != 1 {
 		e.t.Fatalf("responses = %+v, want one", resp)
 	}
-	switch d := resp[0].Data.(type) {
-	case discord.MessageUpdate:
-		if resp[0].Type != discord.InteractionResponseTypeUpdateMessage {
-			e.t.Fatalf("response type %v, want an update", resp[0].Type)
-		}
-		noMentions(e.t, d.AllowedMentions)
-		return pressResult{update: &d}
-	case discord.MessageCreate:
-		if !p.hostErr {
-			noMentions(e.t, d.AllowedMentions)
-		}
-		return pressResult{create: &d}
-	default:
-		e.t.Fatalf("response = %+v, want a message or an update", resp[0])
-		return pressResult{}
-	}
+	return e.answerSince(resp[0], e.h.rest.Edits()[before:]), resp[0].Type == discord.InteractionResponseTypeDeferredUpdateMessage
 }
 
 // page is a leaderboard page as shown.
@@ -146,8 +112,6 @@ type page struct {
 	prev, next discord.ButtonComponent
 }
 
-var lineRE = regexp.MustCompile(`^\*\*#([\d,]+)\*\* <@(\d+)> · Level ([\d,]+) · ([\d,]+) XP$`)
-
 func atoi(t *testing.T, s string) int64 {
 	t.Helper()
 	n, err := strconv.ParseInt(strings.ReplaceAll(s, ",", ""), 10, 64)
@@ -157,32 +121,60 @@ func atoi(t *testing.T, s string) int64 {
 	return n
 }
 
-// parsePage reads an English page: the heading, a line per member, the two buttons.
-func parsePage(t *testing.T, content string, comps []discord.LayoutComponent) page {
+// pageOf reads an English page: the card's rows, each described in the alt text and offered in
+// the menu, and the two buttons.
+func pageOf(t *testing.T, a answered) page {
 	t.Helper()
-	lines := strings.Split(content, "\n")
-	pg := page{title: lines[0]}
-	for _, l := range lines[1:] {
-		m := lineRE.FindStringSubmatch(l)
-		if m == nil {
-			t.Fatalf("line %q is no member's line", l)
-		}
-		pg.ranks = append(pg.ranks, int(atoi(t, m[1])))
-		pg.users = append(pg.users, snowflake.ID(atoi(t, m[2])))
-		pg.levels = append(pg.levels, int(atoi(t, m[3])))
-		pg.xp = append(pg.xp, atoi(t, m[4]))
+	if a.board == nil {
+		t.Fatalf("answer %+v, want a leaderboard", a)
 	}
-	pg.prev, pg.next = buttons(t, comps)
+	pg := page{title: a.board.Title}
+	lines, options := strings.Split(a.alt, "\n"), menu(t, a.comps)
+	if lines[0] != pg.title || len(lines) != 1+len(a.board.Rows) || len(options) != len(a.board.Rows) {
+		t.Fatalf("alt %q, %d menu entries for %d rows", a.alt, len(options), len(a.board.Rows))
+	}
+	for i := range a.board.Rows {
+		r := &a.board.Rows[i]
+		user := snowflake.ID(r.Seed)
+		pg.ranks = append(pg.ranks, int(atoi(t, r.Place)))
+		pg.users = append(pg.users, user)
+		pg.levels = append(pg.levels, int(atoi(t, r.Level)))
+		pg.xp = append(pg.xp, atoi(t, r.XP))
+		if want := fmt.Sprintf("#%s %s: Level %s, %s XP", r.Place, r.Name, r.Level, r.XP); lines[1+i] != want {
+			t.Errorf("row %d described as %q, want %q", i, lines[1+i], want)
+		}
+		if options[i].Value != user.String() || options[i].Label != "#"+r.Place+" "+r.Name {
+			t.Errorf("menu entry %d is %+v, want %s %s", i, options[i], r.Place, r.Name)
+		}
+	}
+	pg.prev, pg.next = buttons(t, a.comps)
 	return pg
+}
+
+// menu are the entries of a page's menu of members.
+func menu(t *testing.T, comps []discord.LayoutComponent) []discord.StringSelectMenuOption {
+	t.Helper()
+	if len(comps) != 2 {
+		t.Fatalf("components %+v, want two rows", comps)
+	}
+	row, ok := comps[0].(discord.ActionRowComponent)
+	if !ok || len(row.Components) != 1 {
+		t.Fatalf("components %+v, want a menu", comps)
+	}
+	m, ok := row.Components[0].(discord.StringSelectMenuComponent)
+	if !ok || m.CustomID != "/levels/lb-member" {
+		t.Fatalf("components %+v, want a menu", comps)
+	}
+	return m.Options
 }
 
 // buttons are a page's Previous and Next buttons.
 func buttons(t *testing.T, comps []discord.LayoutComponent) (prev, next discord.ButtonComponent) {
 	t.Helper()
-	if len(comps) != 1 {
-		t.Fatalf("components %+v, want one row", comps)
+	if len(comps) != 2 {
+		t.Fatalf("components %+v, want two rows", comps)
 	}
-	row, ok := comps[0].(discord.ActionRowComponent)
+	row, ok := comps[1].(discord.ActionRowComponent)
 	if !ok || len(row.Components) != 2 {
 		t.Fatalf("components %+v, want two buttons", comps)
 	}
@@ -197,13 +189,14 @@ func buttons(t *testing.T, comps []discord.LayoutComponent) (prev, next discord.
 	return prev, next
 }
 
-// updated is the page a press turned to.
-func updated(t *testing.T, r pressResult) page {
-	t.Helper()
-	if r.update == nil || r.update.Content == nil || r.update.Components == nil {
-		t.Fatalf("press answered %+v, want an update", r)
+// turn is the page a press turned to.
+func (e *rankEnv) turn(p boardPress) page {
+	e.t.Helper()
+	a, updated := e.press(p)
+	if !updated {
+		e.t.Fatalf("press answered %+v, want an update", a)
 	}
-	return parsePage(t, *r.update.Content, *r.update.Components)
+	return pageOf(e.t, a)
 }
 
 // boardMember is the i-th seeded member (from 0).
@@ -254,21 +247,21 @@ func TestLeaderboardPages(t *testing.T) {
 	seedBoard(t, pool, xps)
 	h := pgModule(t, pool, discordtest.GuildID, newClock())
 	e := newRankEnv(t, h)
-	done := h.rest.Forbid(t)
+	done := h.rest.Forbid(t, discordtest.Allow(discordtest.MethodUpdateInteractionResponse, "the deferred answer"))
 
 	mc := e.board(boardCall{by: member1, perms: permSend})
-	if !ephemeral(mc) {
+	if !mc.ephemeral {
 		t.Error("answer not ephemeral")
 	}
-	pages := []page{parsePage(t, mc.Content, mc.Components)}
-	if pages[0].title != "**Leaderboard**" || !pages[0].prev.Disabled || pages[0].next.Disabled {
+	pages := []page{pageOf(t, mc)}
+	if pages[0].title != "Leaderboard" || !pages[0].prev.Disabled || pages[0].next.Disabled {
 		t.Fatalf("first page %+v: want the heading, Previous disabled, Next enabled", pages[0])
 	}
 	for !pages[len(pages)-1].next.Disabled {
 		if len(pages) > 5 {
 			t.Fatal("no last page")
 		}
-		pages = append(pages, updated(t, e.press(boardPress{by: member1, id: pages[len(pages)-1].next.CustomID, ephemeral: true})))
+		pages = append(pages, e.turn(boardPress{by: member1, id: pages[len(pages)-1].next.CustomID, ephemeral: true}))
 	}
 	var ranks []int
 	var users []snowflake.ID
@@ -293,12 +286,12 @@ func TestLeaderboardPages(t *testing.T) {
 	}
 
 	// Previous from the last page starts inside the tie: the same ranks as Next gave.
-	back := updated(t, e.press(boardPress{by: member1, id: pages[2].prev.CustomID, ephemeral: true}))
+	back := e.turn(boardPress{by: member1, id: pages[2].prev.CustomID, ephemeral: true})
 	if fmt.Sprint(back.ranks) != fmt.Sprint(pages[1].ranks) || fmt.Sprint(back.users) != fmt.Sprint(pages[1].users) ||
 		back.prev.Disabled || back.next.Disabled {
 		t.Errorf("Previous to page 2: %+v, want %+v with both buttons", back, pages[1])
 	}
-	top := updated(t, e.press(boardPress{by: member1, id: back.prev.CustomID, ephemeral: true}))
+	top := e.turn(boardPress{by: member1, id: back.prev.CustomID, ephemeral: true})
 	if fmt.Sprint(top.ranks) != fmt.Sprint(pages[0].ranks) || !top.prev.Disabled || top.next.Disabled {
 		t.Errorf("Previous to page 1: %+v, want %+v, Previous disabled", top, pages[0])
 	}
@@ -306,9 +299,6 @@ func TestLeaderboardPages(t *testing.T) {
 		t.Errorf("page 1 by Previous: Next %q, want %q as from the top", top.next.CustomID, pages[0].next.CustomID)
 	}
 	done()
-	if calls := h.rest.Calls(); len(calls) != 0 {
-		t.Errorf("REST calls %+v, want none", calls)
-	}
 }
 
 // TestLeaderboardStale: a cursor gone stale finds the nearest page: Next from a last page
@@ -324,12 +314,12 @@ func TestLeaderboardStale(t *testing.T) {
 	clk := newClock()
 	e := newRankEnv(t, pgModule(t, pool, discordtest.GuildID, clk))
 	first := e.board(boardCall{by: member1, perms: permSend})
-	p1 := parsePage(t, first.Content, first.Components)
-	p2 := updated(t, e.press(boardPress{by: member1, id: p1.next.CustomID, ephemeral: true}))
+	p1 := pageOf(t, first)
+	p2 := e.turn(boardPress{by: member1, id: p1.next.CustomID, ephemeral: true})
 
 	// The restart: a new module and host over the same rows.
 	e = newRankEnv(t, pgModule(t, pool, discordtest.GuildID, clk))
-	p3 := updated(t, e.press(boardPress{by: member1, id: p2.next.CustomID, ephemeral: true}))
+	p3 := e.turn(boardPress{by: member1, id: p2.next.CustomID, ephemeral: true})
 	if len(p3.users) != 7 || !p3.next.Disabled {
 		t.Fatalf("page 3 after a restart: %+v, want 7 rows, the last page", p3)
 	}
@@ -340,7 +330,7 @@ func TestLeaderboardStale(t *testing.T) {
 		db.ID64(discordtest.GuildID), db.ID64(boardMember(15))); err != nil {
 		t.Fatal(err)
 	}
-	last := updated(t, e.press(boardPress{by: member1, id: p2.next.CustomID, ephemeral: true}))
+	last := e.turn(boardPress{by: member1, id: p2.next.CustomID, ephemeral: true})
 	if fmt.Sprint(last.ranks) != "[6 7 8 9 9 9 9 9 9 9]" || last.users[0] != boardMember(5) || !last.next.Disabled ||
 		last.prev.Disabled {
 		t.Errorf("past the end: %+v, want the last page, members 6 to 15", last)
@@ -350,7 +340,7 @@ func TestLeaderboardStale(t *testing.T) {
 		db.ID64(discordtest.GuildID), db.ID64(boardMember(8))); err != nil {
 		t.Fatal(err)
 	}
-	top := updated(t, e.press(boardPress{by: member1, id: p2.prev.CustomID, ephemeral: true}))
+	top := e.turn(boardPress{by: member1, id: p2.prev.CustomID, ephemeral: true})
 	if fmt.Sprint(top.ranks) != "[1 1 1 1 1 1 1]" || top.users[0] != boardMember(8) || !top.prev.Disabled || !top.next.Disabled {
 		t.Errorf("above the top: %+v, want the first page of the 7 left", top)
 	}
@@ -358,12 +348,11 @@ func TestLeaderboardStale(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE xp SET left_at = now() WHERE guild_id = $1`, db.ID64(discordtest.GuildID)); err != nil {
 		t.Fatal(err)
 	}
-	r := e.press(boardPress{by: member1, id: p2.next.CustomID, ephemeral: true})
-	if r.update == nil || r.update.Content == nil || *r.update.Content != "No one has XP yet." ||
-		r.update.Components == nil || len(*r.update.Components) != 0 {
+	r, updated := e.press(boardPress{by: member1, id: p2.next.CustomID, ephemeral: true})
+	if !updated || r.content != "No one has XP yet." || r.board != nil || r.comps == nil || len(r.comps) != 0 {
 		t.Errorf("empty leaderboard: %+v, want the empty text and no buttons", r)
 	}
-	if mc := e.board(boardCall{by: member1, perms: permSend, public: true}); mc.Content != "No one has XP yet." || !ephemeral(mc) {
+	if mc := e.board(boardCall{by: member1, perms: permSend, public: true}); mc.content != "No one has XP yet." || !mc.ephemeral {
 		t.Errorf("empty /leaderboard: %+v, want ephemeral empty text", mc)
 	}
 }
@@ -379,18 +368,18 @@ func TestLeaderboardRefusals(t *testing.T) {
 	}
 	e := newRankEnv(t, h)
 	mc := e.board(boardCall{by: member1, perms: permSend, public: true})
-	if ephemeral(mc) {
+	if mc.ephemeral {
 		t.Fatalf("public: %+v, want it posted", mc)
 	}
-	pg := parsePage(t, mc.Content, mc.Components)
+	pg := pageOf(t, mc)
 	if pg.ranks[0] != 1 || pg.users[0] != boardMember(11) {
 		t.Errorf("first row %d #%d, want member 11 #1", pg.users[0], pg.ranks[0])
 	}
-	r := e.press(boardPress{by: member2, id: pg.next.CustomID})
-	if r.create == nil || r.create.Content != "Not allowed." || !r.create.Flags.Has(discord.MessageFlagEphemeral) {
+	r, updated := e.press(boardPress{by: member2, id: pg.next.CustomID})
+	if updated || r.content != "Not allowed." || !r.ephemeral {
 		t.Errorf("another member's press: %+v, want ephemeral Not allowed.", r)
 	}
-	if p2 := updated(t, e.press(boardPress{by: member1, id: pg.next.CustomID})); fmt.Sprint(p2.ranks) != "[11 12]" {
+	if p2 := e.turn(boardPress{by: member1, id: pg.next.CustomID}); fmt.Sprint(p2.ranks) != "[11 12]" {
 		t.Errorf("page 2: ranks %v, want [11 12]", p2.ranks)
 	}
 	for _, id := range []string{
@@ -402,8 +391,7 @@ func TestLeaderboardRefusals(t *testing.T) {
 		"/levels/lb/n/1/1/1/1/!",                // not base 36
 		"/levels/lb/n/1/1/1/1/1z1z1z1z1z1z1z1z", // too large
 	} {
-		r := e.press(boardPress{by: member1, id: id, hostErr: true})
-		if r.create == nil || !r.create.Flags.Has(discord.MessageFlagEphemeral) || r.create.Content == "" {
+		if r, updated := e.press(boardPress{by: member1, id: id}); updated || !r.ephemeral || r.content == "" {
 			t.Errorf("%s: %+v, want the host's error", id, r)
 		}
 	}
@@ -493,7 +481,7 @@ func TestReadPagePlaces(t *testing.T) {
 func TestLeaderboardPublic(t *testing.T) {
 	t.Parallel()
 	cat := i18ntest.Translated(t, "de", map[string]string{
-		"levels.lb.title": "**Bestenliste**",
+		"levels.lb.title": "Bestenliste",
 		"levels.lb.next":  "Weiter",
 	})
 	shared := i18ntest.NewSharedLocale("en")
@@ -504,109 +492,110 @@ func TestLeaderboardPublic(t *testing.T) {
 		h.db.setXP(boardMember(i), int64(100+i))
 	}
 	e := newRankEnv(t, h)
-	title := func(content string) string { return strings.SplitN(content, "\n", 2)[0] }
-
 	mc := e.board(boardCall{by: member1, perms: permSend, locale: "de"})
-	pg := parsePage(t, mc.Content, mc.Components)
-	if title(mc.Content) != "**Bestenliste**" || pg.next.Label != "Weiter" || !ephemeral(mc) {
-		t.Errorf("ephemeral in de: %q, %q", title(mc.Content), pg.next.Label)
+	pg := pageOf(t, mc)
+	if mc.board.Title != "Bestenliste" || pg.next.Label != "Weiter" || !mc.ephemeral {
+		t.Errorf("ephemeral in de: %q, %q", mc.board.Title, pg.next.Label)
 	}
-	r := e.press(boardPress{by: member1, id: pg.next.CustomID, ephemeral: true, locale: "de"})
-	if r.update == nil || title(*r.update.Content) != "**Bestenliste**" {
+	r, _ := e.press(boardPress{by: member1, id: pg.next.CustomID, ephemeral: true, locale: "de"})
+	if r.board == nil || r.board.Title != "Bestenliste" {
 		t.Errorf("ephemeral press in de: %+v, want German", r)
 	}
 	mc = e.board(boardCall{by: member1, perms: permSend, locale: "de", public: true})
-	if title(mc.Content) != "**Leaderboard**" || ephemeral(mc) {
+	if mc.board.Title != "Leaderboard" || mc.ephemeral {
 		t.Errorf("public, member de, server en: %+v, want English, posted", mc)
 	}
-	pg = parsePage(t, mc.Content, mc.Components)
-	if r := e.press(boardPress{by: member1, id: pg.next.CustomID, locale: "de"}); r.update == nil ||
-		title(*r.update.Content) != "**Leaderboard**" {
+	pg = pageOf(t, mc)
+	if r, _ := e.press(boardPress{by: member1, id: pg.next.CustomID, locale: "de"}); r.board == nil ||
+		r.board.Title != "Leaderboard" {
 		t.Errorf("public press, member de: %+v, want English", r)
 	}
 
 	// The limit, shared with /rank.
 	clk.add(time.Minute)
-	if rk := e.run(rankCall{by: member1, perms: permSend, public: true, target: boardMember(0), member: true}); ephemeral(rk) {
+	if rk := e.run(rankCall{by: member1, perms: permSend, public: true, target: boardMember(0), member: true}); rk.ephemeral {
 		t.Fatalf("public /rank: %+v, want posted", rk)
 	}
 	clk.add(10 * time.Second)
 	mc = e.board(boardCall{by: member1, perms: permSend, public: true})
 	want := fmt.Sprintf("Public answers: cooldown <t:%d:R>", clk.now().Add(20*time.Second).Unix())
-	if !ephemeral(mc) || title(mc.Content) != want {
+	if !mc.ephemeral || mc.content != want {
 		t.Errorf("within 30 s of /rank: %+v, want ephemeral under %q", mc, want)
 	}
-	if mc := e.board(boardCall{by: member1, perms: discord.PermissionViewChannel, public: true, ch: chanB}); !ephemeral(mc) ||
-		title(mc.Content) != "Public answers: not allowed here." {
+	if mc := e.board(boardCall{by: member1, perms: discord.PermissionViewChannel, public: true, ch: chanB}); !mc.ephemeral ||
+		mc.content != "Public answers: not allowed here." {
 		t.Errorf("no send: %+v, want ephemeral, not allowed", mc)
 	}
-	if mc := e.board(boardCall{by: member1, perms: permSend, public: true, ch: chanB, fail: true}); ephemeral(mc) {
+	if mc := e.board(boardCall{by: member1, perms: permSend, public: true, ch: chanB, fail: true}); mc.ephemeral {
 		t.Fatalf("failing post: %+v, want a public attempt", mc)
 	}
-	if mc := e.board(boardCall{by: member1, perms: permSend, public: true, ch: chanB}); ephemeral(mc) {
+	if mc := e.board(boardCall{by: member1, perms: permSend, public: true, ch: chanB}); mc.ephemeral {
 		t.Errorf("after a failed post: %+v, want public (the slot released)", mc)
 	}
 }
 
-// TestLeaderboardGolden: TextLeaderboard's page in en and en-XA, against
+// TestLeaderboardGolden: a page's texts, description and controls in en and en-XA, against
 // testdata/leaderboard.golden (GOLDEN_UPDATE=1 rewrites it): ranks with a tie, the largest
-// numbers, both buttons.
+// numbers, the invoker's row marked, both buttons.
 func TestLeaderboardGolden(t *testing.T) {
 	t.Parallel()
 	v := LeaderboardView{
+		Invoker: member2,
 		Rows: []LeaderboardRow{
-			{Rank: 1, Member: member1, Level: MaxLevel, XP: MaxXP},
-			{Rank: 2, Member: member2, Level: 5, XP: 1234},
-			{Rank: 2, Member: member3, Level: 5, XP: 1234},
-			{Rank: 4, Member: member4, Level: 0, XP: 20},
+			{Rank: 1, Member: member1, Name: "Top", Username: "top", Level: MaxLevel, XP: MaxXP},
+			{Rank: 2, Member: member2, Name: "Two\nlines", Username: "two", Level: 5, XP: 1234},
+			{Rank: 2, Member: member3, Name: "*Three*", Username: "three", Level: 5, XP: 1234},
+			{Rank: 4, Member: member4, Name: "Four", Username: "four", Level: 0, XP: 20},
 		},
 		PrevID: "/levels/lb/p/1/2/3/1/1", NextID: "/levels/lb/n/1/2/3/4/4", HasNext: true,
 	}
+	h := newHarness(t, enabled(), newClock().now, maxHeld)
 	var b strings.Builder
 	for _, loc := range []struct {
 		name string
 		p    *i18n.Printer
 	}{{"en", i18ntest.Catalog(t).Printer()}, {"en-XA", i18ntest.Pseudo(t)}} {
-		mc, err := TextLeaderboard{}.RenderLeaderboard(t.Context(), loc.p, v)
+		f, err := h.m.cards.board(t.Context(), loc.p, &v)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := discordfmt.Units(mc.Content); n > 2000 {
-			t.Errorf("%s: %d characters, past Discord's 2000", loc.name, n)
-		}
-		out, err := json.MarshalIndent(mc, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		fmt.Fprintf(&b, "%s\n%s\n", loc.name, out)
+		_, boards, _ := h.draw.take()
+		fmt.Fprintf(&b, "%s\n%s\n%s\n%s\n", loc.name, f.Description, asJSON(t, boards[0]), asJSON(t, boardComponents(loc.p, &v)))
 	}
 	golden(t, filepath.Join("testdata", "leaderboard.golden"), b.String())
 }
 
 // TestLeaderboardPseudo: every text of the command's answers, its pages and refusals comes from
-// the catalog in en-XA; only the mentions are not.
+// the catalog in en-XA; only the names (IDs here) are not.
 func TestLeaderboardPseudo(t *testing.T) {
 	t.Parallel()
 	h := newHarnessIn(t, enabled(), newClock().now, maxHeld, i18ntest.Pseudo(t))
 	e := newRankEnv(t, h)
-	var texts []string
-	empty := e.board(boardCall{by: member1, perms: permSend})
-	texts = append(texts, empty.Content)
+	texts := []string{e.board(boardCall{by: member1, perms: permSend}).content}
 	for i := range 12 {
 		h.db.setXP(boardMember(i), int64(100+i))
 	}
-	mc := e.board(boardCall{by: member1, perms: permSend})
-	texts = append(texts, strings.Split(mc.Content, "\n")...)
-	prev, next := buttons(t, mc.Components)
-	texts = append(texts, prev.Label, next.Label,
-		e.board(boardCall{by: member1, perms: permSend, public: true}).Content,
-		strings.Split(e.board(boardCall{by: member1, perms: permSend, public: true}).Content, "\n")[0],
-		strings.Split(e.board(boardCall{by: member1, perms: discord.PermissionViewChannel, public: true, ch: chanB}).Content, "\n")[0])
-	if r := e.press(boardPress{by: member2, id: next.CustomID}); r.create != nil {
-		texts = append(texts, r.create.Content)
+	add := func(a answered) {
+		texts = append(texts, a.content)
+		if a.board == nil {
+			return
+		}
+		prev, next := buttons(t, a.comps)
+		texts = append(texts, prev.Label, next.Label, a.board.Title, a.board.LevelHead, a.board.XPHead)
+		texts = append(texts, strings.Split(a.alt, "\n")...)
+		for _, o := range menu(t, a.comps) {
+			texts = append(texts, o.Label)
+		}
 	}
-	if r := e.press(boardPress{by: member1, id: next.CustomID}); r.update != nil {
-		texts = append(texts, strings.Split(*r.update.Content, "\n")...)
+	mc := e.board(boardCall{by: member1, perms: permSend})
+	add(mc)
+	_, next := buttons(t, mc.comps)
+	add(e.board(boardCall{by: member1, perms: permSend, public: true}))
+	add(e.board(boardCall{by: member1, perms: permSend, public: true}))
+	add(e.board(boardCall{by: member1, perms: discord.PermissionViewChannel, public: true, ch: chanB}))
+	for _, by := range []snowflake.ID{member1, member2} {
+		a, _ := e.press(boardPress{by: by, id: next.CustomID})
+		add(a)
 	}
 	n := 0
 	for _, text := range texts {
@@ -617,9 +606,9 @@ func TestLeaderboardPseudo(t *testing.T) {
 		if !strings.ContainsRune(text, '⟦') {
 			t.Errorf("%q not rendered by the pseudo-locale", text)
 		}
-		i18ntest.NoEnglish(t, regexp.MustCompile(`<@\d+>`).ReplaceAllString(text, ""))
+		i18ntest.NoEnglish(t, text)
 	}
-	if n < 20 {
+	if n < 60 {
 		t.Errorf("only %d texts checked", n)
 	}
 }

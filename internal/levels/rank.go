@@ -1,16 +1,18 @@
 package levels
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels/internal/queries"
+	"github.com/hazptr/kei-kun/internal/people"
 )
 
 // /rank's command and option names: also its interaction path and data keys.
@@ -32,68 +35,29 @@ const (
 const (
 	// publicEvery is a channel's limit on public answers (ADR 0015 §9): one per channel per 30 s.
 	publicEvery = 30 * time.Second
-	// barCells is the progress bar's width.
-	barCells = 20
+	// cardTimeout bounds making and sending one card: the reads, the names, the avatars
+	// (avatarWait), waiting for a free drawer, drawing and the upload.
+	cardTimeout = 15 * time.Second
 )
 
-// RankView is what a rank answer shows (ADR 0015 §8).
+// RankView is what a rank card shows (ADR 0015 §8).
 type RankView struct {
 	Member snowflake.ID
-	Name   string // display name, escaped by the renderer
-	Avatar string // CDN URL, "" for the default
-	Level  int
-	XP     int64 // total, stored plus unsaved
-	Into   int64 // XP - Cum(Level)
-	Need   int64 // Need(Level)
+	// Name is the display name; Username stands in where no font can draw it.
+	Name, Username string
+	Avatar         string // people.Person's: a path on the CDN, "" for the default
+	Level          int
+	XP             int64 // total, stored plus unsaved
+	Into           int64 // XP - Cum(Level)
+	Need           int64 // Need(Level)
 	// Rank is the member's place by stored XP among the members in the server with XP; 0 when
 	// not ranked (no stored XP, or left).
 	Rank     int
 	Messages int64
-}
-
-// RankRenderer builds a rank answer; p is the printer of the answer's visibility (§13).
-type RankRenderer interface {
-	Render(ctx context.Context, p *i18n.Printer, v RankView) (discord.MessageCreate, error)
-}
-
-// EmbedRenderer renders a rank answer as an embed: the name and avatar, the level, the rank, the
-// XP and messages, and the progress through the level as a text bar.
-type EmbedRenderer struct{}
-
-var _ RankRenderer = EmbedRenderer{}
-
-// Render implements RankRenderer. The answer pings nobody.
-func (EmbedRenderer) Render(_ context.Context, p *i18n.Printer, v RankView) (discord.MessageCreate, error) {
-	place := msgRankUnranked()
-	if v.Rank > 0 {
-		place = msgRankPlace(v.Rank)
-	}
-	progress := msgRankProgress(bar(v.Into, v.Need), int(v.Into), int(v.Need), v.Level+1)
-	if v.Level >= MaxLevel { // the cap lies inside the top level: no next level to show
-		progress = msgRankMaxLevel(bar(1, 1))
-	}
-	e := discord.NewEmbed().
-		WithTitle(discordfmt.Truncate(discordfmt.Inline(v.Name), 256)).
-		WithColor(discordfmt.ColorBlue).
-		WithDescription(p.Text(progress)).
-		AddField(p.Text(msgRankLevel()), p.Text(msgRankNumber(v.Level)), true).
-		AddField(p.Text(msgRankRank()), p.Text(place), true).
-		AddField(p.Text(msgRankXp()), p.Text(msgRankNumber(int(v.XP))), true).
-		AddField(p.Text(msgRankMessages()), p.Text(msgRankNumber(int(v.Messages))), true)
-	if v.Avatar != "" {
-		e = e.WithThumbnail(v.Avatar)
-	}
-	return discord.MessageCreate{Embeds: []discord.Embed{e}, AllowedMentions: &discord.AllowedMentions{}}, nil
-}
-
-// bar is the progress into / need as barCells cells, filled ones first, rounded down so a full
-// bar means the level is reached.
-func bar(into, need int64) string {
-	filled := 0
-	if need > 0 {
-		filled = int(min(max(into, 0)*barCells/need, barCells))
-	}
-	return strings.Repeat("█", filled) + strings.Repeat("░", barCells-filled)
+	// Role is the highest reward role the member holds, "" for none, and RoleColor its colour
+	// (0xRRGGBB, 0 for none).
+	Role      string
+	RoleColor int
 }
 
 // rankDB reads a member's stored XP and rank.
@@ -162,94 +126,172 @@ func (m *Module) Commands() []core.Command {
 	}, m.leaderboardCommand()}
 }
 
-// rankTarget is whom /rank shows: the member option's user and member (nil when not in the
-// server), else the invoker.
-func rankTarget(data discord.SlashCommandInteractionData, e *handler.CommandEvent) (discord.User, *discord.Member) {
-	if u, ok := data.OptUser(optMember); ok {
-		if rm, ok := data.OptMember(optMember); ok {
-			return u, &rm.Member
-		}
-		return u, nil
-	}
-	if rm := e.Member(); rm != nil {
-		return e.User(), &rm.Member
-	}
-	return e.User(), nil
+// rankMember is whom a rank card is of.
+type rankMember struct {
+	person   people.Person
+	username string
+	roles    []snowflake.ID
 }
 
-// slashRank answers /rank [member] [public] (ADR 0015 §8): one read, no defer. Ephemeral in the
-// member's locale, unless public is set, the member may send messages in the channel and the
-// channel is under its limit (§9): then in the channel, in the server's locale. A refused public
-// answer comes ephemerally under a line saying why.
+// memberOf is user as a card shows them, mem nil when not in the server.
+func (m *Module) memberOf(user discord.User, mem *discord.Member) rankMember {
+	if mem == nil {
+		return rankMember{person: people.FromUser(user), username: user.Username}
+	}
+	own := *mem // a copy: mem may be the interaction's own member
+	own.User = user
+	return rankMember{person: people.FromMember(m.guild, own), username: user.Username, roles: own.RoleIDs}
+}
+
+// rankTarget is whom /rank shows: the member option's user, else the invoker.
+func (m *Module) rankTarget(data discord.SlashCommandInteractionData, e *handler.CommandEvent) (discord.User, rankMember) {
+	if u, ok := data.OptUser(optMember); ok {
+		if rm, ok := data.OptMember(optMember); ok {
+			return u, m.memberOf(u, &rm.Member)
+		}
+		return u, m.memberOf(u, nil)
+	}
+	if rm := e.Member(); rm != nil {
+		return e.User(), m.memberOf(e.User(), &rm.Member)
+	}
+	return e.User(), m.memberOf(e.User(), nil)
+}
+
+// slashRank answers /rank [member] [public] (ADR 0015 §8): one read, then the card, deferred.
+// Ephemeral in the member's locale, unless public is set, the member may send messages in the
+// channel and the channel is under its limit (§9): then in the channel, in the server's locale. A
+// refused public answer comes ephemerally under a line saying why.
 func (m *Module) slashRank(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	private := m.locales.ForInteraction(e.ApplicationCommandInteraction)
-	user, mem := rankTarget(data, e)
+	user, who := m.rankTarget(data, e)
 	if user.Bot || user.System {
 		return answer(e, ephemeralText(private.Text(msgBot())), "refuse /rank")
 	}
-	ctx, cancel := db.Bound(e.Ctx)
-	defer cancel()
-	stored, _, err := m.rankDB.rank(ctx, user.ID)
+	v, err := m.readRank(e.Ctx, &who)
 	if err != nil {
 		return fmt.Errorf("/rank: %w", err)
 	}
-	v := m.rankView(user, mem, stored)
 	if v.XP == 0 {
 		return answer(e, ephemeralText(private.Text(msgNoXp())), "answer /rank")
 	}
+	return m.answerCard(data, e, "/rank", func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error) {
+		return m.rankCard(ctx, p, v, &who)
+	})
+}
+
+// readRank is who's view from their stored row and the buffer, their role left out; its XP is 0
+// for a member with none.
+func (m *Module) readRank(ctx context.Context, who *rankMember) (RankView, error) {
+	ctx, cancel := db.Bound(ctx)
+	defer cancel()
+	stored, _, err := m.rankDB.rank(ctx, who.person.ID)
+	if err != nil {
+		return RankView{}, err
+	}
+	return m.rankView(who, stored), nil
+}
+
+// rankView is the view of who from their stored row (zero without one) and the buffer's unsaved
+// counts.
+func (m *Module) rankView(who *rankMember, stored storedRank) RankView {
+	id := who.person.ID
+	xp, msgs := m.buf.unsavedCounts(id)
+	total := min(stored.xp+int64(xp), MaxXP)
+	level := Level(total)
+	return RankView{
+		Member: id, Name: cmp.Or(who.person.Name, id.String()), Username: cmp.Or(who.username, id.String()), Avatar: who.person.Avatar,
+		Level: level, XP: total, Into: total - Cum(level), Need: Need(level), Rank: int(stored.rank),
+		Messages: stored.messages + int64(msgs),
+	}
+}
+
+// rankCard is the message of v's card, with who's reward role.
+func (m *Module) rankCard(ctx context.Context, p *i18n.Printer, v RankView, who *rankMember) (discord.MessageUpdate, error) {
+	rewards, err := m.roles.rewards(ctx)
+	if err != nil {
+		return discord.MessageUpdate{}, err
+	}
+	if role, ok := m.rewardHeld(rewards, who.roles); ok {
+		v.Role, v.RoleColor = role.Name, role.Color
+	}
+	f, err := m.cards.rank(ctx, p, &v)
+	if err != nil {
+		return discord.MessageUpdate{}, err
+	}
+	return discord.MessageUpdate{Files: []*discord.File{f}}, nil
+}
+
+// rewardHeld is the reward role of the highest level among held, the higher role where a level has
+// two; false when the member holds none.
+func (m *Module) rewardHeld(rewards []reward, held []snowflake.ID) (discord.Role, bool) {
+	var best discord.Role
+	level := 0
+	for _, rw := range rewards {
+		if rw.level < level || !slices.Contains(held, rw.role) {
+			continue
+		}
+		role, ok := m.roleCache.Role(m.guild, rw.role)
+		if ok && (rw.level > level || role.Position > best.Position) {
+			best, level = role, rw.level
+		}
+	}
+	return best, level > 0
+}
+
+// answerCard answers a command with the card build makes: in the channel in the server's locale
+// when its public option is set and mayPost allows it, else ephemerally in the member's, under a
+// refusal's line. It defers first: names, avatars and drawing may take a while.
+func (m *Module) answerCard(data discord.SlashCommandInteractionData, e *handler.CommandEvent, what string,
+	build func(ctx context.Context, p *i18n.Printer) (discord.MessageUpdate, error),
+) error {
 	public, refusal, at := false, core.Msg{}, time.Time{}
 	if data.Bool(optPublic) {
 		public, refusal, at = m.mayPost(e)
 	}
-	p := private
+	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	if public {
 		p = m.locales.ForServer()
 	}
-	mc, err := m.renderer.Render(ctx, p, v)
+	content := ""
+	if refusal.ID != "" {
+		content = p.Text(refusal)
+	}
+	err := e.DeferCreateMessage(!public)
+	if err == nil {
+		err = editCard(e.Ctx, e.UpdateInteractionResponse, content, func(ctx context.Context) (discord.MessageUpdate, error) {
+			return build(ctx, p)
+		})
+	}
 	if err != nil {
-		if public {
+		if public { // no card was posted: the channel's slot is given back
 			m.public.release(e.Channel().ID(), at)
 		}
-		return fmt.Errorf("/rank: render: %w", err)
-	}
-	mc.AllowedMentions = &discord.AllowedMentions{}
-	if !public {
-		mc.Flags |= discord.MessageFlagEphemeral
-		if refusal.ID != "" {
-			mc.Content = p.Text(refusal)
-		}
-	}
-	if err := e.CreateMessage(mc); err != nil {
-		if public { // nothing was posted: the channel's slot is given back
-			m.public.release(e.Channel().ID(), at)
-		}
-		return fmt.Errorf("answer /rank: %w", err)
+		return fmt.Errorf("answer %s: %w", what, err)
 	}
 	return nil
 }
 
-// rankView is the view of user (mem nil when not in the server) from their stored row (zero
-// without one) and the buffer's unsaved counts.
-func (m *Module) rankView(user discord.User, mem *discord.Member, stored storedRank) RankView {
-	xp, msgs := m.buf.unsavedCounts(user.ID)
-	total := min(stored.xp+int64(xp), MaxXP)
-	level := Level(total)
-	v := RankView{
-		Member: user.ID, Name: user.EffectiveName(), Level: level, XP: total, Into: total - Cum(level),
-		Need: Need(level), Rank: int(stored.rank), Messages: stored.messages + int64(msgs),
+// updater edits an interaction's deferred answer (an event's UpdateInteractionResponse).
+type updater func(mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
+
+// editCard makes the card within cardTimeout and puts it, under content, in the deferred answer in
+// place of what it showed. It pings nobody.
+func editCard(ctx context.Context, update updater, content string,
+	build func(ctx context.Context) (discord.MessageUpdate, error),
+) error {
+	ctx, cancel := context.WithTimeout(ctx, cardTimeout)
+	defer cancel()
+	mu, err := build(ctx)
+	if err != nil {
+		return err
 	}
-	if a := user.AvatarURL(); a != nil {
-		v.Avatar = *a
+	if mu.Content == nil {
+		mu.Content = &content
 	}
-	if mem != nil {
-		own := *mem // a copy: mem may be the interaction's own member
-		own.User, own.GuildID = user, m.guild
-		v.Name = own.EffectiveName()
-		if a := own.AvatarURL(); a != nil {
-			v.Avatar = *a
-		}
-	}
-	return v
+	mu.Attachments = &[]discord.AttachmentUpdate{} // the page before's image goes
+	mu.AllowedMentions = &discord.AllowedMentions{}
+	_, err = update(mu, rest.WithCtx(ctx))
+	return err
 }
 
 // mayPost reports whether /rank or /leaderboard may answer in the interaction's channel: the member may send

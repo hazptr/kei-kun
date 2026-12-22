@@ -374,7 +374,8 @@ links to Rewards, Modules and Settings.
 The module declares the capabilities `levels.xp` (changing XP) and `levels.rewards` (managing role
 rewards, Manage Roles required), Staff by default, `levels.import` (the Amari import; dangerous, the
 owner and Administrators only; [access.md](access.md#catalog)), and the scope `levels.no_xp`.
-`levels.rewards` gates the [dashboard's](#dashboard) reward changes and resyncs, `levels.import` the
+`levels.cards` (the cards' look, Staff by default) gates the [Level cards page](#dashboard),
+`levels.rewards` the [dashboard's](#dashboard) reward changes and resyncs, `levels.import` the
 Import page; no command uses `levels.xp` yet.
 
 ### /rank
@@ -382,11 +383,12 @@ Import page; no command uses `levels.xp` yet.
 `/rank [member] [public]`, for everyone (`core.Public`): a member's level, rank and XP. `member` defaults to the
 member who ran it.
 
-The answer is an embed: the member's display name (their server nickname, else their name) and
-avatar (their server avatar, else their own; none for a default avatar), a 20-cell bar of their
-progress through the level with `<into>/<need> XP to level <next>` (at the top level, 838, a full
-bar and `Max level`), and the fields *Level*, *Rank*
-(`#<rank>`), *XP* (the total) and *Messages*. Numbers are in the reader's language.
+The answer is an image, the member's [card](#cards): their avatar and display name (server ones
+first), `Level <level>`, their place (`#<rank>`, gold, silver or bronze for the first three), a bar
+of their progress through the level with `<into> / <need> XP` (at the top level, 838, a full bar and
+`Max level`), all their XP, their messages, and the reward role of the highest level among those
+they hold now, with its colour. Its description (alt text) says the same in words. Numbers are in
+the reader's language.
 
 - **XP and messages** are the stored counts plus what the buffer holds unsaved, so a message's award
   shows at once. **The rank** is by stored XP, up to 10 s behind: one plus the number of members in
@@ -402,12 +404,12 @@ bar and `Max level`), and the fields *Level*, *Rank*
   for 30 s (a thread is its own channel; in memory, 1,000 channels, the oldest forgotten first).
   Otherwise it comes ephemerally under `Public answers: cooldown <time>` or `Public answers: not
   allowed here.` A public answer that fails to post frees the channel again.
-- It pings nobody (`allowed_mentions` empty), makes one database read (2 s at most) and doesn't
-  defer.
+- It pings nobody (`allowed_mentions` empty). One database read (2 s at most) finds the member's XP;
+  then it defers, and the card follows, usually well within a second and in 15 s at most.
 
 ### /leaderboard
 
-`/leaderboard [public]`, for everyone (`core.Public`, its page buttons too): the members in the server with XP, most first, ten a page.
+`/leaderboard [public]`, for everyone (`core.Public`, its buttons and menu too): the members in the server with XP, most first, ten a page.
 
 The answer is the message's text: the heading *Leaderboard*, then a line per member, `#<rank>
 <mention> · Level <level> · <xp> XP`, and the buttons *Previous* and *Next*, each disabled when
@@ -422,7 +424,10 @@ every member's name from the message itself, whatever the reader's app has loade
   *Previous* shows the ten before its first. XP changing between presses may skip or repeat a
   member. Past the end (members left or lost XP since) a press shows the last page; with fewer than
   ten members above it now, *Previous* shows the first page; with no member left on the leaderboard
-  the message says `No one has XP yet.` and loses its buttons.
+  the message says `No one has XP yet.` and loses its image and controls.
+- **From a row to the member**: names in an image can't be tapped, so the menu under it, *Member*,
+  lists the page's ten. Whoever picks one, not only the member who ran the command, gets that
+  member's rank card ephemerally under their mention, their profile one tap away; it pings nobody.
 - **Only the member who ran it** may press its buttons; anyone else gets `Not allowed.`
   ephemerally. The buttons keep working after a restart: everything a press needs is in the button.
 - **Refusals**, ephemeral: no member with XP, `No one has XP yet.` (to the command and to a
@@ -432,9 +437,46 @@ every member's name from the message itself, whatever the reader's app has loade
   there; otherwise the page comes ephemerally under the line saying why. A public page is in the
   server's language and its presses update it in the server's language; a private one is in the
   member's.
-- One database read (2 s at most) for the command and for each press, no defer. A page reads at
+- One database read (2 s at most) for the command and for each press, which defer and then edit in
+  the image. A page reads at
   most 22 entries of `xp_rank_idx`, inside a tie of thousands too; *Previous* and the last page also
   count the members above (the index near the top, at worst one pass over `xp` lower down).
+
+## Cards
+
+`/rank` and `/leaderboard` answer with PNG images the bot draws itself (`cards.go`,
+`internal/levels/internal/card`), 840 pixels wide for the ~400 Discord gives an image on a phone,
+where the smallest text is 12 pixels. They are dark cards that read on both of Discord's themes,
+in shades of one accent colour, which is lightened or darkened where it wouldn't be legible. The
+leaderboard gives the first three places a larger row in gold, silver and bronze, and marks the row
+of the member who ran the command.
+
+- **Description**: every image carries its facts as text (the attachment's description, read by
+  screen readers), in the language of the image.
+- **Names**: Latin, Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese, Korean, Thai, Lao, the main
+  Indic scripts, Burmese, Khmer, Georgian and Armenian, emoji in colour, maths letters and common
+  symbols are drawn with embedded fonts, right to left where the script is. Han characters have
+  their Japanese forms. A character no font has is drawn in its plain form (a circled letter as the
+  letter) or left out; a name of which nothing is left is drawn as the username. Stacked accents
+  are cut to three, and a name too long for its place ends in `…`.
+- **Avatars** come from `cdn.discordapp.com` (443, no redirects) as PNGs, the first frame of an
+  animated one: at most 512 KiB and 512 px each, 8 at once, kept decoded for an hour within 8 MiB.
+  A card waits 1.5 s for all of its avatars; one that is missing, fails or is late is drawn as the
+  name's first letter on a colour of the member's own, and one that failed isn't asked for again
+  for a minute. A member without an avatar gets the letter too.
+- **Limits**: two cards are drawn at once, the others wait; the whole answer has 15 s, after which
+  it says it failed. Measured on a desktop processor (Ryzen 7 5800XT): 9 ms and 1.6 MB allocated for
+  a rank card, 26 ms and 6 MB for a full page; files of 50 to 180 KiB (a photo behind a page may
+  make it 500).
+- **The look** is the server's, set on the dashboard's [Cards page](#dashboard). An uploaded
+  background is decoded within its limits, cut to the cards' shape, darkened under the text when
+  drawn, and stored as a new JPEG: nothing else of the file is kept.
+
+The fonts (Inter, Noto and Twemoji, 8.4 MiB) are in the binary, with their licences and sources in
+`internal/levels/internal/card/fonts`; `scripts/card-fonts.py` builds them.
+
+Level-up announcements stay text ([ADR 0015](adr/0015-levels.md), amendment of 2026-12-22): one line
+per member in one message per channel, which an image each would drown out.
 
 ## Dashboard
 
@@ -454,6 +496,14 @@ opens it). Listed while the module runs (not while it is down for invalid settin
   the list having changed meanwhile (another member added that role, or removed the reward) the
   list reloads beside it.
 
+- **Cards** (`/m/levels/cards`, `levels.cards`): how the [cards](#cards) look: the accent colour, the
+  background (*Glow*, *Aurora*, *Waves*, *Rings*, *Plain*, or *Image*, the uploaded one), and
+  **Upload**, **Replace** and **Remove** for that image. Beside the form both cards as the bot would
+  draw them in the look being edited, redrawn as it changes: the viewer's own rank card with made-up
+  numbers, and a page of made-up members around them. **Save** puts the look in use from the next
+  card on; an uploaded image is kept at once and picked in the form, and replaces the one in use if
+  *Image* already was. Cards posted before keep their look.
+
 - **Import** (`/m/levels/import`, `levels.import`): the cutover steps with their links; the export
   file (refused over 20 MiB before sending), *XP* (*Levels kept* or *Raw XP*), *Replace earlier
   import* and *Allow incomplete export*; **Dry run**, which shows the report; **Import**, enabled
@@ -461,7 +511,8 @@ opens it). Listed while the module runs (not while it is down for invalid settin
   counts and sends the file again. Changing the file or a choice drops the report.
 
 Reading needs `dashboard.use`; adding, removing and resyncing need `levels.rewards`, which also
-requires Manage Roles: the permission a person needs to give roles by hand. The import needs `levels.import`.
+requires Manage Roles: the permission a person needs to give roles by hand. The cards' look needs
+`levels.cards`, the import `levels.import`.
 
 | Route | What |
 |---|---|
@@ -470,6 +521,11 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
 | `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
 | `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are silent: the rows are logged. |
+| `GET /api/m/levels/cards` | `{"accent", "background", "hasImage", "imageRev"}`: the accent as `#rrggbb`, the background's name (`plain`, `glow`, `aurora`, `waves`, `rings`, `custom`), whether an image is uploaded, and a number that changes with it. |
+| `POST /api/m/levels/cards` | Saves `{"accent", "background"}` and answers the look. `422` `validation` for `accent` (not `#RRGGBB`) or `background` (unknown, or `custom` with no image). Audited. |
+| `POST /api/m/levels/cards/image` | Uploads the custom background, body `multipart/form-data` with one `file`, and answers the look: a PNG or JPEG of at most 4 MiB, each side 200 to 8192 px and at most 4 megapixels (2²² pixels) in all. `422` `validation` for `file` when it isn't one, `409` `upload_running` while another is read, `413` `too_large`. Audited. |
+| `DELETE /api/m/levels/cards/image` | Removes it and answers the look; cards using it go back to *Glow*. `404` `not_found` without one. Audited. |
+| `GET /api/m/levels/cards/preview` | A card as an `image/png`: `?card=` `rank` or `leaderboard`, `?accent=`, `?background=`. One is drawn at a time. |
 | `POST /api/m/levels/import/dry-run` | The report of [Importing from Amari](#importing-from-amari), nothing written. Body `multipart/form-data`: `file` (the export, at most 20 MiB), and optionally `map` (`levels`, `raw`), `replace` and `allowIncomplete` (`true`, `false`). Not audited. |
 | `POST /api/m/levels/import` | The import, the same body, answering the report: `written` is `false`, with `refusals`, when it wrote nothing. Audited. `400` `bad_request` for another field, a value out of range or a file that isn't an export (the message says why), `409` `import_running` while another import runs, `413` `too_large` past the limit. |
 
@@ -495,7 +551,8 @@ the counts fall as `rolesync` works through them. The member page's **Levels** p
 holders of `levels.rewards`, has **Resync roles** for that member, with the same confirmation
 (`Members: 1`). Every change is in the [audit trail](dashboard.md#audit-trail), in the server's
 language: `reward: level 10 @Regular (<id>)`, `reward removed: @Regular (<id>)` (a deleted role by
-its ID alone), `resync: 412 members`, `resync: member <id>`.
+its ID alone), `resync: 412 members`, `resync: member <id>`, `level cards: #6d7cff, glow`,
+`level cards: background uploaded`, `level cards: background removed`.
 
 ## Health
 
@@ -532,6 +589,8 @@ that queue full syncs compare a member's XP. The rewards are `level_roles` (`000
 Migration `00037_levels_changes.sql` adds `xp_changes (id, guild_id, user_id, actor_id, via, old_xp,
 new_xp, reason, at)`, every XP change staff or an import make (`via` `command`, `cli`, `dashboard`
 or `import`; today only the import writes it), indexed by `(guild_id, user_id, id DESC)`.
+Migration `00039_level_cards.sql` adds `level_cards (guild_id, accent, background, image, image_rev,
+updated_at)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
 
 ## Permissions
 
@@ -540,7 +599,12 @@ View Channel, Send Messages and Send Messages in Threads, for the announcements.
 ## Memory
 
 The public answer limit of `/rank` and `/leaderboard` holds at most 1,000 channels: < 1 MiB.
-`/leaderboard` keeps nothing else in memory.
+
+The [cards](#cards): at most 8 MiB of decoded avatars; four drawn backgrounds of at most 2.6 MiB;
+the fonts used so far, 22 MiB with all of them read (Latin and Cyrillic alone ~2 MiB, the CJK font 7.5, the
+emoji 4.4; measured); two cards drawn at once, ~6 MiB of garbage each. Reading an uploaded
+background takes up to ~120 MiB for a moment (measured: the largest progressive JPEG accepted), one
+at a time.
 
 The announcement queue holds at most 200 items and 256 KiB estimated (an item ~1 KiB: 10 lines and
 their IDs), its channel limit and paused channels 1,000 channels each: ≤ 0.5 MiB, ~0 normally.

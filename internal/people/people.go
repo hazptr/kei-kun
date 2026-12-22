@@ -132,7 +132,7 @@ func (r *Resolver) Member(id snowflake.ID) (Person, bool) {
 	if !ok {
 		return Person{}, false
 	}
-	return fromMember(r.guildID, m), true
+	return FromMember(r.guildID, m), true
 }
 
 // Resolve names ids (0 and repeats skipped): the member cache first, then hints (a name a row
@@ -294,7 +294,7 @@ func (r *Resolver) answer(ctx context.Context, id snowflake.ID, u *discord.User,
 	now := r.now()
 	switch {
 	case err == nil && u != nil:
-		p := fromUser(*u)
+		p := FromUser(*u)
 		r.cache.put(id, p, now.Add(foundTTL))
 		return p, nil
 	case rest.IsJSONErrorCode(err, rest.JSONErrorCodeUnknownUser):
@@ -344,10 +344,10 @@ func (r *Resolver) startBackoff(now time.Time) bool {
 	return started
 }
 
-// fromMember names a member: nickname, else global name, else username; the server avatar,
+// FromMember names a member: nickname, else global name, else username; the server avatar,
 // else the user's.
-func fromMember(guildID snowflake.ID, m discord.Member) Person {
-	p := fromUser(m.User)
+func FromMember(guildID snowflake.ID, m discord.Member) Person {
+	p := FromUser(m.User)
 	p.Left = false
 	if m.Nick != nil && *m.Nick != "" {
 		p.Name = *m.Nick
@@ -358,8 +358,8 @@ func fromMember(guildID snowflake.ID, m discord.Member) Person {
 	return p
 }
 
-// fromUser names a user who isn't a member: global name, else username.
-func fromUser(u discord.User) Person {
+// FromUser names a user who isn't a member: global name, else username.
+func FromUser(u discord.User) Person {
 	p := Person{ID: u.ID, Name: u.Username, Left: true}
 	if u.GlobalName != nil && *u.GlobalName != "" {
 		p.Name = *u.GlobalName

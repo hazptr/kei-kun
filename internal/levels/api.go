@@ -144,6 +144,63 @@ type AddReward struct {
 	Role  snowflake.ID `json:"role"`
 }
 
+// The level cards' routes (ADR 0015's amendment of 2026-12-22), under levels.cards.
+const (
+	// PathCards is how the cards look (GET: Cards; POST: SaveCards, answered with Cards); a refused
+	// field (accent, background) is 422 validation.
+	PathCards = "/cards"
+	// PathCardImage uploads the custom background (POST, multipart/form-data with one "file": a
+	// PNG or JPEG of at most MaxCardImage bytes), in place of an earlier one, and removes it
+	// (DELETE; 404 not_found without one), cards using it going to the default background. Both are
+	// answered with Cards. A refused image is 422 validation for file; one uploaded while another
+	// is read 409 upload_running.
+	PathCardImage = "/cards/image"
+	// PathCardPreview is a card drawn as the bot would (GET: image/png), with ?card= CardRank or
+	// CardBoard, ?accent= and ?background= as in SaveCards. ?rev= is not read: it tells the
+	// browser a new image from an old one.
+	PathCardPreview = "/cards/preview"
+)
+
+// MaxCardImage is the largest background uploaded, in bytes.
+const MaxCardImage = 4 << 20
+
+// CodeUploadRunning is another background being uploaded: 409.
+const CodeUploadRunning = "upload_running"
+
+// The cards previewed.
+const (
+	CardRank  = "rank"
+	CardBoard = "leaderboard"
+)
+
+// CardBackground names a background of the cards.
+type CardBackground string
+
+// The backgrounds: the built-in ones, in shades of the accent, and the uploaded image.
+const (
+	CardPlain  CardBackground = "plain"
+	CardGlow   CardBackground = "glow"
+	CardAurora CardBackground = "aurora"
+	CardWaves  CardBackground = "waves"
+	CardRings  CardBackground = "rings"
+	CardCustom CardBackground = "custom"
+)
+
+// Cards is how the rank and leaderboard cards look.
+type Cards struct {
+	Accent     string         `json:"accent"` // #rrggbb
+	Background CardBackground `json:"background"`
+	// HasImage is whether a background was uploaded; ImageRev changes with it.
+	HasImage bool  `json:"hasImage"`
+	ImageRev int64 `json:"imageRev"`
+}
+
+// SaveCards is POST /cards. Background custom needs an uploaded image.
+type SaveCards struct {
+	Accent     string         `json:"accent"` // #rrggbb
+	Background CardBackground `json:"background"`
+}
+
 // The Amari import's routes (ADR 0015 §12 and its 2026-12-22 amendment), under levels.import.
 // Both take a multipart/form-data body: "file", Amari's leaderboard export (at most
 // MaxImportFile bytes), and optionally "map" (MapLevels, the default, or MapRaw), "replace" and

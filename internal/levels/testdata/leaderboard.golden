@@ -1,60 +1,222 @@
 en
+Leaderboard
+#1 Top: Level 838, 1,000,000,000 XP
+#2 Two lines: Level 5, 1,234 XP
+#2 *Three*: Level 5, 1,234 XP
+#4 Four: Level 0, 20 XP
 {
-  "content": "**Leaderboard**\n**#1** \u003c@1215000000000000101\u003e · Level 838 · 1,000,000,000 XP\n**#2** \u003c@1215000000000000102\u003e · Level 5 · 1,234 XP\n**#2** \u003c@1215000000000000103\u003e · Level 5 · 1,234 XP\n**#4** \u003c@1215000000000000104\u003e · Level 0 · 20 XP",
-  "components": [
+  "Title": "Leaderboard",
+  "LevelHead": "Level",
+  "XPHead": "XP",
+  "Rows": [
     {
-      "type": 1,
-      "components": [
-        {
-          "type": 2,
-          "style": 2,
-          "label": "Previous",
-          "custom_id": "/levels/lb/p/1/2/3/1/1",
-          "disabled": true
-        },
-        {
-          "type": 2,
-          "style": 2,
-          "label": "Next",
-          "custom_id": "/levels/lb/n/1/2/3/4/4"
-        }
-      ]
+      "Name": "Top",
+      "Username": "top",
+      "Avatar": null,
+      "Seed": 1215000000000000101,
+      "Place": "1",
+      "Medal": 1,
+      "Level": "838",
+      "XP": "1,000,000,000",
+      "Progress": 1,
+      "Self": false
+    },
+    {
+      "Name": "Two\nlines",
+      "Username": "two",
+      "Avatar": null,
+      "Seed": 1215000000000000102,
+      "Place": "2",
+      "Medal": 2,
+      "Level": "5",
+      "XP": "1,234",
+      "Progress": 0.17684210526315788,
+      "Self": true
+    },
+    {
+      "Name": "*Three*",
+      "Username": "three",
+      "Avatar": null,
+      "Seed": 1215000000000000103,
+      "Place": "2",
+      "Medal": 2,
+      "Level": "5",
+      "XP": "1,234",
+      "Progress": 0.17684210526315788,
+      "Self": false
+    },
+    {
+      "Name": "Four",
+      "Username": "four",
+      "Avatar": null,
+      "Seed": 1215000000000000104,
+      "Place": "4",
+      "Medal": 0,
+      "Level": "0",
+      "XP": "20",
+      "Progress": 0.2,
+      "Self": false
     }
-  ],
-  "allowed_mentions": {
-    "parse": null,
-    "roles": null,
-    "users": null,
-    "replied_user": false
-  }
+  ]
 }
+[
+  {
+    "type": 1,
+    "components": [
+      {
+        "type": 3,
+        "custom_id": "/levels/lb-member",
+        "placeholder": "Member",
+        "options": [
+          {
+            "label": "#1 Top",
+            "value": "1215000000000000101"
+          },
+          {
+            "label": "#2 Two lines",
+            "value": "1215000000000000102"
+          },
+          {
+            "label": "#2 *Three*",
+            "value": "1215000000000000103"
+          },
+          {
+            "label": "#4 Four",
+            "value": "1215000000000000104"
+          }
+        ],
+        "required": false,
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "type": 1,
+    "components": [
+      {
+        "type": 2,
+        "style": 2,
+        "label": "Previous",
+        "custom_id": "/levels/lb/p/1/2/3/1/1",
+        "disabled": true
+      },
+      {
+        "type": 2,
+        "style": 2,
+        "label": "Next",
+        "custom_id": "/levels/lb/n/1/2/3/4/4"
+      }
+    ]
+  }
+]
 en-XA
+⟦Ļéåðéŕƀöåŕð⟧
+⟦⟦#1⟧ Top: ⟦Ļéṽéļ 838⟧, ⟦1,000,000,000 ẊÞ⟧⟧
+⟦⟦#2⟧ Two lines: ⟦Ļéṽéļ 5⟧, ⟦1,234 ẊÞ⟧⟧
+⟦⟦#2⟧ *Three*: ⟦Ļéṽéļ 5⟧, ⟦1,234 ẊÞ⟧⟧
+⟦⟦#4⟧ Four: ⟦Ļéṽéļ 0⟧, ⟦20 ẊÞ⟧⟧
 {
-  "content": "⟦**Ļéåðéŕƀöåŕð**⟧\n⟦**#1** \u003c@1215000000000000101\u003e · Ļéṽéļ 838 · 1,000,000,000 ẊÞ⟧\n⟦**#2** \u003c@1215000000000000102\u003e · Ļéṽéļ 5 · 1,234 ẊÞ⟧\n⟦**#2** \u003c@1215000000000000103\u003e · Ļéṽéļ 5 · 1,234 ẊÞ⟧\n⟦**#4** \u003c@1215000000000000104\u003e · Ļéṽéļ 0 · 20 ẊÞ⟧",
-  "components": [
+  "Title": "⟦Ļéåðéŕƀöåŕð⟧",
+  "LevelHead": "⟦Ļéṽéļ⟧",
+  "XPHead": "⟦ẊÞ⟧",
+  "Rows": [
     {
-      "type": 1,
-      "components": [
-        {
-          "type": 2,
-          "style": 2,
-          "label": "⟦Þŕéṽîöûŝ⟧",
-          "custom_id": "/levels/lb/p/1/2/3/1/1",
-          "disabled": true
-        },
-        {
-          "type": 2,
-          "style": 2,
-          "label": "⟦Ñéẋţ⟧",
-          "custom_id": "/levels/lb/n/1/2/3/4/4"
-        }
-      ]
+      "Name": "Top",
+      "Username": "top",
+      "Avatar": null,
+      "Seed": 1215000000000000101,
+      "Place": "⟦1⟧",
+      "Medal": 1,
+      "Level": "⟦838⟧",
+      "XP": "⟦1,000,000,000⟧",
+      "Progress": 1,
+      "Self": false
+    },
+    {
+      "Name": "Two\nlines",
+      "Username": "two",
+      "Avatar": null,
+      "Seed": 1215000000000000102,
+      "Place": "⟦2⟧",
+      "Medal": 2,
+      "Level": "⟦5⟧",
+      "XP": "⟦1,234⟧",
+      "Progress": 0.17684210526315788,
+      "Self": true
+    },
+    {
+      "Name": "*Three*",
+      "Username": "three",
+      "Avatar": null,
+      "Seed": 1215000000000000103,
+      "Place": "⟦2⟧",
+      "Medal": 2,
+      "Level": "⟦5⟧",
+      "XP": "⟦1,234⟧",
+      "Progress": 0.17684210526315788,
+      "Self": false
+    },
+    {
+      "Name": "Four",
+      "Username": "four",
+      "Avatar": null,
+      "Seed": 1215000000000000104,
+      "Place": "⟦4⟧",
+      "Medal": 0,
+      "Level": "⟦0⟧",
+      "XP": "⟦20⟧",
+      "Progress": 0.2,
+      "Self": false
     }
-  ],
-  "allowed_mentions": {
-    "parse": null,
-    "roles": null,
-    "users": null,
-    "replied_user": false
-  }
+  ]
 }
+[
+  {
+    "type": 1,
+    "components": [
+      {
+        "type": 3,
+        "custom_id": "/levels/lb-member",
+        "placeholder": "⟦Ṁéɱƀéŕ⟧",
+        "options": [
+          {
+            "label": "⟦⟦#1⟧ Top⟧",
+            "value": "1215000000000000101"
+          },
+          {
+            "label": "⟦⟦#2⟧ Two lines⟧",
+            "value": "1215000000000000102"
+          },
+          {
+            "label": "⟦⟦#2⟧ *Three*⟧",
+            "value": "1215000000000000103"
+          },
+          {
+            "label": "⟦⟦#4⟧ Four⟧",
+            "value": "1215000000000000104"
+          }
+        ],
+        "required": false,
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "type": 1,
+    "components": [
+      {
+        "type": 2,
+        "style": 2,
+        "label": "⟦Þŕéṽîöûŝ⟧",
+        "custom_id": "/levels/lb/p/1/2/3/1/1",
+        "disabled": true
+      },
+      {
+        "type": 2,
+        "style": 2,
+        "label": "⟦Ñéẋţ⟧",
+        "custom_id": "/levels/lb/n/1/2/3/4/4"
+      }
+    ]
+  }
+]

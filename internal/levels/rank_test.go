@@ -98,8 +98,8 @@ func userJSON(id snowflake.ID, bot bool) string {
 		id, id%1000, id%1000, avatar, bot)
 }
 
-// run sends c and returns its one response's message.
-func (e *rankEnv) run(c rankCall) discord.MessageCreate {
+// run sends c and returns its answer.
+func (e *rankEnv) run(c rankCall) answered {
 	e.t.Helper()
 	if c.ch == 0 {
 		c.ch = chanA
@@ -125,76 +125,65 @@ func (e *rankEnv) run(c rankCall) discord.MessageCreate {
 		"data":{"type":1,"id":"4","name":"rank","options":[%s],"resolved":%s}}`,
 		discordtest.GuildID, c.ch, c.ch, discordtest.GuildID, userJSON(c.by, false), c.perms, c.locale,
 		strings.Join(opts, ","), resolved)
+	return e.slash(payload, c.fail)
+}
+
+// slash runs a command and returns its answer; fail loses its responses.
+func (e *rankEnv) slash(payload string, fail bool) answered {
+	e.t.Helper()
 	ev, got := discordtest.Slash(e.h.client, payload)
-	if c.fail {
+	if fail {
 		got.Fail(errors.New("interaction lost"))
 	}
+	before := len(e.h.rest.Edits())
 	e.host.OnEvent(ev)
 	resp := got.All()
-	if len(resp) == 0 || (!c.fail && len(resp) != 1) {
+	if len(resp) == 0 || (!fail && len(resp) != 1) {
 		e.t.Fatalf("responses = %+v, want one", resp)
 	}
-	mc, ok := resp[0].Data.(discord.MessageCreate)
-	if !ok {
-		e.t.Fatalf("response = %+v, want a message", resp[0])
-	}
-	if mc.AllowedMentions == nil || len(mc.AllowedMentions.Parse) != 0 || len(mc.AllowedMentions.Users) != 0 ||
-		len(mc.AllowedMentions.Roles) != 0 || mc.AllowedMentions.RepliedUser {
-		e.t.Errorf("allowed mentions = %+v, want none", mc.AllowedMentions)
-	}
-	return mc
+	return e.answerSince(resp[0], e.h.rest.Edits()[before:])
 }
 
-func ephemeral(mc discord.MessageCreate) bool { return mc.Flags.Has(discord.MessageFlagEphemeral) }
-
-// field is the value of the embed's field named name.
-func field(t *testing.T, mc discord.MessageCreate, name string) string {
-	t.Helper()
-	if len(mc.Embeds) != 1 {
-		t.Fatalf("answer %+v, want one embed", mc)
-	}
-	for _, f := range mc.Embeds[0].Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	t.Fatalf("no field %q in %+v", name, mc.Embeds[0].Fields)
-	return ""
-}
-
-// TestRenderGolden: EmbedRenderer's answers in en and en-XA, against testdata/rank.golden
-// (GOLDEN_UPDATE=1 rewrites it): ranked with an avatar, not ranked at level 0, at the cap.
-func TestRenderGolden(t *testing.T) {
+// TestRankGolden: a rank card's texts and description in en and en-XA, against testdata/rank.golden
+// (GOLDEN_UPDATE=1 rewrites it): ranked with a role, not ranked at level 0, at the cap.
+func TestRankGolden(t *testing.T) {
 	t.Parallel()
 	views := []RankView{
 		{
-			Member: member1, Name: "Some *One*", Avatar: "https://cdn.example/a.png", Level: 5, XP: 1234,
-			Into: 1234 - Cum(5), Need: Need(5), Rank: 2, Messages: 4321,
+			Member: member1, Name: "Some *One*", Username: "someone", Level: 5, XP: 1234, Into: 1234 - Cum(5), Need: Need(5),
+			Rank: 2, Messages: 4321, Role: "Regular", RoleColor: 0x2ecc71,
 		},
-		{Member: member2, Name: "# plain\nname", Level: 0, XP: 40, Into: 40, Need: Need(0), Messages: 3},
+		{Member: member2, Name: "# plain\nname", Username: "plain", Level: 0, XP: 40, Into: 40, Need: Need(0), Messages: 1},
 		{
-			Member: member3, Name: "top", Level: MaxLevel, XP: MaxXP, Into: MaxXP - Cum(MaxLevel), Need: Need(MaxLevel),
-			Rank: 1, Messages: 1_000_000,
+			Member: member3, Name: "top", Username: "top", Level: MaxLevel, XP: MaxXP, Into: MaxXP - Cum(MaxLevel),
+			Need: Need(MaxLevel), Rank: 1, Messages: 1_000_000,
 		},
 	}
+	h := newHarness(t, enabled(), newClock().now, maxHeld)
 	var b strings.Builder
 	for _, loc := range []struct {
 		name string
 		p    *i18n.Printer
 	}{{"en", i18ntest.Catalog(t).Printer()}, {"en-XA", i18ntest.Pseudo(t)}} {
-		for _, v := range views {
-			mc, err := EmbedRenderer{}.Render(t.Context(), loc.p, v)
+		for i := range views {
+			f, err := h.m.cards.rank(t.Context(), loc.p, &views[i])
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, err := json.MarshalIndent(mc, "", "  ")
-			if err != nil {
-				t.Fatal(err)
-			}
-			fmt.Fprintf(&b, "%s %d\n%s\n", loc.name, v.Member, out)
+			ranks, _, _ := h.draw.take()
+			fmt.Fprintf(&b, "%s %s\n%s\n", loc.name, f.Description, asJSON(t, ranks[0]))
 		}
 	}
 	golden(t, filepath.Join("testdata", "rank.golden"), b.String())
+}
+
+func asJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	out, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // golden compares got with the file at p, or writes it with GOLDEN_UPDATE=1.
@@ -218,16 +207,16 @@ func golden(t *testing.T, p, got string) {
 	}
 }
 
-// TestBar: the progress bar rounds down and is full only at the level's end.
-func TestBar(t *testing.T) {
+// TestProgress: the bar is within 0 to 1, and full at the last level.
+func TestProgress(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
+		level      int
 		into, need int64
-		filled     int
-	}{{0, 100, 0}, {4, 100, 0}, {5, 100, 1}, {99, 100, 19}, {100, 100, 20}, {5, 0, 0}, {-1, 100, 0}} {
-		got := bar(c.into, c.need)
-		if n := strings.Count(got, "█"); n != c.filled || strings.Count(got, "░") != barCells-c.filled {
-			t.Errorf("bar(%d, %d) = %q, want %d filled of %d", c.into, c.need, got, c.filled, barCells)
+		want       float64
+	}{{1, 0, 100, 0}, {1, 25, 100, 0.25}, {1, 100, 100, 1}, {1, 5, 0, 1}, {1, -1, 100, 0}, {MaxLevel, 1, 100, 1}} {
+		if got := progress(c.level, c.into, c.need); got != c.want {
+			t.Errorf("progress(%d, %d, %d) = %v, want %v", c.level, c.into, c.need, got, c.want)
 		}
 	}
 }
@@ -245,8 +234,8 @@ func TestRankAnswers(t *testing.T) {
 	e := newRankEnv(t, h)
 
 	before := e.run(rankCall{by: member2, perms: permSend, target: member1, member: true})
-	if got := field(t, before, "XP"); got != "300" {
-		t.Fatalf("XP = %q, want the stored 300", got)
+	if got := rankOf(t, before).Total; got != "300 XP" {
+		t.Fatalf("total %q, want the stored 300", got)
 	}
 	h.say(t, member1, chanA)
 	got, ok := h.entry(member1)
@@ -254,35 +243,37 @@ func TestRankAnswers(t *testing.T) {
 		t.Fatal("no unsaved award")
 	}
 	mc := e.run(rankCall{by: member2, perms: permSend, target: member1, member: true})
-	if !ephemeral(mc) {
+	if !mc.ephemeral {
 		t.Error("answer not ephemeral")
 	}
 	total := 300 + int64(got.xp)
-	if v := field(t, mc, "XP"); v != fmt.Sprint(total) {
+	if v := rankOf(t, mc).Total; v != fmt.Sprint(total)+" XP" {
 		t.Errorf("XP = %q, want stored plus unsaved %d", v, total)
 	}
-	if v := field(t, mc, "Messages"); v != "11" {
+	if v := mc.rank.Messages; v != "11 messages" {
 		t.Errorf("messages = %q, want 11", v)
 	}
-	if v := field(t, mc, "Rank"); v != "#2" {
+	if v := mc.rank.Place; v != "#2" {
 		t.Errorf("rank = %q, want #2", v)
 	}
-	if v := field(t, mc, "Level"); v != fmt.Sprint(Level(total)) {
+	if v := mc.rank.Level; v != fmt.Sprintf("Level %d", Level(total)) {
 		t.Errorf("level = %q, want %d", v, Level(total))
 	}
-	if mc.Embeds[0].Title != `Some \*One\* 101` || mc.Embeds[0].Thumbnail == nil ||
-		!strings.Contains(mc.Embeds[0].Thumbnail.URL, "a1b2c3") {
-		t.Errorf("title %q, thumbnail %+v: want the escaped name and the avatar", mc.Embeds[0].Title, mc.Embeds[0].Thumbnail)
+	if mc.rank.Name != "Some *One* 101" || mc.rank.Avatar == nil || mc.rank.Medal != 2 {
+		t.Errorf("card %+v: want the name, the avatar and the second place's medal", mc.rank)
+	}
+	if urls := h.cdn.asked(); len(urls) != 1 || urls[0] != fmt.Sprintf("https://cdn.discordapp.com/avatars/%d/a1b2c3.png?size=256", member1) {
+		t.Errorf("fetched %q, want the avatar once over two cards", urls)
 	}
 
 	// The invoker by default; one with only unsaved XP shows it, not ranked.
 	h.say(t, member3, chanA)
 	mc = e.run(rankCall{by: member3, perms: permSend})
-	if v := field(t, mc, "Rank"); v != "Not ranked" {
-		t.Errorf("unsaved only: rank %q, want Not ranked", v)
+	if rankOf(t, mc).Place != "" || !strings.Contains(mc.alt, "Not ranked") {
+		t.Errorf("unsaved only: place %q, described %q, want not ranked", mc.rank.Place, mc.alt)
 	}
-	if mc.Embeds[0].Title != `Some \*One\* 103` || mc.Embeds[0].Thumbnail != nil {
-		t.Errorf("title %q, thumbnail %+v: want the invoker, no avatar", mc.Embeds[0].Title, mc.Embeds[0].Thumbnail)
+	if mc.rank.Name != "Some *One* 103" || mc.rank.Avatar != nil {
+		t.Errorf("card %+v: want the invoker, no avatar", mc.rank)
 	}
 
 	for _, c := range []struct {
@@ -294,7 +285,7 @@ func TestRankAnswers(t *testing.T) {
 		{"no row", rankCall{by: member2, perms: permSend, target: stranger, member: true}, "No XP yet."},
 		{"no row, public", rankCall{by: member2, perms: permSend, target: stranger, member: true, public: true}, "No XP yet."},
 	} {
-		if mc := e.run(c.call); mc.Content != c.want || !ephemeral(mc) || len(mc.Embeds) != 0 {
+		if mc := e.run(c.call); mc.content != c.want || !mc.ephemeral || mc.rank != nil {
 			t.Errorf("%s: answer %+v, want ephemeral %q", c.name, mc, c.want)
 		}
 	}
@@ -312,28 +303,28 @@ func TestRankPublicLimit(t *testing.T) {
 	e := newRankEnv(t, h)
 	call := rankCall{by: member1, perms: permSend, public: true}
 
-	if mc := e.run(call); ephemeral(mc) || mc.Content != "" {
+	if mc := e.run(call); mc.ephemeral || mc.content != "" {
 		t.Fatalf("first: %+v, want public", mc)
 	}
 	clk.add(10 * time.Second)
 	mc := e.run(call)
 	want := fmt.Sprintf("Public answers: cooldown <t:%d:R>", clk.now().Add(20*time.Second).Unix())
-	if !ephemeral(mc) || mc.Content != want || len(mc.Embeds) != 1 {
+	if !mc.ephemeral || mc.content != want || mc.rank == nil {
 		t.Errorf("second: %+v, want ephemeral under %q", mc, want)
 	}
 	other := call
 	other.ch = chanB
-	if mc := e.run(other); ephemeral(mc) {
+	if mc := e.run(other); mc.ephemeral {
 		t.Errorf("other channel: %+v, want public", mc)
 	}
 	clk.add(20 * time.Second)
-	if mc := e.run(call); ephemeral(mc) {
+	if mc := e.run(call); mc.ephemeral {
 		t.Errorf("after 30 s: %+v, want public", mc)
 	}
 	clk.add(time.Minute)
 	denied := call
 	denied.perms = discord.PermissionViewChannel
-	if mc := e.run(denied); !ephemeral(mc) || mc.Content != "Public answers: not allowed here." {
+	if mc := e.run(denied); !mc.ephemeral || mc.content != "Public answers: not allowed here." {
 		t.Errorf("no send: %+v, want ephemeral, not allowed", mc)
 	}
 	// Not allowed counts nothing: the channel is still free.
@@ -362,13 +353,13 @@ func TestRankPublicSendFails(t *testing.T) {
 	call := rankCall{by: member1, perms: permSend, public: true}
 	failing := call
 	failing.fail = true
-	if mc := e.run(failing); ephemeral(mc) {
+	if mc := e.run(failing); mc.ephemeral {
 		t.Fatalf("failing post: %+v, want a public attempt", mc)
 	}
-	if mc := e.run(call); ephemeral(mc) || mc.Content != "" {
+	if mc := e.run(call); mc.ephemeral || mc.content != "" {
 		t.Errorf("after a failed post: %+v, want public (the slot released)", mc)
 	}
-	if mc := e.run(call); !ephemeral(mc) {
+	if mc := e.run(call); !mc.ephemeral {
 		t.Errorf("after a posted answer: %+v, want the cooldown", mc)
 	}
 }
@@ -380,14 +371,13 @@ func TestRankMaxLevel(t *testing.T) {
 	h.db.setXP(member1, MaxXP)
 	e := newRankEnv(t, h)
 	mc := e.run(rankCall{by: member1, perms: permSend})
-	want := strings.Repeat("█", barCells) + "\nMax level"
-	if d := mc.Embeds[0].Description; d != want {
-		t.Errorf("description = %q, want %q", d, want)
+	if r := rankOf(t, mc); r.Into != "Max level" || r.Progress != 1 {
+		t.Errorf("progress %q, %v, want a full bar", r.Into, r.Progress)
 	}
-	if v := field(t, mc, "Level"); v != fmt.Sprint(MaxLevel) {
+	if v := mc.rank.Level; v != fmt.Sprintf("Level %d", MaxLevel) {
 		t.Errorf("level = %q, want %d", v, MaxLevel)
 	}
-	if v := field(t, mc, "XP"); v != "1,000,000,000" {
+	if v := mc.rank.Total; v != "1,000,000,000 XP" {
 		t.Errorf("XP = %q, want the cap", v)
 	}
 }
@@ -398,12 +388,14 @@ func TestRankViewKeepsMember(t *testing.T) {
 	h := newHarness(t, enabled(), newClock().now, maxHeld)
 	nick, avatar := "nick", "abc"
 	mem := &discord.Member{Nick: &nick, Avatar: &avatar}
-	v := h.m.rankView(discord.User{ID: member1, Username: "u"}, mem, storedRank{xp: 10})
+	who := h.m.memberOf(discord.User{ID: member1, Username: "u"}, mem)
+	v := h.m.rankView(&who, storedRank{xp: 10})
 	if mem.User.ID != 0 || mem.GuildID != 0 {
 		t.Errorf("member changed: user %d, guild %d", mem.User.ID, mem.GuildID)
 	}
-	if v.Name != "nick" || !strings.Contains(v.Avatar, "abc") || !strings.Contains(v.Avatar, discordtest.GuildID.String()) {
-		t.Errorf("view = %+v, want the nickname and the server avatar", v)
+	want := fmt.Sprintf("guilds/%d/users/%d/avatars/abc", discordtest.GuildID, member1)
+	if v.Name != "nick" || v.Username != "u" || v.Avatar != want {
+		t.Errorf("view = %+v, want the nickname, the username and the server avatar", v)
 	}
 }
 
@@ -436,7 +428,7 @@ func TestPublicLimitBound(t *testing.T) {
 func TestRankLocale(t *testing.T) {
 	t.Parallel()
 	cat := i18ntest.Translated(t, "de", map[string]string{
-		"levels.rank.level": "Stufe",
+		"levels.card.level": "Stufe {level, number}",
 		"levels.cmd_rank":   "Stufe und Rang zeigen",
 	})
 	shared := i18ntest.NewSharedLocale("en")
@@ -446,19 +438,19 @@ func TestRankLocale(t *testing.T) {
 	h.db.setXP(member1, 300)
 	e := newRankEnv(t, h)
 
-	if mc := e.run(rankCall{by: member1, perms: permSend, locale: "de"}); field(t, mc, "Stufe") != "2" || !ephemeral(mc) {
+	if mc := e.run(rankCall{by: member1, perms: permSend, locale: "de"}); rankOf(t, mc).Level != "Stufe 2" || !mc.ephemeral {
 		t.Errorf("ephemeral, member in de: %+v, want German", mc)
 	}
-	if mc := e.run(rankCall{by: member1, perms: permSend, locale: "de", public: true}); field(t, mc, "Level") != "2" || ephemeral(mc) {
+	if mc := e.run(rankCall{by: member1, perms: permSend, locale: "de", public: true}); rankOf(t, mc).Level != "Level 2" || mc.ephemeral {
 		t.Errorf("public, member in de, server en: %+v, want English", mc)
 	}
 	shared.Set("de")
 	clk.add(time.Minute)
-	if mc := e.run(rankCall{by: member1, perms: permSend, locale: "en-US", public: true}); field(t, mc, "Stufe") != "2" || ephemeral(mc) {
+	if mc := e.run(rankCall{by: member1, perms: permSend, locale: "en-US", public: true}); rankOf(t, mc).Level != "Stufe 2" || mc.ephemeral {
 		t.Errorf("public, member in en, server de: %+v, want German", mc)
 	}
 	mc := e.run(rankCall{by: member1, perms: permSend, locale: "en-US", public: true})
-	if !ephemeral(mc) || !strings.HasPrefix(mc.Content, "Public answers: cooldown") || field(t, mc, "Level") != "2" {
+	if !mc.ephemeral || !strings.HasPrefix(mc.content, "Public answers: cooldown") || rankOf(t, mc).Level != "Level 2" {
 		t.Errorf("refused public, member in en, server de: %+v, want English", mc)
 	}
 	if got := h.m.Commands()[0].Create.DescriptionLocalizations; got[discord.LocaleGerman] != "Stufe und Rang zeigen" {
@@ -475,7 +467,7 @@ func TestRankPseudo(t *testing.T) {
 	h.db.setXP(member1, 300)
 	h.db.setXP(member2, 0)
 	e := newRankEnv(t, h)
-	got := make([]discord.MessageCreate, 0, 9)
+	got := make([]answered, 0, 9)
 	for _, c := range []rankCall{
 		{by: member1, perms: permSend},
 		{by: member1, perms: permSend, public: true},
@@ -491,12 +483,9 @@ func TestRankPseudo(t *testing.T) {
 	got = append(got, e.run(rankCall{by: member4, perms: permSend}))
 	n := 0
 	for _, mc := range got {
-		texts := []string{mc.Content}
-		for _, em := range mc.Embeds {
-			texts = append(texts, em.Description)
-			for _, f := range em.Fields {
-				texts = append(texts, f.Name, f.Value)
-			}
+		texts := []string{mc.content, strings.ReplaceAll(mc.alt, "Some *One*", "")}
+		if r := mc.rank; r != nil {
+			texts = append(texts, r.Level, r.Into, r.Total, r.Messages, r.Place)
 		}
 		for _, text := range texts {
 			if text == "" {
@@ -579,16 +568,16 @@ func TestRankCommandPostgres(t *testing.T) {
 	h := pgModule(t, pool, discordtest.GuildID, newClock())
 	e := newRankEnv(t, h)
 	mc := e.run(rankCall{by: member1, perms: permSend, target: member2})
-	if field(t, mc, "Rank") != "Not ranked" || field(t, mc, "XP") != "5,000" || field(t, mc, "Messages") != "90" {
-		t.Errorf("left member: %+v, want 5,000 XP, not ranked", mc.Embeds[0].Fields)
+	if rankOf(t, mc).Place != "" || mc.rank.Total != "5,000 XP" || mc.rank.Messages != "90 messages" {
+		t.Errorf("left member: %+v, want 5,000 XP, not ranked", mc.rank)
 	}
-	if mc.Embeds[0].Title != `Some \*One\* 102` {
-		t.Errorf("left member's title %q, want their user name", mc.Embeds[0].Title)
+	if mc.rank.Name != "Some *One* 102" {
+		t.Errorf("left member's name %q, want their user name", mc.rank.Name)
 	}
-	if mc := e.run(rankCall{by: member1, perms: permSend}); field(t, mc, "Rank") != "#1" {
-		t.Errorf("member 1: %+v, want #1 (the left member above isn't counted)", mc.Embeds[0].Fields)
+	if mc := e.run(rankCall{by: member1, perms: permSend}); rankOf(t, mc).Place != "#1" {
+		t.Errorf("member 1: %+v, want #1 (the left member above isn't counted)", mc.rank)
 	}
-	if mc := e.run(rankCall{by: member1, perms: permSend, target: member3, member: true}); mc.Content != "No XP yet." {
+	if mc := e.run(rankCall{by: member1, perms: permSend, target: member3, member: true}); mc.content != "No XP yet." {
 		t.Errorf("0 XP: %+v, want No XP yet.", mc)
 	}
 }

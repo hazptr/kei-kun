@@ -182,7 +182,7 @@ func uploadError(err, bad error) error {
 func (m *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	we, ok := errors.AsType[*webapi.Error](err)
 	if !ok {
-		m.log.ErrorContext(r.Context(), "import route", slog.String("path", r.URL.Path), slog.Any("err", err))
+		m.log.ErrorContext(r.Context(), "upload route", slog.String("path", r.URL.Path), slog.Any("err", err))
 		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
 	}
 	webapi.WriteError(w, m.locales.ForRequest(r), we, "")

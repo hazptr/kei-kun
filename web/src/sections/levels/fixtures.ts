@@ -1,5 +1,5 @@
 import type { Section } from "@/api/gen/dashboard";
-import type { ImportReport, Reward, RewardRole, Rewards } from "@/api/gen/levels";
+import type { Cards, ImportReport, Reward, RewardRole, Rewards } from "@/api/gen/levels";
 
 // The levels tests' data: a server with rewards in every state and roles the viewer can and
 // can't add.
@@ -65,6 +65,11 @@ export function rewards(over: Partial<Rewards> = {}): Rewards {
     outbox: { due: 0, retrying: 0 },
     ...over,
   };
+}
+
+/** The cards' look; the defaults unless changed. */
+export function cards(over: Partial<Cards> = {}): Cards {
+  return { accent: "#6d7cff", background: "glow", hasImage: false, imageRev: 0, ...over };
 }
 
 export const levelsSection: Section = { name: "levels", title: "Levels", cap: "dashboard.use" };

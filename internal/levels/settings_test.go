@@ -107,12 +107,13 @@ func TestDeclarations(t *testing.T) {
 	want := []string{
 		"levels.xp {[staff] [] false} perm=0 req=false",
 		fmt.Sprintf("levels.rewards {[staff] [] false} perm=%d req=true", discord.PermissionManageRoles),
+		"levels.cards {[staff] [] false} perm=0 req=false",
 		"levels.import {[] [] false} perm=0 req=false",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("capabilities %v, want %v", got, want)
 	}
-	if got := fmt.Sprint((*Module)(nil).ComponentCaps()); got != "map[/lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public]" {
+	if got := fmt.Sprint((*Module)(nil).ComponentCaps()); got != "map[/lb-member:public /lb/{dir}/{invoker}/{xp}/{user}/{rank}/{ord}:public]" {
 		t.Errorf("ComponentCaps %s", got)
 	}
 	// levels.no_xp: no group by default (staff earn), its editor the module's settings

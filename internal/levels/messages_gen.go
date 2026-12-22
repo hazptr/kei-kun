@@ -13,6 +13,31 @@ func msgAnnounce(member string, level int) core.Msg {
 	}
 }
 
+// msgAuditCards: "level cards: {accent}, {background}"
+func msgAuditCards(accent, background string) core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.cards",
+		Args:    []core.Arg{{Name: "accent", Value: accent}, {Name: "background", Value: background}},
+		Pattern: "level cards: {accent}, {background}",
+	}
+}
+
+// msgAuditCardsImage: "level cards: background uploaded"
+func msgAuditCardsImage() core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.cards_image",
+		Pattern: "level cards: background uploaded",
+	}
+}
+
+// msgAuditCardsImageRemoved: "level cards: background removed"
+func msgAuditCardsImageRemoved() core.Msg {
+	return core.Msg{
+		ID:      "levels.audit.cards_image_removed",
+		Pattern: "level cards: background removed",
+	}
+}
+
 // msgAuditImport: "Amari import: {rows, plural, one {# member} other {# members}}, {inserted, number} added, {changed, number} changed"
 func msgAuditImport(rows, inserted, changed int) core.Msg {
 	return core.Msg{
@@ -75,6 +100,22 @@ func msgBot() core.Msg {
 	}
 }
 
+// msgCapCards: "Edit level cards"
+func msgCapCards() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_cards",
+		Pattern: "Edit level cards",
+	}
+}
+
+// msgCapCardsHelp: "Change the colour and background of rank and leaderboard cards."
+func msgCapCardsHelp() core.Msg {
+	return core.Msg{
+		ID:      "levels.cap_cards_help",
+		Pattern: "Change the colour and background of rank and leaderboard cards.",
+	}
+}
+
 // msgCapImport: "Import from Amari"
 func msgCapImport() core.Msg {
 	return core.Msg{
@@ -123,6 +164,143 @@ func msgCapXpHelp() core.Msg {
 	}
 }
 
+// msgCardAlt: "{name}: {level}, {place}, progress {progress}, total {total}, {messages}"
+func msgCardAlt(name string, level, place, progress, total, messages core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.alt",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "level", Value: level}, {Name: "place", Value: place}, {Name: "progress", Value: progress}, {Name: "total", Value: total}, {Name: "messages", Value: messages}},
+		Pattern: "{name}: {level}, {place}, progress {progress}, total {total}, {messages}",
+	}
+}
+
+// msgCardAltRole: "{card}, role {role}"
+func msgCardAltRole(card core.Msg, role string) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.alt_role",
+		Args:    []core.Arg{{Name: "card", Value: card}, {Name: "role", Value: role}},
+		Pattern: "{card}, role {role}",
+	}
+}
+
+// msgCardInto: "{into, number} / {need, number} XP"
+func msgCardInto(into, need int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.into",
+		Args:    []core.Arg{{Name: "into", Value: into}, {Name: "need", Value: need}},
+		Pattern: "{into, number} / {need, number} XP",
+	}
+}
+
+// msgCardLevel: "Level {level, number}"
+func msgCardLevel(level int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.level",
+		Args:    []core.Arg{{Name: "level", Value: level}},
+		Pattern: "Level {level, number}",
+	}
+}
+
+// msgCardMaxLevel: "Max level"
+func msgCardMaxLevel() core.Msg {
+	return core.Msg{
+		ID:      "levels.card.max_level",
+		Pattern: "Max level",
+	}
+}
+
+// msgCardMessages: "{n, plural, one {# message} other {# messages}}"
+func msgCardMessages(n int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.messages",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# message} other {# messages}}",
+	}
+}
+
+// msgCardNumber: "{n, number}"
+func msgCardNumber(n int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.number",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number}",
+	}
+}
+
+// msgCardTotal: "{xp, number} XP"
+func msgCardTotal(xp int) core.Msg {
+	return core.Msg{
+		ID:      "levels.card.total",
+		Args:    []core.Arg{{Name: "xp", Value: xp}},
+		Pattern: "{xp, number} XP",
+	}
+}
+
+// msgCardsAccent: "Colour must be #RRGGBB."
+func msgCardsAccent() core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.accent",
+		Pattern: "Colour must be #RRGGBB.",
+	}
+}
+
+// msgCardsBackground: "Unknown background."
+func msgCardsBackground() core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.background",
+		Pattern: "Unknown background.",
+	}
+}
+
+// msgCardsImageFormat: "PNG or JPEG only."
+func msgCardsImageFormat() core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.image_format",
+		Pattern: "PNG or JPEG only.",
+	}
+}
+
+// msgCardsImageSize: "Image must be at least {side, number} px a side and at most {megapixels, number} megapixels."
+func msgCardsImageSize(side, megapixels int) core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.image_size",
+		Args:    []core.Arg{{Name: "side", Value: side}, {Name: "megapixels", Value: megapixels}},
+		Pattern: "Image must be at least {side, number} px a side and at most {megapixels, number} megapixels.",
+	}
+}
+
+// msgCardsNoImage: "No image uploaded."
+func msgCardsNoImage() core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.no_image",
+		Pattern: "No image uploaded.",
+	}
+}
+
+// msgCardsSampleName: "Member {n, number}"
+func msgCardsSampleName(n int) core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.sample_name",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "Member {n, number}",
+	}
+}
+
+// msgCardsSampleRole: "Role"
+func msgCardsSampleRole() core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.sample_role",
+		Pattern: "Role",
+	}
+}
+
+// msgCardsUploadRunning: "Another upload is running."
+func msgCardsUploadRunning() core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.upload_running",
+		Pattern: "Another upload is running.",
+	}
+}
+
 // msgCmdLeaderboard: "Show the members with the most XP"
 func msgCmdLeaderboard() core.Msg {
 	return core.Msg{
@@ -164,6 +342,15 @@ func msgImportRunning() core.Msg {
 	}
 }
 
+// msgLbAltLine: "{place} {name}: {level}, {total}"
+func msgLbAltLine(place core.Msg, name string, level, total core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.alt_line",
+		Args:    []core.Arg{{Name: "place", Value: place}, {Name: "name", Value: name}, {Name: "level", Value: level}, {Name: "total", Value: total}},
+		Pattern: "{place} {name}: {level}, {total}",
+	}
+}
+
 // msgLbEmpty: "No one has XP yet."
 func msgLbEmpty() core.Msg {
 	return core.Msg{
@@ -172,12 +359,19 @@ func msgLbEmpty() core.Msg {
 	}
 }
 
-// msgLbLine: "**#{rank, number}** {member} · Level {level, number} · {xp, number} XP"
-func msgLbLine(rank int, member string, level, xp int) core.Msg {
+// msgLbLevel: "Level"
+func msgLbLevel() core.Msg {
 	return core.Msg{
-		ID:      "levels.lb.line",
-		Args:    []core.Arg{{Name: "rank", Value: rank}, {Name: "member", Value: member}, {Name: "level", Value: level}, {Name: "xp", Value: xp}},
-		Pattern: "**#{rank, number}** {member} · Level {level, number} · {xp, number} XP",
+		ID:      "levels.lb.level",
+		Pattern: "Level",
+	}
+}
+
+// msgLbMember: "Member"
+func msgLbMember() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.member",
+		Pattern: "Member",
 	}
 }
 
@@ -189,6 +383,15 @@ func msgLbNext() core.Msg {
 	}
 }
 
+// msgLbOption: "{place} {name}"
+func msgLbOption(place core.Msg, name string) core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.option",
+		Args:    []core.Arg{{Name: "place", Value: place}, {Name: "name", Value: name}},
+		Pattern: "{place} {name}",
+	}
+}
+
 // msgLbPrevious: "Previous"
 func msgLbPrevious() core.Msg {
 	return core.Msg{
@@ -197,11 +400,19 @@ func msgLbPrevious() core.Msg {
 	}
 }
 
-// msgLbTitle: "**Leaderboard**"
+// msgLbTitle: "Leaderboard"
 func msgLbTitle() core.Msg {
 	return core.Msg{
 		ID:      "levels.lb.title",
-		Pattern: "**Leaderboard**",
+		Pattern: "Leaderboard",
+	}
+}
+
+// msgLbXp: "XP"
+func msgLbXp() core.Msg {
+	return core.Msg{
+		ID:      "levels.lb.xp",
+		Pattern: "XP",
 	}
 }
 
@@ -307,40 +518,6 @@ func msgPublicDenied() core.Msg {
 	}
 }
 
-// msgRankLevel: "Level"
-func msgRankLevel() core.Msg {
-	return core.Msg{
-		ID:      "levels.rank.level",
-		Pattern: "Level",
-	}
-}
-
-// msgRankMaxLevel: "{bar}\nMax level"
-func msgRankMaxLevel(bar string) core.Msg {
-	return core.Msg{
-		ID:      "levels.rank.max_level",
-		Args:    []core.Arg{{Name: "bar", Value: bar}},
-		Pattern: "{bar}\nMax level",
-	}
-}
-
-// msgRankMessages: "Messages"
-func msgRankMessages() core.Msg {
-	return core.Msg{
-		ID:      "levels.rank.messages",
-		Pattern: "Messages",
-	}
-}
-
-// msgRankNumber: "{n, number}"
-func msgRankNumber(n int) core.Msg {
-	return core.Msg{
-		ID:      "levels.rank.number",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "{n, number}",
-	}
-}
-
 // msgRankPlace: "#{rank, number}"
 func msgRankPlace(rank int) core.Msg {
 	return core.Msg{
@@ -350,36 +527,11 @@ func msgRankPlace(rank int) core.Msg {
 	}
 }
 
-// msgRankProgress: "{bar}\n{into, number}/{need, number} XP to level {next, number}"
-func msgRankProgress(bar string, into, need, next int) core.Msg {
-	return core.Msg{
-		ID:      "levels.rank.progress",
-		Args:    []core.Arg{{Name: "bar", Value: bar}, {Name: "into", Value: into}, {Name: "need", Value: need}, {Name: "next", Value: next}},
-		Pattern: "{bar}\n{into, number}/{need, number} XP to level {next, number}",
-	}
-}
-
-// msgRankRank: "Rank"
-func msgRankRank() core.Msg {
-	return core.Msg{
-		ID:      "levels.rank.rank",
-		Pattern: "Rank",
-	}
-}
-
 // msgRankUnranked: "Not ranked"
 func msgRankUnranked() core.Msg {
 	return core.Msg{
 		ID:      "levels.rank.unranked",
 		Pattern: "Not ranked",
-	}
-}
-
-// msgRankXp: "XP"
-func msgRankXp() core.Msg {
-	return core.Msg{
-		ID:      "levels.rank.xp",
-		Pattern: "XP",
 	}
 }
 

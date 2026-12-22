@@ -159,7 +159,7 @@ func search(guildID snowflake.ID, members iter.Seq[discord.Member], q string, li
 	}
 	out := make([]Person, len(best))
 	for i := range best {
-		out[i] = fromMember(guildID, best[i].m)
+		out[i] = FromMember(guildID, best[i].m)
 	}
 	return out
 }

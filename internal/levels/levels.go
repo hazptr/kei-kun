@@ -7,7 +7,8 @@
 // cache. The flush's level-ups are announced (slice L5), and members get the reward roles of
 // the levels they reach through a durable outbox of role syncs run on an action queue (slice L3).
 // /rank shows a member's level, XP and rank (slice L6), /leaderboard the members by XP (slice L7),
-// and the dashboard's Levels section configures the reward roles (slice L4).
+// both as images (cards.go), and the dashboard's Levels section configures the reward roles
+// (slice L4) and the cards' look.
 package levels
 
 import (
@@ -25,12 +26,14 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
 	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
 )
@@ -125,14 +128,17 @@ type Module struct {
 	would                      wouldSync
 	rolesChanged, rolesRefused atomic.Int64
 
-	// rankDB answers /rank, renderer builds its answers, public limits its public ones (rank.go).
-	rankDB   rankDB
-	renderer RankRenderer
-	public   *publicLimit
-	// board reads /leaderboard's pages, boardRenderer builds them (leaderboard.go); public
-	// limits their public answers too.
-	board         leaderboardDB
-	boardRenderer LeaderboardRenderer
+	// rankDB answers /rank and board reads /leaderboard's pages; public limits the public answers
+	// of both (rank.go, leaderboard.go). cards draws them, people names their members; previews is
+	// held by the one dashboard preview drawn at a time, uploading while a background is read
+	// (cardsection.go).
+	rankDB    rankDB
+	board     leaderboardDB
+	public    *publicLimit
+	cards     *cards
+	people    namer
+	previews  *semaphore.Weighted
+	uploading atomic.Bool
 
 	// notRecorded collects the members the buffer refused (kindNotRecorded); lost those whose
 	// XP Drain could not write (kindLost).
@@ -213,6 +219,11 @@ type deps struct {
 	rank     rankDB
 	board    leaderboardDB
 	imports  importDB
+	cards    cardsDB
+	draw     cardDrawer
+	people   namer
+	http     httpDoer
+	version  string
 	caches   gatewayCaches
 	rest     discordREST
 	self     identity
@@ -226,24 +237,34 @@ type deps struct {
 	pageSize int    // reconcile's page
 }
 
+// CardDeps is what the rank and leaderboard cards need besides.
+type CardDeps struct {
+	// People names the members (people.Resolver).
+	People namer
+	// HTTP fetches their avatars (NewHTTPClient), Version going in its User-Agent.
+	HTTP    httpDoer
+	Version string
+}
+
 // New returns the module for guild. shared names the mod log channel the drop notices go to;
 // acc answers levels.no_xp;
 // caches answer a thread's parent, whether the announcement channel exists, the cached members and
 // roles; rest sends the announcements and, with self (the bot), makes the role changes, both paused
 // by global (the client's restlimit.Limiter) while its reset is pending; posts queues the notices;
 // locales render them, the announcements and the audit-log reasons for the server, /rank's and
-// /leaderboard's answers for the member or the server and their descriptions. now is the clock (time.Now): its
+// /leaderboard's answers for the member or the server and their descriptions; cd draws those. now is the clock (time.Now): its
 // readings' monotonic part times cooldowns, eviction, the announcement and public answer limits
 // and health.
 func New(settings core.Source[Settings], shared core.Source[core.Shared], acc scopeChecker, pool *pgxpool.Pool,
 	guild snowflake.ID, caches gatewayCaches, rest discordREST, self identity, posts poster, locales answerLocales, global actionq.GlobalLimit,
-	now func() time.Time, log *slog.Logger,
+	cd CardDeps, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return newModule(deps{
 		settings: settings, shared: shared, access: acc, guild: guild, db: pgFlush{pool: pool, guild: guild},
 		members: pgMembers{pool: pool, guild: guild}, roles: pgRoles{pool: pool, guild: guild},
 		rank: pgRank{pool: pool, guild: guild}, board: pgBoard{pool: pool, guild: guild},
-		imports: pgImport{pool: pool, guild: guild}, caches: caches,
+		imports: pgImport{pool: pool, guild: guild}, cards: pgCards{pool: pool, guild: guild},
+		draw: card.NewRenderer(), people: cd.People, http: cd.HTTP, version: cd.Version, caches: caches,
 		rest: rest, self: self, posts: posts, locales: locales, global: global, now: now, log: log,
 		seed: rand.Uint64(), maxHeld: maxHeld, pageSize: reconcilePage, //nolint:gosec // seeds the awards
 	})
@@ -260,7 +281,9 @@ func newModule(d deps) *Module {
 		queue: actionq.New(announceConfig(d.global), d.now, log), size: memsize.New().Of, limits: newAnnounceLimits(),
 		roles: d.roles, self: d.self, roleCache: d.caches, roleList: d.caches, imports: d.imports, syncWake: make(chan struct{}, 1),
 		queued: map[snowflake.ID]struct{}{}, roleQueue: actionq.New(roleConfig(d.global), d.now, log),
-		rankDB: d.rank, renderer: EmbedRenderer{}, public: newPublicLimit(), board: d.board, boardRenderer: TextLeaderboard{},
+		rankDB: d.rank, board: d.board, public: newPublicLimit(),
+		cards:  &cards{draw: d.draw, db: d.cards, avatars: newAvatars(d.http, d.version, d.now, log)},
+		people: d.people, previews: semaphore.NewWeighted(1),
 	}
 	base := context.Background() // replaced by the flush job; a notice before it has no other context
 	m.base.Store(&base)
