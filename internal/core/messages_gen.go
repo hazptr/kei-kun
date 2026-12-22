@@ -322,6 +322,15 @@ func MsgNotChoice(field, choices Ref) Msg {
 	}
 }
 
+// MsgNotColor: "{field} must be a color like #ffaa00"
+func MsgNotColor(field Ref) Msg {
+	return Msg{
+		ID:      "core.not_color",
+		Args:    []Arg{{Name: "field", Value: field}},
+		Pattern: "{field} must be a color like #ffaa00",
+	}
+}
+
 // MsgNotDuration: "{field} must be a duration (30s, 1h30m, 7d)"
 func MsgNotDuration(field Ref) Msg {
 	return Msg{

@@ -250,7 +250,8 @@ func TestCLIRefused(t *testing.T) {
 			"unknown key",
 			[]string{"set", "antispam", "shadw", "false"},
 			"kei-kun settings: refused, antispam unchanged:\n  unknown setting \"shadw\" (keys: honeypot_channel, " +
-				"honeypot_action, honeypot_delete_messages, honeypot_notice, honeypot_notice_text, duplicate_channels, " +
+				"honeypot_action, honeypot_delete_messages, honeypot_notice, honeypot_notice_heading, honeypot_notice_text, " +
+				"honeypot_notice_image, honeypot_notice_color, honeypot_notice_counter, honeypot_notice_count_start, duplicate_channels, " +
 				"duplicate_window, duplicate_min_text_length, duplicate_timeout, alert_role)\n",
 		},
 		{

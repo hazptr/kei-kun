@@ -94,19 +94,26 @@ the title.
 ## Honeypot notice
 
 The bot keeps one message in the honeypot channel saying what the channel is ([ADR
-0021](adr/0021-honeypot-notice.md), `notice.go`). It is on by default (`honeypot_notice`) and
-posted once a honeypot channel is set. The text is `honeypot_notice_text` as written, or, empty,
-the default for the action in the server language:
+0021](adr/0021-honeypot-notice.md), `notice.go`, `card.go`). It is on by default (`honeypot_notice`)
+and posted once a honeypot channel is set. It is a card in Discord's component layout: a heading, a
+text, a picture beside them and the number of bans. Each part has a setting:
 
-- `ban`: "This channel is a trap for spam bots. Anyone who posts here is banned automatically.
-  Don't post in this channel."
-- `softban`: "This channel is a trap for spam bots. Anyone who posts here is removed from the
-  server automatically and their recent messages are deleted. Don't post in this channel."
+- **Heading** (`honeypot_notice_heading`), empty: "DO NOT SEND MESSAGES IN THIS CHANNEL".
+- **Text** (`honeypot_notice_text`), as written, or, empty, the default for the action:
+  - `ban`: "This channel is a trap for spam bots. Any message sent here results in **an immediate
+    ban**."
+  - `softban`: "This channel is a trap for spam bots. Anyone who posts here is **removed from the
+    server** and their recent messages are deleted."
+- **Picture** (`honeypot_notice_image`), an https link, empty: the bot's own honeypot.
+- **Color** (`honeypot_notice_color`), the bar on the left edge, empty: none.
+- **Counter** (`honeypot_notice_counter`, on): "Bans: 123", [below](#the-ban-counter).
 
-The message pings nobody and shows no link previews. It follows the settings: a new text, action or
-server language edits it; a new channel deletes the old one and posts in the new; turning the notice
-off, or unsetting the channel, deletes it. Its ID is kept in the `honeypot_notice` table, one row per
-server. The bot's own message is never a honeypot hit.
+The defaults are in the server language. Discord's markdown works in heading and text. The message
+pings nobody. It follows the settings: a change to any of them, the action or the server language
+edits it; a new channel deletes the old one and posts in the new; turning the notice off, or
+unsetting the channel, deletes it. The `honeypot_notice` table keeps its ID and a hash of the card it
+shows, one row per server. The bot's own message is never a honeypot hit. The dashboard's anti-spam
+settings show the card as you edit it.
 
 **How it is kept.** A job compares the wanted state with the one last applied every 5 s and on a
 wake, and queues a `notice` item on the [action queue](#action-queue) when they differ: low priority,
@@ -116,16 +123,20 @@ queues it again. The item reads the settings when it runs and, with 5 s per Disc
 
 1. deletes a notice left in another channel, or one no longer wanted (Unknown Message or Unknown
    Channel counts as deleted);
-2. reads the stored message and edits it when its text (trimmed) differs, it shows embeds or it lacks
-   the no-previews flag; settled and only the text changed, it edits without reading;
+2. reads the stored message and edits it when the row says it shows another card; settled and only
+   the settings or the count changed, it edits without reading. A **plain message** (a notice of
+   before the card, or one posted by hand) is **replaced**: deleted, then the card posted, so there
+   are never two. If the bot lacks a permission the card needs, or the delete fails, the plain one
+   stays and the status says why;
 3. with no message, **adopts** before posting: among the channel's last 100 messages, the newest
-   plain message of the bot's (default type, no rich embed, components, attachments or reply, not
-   through a webhook or for an interaction) is taken and brought up to date, and other such messages are left alone and counted in an info
-   line. None found (`honeypot notice: scan found no notice`), it posts one.
+   card, else the newest plain message of the bot's (default type, no rich embed, components,
+   attachments or reply, not through a webhook or for an interaction), is taken and brought up to
+   date, and other such messages are left alone and counted in an info line. None found (`honeypot
+   notice: scan found no notice`), it posts one.
 
-A notice posted by hand through the bot's token is adopted the same way, so moving to the feature
-needs nothing. One with more than 100 newer messages after it isn't found and a second notice is
-posted; delete the old one by hand.
+So a notice of the version before, or one posted by hand through the bot's token, needs nothing: it
+is replaced on the first run On. One without a row and with more than 100 newer messages after it
+isn't found and a second notice is posted; delete the old one by hand.
 
 Once applied, nothing is read again until something may have changed it: a delete or bulk delete
 naming the message, any delete in the honeypot channel while a notice item is queued or running (the
@@ -136,7 +147,7 @@ it is gone.
 **Modes.** In Shadow the item reads but writes nothing to Discord: each delete, edit or post is a
 would-do, logged once per state (`honeypot notice: would post`, `would edit`, `would delete`) and
 shown in health. It stores a row only by adopting, so a hand-posted notice is adopted in Shadow and
-going On edits it rather than posting a second; a row left for another channel is kept for On to
+going On replaces it rather than posting a second; a row left for another channel is kept for On to
 delete. Off, anti-spam isn't built and a posted notice stays up, promising a ban nothing enforces:
 the mode control says so at Off. To remove the notice, turn `honeypot_notice` off while anti-spam
 runs, then switch the module Off.
@@ -154,7 +165,24 @@ a minute later; a refusal (another 4xx) ten minutes later, with Missing Permissi
 naming what the bot lacks in the channel when the caches can tell. A settings change or a delete
 event goes at once. An old notice whose delete is refused is warned about (`honeypot notice: old
 message not deleted`), shown as *Old notice* and given up. A failed row write keeps the message's ID
-in memory for the next item, which writes it without posting again.
+in memory for the next item, which writes it without posting again. A picture link Discord refuses
+fails the notice; it never falls back to another layout.
+
+### The ban counter
+
+The number is `honeypot_notice_count_start` (bans made before, by another bot say) plus the server's
+rows in `honeypot_hits` whose ban went through. Shadow hits, failed bans and hits whose row couldn't
+be written don't count; a softban whose unban failed does.
+
+- **When it changes.** The first ban the card doesn't show makes an edit due 5 minutes later, by the
+  same low-priority `notice` item: at most one edit per 5 minutes for the count. A settings change
+  edits at once, with the count then.
+- **In a raid** of hundreds the bans go first and the card follows every 5 minutes, the last time
+  with the whole count. While the queue has no room for low-priority work the edit waits.
+- **In an outage** of Discord it is retried as any notice failure and shows the count of when it
+  gets through; with the database down nothing is sent.
+- **After a restart** the bans are counted and the message read once, and edited only if the number
+  or anything else differs.
 
 ## Cross-channel duplicates
 
@@ -391,7 +419,7 @@ scope's groups as a read-only line under Exemptions; they are edited in the `acc
 `HONEYPOT_CHANNEL_ID`, `HONEYPOT_ACTION`, `HONEYPOT_DELETE_MESSAGES`, `DUPLICATE_CHANNELS`,
 `DUPLICATE_WINDOW`, `DUPLICATE_MIN_TEXT_LENGTH`, `DUPLICATE_TIMEOUT`, `ANTISPAM_ALERT_ROLE_ID`;
 alerts go to `LOG_CHANNEL_MOD` (or `LOG_CHANNEL_ID`). The honeypot notice's `honeypot_notice` and
-`honeypot_notice_text` have no variable: set them on the dashboard or with the CLI. These variables
+`honeypot_notice_*` have no variable: set them on the dashboard or with the CLI. These variables
 seed the `antispam` and `shared` settings groups on the first start (`STAFF_ROLE_IDS` seeds the
 `access` group's Staff, which `antispam.exempt` names by default); after that the database holds
 them. Details and limits: [configuration.md](configuration.md).
@@ -405,6 +433,7 @@ them. Details and limits: [configuration.md](configuration.md).
 | Manage Messages | deleting duplicate copies, honeypot repeats and app messages in the honeypot |
 | View Channel in the honeypot channel and every watched channel | receiving the messages |
 | Send Messages and Read Message History in the honeypot channel | the [honeypot notice](#honeypot-notice): posting it, and reading the channel to find it |
+| Attach Files in the honeypot channel | the notice's own picture; not needed with `honeypot_notice_image` set |
 | View Channel, Send Messages, Embed Links in the mod log channel | alerts |
 | Mention Everyone, or a mentionable alert role | the alert ping; without either, Discord sends the alert without pinging |
 

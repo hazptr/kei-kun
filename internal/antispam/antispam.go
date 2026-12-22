@@ -130,12 +130,12 @@ var (
 )
 
 // Permissions is what anti-spam's actions need: deleting messages, banning and softbanning,
-// timing out; and the honeypot notice: posting it, and reading the channel's history to find it
-// (ADR 0021 §6). Fixed whatever the settings and the mode: switching to Shadow or an action needs
+// timing out; and the honeypot notice: posting it with its picture, and reading the channel's
+// history to find it (ADR 0021 §6). Fixed whatever the settings and the mode: switching to Shadow or an action needs
 // no new invite.
 const Permissions = discord.PermissionViewChannel | discord.PermissionManageMessages |
 	discord.PermissionBanMembers | discord.PermissionModerateMembers |
-	discord.PermissionSendMessages | discord.PermissionReadMessageHistory
+	discord.PermissionSendMessages | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles
 
 // New returns the module for the server guildID. acc answers antispam.exempt; locales renders the
 // honeypot notice's default text in the server locale. global pauses its actions while a global
@@ -594,6 +594,8 @@ func (s *Module) honeypot(ctx context.Context, guildID snowflake.ID, who sender,
 	defer cancel()
 	if hitErr := recordHoneypotHit(bctx, s.db, hit); hitErr != nil {
 		errs = append(errs, hitErr)
+	} else if !s.shadow && out.banErr == nil {
+		s.noticeBanned()
 	}
 
 	e := discord.NewEmbed().

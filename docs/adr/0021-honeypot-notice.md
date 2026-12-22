@@ -357,3 +357,113 @@ a channel overwrite denying one shows as `failed` until `perms-channels` checks 
     behaviour, permissions table), `configuration.md` (the two keys), `dashboard.md` (multi-line
     strings and placeholders, the Off note), `setup.md` (permissions table), `architecture.md`
     (migration row, antispam's files and seams), this ADR's index row.
+
+## Amendment (2026-12-22): the notice is a card with a ban counter
+
+- Status: Accepted
+- Date: 2026-12-22
+- Deciders: the maintainer
+
+The maintainer, 2026-12-22: the plain text should look good: a heading, a short text, a picture of
+a honeypot and a live count of the bans, all editable on the dashboard with a live preview. This
+supersedes §1's default texts, §2's "plain content" and "no content is stored", §3 steps 5 and 6
+where they compare or adopt a message, and §5's "no route, panel". Detection, the punishment, the
+queue's priorities, §3's job and retries, the modes and the statuses stay.
+
+### Options
+
+1. **Layout**: (a) an embed: thumbnail and text, but the counter can only be a field or footer; (b)
+   **Discord's component layout**: a container with an accent color, a section with the picture
+   beside heading and text, and a button that can't be pressed as the counter.
+2. **A plain notice** (posted before this amendment, or by hand): (a) edit it into a card: Discord
+   wants its `content` set to `null` in the same edit, which disgo's `MessageUpdate` can't send;
+   (b) post the card, then delete the plain one: a stop in between leaves two; (c) **delete, then
+   post**: a stop in between leaves none, which the next start posts.
+3. **Knowing what the message shows**: (a) compare what Discord returns: it rewrites component IDs
+   and media links, so every version of Discord's rendering would have to be undone; (b) **a hash
+   of what was sent, in the row**.
+4. **The count**: (a) a counter in memory or in a column, kept beside the hits; (b) **counted from
+   `honeypot_hits`**, which has every hit and is never pruned.
+5. **When to edit**: (a) per ban: an edit per raider; (b) at a fixed clock time, bans or not; (c)
+   **a fixed wait after the first ban the card doesn't show**.
+6. **The preview's texts**: (a) copies in the dashboard's strings, in the viewer's language; (b) **a
+   section route** with the server's texts and count.
+
+### Decision: 1b, 2c, 3b, 4b, 5c, 6b
+
+**Settings**, after `honeypot_notice`, none with an environment variable:
+
+| Key | Kind | Default | Rule |
+|---|---|---|---|
+| `honeypot_notice_heading` | string, optional, placeholder | `""` | up to 200 characters; empty: the catalog's, in the server language |
+| `honeypot_notice_text` | unchanged | `""` | a text already set is kept as written; empty: the default for the action, now shorter |
+| `honeypot_notice_image` | string, optional | `""` | an https link; empty: the bot's own picture |
+| `honeypot_notice_color` | string, optional | `""` | `#rrggbb`; empty: no accent |
+| `honeypot_notice_counter` | bool | `true` | show the counter |
+| `honeypot_notice_count_start` | int | `0` | 0 to 1,000,000,000, added to the count |
+
+**The card** (`card.go`): the container has the fixed component ID 21001, by which a scan knows a
+card. The bot's picture (`honeypot.svg`, rendered to `honeypot.png` at 320 px, 17 KB, embedded in
+the binary) is uploaded with the post and again with each edit, replacing the earlier upload, so an
+edit never depends on a link that expired. Black is sent as `#000001`: Discord reads 0 as none.
+There is one layout; a refused card is a failed notice, never a plain text instead. It pings nobody.
+
+**The row** gains `card` (migration `00040_honeypot_card.sql`): a hash of the components and the
+picture sent, `''` for unknown. A message with the component flag and the wanted hash is left alone;
+another hash is an edit. The hash is cleared before an edit and written after it, so an edit that
+was cut, and may have landed, is made again.
+
+**Adoption** takes the newest card, else the newest plain message as before. A plain message, from
+the row or adopted, is replaced: deleted, then the card posted. Before the delete the caches are
+asked for the permissions the card needs; one missing is `failed` and the plain notice stays. A
+delete that fails keeps it too.
+
+**The counter** is `honeypot_notice_count_start` plus the server's hits that were banned: not
+shadow, and no error or a case (a softban whose unban failed has both, and the member is banned). A
+hit whose row couldn't be written isn't counted. A partial index serves the count. The module
+marks a count due 5 minutes (`noticeCountEvery`) after a ban, unless one is already due; the job
+then queues the notice item as always (low priority, route `notice`). So the card is at most about 5
+minutes behind and edited at most once per 5 minutes for the count. A changed setting takes the
+count now; an item that only re-reads the message keeps the count it has.
+
+**The dashboard**: anti-spam gets a section, `antispam.Page`, a `webapi.Provider` separate from the
+module and registered whatever its mode, since the notice is set up before anti-spam is switched on:
+`GET /notice` (the default texts in the server language and the bans) and `GET /notice/picture`,
+both `dashboard.use`: everything in them is public in the channel. The settings form shows the
+preview under the Notice switch, following unsaved changes. A picture from another site than
+Discord's CDN shows as its link: the page's policy loads nothing else (ADR 0016's embed preview does
+the same).
+
+**Permissions**: `antispam.Permissions` gains Attach Files; the union is unchanged (`logpost`
+declares it). In the honeypot channel it is needed only for the bot's own picture.
+
+### Hard cases
+
+- **A raid of hundreds of hits**: each ban sets a time in memory at most, never a call. The card is
+  edited once per 5 minutes while it lasts, and once within 5 minutes of its end with the whole
+  count. Bans go first; past 500 waiting actions the low share refuses the notice item, whose count
+  stays due, and the job queues it again every 5 s until it is let in.
+- **Discord down**: the edit is retried a minute after each failure (ten after a refusal), always
+  with the count then; no post, no delete. The message shows the old number meanwhile.
+- **Database down**: no count, so nothing is sent; status `retrying`, tried again a minute later.
+  Hits whose rows fail to write in the outage are never counted.
+- **Restart**: a count due is forgotten with the process, but the start counts and reads the message
+  anyway, and edits only if the hash differs: the number is right after any restart, at the cost of
+  one read.
+- **A notice of the version before**: its row's hash is `''` and its message is plain, so the first
+  run On replaces it. In Shadow it is `would edit` and stays.
+- **Stopped between the delete and the post**: the next start scans and, finding no card, adopts the
+  newest plain message of the bot's or posts. If the bot had written another plain message there by
+  hand, that one is replaced too.
+- **The post is refused after the delete** (a bad picture link, say): the channel has no notice and
+  the status says why; retried every ten minutes, or at once when a setting changes.
+- **Shadow**: hits don't count, nothing is written, and the counter makes no work.
+- **Going back to the version before**: it reads a card as an edited notice (its text differs) and
+  its edit is refused by Discord; delete the card by hand and it posts its own.
+
+### Consequences
+
+- Anti-spam has a dashboard section now, without a page of its own; ADR 0013 slice 17's hits page
+  can add its routes there.
+- `core.ErrNotColor` is new, for any setting holding a color.
+- The settings page has a small map of previews by setting; another setting's preview is one entry.

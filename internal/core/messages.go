@@ -368,6 +368,9 @@ func ErrNotPageURL(key, placeholder string) FieldError {
 	return FieldError{key, MsgNotPageURL(KeyRef(key), Quoted(placeholder))}
 }
 
+// ErrNotColor reports that the text isn't a color written #rrggbb.
+func ErrNotColor(key string) FieldError { return FieldError{key, MsgNotColor(KeyRef(key))} }
+
 // ErrForbiddenChar reports that the text holds input, a character the setting refuses.
 func ErrForbiddenChar(key, input string) FieldError {
 	return FieldError{key, MsgForbiddenChar(KeyRef(key), Quoted(input))}

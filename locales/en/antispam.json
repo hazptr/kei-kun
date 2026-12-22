@@ -59,9 +59,32 @@
       }
     }
   },
-  "honeypot_notice": "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.} other {This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.}}",
+  "honeypot_heading": "DO NOT SEND MESSAGES IN THIS CHANNEL",
+  "@honeypot_heading": {
+    "description": "Heading of the notice the bot posts in the honeypot channel, a trap channel that only spam bots post in: everyone in the server reads it, so it is in capitals. Keep the text identical to settings.honeypot_notice_heading.placeholder.",
+    "x-max": 200
+  },
+  "honeypot_counter": "Bans: {n}",
+  "@honeypot_counter": {
+    "description": "On the honeypot channel's notice, like a button that can't be pressed: how many members posted there and were banned. n is the number in digits.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    },
+    "x-max": 80,
+    "example": {
+      "n": "1000000000"
+    }
+  },
+  "honeypot_picture": "Honeypot",
+  "@honeypot_picture": {
+    "description": "Alternative text of the picture on the honeypot channel's notice: a pot of honey.",
+    "x-max": 1000
+  },
+  "honeypot_notice": "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is **removed from the server** and their recent messages are deleted.} other {This channel is a trap for spam bots. Any message sent here results in **an immediate ban**.}}",
   "@honeypot_notice": {
-    "description": "The notice the bot posts in the honeypot channel, a trap channel that only spam bots post in: everyone in the server reads it. action is the honeypot's action: softban (the member is banned and unbanned at once, which removes them and deletes their recent messages) or ban (other). Keep both texts identical to the two halves of settings.honeypot_notice_text.placeholder.",
+    "description": "The notice the bot posts in the honeypot channel, a trap channel that only spam bots post in: everyone in the server reads it. action is the honeypot's action: softban (the member is banned and unbanned at once, which removes them and deletes their recent messages) or ban (other). **…** is Discord's bold; keep the asterisks, around the consequence. Keep both texts identical to the two halves of settings.honeypot_notice_text.placeholder.",
     "placeholders": {
       "action": {
         "type": "String"
@@ -136,6 +159,18 @@
   "@settings.honeypot_notice.help": {
     "description": "Settings form: help under the honeypot notice switch."
   },
+  "settings.honeypot_notice_heading.label": "Notice heading",
+  "@settings.honeypot_notice_heading.label": {
+    "description": "Settings form: label of the heading of the notice the bot posts in the honeypot channel."
+  },
+  "settings.honeypot_notice_heading.help": "Empty: the default, in the server language.",
+  "@settings.honeypot_notice_heading.help": {
+    "description": "Settings form: help under the honeypot notice's heading."
+  },
+  "settings.honeypot_notice_heading.placeholder": "DO NOT SEND MESSAGES IN THIS CHANNEL",
+  "@settings.honeypot_notice_heading.placeholder": {
+    "description": "Settings form: shown in the empty honeypot notice heading box: the default heading, the same text as honeypot_heading."
+  },
   "settings.honeypot_notice_text.label": "Notice text",
   "@settings.honeypot_notice_text.label": {
     "description": "Settings form: label of the text of the notice the bot posts in the honeypot channel."
@@ -144,9 +179,41 @@
   "@settings.honeypot_notice_text.help": {
     "description": "Settings form: help under the honeypot notice text: left empty, the bot posts its own text, which depends on the honeypot action and is in the server's language."
   },
-  "settings.honeypot_notice_text.placeholder": "Ban: This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.\nSoftban: This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.",
+  "settings.honeypot_notice_text.placeholder": "Ban: This channel is a trap for spam bots. Any message sent here results in **an immediate ban**.\nSoftban: This channel is a trap for spam bots. Anyone who posts here is **removed from the server** and their recent messages are deleted.",
   "@settings.honeypot_notice_text.placeholder": {
     "description": "Settings form: shown in the empty honeypot notice text box: the two default notice texts, one line per honeypot action. Ban and Softban are the action choices' labels; each text after them must be the same as in honeypot_notice."
+  },
+  "settings.honeypot_notice_image.label": "Notice picture",
+  "@settings.honeypot_notice_image.label": {
+    "description": "Settings form: label of the link to the picture on the honeypot notice."
+  },
+  "settings.honeypot_notice_image.help": "https link. Empty: the honeypot.",
+  "@settings.honeypot_notice_image.help": {
+    "description": "Settings form: help under the honeypot notice's picture: left empty, the notice shows the bot's own drawing of a honeypot."
+  },
+  "settings.honeypot_notice_color.label": "Notice color",
+  "@settings.honeypot_notice_color.label": {
+    "description": "Settings form: label of the accent color, a bar on the honeypot notice's left edge."
+  },
+  "settings.honeypot_notice_color.help": "Like #ffaa00. Empty: none.",
+  "@settings.honeypot_notice_color.help": {
+    "description": "Settings form: help under the honeypot notice's color; keep #ffaa00 as it is."
+  },
+  "settings.honeypot_notice_counter.label": "Ban counter",
+  "@settings.honeypot_notice_counter.label": {
+    "description": "Settings form: label of the switch that shows the number of bans on the honeypot notice."
+  },
+  "settings.honeypot_notice_counter.help": "Show the number of bans on the notice.",
+  "@settings.honeypot_notice_counter.help": {
+    "description": "Settings form: help under the ban counter switch."
+  },
+  "settings.honeypot_notice_count_start.label": "Starting count",
+  "@settings.honeypot_notice_count_start.label": {
+    "description": "Settings form: label of the number the honeypot notice's ban counter starts from."
+  },
+  "settings.honeypot_notice_count_start.help": "Added to the bot's own bans.",
+  "@settings.honeypot_notice_count_start.help": {
+    "description": "Settings form: help under the starting count: bans made before, by another bot for example, that the counter should include."
   },
   "settings.duplicate_channels.label": "Channels",
   "@settings.duplicate_channels.label": {
@@ -187,6 +254,10 @@
   "settings.alert_role.help": "Pinged on duplicate-spam alerts.",
   "@settings.alert_role.help": {
     "description": "Settings form: help under the alert role."
+  },
+  "section_title": "Anti-spam",
+  "@section_title": {
+    "description": "Dashboard: the anti-spam section's name."
   },
   "cap_hits": "View honeypot hits",
   "@cap_hits": {

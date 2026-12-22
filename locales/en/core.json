@@ -250,6 +250,11 @@
     "description": "Field error: a link template isn't an absolute https URL with a host, holds user info (user:password@), lacks the placeholder named, or has it in the host; placeholder is the placeholder as written, braces included; https, user info and host are URL terms.",
     "placeholders": { "field": { "type": "Ref" }, "placeholder": { "type": "Quoted" } }
   },
+  "not_color": "{field} must be a color like #ffaa00",
+  "@not_color": {
+    "description": "Field error: the text isn't a color as # and six hexadecimal digits; keep #ffaa00 as it is.",
+    "placeholders": { "field": { "type": "Ref" } }
+  },
   "forbidden_char": "{field} must not contain {input}",
   "@forbidden_char": {
     "description": "Field error: the text holds a character the setting refuses; input is the character as written.",

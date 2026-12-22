@@ -350,7 +350,12 @@ The settings have no variables: they start at their defaults and are set on the 
 | `HONEYPOT_ACTION` | `antispam` `honeypot_action` | `ban` | `ban`, `softban` (any case) | `softban` bans and immediately unbans, which only deletes the author's recent messages. |
 | `HONEYPOT_DELETE_MESSAGES` | `antispam` `honeypot_delete_messages` | `1h` | `0` to `1w`; above `0` with `softban` | Message history Discord deletes with the ban. `0` with `softban` is an error: that softban would delete nothing and amount to a kick. |
 | none | `antispam` `honeypot_notice` | `true` | `true`, `false` | Keep a notice in the honeypot channel saying what it is ([antispam.md](antispam.md#honeypot-notice)). Posted once a channel is set; off deletes it. |
+| none | `antispam` `honeypot_notice_heading` | empty | up to 200 characters | The notice's heading. Empty: the default, in the server language. |
 | none | `antispam` `honeypot_notice_text` | empty | up to 2000 characters, several lines | The notice's text, used as written. Empty: the default for `honeypot_action`, in the server language (`shared` `locale`). The dashboard shows both defaults as the empty field's placeholder and trims the text it sends. |
+| none | `antispam` `honeypot_notice_image` | empty | an https URL without user info or fragment, up to 2048 characters | The notice's picture. Empty: the bot's own honeypot. |
+| none | `antispam` `honeypot_notice_color` | empty | `#rrggbb` | The bar on the notice's left edge. Empty: none. |
+| none | `antispam` `honeypot_notice_counter` | `true` | `true`, `false` | Show the number of bans on the notice ([antispam.md](antispam.md#the-ban-counter)). |
+| none | `antispam` `honeypot_notice_count_start` | `0` | `0` to `1000000000` | Added to the bot's own honeypot bans in that number. |
 
 ## Anti-spam: cross-channel duplicates
 

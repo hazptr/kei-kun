@@ -73,12 +73,37 @@ func msgDroppedTitle(n int) core.Msg {
 	}
 }
 
-// msgHoneypotNotice: "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.} other {This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.}}"
+// msgHoneypotCounter: "Bans: {n}"
+func msgHoneypotCounter(n string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.honeypot_counter",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "Bans: {n}",
+	}
+}
+
+// msgHoneypotHeading: "DO NOT SEND MESSAGES IN THIS CHANNEL"
+func msgHoneypotHeading() core.Msg {
+	return core.Msg{
+		ID:      "antispam.honeypot_heading",
+		Pattern: "DO NOT SEND MESSAGES IN THIS CHANNEL",
+	}
+}
+
+// msgHoneypotNotice: "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is **removed from the server** and their recent messages are deleted.} other {This channel is a trap for spam bots. Any message sent here results in **an immediate ban**.}}"
 func msgHoneypotNotice(action string) core.Msg {
 	return core.Msg{
 		ID:      "antispam.honeypot_notice",
 		Args:    []core.Arg{{Name: "action", Value: action}},
-		Pattern: "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically and their recent messages are deleted. Don't post in this channel.} other {This channel is a trap for spam bots. Anyone who posts here is banned automatically. Don't post in this channel.}}",
+		Pattern: "{action, select, softban {This channel is a trap for spam bots. Anyone who posts here is **removed from the server** and their recent messages are deleted.} other {This channel is a trap for spam bots. Any message sent here results in **an immediate ban**.}}",
+	}
+}
+
+// msgHoneypotPicture: "Honeypot"
+func msgHoneypotPicture() core.Msg {
+	return core.Msg{
+		ID:      "antispam.honeypot_picture",
+		Pattern: "Honeypot",
 	}
 }
 
@@ -103,5 +128,13 @@ func msgScopeExemptHelp() core.Msg {
 	return core.Msg{
 		ID:      "antispam.scope_exempt_help",
 		Pattern: "Every anti-spam rule skips them.",
+	}
+}
+
+// msgSectionTitle: "Anti-spam"
+func msgSectionTitle() core.Msg {
+	return core.Msg{
+		ID:      "antispam.section_title",
+		Pattern: "Anti-spam",
 	}
 }

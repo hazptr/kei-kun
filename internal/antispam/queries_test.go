@@ -90,7 +90,7 @@ func TestQueryHoneypotNotice(t *testing.T) {
 	if _, ok, err := d.notice(ctx, 1); err != nil || ok {
 		t.Fatalf("empty: %v %v", ok, err)
 	}
-	for _, r := range []noticeRow{{ChannelID: 2, MessageID: 3}, {ChannelID: 4, MessageID: 5}} {
+	for _, r := range []noticeRow{{ChannelID: 2, MessageID: 3}, {ChannelID: 4, MessageID: 5, Card: "abc"}} {
 		if err := d.saveNotice(ctx, 1, r); err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestQueryHoneypotNotice(t *testing.T) {
 	if err := d.saveNotice(ctx, 9, noticeRow{ChannelID: 2, MessageID: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if r, ok, err := d.notice(ctx, 1); err != nil || !ok || r != (noticeRow{ChannelID: 4, MessageID: 5}) {
+	if r, ok, err := d.notice(ctx, 1); err != nil || !ok || r != (noticeRow{ChannelID: 4, MessageID: 5, Card: "abc"}) {
 		t.Errorf("after two saves: %+v %v %v, want the second", r, ok, err)
 	}
 	if err := d.deleteNotice(ctx, 1, 3); err != nil {
@@ -127,7 +127,7 @@ func TestNoticeHarness(t *testing.T) {
 	h, m, posts := buildHarness(t, cfg)
 	c := h.client.Caches
 	c.AddRole(discord.Role{ID: guildID, GuildID: guildID, Permissions: discord.PermissionViewChannel |
-		discord.PermissionSendMessages | discord.PermissionReadMessageHistory})
+		discord.PermissionSendMessages | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles})
 	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID, Bot: true}, GuildID: guildID})
 	c.AddChannel(guildChannel(t, honeypotCh, discord.ChannelTypeGuildText, ""))
 	h.svc = newDispatcher(t, cfg.GuildID, m, slog.New(h.logs), posts)
@@ -155,5 +155,37 @@ func TestNoticeHarness(t *testing.T) {
 	h.svc.OnEvent(discordtest.GuildMessageDelete(h.client, guildID, honeypotCh, first.MessageID))
 	if second := stored(first.MessageID); second.ChannelID != honeypotCh || len(h.rest.Created()) != 2 {
 		t.Errorf("row %+v, %d posts; want the reposted notice", second, len(h.rest.Created()))
+	}
+}
+
+// TestQueryHoneypotBans: the counter's count is the server's hits whose ban went through: with or
+// without a case, a softban, and a softban whose unban failed; not a failed ban, a Shadow hit or
+// another server's.
+func TestQueryHoneypotBans(t *testing.T) {
+	t.Parallel()
+	pool := testdb.Pool(t)
+	ctx := t.Context()
+	svc := cases.NewService(pool, core.Fixed(core.Shared{}), nil, nil, time.Now, slog.New(slog.DiscardHandler))
+	c, err := svc.Create(ctx, pool, cases.New{GuildID: 1, Action: "ban", TargetID: 5, ModeratorID: 6, Source: "antispam"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, h := range []honeypotHit{
+		{GuildID: 1, Action: "ban", CaseID: c.ID},
+		{GuildID: 1, Action: "softban"},
+		{GuildID: 1, Action: "ban", CaseID: c.ID, Error: "lift ban: 500"},
+		{GuildID: 1, Action: "ban", Error: "403 Missing Permissions"},
+		{GuildID: 1, Action: "ban", Shadow: true},
+		{GuildID: 9, Action: "ban"},
+	} {
+		h.UserID, h.ChannelID, h.MessageID = 5, 2, snowflake.ID(i+1)
+		if err := recordHoneypotHit(ctx, pool, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for guild, want := range map[snowflake.ID]int64{1: 3, 9: 1, 2: 0} {
+		if n, err := (dbNotices{q: pool}).bans(ctx, guild); err != nil || n != want {
+			t.Errorf("server %d: %d %v, want %d", guild, n, err, want)
+		}
 	}
 }

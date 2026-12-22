@@ -129,6 +129,7 @@ const messages = {
   "settings.durationHint": "e.g. 30m, 1h, 2d, 1w",
   "settings.durationUnits": "m/h/d/w",
   "settings.maxLen": "Max: {count} characters",
+  "settings.preview": "Preview",
   "settings.optional": "Optional",
   "settings.clear": "Clear {label}",
   "settings.searchRoles": "Search roles",

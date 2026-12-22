@@ -574,6 +574,12 @@ descriptions: the app has no validation rules of its own.
   filtered by `channelTypes` and grouped by category, each marked by its type's icon; a value the
   list lacks (a channel the viewer can't see) shows as its bare ID, and "Loading" while the lists
   load. An unset `channel` reads "Not set", or *Off* for an `unsetOff` field.
+- **Previews**: under anti-spam's Notice switch, while it is on, the honeypot notice's card as
+  Discord shows it, following the form's unsaved changes ([ADR
+  0021](adr/0021-honeypot-notice.md), amended). Its default texts (server language) and ban count
+  come from `GET /api/m/antispam/notice`, its own picture from `GET
+  /api/m/antispam/notice/picture`, both under `dashboard.use` and served whatever anti-spam's mode.
+  A picture linked from another site than Discord's CDN shows as its link.
 - **Records**: one row per item, in order, each item field its input; per row Move up, Move down
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
   rows line up in columns under a header naming each item field once, with its help, "Unique"

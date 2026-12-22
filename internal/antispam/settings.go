@@ -17,7 +17,12 @@ const (
 	keyHoneypotAction         = "honeypot_action"
 	keyHoneypotDeleteMessages = "honeypot_delete_messages"
 	keyHoneypotNotice         = "honeypot_notice"
+	keyHoneypotNoticeHeading  = "honeypot_notice_heading"
 	keyHoneypotNoticeText     = "honeypot_notice_text"
+	keyHoneypotNoticeImage    = "honeypot_notice_image"
+	keyHoneypotNoticeColor    = "honeypot_notice_color"
+	keyHoneypotNoticeCounter  = "honeypot_notice_counter"
+	keyHoneypotNoticeStart    = "honeypot_notice_count_start"
 	keyDuplicateChannels      = "duplicate_channels"
 	keyDuplicateWindow        = "duplicate_window"
 	keyDuplicateMinTextLength = "duplicate_min_text_length"
@@ -31,9 +36,18 @@ type Settings struct {
 	HoneypotDeleteSpan time.Duration // message history deleted with the ban
 	// HoneypotNotice posts a notice in the honeypot channel saying what it is (ADR 0021).
 	HoneypotNotice bool
+	// HoneypotNoticeHeading is the notice's heading; "" is the default in the server language.
+	HoneypotNoticeHeading string
 	// HoneypotNoticeText is the notice's text, as written; "" is the default text for the
 	// action, in the server language.
 	HoneypotNoticeText string
+	// HoneypotNoticeImage is an https link to the notice's picture; "" is the bot's own.
+	HoneypotNoticeImage string
+	// HoneypotNoticeColor is the notice's accent color, "#rrggbb"; "" is none.
+	HoneypotNoticeColor string
+	// HoneypotNoticeCounter shows the bans on the notice: HoneypotNoticeStart plus the bot's own.
+	HoneypotNoticeCounter bool
+	HoneypotNoticeStart   int
 
 	Dup           DupConfig
 	DupMinTextLen int
@@ -49,6 +63,15 @@ func (s Settings) Validate() error {
 		errs = append(errs, core.ErrBetween(keyHoneypotDeleteMessages, 0, duration.MaxBanDelete))
 	case s.HoneypotAction == ActionSoftban && s.HoneypotDeleteSpan == 0:
 		errs = append(errs, core.ErrAboveZeroWhen(keyHoneypotDeleteMessages, keyHoneypotAction, string(ActionSoftban)))
+	}
+	if s.HoneypotNoticeImage != "" && !imageURL(s.HoneypotNoticeImage) {
+		errs = append(errs, core.ErrNotHTTPSURL(keyHoneypotNoticeImage))
+	}
+	if _, ok := parseColor(s.HoneypotNoticeColor); !ok {
+		errs = append(errs, core.ErrNotColor(keyHoneypotNoticeColor))
+	}
+	if s.HoneypotNoticeStart < 0 || s.HoneypotNoticeStart > maxCountStart {
+		errs = append(errs, core.ErrBetween(keyHoneypotNoticeStart, 0, maxCountStart))
 	}
 	if s.DupTimeout < time.Second || s.DupTimeout > duration.MaxTimeout {
 		errs = append(errs, core.ErrBetween(keyDuplicateTimeout, time.Second, duration.MaxTimeout))
@@ -72,9 +95,12 @@ func DefaultSettings() Settings {
 		HoneypotAction:     ActionBan,
 		HoneypotDeleteSpan: time.Hour,
 		HoneypotNotice:     true,
-		Dup:                DupConfig{Channels: 3, Window: 30 * time.Second},
-		DupMinTextLen:      10,
-		DupTimeout:         time.Hour,
+
+		HoneypotNoticeCounter: true,
+
+		Dup:           DupConfig{Channels: 3, Window: 30 * time.Second},
+		DupMinTextLen: 10,
+		DupTimeout:    time.Hour,
 	}
 }
 
@@ -95,9 +121,20 @@ func SettingsSpec() settings.Spec[Settings] {
 				[]settings.Choice{{Value: string(ActionBan)}, {Value: string(ActionSoftban)}}, settings.Opts{Section: honeypot}),
 			settings.Duration(keyHoneypotDeleteMessages, func(s *Settings) *time.Duration { return &s.HoneypotDeleteSpan }, settings.Opts{Section: honeypot}),
 			settings.Bool(keyHoneypotNotice, func(s *Settings) *bool { return &s.HoneypotNotice }, settings.Opts{Section: honeypot}),
+			settings.String(keyHoneypotNoticeHeading, func(s *Settings) *string { return &s.HoneypotNoticeHeading }, settings.Opts{
+				Section: honeypot, Optional: true, MaxLen: noticeMaxHeading, Placeholder: true,
+			}),
 			settings.String(keyHoneypotNoticeText, func(s *Settings) *string { return &s.HoneypotNoticeText }, settings.Opts{
 				Section: honeypot, Optional: true, MaxLen: noticeMaxLen, Multiline: true, Placeholder: true,
 			}),
+			settings.String(keyHoneypotNoticeImage, func(s *Settings) *string { return &s.HoneypotNoticeImage }, settings.Opts{
+				Section: honeypot, Optional: true, MaxLen: noticeMaxURL,
+			}),
+			settings.String(keyHoneypotNoticeColor, func(s *Settings) *string { return &s.HoneypotNoticeColor }, settings.Opts{
+				Section: honeypot, Optional: true,
+			}),
+			settings.Bool(keyHoneypotNoticeCounter, func(s *Settings) *bool { return &s.HoneypotNoticeCounter }, settings.Opts{Section: honeypot}),
+			settings.Int(keyHoneypotNoticeStart, func(s *Settings) *int { return &s.HoneypotNoticeStart }, settings.Opts{Section: honeypot}),
 			settings.Int(keyDuplicateChannels, func(s *Settings) *int { return &s.Dup.Channels }, settings.Opts{Section: dup}),
 			settings.Duration(keyDuplicateWindow, func(s *Settings) *time.Duration { return &s.Dup.Window }, settings.Opts{Section: dup}),
 			settings.Int(keyDuplicateMinTextLength, func(s *Settings) *int { return &s.DupMinTextLen }, settings.Opts{Section: dup}),

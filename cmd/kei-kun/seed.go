@@ -139,7 +139,9 @@ func seedAntispam(get func(string) string) (antispam.Settings, error) {
 	s := antispam.Settings{
 		HoneypotChannel:    r.id("HONEYPOT_CHANNEL_ID"),
 		HoneypotDeleteSpan: r.duration("HONEYPOT_DELETE_MESSAGES", d.HoneypotDeleteSpan),
-		HoneypotNotice:     d.HoneypotNotice, // no variable: set on the dashboard or with the CLI
+		// The notice has no variables: it is set on the dashboard or with the CLI.
+		HoneypotNotice:        d.HoneypotNotice,
+		HoneypotNoticeCounter: d.HoneypotNoticeCounter,
 		Dup: antispam.DupConfig{
 			Channels: r.integer("DUPLICATE_CHANNELS", d.Dup.Channels),
 			Window:   r.duration("DUPLICATE_WINDOW", d.Dup.Window),

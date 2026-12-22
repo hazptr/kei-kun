@@ -64,10 +64,12 @@ func recordHoneypotHit(ctx context.Context, q db.DBTX, h honeypotHit) error {
 	return nil
 }
 
-// noticeRow is the honeypot notice the bot posted or adopted: its channel and message.
+// noticeRow is the honeypot notice the bot posted or adopted: its channel and message, and the
+// card the message shows (card.sum); "" when that isn't known.
 type noticeRow struct {
 	ChannelID snowflake.ID
 	MessageID snowflake.ID
+	Card      string
 }
 
 // dbNotices keeps the honeypot notice's row in the honeypot_notice table.
@@ -82,13 +84,13 @@ func (d dbNotices) notice(ctx context.Context, guildID snowflake.ID) (noticeRow,
 	case err != nil:
 		return noticeRow{}, false, fmt.Errorf("read honeypot notice: %w", err)
 	}
-	return noticeRow{ChannelID: db.FromDB(r.ChannelID), MessageID: db.FromDB(r.MessageID)}, true, nil
+	return noticeRow{ChannelID: db.FromDB(r.ChannelID), MessageID: db.FromDB(r.MessageID), Card: r.Card}, true, nil
 }
 
 // saveNotice stores guildID's row, replacing the one there was.
 func (d dbNotices) saveNotice(ctx context.Context, guildID snowflake.ID, r noticeRow) error {
 	err := queries.New().SaveHoneypotNotice(ctx, d.q, queries.SaveHoneypotNoticeParams{
-		GuildID: db.ID64(guildID), ChannelID: db.ID64(r.ChannelID), MessageID: db.ID64(r.MessageID),
+		GuildID: db.ID64(guildID), ChannelID: db.ID64(r.ChannelID), MessageID: db.ID64(r.MessageID), Card: r.Card,
 	})
 	if err != nil {
 		return fmt.Errorf("save honeypot notice: %w", err)
@@ -106,4 +108,14 @@ func (d dbNotices) deleteNotice(ctx context.Context, guildID, messageID snowflak
 		return fmt.Errorf("delete honeypot notice: %w", err)
 	}
 	return nil
+}
+
+// bans is how many honeypot hits of guildID were banned (or softbanned); Shadow's hits and failed
+// bans don't count.
+func (d dbNotices) bans(ctx context.Context, guildID snowflake.ID) (int64, error) {
+	n, err := queries.New().HoneypotBans(ctx, d.q, db.ID64(guildID))
+	if err != nil {
+		return 0, fmt.Errorf("count honeypot bans: %w", err)
+	}
+	return n, nil
 }

@@ -29,9 +29,9 @@ import (
 // bubble, on discordtest.Rest and an in-memory row; the row's queries are TestNoticeQueries'.
 
 const (
-	noticeBan = "This channel is a trap for spam bots. Anyone who posts here is banned automatically. " +
-		"Don't post in this channel."
-	forumCh = snowflake.ID(1215000000000000045)
+	noticeHeading = "DO NOT SEND MESSAGES IN THIS CHANNEL"
+	noticeBan     = "This channel is a trap for spam bots. Any message sent here results in **an immediate ban**."
+	forumCh       = snowflake.ID(1215000000000000045)
 
 	mGet  = discordtest.MethodGetMessage
 	mScan = discordtest.MethodGetMessages
@@ -40,12 +40,15 @@ const (
 	mDel  = discordtest.MethodDeleteMessage
 )
 
-// memNotices is the notice's row in memory (a noticeStore); fail makes its writes fail.
+// memNotices is the notice's row and the count of bans in memory (a noticeStore); fail makes its
+// writes and counts fail.
 type memNotices struct {
 	mu     sync.Mutex
 	rows   map[snowflake.ID]noticeRow
 	fail   error
 	writes int
+	banned int64
+	counts int // counts read
 }
 
 func newMemNotices() *memNotices { return &memNotices{rows: map[snowflake.ID]noticeRow{}} }
@@ -81,11 +84,32 @@ func (s *memNotices) deleteNotice(_ context.Context, guildID, messageID snowflak
 	return nil
 }
 
+func (s *memNotices) bans(context.Context, snowflake.ID) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.counts++
+	return s.banned, s.fail
+}
+
+// row is the row's channel and message; card what it says they show.
 func (s *memNotices) row() (noticeRow, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.rows[guildID]
+	r.Card = ""
 	return r, ok
+}
+
+func (s *memNotices) card() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rows[guildID].Card
+}
+
+func (s *memNotices) setBans(n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.banned = n
 }
 
 func (s *memNotices) set(r noticeRow) {
@@ -183,7 +207,7 @@ func newNoticeEnv(t *testing.T, o noticeOpts) *noticeEnv {
 	c := discordtest.Client(r)
 	c.Caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: guildID, OwnerID: ownerID}})
 	c.Caches.AddRole(discord.Role{ID: guildID, GuildID: guildID, Permissions: discord.PermissionViewChannel |
-		discord.PermissionSendMessages | discord.PermissionReadMessageHistory})
+		discord.PermissionSendMessages | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles})
 	c.Caches.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID, Bot: true}, GuildID: guildID})
 	c.Caches.AddChannel(guildChannel(t, honeypotCh, discord.ChannelTypeGuildText, o.overwrites))
 	c.Caches.AddChannel(guildChannel(t, chanA, discord.ChannelTypeGuildText, ""))
@@ -270,7 +294,88 @@ func (e *noticeEnv) settled() bool {
 	return e.m.notice.settled && e.m.notice.settledWant == want
 }
 
-// botMessage is the bot's message n in honeypotCh with content, embeds suppressed.
+// cardNow is the card the module wants with its settings now and n bans.
+func (e *noticeEnv) cardNow(n int64) string {
+	want, _ := e.m.noticeWanted()
+	sum, err := e.m.noticeCard(want.look, n).sum()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return sum
+}
+
+// ban counts n bans as recorded hits do.
+func (e *noticeEnv) ban(n int64) {
+	e.store.mu.Lock()
+	e.store.banned += n
+	e.store.mu.Unlock()
+	e.m.noticeBanned()
+}
+
+// cardParts are a card's heading, text, picture and counter as sent.
+func cardParts(t *testing.T, cs []discord.LayoutComponent) (heading, text, image, counter string) {
+	t.Helper()
+	if len(cs) != 1 {
+		t.Fatalf("%d components, want one container", len(cs))
+	}
+	box, ok := cs[0].(discord.ContainerComponent)
+	if !ok || box.ID != cardID || len(box.Components) == 0 {
+		t.Fatalf("component %+v, want the card's container", cs[0])
+	}
+	sec, ok := box.Components[0].(discord.SectionComponent)
+	if !ok || len(sec.Components) != 2 {
+		t.Fatalf("part %+v, want a section of two texts", box.Components[0])
+	}
+	h, _ := sec.Components[0].(discord.TextDisplayComponent)
+	b, _ := sec.Components[1].(discord.TextDisplayComponent)
+	th, _ := sec.Accessory.(discord.ThumbnailComponent)
+	if len(box.Components) == 2 {
+		row, _ := box.Components[1].(discord.ActionRowComponent)
+		if len(row.Components) != 1 {
+			t.Fatalf("part %+v, want a row of one button", box.Components[1])
+		}
+		btn, _ := row.Components[0].(discord.ButtonComponent)
+		if !btn.Disabled || btn.CustomID == "" || btn.Style != discord.ButtonStyleSecondary {
+			t.Errorf("counter %+v, want a disabled grey button with an ID", btn)
+		}
+		counter = btn.Label
+	}
+	return h.Content, b.Content, th.Media.URL, counter
+}
+
+// lastEdit is the counter and the text of the last edit.
+func (e *noticeEnv) lastEdit() (text, counter string) {
+	u := e.rest.Updated()
+	if len(u) == 0 {
+		return "", ""
+	}
+	_, text, _, counter = cardParts(e.t, *u[len(u)-1].Update.Components)
+	return text, counter
+}
+
+// cardMessage is the bot's message n in honeypotCh showing c.
+func cardMessage(n int, c card) discord.Message {
+	m := botMessage(n, "")
+	m.Flags, m.Components = discord.MessageFlagIsComponentsV2, c.components()
+	return m
+}
+
+// defaultCard is the card of the default settings with no bans.
+func defaultCard() card {
+	return card{Heading: noticeHeading, Text: noticeBan, Alt: "Honeypot", Counter: "Bans: 0"}
+}
+
+func sumOf(t *testing.T, c card) string {
+	t.Helper()
+	s, err := c.sum()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// botMessage is the bot's plain message n in honeypotCh with content, embeds suppressed: a notice
+// of before the card.
 func botMessage(n int, content string) discord.Message {
 	return discord.Message{
 		ID: messageID(n), ChannelID: honeypotCh, Content: content, Type: discord.MessageTypeDefault,
@@ -293,21 +398,32 @@ func noticeLink(channelID, messageID snowflake.ID) string {
 	return messageLink(guildID, channelID, messageID)
 }
 
-// checkPlain fails unless every post and edit of the notice pings nobody and has no embeds.
-func checkPlain(t *testing.T, r *discordtest.Rest) {
+// checkCards fails unless every post and edit of the notice is a card alone, pinging nobody, its
+// picture uploaded when it is the bot's own.
+func checkCards(t *testing.T, r *discordtest.Rest) {
 	t.Helper()
+	quiet := func(m *discord.AllowedMentions) bool { return m != nil && len(m.Parse) == 0 && !m.RepliedUser }
 	for _, c := range r.Created() {
-		if c.Message.AllowedMentions == nil || len(c.Message.AllowedMentions.Parse) != 0 || c.Message.AllowedMentions.RepliedUser ||
-			!c.Message.Flags.Has(discord.MessageFlagSuppressEmbeds) || len(c.Message.Embeds) != 0 {
-			t.Errorf("post %+v: want no mentions, embeds suppressed, no embeds", c.Message)
+		_, _, image, _ := cardParts(t, c.Message.Components)
+		if !quiet(c.Message.AllowedMentions) || c.Message.Flags != discord.MessageFlagIsComponentsV2 ||
+			c.Message.Content != "" || len(c.Message.Embeds) != 0 {
+			t.Errorf("post %+v: want a card alone, no mentions", c.Message)
+		}
+		if up := len(c.Files) == 1 && c.Files[0].Name == cardPicture && c.Files[0].Content == string(honeypotPNG); up != (image == "attachment://"+cardPicture) {
+			t.Errorf("post: picture %q, %d files", image, len(c.Files))
 		}
 	}
 	updated := r.Updated()
 	for i := range updated {
-		u := &updated[i]
-		if u.Update.AllowedMentions == nil || len(u.Update.AllowedMentions.Parse) != 0 || u.Update.Flags == nil ||
-			!u.Update.Flags.Has(discord.MessageFlagSuppressEmbeds) || u.Update.Embeds == nil || len(*u.Update.Embeds) != 0 {
-			t.Errorf("edit %+v: want no mentions, embeds suppressed and none", u.Update)
+		u := &updated[i].Update
+		if u.Components == nil {
+			t.Fatalf("edit %+v without components", u)
+		}
+		_, _, image, _ := cardParts(t, *u.Components)
+		if !quiet(u.AllowedMentions) || u.Flags == nil || *u.Flags != discord.MessageFlagIsComponentsV2 ||
+			u.Content != nil || u.Embeds != nil || u.Attachments == nil ||
+			(len(u.Files) == 1) != (image == "attachment://"+cardPicture) {
+			t.Errorf("edit %+v: want a card alone, no mentions, the attachments replaced", u)
 		}
 	}
 }
@@ -321,8 +437,8 @@ func TestNoticeText(t *testing.T) {
 	})
 	shared := &noticeShared{}
 	m := &Module{locales: i18n.NewLocales(cat, shared)}
-	softban := "This channel is a trap for spam bots. Anyone who posts here is removed from the server automatically " +
-		"and their recent messages are deleted. Don't post in this channel."
+	softban := "This channel is a trap for spam bots. Anyone who posts here is **removed from the server** " +
+		"and their recent messages are deleted."
 	tests := []struct {
 		name, locale, override string
 		action                 Action
@@ -336,28 +452,34 @@ func TestNoticeText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		shared.set(func(s *core.Shared) { s.Locale = tt.locale })
-		if got := m.noticeText(noticeWant{override: tt.override, action: tt.action, locale: tt.locale}); got != tt.want {
+		if got := m.noticeCard(noticeLook{text: tt.override, action: tt.action, locale: tt.locale}, 0).Text; got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }
 
-// TestNoticePlaceholder: the text field's placeholder is the two default texts the notice
-// renders.
+// TestNoticePlaceholder: the heading's and the text's placeholders are the default texts the
+// notice renders.
 func TestNoticePlaceholder(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Catalog(t).Printer()
-	for _, f := range specFields(t) {
-		if f.Key != keyHoneypotNoticeText {
-			continue
-		}
-		want := "Ban: " + p.Text(msgHoneypotNotice(string(ActionBan))) + "\nSoftban: " + p.Text(msgHoneypotNotice(string(ActionSoftban)))
-		if got := p.Text(f.Placeholder); got != want {
-			t.Errorf("placeholder = %q\nwant %q", got, want)
-		}
-		return
+	want := map[string]string{
+		keyHoneypotNoticeHeading: p.Text(msgHoneypotHeading()),
+		keyHoneypotNoticeText: "Ban: " + p.Text(msgHoneypotNotice(string(ActionBan))) +
+			"\nSoftban: " + p.Text(msgHoneypotNotice(string(ActionSoftban))),
 	}
-	t.Fatal("no honeypot_notice_text")
+	seen := 0
+	for _, f := range specFields(t) {
+		if w, ok := want[f.Key]; ok {
+			seen++
+			if got := p.Text(f.Placeholder); got != w {
+				t.Errorf("%s: placeholder = %q\nwant %q", f.Key, got, w)
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Errorf("%d fields found, want %d", seen, len(want))
+	}
 }
 
 // noticeStep is one case of TestNoticeSteps.
@@ -384,17 +506,20 @@ func rowOf(channelID, id snowflake.ID) *noticeRow {
 }
 
 // noticeSteps are ADR 0021 §3's steps. The fake gives a post ID 1.
-func noticeSteps() []noticeStep {
+func noticeSteps(t *testing.T) []noticeStep {
+	t.Helper()
 	posted := rowOf(honeypotCh, 1)
 	postedAt := "Posted: " + noticeLink(honeypotCh, 1)
 	old := rowOf(honeypotCh, messageID(1))
 	oldAt := "Posted: " + noticeLink(honeypotCh, messageID(1))
-	stale := botMessage(1, "Old text.")
-	// unadoptable is stale with a button: a scan won't adopt it again.
-	unadoptable := stale
-	unadoptable.Components = []discord.LayoutComponent{discord.ActionRowComponent{}}
-	embeds := botMessage(1, noticeBan)
-	embeds.Flags = 0
+	plain := botMessage(1, "Old text.")
+	same := cardMessage(1, defaultCard())
+	// The row says what the message shows: this card, another, or (Card "") that it isn't known.
+	shows, other := *old, *old
+	shows.Card, other.Card = sumOf(t, defaultCard()), "other"
+	// unadoptable is a card without its container's ID: a scan won't adopt it again.
+	unadoptable := same
+	unadoptable.Components = []discord.LayoutComponent{discord.ContainerComponent{ID: 1}}
 	elsewhere := rowOf(chanA, messageID(1))
 	return []noticeStep{
 		{
@@ -402,16 +527,39 @@ func noticeSteps() []noticeStep {
 			shadowCalls: []string{mScan}, shadowStatus: "Would post",
 		},
 		{
-			name: "nothing to do, trailing space trimmed", row: old, msgs: []discord.Message{botMessage(1, noticeBan+"\n")},
+			name: "nothing to do", row: &shows, msgs: []discord.Message{same},
 			calls: []string{mGet}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Up to date",
 		},
 		{
-			name: "edit", row: old, msgs: []discord.Message{stale},
+			name: "edit", row: &other, msgs: []discord.Message{same},
 			calls: []string{mGet, mEdit}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Would edit",
 		},
 		{
-			name: "edit: embeds shown", row: old, msgs: []discord.Message{embeds},
+			name: "edit: what it shows isn't known", row: old, msgs: []discord.Message{same},
 			calls: []string{mGet, mEdit}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "plain notice replaced, others left", row: old, msgs: []discord.Message{plain, botMessage(2, "Another.")},
+			calls: []string{mGet, mDel, mPost}, wantRow: posted, status: postedAt,
+			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "plain notice kept when the card can't be posted", row: old, msgs: []discord.Message{plain},
+			over:  fmt.Sprintf(`[{"id":"%d","type":0,"allow":"0","deny":"%d"}]`, guildID, discord.PermissionAttachFiles),
+			calls: []string{mGet}, wantRow: old, status: "Failed: missing Attach Files", degr: "honeypot notice: missing Attach Files",
+			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "plain notice already gone at its delete", row: old, msgs: []discord.Message{plain},
+			fail:  map[string]error{mDel: discordtest.ErrUnknownMessage},
+			calls: []string{mGet, mDel, mPost}, wantRow: posted, status: postedAt,
+			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "plain notice kept when its delete is refused", row: old, msgs: []discord.Message{plain},
+			fail:  map[string]error{mDel: apiErr(403, 50001, "Missing Access")},
+			calls: []string{mGet, mDel}, wantRow: old, status: "Failed: Missing Access", degr: "honeypot notice: Missing Access",
+			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
 		},
 		{
 			name: "deleted, then reposted", row: old,
@@ -484,11 +632,11 @@ func noticeSteps() []noticeStep {
 }
 
 // TestNoticeSteps: each step of ADR 0021 §3 from a fresh start, On and in Shadow: the calls, the
-// row left, the health field and state; every post and edit plain with the text; in Shadow no
+// row left, the health field and state; every post and edit the default card; in Shadow no
 // write and the row as it was.
 func TestNoticeSteps(t *testing.T) {
 	t.Parallel()
-	for _, tt := range noticeSteps() {
+	for _, tt := range noticeSteps(t) {
 		for _, shadow := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s shadow=%v", tt.name, shadow), func(t *testing.T) {
 				t.Parallel()
@@ -526,7 +674,10 @@ func runStep(t *testing.T, tt noticeStep, shadow bool) {
 		t.Errorf("calls = %v, want %v", got, want)
 	}
 	row, ok := store.row()
-	if (wantRow != nil) != ok || ok && row != *wantRow {
+	if ok && !shadow && strings.HasPrefix(status, "Posted") && store.card() != e.cardNow(0) {
+		t.Errorf("row's card %q, want the one posted", store.card())
+	}
+	if (wantRow != nil) != ok || ok && (row.ChannelID != wantRow.ChannelID || row.MessageID != wantRow.MessageID) {
 		t.Errorf("row = %+v %v, want %+v", row, ok, wantRow)
 	}
 	h := e.m.Health(t.Context())
@@ -536,16 +687,21 @@ func runStep(t *testing.T, tt noticeStep, shadow bool) {
 	if (h.State == core.StateDegraded) != (degr != "") || h.Detail != degr {
 		t.Errorf("health %s %q, want detail %q", h.State, h.Detail, degr)
 	}
-	checkPlain(t, r)
-	updated := r.Updated()
-	for i := range updated {
-		if u := &updated[i]; u.Update.Content == nil || *u.Update.Content != noticeBan {
-			t.Errorf("edit content %v, want the ban text", u.Update.Content)
+	checkCards(t, r)
+	check := func(what string, cs []discord.LayoutComponent) {
+		if h, text, image, counter := cardParts(t, cs); h != "## "+noticeHeading || text != noticeBan ||
+			image != "attachment://"+cardPicture || counter != "Bans: 0" {
+			t.Errorf("%s %q %q %q %q, want the default card", what, h, text, image, counter)
 		}
 	}
+	updated := r.Updated()
+	for i := range updated {
+		check("edit", *updated[i].Update.Components)
+	}
 	for _, c := range r.Created() {
-		if c.ChannelID != honeypotCh || c.Message.Content != noticeBan {
-			t.Errorf("post in %d: %q, want the ban text in the honeypot", c.ChannelID, c.Message.Content)
+		check("post", c.Message.Components)
+		if c.ChannelID != honeypotCh {
+			t.Errorf("post in %d, want the honeypot", c.ChannelID)
 		}
 	}
 	kept := tt.oldKept && !shadow
@@ -736,7 +892,7 @@ func TestNoticeShadowAdopts(t *testing.T) {
 }
 
 // TestNoticeAdoption (must-fix 3): the newest plain bot message is adopted, a link preview
-// included; a github reference reply resent without its reference (a rich embed) and bot
+// included, and replaced by the card; a card is taken before a newer plain message; a github reference reply resent without its reference (a rich embed) and bot
 // messages with components, attachments, a reference, a webhook or interaction metadata are
 // skipped, others counted; with none, the scan is logged; an adopted message gone at its edit is
 // logged as such and a notice posted.
@@ -769,21 +925,36 @@ func TestNoticeAdoption(t *testing.T) {
 		}
 		store := newMemNotices()
 		e := newNoticeEnv(t, noticeOpts{rest: r, store: store})
-		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, messageID(2)) {
-			t.Errorf("row %+v %v, want the link preview's message", row, ok)
+		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, 1) {
+			t.Errorf("row %+v %v, want the card", row, ok)
 		}
-		if got := e.methods(0); !slices.Equal(got, []string{mScan, mEdit}) {
-			t.Errorf("calls %v, want the scan and an edit hiding its preview", got)
+		if got := e.methods(0); !slices.Equal(got, []string{mScan, mDel, mPost}) || e.writes()[0].MessageID != messageID(2) {
+			t.Errorf("calls %v, want the scan, the link preview's message deleted and a post", got)
 		}
 		if e.logs.find("honeypot notice: other bot messages left") != 1 || e.logs.find("honeypot notice: scan found no notice") != 0 {
 			t.Error("want the older bot message counted and no scan-found-none line")
 		}
 	})
+	t.Run("a card before a newer plain message", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			r := &discordtest.Rest{}
+			r.SetMessage(cardMessage(1, defaultCard()))
+			r.SetMessage(botMessage(2, "Something else."))
+			e := newNoticeEnv(t, noticeOpts{rest: r})
+			if row, ok := e.store.row(); !ok || row != *rowOf(honeypotCh, messageID(1)) {
+				t.Errorf("row %+v %v, want the card's", row, ok)
+			}
+			if got := e.methods(0); !slices.Equal(got, []string{mScan, mEdit}) {
+				t.Errorf("calls %v, want the scan and an edit", got)
+			}
+		})
+	})
 	t.Run("adopted, gone at the edit", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			r := &discordtest.Rest{}
-			r.SetMessage(botMessage(1, "Old text."))
+			r.SetMessage(cardMessage(1, defaultCard()))
 			r.FailWhere(mEdit, discordtest.ErrUnknownMessage, func(c discordtest.Call) bool { return c.MessageID == messageID(1) })
 			e := newNoticeEnv(t, noticeOpts{rest: r})
 			if got := e.methods(0); !slices.Equal(got, []string{mScan, mEdit, mPost}) {
@@ -1004,7 +1175,7 @@ func TestNoticeShutdown(t *testing.T) {
 			t.Errorf("dropped %d, queued %v; want the notice dropped uncounted", st.Dropped, queued)
 		}
 
-		r.SetMessage(botMessage(4, noticeBan)) // the cut post, landed, with no row
+		r.SetMessage(cardMessage(4, defaultCard())) // the cut post, landed, with no row
 		second := newNoticeEnv(t, noticeOpts{rest: r, store: store})
 		if c := r.Created(); len(c) != 0 {
 			t.Errorf("%d posts, want the landed one adopted", len(c))
@@ -1065,8 +1236,8 @@ func TestNoticeChanges(t *testing.T) {
 			e.advance(2 * time.Second)
 			e.live.set(func(s *Settings) { s.HoneypotNoticeText = "Second." })
 			e.advance(time.Hour)
-			u := e.rest.Updated()
-			if got := e.methods(n); !slices.Equal(got, []string{mEdit}) || len(u) != 1 || *u[0].Update.Content != "Second." {
+			text, _ := e.lastEdit()
+			if got := e.methods(n); !slices.Equal(got, []string{mEdit}) || text != "Second." {
 				t.Errorf("calls %v, want one edit to Second.", got)
 			}
 		})

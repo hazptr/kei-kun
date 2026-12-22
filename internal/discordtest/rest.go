@@ -369,7 +369,8 @@ func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, o
 	}
 	m := discord.Message{
 		ID: id, ChannelID: channelID, Content: mc.Content, Embeds: mc.Embeds, Flags: mc.Flags,
-		Author: discord.User{ID: SelfID, Username: "kei-kun", Bot: true}, Type: discord.MessageTypeDefault,
+		Components: mc.Components,
+		Author:     discord.User{ID: SelfID, Username: "kei-kun", Bot: true}, Type: discord.MessageTypeDefault,
 	}
 	r.setMessageLocked(m)
 	return &m, nil
@@ -401,6 +402,9 @@ func (r *Rest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.Messa
 	}
 	if mu.Embeds != nil {
 		m.Embeds = *mu.Embeds
+	}
+	if mu.Components != nil {
+		m.Components = *mu.Components
 	}
 	if mu.Flags != nil {
 		m.Flags = *mu.Flags

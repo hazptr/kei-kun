@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, RotateCw, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ComponentType, Fragment, useEffect, useId, useRef, useState } from "react";
 import { Navigate, NavLink, useBlocker, useLocation, useParams } from "react-router";
 import type { FeatureModule, Modules } from "@/api/gen/dashboard";
 import type { Field, Group, Index, Patch } from "@/api/gen/settingsapi";
@@ -27,6 +27,7 @@ import { SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@/comp
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { FieldRow } from "./fields";
+import { HoneypotCard } from "./honeypot-card";
 import {
   afterSave,
   type Draft,
@@ -183,6 +184,16 @@ function useLeaveGuard(dirty: boolean) {
   return blocker;
 }
 
+/** What a preview gets: the form's value of one of the group's settings, unsaved changes included. */
+export interface PreviewProps {
+  readonly setting: (key: string) => FormValue;
+}
+
+/** Previews shown under a setting, by "<group>.<key>". */
+const previews: Readonly<Record<string, ComponentType<PreviewProps>>> = {
+  "antispam.honeypot_notice": HoneypotCard,
+};
+
 /** A save's outcome to report: a new revision, or none when nothing changed. */
 interface Saved {
   readonly version: number;
@@ -313,6 +324,11 @@ function GroupForm({ current }: { readonly current: Group }) {
       return draft.values[f.key] ?? null;
     }
     return formValue(f, draft?.reset.includes(f.key) === true ? f.default : f.value);
+  };
+
+  const setting = (key: string): FormValue => {
+    const f = fields.find((x) => x.key === key);
+    return f === undefined ? null : fieldValue(f);
   };
 
   const touch = (update: (p: Problems) => Problems) => {
@@ -492,27 +508,32 @@ function GroupForm({ current }: { readonly current: Group }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="gap-6">
-            {s.fields.map((f) => (
-              <FieldRow
-                key={f.key}
-                field={f}
-                value={fieldValue(f)}
-                edited={draft !== null && Object.hasOwn(draft.values, f.key)}
-                resetQueued={draft?.reset.includes(f.key) === true}
-                elsewhere={
-                  draft !== null && Object.hasOwn(draft.elsewhere, f.key)
-                    ? { value: draft.elsewhere[f.key] }
-                    : undefined
-                }
-                problems={shown}
-                saving={save.isPending}
-                showKeys={showKeys}
-                pickers={pickers}
-                onChange={(v, change) => edit(f, v, change)}
-                onReset={() => reset(f)}
-                onUseTheirs={() => takeTheirs(f)}
-              />
-            ))}
+            {s.fields.map((f) => {
+              const Preview = previews[`${group.name}.${f.key}`];
+              return (
+                <Fragment key={f.key}>
+                  <FieldRow
+                    field={f}
+                    value={fieldValue(f)}
+                    edited={draft !== null && Object.hasOwn(draft.values, f.key)}
+                    resetQueued={draft?.reset.includes(f.key) === true}
+                    elsewhere={
+                      draft !== null && Object.hasOwn(draft.elsewhere, f.key)
+                        ? { value: draft.elsewhere[f.key] }
+                        : undefined
+                    }
+                    problems={shown}
+                    saving={save.isPending}
+                    showKeys={showKeys}
+                    pickers={pickers}
+                    onChange={(v, change) => edit(f, v, change)}
+                    onReset={() => reset(f)}
+                    onUseTheirs={() => takeTheirs(f)}
+                  />
+                  {Preview !== undefined && <Preview setting={setting} />}
+                </Fragment>
+              );
+            })}
             {s.scopes.map((l) => (
               <ScopeRow key={l.scope} line={l} showKeys={showKeys} />
             ))}

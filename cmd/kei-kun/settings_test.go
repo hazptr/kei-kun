@@ -156,7 +156,8 @@ func TestSeedEquivalence(t *testing.T) {
 	asDefault, mlDefault := antispam.DefaultSettings(), modlog.DefaultSettings()
 	full := antispam.Settings{
 		HoneypotChannel: 40, HoneypotAction: antispam.ActionSoftban, HoneypotDeleteSpan: 2 * time.Hour, HoneypotNotice: true,
-		Dup: antispam.DupConfig{Channels: 4, Window: time.Minute}, DupMinTextLen: 5, DupTimeout: 90 * time.Minute,
+		HoneypotNoticeCounter: true,
+		Dup:                   antispam.DupConfig{Channels: 4, Window: time.Minute}, DupMinTextLen: 5, DupTimeout: 90 * time.Minute,
 		AlertRoleID: 41,
 	}
 	cases := []struct {

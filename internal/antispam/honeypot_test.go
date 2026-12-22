@@ -152,6 +152,15 @@ func TestHoneypot(t *testing.T) {
 				t.Errorf("hits:\n got %+v\nwant %+v", hits, wantHits)
 			}
 
+			// The notice's counter: due after a ban that was recorded, never in Shadow or after a
+			// failed one.
+			due := !tt.shadow && tt.fail["AddBan"] == nil && tt.reject != "honeypot_hits"
+			h.svc.m.notice.mu.Lock()
+			if got := h.svc.m.notice.countDue; got.IsZero() == due {
+				t.Errorf("count due at %v, want one %v", got, due)
+			}
+			h.svc.m.notice.mu.Unlock()
+
 			if tt.wantTitle == "" {
 				return
 			}

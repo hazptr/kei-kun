@@ -23,19 +23,34 @@ func (q *Queries) DeleteHoneypotNotice(ctx context.Context, db DBTX, arg DeleteH
 	return err
 }
 
+const honeypotBans = `-- name: HoneypotBans :one
+SELECT count(*) FROM honeypot_hits
+WHERE guild_id = $1 AND NOT shadow AND (error IS NULL OR case_id IS NOT NULL)
+`
+
+// The hits whose ban went through: a failed ban has an error and no case, a softban whose unban
+// failed both.
+func (q *Queries) HoneypotBans(ctx context.Context, db DBTX, guildID int64) (int64, error) {
+	row := db.QueryRow(ctx, honeypotBans, guildID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const honeypotNotice = `-- name: HoneypotNotice :one
-SELECT channel_id, message_id FROM honeypot_notice WHERE guild_id = $1
+SELECT channel_id, message_id, card FROM honeypot_notice WHERE guild_id = $1
 `
 
 type HoneypotNoticeRow struct {
 	ChannelID int64
 	MessageID int64
+	Card      string
 }
 
 func (q *Queries) HoneypotNotice(ctx context.Context, db DBTX, guildID int64) (HoneypotNoticeRow, error) {
 	row := db.QueryRow(ctx, honeypotNotice, guildID)
 	var i HoneypotNoticeRow
-	err := row.Scan(&i.ChannelID, &i.MessageID)
+	err := row.Scan(&i.ChannelID, &i.MessageID, &i.Card)
 	return i, err
 }
 
@@ -77,19 +92,25 @@ func (q *Queries) RecordHoneypotHit(ctx context.Context, db DBTX, arg RecordHone
 }
 
 const saveHoneypotNotice = `-- name: SaveHoneypotNotice :exec
-INSERT INTO honeypot_notice (guild_id, channel_id, message_id)
-VALUES ($1, $2, $3)
+INSERT INTO honeypot_notice (guild_id, channel_id, message_id, card)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (guild_id) DO UPDATE SET channel_id = excluded.channel_id, message_id = excluded.message_id,
-                                     updated_at = now()
+                                     card = excluded.card, updated_at = now()
 `
 
 type SaveHoneypotNoticeParams struct {
 	GuildID   int64
 	ChannelID int64
 	MessageID int64
+	Card      string
 }
 
 func (q *Queries) SaveHoneypotNotice(ctx context.Context, db DBTX, arg SaveHoneypotNoticeParams) error {
-	_, err := db.Exec(ctx, saveHoneypotNotice, arg.GuildID, arg.ChannelID, arg.MessageID)
+	_, err := db.Exec(ctx, saveHoneypotNotice,
+		arg.GuildID,
+		arg.ChannelID,
+		arg.MessageID,
+		arg.Card,
+	)
 	return err
 }

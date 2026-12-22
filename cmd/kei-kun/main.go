@@ -444,7 +444,8 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 		if err != nil {
 			return builtHost{}, err
 		}
-		pages = append(pages, sapi)
+		// Anti-spam's page previews its settings in every mode, so it doesn't hang on the module.
+		pages = append(pages, sapi, antispam.NewPage(guild, read, pick))
 		deps := dashboard.Deps{
 			Log: log, Now: time.Now, DB: pool, GuildID: guild, ClientID: client.ApplicationID,
 			Read:       read,

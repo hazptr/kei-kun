@@ -11,7 +11,7 @@ import (
 func TestPermissions(t *testing.T) {
 	t.Parallel()
 	const want = discord.PermissionViewChannel | discord.PermissionManageMessages | discord.PermissionBanMembers |
-		discord.PermissionModerateMembers | discord.PermissionSendMessages | discord.PermissionReadMessageHistory
+		discord.PermissionModerateMembers | discord.PermissionSendMessages | discord.PermissionReadMessageHistory | discord.PermissionAttachFiles
 	if Permissions != want {
 		t.Errorf("Permissions = %d, want %d", Permissions, want)
 	}

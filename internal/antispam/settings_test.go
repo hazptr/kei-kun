@@ -50,6 +50,16 @@ func TestSettingsValidate(t *testing.T) {
 		{"timeout under 1s", func(s *Settings) { s.DupTimeout = 999 * time.Millisecond }, "duplicate_timeout"},
 		{"shortest timeout", func(s *Settings) { s.DupTimeout = time.Second }, ""},
 		{"longest timeout", func(s *Settings) { s.DupTimeout = 28*24*time.Hour - time.Minute }, ""},
+		{"picture link", func(s *Settings) { s.HoneypotNoticeImage = "https://example.com/a.png?x=1" }, ""},
+		{"picture over http", func(s *Settings) { s.HoneypotNoticeImage = "http://example.com/a.png" }, "honeypot_notice_image"},
+		{"picture attachment", func(s *Settings) { s.HoneypotNoticeImage = "attachment://a.png" }, "honeypot_notice_image"},
+		{"picture without a host", func(s *Settings) { s.HoneypotNoticeImage = "https:///a.png" }, "honeypot_notice_image"},
+		{"color", func(s *Settings) { s.HoneypotNoticeColor = "#FFaa00" }, ""},
+		{"color name", func(s *Settings) { s.HoneypotNoticeColor = "orange" }, "honeypot_notice_color"},
+		{"short color", func(s *Settings) { s.HoneypotNoticeColor = "#fa0" }, "honeypot_notice_color"},
+		{"starting count", func(s *Settings) { s.HoneypotNoticeStart = maxCountStart }, ""},
+		{"negative starting count", func(s *Settings) { s.HoneypotNoticeStart = -1 }, "honeypot_notice_count_start"},
+		{"starting count too high", func(s *Settings) { s.HoneypotNoticeStart = maxCountStart + 1 }, "honeypot_notice_count_start"},
 		{"timeout of 28 days", func(s *Settings) { s.DupTimeout = 28 * 24 * time.Hour }, "duplicate_timeout"},
 	}
 	keys := specKeys()
@@ -155,7 +165,12 @@ func TestSettingsSpec(t *testing.T) {
 		{"honeypot_action", settings.KindEnum, false, "Honeypot", []string{"ban=Ban", "softban=Softban"}},
 		{"honeypot_delete_messages", settings.KindDuration, false, "Honeypot", nil},
 		{"honeypot_notice", settings.KindBool, false, "Honeypot", nil},
+		{"honeypot_notice_heading", settings.KindString, true, "Honeypot", nil},
 		{"honeypot_notice_text", settings.KindString, true, "Honeypot", nil},
+		{"honeypot_notice_image", settings.KindString, true, "Honeypot", nil},
+		{"honeypot_notice_color", settings.KindString, true, "Honeypot", nil},
+		{"honeypot_notice_counter", settings.KindBool, false, "Honeypot", nil},
+		{"honeypot_notice_count_start", settings.KindInt, false, "Honeypot", nil},
 		{"duplicate_channels", settings.KindInt, false, "Duplicate messages", nil},
 		{"duplicate_window", settings.KindDuration, false, "Duplicate messages", nil},
 		{"duplicate_min_text_length", settings.KindInt, false, "Duplicate messages", nil},
@@ -178,7 +193,7 @@ func TestSettingsSpec(t *testing.T) {
 	}
 	// The notice's text: a text area, up to a message's 2000 characters, its placeholder the
 	// default texts (TestNoticePlaceholder).
-	if f := fields[4]; !f.Multiline || f.MaxLen != 2000 || f.Placeholder.ID != "antispam.settings.honeypot_notice_text.placeholder" {
+	if f := fields[5]; !f.Multiline || f.MaxLen != 2000 || f.Placeholder.ID != "antispam.settings.honeypot_notice_text.placeholder" {
 		t.Errorf("honeypot_notice_text = multiline %v, max %d, placeholder %q", f.Multiline, f.MaxLen, f.Placeholder.ID)
 	}
 	if s := SettingsSpec(); s.Name != "antispam" || s.Module != "antispam" {
