@@ -165,7 +165,7 @@ Its regexes are Python's: one RE2 refuses is skipped with the reason, and in RE2
 |---|---|
 | Channel allow-list, deny list | Only in, Not in |
 | The server's ignored channels | Not in |
-| Role deny list, `{blacklist:role, …}` | Not for roles (`{blacklist}` by mention, ID or name, whatever its case and invisible characters; every role and channel that fits, so a name that is both is denied as both and the report says so). Its message is dropped. |
+| Role deny list, `{blacklist:role, …}` | Not for roles (`{blacklist}` by mention, ID or name, whatever its case and invisible characters; every role and channel that fits, so a name that is both is denied as both; but a role's name to the letter isn't a channel's in another case. The report says either). Its message is dropped. |
 | `{blacklist:channel, …}` | Not in |
 | `{delete}`, `{del}` | Delete message |
 | The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | Send as reply; off without it, as Carl-bot posts plain messages |

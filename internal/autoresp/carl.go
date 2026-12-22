@@ -420,7 +420,8 @@ func (im *imported) replies() {
 }
 
 // roleList takes a {blacklist}, whose roles im is not for and whose channels it isn't in, or a
-// {require}, which a rule lacks. An entry that fits several roles or channels denies them all.
+// {require}, which a rule lacks. An entry that fits several roles or channels denies them all, but
+// for a channel whose name is an exact role name in another case (carl.Server.Matches).
 func (im *imported) roleList(l carl.RoleList, v *carlServer) {
 	if l.Kind == carl.KindRequire {
 		why := "{require}: no equivalent"
@@ -431,10 +432,13 @@ func (im *imported) roleList(l carl.RoleList, v *carlServer) {
 		return
 	}
 	for _, item := range l.Items {
-		roles, channels := v.Matches(item)
+		roles, channels, passed := v.Matches(item)
 		im.notFor(v, roles...)
 		im.rule.NotIn = append(im.rule.NotIn, channels...)
 		quoted := strconv.Quote(discordfmt.Truncate(item, maxLabel))
+		if passed {
+			addReason(&im.translated, "{blacklist}: "+quoted+" read as the role, not the channel in another case")
+		}
 		switch {
 		case len(roles) > 0 && len(channels) > 0:
 			addReason(&im.translated, "{blacklist}: "+quoted+" is a role and a channel: Not for roles and Not in")

@@ -159,8 +159,28 @@ func TestMatches(t *testing.T) {
 		"99":      {nil, nil},
 		"\u200b":  {nil, nil},
 	} {
-		if roles, channels := s.Matches(item); !slices.Equal(roles, want[0]) || !slices.Equal(channels, want[1]) {
+		if roles, channels, _ := s.Matches(item); !slices.Equal(roles, want[0]) || !slices.Equal(channels, want[1]) {
 			t.Errorf("Matches(%q) = %v, %v", item, roles, channels)
+		}
+	}
+	// A role's name to the letter isn't a channel's in another case; in the same case it is both.
+	exact := NewServer(
+		[]Named{ch(`"1"`, "\u200eHelpers", "", ""), ch(`"2"`, "news", "", "")},
+		[]Named{ch(`"10"`, "helpers", "0", "null"), ch(`"11"`, "news", "0", "null"), ch(`"12"`, "News", "0", "null")}, true)
+	for _, c := range []struct {
+		item            string
+		roles, channels []snowflake.ID
+		passed          bool
+	}{
+		{"Helpers", []snowflake.ID{1}, []snowflake.ID{}, true},
+		{"HELPERS", []snowflake.ID{1}, []snowflake.ID{10}, false},
+		{"helpers", []snowflake.ID{1}, []snowflake.ID{10}, false},
+		{"news", []snowflake.ID{2}, []snowflake.ID{11}, true},
+		{"News", []snowflake.ID{2}, []snowflake.ID{11, 12}, false},
+	} {
+		roles, channels, passed := exact.Matches(c.item)
+		if !slices.Equal(roles, c.roles) || !slices.Equal(channels, c.channels) || passed != c.passed {
+			t.Errorf("Matches(%q) = %v, %v, %t", c.item, roles, channels, passed)
 		}
 	}
 	if in, ok := s.Expand(21); !ok || len(in) != 0 {
@@ -171,10 +191,10 @@ func TestMatches(t *testing.T) {
 	}
 	// Nothing listed: a bare ID may be either, a role mention is a role.
 	none := NewServer(nil, nil, true)
-	if roles, channels := none.Matches("99"); !none.Empty() || roles != nil || channels != nil {
+	if roles, channels, _ := none.Matches("99"); !none.Empty() || roles != nil || channels != nil {
 		t.Errorf("unchecked ID = %v, %v", roles, channels)
 	}
-	if roles, _ := none.Matches("<@&99>"); !slices.Equal(roles, []snowflake.ID{99}) {
+	if roles, _, _ := none.Matches("<@&99>"); !slices.Equal(roles, []snowflake.ID{99}) {
 		t.Errorf("unchecked mention = %v", roles)
 	}
 }

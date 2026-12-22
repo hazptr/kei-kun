@@ -239,26 +239,36 @@ var (
 // must miss none: by mention, by ID, and by name whatever its case and invisible characters, where
 // Roles settles on one role. A category is named by its ID only, and stands for its channels. An
 // ID the body doesn't list is nothing, but for a role mention when the body lists no roles or
-// channels at all.
-func (s *Server) Matches(item string) (roles, channels []snowflake.ID) {
+// channels at all. A name that is a role's to the letter (invisible characters aside) isn't a
+// channel's in another case: {blacklist:Support} is the role Support, not the channel support;
+// passed reports such a channel left out.
+func (s *Server) Matches(item string) (roles, channels []snowflake.ID, passed bool) {
 	if m := channelPattern.FindStringSubmatch(item); m != nil {
-		return nil, s.channelByID(m[1])
+		return nil, s.channelByID(m[1]), false
 	}
 	if rolePattern.MatchString(item) {
 		if id, ok := s.role(item); ok {
 			roles = append(roles, id)
 		}
-		return roles, nil
+		return roles, nil, false
 	}
 	name := looseName(item)
 	roles, channels = slices.Clone(s.rolesByName[name]), slices.Clone(s.channelsByName[name])
+	is := func(names map[snowflake.ID]string) func(snowflake.ID) bool {
+		return func(id snowflake.ID) bool { return visible(names[id]) == visible(item) }
+	}
+	if slices.ContainsFunc(roles, is(s.roles)) {
+		all := len(channels)
+		channels = slices.DeleteFunc(channels, func(id snowflake.ID) bool { return !is(s.channels)(id) })
+		passed = len(channels) < all
+	}
 	if digits.MatchString(item) {
 		if id, ok := s.role(item); ok && !s.Empty() {
 			roles = append(roles, id)
 		}
 		channels = append(channels, s.channelByID(item)...)
 	}
-	return roles, channels
+	return roles, channels, passed
 }
 
 // Empty reports whether the body lists no roles and no channels: nothing says what an ID is.

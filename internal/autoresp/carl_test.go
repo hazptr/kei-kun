@@ -259,6 +259,7 @@ func TestCarlNeverWider(t *testing.T) {
 		{"two roles", 1, "{blacklist:HELPER}x", nil, twins, none, none, []snowflake.ID{staffRole, modRole}, "", ""},
 		{"two roles, one exactly", 1, "{blacklist:helper}x", nil, twins, none, none, []snowflake.ID{staffRole, modRole}, "", ""},
 		{"a role and two channels", 1, "{blacklist:News}x", nil, twins, none, both, []snowflake.ID{exemptRole}, "", `"News" is a role and a channel`},
+		{"a role, a channel in another case", 1, "{blacklist:news}x", nil, twins, none, []snowflake.ID{chanA}, []snowflake.ID{exemptRole}, "", `"news" read as the role`},
 		{"a category's name", 1, "{blacklist:Lounge}x", nil, twins, none, none, none, `unknown role or channel "Lounge"`, ""},
 		{"deny list category", 1, "x", carlObj{"channel_bl": []string{cat.String()}}, twins, none, both, none, "", ""},
 		{"allow-list category", 1, "x", carlObj{"channel_wl": []string{cat.String()}}, twins, both, none, none, "", ""},
