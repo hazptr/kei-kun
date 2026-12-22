@@ -665,7 +665,8 @@ change to the one being edited stops its save. How a form is built on this:
 - **Problems**: the `modules` group's values that don't read (that module is Off) and its keys no
   module has (ignored). They block every save of the group, so the bar counts them as pending
   changes: the next save sends each bad value's shown mode (Off) and resets each unknown key.
-- **Core services**: every other health row, its state and detail; no control.
+- **Core services**: every other health row, its state and detail; no control. `imagetext` always
+  shows its reader's state ([imagetext.md](imagetext.md#health)).
 - **Restart required**: while a saved mode differs from the running one, a banner names the
   modules ("Restart required: Anti-spam, Tags") with **Restart** behind a confirmation, for a
   viewer with `dashboard.setup` when the bot's `RESTART_POLICY` is `unless-stopped`, `always` or

@@ -1,0 +1,3 @@
+models/
+**/testdata/
+**/*_test.go

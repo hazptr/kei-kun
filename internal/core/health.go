@@ -29,7 +29,7 @@ func (s State) String() string {
 // Health is what a Reporter says about itself.
 type Health struct {
 	State State
-	// Detail is one line; "" when OK.
+	// Detail is one line, usually "" when OK.
 	Detail string
 	// Silent lists the setting keys ("tags.shadow", "github.hints") of the module's inner
 	// switches that keep a feature silent while the module is On: it records or logs what it

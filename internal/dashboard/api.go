@@ -148,7 +148,7 @@ type ModuleStatus struct {
 	// Mode is a feature module's mode: "off", "shadow" or "on"; "" for a core service.
 	Mode   string `json:"mode"`
 	State  string `json:"state"`  // "ok", "degraded" or "down"
-	Detail string `json:"detail"` // "" when OK
+	Detail string `json:"detail"` // usually "" when OK
 	// Silent are the inner switches that keep a feature of a running module silent: it logs
 	// what it would do and sends nothing. [] none.
 	Silent []SilentSwitch `json:"silent"`
@@ -246,7 +246,7 @@ type FeatureModule struct {
 	// not recorded yet.
 	Since  *time.Time `json:"since" tstype:"string | null,required"`
 	State  string     `json:"state"`  // its health: "ok", "degraded" or "down"
-	Detail string     `json:"detail"` // "" when OK and for an Off module
+	Detail string     `json:"detail"` // usually "" when OK; "" for an Off module
 	// Silent are its inner switches that keep a feature silent while it runs; [] none.
 	Silent []SilentSwitch `json:"silent"`
 	// Posting are the log categories it posts to, by their settings labels (the log channels

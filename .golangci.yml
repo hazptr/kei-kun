@@ -307,6 +307,27 @@ linters:
           allow:
             - $gostd
             - golang.org/x/text
+        # The attachment download is a leaf over the outbound client (ADR 0028 §1): modlog and
+        # imagetext use it.
+        cdnfetch-leaf:
+          list-mode: strict
+          files: ["**/internal/cdnfetch/**"]
+          allow:
+            - $gostd
+            - github.com/hazptr/kei-kun/internal/addrfilter
+            - github.com/hazptr/kei-kun/internal/outbound
+        # The image reader's client is a shared service (ADR 0028 §1): features hand it images, it
+        # never imports a feature.
+        imagetext-no-features:
+          list-mode: strict
+          files: ["**/internal/imagetext/**"]
+          allow:
+            - $gostd
+            - github.com/disgoorg/disgo/discord
+            - github.com/disgoorg/snowflake/v2
+            - github.com/hazptr/kei-kun/internal/cdnfetch
+            - github.com/hazptr/kei-kun/internal/core
+            - github.com/hazptr/kei-kun/internal/duration
         # Extension name matching is a leaf (ADR 0011 §1): github and extindex both use it.
         extmatch-leaf:
           list-mode: strict
@@ -334,7 +355,7 @@ linters:
           allow:
             - $gostd
         # The outbound HTTP client is a leaf over the address filter and the body reader (ADR 0022
-        # §8): extindex, modlog and emoji build their clients with it.
+        # §8): extindex, cdnfetch and emoji build their clients with it.
         outbound-leaf:
           list-mode: strict
           files: ["**/internal/outbound/**"]

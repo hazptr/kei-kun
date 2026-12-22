@@ -33,9 +33,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    # Attachment copies (docs/operations.md#attachment-copies): not in the database backup.
+    # Attachment copies (docs/operations.md#attachment-copies), not in the database backup, and the
+    # image reader's socket.
     volumes:
       - attachments:/data/attachments
+      - ocr:/run/ocr
     # A hard limit, and a soft one for Go's collector below it so a burst (member chunking, a raid's
     # log backlog) collects before the kernel kills the process.
     mem_limit: 1536m
@@ -51,6 +53,8 @@ services:
       DASHBOARD_LISTEN: ":8080"
       # The attachments volume; unset, attachment copies are off.
       MODLOG_ATTACHMENT_DIR: /data/attachments
+      # The image reader's socket; without the ocr profile nothing answers there.
+      OCR_SOCKET: /run/ocr/ocr.sock
       GOMEMLIMIT: 1200MiB
       RESTART_POLICY: ${RESTART_POLICY:-unless-stopped}
     depends_on:
@@ -66,6 +70,28 @@ services:
       retries: 3
       start_period: 2m
       start_interval: 5s
+
+  # Reads the text in images (docs/imagetext.md). Off unless the profile is on:
+  # COMPOSE_PROFILES=ocr in .env. The release image is amd64 only and needs a CPU with AVX2.
+  ocr:
+    build: ocr
+    image: ghcr.io/hazptr/kei-kun-ocr:${KEIKUN_VERSION:-latest}
+    profiles: [ocr]
+    # Strangers' files are decoded here: no network, no privileges, nothing writable but the
+    # socket's volume.
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    # The most expensive images it accepts take 430 MiB (ocr's TestWorstCaseMemory).
+    mem_limit: 640m
+    cpus: 1
+    environment:
+      GOMEMLIMIT: 128MiB
+      GOGC: "50"
+    volumes:
+      - ocr:/run/ocr
 
   # Publishes the dashboard through a Cloudflare Tunnel (docs/dashboard.md#publish-the-dashboard).
   # Off unless the profile is on: COMPOSE_PROFILES=tunnel in .env.
@@ -100,6 +126,8 @@ volumes:
   pgdata:
   # Owned by the image's nonroot user (uid 65532) when Docker creates it.
   attachments:
+  # The image reader's socket, owned likewise.
+  ocr:
 
 secrets:
   # The tunnel's token, in ./tunnel-token (gitignored); only the tunnel profile needs it.

@@ -139,6 +139,17 @@ describe("Modules page", () => {
     expect(services.textContent).toContain("logpost");
   });
 
+  it("shows the detail of a service that is OK", async () => {
+    const modules = {
+      ...modulesFixture(true),
+      services: [{ name: "imagetext", state: "ok", detail: "Image reader: not running" }],
+    };
+    renderApp(modesApi({ modules }), { path: "/modules", sections: [section] });
+    const services = await screen.findByRole("list", { name: "Core services" });
+    expect(services.textContent).toContain("OK");
+    expect(services.textContent).toContain("Image reader: not running");
+  });
+
   it("shows Posting: off for modlog On with no log channel set", async () => {
     const base = modulesFixture(true);
     const modules = {

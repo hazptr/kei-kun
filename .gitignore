@@ -7,3 +7,4 @@
 /web/.env*
 /web/coverage/
 /tunnel-token
+/ocr/models/

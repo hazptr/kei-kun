@@ -1,4 +1,4 @@
-package modlog
+package cdnfetch
 
 import (
 	"bytes"
@@ -29,7 +29,10 @@ import (
 	"github.com/hazptr/kei-kun/internal/outbound"
 )
 
-func TestAttachmentURL(t *testing.T) {
+// testOptions are the attempt and retry of ADR 0013 §16.
+func testOptions() Options { return Options{Timeout: 30 * time.Second, RetryWait: 5 * time.Second} }
+
+func TestCheckURL(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		url string
@@ -60,12 +63,12 @@ func TestAttachmentURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.url, func(t *testing.T) {
 			t.Parallel()
-			u, err := attachmentURL(tt.url)
+			u, err := checkURL(tt.url)
 			if tt.ok && (err != nil || u == nil) {
 				t.Errorf("refused: %v", err)
 			}
-			if !tt.ok && !errors.Is(err, ErrAttachURL) {
-				t.Errorf("error = %v, want ErrAttachURL", err)
+			if !tt.ok && !errors.Is(err, ErrURL) {
+				t.Errorf("error = %v, want ErrURL", err)
 			}
 		})
 	}
@@ -106,14 +109,14 @@ func (f *fakeDialer) calls() []string {
 // fetch downloads cdnURL through the attachment client over f, its retry wait counted in waits.
 func (f *fakeDialer) fetch(t *testing.T, waits *int) error {
 	t.Helper()
-	fetch := newAttachmentFetcher(newAttachmentClient(f.hooks()), "test")
+	fetch := New(newClient(f.hooks()), "test", testOptions())
 	fetch.wait = func(context.Context, time.Duration) error { *waits++; return nil }
 	return fetch.Fetch(t.Context(), cdnURL, 100, &memSink{})
 }
 
-// TestAttachDialerRefuses resolves the CDN host to each refused range of ADR 0013 §16 through a
+// TestDialerRefuses resolves the CDN host to each refused range of ADR 0013 §16 through a
 // fake resolver: nothing is dialled.
-func TestAttachDialerRefuses(t *testing.T) {
+func TestDialerRefuses(t *testing.T) {
 	t.Parallel()
 	for _, a := range []string{
 		"127.0.0.1", "0.0.0.0", "10.1.2.3", "172.16.5.4", "192.168.0.1", "169.254.169.254", "100.64.0.1",
@@ -129,8 +132,8 @@ func TestAttachDialerRefuses(t *testing.T) {
 			f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr(a)}}
 			var waits int
 			err := f.fetch(t, &waits)
-			if !errors.Is(err, ErrAttachAddress) || !errors.Is(err, addrfilter.ErrRefused) || waits != 0 {
-				t.Errorf("error = %v after %d waits, want ErrAttachAddress unretried", err, waits)
+			if !errors.Is(err, ErrAddress) || !errors.Is(err, addrfilter.ErrRefused) || waits != 0 {
+				t.Errorf("error = %v after %d waits, want ErrAddress unretried", err, waits)
 			}
 			if c := f.calls(); len(c) != 0 {
 				t.Errorf("dialled %v", c)
@@ -139,7 +142,7 @@ func TestAttachDialerRefuses(t *testing.T) {
 	}
 }
 
-func TestAttachDialerSkipsRefused(t *testing.T) {
+func TestDialerSkipsRefused(t *testing.T) {
 	t.Parallel()
 	f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("162.159.130.233")}}
 	var waits int
@@ -151,8 +154,8 @@ func TestAttachDialerSkipsRefused(t *testing.T) {
 	}
 }
 
-// TestAttachDialerUnmaps dials a hosts-file style IPv4-mapped answer as the IPv4 address it is.
-func TestAttachDialerUnmaps(t *testing.T) {
+// TestDialerUnmaps dials a hosts-file style IPv4-mapped answer as the IPv4 address it is.
+func TestDialerUnmaps(t *testing.T) {
 	t.Parallel()
 	f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("::ffff:162.159.130.233")}}
 	var waits int
@@ -162,9 +165,9 @@ func TestAttachDialerUnmaps(t *testing.T) {
 	}
 }
 
-// TestAttachDialerRefusalDoesntMask: with one address refused and one failing to connect, the
+// TestDialerRefusalDoesntMask: with one address refused and one failing to connect, the
 // connect failure is the error, so a reset is retried rather than read as a refusal.
-func TestAttachDialerRefusalDoesntMask(t *testing.T) {
+func TestDialerRefusalDoesntMask(t *testing.T) {
 	t.Parallel()
 	f := &fakeDialer{
 		addrs: []netip.Addr{netip.MustParseAddr("64:ff9b::808:808"), netip.MustParseAddr("162.159.130.233")},
@@ -174,13 +177,13 @@ func TestAttachDialerRefusalDoesntMask(t *testing.T) {
 	}
 	var waits int
 	err := f.fetch(t, &waits)
-	if !errors.Is(err, ErrAttachConnect) || !errors.Is(err, syscall.ECONNRESET) || errors.Is(err, addrfilter.ErrRefused) || waits != 1 {
+	if !errors.Is(err, ErrConnect) || !errors.Is(err, syscall.ECONNRESET) || errors.Is(err, addrfilter.ErrRefused) || waits != 1 {
 		t.Errorf("fetch error = %v after %d waits, want a retried connect failure, the reset alone", err, waits)
 	}
 }
 
-// TestAttachDialerIPv4First dials the IPv4 answers before the IPv6 ones.
-func TestAttachDialerIPv4First(t *testing.T) {
+// TestDialerIPv4First dials the IPv4 answers before the IPv6 ones.
+func TestDialerIPv4First(t *testing.T) {
 	t.Parallel()
 	f := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("2606:4700::6810:1"), netip.MustParseAddr("162.159.130.233")}}
 	var waits int
@@ -190,7 +193,7 @@ func TestAttachDialerIPv4First(t *testing.T) {
 	}
 }
 
-func TestAttachDialerEmptyAnswer(t *testing.T) {
+func TestDialerEmptyAnswer(t *testing.T) {
 	t.Parallel()
 	empty := &fakeDialer{}
 	var waits int
@@ -204,33 +207,33 @@ func TestAttachDialerEmptyAnswer(t *testing.T) {
 
 // TestProductionClientRefuses resolves the CDN host to loopback addresses through the production
 // client (its filter, dialer and socket check; only the resolver replaced): refused as
-// ErrAttachAddress, nothing retried.
+// ErrAddress, nothing retried.
 func TestProductionClientRefuses(t *testing.T) {
 	t.Parallel()
 	for _, a := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1"} {
 		t.Run(a, func(t *testing.T) {
 			t.Parallel()
 			addr := netip.MustParseAddr(a)
-			c := newAttachmentClient(outbound.Hooks{Resolve: func(context.Context, string) ([]netip.Addr, error) {
+			c := newClient(outbound.Hooks{Resolve: func(context.Context, string) ([]netip.Addr, error) {
 				return []netip.Addr{addr}, nil
 			}})
-			f := newAttachmentFetcher(c, "test")
+			f := New(c, "test", testOptions())
 			var waits int
 			f.wait = func(context.Context, time.Duration) error { waits++; return nil }
 			err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
-			if !errors.Is(err, ErrAttachAddress) || !errors.Is(err, addrfilter.ErrRefused) || waits != 0 {
-				t.Errorf("error = %v after %d waits, want ErrAttachAddress unretried", err, waits)
+			if !errors.Is(err, ErrAddress) || !errors.Is(err, addrfilter.ErrRefused) || waits != 0 {
+				t.Errorf("error = %v after %d waits, want ErrAddress unretried", err, waits)
 			}
 		})
 	}
 }
 
-// TestAttachSocketCheck checks the socket-level hook the production client's dialer carries: the
+// TestSocketCheck checks the socket-level hook the production client's dialer carries: the
 // port rule, the public-unicast rule and an IPv4-mapped address refused as itself (RefuseMapped),
 // then a real connect to a loopback listener, refused before the connection is made.
-func TestAttachSocketCheck(t *testing.T) {
+func TestSocketCheck(t *testing.T) {
 	t.Parallel()
-	ctl := attachOptions(outbound.Hooks{}).SocketCheck()
+	ctl := clientOptions(outbound.Hooks{}).SocketCheck()
 	for _, tt := range []struct {
 		addr string
 		ok   bool
@@ -267,15 +270,15 @@ func TestAttachSocketCheck(t *testing.T) {
 	}
 }
 
-func TestNewAttachmentClient(t *testing.T) {
+func TestNewClient(t *testing.T) {
 	t.Parallel()
-	c := NewAttachmentClient()
-	if c.CheckRedirect == nil || !errors.Is(c.CheckRedirect(nil, nil), ErrAttachRedirect) {
+	c := NewClient()
+	if c.CheckRedirect == nil || !errors.Is(c.CheckRedirect(nil, nil), ErrRedirect) {
 		t.Error("redirects not refused")
 	}
-	f := newAttachmentFetcher(c, "1.2.3")
-	if f.timeout != 30*time.Second || f.retryWait != 5*time.Second || f.userAgent != "kei-kun/1.2.3" {
-		t.Errorf("fetcher: timeout %v, retry wait %v, user agent %q", f.timeout, f.retryWait, f.userAgent)
+	f := New(c, "1.2.3", testOptions())
+	if f.userAgent != "kei-kun/1.2.3" {
+		t.Errorf("user agent %q", f.userAgent)
 	}
 }
 
@@ -309,13 +312,13 @@ func cdnCert(tb testing.TB) (tls.Certificate, *x509.CertPool) {
 // cdnServer serves h as both CDN hosts over TLS and returns a fetcher whose dialer resolves them
 // to a public address (through the real filter) and connects to the server. The fetcher's retry
 // wait records its argument instead of waiting.
-func cdnServer(tb testing.TB, h http.HandlerFunc) (*attachmentFetcher, *[]time.Duration) {
+func cdnServer(tb testing.TB, h http.HandlerFunc) (*Fetcher, *[]time.Duration) {
 	tb.Helper()
 	return cdnServerProto(tb, false, h)
 }
 
 // cdnServerProto is cdnServer, speaking HTTP/2 when h2 is set (as Discord's CDN does).
-func cdnServerProto(tb testing.TB, h2 bool, h http.HandlerFunc) (*attachmentFetcher, *[]time.Duration) {
+func cdnServerProto(tb testing.TB, h2 bool, h http.HandlerFunc) (*Fetcher, *[]time.Duration) {
 	tb.Helper()
 	cert, pool := cdnCert(tb)
 	srv := httptest.NewUnstartedServer(h)
@@ -330,14 +333,14 @@ func cdnServerProto(tb testing.TB, h2 bool, h http.HandlerFunc) (*attachmentFetc
 
 // cdnFetcher is a fetcher whose dialer resolves the CDN hosts to a public address (through the
 // real filter) and connects with conn, trusting pool; its retry wait records its argument.
-func cdnFetcher(tb testing.TB, pool *x509.CertPool, conn func(ctx context.Context) (net.Conn, error)) (*attachmentFetcher, *[]time.Duration) {
+func cdnFetcher(tb testing.TB, pool *x509.CertPool, conn func(ctx context.Context) (net.Conn, error)) (*Fetcher, *[]time.Duration) {
 	tb.Helper()
 	fd := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("162.159.130.233")}, conn: conn}
 	h := fd.hooks()
 	h.TLS = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-	client := newAttachmentClient(h)
+	client := newClient(h)
 	tb.Cleanup(client.CloseIdleConnections)
-	f := newAttachmentFetcher(client, "test")
+	f := New(client, "test", testOptions())
 	var waits []time.Duration
 	f.wait = func(_ context.Context, d time.Duration) error {
 		waits = append(waits, d)
@@ -346,7 +349,7 @@ func cdnFetcher(tb testing.TB, pool *x509.CertPool, conn func(ctx context.Contex
 	return f, &waits
 }
 
-// memSink is an attachSink in memory, counting resets.
+// memSink is an Sink in memory, counting resets.
 type memSink struct {
 	bytes.Buffer
 	resets int
@@ -368,7 +371,7 @@ func (m *memSink) Reset() error {
 
 const cdnURL = "https://cdn.discordapp.com/attachments/1/2/a.png"
 
-func TestAttachFetchStreams(t *testing.T) {
+func TestFetchStreams(t *testing.T) {
 	t.Parallel()
 	body := bytes.Repeat([]byte("kei"), 1000)
 	var got http.Header
@@ -388,7 +391,7 @@ func TestAttachFetchStreams(t *testing.T) {
 	}
 }
 
-func TestAttachFetchSizeCap(t *testing.T) {
+func TestFetchSizeCap(t *testing.T) {
 	t.Parallel()
 	const maxSize = 1000
 	tests := []struct {
@@ -400,8 +403,8 @@ func TestAttachFetchSizeCap(t *testing.T) {
 	}{
 		{"at the cap", maxSize, false, nil, maxSize},
 		{"at the cap, chunked", maxSize, true, nil, maxSize},
-		{"header over the cap", maxSize + 1, false, ErrAttachTooLarge, 0},
-		{"body over the cap", 50 * maxSize, true, ErrAttachTooLarge, maxSize + 1},
+		{"header over the cap", maxSize + 1, false, ErrTooLarge, 0},
+		{"body over the cap", 50 * maxSize, true, ErrTooLarge, maxSize + 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -431,7 +434,7 @@ func TestAttachFetchSizeCap(t *testing.T) {
 	}
 }
 
-func TestAttachFetchRedirectRefused(t *testing.T) {
+func TestFetchRedirectRefused(t *testing.T) {
 	t.Parallel()
 	var followed atomic.Bool
 	f, _ := cdnServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -442,21 +445,21 @@ func TestAttachFetchRedirectRefused(t *testing.T) {
 		http.Redirect(w, r, "https://media.discordapp.net/next", http.StatusFound)
 	})
 	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
-	if !errors.Is(err, ErrAttachRedirect) || followed.Load() {
-		t.Errorf("error = %v, followed %v; want ErrAttachRedirect, not followed", err, followed.Load())
+	if !errors.Is(err, ErrRedirect) || followed.Load() {
+		t.Errorf("error = %v, followed %v; want ErrRedirect, not followed", err, followed.Load())
 	}
 }
 
-func TestAttachFetchStatus(t *testing.T) {
+func TestFetchStatus(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
 		codes    []int // per request; the last repeats
 		want     error
-		status   int // an *AttachStatusError's code; 0 for none
+		status   int // an *StatusError's code; 0 for none
 		requests int32
 	}{
-		{"not found", []int{404}, ErrAttachGone, 0, 1},
+		{"not found", []int{404}, ErrGone, 0, 1},
 		{"forbidden, no retry", []int{403}, nil, 403, 1},
 		{"server error, then fine", []int{503, 200}, nil, 0, 2},
 		{"rate limited, then fine", []int{429, 200}, nil, 0, 2},
@@ -474,7 +477,7 @@ func TestAttachFetchStatus(t *testing.T) {
 			})
 			var sink memSink
 			err := f.Fetch(t.Context(), cdnURL, 100, &sink)
-			var se *AttachStatusError
+			var se *StatusError
 			switch {
 			case tt.status != 0:
 				if !errors.As(err, &se) || se.Code != tt.status {
@@ -501,20 +504,35 @@ func TestAttachFetchStatus(t *testing.T) {
 	}
 }
 
-func TestAttachFetchEncodingRefused(t *testing.T) {
+// TestFetchNoRetry: without a retry wait a transient failure is final.
+func TestFetchNoRetry(t *testing.T) {
+	t.Parallel()
+	var n atomic.Int32
+	f, waits := cdnServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		n.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	f.opts.RetryWait = 0
+	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
+	if se, ok := errors.AsType[*StatusError](err); !ok || se.Code != 503 || n.Load() != 1 || len(*waits) != 0 {
+		t.Errorf("error = %v after %d requests and waits %v, want one 503", err, n.Load(), *waits)
+	}
+}
+
+func TestFetchEncodingRefused(t *testing.T) {
 	t.Parallel()
 	f, _ := cdnServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header()["Content-Encoding"] = []string{"identity", "gzip"}
 		_, _ = w.Write([]byte{0x1f, 0x8b})
 	})
-	if err := f.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrAttachEncoding) {
-		t.Errorf("error = %v, want ErrAttachEncoding", err)
+	if err := f.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrEncoding) {
+		t.Errorf("error = %v, want ErrEncoding", err)
 	}
 }
 
-// TestAttachFetchCutBody aborts the body mid-stream on the first request, over HTTP/1.1 (the
+// TestFetchCutBody aborts the body mid-stream on the first request, over HTTP/1.1 (the
 // connection closed) and HTTP/2 (a stream error): retried once.
-func TestAttachFetchCutBody(t *testing.T) {
+func TestFetchCutBody(t *testing.T) {
 	t.Parallel()
 	for _, h2 := range []bool{false, true} {
 		t.Run(strconv.FormatBool(h2), func(t *testing.T) {
@@ -553,9 +571,9 @@ func hangUp(r *http.Request) {
 	panic(http.ErrAbortHandler) //nolint:forbidigo // no response at all, not an empty one
 }
 
-// TestAttachFetchTimeout runs in a synctest bubble over an in-memory network: each attempt's
+// TestFetchTimeout runs in a synctest bubble over an in-memory network: each attempt's
 // deadline fires only once its request is held by the handler, whatever the machine's load.
-func TestAttachFetchTimeout(t *testing.T) {
+func TestFetchTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var n atomic.Int32
@@ -564,8 +582,8 @@ func TestAttachFetchTimeout(t *testing.T) {
 			hangUp(r)
 		})
 		err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
-		if !errors.Is(err, ErrAttachTimeout) || err.Error() != ErrAttachTimeout.Error() {
-			t.Errorf("error = %v, want ErrAttachTimeout", err)
+		if !errors.Is(err, ErrTimeout) || err.Error() != ErrTimeout.Error() {
+			t.Errorf("error = %v, want ErrTimeout", err)
 		}
 		if n.Load() != 2 || len(*waits) != 1 {
 			t.Errorf("%d requests, waits %v; want one retry", n.Load(), *waits)
@@ -574,7 +592,7 @@ func TestAttachFetchTimeout(t *testing.T) {
 }
 
 // pipeCDNServer is cdnServer over net.Pipe connections instead of TCP, for synctest bubbles.
-func pipeCDNServer(tb testing.TB, h http.HandlerFunc) (*attachmentFetcher, *[]time.Duration) {
+func pipeCDNServer(tb testing.TB, h http.HandlerFunc) (*Fetcher, *[]time.Duration) {
 	tb.Helper()
 	cert, pool := cdnCert(tb)
 	l := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
@@ -627,7 +645,7 @@ func (l *pipeListener) dial(ctx context.Context) (net.Conn, error) {
 	}
 }
 
-func TestAttachFetchCallerCancel(t *testing.T) {
+func TestFetchCallerCancel(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	var n atomic.Int32
@@ -642,7 +660,7 @@ func TestAttachFetchCallerCancel(t *testing.T) {
 	}
 }
 
-func TestAttachFetchSinkFailure(t *testing.T) {
+func TestFetchSinkFailure(t *testing.T) {
 	t.Parallel()
 	var n atomic.Int32
 	f, _ := cdnServer(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -656,13 +674,13 @@ func TestAttachFetchSinkFailure(t *testing.T) {
 	}
 }
 
-func TestAttachFetchURLChecked(t *testing.T) {
+func TestFetchURLChecked(t *testing.T) {
 	t.Parallel()
 	var n atomic.Int32
 	f, _ := cdnServer(t, func(http.ResponseWriter, *http.Request) { n.Add(1) })
 	for _, u := range []string{"http://cdn.discordapp.com/a", "https://evil.example/a", "https://cdn.discordapp.com:444/a"} {
-		if err := f.Fetch(t.Context(), u, 100, &memSink{}); !errors.Is(err, ErrAttachURL) {
-			t.Errorf("%s: error = %v, want ErrAttachURL", u, err)
+		if err := f.Fetch(t.Context(), u, 100, &memSink{}); !errors.Is(err, ErrURL) {
+			t.Errorf("%s: error = %v, want ErrURL", u, err)
 		}
 	}
 	if n.Load() != 0 {
@@ -670,8 +688,8 @@ func TestAttachFetchURLChecked(t *testing.T) {
 	}
 }
 
-// TestAttachFetchUntrusted serves a certificate the client doesn't trust: refused, not retried.
-func TestAttachFetchUntrusted(t *testing.T) {
+// TestFetchUntrusted serves a certificate the client doesn't trust: refused, not retried.
+func TestFetchUntrusted(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(srv.Close)
@@ -681,22 +699,22 @@ func TestAttachFetchUntrusted(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
 		},
 	}
-	f := newAttachmentFetcher(newAttachmentClient(fd.hooks()), "test")
+	f := New(newClient(fd.hooks()), "test", testOptions())
 	f.wait = func(context.Context, time.Duration) error { t.Error("retried"); return nil }
-	if err := f.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrAttachConnect) {
-		t.Errorf("error = %v, want ErrAttachConnect", err)
+	if err := f.Fetch(t.Context(), cdnURL, 100, &memSink{}); !errors.Is(err, ErrConnect) {
+		t.Errorf("error = %v, want ErrConnect", err)
 	}
 }
 
-// TestAttachFetchAddressRefused resolves the host to loopback through the real filter: the error
+// TestFetchAddressRefused resolves the host to loopback through the real filter: the error
 // names the refusal, and nothing is retried.
-func TestAttachFetchAddressRefused(t *testing.T) {
+func TestFetchAddressRefused(t *testing.T) {
 	t.Parallel()
 	fd := &fakeDialer{addrs: []netip.Addr{netip.MustParseAddr("64:ff9b::7f00:1")}}
-	f := newAttachmentFetcher(newAttachmentClient(fd.hooks()), "test")
+	f := New(newClient(fd.hooks()), "test", testOptions())
 	f.wait = func(context.Context, time.Duration) error { t.Error("retried"); return nil }
 	err := f.Fetch(t.Context(), cdnURL, 100, &memSink{})
-	if !errors.Is(err, ErrAttachAddress) || err.Error() != ErrAttachAddress.Error() || len(fd.calls()) != 0 {
-		t.Errorf("error = %v, dialled %v; want ErrAttachAddress, nothing dialled", err, fd.calls())
+	if !errors.Is(err, ErrAddress) || err.Error() != ErrAddress.Error() || len(fd.calls()) != 0 {
+		t.Errorf("error = %v, dialled %v; want ErrAddress, nothing dialled", err, fd.calls())
 	}
 }

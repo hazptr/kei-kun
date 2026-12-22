@@ -22,15 +22,18 @@ To run the bot locally, see [setup.md](setup.md); configuration is in [configura
 | `make generate` | Regenerates the query code (`internal/<package>/internal/queries`) from the `queries.sql` files and the migrations with sqlc ([ADR 0005](adr/0005-generated-queries-with-sqlc.md)), the dashboard API's TypeScript types (`web/src/api/gen/`) from the `api.go` files `tygo.yaml` lists with tygo ([ADR 0006](adr/0006-dashboard-web-foundation.md) §12), and the message accessors (`messages_gen.go` in each owner package) from `locales/en` with `cmd/i18ngen` ([Messages](#messages)). All run pinned through `go run`; no Node needed. |
 | `make generate-check` | Fails with the diff if the generated query code (`sqlc diff`) or TypeScript types (regenerated into a temporary directory and compared) are stale, then runs `make i18n-check`. CI runs it in the lint job. |
 | `make i18n-check` | The message catalogs' checks (`i18ngen -check`, [Messages](#messages)): English metadata, each translation against English, markup, length limits, stale accessor files and unused messages; prints each translation's coverage. Go only; translators run it too ([translating.md](translating.md)). |
-| `make fmt` | Formats everything with gofumpt and gci. |
+| `make fmt` | Formats everything with gofumpt and gci, `ocr/` too. |
 | `make fmt-check` | Fails with the diff if anything is unformatted. |
 | `make vet` | `go vet ./...` |
-| `make lint` | `fmt-check`, `vet`, golangci-lint with `.golangci.yml`, then `cmd/handlercheck` as a `go vet` tool (the module's own go/analysis passes, [below](#static-checks)). CI runs it too, after checking that `go mod tidy` changes nothing. |
-| `make test` | `go test -race ./...`. Database tests skip. |
+| `make lint` | `lint-bot`, then `lint-ocr`. |
+| `make lint-bot` | `fmt-check`, `vet`, golangci-lint with `.golangci.yml`, then `cmd/handlercheck` as a `go vet` tool (the module's own go/analysis passes, [below](#static-checks)). CI runs it too, after checking that `go mod tidy` changes nothing. |
+| `make test` | `test-bot`, then `test-ocr`. |
+| `make test-bot` | `go test -race ./...`. Database tests skip. |
 | `make test-db` | Every test, including database integration tests, against a throwaway Postgres container of the version `compose.yaml` pins (`kei-kun-test-<pid>-<n>`, tmpfs storage, removed afterwards even on failure). Extra `go test` flags: `scripts/test-db.sh -run TestX ./internal/modlog`. |
 | `make test-scale` | The scale tests (`TestScale…`) with `KEIKUN_TEST_SCALE=1`, on the same throwaway container: list plans against tables seeded to production's size and the host's queue bounds on a simulated clock ([below](#testing)). Slow; not part of `make test-db` or CI. |
 | `make build` | Static binary `./kei-kun` with the version from `git describe`. |
 | `make docker` | The production image, tagged `kei-kun:<version>` and `:latest`. Its first stage builds the SPA into `/web`. |
+| `make lint-ocr`, `test-ocr`, `docker-ocr`, `ocr-models`, `ocr-screens` | The image reader's module, `ocr/` ([below](#the-image-reader)). |
 | `make web-install` | Installs `web/`'s dependencies from the lockfile (`pnpm install --frozen-lockfile`). |
 | `make web-lint` | `biome ci` (format, import order, lint) and `tsc --noEmit` on `web/`. CI runs it in the web job. |
 | `make web-fmt` | Rewrites `web/` files with Biome (format, import order, safe fixes). |
@@ -105,19 +108,39 @@ when a `.sql` file, `sqlc.yaml`, the `Makefile`, `go.mod`, generated query code,
 `tygo.yaml` or a file under `web/src/api/gen/` is staged (and fails if the generated files have
 unstaged changes), else `make i18n-check` when a file under `locales/` or any `.go` file outside
 `testdata/` is staged (and fails if catalogs or `messages_gen.go` files, new ones included, have
-unstaged changes), then,
-on the staged `.go` files outside `testdata/` only, the format check on those files and golangci-lint
-on their packages, and, when anything under `web/` is staged (deletions too), `biome ci` on the
+unstaged changes), then `make lint-ocr` when anything under `ocr/` is staged, and,
+on the staged `.go` files outside `testdata/` and `ocr/` only, the format check on those files and
+golangci-lint on their packages, and, when anything under `web/` is staged (deletions too), `biome ci` on the
 staged files and `tsc --noEmit` on the project through `scripts/web-pnpm` (a local pnpm, else
 Docker; with a local pnpm and no `web/node_modules` it fails: run `make web-install`; with neither
 pnpm nor Docker it fails). It checks the files as they are in the working tree, so stage what you
 lint. `git commit --no-verify` skips it; CI runs the full checks anyway.
 
 The pre-push hook runs what CI runs before anything leaves the machine: `make generate-check`,
-`make lint`, the full suite with `-race` against a throwaway Postgres (`scripts/test-db.sh`), and,
+`make lint`, the full suite with `-race` against a throwaway Postgres (`scripts/test-db.sh`),
+`make test-ocr` when `ocr/` differs from `origin/main`, and,
 when `web/` differs from `origin/main`, `web-install`, `web-lint`, `web-test` and `web-build`. A
 push that only deletes branches skips it. Push a branch only once it passes; CI confirms, it is not
 the test runner. `git push --no-verify` is for commits already checked, such as a rebase onto docs.
+
+## The image reader
+
+`ocr/` ([imagetext.md](imagetext.md)) is a second Go module with its own `go.mod`: `./...` in the
+repository's root doesn't reach it, and it shares no code with the bot, only the protocol. Its engine
+needs `GOEXPERIMENT=simd`, which the make targets, its image and CI set for it alone; without it the
+build fails on purpose, since the engine would be many times slower. A Go upgrade can break it.
+
+- **`make test-ocr`** fetches the models into `ocr/models` once (`ocr/models.sh`: Hugging Face, by
+  pinned revision and SHA-256) and needs AVX2. It counts what the reader gets right and wrong on
+  `ocr/internal/engine/testdata`, sends it slow and refused files, and measures its worst-case memory
+  under the container's settings. The race detector leaves the engine out: it makes its tests minutes
+  long.
+- **The test screens** are rendered from `screens.html` with `make ocr-screens` (Docker). Never add a
+  real screenshot: they hold people's names and libraries.
+- **Upgrading GoMLX or a model**: tagged releases only. Run `make test-ocr`; the counts must not drop.
+  If `TestWorstCaseMemory` grows past its bound, raise it with `compose.yaml`'s `mem_limit`, a fifth
+  above.
+- **CI** has a job of its own for it, beside the others.
 
 ## Web front end
 

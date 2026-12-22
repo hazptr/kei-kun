@@ -213,6 +213,7 @@ which is planned ([ADR 0012](adr/0012-server-binding.md) slice 6) and not built 
 | `LOG_LEVEL` | bootstrap | `info` | Process log level: `debug`, `info`, `warn`, `error` (case-insensitive; slog offsets such as `info+2` also work). |
 | `LOG_FORMAT` | bootstrap | `json` | Process log format on stdout: `json` or `text`. |
 | `HEALTH_FILE` | bootstrap | `kei-kun-health.json` in the temporary directory (`/tmp` in the image) | Where the bot writes the report `kei-kun healthcheck` reads ([architecture.md](architecture.md#health-check)). An absolute path; anything else is an error. Both must see the same value; in compose they share the environment. A report that can't be written is logged, never fatal. |
+| `OCR_SOCKET` | bootstrap | none (compose: `/run/ocr/ocr.sock`) | The image reader's Unix socket ([imagetext.md](imagetext.md)): an absolute path, anything else is an error. Unset, or with nothing answering there: images aren't read, and the Modules page says `Image reader: not running`. |
 
 ## Dashboard
 
@@ -227,7 +228,7 @@ Process configuration (bootstrap): the staff dashboard ([dashboard.md](dashboard
 | `DASHBOARD_CLIENT_SECRET` | none | Required when the dashboard is on: the application's OAuth2 client secret (Developer Portal, OAuth2), for Discord sign-in. The client ID is the bot's application ID, read from the token. Never logged. |
 | `DASHBOARD_TRUSTED_PROXIES` | none: trust nobody | Comma-separated IPs and CIDRs (IPv4 and IPv6) of the reverse proxies allowed to name the client in `DASHBOARD_REAL_IP_HEADER`, and the keywords `loopback` (`127.0.0.0/8`, `::1`) and `private` (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`; not CGNAT `100.64.0.0/10`). No CIDR wider than `/8` (IPv4) or `/16` (IPv6). Unset, the client's address is the direct peer and every header is ignored. Required behind a proxy ([below](#behind-a-reverse-proxy)). Feeds the per-address sign-in limit and backoff ([dashboard.md](dashboard.md#discord-sign-in)). |
 | `DASHBOARD_REAL_IP_HEADER` | `X-Forwarded-For` | The header a trusted proxy names the client in, case-insensitive: `X-Forwarded-For`, or a header holding one address such as `CF-Connecting-IP`, `X-Real-IP` or `True-Client-IP`. |
-| `COMPOSE_PROFILES` | unset | Read by Docker Compose, not the bot. `tunnel` runs the `cloudflared` service with every compose command; its token is the file `./tunnel-token` ([dashboard.md](dashboard.md#publish-the-dashboard)). |
+| `COMPOSE_PROFILES` | unset | Read by Docker Compose, not the bot. `tunnel` runs the `cloudflared` service with every compose command; its token is the file `./tunnel-token` ([dashboard.md](dashboard.md#publish-the-dashboard)). `ocr` runs the image reader ([imagetext.md](imagetext.md)). Both: `tunnel,ocr`. |
 
 The public side (scheme, host) always comes from the base URL, never a header. The redirect URI
 to register is `<DASHBOARD_BASE_URL>/auth/callback` ([dashboard.md](dashboard.md#discord-sign-in)).

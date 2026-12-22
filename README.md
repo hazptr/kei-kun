@@ -67,7 +67,8 @@ live: [docs/setup.md](docs/setup.md).
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
   [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md),
-  [sticky messages](docs/sticky.md) and [emoji](docs/emoji.md)
+  [sticky messages](docs/sticky.md), [emoji](docs/emoji.md) and
+  [text in images](docs/imagetext.md)
 - [Architecture](docs/architecture.md), [development](docs/development.md),
   [code standard](docs/code-standard.md), [translating](docs/translating.md),
   [decision records](docs/adr/README.md)

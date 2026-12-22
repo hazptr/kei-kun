@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- The source of the test images beside it. `make ocr-screens` renders each scene (#1, #2, ...) in a
+     headless Chromium at a phone's size; app, site and people are invented. -->
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 411px; height: 868px; overflow: hidden; position: relative;
+    font: 14px/1.43 sans-serif; background: var(--bg); color: var(--fg); }
+  .dark { --bg: #1b1b1f; --fg: #e3e2e6; --dim: #c4c6d0; --hi: #aec6ff; --bar: #2b2f3a; }
+  .black { --bg: #000; --fg: #e6e6e6; --dim: #b0b0b0; --hi: #ffb3b5; --bar: #1c1c1c; }
+  .light { --bg: #fdfbff; --fg: #1b1b1f; --dim: #44464f; --hi: #2a5db0; --bar: #e4e8f5; }
+  .status { display: flex; justify-content: space-between; padding: 8px 18px; font-size: 13px; }
+  .top { padding: 14px 16px; font-size: 21px; }
+  .mid { position: absolute; top: 330px; left: 0; right: 0; padding: 0 24px; text-align: center; color: var(--dim); }
+  .btn { display: inline-block; margin: 14px 8px; color: var(--hi); font-size: .86em; }
+  .nav { position: absolute; bottom: 0; left: 0; right: 0; height: 76px; display: flex; font-size: 12px;
+    justify-content: space-around; align-items: center; background: var(--bar); color: var(--dim); }
+  .row { padding: 12px 16px; }
+  .row small { display: block; color: var(--dim); }
+  .toast { position: absolute; bottom: 96px; left: 50%; transform: translateX(-50%); padding: 11px 18px;
+    border-radius: 22px; background: #eee; color: #222; width: max-content; max-width: 320px; }
+  .mono { margin: 16px; padding: 10px; background: var(--bar); color: var(--dim);
+    font: 10.5px/1.35 monospace; white-space: pre-wrap; word-break: break-all; }
+  .meme { background: linear-gradient(#5a7 35%, #247 35% 70%, #a63 70%); color: #fff; text-align: center;
+    font: 900 40px/1.1 sans-serif; -webkit-text-stroke: 2px #000; }
+</style>
+<body>
+<script>
+  const chrome = (title, body, nav = ["Library", "Updates", "History", "Browse", "More"]) =>
+    `<div class="status"><span>14:07</span><span>71%</span></div><div class="top">${title}</div>${body}` +
+    `<div class="nav">${nav.map((n) => `<span>${n}</span>`).join("")}</div>`;
+  const empty = (title, text, buttons, nav) =>
+    chrome(title, `<div class="mid">${text}<br>${buttons.map((b) => `<span class="btn">${b}</span>`).join("")}</div>`, nav);
+  const series = (toast) =>
+    chrome("Paper Lanterns", `<div class="row">Nora Vale<small>Ongoing • Lantern Scans</small></div>` +
+      `<div class="row"><small>A ferryman counts the lights on the far shore every night. One evening there is one too many.</small></div>` +
+      [18, 17, 16, 15, 14].map((n) => `<div class="row">Chapter ${n}<small>12/${n - 5}/26</small></div>`).join("") +
+      (toast ? `<div class="toast">${toast}</div>` : ""));
+  const trace = ["java.io.IOException: HTTP error 403",
+    "\tat com.example.net.Requests.check(Requests.kt:122)", "\tat com.example.net.Requests.send(Requests.kt:98)",
+    "\tat com.example.source.Pages.load(Pages.kt:388)", "\tat com.example.work.Task.run(Task.kt:100)"].join("\n");
+  const scenes = [
+    ["dark", empty("Lantern Scans", "HTTP error 403", ["Retry", "Open in browser"])],
+    ["light", empty("Popular", "Failed to pass the site check", ["Retry", "Help"])],
+    ["black", `<div class="mid">No pages found<br><span class="btn">Retry</span></div>`],
+    ["dark", series("Failed to pass the site check")],
+    ["light", series("HTTP error 404")],
+    ["black", `<div class="mid">Unable to resolve host "img.example.org": No address associated with hostname</div>`],
+    ["dark", chrome("Something went wrong", `<div class="mono">${trace}</div>`)],
+    ["dark", empty("Capítulos", "Nenhuma página encontrada", ["Tentar novamente"], ["Biblioteca", "Histórico", "Mais"])],
+    ["light", empty("Explorar", "No se encontraron páginas", ["Reintentar"], ["Biblioteca", "Historial", "Más"])],
+    ["light", series("")],
+    ["dark", chrome("# support", ["mira|is it only me or is the site slow", "tomo|what error do you get, 403 or 404?",
+      "mira|neither, it just loads forever", "tomo|then wait, nothing to do on our side"]
+      .map((m) => `<div class="row">${m.split("|").join("<br>")}</div>`).join(""))],
+    ["meme", `<p>ERROR 404</p><p style="margin-top: 560px">MOTIVATION NOT FOUND</p>`],
+  ];
+  const [theme, html] = scenes[Number(location.hash.slice(1)) - 1];
+  document.body.className = theme;
+  document.body.innerHTML = html;
+</script>

@@ -52,6 +52,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/healthcheck"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/mod"
@@ -415,7 +416,8 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 		return builtHost{}, err
 	}
 	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, posts: posts}, started, log)
-	mods := []core.Module{guard, posts, acc}
+	images := imagetext.New(imagetext.Deps{Socket: cfg.OCRSocket, Version: version, Now: time.Now, Log: log})
+	mods := []core.Module{guard, posts, acc, images}
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
 	cs := cases.NewService(pool, orEmpty(set.shared.src), posts, client.Rest, time.Now, log)
 	// One resolver names people for the dashboard and its sections; the member search finds

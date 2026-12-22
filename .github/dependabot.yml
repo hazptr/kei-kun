@@ -27,6 +27,17 @@ updates:
       gomod:
         patterns: ["*"]
 
+  # The image reader's module (ADR 0028). Its tests hold it to what it reads now.
+  - package-ecosystem: gomod
+    directory: /ocr
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      gomod-ocr:
+        patterns: ["*"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -37,9 +48,9 @@ updates:
       github-actions:
         patterns: ["*"]
 
-  # The Dockerfile's Node, Go and distroless images.
+  # The Dockerfiles' Node, Go and distroless images.
   - package-ecosystem: docker
-    directory: /
+    directories: [/, /ocr]
     schedule:
       interval: weekly
     cooldown:

@@ -68,8 +68,16 @@ if git diff --cached --name-only -- web/ | grep -q .; then
 	fi
 fi
 
+# The image reader (ocr/) is a module of its own: a staged Go file there lints all of it.
+if git diff --cached --name-only -- 'ocr/*.go' ocr/go.mod | grep -q .; then
+	if ! make -s lint-ocr; then
+		echo "pre-commit: lint-ocr failed (see docs/code-standard.md)" >&2
+		exit 1
+	fi
+fi
+
 # testdata is outside the module's packages, as for make lint: fixtures may be other modules.
-mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR -- '*.go' ':(exclude,glob)**/testdata/**')
+mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR -- '*.go' ':(exclude,glob)**/testdata/**' ':(exclude)ocr')
 if [ ${#files[@]} -eq 0 ]; then
 	exit 0
 fi

@@ -189,7 +189,7 @@ export interface ModuleStatus {
    */
   mode: string;
   state: string; // "ok", "degraded" or "down"
-  detail: string; // "" when OK
+  detail: string; // usually "" when OK
   /**
    * Silent are the inner switches that keep a feature of a running module silent: it logs
    * what it would do and sends nothing. [] none.
@@ -312,7 +312,7 @@ export interface FeatureModule {
    */
   since: string | null;
   state: string; // its health: "ok", "degraded" or "down"
-  detail: string; // "" when OK and for an Off module
+  detail: string; // usually "" when OK; "" for an Off module
   /**
    * Silent are its inner switches that keep a feature silent while it runs; [] none.
    */

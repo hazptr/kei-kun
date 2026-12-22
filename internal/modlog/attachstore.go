@@ -19,6 +19,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/db"
 )
 
@@ -335,6 +336,8 @@ func (s *AttachmentStore) createTemp(x string) (*TempFile, error) {
 	}
 	return &TempFile{s: s, f: f, name: name, h: sha256.New()}, nil
 }
+
+var _ cdnfetch.Sink = (*TempFile)(nil)
 
 // Write implements io.Writer, hashing as it writes.
 func (t *TempFile) Write(p []byte) (int, error) {

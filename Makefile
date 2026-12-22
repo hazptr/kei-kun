@@ -14,13 +14,18 @@ SQLC := GOTOOLCHAIN=$(GO_TOOLCHAIN) CGO_ENABLED=0 go run github.com/sqlc-dev/sql
 TYGO_VERSION := v0.2.21
 TYGO := GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/gzuidhof/tygo@$(TYGO_VERSION)
 
+# The image reader (ADR 0028) is a Go module of its own; its engine needs a Go experiment.
+OCR := cd ocr && GOEXPERIMENT=simd GOTOOLCHAIN=$(GO_TOOLCHAIN)
+OCR_LINT := $(OCR) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
 # pnpm in web/: the local one, else in a container at web/.node-version (scripts/web-pnpm).
 WEB_PNPM := scripts/web-pnpm
 
 IMAGE ?= kei-kun
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: all generate generate-check i18n-check fmt fmt-check vet lint test test-db test-scale build docker clean hooks help \
+.PHONY: all generate generate-check i18n-check fmt fmt-check vet lint lint-bot lint-ocr test test-bot test-ocr test-db \
+	test-scale build docker docker-ocr ocr-models ocr-screens clean hooks help \
 	web-install web-lint web-fmt web-test web-build dev-web
 
 ## all: Go lint, test and build, then the same for web/ (needs Node and pnpm)
@@ -55,6 +60,7 @@ i18n-check:
 ## fmt: rewrite files with gofumpt and gci (the formatters in .golangci.yml)
 fmt:
 	$(GOLANGCI_LINT) fmt
+	$(OCR_LINT) fmt --config ../.golangci.yml
 
 ## fmt-check: fail, printing the diff, if any file is not formatted
 fmt-check:
@@ -64,15 +70,40 @@ fmt-check:
 vet:
 	go vet ./...
 
-## lint: fmt-check, go vet, golangci-lint (.golangci.yml, docs/code-standard.md) and the module's own passes (cmd/handlercheck, as a go vet tool)
-lint: fmt-check vet
+## lint: lint-bot and lint-ocr
+lint: lint-bot lint-ocr
+
+## lint-bot: fmt-check, go vet, golangci-lint (.golangci.yml, docs/code-standard.md) and the module's own passes (cmd/handlercheck, as a go vet tool)
+lint-bot: fmt-check vet
 	$(GOLANGCI_LINT) run
 	go build -o bin/handlercheck ./cmd/handlercheck
 	go vet -vettool=$(CURDIR)/bin/handlercheck ./...
 
-## test: unit tests with the race detector; database tests skip
-test:
+## lint-ocr: format check, go vet and golangci-lint on the image reader's module (ocr/)
+lint-ocr:
+	$(OCR_LINT) fmt --diff --config ../.golangci.yml
+	$(OCR) go vet ./...
+	$(OCR_LINT) run --config ../.golangci.yml
+
+## test: test-bot and test-ocr
+test: test-bot test-ocr
+
+## test-bot: unit tests with the race detector; database tests skip
+test-bot:
 	go test -race ./...
+
+## test-ocr: the image reader's tests: what it finds on the test screens, hostile files, its worst-case memory; needs AVX2 on amd64. The race detector runs on all but the engine, whose tests it makes minutes long
+test-ocr: ocr-models
+	$(OCR) go test -count=1 ./...
+	$(OCR) go test -race -count=1 ./internal/imagefile ./internal/server
+
+## ocr-models: the image reader's models into ocr/models, by checksum (ocr/models.sh)
+ocr-models:
+	ocr/models.sh ocr/models
+
+## ocr-screens: render the image reader's test screens anew (Docker)
+ocr-screens:
+	ocr/internal/engine/testdata/screens.sh
 
 ## test-db: every test, including database integration tests, against a throwaway Postgres container (the version compose runs)
 test-db:
@@ -89,6 +120,10 @@ build:
 ## docker: the production image
 docker:
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE):$(VERSION) -t $(IMAGE):latest .
+
+## docker-ocr: the image reader's production image
+docker-ocr:
+	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE)-ocr:$(VERSION) -t $(IMAGE)-ocr:latest ocr
 
 ## web-install: install web/'s dependencies from the lockfile (pnpm at package.json's packageManager)
 web-install:

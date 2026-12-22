@@ -5,6 +5,7 @@
 compose.yaml
 backups/
 private-docs/
+ocr/
 web/node_modules/
 web/dist/
 web/.env*

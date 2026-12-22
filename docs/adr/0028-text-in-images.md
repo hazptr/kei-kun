@@ -147,7 +147,7 @@ HTTP on a Unix socket, `/run/ocr/ocr.sock`, in a volume shared with the bot. No 
   but a PNG, JPEG or WebP, a JPEG with four components, a PNG with 16 bits a channel.
 - **Decode deadline**: the decoder reads through a reader that fails once the request's context has
   ended or 5 s have passed, and hands over at most 512 bytes at a time, since a decoder works
-  through what it holds before it asks for more.
+  through what it holds before it asks for more. Then `422`.
 - After decoding it stops between lines when the caller has gone, and after 200 lines.
 - `GET /healthz`: `200` with its version once the model is loaded. On amd64 without AVX2 it loads
   nothing and answers `503` `no_avx2`, reads too.
@@ -317,7 +317,7 @@ read, and the counts health shows.
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 768m # expected; set from the worst-case run
+    mem_limit: 640m # from the worst-case run: 440 MiB
     cpus: 1
     environment: { GOMEMLIMIT: 128MiB, GOGC: "50" }
     volumes: ["ocr:/run/ocr"]

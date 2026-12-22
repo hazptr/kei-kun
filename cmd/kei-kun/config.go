@@ -41,6 +41,8 @@ type Config struct {
 	// AttachmentDir is where modlog keeps attachment copies (MODLOG_ATTACHMENT_DIR); "" leaves
 	// copies off. No default: the directory must be a volume chosen for it (ADR 0013 §16).
 	AttachmentDir string
+	// OCRSocket is the image reader's Unix socket (OCR_SOCKET); "" leaves reading images off.
+	OCRSocket string
 	// GitHubToken is GITHUB_TOKEN, or the content of the file GITHUB_TOKEN_FILE names, trimmed;
 	// "" none (ADR 0011 §3). Never logged: it is one of Secrets.
 	GitHubToken string
@@ -193,7 +195,8 @@ func LoadConfig(get func(string) string) (Config, error) {
 		LogFormat:   r.str("LOG_FORMAT", "json"),
 		HealthFile:  r.healthFile(),
 
-		AttachmentDir: r.absDir("MODLOG_ATTACHMENT_DIR"),
+		AttachmentDir: r.absPath("MODLOG_ATTACHMENT_DIR"),
+		OCRSocket:     r.absPath("OCR_SOCKET"),
 
 		ExtreposAllowPrivate: r.boolean("EXTREPOS_ALLOW_PRIVATE_ADDRESSES", false),
 		RestartPolicy:        r.restartPolicy(),
@@ -341,8 +344,8 @@ func (r *envReader) healthFile() string {
 	return v
 }
 
-// absDir is an optional directory variable: "" unset, else an absolute path, cleaned.
-func (r *envReader) absDir(key string) string {
+// absPath is an optional path variable: "" unset, else an absolute path, cleaned.
+func (r *envReader) absPath(key string) string {
 	v := r.str(key, "")
 	if v == "" {
 		return ""
