@@ -1,7 +1,6 @@
 # 0028. Text in images
 
-- Status: Proposed. Accepted once the production CPU shows AVX2 (`grep -c avx2 /proc/cpuinfo` isn't
-  0); without it the choice of engine reopens.
+- Status: Accepted (2026-12-22)
 - Date: 2026-12-22
 - Deciders: the maintainer
 
