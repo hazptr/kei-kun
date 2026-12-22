@@ -9,6 +9,7 @@ import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { Problem } from "@/components/form";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,7 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, DeleteCallField, NameField, Problem, RoleBadges, RolesField } from "./fields";
+import { BodyField, DeleteCallField, NameField, RoleBadges, RolesField } from "./fields";
 import {
   aliasesPath,
   aliasPath,

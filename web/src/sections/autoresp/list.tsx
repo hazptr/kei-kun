@@ -1,0 +1,139 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
+import { memo } from "react";
+import { Link, useSearchParams } from "react-router";
+import type { Rule, RuleRow, Rules, SetEnabled } from "@/api/gen/autoresp";
+import { useApi } from "@/app/api";
+import { ListState, useList } from "@/app/list";
+import { SearchBox, searchOf, searchParams } from "@/app/search";
+import { useSession } from "@/app/session";
+import { t } from "@/app/strings";
+import { Problem } from "@/components/form";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import {
+  capManage,
+  enabledPath,
+  listKey,
+  newPath,
+  ruleKey,
+  rulePage,
+  rulesPath,
+  typeLabel,
+} from "./model";
+
+// The rule list: the search (in the URL), the rules in match order each with its switch, Load
+// more.
+
+/** /m/autoresp: the search, New rule and the rules. */
+export function RulesPage() {
+  const { me } = useSession();
+  const canManage = me.caps.includes(capManage);
+  const [params, setParams] = useSearchParams();
+  const q = searchOf(params);
+  const path = rulesPath(q);
+  const query = useList<RuleRow, Rules>([...listKey, path], path, true, false);
+  const toggle = useToggle();
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-semibold text-2xl">{t("autoresp.title")}</h1>
+        {canManage && (
+          <Button asChild size="sm">
+            <Link to={newPath}>
+              <Plus aria-hidden />
+              {t("autoresp.new")}
+            </Link>
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-col gap-4">
+        <SearchBox
+          label={t("autoresp.search")}
+          value={q}
+          onSearch={(next, replace) => setParams(searchParams(next), { replace })}
+        />
+        {toggle.isError && <Problem error={toggle.error} />}
+        <ListState query={query}>
+          {(items) => (
+            <ul className="divide-y rounded-lg border">
+              {items.map((r) => (
+                <RuleItem
+                  key={r.id}
+                  r={r}
+                  // The switch shows where it is going until the list says so.
+                  enabled={
+                    toggle.isPending && toggle.variables.id === r.id ? !r.enabled : r.enabled
+                  }
+                  busy={toggle.isPending}
+                  onToggle={canManage ? toggle.mutate : undefined}
+                />
+              ))}
+            </ul>
+          )}
+        </ListState>
+      </div>
+    </div>
+  );
+}
+
+/** Switches a rule on or off; it settles once the list is read again, after a refusal too: a
+ * rule someone changed shows as it is now. */
+function useToggle() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (r: RuleRow) => {
+      const body: SetEnabled = { enabled: !r.enabled, baseUpdatedAt: r.updatedAt };
+      return api.send<Rule>("PATCH", enabledPath(r.id), body);
+    },
+    onSuccess: (rule) => queryClient.setQueryData(ruleKey(rule.id), rule),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
+  });
+}
+
+/** A rule in the list: its name (opening it), match type, uses and switch (a badge for a viewer
+ * who can't change it), its pattern and the response's start. */
+const RuleItem = memo(function RuleItem({
+  r,
+  enabled,
+  busy,
+  onToggle,
+}: {
+  readonly r: RuleRow;
+  readonly enabled: boolean;
+  readonly busy: boolean;
+  readonly onToggle: ((r: RuleRow) => void) | undefined;
+}) {
+  return (
+    <li className="flex flex-col gap-1.5 px-4 py-3 hover:bg-muted/40">
+      <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <Link
+            to={rulePage(r.id)}
+            className="inline-flex min-h-8 items-center break-all font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+          >
+            {r.name}
+          </Link>
+          <Badge variant="outline">{t(typeLabel(r.matchType))}</Badge>
+          <span className="whitespace-nowrap text-muted-foreground text-sm tabular-nums sm:ml-auto">
+            {t("autoresp.usesCount", { count: r.uses })}
+          </span>
+        </div>
+        {onToggle === undefined ? (
+          !enabled && <Badge variant="secondary">{t("autoresp.off")}</Badge>
+        ) : (
+          <Switch
+            aria-label={t("autoresp.enable", { name: r.name })}
+            checked={enabled}
+            disabled={busy}
+            onCheckedChange={() => onToggle(r)}
+          />
+        )}
+      </div>
+      <p className="truncate font-mono text-sm">{r.pattern}</p>
+      <p className="truncate text-muted-foreground text-sm">{r.preview}</p>
+    </li>
+  );
+});

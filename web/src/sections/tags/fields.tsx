@@ -1,53 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert } from "lucide-react";
 import type { ComponentProps } from "react";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
-import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
+import { Counter } from "@/components/form";
 import { ListPicker, RoleDot, rolesKind } from "@/components/picker";
-import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
 
-// The tag forms' fields and their failure line, and the allowed roles as badges.
-
-/** A change that failed: the server's message as it comes (a refusal), near its form. */
-export function Problem({ error }: { readonly error: unknown }) {
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden />
-      <AlertTitle className="whitespace-pre-wrap break-words">{errorText(error)}</AlertTitle>
-    </Alert>
-  );
-}
-
-/** A field's length against its limit; red once over. */
-function Counter({
-  id,
-  count,
-  max,
-}: {
-  readonly id: string;
-  readonly count: number;
-  readonly max: number;
-}) {
-  return (
-    <span
-      id={id}
-      className={cn(
-        "text-xs tabular-nums",
-        count > max ? "text-destructive" : "text-muted-foreground",
-      )}
-    >
-      {t("tags.count", { count, max })}
-    </span>
-  );
-}
+// The tag forms' fields, and the allowed roles as badges.
 
 interface FieldProps {
   readonly id: string;

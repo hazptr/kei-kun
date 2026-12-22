@@ -1,0 +1,286 @@
+// Package autoresp is the auto responses module (ADR 0023): rules that answer a member's message
+// whose text matches an exact text, a start, a word, a part or a regular expression. The chain
+// step answers at most once per message; staff manage the rules on the dashboard, where a test
+// box runs the module's own matcher. The compiled rules are kept in memory, so a message costs no
+// database read.
+package autoresp
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hazptr/kei-kun/internal/actionq"
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/memsize"
+	"github.com/hazptr/kei-kun/internal/people"
+	"github.com/hazptr/kei-kun/internal/reply"
+)
+
+// Name is the module's name.
+const Name = "autoresp"
+
+// Permissions is what the module's own calls need: sending responses (View Channels, Send
+// Messages, Send Messages in Threads) as replies (Read Message History), and deleting the matched
+// messages of rules set to (Manage Messages).
+const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages |
+	discord.PermissionSendMessagesInThreads | discord.PermissionReadMessageHistory | discord.PermissionManageMessages
+
+const (
+	// reloadEvery is how often the rules job retries a failed load.
+	reloadEvery = 30 * time.Second
+	// maxCooldowns bounds the cooldowns held at once, each a rule in a channel.
+	maxCooldowns = 10_000
+	// maxNamed bounds the rules health names.
+	maxNamed = 5
+)
+
+// discordREST is what the module does on Discord (the client's REST API).
+type discordREST interface {
+	CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt) (*discord.Message, error)
+	DeleteMessage(channelID, messageID snowflake.ID, opts ...rest.RequestOpt) error
+}
+
+// guildCache is what the module reads from the gateway caches (the client's Caches): the members
+// the exemption needs, a thread's parent, and the channels the dashboard offers.
+type guildCache interface {
+	core.MemberCache
+	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
+	channelLister
+}
+
+// locales picks each output's printer (i18n.Locales).
+type locales interface {
+	ForServer() *i18n.Printer
+	ForRequest(r *http.Request) *i18n.Printer
+}
+
+// peopleResolver names the users the dashboard shows (people.Resolver); from requests only.
+type peopleResolver interface {
+	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
+}
+
+// Deps are the module's dependencies.
+type Deps struct {
+	Pool    *pgxpool.Pool
+	GuildID snowflake.ID // the bound server
+	REST    discordREST
+	Access  scopeChecker // answers autoresp.exempt
+	Caches  guildCache
+	Locales locales
+	People  peopleResolver
+	// Global pauses the response queue while a global rate-limit reset is pending (main's
+	// restlimit.Limiter); nil never pauses.
+	Global actionq.GlobalLimit
+	Now    func() time.Time
+	Log    *slog.Logger
+}
+
+// Module is the auto responses module.
+type Module struct {
+	pool    *pgxpool.Pool
+	reader  func(ctx context.Context, fn func(q db.DBTX) error) error
+	guild   snowflake.ID
+	rest    discordREST
+	access  scopeChecker
+	caches  guildCache
+	locales locales
+	people  peopleResolver
+
+	rules   atomic.Pointer[ruleset] // nil until the first load
+	stale   atomic.Bool             // a write's reload failed: the job loads again
+	loading sync.Mutex              // one load at a time, so an older read never replaces a newer
+	writing chan struct{}           // holds one token: the write running now, with its reload
+
+	cool    *reply.Cooldowns[coolKey]
+	shadow  reply.Throttle // Shadow's "would answer" lines
+	deletes reply.Throttle // the "message not deleted" warnings
+	queue   *actionq.Queue // the responses, off the chain, keyed by channel
+	size    func(any) int64
+	now     func() time.Time
+	log     *slog.Logger
+	// inShadow: the module runs in Shadow (ADR 0020 §1), set by EnterShadow before it is
+	// registered and fixed for the run.
+	inShadow bool
+	// accessMisses counts the exemptions the cache couldn't resolve (read as not exempt);
+	// deleteFails the matched messages a rule set to delete them left in place.
+	accessMisses, deleteFails atomic.Int64
+}
+
+var (
+	_ core.Shadowable   = (*Module)(nil)
+	_ core.Trigger      = (*Module)(nil)
+	_ core.Worker       = (*Module)(nil)
+	_ core.Drainer      = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
+	_ core.Permissioned = (*Module)(nil)
+	_ core.Capable      = (*Module)(nil)
+	_ core.Scoped       = (*Module)(nil)
+)
+
+// New returns the module.
+func New(d Deps) *Module {
+	log := d.Log.With(slog.String("module", Name))
+	pool := d.Pool
+	return &Module{
+		pool:   pool,
+		reader: func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) },
+		guild:  d.GuildID, rest: d.REST, access: d.Access, caches: d.Caches, locales: d.Locales, people: d.People,
+		writing: make(chan struct{}, 1), cool: reply.NewCooldowns[coolKey](maxCooldowns),
+		queue: actionq.New(queueConfig(d.Global), d.Now, log), size: memsize.New().Of, now: d.Now, log: log,
+	}
+}
+
+// Name implements core.Module.
+func (*Module) Name() string { return Name }
+
+// EnterShadow implements core.Shadowable: from here the step logs what it would answer and
+// answers nothing. Called once, before the host starts the module.
+func (m *Module) EnterShadow() { m.inShadow = true }
+
+// Permissions implements core.Permissioned.
+func (*Module) Permissions() discord.Permissions { return Permissions }
+
+// Jobs implements core.Worker: the rules job, which loads the rules at start and retries a failed
+// load, and the response queue's workers (actions, which outlive it until Drain).
+func (m *Module) Jobs() []core.Job {
+	return []core.Job{core.Every("rules", func() time.Duration { return reloadEvery }, m.refresh), m.queue.Job()}
+}
+
+// refresh loads the rules unless the published ones are current. A failure is logged and tried
+// again at the next tick.
+func (m *Module) refresh(ctx context.Context) error {
+	if m.rules.Load() != nil && !m.stale.Load() {
+		return nil
+	}
+	if err := m.load(ctx); err != nil && ctx.Err() == nil {
+		m.log.WarnContext(ctx, "load auto responses", slog.Any("err", err))
+	}
+	return nil
+}
+
+// load reads and compiles every rule and publishes them whole.
+func (m *Module) load(ctx context.Context) error {
+	m.loading.Lock()
+	defer m.loading.Unlock()
+	// Cleared before the read: a write failing to reload meanwhile sets it again.
+	m.stale.Store(false)
+	var rows []stored
+	if err := m.reader(ctx, func(q db.DBTX) error {
+		var err error
+		rows, err = allRules(ctx, q, m.guild)
+		return err
+	}); err != nil {
+		m.stale.Store(true)
+		return fmt.Errorf("load auto responses: %w", err)
+	}
+	set := build(rows)
+	if len(set.bad) > 0 {
+		m.log.WarnContext(ctx, "auto responses skipped: pattern invalid", slog.Any("rules", set.bad))
+	}
+	m.rules.Store(set)
+	return nil
+}
+
+// write runs fn in a transaction, one write at a time in the process (which holds the caps: no
+// other process writes the table), and reloads the rules once it committed, before it returns, so
+// the caller's answer describes what the step does. A failed reload is the job's to retry.
+func (m *Module) write(ctx context.Context, fn func(q db.DBTX) error) error {
+	select {
+	case m.writing <- struct{}{}:
+		defer func() { <-m.writing }()
+	case <-ctx.Done():
+		return fmt.Errorf("wait for another change: %w", ctx.Err())
+	}
+	committing := false
+	if err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
+		err := fn(tx)
+		committing = err == nil
+		return err
+	}); err != nil {
+		if committing { // the commit's answer was lost: it may have happened
+			m.stale.Store(true)
+		}
+		return err
+	}
+	ctx, cancel := db.Bound(context.WithoutCancel(ctx))
+	defer cancel()
+	if err := m.load(ctx); err != nil {
+		m.log.WarnContext(ctx, "reload auto responses after a change", slog.Any("err", err))
+	}
+	return nil
+}
+
+// Drain implements core.Drainer: it sends the queued responses within ctx and stops the queue's
+// workers.
+func (m *Module) Drain(ctx context.Context) error {
+	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
+}
+
+// Health implements core.Reporter: the rules and how many run, Degraded before the first load
+// (tried here when the job hasn't yet), after a failed reload and while an enabled rule is skipped
+// (named), the paused channels, the messages left undeleted, the exemptions the cache missed and
+// the queue's fields.
+func (m *Module) Health(ctx context.Context) core.Health {
+	var h core.Health
+	degrade := func(detail string) {
+		h.State = max(h.State, core.StateDegraded)
+		if h.Detail != "" {
+			h.Detail += ", "
+		}
+		h.Detail += detail
+	}
+	add := func(name string, n int64) {
+		if n > 0 {
+			h.Fields = append(h.Fields, core.Field{Name: name, Value: strconv.FormatInt(n, 10)})
+		}
+	}
+	if m.rules.Load() == nil {
+		_ = m.refresh(ctx) // logged there; it never fails
+	}
+	if set := m.rules.Load(); set == nil {
+		degrade("Rules not loaded")
+	} else {
+		h.Fields = append(h.Fields,
+			core.Field{Name: "Rules", Value: strconv.Itoa(set.total)},
+			core.Field{Name: "Active rules", Value: strconv.Itoa(len(set.rules))})
+		if m.stale.Load() {
+			degrade("Rules outdated: reload failed")
+		}
+		if len(set.bad) > 0 {
+			degrade("Invalid rules skipped: " + nameList(set.bad))
+		}
+	}
+	add("Paused channels", int64(m.cool.Paused(m.now())))
+	add("Messages not deleted", m.deleteFails.Load())
+	add("Access cache misses", m.accessMisses.Load())
+	state, detail, fields := m.queue.Health(ctx)
+	h.Fields = append(h.Fields, fields...)
+	if state > core.StateOK {
+		degrade(detail)
+		h.State = max(h.State, state)
+	}
+	return h
+}
+
+// nameList is the first maxNamed names, with how many more there are.
+func nameList(names []string) string {
+	if len(names) <= maxNamed {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:maxNamed], ", ") + " and " + strconv.Itoa(len(names)-maxNamed) + " more"
+}

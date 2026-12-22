@@ -124,6 +124,7 @@ that may change its groups.
 | `modlog.messages` | modlog | View logged messages | staff | – | sensitive |
 | `antispam.hits` | antispam | View honeypot hits | staff | – | sensitive |
 | `tags.manage` | tags | Manage tags | staff, hand | Manage Messages | – |
+| `autoresp.manage` | autoresp | Manage auto responses | staff, hand | Manage Messages | – |
 | `levels.xp` | levels | Change XP | staff | – | – |
 | `levels.rewards` | levels | Manage role rewards | staff | Manage Roles (required) | – |
 | `github.dismiss` | github | Dismiss hints | staff | – | – |
@@ -147,6 +148,7 @@ that may change its groups.
 |---|---|---|---|---|
 | `mod.protected` | mod | Protected | staff | `access.manage` |
 | `antispam.exempt` | antispam | Anti-spam exempt | staff | `settings.antispam` |
+| `autoresp.exempt` | autoresp | No auto responses | – | `access.manage` |
 | `levels.no_xp` | levels | No XP | – | `settings.levels` |
 | `github.hint_exempt` | github | No support hints | staff | `settings.github` |
 | `github.reference_limit_exempt` | github | No reference limit | staff | `settings.github` |

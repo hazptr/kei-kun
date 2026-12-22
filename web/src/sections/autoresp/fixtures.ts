@@ -1,0 +1,141 @@
+import type { Channels, Rule, RuleInput, RuleRow, Rules, Test, Tested } from "@/api/gen/autoresp";
+import type { FieldError } from "@/api/gen/webapi";
+import { type Api, ApiError } from "@/app/api";
+import { fakeApi, me } from "@/test/app";
+import { capManage, emptyRule } from "./model";
+
+// The auto responses tests' data and fake API.
+
+export const rowan = "1100000000000000001";
+export const sora = "1188000000000000101";
+export const support = "1188000000000000201";
+export const general = "1188000000000000202";
+export const updated = "2026-12-11T21:15:00.123456Z";
+
+export function row(over: Partial<RuleRow> = {}): RuleRow {
+  return {
+    id: 5,
+    name: "install",
+    matchType: "regex",
+    pattern: "install (?P<app>\\w+)",
+    preview: "See the guide",
+    uses: 1234,
+    enabled: true,
+    updatedAt: updated,
+    ...over,
+  };
+}
+
+export function rules(items: RuleRow[], next = ""): Rules {
+  return { items, next };
+}
+
+export function input(over: Partial<RuleInput> = {}): RuleInput {
+  return {
+    ...emptyRule,
+    name: "install",
+    matchType: "regex",
+    pattern: "install (?P<app>\\w+)",
+    response: "See the guide",
+    onlyIn: [support],
+    cooldown: "30s",
+    ...over,
+  };
+}
+
+export function rule(over: Partial<Rule> = {}): Rule {
+  return {
+    id: 5,
+    ...input(),
+    uses: 1234,
+    createdAt: "2026-12-01T10:00:00Z",
+    updatedAt: updated,
+    createdBy: sora,
+    updatedBy: rowan,
+    people: {
+      [sora]: { id: sora, name: "sora", avatar: "", left: false },
+      [rowan]: { id: rowan, name: "Rowan", avatar: "", left: false },
+    },
+    ...over,
+  };
+}
+
+export const channels: Channels = {
+  channels: [
+    { id: "1188000000000000200", name: "Questions", type: 4, position: 0, parentId: null },
+    { id: support, name: "support", type: 0, position: 1, parentId: "1188000000000000200" },
+    { id: general, name: "general", type: 0, position: 0, parentId: null },
+  ],
+};
+
+export const test: Test = {
+  matchType: "regex",
+  pattern: "install (?P<app>\\w+)",
+  ignoreCase: true,
+  response: "See the guide",
+  message: "install kei",
+};
+
+export const tested: Tested = {
+  matches: true,
+  captures: [
+    { keys: ["0"], value: "install kei", took: true },
+    { keys: ["1", "app"], value: "kei", took: true },
+    { keys: ["2"], value: "", took: false },
+  ],
+  response: "See the guide for kei",
+};
+
+/** A 422 with `fields`, as the server sends one. */
+export function refusal(...fields: [string, string][]): ApiError {
+  const list: FieldError[] = fields.map(([field, message]) => ({ field, code: "x", message }));
+  return new ApiError(422, {
+    code: "validation",
+    message: fields[0]?.[1] ?? "",
+    fields: list,
+  });
+}
+
+export const base = "/api/m/autoresp";
+
+export interface Sent {
+  readonly method: string;
+  readonly path: string;
+  readonly body: unknown;
+}
+
+/** A fake API for a viewer who may change rules (or not): GETs answered from `gets` by path, any
+ * other call by `answer`; both recorded. */
+export function rulesApi(
+  gets: Record<string, unknown>,
+  answer: (s: Sent) => unknown = () => new Error("unexpected send"),
+  canManage = true,
+): { api: Api; calls: string[]; sent: Sent[] } {
+  const calls: string[] = [];
+  const sent: Sent[] = [];
+  const settle = <T>(v: unknown, what: string) => {
+    if (v instanceof Error) {
+      return Promise.reject(v);
+    }
+    return v === undefined
+      ? Promise.reject(new Error(`unexpected ${what}`))
+      : Promise.resolve(v as T);
+  };
+  const viewer = me({
+    sections: [{ name: "autoresp", title: "Auto responses", cap: "dashboard.use" }],
+  });
+  const api = fakeApi({
+    me: () =>
+      Promise.resolve(canManage ? { ...viewer, caps: [...viewer.caps, capManage] } : viewer),
+    get: <T>(path: string) => {
+      calls.push(path);
+      return settle<T>(path === `${base}/channels` ? channels : gets[path], path);
+    },
+    send: <T>(method: string, path: string, body?: unknown) => {
+      const s = { method, path, body };
+      sent.push(s);
+      return settle<T>(answer(s), `${method} ${path}`);
+    },
+  });
+  return { api, calls, sent };
+}

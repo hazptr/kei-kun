@@ -33,6 +33,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/autoresp"
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/cmdsync"
@@ -294,6 +295,23 @@ func tagsModule(fb *featureBuild, guild snowflake.ID, set botSettings, pool *pgx
 	return t, []core.Trigger{t}, []webapi.Provider{t}
 }
 
+// autorespModule builds the auto responses module in its mode with its chain step and dashboard
+// section, or its stand-in alone. It has no settings group of its own.
+func autorespModule(fb *featureBuild, d featureDeps) (core.Module, []core.Trigger, []webapi.Provider) {
+	var a *autoresp.Module
+	m, built := fb.feature(autoresp.Name, nil, func(out discordOut) core.Module {
+		a = autoresp.New(autoresp.Deps{
+			Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches, Locales: d.pick,
+			People: d.ppl, Global: d.global, Now: time.Now, Log: d.log,
+		})
+		return a
+	})
+	if !built {
+		return m, nil, nil
+	}
+	return a, []core.Trigger{a}, []webapi.Provider{a}
+}
+
 // levelsModule builds the levels module in its mode and returns it as its chain step too, which
 // sees every message anti-spam lets through (ADR 0015 §1), and as its dashboard section; its
 // stand-in alone when Off, or when its group or shared (the mod log its drop notices go to) is
@@ -487,6 +505,9 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	// Tags answer prefix calls after anti-spam, before references (ADR 0016).
 	tagsMod, tagsStep, tagsPages := tagsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.ppl, d.global, d.log)
 	mods, chain = append(mods, tagsMod), append(chain, tagsStep...)
+	// Auto responses skip what tags claimed (ADR 0023).
+	arMod, arStep, arPages := autorespModule(fb, d)
+	mods, chain = append(mods, arMod), append(chain, arStep...)
 	repoMods, refs := repoModules(fb, d.cfg, d.guild, d.set, d.pool, d.client, d.acc, d.global, d.log)
 	mods = append(mods, repoMods...)
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
@@ -496,7 +517,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)
 	modMod, modPages := modModule(fb, d.set, d.pool, d.cs, d.client, d.acc, mod.Section{GuildID: d.guild, People: d.ppl, Read: d.read}, d.log)
 	emMod, emPages := emojiModule(fb, d)
-	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, lvPages, emPages)
+	mods, pages = append(mods, modMod, emMod), slices.Concat(pages, modPages, tagsPages, arPages, lvPages, emPages)
 	return mods, chain, pages
 }
 
@@ -597,6 +618,9 @@ func staticModules() []staticModule {
 			Permissions: antispam.Permissions, Capabilities: antispam.Capabilities(), Scopes: antispam.Scopes(),
 		}},
 		{name: "tags", feature: true, shadow: true, st: settings.Static{Permissions: tags.Permissions, Capabilities: tags.Capabilities()}},
+		{name: autoresp.Name, feature: true, shadow: true, st: settings.Static{
+			Permissions: autoresp.Permissions, Capabilities: autoresp.Capabilities(), Scopes: autoresp.Scopes(),
+		}},
 		{name: "levels", feature: true, shadow: true, st: settings.Static{
 			Permissions: levels.Permissions, Capabilities: levels.Capabilities(), Scopes: levels.Scopes(),
 		}},

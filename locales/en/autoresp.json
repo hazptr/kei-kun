@@ -1,0 +1,216 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/autoresp",
+  "section_title": "Auto responses",
+  "@section_title": {
+    "description": "Dashboard: the Auto responses section's navigation heading."
+  },
+  "cap_manage": "Manage auto responses",
+  "@cap_manage": {
+    "description": "Access page: the capability to change auto response rules."
+  },
+  "cap_manage_help": "Create, edit, test, switch and delete auto responses.",
+  "@cap_manage_help": {
+    "description": "Access page: what the capability to manage auto responses allows."
+  },
+  "scope_exempt": "No auto responses",
+  "@scope_exempt": {
+    "description": "Access page: the scope of members whose messages get no auto response."
+  },
+  "scope_exempt_help": "Their messages get no auto response.",
+  "@scope_exempt_help": {
+    "description": "Access page: what being in the scope means."
+  },
+  "name_empty": "Name empty.",
+  "@name_empty": {
+    "description": "Refusal: an auto response rule's name was empty."
+  },
+  "name_long": "Name over {max, number} characters.",
+  "@name_long": {
+    "description": "Refusal: a rule's name is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "name_chars": "Name has control characters.",
+  "@name_chars": {
+    "description": "Refusal: a rule's name holds a line break or another control character."
+  },
+  "name_taken": "Name taken: {name}.",
+  "@name_taken": {
+    "description": "Refusal: another rule has the name.",
+    "placeholders": {
+      "name": {
+        "type": "Quoted"
+      }
+    }
+  },
+  "type_invalid": "Match type unknown.",
+  "@type_invalid": {
+    "description": "Refusal: the rule's match type isn't one the bot has."
+  },
+  "pattern_empty": "Pattern empty.",
+  "@pattern_empty": {
+    "description": "Refusal: the text or regular expression a rule looks for was empty."
+  },
+  "pattern_long": "Pattern over {max, number} characters.",
+  "@pattern_long": {
+    "description": "Refusal: a rule's pattern is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "pattern_invalid": "Pattern invalid: {reason}",
+  "@pattern_invalid": {
+    "description": "Refusal: a regular expression doesn't compile. The reason is the regex engine's own English text, ending in the part of the pattern it refuses, so no full stop follows.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pattern_matches_empty": "Pattern matches empty text.",
+  "@pattern_matches_empty": {
+    "description": "Refusal: a regular expression matches the empty text, so it would match every message."
+  },
+  "pattern_complex": "Pattern too complex: {count, number} of {max, number} instructions.",
+  "@pattern_complex": {
+    "description": "Refusal: a regular expression compiles to more engine instructions than one rule may have.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "rules_complex": "Enabled patterns too complex together: {count, number} of {max, number} instructions.",
+  "@rules_complex": {
+    "description": "Refusal: with this rule the enabled rules' regular expressions compile to more engine instructions than all may have together.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "group_reserved": "Group name reserved: {name}.",
+  "@group_reserved": {
+    "description": "Refusal: a named group of a regular expression has the name of a built-in placeholder (user, mention, channel).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "response_empty": "Response empty.",
+  "@response_empty": {
+    "description": "Refusal: the text a rule answers with was empty."
+  },
+  "response_long": "Response over {max, number} characters.",
+  "@response_long": {
+    "description": "Refusal: a rule's response is longer than a Discord message.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "channels_full": "Channels over {max, number}.",
+  "@channels_full": {
+    "description": "Refusal: a rule's channel list has too many channels.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "channels_invalid": "Channel invalid.",
+  "@channels_invalid": {
+    "description": "Refusal: a rule's channel list holds an ID that is no channel."
+  },
+  "cooldown_invalid": "Cooldown: 0s to {max}, in whole seconds.",
+  "@cooldown_invalid": {
+    "description": "Refusal: a rule's cooldown isn't a duration (as in 30s or 1h30m) in the range.",
+    "placeholders": {
+      "max": {
+        "type": "Duration",
+        "format": "value"
+      }
+    }
+  },
+  "rules_full": "Rule limit reached: {max, number}.",
+  "@rules_full": {
+    "description": "Refusal: the server has the most auto response rules allowed.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "edit_stale": "Rule changed since you opened it.",
+  "@edit_stale": {
+    "description": "Refusal: someone else changed the rule after the editor loaded it; the page offers to reload it."
+  },
+  "sample_long": "Message over {max, number} characters.",
+  "@sample_long": {
+    "description": "Refusal: the sample message of a rule test is longer than a Discord message can be.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "audit_created": "auto response {name}: create",
+  "@audit_created": {
+    "description": "Dashboard audit trail: a rule was created.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_edited": "auto response {name}: edit",
+  "@audit_edited": {
+    "description": "Dashboard audit trail: a rule was edited.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_enabled": "auto response {name}: enable",
+  "@audit_enabled": {
+    "description": "Dashboard audit trail: a rule was switched on.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_disabled": "auto response {name}: disable",
+  "@audit_disabled": {
+    "description": "Dashboard audit trail: a rule was switched off.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_deleted": "auto response {name}: delete",
+  "@audit_deleted": {
+    "description": "Dashboard audit trail: a rule was deleted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
+}

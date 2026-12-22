@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Kind } from "@/api/gen/settingsapi";
 import { relativeTime } from "@/app/strings";
-import { filterGroups } from "@/components/picker";
+import { channelGroups, filterGroups } from "@/components/picker";
 import { field, kindsGroup, recordsGroup } from "@/test/settings";
 import {
   afterSave,
@@ -20,7 +20,6 @@ import {
   withGroup,
   withoutKey,
 } from "./model";
-import { channelGroups } from "./pickers";
 
 /** A single-line field of kind, for wireValue. */
 function kindOnly(kind: Kind) {

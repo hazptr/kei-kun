@@ -1,4 +1,5 @@
 modlog: Messages
 mod: Moderation
+autoresp: Auto responses
 levels: Levels
 settings: Settings

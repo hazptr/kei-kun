@@ -58,6 +58,16 @@ packages:
       people.Person: people.Person
     frontmatter: |
       import type * as people from "./people";
+  - path: github.com/hazptr/kei-kun/internal/autoresp
+    include_files: [api.go]
+    output_path: web/src/api/gen/autoresp.ts
+    # Typed constant groups (Match) become a TypeScript union.
+    enum_style: union
+    type_mappings:
+      <<: *types
+      people.Person: people.Person
+    frontmatter: |
+      import type * as people from "./people";
   - path: github.com/hazptr/kei-kun/internal/levels
     include_files: [api.go]
     output_path: web/src/api/gen/levels.ts

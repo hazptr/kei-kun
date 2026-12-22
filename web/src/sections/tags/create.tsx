@@ -4,9 +4,10 @@ import { Link, useNavigate } from "react-router";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
+import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { BodyField, DeleteCallField, NameField, Problem, RolesField } from "./fields";
+import { BodyField, DeleteCallField, NameField, RolesField } from "./fields";
 import {
   contentOk,
   createPath,

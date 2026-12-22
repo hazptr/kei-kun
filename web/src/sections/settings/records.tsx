@@ -2,15 +2,15 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import type { Field, Item } from "@/api/gen/settingsapi";
 import { t } from "@/app/strings";
+import { DurationInput } from "@/components/duration-input";
+import { describedBy, ProblemText } from "@/components/problem-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
-import { DurationInput } from "./duration-input";
 import { ids, newRow, type Problems, type RecordRow, type RowsChange } from "./model";
 import { ChannelPicker } from "./pickers";
-import { describedBy, ProblemText } from "./problem-text";
 import type { Pickers } from "./queries";
 
 interface RecordsEditorProps {

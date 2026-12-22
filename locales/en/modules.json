@@ -65,6 +65,26 @@
   "@settings.tags.on": {
     "description": "Settings form: the tags module's mode: running."
   },
+  "settings.autoresp.label": "Auto responses",
+  "@settings.autoresp.label": {
+    "description": "Settings form: label of the autoresp module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.autoresp.help": "Answers to messages that match a rule.",
+  "@settings.autoresp.help": {
+    "description": "Settings form: help under the autoresp module's mode: what the module does."
+  },
+  "settings.autoresp.off": "Off",
+  "@settings.autoresp.off": {
+    "description": "Settings form: the autoresp module's mode: not running; its pages are hidden."
+  },
+  "settings.autoresp.shadow": "Shadow",
+  "@settings.autoresp.shadow": {
+    "description": "Settings form: the autoresp module's mode: matching messages are logged, not answered; the Auto responses page works."
+  },
+  "settings.autoresp.on": "On",
+  "@settings.autoresp.on": {
+    "description": "Settings form: the autoresp module's mode: running."
+  },
   "settings.levels.label": "Levels",
   "@settings.levels.label": {
     "description": "Settings form: label of the levels module's mode (Modules page and the module's own settings page)."

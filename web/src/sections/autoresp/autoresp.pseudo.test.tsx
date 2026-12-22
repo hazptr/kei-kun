@@ -1,0 +1,89 @@
+import { screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fullTime } from "@/app/list";
+import { relativeTime } from "@/app/strings";
+import { renderApp } from "@/test/app";
+import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
+import { base, row, rule, rules, rulesApi, tested, updated } from "./fixtures";
+import { section } from "./routes";
+
+vi.mock("@/app/strings", async (importOriginal) =>
+  (await import("@/test/pseudo")).pseudoStrings(importOriginal),
+);
+
+const now = Date.parse("2026-12-13T18:00:00Z");
+const created = rule().createdAt;
+
+// Data shown as it comes: the server's section title, names, the rule's own text, times.
+const values = [
+  "Helper", // the bot
+  "Auto responses",
+  "Rowan",
+  "sora",
+  "See the guide for kei",
+  "See the guide",
+  "install (?P<app>\\w+)",
+  "install kei",
+  "install",
+  "support",
+  "general",
+  "Questions",
+  "kei",
+  "{0}",
+  "{1} {app}",
+  "{2}",
+  (1234).toLocaleString(),
+  relativeTime(created, now),
+  relativeTime(updated, now),
+  fullTime(created),
+  fullTime(updated),
+  "R", // avatars' initials
+  "S",
+];
+
+function render(path: string, canManage = true) {
+  const { api } = rulesApi(
+    {
+      [`${base}/rules`]: rules([row(), row({ id: 6, enabled: false })], "c1"),
+      [`${base}/rules/5`]: rule(),
+    },
+    () => tested,
+    canManage,
+  );
+  return renderApp(api, { path, sections: [section] });
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("auto responses in en-XA", () => {
+  it.each([true, false])("leaves no English in the list (manage: %s)", async (canManage) => {
+    render("/m/autoresp", canManage);
+    await screen.findAllByText("See the guide");
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English on a rule's page, its test and the delete dialog", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now });
+    const { user } = render("/m/autoresp/5");
+    await screen.findByRole("heading", { name: "install", level: 1 });
+    await user.click(screen.getByRole("button", { name: pseudo("Test") }));
+    await screen.findByText(pseudo("Matches"));
+    await waitFor(() => expect(document.body.textContent).toContain("support"));
+    expectNoEnglish(renderedTexts(), values);
+    await user.click(screen.getAllByRole("button", { name: pseudo("Add channel") })[0] as Element);
+    await screen.findByRole("option", { name: "general" });
+    expectNoEnglish(renderedTexts(), values);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: pseudo("Delete") }));
+    await screen.findByRole("alertdialog");
+    expectNoEnglish(renderedTexts(), values);
+  });
+
+  it("leaves no English in the new rule form", async () => {
+    render("/m/autoresp/new");
+    await screen.findByRole("heading", { name: pseudo("New rule"), level: 1 });
+    expectNoEnglish(renderedTexts(), values);
+  });
+});

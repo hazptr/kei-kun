@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { searchOf, searchParams } from "@/app/search";
 import {
   aliasesPath,
   aliasPath,
@@ -9,8 +10,6 @@ import {
   roleNameOf,
   rolesOk,
   rolesPath,
-  searchOf,
-  searchParams,
   tagId,
   tagPage,
   tagPath,

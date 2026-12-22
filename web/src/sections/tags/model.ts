@@ -8,6 +8,7 @@ import {
   PathTag,
   PathTags,
 } from "@/api/gen/tags";
+import { searchParams } from "@/app/search";
 
 // The tags section's requests and the client-side limits its forms hint at; the server is
 // authoritative on both.
@@ -21,32 +22,11 @@ export const listPath = "/m/tags";
 /** The app's path of the new tag form. */
 export const newPath = `${listPath}/new`;
 
-/** At most how many characters the search may have (webapi.MaxText). */
-export const maxQuery = 100;
-
-/** How long typing in the search pauses before the list is asked. */
-export const searchDelayMs = 300;
-
 /** The query keys: every list (any search), the roles and one tag. */
 export const listKey = ["tags", "list"] as const;
 export const rolesKey = ["tags", "roles"] as const;
 export function tagKey(id: number): readonly [string, string, number] {
   return ["tags", "tag", id];
-}
-
-/** The search in the page's URL: trimmed, "" when longer than maxQuery. */
-export function searchOf(params: URLSearchParams): string {
-  const q = (params.get("q") ?? "").trim();
-  return [...q].length <= maxQuery ? q : "";
-}
-
-/** The URL's search for `q`. */
-export function searchParams(q: string): URLSearchParams {
-  const p = new URLSearchParams();
-  if (q !== "") {
-    p.set("q", q);
-  }
-  return p;
 }
 
 /** GET /tags's path and query for the search `q`. */

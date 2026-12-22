@@ -1,0 +1,190 @@
+package autoresp
+
+import (
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/people"
+)
+
+// The Auto responses section's API (ADR 0023): paths and wire types. tygo turns this file into
+// web/src/api/gen/autoresp.ts (tygo.yaml); it holds only types and constants that go on the wire.
+
+// The section's routes, under /api/m/autoresp.
+const (
+	// PathRules lists the rules (GET: Rules, in match order; filters q, matching a part of the
+	// name, the pattern or the response; before, the cursor; limit) and creates one (POST:
+	// RuleInput, answered with the new Rule).
+	PathRules = "/rules"
+	// PathRule is one rule ({id}): GET answers Rule, PATCH (EditRule) replaces its fields and
+	// answers Rule, DELETE removes it and answers Deleted; 404 not_found without one. A PATCH is
+	// 409 conflict when the rule changed since baseUpdatedAt.
+	PathRule = "/rules/{id}"
+	// PathEnabled switches the rule on or off (PATCH: SetEnabled), answered with the Rule; 404 and
+	// 409 as PathRule's PATCH.
+	PathEnabled = "/rules/{id}/enabled"
+	// PathTest checks a sample message against an unsaved rule (POST: Test, answered with Tested);
+	// it changes nothing.
+	PathTest = "/test"
+	// PathChannels is GET: the channels a rule may name that the viewer may see (Channels).
+	PathChannels = "/channels"
+)
+
+// Limits of a rule, shared with the app's forms.
+const (
+	// MaxRules is how many rules a server may have.
+	MaxRules = 200
+	// MaxName is a name's length in characters.
+	MaxName = 64
+	// MaxPattern is a pattern's length in characters.
+	MaxPattern = 500
+	// MaxResponse is a response's length in UTF-16 code units, Discord's message limit.
+	MaxResponse = 2000
+	// MaxChannels is how many channels each of a rule's lists may have.
+	MaxChannels = 25
+	// MaxSample is a test message's length in characters, Discord's longest message.
+	MaxSample = 4000
+)
+
+// Match is how a rule's pattern is compared with a message.
+type Match string
+
+// The match types, in the order rules are tried.
+const (
+	// MatchExact is the whole message, surrounding white space aside.
+	MatchExact Match = "exact"
+	// MatchStartsWith is the message's start.
+	MatchStartsWith Match = "starts_with"
+	// MatchWord is anywhere, with no letter, digit or _ next to it.
+	MatchWord Match = "word"
+	// MatchContains is anywhere.
+	MatchContains Match = "contains"
+	// MatchRegex is an RE2 pattern, matched anywhere.
+	MatchRegex Match = "regex"
+)
+
+// Rules is GET /rules: a webapi.Page of RuleRow.
+type Rules struct {
+	Items []RuleRow `json:"items"`
+	Next  string    `json:"next"` // the cursor of the following page (?before=); "" on the last
+}
+
+// RuleRow is one rule of the list.
+type RuleRow struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	MatchType Match  `json:"matchType"`
+	Pattern   string `json:"pattern"`
+	// Preview is the response's first 200 characters on one line, ending in "…" when cut.
+	Preview   string    `json:"preview"`
+	Uses      int64     `json:"uses"`
+	Enabled   bool      `json:"enabled"`
+	UpdatedAt time.Time `json:"updatedAt"` // as Rule's
+}
+
+// RuleInput is a rule's fields as the form sends them: POST /rules.
+type RuleInput struct {
+	Name       string         `json:"name"`
+	MatchType  Match          `json:"matchType"`
+	Pattern    string         `json:"pattern"`
+	IgnoreCase bool           `json:"ignoreCase"`
+	Response   string         `json:"response"`
+	OnlyIn     []snowflake.ID `json:"onlyIn"` // empty: every channel
+	NotIn      []snowflake.ID `json:"notIn"`  // wins over OnlyIn
+	// Reply answers as a reply to the message.
+	Reply bool `json:"reply"`
+	// DeleteMessage deletes the matched message once the response was sent.
+	DeleteMessage bool `json:"deleteMessage"`
+	// Cooldown is the rule's quiet time per channel, "0s" to "1d", as the settings write durations.
+	Cooldown string `json:"cooldown"`
+	Enabled  bool   `json:"enabled"`
+}
+
+// Rule is GET /rules/{id}, and the answer to every change but a delete: the rule in full.
+type Rule struct {
+	ID            int64          `json:"id"`
+	Name          string         `json:"name"`
+	MatchType     Match          `json:"matchType"`
+	Pattern       string         `json:"pattern"`
+	IgnoreCase    bool           `json:"ignoreCase"`
+	Response      string         `json:"response"`
+	OnlyIn        []snowflake.ID `json:"onlyIn"`
+	NotIn         []snowflake.ID `json:"notIn"`
+	Reply         bool           `json:"reply"`
+	DeleteMessage bool           `json:"deleteMessage"`
+	Cooldown      string         `json:"cooldown"`
+	Enabled       bool           `json:"enabled"`
+	Uses          int64          `json:"uses"`
+	CreatedAt     time.Time      `json:"createdAt"`
+	// UpdatedAt is the rule's version: a change sends it back as baseUpdatedAt, as it came.
+	UpdatedAt time.Time `json:"updatedAt"`
+	// CreatedBy and UpdatedBy are who made the rule and who last changed it; null for no one.
+	CreatedBy *snowflake.ID `json:"createdBy" tstype:"string | null,required"`
+	UpdatedBy *snowflake.ID `json:"updatedBy" tstype:"string | null,required"`
+	// People names them, keyed by ID.
+	People map[snowflake.ID]people.Person `json:"people"`
+}
+
+// EditRule is PATCH /rules/{id}: every field, replaced, and the UpdatedAt the editor started from.
+type EditRule struct {
+	Rule          RuleInput `json:"rule"`
+	BaseUpdatedAt time.Time `json:"baseUpdatedAt"`
+}
+
+// SetEnabled is PATCH /rules/{id}/enabled.
+type SetEnabled struct {
+	Enabled       bool      `json:"enabled"`
+	BaseUpdatedAt time.Time `json:"baseUpdatedAt"`
+}
+
+// Deleted is DELETE /rules/{id}: the rule removed.
+type Deleted struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// Test is POST /test: the parts of an unsaved rule that decide a match and its response, and the
+// sample message.
+type Test struct {
+	MatchType  Match  `json:"matchType"`
+	Pattern    string `json:"pattern"`
+	IgnoreCase bool   `json:"ignoreCase"`
+	Response   string `json:"response"`
+	Message    string `json:"message"`
+}
+
+// Tested is a test's result.
+type Tested struct {
+	Matches bool `json:"matches"`
+	// Captures are what the regex captured that a response can use, {0} first; empty for the other
+	// types and without a match.
+	Captures []Capture `json:"captures"`
+	// Response is the response filled in, the viewer as the member and "#channel" as the channel;
+	// "" without a match, or when it would send nothing.
+	Response string `json:"response"`
+}
+
+// Capture is one group of a match.
+type Capture struct {
+	// Keys are the placeholders it fills, without braces: its number, its name.
+	Keys  []string `json:"keys"`
+	Value string   `json:"value"`
+	// Took is false for a group that took no part in the match: its placeholder is empty.
+	Took bool `json:"took"`
+}
+
+// Channels is GET /channels: by position.
+type Channels struct {
+	Channels []Channel `json:"channels"`
+}
+
+// Channel is one channel; categories are listed for the picker's headings.
+type Channel struct {
+	ID       snowflake.ID `json:"id"`
+	Name     string       `json:"name"`
+	Type     int          `json:"type"` // Discord's channel type number
+	Position int          `json:"position"`
+	// ParentID is the channel's category; null for none.
+	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`
+}

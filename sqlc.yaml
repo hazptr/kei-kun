@@ -94,6 +94,13 @@ sql:
         out: internal/tags/internal/queries
   - engine: postgresql
     schema: internal/db/migrations
+    queries: internal/autoresp/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/autoresp/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
     queries: internal/levels/queries.sql
     gen:
       go:

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +20,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/autoresp"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extannounce"
@@ -27,6 +31,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/testdb"
+	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
 // The channels and the member of the Shadow tests through the host.
@@ -232,6 +237,75 @@ func addTag(t *testing.T, s *shadowHost, name, content string) {
 		return
 	}
 	t.Fatal("tags not built")
+}
+
+// TestAutorespShadowThroughHost: auto responses on the host main builds, a rule set to delete what
+// it answers. In Shadow a matching message is logged as would answer with no Discord write; On, it
+// is answered in the channel and then deleted. The module has no command or component to register.
+func TestAutorespShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			s := startShadowHost(t, "autoresp", mode, defaultSettings(), nil)
+			addAutoResponse(t, s, autoresp.RuleInput{
+				Name: "help", MatchType: autoresp.MatchWord, Pattern: "help", Response: "See the guide", DeleteMessage: true,
+				Cooldown: "10s", Enabled: true,
+			})
+			at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+			s.say(at, "help me")
+			stopHost(t, s.h, s.posts)
+			w := s.writes()
+			switch mode {
+			case core.ModeShadow:
+				if len(w) != 0 {
+					t.Errorf("Discord writes in Shadow: %+v", w)
+				}
+				if !s.logs.has("would answer") {
+					t.Error("no would answer log")
+				}
+			default:
+				if len(w) != 2 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat ||
+					w[1].Method != discordtest.MethodDeleteMessage || w[1].MessageID != snowflake.New(at) {
+					t.Errorf("writes On %+v, want the response, then the message deleted", w)
+				}
+			}
+			if errs := s.errs.errors(); len(errs) != 0 {
+				t.Errorf("error records: %q", errs)
+			}
+		})
+	}
+}
+
+// addAutoResponse creates a rule through the built module's dashboard route (a DB-only action,
+// which works in Shadow too).
+func addAutoResponse(t *testing.T, s *shadowHost, in autoresp.RuleInput) {
+	t.Helper()
+	i := slices.IndexFunc(s.h.Modules(), func(m core.Module) bool { return m.Name() == autoresp.Name })
+	m, ok := s.h.Modules()[i].(*autoresp.Module)
+	if !ok {
+		t.Fatal("auto responses not built")
+	}
+	section, err := webapi.Collect(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, autoresp.PathRules, bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: shadowMember, Name: "someone"}))
+	for _, ep := range section.Endpoints {
+		if ep.Method == http.MethodPost && ep.Path == autoresp.PathRules {
+			if err := ep.Serve(httptest.NewRecorder(), r); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("no create route")
 }
 
 // TestLevelsShadowThroughHost: levels on the host main builds, levels.shadow off, announcements

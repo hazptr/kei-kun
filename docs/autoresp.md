@@ -1,0 +1,161 @@
+# Auto responses
+
+Package `internal/autoresp` ([ADR 0023](adr/0023-auto-responses.md)). A rule answers a member's
+message whose text matches it. Holders of `autoresp.manage` make rules on the dashboard's Auto
+responses section, with a test box that runs the bot's own matcher; there is no command.
+
+## Matching
+
+Only messages by members are read: bots, webhooks and system messages are ignored, and so are
+messages an earlier step took (anti-spam, a tag call).
+
+At most one rule answers a message: the first one that is enabled, allowed in the channel and
+matches. Rules are tried by match type, the oldest first within one type:
+
+| Match type | Matches |
+|---|---|
+| Exact | the whole message, surrounding white space aside |
+| Starts with | the message's start |
+| Word | the text anywhere, with no letter, digit or `_` of any script next to it |
+| Contains | the text anywhere |
+| Regex | an [RE2](https://github.com/google/re2/wiki/Syntax) pattern, anywhere (`^` and `$` tie it to the message's ends) |
+
+- **Ignore case** compares by Unicode simple folding: `É` is `é`, but `ß` isn't `ss`.
+- A message and a text pattern are compared in NFC, so a character typed composed or as a letter
+  with a combining mark is the same. A regex is taken as written.
+- A vowel sign of scripts that write them as marks (Devanagari, Thai) counts as no letter, so Word
+  can match inside such a word.
+
+**Channels**: *Only in* limits a rule to its channels, *Not in* keeps it out of its channels and
+wins over *Only in*. A thread counts as its parent channel. A rule with a
+*Not in* list doesn't answer in a channel the bot's cache doesn't know, which may be a thread of one
+of them.
+
+**Members** in the scope `autoresp.exempt` ([access.md](access.md)) get no responses. No group is in
+it by default.
+
+### Regexes
+
+RE2 has no lookaheads, lookbehinds or backreferences; in return a pattern's time grows only with the
+message's length and the pattern's size. A pattern is refused when it:
+
+- doesn't compile, with the engine's reason (`invalid or unsupported Perl syntax: (?=`);
+- matches the empty text, since it would answer every message;
+- compiles to more than 1,000 instructions (`a{1000}` does), or takes the enabled rules past 10,000
+  together;
+- names a group `user`, `mention` or `channel`.
+
+## Responses
+
+A response is a text of at most 2000 UTF-16 units. **Placeholders** are filled in one pass (text a
+placeholder brings in is never read again):
+
+| Placeholder | Becomes |
+|---|---|
+| `{user}` | The author's shown name (nickname, global name, username), Markdown escaped |
+| `{mention}` | A mention of the author, which pings them |
+| `{channel}` | A mention of the channel |
+| `{0}` to `{9}` | Regex: the whole match, and the groups by number |
+| `{name}` | Regex: the group `(?P<name>…)` |
+
+A group that took no part in the match is empty. Any other text in braces is sent as written. A
+response longer than Discord allows once filled in is cut, ending in `…`; one that comes out blank
+isn't sent.
+
+**Mentions**: only `{mention}` pings, and only the author. `@everyone`, roles and other members ping
+no one, wherever the text came from. A response that uses a capture holding a link is sent without
+embeds.
+
+Each rule also has:
+
+- **Send as reply**: the response replies to the message, without a ping.
+- **Delete message**: the message is deleted once the response was sent, never without one. A delete
+  Discord refuses leaves both and is counted.
+- **Cooldown** (`0s` to `1d`, default `10s`, whole seconds): the rule's quiet time per channel. A
+  message matched during it is taken and gets no answer; a later rule doesn't step in.
+
+A message a rule matches is claimed: later steps (a `github` reference) leave it alone. It still
+earns XP.
+
+## Limits
+
+200 rules, names of 64 characters (one rule per name, in any case), patterns of 500, 25 channels in
+each list.
+
+## Dashboard
+
+The Auto responses section, under `dashboard.use`, has three pages:
+
+- **Auto responses** (`/m/autoresp`): the rules in the order they are tried, with their match type,
+  pattern, the response's start, uses and a switch. The search looks in names, patterns and
+  responses.
+- **New rule** (`/m/autoresp/new`) and **a rule** (`/m/autoresp/<id>`): every field, and **Test**,
+  which checks a sample message against the fields as they are, saved or not: whether it matches,
+  what each placeholder of a regex captured and the response. A browser's regexes differ from RE2, so
+  the page always asks the bot. The test looks at the text only, not at channels, the scope, the
+  cooldown or other rules. A rule's page also shows its uses and who made and last changed it.
+
+Without `autoresp.manage` the fields are read only, and the switches, Test and Delete are left out.
+
+| Route | What |
+|---|---|
+| `GET /api/m/autoresp/rules` | The list in match order: `{"items": [row…], "next"}`. A row is `id`, `name`, `matchType` (`exact`, `starts_with`, `word`, `contains`, `regex`), `pattern`, `preview` (the response's first 200 characters on one line, ending in `…` when cut), `uses`, `enabled` and `updatedAt`. Takes `q` (`%` and `_` literal), `before` and `limit`. |
+| `POST /api/m/autoresp/rules` | Creates a rule and answers it in full. The body: `name`, `matchType`, `pattern`, `ignoreCase`, `response`, `onlyIn` and `notIn` (channel IDs), `reply`, `deleteMessage`, `cooldown` (`"30s"`, `"1h30m"`) and `enabled`. |
+| `GET /api/m/autoresp/rules/{id}` | The rule in full: those fields, `id`, `uses`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy` (`null` until changed) and `people`. |
+| `PATCH /api/m/autoresp/rules/{id}` | Replaces every field: `{"rule", "baseUpdatedAt"}`, `baseUpdatedAt` the `updatedAt` the editor started from. |
+| `PATCH /api/m/autoresp/rules/{id}/enabled` | Switches the rule: `{"enabled", "baseUpdatedAt"}`. |
+| `DELETE /api/m/autoresp/rules/{id}` | Deletes the rule: `{"id", "name"}`. |
+| `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response"}`. |
+| `GET /api/m/autoresp/channels` | The channels the lists may name: those the viewer may see, threads aside, by position. |
+
+Errors:
+
+- `403` `missing_capability`: a change or a test without `autoresp.manage`.
+- `404` `not_found`: no such rule.
+- `409` `conflict`: the rule changed since `baseUpdatedAt`. The page offers **Reload**.
+- `422` `validation`: a field was refused, each reason in `fields`; the rule limit has no field.
+
+Every change is in the [audit trail](dashboard.md#audit-trail), for example `auto response help: edit`.
+
+## Modes
+
+The module's mode (`modules` `autoresp`: Off, Shadow or On, Off by default, applied at the next
+start; [architecture.md](architecture.md#module-modes)):
+
+- **Off**: nothing runs and the Auto responses pages are gone. The rules are kept.
+- **Shadow**: a message a rule would answer is logged as `would answer`, with the rule, channel and
+  member (one line a minute, the rest at debug and counted), and passes on. The pages and changes
+  work, so rules can be written and tried first.
+- **On**: rules answer.
+
+## Failure behaviour
+
+- **No database read per message.** The compiled rules live in memory and are swapped whole. A change
+  is live before the dashboard's answer. If the reload after it fails, the change is saved, the older
+  rules stay in use, health is Degraded (`Rules outdated: reload failed`) and a job retries every
+  30 s. It also loads the rules at start; until then messages pass, and health tries the load itself and
+  says `Rules not loaded` while it fails.
+- **A stored pattern that no longer compiles** (a new Go version could refuse one) skips its rule:
+  Degraded, `Invalid rules skipped: <names>`.
+- **Response queue**: 2 workers, 100 responses, 1 MiB; 15 s for the send, its retry and the delete. A
+  response waiting over a minute is dropped. A dropped or failed one gives its cooldown back and
+  leaves the message. Repeated transient failures pause a route for up to a minute: `send` holds the
+  responses, `delete` skips its deletions (counted).
+- **The message is gone**: a response set to reply is sent once more without the reference.
+- **Missing permissions**: if Discord refuses a response with `50001` or `50013`, that channel gets
+  none for 10 minutes, with a warning; matching messages are still claimed.
+- **Uses** are counted after the send, in a short bounded write.
+- **Changes racing each other** run one at a time, so the limits hold.
+
+**Health**: `Rules`, `Active rules` (enabled and valid), and when above 0 `Paused channels`,
+`Messages not deleted` and `Access cache misses` (an exemption the caches couldn't tell, read as not
+exempt), then the queue's fields.
+
+**Cost per message**, 200 rules of every type, 40 of them regexes, on a Ryzen 7 5800XT
+(`BenchmarkStep`): about 0.11 ms for a 70-character message and 6.4 ms for one of 4,000. The worst
+patterns the instruction limit lets through took 0.24 s on 4,000 characters.
+
+## Permissions
+
+View Channels, Send Messages, Send Messages in Threads, Read Message History (needed to reply), and
+Manage Messages (deleting the messages of rules set to delete them).

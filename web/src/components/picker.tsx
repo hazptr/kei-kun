@@ -1,4 +1,19 @@
-import { Check, ChevronDown, LoaderCircle, Plus, Search, XIcon } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Folder,
+  Hash,
+  Image,
+  LoaderCircle,
+  type LucideIcon,
+  Megaphone,
+  MessagesSquare,
+  Plus,
+  Radio,
+  Search,
+  Volume2,
+  XIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { t } from "@/app/strings";
 import { Button } from "@/components/ui/button";
@@ -6,8 +21,9 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-// The pickers the settings pages and the tag forms share: one ID or a list of IDs, chosen from
-// grouped options in a searchable listbox; and a role picker's kind over a list of roles.
+// The pickers the settings pages and the sections' forms share: one ID or a list of IDs, chosen
+// from grouped options in a searchable listbox; and a role and a channel picker's kinds over a
+// list of roles or channels.
 
 export function RoleDot({ color }: { readonly color: number | undefined }) {
   return (
@@ -436,5 +452,85 @@ export function rolesKind(roles: readonly RoleOption[], status: PickerKind["stat
     markerOf: (id: string) => <RoleDot color={roles.find((r) => r.id === id)?.color} />,
     addLabel: t("settings.addRole"),
     searchLabel: t("settings.searchRoles"),
+  };
+}
+
+/** What a channel picker reads of a channel; categories are listed for the headings. */
+export interface ChannelOption {
+  readonly id: string;
+  readonly name: string;
+  /** Discord's channel type number. */
+  readonly type: number;
+  readonly position: number;
+  readonly parentId: string | null;
+}
+
+/** Discord's channel type numbers the pickers draw. */
+const channelIcons: Readonly<Record<number, LucideIcon>> = {
+  2: Volume2,
+  4: Folder,
+  5: Megaphone,
+  13: Radio,
+  15: MessagesSquare,
+  16: Image,
+};
+const categoryType = 4;
+
+function ChannelIcon({ type }: { readonly type: number | undefined }) {
+  const Icon = (type !== undefined ? channelIcons[type] : undefined) ?? Hash;
+  return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
+}
+
+/**
+ * The channels a picker offers, grouped by category in the server's order: channels outside a
+ * category first. `types` (Discord's numbers) limits them; categories are offered only when it
+ * names them.
+ */
+export function channelGroups(
+  channels: readonly ChannelOption[],
+  types: readonly number[],
+): OptionGroup[] {
+  const offered = (c: ChannelOption) =>
+    types.length === 0 ? c.type !== categoryType : types.includes(c.type);
+  const option = (c: ChannelOption): PickerOption => ({
+    id: c.id,
+    name: c.name,
+    marker: <ChannelIcon type={c.type} />,
+  });
+  const byPos = [...channels].sort((a, b) => a.position - b.position);
+  const categories = byPos.filter((c) => c.type === categoryType);
+  const known = new Set(categories.map((c) => c.id));
+  const top = byPos.filter(
+    (c) => offered(c) && (c.type === categoryType || c.parentId === null || !known.has(c.parentId)),
+  );
+  const out: OptionGroup[] = [];
+  if (top.length > 0) {
+    out.push({ id: "", options: top.map(option) });
+  }
+  for (const cat of categories) {
+    const children = byPos.filter(
+      (c) => c.parentId === cat.id && c.type !== categoryType && offered(c),
+    );
+    if (children.length > 0) {
+      out.push({ id: cat.id, heading: cat.name, options: children.map(option) });
+    }
+  }
+  return out;
+}
+
+/** A channel picker over `channels`, loaded as `status` says, offering `types` (channelGroups): an
+ * ID the list lacks shows bare. */
+export function channelsKind(
+  channels: readonly ChannelOption[],
+  types: readonly number[],
+  status: PickerKind["status"],
+): PickerKind {
+  return {
+    groups: channelGroups(channels, types),
+    status,
+    nameOf: (id: string) => channels.find((c) => c.id === id)?.name ?? id,
+    markerOf: (id: string) => <ChannelIcon type={channels.find((c) => c.id === id)?.type} />,
+    addLabel: t("settings.addChannel"),
+    searchLabel: t("settings.searchChannels"),
   };
 }

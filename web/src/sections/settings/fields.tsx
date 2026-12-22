@@ -1,7 +1,9 @@
 import { Check, Lock, RotateCcw } from "lucide-react";
 import type { Field } from "@/api/gen/settingsapi";
 import { t } from "@/app/strings";
+import { DurationInput } from "@/components/duration-input";
 import type { PickerKind } from "@/components/picker";
+import { describedBy, ProblemText } from "@/components/problem-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +11,6 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { DurationInput } from "./duration-input";
 import {
   displayValue,
   type FormValue,
@@ -26,7 +27,6 @@ import {
   RolesPicker,
   roleKind,
 } from "./pickers";
-import { describedBy, ProblemText } from "./problem-text";
 import type { Pickers } from "./queries";
 import { RecordsEditor } from "./records";
 

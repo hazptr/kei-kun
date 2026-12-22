@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "levels", "extindex", "emoji",
+		"github", "tags", "autoresp", "levels", "extindex", "emoji",
 	}
 }
 
@@ -33,6 +33,7 @@ func accessReadExceptions() []string {
 		"extannounce/send.go:Permissions: discord.Permission",
 		"github/github.go:Permissions: discord.Permission",
 		"tags/tags.go:Permissions: discord.Permission",
+		"autoresp/autoresp.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
 		"emoji/emoji.go:Permissions: discord.Permission",
 		"cmdsync/cmdsync.go:invite: Permissions",
@@ -40,6 +41,7 @@ func accessReadExceptions() []string {
 		// A capability's Discord permission, in its declaration (§6, §11).
 		"mod/access.go:Capabilities: discord.Permission",
 		"tags/access.go:Capabilities: discord.Permission",
+		"autoresp/access.go:Capabilities: discord.Permission",
 		"levels/access.go:Capabilities: discord.Permission",
 		"emoji/access.go:Capabilities: discord.Permission",
 		// Discord's own gates: the permission the bot needs for a member action, and the role
@@ -63,6 +65,9 @@ func accessReadExceptions() []string {
 		// The dashboard applies the same rule to the session's roles (ADR 0016 amendment
 		// tags-options).
 		"tags/section.go:viewerOf: RoleIDs",
+		// The channel picker lists the channels the viewer may see, as the settings' does.
+		"autoresp/section.go:channels: discord.Permission",
+		"autoresp/section.go:channels: RoleIDs",
 		// Log content: the roles a leaving member had and a member update's role changes.
 		"modlog/embeds.go:LeaveEmbed: RoleIDs",
 		"modlog/embeds.go:MemberUpdateEmbeds: RoleIDs",

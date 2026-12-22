@@ -10,6 +10,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/antispam"
+	"github.com/hazptr/kei-kun/internal/autoresp"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/extannounce"
@@ -27,7 +28,7 @@ import (
 // it against the host's.
 func requiredPermissions() discord.Permissions {
 	return logpost.Permissions | modlog.Permissions | antispam.Permissions | extannounce.Permissions | github.Permissions |
-		mod.Permissions | tags.Permissions | levels.Permissions | emoji.Permissions
+		mod.Permissions | tags.Permissions | autoresp.Permissions | levels.Permissions | emoji.Permissions
 }
 
 // inviteCommand runs `kei-kun invite`: it prints the link that adds the bot to the bound server

@@ -1,26 +1,16 @@
-import { Lock, Plus, Search, Trash2, XIcon } from "lucide-react";
-import { type FormEvent, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Lock, Plus, Trash2 } from "lucide-react";
+import { memo, useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Person } from "@/api/gen/people";
 import type { Role, TagRow, Tags } from "@/api/gen/tags";
 import { ListState, useList, When } from "@/app/list";
 import { type People, PersonName } from "@/app/people";
+import { SearchBox, searchOf, searchParams } from "@/app/search";
 import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useTagRoles } from "./fields";
-import {
-  listKey,
-  maxQuery,
-  newPath,
-  roleNameOf,
-  searchDelayMs,
-  searchOf,
-  searchParams,
-  tagPage,
-  tagsQuery,
-} from "./model";
+import { listKey, newPath, roleNameOf, tagPage, tagsQuery } from "./model";
 
 // The tag list: the search (in the URL), the tags by primary name, Load more.
 
@@ -58,6 +48,7 @@ export function TagsPage() {
       </div>
       <div className="flex flex-col gap-4">
         <SearchBox
+          label={t("tags.search")}
           value={q}
           onSearch={(next, replace) => setParams(searchParams(next), { replace })}
         />
@@ -72,84 +63,6 @@ export function TagsPage() {
         </ListState>
       </div>
     </div>
-  );
-}
-
-/**
- * The search: what is typed settles for searchDelayMs before it goes to the URL (replacing the
- * history entry); Enter sends it at once, the clear button empties it.
- */
-function SearchBox({
-  value,
-  onSearch,
-}: {
-  readonly value: string;
-  readonly onSearch: (q: string, replace: boolean) => void;
-}) {
-  const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  const input = useRef<HTMLInputElement>(null);
-  if (value !== seen) {
-    // The URL changed elsewhere (back, a link): show it.
-    setSeen(value);
-    setText(value);
-  }
-  const search = useRef(onSearch);
-  search.current = onSearch;
-  useEffect(() => {
-    const q = text.trim();
-    if (q === value) {
-      return;
-    }
-    const timer = setTimeout(() => search.current(q, true), searchDelayMs);
-    return () => clearTimeout(timer);
-  }, [text, value]);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const q = text.trim();
-    if (q !== value) {
-      onSearch(q, false);
-    }
-  };
-  return (
-    <search className="relative w-full sm:w-72">
-      <form onSubmit={submit}>
-        <Search
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          ref={input}
-          type="search"
-          aria-label={t("tags.search")}
-          placeholder={t("tags.search")}
-          autoComplete="off"
-          maxLength={maxQuery}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="pr-9 pl-8 [&::-webkit-search-cancel-button]:hidden"
-        />
-        {text !== "" && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("list.clearSearch")}
-            className="absolute top-1/2 right-1 size-8 -translate-y-1/2 sm:right-1.5 sm:size-6"
-            onClick={() => {
-              setText("");
-              // The button goes once the text is empty: focus stays in the field.
-              input.current?.focus();
-              if (value !== "") {
-                onSearch("", false);
-              }
-            }}
-          >
-            <XIcon aria-hidden />
-          </Button>
-        )}
-      </form>
-    </search>
   );
 }
 

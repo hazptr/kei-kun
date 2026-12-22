@@ -199,6 +199,8 @@ linters:
             - pkg: github.com/hazptr/kei-kun/internal/github$
               desc: features don't import each other; move shared code to a shared package
             - pkg: github.com/hazptr/kei-kun/internal/tags$
+            - pkg: github.com/hazptr/kei-kun/internal/autoresp$
+              desc: features don't import each other; move shared code to a shared package
             - pkg: github.com/hazptr/kei-kun/internal/levels$
               desc: features don't import each other; move shared code to a shared package
             - pkg: github.com/hazptr/kei-kun/internal/emoji$

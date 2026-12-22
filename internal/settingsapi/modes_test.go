@@ -58,6 +58,7 @@ func TestModeRestart(t *testing.T) {
 				{Name: "modlog"},
 				{Name: "antispam", Shadow: true},
 				{Name: "tags"},
+				{Name: "autoresp"},
 				{Name: "extannounce"},
 				{Name: "extlookup"},
 				{Name: "github"},

@@ -16,6 +16,7 @@ type Modules struct {
 	Antispam    core.Mode
 	Modlog      core.Mode
 	Tags        core.Mode
+	Autoresp    core.Mode
 	Levels      core.Mode
 	GitHub      core.Mode
 	Extannounce core.Mode
@@ -40,6 +41,7 @@ func modeFields() map[string]func(*Modules) *core.Mode {
 		"antispam":    func(m *Modules) *core.Mode { return &m.Antispam },
 		"modlog":      func(m *Modules) *core.Mode { return &m.Modlog },
 		"tags":        func(m *Modules) *core.Mode { return &m.Tags },
+		"autoresp":    func(m *Modules) *core.Mode { return &m.Autoresp },
 		"levels":      func(m *Modules) *core.Mode { return &m.Levels },
 		"github":      func(m *Modules) *core.Mode { return &m.GitHub },
 		"extannounce": func(m *Modules) *core.Mode { return &m.Extannounce },
@@ -81,7 +83,7 @@ func ModulesSpec(features []Feature) Spec[Modules] {
 // modules on.
 func DefaultModules() Modules {
 	return Modules{
-		Antispam: core.ModeOff, Modlog: core.ModeOff, Tags: core.ModeOff, Levels: core.ModeOff,
+		Antispam: core.ModeOff, Modlog: core.ModeOff, Tags: core.ModeOff, Autoresp: core.ModeOff, Levels: core.ModeOff,
 		GitHub: core.ModeOff, Extannounce: core.ModeOff, Extlookup: core.ModeOff, Mod: core.ModeOff,
 		Emoji: core.ModeOff,
 	}

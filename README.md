@@ -27,6 +27,10 @@ in Go with Postgres, as one container.
   an owner, a uses counter and the placeholders `{user}`, `{mention}`, `{channel}` and `{args}`.
   Managers edit them with `/tags` or in the dashboard; `kei-kun tags import` reads the old bot's
   export. Starts in shadow mode.
+- **Auto responses** ([docs](docs/autoresp.md)): rules answering messages that match an exact text, a
+  start, a word, a part or a regular expression, with captures and placeholders in the response,
+  channel lists and a cooldown, and optionally deleting the message. Made on the dashboard, with a
+  test box. Off by default, with a shadow mode.
 - **Emoji** ([docs](docs/emoji.md)): staff add emoji from a message (*Add emoji*), pasted emoji or
   their links, 7TV and BTTV links (`/emoji add`), a 7TV search (`/emoji 7tv`), or an image file
   (`/emoji upload`), in Discord or on the dashboard's Emoji page, checked for name, size, format
@@ -58,7 +62,7 @@ live: [docs/setup.md](docs/setup.md).
 - [Operations](docs/operations.md): running, health, shutdown, backups, Postgres upgrades
 - [Configuration](docs/configuration.md): environment variables, settings, settings CLI
 - [Commands](docs/commands.md), [cases](docs/cases.md), [anti-spam](docs/antispam.md),
-  [logging](docs/logging.md), [tags](docs/tags.md) and [emoji](docs/emoji.md)
+  [logging](docs/logging.md), [tags](docs/tags.md), [auto responses](docs/autoresp.md) and [emoji](docs/emoji.md)
 - [Architecture](docs/architecture.md), [development](docs/development.md),
   [code standard](docs/code-standard.md), [translating](docs/translating.md),
   [decision records](docs/adr/README.md)
