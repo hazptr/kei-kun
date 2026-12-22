@@ -19,7 +19,9 @@ Decided by the operator on 2026-12-22:
 - issues are filed as the project's existing GitHub **user** account; an app acting as itself is out;
 - the person connecting may be signed in as himself, so the dashboard shows whose credential it is and
   asks before using it;
-- the review queue and showing the reporter's name are settings.
+- **filing is easy**: no issue waits for staff unless the server turns review on, and a member goes
+  through as few steps as possible;
+- the review queue and showing the reporter's name are settings, both off by default.
 
 He can sign in as that account, and he owns the GitHub organisation, so the account can join it.
 
@@ -147,7 +149,7 @@ mod log gets a post and health is Degraded.
 **Separate from `GITHUB_TOKEN`**: its own client instance, queue and rate limit, and its jobs run
 without that variable; neither credential stands in for the other. **Without `GITHUB_TOKEN`** filing
 works: `No token` in health then names the index alone and appears, as today, only while
-`github.repositories` isn't empty, and the duplicate step says that it can't search (§7).
+`github.repositories` isn't empty, and the preview says that duplicates weren't checked (§7).
 
 ### 2. The test
 
@@ -232,19 +234,20 @@ New shared package **`internal/secrets`**, table `secrets`:
 
 **`/issue new`** (`form`, autocompleted) and a **button** that staff post in a channel from the
 dashboard (*Post button*). Both open the same thing, ephemerally: a form picker when more than one is
-offered, then page 1.
+offered, then page 1. The steps are the form, its pages, likely duplicates when there are some, the
+preview, done.
 
 1. Each page's submit stores its answers in the draft and answers with the **card**: form, title, a row
    per page (`Done`, `2 missing`), *Continue*, a button per page, *Discard*.
-2. When every page is complete: **Possible duplicates** (§7), at most 5, each with its link and *This
-   one*, which ends the draft and gives the link. *None of these* goes on.
+2. When every page is complete, **only if there are any**: **Possible duplicates** (§7), at most 5, each
+   with its link and *This one*, which ends the draft and gives the link. *File anyway* goes on.
 3. **Preview**: title, repository, labels, the body as it will be written (the first 3000 characters,
    the whole as `issue.md` when longer), and always these lines: `Public on GitHub, posted by @login.`;
-   `Your name: not shown.` or `Your name: shown as <username>.`; and `Discord file links expire.` when
-   the text holds one. A body over 65,536 characters, counted as it will be written, gets `Too long.`
-   instead.
-4. *Submit* → `Filed: #123`, or `In review.`, or `Waiting.` The card is edited while its 15 minutes
-   last.
+   `Your name: not shown.` or `Your name: shown as <username>.`; `Discord file links expire.` when the
+   text holds one; and `Duplicates: not checked` where that is so (§7). A body over 65,536 characters,
+   counted as it will be written, gets `Too long.` instead.
+4. *Submit* → `Filed: #123`, or `Waiting.` (a limit or a pause), or `In review.` where review is on.
+   The card is edited while its 15 minutes last.
 
 **The preview is what is published.** *Submit*'s custom ID carries a hash over title, body, labels,
 assignees, type, target ID, account ID and the name choice. The server renders again; a different hash
@@ -302,12 +305,17 @@ zero-width space inside it. In this order:
 ### 7. Duplicates
 
 From `github`'s own index, for the target: open items and those closed in the last 90 days that share at
-least half of the title's words (`simple` full-text search, words of 3 letters and more, ranked). A
-target that isn't in the index, or an index without `GITHUB_TOKEN`: the step reads
-`Duplicates: not checked` with a link to GitHub's search for the title, and *Setup* shows
-`Duplicate search: off` with the reason.
+least half of the title's words (`simple` full-text search, words of 3 letters and more, ranked).
+First come issues another member filed from Discord with the same title in the last 24 hours, which the
+bot knows without the index. With none, the step isn't shown. A target that isn't in the index, or an
+index without `GITHUB_TOKEN`: the preview reads `Duplicates: not checked` with a link to GitHub's search
+for the title, and *Setup* shows `Duplicate search: off` with the reason.
 
 ### 8. Abuse
+
+Issues are published at once by default. Against abuse stand the limits, blocking a person, the log
+(§11) and staff closing an issue (§10); none of them slows someone reporting a problem in good faith.
+Review is there for a server where that isn't enough.
 
 Member checks run at *Submit*, in one transaction under an advisory lock, and before opening a form
 where the answer is already known. Refusals name the limit and when it ends.
@@ -316,34 +324,36 @@ where the answer is already known. Refusals name the limit and when it ends.
 |---|---|---|
 | `mode` | `off` | `off`: nothing is filed, also nothing waiting; `trusted`: only `github.filing_trusted`, to try it out; `on` |
 | `forms` | none | at most 50 records with one field, `form` (`owner/name/file.yml`) |
-| `review` | `new_members` | `off`, `new_members`, `everyone` |
-| `trusted_after` | `3` | issues filed, and not removed by staff, before a member is no longer new; 1 to 20 |
+| `review` | `off` | `off`, `new_members`, `everyone` |
+| `trusted_after` | `3` | issues filed, and not removed by staff, before a member is no longer new to `review`; 1 to 20 |
 | `review_channel` | none | where waiting issues are posted; none: dashboard only |
 | `show_reporter` | `false` | §6 |
-| `member_daily` | `3` | submitted per member in 24 hours, 1 to 20 |
+| `member_daily` | `5` | submitted per member in 24 hours, 1 to 20 |
 | `server_hourly`, `server_daily` | `10`, `50` | **published** for everyone, 1 to 60 and 1 to 300: well under GitHub's limits |
-| `account_age`, `member_age` | `7d`, `1d` | least age of the Discord account and of the membership; `0` for none |
+| `account_age`, `member_age` | `1d`, `0` | least age of the Discord account and of the membership; `0` for none, since people often join because something is broken |
 
 | Scope | Default | Editor |
 |---|---|---|
 | `github.filing_trusted`: no member limits, no review | Staff | `settings.filing` |
 | `github.filing_only`: only these may file; empty: every member | none | `settings.filing` |
 
-- **Server limits count when an issue is published**, so junk that review rejects doesn't use them up.
+- **Server limits count when an issue is published**, so what review rejects doesn't use them up.
   Past one, filings wait and members see `Waiting.`; the mod log gets one post per limit and window, and
   health shows it.
 - **Blocking a person**: from a filing or the member page, for 7 days, 30 days or for good, with a
   reason. It rejects that member's filings in review and in the queue. The member sees `Not allowed.`
 - **Repeats across members**: a hash of title and answers, normalised. The same hash in the last 7 days
-  is refused with the first one's link; the same title from another member in the last 24 hours goes to
-  review whatever `review` says.
-- **Review**: a waiting issue is a post in `review_channel` (member, form, title, the raw text in a code
-  block, cut at 3000 characters, *Approve*, *Reject*, *Block*) and a row on the dashboard. The whole
+  is refused with the first one's link. The same title from another member in the last 24 hours isn't:
+  the member sees that issue as a likely duplicate (§7) and decides.
+- **Review**, when it is on: a waiting issue is a post in `review_channel` (member, form, title, the raw
+  text in a code block, cut at 3000 characters, *Approve*, *Reject*, *Block*) and a row on the
+  dashboard. The whole
   text is always attached as `issue.md`, and a cut one ends `… 12,300 more in issue.md`. The first
   decision wins; the other surface shows it. *Reject* asks for a reason, which the member gets.
-  *Approve* makes the checks of §9 and is refused, naming the one that fails. At most 2 per member in
-  review and 200 per server in review and queue together; `Full.` beyond. After 14 days in either they
-  expire. Health warns when `@everyone` can see the channel and when the oldest has waited 24 hours.
+  *Approve* makes the checks of §9 and is refused, naming the one that fails. At most 2 per member wait
+  in review. Health warns when `@everyone` can see the channel and when the oldest has waited 24 hours.
+- **What waits is bounded**: at most 200 filings per server in the queue and in review together; `Full.`
+  beyond. After 14 days in either they expire.
 - **GitHub's limits**: one writer, 2 seconds between writes. A `403` or `429` for a limit pauses all
   writes for `retry-after`, else 1 minute, doubling to 1 hour.
 
@@ -470,7 +480,10 @@ The dated entries in ADRs [0003](0003-module-architecture.md), [0004](0004-setti
 ## Consequences
 
 - Members without an account can report, and staff can trace each issue to its author. The project's
-  account answers for the text; review and limits are the counterweight.
+  account answers for the text.
+- **Nobody reads an issue before it is public**, unless the server turns review on. The counterweight is
+  the limits, blocking, the log, and staff closing what doesn't belong; the worst a server sees in a
+  day is `server_daily` issues.
 - The bot holds a credential that can write, and it must be replaced about once a year and after a new
   Discord token.
 - `goldmark` is a new dependency.
@@ -487,19 +500,23 @@ Each with its dashboard half, docs, Vitest and screenshots.
    is `409`; each refusal of §1; no settings change adds a target; a target with another ID is
    `unavailable`; the same token again revokes nothing, another one only after the running send; health
    without `GITHUB_TOKEN`; §2's live list, its results written into this ADR. Nothing can be filed.
-2. **`filing-flow`**: §5 to §7, §8 without review, §9, §10, *Issues* with *Filed* and *Failed*; `mode`
-   gains `trusted`. *Done*: golden bodies per element type against text GitHub wrote; fuzzed paging
+2. **`filing-flow`**, a complete feature **open to every member**: §5 to §7, §8 without review, §9, §10,
+   *Post button*, blocking a person, the member panel, *Issues* with *Filed* and *Failed*; `mode` gains
+   `trusted` and `on`. *Done*: golden bodies per element type against text GitHub wrote; fuzzed paging
    stays in Discord's limits; **a hostile corpus** (every form in Context and §6; fences across answers
    and in lists, quotes and HTML) sent through `POST /markdown` once and kept as golden output, with no
    `user-mention`, `issue-link` or `commit-link`; other URLs and code byte for byte; a changed name
    setting, form or account shows the preview again; each row of §9's tables and a crash at each step
    give at most one issue against a fake GitHub; a forged mark resolves nothing; no line of a close
-   comment starts with a command; limits under concurrent submits (`-race`). Live, in a test repository:
-   a rewritten URL leaves no backlink.
-3. **`filing-review`**: review on both surfaces, *Waiting*, *Post button*, the member panel, DMs for
-   decisions; `mode` gains `on`. *Done*: one winner between two surfaces; the post follows a dashboard
-   decision; a cut text is marked and attached whole; `off` holds approved filings; a block rejects
-   waiting ones; rejected ones use no server limit; expiry; closed DMs. **Open to members from here.**
+   comment starts with a command; limits under concurrent submits (`-race`);
+   a form without likely duplicates goes from its last page straight to the preview; a block rejects
+   queued filings and `off` holds them; closed DMs. Live, in a test repository: a rewritten URL leaves
+   no backlink.
+3. **`filing-review`**, the optional queue alone, built only if abuse shows that it is needed: `review`,
+   `trusted_after` and `review_channel`, review on both surfaces, *Waiting*, DMs for decisions. *Done*:
+   one winner between two surfaces; the post follows a dashboard decision; a cut text is marked and
+   attached whole; `off` holds approved filings; a block rejects waiting ones; rejected ones use no
+   server limit; expiry.
 
 ### Risks
 
@@ -507,5 +524,7 @@ Each with its dashboard half, docs, Vitest and screenshots.
   bot does, the account's role what a thief could.
 - **`goldmark` and GitHub's parser** could disagree on what is code. The corpus narrows it; what is left
   is a mention or a backlink, not access.
-- **Abuse that passes review** stays in the edit history until a GitHub administrator deletes the issue.
+- **Abuse is public until staff act**: without review they learn of it from the log. *Remove text* takes
+  it off the page; it stays in the edit history until a GitHub administrator deletes the issue. If that
+  happens often, slice 3 is the answer.
 - **A stolen dashboard session** with `github.connect` can replace the account, not read the token.
