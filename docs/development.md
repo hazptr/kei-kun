@@ -847,7 +847,7 @@ violations, ordering, concurrency where it matters). Use `internal/testdb`:
 ```go
 func TestSomething(t *testing.T) {
 	t.Parallel()
-	pool := testdb.Pool(t) // fresh schema, all migrations applied, dropped after the test
+	pool := testdb.Pool(t) // own database, all migrations applied, dropped after the test
 	...
 }
 ```
@@ -856,6 +856,7 @@ Until the first deployment the migrations are edited in place, so a development 
 before such an edit (or before the schema was split by owner) must be dropped and recreated; goose
 doesn't re-run a version it has applied.
 
+The first `Pool` on a server migrates a template database; each `Pool` is a copy of it.
 `testdb.URL(t)` gives a bare connection URL with its own empty schema when a test needs to run
 migrations itself. Tests of `internal/db` are in the external package `db_test`, because `testdb`
 imports `db`. `TestTableOwners` there checks that each package's SQL (its `queries.sql` and any
@@ -948,7 +949,7 @@ then bans and unbans them three times and logs the ban route's rate-limit header
 KEIKUN_TEST_LIVE_BAN_USER=<user ID> go test -run '^TestLiveBanBucketHeaders$' -count=1 -v
 ./internal/antispam/`.
 
-`testdb` creates `pg_trgm` in the test server's `public` schema before the first test schema, as
+`testdb` creates `pg_trgm` in the test database's `public` schema before the migrations run, as
 production's database has it; migrations name its operator classes schema-qualified
 (`public.gin_trgm_ops`). `TestDatabaseLocale` in `db` fails when the database's `LC_CTYPE` isn't a
 UTF-8 locale ([operations.md](operations.md#postgres-version)).

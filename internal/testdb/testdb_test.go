@@ -24,12 +24,12 @@ func TestPoolsAreIsolated(t *testing.T) {
 	}
 }
 
-func TestSchemaDroppedAfterTest(t *testing.T) {
+func TestDatabaseDroppedAfterTest(t *testing.T) {
 	t.Parallel()
-	var schema string
+	var name string
 	// The parent's cleanup runs once the subtest and its own cleanups have finished.
 	t.Cleanup(func() {
-		if schema == "" {
+		if name == "" {
 			return // the subtest skipped or failed
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -44,17 +44,17 @@ func TestSchemaDroppedAfterTest(t *testing.T) {
 			}
 		}()
 		var exists bool
-		if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)`, schema).Scan(&exists); err != nil {
+		if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&exists); err != nil {
 			t.Fatal(err)
 		}
 		if exists {
-			t.Errorf("schema %s still exists after its test ended", schema)
+			t.Errorf("database %s still exists after its test ended", name)
 		}
 	})
 	t.Run("inner", func(t *testing.T) {
 		t.Parallel()
 		pool := testdb.Pool(t)
-		if err := pool.QueryRow(t.Context(), `SELECT current_schema()`).Scan(&schema); err != nil {
+		if err := pool.QueryRow(t.Context(), `SELECT current_database()`).Scan(&name); err != nil {
 			t.Fatal(err)
 		}
 	})
