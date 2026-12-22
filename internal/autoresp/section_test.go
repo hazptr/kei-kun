@@ -145,6 +145,8 @@ func TestSectionRoutes(t *testing.T) {
 		{"DELETE /rules/{id}", CapManage, webapi.KindChange},
 		{"PATCH /rules/{id}/enabled", CapManage, webapi.KindChange},
 		{"POST /test", CapManage, webapi.KindQuery},
+		{"POST /test-image", CapManage, webapi.KindQuery},
+		{"GET /image-reader", webapi.CapUse, webapi.KindRead},
 		{"GET /channels", webapi.CapUse, webapi.KindRead},
 		{"GET /roles", webapi.CapUse, webapi.KindRead},
 		{"POST /import", CapImport, webapi.KindChange},

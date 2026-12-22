@@ -255,3 +255,38 @@ func oracle(exts []Extension, ignore []string) map[string][]string {
 	}
 	return out
 }
+
+// TestScreen: a part of a screen's line names an extension only as a whole, a language or version
+// at its end aside; the words of a longer line don't.
+func TestScreen(t *testing.T) {
+	t.Parallel()
+	m := New([]Extension{
+		{Pkg: "a", Names: []string{"Example Scans"}},
+		{Pkg: "b", Names: []string{"Other Toon", "abc"}},
+		{Pkg: "c", Names: []string{"Shared"}},
+		{Pkg: "d", Names: []string{"Shared"}},
+		{Pkg: "e", Names: []string{"Common"}},
+	}, []string{"Common"})
+	for _, tt := range []struct {
+		lines []string
+		want  []string
+	}{
+		{[]string{"Ongoing • Example Scans (EN)"}, []string{"a"}},
+		{[]string{"Ongoing·EXAMPLE-SCANS [pt-BR] "}, []string{"a"}},
+		{[]string{"ExampleScans"}, []string{"a"}},
+		{[]string{"Éxample scan"}, []string{"a"}},
+		{[]string{"Examplescans1.4.24"}, []string{"a"}},
+		{[]string{"Example Scans v1.4.24 (EN)"}, []string{"a"}},
+		{[]string{"x", "Other Toons", "Example Scans", "Example Scans"}, []string{"b", "a"}},
+		{[]string{"Shared"}, []string{"c", "d"}},
+		{[]string{"Read at Example Scans", "Example Scans 12", "Example", "abc", "Common", "• ·", ""}, nil},
+		{[]string{"Example", "Scans"}, nil},
+	} {
+		if got := m.Screen(tt.lines); !slices.Equal(got, tt.want) {
+			t.Errorf("Screen(%q) = %q, want %q", tt.lines, got, tt.want)
+		}
+	}
+	if got := (*Matcher)(nil).Screen([]string{"x"}); got != nil {
+		t.Errorf("nil matcher %q", got)
+	}
+}

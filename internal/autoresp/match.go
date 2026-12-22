@@ -15,6 +15,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
 // The matcher (ADR 0023): pure decisions over compiled rules and one message's text.
@@ -227,6 +228,7 @@ func (m *matcher) captures(s *subject) captures {
 type captures struct {
 	names []string // by group; "" for an unnamed one
 	text  string
+	image bool  // read in an image: a value is cut to what an answer repeats
 	at    []int // each group's start and end in text; -1 for one that took no part
 }
 
@@ -240,7 +242,12 @@ func (c *captures) value(i int) (v string, took bool) {
 	if c.at[2*i] < 0 {
 		return "", false
 	}
-	return c.text[c.at[2*i]:c.at[2*i+1]], true
+	v = c.text[c.at[2*i]:c.at[2*i+1]]
+	if c.image {
+		v, _, _ = strings.Cut(strings.TrimSpace(v), "\n")
+		v = discordfmt.Truncate(discordfmt.Plain(v), maxImageCapture)
+	}
+	return v, true
 }
 
 // lookup is the group the placeholder key names, by number ("0" to "9") or by name; ok is false
@@ -274,6 +281,9 @@ type rule struct {
 	reply       bool
 	deleteMatch bool
 	cooldown    time.Duration
+	showExt     bool
+	imagesIn    []snowflake.ID // the channels whose images it reads
+	image       imageMatcher   // set with imagesIn
 }
 
 // place is where a message was posted and by whom: its channel, a thread's parent (0: no thread),
@@ -295,17 +305,23 @@ func (r *rule) allowed(p place) bool {
 	if len(r.notIn) > 0 && (!p.known || p.in(r.notIn)) {
 		return false
 	}
-	if slices.ContainsFunc(r.notFor, func(id snowflake.ID) bool { return slices.Contains(p.roles, id) }) {
+	if r.keptFrom(p) {
 		return false
 	}
 	return len(r.onlyIn) == 0 || p.in(r.onlyIn)
 }
 
+// keptFrom reports whether the author has a role r is not for.
+func (r *rule) keptFrom(p place) bool {
+	return slices.ContainsFunc(r.notFor, func(id snowflake.ID) bool { return slices.Contains(p.roles, id) })
+}
+
 // ruleset is every enabled rule in match order. Never changed once published.
 type ruleset struct {
-	rules []*rule
-	total int      // stored rules, disabled ones too
-	bad   []string // names of enabled rules that no longer compile, skipped
+	rules  []*rule
+	images int      // how many of rules read images
+	total  int      // stored rules, disabled ones too
+	bad    []string // names of enabled rules that no longer compile, skipped
 	// cooldowns are every stored rule's, by ID: a reload ends the running ones of a changed rule.
 	cooldowns map[int64]time.Duration
 }
@@ -324,9 +340,18 @@ func build(rows []stored) *ruleset {
 			set.bad = append(set.bad, r.Name)
 			continue
 		}
+		var im imageMatcher
+		if len(r.ImagesIn) > 0 {
+			if im, refusal = compileImage(r.MatchType, r.Pattern); refused(refusal) {
+				set.bad = append(set.bad, r.Name)
+				continue
+			}
+			set.images++
+		}
 		set.rules = append(set.rules, &rule{
 			matcher: m, id: r.ID, name: r.Name, response: r.Response, onlyIn: r.OnlyIn, notIn: r.NotIn, notFor: r.NotForRoles,
 			reply: r.Reply, deleteMatch: r.DeleteMessage, cooldown: r.Cooldown,
+			showExt: r.ShowExtension, imagesIn: r.ImagesIn, image: im,
 		})
 	}
 	order := matchOrder()

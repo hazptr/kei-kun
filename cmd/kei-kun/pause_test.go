@@ -76,11 +76,12 @@ func TestBuildHostGlobal(t *testing.T) {
 }
 
 // repoDeps are repoModules' dependencies.
-func repoDeps(t *testing.T, cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Client) featureDeps {
+func repoDeps(t *testing.T, cfg Config, set botSettings, pool *pgxpool.Pool, client *bot.Client, issues *extissues.Service) featureDeps {
 	t.Helper()
+	log := slog.New(slog.DiscardHandler)
 	return featureDeps{
 		cfg: cfg, guild: discordtest.GuildID, set: set, pool: pool, client: client, acc: testAccess(t, discordtest.GuildID),
-		global: pendingReset{}, log: slog.New(slog.DiscardHandler),
+		idx: newIndex(cfg, discordtest.GuildID, set, pool, log), issues: issues, global: pendingReset{}, log: log,
 	}
 }
 
@@ -110,7 +111,7 @@ func TestRepoModulesIssues(t *testing.T) {
 		return e, g
 	}
 	set := defaultSettings()
-	mods, step, pages := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client), issues)
+	mods, step, pages := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, issues))
 	e, g := find(mods)
 	if e == nil || g == nil || len(step) != 1 || len(pages) != 1 {
 		t.Fatalf("modules %v, step %v", mods, step)
@@ -140,7 +141,7 @@ func TestRepoModulesIssues(t *testing.T) {
 		t.Errorf("catalog job: %v", err)
 	}
 	set.github = group[github.Settings]{problems: []core.FieldError{core.ErrText("github.repositories", "invalid")}}
-	mods, step, pages = repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client), issues)
+	mods, step, pages = repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, issues))
 	if e, g = find(mods); e == nil || g != nil || step != nil || pages != nil {
 		t.Fatalf("with github invalid: modules %v, step %v", mods, step)
 	}
@@ -162,7 +163,7 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	set := defaultSettings()
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
-	mods, _, _ := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client), extissues.New())
+	mods, _, _ := repoModules(testFeatureBuild(t, set, client, nil), repoDeps(t, cfg, set, pool, client, extissues.New()))
 	names := make([]string, len(mods))
 	for i, m := range mods {
 		names[i] = m.Name()

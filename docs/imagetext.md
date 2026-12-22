@@ -2,8 +2,8 @@
 
 The bot can read the text in members' images, so a feature can answer a screenshot as it answers a
 message ([ADR 0028](adr/0028-text-in-images.md)). A small container beside the bot, the **reader**,
-does the reading, on the host, without a cloud service. It is optional and off by default. No feature
-uses it yet.
+does the reading, on the host, without a cloud service. It is optional and off by default. [Auto
+responses](autoresp.md#images) use it, in the channels their rules name.
 
 ## Turn it on
 

@@ -13,6 +13,9 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
+	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
@@ -67,59 +70,153 @@ type response struct {
 	author   snowflake.ID
 	out      rendered
 	reply    bool
-	remove   bool // delete the message once the response was sent
+	image    bool   // it answers the message's image
+	pkg      string // the extension to name under it, "" for none
+	remove   bool   // delete the message once the response was sent
 	at       time.Time
 	cooldown time.Duration
+}
+
+// asked is the member's message a rule answers.
+type asked struct {
+	id, channel, author snowflake.ID
+	fill                filled
+}
+
+func askedBy(ch snowflake.ID, dm *discord.Message) asked {
+	return asked{id: dm.ID, channel: ch, author: dm.Author.ID, fill: filled{
+		user:    escapedName(reply.ShownName(dm.Author, dm.Member)),
+		mention: discord.UserMention(dm.Author.ID), channel: discord.ChannelMention(ch),
+	}}
 }
 
 // OnMessage implements core.Trigger (ADR 0023): the first rule in match order that is allowed in
 // the channel, isn't kept from the member's roles and matches their message claims it and queues its response; in the rule's
 // cooldown, in a paused channel, or with nothing to send it claims and sends nothing. A member in
-// autoresp.exempt is passed. It reads the rules, the cooldowns and the gateway caches only: no
+// autoresp.exempt is passed. A message no rule's text matches has its image read, when a rule reads
+// images there, and passes. It reads the rules, the cooldowns and the gateway caches only: no
 // database, no Discord (ADR 0014 §1). In Shadow it logs what it would answer and passes.
 func (m *Module) OnMessage(ctx context.Context, msg *core.Message) (core.Verdict, error) {
 	dm := &msg.Event.Message
-	if msg.Claimed != "" || !reply.MemberText(dm) || dm.Content == "" {
+	if msg.Claimed != "" || !reply.MemberText(dm) || dm.Content == "" && len(dm.Attachments) == 0 {
 		return core.Pass, nil
 	}
 	set := m.rules.Load()
 	if set == nil || len(set.rules) == 0 {
 		return core.Pass, nil
 	}
-	ch, author := msg.Event.ChannelID, dm.Author.ID
-	text := newSubject(dm.Content)
+	ch := msg.Event.ChannelID
 	at := m.placeOf(ch)
 	if dm.Member != nil {
 		at.roles = dm.Member.RoleIDs
 	}
-	r := set.find(&text, at)
-	if r == nil || m.exempt(author, dm.Member) {
+	var (
+		r    *rule
+		text subject
+	)
+	if dm.Content != "" {
+		text = newSubject(dm.Content)
+		r = set.find(&text, at)
+	}
+	if r == nil {
+		m.readImage(set, at, dm)
 		return core.Pass, nil
 	}
-	attrs := []slog.Attr{slog.String("rule", r.name), slog.Uint64("channel", uint64(ch)), slog.Uint64("user", uint64(author))}
+	if m.exempt(dm.Author.ID, dm.Member) {
+		return core.Pass, nil
+	}
+	m.respondTo(ctx, askedBy(ch, dm), r, r.captures(&text), false, func(s *extissues.Snapshot) []string {
+		return s.Find(extmatch.SkipText(dm.Content))
+	})
 	if m.inShadow {
+		return core.Pass, nil
+	}
+	return core.Claim, nil
+}
+
+// readImage hands dm's image to the reader when a rule of set reads images in at and could answer
+// there. The answer comes later (onImage), so the message passes on.
+func (m *Module) readImage(set *ruleset, at place, dm *discord.Message) {
+	if !set.readsImages(at) || m.cool.Held(at.channel, m.now()) {
+		return
+	}
+	img, ok := imagetext.FromMessage(dm)
+	if !ok || m.exempt(dm.Author.ID, dm.Member) {
+		return
+	}
+	a := askedBy(at.channel, dm)
+	m.images.Submit(img, func(ctx context.Context, text imagetext.Text, err error) {
+		if err == nil { // else counted and logged there
+			m.onImage(ctx, a, at, text.Lines)
+		}
+	})
+}
+
+// onImage answers a's image, of which lines were read, by the first rule in use now that reads images
+// in at and matches them.
+func (m *Module) onImage(ctx context.Context, a asked, at place, lines []imagetext.Line) {
+	set := m.rules.Load()
+	if len(lines) == 0 || !set.readsImages(at) {
+		return
+	}
+	s := newImageSubject(lines)
+	r := set.findImage(&s, at)
+	if r == nil {
+		return
+	}
+	m.respondTo(ctx, a, r, r.image.captures(&s), true, func(s *extissues.Snapshot) []string { return s.Screen(lineTexts(lines)) })
+}
+
+// onScreen is the one extension an image's lines name, "" for none or several.
+func (m *Module) onScreen(lines []imagetext.Line) string {
+	return only(m.issues.Current().Screen(lineTexts(lines)))
+}
+
+func lineTexts(lines []imagetext.Line) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.Text
+	}
+	return out
+}
+
+// respondTo queues r's response to a, whose text or image it matched with c, unless it is in its
+// cooldown, the channel is paused or there is nothing to send. names finds the extensions a names,
+// asked only when r shows one. In Shadow it logs what it would answer.
+func (m *Module) respondTo(ctx context.Context, a asked, r *rule, c captures, image bool, names func(*extissues.Snapshot) []string) {
+	attrs := []slog.Attr{slog.String("rule", r.name), slog.Uint64("channel", uint64(a.channel)), slog.Uint64("user", uint64(a.author))}
+	if image {
+		attrs = append(attrs, slog.String("source", "image"))
+	}
+	named := func() string {
+		if !r.showExt {
+			return ""
+		}
+		return only(names(m.issues.Current()))
+	}
+	if m.inShadow {
+		if pkg := named(); pkg != "" {
+			attrs = append(attrs, slog.String("extension", pkg))
+		}
 		level, all := m.shadow.Next(m.now(), slog.LevelInfo, attrs)
 		m.log.LogAttrs(ctx, level, "would answer", all...)
-		return core.Pass, nil
+		return
 	}
-	out := render(r.response, filled{
-		user:    escapedName(reply.ShownName(dm.Author, dm.Member)),
-		mention: discord.UserMention(author), channel: discord.ChannelMention(ch),
-	}, r.captures(&text))
+	out := render(r.response, a.fill, c)
 	if out.text == "" {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "auto response empty", attrs...)
-		return core.Claim, nil
+		return
 	}
-	key, now := coolKey{rule: r.id, channel: ch}, m.now()
-	if !m.cool.Allow(key, ch, now, r.cooldown) {
+	key, now := coolKey{rule: r.id, channel: a.channel}, m.now()
+	if !m.cool.Allow(key, a.channel, now, r.cooldown) {
 		m.log.LogAttrs(ctx, slog.LevelDebug, "auto response in cooldown", attrs...)
-		return core.Claim, nil
+		return
 	}
 	m.enqueue(ctx, &response{
-		key: key, name: r.name, message: dm.ID, author: author, out: out, reply: r.reply, remove: r.deleteMatch,
-		at: now, cooldown: r.cooldown,
+		key: key, name: r.name, message: a.id, author: a.author, out: out, image: image, pkg: named(),
+		// A misread must not delete a message, and an answer to an image says which.
+		reply: r.reply || image, remove: r.deleteMatch && !image, at: now, cooldown: r.cooldown,
 	})
-	return core.Claim, nil
 }
 
 // placeOf is ch as the rules' channel lists see it: a thread counts as its parent.
@@ -168,7 +265,7 @@ func (m *Module) enqueue(ctx context.Context, r *response) {
 	})
 }
 
-// respond sends r, deletes the matched message when the rule says so (only once the response went
+// respond sends r with its lines (the extension's, From the image), deletes the matched message when the rule says so (only once the response went
 // out), then counts the use on the queue's bookkeeping context. A refusal for permissions pauses
 // the channel; another failure gives the cooldown back; neither deletes the message.
 func (m *Module) respond(ctx context.Context, r *response) error {
@@ -176,6 +273,10 @@ func (m *Module) respond(ctx context.Context, r *response) error {
 	err := m.send(ctx, ch, r)
 	switch {
 	case err == nil:
+	case r.image && discorderr.UnknownReference(err): // the image is gone: nothing left to answer
+		m.cool.Release(r.key, r.at, r.cooldown)
+		m.log.DebugContext(ctx, "image gone before its auto response", slog.String("rule", r.name), slog.Uint64("channel", uint64(ch)))
+		return nil
 	case discorderr.MissingPermissions(err):
 		m.cool.Pause(ch, m.now())
 		m.log.WarnContext(ctx, "auto responses paused: missing permissions", slog.Uint64("channel", uint64(ch)),
@@ -197,16 +298,21 @@ func (m *Module) respond(ctx context.Context, r *response) error {
 }
 
 // send posts r in ch, once more without the reference when Discord says the message it replies
-// to is unknown. Each call is observed under the send route.
+// to is unknown, unless it answers that message's image. Each call is observed under the send route.
 func (m *Module) send(ctx context.Context, ch snowflake.ID, r *response) error {
 	var to snowflake.ID
 	if r.reply {
 		to = r.message
 	}
-	mc := r.out.message(r.author, to)
+	source := ""
+	if r.image {
+		source = "-# " + m.locales.ForServer().Text(msgFromImage())
+	}
+	out := r.out.under(m.extensionLine(ctx, r.pkg), source)
+	mc := out.message(r.author, to)
 	_, err := m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
 	actionq.Observe(ctx, routeSend, err)
-	if err != nil && mc.MessageReference != nil && discorderr.UnknownReference(err) {
+	if err != nil && !r.image && mc.MessageReference != nil && discorderr.UnknownReference(err) {
 		mc.MessageReference = nil
 		_, err = m.rest.CreateMessage(ch, mc, rest.WithCtx(ctx))
 		actionq.Observe(ctx, routeSend, err)

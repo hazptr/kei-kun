@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  type ImageReader,
   MatchRegex,
   MaxChannels,
   MaxName,
   MaxPattern,
   MaxResponse,
   MaxRoles,
+  ReaderStateRunning,
   type Roles,
   type RuleInput,
 } from "@/api/gen/autoresp";
@@ -31,6 +33,9 @@ import {
   channelsPath,
   chars,
   matchTypes,
+  readerKey,
+  readerLabel,
+  readerPath,
   rolesKey,
   rolesPath,
   typeLabel,
@@ -148,6 +153,11 @@ export function RuleFields({ id, value, errors, onChange }: FieldsProps) {
           value={value.notForRoles}
           onChange={(notForRoles) => onChange({ notForRoles })}
         />
+        <ImagesField
+          {...labelled("imagesIn")}
+          value={value.imagesIn}
+          onChange={(imagesIn) => onChange({ imagesIn })}
+        />
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Labelled {...labelled("cooldown")} label={t("autoresp.cooldown")}>
@@ -173,6 +183,12 @@ export function RuleFields({ id, value, errors, onChange }: FieldsProps) {
             onChange={(deleteMessage) => onChange({ deleteMessage })}
           />
           <Check
+            id={at("showExtension")}
+            label={t("autoresp.showExtension")}
+            value={value.showExtension}
+            onChange={(showExtension) => onChange({ showExtension })}
+          />
+          <Check
             id={at("enabled")}
             label={t("autoresp.enabled")}
             value={value.enabled}
@@ -196,8 +212,13 @@ interface ListFieldProps {
 function ChannelsField({
   label,
   empty,
+  addDisabled,
   ...field
-}: ListFieldProps & { readonly label: string; readonly empty: string }) {
+}: ListFieldProps & {
+  readonly label: string;
+  readonly empty: string;
+  readonly addDisabled?: boolean | undefined;
+}) {
   const api = useApi();
   const channels = useQuery({
     queryKey: channelsKey,
@@ -210,8 +231,48 @@ function ChannelsField({
       label={label}
       empty={empty}
       max={MaxChannels}
+      addDisabled={addDisabled}
       kind={channelsKind(channels.data?.channels ?? [], [], listStatus(channels))}
     />
+  );
+}
+
+/** Whether images are read; undefined until known. */
+export function useImageReader() {
+  const api = useApi();
+  const { data } = useQuery({
+    queryKey: readerKey,
+    queryFn: ({ signal }) => api.get<ImageReader>(readerPath, signal),
+  });
+  return data?.state;
+}
+
+/** The image reader's state, once known. */
+export function ReaderStatus({ id }: { readonly id?: string }) {
+  const state = useImageReader();
+  return (
+    state !== undefined && (
+      <p id={id} className="text-muted-foreground text-xs">
+        {t(readerLabel(state))}
+      </p>
+    )
+  );
+}
+
+/** The channels whose images a rule reads. Without a reader none can be added; those it has stay
+ * until they are removed. */
+function ImagesField(field: ListFieldProps) {
+  const state = useImageReader();
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <ChannelsField
+        {...field}
+        label={t("autoresp.imagesIn")}
+        empty={t("autoresp.off")}
+        addDisabled={state !== ReaderStateRunning}
+      />
+      <ReaderStatus />
+    </div>
   );
 }
 
@@ -252,6 +313,7 @@ function ListField({
   empty,
   max,
   kind,
+  addDisabled,
   value,
   errors,
   onChange,
@@ -260,6 +322,7 @@ function ListField({
   readonly empty: string;
   readonly max: number;
   readonly kind: PickerKind;
+  readonly addDisabled?: boolean | undefined;
 }) {
   return (
     <Labelled
@@ -285,6 +348,7 @@ function ListField({
         onChange={(v) => onChange([...v])}
         invalid={value.length > max || errors !== undefined}
         describedBy={describe(id, errors)}
+        addDisabled={addDisabled}
         {...kind}
       />
     </Labelled>

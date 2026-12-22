@@ -27,6 +27,12 @@ const (
 	// PathTest checks a sample message against an unsaved rule (POST: Test, answered with Tested);
 	// it changes nothing.
 	PathTest = "/test"
+	// PathTestImage checks an image against an unsaved rule (POST, multipart: ImageTestRule and ImageTestFile
+	// parts), answered with Tested; it keeps nothing. 409 refused while the reader is busy or
+	// not running, or for an image it doesn't read.
+	PathTestImage = "/test-image"
+	// PathImageReader is GET: whether images are read (ImageReader).
+	PathImageReader = "/image-reader"
 	// PathChannels is GET: the channels a rule may name that the viewer may see (pickers.Channels).
 	PathChannels = "/channels"
 	// PathRoles is GET: the roles a rule may be kept from (Roles).
@@ -43,12 +49,18 @@ const (
 	ImportReplace = "replace" // "true": a stored rule that differs gets the file's fields
 )
 
+// The image test's parts (PathTestImage).
+const (
+	ImageTestRule = "rule" // a Test as JSON, its message not read
+	ImageTestFile = "file" // the image, at most 8 MiB: a PNG, JPEG or WebP
+)
+
 // MaxImportFile is the largest file an import reads: a dashboard snapshot of a large server is well
 // under it.
 const MaxImportFile = 32 << 20
 
-// CodeRefused is the error code the import adds to webapi's: a file it can't read, 409, its
-// message the reason.
+// CodeRefused is the error code the import and the image test add to webapi's: a file that can't be
+// read, 409, its message the reason.
 const CodeRefused = "refused"
 
 // Limits of a rule, shared with the app's forms.
@@ -101,6 +113,7 @@ type RuleRow struct {
 	// Preview is the response's first 200 characters on one line, ending in "…" when cut.
 	Preview     string         `json:"preview"`
 	NotForRoles []snowflake.ID `json:"notForRoles"` // as Rule's
+	ReadsImages bool           `json:"readsImages"`
 	Uses        int64          `json:"uses"`
 	Enabled     bool           `json:"enabled"`
 	UpdatedAt   time.Time      `json:"updatedAt"` // as Rule's
@@ -124,6 +137,11 @@ type RuleInput struct {
 	// Cooldown is the rule's quiet time per channel, "0s" to "1d", as the settings write durations.
 	Cooldown string `json:"cooldown"`
 	Enabled  bool   `json:"enabled"`
+	// ImagesIn are the channels whose images the rule reads too, whatever OnlyIn and NotIn say;
+	// empty: none. Not for exact and starts_with.
+	ImagesIn []snowflake.ID `json:"imagesIn"`
+	// ShowExtension ends the answer with a line about the one extension the message names.
+	ShowExtension bool `json:"showExtension"`
 }
 
 // Rule is GET /rules/{id}, and the answer to every change but a delete: the rule in full.
@@ -142,6 +160,8 @@ type Rule struct {
 	DeleteMessage bool           `json:"deleteMessage"`
 	Cooldown      string         `json:"cooldown"`
 	Enabled       bool           `json:"enabled"`
+	ImagesIn      []snowflake.ID `json:"imagesIn"`
+	ShowExtension bool           `json:"showExtension"`
 	Uses          int64          `json:"uses"`
 	CreatedAt     time.Time      `json:"createdAt"`
 	// UpdatedAt is the rule's version: a change sends it back as baseUpdatedAt, as it came.
@@ -174,11 +194,12 @@ type Deleted struct {
 // Test is POST /test: the parts of an unsaved rule that decide a match and its response, and the
 // sample message.
 type Test struct {
-	MatchType  Match  `json:"matchType"`
-	Pattern    string `json:"pattern"`
-	IgnoreCase bool   `json:"ignoreCase"`
-	Response   string `json:"response"`
-	Message    string `json:"message"`
+	MatchType     Match  `json:"matchType"`
+	Pattern       string `json:"pattern"`
+	IgnoreCase    bool   `json:"ignoreCase"`
+	Response      string `json:"response"`
+	ShowExtension bool   `json:"showExtension"`
+	Message       string `json:"message"`
 }
 
 // Tested is a test's result.
@@ -190,6 +211,31 @@ type Tested struct {
 	// Response is the response filled in, the viewer as the member and "#channel" as the channel;
 	// "" without a match, or when it would send nothing.
 	Response string `json:"response"`
+	// Extension is the line about the extension under it, as markdown; "" for none.
+	Extension string `json:"extension"`
+	// Lines are what was read in the image, matched or not; empty for a message.
+	Lines []ReadLine `json:"lines"`
+}
+
+// ReadLine is a line of text read in an image.
+type ReadLine struct {
+	Text       string  `json:"text"`
+	Confidence float64 `json:"confidence"` // 0 to 1
+}
+
+// ReaderState is whether images are read.
+type ReaderState string
+
+// The image reader's states.
+const (
+	ReaderStateRunning    ReaderState = "running"
+	ReaderStateNotRunning ReaderState = "not_running" // its container is off or doesn't answer
+	ReaderStateNoAVX2     ReaderState = "no_avx2"     // it can't run on the host's CPU
+)
+
+// ImageReader is GET /image-reader.
+type ImageReader struct {
+	State ReaderState `json:"state"`
 }
 
 // Capture is one group of a match.

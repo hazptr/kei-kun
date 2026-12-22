@@ -148,6 +148,14 @@ func (s *Snapshot) Find(text string) []string {
 	return s.catalog.matcher.Find(text)
 }
 
+// Screen returns the packages a screen's lines name (extmatch.Matcher.Screen).
+func (s *Snapshot) Screen(lines []string) []string {
+	if s.catalog == nil {
+		return nil
+	}
+	return s.catalog.matcher.Screen(lines)
+}
+
 // Extension is what s holds of pkg; false when it doesn't hold it.
 func (s *Snapshot) Extension(pkg string) (Extension, bool) {
 	e, ok := s.byPkg[pkg]

@@ -1,5 +1,7 @@
 import {
   type Capture,
+  ImageTestFile,
+  ImageTestRule,
   ImportDryRun,
   ImportFile,
   ImportReplace,
@@ -16,13 +18,17 @@ import {
   MaxRoles,
   PathChannels,
   PathEnabled,
+  PathImageReader,
   PathImport,
   PathRoles,
   PathRule,
   PathRules,
   PathTest,
+  PathTestImage,
+  type ReaderState,
   type Rule,
   type RuleInput,
+  type Test,
 } from "@/api/gen/autoresp";
 import { searchParams } from "@/app/search";
 import type { MessageId } from "@/app/strings";
@@ -47,10 +53,12 @@ export const importPage = `${listPath}/import`;
 
 /** Every query of the section. */
 export const sectionKey = ["autoresp"] as const;
-/** The query keys: every list (any search), the channels, the roles and one rule. */
+/** The query keys: every list (any search), the channels, the roles, the image reader and
+ * one rule. */
 export const listKey = ["autoresp", "list"] as const;
 export const channelsKey = ["autoresp", "channels"] as const;
 export const rolesKey = ["autoresp", "roles"] as const;
+export const readerKey = ["autoresp", "image-reader"] as const;
 export function ruleKey(id: number): readonly [string, string, number] {
   return ["autoresp", "rule", id];
 }
@@ -63,7 +71,9 @@ export function rulesPath(q = ""): string {
 
 export const channelsPath = `${apiBase}${PathChannels}`;
 export const rolesPath = `${apiBase}${PathRoles}`;
+export const readerPath = `${apiBase}${PathImageReader}`;
 export const testPath = `${apiBase}${PathTest}`;
+export const testImagePath = `${apiBase}${PathTestImage}`;
 export const importPath = `${apiBase}${PathImport}`;
 
 /** POST /import's multipart body. */
@@ -73,6 +83,19 @@ export function importBody(file: File, dryRun: boolean, replace: boolean): FormD
   form.set(ImportReplace, String(replace));
   form.set(ImportFile, file);
   return form;
+}
+
+/** POST /test-image's multipart body. */
+export function testImageBody(rule: Test, file: File): FormData {
+  const form = new FormData();
+  form.set(ImageTestRule, JSON.stringify(rule));
+  form.set(ImageTestFile, file);
+  return form;
+}
+
+/** What the image reader's state shows as. */
+export function readerLabel(state: ReaderState): MessageId {
+  return `autoresp.reader.${state}`;
 }
 
 /** /rules/{id}'s path. */
@@ -124,6 +147,8 @@ export const emptyRule: RuleInput = {
   deleteMessage: false,
   cooldown: "10s",
   enabled: true,
+  imagesIn: [],
+  showExtension: false,
 };
 
 /** A stored rule's fields as the form edits them. */
@@ -141,6 +166,8 @@ export function inputOf(r: Rule): RuleInput {
     deleteMessage: r.deleteMessage,
     cooldown: r.cooldown,
     enabled: r.enabled,
+    imagesIn: r.imagesIn,
+    showExtension: r.showExtension,
   };
 }
 
@@ -161,6 +188,7 @@ export function ruleOk(r: RuleInput): boolean {
     r.onlyIn.length <= MaxChannels &&
     r.notIn.length <= MaxChannels &&
     r.notForRoles.length <= MaxRoles &&
+    r.imagesIn.length <= MaxChannels &&
     r.cooldown.trim() !== ""
   );
 }

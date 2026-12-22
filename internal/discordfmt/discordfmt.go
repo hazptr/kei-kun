@@ -4,6 +4,7 @@ package discordfmt
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -225,9 +226,17 @@ func joins(c rune) bool {
 // with one after its ":", so no URL in text from outside the bot links: Discord's link pattern
 // needs "://" whole (a zero-width space after it isn't whitespace to Discord, so the link would
 // still match). Apply it before escaping, so no backslash lands inside.
+//
+// Discord also links its own addresses without a scheme ("discord.gg/x"), so those get one after
+// their dot.
 func Defuse(s string) string {
-	return strings.NewReplacer("@everyone", "@\u200beveryone", "@here", "@\u200bhere", "://", ":\u200b//").Replace(s)
+	s = strings.NewReplacer("@everyone", "@\u200beveryone", "@here", "@\u200bhere", "://", ":\u200b//").Replace(s)
+	return bareInvite.ReplaceAllString(s, "${1}.\u200b${2}")
 }
+
+// bareInvite matches the start of a Discord address that works without a scheme: an invite, a gift,
+// a server template.
+var bareInvite = regexp.MustCompile(`(?i)(discord(?:app)?)\.((?:gg|gift|new|com)/)`)
 
 // Inline is text from outside the bot (a title from GitHub, a repository name) for the middle of
 // a line: one line by the text rule (Plain: no line breaks, so no heading or forged line, no

@@ -306,5 +306,52 @@
         "type": "int"
       }
     }
+  },
+  "images_type": "Match type can't read images.",
+  "@images_type": {
+    "description": "Refusal: a rule that also reads the text in images has a match type for whole messages (Exact, Starts with)."
+  },
+  "images_pattern_short": "Pattern for images under {min, number} letters and digits.",
+  "@images_pattern_short": {
+    "description": "Refusal: a rule that also reads the text in images needs a longer pattern.",
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "image_reader_off": "Image reader not running.",
+  "@image_reader_off": {
+    "description": "Dashboard refusal of an image test: the optional service that reads the text in images isn't running."
+  },
+  "image_busy": "Image reader busy.",
+  "@image_busy": {
+    "description": "Dashboard refusal of an image test: other images are being read."
+  },
+  "image_unreadable": "Image unreadable.",
+  "@image_unreadable": {
+    "description": "Dashboard refusal of an image test: the file isn't a PNG, JPEG or WebP image, or is damaged or too large in pixels."
+  },
+  "image_too_big": "Image over {max}.",
+  "@image_too_big": {
+    "description": "Dashboard refusal of an image test: the file is too large.",
+    "placeholders": {
+      "max": {
+        "type": "Size"
+      }
+    }
+  },
+  "from_image": "From the image",
+  "@from_image": {
+    "description": "Small line under an answer to a member's screenshot: the text was read in the image, not in the message."
+  },
+  "more_issues": "{count, number} more",
+  "@more_issues": {
+    "description": "End of the line about an extension under an answer: how many more open issues it has besides the one shown.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

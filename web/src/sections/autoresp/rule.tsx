@@ -169,6 +169,15 @@ function RuleEditor({ rule, gone }: { readonly rule: Rule; readonly gone: boolea
   );
 }
 
+/** The fields whose refusal a change may end besides its own: the match type decides whether a
+ * pattern is one, and reading images what both may be. */
+function judgedWith(c: Partial<RuleInput>): (keyof RuleInput)[] {
+  if ("imagesIn" in c) {
+    return ["matchType", "pattern"];
+  }
+  return "matchType" in c ? ["pattern"] : [];
+}
+
 /** The fields, their buttons and the Test box. A refusal shows at its fields, one naming none
  * above the buttons, as does `notice`. */
 function RuleForm<T>({
@@ -201,8 +210,7 @@ function RuleForm<T>({
             id={id}
             value={value}
             errors={errors}
-            // The match type decides whether a pattern is one.
-            onChange={(c) => form.change(c, "matchType" in c ? ["pattern"] : [])}
+            onChange={(c) => form.change(c, judgedWith(c))}
           />
           {notice}
           {form.problem !== null && <Problem error={form.problem} />}

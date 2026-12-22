@@ -384,7 +384,9 @@ and never take a lock, read the database or call GitHub. A failing build (the da
 the deadline) keeps the published map and the reason to rebuild.
 
 **Readers** (`extissues.Service`) take `Current`, one snapshot for all their calls: `Find` (the packages
-a text names), `Extension` (a package's name, count and up to 3 issues) and `Indexed`. `/ext` uses
+a text names), `Screen` (those the lines read in an image name), `Extension` (a package's name, count
+and up to 3 issues) and `Indexed`. Auto responses' [Show extension](autoresp.md#show-extension) reads
+them so. `/ext` uses
 `OpenIssues(pkg)`, the count and up to 3 issues, `ok` false when there is nothing to count: nothing
 published (no token, the module Off, no build since the start), no repository with `match` `on` whose
 rows are in use and whose backfill listed a page, or a package the snapshot doesn't hold (past the cut,

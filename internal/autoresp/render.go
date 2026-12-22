@@ -100,7 +100,22 @@ func (r *rendered) value(key string, f filled, c *captures) (string, bool) {
 	}
 	v, ok := c.lookup(key)
 	r.member = r.member || ok
+	if c.image { // it passed no AutoMod and no anti-spam: no link, no invite, no markdown
+		v = discordfmt.Inline(v)
+	}
 	return v, ok
+}
+
+// under is r with lines below its text, the empty ones left out, which is cut to make room for them.
+func (r rendered) under(lines ...string) rendered {
+	var tail strings.Builder
+	for _, l := range lines {
+		if l != "" {
+			tail.WriteString("\n" + l)
+		}
+	}
+	r.text = discordfmt.Cut(r.text, MaxResponse-discordfmt.Units(tail.String()), func(s string) string { return s }) + tail.String()
+	return r
 }
 
 // message is r as sent, answering message to (0: not as a reply). Nobody is pinged but author,

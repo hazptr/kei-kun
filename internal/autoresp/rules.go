@@ -36,6 +36,7 @@ const (
 	fieldResponse  = "response"
 	fieldOnlyIn    = "onlyIn"
 	fieldNotIn     = "notIn"
+	fieldImagesIn  = "imagesIn"
 	fieldCooldown  = "cooldown"
 	fieldMessage   = "message"
 )
@@ -69,9 +70,12 @@ func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
 	f := fields{
 		Name: norm.NFC.String(strings.TrimSpace(plain(in.Name))), MatchType: in.MatchType, Pattern: plain(in.Pattern),
 		IgnoreCase: in.IgnoreCase, Response: cleanResponse(in.Response), Reply: in.Reply, DeleteMessage: in.DeleteMessage,
-		Enabled: in.Enabled,
+		Enabled: in.Enabled, ShowExtension: in.ShowExtension,
 	}
 	_, bad := cleanPattern(f.MatchType, f.Pattern, f.IgnoreCase)
+	if len(in.ImagesIn) > 0 && len(bad) == 0 {
+		_, bad = cleanImagePattern(f.MatchType, f.Pattern)
+	}
 	switch {
 	case f.Name == "":
 		bad.add(fieldName, msgNameEmpty())
@@ -89,6 +93,8 @@ func clean(in *RuleInput, guild snowflake.ID) (fields, refusals) {
 	bad.add(fieldOnlyIn, msg)
 	f.NotIn, msg = cleanChannels(in.NotIn)
 	bad.add(fieldNotIn, msg)
+	f.ImagesIn, msg = cleanChannels(in.ImagesIn)
+	bad.add(fieldImagesIn, msg)
 	f.NotForRoles, msg = cleanRoles(in.NotForRoles, guild)
 	bad.add(fieldNotFor, msg)
 	d, err := duration.Parse(strings.TrimSpace(in.Cooldown))
@@ -110,6 +116,19 @@ func cleanPattern(kind Match, pattern string, ignoreCase bool) (matcher, refusal
 	m, msg := compile(kind, pattern, ignoreCase)
 	field := fieldPattern
 	if !slices.Contains(matchOrder(), kind) {
+		field = fieldMatchType
+	}
+	bad.add(field, msg)
+	return m, bad
+}
+
+// cleanImagePattern is the image matcher of a pattern that passed cleanPattern; the refusal names the
+// match type or the pattern, never the channels: those can't be added to while the reader is off.
+func cleanImagePattern(kind Match, pattern string) (imageMatcher, refusals) {
+	var bad refusals
+	m, msg := compileImage(kind, pattern)
+	field := fieldPattern
+	if kind == MatchExact || kind == MatchStartsWith {
 		field = fieldMatchType
 	}
 	bad.add(field, msg)

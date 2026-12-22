@@ -1,4 +1,5 @@
 import type {
+  ImageReader,
   ImportReport,
   Roles,
   Rule,
@@ -32,6 +33,7 @@ export function row(over: Partial<RuleRow> = {}): RuleRow {
     pattern: "install (?P<app>\\w+)",
     preview: "See the guide",
     notForRoles: [],
+    readsImages: false,
     uses: 1234,
     enabled: true,
     updatedAt: updated,
@@ -93,6 +95,7 @@ export const test: Test = {
   pattern: "install (?P<app>\\w+)",
   ignoreCase: true,
   response: "See the guide",
+  showExtension: false,
   message: "install kei",
 };
 
@@ -104,6 +107,8 @@ export const tested: Tested = {
     { keys: ["2"], value: "", took: false },
   ],
   response: "See the guide for kei",
+  extension: "",
+  lines: [],
 };
 
 /** An import's report: a rule, one switched off, a conflict and a skip. */
@@ -180,6 +185,7 @@ export const base = "/api/m/autoresp";
 const pickers: Record<string, unknown> = {
   [`${base}/channels`]: channels,
   [`${base}/roles`]: roles,
+  [`${base}/image-reader`]: { state: "running" } satisfies ImageReader,
 };
 
 export interface Sent {

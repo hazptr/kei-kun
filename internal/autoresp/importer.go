@@ -191,6 +191,8 @@ func differing(a, b *fields) []string {
 		{"delete message", a.DeleteMessage == b.DeleteMessage},
 		{"cooldown", a.Cooldown == b.Cooldown},
 		{"enabled", a.Enabled == b.Enabled},
+		{"read images in", slices.Equal(a.ImagesIn, b.ImagesIn)},
+		{"show extension", a.ShowExtension == b.ShowExtension},
 	} {
 		if !d.same {
 			out = append(out, d.name)

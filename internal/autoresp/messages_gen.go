@@ -137,6 +137,14 @@ func msgEditStale() core.Msg {
 	}
 }
 
+// msgFromImage: "From the image"
+func msgFromImage() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.from_image",
+		Pattern: "From the image",
+	}
+}
+
 // msgGroupNumber: "Group name can't be a number: {name}."
 func msgGroupNumber(name string) core.Msg {
 	return core.Msg{
@@ -155,6 +163,56 @@ func msgGroupReserved(name string) core.Msg {
 	}
 }
 
+// msgImageBusy: "Image reader busy."
+func msgImageBusy() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.image_busy",
+		Pattern: "Image reader busy.",
+	}
+}
+
+// msgImageReaderOff: "Image reader not running."
+func msgImageReaderOff() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.image_reader_off",
+		Pattern: "Image reader not running.",
+	}
+}
+
+// msgImageTooBig: "Image over {max}."
+func msgImageTooBig(max core.Size) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.image_too_big",
+		Args:    []core.Arg{{Name: "max", Value: max}},
+		Pattern: "Image over {max}.",
+	}
+}
+
+// msgImageUnreadable: "Image unreadable."
+func msgImageUnreadable() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.image_unreadable",
+		Pattern: "Image unreadable.",
+	}
+}
+
+// msgImagesPatternShort: "Pattern for images under {min, number} letters and digits."
+func msgImagesPatternShort(min int) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.images_pattern_short",
+		Args:    []core.Arg{{Name: "min", Value: min}},
+		Pattern: "Pattern for images under {min, number} letters and digits.",
+	}
+}
+
+// msgImagesType: "Match type can't read images."
+func msgImagesType() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.images_type",
+		Pattern: "Match type can't read images.",
+	}
+}
+
 // msgImportTooBig: "File over {max}."
 func msgImportTooBig(max core.Size) core.Msg {
 	return core.Msg{
@@ -170,6 +228,15 @@ func msgImportUnreadable(reason string) core.Msg {
 		ID:      "autoresp.import_unreadable",
 		Args:    []core.Arg{{Name: "reason", Value: reason}},
 		Pattern: "File unreadable: {reason}",
+	}
+}
+
+// msgMoreIssues: "{count, number} more"
+func msgMoreIssues(count int) core.Msg {
+	return core.Msg{
+		ID:      "autoresp.more_issues",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, number} more",
 	}
 }
 

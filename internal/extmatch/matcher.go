@@ -1,6 +1,7 @@
 package extmatch
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -168,6 +169,44 @@ func (m *Matcher) Find(text string) []string {
 		}
 	}
 	return out
+}
+
+// screenTail is what may follow a name on a screen: a bracket (a language) or a version.
+var screenTail = regexp.MustCompile(`(?:\s*(?:\([^()]*\)|\[[^\[\]]*\]|[vV]?\d+(?:\.\d+)+))+\s*$`)
+
+// Screen returns the packages named by lines, a screen's text as read (ADR 0028 §6), in order of
+// first appearance. A line is split at • and ·; a part names an extension when the whole part is
+// one of its names, a bracket or a version at its end aside. A name inside a longer text names
+// nothing: on a screen that is a title or a comic's lettering. A nil Matcher finds nothing.
+func (m *Matcher) Screen(lines []string) []string {
+	if m == nil || m.root == nil {
+		return nil
+	}
+	var out []string
+	for _, line := range lines {
+		for _, part := range strings.FieldsFunc(line, func(r rune) bool { return r == '•' || r == '·' }) {
+			f := m.whole(part)
+			if f == nil {
+				f = m.whole(screenTail.ReplaceAllString(part, ""))
+			}
+			if f == nil {
+				continue
+			}
+			for _, p := range f.pkgs {
+				out = appendNew(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// whole is the form s is, however its words are split; nil for none.
+func (m *Matcher) whole(s string) *node {
+	joined := strings.Join(matchWords(s), "")
+	if joined == "" {
+		return nil
+	}
+	return m.formEnding(m.root, []string{joined})
 }
 
 // formEnding is the form that ends with ws's last word, n being the node of those before it: as

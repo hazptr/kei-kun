@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Ban, Plus, Upload } from "lucide-react";
+import { Ban, Image, Plus, Upload } from "lucide-react";
 import { memo } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Rule, RuleRow, Rules, SetEnabled } from "@/api/gen/autoresp";
@@ -113,7 +113,7 @@ function useToggle() {
   });
 }
 
-/** A rule in the list: its name (opening it), match type, uses and switch (a badge for a viewer
+/** A rule in the list: its name (opening it), match type, a mark when it reads images, uses and switch (a badge for a viewer
  * who can't change it), its pattern, the response's start and the roles it is not for. */
 const RuleItem = memo(function RuleItem({
   r,
@@ -137,6 +137,13 @@ const RuleItem = memo(function RuleItem({
             {r.name}
           </Link>
           <Badge variant="outline">{t(typeLabel(r.matchType))}</Badge>
+          {r.readsImages && (
+            <Image
+              role="img"
+              aria-label={t("autoresp.readsImages")}
+              className="size-4 text-muted-foreground"
+            />
+          )}
           <span className="whitespace-nowrap text-muted-foreground text-sm tabular-nums sm:ml-auto">
             {t("autoresp.usesCount", { count: r.uses })}
           </span>

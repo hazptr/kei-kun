@@ -1,12 +1,13 @@
 # Auto responses
 
 Package `internal/autoresp` ([ADR 0023](adr/0023-auto-responses.md)). A rule answers a member's
-message whose text matches it. Holders of `autoresp.manage` make rules on the dashboard's Auto
+message whose text matches it, and in the channels it names the text in a member's image
+([Images](#images)). Holders of `autoresp.manage` make rules on the dashboard's Auto
 responses section, with a test box that runs the bot's own matcher; there is no command.
 
 ## Matching
 
-Only messages by members are read: bots, webhooks and system messages are ignored, and so are
+Only messages by members are read, text first: bots, webhooks and system messages are ignored, and so are
 messages an earlier step took (anti-spam, a tag call).
 
 At most one rule answers a message: the first one that is enabled, allowed in the channel and for
@@ -51,6 +52,64 @@ message's length and the pattern's size. A pattern is refused when it:
   together;
 - names a group `user`, `mention` or `channel`, or by digits only (`(?P<1>…)`).
 
+## Images
+
+A rule with channels under **Read images in** also looks for its pattern in the text the
+[image reader](imagetext.md) finds in a member's image there
+([ADR 0028](adr/0028-text-in-images.md)). The list is empty by default, so no rule reads images until
+someone picks channels. The reader is optional: without it, rules answer text as before.
+
+- Typed text is answered at once. The image is read only when no rule matches the text.
+- *Only in* and *Not in* are for text; only *Read images in* decides for images. A thread counts as
+  its parent. *Not for roles*, the exempt scope and the cooldown apply as for text. The rules in use
+  once the image has been read decide.
+- Which images are read, and how many: [imagetext.md](imagetext.md#what-is-read).
+
+**Matching.** A reader drops spaces and accents and breaks a phrase over two lines, so patterns are
+compared differently from text:
+
+| Match type | In an image |
+|---|---|
+| Word, Contains | Letters and digits only, any case, accents aside, across lines: `No pages found` is in `Nopages` + `found`. A pattern ending in a digit doesn't match inside a longer number. It needs 8 letters and digits. |
+| Regex | The lines joined by line breaks, their first 4,000 characters, always ignoring case. There is no least length. |
+| Exact, Starts with | Can't read images: a screen always holds other text. |
+
+No wrong letter is forgiven. For a regex that reads images:
+
+- `\s*` between words, as spaces go missing and lines wrap: `no\s*pages\s*found`.
+- `\b` after a number, so `HTTP\s*(error\s*)?403\b` leaves 4031 alone. A number alone (`40\d`) also
+  matches `Chapter 403`.
+- `['’]?` for an apostrophe: `couldn['’]?t`.
+- The first letter of a pop-up's text can be lost at its rounded corner. Leaving it out of the
+  pattern helps: `nable\s*to\s*connect`.
+
+The dashboard's [Test](#dashboard) shows what the bot reads in an image.
+
+**The answer** always replies to the image, and ends in a small line, `From the image`. The image's
+message is never deleted, whatever *Delete message* says, since text can be misread. If it is gone
+before the answer, nothing is sent. A capture is cut to its first line and 100 characters, and shown
+without links, invites or Markdown: no AutoMod has seen that text.
+
+## Show extension
+
+With **Show extension**, a line under the response names the extension the message or image is about,
+with its version, the open issue updated last and how many more there are:
+
+> **Example Scans** 1.6.12 · [#123](https://github.com/example/extensions/issues/123) No pages found · 2 more
+
+The names come from the [extension index](extensions.md) and its open issues from `github`
+([github.md](github.md#catalog)), which must be On or in Shadow, with a token; otherwise there is no line.
+
+- **Typed text** names an extension as it does for a support hint. In an **image** a whole line, or a
+  whole part of one between `•` or `·`, must be the name, a bracket after it aside
+  (`Ongoing • Example Scans (EN)`), with at least 4 letters or digits.
+- Exactly one extension, or no line. None either for one the server's display filters hide or that was
+  removed. The version is left out when repositories list different ones.
+- The line never says there are no issues; it then ends after the version.
+- Its link shows no preview, and names and titles are shown without links, invites or Markdown.
+
+A message a rule answered gets no support hint, whether or not it has this line.
+
 ## Responses
 
 A response is a text of at most 2000 UTF-16 units. **Placeholders** are filled in one pass (text a
@@ -76,6 +135,7 @@ together.
 Each rule also has:
 
 - **Send as reply**: the response replies to the message, without a ping.
+- **Read images in** and **Show extension**: [Images](#images), [Show extension](#show-extension).
 - **Delete message**: the message is deleted once the response was sent, never without one. A delete
   Discord refuses leaves both and is counted.
 - **Cooldown** (`0s` to `1d`, default `10s`, whole seconds): the rule's quiet time per channel. A
@@ -90,17 +150,23 @@ earns XP.
 200 rules, names of 64 characters (one rule per name, in any case), patterns of 500, 25 channels in
 each list, 25 roles.
 
+An image test takes a file of at most 8 MiB, 4 at a time.
+
 ## Dashboard
 
 The Auto responses section, under `dashboard.use`, has four pages:
 
 - **Auto responses** (`/m/autoresp`): the rules in the order they are tried, with their match type,
-  pattern, the response's start, the roles they are not for, uses and a switch. The search looks in
+  pattern, the response's start, the roles they are not for, uses, a mark on those that read images
+  and a switch. The search looks in
   names, patterns and responses.
 - **New rule** (`/m/autoresp/new`) and **a rule** (`/m/autoresp/<id>`): every field, and **Test**,
   which checks a sample message against the fields as they are, saved or not: whether it matches,
   what each placeholder of a regex captured and the response. A browser's regexes differ from RE2,
-  so the page always asks the bot. The test looks at the text only, not at channels, roles, the
+  so the page always asks the bot. With **Image** it tests a picture instead, and also shows each line
+  the bot read with how sure it was. The image isn't kept. Without a running reader the page says so,
+  the image test is off, and *Read images in* only lets channels be taken out. The test looks at the
+  text only, not at channels, roles, the
   scope, the cooldown or other rules. A rule's page also shows its uses and who made and last
   changed it.
 - **Import** (`/m/autoresp/import`, `autoresp.import`): a file with Carl-bot's triggers and *Replace
@@ -111,13 +177,15 @@ Without `autoresp.manage` the fields are read only, and the switches, Test and D
 
 | Route | What |
 |---|---|
-| `GET /api/m/autoresp/rules` | The list in match order: `{"items": [row…], "next"}`. A row is `id`, `name`, `matchType` (`exact`, `starts_with`, `word`, `contains`, `regex`), `pattern`, `preview` (the response's first 200 characters on one line, ending in `…` when cut), `notForRoles`, `uses`, `enabled` and `updatedAt`. Takes `q` (`%` and `_` literal), `before` and `limit`. |
-| `POST /api/m/autoresp/rules` | Creates a rule and answers it in full. The body: `name`, `matchType`, `pattern`, `ignoreCase`, `response`, `onlyIn` and `notIn` (channel IDs), `notForRoles` (role IDs), `reply`, `deleteMessage`, `cooldown` (`"30s"`, `"1h30m"`) and `enabled`. |
+| `GET /api/m/autoresp/rules` | The list in match order: `{"items": [row…], "next"}`. A row is `id`, `name`, `matchType` (`exact`, `starts_with`, `word`, `contains`, `regex`), `pattern`, `preview` (the response's first 200 characters on one line, ending in `…` when cut), `notForRoles`, `readsImages`, `uses`, `enabled` and `updatedAt`. Takes `q` (`%` and `_` literal), `before` and `limit`. |
+| `POST /api/m/autoresp/rules` | Creates a rule and answers it in full. The body: `name`, `matchType`, `pattern`, `ignoreCase`, `response`, `onlyIn` and `notIn` (channel IDs), `notForRoles` (role IDs), `reply`, `deleteMessage`, `cooldown` (`"30s"`, `"1h30m"`), `enabled`, `imagesIn` (channel IDs) and `showExtension`. |
 | `GET /api/m/autoresp/rules/{id}` | The rule in full: those fields, `id`, `uses`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy` (`null` until changed) and `people`. |
 | `PATCH /api/m/autoresp/rules/{id}` | Replaces every field: `{"rule", "baseUpdatedAt"}`, `baseUpdatedAt` the `updatedAt` the editor started from. |
 | `PATCH /api/m/autoresp/rules/{id}/enabled` | Switches the rule: `{"enabled", "baseUpdatedAt"}`. |
 | `DELETE /api/m/autoresp/rules/{id}` | Deletes the rule: `{"id", "name"}`. |
-| `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response"}`. |
+| `POST /api/m/autoresp/test` | Tests an unsaved rule, changing nothing: `{"matchType", "pattern", "ignoreCase", "response", "showExtension", "message"}`, answered `{"matches", "captures": [{"keys", "value", "took"}], "response", "extension", "lines"}`: `extension` is the line under the response (`""` for none), `lines` is empty. |
+| `POST /api/m/autoresp/test-image` | The same on an image. Multipart: `rule` (the test's JSON, `message` unused) and `file` (at most 8 MiB). Answers as `test`, with `lines` the text read: `[{"text", "confidence"}]`. `autoresp.manage`. |
+| `GET /api/m/autoresp/image-reader` | `{"state"}`: `running`, `not_running` or `no_avx2`. |
 | `GET /api/m/autoresp/channels` | The channels the lists may name: those the viewer may see, threads aside, by position. |
 | `GET /api/m/autoresp/roles` | The roles a rule may be kept from: `{"roles": [{"id", "name", "color", "position"}]}`, highest first, without `@everyone`. |
 | `POST /api/m/autoresp/import` | Multipart: `file` (at most 32 MiB), `dryRun` and `replace` (`true`/`false`). Answers the report: `{"dryRun", "lines": [{"action", "name", "detail", "translated", "off"}], "warnings", "created", "replaced", "unchanged", "conflicts", "skipped", "off"}`. `autoresp.import`. |
@@ -130,7 +198,8 @@ Errors:
 - `404` `not_found`: no such rule.
 - `409` `conflict`: the rule changed since `baseUpdatedAt`. The page keeps the changes and offers
   [**Discard and reload**](dashboard.md#changed-elsewhere).
-- `409` `refused`: an import file that can't be read, with the reason, or over 32 MiB.
+- `409` `refused`: an import file that can't be read, with the reason, or over 32 MiB; an image that
+  can't be tested: the reader isn't running or is busy, the file isn't one it reads, or it is over 8 MiB.
 - `413` `too_large`: a request past the import's body limit.
 - `422` `validation`: a field was refused, each reason in `fields`; the rule limit has no field.
 
@@ -174,6 +243,8 @@ Its regexes are Python's: one RE2 refuses is skipped with the reason, and in RE2
 | `{mention}`, `{user(mention)}` | `{mention}` |
 | `{channel}`, `{channel(mention)}` | `{channel}` |
 | `{=():}`, `{override}` | dropped |
+
+*Read images in* and *Show extension* stay off.
 
 A category in a channel list becomes the channels it had in the export.
 
@@ -222,7 +293,8 @@ start; [architecture.md](architecture.md#module-modes)):
 
 - **Off**: nothing runs and the Auto responses pages are gone. The rules are kept.
 - **Shadow**: a message a rule would answer is logged as `would answer`, with the rule, channel and
-  member (one line a minute, the rest at debug and counted), and passes on. The pages and changes
+  member (one line a minute, the rest at debug and counted), and passes on. Images are read too, logged
+  with `source=image`. `extension` names the extension of a rule with *Show extension*. The pages and changes
   work, so rules can be written and tried first.
 - **On**: rules answer.
 
@@ -240,6 +312,12 @@ start; [architecture.md](architecture.md#module-modes)):
   leaves the message. Repeated transient failures pause a route for up to a minute: `send` holds the
   responses, `delete` skips its deletions (counted).
 - **The message is gone**: a response set to reply is sent once more without the reference.
+- **The image reader stops**: images get no answers, text does. While an enabled rule reads images,
+  health is Degraded with the reader's state (`Image reader: not running`).
+- **An image not read** (too many waiting, too late, a failed download) gets no answer and is counted
+  by [`imagetext`](imagetext.md#health).
+- **The extension can't be read** from the database: the response goes out without its line, with a
+  warning.
 - **Missing permissions**: if Discord refuses a response with `50001` or `50013`, that channel gets
   none for 10 minutes, with a warning; matching messages are still claimed.
 - **Uses** are counted after the send, in a short bounded write.
@@ -247,7 +325,7 @@ start; [architecture.md](architecture.md#module-modes)):
 
 **Health**: `Rules`, `Active rules` (enabled and valid), and when above 0 `Paused channels`,
 `Messages not deleted` and `Access cache misses` (an exemption the caches couldn't tell, read as not
-exempt), then the queue's fields.
+exempt) and `Rules reading images` (enabled ones), then the queue's fields.
 
 **Cost per message**, 200 rules of every type, 40 of them regexes, on a Ryzen 7 5800XT
 (`BenchmarkStep`): about 0.1 ms for a 70-character message and 6 ms for one of 4,000. The worst

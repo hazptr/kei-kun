@@ -21,8 +21,11 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -43,6 +46,12 @@ const (
 	threadA    = snowflake.ID(1215000000000000052) // a thread in chanA
 	hidden     = snowflake.ID(1215000000000000053) // only roles with Administrator see it
 	unknown    = snowflake.ID(1215000000000000059) // not in the cache
+)
+
+// The extension repositories of the tests' index.
+const (
+	repoA = "https://a.example.org/index.json"
+	repoB = "https://b.example.org/index.json"
 )
 
 // clock is the tests' settable clock.
@@ -86,6 +95,55 @@ func (l *logBuf) String() string {
 	return l.b.String()
 }
 
+// fakeReader is the image reader: each image reads as lines. Submit runs done at once, or keeps it
+// for release while hold is set.
+type fakeReader struct {
+	state imagetext.State
+	lines []imagetext.Line
+	err   error
+	hold  bool
+
+	submitted []imagetext.Image
+	held      []func()
+	read      [][]byte
+}
+
+func (f *fakeReader) State() imagetext.State { return f.state }
+
+func (f *fakeReader) Submit(img imagetext.Image, done func(context.Context, imagetext.Text, error)) bool {
+	if f.state != imagetext.StateRunning {
+		return false
+	}
+	f.submitted = append(f.submitted, img)
+	run := func() { done(context.Background(), imagetext.Text{Lines: f.lines}, f.err) }
+	if f.hold {
+		f.held = append(f.held, run)
+	} else {
+		run()
+	}
+	return true
+}
+
+func (f *fakeReader) release() {
+	for _, run := range f.held {
+		run()
+	}
+	f.held = nil
+}
+
+func (f *fakeReader) Read(_ context.Context, img []byte) (imagetext.Text, error) {
+	f.read = append(f.read, img)
+	return imagetext.Text{Lines: f.lines}, f.err
+}
+
+// says makes every image read as lines.
+func (f *fakeReader) says(lines ...string) {
+	f.lines = make([]imagetext.Line, len(lines))
+	for i, l := range lines {
+		f.lines[i] = imagetext.Line{Text: l, Confidence: 0.9}
+	}
+}
+
 // env is the module over a fresh database and faked Discord, its (empty) rules loaded.
 type env struct {
 	t      *testing.T
@@ -95,6 +153,9 @@ type env struct {
 	client *bot.Client
 	clk    *clock
 	logs   *logBuf
+	images *fakeReader // running
+	issues *extissues.Service
+	index  *extindex.Service // repoA and repoB, no NSFW
 	// envelope renders the section's error envelopes; English when nil.
 	envelope webapi.Printer
 }
@@ -107,7 +168,14 @@ func newEnv(t *testing.T) *env {
 // newEnvWith is newEnv with the locales' printer p.
 func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	t.Helper()
-	e := &env{t: t, pool: testdb.Pool(t), rest: &discordtest.Rest{}, clk: newClock(), logs: &logBuf{}}
+	e := &env{
+		t: t, pool: testdb.Pool(t), rest: &discordtest.Rest{}, clk: newClock(), logs: &logBuf{},
+		images: &fakeReader{state: imagetext.StateRunning}, issues: extissues.New(),
+	}
+	repos := extindex.DefaultSettings()
+	repos.Content = extindex.ContentHideNSFW
+	repos.Repositories = []extindex.Repository{{URL: repoA, Link: extindex.LinkNone}, {URL: repoB, Link: extindex.LinkNone}}
+	e.index = extindex.New(core.Fixed(repos), nil, e.pool, discordtest.GuildID, nil, e.clk.now, slog.New(slog.DiscardHandler))
 	e.client = discordtest.Client(e.rest)
 	seedCaches(t, e.client)
 	doc := accesstest.NewDoc(accesstest.InScope([]snowflake.ID{staffRole}, ScopeExempt, exemptRole))
@@ -116,7 +184,7 @@ func newEnvWith(t *testing.T, p *i18n.Printer) *env {
 	e.m = New(Deps{
 		Pool: e.pool, GuildID: discordtest.GuildID, REST: e.rest, Caches: e.client.Caches,
 		Access:  accesstest.Live(t, doc, accesstest.Declaring(Name, Capabilities(), Scopes()), editor),
-		Locales: i18ntest.Fixed{Printer: p}, People: fakePeople{}, Now: e.clk.now,
+		Locales: i18ntest.Fixed{Printer: p}, People: fakePeople{}, Images: e.images, Issues: e.issues, Index: e.index, Now: e.clk.now,
 		Log: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err := e.m.refresh(t.Context()); err != nil {

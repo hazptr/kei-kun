@@ -29,6 +29,8 @@ type fields struct {
 	DeleteMessage bool
 	Cooldown      time.Duration
 	Enabled       bool
+	ImagesIn      []snowflake.ID // ascending
+	ShowExtension bool
 }
 
 // stored is a rule as read.
@@ -47,6 +49,7 @@ func fromRow(r *queries.GetRuleRow) stored {
 			Response: r.ResponseText, OnlyIn: fromIDs(r.AllowChannelIds), NotIn: fromIDs(r.DenyChannelIds),
 			NotForRoles: fromIDs(r.IgnoredRoleIds), Reply: r.Reply,
 			DeleteMessage: r.DeleteTrigger, Cooldown: time.Duration(r.CooldownSeconds) * time.Second, Enabled: r.Enabled,
+			ImagesIn: fromIDs(r.ImageChannelIds), ShowExtension: r.ShowExtension,
 		},
 		ID: r.ID, Uses: r.Uses, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		CreatedBy: fromID(r.CreatedBy), UpdatedBy: fromID(r.UpdatedBy),
@@ -96,6 +99,7 @@ func insertRule(ctx context.Context, q db.DBTX, guild snowflake.ID, f *fields, b
 		GuildID: db.ID64(guild), Name: f.Name, MatchType: string(f.MatchType), Pattern: f.Pattern, CaseInsensitive: f.IgnoreCase,
 		AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.Response, Reply: f.Reply,
 		DeleteTrigger: f.DeleteMessage, CooldownSeconds: seconds(f.Cooldown), Enabled: f.Enabled, CreatedBy: db.ID64(by),
+		ImageChannelIds: toIDs(f.ImagesIn), ShowExtension: f.ShowExtension,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("insert auto response %q: %w", f.Name, nameErr(err))
@@ -110,7 +114,7 @@ func updateRule(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, f 
 		GuildID: db.ID64(guild), ID: id, Name: f.Name, MatchType: string(f.MatchType), Pattern: f.Pattern,
 		CaseInsensitive: f.IgnoreCase, AllowChannelIds: toIDs(f.OnlyIn), DenyChannelIds: toIDs(f.NotIn), IgnoredRoleIds: toIDs(f.NotForRoles), ResponseText: f.Response,
 		Reply: f.Reply, DeleteTrigger: f.DeleteMessage, CooldownSeconds: seconds(f.Cooldown), Enabled: f.Enabled,
-		UpdatedBy: db.ID64(by),
+		UpdatedBy: db.ID64(by), ImageChannelIds: toIDs(f.ImagesIn), ShowExtension: f.ShowExtension,
 	})
 	if err != nil {
 		return false, fmt.Errorf("update auto response %d: %w", id, nameErr(err))

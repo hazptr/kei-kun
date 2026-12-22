@@ -235,3 +235,20 @@ func TestSafeLink(t *testing.T) {
 		}
 	}
 }
+
+// TestDefuseBareInvites: Discord's own addresses work without a scheme, so they are broken too.
+func TestDefuseBareInvites(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"join discord.gg/abc":            "join discord.\u200bgg/abc",
+		"DISCORD.GG/abc":                 "DISCORD.\u200bGG/abc",
+		"discordapp.com/invite/abc":      "discordapp.\u200bcom/invite/abc",
+		"https://ptb.discord.com/invite": "https:\u200b//ptb.discord.\u200bcom/invite",
+		"discord.gift/x discord.new/y":   "discord.\u200bgift/x discord.\u200bnew/y",
+		"discord.js and discord.gg":      "discord.js and discord.gg",
+	} {
+		if got := Defuse(in); got != want {
+			t.Errorf("Defuse(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

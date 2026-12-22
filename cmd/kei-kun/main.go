@@ -246,18 +246,22 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 	return nil
 }
 
-// repoModules builds the extension index and the modules that follow repositories: the index
-// (extindex, a shared service registered as a module), extannounce, extlookup and github, in that
-// order, each feature module in its mode (fb), and returns github's chain step (references and
-// hints), nil when it isn't built, and its dashboard section. The index is always built, its group
-// valid or not, whatever its consumers' modes (ADR 0017 §3, ADR 0020 §2): github reads it as its catalog, extannounce and
-// extlookup through their own interfaces. github publishes the open issues by extension to issues,
+// newIndex is the extension index (extindex), a shared service: always built, its group valid or not,
+// whatever its consumers' modes (ADR 0017 §3, ADR 0020 §2).
+func newIndex(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, log *slog.Logger) *extindex.Service {
+	f := extindex.NewFetcher(extindex.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
+	return extindex.New(set.extensions.src, set.extensions.problems, pool, guild, f, time.Now, log)
+}
+
+// repoModules builds the modules that follow repositories, in this order: the extension index
+// (newIndex, a shared service registered as a module), extannounce, extlookup and github, each
+// feature module in its mode (fb), and returns github's chain step (references and hints), nil when
+// it isn't built, and its dashboard section. github reads the index as its catalog, extannounce and
+// extlookup through their own interfaces. github publishes the open issues by extension to d.issues,
 // where extlookup reads them: empty while github isn't built. github asks acc for dismissals and
 // its scopes.
-func repoModules(fb *featureBuild, d featureDeps, issues *extissues.Service) (mods []core.Module, step []core.Trigger, pages []webapi.Provider) {
-	set, pool, guild, client, log := d.set, d.pool, d.guild, d.client, d.log
-	f := extindex.NewFetcher(extindex.NewHTTPClient(d.cfg.ExtreposAllowPrivate), version, time.Now)
-	idx := extindex.New(set.extensions.src, set.extensions.problems, pool, guild, f, time.Now, log)
+func repoModules(fb *featureBuild, d featureDeps) (mods []core.Module, step []core.Trigger, pages []webapi.Provider) {
+	set, pool, guild, client, log, idx, issues := d.set, d.pool, d.guild, d.client, d.log, d.idx, d.issues
 	mods = append(mods, idx)
 	ann, _ := fb.feature(extannounce.Name, set.extannounce.problems, func(out discordOut) core.Module {
 		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, d.pick, time.Now, log)
@@ -321,7 +325,7 @@ func autorespModule(fb *featureBuild, d featureDeps) (core.Module, []core.Trigge
 	m, built := fb.feature(autoresp.Name, nil, func(out discordOut) core.Module {
 		a = autoresp.New(autoresp.Deps{
 			Pool: d.pool, GuildID: d.guild, REST: out.rest, Access: d.acc, Caches: d.client.Caches, Locales: d.pick,
-			People: d.ppl, Global: d.global, Now: time.Now, Log: d.log,
+			People: d.ppl, Images: d.images, Issues: d.issues, Index: d.idx, Global: d.global, Now: time.Now, Log: d.log,
 		})
 		return a
 	})
@@ -441,6 +445,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	features, chain, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: emojiREST, log: log,
+		images: images, idx: newIndex(cfg, guild, set, pool, log), issues: extissues.New(),
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -511,6 +516,9 @@ type featureDeps struct {
 	read   func(ctx context.Context, fn func(q db.DBTX) error) error
 	pick   *i18n.Locales
 	global actionq.GlobalLimit
+	images *imagetext.Service
+	idx    *extindex.Service
+	issues *extissues.Service // github publishes to it; extlookup and autoresp read it
 	// emojiREST is the no-retry client (noRetryREST) the emoji module calls Discord through.
 	emojiREST rest.Rest
 	log       *slog.Logger
@@ -551,7 +559,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	stMod, stPages := stickyModule(fb, d)
 	mods = append(mods, stMod)
 	// References and hints: after every step that answers messages (ADR 0011 §6, §9).
-	repoMods, refs, ghPages := repoModules(fb, d, extissues.New())
+	repoMods, refs, ghPages := repoModules(fb, d)
 	mods, chain = append(mods, repoMods...), append(chain, refs...)
 	lvMod, lvStep, lvPages := levelsModule(fb, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.ppl, d.log) // the chain's last step (ADR 0015 §1)
 	mods, chain = append(mods, lvMod), append(chain, lvStep...)

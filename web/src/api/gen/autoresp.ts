@@ -27,6 +27,16 @@ export const PathEnabled = "/rules/{id}/enabled";
  */
 export const PathTest = "/test";
 /**
+ * PathTestImage checks an image against an unsaved rule (POST, multipart: ImageTestRule and ImageTestFile
+ * parts), answered with Tested; it keeps nothing. 409 refused while the reader is busy or
+ * not running, or for an image it doesn't read.
+ */
+export const PathTestImage = "/test-image";
+/**
+ * PathImageReader is GET: whether images are read (ImageReader).
+ */
+export const PathImageReader = "/image-reader";
+/**
  * PathChannels is GET: the channels a rule may name that the viewer may see (pickers.Channels).
  */
 export const PathChannels = "/channels";
@@ -42,7 +52,7 @@ export const PathImport = "/import";
 /**
  * The section's routes, under /api/m/autoresp.
  */
-export type Path = typeof PathRules | typeof PathRule | typeof PathEnabled | typeof PathTest | typeof PathChannels | typeof PathRoles | typeof PathImport;
+export type Path = typeof PathRules | typeof PathRule | typeof PathEnabled | typeof PathTest | typeof PathTestImage | typeof PathImageReader | typeof PathChannels | typeof PathRoles | typeof PathImport;
 export const ImportFile = "file"; // the file, at most MaxImportFile bytes
 export const ImportDryRun = "dryRun"; // "true": write nothing, answer what would happen
 export const ImportReplace = "replace"; // "true": a stored rule that differs gets the file's fields
@@ -50,14 +60,20 @@ export const ImportReplace = "replace"; // "true": a stored rule that differs ge
  * The import form's parts (PathImport).
  */
 export type Import = typeof ImportFile | typeof ImportDryRun | typeof ImportReplace;
+export const ImageTestRule = "rule"; // a Test as JSON, its message not read
+export const ImageTestFile = "file"; // the image, at most 8 MiB: a PNG, JPEG or WebP
+/**
+ * The image test's parts (PathTestImage).
+ */
+export type ImageTest = typeof ImageTestRule | typeof ImageTestFile;
 /**
  * MaxImportFile is the largest file an import reads: a dashboard snapshot of a large server is well
  * under it.
  */
 export const MaxImportFile = 32 << 20;
 /**
- * CodeRefused is the error code the import adds to webapi's: a file it can't read, 409, its
- * message the reason.
+ * CodeRefused is the error code the import and the image test add to webapi's: a file that can't be
+ * read, 409, its message the reason.
  */
 export const CodeRefused = "refused";
 /**
@@ -139,6 +155,7 @@ export interface RuleRow {
    */
   preview: string;
   notForRoles: string[]; // as Rule's
+  readsImages: boolean;
   uses: number /* int64 */;
   enabled: boolean;
   updatedAt: string; // as Rule's
@@ -171,6 +188,15 @@ export interface RuleInput {
    */
   cooldown: string;
   enabled: boolean;
+  /**
+   * ImagesIn are the channels whose images the rule reads too, whatever OnlyIn and NotIn say;
+   * empty: none. Not for exact and starts_with.
+   */
+  imagesIn: string[];
+  /**
+   * ShowExtension ends the answer with a line about the one extension the message names.
+   */
+  showExtension: boolean;
 }
 /**
  * Rule is GET /rules/{id}, and the answer to every change but a delete: the rule in full.
@@ -192,6 +218,8 @@ export interface Rule {
   deleteMessage: boolean;
   cooldown: string;
   enabled: boolean;
+  imagesIn: string[];
+  showExtension: boolean;
   uses: number /* int64 */;
   createdAt: string;
   /**
@@ -238,6 +266,7 @@ export interface Test {
   pattern: string;
   ignoreCase: boolean;
   response: string;
+  showExtension: boolean;
   message: string;
 }
 /**
@@ -255,6 +284,37 @@ export interface Tested {
    * "" without a match, or when it would send nothing.
    */
   response: string;
+  /**
+   * Extension is the line about the extension under it, as markdown; "" for none.
+   */
+  extension: string;
+  /**
+   * Lines are what was read in the image, matched or not; empty for a message.
+   */
+  lines: ReadLine[];
+}
+/**
+ * ReadLine is a line of text read in an image.
+ */
+export interface ReadLine {
+  text: string;
+  confidence: number /* float64 */; // 0 to 1
+}
+/**
+ * ReaderState is whether images are read.
+ */
+export const ReaderStateRunning = "running";
+export const ReaderStateNotRunning = "not_running"; // its container is off or doesn't answer
+export const ReaderStateNoAVX2 = "no_avx2"; // it can't run on the host's CPU
+/**
+ * The image reader's states.
+ */
+export type ReaderState = typeof ReaderStateRunning | typeof ReaderStateNotRunning | typeof ReaderStateNoAVX2;
+/**
+ * ImageReader is GET /image-reader.
+ */
+export interface ImageReader {
+  state: ReaderState;
 }
 /**
  * Capture is one group of a match.

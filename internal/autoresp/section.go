@@ -19,6 +19,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -55,6 +57,10 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Delete(w, PathRule, m.deleteRule)
 	webapi.Patch(w, PathEnabled, m.switchRule)
 	webapi.Query(w, PathTest, m.testRule)
+	webapi.Raw(w, http.MethodPost, PathTestImage, http.HandlerFunc(m.testImage), webapi.RawOpts{
+		BodyLimit: imagetext.MaxBytes + 1<<20, Timeout: imageTestTimeout, Multipart: true, Query: true,
+	})
+	webapi.Get(all, PathImageReader, m.imageReader)
 	webapi.Get(all, PathChannels, m.channels)
 	webapi.Get(all, PathRoles, m.roles)
 	webapi.Raw(imp, http.MethodPost, PathImport, http.HandlerFunc(m.importTriggers),
@@ -100,7 +106,7 @@ func (m *Module) listRules(r *http.Request) (Rules, error) {
 		page.Items = append(page.Items, RuleRow{
 			ID: row.ID, Name: row.Name, MatchType: Match(row.MatchType), Pattern: row.Pattern,
 			Preview:     discordfmt.Truncate(strings.Join(strings.Fields(row.Response), " "), maxPreview),
-			NotForRoles: fromIDs(row.IgnoredRoleIds), Uses: row.Uses, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
+			NotForRoles: fromIDs(row.IgnoredRoleIds), ReadsImages: row.ReadsImages, Uses: row.Uses, Enabled: row.Enabled, UpdatedAt: row.UpdatedAt,
 		})
 	}
 	return page, nil
@@ -140,7 +146,7 @@ func (m *Module) ruleView(ctx context.Context, id int64) (Rule, error) {
 	return Rule{
 		ID: s.ID, Name: s.Name, MatchType: s.MatchType, Pattern: s.Pattern, IgnoreCase: s.IgnoreCase, Response: s.Response,
 		OnlyIn: s.OnlyIn, NotIn: s.NotIn, NotForRoles: s.NotForRoles, Reply: s.Reply, DeleteMessage: s.DeleteMessage, Cooldown: duration.Format(s.Cooldown),
-		Enabled: s.Enabled, Uses: s.Uses, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, CreatedBy: s.CreatedBy,
+		Enabled: s.Enabled, ImagesIn: s.ImagesIn, ShowExtension: s.ShowExtension, Uses: s.Uses, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, CreatedBy: s.CreatedBy,
 		UpdatedBy: s.UpdatedBy, People: m.people.Resolve(ctx, ids, nil),
 	}, nil
 }
@@ -221,13 +227,24 @@ func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 	if len(bad) > 0 {
 		return Tested{}, m.answer(r, bad)
 	}
-	out := Tested{Captures: []Capture{}}
 	text := newSubject(req.Message)
 	if !mt.match(&text) {
-		return out, nil
+		return noMatch(), nil
 	}
+	pkg := ""
+	if req.ShowExtension {
+		pkg = only(m.issues.Current().Find(extmatch.SkipText(req.Message)))
+	}
+	return m.tested(r, response, mt.captures(&text), pkg), nil
+}
+
+// noMatch is a test's result without a match.
+func noMatch() Tested { return Tested{Captures: []Capture{}, Lines: []ReadLine{}} }
+
+// tested is the result of a match with the captures c naming the extension pkg ("" for none).
+func (m *Module) tested(r *http.Request, response string, c captures, pkg string) Tested {
+	out := noMatch()
 	out.Matches = true
-	c := mt.captures(&text)
 	for i := range c.groups() {
 		var keys []string
 		if i <= maxNumbered {
@@ -244,7 +261,10 @@ func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 	}
 	name := webapi.ViewerOf(r).Name
 	out.Response = render(response, filled{user: escapedName(name), mention: "@" + name, channel: "#channel"}, c).text
-	return out, nil
+	if out.Response != "" {
+		out.Extension = m.extensionLine(r.Context(), pkg)
+	}
+	return out
 }
 
 // channels answers GET /channels: the cached channels the viewer may see, threads aside, by

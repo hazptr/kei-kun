@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/memsize"
 	"github.com/hazptr/kei-kun/internal/people"
 	"github.com/hazptr/kei-kun/internal/reply"
@@ -74,6 +75,13 @@ type peopleResolver interface {
 	Resolve(ctx context.Context, ids []snowflake.ID, hints map[snowflake.ID]people.Person) map[snowflake.ID]people.Person
 }
 
+// imageService reads the text in images (imagetext.Service).
+type imageService interface {
+	State() imagetext.State
+	Submit(img imagetext.Image, done func(context.Context, imagetext.Text, error)) bool
+	Read(ctx context.Context, img []byte) (imagetext.Text, error)
+}
+
 // Deps are the module's dependencies.
 type Deps struct {
 	Pool    *pgxpool.Pool
@@ -83,6 +91,9 @@ type Deps struct {
 	Caches  guildCache
 	Locales locales
 	People  peopleResolver
+	Images  imageService   // reads the text in images
+	Issues  issueSource    // which extension a text names, and its open issues
+	Index   extensionIndex // the extensions' versions
 	// Global pauses the response queue while a global rate-limit reset is pending (main's
 	// restlimit.Limiter); nil never pauses.
 	Global actionq.GlobalLimit
@@ -100,6 +111,9 @@ type Module struct {
 	caches  guildCache
 	locales locales
 	people  peopleResolver
+	images  imageService
+	issues  issueSource
+	index   extensionIndex
 
 	rules   atomic.Pointer[ruleset] // nil until the first load
 	stale   atomic.Bool             // a write's reload failed: the job loads again
@@ -109,6 +123,7 @@ type Module struct {
 	cool    *reply.Cooldowns[coolKey]
 	shadow  reply.Throttle // Shadow's "would answer" lines
 	deletes reply.Throttle // the "message not deleted" warnings
+	testing chan struct{}  // holds a token per image test running
 	queue   *actionq.Queue // the responses, off the chain, keyed by channel
 	size    func(any) int64
 	now     func() time.Time
@@ -140,6 +155,7 @@ func New(d Deps) *Module {
 		pool:   pool,
 		reader: func(ctx context.Context, fn func(q db.DBTX) error) error { return db.Read(ctx, pool, fn) },
 		guild:  d.GuildID, rest: d.REST, access: d.Access, caches: d.Caches, locales: d.Locales, people: d.People,
+		images: d.Images, issues: d.Issues, index: d.Index, testing: make(chan struct{}, maxImageTests),
 		writing: make(chan struct{}, 1), cool: reply.NewCooldowns[coolKey](maxCooldowns),
 		queue: actionq.New(queueConfig(d.Global), d.Now, log), size: memsize.New().Of, now: d.Now, log: log,
 	}
@@ -252,7 +268,7 @@ func (m *Module) Drain(ctx context.Context) error {
 
 // Health implements core.Reporter: the rules and how many run, Degraded before the first load
 // (tried here when the job hasn't yet), after a failed reload and while an enabled rule is skipped
-// (named), the paused channels, the messages left undeleted, the exemptions the cache missed and
+// (named) or reads images no reader runs for, the paused channels, the messages left undeleted, the exemptions the cache missed and
 // the queue's fields.
 func (m *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
@@ -277,11 +293,9 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.Fields = append(h.Fields,
 			core.Field{Name: "Rules", Value: strconv.Itoa(set.total)},
 			core.Field{Name: "Active rules", Value: strconv.Itoa(len(set.rules))})
-		if m.stale.Load() {
-			degrade("Rules outdated: reload failed")
-		}
-		if len(set.bad) > 0 {
-			degrade("Invalid rules skipped: " + nameList(set.bad))
+		add("Rules reading images", int64(set.images))
+		for _, why := range m.rulesProblems(set) {
+			degrade(why)
 		}
 	}
 	add("Paused channels", int64(m.cool.Paused(m.now())))
@@ -294,6 +308,20 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		h.State = max(h.State, state)
 	}
 	return h
+}
+
+// rulesProblems are the reasons set, the rules in use, makes health Degraded.
+func (m *Module) rulesProblems(set *ruleset) (why []string) {
+	if m.stale.Load() {
+		why = append(why, "Rules outdated: reload failed")
+	}
+	if len(set.bad) > 0 {
+		why = append(why, "Invalid rules skipped: "+nameList(set.bad))
+	}
+	if state := m.images.State(); set.images > 0 && state != imagetext.StateRunning {
+		why = append(why, "Image reader: "+state.String())
+	}
+	return why
 }
 
 // nameList is the first maxNamed names, with how many more there are.

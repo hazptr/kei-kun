@@ -861,7 +861,7 @@ and delete it, and the import (dry run, then import) for holders of `tags.import
 
 The `autoresp` module's section, "Auto responses", under `dashboard.use`: the rules with search, and
 for holders of `autoresp.manage` a switch per rule, a new rule, editing with a **Test** box the bot
-answers, and deleting, and the import of Carl-bot's triggers (dry run, then import) for holders of
+answers, on a sample message or an image, and deleting, and the import of Carl-bot's triggers (dry run, then import) for holders of
 `autoresp.import`. Pages, API and errors: [autoresp.md](autoresp.md#dashboard).
 
 ## Sticky messages

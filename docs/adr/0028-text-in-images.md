@@ -286,8 +286,9 @@ read, and the counts health shows.
 
 - **The reader's state is always shown**, on the Modules page (`imagetext`) and beside the field and
   the image test: `Image reader: running`, `not running` or `CPU without AVX2`. `healthz` is asked
-  once a minute. In the last two states the field and the test are disabled, rules keep their
-  stored channels, and nothing is submitted.
+  once a minute. In the last two states no channel can be added to the field, the test is disabled,
+  rules keep their stored channels, and nothing is submitted. Channels can still be taken out, or
+  `autoresp` would stay Degraded with no way to clear it.
 - **Without a running reader, `imagetext` isn't Degraded**: it is optional. `autoresp` is, with the
   same line, while an enabled rule reads images.
 - **`imagetext` health**: fields *Images read*, *Median time*, *Waiting*, *Skipped: full*, *Skipped:
