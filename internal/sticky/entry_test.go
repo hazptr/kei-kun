@@ -1,0 +1,186 @@
+package sticky
+
+import (
+	"testing"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+)
+
+// start is when the pure tests' sticky was posted.
+func start() time.Time { return time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC) }
+
+// placed is a sticky (30 s quiet, 3 messages) whose copy 100 was posted at start.
+func placed() *entry {
+	e := &entry{definition: definition{fields: fields{quiet: 30 * time.Second, every: 3, enabled: true}, sum: "a"}}
+	e.place(100, "a", start(), start())
+	e.unsynced = false
+	return e
+}
+
+func at(s int) time.Time { return start().Add(time.Duration(s) * time.Second) }
+
+// TestDue: when a sticky needs work, second by second.
+func TestDue(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		set  func(e *entry)
+		want int // the first second it is due at; -1 never within ten minutes
+	}{
+		{"nothing said", func(*entry) {}, -1},
+		{"quiet after one message", func(e *entry) { e.onMessage(101, true, at(5)) }, 35},
+		{"quiet counts from the last message", func(e *entry) {
+			e.onMessage(101, true, at(5))
+			e.onMessage(102, true, at(20))
+		}, 50},
+		{"message count within the least interval", func(e *entry) {
+			for i := range 30 {
+				e.onMessage(snowflake.ID(101+i), true, at(1))
+			}
+		}, 10},
+		{"bots alone", func(e *entry) {
+			for i := range 30 {
+				e.onMessage(snowflake.ID(101+i), false, at(1))
+			}
+		}, -1},
+		{"a message older than the copy", func(e *entry) { e.onMessage(99, true, at(1)) }, -1},
+		{"new body, still last", func(e *entry) { e.sum = "b" }, 0},
+		{"new body, buried by a bot", func(e *entry) {
+			e.sum = "b"
+			e.onMessage(101, false, at(0))
+		}, 10},
+		{"copy deleted", func(e *entry) { e.onDelete([]snowflake.ID{100}, at(1)) }, 0}, // to write it down
+		{"another message deleted", func(e *entry) { e.onDelete([]snowflake.ID{101}, at(1)) }, -1},
+		{"switched off", func(e *entry) { e.enabled = false }, 0},
+		{"switched off, nothing posted", func(e *entry) { e.enabled, e.posted.message = false, 0 }, -1},
+		{"deleted, nothing posted", func(e *entry) { e.deleted, e.posted.message = true, 0 }, 0},
+		{"old copy left", func(e *entry) { e.posted.old = 90 }, 0},
+		{"open post", func(e *entry) { e.posted.after = 90 }, 0},
+		{"to check", func(e *entry) { e.check = true }, 0},
+		{"to check, nothing posted", func(e *entry) { e.check, e.posted.message, e.hold = true, 0, at(20) }, 20},
+		{"queued", func(e *entry) { e.queued, e.enabled = true, false }, -1},
+		{"failed", func(e *entry) { e.enabled, e.retryAt = false, at(60) }, 60},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := placed()
+			tt.set(e)
+			got := -1
+			for s := range 600 {
+				if e.due(at(s), true) {
+					got = s
+					break
+				}
+			}
+			if got != tt.want {
+				t.Errorf("due at second %d, want %d", got, tt.want)
+			}
+		})
+	}
+	e := placed()
+	e.sum = "b"
+	if e.due(at(1), false) {
+		t.Error("due in a channel that is gone")
+	}
+	if e.enabled = false; !e.due(at(1), false) {
+		t.Error("a copy in a channel that is gone is never cleared")
+	}
+}
+
+// TestNeverQuiet: in a channel where a member writes just before the quiet time ends, the copy
+// moves after every messages: the wait is at most quiet times every.
+func TestNeverQuiet(t *testing.T) {
+	t.Parallel()
+	e := placed()
+	id := snowflake.ID(101)
+	for s := 29; ; s += 29 {
+		e.onMessage(id, true, at(s))
+		id++
+		if e.due(at(s), true) {
+			if s != 3*29 {
+				t.Errorf("due after %d s, want %d", s, 3*29)
+			}
+			return
+		}
+		if s > 90 {
+			t.Fatal("not due within quiet times every")
+		}
+	}
+}
+
+// TestLost: each copy deleted soon after its post doubles the wait for the next, up to an hour;
+// one that stood a while starts over.
+func TestLost(t *testing.T) {
+	t.Parallel()
+	e := placed()
+	now := start()
+	for i, want := range []time.Duration{30, 60, 120, 240, 480, 960, 1920, 3600, 3600} {
+		e.lost(now)
+		if got := e.hold.Sub(now); got != want*time.Second {
+			t.Errorf("delete %d: wait %s, want %s", i+1, got, want*time.Second)
+		}
+		now = e.hold
+		if post, ok := e.postAt(); !ok || !post.Equal(now) {
+			t.Fatalf("post at %v %v, want %v", post, ok, now)
+		}
+		e.place(snowflake.ID(200+i), "a", now, now)
+	}
+	now = now.Add(shortLived)
+	e.lost(now)
+	if e.hold.Sub(now) != 30*time.Second {
+		t.Errorf("after a copy that stood: wait %s, want the quiet time", e.hold.Sub(now))
+	}
+}
+
+// TestPlace: what the messages and deletes that came while the bot posted leave behind.
+func TestPlace(t *testing.T) {
+	t.Parallel()
+	e := placed()
+	e.queued = true
+	e.onMessage(101, true, at(20))
+	e.onMessage(105, true, at(21))
+	e.place(103, "a", at(21), at(21))
+	if e.members != 1 || e.posted.old != 100 || !e.buried() {
+		t.Errorf("a message during the post: %d members, old %d, buried %v", e.members, e.posted.old, e.buried())
+	}
+	e.posted.old = 0
+	e.onDelete([]snowflake.ID{110}, at(40))
+	e.place(110, "a", at(40), at(40))
+	if e.posted.message != 0 || e.posted.old != 103 || !e.hold.Equal(at(70)) {
+		t.Errorf("a copy deleted before its answer: %+v, hold %v", e.posted, e.hold)
+	}
+	for i := range 3 * maxGone {
+		e.onDelete([]snowflake.ID{snowflake.ID(1000 + i)}, at(41))
+	}
+	if len(e.gone) != maxGone || e.gone[maxGone-1] != 1000+3*maxGone-1 {
+		t.Errorf("%d deletes kept", len(e.gone))
+	}
+}
+
+func TestState(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name           string
+		set            func(e *entry)
+		cached, shadow bool
+		want           State
+	}{
+		{"posted", func(*entry) {}, true, false, StatePosted},
+		{"changed", func(e *entry) { e.sum = "b" }, true, false, StatePending},
+		{"not yet", func(e *entry) { e.posted = posted{} }, true, false, StatePending},
+		{"off", func(e *entry) { e.enabled, e.posted = false, posted{} }, true, false, StateOff},
+		{"off, copy left", func(e *entry) { e.enabled = false }, true, false, StateRemoving},
+		{"channel gone", func(e *entry) { e.problem = &problem{} }, false, false, StateNoChannel},
+		{"refused", func(e *entry) { e.problem = &problem{definite: true} }, true, false, StateFailed},
+		{"trying again", func(e *entry) { e.problem = &problem{} }, true, false, StateRetrying},
+		{"shadow", func(*entry) {}, true, true, StateShadow},
+		{"shadow, off", func(e *entry) { e.enabled = false }, true, true, StateOff},
+	} {
+		e := placed()
+		tt.set(e)
+		if got := e.state(tt.cached, tt.shadow); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
+		}
+	}
+}

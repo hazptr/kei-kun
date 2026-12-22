@@ -1,5 +1,4 @@
 import type {
-  Channels,
   ImportReport,
   Roles,
   Rule,
@@ -9,6 +8,7 @@ import type {
   Test,
   Tested,
 } from "@/api/gen/autoresp";
+import type { Channels } from "@/api/gen/pickers";
 import type { FieldError } from "@/api/gen/webapi";
 import { type Api, ApiError } from "@/app/api";
 import { fakeApi, me } from "@/test/app";

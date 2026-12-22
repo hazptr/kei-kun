@@ -11,6 +11,7 @@ import { PersonName } from "@/app/people";
 import { useSession } from "@/app/session";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { type FieldErrors, fieldErrors, withoutFields } from "@/components/field-errors";
 import { Problem } from "@/components/form";
 import {
   AlertDialog,
@@ -26,8 +27,6 @@ import { RuleFields } from "./fields";
 import {
   capManage,
   emptyRule,
-  type FieldErrors,
-  fieldErrors,
   inputOf,
   listKey,
   listPath,
@@ -36,7 +35,6 @@ import {
   ruleOk,
   rulePath,
   rulesPath,
-  withoutFields,
 } from "./model";
 import { TestBox } from "./test-box";
 

@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/logpost"
+	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/tags"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -281,10 +282,16 @@ func TestAutorespShadowThroughHost(t *testing.T) {
 // which works in Shadow too).
 func addAutoResponse(t *testing.T, s *shadowHost, in autoresp.RuleInput) {
 	t.Helper()
-	i := slices.IndexFunc(s.h.Modules(), func(m core.Module) bool { return m.Name() == autoresp.Name })
-	m, ok := s.h.Modules()[i].(*autoresp.Module)
+	s.post(t, autoresp.Name, autoresp.PathRules, in)
+}
+
+// post sends in as JSON to the POST route path of module's dashboard section, as the owner.
+func (s *shadowHost) post(t *testing.T, module, path string, in any) {
+	t.Helper()
+	i := slices.IndexFunc(s.h.Modules(), func(m core.Module) bool { return m.Name() == module })
+	m, ok := s.h.Modules()[i].(webapi.Provider)
 	if !ok {
-		t.Fatal("auto responses not built")
+		t.Fatalf("%s not built", module)
 	}
 	section, err := webapi.Collect(m)
 	if err != nil {
@@ -294,18 +301,67 @@ func addAutoResponse(t *testing.T, s *shadowHost, in autoresp.RuleInput) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, autoresp.PathRules, bytes.NewReader(body))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
-	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: shadowMember, Name: "someone"}))
+	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{
+		UserID: shadowMember, Name: "someone", Member: core.Member{Permissions: discord.PermissionAdministrator},
+	}))
 	for _, ep := range section.Endpoints {
-		if ep.Method == http.MethodPost && ep.Path == autoresp.PathRules {
+		if ep.Method == http.MethodPost && ep.Path == path {
 			if err := ep.Serve(httptest.NewRecorder(), r); err != nil {
 				t.Fatal(err)
 			}
 			return
 		}
 	}
-	t.Fatal("no create route")
+	t.Fatalf("no route POST %s", path)
+}
+
+// TestStickyShadowThroughHost: a sticky on the host main builds. In Shadow it is logged as would
+// post with no Discord call in its channel; On, it is posted.
+func TestStickyShadowThroughHost(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []core.Mode{core.ModeShadow, core.ModeOn} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			s := startShadowHost(t, sticky.Name, mode, defaultSettings(), func(c *bot.Client) {
+				var ch discord.GuildTextChannel
+				if err := json.Unmarshal(fmt.Appendf(nil, `{"id":"%d","type":0,"guild_id":"%d","name":"chat"}`,
+					shadowChat, discordtest.GuildID), &ch); err != nil {
+					t.Fatal(err)
+				}
+				c.Caches.AddChannel(ch)
+			})
+			s.post(t, sticky.Name, sticky.PathStickies, sticky.CreateSticky{ChannelID: shadowChat, Sticky: sticky.Input{
+				Kind: sticky.KindText, Content: "Read first", Quiet: "30s", Every: 10, Enabled: true,
+			}})
+			done := func() bool { return s.logs.has("would post sticky") }
+			if mode == core.ModeOn {
+				done = func() bool { return len(s.writes()) > 0 }
+			}
+			waitFor(t, "the sticky is due", done)
+			stopHost(t, s.h, s.posts)
+			w := s.writes()
+			switch mode {
+			case core.ModeShadow:
+				for _, c := range s.rest.Calls() {
+					if c.ChannelID == shadowChat {
+						t.Errorf("Discord call in Shadow: %+v", c)
+					}
+				}
+				if len(w) != 0 {
+					t.Errorf("Discord writes in Shadow: %+v", w)
+				}
+			default:
+				if len(w) != 1 || w[0].Method != discordtest.MethodCreateMessage || w[0].ChannelID != shadowChat {
+					t.Errorf("writes On %+v, want the sticky", w)
+				}
+			}
+			if errs := s.errs.errors(); len(errs) != 0 {
+				t.Errorf("error records: %q", errs)
+			}
+		})
+	}
 }
 
 // TestLevelsShadowThroughHost: levels on the host main builds, levels.shadow off, announcements

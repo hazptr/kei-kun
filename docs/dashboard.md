@@ -419,7 +419,7 @@ Sign-out needs no check.
 Each section names the capability that views it, required on every route of the section, and
 each route may need one more: Moderation `mod.cases.view`, Messages `modlog.messages`, Settings
 `settings.view`, Tags `dashboard.use` (changes and the export `tags.manage`, the import `tags.import`), Auto responses `dashboard.use` (changes and the test
-`autoresp.manage`, the import `autoresp.import`), Emoji `dashboard.use` (adds
+`autoresp.manage`, the import `autoresp.import`), Sticky messages `dashboard.use` (changes `sticky.manage`), Emoji `dashboard.use` (adds
 `emoji.add`). A viewer without one is refused
 `403` `missing_capability` (`Needs <label>.`, `data` `{"capability": "<id>"}`), and `/api/me`
 doesn't list a section they can't view. A required Discord permission is checked on the session's
@@ -770,6 +770,12 @@ The `autoresp` module's section, "Auto responses", under `dashboard.use`: the ru
 for holders of `autoresp.manage` a switch per rule, a new rule, editing with a **Test** box the bot
 answers, and deleting, and the import of Carl-bot's triggers (dry run, then import) for holders of
 `autoresp.import`. Pages, API and errors: [autoresp.md](autoresp.md#dashboard).
+
+## Sticky messages
+
+The `sticky` module's section, "Sticky messages", under `dashboard.use`: the stickies of the channels
+the viewer can see with their state and last post, and for holders of `sticky.manage` a switch per
+sticky, a new sticky, editing and deleting. Pages, API and errors: [sticky.md](sticky.md#dashboard).
 
 ## Levels
 

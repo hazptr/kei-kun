@@ -75,7 +75,7 @@ The required set, for reference:
 | Permission | Module | Used for |
 |---|---|---|
 | View Channels | `logpost`, `modlog`, `antispam` | log posts; the messages logging caches and anti-spam watches |
-| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` and `autoresp` (Send Messages, Read Message History), `levels` (Send Messages), `antispam` (Send Messages, Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; level-up announcements; the honeypot notice |
+| Send Messages, Embed Links, Attach Files, Read Message History | `logpost`, `github`, `tags` and `autoresp` (Send Messages, Read Message History), `sticky` (all but Attach Files), `levels` (Send Messages), `antispam` (Send Messages, Read Message History) | log posts and bulk-delete transcripts; replies to issue references; tags; auto responses; sticky messages; level-up announcements; the honeypot notice |
 | Send Messages in Threads | `github`, `tags`, `autoresp`, `levels` | replies to issue references, tags, auto responses and level-up announcements in threads |
 | Manage Messages | `antispam`, `tags`, `autoresp` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix calls of tags and the matched messages of auto responses set to |
 | Kick Members | `mod` | `/kick` |
@@ -218,10 +218,10 @@ banner names the modules it changes and offers **Restart** (or *Save and restart
 
 A safe order: logging (`modlog`) and moderation (`mod`) On; anti-spam in **Shadow** first: it
 detects, records and posts alerts titled `… skipped (shadow mode)`, and takes no action on Discord
-([antispam.md](antispam.md#shadow-mode)); once its alerts look right, switch it On. Tags, auto responses, levels,
+([antispam.md](antispam.md#shadow-mode)); once its alerts look right, switch it On. Tags, auto responses, sticky messages, levels,
 GitHub and extension announcements have a Shadow too, for running beside an older bot: they log
 what they would send and send nothing, and register no commands ([tags.md](tags.md#modes),
-[autoresp.md](autoresp.md#modes), [levels.md](levels.md#modes), [github.md](github.md#modes), [extannounce.md](extannounce.md#modes)).
+[autoresp.md](autoresp.md#modes), [sticky.md](sticky.md#modes), [levels.md](levels.md#modes), [github.md](github.md#modes), [extannounce.md](extannounce.md#modes)).
 Without the dashboard:
 
 ```sh

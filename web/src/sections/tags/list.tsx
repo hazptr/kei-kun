@@ -149,7 +149,7 @@ const TagItem = memo(function TagItem({
         {r.embed && (
           <Badge variant="outline" className="gap-1">
             <PanelTop aria-hidden />
-            {t("tags.embed")}
+            {t("embed")}
           </Badge>
         )}
         {r.allowedRoles.length > 0 && <RolesBadges ids={r.allowedRoles} roles={roles} />}

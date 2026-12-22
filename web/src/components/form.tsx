@@ -3,9 +3,12 @@ import type { ReactNode } from "react";
 import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
 import { Alert, AlertAction, AlertTitle } from "@/components/ui/alert";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
+import { describedBy, ProblemText } from "./problem-text";
 
-// What the sections' forms share: a failed change's line and a field's length.
+// What the sections' forms share: a failed change's line, a field's length, a field with its
+// label and refusal, and a checkbox.
 
 /** A change that failed: the server's message as it comes (a refusal), near its form, and what
  * can be done about it. */
@@ -45,5 +48,70 @@ export function Counter({
     >
       {t("form.count", { count, max })}
     </span>
+  );
+}
+
+/** A field: its label with what stands across from it (a counter, a state), the control, and the
+ * messages the server refused it with. */
+export function Labelled({
+  id,
+  label,
+  aside,
+  errors,
+  group = false,
+  children,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly aside?: ReactNode;
+  readonly errors: readonly string[] | undefined;
+  /** The control isn't one element a label can name: it is labelled by `${id}-label`. */
+  readonly group?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        {group ? (
+          <span id={`${id}-label`} className="font-medium text-sm">
+            {label}
+          </span>
+        ) : (
+          <label htmlFor={id} className="font-medium text-sm">
+            {label}
+          </label>
+        )}
+        {aside}
+      </div>
+      {children}
+      <ProblemText id={`${id}-problem`} messages={errors} />
+    </div>
+  );
+}
+
+/** The IDs describing the control `id`: its counter or state, and its refusal. */
+export function describe(id: string, errors: readonly string[] | undefined): string | undefined {
+  return describedBy(`${id}-aside`, errors !== undefined && `${id}-problem`);
+}
+
+/** A checkbox and its label. */
+export function Check({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly value: boolean;
+  readonly onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <Checkbox id={id} checked={value} onCheckedChange={(v) => onChange(v === true)} />
+      <label htmlFor={id} className="font-medium text-sm">
+        {label}
+      </label>
+    </div>
   );
 }

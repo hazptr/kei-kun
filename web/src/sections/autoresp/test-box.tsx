@@ -3,13 +3,13 @@ import { type FormEvent, useId, useState } from "react";
 import { MaxSample, type RuleInput, type Test, type Tested } from "@/api/gen/autoresp";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
-import { Counter, Problem } from "@/components/form";
+import { type FieldErrors, fieldErrors } from "@/components/field-errors";
+import { Counter, Labelled, Problem } from "@/components/form";
 import { describedBy } from "@/components/problem-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Labelled } from "./fields";
-import { captureKeys, chars, type FieldErrors, fieldErrors, testPath } from "./model";
+import { captureKeys, chars, testPath } from "./model";
 
 /**
  * The Test box: a sample message checked against the unsaved rule by the bot's own matcher (POST

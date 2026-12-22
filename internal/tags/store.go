@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/reply"
 	"github.com/hazptr/kei-kun/internal/tags/internal/queries"
 )
 
@@ -74,7 +75,7 @@ func allTags(ctx context.Context, q db.DBTX, guild snowflake.ID) ([]stored, erro
 		r := &rows[i]
 		if len(out) == 0 || out[len(out)-1].ID != r.ID {
 			out = append(out, stored{
-				ID: r.ID, Content: r.Content, Embed: storedEmbed(r.Embed), OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses,
+				ID: r.ID, Content: r.Content, Embed: reply.DecodeEmbed(r.Embed), OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses,
 				CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Review: r.Review, ReviewNotes: notesOf(r.ReviewNotes),
 				Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
 			})
@@ -134,7 +135,7 @@ func getTag(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) (store
 		return stored{}, false, fmt.Errorf("read names of tag %d: %w", id, err)
 	}
 	t := stored{
-		ID: r.ID, Content: r.Content, Embed: storedEmbed(r.Embed), OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses,
+		ID: r.ID, Content: r.Content, Embed: reply.DecodeEmbed(r.Embed), OwnerID: db.FromDB(r.OwnerID), Uses: r.Uses,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Review: r.Review, ReviewNotes: notesOf(r.ReviewNotes),
 		Options: Options{AllowedRoles: fromIDs(r.AllowedRoles), DeleteCall: r.DeleteCall},
 	}
@@ -178,9 +179,9 @@ type newTag struct {
 // insertTag inserts t with its primary name and aliases (created by t's owner) and returns its
 // ID. A name taken is errNameTaken.
 func insertTag(ctx context.Context, q db.DBTX, guild snowflake.ID, t *newTag) (int64, error) {
-	embed, err := embedJSON(t.Body.Embed)
+	embed, err := reply.EncodeEmbed(t.Body.Embed)
 	if err != nil {
-		return 0, err
+		return 0, err //nolint:wrapcheck // names the embed itself
 	}
 	qs := queries.New()
 	id, err := qs.InsertTag(ctx, q, queries.InsertTagParams{
@@ -236,9 +237,9 @@ func updateTag(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, b B
 		v := db.ID64(by)
 		updatedBy = &v
 	}
-	embed, err := embedJSON(b.Embed)
+	embed, err := reply.EncodeEmbed(b.Embed)
 	if err != nil {
-		return false, err
+		return false, err //nolint:wrapcheck // names the embed itself
 	}
 	n, err := queries.New().UpdateTag(ctx, q, queries.UpdateTagParams{
 		GuildID: db.ID64(guild), ID: id, Content: b.Content, Embed: embed, UpdatedBy: updatedBy, Review: review,

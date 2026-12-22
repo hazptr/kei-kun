@@ -1,0 +1,155 @@
+import { useQuery } from "@tanstack/react-query";
+import type { Channels } from "@/api/gen/pickers";
+import { KindText, MaxContent, MaxEvery, MinEvery } from "@/api/gen/sticky";
+import { useApi } from "@/app/api";
+import { t } from "@/app/strings";
+import { DurationInput } from "@/components/duration-input";
+import { EmbedEditor, EmbedPreview } from "@/components/embed";
+import { trimEmbed } from "@/components/embed-model";
+import type { FieldErrors } from "@/components/field-errors";
+import { Check, Counter, describe, Labelled } from "@/components/form";
+import { channelsKind, SinglePicker } from "@/components/picker";
+import { ProblemText } from "@/components/problem-text";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { channelsKey, channelsPath, channelTypes, type Draft, kinds } from "./model";
+
+// A sticky's fields, each with the server's refusal under it.
+
+/** A new sticky's channel: the text and announcement channels the viewer may see. */
+export function ChannelField({
+  id,
+  value,
+  errors,
+  onChange,
+}: {
+  readonly id: string;
+  readonly value: string | null;
+  readonly errors: readonly string[] | undefined;
+  readonly onChange: (v: string | null) => void;
+}) {
+  const api = useApi();
+  const channels = useQuery({
+    queryKey: channelsKey,
+    queryFn: ({ signal }) => api.get<Channels>(channelsPath, signal),
+  });
+  return (
+    <Labelled id={id} group label={t("sticky.channel")} errors={errors}>
+      <SinglePicker
+        id={id}
+        labelId={`${id}-label`}
+        label={t("sticky.channel")}
+        value={value}
+        onChange={onChange}
+        invalid={errors !== undefined}
+        describedBy={errors !== undefined ? `${id}-problem` : undefined}
+        {...channelsKind(channels.data?.channels ?? [], channelTypes, channels.status)}
+      />
+    </Labelled>
+  );
+}
+
+/** Every field but the channel. */
+export function StickyFields({
+  id,
+  value,
+  errors,
+  onChange,
+}: {
+  /** Prefixes the controls' IDs, each ending in its field's name. */
+  readonly id: string;
+  readonly value: Draft;
+  readonly errors: FieldErrors;
+  readonly onChange: (change: Partial<Draft>) => void;
+}) {
+  const at = (field: keyof Draft) => `${id}-${field}`;
+  const over = value.content.length > MaxContent;
+  const shown = trimEmbed(value.embed);
+  const everyBad =
+    !Number.isInteger(value.every) || value.every < MinEvery || value.every > MaxEvery;
+  return (
+    <>
+      <Labelled id={at("kind")} group label={t("sticky.kind")} errors={errors.kind}>
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          spacing={0}
+          aria-labelledby={`${at("kind")}-label`}
+          value={value.kind}
+          onValueChange={(v) => {
+            const next = kinds.find((k) => k === v);
+            if (next !== undefined) {
+              onChange({ kind: next });
+            }
+          }}
+        >
+          {kinds.map((k) => (
+            <ToggleGroupItem key={k} value={k}>
+              {t(`sticky.kind.${k}`)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </Labelled>
+      {value.kind === KindText ? (
+        <Labelled
+          id={at("content")}
+          label={t("sticky.kind.text")}
+          errors={errors.content}
+          aside={
+            <Counter id={`${at("content")}-aside`} count={value.content.length} max={MaxContent} />
+          }
+        >
+          <Textarea
+            id={at("content")}
+            className="min-h-40 font-mono"
+            value={value.content}
+            aria-invalid={over || errors.content !== undefined}
+            aria-describedby={describe(at("content"), errors.content)}
+            onChange={(e) => onChange({ content: e.target.value })}
+          />
+        </Labelled>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-3">
+          <EmbedEditor
+            id={at("embed")}
+            value={value.embed}
+            onChange={(embed) => onChange({ embed })}
+          />
+          <ProblemText id={`${at("embed")}-problem`} messages={errors.embed} />
+          {shown !== null && <EmbedPreview embed={shown} />}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Labelled id={at("quiet")} label={t("sticky.quiet")} errors={errors.quiet}>
+          <DurationInput
+            id={at("quiet")}
+            value={value.quiet}
+            onChange={(quiet) => onChange({ quiet })}
+            invalid={errors.quiet !== undefined}
+            describedBy={errors.quiet !== undefined ? `${at("quiet")}-problem` : undefined}
+          />
+        </Labelled>
+        <Labelled id={at("every")} label={t("sticky.every")} errors={errors.every}>
+          <Input
+            id={at("every")}
+            type="number"
+            min={MinEvery}
+            max={MaxEvery}
+            value={Number.isNaN(value.every) ? "" : value.every}
+            aria-invalid={everyBad || errors.every !== undefined}
+            aria-describedby={errors.every !== undefined ? `${at("every")}-problem` : undefined}
+            onChange={(e) => onChange({ every: e.target.valueAsNumber })}
+          />
+        </Labelled>
+      </div>
+      <Check
+        id={at("enabled")}
+        label={t("sticky.enabled")}
+        value={value.enabled}
+        onChange={(enabled) => onChange({ enabled })}
+      />
+    </>
+  );
+}

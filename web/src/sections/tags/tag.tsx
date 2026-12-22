@@ -10,6 +10,8 @@ import { When } from "@/app/list";
 import { PersonName } from "@/app/people";
 import { ErrorState, Loading } from "@/app/states";
 import { t } from "@/app/strings";
+import { EmbedPreview } from "@/components/embed";
+import { trimEmbed } from "@/components/embed-model";
 import { Problem } from "@/components/form";
 import {
   AlertDialog,
@@ -22,7 +24,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { BackLink } from "./back";
-import { EmbedPreview } from "./embed";
 import { BodyField, DeleteCallField, EmbedPart, NameField, RoleBadges, RolesField } from "./fields";
 import {
   aliasesPath,
@@ -35,7 +36,6 @@ import {
   tagId,
   tagKey,
   tagPath,
-  trimEmbed,
 } from "./model";
 
 // A tag: its names, body, embed, review notes, options and history, with Edit (body and options), Add alias, alias

@@ -70,6 +70,25 @@ func TestScheduledActionsConstraints(t *testing.T) {
 	})
 }
 
+// TestStickiesConstraints: a sticky is an embed object or a text, never both, within its bounds,
+// and one per channel.
+func TestStickiesConstraints(t *testing.T) {
+	t.Parallel()
+	const insert = `INSERT INTO stickies (guild_id, channel_id, content, embed, quiet_seconds, every_messages) VALUES `
+	runSteps(t, []step{
+		{"text", insert + `(1, 10, 'a', NULL, 5, 1)`, ""},
+		{"embed", insert + `(1, 11, NULL, '{"title":"a"}', 600, 100)`, ""},
+		{"second in a channel", insert + `(1, 10, 'b', NULL, 30, 10)`, uniqueViolation},
+		{"neither", insert + `(1, 12, NULL, NULL, 30, 10)`, checkViolation},
+		{"both", insert + `(1, 12, 'a', '{"title":"a"}', 30, 10)`, checkViolation},
+		{"embed that is no object", insert + `(1, 12, NULL, '[]', 30, 10)`, checkViolation},
+		{"quiet time too short", insert + `(1, 12, 'a', NULL, 4, 10)`, checkViolation},
+		{"quiet time too long", insert + `(1, 12, 'a', NULL, 601, 10)`, checkViolation},
+		{"no message count", insert + `(1, 12, 'a', NULL, 30, 0)`, checkViolation},
+		{"message count too high", insert + `(1, 12, 'a', NULL, 30, 101)`, checkViolation},
+	})
+}
+
 // TestScheduledActionsClaim: runners claiming due rows with FOR UPDATE SKIP LOCKED get disjoint
 // rows without waiting, and a cancel after the run finds the row finished.
 func TestScheduledActionsClaim(t *testing.T) {

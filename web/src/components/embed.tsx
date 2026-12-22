@@ -18,10 +18,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { colorHex, embedTotal, parseColor } from "./model";
+import { colorHex, embedTotal, parseColor } from "./embed-model";
 
-// A tag's embed: the editor (every part, the fields added and removed) and a preview shaped like
-// Discord's, the placeholders as written.
+// An embed in a form: the editor (every part, the fields added and removed) and a preview shaped
+// like Discord's, placeholders as written.
 
 interface TextProps {
   readonly id: string;
@@ -78,7 +78,7 @@ function ColorField({
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className="font-medium text-sm">
-        {t("tags.embed.color")}
+        {t("embed.color")}
       </label>
       <div className="flex items-center gap-2">
         <span
@@ -104,7 +104,8 @@ function ColorField({
   );
 }
 
-/** The embed's editor: every part, the fields with Add field and their removal, Remove embed. */
+/** The embed's editor: every part, the fields with Add field and their removal, and Remove embed
+ * where the message can do without it (`onRemove`). */
 export function EmbedEditor({
   id,
   value,
@@ -114,7 +115,7 @@ export function EmbedEditor({
   readonly id: string;
   readonly value: Embed;
   readonly onChange: (v: Embed) => void;
-  readonly onRemove: () => void;
+  readonly onRemove?: () => void;
 }) {
   const set = (patch: Partial<Embed>) => onChange({ ...value, ...patch });
   const fields = value.fields ?? [];
@@ -123,32 +124,34 @@ export function EmbedEditor({
   const total = embedTotal(value);
   return (
     <fieldset className="flex min-w-0 flex-col gap-4 rounded-md border p-3 md:p-4">
-      <legend className="px-1 font-medium text-sm">{t("tags.embed")}</legend>
+      <legend className="px-1 font-medium text-sm">{t("embed")}</legend>
       <div className="flex items-center justify-between gap-2">
         <Counter id={`${id}-total`} count={total} max={MaxEmbedTotal} />
-        <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
-          <Trash2 aria-hidden />
-          {t("tags.embed.remove")}
-        </Button>
+        {onRemove !== undefined && (
+          <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
+            <Trash2 aria-hidden />
+            {t("embed.remove")}
+          </Button>
+        )}
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Text
           id={`${id}-author`}
-          label={t("tags.embed.author")}
+          label={t("embed.author")}
           value={value.author?.name}
           max={MaxEmbedAuthor}
           onChange={(name) => set({ author: { ...value.author, name } })}
         />
         <Text
           id={`${id}-author-icon`}
-          label={t("tags.embed.authorIcon")}
+          label={t("embed.authorIcon")}
           value={value.author?.icon_url}
           onChange={(icon_url) => set({ author: { name: value.author?.name ?? "", icon_url } })}
         />
       </div>
       <Text
         id={`${id}-title`}
-        label={t("tags.embed.title")}
+        label={t("embed.title")}
         value={value.title}
         max={MaxEmbedTitle}
         onChange={(title) => set({ title })}
@@ -156,7 +159,7 @@ export function EmbedEditor({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_12rem]">
         <Text
           id={`${id}-url`}
-          label={t("tags.embed.url")}
+          label={t("embed.url")}
           value={value.url}
           onChange={(url) => set({ url })}
         />
@@ -164,7 +167,7 @@ export function EmbedEditor({
       </div>
       <Text
         id={`${id}-description`}
-        label={t("tags.embed.description")}
+        label={t("embed.description")}
         value={value.description}
         max={MaxEmbedDescription}
         multiline
@@ -176,19 +179,19 @@ export function EmbedEditor({
             // Fields have no identity of their own; their order is theirs.
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             key={i}
-            aria-label={t("tags.embed.field", { n: i + 1 })}
+            aria-label={t("embed.field", { n: i + 1 })}
             className="flex flex-col gap-3 rounded-md bg-muted/40 p-3"
           >
             <Text
               id={`${id}-field-${i}-name`}
-              label={t("tags.embed.fieldName")}
+              label={t("embed.fieldName")}
               value={f.name}
               max={MaxEmbedFieldName}
               onChange={(name) => setField(i, { name })}
             />
             <Text
               id={`${id}-field-${i}-value`}
-              label={t("tags.embed.fieldValue")}
+              label={t("embed.fieldValue")}
               value={f.value}
               max={MaxEmbedFieldValue}
               multiline
@@ -202,14 +205,14 @@ export function EmbedEditor({
                   onCheckedChange={(v) => setField(i, { inline: v === true })}
                 />
                 <label htmlFor={`${id}-field-${i}-inline`} className="text-sm">
-                  {t("tags.embed.inline")}
+                  {t("embed.inline")}
                 </label>
               </div>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={t("tags.embed.removeField", { n: i + 1 })}
+                aria-label={t("embed.removeField", { n: i + 1 })}
                 onClick={() => set({ fields: fields.filter((_, j) => j !== i) })}
               >
                 <Trash2 aria-hidden />
@@ -226,19 +229,19 @@ export function EmbedEditor({
           onClick={() => set({ fields: [...fields, { name: "", value: "" }] })}
         >
           <Plus aria-hidden />
-          {t("tags.embed.addField")}
+          {t("embed.addField")}
         </Button>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Text
           id={`${id}-image`}
-          label={t("tags.embed.image")}
+          label={t("embed.image")}
           value={value.image?.url}
           onChange={(url) => set({ image: { url } })}
         />
         <Text
           id={`${id}-thumbnail`}
-          label={t("tags.embed.thumbnail")}
+          label={t("embed.thumbnail")}
           value={value.thumbnail?.url}
           onChange={(url) => set({ thumbnail: { url } })}
         />
@@ -246,14 +249,14 @@ export function EmbedEditor({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Text
           id={`${id}-footer`}
-          label={t("tags.embed.footer")}
+          label={t("embed.footer")}
           value={value.footer?.text}
           max={MaxEmbedFooter}
           onChange={(text) => set({ footer: { ...value.footer, text } })}
         />
         <Text
           id={`${id}-footer-icon`}
-          label={t("tags.embed.footerIcon")}
+          label={t("embed.footerIcon")}
           value={value.footer?.icon_url}
           onChange={(icon_url) => set({ footer: { text: value.footer?.text ?? "", icon_url } })}
         />
@@ -294,7 +297,7 @@ export function EmbedPreview({ embed }: { readonly embed: Embed }) {
   const fields = embed.fields ?? [];
   return (
     <figure
-      aria-label={t("tags.embed.preview")}
+      aria-label={t("embed.preview")}
       className="flex max-w-lg gap-3 rounded-md border-l-4 bg-muted/50 p-3 text-sm"
       style={{ borderLeftColor: color }}
     >

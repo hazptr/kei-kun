@@ -122,50 +122,6 @@ func msgEditStale() core.Msg {
 	}
 }
 
-// msgEmbedColor: "Embed color invalid."
-func msgEmbedColor() core.Msg {
-	return core.Msg{
-		ID:      "tags.embed_color",
-		Pattern: "Embed color invalid.",
-	}
-}
-
-// msgEmbedFieldEmpty: "Field {n, number}: name and value required."
-func msgEmbedFieldEmpty(n int) core.Msg {
-	return core.Msg{
-		ID:      "tags.embed_field_empty",
-		Args:    []core.Arg{{Name: "n", Value: n}},
-		Pattern: "Field {n, number}: name and value required.",
-	}
-}
-
-// msgEmbedFieldsFull: "Embed over {max, number} fields."
-func msgEmbedFieldsFull(max int) core.Msg {
-	return core.Msg{
-		ID:      "tags.embed_fields_full",
-		Args:    []core.Arg{{Name: "max", Value: max}},
-		Pattern: "Embed over {max, number} fields.",
-	}
-}
-
-// msgEmbedLink: "Embed link invalid: {link}."
-func msgEmbedLink(link string) core.Msg {
-	return core.Msg{
-		ID:      "tags.embed_link",
-		Args:    []core.Arg{{Name: "link", Value: link}},
-		Pattern: "Embed link invalid: {link}.",
-	}
-}
-
-// msgEmbedLong: "{part, select, title {Embed title} description {Embed description} field_name {Field name} field_value {Field value} footer {Footer} author {Author} other {Embed}} over {max, number} characters."
-func msgEmbedLong(part string, max int) core.Msg {
-	return core.Msg{
-		ID:      "tags.embed_long",
-		Args:    []core.Arg{{Name: "part", Value: part}, {Name: "max", Value: max}},
-		Pattern: "{part, select, title {Embed title} description {Embed description} field_name {Field name} field_value {Field value} footer {Footer} author {Author} other {Embed}} over {max, number} characters.",
-	}
-}
-
 // msgExportTooBig: "Export too big to attach: {size}, Discord's limit is {max}."
 func msgExportTooBig(size, max core.Size) core.Msg {
 	return core.Msg{

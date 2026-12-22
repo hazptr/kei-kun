@@ -334,6 +334,41 @@
               "maxItems": 0
             },
             {
+              "key": "sticky",
+              "kind": "enum",
+              "label": "Sticky messages",
+              "help": "Messages kept at the bottom of a channel.",
+              "value": "off",
+              "default": "off",
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "shadow",
+                  "label": "Shadow"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": true,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
               "key": "levels",
               "kind": "enum",
               "label": "Levels",

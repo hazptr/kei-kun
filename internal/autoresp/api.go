@@ -27,7 +27,7 @@ const (
 	// PathTest checks a sample message against an unsaved rule (POST: Test, answered with Tested);
 	// it changes nothing.
 	PathTest = "/test"
-	// PathChannels is GET: the channels a rule may name that the viewer may see (Channels).
+	// PathChannels is GET: the channels a rule may name that the viewer may see (pickers.Channels).
 	PathChannels = "/channels"
 	// PathRoles is GET: the roles a rule may be kept from (Roles).
 	PathRoles = "/roles"
@@ -199,21 +199,6 @@ type Capture struct {
 	Value string   `json:"value"`
 	// Took is false for a group that took no part in the match: its placeholder is empty.
 	Took bool `json:"took"`
-}
-
-// Channels is GET /channels: by position.
-type Channels struct {
-	Channels []Channel `json:"channels"`
-}
-
-// Channel is one channel; categories are listed for the picker's headings.
-type Channel struct {
-	ID       snowflake.ID `json:"id"`
-	Name     string       `json:"name"`
-	Type     int          `json:"type"` // Discord's channel type number
-	Position int          `json:"position"`
-	// ParentID is the channel's category; null for none.
-	ParentID *snowflake.ID `json:"parentId" tstype:"string | null,required"`
 }
 
 // Roles is GET /roles: the server's roles but @everyone, highest first.

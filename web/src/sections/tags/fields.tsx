@@ -5,6 +5,8 @@ import type { Embed } from "@/api/gen/reply";
 import { MaxAllowedRoles, MaxContent, MaxName, type Roles } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
+import { EmbedEditor, EmbedPreview } from "@/components/embed";
+import { newEmbed, trimEmbed } from "@/components/embed-model";
 import { Counter } from "@/components/form";
 import { ListPicker, RoleDot, rolesKind } from "@/components/picker";
 import { Badge } from "@/components/ui/badge";
@@ -12,16 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { EmbedEditor, EmbedPreview } from "./embed";
-import {
-  contentLength,
-  nameLength,
-  newEmbed,
-  roleNameOf,
-  rolesKey,
-  rolesPath,
-  trimEmbed,
-} from "./model";
+import { contentLength, nameLength, roleNameOf, rolesKey, rolesPath } from "./model";
 
 // The tag forms' fields, and the allowed roles as badges.
 
@@ -105,7 +98,7 @@ export function EmbedPart({
         onClick={() => onChange(newEmbed())}
       >
         <Plus aria-hidden />
-        {t("tags.embed.add")}
+        {t("embed.add")}
       </Button>
     );
   }

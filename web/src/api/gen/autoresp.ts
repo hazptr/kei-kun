@@ -27,7 +27,7 @@ export const PathEnabled = "/rules/{id}/enabled";
  */
 export const PathTest = "/test";
 /**
- * PathChannels is GET: the channels a rule may name that the viewer may see (Channels).
+ * PathChannels is GET: the channels a rule may name that the viewer may see (pickers.Channels).
  */
 export const PathChannels = "/channels";
 /**
@@ -269,25 +269,6 @@ export interface Capture {
    * Took is false for a group that took no part in the match: its placeholder is empty.
    */
   took: boolean;
-}
-/**
- * Channels is GET /channels: by position.
- */
-export interface Channels {
-  channels: Channel[];
-}
-/**
- * Channel is one channel; categories are listed for the picker's headings.
- */
-export interface Channel {
-  id: string;
-  name: string;
-  type: number /* int */; // Discord's channel type number
-  position: number /* int */;
-  /**
-   * ParentID is the channel's category; null for none.
-   */
-  parentId: string | null;
 }
 /**
  * Roles is GET /roles: the server's roles but @everyone, highest first.

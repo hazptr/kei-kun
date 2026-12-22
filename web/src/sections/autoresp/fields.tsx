@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import {
-  type Channels,
   MatchRegex,
   MaxChannels,
   MaxName,
@@ -11,13 +9,13 @@ import {
   type Roles,
   type RuleInput,
 } from "@/api/gen/autoresp";
+import type { Channels } from "@/api/gen/pickers";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
 import { DurationInput } from "@/components/duration-input";
-import { Counter } from "@/components/form";
+import type { FieldErrors } from "@/components/field-errors";
+import { Check, Counter, describe, Labelled } from "@/components/form";
 import { channelsKind, ListPicker, type PickerKind, rolesKind } from "@/components/picker";
-import { describedBy, ProblemText } from "@/components/problem-text";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,7 +23,6 @@ import {
   channelsKey,
   channelsPath,
   chars,
-  type FieldErrors,
   matchTypes,
   rolesKey,
   rolesPath,
@@ -33,49 +30,6 @@ import {
 } from "./model";
 
 // A rule's fields, each with the server's refusal under it.
-
-/** A field: its label with what stands across from it (a counter, a state), the control, and the
- * messages the server refused it with. */
-export function Labelled({
-  id,
-  label,
-  aside,
-  errors,
-  group = false,
-  children,
-}: {
-  readonly id: string;
-  readonly label: string;
-  readonly aside?: ReactNode;
-  readonly errors: readonly string[] | undefined;
-  /** The control isn't one element a label can name: it is labelled by `${id}-label`. */
-  readonly group?: boolean;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        {group ? (
-          <span id={`${id}-label`} className="font-medium text-sm">
-            {label}
-          </span>
-        ) : (
-          <label htmlFor={id} className="font-medium text-sm">
-            {label}
-          </label>
-        )}
-        {aside}
-      </div>
-      {children}
-      <ProblemText id={`${id}-problem`} messages={errors} />
-    </div>
-  );
-}
-
-/** The IDs describing the control `id`: its counter or state, and its refusal. */
-function describe(id: string, errors: readonly string[] | undefined): string | undefined {
-  return describedBy(`${id}-aside`, errors !== undefined && `${id}-problem`);
-}
 
 interface FieldsProps {
   /** Prefixes the controls' IDs, each ending in its field's name. */
@@ -220,27 +174,6 @@ export function RuleFields({ id, value, errors, onChange }: FieldsProps) {
         </div>
       </div>
     </>
-  );
-}
-
-function Check({
-  id,
-  label,
-  value,
-  onChange,
-}: {
-  readonly id: string;
-  readonly label: string;
-  readonly value: boolean;
-  readonly onChange: (v: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <Checkbox id={id} checked={value} onCheckedChange={(v) => onChange(v === true)} />
-      <label htmlFor={id} className="font-medium text-sm">
-        {label}
-      </label>
-    </div>
   );
 }
 

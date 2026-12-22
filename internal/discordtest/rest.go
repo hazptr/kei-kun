@@ -116,6 +116,7 @@ type Rest struct {
 	fails   []failure
 	blocks  map[string]chan struct{}
 	nextID  snowflake.ID
+	nonces  map[string]snowflake.ID // the message each enforced nonce made
 	members map[snowflake.ID]discord.Member
 	users   map[snowflake.ID]discord.User
 	bans    map[snowflake.ID]bool
@@ -324,7 +325,16 @@ func (r *Rest) record(c Call, opts []rest.RequestOpt) error {
 	return nil
 }
 
-// CreateMessage records the message and returns it with a new ID.
+// SetNextMessageID makes the next created message's ID id, the ones after it counting up: a test
+// that compares message times sets one of its clock's.
+func (r *Rest) SetNextMessageID(id snowflake.ID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.nextID = id - 1
+}
+
+// CreateMessage records the message and returns it with a new ID; a second one with the same
+// enforced nonce is answered with the first one's message, as Discord does.
 func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
 	c := Call{Method: MethodCreateMessage, ChannelID: channelID, Message: &mc}
@@ -342,14 +352,26 @@ func (r *Rest) CreateMessage(channelID snowflake.ID, mc discord.MessageCreate, o
 		return nil, err
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if mc.EnforceNonce && mc.Nonce != "" {
+		if id, ok := r.nonces[mc.Nonce]; ok {
+			m := r.msgs[id]
+			return &m, nil
+		}
+	}
 	r.nextID++
 	id := r.nextID
+	if mc.EnforceNonce && mc.Nonce != "" {
+		if r.nonces == nil {
+			r.nonces = make(map[string]snowflake.ID)
+		}
+		r.nonces[mc.Nonce] = id
+	}
 	m := discord.Message{
 		ID: id, ChannelID: channelID, Content: mc.Content, Embeds: mc.Embeds, Flags: mc.Flags,
 		Author: discord.User{ID: SelfID, Username: "kei-kun", Bot: true}, Type: discord.MessageTypeDefault,
 	}
 	r.setMessageLocked(m)
-	r.mu.Unlock()
 	return &m, nil
 }
 
@@ -415,9 +437,9 @@ func (r *Rest) GetMessage(channelID, messageID snowflake.ID, opts ...rest.Reques
 }
 
 // GetMessages records the read and returns the channel's messages the fake holds, newest
-// (highest ID) first, at most limit (Discord's default 50 for 0). around, before and after are
-// ignored.
-func (r *Rest) GetMessages(channelID, _, _, _ snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error) {
+// (highest ID) first, at most limit (Discord's default 50 for 0): the newest, or with after the
+// oldest ones that follow it. around and before are ignored.
+func (r *Rest) GetMessages(channelID, _, _, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error) {
 	if err := r.record(Call{Method: MethodGetMessages, ChannelID: channelID}, opts); err != nil {
 		return nil, err
 	}
@@ -428,12 +450,14 @@ func (r *Rest) GetMessages(channelID, _, _, _ snowflake.ID, limit int, opts ...r
 	defer r.mu.Unlock()
 	var out []discord.Message
 	for id := range r.msgs {
-		if r.msgs[id].ChannelID == channelID {
+		if r.msgs[id].ChannelID == channelID && id > after {
 			out = append(out, r.msgs[id])
 		}
 	}
 	slices.SortFunc(out, func(a, b discord.Message) int { return compareIDs(b.ID, a.ID) })
-	if len(out) > limit {
+	if n := len(out) - limit; n > 0 && after != 0 {
+		out = out[n:]
+	} else if n > 0 {
 		out = out[:limit]
 	}
 	return out, nil
@@ -474,13 +498,11 @@ func (r *Rest) Do(endpoint *rest.CompiledEndpoint, _, rsBody any, opts ...rest.R
 		*one = m
 		return nil
 	case endpoint.Endpoint == rest.GetMessages && isMany:
-		limit := 0
-		if l := u.Query().Get("limit"); l != "" {
-			if limit, err = strconv.Atoi(l); err != nil {
-				return fmt.Errorf("discordtest: limit %q: %w", l, err)
-			}
+		limit, after, err := page(u.Query())
+		if err != nil {
+			return err
 		}
-		ms, err := r.GetMessages(ids["channels"], 0, 0, 0, limit, opts...)
+		ms, err := r.GetMessages(ids["channels"], 0, 0, after, limit, opts...)
 		if err != nil {
 			return err
 		}
@@ -488,6 +510,21 @@ func (r *Rest) Do(endpoint *rest.CompiledEndpoint, _, rsBody any, opts ...rest.R
 		return nil
 	}
 	return fmt.Errorf("discordtest: Do: %s %s not faked", endpoint.Endpoint.Method, endpoint.Endpoint.Route)
+}
+
+// page reads GetMessages' limit and after from its query, 0 where absent.
+func page(q url.Values) (limit int, after snowflake.ID, err error) {
+	if l := q.Get("limit"); l != "" {
+		if limit, err = strconv.Atoi(l); err != nil {
+			return 0, 0, fmt.Errorf("discordtest: limit %q: %w", l, err)
+		}
+	}
+	if a := q.Get("after"); a != "" {
+		if after, err = snowflake.Parse(a); err != nil {
+			return 0, 0, fmt.Errorf("discordtest: after %q: %w", a, err)
+		}
+	}
+	return limit, after, nil
 }
 
 // BulkDeleteMessages records the bulk delete: the call, and its messages for BulkDeletes.

@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -414,7 +415,7 @@ func TestSectionChannels(t *testing.T) {
 		staffID: {category, chanB, chanA},
 		ownerID: {category, chanB, chanA, hidden},
 	} {
-		out, _ := get[Channels](e, request{method: http.MethodGet, pattern: PathChannels, viewer: viewer})
+		out, _ := get[pickers.Channels](e, request{method: http.MethodGet, pattern: PathChannels, viewer: viewer})
 		var ids []snowflake.ID
 		for _, c := range out.Channels {
 			ids = append(ids, c.ID)

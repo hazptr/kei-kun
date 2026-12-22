@@ -85,6 +85,26 @@
   "@settings.autoresp.on": {
     "description": "Settings form: the autoresp module's mode: running."
   },
+  "settings.sticky.label": "Sticky messages",
+  "@settings.sticky.label": {
+    "description": "Settings form: label of the sticky module's mode (Modules page and the module's own settings page)."
+  },
+  "settings.sticky.help": "Messages kept at the bottom of a channel.",
+  "@settings.sticky.help": {
+    "description": "Settings form: help under the sticky module's mode: what the module does."
+  },
+  "settings.sticky.off": "Off",
+  "@settings.sticky.off": {
+    "description": "Settings form: the sticky module's mode: not running; its pages are hidden."
+  },
+  "settings.sticky.shadow": "Shadow",
+  "@settings.sticky.shadow": {
+    "description": "Settings form: the sticky module's mode: due posts are logged, not made; the Sticky messages page works."
+  },
+  "settings.sticky.on": "On",
+  "@settings.sticky.on": {
+    "description": "Settings form: the sticky module's mode: running."
+  },
   "settings.levels.label": "Levels",
   "@settings.levels.label": {
     "description": "Settings form: label of the levels module's mode (Modules page and the module's own settings page)."

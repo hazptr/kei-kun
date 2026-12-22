@@ -1,0 +1,47 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/reply",
+  "embed_color": "Embed color invalid.",
+  "@embed_color": {
+    "description": "Refusal: an embed's color is not a 24-bit RGB value."
+  },
+  "embed_fields_full": "Embed over {max, number} fields.",
+  "@embed_fields_full": {
+    "description": "Refusal: an embed has more fields than Discord allows.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "embed_field_empty": "Field {n, number}: name and value required.",
+  "@embed_field_empty": {
+    "description": "Refusal: an embed's field (numbered from 1) has a name without a value or a value without a name.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "embed_link": "Embed link invalid: {link}.",
+  "@embed_link": {
+    "description": "Refusal: a link in an embed is not an http(s) link or a placeholder; the link as given.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
+  "embed_long": "{part, select, title {Embed title} description {Embed description} field_name {Field name} field_value {Field value} footer {Footer} author {Author} other {Embed}} over {max, number} characters.",
+  "@embed_long": {
+    "description": "Refusal: a part of an embed (or the whole embed) is longer than Discord allows.",
+    "placeholders": {
+      "part": {
+        "type": "String"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  }
+}

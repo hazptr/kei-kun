@@ -438,6 +438,7 @@ is ignored; both are logged at start and listed on the Modules page, and never s
 | `modules` `antispam` | `off` | `off`, `shadow`, `on` | Anti-spam; Shadow detects, records and alerts without acting ([antispam.md](antispam.md#shadow-mode)). |
 | `modules` `tags` | `off` | `off`, `shadow`, `on` | Tags; Shadow logs prefix calls without answering and registers no commands ([tags.md](tags.md#modes)). On, `tags.shadow` keeps prefix calls silent. |
 | `modules` `autoresp` | `off` | `off`, `shadow`, `on` | Auto responses; Shadow logs each message a rule would answer and sends nothing ([autoresp.md](autoresp.md#modes)). The rules are made on the dashboard; the module has no other settings. |
+| `modules` `sticky` | `off` | `off`, `shadow`, `on` | Sticky messages; Shadow logs each post that is due and sends nothing; Off leaves the posted copies ([sticky.md](sticky.md#modes)). The stickies are made on the dashboard; the module has no other settings. |
 | `modules` `extannounce` | `off` | `off`, `shadow`, `on` | Extension announcements; Shadow renders and logs each post and sends none; a start after Off skips the backlog ([extannounce.md](extannounce.md#modes)). |
 | `modules` `extlookup` | `off` | `off`, `on` | Extension lookup (`/ext`). |
 | `modules` `github` | `off` | `off`, `shadow`, `on` | GitHub: issue search, references and hints; Shadow keeps the index and logs replies and hints (`on` as `trial`), with no `/issue` ([github.md](github.md#modes)). |

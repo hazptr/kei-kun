@@ -438,49 +438,6 @@
       }
     }
   },
-  "embed_color": "Embed color invalid.",
-  "@embed_color": {
-    "description": "Refusal: a tag embed's color is not a 24-bit RGB value."
-  },
-  "embed_fields_full": "Embed over {max, number} fields.",
-  "@embed_fields_full": {
-    "description": "Refusal: a tag embed has more fields than Discord allows.",
-    "placeholders": {
-      "max": {
-        "type": "int"
-      }
-    }
-  },
-  "embed_field_empty": "Field {n, number}: name and value required.",
-  "@embed_field_empty": {
-    "description": "Refusal: a tag embed's field (numbered from 1) has a name without a value or a value without a name.",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "embed_link": "Embed link invalid: {link}.",
-  "@embed_link": {
-    "description": "Refusal: a link in a tag embed is not an http(s) link or a placeholder; the link as given.",
-    "placeholders": {
-      "link": {
-        "type": "String"
-      }
-    }
-  },
-  "embed_long": "{part, select, title {Embed title} description {Embed description} field_name {Field name} field_value {Field value} footer {Footer} author {Author} other {Embed}} over {max, number} characters.",
-  "@embed_long": {
-    "description": "Refusal: a part of a tag embed (or the whole embed) is longer than Discord allows.",
-    "placeholders": {
-      "part": {
-        "type": "String"
-      },
-      "max": {
-        "type": "int"
-      }
-    }
-  },
   "cap_import": "Import tags",
   "@cap_import": {
     "description": "Capability label (tags.import): import a tags file on the dashboard."

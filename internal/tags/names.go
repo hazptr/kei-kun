@@ -9,6 +9,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/reply"
 )
 
 // cleanName is name as stored and compared: trimmed and NFC-normalised (docs/architecture.md,
@@ -49,12 +50,8 @@ func contentRefusal(content string) core.Msg {
 	return core.Msg{}
 }
 
-// cleanContent is a body as saved: invalid UTF-8 replaced, NUL removed (Postgres refuses it in
-// text), trailing white space trimmed.
-func cleanContent(content string) string {
-	content = strings.ToValidUTF8(content, "�")
-	return strings.TrimRightFunc(strings.ReplaceAll(content, "\x00", ""), unicode.IsSpace)
-}
+// cleanContent is a body as saved (reply.CleanText).
+func cleanContent(content string) string { return reply.CleanText(content) }
 
 // call is a tag call parsed from a message: the name as typed (cleaned) and the text after it.
 type call struct {

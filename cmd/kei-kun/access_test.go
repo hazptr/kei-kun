@@ -170,9 +170,9 @@ func TestEveryRouteGated(t *testing.T) {
 		wantOpen []string
 		silent   []string // modules with no command or component
 	}{
-		{core.ModeOn, allOpen, []string{"autoresp"}},
-		{core.ModeShadow, []string{"command /ext"}, []string{"antispam", "tags", "autoresp", "levels", "github", "extannounce"}},
-		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "levels", "github", "extannounce", "extlookup", "mod", "emoji"}},
+		{core.ModeOn, allOpen, []string{"autoresp", "sticky"}},
+		{core.ModeShadow, []string{"command /ext"}, []string{"antispam", "tags", "autoresp", "sticky", "levels", "github", "extannounce"}},
+		{core.ModeOff, nil, []string{"antispam", "modlog", "tags", "autoresp", "sticky", "levels", "github", "extannounce", "extlookup", "mod", "emoji"}},
 	} {
 		t.Run(string(tt.mode), func(t *testing.T) {
 			t.Parallel()

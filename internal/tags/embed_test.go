@@ -49,26 +49,9 @@ func TestCleanEmbed(t *testing.T) {
 	if got, r := cleanEmbed(sample()); refused(r) || !reflect.DeepEqual(got, sample()) {
 		t.Errorf("sample = %+v, %q", got, r.English())
 	}
-	many := make([]reply.EmbedField, reply.MaxEmbedFields+1)
-	for i := range many {
-		many[i] = reply.EmbedField{Name: "n", Value: "v"}
-	}
-	for _, c := range []struct {
-		name string
-		e    Embed
-		want core.Msg
-	}{
-		{"color", Embed{Title: "t", Color: 0x1000000}, msgEmbedColor()},
-		{"negative color", Embed{Title: "t", Color: -1}, msgEmbedColor()},
-		{"fields", Embed{Fields: many}, msgEmbedFieldsFull(reply.MaxEmbedFields)},
-		{"field value", Embed{Fields: []reply.EmbedField{{Name: "a", Value: "b"}, {Name: "n"}}}, msgEmbedFieldEmpty(2)},
-		{"title", Embed{Title: strings.Repeat("t", reply.MaxEmbedTitle+1)}, msgEmbedLong(reply.PartTitle, reply.MaxEmbedTitle)},
-		{"link", Embed{Title: "t", URL: "javascript:alert(1)"}, msgEmbedLink("javascript:alert(1)")},
-		{"image link", Embed{Image: &reply.EmbedImage{URL: "{user}.png"}}, msgEmbedLink("{user}.png")},
-	} {
-		if got, r := cleanEmbed(&c.e); got != nil || r.English() != c.want.English() {
-			t.Errorf("%s: %+v, %q; want %q", c.name, got, r.English(), c.want.English())
-		}
+	// A tag's own placeholders may start a link, no other.
+	if got, r := cleanEmbed(&Embed{Image: &reply.EmbedImage{URL: "{user}.png"}}); got != nil || !refused(r) {
+		t.Errorf("image link = %+v, %q", got, r.English())
 	}
 }
 
@@ -84,7 +67,7 @@ func TestCleanBody(t *testing.T) {
 	if _, r := cleanBody(Body{Embed: &Embed{Fields: []reply.EmbedField{{}}}}); r.English() != msgContentEmpty().English() {
 		t.Errorf("empty embed, no body %q", r.English())
 	}
-	if _, r := cleanBody(Body{Content: "x", Embed: &Embed{Color: -1}}); r.English() != msgEmbedColor().English() {
+	if _, r := cleanBody(Body{Content: "x", Embed: &Embed{Color: -1}}); r.English() != "Embed color invalid." {
 		t.Errorf("bad embed %q", r.English())
 	}
 }

@@ -1,0 +1,159 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/sticky",
+  "section_title": "Sticky messages",
+  "@section_title": {
+    "description": "Dashboard: the Sticky messages section's navigation heading."
+  },
+  "cap_manage": "Manage sticky messages",
+  "@cap_manage": {
+    "description": "Access page: the capability to change sticky messages."
+  },
+  "cap_manage_help": "Create, edit, switch and delete sticky messages.",
+  "@cap_manage_help": {
+    "description": "Access page: what the capability to manage sticky messages allows."
+  },
+  "off_note": "Off leaves the stickies posted.",
+  "@off_note": {
+    "description": "Note under the sticky module's mode control: switched Off, the bot neither moves nor deletes the sticky messages in the channels."
+  },
+  "channel_invalid": "Channel not supported.",
+  "@channel_invalid": {
+    "description": "Refusal: the chosen channel doesn't exist, isn't visible to the viewer, or is a voice, forum or category channel."
+  },
+  "channel_taken": "Channel has a sticky.",
+  "@channel_taken": {
+    "description": "Refusal: a channel has at most one sticky message."
+  },
+  "stickies_full": "Sticky limit reached: {max, number}.",
+  "@stickies_full": {
+    "description": "Refusal: the server has the most sticky messages allowed.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "content_empty": "Text empty.",
+  "@content_empty": {
+    "description": "Refusal: a text sticky without text."
+  },
+  "content_long": "Text over {max, number} characters.",
+  "@content_long": {
+    "description": "Refusal: a text sticky's text is too long.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "embed_empty": "Embed empty.",
+  "@embed_empty": {
+    "description": "Refusal: an embed sticky with nothing to show."
+  },
+  "kind_invalid": "Type unknown.",
+  "@kind_invalid": {
+    "description": "Refusal: the sticky is neither an embed nor a text."
+  },
+  "quiet_invalid": "Quiet time not between {min} and {max}.",
+  "@quiet_invalid": {
+    "description": "Refusal: how long the channel must be quiet before the sticky is posted again is out of bounds.",
+    "placeholders": {
+      "min": {
+        "type": "Duration",
+        "format": "value"
+      },
+      "max": {
+        "type": "Duration",
+        "format": "value"
+      }
+    }
+  },
+  "every_invalid": "Messages not between {min, number} and {max, number}.",
+  "@every_invalid": {
+    "description": "Refusal: after how many messages the sticky is posted again is out of bounds.",
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "edit_stale": "Sticky changed since you opened it.",
+  "@edit_stale": {
+    "description": "Refusal: someone else changed the sticky after the editor loaded it; the page offers to reload it."
+  },
+  "problem_missing": "Missing: {permissions}.",
+  "@problem_missing": {
+    "description": "Why a sticky can't be posted: Discord permissions the bot lacks in its channel, by their Discord names.",
+    "placeholders": {
+      "permissions": {
+        "type": "String"
+      }
+    }
+  },
+  "problem_refused": "Discord: {reason}",
+  "@problem_refused": {
+    "description": "Why a sticky can't be posted: Discord's own English message, which may end in a full stop, so none follows.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "problem_unreachable": "No answer from Discord.",
+  "@problem_unreachable": {
+    "description": "Why a sticky isn't posted yet: the call to Discord failed and is tried again."
+  },
+  "problem_database": "Database error.",
+  "@problem_database": {
+    "description": "Why a sticky isn't posted yet: the bot's database failed and is tried again."
+  },
+  "audit_created": "sticky {channel}: create",
+  "@audit_created": {
+    "description": "Dashboard audit trail: a sticky message was created.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_edited": "sticky {channel}: edit",
+  "@audit_edited": {
+    "description": "Dashboard audit trail: a sticky message was edited.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_enabled": "sticky {channel}: enable",
+  "@audit_enabled": {
+    "description": "Dashboard audit trail: a sticky message was switched on.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_disabled": "sticky {channel}: disable",
+  "@audit_disabled": {
+    "description": "Dashboard audit trail: a sticky message was switched off.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_deleted": "sticky {channel}: delete",
+  "@audit_deleted": {
+    "description": "Dashboard audit trail: a sticky message was deleted.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  }
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -31,9 +32,8 @@ const maxPreview = 200
 
 // pickerCache is what the channel and role pickers read from the gateway caches.
 type pickerCache interface {
-	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
+	pickers.ChannelCache
 	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
-	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions
 }
 
 var _ webapi.Provider = (*Module)(nil)
@@ -249,26 +249,8 @@ func (m *Module) testRule(r *http.Request, req Test) (Tested, error) {
 
 // channels answers GET /channels: the cached channels the viewer may see, threads aside, by
 // position. For display only: a saved ID is checked like any value.
-func (m *Module) channels(r *http.Request) (Channels, error) {
-	v := webapi.ViewerOf(r)
-	mem := discord.Member{User: discord.User{ID: v.UserID}, GuildID: m.guild, RoleIDs: v.Member.RoleIDs}
-	all := v.Member.OwnerOrAdmin()
-	out := Channels{Channels: []Channel{}}
-	for c := range m.caches.ChannelsForGuild(m.guild) {
-		if core.IsThread(c.Type()) || !all && !m.caches.MemberPermissionsInChannel(c, mem).Has(discord.PermissionViewChannel) {
-			continue
-		}
-		ch := Channel{ID: c.ID(), Name: c.Name(), Type: int(c.Type()), Position: c.Position()}
-		if p := c.ParentID(); p != nil && *p != 0 {
-			parent := *p
-			ch.ParentID = &parent
-		}
-		out.Channels = append(out.Channels, ch)
-	}
-	slices.SortFunc(out.Channels, func(x, y Channel) int {
-		return cmp.Or(cmp.Compare(x.Position, y.Position), cmp.Compare(x.ID, y.ID))
-	})
-	return out, nil
+func (m *Module) channels(r *http.Request) (pickers.Channels, error) {
+	return pickers.ChannelsFor(m.caches, m.guild, webapi.ViewerOf(r)), nil
 }
 
 // roles answers GET /roles: the cached roles but @everyone, highest first. For display only: a

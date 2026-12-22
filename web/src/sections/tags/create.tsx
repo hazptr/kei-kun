@@ -5,21 +5,12 @@ import type { Embed } from "@/api/gen/reply";
 import type { CreateTag, Tag } from "@/api/gen/tags";
 import { useApi } from "@/app/api";
 import { t } from "@/app/strings";
+import { trimEmbed } from "@/components/embed-model";
 import { Problem } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { BackLink } from "./back";
 import { BodyField, DeleteCallField, EmbedPart, NameField, RolesField } from "./fields";
-import {
-  bodyOk,
-  createPath,
-  listKey,
-  listPath,
-  nameOk,
-  rolesOk,
-  tagKey,
-  tagPage,
-  trimEmbed,
-} from "./model";
+import { bodyOk, createPath, listKey, listPath, nameOk, rolesOk, tagKey, tagPage } from "./model";
 
 // A new tag: its name, body, embed, allowed roles and whether its prefix calls are deleted; the server's
 // refusal shows above the buttons.

@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/mod"
 	"github.com/hazptr/kei-kun/internal/modlog"
 	"github.com/hazptr/kei-kun/internal/settingsapi"
+	"github.com/hazptr/kei-kun/internal/sticky"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -24,7 +25,7 @@ func (titleOnly) API(*webapi.Router) {}
 // shippedSections are the dashboard's sections main mounts, collected, in navigation order.
 func shippedSections(t *testing.T) []*webapi.Section {
 	t.Helper()
-	shipped := []webapi.Provider{&modlog.Module{}, &mod.Module{}, &autoresp.Module{}, &levels.Module{}, &settingsapi.API{}}
+	shipped := []webapi.Provider{&modlog.Module{}, &mod.Module{}, &autoresp.Module{}, &sticky.Module{}, &levels.Module{}, &settingsapi.API{}}
 	out := make([]*webapi.Section, 0, len(shipped))
 	for _, p := range shipped {
 		s, err := webapi.Collect(titleOnly{p})

@@ -17,7 +17,7 @@ import (
 func featurePackages() []string {
 	return []string{
 		"antispam", "modlog", "status", "healthcheck", "mod", "cmdsync", "extannounce", "extlookup",
-		"github", "tags", "autoresp", "levels", "extindex", "emoji",
+		"github", "tags", "autoresp", "sticky", "levels", "extindex", "emoji",
 	}
 }
 
@@ -34,14 +34,17 @@ func accessReadExceptions() []string {
 		"github/github.go:Permissions: discord.Permission",
 		"tags/tags.go:Permissions: discord.Permission",
 		"autoresp/autoresp.go:Permissions: discord.Permission",
+		"sticky/sticky.go:Permissions: discord.Permission",
 		"levels/levels.go:Permissions: discord.Permission",
 		"emoji/emoji.go:Permissions: discord.Permission",
+		"sticky/item.go:missing: discord.Permission", // what it lacks in a channel, found before a call
 		"cmdsync/cmdsync.go:invite: Permissions",
 		"antispam/notice.go:noticePermissions: discord.Permission", // the notice's, named when Discord refuses it
 		// A capability's Discord permission, in its declaration (§6, §11).
 		"mod/access.go:Capabilities: discord.Permission",
 		"tags/access.go:Capabilities: discord.Permission",
 		"autoresp/access.go:Capabilities: discord.Permission",
+		"sticky/access.go:Capabilities: discord.Permission",
 		"levels/access.go:Capabilities: discord.Permission",
 		"emoji/access.go:Capabilities: discord.Permission",
 		// Discord's own gates: the permission the bot needs for a member action, and the role
@@ -67,9 +70,6 @@ func accessReadExceptions() []string {
 		"tags/section.go:viewerOf: RoleIDs",
 		// The roles an auto response is not for (ADR 0023): picked per rule, the same exception.
 		"autoresp/step.go:OnMessage: RoleIDs",
-		// The channel picker lists the channels the viewer may see, as the settings' does.
-		"autoresp/section.go:channels: discord.Permission",
-		"autoresp/section.go:channels: RoleIDs",
 		// Log content: the roles a leaving member had and a member update's role changes.
 		"modlog/embeds.go:LeaveEmbed: RoleIDs",
 		"modlog/embeds.go:MemberUpdateEmbeds: RoleIDs",
