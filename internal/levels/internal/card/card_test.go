@@ -390,11 +390,17 @@ func TestBackgroundsDropped(t *testing.T) {
 		imgs[i] = weak.Make(img)
 		r.keep(backgroundKey{custom: int64(i)}, img)
 	}
-	runtime.GC()
 	held := 0
-	for _, p := range imgs {
-		if p.Value() != nil {
-			held++
+	for range 10 { // one collection may miss some on a busy host
+		runtime.GC()
+		held = 0
+		for _, p := range imgs {
+			if p.Value() != nil {
+				held++
+			}
+		}
+		if held == keptBackgrounds {
+			break
 		}
 	}
 	if held != keptBackgrounds {
