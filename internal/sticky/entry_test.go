@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 )
 
@@ -130,6 +131,53 @@ func TestLost(t *testing.T) {
 	e.lost(now)
 	if e.hold.Sub(now) != 30*time.Second {
 		t.Errorf("after a copy that stood: wait %s, want the quiet time", e.hold.Sub(now))
+	}
+}
+
+// TestLostBetweenReposts: in an active channel, where no copy ever gets old, deletes with a copy
+// that stood until its repost between them don't add up.
+func TestLostBetweenReposts(t *testing.T) {
+	t.Parallel()
+	e := placed()
+	now, id := start(), snowflake.ID(200)
+	for day := range 8 {
+		for range 3 {
+			now = now.Add(time.Minute)
+			id++
+			e.place(id, "a", now, now)
+		}
+		now = now.Add(time.Second)
+		e.onDelete([]snowflake.ID{id}, now)
+		if got := e.hold.Sub(now); got != e.quiet {
+			t.Fatalf("delete %d: wait %s, want the quiet time", day+1, got)
+		}
+		now = e.hold
+		id++
+		e.place(id, "a", now, now)
+	}
+}
+
+// TestIsMember: a member's messages and Discord's notices of them count, no bot's or webhook's.
+func TestIsMember(t *testing.T) {
+	t.Parallel()
+	hook := snowflake.ID(1)
+	for _, tt := range []struct {
+		name string
+		m    discord.Message
+		want bool
+	}{
+		{"member", discord.Message{}, true},
+		{"join", discord.Message{Type: discord.MessageTypeUserJoin}, true},
+		{"boost", discord.Message{Type: discord.MessageTypeGuildBoost}, true},
+		{"pin", discord.Message{Type: discord.MessageTypeChannelPinnedMessage}, true},
+		{"a bot's pin", discord.Message{Type: discord.MessageTypeChannelPinnedMessage, Author: discord.User{Bot: true}}, false},
+		{"bot", discord.Message{Author: discord.User{Bot: true}}, false},
+		{"Discord's account", discord.Message{Author: discord.User{System: true}}, false},
+		{"webhook", discord.Message{WebhookID: &hook}, false},
+	} {
+		if got := isMember(&tt.m); got != tt.want {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }
 

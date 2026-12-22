@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/cache"
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -33,6 +34,19 @@ type request struct {
 	body            any
 	viewer          snowflake.ID
 	noManage        bool
+	// session is the viewer as their session has them; nil takes them from the caches.
+	session *core.Member
+}
+
+// member is id as the caches have them.
+func (e *env) member(id snowflake.ID) *core.Member {
+	e.t.Helper()
+	cached, _ := e.client.Caches.Member(discordtest.GuildID, id)
+	mem, err := core.MemberFromCache(e.client.Caches, discordtest.GuildID, id, &cached)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return &mem
 }
 
 // serve answers q as the dashboard does past its gate, and returns the answer and the audit
@@ -56,12 +70,10 @@ func (e *env) serve(q request) (*httptest.ResponseRecorder, string) {
 	if q.viewer == 0 {
 		q.viewer = staffID
 	}
-	cached, _ := e.client.Caches.Member(discordtest.GuildID, q.viewer)
-	mem, err := core.MemberFromCache(e.client.Caches, discordtest.GuildID, q.viewer, &cached)
-	if err != nil {
-		e.t.Fatal(err)
+	if q.session == nil {
+		q.session = e.member(q.viewer)
 	}
-	v := webapi.Viewer{UserID: q.viewer, Name: "viewer", Member: mem, Caps: []core.CapID{webapi.CapUse, CapManage}}
+	v := webapi.Viewer{UserID: q.viewer, Name: "viewer", Member: *q.session, Caps: []core.CapID{webapi.CapUse, CapManage}}
 	if q.noManage {
 		v.Caps = v.Caps[:1]
 	}
@@ -277,6 +289,44 @@ func TestSectionVisibility(t *testing.T) {
 	}
 	if ch, _ := get[pickers.Channels](e, request{method: "GET", pattern: PathChannels}); len(ch.Channels) != 4 {
 		t.Errorf("channels %+v", ch)
+	}
+}
+
+// TestSectionOutage: while the server isn't cached whole a missing channel may be a hidden one: its
+// sticky is neither shown, changed nor called one of a deleted channel.
+func TestSectionOutage(t *testing.T) {
+	t.Parallel()
+	for name, out := range map[string]func(c cache.Caches){
+		"not cached": func(c cache.Caches) { c.RemoveGuild(discordtest.GuildID) },
+		// disgo caches a server before its channels and clears these marks after them.
+		"arriving":         func(c cache.Caches) { c.SetGuildUnready(discordtest.GuildID, true) },
+		"back from outage": func(c cache.Caches) { c.SetGuildUnavailable(discordtest.GuildID, true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.add(hidden, embedInput("Secret"))
+			base, staff := e.row(hidden).updatedAt, e.member(staffID)
+			out(e.client.Caches)
+			e.client.Caches.RemoveChannelsByGuildID(discordtest.GuildID)
+			for _, q := range []request{
+				{method: "GET", pattern: PathStickies},
+				{method: "GET", pattern: PathSticky, channel: hidden},
+				{method: "PATCH", pattern: PathSticky, channel: hidden, body: EditSticky{Sticky: embedInput("x"), BaseUpdatedAt: base}},
+				{method: "PATCH", pattern: PathEnabled, channel: hidden, body: SetEnabled{BaseUpdatedAt: base}},
+				{method: "DELETE", pattern: PathSticky, channel: hidden},
+				{method: "POST", pattern: PathStickies, body: CreateSticky{ChannelID: chanA, Sticky: embedInput("x")}},
+			} {
+				q.session = staff
+				rec, _ := e.serve(q)
+				if got := decode[webapi.Envelope](t, rec, http.StatusServiceUnavailable).Error.Code; got != webapi.CodeDiscordUnavailable {
+					t.Errorf("%s %s: code %q", q.method, q.pattern, got)
+				}
+			}
+			if s := e.row(hidden); s.deleted || !s.enabled || !s.updatedAt.Equal(base) {
+				t.Errorf("changed: %+v", s)
+			}
+		})
 	}
 }
 

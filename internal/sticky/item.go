@@ -163,7 +163,7 @@ func (it *item) set(ctx context.Context, fn func(e *entry)) error {
 }
 
 // save writes what is posted to the row when they differ, on the bookkeeping context, so a post
-// cut by the item's end is still recorded; errDone when the row is gone.
+// cut by the item's end is still recorded; errDone when the row is gone, and the entry with it.
 func (it *item) save(ctx context.Context, _ *entry) error {
 	e, ok := it.entry()
 	if !ok {
@@ -178,15 +178,35 @@ func (it *item) save(ctx context.Context, _ *entry) error {
 	if err != nil {
 		return err
 	}
+	if !found {
+		return it.forget(bk)
+	}
 	it.m.with(it.channel, func(cur *entry) {
 		if cur.posted == e.posted { // else a delete came meanwhile: the next save writes it
 			cur.unsynced = false
 		}
 	})
-	if !found {
-		return errDone
-	}
 	return nil
+}
+
+// forget ends the item of a sticky whose row is gone, with errDone, and drops its entry. Under the
+// writing token, so that a sticky made meanwhile in the channel, which has a row again, stays.
+func (it *item) forget(ctx context.Context) error {
+	release, err := it.m.hold(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	exists, err := stickyExists(ctx, it.m.pool, it.m.guild, it.channel)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		it.m.mu.Lock()
+		delete(it.m.stickies, it.channel)
+		it.m.mu.Unlock()
+	}
+	return errDone
 }
 
 // permitted fails when the caches say the bot lacks a permission the sticky needs, before any call.
@@ -247,8 +267,8 @@ func (it *item) failed(what string, e *entry, err error) error {
 	return p
 }
 
-// find looks for an open post that landed: the bot's message with its text among those after where
-// it started. Found, it is the copy, whose body is unsure, so it is brought up to date like one
+// find looks for an open post that landed: the bot's first message with its text after where it
+// started. Found, it is the copy, whose body is unsure, so it is brought up to date like one
 // that shows another; not found, it never landed.
 func (it *item) find(ctx context.Context, e *entry) error {
 	if e.posted.after == 0 {
@@ -265,7 +285,9 @@ func (it *item) find(ctx context.Context, e *entry) error {
 	for i := range msgs {
 		msg := &msgs[i]
 		if msg.ID != e.posted.message && msg.ID != e.posted.old && isCopy(msg, it.m.self.ID(), e.posted.match) {
-			id = max(id, msg.ID)
+			if id == 0 || msg.ID < id {
+				id = msg.ID
+			}
 		}
 	}
 	now := it.m.now()
@@ -331,23 +353,12 @@ func (it *item) takeDown(ctx context.Context, e *entry) error {
 	if !e.deleted {
 		return errDone
 	}
-	release, err := it.m.hold(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
 	bk, cancel := it.m.queue.Bookkeeping(ctx)
 	defer cancel()
-	dropped, err := dropDeleted(bk, it.m.pool, it.m.guild, it.channel)
-	if err != nil {
+	if err := dropDeleted(bk, it.m.pool, it.m.guild, it.channel); err != nil {
 		return err
 	}
-	if dropped {
-		it.m.mu.Lock()
-		delete(it.m.stickies, it.channel)
-		it.m.mu.Unlock()
-	}
-	return errDone
+	return it.forget(bk) // also when an earlier try dropped the row and its answer was lost
 }
 
 // look reads what followed the copy, when messages or deletes may have been missed: whether it is

@@ -15,15 +15,17 @@ command. A channel has at most one.
 | Message count | 1 to 100, default 10: posted again after this many members' messages, without waiting for quiet. |
 | Enabled | Off deletes the posted copy and keeps the sticky. |
 
-- Only members' messages count, also ones anti-spam, a tag or an auto response took. Messages of
-  bots, webhooks and Discord itself never move a sticky, so two sticky bots don't chase each other.
+- Only members' messages count, also ones anti-spam, a tag or an auto response took. Discord's
+  notices of a member (a join, a boost, a pin) count as that member's. Messages of bots and
+  webhooks never move a sticky, so two sticky bots don't chase each other.
 - In a channel that never goes quiet the wait is at most quiet time × message count.
 - Two posts in one channel are at least 10 seconds apart.
 - A sticky pings and notifies nobody, whatever its text holds. Placeholders are sent as written.
 
-An edited sticky changes in place while it is the channel's last message, else it is posted again. One
-deleted in Discord comes back after the quiet time; the wait doubles, up to an hour, each time a copy
-is deleted within 10 minutes. To remove a sticky, switch it off or delete it on the dashboard.
+An edited sticky changes in place while it is the channel's last message, else it is posted again.
+One deleted in Discord comes back after the quiet time; the wait doubles, up to an hour, for each
+further copy in a row deleted within 10 minutes. A copy that stays until the next post resets it. To
+remove a sticky, switch it off or delete it on the dashboard.
 
 After a restart or a lost connection the bot reads up to 100 messages after each copy and goes on from
 there.
@@ -42,7 +44,8 @@ The Sticky messages section, under `dashboard.use`:
 
 Without `sticky.manage` the fields are read only, and the switches and Delete are left out. A viewer
 sees the stickies of the channels they can see in Discord; that of a deleted channel shows to holders
-of `sticky.manage`.
+of `sticky.manage`. While the server isn't cached (after a start, in a Discord outage) a missing
+channel may be a hidden one: the section answers "Discord unavailable".
 
 | State | |
 |---|---|
@@ -67,7 +70,9 @@ of `sticky.manage`.
 
 Errors: `403` `missing_capability` for a change without `sticky.manage`; `404` `not_found` without a
 sticky the viewer may see; `409` `conflict` when it changed since `baseUpdatedAt` (the page offers
-**Reload**); `422` `validation` with each refused field in `fields` (the sticky limit has none).
+**Reload**); `422` `validation` with each refused field in `fields` (the sticky limit has none);
+`503` `discord_unavailable` while the server isn't cached and the channel, or one of the list's, is
+missing.
 
 Every change is in the [audit trail](dashboard.md#audit-trail), for example `sticky #rules: edit`.
 

@@ -95,7 +95,7 @@ func TestIsCopy(t *testing.T) {
 	t.Parallel()
 	b := body{Embed: &reply.Embed{Title: "Rules ", Description: "one\n\ntwo", Image: &reply.EmbedImage{URL: "https://example.com/a.png?x=1"}}}
 	msg := func(set func(m *discord.Message)) *discord.Message {
-		m := &discord.Message{Author: discord.User{ID: discordtest.SelfID, Bot: true}, Embeds: []discord.Embed{{
+		m := &discord.Message{Author: discord.User{ID: discordtest.SelfID, Bot: true}, Flags: discord.MessageFlagSuppressNotifications, Embeds: []discord.Embed{{
 			Type: discord.EmbedTypeRich, Title: "Rules", Description: "one\n\ntwo", Image: &discord.EmbedResource{URL: "https://example.com/a.png?ex=9"},
 		}}}
 		if set != nil {
@@ -115,11 +115,35 @@ func TestIsCopy(t *testing.T) {
 		{"another author", func(m *discord.Message) { m.Author.ID++ }, false},
 		{"another text", func(m *discord.Message) { m.Embeds[0].Title = "Rule" }, false},
 		{"a reply", func(m *discord.Message) { m.MessageReference = &discord.MessageReference{} }, false},
+		{"another feature's post", func(m *discord.Message) { m.Flags = 0 }, false},
 		{"a command's answer", func(m *discord.Message) { m.InteractionMetadata = &discord.InteractionMetadata{} }, false},
 	} {
 		if got := isCopy(msg(tt.set), discordtest.SelfID, b.match()); got != tt.want {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// TestIsCopyText: a text's post is found whatever previews its links got, rich ones too.
+func TestIsCopyText(t *testing.T) {
+	t.Parallel()
+	b := body{Content: "Read  https://example.com/post\n"}
+	m := &discord.Message{
+		Author: discord.User{ID: discordtest.SelfID, Bot: true}, Flags: discord.MessageFlagSuppressNotifications,
+		Content: "Read  https://example.com/post",
+	}
+	for _, typ := range []discord.EmbedType{"", discord.EmbedTypeLink, discord.EmbedTypeRich} {
+		m.Embeds = nil
+		if typ != "" {
+			m.Embeds = []discord.Embed{{Type: typ, Description: "the post"}}
+		}
+		if !isCopy(m, discordtest.SelfID, b.match()) {
+			t.Errorf("not found with preview %q", typ)
+		}
+	}
+	m.Content = "Read https://example.com/other"
+	if isCopy(m, discordtest.SelfID, b.match()) {
+		t.Error("another text found")
 	}
 }
 

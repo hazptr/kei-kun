@@ -60,10 +60,12 @@ type discordREST interface {
 	GetMessages(channelID, around, before, after snowflake.ID, limit int, opts ...rest.RequestOpt) ([]discord.Message, error)
 }
 
-// guildCache is what the module reads from the gateway caches (the client's Caches): the channels,
-// and the bot's permissions in them.
+// guildCache is what the module reads from the gateway caches (the client's Caches): whether the
+// server is there, its channels, and the bot's permissions in them.
 type guildCache interface {
 	core.RoleCache
+	IsGuildUnready(guildID snowflake.ID) bool
+	IsGuildUnavailable(guildID snowflake.ID) bool
 	Channel(channelID snowflake.ID) (discord.GuildChannel, bool)
 	ChannelsForGuild(guildID snowflake.ID) iter.Seq[discord.GuildChannel]
 	MemberPermissionsInChannel(channel discord.GuildChannel, member discord.Member) discord.Permissions

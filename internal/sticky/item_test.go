@@ -1,6 +1,7 @@
 package sticky
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -110,6 +111,34 @@ func TestLostAnswer(t *testing.T) {
 	e.wantOne("found", chanA, "Rules")
 }
 
+// TestLostAnswerLookalikes: messages of the bot's with the sticky's text that follow a post whose
+// answer is lost, another feature's and even a silent one, aren't taken for it.
+func TestLostAnswerLookalikes(t *testing.T) {
+	t.Parallel()
+	for name, flags := range map[string]discord.MessageFlags{
+		"another feature's": 0, "silent": discord.MessageFlagSuppressNotifications,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			var landed snowflake.ID
+			e.rest.onPost = func(id snowflake.ID) { landed = id }
+			e.rest.loseNext = true
+			e.add(chanA, textInput("Rules"))
+			e.tick()
+			e.advance(time.Second)
+			other := discord.Message{
+				ID: e.nextID(), ChannelID: chanA, Content: "Rules", Flags: flags, Author: discord.User{ID: discordtest.SelfID, Bot: true},
+			}
+			e.rest.SetMessage(other)
+			e.after(retryFirst)
+			if p := e.row(chanA).posted; p.message != landed || p.after != 0 {
+				t.Fatalf("row %+v, want the landed %d, not %d", p, landed, other.ID)
+			}
+		})
+	}
+}
+
 // TestCrash: the bot dies after its post and before anything was written down; the next start
 // finds the post and removes the old copy.
 func TestCrash(t *testing.T) {
@@ -134,6 +163,7 @@ func TestCrash(t *testing.T) {
 			p.after, p.match = snowflake.New(e.clk.now()), s.body.match()
 			landed := discord.Message{
 				ID: e.nextID(), ChannelID: chanA, Author: discord.User{ID: discordtest.SelfID, Bot: true}, Embeds: s.body.embeds(),
+				Flags: discord.MessageFlagSuppressNotifications,
 			}
 			e.rest.SetMessage(landed)
 			tt.set(e, &p, landed.ID)
@@ -303,6 +333,56 @@ func TestSwitchAndDelete(t *testing.T) {
 	if len(e.rows()) != 0 || len(e.copies(chanA)) != 0 {
 		t.Fatalf("deleted: rows %+v, copies %+v", e.rows(), e.copies(chanA))
 	}
+}
+
+// TestRowGone: a sticky whose row is gone leaves memory at its next item instead of being due every
+// second, and one made again meanwhile stays.
+func TestRowGone(t *testing.T) {
+	t.Parallel()
+	drop := func(e *env) {
+		if _, err := e.pool.Exec(e.t.Context(), `DELETE FROM stickies`); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	held := func(e *env) bool { return e.m.with(chanA, func(*entry) {}) }
+	for name, set := range map[string]func(e *env){
+		// What a DELETE leaves whose answer was lost.
+		"deleted": func(e *env) {
+			e.tick()
+			e.del(chanA)
+			e.rest.RemoveMessage(e.copies(chanA)[0].ID)
+			e.m.with(chanA, func(s *entry) { s.posted = posted{} })
+		},
+		"to save": func(e *env) {
+			e.tick()
+			e.remove(chanA, e.copies(chanA)[0].ID, true)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.add(chanA, embedInput("Rules"))
+			set(e)
+			drop(e)
+			e.tick()
+			if held(e) {
+				t.Error("still in memory")
+			}
+		})
+	}
+	t.Run("made again", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.add(chanA, embedInput("Rules"))
+		if err := (&item{m: e.m, channel: chanA}).forget(t.Context()); !errors.Is(err, errDone) {
+			t.Fatal(err)
+		}
+		if !held(e) {
+			t.Fatal("a sticky with a row was dropped")
+		}
+		e.tick()
+		e.wantOne("made again", chanA, "Rules")
+	})
 }
 
 // TestModeratorDelete: a copy someone deletes comes back after the quiet time.

@@ -41,11 +41,14 @@ SELECT count(*) FROM stickies WHERE guild_id = $1 AND NOT deleted;
 -- name: MarkDeleted :execrows
 UPDATE stickies SET deleted = true, updated_at = now() WHERE guild_id = $1 AND channel_id = $2 AND NOT deleted;
 
--- name: DropDeleted :execrows
+-- name: DropDeleted :exec
 -- Removes a deleted sticky's row once no copy of it is posted or may be.
 DELETE FROM stickies
 WHERE guild_id = $1 AND channel_id = $2 AND deleted
   AND last_message_id IS NULL AND old_message_id IS NULL AND posting_after IS NULL;
+
+-- name: StickyExists :one
+SELECT EXISTS (SELECT FROM stickies WHERE guild_id = $1 AND channel_id = $2);
 
 -- name: SaveCopy :execrows
 -- What is posted in the channel; the sticky's version (updated_at) stays.

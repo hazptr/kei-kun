@@ -22,7 +22,8 @@ import (
 
 // The dashboard's Sticky messages section (ADR 0024): the stickies of the channels a staff member
 // may see (dashboard.use), read from memory; their changes under sticky.manage. A sticky of a
-// hidden channel is 404. A refused sticky is 422 validation naming its fields; one changed since
+// hidden channel is 404; while the server isn't cached whole, one whose channel is missing is 503,
+// as it may be hidden. A refused sticky is 422 validation naming its fields; one changed since
 // the editor opened it is 409 conflict.
 
 var _ webapi.Provider = (*Module)(nil)
@@ -59,20 +60,46 @@ func supported(t discord.ChannelType) bool {
 	return t == discord.ChannelTypeGuildText || t == discord.ChannelTypeGuildNews
 }
 
+// place is a sticky's channel for one request: ch is nil when the channel is deleted.
+type place struct {
+	id snowflake.ID
+	ch discord.GuildChannel
+}
+
+// placeOf looks channel up in the caches. One missing there is deleted only when the server is
+// cached whole; before READY, in an outage and while a new session's server is on its way it fails
+// with 503 discord_unavailable. The second look is for a server that came between the first and
+// the question.
+func (m *Module) placeOf(channel snowflake.ID) (place, error) {
+	ch, ok := m.caches.Channel(channel)
+	if ok {
+		return place{id: channel, ch: ch}, nil
+	}
+	_, cached := m.caches.Guild(m.guild)
+	if !cached || m.caches.IsGuildUnready(m.guild) || m.caches.IsGuildUnavailable(m.guild) {
+		return place{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
+	}
+	if ch, ok = m.caches.Channel(channel); ok {
+		return place{id: channel, ch: ch}, nil
+	}
+	return place{id: channel}, nil
+}
+
 // sees reports for a channel's sticky whether the viewer may see it: those of the channels they
 // see, and those of deleted channels for who can delete them.
-func (m *Module) sees(r *http.Request) func(channel snowflake.ID) bool {
+func (m *Module) sees(r *http.Request) func(p place) bool {
 	v := webapi.ViewerOf(r)
 	see := pickers.Sees(m.caches, m.guild, v)
-	return func(channel snowflake.ID) bool {
-		if ch, ok := m.caches.Channel(channel); ok {
-			return see(ch)
+	return func(p place) bool {
+		if p.ch != nil {
+			return see(p.ch)
 		}
 		return v.Can(CapManage)
 	}
 }
 
-// listStickies answers GET /stickies: the visible ones by channel position, deleted channels last.
+// listStickies answers GET /stickies: the visible ones by channel position, deleted channels last;
+// 503 when it can't tell for one.
 func (m *Module) listStickies(r *http.Request) (Stickies, error) {
 	sees := m.sees(r)
 	type placed struct {
@@ -94,17 +121,21 @@ func (m *Module) listStickies(r *http.Request) (Stickies, error) {
 	}
 	for i := range entries {
 		e := &entries[i]
-		if !sees(e.channel) {
+		at, err := m.placeOf(e.channel)
+		if err != nil {
+			return Stickies{}, err
+		}
+		if !sees(at) {
 			continue
 		}
 		p := placed{row: Row{
-			Post: m.post(r, e), Kind: e.body.kind(), Preview: e.body.preview(), Enabled: e.enabled, UpdatedAt: e.updatedAt,
+			Post: m.post(r, e, at), Kind: e.body.kind(), Preview: e.body.preview(), Enabled: e.enabled, UpdatedAt: e.updatedAt,
 		}, pos: 1 << 30}
 		if emb := e.body.Embed; emb != nil {
 			p.row.Title, p.row.Color = emb.Title, emb.Color
 		}
-		if ch, ok := m.caches.Channel(e.channel); ok {
-			p.pos = ch.Position()
+		if at.ch != nil {
+			p.pos = at.ch.Position()
 		}
 		rows = append(rows, p)
 	}
@@ -118,12 +149,11 @@ func (m *Module) listStickies(r *http.Request) (Stickies, error) {
 	return out, nil
 }
 
-// post is what became of e in its channel.
-func (m *Module) post(r *http.Request, e *entry) Post {
-	ch, cached := m.caches.Channel(e.channel)
-	p := Post{ChannelID: e.channel, State: e.state(cached, m.inShadow)}
-	if cached {
-		p.Channel = ch.Name()
+// post is what became of e in its channel, at.
+func (m *Module) post(r *http.Request, e *entry, at place) Post {
+	p := Post{ChannelID: e.channel, State: e.state(at.ch != nil, m.inShadow)}
+	if at.ch != nil {
+		p.Channel = at.ch.Name()
 	}
 	if e.problem != nil {
 		p.Problem = m.locales.ForRequest(r).Text(e.problem.msg)
@@ -142,17 +172,17 @@ func (m *Module) post(r *http.Request, e *entry) Post {
 
 // getSticky answers GET /stickies/{channel}.
 func (m *Module) getSticky(r *http.Request) (Sticky, error) {
-	channel, err := m.pathChannel(r)
+	at, err := m.pathChannel(r)
 	if err != nil {
 		return Sticky{}, err
 	}
-	return m.view(r, channel)
+	return m.view(r, at)
 }
 
-// view is channel's sticky for an answer; 404 without one.
-func (m *Module) view(r *http.Request, channel snowflake.ID) (Sticky, error) {
+// view is the sticky at at for an answer; 404 without one.
+func (m *Module) view(r *http.Request, at place) (Sticky, error) {
 	var e entry
-	if !m.with(channel, func(cur *entry) { e = *cur }) || e.deleted {
+	if !m.with(at.id, func(cur *entry) { e = *cur }) || e.deleted {
 		return Sticky{}, notFound()
 	}
 	var ids []snowflake.ID
@@ -162,7 +192,7 @@ func (m *Module) view(r *http.Request, channel snowflake.ID) (Sticky, error) {
 		}
 	}
 	return Sticky{
-		Post: m.post(r, &e),
+		Post: m.post(r, &e, at),
 		Input: Input{
 			Kind: e.body.kind(), Content: e.body.Content, Embed: e.body.Embed, Quiet: duration.Format(e.quiet), Every: e.every,
 			Enabled: e.enabled,
@@ -178,19 +208,23 @@ func (m *Module) createSticky(r *http.Request, req CreateSticky) (Sticky, error)
 	if err != nil {
 		return Sticky{}, err
 	}
+	at, err := m.placeOf(req.ChannelID)
+	if err != nil {
+		return Sticky{}, err
+	}
 	var bad refusals
-	if ch, ok := m.caches.Channel(req.ChannelID); !ok || !supported(ch.Type()) || !m.sees(r)(req.ChannelID) {
+	if at.ch == nil || !supported(at.ch.Type()) || !m.sees(r)(at) {
 		bad.add(fieldChannel, msgChannelInvalid())
 	}
 	if err := m.create(r.Context(), by, req.ChannelID, &req.Sticky, bad); err != nil {
 		return Sticky{}, m.answer(r, err)
 	}
-	return m.changed(r, req.ChannelID, msgAuditCreated)
+	return m.changed(r, at, msgAuditCreated)
 }
 
 // editSticky answers PATCH /stickies/{channel}: the sticky with its new fields.
 func (m *Module) editSticky(r *http.Request, req EditSticky) (Sticky, error) {
-	channel, by, err := m.target(r)
+	at, by, err := m.target(r)
 	if err != nil {
 		return Sticky{}, err
 	}
@@ -198,19 +232,19 @@ func (m *Module) editSticky(r *http.Request, req EditSticky) (Sticky, error) {
 	if len(bad) > 0 {
 		return Sticky{}, m.answer(r, bad)
 	}
-	if err := m.update(r.Context(), by, channel, req.BaseUpdatedAt, func(*fields) fields { return f }); err != nil {
+	if err := m.update(r.Context(), by, at.id, req.BaseUpdatedAt, func(*fields) fields { return f }); err != nil {
 		return Sticky{}, m.answer(r, err)
 	}
-	return m.changed(r, channel, msgAuditEdited)
+	return m.changed(r, at, msgAuditEdited)
 }
 
 // switchSticky answers PATCH /stickies/{channel}/enabled: the sticky switched on or off.
 func (m *Module) switchSticky(r *http.Request, req SetEnabled) (Sticky, error) {
-	channel, by, err := m.target(r)
+	at, by, err := m.target(r)
 	if err != nil {
 		return Sticky{}, err
 	}
-	if err := m.update(r.Context(), by, channel, req.BaseUpdatedAt, func(old *fields) fields {
+	if err := m.update(r.Context(), by, at.id, req.BaseUpdatedAt, func(old *fields) fields {
 		f := *old
 		f.enabled = req.Enabled
 		return f
@@ -218,22 +252,22 @@ func (m *Module) switchSticky(r *http.Request, req SetEnabled) (Sticky, error) {
 		return Sticky{}, m.answer(r, err)
 	}
 	if req.Enabled {
-		return m.changed(r, channel, msgAuditEnabled)
+		return m.changed(r, at, msgAuditEnabled)
 	}
-	return m.changed(r, channel, msgAuditDisabled)
+	return m.changed(r, at, msgAuditDisabled)
 }
 
 // deleteSticky answers DELETE /stickies/{channel}.
 func (m *Module) deleteSticky(r *http.Request) (Deleted, error) {
-	channel, _, err := m.target(r)
+	at, _, err := m.target(r)
 	if err != nil {
 		return Deleted{}, err
 	}
-	if err := m.remove(r.Context(), channel); err != nil {
+	if err := m.remove(r.Context(), at.id); err != nil {
 		return Deleted{}, m.answer(r, err)
 	}
-	m.audit(r, channel, msgAuditDeleted)
-	return Deleted{ChannelID: channel}, nil
+	m.audit(r, at, msgAuditDeleted)
+	return Deleted{ChannelID: at.id}, nil
 }
 
 // create saves a new sticky of channel; bad are the refusals found already.
@@ -290,17 +324,17 @@ func (m *Module) remove(ctx context.Context, channel snowflake.ID) error {
 	})
 }
 
-// changed is channel's sticky after a change, with the change's audit summary.
-func (m *Module) changed(r *http.Request, channel snowflake.ID, summary func(channel string) core.Msg) (Sticky, error) {
-	m.audit(r, channel, summary)
-	return m.view(r, channel)
+// changed is the sticky at at after a change, with the change's audit summary.
+func (m *Module) changed(r *http.Request, at place, summary func(channel string) core.Msg) (Sticky, error) {
+	m.audit(r, at, summary)
+	return m.view(r, at)
 }
 
-// audit sets the audit summary of a change to channel's sticky.
-func (m *Module) audit(r *http.Request, channel snowflake.ID, summary func(channel string) core.Msg) {
-	name := channel.String()
-	if ch, ok := m.caches.Channel(channel); ok {
-		name = "#" + ch.Name()
+// audit sets the audit summary of a change to the sticky at at.
+func (m *Module) audit(r *http.Request, at place, summary func(channel string) core.Msg) {
+	name := at.id.String()
+	if at.ch != nil {
+		name = "#" + at.ch.Name()
 	}
 	webapi.SetAuditSummary(r, m.locales.ForServer().Text(summary(name)))
 }
@@ -346,22 +380,30 @@ func viewer(r *http.Request) (snowflake.ID, error) {
 }
 
 // target is the channel a change names and who makes it.
-func (m *Module) target(r *http.Request) (channel, by snowflake.ID, err error) {
-	if channel, err = m.pathChannel(r); err != nil {
-		return 0, 0, err
+func (m *Module) target(r *http.Request) (at place, by snowflake.ID, err error) {
+	if at, err = m.pathChannel(r); err != nil {
+		return place{}, 0, err
 	}
 	if by, err = viewer(r); err != nil {
-		return 0, 0, err
+		return place{}, 0, err
 	}
-	return channel, by, nil
+	return at, by, nil
 }
 
-// pathChannel reads {channel}: a channel whose sticky the viewer may see; anything else is 404.
-func (m *Module) pathChannel(r *http.Request) (snowflake.ID, error) {
+// pathChannel reads {channel}: a channel whose sticky the viewer may see; anything else is 404, or
+// 503 while the caches can't tell.
+func (m *Module) pathChannel(r *http.Request) (place, error) {
 	raw := r.PathValue("channel")
 	id, err := strconv.ParseUint(raw, 10, 63)
-	if err != nil || id == 0 || strings.HasPrefix(raw, "+") || !m.sees(r)(snowflake.ID(id)) {
-		return 0, notFound()
+	if err != nil || id == 0 || strings.HasPrefix(raw, "+") {
+		return place{}, notFound()
 	}
-	return snowflake.ID(id), nil
+	at, err := m.placeOf(snowflake.ID(id))
+	if err != nil {
+		return place{}, err
+	}
+	if !m.sees(r)(at) {
+		return place{}, notFound()
+	}
+	return at, nil
 }

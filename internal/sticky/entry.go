@@ -68,7 +68,8 @@ type entry struct {
 	// nonce is the last post's that wasn't confirmed, and nonceSum its body: posted again soon, the
 	// same body under the same nonce is one message.
 	nonce, nonceSum string
-	// short counts copies deleted soon after their post, in a row; no post before hold.
+	// short counts copies deleted soon after their post, in a row: one that stood until the next
+	// replaced it ends the row. No post before hold.
 	short int
 	hold  time.Time
 
@@ -96,7 +97,9 @@ func (e *entry) onMessage(id snowflake.ID, member bool, now time.Time) {
 	e.newestMember = max(e.newestMember, id)
 }
 
-// isMember reports whether m counts as a member's message: by no bot, webhook or Discord itself.
+// isMember reports whether m counts as a member's message: by no bot, webhook or Discord's own
+// account. Discord's notices of what a member did (a join, a boost, a pin) are that member's and
+// count: they bury the sticky as well.
 func isMember(m *discord.Message) bool {
 	return !m.Author.Bot && !m.Author.System && m.WebhookID == nil
 }
@@ -131,6 +134,9 @@ func (e *entry) lost(now time.Time) {
 // the old one.
 func (e *entry) place(id snowflake.ID, sum string, at, now time.Time) {
 	if e.posted.message != id {
+		if e.posted.message != 0 { // it stood until now
+			e.short = 0
+		}
 		e.posted.old = e.posted.message
 	}
 	e.posted.message, e.posted.shown, e.posted.at = id, sum, at

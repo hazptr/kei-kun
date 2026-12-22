@@ -43,10 +43,11 @@ last message, or once that many member messages followed it.
 - **Lower bound**: never within 10 s of the last post in that channel, also across a restart
   (`posted_at`). That is at most six posts and six deletes a minute, about a tenth of Discord's
   per-channel limits.
-- **What counts**: members' messages only. A bot's, a webhook's and Discord's own never move a
-  sticky, so the bot's own copy starts no loop and two sticky bots in one channel don't chase each
-  other: both move once per member activity. The last one to post is then the last message; that
-  is accepted.
+- **What counts**: members' messages, and Discord's notices of a member (a join, a boost, a pin),
+  which are that member's messages: a welcome channel's joins would bury the sticky otherwise. A
+  bot's and a webhook's never move a sticky, so the bot's own copy starts no loop and two sticky
+  bots in one channel don't chase each other: both move once per member activity. The last one to
+  post is then the last message; that is accepted.
 - **Claimed and dropped messages count.** The module is a `Listener`: it sees what anti-spam drops
   and what tags or auto responses answer. Those answers push the sticky up as well, and a deleted
   spam message costs at most one needless repost.
@@ -73,9 +74,11 @@ cleared. Nothing is posted while an old copy is left, so a channel has at most t
 recorded, and one of them is always up.
 
 **At least once.** A post cut by a crash, a timeout or a 5xx stays open. The next item reads up to
-100 messages after `posting_after` and takes the bot's message with the same text (a hash of the
-texts and image paths as Discord returns them) as the copy. Not found, it is posted again under the
-same nonce with `enforce_nonce`, so Discord also drops a duplicate that was still on its way. A
+100 messages after `posting_after` and takes the bot's first silent message with the same body as
+the copy: only stickies are posted silent, so another feature's message with that text isn't taken.
+The body is compared by a hash of what Discord returns: a text's content alone, as its links'
+previews come back as embeds; an embed's texts and image paths. Not found, it is posted again under
+the same nonce with `enforce_nonce`, so Discord also drops a duplicate that was still on its way. A
 4xx or 429 closes the open post: it certainly didn't land.
 
 **Many due at once** (a restart): two channels at a time; disgo waits out each channel's bucket.
@@ -88,7 +91,7 @@ is tried at once. The queue pauses on repeated transient failures and on the glo
 
 | Case | Result |
 |---|---|
-| Deleted by a moderator or another bot | It comes back after the quiet time. Each copy deleted within 10 min of its post doubles that wait, up to 1 h. Removing it for good is done on the dashboard. |
+| Deleted by a moderator or another bot | It comes back after the quiet time. Each further copy in a row deleted within 10 min of its post doubles that wait, up to 1 h; one that stays until the next post resets it. Removing it for good is done on the dashboard. |
 | Deleted before the bot knows its ID | Deletes heard while an item runs are kept and compared with the new ID. |
 | Offline, a new session, dropped deletes | One read of up to 100 messages from the copy on: whether it is still there, how many members' messages followed and when the last came. A quiet time that ran out meanwhile posts at once. |
 | Channel deleted | No calls. The row stays, so the text isn't lost; health and the page name it; staff delete it. |
@@ -120,7 +123,8 @@ is tried at once. The queue pauses on repeated transient failures and on the glo
 `sticky.manage` (Staff, and by hand Manage Messages) creates, edits, switches and deletes;
 `dashboard.use` views. A viewer sees the stickies of the channels they can see, by the rule of the
 channel picker; others are 404. A deleted channel's sticky shows to `sticky.manage`, which can
-delete it.
+delete it. A channel missing from the caches counts as deleted only when the server is cached whole;
+before READY and in an outage it may be a hidden one, and the answer is 503.
 
 ### §7 Shared code
 

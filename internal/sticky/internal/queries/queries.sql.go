@@ -167,7 +167,7 @@ func (q *Queries) CreateSticky(ctx context.Context, db DBTX, arg CreateStickyPar
 	return i, err
 }
 
-const dropDeleted = `-- name: DropDeleted :execrows
+const dropDeleted = `-- name: DropDeleted :exec
 DELETE FROM stickies
 WHERE guild_id = $1 AND channel_id = $2 AND deleted
   AND last_message_id IS NULL AND old_message_id IS NULL AND posting_after IS NULL
@@ -179,12 +179,9 @@ type DropDeletedParams struct {
 }
 
 // Removes a deleted sticky's row once no copy of it is posted or may be.
-func (q *Queries) DropDeleted(ctx context.Context, db DBTX, arg DropDeletedParams) (int64, error) {
-	result, err := db.Exec(ctx, dropDeleted, arg.GuildID, arg.ChannelID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DropDeleted(ctx context.Context, db DBTX, arg DropDeletedParams) error {
+	_, err := db.Exec(ctx, dropDeleted, arg.GuildID, arg.ChannelID)
+	return err
 }
 
 const lockSticky = `-- name: LockSticky :one
@@ -296,6 +293,22 @@ func (q *Queries) SaveCopy(ctx context.Context, db DBTX, arg SaveCopyParams) (in
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const stickyExists = `-- name: StickyExists :one
+SELECT EXISTS (SELECT FROM stickies WHERE guild_id = $1 AND channel_id = $2)
+`
+
+type StickyExistsParams struct {
+	GuildID   int64
+	ChannelID int64
+}
+
+func (q *Queries) StickyExists(ctx context.Context, db DBTX, arg StickyExistsParams) (bool, error) {
+	row := db.QueryRow(ctx, stickyExists, arg.GuildID, arg.ChannelID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const updateSticky = `-- name: UpdateSticky :one

@@ -73,8 +73,10 @@ func (b body) update() discord.MessageUpdate {
 	return discord.MessageUpdate{Content: &content, Embeds: &embeds, AllowedMentions: &discord.AllowedMentions{}}
 }
 
-// match identifies a posted body by what Discord gives back: its texts without white space, which
-// Discord trims, and its pictures' links without their query, which Discord signs anew.
+// match identifies a posted body by what Discord gives back: a text by itself, as its embeds are
+// its links' previews, some of them of the type rich; an embed by its texts and its pictures'
+// links without their query, which Discord signs anew. White space, which Discord trims, is left
+// out.
 func match(content string, embeds []discord.Embed) string {
 	var parts []string
 	add := func(s ...string) {
@@ -83,10 +85,13 @@ func match(content string, embeds []discord.Embed) string {
 		}
 	}
 	add(content)
+	if content != "" {
+		embeds = nil
+	}
 	for i := range embeds {
 		e := &embeds[i]
 		if e.Type != discord.EmbedTypeRich && e.Type != "" {
-			continue // a link's preview, which Discord adds
+			continue // none of the body's: those are rich
 		}
 		add(e.Title, e.Description)
 		for _, f := range e.Fields {
@@ -118,10 +123,12 @@ func withoutQuery(link string) string {
 func (b body) match() string { return match(b.Content, b.embeds()) }
 
 // isCopy reports whether m is a post of the bot's (self) that the body hashed as want made, and no
-// answer to a message or an interaction with the same text.
+// other message with the same text: an answer to a message or an interaction, or another feature's
+// post, which isn't silent.
 func isCopy(m *discord.Message, self snowflake.ID, want string) bool {
 	return m.Author.ID == self && m.Type == discord.MessageTypeDefault && m.MessageReference == nil &&
-		m.WebhookID == nil && m.InteractionMetadata == nil && match(m.Content, m.Embeds) == want
+		m.WebhookID == nil && m.InteractionMetadata == nil && m.Flags.Has(discord.MessageFlagSuppressNotifications) &&
+		match(m.Content, m.Embeds) == want
 }
 
 // kind is what the body posts.

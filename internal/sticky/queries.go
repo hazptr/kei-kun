@@ -151,14 +151,21 @@ func markDeleted(ctx context.Context, q db.DBTX, guild, channel snowflake.ID) (b
 	return n == 1, nil
 }
 
-// dropDeleted removes the row of a sticky marked deleted once nothing of it is posted; ok is
-// false while something is.
-func dropDeleted(ctx context.Context, q db.DBTX, guild, channel snowflake.ID) (bool, error) {
-	n, err := queries.New().DropDeleted(ctx, q, queries.DropDeletedParams{GuildID: db.ID64(guild), ChannelID: db.ID64(channel)})
-	if err != nil {
-		return false, fmt.Errorf("remove sticky in %d: %w", channel, err)
+// dropDeleted removes the row of a sticky marked deleted, unless something of it is posted.
+func dropDeleted(ctx context.Context, q db.DBTX, guild, channel snowflake.ID) error {
+	if err := queries.New().DropDeleted(ctx, q, queries.DropDeletedParams{GuildID: db.ID64(guild), ChannelID: db.ID64(channel)}); err != nil {
+		return fmt.Errorf("remove sticky in %d: %w", channel, err)
 	}
-	return n == 1, nil
+	return nil
+}
+
+// stickyExists reports whether channel has a row, also one marked deleted.
+func stickyExists(ctx context.Context, q db.DBTX, guild, channel snowflake.ID) (bool, error) {
+	ok, err := queries.New().StickyExists(ctx, q, queries.StickyExistsParams{GuildID: db.ID64(guild), ChannelID: db.ID64(channel)})
+	if err != nil {
+		return false, fmt.Errorf("look for sticky in %d: %w", channel, err)
+	}
+	return ok, nil
 }
 
 // savePosted writes what is posted in channel; ok is false when the row is gone.
