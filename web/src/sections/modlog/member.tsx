@@ -279,6 +279,8 @@ export function MemberMessages({ userId }: MemberPanelProps) {
   const query = useQuery({
     queryKey: ["modlog", "messages", path],
     queryFn: ({ signal }) => api.get<Messages>(path, signal),
+    refetchInterval: false, // as useList
+    refetchOnWindowFocus: false,
   });
   const channels = useChannels();
   const data = query.data;

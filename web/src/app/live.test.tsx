@@ -242,10 +242,7 @@ describe("a minute of each page", () => {
     [`/access?check=${ana}`, { "/api/access": 6, [`/api/access/check/${ana}`]: 1 }],
     ["/audit", {}],
     ["/audit/binding", {}],
-    [
-      `/members/${ana}`,
-      { "/api/m/mod/cases": 6, "/api/m/modlog/messages": 6, "/api/m/modlog/channels": 1 },
-    ],
+    [`/members/${ana}`, { "/api/m/mod/cases": 6, "/api/m/modlog/channels": 1 }],
     ["/m/settings/modules", { "/api/modules": 6 }],
     ["/m/settings/antispam", { "/api/modules": 6, "/api/m/antispam/notice": 6 }],
     [
@@ -394,7 +391,7 @@ describe("what a page shows", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Channel/ }));
     await pass(10);
     expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
-    expect(screen.queryByText("Loading failed")).toBeNull();
+    expect(screen.queryByText("List unavailable")).toBeNull();
   });
 
   it("says how long ago by a clock of its own", async () => {
@@ -480,6 +477,20 @@ describe("what a person is at", () => {
     expect(screen.getByText("Bans: 8")).toBeDefined();
     expect(screen.getByRole("img", { name: "Honeypot" })).toBe(picture);
     expect(picture.getAttribute("src")).toBe(src);
+  });
+
+  it("leaves the messages on a member's page to the reader", async () => {
+    const { calls } = await open(`/members/${ana}`);
+    expect(calls).toContain("/api/m/modlog/messages");
+    calls.length = 0;
+    await pass(30_100);
+    setHidden(true);
+    await pass(30_100);
+    setHidden(false);
+    fireEvent.focus(window);
+    await pass(100);
+    expect(calls).toContain("/api/m/mod/cases");
+    expect(calls).not.toContain("/api/m/modlog/messages");
   });
 
   it("leaves an open dialog and its focus alone", async () => {

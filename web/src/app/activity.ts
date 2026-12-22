@@ -1,6 +1,7 @@
 // What counts as a person using the page. Not scroll events, which a page growing or shrinking under
-// a poll sends too: scrolling starts with a wheel, a touch, a key or a press on the scrollbar.
-const inputEvents = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+// a poll sends too: scrolling starts with a wheel, a touch, a key or a press on the scrollbar. A click as well: a screen reader
+// may send nothing else.
+const inputEvents = ["pointerdown", "keydown", "wheel", "touchstart", "click"] as const;
 
 /** Counts the person's input anywhere on the page, for as long as it is open. Loading it counts. */
 export function countInput(target: EventTarget = window): () => number {

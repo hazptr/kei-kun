@@ -409,7 +409,7 @@ and changes in place, without moving the focus, closing a dialog or a menu, or t
 | 3 s | the rewards while role syncs are due, stickies being posted |
 | 2 s | a restart under way |
 | 5 minutes | the bot's name and avatar (every 5 s until known) |
-| never | searches, previews, the members a resync would queue, people's names, and the lists that load page by page: cases, messages, audit, a member's header and history, access history, tags, auto responses |
+| never | searches, previews, the members a resync would queue, people's names, and the lists that load page by page: cases, messages, audit, a member's header, history and messages, access history, tags, auto responses |
 
 A page in a hidden tab asks nothing; once visible it asks for what is older than 10 s. A failed
 refresh keeps what the page has and says nothing, except on the overview, which shows the error under
