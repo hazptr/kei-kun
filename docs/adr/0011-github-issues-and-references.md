@@ -1031,9 +1031,9 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   (`/pull/<n>`), the key the item's `updated_at` in Unix seconds so Discord's media proxy refetches a
   changed item's card. Discord fetches it, not the bot. The setting `embed_image` (on by default) turns
   it off; the search list and the hint carry none.
-- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md) (proposed; in force when it is
-  accepted): **the module files issues.** Writing to GitHub is in scope for that feature only:
-  creating issues and comments, and closing or blanking issues it created. §3 stands for
-  `GITHUB_TOKEN`; the connected account is a second credential with its own client, queue and rate
-  limit, and neither stands in for the other. Filing's jobs run without `GITHUB_TOKEN`. §7 gains
-  `/issue new` and `/issue mine`; §11's "No section of its own" ends with the section `github`.
+- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **the module files issues.** Writing to
+  GitHub is in scope for that feature only: creating issues, and closing, commenting on or blanking
+  those it created. §3 stands for `GITHUB_TOKEN`; the connected account is a second credential with its
+  own client, queue and rate limit, and neither stands in for the other. Filing's jobs run without
+  `GITHUB_TOKEN`. §7 gains `/issue new` and `/issue mine`; §11's "No section of its own" ends with the
+  section `github`.

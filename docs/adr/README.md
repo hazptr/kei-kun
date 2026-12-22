@@ -51,4 +51,4 @@ Not for decisions local to one feature that change no boundary; those go in the 
 | [0022](0022-emoji.md) | Emoji: adding emoji from messages, links, 7TV and BTTV | Accepted (2026-12-21) |
 | [0023](0023-auto-responses.md) | Auto responses | Accepted (2026-12-22) |
 | [0025](0025-moderation-tools.md) | Moderation tools: temporary bans, purge, slowmode, locks, native cases, dashboard actions | Accepted (2026-12-22) |
-| [0026](0026-filing-issues-from-discord.md) | Filing GitHub issues from Discord | Proposed |
+| [0026](0026-filing-issues-from-discord.md) | Filing GitHub issues from Discord | Accepted (2026-12-22) |

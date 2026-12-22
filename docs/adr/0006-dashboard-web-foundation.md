@@ -1173,7 +1173,7 @@ the audit wrapper on state-changing routes.
   unsafe `Raw` route's body be `multipart/form-data` besides JSON; the cross-origin and token
   checks are unchanged, every other route still refuses it, and a `GET` or `HEAD` can't set it.
   The first user is `POST /api/m/emoji/emoji/upload`.
-- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md) (proposed; in force when it is
-  accepted): **a route that takes a credential.** `POST /api/m/github/account` and `…/account/check`
-  take a GitHub token in the JSON body; no response, log or audit summary holds any part of it. §10
-  stays true: no sealing key is configured, `internal/secrets` derives its key from `DISCORD_TOKEN`.
+- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md): **a route that takes a credential.**
+  `POST /api/m/github/account` and `…/account/check` take a GitHub token in the JSON body; no response, log or
+  audit summary holds any part of it. §10 stays true: no sealing key is configured, `internal/secrets`
+  derives its key from `DISCORD_TOKEN`.
