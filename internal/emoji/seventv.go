@@ -215,7 +215,6 @@ func (s *sevenTV) down() bool {
 // status is the backoff's and the search pause's state for health and the dashboard.
 type sourceStatus struct {
 	DownUntil, DownSince time.Time
-	DownClass            string
 	PausedUntil          time.Time
 	PausedSince          time.Time
 }
@@ -226,7 +225,7 @@ func (s *sevenTV) status() sourceStatus {
 	now := s.now()
 	var st sourceStatus
 	if s.backoff.until.After(now) {
-		st.DownUntil, st.DownSince, st.DownClass = s.backoff.until, s.backoff.since, s.backoff.class
+		st.DownUntil, st.DownSince = s.backoff.until, s.backoff.since
 	}
 	if s.pausedUntil.After(now) {
 		st.PausedUntil, st.PausedSince = s.pausedUntil, s.pausedSince

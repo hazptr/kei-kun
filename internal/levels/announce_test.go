@@ -18,6 +18,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -102,10 +103,8 @@ func TestAnnounceOff(t *testing.T) {
 		if a, d, w := e.counts(); a+d+w != 0 {
 			t.Errorf("counts %d, %d, %d; want none", a, d, w)
 		}
-		for _, f := range e.m.Health(t.Context()).Fields {
-			if strings.HasPrefix(f.Name, "Announce") {
-				t.Errorf("health field %q while off", f.Name)
-			}
+		if h := e.m.Health(t.Context()); strings.Contains(healthtest.Text(&h), "Announce") {
+			t.Errorf("health while off names announcements:\n%s", healthtest.Text(&h))
 		}
 	})
 }
@@ -230,14 +229,10 @@ func TestAnnounceChannelLimit(t *testing.T) {
 		if a, _, _ := e.counts(); a != 3 {
 			t.Errorf("announced %d after 10 s, want 3", a)
 		}
-		if h := e.m.Health(ctx); !hasField(h, "Announced", "3") || !hasField(h, "Announcements dropped", "1") {
+		if h := e.m.Health(ctx); healthtest.Figure(&h, "Announced") != "3" || healthtest.Figure(&h, "Announcements dropped") != "1" {
 			t.Errorf("health fields %+v, want Announced 3, Announcements dropped 1", h.Fields)
 		}
 	})
-}
-
-func hasField(h core.Health, name, value string) bool {
-	return slices.ContainsFunc(h.Fields, func(f core.Field) bool { return f.Name == name && f.Value == value })
 }
 
 // TestAnnounceLimitsBound: the channel limit holds at most maxLimited channels, the expired ones
@@ -359,7 +354,7 @@ func TestAnnounceShadow(t *testing.T) {
 		if n := e.logs.count(slog.LevelInfo, "would announce"); n != 1 {
 			t.Errorf("%d would announce logs, want 1", n)
 		}
-		if h := e.m.Health(t.Context()); !hasField(h, "Would announce", "1") || h.State != core.StateOK {
+		if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Would announce") != "1" || h.Worst() != core.StateOK {
 			t.Errorf("health %+v, want OK with Would announce 1", h)
 		}
 	})
@@ -385,7 +380,7 @@ func TestAnnounceModuleShadow(t *testing.T) {
 		if a, d, w := e.counts(); a != 0 || d != 0 || w != 1 {
 			t.Errorf("counts %d, %d, %d; want 0, 0, 1 would", a, d, w)
 		}
-		if hl := e.m.Health(t.Context()); len(hl.Silent) != 0 || !hasField(hl, "Would announce", "1") {
+		if hl := e.m.Health(t.Context()); len(hl.Silent) != 0 || healthtest.Figure(&hl, "Would announce") != "1" {
 			t.Errorf("health %+v, want Would announce 1 and nothing silent", hl)
 		}
 	})
@@ -466,7 +461,7 @@ func TestAnnounceChannelMissing(t *testing.T) {
 		e := newAnnEnv(t, s)
 		defer e.stop()
 		ctx := t.Context()
-		if h := e.m.Health(ctx); h.State != core.StateDegraded || h.Detail != "Announcement channel missing" {
+		if h := e.m.Health(ctx); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Announcement channel deleted. Choose another" {
 			t.Errorf("health %+v, want Degraded, Announcement channel missing", h)
 		}
 		e.say(t, member1, chanA)
@@ -478,7 +473,7 @@ func TestAnnounceChannelMissing(t *testing.T) {
 			t.Errorf("dropped %d, want 1", d)
 		}
 		e.set.update(func(s *Settings) { s.AnnounceChannel = chanB })
-		if h := e.m.Health(ctx); h.State != core.StateOK {
+		if h := e.m.Health(ctx); h.Worst() != core.StateOK {
 			t.Errorf("health %+v with a cached channel, want OK", h)
 		}
 		var sends atomic.Int32
@@ -486,7 +481,7 @@ func TestAnnounceChannelMissing(t *testing.T) {
 			func(discordtest.Call) bool { return sends.Add(1) == 1 })
 		e.say(t, member2, chanA)
 		e.flush()
-		if h := e.m.Health(ctx); h.State != core.StateDegraded || h.Detail != "Announcement channel missing" {
+		if h := e.m.Health(ctx); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Announcement channel deleted. Choose another" {
 			t.Errorf("health %+v after Unknown Channel, want Degraded, Announcement channel missing", h)
 		}
 		if n := e.logs.count(slog.LevelWarn, "announcement channel unknown"); n != 1 {
@@ -497,7 +492,7 @@ func TestAnnounceChannelMissing(t *testing.T) {
 		if a, d, _ := e.counts(); a != 1 || d != 2 {
 			t.Errorf("announced %d, dropped %d; want 1, 2", a, d)
 		}
-		if h := e.m.Health(ctx); h.State != core.StateOK {
+		if h := e.m.Health(ctx); h.Worst() != core.StateOK {
 			t.Errorf("health %+v after a send succeeded, want OK", h)
 		}
 	})
@@ -517,8 +512,8 @@ func TestAnnouncePermissionsPause(t *testing.T) {
 			func(c discordtest.Call) bool { return refuse.Load() && c.ChannelID == chanA })
 		e.say(t, member1, chanA)
 		e.flush()
-		want := "<#" + chanA.String() + ">: missing permissions"
-		if h := e.m.Health(ctx); h.State != core.StateDegraded || h.Detail != want {
+		want := "channel " + chanA.String() + ": Missing permissions"
+		if h := e.m.Health(ctx); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != want {
 			t.Errorf("health %+v, want Degraded, %s", h, want)
 		}
 		if n := e.logs.count(slog.LevelWarn, "announcements paused: missing permissions"); n != 1 {
@@ -537,7 +532,7 @@ func TestAnnouncePermissionsPause(t *testing.T) {
 			t.Errorf("announced %d, dropped %d; want 1, 2", a, d)
 		}
 		time.Sleep(pauseFor)
-		if h := e.m.Health(ctx); h.State != core.StateOK {
+		if h := e.m.Health(ctx); h.Worst() != core.StateOK {
 			t.Errorf("health %+v after the pause, want OK", h)
 		}
 		e.m.announce(ctx, []levelUp{{user: member2, ch: chanA, level: 2}})

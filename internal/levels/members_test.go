@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -324,8 +325,8 @@ func TestReconcileSkipsPartialCache(t *testing.T) {
 		t.Errorf("%d skip warnings, want 1", n)
 	}
 	health := h.m.Health(t.Context())
-	if health.State != core.StateDegraded || !strings.Contains(health.Detail, "Reconcile skipped: 94/100 members cached") {
-		t.Errorf("health = %v %q, want Degraded with the skip", health.State, health.Detail)
+	if health.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&health), "Members who left not checked: 94 of 100 members known") {
+		t.Errorf("health = %v %q, want Degraded with the skip", health.Worst(), healthtest.Problems(&health))
 	}
 
 	cacheMembers(h, 100, 1215000000000002094)
@@ -333,8 +334,8 @@ func TestReconcileSkipsPartialCache(t *testing.T) {
 	if pages, marks := h.members.state(); pages != 1 || !slices.Equal(marks, []string{"left " + member1.String()}) {
 		t.Errorf("95 of 100 cached: %d pages, marks %v; want 1, member1 marked left", pages, marks)
 	}
-	if health := h.m.Health(t.Context()); health.State != core.StateOK || health.Detail != "" {
-		t.Errorf("health after a run = %v %q, want OK", health.State, health.Detail)
+	if health := h.m.Health(t.Context()); health.Worst() != core.StateOK || healthtest.Problems(&health) != "" {
+		t.Errorf("health after a run = %v %q, want OK", health.Worst(), healthtest.Problems(&health))
 	}
 }
 
@@ -479,7 +480,8 @@ func TestReconcileRetry(t *testing.T) {
 			synctest.Wait()
 			gotSkips := h.logs.count(slog.LevelWarn, "reconcile skipped: member cache partial")
 			gotPages, _ := h.members.state()
-			gotDegraded := h.m.Health(ctx).State == core.StateDegraded
+			hl := h.m.Health(ctx)
+			gotDegraded := hl.Worst() == core.StateDegraded
 			if gotSkips != skips || gotPages != pages || gotDegraded != degraded {
 				t.Fatalf("%s: %d skips, %d pages, degraded %v; want %d, %d, %v", when, gotSkips, gotPages, gotDegraded,
 					skips, pages, degraded)

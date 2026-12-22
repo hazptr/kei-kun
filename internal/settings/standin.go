@@ -2,7 +2,7 @@ package settings
 
 import (
 	"context"
-	"strings"
+	"slices"
 
 	"github.com/disgoorg/disgo/discord"
 
@@ -17,23 +17,20 @@ type Static struct {
 }
 
 // StandIn stands in for a feature module that isn't built (ADR 0020 §1): Off, or Down because
-// its settings are invalid or its Resume failed. It keeps the module's name, its permissions
-// (so the invite link and the required set don't change with the mode) and its access
+// its settings are invalid (HealthProblems) or its Resume failed. It keeps the module's name, its
+// permissions (so the invite link and the required set don't change with the mode) and its access
 // declarations (so its grants stay configurable and its overrides aren't stale; it registers no
-// command or component, so nothing reaches a gate). Its Reporter is OK with no detail for
-// ModeOff (the row's mode says Off), whatever problems the module's settings have; otherwise Down with the problems as its
-// detail, one health field each. Settings problems name their field (group.key, or the group:
-// cmd/kei-kun qualifies them) and read "invalid settings: …"; a problem naming no field (a
-// failed Resume) is the detail as it is.
-func StandIn(module string, st Static, mode core.Mode, problems []core.FieldError) core.Module {
-	return standIn{name: module, st: st, mode: mode, problems: append([]core.FieldError(nil), problems...)}
+// command or component, so nothing reaches a gate). Its Reporter is OK for ModeOff (the row's mode
+// says Off), whatever problems the module's settings have; otherwise it has the problems.
+func StandIn(module string, st Static, mode core.Mode, problems []core.Problem) core.Module {
+	return standIn{name: module, st: st, mode: mode, problems: slices.Clone(problems)}
 }
 
 type standIn struct {
 	name     string
 	st       Static
 	mode     core.Mode
-	problems []core.FieldError
+	problems []core.Problem
 }
 
 var (
@@ -54,27 +51,11 @@ func (u standIn) Name() string { return u.name }
 // Permissions is the replaced module's.
 func (u standIn) Permissions() discord.Permissions { return u.st.Permissions }
 
-// Health is OK for an Off module, else Down naming each problem.
+// Health is OK for an Off module, else its problems.
 func (u standIn) Health(context.Context) core.Health {
-	if u.mode == core.ModeOff {
-		return core.Health{State: core.StateOK}
+	var h core.Health
+	if u.mode != core.ModeOff {
+		h.AddAll(u.problems)
 	}
-	msgs := make([]string, len(u.problems))
-	fields := make([]core.Field, len(u.problems))
-	settings := false
-	for i, p := range u.problems {
-		msgs[i] = p.Error()
-		name := p.Field()
-		if name == "" {
-			name = "error"
-		} else {
-			settings = true
-		}
-		fields[i] = core.Field{Name: name, Value: p.English()}
-	}
-	detail := strings.Join(msgs, "; ")
-	if settings {
-		detail = "invalid settings: " + detail
-	}
-	return core.Health{State: core.StateDown, Detail: detail, Fields: fields}
+	return h
 }

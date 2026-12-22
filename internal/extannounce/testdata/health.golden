@@ -1,0 +1,51 @@
+== no channel, a route not used: degraded
+! degraded Repo: No channel. Choose one
+  fix: extannounce/routes
+Unsent posts: 1
+Unused routes: https://gone.example.org/index.json
+
+== shadow: ok
+* Would announce: 0
+Unsent posts: 1
+
+== posts off: ok
+* Posts: Off
+Unsent posts being deleted: 1
+
+== database down: degraded
+! degraded Status not available
+* Posts: Off
+
+== none waiting: ok
+
+== the channel's own problem: degraded
+! degraded channel 5: Missing permissions, retry 2026-12-01T12:02:00Z
+  fix: extannounce/channel
+[channel 5] degraded
+  Unsent posts: 2
+  Error: Missing permissions
+  Attempts: 1
+  Next try: 2026-12-01T12:02:00Z
+
+== a failure of Discord's: ok
+[channel 5] degraded
+  Unsent posts: 2
+  Error: Server error (HTTP 502)
+  Attempts: 2
+  Next try: 2026-12-01T12:02:00Z
+
+== its third: degraded
+! degraded channel 5: Server error (HTTP 502), retry 2026-12-01T12:02:00Z
+  fix: extannounce/channel
+[channel 5] degraded
+  Unsent posts: 2
+  Error: Server error (HTTP 502)
+  Attempts: 3
+  Next try: 2026-12-01T12:02:00Z
+
+== posts lost: degraded
+! degraded 2 unsent posts dropped: too old
+! degraded Some changes were too old to announce
+
+== posts lost an hour ago: ok
+

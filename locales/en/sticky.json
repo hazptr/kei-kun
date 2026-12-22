@@ -155,5 +155,29 @@
         "type": "String"
       }
     }
+  },
+  "health.not_loaded": "Stickies not loaded: none posted yet",
+  "@health.not_loaded": {
+    "description": "Health problem: the sticky messages could not be read from the database; the bot keeps trying."
+  },
+  "health.outdated": "Latest changes not in use yet",
+  "@health.outdated": {
+    "description": "Health problem: the sticky messages could not be read again after a change; the bot keeps trying."
+  },
+  "health.active": "Active stickies",
+  "@health.active": {
+    "description": "Health figure: how many of the sticky messages are on."
+  },
+  "health.posts": "Posted",
+  "@health.posts": {
+    "description": "Health figure: how often sticky messages were posted since the bot started."
+  },
+  "health.no_channel": "Channel deleted. Delete the sticky",
+  "@health.no_channel": {
+    "description": "Health problem of one sticky message, its channel named before it."
+  },
+  "health.queue": "Posts",
+  "@health.queue": {
+    "description": "Name of a queue in sticky messages' health: posts waiting to be made."
   }
 }

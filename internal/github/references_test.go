@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -446,7 +447,7 @@ func TestReferencesMissingPermissions(t *testing.T) {
 				t.Errorf("logs = %s", h.logs.String())
 			}
 			health := h.m.Health(h.ctx)
-			if health.State != core.StateDegraded || !strings.Contains(health.Detail, "<#8001>: missing permissions") {
+			if health.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&health), "channel 8001: Missing permissions") {
 				t.Errorf("health = %+v", health)
 			}
 			h.clk.add(time.Minute)
@@ -476,12 +477,12 @@ func TestReferencesMissingPermissions(t *testing.T) {
 				s := base
 				change(&s)
 				h.set.set(s)
-				if got := h.m.Health(h.ctx); strings.Contains(got.Detail, "missing permissions") {
+				if got := h.m.Health(h.ctx); strings.Contains(healthtest.Problems(&got), "Missing permissions") {
 					t.Errorf("%s: health = %+v", name, got)
 				}
 			}
 			h.set.set(base)
-			if got := h.m.Health(h.ctx); !strings.Contains(got.Detail, "<#8001>: missing permissions") {
+			if got := h.m.Health(h.ctx); !strings.Contains(healthtest.Problems(&got), "channel 8001: Missing permissions") {
 				t.Errorf("health = %+v", got)
 			}
 		})

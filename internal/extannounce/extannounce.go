@@ -8,11 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -21,8 +18,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/failtext"
 	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
@@ -37,10 +34,6 @@ const (
 	droppedFor    = time.Hour          // health is Degraded this long after a drop or an expiry
 	purgeEvery    = 24 * time.Hour
 	degradedAfter = 3 // attempts before a channel's failure degrades health
-	maxFieldValue = 1024
-	// hostStatsRoom is what /status adds after the module's fields: the host counters' line at
-	// its longest (seven counters of 19 digits, " · " between them) and its line break.
-	hostStatsRoom = 220
 )
 
 // index is what the module reads of the extension index (extindex.Service).
@@ -291,103 +284,118 @@ func (m *Module) purge(ctx context.Context) error {
 	return nil
 }
 
-// Health implements core.Reporter (ADR 0010 §10, ADR 0017 §7): Off while posts are off, with
-// the unsent rows the next run deletes; in Shadow, the posts logged as would announce;
-// otherwise a field per channel whose next post waits after a failed attempt and per repository
-// whose rows have no channel, a recent drop or expiry, and each route whose URL is no
-// repository.
+// Health implements core.Reporter (ADR 0010 §10, ADR 0017 §7): Off while posts are off, with the
+// unsent posts the next run deletes; otherwise the unsent posts, in Shadow those logged as would
+// announce, a group per channel whose next post waits after a failed attempt and each route whose
+// URL is no repository; a problem per repository whose posts have no channel, per channel that
+// keeps failing, and for an hour after posts were dropped or changes expired.
 func (m *Module) Health(ctx context.Context) core.Health {
+	var h core.Health
+	if err := m.report(ctx, &h); err != nil {
+		m.log.WarnContext(ctx, "read posts for health", slog.Any("err", err))
+		h.Add(core.NoStatus())
+	}
+	return h
+}
+
+func (m *Module) report(ctx context.Context, h *core.Health) error {
 	s := m.settings.Current()
 	if !s.Enabled {
+		h.Headline(msgHealthPosts(), msgHealthOff())
 		n, err := countUnsent(ctx, m.pool, m.guild)
-		if err != nil {
-			return core.Health{State: core.StateDegraded, Detail: err.Error()}
+		if err == nil && n > 0 {
+			h.Figure(msgHealthDeleting(), core.Count(n))
 		}
-		if n > 0 {
-			return core.Health{Detail: "Off, " + plural(n, "unsent post", "unsent posts") + " deleted at the next run"}
-		}
-		return core.Health{Detail: "Off"}
+		return err
+	}
+	if m.inShadow {
+		h.Headline(msgHealthWould(), core.Count(m.wouldAnnounce.Load()))
 	}
 	heads, err := unsentHeads(ctx, m.pool, m.guild)
 	if err != nil {
-		return core.Health{State: core.StateDegraded, Detail: err.Error()}
+		return err
 	}
+	unsent := 0
 	routes := s.routes()
 	chans := map[string]snowflake.ID{}
-	var noChannel []core.Field
-	for _, h := range heads {
-		r, _, state, err := m.idx.Repository(ctx, m.pool, h.URL)
+	var noChannel []core.Problem
+	for _, hd := range heads {
+		unsent += hd.Pending
+		r, _, state, err := m.idx.Repository(ctx, m.pool, hd.URL)
 		if err != nil {
-			return core.Health{State: core.StateDegraded, Detail: err.Error()}
+			return fmt.Errorf("read repository %s: %w", hd.URL, err)
 		}
 		if state != extindex.RepoPresent {
 			continue
 		}
-		if ch := s.channelFor(routes, h.URL); ch != 0 {
-			chans[h.URL] = ch
-		} else {
-			noChannel = append(noChannel, core.Field{Name: discordfmt.Escape(extindex.ShownRepo(r)), Value: "no channel"})
+		if ch := s.channelFor(routes, hd.URL); ch != 0 {
+			chans[hd.URL] = ch
+			continue
 		}
+		noChannel = append(noChannel, core.Problem{
+			State: core.StateDegraded, Subject: core.Literal(extindex.ShownRepo(r)), Text: msgHealthNoChannel(),
+			Fix: core.FixSetting(Name, "routes"),
+		})
 	}
-	var unused []core.Field
+	var unused []core.Value
 	for _, rt := range s.Routes {
 		_, _, state, err := m.idx.Repository(ctx, m.pool, rt.URL)
 		if err != nil {
-			return core.Health{State: core.StateDegraded, Detail: err.Error()}
+			return fmt.Errorf("read repository %s: %w", rt.URL, err)
 		}
 		if state == extindex.RepoRemoved {
-			unused = append(unused, core.Field{Name: "Route not used", Value: fieldValue(discordfmt.Escape(rt.URL))})
+			unused = append(unused, core.Literal(rt.URL))
 		}
 	}
-	h := health(channelHeads(heads, chans), noChannel, unused, m.dropped.Load(), m.expired.Load(), m.now())
-	if m.inShadow {
-		h.Fields = append([]core.Field{{Name: "Would announce", Value: strconv.FormatInt(m.wouldAnnounce.Load(), 10)}}, h.Fields...)
+	h.Figure(msgHealthUnsent(), core.Count(unsent))
+	if len(unused) > 0 {
+		h.Figure(msgHealthUnusedRoutes(), core.NewList(unused))
 	}
-	return h
+	h.AddAll(noChannel)
+	waitingHealth(h, channelHeads(heads, chans))
+	m.lossHealth(h)
+	return nil
 }
 
-// health is the module's health: the repositories without a channel, the channels whose next
-// post waits after a failed attempt and the routes not used, while the row /status shows stays
-// within 1024 runes (the rest counted in an "and N more" on the last one shown), then a recent
-// drop of unsent posts.
-func health(chans []chanHead, noChannel, unused []core.Field, dropped *dropMark, expired *time.Time,
-	now time.Time,
-) core.Health {
-	var h core.Health
-	chanFields, waiting := channelFields(chans, now)
-	listed := make([]core.Field, 0, len(noChannel)+len(chanFields)+len(unused))
-	listed = append(append(append(listed, noChannel...), chanFields...), unused...)
-	var fixed []core.Field
-	var detail []string
-	if len(noChannel) > 0 {
-		detail = append(detail, plural(len(noChannel), "repository", "repositories")+" without a channel")
+// waitingHealth adds a group per channel whose next post waits after a failed attempt, and a problem
+// for one whose own fault it is (channelReason), or from the third attempt.
+func waitingHealth(h *core.Health, chans []chanHead) {
+	var groups []core.Group
+	var problems []core.Problem
+	for _, c := range chans {
+		if c.head.Attempts == 0 {
+			continue
+		}
+		ch := core.ChannelID(c.channel)
+		if c.head.WaitChannel != 0 {
+			ch = core.ChannelID(c.head.WaitChannel) // the channel that failed, when the repository has moved since
+		}
+		reason := failtext.Msg(c.head.LastError)
+		groups = append(groups, core.Group{Title: ch, State: core.StateDegraded, Figures: []core.Figure{
+			{Label: msgHealthUnsent(), Value: core.Count(c.pending)},
+			{Label: msgHealthError(), Value: reason},
+			{Label: msgHealthAttempts(), Value: core.Count(c.head.Attempts)},
+			{Label: msgHealthNext(), Value: core.At(c.head.NextAt)},
+		}})
+		if channelReason(c.head.LastError) || c.head.Attempts >= degradedAfter {
+			problems = append(problems, core.Problem{
+				State: core.StateDegraded, Subject: ch, Text: reason, Retry: c.head.NextAt,
+				Fix: core.FixSetting(Name, "channel"),
+			})
+		}
 	}
-	if waiting > 0 {
-		detail = append(detail, plural(waiting, "channel", "channels")+" waiting")
-	}
-	if dropped != nil && now.Sub(dropped.at) < droppedFor {
-		fixed = append(fixed, core.Field{Name: "Outbox", Value: plural(dropped.posts, "unsent post", "unsent posts") + " dropped"})
-		h.State = core.StateDegraded
-	}
-	if expired != nil && now.Sub(*expired) < droppedFor {
-		detail = append(detail, "Changes expired before they were announced")
-	}
-	if len(detail) > 0 {
-		h.State = core.StateDegraded
-		h.Detail = strings.Join(detail, ", ")
-	}
-	// /status's row: "Degraded: <detail>", a line break, the fields, then the host counters.
-	room := maxFieldValue - hostStatsRoom - utf8.RuneCountInString("Degraded: "+discordfmt.Escape(h.Detail)) - 1
-	h.Fields = append(extindex.BoundFields(listed, fixed, room), fixed...)
-	return h
+	h.AddGroups(groups)
+	h.AddAll(problems)
 }
 
-// fieldValue keeps a health value within Discord's 1024 runes.
-func fieldValue(s string) string { return discordfmt.Truncate(s, maxFieldValue) }
-
-func plural(n int, one, other string) string {
-	if n == 1 {
-		return "1 " + one
+// lossHealth adds a problem for an hour (droppedFor) after unsent posts were dropped, and after
+// changes expired before they were announced.
+func (m *Module) lossHealth(h *core.Health) {
+	now := m.now()
+	if d := m.dropped.Load(); d != nil && now.Sub(d.at) < droppedFor {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthDropped(d.posts)})
 	}
-	return strconv.Itoa(n) + " " + other
+	if at := m.expired.Load(); at != nil && now.Sub(*at) < droppedFor {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthExpired()})
+	}
 }

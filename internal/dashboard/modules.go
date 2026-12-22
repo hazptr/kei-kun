@@ -78,9 +78,6 @@ func (d *Dashboard) modules(w http.ResponseWriter, r *http.Request) error {
 		if row.Mode != "" || slices.ContainsFunc(mods, func(m ModuleMode) bool { return m.Name == row.Module }) {
 			continue
 		}
-		if row.Module == d.Name() && !webapi.ViewerOf(r).Can(CapSetup) {
-			d.redact(r.Context(), &row.Health)
-		}
 		out.Services = append(out.Services, ServiceModule{
 			Name: row.Module, State: row.Health.State.String(), Detail: row.Health.Detail,
 		})

@@ -299,5 +299,58 @@
   "settings.routes.channel.help": "Where this repository's posts go.",
   "@settings.routes.channel.help": {
     "description": "Settings form: help under a route's channel."
+  },
+  "health.posts": "Posts",
+  "@health.posts": {
+    "description": "Health figure: whether extension changes are posted; shown only while they aren't."
+  },
+  "health.off": "Off",
+  "@health.off": {
+    "description": "Health figure's value: posting extension changes is off."
+  },
+  "health.deleting": "Unsent posts being deleted",
+  "@health.deleting": {
+    "description": "Health figure: posts left when posting was switched off, which the bot deletes."
+  },
+  "health.would": "Would announce",
+  "@health.would": {
+    "description": "Health figure in shadow mode: how many posts the bot would have made."
+  },
+  "health.unsent": "Unsent posts",
+  "@health.unsent": {
+    "description": "Health figure: posts about extension changes that wait to be sent."
+  },
+  "health.unused_routes": "Unused routes",
+  "@health.unused_routes": {
+    "description": "Health figure: repositories a channel is set for that the bot no longer reads."
+  },
+  "health.no_channel": "No channel. Choose one",
+  "@health.no_channel": {
+    "description": "Health problem of an extension repository, named before it: its posts have nowhere to go."
+  },
+  "health.error": "Error",
+  "@health.error": {
+    "description": "Health figure of a channel posts wait for: why the last post failed."
+  },
+  "health.attempts": "Attempts",
+  "@health.attempts": {
+    "description": "Health figure of a channel posts wait for: how often the next post was tried."
+  },
+  "health.next": "Next try",
+  "@health.next": {
+    "description": "Health figure of a channel posts wait for: when the bot tries again."
+  },
+  "health.dropped": "{n, plural, one {# unsent post dropped: too old} other {# unsent posts dropped: too old}}",
+  "@health.dropped": {
+    "description": "Health problem, for an hour after it happened.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "health.expired": "Some changes were too old to announce",
+  "@health.expired": {
+    "description": "Health problem, for an hour after it happened: the bot was away too long."
   }
 }

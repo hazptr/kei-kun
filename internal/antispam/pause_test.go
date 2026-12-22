@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // fakeGlobal is restlimit.Limiter's pending reset on the bubble's clock.
@@ -72,15 +73,15 @@ func TestGlobalPause(t *testing.T) {
 		close(gate)
 		synctest.Wait()
 
-		state, detail, fields := m.queue.Health(t.Context())
-		if state != core.StateDegraded || !strings.HasPrefix(detail, "paused: global rate limit until ") {
+		state, detail, q := healthtest.Queue(t, m.queue)
+		if state != core.StateDegraded || !strings.HasPrefix(detail, "Paused: Discord's rate limit, retry ") {
 			t.Errorf("health = %v %q, want Degraded paused", state, detail)
 		}
-		if got := field(fields, "Failed actions"); got != fmt.Sprint(maxBanActions) {
-			t.Errorf("failed actions = %s, want the %d running", got, maxBanActions)
+		if got := q.Failed; got != maxBanActions {
+			t.Errorf("failed actions = %d, want the %d running", got, maxBanActions)
 		}
-		if got := field(fields, "Queued actions"); got != fmt.Sprint(raiders-maxBanActions) {
-			t.Errorf("queued actions = %s, want the other %d", got, raiders-maxBanActions)
+		if got := q.Waiting; got != raiders-maxBanActions {
+			t.Errorf("queued actions = %d, want the other %d", got, raiders-maxBanActions)
 		}
 		if n := sent.Load(); n != 0 {
 			t.Errorf("sent %d bans during the reset, want none", n)
@@ -100,7 +101,7 @@ func TestGlobalPause(t *testing.T) {
 		if n := sent.Load(); n != raiders-maxBanActions {
 			t.Errorf("sent %d bans after the reset, want the %d kept", n, raiders-maxBanActions)
 		}
-		if state, detail, _ := m.queue.Health(t.Context()); strings.HasPrefix(detail, "paused") {
+		if state, detail, _ := healthtest.Queue(t, m.queue); strings.HasPrefix(detail, "Paused") {
 			t.Errorf("health after = %v %q, want no longer paused", state, detail)
 		}
 	})

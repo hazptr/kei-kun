@@ -117,5 +117,26 @@
   "cap_messages_help": "Read recorded deletes and edits, the member page's messages and attachment copies.",
   "@cap_messages_help": {
     "description": "Capability help (modlog.messages)."
+  },
+  "health.unreadable": "Message cache can't be read",
+  "@health.unreadable": {
+    "description": "Health problem of message logging: edits and deletes are logged without the message's text."
+  },
+  "health.cached": "Cached messages",
+  "@health.cached": {
+    "description": "Health figure: messages the bot keeps to show what an edited or deleted one said."
+  },
+  "health.estimate": "~{n, number}",
+  "@health.estimate": {
+    "description": "Health figure's value: about how many messages are cached.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "health.not_counted": "Not counted yet",
+  "@health.not_counted": {
+    "description": "Health figure's value: the cached messages were not counted since the bot started."
   }
 }

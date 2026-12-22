@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 )
 
@@ -334,8 +335,8 @@ func TestProtectedDropWarningAndDetail(t *testing.T) {
 	// 3 MiB, a second delete doesn't.
 	o.h.OnEvent(msg(2, 1, 1))
 	got := healthOf(t, o.h, "own")
-	if got.Health.Detail != "queue full, dropping events" || got.Health.State != core.StateDegraded {
-		t.Errorf("after a content drop: %+v, want Degraded: queue full, dropping events", got.Health)
+	if healthtest.Text(&got.Health) != "! degraded Too many events: some were missed\n" || got.State != core.StateDegraded {
+		t.Errorf("after a content drop: %+v, want Degraded", got.Health)
 	}
 	o.h.OnEvent(del(3, 1))
 	o.h.OnEvent(del(4, 1))
@@ -343,12 +344,12 @@ func TestProtectedDropWarningAndDetail(t *testing.T) {
 	if got.Host.Dropped != 2 || got.Host.DroppedProtected != 1 {
 		t.Errorf("stats = %+v, want 2 dropped, 1 protected", got.Host)
 	}
-	if got.Health.Detail != "queue full, dropping deletes and member events" {
-		t.Errorf("detail after a protected drop = %q", got.Health.Detail)
+	if healthtest.Text(&got.Health) != "! degraded Too many events: deletes and member events were missed\n" {
+		t.Errorf("after a protected drop: %+v", got.Health)
 	}
 
 	o.clk.Advance(time.Minute)
-	if got := healthOf(t, o.h, "own").Health; got.State != core.StateOK || got.Detail != "" {
+	if got := healthOf(t, o.h, "own"); got.State != core.StateOK || len(got.Health.Problems) != 0 {
 		t.Errorf("a minute after the last drop: %+v, want OK", got)
 	}
 	warns := o.logs.find(slogWarn, "queue full, events dropped")
@@ -491,8 +492,9 @@ func TestProtectedDropDetailOneClass(t *testing.T) {
 	h.OnEvent(del(2, 1)) // the one slot
 	h.OnEvent(del(3, 1)) // dropped
 	got := healthOf(t, h, "own")
-	if got.Host.DroppedProtected != 1 || got.Health.Detail != "queue full, dropping protected events" {
-		t.Errorf("after a protected drop: %+v, want 1 protected drop and queue full, dropping protected events", got)
+	if got.Host.DroppedProtected != 1 ||
+		healthtest.Text(&got.Health) != "! degraded Too many events: server events were missed\n" {
+		t.Errorf("after a protected drop: %+v, want 1 protected drop, of server events", got)
 	}
 	close(release)
 	shutdown(t, h)

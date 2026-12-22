@@ -123,26 +123,6 @@ func ID(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID, url, pkg string) 
 	return id
 }
 
-// Feed is a feed's poll state, for Failing.
-type Feed struct {
-	Failures   int
-	LastError  string
-	NextAt     time.Time
-	RepoName   string
-	BadEntries string // the bad_entries JSON
-}
-
-// Failing stores url as a seeded feed whose last poll found an invalid index, with f's state.
-func Failing(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID, url string, f Feed) {
-	tb.Helper()
-	if _, err := pool.Exec(tb.Context(), `INSERT INTO extindex_feeds
-		(guild_id, url, state, seeded_at, failures, last_error, next_at, repo_name, bad_entries)
-		VALUES ($1, $2, 'invalid', now(), $3, $4, $5, $6, $7)`,
-		db.ID64(guild), url, f.Failures, f.LastError, f.NextAt, f.RepoName, f.BadEntries); err != nil {
-		tb.Fatal(err)
-	}
-}
-
 // FeedCount is the number of stored feeds.
 func FeedCount(tb testing.TB, pool *pgxpool.Pool, guild snowflake.ID) int {
 	tb.Helper()

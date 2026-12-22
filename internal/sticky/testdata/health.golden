@@ -1,0 +1,17 @@
+== one sticky: ok
+* Active stickies: 1/1
+Posted: 1
+queue Posts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== every channel failing: degraded
+! degraded Latest changes not in use yet
+! degraded channel 1215000000000000050: Channel deleted. Delete the sticky
+! degraded channel 1215000000000000054: Missing: Send Messages.
+* Active stickies: 2/2
+Posted: 1
+queue Posts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== not loaded: degraded
+! degraded Stickies not loaded: none posted yet
+queue Posts: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+

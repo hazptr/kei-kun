@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -466,8 +467,8 @@ func TestShutdownUnansweredFetch(t *testing.T) {
 			t.Error("claim kept, want it released")
 		}
 		// Cut by the drain, it counts as a cancelled action does: failed, not a warning.
-		if _, _, fields := m.queue.Health(t.Context()); field(fields, "Failed actions") != "1" {
-			t.Errorf("health fields = %v, want 1 failed action", fields)
+		if _, _, q := healthtest.Queue(t, m.queue); q.Failed != 1 {
+			t.Errorf("queue = %+v, want 1 failed action", q)
 		}
 		if n := len(logs.warnings(unknownSender)); n != 0 {
 			t.Errorf("unknown-sender warnings = %d, want none", n)

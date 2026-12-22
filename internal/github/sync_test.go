@@ -14,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -397,7 +398,7 @@ func TestSyncPrivate(t *testing.T) {
 	if r.State != statePrivate || r.Since != nil || r.Cursor != "" || h.items(appRepo) != 0 {
 		t.Errorf("row = %+v, %d items", r, h.items(appRepo))
 	}
-	if got := h.m.Health(h.ctx); got.State != core.StateDegraded || got.Detail != "example-org/app: private" {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || healthtest.Problems(&got) != "example-org/app: Private. Not read" {
 		t.Errorf("health = %+v", got)
 	}
 	// Public again: the hourly check finds it, and the backfill starts over.
@@ -428,7 +429,7 @@ func TestSyncNotFound(t *testing.T) {
 	if _, ok, err := h.m.storedRef(h.ctx, appRepo, 1); err != nil || ok {
 		t.Errorf("storedRef in not_found = %v, %v", ok, err)
 	}
-	if got := h.m.Health(h.ctx); got.Detail != "example-org/app: not found" {
+	if got := h.m.Health(h.ctx); healthtest.Problems(&got) != "example-org/app: Not found. Check the name" {
 		t.Errorf("health = %+v", got)
 	}
 	// Checked hourly; the state keeps its start.
@@ -540,7 +541,7 @@ func TestSyncRenamed(t *testing.T) {
 	if r.State != stateRenamed || r.FullName != "Example-Org/App-Two" || r.RepoID != appID {
 		t.Fatalf("after the check: %+v", r)
 	}
-	if got := h.m.Health(h.ctx); got.State != core.StateDegraded || got.Detail != "example-org/app: renamed to Example-Org/App-Two" {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || healthtest.Problems(&got) != "example-org/app: Renamed to Example-Org/App-Two. Update the setting" {
 		t.Errorf("health = %+v", got)
 	}
 	// Syncing goes on by ID; links and names come from the stored full_name.
@@ -575,7 +576,7 @@ func TestSyncMoved(t *testing.T) {
 	if r := h.row("example-org/old"); r.State != stateMoved || r.RepoID != 0 || r.Failures != 0 {
 		t.Errorf("row = %+v", r)
 	}
-	if got := h.m.Health(h.ctx); got.Detail != "example-org/old: moved" {
+	if got := h.m.Health(h.ctx); healthtest.Problems(&got) != "example-org/old: Moved. Enter the new name" {
 		t.Errorf("health = %+v", got)
 	}
 }
@@ -692,19 +693,19 @@ func TestSyncHealth(t *testing.T) {
 	t.Parallel()
 	h := newSyncHarness(t)
 	h.gh.put(appID, seven()...)
-	if got := h.m.Health(h.ctx); got.State != core.StateOK || len(got.Fields) != 1 || got.Fields[0].Value != "Not checked" {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK || healthtest.Figure(&got, "Last sync") != "never" {
 		t.Errorf("health before the first run = %+v", got)
 	}
 	h.run(0)
 	h.run(syncEvery)
 	got := h.m.Health(h.ctx)
-	want := []core.Field{{Name: "example-org/app", Value: "OK, 7 items, synced just now"}}
-	if got.State != core.StateOK || got.Detail != "" || !slices.Equal(got.Fields, want) {
-		t.Errorf("health = %+v, want fields %v", got, want)
+	synced := h.clk.now().UTC().Format(time.RFC3339)
+	if healthtest.Problems(&got) != "" || healthtest.Figure(&got, "Items") != "7" || healthtest.Figure(&got, "Last sync") != synced {
+		t.Errorf("health = %s, want 7 items synced at %s", healthtest.Text(&got), synced)
 	}
 }
 
-func TestHealthLines(t *testing.T) {
+func TestReposHealth(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
@@ -717,54 +718,57 @@ func TestHealthLines(t *testing.T) {
 		rate   *Rate
 		state  core.State
 		detail string
-		value  string
+		group  string
 	}{
 		{
 			"ok",
 			repoRow{Repo: "example-org/app", FullName: "Example-Org/App", RepoID: 1, CheckedAt: ago(time.Hour)},
-			now.Add(-3 * time.Minute), nil, core.StateOK, "", "OK, 3 items, synced 3m ago",
+			now.Add(-3 * time.Minute), nil, core.StateOK, "", "ok. Items: 3, Last sync: 2026-12-12T11:57:00Z",
 		},
 		{
 			"backfilling",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Since: ago(0), Cursor: "x", Pages: 4},
 			time.Time{},
-			nil, core.StateOK, "", "OK, 3 items, backfill page 5",
+			nil, core.StateOK, "", "ok. Items: 3, Last sync: never, Backfill page: 5",
 		},
 		{
 			"capped",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Since: ago(0), Capped: true},
 			time.Time{},
-			nil, core.StateOK, "", "OK, 3 items, backfill capped",
+			nil, core.StateOK, "", "ok. Items: 3, Last sync: never, Backfill: Capped",
 		},
 		{
 			"one 503",
 			repoRow{Repo: "example-org/app", Failures: 1, LastError: "HTTP 503", NextAt: in(2 * time.Minute)},
 			time.Time{},
-			nil, core.StateOK, "", "Not checked, 3 items, HTTP 503, next 2m",
+			nil, core.StateOK, "",
+			"degraded. Items: 3, Last sync: never, Error: Server error (HTTP 503), Failures in a row: 1, Next try: 2026-12-12T12:02:00Z",
 		},
 		{
 			"three 503s",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Failures: 3, LastError: "HTTP 503", NextAt: in(8 * time.Minute)},
 			time.Time{},
-			nil, core.StateDegraded, "example-org/app: failing", "OK, 3 items, HTTP 503 (3×), next 8m",
+			nil, core.StateDegraded, "example-org/app: Server error (HTTP 503)",
+			"degraded. Items: 3, Last sync: never, Error: Server error (HTTP 503), Failures in a row: 3, Next try: 2026-12-12T12:08:00Z",
 		},
 		{
 			"a 403",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), Failures: 1, LastError: "HTTP 403"},
 			time.Time{},
-			nil, core.StateDegraded, "example-org/app: failing", "OK, 3 items, HTTP 403, due",
+			nil, core.StateDegraded, "example-org/app: Access refused (HTTP 403)",
+			"degraded. Items: 3, Last sync: never, Error: Access refused (HTTP 403), Failures in a row: 1, Next try: never",
 		},
 		{
 			"issues disabled",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0), State: stateIssuesDisabled},
 			time.Time{},
-			nil, core.StateDegraded, "example-org/app: issues disabled", "Issues disabled, 3 items",
+			nil, core.StateDegraded, "example-org/app: Issues are off on GitHub", "degraded. Items: 3, Last sync: never",
 		},
 		{
 			"rate limit",
 			repoRow{Repo: "example-org/app", RepoID: 1, CheckedAt: ago(0)},
 			time.Time{},
-			&Rate{Limit: 5000, Remaining: 4210, Reset: now.Add(12 * time.Minute)}, core.StateOK, "", "OK, 3 items",
+			&Rate{Limit: 5000, Remaining: 4210, Reset: now.Add(12 * time.Minute)}, core.StateOK, "", "ok. Items: 3, Last sync: never",
 		},
 	}
 	for _, tt := range tests {
@@ -773,16 +777,31 @@ func TestHealthLines(t *testing.T) {
 			if tt.row.State == "" {
 				tt.row.State = stateOK
 			}
-			got := health(confs, []repoRow{tt.row}, map[string]int{"example-org/app": 3},
-				map[string]time.Time{"example-org/app": tt.polled}, nil, tt.rate, now)
-			if got.State != tt.state || got.Detail != tt.detail || len(got.Fields) == 0 || got.Fields[0].Value != tt.value {
-				t.Errorf("health = %+v", got)
+			var got core.Health
+			reposHealth(&got, confs, &indexState{
+				rows: []repoRow{tt.row}, counts: map[string]int{"example-org/app": 3},
+				polled: map[string]time.Time{"example-org/app": tt.polled}, rate: tt.rate,
+			}, now)
+			if got.Worst() != tt.state || healthtest.Problems(&got) != tt.detail {
+				t.Errorf("health = %s", healthtest.Text(&got))
 			}
-			if tt.rate != nil && (len(got.Fields) != 2 || got.Fields[1] != core.Field{Name: "Rate limit", Value: "4210/5000, resets in 12m"}) {
-				t.Errorf("rate field = %+v", got.Fields)
+			if g := groupText(&got.Groups[len(got.Groups)-1]); g != tt.group {
+				t.Errorf("group = %q, want %q", g, tt.group)
+			}
+			if tt.rate != nil && (healthtest.Figure(&got, "Rate limit") != "4210/5000" || healthtest.Figure(&got, "Limit resets") != "2026-12-12T12:12:00Z") {
+				t.Errorf("rate = %s", healthtest.Text(&got))
 			}
 		})
 	}
+}
+
+// groupText is g on one line: its state and its figures.
+func groupText(g *core.Group) string {
+	figures := make([]string, len(g.Figures))
+	for i, f := range g.Figures {
+		figures[i] = f.Label.English() + ": " + healthtest.Value(f.Value)
+	}
+	return g.State.String() + ". " + strings.Join(figures, ", ")
 }
 
 func TestJobs(t *testing.T) {
@@ -1088,7 +1107,7 @@ func TestSyncUnstorablePage(t *testing.T) {
 	if got.Failures != 1 || got.LastError != "Not storable: SQLSTATE 23514" || got.Cursor != "" || got.NextAt == nil {
 		t.Errorf("row = %+v", got)
 	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDegraded {
 		t.Errorf("health = %+v", hl)
 	}
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/pickers"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -358,6 +359,28 @@ func TestLostCommit(t *testing.T) {
 	e.wantOne("read again", chanA, "Changed")
 }
 
+// TestHealth: how many stickies are active and the channels that fail.
+func TestHealth(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.add(chanA, embedInput("Rules"))
+	e.tick()
+	one := e.m.Health(t.Context())
+	e.add(forbidden, embedInput("Rules"))
+	e.tick()
+	e.client.Caches.RemoveChannel(chanA)
+	e.m.stale.Store(true)
+	failing := e.m.Health(t.Context())
+	e.m.loaded = false
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "one sticky", Health: one},
+		{Name: "every channel failing", Health: failing},
+		{Name: "not loaded", Health: e.m.Health(ctx)},
+	})
+}
+
 // TestNotLoaded: without a database the section and health say so, and a load is tried again
 // every reloadEvery. Health before the first tick loads them itself.
 func TestNotLoaded(t *testing.T) {
@@ -369,22 +392,22 @@ func TestNotLoaded(t *testing.T) {
 	if err := e.m.tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if h := e.m.Health(ctx); h.State != core.StateDegraded || h.Detail != "Stickies not loaded" {
+	if h := e.m.Health(ctx); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Stickies not loaded: none posted yet" {
 		t.Errorf("health %+v", h)
 	}
 	if _, err := e.m.listStickies(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)); !errors.Is(err, errNotYet) {
 		t.Errorf("list error %v", err)
 	}
 	e.after(reloadEvery - time.Second)
-	if e.m.Health(ctx).State == core.StateOK {
+	if h := e.m.Health(ctx); h.Worst() == core.StateOK {
 		t.Error("loaded early")
 	}
 	e.after(time.Second)
-	if h := e.m.Health(ctx); h.State != core.StateOK {
+	if h := e.m.Health(ctx); h.Worst() != core.StateOK {
 		t.Errorf("health %+v", h)
 	}
 	e.m.loaded = false
-	if h := e.m.Health(t.Context()); h.State != core.StateOK {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("health before the first tick %+v", h)
 	}
 }

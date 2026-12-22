@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -169,8 +168,7 @@ func (m *Module) Drain(ctx context.Context) error {
 // Health implements core.Reporter: the tag count, tags.shadow as silent while it keeps the prefix
 // silent in a module On (ADR 0020 §1; in Shadow the host shows the mode), the prefix off, the
 // paused channels, the prefix calls left undeleted, the access checks the cache missed and the
-// reply queue's fields. It loads the tags if the index job hasn't yet;
-// Degraded while they can't be loaded, and while the queue is.
+// reply queue. It loads the tags if the index job hasn't yet; a problem while they can't be.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
 	var h core.Health
@@ -185,39 +183,24 @@ func (m *Module) Health(ctx context.Context) core.Health {
 		snap = m.index.get()
 	}
 	if snap == nil {
-		h.State, h.Detail = core.StateDegraded, "Tags not loaded"
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNotLoaded()})
 	} else {
-		h.Fields = append(h.Fields, core.Field{Name: "Tags", Value: strconv.Itoa(snap.tags)})
-	}
-	if s.Prefix == "" {
-		h.Fields = append(h.Fields, core.Field{Name: "Prefix", Value: "off"})
-	}
-	if n := m.cool.Paused(m.now()); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Paused channels", Value: strconv.Itoa(n)})
+		h.Headline(msgHealthTags(), core.Count(snap.tags))
 	}
 	if n := m.deleteFails.Load(); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Calls not deleted", Value: strconv.FormatInt(n, 10)})
+		h.Headline(msgHealthNotDeleted(), core.Count(n))
+	}
+	if s.Prefix == "" {
+		h.Figure(msgHealthPrefix(), msgHealthPrefixOff())
+	}
+	if n := m.cool.Paused(m.now()); n > 0 {
+		h.Figure(msgHealthPaused(), core.Count(n))
 	}
 	if n := m.accessMisses.Load(); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Access cache misses", Value: strconv.FormatInt(n, 10)})
+		h.Figure(msgHealthAccessMisses(), core.Count(n))
 	}
-	state, detail, fields := m.queue.Health(ctx)
-	h.Fields = append(h.Fields, fields...)
-	if state > h.State {
-		h.State = state
-		h.Detail = joinDetail(h.Detail, detail)
-	}
+	m.queue.Report(ctx, &h, msgHealthReplies())
 	return h
-}
-
-func joinDetail(a, b string) string {
-	switch {
-	case a == "":
-		return b
-	case b == "":
-		return a
-	}
-	return a + ", " + b
 }
 
 // errNotLoaded is a call that needs the index before its first load.

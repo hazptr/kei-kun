@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,8 +44,6 @@ const (
 	reloadEvery = 30 * time.Second
 	// maxCooldowns bounds the cooldowns held at once, each a rule in a channel.
 	maxCooldowns = 10_000
-	// maxNamed bounds the rules health names.
-	maxNamed = 5
 )
 
 // discordREST is what the module does on Discord (the client's REST API).
@@ -266,68 +262,47 @@ func (m *Module) Drain(ctx context.Context) error {
 	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the rules and how many run, Degraded before the first load
-// (tried here when the job hasn't yet), after a failed reload and while an enabled rule is skipped
-// (named) or reads images no reader runs for, the paused channels, the messages left undeleted, the exemptions the cache missed and
-// the queue's fields.
+// Health implements core.Reporter: how many of the rules run, the paused channels, the messages left
+// undeleted, the exemptions the cache missed and the queue; problems before the first load (tried
+// here when the job hasn't yet), after a failed reload, per enabled rule that is skipped, and while enabled rules read images no
+// reader runs for.
 func (m *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
-	degrade := func(detail string) {
-		h.State = max(h.State, core.StateDegraded)
-		if h.Detail != "" {
-			h.Detail += ", "
-		}
-		h.Detail += detail
-	}
-	add := func(name string, n int64) {
-		if n > 0 {
-			h.Fields = append(h.Fields, core.Field{Name: name, Value: strconv.FormatInt(n, 10)})
-		}
-	}
 	if m.rules.Load() == nil {
 		_ = m.refresh(ctx) // logged there; it never fails
 	}
 	if set := m.rules.Load(); set == nil {
-		degrade("Rules not loaded")
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNotLoaded()})
 	} else {
-		h.Fields = append(h.Fields,
-			core.Field{Name: "Rules", Value: strconv.Itoa(set.total)},
-			core.Field{Name: "Active rules", Value: strconv.Itoa(len(set.rules))})
-		add("Rules reading images", int64(set.images))
-		for _, why := range m.rulesProblems(set) {
-			degrade(why)
+		h.Headline(msgHealthActive(), core.Ratio{N: int64(len(set.rules)), Of: int64(set.total)})
+		if m.stale.Load() {
+			h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthOutdated()})
+		}
+		bad := make([]core.Problem, len(set.bad))
+		for i, name := range set.bad {
+			bad[i] = core.Problem{State: core.StateDegraded, Subject: core.Literal(name), Text: msgHealthRuleInvalid()}
+		}
+		h.AddAll(bad)
+		if set.images > 0 {
+			h.Figure(msgHealthImages(), core.Count(set.images))
+			switch m.images.State() {
+			case imagetext.StateRunning:
+			case imagetext.StateNoAVX2:
+				h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthImagesNoAvx2()})
+			default:
+				h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthImagesNotRead()})
+			}
 		}
 	}
-	add("Paused channels", int64(m.cool.Paused(m.now())))
-	add("Messages not deleted", m.deleteFails.Load())
-	add("Access cache misses", m.accessMisses.Load())
-	state, detail, fields := m.queue.Health(ctx)
-	h.Fields = append(h.Fields, fields...)
-	if state > core.StateOK {
-		degrade(detail)
-		h.State = max(h.State, state)
+	if n := m.deleteFails.Load(); n > 0 {
+		h.Headline(msgHealthNotDeleted(), core.Count(n))
 	}
+	if n := m.cool.Paused(m.now()); n > 0 {
+		h.Figure(msgHealthPaused(), core.Count(n))
+	}
+	if n := m.accessMisses.Load(); n > 0 {
+		h.Figure(msgHealthAccessMisses(), core.Count(n))
+	}
+	m.queue.Report(ctx, &h, msgHealthReplies())
 	return h
-}
-
-// rulesProblems are the reasons set, the rules in use, makes health Degraded.
-func (m *Module) rulesProblems(set *ruleset) (why []string) {
-	if m.stale.Load() {
-		why = append(why, "Rules outdated: reload failed")
-	}
-	if len(set.bad) > 0 {
-		why = append(why, "Invalid rules skipped: "+nameList(set.bad))
-	}
-	if state := m.images.State(); set.images > 0 && state != imagetext.StateRunning {
-		why = append(why, "Image reader: "+state.String())
-	}
-	return why
-}
-
-// nameList is the first maxNamed names, with how many more there are.
-func nameList(names []string) string {
-	if len(names) <= maxNamed {
-		return strings.Join(names, ", ")
-	}
-	return strings.Join(names[:maxNamed], ", ") + " and " + strconv.Itoa(len(names)-maxNamed) + " more"
 }

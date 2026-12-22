@@ -8,8 +8,8 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // clock is a manual clock.
@@ -121,8 +121,8 @@ func TestAwardNoXPScope(t *testing.T) {
 			if got := h.m.scopeMisses.Load(); (got == 1) != tt.missed {
 				t.Errorf("scope misses = %d, want counted %v", got, tt.missed)
 			}
-			if got := healthField(h.m.Health(t.Context()), "Scope cache misses"); (got == "1") != tt.missed {
-				t.Errorf("health field = %q, want shown %v", got, tt.missed)
+			if hl := h.m.Health(t.Context()); (healthtest.Figure(&hl, "Scope cache misses") == "1") != tt.missed {
+				t.Errorf("health = %+v, want the misses shown %v", hl.Groups, tt.missed)
 			}
 		})
 	}
@@ -133,16 +133,6 @@ func TestAwardNoXPScope(t *testing.T) {
 	if _, held := h.entry(member1); !held || h.m.scopeMisses.Load() != 1 {
 		t.Errorf("guild uncached: held %v, misses %d; want earning, 1", held, h.m.scopeMisses.Load())
 	}
-}
-
-// healthField is the value of h's field name, "" if absent.
-func healthField(h core.Health, name string) string {
-	for _, f := range h.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
 }
 
 // TestAwardNoExemptChannels: with no exempt channels every channel earns, one missing from the

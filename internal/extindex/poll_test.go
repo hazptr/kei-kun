@@ -490,21 +490,6 @@ func TestPollHoldWhileInvalid(t *testing.T) {
 	}
 }
 
-func TestPollHealth(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3()))
-	h.poll(0)
-	want := core.Health{Fields: []core.Field{{Name: "OK", Value: "1 repository, 2 extensions"}}}
-	if got := h.m.Health(h.ctx); !reflect.DeepEqual(got, want) {
-		t.Errorf("Health = %+v, want %+v", got, want)
-	}
-	h.set.set(DefaultSettings())
-	if got := h.m.Health(h.ctx); got.State != core.StateOK || got.Detail != "No repositories" {
-		t.Errorf("Health without repositories = %+v", got)
-	}
-}
-
 // The job's context ending mid-fetch stores nothing, counts nothing and skips the purge.
 func TestPollContextEndsMidFetch(t *testing.T) {
 	t.Parallel()
@@ -570,7 +555,7 @@ func TestPollDataErrorIsRepositoryFailure(t *testing.T) {
 	if h.m.purged.IsZero() {
 		t.Errorf("purge skipped")
 	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDegraded {
 		t.Errorf("health = %+v", hl)
 	}
 	// Once the server sends a storable validator, the next try seeds.

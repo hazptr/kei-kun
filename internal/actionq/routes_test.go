@@ -18,6 +18,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // Per-route pauses (ADR 0014 G3b). Each test runs in a synctest bubble with a fake Run that
@@ -699,7 +700,7 @@ func TestRouteProbeGlobal(t *testing.T) {
 	})
 }
 
-// TestRouteHealth: Paused routes reads none, until and probing; health is Degraded while A is
+// TestRouteHealth: health is Degraded while A is
 // open (with the held count and the next try, after the global text), while A probes with an
 // item held or its probe running, and OK with A probing and nothing waiting for it.
 func TestRouteHealth(t *testing.T) {
@@ -710,47 +711,44 @@ func TestRouteHealth(t *testing.T) {
 		cfg.Global = g
 		q := New(cfg, time.Now, slog.New(&logRecorder{}))
 		startQueue(t, q)
-		check := func(what string, wantState core.State, wantDetail, wantField string) {
+		check := func(what string, wantState core.State, want string) {
 			t.Helper()
-			state, detail, fields := q.Health(t.Context())
-			if state != wantState || detail != wantDetail || field(fields, "Paused routes") != wantField {
-				t.Errorf("%s: health = %v %q, Paused routes %q; want %v %q, %q", what, state, detail,
-					field(fields, "Paused routes"), wantState, wantDetail, wantField)
+			if state, text, _ := healthtest.Queue(t, q); state != wantState || text != want {
+				t.Errorf("%s: health = %v %q; want %v %q", what, state, text, wantState, want)
 			}
 		}
-		check("before", core.StateOK, "", "none")
+		check("before", core.StateOK, "")
 		openRoute(t, q, routeA)
 		until := time.Now().Add(testPause.First).UTC().Format(time.RFC3339)
-		check("open, nothing held", core.StateDegraded, "paused: a failing, 0 held, next try "+until, "a until "+until)
+		check("open, nothing held", core.StateDegraded, "Paused: Discord isn't answering, 0 waiting, retry "+until)
 		release := make(chan struct{})
 		q.Enqueue(t.Context(), Item{Key: 1, Name: "probe", Routes: onA, Run: func(context.Context) error {
 			<-release
 			return nil
 		}})
 		q.Enqueue(t.Context(), Item{Key: 2, Name: "held", Routes: onAB, Run: func(context.Context) error { return nil }})
-		check("open, 2 held", core.StateDegraded, "paused: a failing, 2 held, next try "+until, "a until "+until)
+		check("open, 2 held", core.StateDegraded, "Paused: Discord isn't answering, 2 waiting, retry "+until)
 		reset := g.set(time.Second).UTC().Format(time.RFC3339)
-		check("global first", core.StateDegraded, "paused: global rate limit until "+reset, "a until "+until)
+		check("global first", core.StateDegraded, "Paused: Discord's rate limit, retry "+reset)
 		time.Sleep(testPause.First)
 		synctest.Wait()
-		check("probe running, one held", core.StateDegraded, "paused: a failing, 1 held, probing", "a probing")
+		check("probe running, one held", core.StateDegraded, "Paused: Discord isn't answering, 1 waiting")
 		close(release)
 		synctest.Wait() // the probe found nothing to do: freed; the held item probes, finds nothing too
-		check("probing, nothing waiting", core.StateOK, "", "a probing")
+		check("probing, nothing waiting", core.StateOK, "")
 		release = make(chan struct{})
 		q.Enqueue(t.Context(), Item{Key: 4, Name: "probe", Routes: onA, Run: func(context.Context) error {
 			<-release
 			return nil
 		}})
 		synctest.Wait()
-		check("probe running, nothing held", core.StateDegraded, "paused: a failing, 0 held, probing", "a probing")
+		check("probe running, nothing held", core.StateDegraded, "Paused: Discord isn't answering, 0 waiting")
 		close(release)
 		synctest.Wait()
 		openRoute(t, q, routeB)
 		untilB := time.Now().Add(testPause.First).UTC().Format(time.RFC3339)
 		q.Enqueue(t.Context(), Item{Key: 3, Name: "held", Routes: onAB, Run: func(context.Context) error { return nil }})
-		check("a probing with one waiting, b open", core.StateDegraded, "paused: a, b failing, 1 held, next try "+untilB,
-			"a probing, b until "+untilB)
+		check("a probing with one waiting, b open", core.StateDegraded, "Paused: Discord isn't answering, 1 waiting, retry "+untilB)
 		time.Sleep(testPause.First) // it probes and runs before the cleanup's Drain
 		synctest.Wait()
 	})
@@ -819,8 +817,7 @@ func TestNewValidatesPause(t *testing.T) {
 	}
 }
 
-// TestRouteNeverPauses: with the zero PauseConfig, routes are observed but never pause, and
-// health has no Paused routes field.
+// TestRouteNeverPauses: with the zero PauseConfig, routes are observed but never pause.
 func TestRouteNeverPauses(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -835,8 +832,8 @@ func TestRouteNeverPauses(t *testing.T) {
 		if st := q.Stats().Routes[routeA]; st.State != "closed" || st.Failures != 20 || len(r.got()) != 1 {
 			t.Errorf("route = %+v, ran %v; want closed, 20 failures counted, the next item run", st, r.got())
 		}
-		if state, _, fields := q.Health(t.Context()); state != core.StateOK || field(fields, "Paused routes") != "" {
-			t.Errorf("health = %v %v, want OK without Paused routes", state, fields)
+		if state, text, _ := healthtest.Queue(t, q); state != core.StateOK {
+			t.Errorf("health = %v %q, want OK", state, text)
 		}
 	})
 }

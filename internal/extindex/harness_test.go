@@ -124,7 +124,9 @@ func (h *harness) restart() {
 // invalid builds the service as main does while the stored group is invalid: no settings, its
 // problems.
 func (h *harness) invalid() {
-	h.m = New(nil, []core.FieldError{core.ErrText("interval", "bad")}, h.m.pool, testGuild, h.srv, h.clock.now,
+	h.m = New(nil, []core.Problem{{
+		State: core.StateDown, Text: core.MsgHealthNoStatus(), Fix: core.FixSetting(Name, "interval"),
+	}}, h.m.pool, testGuild, h.srv, h.clock.now,
 		slog.New(slog.DiscardHandler))
 }
 

@@ -468,7 +468,7 @@ func (h *Host) step(s step, msg *core.Message) core.Verdict {
 		return nil
 	})
 	s.m.c.handled.Add(1)
-	if s.m.mode == core.ModeShadow {
+	if s.m.info.Mode == core.ModeShadow {
 		return core.Pass
 	}
 	return v

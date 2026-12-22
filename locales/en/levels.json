@@ -588,5 +588,111 @@
   "audit.cards_image_removed": "level cards: background removed",
   "@audit.cards_image_removed": {
     "description": "Dashboard audit summary: the uploaded background image of the level cards was removed."
+  },
+  "health.saved": "Last save",
+  "@health.saved": {
+    "description": "Health figure: when members' new XP was last written to the database."
+  },
+  "health.unsaved": "Unsaved members",
+  "@health.unsaved": {
+    "description": "Health figure: members whose new XP is not written to the database yet."
+  },
+  "health.not_recorded": "Not recorded",
+  "@health.not_recorded": {
+    "description": "Health figure: messages that earned no XP since the bot started, because too much XP was waiting to be saved."
+  },
+  "health.parent_unknown": "Parent unknown",
+  "@health.parent_unknown": {
+    "description": "Health figure: messages in threads whose channel the bot did not know, which earned no XP."
+  },
+  "health.scope_misses": "Scope cache misses",
+  "@health.scope_misses": {
+    "description": "Health figure: times the bot couldn't tell which roles a member has, since it started."
+  },
+  "health.not_saved": "XP not saved for {age}. Check the database",
+  "@health.not_saved": {
+    "description": "Health problem: new XP could not be written to the database for that long; it is kept and tried again.",
+    "placeholders": {
+      "age": {
+        "type": "Duration",
+        "format": "narrow"
+      }
+    }
+  },
+  "health.full": "Too much unsaved XP: some was lost",
+  "@health.full": {
+    "description": "Health problem: more XP waits to be saved than the bot keeps."
+  },
+  "health.skipped": "Members who left not checked: {cached, number} of {count, number} members known",
+  "@health.skipped": {
+    "description": "Health problem: the daily check for members who left was skipped, because Discord sent only part of the member list.",
+    "placeholders": {
+      "cached": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "health.since": "Since start",
+  "@health.since": {
+    "description": "Heading of health figures counted since the bot started."
+  },
+  "health.shadow": "Shadow",
+  "@health.shadow": {
+    "description": "Heading of health figures of what the bot would have done in shadow mode."
+  },
+  "health.roles_changed": "Roles changed",
+  "@health.roles_changed": {
+    "description": "Health figure: level roles given or removed."
+  },
+  "health.roles_refused": "Role changes refused",
+  "@health.roles_refused": {
+    "description": "Health figure: level roles Discord did not let the bot give or remove, since it started."
+  },
+  "health.would_sync": "Would sync roles",
+  "@health.would_sync": {
+    "description": "Health figure in shadow mode: how many members' level roles the bot would have changed."
+  },
+  "health.last": "Last members",
+  "@health.last": {
+    "description": "Health figure in shadow mode: the last members whose level roles the bot would have changed."
+  },
+  "health.role_above": "Above the bot's role. Move the bot's role up",
+  "@health.role_above": {
+    "description": "Health problem of a level role, named before it: the bot can only give roles below its own."
+  },
+  "health.role_managed": "Managed by an integration. Choose another role",
+  "@health.role_managed": {
+    "description": "Health problem of a level role, named before it: nobody can give such a role."
+  },
+  "health.role_missing": "Role deleted. Remove the reward",
+  "@health.role_missing": {
+    "description": "Health problem of a level role, its ID before it."
+  },
+  "health.announced": "Announced",
+  "@health.announced": {
+    "description": "Health figure: level-ups announced."
+  },
+  "health.announce_dropped": "Announcements dropped",
+  "@health.announce_dropped": {
+    "description": "Health figure: level-ups not announced since the bot started, because of a limit or a failure."
+  },
+  "health.would_announce": "Would announce",
+  "@health.would_announce": {
+    "description": "Health figure in shadow mode: how many level-ups the bot would have announced."
+  },
+  "health.no_channel": "Announcement channel deleted. Choose another",
+  "@health.no_channel": {
+    "description": "Health problem: the channel for level-up announcements doesn't exist."
+  },
+  "health.role_queue": "Role changes",
+  "@health.role_queue": {
+    "description": "Name of a queue in the levels module's health: level roles waiting to be given or removed."
+  },
+  "health.announce_queue": "Announcements",
+  "@health.announce_queue": {
+    "description": "Name of a queue in the levels module's health: level-up announcements waiting to be sent."
   }
 }

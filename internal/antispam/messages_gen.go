@@ -2,7 +2,11 @@
 
 package antispam
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
 
 // msgCapHits: "View honeypot hits"
 func msgCapHits() core.Msg {
@@ -70,6 +74,163 @@ func msgDroppedTitle(n int) core.Msg {
 		ID:      "antispam.dropped_title",
 		Args:    []core.Arg{{Name: "n", Value: n}},
 		Pattern: "{n, plural, one {Actions dropped for # member} other {Actions dropped for # members}}",
+	}
+}
+
+// msgHealthActions: "Actions"
+func msgHealthActions() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.actions",
+		Pattern: "Actions",
+	}
+}
+
+// msgHealthClaimsFull: "Too many spammers at once: some may be counted twice"
+func msgHealthClaimsFull() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.claims_full",
+		Pattern: "Too many spammers at once: some may be counted twice",
+	}
+}
+
+// msgHealthDatabase: "Database error"
+func msgHealthDatabase() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.database",
+		Pattern: "Database error",
+	}
+}
+
+// msgHealthDetectorFull: "Too many messages: duplicates checked over {window} only"
+func msgHealthDetectorFull(window time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.detector_full",
+		Args:    []core.Arg{{Name: "window", Value: window}},
+		Pattern: "Too many messages: duplicates checked over {window} only",
+	}
+}
+
+// msgHealthEvicted: "Posts forgotten"
+func msgHealthEvicted() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.evicted",
+		Pattern: "Posts forgotten",
+	}
+}
+
+// msgHealthForgotten: "Bursts forgotten"
+func msgHealthForgotten() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.forgotten",
+		Pattern: "Bursts forgotten",
+	}
+}
+
+// msgHealthMissing: "Missing: {permissions}"
+func msgHealthMissing(permissions string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.missing",
+		Args:    []core.Arg{{Name: "permissions", Value: permissions}},
+		Pattern: "Missing: {permissions}",
+	}
+}
+
+// msgHealthNoAnswer: "No answer from Discord"
+func msgHealthNoAnswer() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.no_answer",
+		Pattern: "No answer from Discord",
+	}
+}
+
+// msgHealthNotDeleted: "Not deleted"
+func msgHealthNotDeleted() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.not_deleted",
+		Pattern: "Not deleted",
+	}
+}
+
+// msgHealthNotice: "Honeypot notice"
+func msgHealthNotice() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.notice",
+		Pattern: "Honeypot notice",
+	}
+}
+
+// msgHealthNoticeError: "Notice error"
+func msgHealthNoticeError() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.notice_error",
+		Pattern: "Notice error",
+	}
+}
+
+// msgHealthNoticeLogChannel: "Honeypot is a log channel. Choose another"
+func msgHealthNoticeLogChannel() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.notice_log_channel",
+		Pattern: "Honeypot is a log channel. Choose another",
+	}
+}
+
+// msgHealthNoticeNoChannel: "Channel deleted"
+func msgHealthNoticeNoChannel() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.notice_no_channel",
+		Pattern: "Channel deleted",
+	}
+}
+
+// msgHealthNoticeRetry: "Notice next try"
+func msgHealthNoticeRetry() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.notice_retry",
+		Pattern: "Notice next try",
+	}
+}
+
+// msgHealthNoticeState: "{state, select, off {Off} posted {Posted} retrying {Trying again} failed {Not posted} channel_not_found {Not posted} log_channel {Not posted} unsupported {Not in a forum} other {Not posted yet}}"
+func msgHealthNoticeState(state string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.notice_state",
+		Args:    []core.Arg{{Name: "state", Value: state}},
+		Pattern: "{state, select, off {Off} posted {Posted} retrying {Trying again} failed {Not posted} channel_not_found {Not posted} log_channel {Not posted} unsupported {Not in a forum} other {Not posted yet}}",
+	}
+}
+
+// msgHealthNoticeWould: "{would, select, post {Would post} edit {Would edit} delete {Would delete} other {Up to date}}"
+func msgHealthNoticeWould(would string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.notice_would",
+		Args:    []core.Arg{{Name: "would", Value: would}},
+		Pattern: "{would, select, post {Would post} edit {Would edit} delete {Would delete} other {Up to date}}",
+	}
+}
+
+// msgHealthOldNotice: "Old notice"
+func msgHealthOldNotice() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.old_notice",
+		Pattern: "Old notice",
+	}
+}
+
+// msgHealthRefused: "Refused by Discord: {reason}"
+func msgHealthRefused(reason string) core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.refused",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "Refused by Discord: {reason}",
+	}
+}
+
+// msgHealthTracked: "Tracked posts"
+func msgHealthTracked() core.Msg {
+	return core.Msg{
+		ID:      "antispam.health.tracked",
+		Pattern: "Tracked posts",
 	}
 }
 

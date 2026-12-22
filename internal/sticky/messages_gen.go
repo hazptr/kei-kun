@@ -127,6 +127,54 @@ func msgEveryInvalid(min, max int) core.Msg {
 	}
 }
 
+// msgHealthActive: "Active stickies"
+func msgHealthActive() core.Msg {
+	return core.Msg{
+		ID:      "sticky.health.active",
+		Pattern: "Active stickies",
+	}
+}
+
+// msgHealthNoChannel: "Channel deleted. Delete the sticky"
+func msgHealthNoChannel() core.Msg {
+	return core.Msg{
+		ID:      "sticky.health.no_channel",
+		Pattern: "Channel deleted. Delete the sticky",
+	}
+}
+
+// msgHealthNotLoaded: "Stickies not loaded: none posted yet"
+func msgHealthNotLoaded() core.Msg {
+	return core.Msg{
+		ID:      "sticky.health.not_loaded",
+		Pattern: "Stickies not loaded: none posted yet",
+	}
+}
+
+// msgHealthOutdated: "Latest changes not in use yet"
+func msgHealthOutdated() core.Msg {
+	return core.Msg{
+		ID:      "sticky.health.outdated",
+		Pattern: "Latest changes not in use yet",
+	}
+}
+
+// msgHealthPosts: "Posted"
+func msgHealthPosts() core.Msg {
+	return core.Msg{
+		ID:      "sticky.health.posts",
+		Pattern: "Posted",
+	}
+}
+
+// msgHealthQueue: "Posts"
+func msgHealthQueue() core.Msg {
+	return core.Msg{
+		ID:      "sticky.health.queue",
+		Pattern: "Posts",
+	}
+}
+
 // msgKindInvalid: "Type unknown."
 func msgKindInvalid() core.Msg {
 	return core.Msg{

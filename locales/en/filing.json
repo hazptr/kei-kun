@@ -339,5 +339,58 @@
   "settings.forms.form.help": "owner/name/file.yml",
   "@settings.forms.form.help": {
     "description": "Settings form: help under an issue form: how it is written; stays as it is."
+  },
+  "health.targets": "Filing repositories",
+  "@health.targets": {
+    "description": "Health figure: how many of the repositories issues are filed in can be used."
+  },
+  "health.account": "Filing account",
+  "@health.account": {
+    "description": "Health figure: the GitHub account issues are filed as."
+  },
+  "health.expires": "Account token expires",
+  "@health.expires": {
+    "description": "Health figure: when the token of the GitHub account issues are filed as expires."
+  },
+  "health.forms": "Issue forms: {reason}",
+  "@health.forms": {
+    "description": "Health problem of a repository issues are filed in, named before it: its issue forms can't be read.",
+    "placeholders": {
+      "reason": {
+        "type": "Msg"
+      }
+    }
+  },
+  "health.rejected": "Token rejected. Replace it",
+  "@health.rejected": {
+    "description": "Health problem of the GitHub account issues are filed as, named before it: GitHub refused its token."
+  },
+  "health.unreadable": "Token can't be read. Connect the account again",
+  "@health.unreadable": {
+    "description": "Health problem of the GitHub account issues are filed as, named before it: its stored token no longer opens."
+  },
+  "health.expiring": "Token expires soon. Replace it",
+  "@health.expiring": {
+    "description": "Health problem of the GitHub account issues are filed as, named before it: its token expires within days."
+  },
+  "health.revoke_late": "Previous token not revoked yet",
+  "@health.revoke_late": {
+    "description": "Health problem of the GitHub account issues are filed as, named before it: the token it had before is still being revoked."
+  },
+  "health.revoke_failed": "Previous token not revoked. Delete it on GitHub",
+  "@health.revoke_failed": {
+    "description": "Health problem of the GitHub account issues are filed as, named before it: the token it had before still works."
+  },
+  "health.revoke_unreadable": "Previous token can't be read. Delete it on GitHub",
+  "@health.revoke_unreadable": {
+    "description": "Health problem of the GitHub account issues are filed as, named before it: the token it had before may still work."
+  },
+  "health.form_gone": "Form deleted. Switch it off",
+  "@health.form_gone": {
+    "description": "Health problem of an issue form, named before it: the repository no longer has it."
+  },
+  "health.not_connected": "Repository not connected. Switch the form off",
+  "@health.not_connected": {
+    "description": "Health problem of an issue form, named before it."
   }
 }

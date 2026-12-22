@@ -746,5 +746,18 @@
   "@opt_slowmode_channel": {
     "description": "Discord option description: the channel whose slowmode is set.",
     "x-discord": "description"
+  },
+  "health.tempbans": "Temporary bans",
+  "@health.tempbans": {
+    "description": "Health figure: how many temporary bans the bot still has to end."
+  },
+  "health.purges": "Purges",
+  "@health.purges": {
+    "description": "Health queue: the purges waiting and running."
+  },
+  "health.unban_failing": "{n, plural, one {# temporary ban couldn't be ended} other {# temporary bans couldn't be ended}}. The mod log says why",
+  "@health.unban_failing": {
+    "description": "Health problem: temporary bans whose end has failed three times or more; the bot keeps trying.",
+    "placeholders": { "n": { "type": "int" } }
   }
 }

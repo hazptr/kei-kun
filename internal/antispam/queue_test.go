@@ -17,8 +17,8 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/actionq"
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // startQueue runs q's job as the host would. endJob ends the job's context (the start of
@@ -62,16 +62,6 @@ func waitFor(tb testing.TB, ch <-chan struct{}, what string) {
 	}
 }
 
-// field is the value of the health field named name, "" if absent.
-func field(fields []core.Field, name string) string {
-	for _, f := range fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
-}
-
 // restErr is the error disgo returns for an HTTP status.
 func restErr(code int) error {
 	return &rest.Error{Response: &http.Response{StatusCode: code, Status: http.StatusText(code)}}
@@ -90,10 +80,10 @@ func wrappedTypedNil(what string) error {
 }
 
 // failedActions is the queue's count of items that failed or panicked.
-func failedActions(tb testing.TB, m *Module) string {
+func failedActions(tb testing.TB, m *Module) int {
 	tb.Helper()
-	_, _, fields := m.queue.Health(tb.Context())
-	return field(fields, "Failed actions")
+	_, _, q := healthtest.Queue(tb, m.queue)
+	return int(q.Failed)
 }
 
 // TestRefused: only a definite refusal keeps a claim.
@@ -388,9 +378,8 @@ func TestShutdownWithHeldBan(t *testing.T) {
 	if hits := h.hits(t); len(hits) != 1 || hits[0].Error == nil {
 		t.Errorf("hits = %+v, want the cancelled ban's", hits)
 	}
-	if _, detail, fields := h.svc.m.queue.Health(t.Context()); field(fields, "Dropped actions") != "1" ||
-		field(fields, "Dropped protected actions") != "" || detail != "dropping actions: shutdown" {
-		t.Errorf("health = %q %v, want the queued delete dropped at shutdown", detail, fields)
+	if _, text, q := healthtest.Queue(t, h.svc.m.queue); q.Dropped != 1 || q.DroppedProtected != 0 || text != "Full: items dropped" {
+		t.Errorf("health = %q %+v, want the queued delete dropped at shutdown", text, q)
 	}
 	waitFor(t, h.svc.m.queue.Settled(), "idle queue")
 }
@@ -412,9 +401,8 @@ func TestDeleteFloodCoalesced(t *testing.T) {
 	h.svc.host.OnEvent(discordtest.GuildMessage(h.client, messageFrom(flood+1, neighbour, honeypotCh, spamText)))
 	waitFor(t, waiting, "the neighbour's ban at the gate")
 
-	if _, _, fields := h.svc.m.queue.Health(t.Context()); field(fields, "Queued actions") != "3" ||
-		field(fields, "Dropped actions") != "0" {
-		t.Errorf("queue = %v, want the 3 delete batches queued, none dropped", fields)
+	if _, _, q := healthtest.Queue(t, h.svc.m.queue); q.Waiting != 3 || q.Dropped != 0 {
+		t.Errorf("queue = %+v, want the 3 delete batches queued, none dropped", q)
 	}
 	open()
 	h.svc.flush()

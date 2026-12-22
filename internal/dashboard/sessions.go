@@ -6,14 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -182,18 +181,18 @@ func (d *Dashboard) sweep(ctx context.Context) error {
 
 // sessionCount is the Sessions field of Health: the live sessions, "1000+" at the cap,
 // "unknown" when the count fails.
-func (d *Dashboard) sessionCount(ctx context.Context, now time.Time) string {
+func (d *Dashboard) sessionCount(ctx context.Context, now time.Time) core.Value {
 	n, err := d.store.countSessions(ctx, now, now.Add(-sessionIdle), sessionCountCap)
 	switch {
 	case err != nil:
 		if ctx.Err() == nil {
 			d.log.WarnContext(ctx, "count sessions", slog.Any("err", err))
 		}
-		return healthSessionsUnknown
+		return msgHealthSessionsUnknown()
 	case n >= sessionCountCap:
-		return fmt.Sprintf(healthSessionsAtLeast, sessionCountCap)
+		return msgHealthSessionsMany(sessionCountCap)
 	default:
-		return strconv.FormatInt(n, 10)
+		return core.Count(n)
 	}
 }
 

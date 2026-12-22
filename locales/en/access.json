@@ -140,5 +140,30 @@
   "group_moderators": "Moderators",
   "@group_moderators": {
     "description": "Name of the built-in Moderators group, as settings pages list a scope's groups."
+  },
+  "health.invalid": "Access settings not valid: only the owner and Administrators have access",
+  "@health.invalid": {
+    "description": "Health problem."
+  },
+  "health.stale": "{n, plural, one {# override for something the bot no longer has} other {# overrides for things the bot no longer has}}",
+  "@health.stale": {
+    "description": "Health problem: access overrides that do nothing.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "health.locked": "Can't be changed: default used",
+  "@health.locked": {
+    "description": "Health problem of a capability, named before it: an override changes one whose access is fixed."
+  },
+  "health.hand": "Can't include members with a Discord permission: default used",
+  "@health.hand": {
+    "description": "Health problem of a capability, named before it: its override lets in members by a Discord permission, and it has none."
+  },
+  "health.everyone": "Includes everyone: default used",
+  "@health.everyone": {
+    "description": "Health problem of a capability or scope, named before it: its override would include every member, which isn't allowed."
   }
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // resyncs are the open resync's list requests among reqs.
@@ -248,7 +249,7 @@ func TestResyncInterrupted(t *testing.T) {
 		if r.FormFields != "Extension name" || r.Failures != 0 || next.IsZero() {
 			t.Fatalf("after the failed page: %+v, next %v", r, next)
 		}
-		if got := h.m.Health(h.ctx); got.State != core.StateOK || !strings.Contains(got.Fields[0].Value, "resync failing: HTTP 503") {
+		if got := h.m.Health(h.ctx); got.Worst() != core.StateOK || healthtest.Figure(&got, "Full check error") != "Server error (HTTP 503)" {
 			t.Errorf("health = %+v", got)
 		}
 		n := len(h.gh.requests())
@@ -457,7 +458,7 @@ func TestLookupGivesUpOn429(t *testing.T) {
 		t.Errorf("clock moved")
 	}
 	got := h.m.Health(h.ctx)
-	if !slices.Contains(got.Fields, core.Field{Name: "Live lookups given up", Value: "2"}) {
+	if healthtest.Figure(&got, "Lookups given up") != "2" {
 		t.Errorf("health = %+v", got)
 	}
 	// Never the repository's backoff.
@@ -568,7 +569,7 @@ func TestSyncTokenRejected(t *testing.T) {
 		t.Fatalf("%d requests, want the one refused", seen.Load())
 	}
 	got := h.m.Health(h.ctx)
-	if got.State != core.StateDegraded || got.Detail != "Token rejected" {
+	if got.Worst() != core.StateDegraded || healthtest.Problems(&got) != "GitHub token rejected. Set a new GITHUB_TOKEN" {
 		t.Errorf("health = %+v", got)
 	}
 	if r := h.row(appRepo); r.Failures != 0 || r.NextAt != nil {
@@ -617,7 +618,7 @@ func TestSyncTokenRejected(t *testing.T) {
 	if !slices.Contains(h.numbers(appRepo), 8) {
 		t.Errorf("items after the probe = %v", h.numbers(appRepo))
 	}
-	if got := h.m.Health(h.ctx); got.State != core.StateOK {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 		t.Errorf("health after the probe = %+v", got)
 	}
 }
@@ -679,7 +680,7 @@ func TestRenameInPlace(t *testing.T) {
 	if got := h.str(`SELECT repo FROM github_hint_threads`); got != "example-org/app-two" {
 		t.Errorf("hint row repo = %s", got)
 	}
-	if got := h.m.Health(h.ctx); got.State != core.StateOK {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 		t.Errorf("health = %+v", got)
 	}
 	// Syncing goes on from since.
@@ -1071,7 +1072,7 @@ func TestResyncFailureForgotten(t *testing.T) {
 	h.setHook(nil)
 	h.set.set(s)
 	h.run(syncEvery) // check and backfill
-	if got := h.m.Health(h.ctx); strings.Contains(got.Fields[0].Value, "resync failing") {
+	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Full check error") != "" {
 		t.Errorf("health = %+v", got)
 	}
 	n := len(h.gh.requests())
@@ -1116,12 +1117,14 @@ func TestHealthResyncStale(t *testing.T) {
 		state core.State
 	}{{"an hour", time.Hour, core.StateOK}, {"over a day", 25 * time.Hour, core.StateDegraded}} {
 		fails := map[string]resyncFail{appRepo: {n: 3, reason: "HTTP 503", next: now.Add(time.Hour), since: now.Add(-tt.since)}}
-		got := health(confs, rows, nil, nil, fails, nil, now)
-		if got.State != tt.state || !strings.Contains(got.Fields[0].Value, "resync failing: HTTP 503 (3×), next 1h") {
+		var got core.Health
+		reposHealth(&got, confs, &indexState{rows: rows, resyncs: fails}, now)
+		if got.Worst() != tt.state || healthtest.Figure(&got, "Full check failures in a row") != "3" ||
+			healthtest.Figure(&got, "Full check next try") != "2026-12-12T13:00:00Z" {
 			t.Errorf("%s: health = %+v", tt.name, got)
 		}
-		if tt.state == core.StateDegraded && got.Detail != "example-org/app: resync failing" {
-			t.Errorf("%s: detail = %q", tt.name, got.Detail)
+		if tt.state == core.StateDegraded && healthtest.Problems(&got) != "example-org/app: Full check failing: Server error (HTTP 503)" {
+			t.Errorf("%s: detail = %q", tt.name, healthtest.Problems(&got))
 		}
 	}
 }

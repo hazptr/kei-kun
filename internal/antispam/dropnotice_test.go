@@ -20,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/dropnote"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
@@ -393,15 +394,12 @@ func TestDropNoticeSize(t *testing.T) {
 			poster := logpost.New(r, time.Now, slog.New(slog.DiscardHandler))
 			poster.Enqueue(t.Context(), alertCh, p)
 			poster.Flush(t.Context())
-			if h := poster.Health(t.Context()); fieldOf(h, "Dropped posts") != "0" || len(r.Created()) != 1 {
+			if h := poster.Health(t.Context()); len(h.Queues) != 1 || h.Queues[0].Dropped != 0 || len(r.Created()) != 1 {
 				t.Errorf("logpost: %+v, %d messages; want it taken and sent as one", h, len(r.Created()))
 			}
 		})
 	}
 }
-
-// fieldOf is the value of h's field named name, "" if absent.
-func fieldOf(h core.Health, name string) string { return field(h.Fields, name) }
 
 // slowSender is a mod log channel that sends one message a second, recording each with when it
 // started.
@@ -469,8 +467,8 @@ func TestShutdownNotice(t *testing.T) {
 			hit(t, m, i+2, u) // the first two run, the bucket holding them; five wait
 		}
 		time.Sleep(500 * time.Millisecond)
-		if _, _, fields := m.queue.Health(t.Context()); field(fields, "Queued actions") != "5" {
-			t.Fatalf("queue %v, want 3 running and 5 waiting before the drain", fields)
+		if _, _, q := healthtest.Queue(t, m.queue); q.Waiting != 5 {
+			t.Fatalf("queue %+v, want 3 running and 5 waiting before the drain", q)
 		}
 		endJob()
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second) // the cut 2 s in, inside the fetch's 5 s
@@ -498,9 +496,8 @@ func TestShutdownNotice(t *testing.T) {
 				t.Errorf("cut action's member %v listed", u)
 			}
 		}
-		if _, _, fields := m.queue.Health(t.Context()); field(fields, "Failed actions") != "3" ||
-			field(fields, "Dropped protected actions") != "5" {
-			t.Errorf("health %v, want 3 failed (the cut ones) and 5 dropped", fields)
+		if _, _, q := healthtest.Queue(t, m.queue); q.Failed != 3 || q.DroppedProtected != 5 {
+			t.Errorf("queue %+v, want 3 failed (the cut ones) and 5 dropped", q)
 		}
 		if w := logs.warnings("members with dropped actions"); len(w) != 1 || w[0]["members"] != "5" || w[0]["reason"] != "shutdown" {
 			t.Errorf("warnings = %v, want one for the 5 at shutdown", w)

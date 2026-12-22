@@ -168,8 +168,8 @@ func TestTargets(t *testing.T) {
 	if a, _ = call[Account](e, "GET "+PathAccount, nil); len(a.Targets) != 2 {
 		t.Errorf("targets %+v after a settings change", a.Targets)
 	}
-	if h := e.s.Health(t.Context()); !slices.Contains(h.Problems, "other/app/bug.yml: not a connected repository") {
-		t.Errorf("problems %q", h.Problems)
+	if got := e.problems(); !slices.Contains(got, "other/app/bug.yml: Repository not connected. Switch the form off") {
+		t.Errorf("problems %q", got)
 	}
 }
 
@@ -193,8 +193,8 @@ func TestRecheck(t *testing.T) {
 		a.Targets[1].Problem != "Another repository has this name now. Save the repositories again." || a.Targets[1].ID != docsRepo {
 		t.Errorf("targets %+v", a.Targets)
 	}
-	if h := e.s.Health(t.Context()); !slices.Contains(h.Problems, "example/docs: replaced") || !h.Connected {
-		t.Errorf("health %+v", h)
+	if got := e.problems(); !slices.Contains(got, "example/docs: Another repository has this name now. Save the repositories again.") {
+		t.Errorf("problems %q", got)
 	}
 	// A target the test found refused stays so: the hourly check can't see it.
 	e.gh.edit(func() { e.gh.repos[1].id = docsRepo; e.gh.tokens[tokenA].refuses = true })
@@ -220,8 +220,8 @@ func TestRecheck(t *testing.T) {
 	if a, _ = call[Account](e, "GET "+PathAccount, nil); a.State != StateOK || a.Targets[0].Problem != "" {
 		t.Errorf("account %+v", a)
 	}
-	if h := e.s.Health(t.Context()); !slices.Contains(h.Problems, "GitHub account check failing: HTTP 502") {
-		t.Errorf("problems %q", h.Problems)
+	if got := e.problems(); !slices.Contains(got, "@project-bot: GitHub isn't answering") {
+		t.Errorf("problems %q", got)
 	}
 	e.gh.edit(func() { delete(e.gh.status, "/user"); delete(e.gh.tokens, tokenA) })
 	e.clk.add(checkEvery)
@@ -229,8 +229,8 @@ func TestRecheck(t *testing.T) {
 	if a, _ = call[Account](e, "GET "+PathAccount, nil); a.State != StateRejected {
 		t.Errorf("state %s after a 401", a.State)
 	}
-	if h := e.s.Health(t.Context()); !slices.Contains(h.Problems, "GitHub account token rejected") {
-		t.Errorf("problems %q", h.Problems)
+	if got := e.problems(); !slices.Contains(got, "@project-bot: Token rejected. Replace it") {
+		t.Errorf("problems %q", got)
 	}
 	_, _, texts := e.refused("POST "+PathTest, map[string]any{})
 	if texts["token"] != "Refused by GitHub: revoked or expired. Create a new token." {
@@ -351,15 +351,15 @@ func TestDisconnect(t *testing.T) {
 	if a.Revocation == nil || a.Revocation.State != RevocationStateFailed || e.stored(secretOld) != "" || len(e.gh.revoked) != 1 {
 		t.Errorf("after %s: %+v, asked %d times", revokeFor, a.Revocation, len(e.gh.revoked))
 	}
-	if h := e.s.Health(t.Context()); h.Connected || !slices.Equal(h.Problems, []string{"Previous token of @project-bot not revoked"}) {
-		t.Errorf("health %+v", h)
+	if got := e.problems(); !slices.Equal(got, []string{"@project-bot: Previous token not revoked. Delete it on GitHub"}) {
+		t.Errorf("problems %q", got)
 	}
 	a, summary = call[Account](e, "POST "+PathDismiss, map[string]any{})
 	if a.Revocation != nil || summary != "dismiss notice about the previous token of @project-bot" {
 		t.Errorf("dismissed: %+v %q", a.Revocation, summary)
 	}
-	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
-		t.Errorf("health once dismissed %+v", h)
+	if got := e.problems(); len(got) != 0 {
+		t.Errorf("problems once dismissed %q", got)
 	}
 	if _, summary = call[Account](e, "POST "+PathDismiss, map[string]any{}); summary != "" {
 		t.Errorf("nothing to dismiss, yet summary %q", summary)
@@ -403,8 +403,8 @@ func TestRevokeKeepsTrying(t *testing.T) {
 			if e.stored(secretOld) != tokenA || a.Revocation == nil || a.Revocation.State != RevocationStateLate {
 				t.Fatalf("25 minutes on: %+v, stored %q", a.Revocation, e.stored(secretOld))
 			}
-			if h := e.s.Health(t.Context()); !slices.Contains(h.Problems, "Previous token of @project-bot not revoked yet") {
-				t.Errorf("problems %q", h.Problems)
+			if got := e.problems(); !slices.Contains(got, "@project-bot: Previous token not revoked yet") {
+				t.Errorf("problems %q", got)
 			}
 			if status, code, _ := e.refused("POST "+PathDismiss, map[string]any{}); status != http.StatusConflict || code != CodeRevoking {
 				t.Errorf("dismiss while it runs: %d %s", status, code)
@@ -503,13 +503,13 @@ func TestConnectClears(t *testing.T) {
 		e.clk.add(checkEvery)
 		e.step()
 	}
-	if h := e.s.Health(t.Context()); len(h.Problems) != 2 {
-		t.Fatalf("problems %q", h.Problems)
+	if got := e.problems(); len(got) != 2 {
+		t.Fatalf("problems %q", got)
 	}
 	e.gh.edit(func() { clear(e.gh.status) })
 	e.connect(tokenA, "example/app")
-	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
-		t.Errorf("problems after connecting %q", h.Problems)
+	if got := e.problems(); len(got) != 0 {
+		t.Errorf("problems after connecting %q", got)
 	}
 }
 
@@ -578,8 +578,8 @@ func TestUnreadable(t *testing.T) {
 	if got := e.posts.texts(); !slices.Equal(got, want) {
 		t.Errorf("posts %q", got)
 	}
-	if h := e.s.Health(t.Context()); !slices.Contains(h.Problems, "Reconnect the GitHub account") {
-		t.Errorf("problems %q", h.Problems)
+	if got := e.problems(); !slices.Contains(got, "@project-bot: Token can't be read. Connect the account again") {
+		t.Errorf("problems %q", got)
 	}
 	if status, code, texts := e.refused("POST "+PathTest, map[string]any{}); status != http.StatusConflict || code != CodeNotConnected ||
 		texts[""] != "Stored token can't be read. Connect the account again." {
@@ -589,8 +589,8 @@ func TestUnreadable(t *testing.T) {
 	if a.State != StateOK || a.Revocation == nil || a.Revocation.State != RevocationStateUnreadable {
 		t.Errorf("connected again: %+v", a)
 	}
-	if h := e.s.Health(t.Context()); !slices.Equal(h.Problems, []string{"Previous token of @project-bot unreadable"}) {
-		t.Errorf("problems connected again %q", h.Problems)
+	if got := e.problems(); !slices.Equal(got, []string{"@project-bot: Previous token can't be read. Delete it on GitHub"}) {
+		t.Errorf("problems connected again %q", got)
 	}
 }
 
@@ -608,8 +608,8 @@ func TestExpiryNotices(t *testing.T) {
 			if n > 1 {
 				t.Errorf("day %d: %d posts", d, n)
 			}
-			if h := e.s.Health(t.Context()); len(h.Problems) != 1 || !strings.HasPrefix(h.Problems[0], "GitHub account token expires 2027-01-21") {
-				t.Errorf("day %d: problems %q", d, h.Problems)
+			if got := e.problems(); !slices.Equal(got, []string{"@project-bot: Token expires soon. Replace it"}) {
+				t.Errorf("day %d: problems %q", d, got)
 			}
 		}
 		e.clk.add(24 * time.Hour)

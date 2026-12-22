@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/dropnote"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/memsize"
@@ -504,7 +505,7 @@ func TestRaidBytes(t *testing.T) {
 			if sum(st.low)+sum(st.protected) != 0 || st.peak >= actionQueueBytes {
 				t.Errorf("drops %v %v, peak %d MiB; want none, under 512 MiB", st.low, st.protected, st.peak>>20)
 			}
-			if state, detail, _ := m.queue.Health(t.Context()); state != core.StateDegraded || !strings.HasPrefix(detail, "action backlog: ") {
+			if state, detail, _ := healthtest.Queue(t, m.queue); state != core.StateDegraded || !strings.HasPrefix(detail, "Busy: ") {
 				t.Errorf("health after the minute = %v %q, want Degraded by the backlog", state, detail)
 			}
 			<-m.queue.Settled()
@@ -595,10 +596,7 @@ func TestOutageBytes(t *testing.T) {
 			const raiders = 1200
 			st := raid(t, m, raiders, 1, 10*time.Millisecond)
 			synctest.Wait()
-			failed, err := strconv.Atoi(failedActions(t, m))
-			if err != nil {
-				t.Fatal(err)
-			}
+			failed := failedActions(t, m)
 			if failed < 5 || failed > 8 || len(r.callLog()) != failed {
 				t.Errorf("%d bans failed of %d made, want 5 to 8 before the route paused", failed, len(r.callLog()))
 			}

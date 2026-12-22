@@ -230,7 +230,7 @@ func TestBuildHost(t *testing.T) {
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
 		names = append(names, row.Module)
-		if row.Health.State != core.StateOK {
+		if row.State != core.StateOK {
 			t.Errorf("%s: %+v", row.Module, row.Health)
 		}
 	}
@@ -340,7 +340,7 @@ func TestBuildHostDashboard(t *testing.T) {
 	names := make([]string, 0, len(rows))
 	for _, row := range rows {
 		names = append(names, row.Module)
-		if row.Module == "dashboard" && row.Health.State == core.StateDown {
+		if row.Module == "dashboard" && row.State == core.StateDown {
 			t.Errorf("dashboard down: %+v", row.Health)
 		}
 	}
@@ -410,10 +410,8 @@ func TestModulesThroughHost(t *testing.T) {
 		if row.Module != "antispam" {
 			continue
 		}
-		for _, f := range row.Health.Fields {
-			if f.Name == "Queued actions" && f.Value != "0" {
-				t.Errorf("antispam queued actions after shutdown = %s, want 0: Shutdown drained the queue", f.Value)
-			}
+		if len(row.Health.Queues) != 1 || row.Health.Queues[0].Waiting != 0 {
+			t.Errorf("antispam queues after shutdown = %+v, want one drained", row.Health.Queues)
 		}
 	}
 

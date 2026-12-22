@@ -63,6 +63,272 @@ func msgDone() core.Msg {
 	}
 }
 
+// msgHealthBackfill: "Backfill"
+func msgHealthBackfill() core.Msg {
+	return core.Msg{
+		ID:      "github.health.backfill",
+		Pattern: "Backfill",
+	}
+}
+
+// msgHealthBackfillPage: "Backfill page"
+func msgHealthBackfillPage() core.Msg {
+	return core.Msg{
+		ID:      "github.health.backfill_page",
+		Pattern: "Backfill page",
+	}
+}
+
+// msgHealthCapped: "Capped"
+func msgHealthCapped() core.Msg {
+	return core.Msg{
+		ID:      "github.health.capped",
+		Pattern: "Capped",
+	}
+}
+
+// msgHealthCatalogCut: "Extensions used"
+func msgHealthCatalogCut() core.Msg {
+	return core.Msg{
+		ID:      "github.health.catalog_cut",
+		Pattern: "Extensions used",
+	}
+}
+
+// msgHealthDismissed: "Dismissed"
+func msgHealthDismissed() core.Msg {
+	return core.Msg{
+		ID:      "github.health.dismissed",
+		Pattern: "Dismissed",
+	}
+}
+
+// msgHealthError: "Error"
+func msgHealthError() core.Msg {
+	return core.Msg{
+		ID:      "github.health.error",
+		Pattern: "Error",
+	}
+}
+
+// msgHealthExtensionsEmpty: "No extensions read yet"
+func msgHealthExtensionsEmpty() core.Msg {
+	return core.Msg{
+		ID:      "github.health.extensions_empty",
+		Pattern: "No extensions read yet",
+	}
+}
+
+// msgHealthExtensionsInvalid: "Extension settings not valid"
+func msgHealthExtensionsInvalid() core.Msg {
+	return core.Msg{
+		ID:      "github.health.extensions_invalid",
+		Pattern: "Extension settings not valid",
+	}
+}
+
+// msgHealthExtensionsNone: "No extension repositories. Add one"
+func msgHealthExtensionsNone() core.Msg {
+	return core.Msg{
+		ID:      "github.health.extensions_none",
+		Pattern: "No extension repositories. Add one",
+	}
+}
+
+// msgHealthFailures: "Failures in a row"
+func msgHealthFailures() core.Msg {
+	return core.Msg{
+		ID:      "github.health.failures",
+		Pattern: "Failures in a row",
+	}
+}
+
+// msgHealthGivenUp: "Lookups given up"
+func msgHealthGivenUp() core.Msg {
+	return core.Msg{
+		ID:      "github.health.given_up",
+		Pattern: "Lookups given up",
+	}
+}
+
+// msgHealthHints: "Hints"
+func msgHealthHints() core.Msg {
+	return core.Msg{
+		ID:      "github.health.hints",
+		Pattern: "Hints",
+	}
+}
+
+// msgHealthItems: "Items"
+func msgHealthItems() core.Msg {
+	return core.Msg{
+		ID:      "github.health.items",
+		Pattern: "Items",
+	}
+}
+
+// msgHealthNext: "Next try"
+func msgHealthNext() core.Msg {
+	return core.Msg{
+		ID:      "github.health.next",
+		Pattern: "Next try",
+	}
+}
+
+// msgHealthNoToken: "No GitHub token. Set GITHUB_TOKEN"
+func msgHealthNoToken() core.Msg {
+	return core.Msg{
+		ID:      "github.health.no_token",
+		Pattern: "No GitHub token. Set GITHUB_TOKEN",
+	}
+}
+
+// msgHealthNone: "None"
+func msgHealthNone() core.Msg {
+	return core.Msg{
+		ID:      "github.health.none",
+		Pattern: "None",
+	}
+}
+
+// msgHealthNoneYet: "None yet"
+func msgHealthNoneYet() core.Msg {
+	return core.Msg{
+		ID:      "github.health.none_yet",
+		Pattern: "None yet",
+	}
+}
+
+// msgHealthRate: "Rate limit"
+func msgHealthRate() core.Msg {
+	return core.Msg{
+		ID:      "github.health.rate",
+		Pattern: "Rate limit",
+	}
+}
+
+// msgHealthRateReset: "Limit resets"
+func msgHealthRateReset() core.Msg {
+	return core.Msg{
+		ID:      "github.health.rate_reset",
+		Pattern: "Limit resets",
+	}
+}
+
+// msgHealthReplies: "Replies"
+func msgHealthReplies() core.Msg {
+	return core.Msg{
+		ID:      "github.health.replies",
+		Pattern: "Replies",
+	}
+}
+
+// msgHealthRepoState: "{state, select, renamed {Renamed to {name}. Update the setting} moved {Moved. Enter the new name} private {Private. Not read} not_found {Not found. Check the name} issues_disabled {Issues are off on GitHub} other {Not read}}"
+func msgHealthRepoState(state, name string) core.Msg {
+	return core.Msg{
+		ID:      "github.health.repo_state",
+		Args:    []core.Arg{{Name: "state", Value: state}, {Name: "name", Value: name}},
+		Pattern: "{state, select, renamed {Renamed to {name}. Update the setting} moved {Moved. Enter the new name} private {Private. Not read} not_found {Not found. Check the name} issues_disabled {Issues are off on GitHub} other {Not read}}",
+	}
+}
+
+// msgHealthRepositories: "Repositories"
+func msgHealthRepositories() core.Msg {
+	return core.Msg{
+		ID:      "github.health.repositories",
+		Pattern: "Repositories",
+	}
+}
+
+// msgHealthResyncError: "Full check error"
+func msgHealthResyncError() core.Msg {
+	return core.Msg{
+		ID:      "github.health.resync_error",
+		Pattern: "Full check error",
+	}
+}
+
+// msgHealthResyncFailing: "Full check failing: {reason}"
+func msgHealthResyncFailing(reason core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "github.health.resync_failing",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "Full check failing: {reason}",
+	}
+}
+
+// msgHealthResyncFailures: "Full check failures in a row"
+func msgHealthResyncFailures() core.Msg {
+	return core.Msg{
+		ID:      "github.health.resync_failures",
+		Pattern: "Full check failures in a row",
+	}
+}
+
+// msgHealthResyncNext: "Full check next try"
+func msgHealthResyncNext() core.Msg {
+	return core.Msg{
+		ID:      "github.health.resync_next",
+		Pattern: "Full check next try",
+	}
+}
+
+// msgHealthScopeMisses: "Scope cache misses"
+func msgHealthScopeMisses() core.Msg {
+	return core.Msg{
+		ID:      "github.health.scope_misses",
+		Pattern: "Scope cache misses",
+	}
+}
+
+// msgHealthSent: "Sent"
+func msgHealthSent() core.Msg {
+	return core.Msg{
+		ID:      "github.health.sent",
+		Pattern: "Sent",
+	}
+}
+
+// msgHealthShadow: "Shadow"
+func msgHealthShadow() core.Msg {
+	return core.Msg{
+		ID:      "github.health.shadow",
+		Pattern: "Shadow",
+	}
+}
+
+// msgHealthSynced: "Last sync"
+func msgHealthSynced() core.Msg {
+	return core.Msg{
+		ID:      "github.health.synced",
+		Pattern: "Last sync",
+	}
+}
+
+// msgHealthTokenRejected: "GitHub token rejected. Set a new GITHUB_TOKEN"
+func msgHealthTokenRejected() core.Msg {
+	return core.Msg{
+		ID:      "github.health.token_rejected",
+		Pattern: "GitHub token rejected. Set a new GITHUB_TOKEN",
+	}
+}
+
+// msgHealthWouldHint: "Would hint"
+func msgHealthWouldHint() core.Msg {
+	return core.Msg{
+		ID:      "github.health.would_hint",
+		Pattern: "Would hint",
+	}
+}
+
+// msgHealthWouldReply: "Would reply"
+func msgHealthWouldReply() core.Msg {
+	return core.Msg{
+		ID:      "github.health.would_reply",
+		Pattern: "Would reply",
+	}
+}
+
 // msgHint: "Open issues with {names}"
 func msgHint(names string) core.Msg {
 	return core.Msg{

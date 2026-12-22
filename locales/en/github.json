@@ -353,5 +353,150 @@
   "scope_reference_limit_exempt_help": "Their issue and pull request references aren't counted against the per-member limit.",
   "@scope_reference_limit_exempt_help": {
     "description": "Scope help (github.reference_limit_exempt)."
+  },
+  "health.repositories": "Repositories",
+  "@health.repositories": {
+    "description": "Health figure: the GitHub repositories the bot reads; shown only when there are none."
+  },
+  "health.none": "None",
+  "@health.none": {
+    "description": "Health figure's value: no repositories are set."
+  },
+  "health.no_token": "No GitHub token. Set GITHUB_TOKEN",
+  "@health.no_token": {
+    "description": "Health problem: the bot has no token to read GitHub with. GITHUB_TOKEN is the environment variable to set."
+  },
+  "health.token_rejected": "GitHub token rejected. Set a new GITHUB_TOKEN",
+  "@health.token_rejected": {
+    "description": "Health problem: GitHub refused the bot's token. GITHUB_TOKEN is the environment variable to set."
+  },
+  "health.given_up": "Lookups given up",
+  "@health.given_up": {
+    "description": "Health figure: issues asked for that GitHub did not send in time, since the bot started."
+  },
+  "health.scope_misses": "Scope cache misses",
+  "@health.scope_misses": {
+    "description": "Health figure: times the bot couldn't tell which roles a member has, since it started."
+  },
+  "health.hints": "Hints",
+  "@health.hints": {
+    "description": "Heading of the support hints' health figures, and the subject of their problems."
+  },
+  "health.sent": "Sent",
+  "@health.sent": {
+    "description": "Health figure under Hints: support hints sent since the bot started."
+  },
+  "health.dismissed": "Dismissed",
+  "@health.dismissed": {
+    "description": "Health figure under Hints: support hints members removed since the bot started."
+  },
+  "health.shadow": "Shadow",
+  "@health.shadow": {
+    "description": "Heading of health figures of what the bot would have done in shadow mode."
+  },
+  "health.would_reply": "Would reply",
+  "@health.would_reply": {
+    "description": "Health figure in shadow mode: how many replies to issue references the bot would have sent."
+  },
+  "health.would_hint": "Would hint",
+  "@health.would_hint": {
+    "description": "Health figure in shadow mode: the last support hints the bot would have sent."
+  },
+  "health.none_yet": "None yet",
+  "@health.none_yet": {
+    "description": "Health figure's value: no support hint would have been sent so far."
+  },
+  "health.replies": "Replies",
+  "@health.replies": {
+    "description": "Name of a queue in the GitHub module's health: answers waiting to be sent."
+  },
+  "health.items": "Items",
+  "@health.items": {
+    "description": "Health figure: issues and pull requests the bot knows."
+  },
+  "health.synced": "Last sync",
+  "@health.synced": {
+    "description": "Health figure: when the bot last read a repository's changes."
+  },
+  "health.rate": "Rate limit",
+  "@health.rate": {
+    "description": "Health figure: calls to GitHub left of those allowed an hour (4,998 of 5,000)."
+  },
+  "health.rate_reset": "Limit resets",
+  "@health.rate_reset": {
+    "description": "Health figure: when GitHub allows the full number of calls again."
+  },
+  "health.backfill_page": "Backfill page",
+  "@health.backfill_page": {
+    "description": "Health figure of a repository: the page the first read of all its issues is at."
+  },
+  "health.backfill": "Backfill",
+  "@health.backfill": {
+    "description": "Health figure of a repository: how the first read of all its issues ended; shown only when it was cut short."
+  },
+  "health.capped": "Capped",
+  "@health.capped": {
+    "description": "Health figure's value: the repository has more issues than the bot reads."
+  },
+  "health.repo_state": "{state, select, renamed {Renamed to {name}. Update the setting} moved {Moved. Enter the new name} private {Private. Not read} not_found {Not found. Check the name} issues_disabled {Issues are off on GitHub} other {Not read}}",
+  "@health.repo_state": {
+    "description": "Health problem of a repository, named before it.",
+    "placeholders": {
+      "state": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "health.error": "Error",
+  "@health.error": {
+    "description": "Health figure of a repository: why the last read failed."
+  },
+  "health.failures": "Failures in a row",
+  "@health.failures": {
+    "description": "Health figure of a repository."
+  },
+  "health.next": "Next try",
+  "@health.next": {
+    "description": "Health figure of a repository: when the bot reads it again after a failure."
+  },
+  "health.resync_error": "Full check error",
+  "@health.resync_error": {
+    "description": "Health figure of a repository: why the daily check of all its open issues failed."
+  },
+  "health.resync_failures": "Full check failures in a row",
+  "@health.resync_failures": {
+    "description": "Health figure of a repository."
+  },
+  "health.resync_next": "Full check next try",
+  "@health.resync_next": {
+    "description": "Health figure of a repository: when the bot tries the daily check of all its open issues again."
+  },
+  "health.resync_failing": "Full check failing: {reason}",
+  "@health.resync_failing": {
+    "description": "Health problem of a repository, named before it: the daily check of all its open issues has failed for a day, so deleted issues stay known.",
+    "placeholders": {
+      "reason": {
+        "type": "Msg"
+      }
+    }
+  },
+  "health.catalog_cut": "Extensions used",
+  "@health.catalog_cut": {
+    "description": "Health figure: how many extensions hints match; shown only when there are more than the bot uses."
+  },
+  "health.extensions_invalid": "Extension settings not valid",
+  "@health.extensions_invalid": {
+    "description": "Health problem of support hints, which match extensions: the settings listing the extension repositories are invalid."
+  },
+  "health.extensions_none": "No extension repositories. Add one",
+  "@health.extensions_none": {
+    "description": "Health problem of support hints, which match extensions: no extension repository is set."
+  },
+  "health.extensions_empty": "No extensions read yet",
+  "@health.extensions_empty": {
+    "description": "Health problem of support hints, which match extensions: the extension repositories were not read yet."
   }
 }

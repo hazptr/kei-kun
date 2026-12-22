@@ -23,6 +23,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
 // fakeHost is a host with one command and a required set.
@@ -112,7 +114,7 @@ func (gatedCaps) Capability(c core.CapID) (core.Capability, bool) {
 // permission, subcommands requiring different permissions (ADR 0018 §6, ADR 0022 §1).
 func TestCommandsPickerVisibility(t *testing.T) {
 	t.Parallel()
-	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
+	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, in{}, slog.New(slog.DiscardHandler))
 	got := map[string]string{}
 	for _, c := range m.Commands() {
 		var p omit.Omit[*discord.Permissions]
@@ -148,7 +150,7 @@ func TestCommandsPickerVisibility(t *testing.T) {
 // (m.ban: /ban, /emoji, Ban author), none of a command left visible.
 func TestPickerCaps(t *testing.T) {
 	t.Parallel()
-	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
+	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, in{}, slog.New(slog.DiscardHandler))
 	if got, want := m.PickerCaps(), map[core.CapID]bool{"m.ban": true}; !maps.Equal(got, want) {
 		t.Errorf("PickerCaps = %v, want %v", got, want)
 	}
@@ -160,7 +162,7 @@ func TestPickerCaps(t *testing.T) {
 func TestSyncPayload(t *testing.T) {
 	t.Parallel()
 	r := &discordtest.Rest{}
-	m := New(r, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
+	m := New(r, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, in{}, slog.New(slog.DiscardHandler))
 	if err := m.Sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +239,7 @@ func newEnv(t *testing.T) *env {
 	for _, err := range []error{errAccess, errOther} {
 		e.r.FailWhere(discordtest.MethodSetGuildCommands, err, func(discordtest.Call) bool { return e.pop(err) })
 	}
-	e.m = New(e.r, discordtest.SelfID, discordtest.GuildID, fakeHost{}, noCaps{}, slog.New(e.logs))
+	e.m = New(e.r, discordtest.SelfID, discordtest.GuildID, fakeHost{}, noCaps{}, in{}, slog.New(e.logs))
 	e.m.sleep = func(_ context.Context, d time.Duration) error {
 		e.mu.Lock()
 		e.waits = append(e.waits, d)
@@ -294,24 +296,64 @@ func (e *env) health(t *testing.T) core.Health {
 	return e.m.Health(t.Context())
 }
 
-// wantHealth checks h: OK, Degraded with the invite link (invite), or Degraded with detail.
+// in is a permissions check that finds the bot in the server.
+type in struct{ out bool }
+
+func (m in) Report() permissions.Report {
+	if m.out {
+		return permissions.Report{Server: permissions.MembershipOut}
+	}
+	return permissions.Report{Server: permissions.MembershipIn}
+}
+
+// wantHealth checks h's only problem, "" for none; the invite link fixes one that Discord refused the
+// bot access for (invite).
 func wantHealth(t *testing.T, h core.Health, want string) {
 	t.Helper()
 	switch want {
 	case "ok":
-		if h.State != core.StateOK || h.Detail != "" || len(h.Fields) != 0 {
-			t.Errorf("Health = %+v, want OK", h)
+		if len(h.Problems) != 0 {
+			t.Errorf("Health = %s, want OK", healthtest.Text(&h))
 		}
 	case "invite":
-		if h.State != core.StateDegraded || h.Detail != "Commands not registered" || len(h.Fields) != 1 ||
-			h.Fields[0].Name != "Invite" || !strings.Contains(h.Fields[0].Value, "&permissions=4&") {
-			t.Errorf("Health = %+v, want Degraded with the invite", h)
+		if healthtest.Problems(&h) != "Commands not registered" || h.Problems[0].Fix == nil ||
+			!strings.Contains(h.Problems[0].Fix.Invite, "&permissions=4&") {
+			t.Errorf("Health = %s, want the invite", healthtest.Text(&h))
 		}
 	default:
-		if h.State != core.StateDegraded || h.Detail != want || len(h.Fields) != 0 {
-			t.Errorf("Health = %+v, want Degraded %q", h, want)
+		if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != want || h.Problems[0].Fix != nil {
+			t.Errorf("Health = %s, want Degraded %q", healthtest.Text(&h), want)
 		}
 	}
+}
+
+// TestHealth: the commands registered, not yet, refused for want of access while the bot is in the
+// server or not, and refused or unanswered for another reason.
+func TestHealth(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	pending := e.health(t)
+	e.failNext(errAccess)
+	_ = e.m.Sync(t.Context())
+	noAccess := e.health(t)
+	e.m.perms = in{out: true}
+	notIn := e.health(t)
+	e.failNext(errOther)
+	_ = e.m.Sync(t.Context())
+	refused := e.health(t)
+	e.m.mu.Lock()
+	e.m.state.Cause = ""
+	e.m.mu.Unlock()
+	noAnswer := e.health(t)
+	_ = e.m.Sync(t.Context())
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "registered", Health: e.health(t)},
+		{Name: "not yet", Health: pending},
+		{Name: "no access", Health: noAccess},
+		{Name: "not in the server", Health: notIn},
+		{Name: "refused", Health: refused},
+		{Name: "no answer", Health: noAnswer},
+	})
 }
 
 var (
@@ -319,7 +361,7 @@ var (
 	errOther  = &rest.Error{Code: rest.JSONErrorCodeInvalidFormBody, Message: "Invalid Form Body"}
 )
 
-const detailOther = "Commands not registered: Invalid Form Body"
+const detailOther = "Commands not registered. Discord says: Invalid Form Body"
 
 // startJob runs the module's job until the test ends.
 func (e *env) startJob(t *testing.T) {
@@ -382,7 +424,7 @@ func TestSyncAtStart(t *testing.T) {
 	if err := e2.m.Sync(t.Context()); err == nil {
 		t.Error("Sync = nil, want the error")
 	}
-	if st := e2.m.State(); st != (State{Cause: "Invalid Form Body"}) {
+	if st := e2.m.State(); st != (State{Failed: true, Cause: "Invalid Form Body"}) {
 		t.Errorf("State = %+v", st)
 	}
 	wantHealth(t, e2.health(t), detailOther)

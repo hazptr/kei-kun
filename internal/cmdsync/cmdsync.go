@@ -25,11 +25,6 @@ import (
 // retryDelays are the waits between a wake's tries: three tries over a minute.
 func retryDelays() []time.Duration { return []time.Duration{20 * time.Second, 40 * time.Second} }
 
-// Health text.
-const (
-	detailPending = "Commands not registered"
-)
-
 // setter replaces the application's guild commands (the client's Rest).
 type setter interface {
 	SetGuildCommands(appID, guildID snowflake.ID, cmds []discord.ApplicationCommandCreate,
@@ -49,6 +44,11 @@ type catalog interface {
 	Capability(c core.CapID) (core.Capability, bool)
 }
 
+// membership is whether the bot is in the server (permissions.Check).
+type membership interface {
+	Report() permissions.Report
+}
+
 // State is the commands' registration as last seen.
 type State struct {
 	// Registered is set once a registration succeeded, until one fails or the bot is removed.
@@ -56,8 +56,10 @@ type State struct {
 	// NotInServer is set while the last failure was an access refusal or the bot was removed:
 	// it isn't in the server or lacks the applications.commands scope.
 	NotInServer bool
-	// Cause is the last failure, terse; empty while Registered or NotInServer.
-	Cause string
+	// Failed is set after any other failure, with Cause, Discord's message; "" when it didn't
+	// answer.
+	Failed bool
+	Cause  string
 }
 
 // Module registers the commands. Create it with New.
@@ -67,6 +69,7 @@ type Module struct {
 	guildID snowflake.ID
 	host    registry
 	caps    catalog
+	perms   membership
 	log     *slog.Logger
 	// wake asks the job to register the commands, naming the trigger; one wake waits at most.
 	wake chan string
@@ -88,9 +91,10 @@ var (
 
 // New returns the module for the application appID in guildID, registering h's commands
 // through r (the client's Rest), each command's picker visibility derived from caps (Commands).
-func New(r setter, appID, guildID snowflake.ID, h registry, caps catalog, log *slog.Logger) *Module {
+// perms tells health whether the bot has to be added to the server or only invited again.
+func New(r setter, appID, guildID snowflake.ID, h registry, caps catalog, perms membership, log *slog.Logger) *Module {
 	return &Module{
-		rest: r, appID: appID, guildID: guildID, host: h, caps: caps, sleep: sleep,
+		rest: r, appID: appID, guildID: guildID, host: h, caps: caps, perms: perms, sleep: sleep,
 		wake: make(chan string, 1),
 		log:  log.With(slog.String("module", "cmdsync")),
 	}
@@ -232,7 +236,7 @@ func (m *Module) set(ctx context.Context) error {
 				slog.Uint64("guild_id", uint64(m.guildID)), slog.String("invite_url", m.invite()))
 		}
 	case ctx.Err() == nil:
-		m.state = State{Cause: cause(err)}
+		m.state = State{Failed: true, Cause: cause(err)}
 	}
 	return err //nolint:wrapcheck // the callers wrap or log it
 }
@@ -323,22 +327,24 @@ const queueBytes = 4 << 20
 // Limits implements core.Limited.
 func (m *Module) Limits() core.Limits { return core.Limits{QueueBytes: queueBytes} }
 
-// Health implements core.Reporter: OK while the commands are registered; otherwise Degraded,
-// with the invite link when the bot isn't in the server, or with the last failure.
+// Health implements core.Reporter: OK while the commands are registered; otherwise Degraded, with
+// the invite link when Discord refused the bot access, or with the last failure.
 func (m *Module) Health(context.Context) core.Health {
+	var h core.Health
 	st := m.State()
+	p := core.Problem{State: core.StateDegraded, Text: msgHealthPending()}
 	switch {
 	case st.Registered:
-		return core.Health{State: core.StateOK}
+		return h
 	case st.NotInServer:
-		return core.Health{State: core.StateDegraded, Detail: detailPending, Fields: []core.Field{
-			{Name: permissions.FieldInvite, Value: m.invite()},
-		}}
-	case st.Cause != "":
-		return core.Health{State: core.StateDegraded, Detail: detailPending + ": " + st.Cause}
-	default:
-		return core.Health{State: core.StateDegraded, Detail: detailPending}
+		p.Fix = &core.Fix{Invite: m.invite(), Join: m.perms.Report().Server == permissions.MembershipOut}
+	case st.Failed && st.Cause == "":
+		p.Text = msgHealthNoAnswer()
+	case st.Failed:
+		p.Text = msgHealthRefused(st.Cause)
 	}
+	h.Add(p)
+	return h
 }
 
 // invite is the link that adds the bot with the required permissions.
@@ -346,13 +352,12 @@ func (m *Module) invite() string {
 	return permissions.InviteURL(m.appID, m.guildID, m.host.Permissions())
 }
 
-// cause is err in a few words: Discord's message for a REST error, the error otherwise.
+// cause is Discord's message for a REST error, "" for any other.
 func cause(err error) string {
-	var re *rest.Error
-	if errors.As(err, &re) && re.Message != "" {
+	if re, ok := errors.AsType[*rest.Error](err); ok {
 		return re.Message
 	}
-	return err.Error()
+	return ""
 }
 
 // NotInGuild reports whether err is Discord refusing a guild request for want of access:

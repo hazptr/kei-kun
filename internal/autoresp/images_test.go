@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/imagetext"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -331,7 +332,7 @@ func TestNoImageReader(t *testing.T) {
 	e.images.state = imagetext.StateNotRunning
 	e.add(input("help", "help", "Hi"))
 	e.start()
-	if h := e.m.Health(t.Context()); h.State != core.StateOK || h.Detail != "" {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("no rule reads images: health %+v", h)
 	}
 	id := e.add(image("blocked", "HTTP error 403", "x"))
@@ -349,16 +350,16 @@ func TestNoImageReader(t *testing.T) {
 		t.Errorf("logged:\n%s", strings.TrimPrefix(logs, before))
 	}
 	h := e.m.Health(t.Context())
-	if h.State != core.StateDegraded || h.Detail != "Image reader: not running" || !hasField(h, "Rules reading images", "1") {
-		t.Errorf("health %+v", h)
+	if healthtest.Problems(&h) != "Images not read: the image reader isn't running" || healthtest.Figure(&h, "Rules reading images") != "1" {
+		t.Errorf("health %s", healthtest.Text(&h))
 	}
 	e.images.state = imagetext.StateRunning
-	if h := e.m.Health(t.Context()); h.State != core.StateOK {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("health %+v with a reader", h)
 	}
 	e.images.state = imagetext.StateNoAVX2
 	e.resave(id, image("blocked", "HTTP error 403", "x"), "0s", false)
-	if h := e.m.Health(t.Context()); h.State != core.StateOK {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("health %+v with the rule off", h)
 	}
 }

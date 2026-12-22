@@ -12,6 +12,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // catFile is a file of the recorded "Cat" on 7TV's CDN.
@@ -265,21 +266,21 @@ func TestAdd7TVOutage(t *testing.T) {
 	}
 }
 
-// TestHealth7TV: Degraded with since when and the class while 7TV's backoff runs; the search
-// pause only after a minute; fields for both.
-func TestHealth7TV(t *testing.T) {
+// TestHealth: Degraded with the next try while 7TV's backoff runs; the search
+// pause only after a minute.
+func TestHealth(t *testing.T) {
 	t.Parallel()
 	c := newClock()
 	e := newEnv(t, envOpts{now: c.now})
 	f := e.with7TV()
-	if h := e.m.Health(t.Context()); h.State != core.StateOK || len(h.Fields) != 0 {
+	fresh := e.m.Health(t.Context())
+	if h := fresh; len(h.Problems) != 0 || len(h.Groups) != 0 {
 		t.Errorf("fresh %+v", h)
 	}
 	f.set(func(f *fake7TV) { f.emotes[catID] = served{status: http.StatusServiceUnavailable} })
 	_, _ = e.m.seven.emote(t.Context(), catID)
-	h := e.m.Health(t.Context())
-	if h.State != core.StateDegraded || h.Detail != "7TV: unreachable since 2026-12-21T12:00:00Z (HTTP 503)" ||
-		!slices.Contains(h.Fields, core.Field{Name: "7TV backoff until", Value: "2026-12-21T12:00:30Z"}) {
+	down := e.m.Health(t.Context())
+	if h := down; h.Worst() != core.StateDegraded || healthtest.Problem(&h.Problems[0]) != "! degraded 7TV can't be reached, retry 2026-12-21T12:00:30Z" {
 		t.Errorf("down %+v", h)
 	}
 	c.advance(30 * time.Second)
@@ -291,13 +292,24 @@ func TestHealth7TV(t *testing.T) {
 	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, 3); err != nil {
 		t.Fatal(err)
 	}
-	if h := e.m.Health(t.Context()); h.State != core.StateOK || len(h.Fields) != 1 {
+	if h := e.m.Health(t.Context()); len(h.Problems) != 0 {
 		t.Errorf("paused under a minute %+v", h)
 	}
 	c.advance(time.Minute + time.Second)
-	if h := e.m.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "7TV: search paused" {
+	paused := e.m.Health(t.Context())
+	if h := paused; healthtest.Problems(&h) != "7TV search paused: too many requests" {
 		t.Errorf("paused %+v", h)
 	}
+	e.m.mu.Lock()
+	e.m.slots.list, e.m.slots.at = []discord.Emoji{{Name: "a"}, {Name: "b", Animated: true}}, c.now()
+	e.m.paused = c.now().Add(time.Hour)
+	e.m.mu.Unlock()
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "fresh", Health: fresh},
+		{Name: "7TV down", Health: down},
+		{Name: "search paused", Health: paused},
+		{Name: "changes paused", Health: e.m.Health(t.Context())},
+	})
 }
 
 // button presses customID on a message carrying it.

@@ -16,10 +16,7 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/extindex"
 )
 
@@ -478,43 +475,4 @@ func (m *Module) resolve(ctx context.Context, s *Settings) (map[string]extindex.
 func failureKind(reason string) string {
 	kind, _, _ := strings.Cut(reason, ":")
 	return kind
-}
-
-// channelFields are the fields of the channels whose next post waits after a failed attempt;
-// waiting counts those that degrade the module.
-func channelFields(chans []chanHead, now time.Time) (fields []core.Field, waiting int) {
-	for _, c := range chans {
-		if c.head.Attempts == 0 {
-			continue
-		}
-		value, bad := channelProblem(c, now)
-		if bad {
-			waiting++
-		}
-		ch := c.channel
-		if c.head.WaitChannel != 0 {
-			ch = c.head.WaitChannel // the channel that failed, when the repository has moved since
-		}
-		fields = append(fields, core.Field{Name: discord.ChannelMention(ch), Value: fieldValue(value)})
-	}
-	return fields, waiting
-}
-
-// channelProblem is a waiting channel's health value: its unsent posts, the reason and the next
-// try; degraded reports whether it degrades the module: the channel's own problem at once,
-// other failures from the third attempt.
-func channelProblem(c chanHead, now time.Time) (value string, degraded bool) {
-	next := "due"
-	switch d := c.head.NextAt.Sub(now); {
-	case d >= time.Minute:
-		next = "next " + duration.Format(d.Round(time.Minute))
-	case d >= time.Second:
-		next = "next " + duration.Format(d.Round(time.Second))
-	}
-	reason := discordfmt.Escape(c.head.LastError)
-	if c.head.Attempts > 1 {
-		reason += " (" + strconv.Itoa(c.head.Attempts) + "×)"
-	}
-	value = strconv.Itoa(c.pending) + " pending, " + reason + ", " + next
-	return value, channelReason(c.head.LastError) || c.head.Attempts >= degradedAfter
 }

@@ -1,0 +1,21 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/permissions",
+  "health.not_in_server": "Not in the server",
+  "@health.not_in_server": {
+    "description": "Health problem: the bot was removed from its server or never added; a link that adds it follows."
+  },
+  "health.not_read": "Waiting for Discord to send the server",
+  "@health.not_read": {
+    "description": "Health problem: the bot can't tell its permissions yet, just after it started or while Discord has an outage."
+  },
+  "health.missing": "Missing: {permissions}",
+  "@health.missing": {
+    "description": "Health problem: server permissions the bot needs and doesn't have, as Discord names them, separated by commas; a link that grants them follows.",
+    "placeholders": {
+      "permissions": {
+        "type": "String"
+      }
+    }
+  }
+}

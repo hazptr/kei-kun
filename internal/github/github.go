@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"maps"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,9 +15,8 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/failtext"
 	"github.com/hazptr/kei-kun/internal/github/filing"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 	"github.com/hazptr/kei-kun/internal/memsize"
@@ -216,101 +214,71 @@ func (m *Module) Drain(ctx context.Context) error {
 	return m.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: Off with no repositories; Degraded, No token, with
-// repositories and no token (§3); otherwise a field per repository, the rate limit, the live
-// lookups given up and a cut catalog, Degraded while the token is rejected, hints run without a
-// catalog to match (invalid extension settings, no repositories, no extensions yet: each naming
-// Settings → Extensions), or a repository is in any state but ok or is failing. Never Down.
-// github.hints is silent while trial keeps the hints silent in a module On with repositories
-// (ADR 0020 §1; in Shadow the host shows the mode, and with no repositories Health reads Off).
-// Filing's fields and problems come after the index's; with an account connected the module isn't
-// Off without repositories.
+// Health implements core.Reporter: no repositories; a problem with repositories and no token (§3);
+// otherwise the items, the oldest sync, the rate limit, the live lookups given up, a cut catalog
+// and a group per repository, with a problem while the token is rejected, hints run without a
+// catalog to match (invalid extension settings, no repositories, no extensions yet), and per
+// repository in any state but ok or failing. Never Down. github.hints is silent while trial keeps
+// the hints silent in a module On with repositories (ADR 0020 §1; in Shadow the host shows the
+// mode). Filing's figures and problems come after the index's.
 func (m *Module) Health(ctx context.Context) core.Health {
 	s := m.settings.Current()
-	h := m.baseHealth(ctx, &s)
+	var h core.Health
 	if s.Hints == HintsTrial && !m.inShadow && len(s.Repositories) > 0 {
 		h.Silent = []string{"github.hints"}
 	}
-	if m.filing != nil {
-		withFiling(&h, m.filing.Health(ctx), len(s.Repositories) == 0)
-	}
-	return h
-}
-
-// withFiling adds filing's health to the index's; idle: no repositories are indexed.
-func withFiling(h *core.Health, f filing.Health, idle bool) {
-	h.Fields = append(h.Fields, f.Fields...)
-	if idle && (f.Connected || len(f.Problems) > 0) {
-		h.Detail = "" // Off
-	}
-	if len(f.Problems) == 0 {
-		return
-	}
-	problems := f.Problems
-	if h.Detail != "" {
-		problems = append([]string{h.Detail}, problems...)
-	}
-	h.State = core.StateDegraded
-	h.Detail = discordfmt.Truncate(strings.Join(problems, ", "), maxDetail)
-}
-
-// baseHealth is Health without the silent switches.
-func (m *Module) baseHealth(ctx context.Context, sp *Settings) core.Health {
-	s := *sp
 	switch {
 	case len(s.Repositories) == 0:
-		return core.Health{Detail: "Off"}
+		h.Headline(msgHealthRepositories(), msgHealthNone())
 	case m.token == "":
-		return core.Health{State: core.StateDegraded, Detail: "No token"}
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNoToken()})
+	default:
+		m.indexHealth(ctx, &s, &h)
 	}
-	rows, err := listRepos(ctx, m.pool, m.guild)
-	if err != nil {
-		return core.Health{State: core.StateDegraded, Detail: err.Error()}
-	}
-	counts, err := countItems(ctx, m.pool, m.guild)
-	if err != nil {
-		return core.Health{State: core.StateDegraded, Detail: err.Error()}
-	}
-	m.mu.Lock()
-	polled := make(map[string]time.Time, len(m.polls))
-	for repo, p := range m.polls {
-		polled[repo] = p.polled
-	}
-	rejected := m.rejected
-	fails := maps.Clone(m.resyncFails)
-	m.mu.Unlock()
-	var rate *Rate
-	if r, ok := m.client.Rate(coreResource); ok {
-		rate = &r
-	}
-	now := m.now()
-	h := health(configured(&s), rows, counts, polled, fails, rate, now)
-	if n := m.live.givenUpCount(); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Live lookups given up", Value: strconv.Itoa(n)})
-	}
-	var problems []string
-	if rejected {
-		problems = append(problems, "Token rejected")
-	}
-	n, valid := m.catalogConfigured()
-	if p := catalogHealth(m.catalog.Load(), n, valid, s.Hints, &h); p != "" {
-		problems = append(problems, p)
-	}
-	if h.Detail != "" {
-		problems = append(problems, h.Detail)
-	}
-	if s.Hints != HintsOff {
-		m.hintsHealth(&s, &h)
-	}
-	if s.References || s.Hints != HintsOff {
-		h.Fields = append(h.Fields, core.Field{Name: "Scope cache misses", Value: strconv.FormatInt(m.scopeMisses.Load(), 10)})
-		problems = m.repliesHealth(ctx, &s, now, &h, problems)
-	}
-	if len(problems) > 0 {
-		h.State = core.StateDegraded
-		h.Detail = discordfmt.Truncate(strings.Join(problems, ", "), maxDetail)
+	if m.filing != nil {
+		m.filing.Health(ctx, &h)
 	}
 	return h
+}
+
+// indexHealth adds the index's part to h, and the references' and hints' while they run.
+func (m *Module) indexHealth(ctx context.Context, s *Settings, h *core.Health) {
+	rows, err := listRepos(ctx, m.pool, m.guild)
+	var counts map[string]int
+	if err == nil {
+		counts, err = countItems(ctx, m.pool, m.guild)
+	}
+	if err != nil {
+		m.log.WarnContext(ctx, "read index for health", slog.Any("err", err))
+		h.Add(core.NoStatus())
+		return
+	}
+	in := indexState{rows: rows, counts: counts, polled: map[string]time.Time{}}
+	m.mu.Lock()
+	for repo, p := range m.polls {
+		in.polled[repo] = p.polled
+	}
+	rejected := m.rejected
+	in.resyncs = maps.Clone(m.resyncFails)
+	m.mu.Unlock()
+	if r, ok := m.client.Rate(coreResource); ok {
+		in.rate = &r
+	}
+	now := m.now()
+	if rejected {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthTokenRejected()})
+	}
+	n, valid := m.catalogConfigured()
+	catalogHealth(m.catalog.Load(), n, valid, s.Hints, h)
+	reposHealth(h, configured(s), &in, now)
+	if n := m.live.givenUpCount(); n > 0 {
+		h.Headline(msgHealthGivenUp(), core.Count(n))
+	}
+	if !s.References && s.Hints == HintsOff {
+		return
+	}
+	h.Figure(msgHealthScopeMisses(), core.Count(m.scopeMisses.Load()))
+	m.repliesHealth(ctx, s, now, h)
 }
 
 // catalogConfigured is the catalog source's repository count and validity; with no source (no
@@ -322,43 +290,41 @@ func (m *Module) catalogConfigured() (n int, valid bool) {
 	return m.catalogSrc.Configured()
 }
 
-// repliesHealth adds the reply queue's fields to h (and in Shadow the reference replies it
-// logged) and returns problems with each paused channel where references or hints run and the
-// queue's problem appended.
-func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health,
-	problems []string,
-) []string {
-	if s.References && m.inShadow {
-		h.Fields = append(h.Fields, core.Field{Name: "Would reply", Value: strconv.FormatInt(m.wouldReply.Load(), 10)})
+// repliesHealth adds the hints' figures (sent and dismissed since the start), what was only logged
+// (in Shadow the reference replies, in trial or Shadow the last would-be hints), a problem per
+// paused channel where references or hints run, and the reply queue.
+func (m *Module) repliesHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health) {
+	if s.Hints != HintsOff {
+		h.Groups = append(h.Groups, core.Group{Title: msgHealthHints(), Figures: []core.Figure{
+			{Label: msgHealthSent(), Value: core.Count(m.hintsSent.Load())},
+			{Label: msgHealthDismissed(), Value: core.Count(m.hintsDismissed.Load())},
+		}})
 	}
+	shadow := core.Group{Title: msgHealthShadow()}
+	if s.References && m.inShadow {
+		shadow.Figures = append(shadow.Figures, core.Figure{Label: msgHealthWouldReply(), Value: core.Count(m.wouldReply.Load())})
+	}
+	if s.Hints != HintsOff && m.trialHints(s) {
+		v := core.Value(msgHealthNoneYet())
+		if last := m.trial.values(m.guild); len(last) > 0 {
+			v = last
+		}
+		shadow.Figures = append(shadow.Figures, core.Figure{Label: msgHealthWouldHint(), Value: v})
+	}
+	if len(shadow.Figures) > 0 {
+		h.Groups = append(h.Groups, shadow)
+	}
+	var paused []core.Problem
 	for _, ch := range m.limits.pausedChannels(now) {
 		// A channel where neither runs any more has nothing to fix.
 		if (s.References && m.referenceChannel(s, ch)) || (s.Hints != HintsOff && m.listedForHints(s, ch)) {
-			problems = append(problems, "<#"+ch.String()+">: missing permissions")
+			paused = append(paused, core.Problem{
+				State: core.StateDegraded, Subject: core.ChannelID(ch), Text: core.MsgHealthMissingPermissions(),
+			})
 		}
 	}
-	state, detail, fields := m.queue.Health(ctx)
-	h.Fields = append(h.Fields, fields...)
-	if state != core.StateOK {
-		problems = append(problems, detail)
-	}
-	return problems
-}
-
-// hintsHealth adds the hints' fields to h: the hints sent and dismissed since the start and, in
-// trial (or in Shadow), the last would-be hints, newest first, separated by semicolons (a row of
-// fields is one line) and cut to maxDetail.
-func (m *Module) hintsHealth(s *Settings, h *core.Health) {
-	h.Fields = append(h.Fields, core.Field{Name: "Hints sent", Value: strconv.FormatInt(m.hintsSent.Load(), 10)},
-		core.Field{Name: "Hints dismissed", Value: strconv.FormatInt(m.hintsDismissed.Load(), 10)})
-	if !m.trialHints(s) {
-		return
-	}
-	v := "None yet"
-	if lines := m.trial.lines(); len(lines) > 0 {
-		v = discordfmt.Truncate(strings.Join(lines, "; "), maxDetail)
-	}
-	h.Fields = append(h.Fields, core.Field{Name: "Would hint", Value: v})
+	h.AddAll(paused)
+	m.queue.Report(ctx, h, msgHealthReplies())
 }
 
 // listedForHints reports whether ch is one of hint_channels or a thread under one.
@@ -367,53 +333,53 @@ func (m *Module) listedForHints(s *Settings, ch snowflake.ID) bool {
 	return ok
 }
 
-// maxDetail bounds the Degraded line: at most 10 repositories' problems.
-const maxDetail = 500
+// indexState is what health shows of the index: the stored rows and item counts, each
+// repository's last whole poll and failing resync, and the rate limit.
+type indexState struct {
+	rows    []repoRow
+	counts  map[string]int
+	polled  map[string]time.Time
+	resyncs map[string]resyncFail
+	rate    *Rate // nil: not known yet
+}
 
-// health is the module's health: a field per configured repository in settings order (its
-// state, items indexed, the backfill while it runs, the last poll, a failure and its next try),
-// then the rate limit; Degraded, naming each repository's problem, while one is in any state but
-// ok, failing with a 4xx, or failing for the third time in a row.
-func health(confs []Repository, rows []repoRow, counts map[string]int, polled map[string]time.Time,
-	fails map[string]resyncFail, rate *Rate, now time.Time,
-) core.Health {
-	byRepo := make(map[string]*repoRow, len(rows))
-	for i := range rows {
-		byRepo[rows[i].Repo] = &rows[i]
+// reposHealth adds the index to h: the items of all repositories, the oldest of their last syncs, the
+// rate limit, and a group per configured repository in settings order; a problem for each in any
+// state but ok, failing with a 4xx, failing for the third time in a row, or whose open resync has
+// failed for a day.
+func reposHealth(h *core.Health, confs []Repository, in *indexState, now time.Time) {
+	byRepo := make(map[string]*repoRow, len(in.rows))
+	for i := range in.rows {
+		byRepo[in.rows[i].Repo] = &in.rows[i]
 	}
-	var h core.Health
-	var problems []string
-	for _, c := range confs {
+	var problems []core.Problem
+	groups := make([]core.Group, 0, len(confs))
+	items := 0
+	var oldest time.Time
+	for i, c := range confs {
 		r := byRepo[c.Repo]
 		if r == nil { // added on the next run
-			h.Fields = append(h.Fields, core.Field{Name: c.Repo, Value: "Not checked"})
-			continue
+			r = &repoRow{Repo: c.Repo, State: stateOK}
 		}
-		name := discordfmt.Escape(healthName(r))
-		value, problem := repoHealth(r, counts[r.Repo], polled[r.Repo], now)
-		if f, ok := fails[r.Repo]; ok {
-			value += ", " + resyncFailText(f, now)
-			if problem == "" && now.Sub(f.since) > resyncStale {
-				problem = "resync failing"
-			}
+		polled := in.polled[c.Repo]
+		items += in.counts[c.Repo]
+		if i == 0 || polled.Before(oldest) {
+			oldest = polled
 		}
-		h.Fields = append(h.Fields, core.Field{Name: name, Value: value})
-		if problem != "" {
-			problems = append(problems, name+": "+problem)
+		g, p := repoHealth(r, in.counts[c.Repo], polled, in.resyncs[c.Repo], now)
+		groups = append(groups, g)
+		if p != nil {
+			problems = append(problems, *p)
 		}
 	}
-	if rate != nil {
-		v := strconv.Itoa(rate.Remaining) + "/" + strconv.Itoa(rate.Limit)
-		if d := rate.Reset.Sub(now).Round(time.Minute); d > 0 {
-			v += ", resets in " + duration.Format(d)
-		}
-		h.Fields = append(h.Fields, core.Field{Name: "Rate limit", Value: v})
+	h.Headline(msgHealthItems(), core.Count(items))
+	h.Headline(msgHealthSynced(), core.At(oldest))
+	if r := in.rate; r != nil {
+		h.Headline(msgHealthRate(), core.Ratio{N: int64(r.Remaining), Of: int64(r.Limit)})
+		h.Figure(msgHealthRateReset(), core.At(r.Reset))
 	}
-	if len(problems) > 0 {
-		h.State = core.StateDegraded
-		h.Detail = discordfmt.Truncate(strings.Join(problems, ", "), maxDetail)
-	}
-	return h
+	h.AddGroups(groups)
+	h.AddAll(problems)
 }
 
 // healthName is how health names a repository: GitHub's casing while the name is the
@@ -425,100 +391,63 @@ func healthName(r *repoRow) string {
 	return r.Repo
 }
 
-// repoHealth is r's health value and its problem for the Degraded line, "" when it has none.
-func repoHealth(r *repoRow, items int, polled, now time.Time) (value, problem string) {
-	word := stateWord(r)
-	parts := []string{word, plural(items, "item", "items")}
-	if r.State != stateOK || r.CheckedAt == nil {
-		parts[0] = strings.ToUpper(word[:1]) + word[1:]
-	}
-	if r.State != stateOK {
-		problem = word
-	}
-	switch {
-	case r.Since != nil && r.Cursor != "":
-		parts = append(parts, "backfill page "+strconv.Itoa(r.Pages+1))
-	case r.Capped:
-		parts = append(parts, "backfill capped")
-	}
-	if !polled.IsZero() {
-		parts = append(parts, "synced "+ago(now.Sub(polled)))
-	}
-	if r.Failures > 0 {
-		parts = append(parts, failureText(r, now)...)
-		if problem == "" && (strings.HasPrefix(r.LastError, "HTTP 4") || failureKind(r.LastError) == unstorableReason ||
-			r.Failures >= degradedAfter) {
-			problem = "failing"
+// repoHealth is r's group, Degraded while anything of it fails, and its problem, nil when it has
+// none.
+func repoHealth(r *repoRow, items int, polled time.Time, resync resyncFail, now time.Time) (core.Group, *core.Problem) {
+	name := core.Literal(healthName(r))
+	g := core.Group{Title: name}
+	add := func(label core.Msg, v core.Value) { g.Figures = append(g.Figures, core.Figure{Label: label, Value: v}) }
+	problem := func(text core.Msg, retry time.Time) *core.Problem {
+		return &core.Problem{
+			State: core.StateDegraded, Subject: name, Text: text, Retry: retry, Fix: core.FixSetting("github", "repositories"),
 		}
 	}
-	return strings.Join(parts, ", "), problem
+	add(msgHealthItems(), core.Count(items))
+	add(msgHealthSynced(), core.At(polled))
+	switch {
+	case r.Since != nil && r.Cursor != "":
+		add(msgHealthBackfillPage(), core.Count(r.Pages+1))
+	case r.Capped:
+		add(msgHealthBackfill(), msgHealthCapped())
+	}
+	var p *core.Problem
+	if r.State != stateOK {
+		g.State = core.StateDegraded
+		p = problem(msgHealthRepoState(string(r.State), r.FullName), time.Time{})
+	}
+	if r.Failures > 0 {
+		g.State = core.StateDegraded
+		var next time.Time
+		if r.NextAt != nil {
+			next = *r.NextAt
+		}
+		reason := failtext.Msg(r.LastError)
+		add(msgHealthError(), reason)
+		add(msgHealthFailures(), core.Count(r.Failures))
+		add(msgHealthNext(), core.At(next))
+		if p == nil && (strings.HasPrefix(r.LastError, "HTTP 4") || failureKind(r.LastError) == unstorableReason ||
+			r.Failures >= degradedAfter) {
+			p = problem(reason, next)
+		}
+	}
+	if resync.n > 0 {
+		g.State = core.StateDegraded
+		reason := failtext.Msg(resync.reason)
+		add(msgHealthResyncError(), reason)
+		add(msgHealthResyncFailures(), core.Count(resync.n))
+		add(msgHealthResyncNext(), core.At(resync.next))
+		if p == nil && now.Sub(resync.since) > resyncStale {
+			p = problem(msgHealthResyncFailing(reason), resync.next)
+		}
+	}
+	return g, p
 }
 
 // resyncStale is how long an open resync may fail before health degrades: the index is served
 // and polled meanwhile, but deletions and form_fields changes wait.
 const resyncStale = 24 * time.Hour
 
-// resyncFailText is a failing open resync as health shows it: its last error, how many in a row
-// and its next try.
-func resyncFailText(f resyncFail, now time.Time) string {
-	v := "resync failing: " + discordfmt.Escape(f.reason)
-	if f.n > 1 {
-		v += " (" + strconv.Itoa(f.n) + "×)"
-	}
-	if d := f.next.Sub(now).Round(time.Minute); d > 0 {
-		v += ", next " + duration.Format(d)
-	}
-	return v
-}
-
-// failureText is a failing repository's last error, how many in a row, and its next try.
-func failureText(r *repoRow, now time.Time) []string {
-	reason := discordfmt.Escape(r.LastError)
-	if r.Failures > 1 {
-		reason += " (" + strconv.Itoa(r.Failures) + "×)"
-	}
-	next := "due"
-	if r.NextAt != nil {
-		if d := r.NextAt.Sub(now).Round(time.Minute); d > 0 {
-			next = "next " + duration.Format(d)
-		}
-	}
-	return []string{reason, next}
-}
-
 // degradedAfter is the failures in a row from which a server or connection failure degrades
 // health; a 4xx or a page the database refused degrades it at once. A 401 is no repository's
 // failure: it is the module's token_rejected state.
 const degradedAfter = 3
-
-// stateWord is r's state as health shows it.
-func stateWord(r *repoRow) string {
-	switch {
-	case r.CheckedAt == nil && r.RepoID == 0:
-		return "not checked"
-	case r.State == stateRenamed:
-		return "renamed to " + discordfmt.Escape(r.FullName)
-	case r.State == stateNotFound:
-		return "not found"
-	case r.State == stateIssuesDisabled:
-		return "issues disabled"
-	case r.State == stateOK:
-		return "OK"
-	}
-	return string(r.State) // private, moved
-}
-
-// ago is d as health shows a past time: under a minute "just now", else rounded to minutes.
-func ago(d time.Duration) string {
-	if d < time.Minute {
-		return "just now"
-	}
-	return duration.Format(d.Round(time.Minute)) + " ago"
-}
-
-func plural(n int, one, other string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return strconv.Itoa(n) + " " + other
-}

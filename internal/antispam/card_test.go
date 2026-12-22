@@ -331,7 +331,7 @@ func TestNoticeCounterOutage(t *testing.T) {
 				e.advance(time.Minute)
 				e.ban(1)
 			}
-			if w := e.writes(); len(w) < 10 || len(w) > 28 || !strings.HasPrefix(e.status(), "Retrying at ") {
+			if w := e.writes(); len(w) < 10 || len(w) > 28 || !strings.HasPrefix(e.status(), "Trying again") {
 				t.Errorf("%d writes in 30 minutes, status %q; want a try a minute at most", len(w), e.status())
 			}
 			if e.store.card() != "" {
@@ -424,7 +424,7 @@ func TestNoticeRefusedKeepsMessages(t *testing.T) {
 						t.Errorf("message %d %+v %v, want it untouched", i+1, m, ok)
 					}
 				}
-				if got := e.status(); got != "Failed: Invalid Form Body" {
+				if got := e.status(); got != "Not posted" {
 					t.Errorf("status %q", got)
 				}
 			})

@@ -191,6 +191,103 @@ func msgGithubUnavailable() core.Msg {
 	}
 }
 
+// msgHealthAccount: "Filing account"
+func msgHealthAccount() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.account",
+		Pattern: "Filing account",
+	}
+}
+
+// msgHealthExpires: "Account token expires"
+func msgHealthExpires() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.expires",
+		Pattern: "Account token expires",
+	}
+}
+
+// msgHealthExpiring: "Token expires soon. Replace it"
+func msgHealthExpiring() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.expiring",
+		Pattern: "Token expires soon. Replace it",
+	}
+}
+
+// msgHealthFormGone: "Form deleted. Switch it off"
+func msgHealthFormGone() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.form_gone",
+		Pattern: "Form deleted. Switch it off",
+	}
+}
+
+// msgHealthForms: "Issue forms: {reason}"
+func msgHealthForms(reason core.Msg) core.Msg {
+	return core.Msg{
+		ID:      "filing.health.forms",
+		Args:    []core.Arg{{Name: "reason", Value: reason}},
+		Pattern: "Issue forms: {reason}",
+	}
+}
+
+// msgHealthNotConnected: "Repository not connected. Switch the form off"
+func msgHealthNotConnected() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.not_connected",
+		Pattern: "Repository not connected. Switch the form off",
+	}
+}
+
+// msgHealthRejected: "Token rejected. Replace it"
+func msgHealthRejected() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.rejected",
+		Pattern: "Token rejected. Replace it",
+	}
+}
+
+// msgHealthRevokeFailed: "Previous token not revoked. Delete it on GitHub"
+func msgHealthRevokeFailed() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.revoke_failed",
+		Pattern: "Previous token not revoked. Delete it on GitHub",
+	}
+}
+
+// msgHealthRevokeLate: "Previous token not revoked yet"
+func msgHealthRevokeLate() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.revoke_late",
+		Pattern: "Previous token not revoked yet",
+	}
+}
+
+// msgHealthRevokeUnreadable: "Previous token can't be read. Delete it on GitHub"
+func msgHealthRevokeUnreadable() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.revoke_unreadable",
+		Pattern: "Previous token can't be read. Delete it on GitHub",
+	}
+}
+
+// msgHealthTargets: "Filing repositories"
+func msgHealthTargets() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.targets",
+		Pattern: "Filing repositories",
+	}
+}
+
+// msgHealthUnreadable: "Token can't be read. Connect the account again"
+func msgHealthUnreadable() core.Msg {
+	return core.Msg{
+		ID:      "filing.health.unreadable",
+		Pattern: "Token can't be read. Connect the account again",
+	}
+}
+
 // msgNotConnected: "No GitHub account connected."
 func msgNotConnected() core.Msg {
 	return core.Msg{

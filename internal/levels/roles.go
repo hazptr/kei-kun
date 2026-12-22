@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -504,41 +502,33 @@ func (m *Module) noteWouldSync(user snowflake.ID) {
 	w.last = append(w.last, user)
 }
 
-// rolesHealth adds the role rewards' part of health: the roles changed and refused,
-// while silent the syncs logged with the last members, the queue's fields; problems for each
-// reward role the bot can't give (Reward role above the bot: <role>, Reward role managed: <role>,
-// Reward role missing: <id>, from the rewards rolesync last read) and the queue's.
-func (m *Module) rolesHealth(ctx context.Context, s *Settings, h *core.Health, problems []string) []string {
-	h.Fields = append(h.Fields,
-		core.Field{Name: "Roles changed", Value: strconv.FormatInt(m.rolesChanged.Load(), 10)})
+// rolesHealth adds the role rewards' part of health: the roles changed and refused, while silent
+// the syncs logged with the last members, and a problem per reward role the bot can't give.
+func (m *Module) rolesHealth(s *Settings, h *core.Health, since, shadow *core.Group) {
+	since.Figures = append(since.Figures,
+		core.Figure{Label: msgHealthRolesChanged(), Value: core.Count(m.rolesChanged.Load())})
 	if n := m.rolesRefused.Load(); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Role changes refused", Value: strconv.FormatInt(n, 10)})
+		h.Headline(msgHealthRolesRefused(), core.Count(n))
 	}
 	if m.silent(s) {
 		m.would.mu.Lock()
-		v := strconv.FormatInt(m.would.n, 10)
-		if len(m.would.last) > 0 {
-			mentions := make([]string, len(m.would.last))
-			for i, u := range m.would.last {
-				mentions[len(mentions)-1-i] = "<@" + u.String() + ">"
-			}
-			v += " (last: " + strings.Join(mentions, ", ") + ")"
+		n := m.would.n
+		last := make(core.List, len(m.would.last)) // newest first
+		for i, u := range m.would.last {
+			last[len(last)-1-i] = core.UserID(u)
 		}
 		m.would.mu.Unlock()
-		h.Fields = append(h.Fields, core.Field{Name: "Would sync roles", Value: v})
+		shadow.Figures = append(shadow.Figures, core.Figure{Label: msgHealthWouldSync(), Value: core.Count(n)})
+		if len(last) > 0 {
+			shadow.Figures = append(shadow.Figures, core.Figure{Label: msgHealthLast(), Value: last})
+		}
 	}
-	problems = append(problems, m.rewardProblems()...)
-	state, detail, fields := m.roleQueue.Health(ctx)
-	h.Fields = append(h.Fields, fields...)
-	if state != core.StateOK {
-		problems = append(problems, detail)
-	}
-	return problems
+	h.AddAll(m.rewardProblems())
 }
 
-// rewardProblems names the rewards the bot can't give, from the rewards rolesync last read; none
-// until the guild, its roles and the bot's member are cached, so a start shows no role missing.
-func (m *Module) rewardProblems() []string {
+// rewardProblems is a problem per reward the bot can't give, from the rewards rolesync last read;
+// none until the guild, its roles and the bot's member are cached, so a start shows no role missing.
+func (m *Module) rewardProblems() []core.Problem {
 	rewards := m.rewardSnap.Load()
 	if rewards == nil || len(*rewards) == 0 {
 		return nil
@@ -547,17 +537,20 @@ func (m *Module) rewardProblems() []string {
 	if err != nil {
 		return nil
 	}
-	var out []string
+	var out []core.Problem
 	for _, rw := range *rewards {
+		p := core.Problem{State: core.StateDegraded, Subject: core.RoleID(rw.role)}
 		switch m.roleStateOf(rw.role, top) {
 		case roleAboveBot:
-			out = append(out, "Reward role above the bot: <@&"+rw.role.String()+">")
+			p.Text = msgHealthRoleAbove()
 		case roleManaged:
-			out = append(out, "Reward role managed: <@&"+rw.role.String()+">")
+			p.Text = msgHealthRoleManaged()
 		case roleMissing:
-			out = append(out, "Reward role missing: "+rw.role.String())
+			p.Text = msgHealthRoleMissing()
 		case roleOK:
+			continue
 		}
+		out = append(out, p)
 	}
 	return out
 }

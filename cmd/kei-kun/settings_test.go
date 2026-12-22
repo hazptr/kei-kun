@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels"
 	"github.com/hazptr/kei-kun/internal/modlog"
@@ -76,11 +77,21 @@ func allModes(mode core.Mode) map[string]core.Mode {
 	return out
 }
 
+// testText is the settings groups' text in English.
+func testText(tb testing.TB) fieldText {
+	tb.Helper()
+	text, err := newFieldText(i18ntest.Catalog(tb), testGuild)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return text
+}
+
 // testFeatureBuild is a featureBuild over set with no last runs, on client's REST and posts.
 func testFeatureBuild(tb testing.TB, set botSettings, client *bot.Client, posts writer) *featureBuild {
 	tb.Helper()
 	return newFeatureBuild(tb.Context(), set, nil, discordOut{rest: client.Rest, posts: posts}, time.Now(),
-		slog.New(slog.DiscardHandler))
+		testText(tb), slog.New(slog.DiscardHandler))
 }
 
 // record is one log record: level, message and attributes as text.
@@ -422,10 +433,13 @@ func health(t *testing.T, set botSettings, pool *pgxpool.Pool) (map[string]core.
 	return out, names
 }
 
-func fieldNames(h core.Health) []string {
-	out := make([]string, 0, len(h.Fields))
-	for _, f := range h.Fields {
-		out = append(out, f.Name)
+// fixes are the settings h's problems are fixed at, "group.key" each.
+func fixes(h core.Health) []string {
+	out := make([]string, 0, len(h.Problems))
+	for i := range h.Problems {
+		if f := h.Problems[i].Fix; f != nil {
+			out = append(out, f.Group+"."+f.Key)
+		}
 	}
 	return out
 }
@@ -457,11 +471,11 @@ func TestInvalidStoredGroup(t *testing.T) {
 	if want := []string{"binding", "logpost", "access", "imagetext", "modlog", "antispam", "tags", "autoresp", "sticky", "extensions", "extannounce", "extlookup", "github", "levels", "mod", "emoji", "status", "healthcheck", "permissions", "cmdsync", "chain", "router"}; !slices.Equal(names, want) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
-	if as := rows["antispam"]; as.State != core.StateDown || !slices.Equal(fieldNames(as), []string{"antispam.duplicate_channels"}) {
+	if as := rows["antispam"]; as.Worst() != core.StateDown || !slices.Equal(fixes(as), []string{"antispam.duplicate_channels"}) {
 		t.Errorf("antispam health = %+v", as)
 	}
 	for _, m := range []string{"logpost", "modlog", "mod", "status"} {
-		if rows[m].State != core.StateOK {
+		if h := rows[m]; len(h.Problems) != 0 {
 			t.Errorf("%s health = %+v", m, rows[m])
 		}
 	}
@@ -474,18 +488,18 @@ func TestInvalidStoredGroup(t *testing.T) {
 		t.Fatalf("shared %+v, modlog %v", set.shared, set.modlog.src)
 	}
 	rows, _ = health(t, set, pool)
-	if ml := rows["modlog"]; ml.State != core.StateDown || !slices.Equal(fieldNames(ml), []string{"shared.log_members", "shared.log_mod"}) {
+	if ml := rows["modlog"]; ml.Worst() != core.StateDown || !slices.Equal(fixes(ml), []string{"shared.log_members", "shared.log_mod"}) {
 		t.Errorf("modlog health = %+v", ml)
 	}
 	want := []string{"shared.log_members", "shared.log_mod", "antispam.duplicate_channels"}
-	if as := rows["antispam"]; as.State != core.StateDown || !slices.Equal(fieldNames(as), want) {
+	if as := rows["antispam"]; as.Worst() != core.StateDown || !slices.Equal(fixes(as), want) {
 		t.Errorf("antispam health = %+v", as)
 	}
-	if md := rows["mod"]; md.State != core.StateDown || !slices.Equal(fieldNames(md), []string{"shared.log_members", "shared.log_mod"}) {
+	if md := rows["mod"]; md.Worst() != core.StateDown || !slices.Equal(fixes(md), []string{"shared.log_members", "shared.log_mod"}) {
 		t.Errorf("mod health = %+v", md)
 	}
 	for _, m := range []string{"logpost", "access", "tags", "status"} {
-		if rows[m].State != core.StateOK {
+		if h := rows[m]; len(h.Problems) != 0 {
 			t.Errorf("%s health = %+v", m, rows[m])
 		}
 	}
@@ -507,7 +521,7 @@ func TestStoredLocaleNotShipped(t *testing.T) {
 	}
 	rows, _ := health(t, set, pool)
 	for _, m := range []string{"modlog", "antispam", "mod"} {
-		if rows[m].State != core.StateOK {
+		if h := rows[m]; len(h.Problems) != 0 {
 			t.Errorf("%s health = %+v", m, rows[m])
 		}
 	}
@@ -540,12 +554,12 @@ func TestBuildHostSharedDown(t *testing.T) {
 		t.Errorf("health rows = %v, want %v", names, want)
 	}
 	for _, m := range []string{"modlog", "antispam", "levels", "mod", "emoji"} {
-		if h := rows[m]; h.State != core.StateDown || h.Detail != "invalid settings: shared.log_mod: not a channel" {
+		if h := rows[m]; h.Worst() != core.StateDown || healthtest.Problems(&h) != "Mod actions not a channel" {
 			t.Errorf("%s health = %+v", m, h)
 		}
 	}
 	// The stand-ins keep their modules' permissions: the invite asks for the full set.
-	if h := rows["permissions"]; len(h.Fields) != 1 || !strings.Contains(h.Fields[0].Value, "&permissions=10189004729494&") {
+	if h := rows["permissions"]; len(h.Problems) != 1 || !strings.Contains(h.Problems[0].Fix.Invite, "&permissions=10189004729494&") {
 		t.Errorf("permissions health = %+v", h)
 	}
 }

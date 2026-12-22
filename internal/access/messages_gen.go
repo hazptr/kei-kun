@@ -35,3 +35,44 @@ func msgGroupStaff() core.Msg {
 		Pattern: "Staff",
 	}
 }
+
+// msgHealthEveryone: "Includes everyone: default used"
+func msgHealthEveryone() core.Msg {
+	return core.Msg{
+		ID:      "access.health.everyone",
+		Pattern: "Includes everyone: default used",
+	}
+}
+
+// msgHealthHand: "Can't include members with a Discord permission: default used"
+func msgHealthHand() core.Msg {
+	return core.Msg{
+		ID:      "access.health.hand",
+		Pattern: "Can't include members with a Discord permission: default used",
+	}
+}
+
+// msgHealthInvalid: "Access settings not valid: only the owner and Administrators have access"
+func msgHealthInvalid() core.Msg {
+	return core.Msg{
+		ID:      "access.health.invalid",
+		Pattern: "Access settings not valid: only the owner and Administrators have access",
+	}
+}
+
+// msgHealthLocked: "Can't be changed: default used"
+func msgHealthLocked() core.Msg {
+	return core.Msg{
+		ID:      "access.health.locked",
+		Pattern: "Can't be changed: default used",
+	}
+}
+
+// msgHealthStale: "{n, plural, one {# override for something the bot no longer has} other {# overrides for things the bot no longer has}}"
+func msgHealthStale(n int) core.Msg {
+	return core.Msg{
+		ID:      "access.health.stale",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# override for something the bot no longer has} other {# overrides for things the bot no longer has}}",
+	}
+}

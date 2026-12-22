@@ -18,7 +18,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discorderr"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
 // Level-up announcements (ADR 0015 §16): a flush that landed hands its level-ups here; they are
@@ -51,9 +50,6 @@ const (
 	announceBacklogAge  = 30 * time.Second
 	// routeAnnounce is the announcements' one route: CreateMessage.
 	routeAnnounce actionq.Route = "announce"
-
-	// maxDetail bounds health's detail.
-	maxDetail = 500
 )
 
 // announceRoutes is every announcement's Item.Routes.
@@ -295,37 +291,32 @@ func (m *Module) sendAnnouncement(ctx context.Context, mode AnnounceMode, ch sno
 	return fmt.Errorf("send announcement in %d: %w", ch, err)
 }
 
-// announceHealth adds the announcements' fields to h and returns problems with theirs appended,
-// while announcements are on: Announced, Announcements dropped, in shadow Would announce, and
-// the queue's fields; Announcement channel missing in channel mode when the cache lacks it or
-// Discord answered Unknown Channel; each paused channel announcements still go to; the queue's
-// problem.
-func (m *Module) announceHealth(ctx context.Context, s *Settings, now time.Time, h *core.Health, problems []string) []string {
-	if s.Announce != AnnounceHere && s.Announce != AnnounceChannel {
-		return problems
+// announceHealth adds the announcements' part of health while they are on: those made and dropped,
+// while silent those logged, and a problem while the channel of channel mode is missing (the cache
+// lacks it or Discord answered Unknown Channel) and per paused channel they still go to.
+func (m *Module) announceHealth(s *Settings, now time.Time, h *core.Health, since, shadow *core.Group) {
+	since.Figures = append(since.Figures,
+		core.Figure{Label: msgHealthAnnounced(), Value: core.Count(m.announced.Load())})
+	if n := m.announceDropped.Load(); n > 0 {
+		h.Headline(msgHealthAnnounceDropped(), core.Count(n))
 	}
-	h.Fields = append(h.Fields,
-		core.Field{Name: "Announced", Value: strconv.FormatInt(m.announced.Load(), 10)},
-		core.Field{Name: "Announcements dropped", Value: strconv.FormatInt(m.announceDropped.Load(), 10)})
 	if m.silent(s) {
-		h.Fields = append(h.Fields, core.Field{Name: "Would announce", Value: strconv.FormatInt(m.wouldAnnounce.Load(), 10)})
+		shadow.Figures = append(shadow.Figures,
+			core.Figure{Label: msgHealthWouldAnnounce(), Value: core.Count(m.wouldAnnounce.Load())})
 	}
 	if s.Announce == AnnounceChannel &&
 		(!m.channelCached(s.AnnounceChannel) || m.unknownChannel.Load() == uint64(s.AnnounceChannel)) {
-		problems = append(problems, "Announcement channel missing")
+		h.Add(core.Problem{
+			State: core.StateDegraded, Text: msgHealthNoChannel(), Fix: core.FixSetting("levels", "announce_channel"),
+		})
 	}
+	var paused []core.Problem
 	for _, ch := range m.limits.pausedChannels(now) {
 		if s.Announce == AnnounceHere || ch == s.AnnounceChannel {
-			problems = append(problems, "<#"+ch.String()+">: missing permissions")
+			paused = append(paused, core.Problem{
+				State: core.StateDegraded, Subject: core.ChannelID(ch), Text: core.MsgHealthMissingPermissions(),
+			})
 		}
 	}
-	state, detail, fields := m.queue.Health(ctx)
-	h.Fields = append(h.Fields, fields...)
-	if state != core.StateOK {
-		problems = append(problems, detail)
-	}
-	return problems
+	h.AddAll(paused)
 }
-
-// truncateDetail cuts health's detail to maxDetail.
-func truncateDetail(s string) string { return discordfmt.Truncate(s, maxDetail) }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // startJobs runs the module's flush and announcement jobs until the returned stop, which waits
@@ -103,8 +104,8 @@ func TestFlushEvery10s(t *testing.T) {
 		if n := h.logs.count(slog.LevelError, ""); n != 0 {
 			t.Errorf("%d error logs, want none", n)
 		}
-		if hl := h.m.Health(t.Context()); hl.State != core.StateOK || hl.Fields[0].Value != "0" || hl.Fields[1].Value != "just now" {
-			t.Errorf("health = %+v, want OK, 0 unsaved, flushed just now", hl)
+		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "0" || healthtest.Figure(&hl, "Last save") == "never" {
+			t.Errorf("health = %+v, want OK, 0 unsaved, saved", hl)
 		}
 	})
 }
@@ -135,7 +136,7 @@ func TestFlushFailedKeptWrittenOnce(t *testing.T) {
 		h.say(t, member1, chanA) // inside the cooldown: a message, in the buffer and the kept batch
 		h.say(t, member2, chanA)
 		hl := h.m.Health(t.Context())
-		if hl.State != core.StateOK || hl.Fields[0].Value != "2" || hl.Fields[1].Value != "Never" {
+		if hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "2" || healthtest.Figure(&hl, "Last save") != "never" {
 			t.Errorf("health = %+v, want OK under a minute, 2 unsaved (member 1 once), never flushed", hl)
 		}
 		h.db.fail(faultBefore, faultBefore, faultBefore, faultBefore, faultBefore, faultBefore)
@@ -146,7 +147,7 @@ func TestFlushFailedKeptWrittenOnce(t *testing.T) {
 			}
 		}
 		hl = h.m.Health(t.Context())
-		if hl.State != core.StateDegraded || hl.Detail != "XP not saved for 1m" {
+		if hl.Worst() != core.StateDegraded || healthtest.Problems(&hl) != "XP not saved for 1m. Check the database" {
 			t.Errorf("health = %+v, want Degraded, XP not saved for 1m", hl)
 		}
 		if n := h.logs.count(slog.LevelWarn, "flush failed"); n != 2 {
@@ -158,7 +159,7 @@ func TestFlushFailedKeptWrittenOnce(t *testing.T) {
 		landedEqual(t, h.db, 1, 2)
 		awardOf(t, h.db, member1)
 		awardOf(t, h.db, member2)
-		if hl := h.m.Health(t.Context()); hl.State != core.StateOK || hl.Fields[0].Value != "0" {
+		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsaved members") != "0" {
 			t.Errorf("health = %+v, want OK, 0 unsaved", hl)
 		}
 	})
@@ -285,7 +286,7 @@ func TestBoundRefusesAndNotes(t *testing.T) {
 			t.Errorf("member 1: %d messages, want 2", e.msgs)
 		}
 		hl := h.m.Health(t.Context())
-		if hl.State != core.StateDegraded || hl.Detail != "Buffer full" {
+		if hl.Worst() != core.StateDegraded || healthtest.Problems(&hl) != "Too much unsaved XP: some was lost" {
 			t.Errorf("health = %+v, want Degraded, Buffer full", hl)
 		}
 		time.Sleep(time.Minute - time.Millisecond)
@@ -303,7 +304,7 @@ func TestBoundRefusesAndNotes(t *testing.T) {
 		if !strings.Contains(text, "XP not recorded for 1 member") || !strings.Contains(text, member3.String()) {
 			t.Errorf("notice = %q, want the title and member 3", text)
 		}
-		if hl := h.m.Health(t.Context()); hl.State != core.StateOK {
+		if hl := h.m.Health(t.Context()); hl.Worst() != core.StateOK {
 			t.Errorf("health = %+v a minute later, want OK", hl)
 		}
 		if n := h.logs.count(slog.LevelWarn, "members with xp dropped"); n != 1 {

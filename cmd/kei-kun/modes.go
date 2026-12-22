@@ -71,7 +71,7 @@ type discordOut struct {
 }
 
 // featureBuild builds the feature modules of one buildHost in their modes (ADR 0020 §1, §4) and
-// records what it built, for the host's Config.Modes, the runs saved once the host started, and
+// records what it built, for the host's Config.Modules, the runs saved once the host started, and
 // the Modules page.
 type featureBuild struct {
 	ctx     context.Context //nolint:containedctx // buildHost's, for Resume, during buildHost only
@@ -79,6 +79,7 @@ type featureBuild struct {
 	runs    map[string]modes.Run
 	out     discordOut // the bot's own
 	started time.Time
+	text    fieldText
 	log     *slog.Logger
 
 	running map[string]core.Mode // every feature module's mode this run
@@ -88,10 +89,10 @@ type featureBuild struct {
 }
 
 func newFeatureBuild(ctx context.Context, set botSettings, runs map[string]modes.Run, out discordOut,
-	started time.Time, log *slog.Logger,
+	started time.Time, text fieldText, log *slog.Logger,
 ) *featureBuild {
 	b := &featureBuild{
-		ctx: ctx, set: set, runs: runs, out: out, started: started, log: log,
+		ctx: ctx, set: set, runs: runs, out: out, started: started, text: text, log: log,
 		running: map[string]core.Mode{}, built: map[string]bool{}, resumed: map[string]bool{},
 	}
 	for _, f := range features() {
@@ -110,9 +111,9 @@ func (b *featureBuild) feature(name string, problems []core.FieldError, build fu
 	mode := b.running[name]
 	switch {
 	case mode == core.ModeOff:
-		return standIn(name, core.ModeOff, problems), false
+		return standIn(name, core.ModeOff, nil), false
 	case len(problems) > 0:
-		return standIn(name, mode, problems), false
+		return standIn(name, mode, b.text.problems(core.StateDown, problems)), false
 	}
 	out := b.out
 	if mode == core.ModeShadow {
@@ -135,7 +136,7 @@ func (b *featureBuild) feature(name string, problems []core.FieldError, build fu
 		if err := r.Resume(b.ctx); err != nil {
 			b.log.ErrorContext(b.ctx, "resume failed, module down", slog.String("module", name), slog.Any("err", err))
 			b.resumed[name] = true
-			return standIn(name, mode, []core.FieldError{core.TextError("resume: " + err.Error())}), false
+			return standIn(name, mode, []core.Problem{settings.NotStarted()}), false
 		}
 	}
 	b.built[name] = true
@@ -230,6 +231,10 @@ func (b *featureBuild) attribute(ctx context.Context, changes []modes.Change) {
 // of each inner switch (settings.FieldInfo.Silent).
 type fieldText struct {
 	labels, silent map[string]core.Msg
+	// fields and titles are each group's, by its name; groups is each module's first group.
+	fields map[string][]settings.FieldInfo
+	titles map[string]core.Msg
+	groups map[string]string
 }
 
 // newFieldText reads the fields' text of every settings group in catalog.
@@ -239,9 +244,16 @@ func newFieldText(catalog *i18n.Catalog, guild snowflake.ID) (fieldText, error) 
 	if err != nil {
 		return fieldText{}, err
 	}
-	t := fieldText{labels: map[string]core.Msg{}, silent: map[string]core.Msg{}}
+	t := fieldText{
+		labels: map[string]core.Msg{}, silent: map[string]core.Msg{},
+		fields: map[string][]settings.FieldInfo{}, titles: map[string]core.Msg{}, groups: map[string]string{},
+	}
 	for _, g := range groups {
 		fields := g.Fields()
+		t.fields[g.Name()], t.titles[g.Name()] = fields, g.Title()
+		if _, ok := t.groups[g.Module()]; !ok {
+			t.groups[g.Module()] = g.Name()
+		}
 		for i := range fields {
 			f := &fields[i]
 			key := g.Name() + "." + f.Key
@@ -431,7 +443,7 @@ func (r *restarter) Requested() bool {
 // standIn is settings.StandIn for the feature module name in mode, with its static declarations
 // (none for a name staticModules lacks: TestBuildHostSharedDown's permissions and
 // TestEveryRouteGated's catalog check catch it).
-func standIn(name string, mode core.Mode, problems []core.FieldError) core.Module {
+func standIn(name string, mode core.Mode, problems []core.Problem) core.Module {
 	var st settings.Static
 	if i := slices.IndexFunc(staticModules(), func(m staticModule) bool { return m.name == name }); i >= 0 {
 		st = staticModules()[i].st

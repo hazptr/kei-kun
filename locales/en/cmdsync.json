@@ -1,0 +1,22 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/cmdsync",
+  "health.pending": "Commands not registered",
+  "@health.pending": {
+    "description": "Health problem: Discord doesn't know the bot's slash commands yet; a link that fixes it can follow."
+  },
+  "health.no_answer": "Commands not registered: Discord didn't answer",
+  "@health.no_answer": {
+    "description": "Health problem."
+  },
+  "health.refused": "Commands not registered. Discord says: {cause}",
+  "@health.refused": {
+    "description": "Health problem.",
+    "placeholders": {
+      "cause": {
+        "type": "String",
+        "example": "Invalid Form Body"
+      }
+    }
+  }
+}

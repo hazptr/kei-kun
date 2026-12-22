@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // fakeCatalog is the extension catalog a test sets, counting its calls.
@@ -477,8 +478,8 @@ func TestCatalogErrorKeepsMap(t *testing.T) {
 	}
 }
 
-// Hints on (or trial) with an empty catalog is Degraded with the line naming Settings →
-// Extensions; off, or before the first map, it isn't.
+// Hints on (or trial) with an empty catalog is Degraded; off, or before the first map, it
+// isn't.
 func TestCatalogHealth(t *testing.T) {
 	t.Parallel()
 	h := newSyncHarness(t)
@@ -486,35 +487,35 @@ func TestCatalogHealth(t *testing.T) {
 	s := h.set.Current()
 	s.Hints, s.HintChannels = HintsOn, nil
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); got.State != core.StateOK {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 		t.Errorf("before the first map = %+v", got)
 	}
 	h.catalog(0)
 	got := h.m.Health(h.ctx)
-	if got.State != core.StateDegraded || got.Detail != hintsNoExts {
+	if got.Worst() != core.StateDegraded || healthtest.Problems(&got) != "Hints: No extensions read yet" {
 		t.Errorf("hints on, empty catalog = %+v", got)
 	}
 	s.Hints = HintsTrial
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); got.Detail != hintsNoExts {
+	if got := h.m.Health(h.ctx); healthtest.Problems(&got) != "Hints: No extensions read yet" {
 		t.Errorf("hints trial, empty catalog = %+v", got)
 	}
 	s.Hints = HintsOff
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); got.State != core.StateOK {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 		t.Errorf("hints off, empty catalog = %+v", got)
 	}
 	s.Hints = HintsOn
 	h.set.set(s)
 	h.cat.set(catalogFixture()...)
 	h.catalog(catalogEvery)
-	if got := h.m.Health(h.ctx); got.State != core.StateOK {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 		t.Errorf("hints on with a catalog = %+v", got)
 	}
 }
 
 // The extension settings invalid, or without a repository, are Degraded at once while hints
-// run, each line naming Settings → Extensions (ADR 0017 §7); off, they aren't.
+// run; off, they aren't.
 func TestCatalogHealthSettings(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -522,8 +523,8 @@ func TestCatalogHealthSettings(t *testing.T) {
 		noRepos, invalid bool
 		want             string
 	}{
-		{"invalid", false, true, "Hints: the extension settings are invalid. Fix them in Settings → Extensions."},
-		{"no repositories", true, false, "Hints: no extension repositories. Add one in Settings → Extensions."},
+		{"invalid", false, true, "Hints: Extension settings not valid"},
+		{"no repositories", true, false, "Hints: No extension repositories. Add one"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -533,23 +534,20 @@ func TestCatalogHealthSettings(t *testing.T) {
 			s := h.set.Current()
 			s.Hints, s.HintChannels = HintsOn, nil
 			h.set.set(s)
-			if got := h.m.Health(h.ctx); got.State != core.StateDegraded || got.Detail != tt.want {
+			if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || healthtest.Problems(&got) != tt.want {
 				t.Errorf("before the first map = %+v, want %q", got, tt.want)
 			}
 			h.cat.set(catalogFixture()...)
 			h.catalog(0)
-			if got := h.m.Health(h.ctx); got.State != core.StateDegraded || got.Detail != tt.want {
+			if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || healthtest.Problems(&got) != tt.want {
 				t.Errorf("with a catalog = %+v, want %q", got, tt.want)
 			}
 			s.Hints = HintsOff
 			h.set.set(s)
-			if got := h.m.Health(h.ctx); got.State != core.StateOK {
+			if got := h.m.Health(h.ctx); got.Worst() != core.StateOK {
 				t.Errorf("hints off = %+v", got)
 			}
 		})
-	}
-	if !strings.Contains(hintsNoExts, "Settings → Extensions") {
-		t.Errorf("%q names no settings page", hintsNoExts)
 	}
 }
 
@@ -564,8 +562,8 @@ func TestCatalogCutHealth(t *testing.T) {
 	h.cat.mu.Unlock()
 	h.catalog(0)
 	got := h.m.Health(h.ctx)
-	if !slices.Contains(got.Fields, core.Field{Name: "Catalog", Value: "cut at 2 extensions"}) {
-		t.Errorf("fields = %v", got.Fields)
+	if n := healthtest.Figure(&got, "Extensions used"); n != "2" {
+		t.Errorf("extensions used = %q in %+v", n, got)
 	}
 }
 

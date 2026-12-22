@@ -198,8 +198,8 @@ func TestHoneypotBanTypedNil(t *testing.T) {
 		WithDescription(fmt.Sprintf("<@%d> spam\\_bot (`%d`) in <#%d>\n```\n%s\n```", userID, userID, honeypotCh, spamText)).
 		AddField("Error", "add ban: <nil>", false)
 	checkAlert(t, h, want, "", "", &discord.AllowedMentions{})
-	if got := failedActions(t, h.svc.m); got != "1" {
-		t.Errorf("failed actions = %s, want 1", got)
+	if got := failedActions(t, h.svc.m); got != 1 {
+		t.Errorf("failed actions = %d, want 1", got)
 	}
 	if n := h.logs.find("action panicked"); n != 0 {
 		t.Errorf("action panicked logged %d times, want none", n)

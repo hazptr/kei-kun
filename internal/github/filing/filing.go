@@ -74,7 +74,7 @@ type Deps struct {
 	// Settings is the filing group; nil while the stored one is invalid (Problems), which leaves
 	// only the forms' switches out of use.
 	Settings core.Source[Settings]
-	Problems []core.FieldError
+	Problems []core.Problem
 	Shared   core.Source[core.Shared]
 	Secrets  *secrets.Store
 	Client   *Client

@@ -11,8 +11,12 @@ const (
 	UnknownFileSize = unknownFileSize
 )
 
-// HumanBytes renders a size as the health row shows it.
-func HumanBytes(n int) string { return humanBytes(n) }
+// LastDrop is why the last dropped post was dropped.
+func LastDrop(p *Poster) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.dropWhy
+}
 
 // Size is a post's approximate size as the queue counts it.
 func Size(p Post) int { return p.size() }

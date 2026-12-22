@@ -1,0 +1,19 @@
+== bound: ok
+* Servers left: 3
+
+== leaving: degraded
+! degraded Leaving 1 other server
+* Servers left: 0
+
+== not bound: degraded
+! degraded Not in a server yet. Add the bot to yours
+* Servers left: 0
+
+== public bot: degraded
+! degraded Public Bot is on. Turn it off in the Discord developer portal
+* Servers left: 0
+
+== check failing: degraded
+! degraded Discord doesn't answer the check of the application
+* Servers left: 0
+

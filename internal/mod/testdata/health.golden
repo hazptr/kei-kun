@@ -1,0 +1,13 @@
+== one ban: ok
+* Temporary bans: 1
+queue Purges: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== its end fails: degraded
+! degraded 1 temporary ban couldn't be ended. The mod log says why
+* Temporary bans: 1
+queue Purges: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== database down: degraded
+! degraded Status not available
+queue Purges: 0 of 64, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+

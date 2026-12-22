@@ -3,6 +3,7 @@ package host_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
@@ -16,7 +17,7 @@ import (
 // it owns reaches a gate); one On does.
 func TestShadowRegistersNoCommands(t *testing.T) {
 	t.Parallel()
-	h, _, _ := newHost(t, host.Config{Modes: map[string]core.Mode{"spam": core.ModeShadow, "tags": core.ModeOn}})
+	h, _, _ := newHost(t, host.Config{Modules: modules(map[string]core.Mode{"spam": core.ModeShadow, "tags": core.ModeOn})})
 	mustRegister(t, h,
 		&commander{
 			name: "spam", cmds: []core.Command{slashCmd("spam", func(r handler.Router) { r.SlashCommand("/spam", noopSlash) })},
@@ -45,7 +46,7 @@ func TestShadowRegistersNoCommands(t *testing.T) {
 func TestShadowVerdictPasses(t *testing.T) {
 	t.Parallel()
 	for _, v := range []core.Verdict{core.Claim, core.Drop} {
-		h, _, _ := newHost(t, host.Config{Inline: true, Modes: map[string]core.Mode{"spam": core.ModeShadow}})
+		h, _, _ := newHost(t, host.Config{Inline: true, Modules: modules(map[string]core.Mode{"spam": core.ModeShadow, "levels": core.ModeOn})})
 		var ran []string
 		spam := &trigger{name: "spam", on: func(context.Context, *core.Message) (core.Verdict, error) {
 			ran = append(ran, "spam")
@@ -69,10 +70,10 @@ func TestShadowVerdictPasses(t *testing.T) {
 
 // TestModesPermissionsAndHealth: the required set skips Off modules (ActivePermissions) while
 // the full set, the invite's, keeps them; each health row carries its module's mode, "" for one
-// Config.Modes doesn't name (a core service).
+// a core service.
 func TestModesPermissionsAndHealth(t *testing.T) {
 	t.Parallel()
-	h, _, _ := newHost(t, host.Config{Modes: map[string]core.Mode{"bans": core.ModeOff, "posts": core.ModeOn}})
+	h, _, _ := newHost(t, host.Config{Modules: modules(map[string]core.Mode{"bans": core.ModeOff, "posts": core.ModeOn, "core": ""})})
 	mustRegister(t, h,
 		permissioned{"bans", discord.PermissionBanMembers},
 		permissioned{"posts", discord.PermissionSendMessages},
@@ -89,5 +90,29 @@ func TestModesPermissionsAndHealth(t *testing.T) {
 		if got := healthOf(t, h, name).Mode; got != want {
 			t.Errorf("%s row mode %q, want %q", name, got, want)
 		}
+	}
+}
+
+// modules are Config.Modules' entries for modules in modes, "" for a core service.
+func modules(modes map[string]core.Mode) map[string]core.ModuleInfo {
+	infos := make(map[string]core.ModuleInfo, len(modes))
+	for name, mode := range modes {
+		infos[name] = core.ModuleInfo{Label: core.Literal("The " + name), Group: name, Mode: mode}
+	}
+	return infos
+}
+
+// TestModulesUnnamed: with Config.Modules set, Register refuses a module it doesn't name; a row
+// carries what it says of the module.
+func TestModulesUnnamed(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newHost(t, host.Config{Modules: modules(map[string]core.Mode{"tags": core.ModeOn})})
+	if err := h.Register(named{"tags"}, named{"levels"}); err == nil || !strings.Contains(err.Error(), `"levels"`) {
+		t.Errorf("register = %v, want levels refused: it has no label", err)
+	}
+	h, _, _ = newHost(t, host.Config{Modules: modules(map[string]core.Mode{"tags": core.ModeOn})})
+	mustRegister(t, h, named{"tags"})
+	if row := healthOf(t, h, "tags"); row.Label.English() != "The tags" || row.Group != "tags" {
+		t.Errorf("row = %+v, want the module's label and group", row)
 	}
 }

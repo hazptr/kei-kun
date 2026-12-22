@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -24,7 +23,7 @@ const (
 	StateNoAVX2
 )
 
-// String names the state as the dashboard shows it.
+// String names the state for logs.
 func (s State) String() string {
 	switch s {
 	case StateNotRunning:
@@ -120,29 +119,39 @@ func (t *stats) median() time.Duration {
 	return sorted[len(sorted)/2]
 }
 
-// Health implements core.Reporter. The detail is always the reader's state (ADR 0028 §9). A reader
-// that isn't running is no loss of this service's: a feature that needs it says so.
+// Health implements core.Reporter: the reader's state and what became of the images (ADR 0028 §9).
+// A reader that isn't running is no loss of this service's: a feature that needs it says so.
 func (s *Service) Health(context.Context) core.Health {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	h := core.Health{Detail: "Image reader: " + s.state.String()}
+	var h core.Health
 	if s.state == StateRunning && s.stats.slow() {
-		h.State, h.Detail = core.StateDegraded, "Image reader: slow"
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthSlow()})
 	}
-	count := func(name string, n int64) {
-		h.Fields = append(h.Fields, core.Field{Name: name, Value: strconv.FormatInt(n, 10)})
-	}
-	count("Images read", s.stats.read)
+	h.Headline(msgHealthReader(), s.state.msg())
+	h.Headline(msgHealthRead(), core.Count(s.stats.read))
 	if len(s.stats.times) > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Median time", Value: duration.Format(s.stats.median().Round(time.Millisecond))})
+		h.Figure(msgHealthMedian(), core.Literal(duration.Format(s.stats.median().Round(time.Millisecond))))
 	}
-	count("Waiting", int64(len(s.queue)))
-	count("Skipped: full", s.stats.full)
-	count("Skipped: late", s.stats.late)
-	count("Failed", s.stats.failed)
-	count("Several images", s.stats.several)
+	h.Figure(msgHealthLate(), core.Count(s.stats.late))
+	h.Figure(msgHealthSeveral(), core.Count(s.stats.several))
 	if s.version != "" {
-		h.Fields = append(h.Fields, core.Field{Name: "Reader version", Value: s.version})
+		h.Figure(msgHealthVersion(), core.Literal(s.version))
 	}
+	h.Queues = []core.QueueHealth{{
+		Label: msgHealthImages(), Waiting: len(s.queue), Max: cap(s.queue), Dropped: s.stats.full, Failed: s.stats.failed,
+	}}
 	return h
+}
+
+// msg names the state for people.
+func (s State) msg() core.Msg {
+	switch s {
+	case StateNotRunning:
+		return msgHealthNotRunning()
+	case StateNoAVX2:
+		return msgHealthNoAvx2()
+	default: // StateRunning
+		return msgHealthRunning()
+	}
 }

@@ -2,7 +2,11 @@
 
 package levels
 
-import "github.com/hazptr/kei-kun/internal/core"
+import (
+	"time"
+
+	"github.com/hazptr/kei-kun/internal/core"
+)
 
 // msgAnnounce: "{member} reached level {level, number}!"
 func msgAnnounce(member string, level int) core.Msg {
@@ -331,6 +335,192 @@ func msgCmdRank() core.Msg {
 	return core.Msg{
 		ID:      "levels.cmd_rank",
 		Pattern: "Show a member's level and rank",
+	}
+}
+
+// msgHealthAnnounceDropped: "Announcements dropped"
+func msgHealthAnnounceDropped() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.announce_dropped",
+		Pattern: "Announcements dropped",
+	}
+}
+
+// msgHealthAnnounceQueue: "Announcements"
+func msgHealthAnnounceQueue() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.announce_queue",
+		Pattern: "Announcements",
+	}
+}
+
+// msgHealthAnnounced: "Announced"
+func msgHealthAnnounced() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.announced",
+		Pattern: "Announced",
+	}
+}
+
+// msgHealthFull: "Too much unsaved XP: some was lost"
+func msgHealthFull() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.full",
+		Pattern: "Too much unsaved XP: some was lost",
+	}
+}
+
+// msgHealthLast: "Last members"
+func msgHealthLast() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.last",
+		Pattern: "Last members",
+	}
+}
+
+// msgHealthNoChannel: "Announcement channel deleted. Choose another"
+func msgHealthNoChannel() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.no_channel",
+		Pattern: "Announcement channel deleted. Choose another",
+	}
+}
+
+// msgHealthNotRecorded: "Not recorded"
+func msgHealthNotRecorded() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.not_recorded",
+		Pattern: "Not recorded",
+	}
+}
+
+// msgHealthNotSaved: "XP not saved for {age}. Check the database"
+func msgHealthNotSaved(age time.Duration) core.Msg {
+	return core.Msg{
+		ID:      "levels.health.not_saved",
+		Args:    []core.Arg{{Name: "age", Value: age}},
+		Pattern: "XP not saved for {age}. Check the database",
+	}
+}
+
+// msgHealthParentUnknown: "Parent unknown"
+func msgHealthParentUnknown() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.parent_unknown",
+		Pattern: "Parent unknown",
+	}
+}
+
+// msgHealthRoleAbove: "Above the bot's role. Move the bot's role up"
+func msgHealthRoleAbove() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.role_above",
+		Pattern: "Above the bot's role. Move the bot's role up",
+	}
+}
+
+// msgHealthRoleManaged: "Managed by an integration. Choose another role"
+func msgHealthRoleManaged() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.role_managed",
+		Pattern: "Managed by an integration. Choose another role",
+	}
+}
+
+// msgHealthRoleMissing: "Role deleted. Remove the reward"
+func msgHealthRoleMissing() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.role_missing",
+		Pattern: "Role deleted. Remove the reward",
+	}
+}
+
+// msgHealthRoleQueue: "Role changes"
+func msgHealthRoleQueue() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.role_queue",
+		Pattern: "Role changes",
+	}
+}
+
+// msgHealthRolesChanged: "Roles changed"
+func msgHealthRolesChanged() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.roles_changed",
+		Pattern: "Roles changed",
+	}
+}
+
+// msgHealthRolesRefused: "Role changes refused"
+func msgHealthRolesRefused() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.roles_refused",
+		Pattern: "Role changes refused",
+	}
+}
+
+// msgHealthSaved: "Last save"
+func msgHealthSaved() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.saved",
+		Pattern: "Last save",
+	}
+}
+
+// msgHealthScopeMisses: "Scope cache misses"
+func msgHealthScopeMisses() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.scope_misses",
+		Pattern: "Scope cache misses",
+	}
+}
+
+// msgHealthShadow: "Shadow"
+func msgHealthShadow() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.shadow",
+		Pattern: "Shadow",
+	}
+}
+
+// msgHealthSince: "Since start"
+func msgHealthSince() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.since",
+		Pattern: "Since start",
+	}
+}
+
+// msgHealthSkipped: "Members who left not checked: {cached, number} of {count, number} members known"
+func msgHealthSkipped(cached, count int) core.Msg {
+	return core.Msg{
+		ID:      "levels.health.skipped",
+		Args:    []core.Arg{{Name: "cached", Value: cached}, {Name: "count", Value: count}},
+		Pattern: "Members who left not checked: {cached, number} of {count, number} members known",
+	}
+}
+
+// msgHealthUnsaved: "Unsaved members"
+func msgHealthUnsaved() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.unsaved",
+		Pattern: "Unsaved members",
+	}
+}
+
+// msgHealthWouldAnnounce: "Would announce"
+func msgHealthWouldAnnounce() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.would_announce",
+		Pattern: "Would announce",
+	}
+}
+
+// msgHealthWouldSync: "Would sync roles"
+func msgHealthWouldSync() core.Msg {
+	return core.Msg{
+		ID:      "levels.health.would_sync",
+		Pattern: "Would sync roles",
 	}
 }
 

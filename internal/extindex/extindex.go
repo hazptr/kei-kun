@@ -9,11 +9,9 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
@@ -23,7 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/failtext"
 )
 
 // Name is the service's module name and settings group (ADR 0017 §2).
@@ -41,10 +39,6 @@ const (
 	maxLastError  = 200 // runes of last_error
 	degradedAfter = 3   // failures in a row before a server or connection failure degrades health
 	badPercent    = 10  // bad entries over this share of the index degrade health
-	maxFieldValue = 1024
-	// hostStatsRoom is what /status adds after the module's fields: the host counters' line at
-	// its longest (seven counters of 19 digits, " · " between them) and its line break.
-	hostStatsRoom = 220
 )
 
 // errBudget is the run's fetch budget, or the job's context, ending during a fetch: not the
@@ -62,7 +56,7 @@ type fetcher interface {
 // knows no feature.
 type Service struct {
 	settings core.Source[Settings] // nil while the stored group is invalid
-	problems []core.FieldError     // the stored group's problems while it is invalid
+	problems []core.Problem        // the stored group's problems while it is invalid
 	pool     *pgxpool.Pool
 	guild    snowflake.ID
 	fetch    fetcher
@@ -84,7 +78,7 @@ var (
 // New returns the service for guild. src is the extensions group's live value; while the stored
 // group is invalid main passes src nil and its problems, and the service keeps serving what it
 // stored (ADR 0017 §3). f fetches indexes (NewFetcher); now is the clock.
-func New(src core.Source[Settings], problems []core.FieldError, pool *pgxpool.Pool, guild snowflake.ID, f fetcher,
+func New(src core.Source[Settings], problems []core.Problem, pool *pgxpool.Pool, guild snowflake.ID, f fetcher,
 	now func() time.Time, log *slog.Logger,
 ) *Service {
 	return &Service{
@@ -437,175 +431,106 @@ func (s *Service) purge(ctx context.Context) error {
 }
 
 // Health implements core.Reporter (ADR 0010 §10, ADR 0017 §7): Down with the problems while the
-// group is invalid (the stored data still served); otherwise failing repositories get a field
-// each, in settings order, and the rest are collapsed into one. No repositories is OK.
+// group is invalid (the stored data still served); otherwise how many repositories and extensions
+// there are, and a group per failing repository, in settings order. No repositories is OK.
 func (s *Service) Health(ctx context.Context) core.Health {
+	var h core.Health
 	cur, ok := s.current()
 	if !ok {
-		return invalidHealth(s.problems)
+		h.AddAll(s.problems)
+		return h
 	}
 	repos := repositories(&cur)
-	if len(repos) == 0 {
-		return core.Health{Detail: "No repositories"}
-	}
 	feeds, err := listFeeds(ctx, s.pool, s.guild)
-	if err != nil {
-		return core.Health{State: core.StateDegraded, Detail: err.Error()}
+	var counts map[string]int
+	if err == nil {
+		counts, err = countListed(ctx, s.pool, s.guild)
 	}
-	counts, err := countListed(ctx, s.pool, s.guild)
 	if err != nil {
-		return core.Health{State: core.StateDegraded, Detail: err.Error()}
+		s.log.WarnContext(ctx, "read repositories for health", slog.Any("err", err))
+		h.Add(core.NoStatus())
+		return h
 	}
-	return health(repos, feeds, counts, s.now())
+	reposHealth(&h, repos, feeds, counts)
+	return h
 }
 
-// invalidHealth is Down naming each problem, as settings.Unavailable reports a module that
-// isn't built.
-func invalidHealth(problems []core.FieldError) core.Health {
-	msgs := make([]string, len(problems))
-	fields := make([]core.Field, len(problems))
-	for i, p := range problems {
-		msgs[i] = p.Error()
-		name := p.Field()
-		if name == "" {
-			name = "settings"
-		}
-		fields[i] = core.Field{Name: name, Value: fieldValue(p.English())}
-	}
-	return core.Health{State: core.StateDown, Detail: "invalid settings: " + strings.Join(msgs, "; "), Fields: fields}
-}
-
-// health is the service's health: a field per failing repository while the row /status shows
-// stays within 1024 runes (the rest counted in an "and N more" on the last one shown), then the
-// OK repositories collapsed into one field.
-func health(repos []repo, feeds []feed, counts map[string]int, now time.Time) core.Health {
+// reposHealth adds the repositories to h: how many there are, their listed extensions and bad
+// entries, and a group and, when it degrades the service, a problem per failing one.
+func reposHealth(h *core.Health, repos []repo, feeds []feed, counts map[string]int) {
 	byURL := make(map[string]*feed, len(feeds))
 	for i := range feeds {
 		byURL[feeds[i].URL] = &feeds[i]
 	}
-	var h core.Health
-	var failing []core.Field
-	okRepos, okPkgs, okBad, degraded := 0, 0, 0, 0
+	var groups []core.Group
+	var problems []core.Problem
+	pkgs, bad := 0, 0
 	for _, r := range repos {
 		f := byURL[r.url]
 		if f == nil { // added on the next run
-			okRepos++
 			continue
 		}
-		value, bad := problem(f, now)
-		if value == "" {
-			okRepos++
-			okPkgs += counts[r.url]
-			okBad += f.Bad.badEntries()
-			continue
+		pkgs += counts[r.url]
+		bad += f.Bad.badEntries()
+		g, p := failing(f)
+		if g != nil {
+			groups = append(groups, *g)
 		}
-		if bad {
-			degraded++
+		if p != nil {
+			problems = append(problems, *p)
 		}
-		failing = append(failing, core.Field{Name: discordfmt.Escape(repoName(f)), Value: fieldValue(value)})
 	}
-	var fixed []core.Field
-	if okRepos > 0 {
-		v := plural(okRepos, "repository", "repositories") + ", " + plural(okPkgs, "extension", "extensions")
-		if okBad > 0 {
-			v += ", " + plural(okBad, "bad entry", "bad entries")
-		}
-		fixed = append(fixed, core.Field{Name: "OK", Value: v})
+	h.Headline(msgHealthRepositories(), core.Count(len(repos)))
+	h.Headline(msgHealthExtensions(), core.Count(pkgs))
+	if bad > 0 {
+		h.Headline(msgHealthBad(), core.Count(bad))
 	}
-	if degraded > 0 {
-		h.State = core.StateDegraded
-		h.Detail = strconv.Itoa(degraded) + " of " + plural(len(repos), "repository", "repositories") + " failing"
-	}
-	// /status's row: "Degraded: <detail>", a line break, the fields, then the host counters.
-	room := maxFieldValue - hostStatsRoom - utf8.RuneCountInString("Degraded: "+discordfmt.Escape(h.Detail)) - 1
-	h.Fields = append(BoundFields(failing, fixed, room), fixed...)
-	return h
+	h.AddGroups(groups)
+	h.AddAll(problems)
 }
 
-// fieldSep is what /status puts between a module's fields; each is shown as "name: value".
-const fieldSep = " · "
-
-// fieldSepLen is fieldSep's length in runes.
-const fieldSepLen = 3
-
-func fieldLen(f core.Field) int {
-	return utf8.RuneCountInString(f.Name) + len(": ") + utf8.RuneCountInString(f.Value)
-}
-
-// BoundFields is as many of fields as fit room runes of a /status row with fixed after them,
-// the last one kept ending with "and N more" for the rest. The first is kept whatever its
-// length, its value cut to fit. extannounce bounds its health row the same way.
-func BoundFields(fields, fixed []core.Field, room int) []core.Field {
-	for _, f := range fixed {
-		room -= fieldLen(f) + fieldSepLen
-	}
-	more := func(n int) string { return fieldSep + "and " + strconv.Itoa(n) + " more" }
-	used := 0
-	for i, f := range fields {
-		need := fieldLen(f) + fieldSepLen
-		if i < len(fields)-1 {
-			need += utf8.RuneCountInString(more(len(fields))) // room for the line if the next is cut
-		}
-		if used+need <= room {
-			used += fieldLen(f) + fieldSepLen
-			continue
-		}
-		out := slices.Clone(fields[:max(i, 1)])
-		last := &out[len(out)-1]
-		tail := more(len(fields) - len(out))
-		if i == 0 {
-			fit := room - utf8.RuneCountInString(last.Name) - len(": ") - utf8.RuneCountInString(fieldSep+tail)
-			last.Value = discordfmt.Truncate(last.Value, max(fit, 1))
-		}
-		last.Value += tail
-		return out
-	}
-	return fields
-}
-
-// problem is f's health value when it is failing, invalid or over the bad-entry share, ""
-// otherwise; degraded reports whether it degrades the service.
-func problem(f *feed, now time.Time) (value string, degraded bool) {
-	parts, degraded := failing(f, now)
+// failing is f's group when it is failing, invalid or over the bad-entry share, nil otherwise, and
+// its problem when that degrades the service: an invalid index, a 4xx, a Retry-After wait or too
+// many bad entries at once, other failures from the third in a row.
+func failing(f *feed) (*core.Group, *core.Problem) {
+	name := core.Literal(repoName(f))
 	overBad := f.Bad.Entries > 0 && f.Bad.badEntries()*100 > f.Bad.Entries*badPercent
-	if f.Bad.any() && (len(parts) > 0 || overBad) {
-		parts = append(parts, plural(f.Bad.badEntries(), "bad entry", "bad entries")+" of "+strconv.Itoa(f.Bad.Entries))
+	failed := f.Failures > 0 || f.State == stateInvalid
+	if !failed && !overBad {
+		return nil, nil
 	}
-	return strings.Join(parts, ", "), degraded || overBad
+	g := &core.Group{Title: name, State: core.StateDegraded}
+	add := func(label core.Msg, v core.Value) { g.Figures = append(g.Figures, core.Figure{Label: label, Value: v}) }
+	p := &core.Problem{State: core.StateDegraded, Subject: name, Fix: core.FixSetting(Name, "repositories")}
+	if failed {
+		p.Text = failtext.Msg(cmp.Or(f.LastError, invalidReason))
+		if f.NextAt != nil {
+			p.Retry = *f.NextAt
+		}
+		add(msgHealthError(), p.Text)
+		add(msgHealthFailures(), core.Count(f.Failures))
+		add(msgHealthNext(), core.At(p.Retry))
+	}
+	if f.Bad.any() {
+		add(msgHealthBad(), core.Ratio{N: int64(f.Bad.badEntries()), Of: int64(f.Bad.Entries)})
+	}
+	switch {
+	case failed && degrades(f):
+	case overBad:
+		p.Text, p.Retry = msgHealthManyBad(f.Bad.badEntries(), f.Bad.Entries), time.Time{}
+	default:
+		return g, nil
+	}
+	return g, p
 }
 
-// failing is f's failure, its reason and next try, when it is failing or invalid; degraded
-// reports whether it degrades the service: an invalid index, a 4xx or a Retry-After wait at
-// once, other failures from the third in a row.
-func failing(f *feed, now time.Time) (parts []string, degraded bool) {
-	if f.Failures == 0 && f.State != stateInvalid {
-		return nil, false
-	}
-	reason := discordfmt.Escape(cmp.Or(f.LastError, invalidReason))
-	if f.Failures > 1 {
-		reason += " (" + strconv.Itoa(f.Failures) + "×)"
-	}
-	next := "due"
-	if f.NextAt != nil {
-		if d := f.NextAt.Sub(now).Round(time.Minute); d > 0 {
-			next = "next " + duration.Format(d)
-		}
-	}
-	degraded = f.State == stateInvalid || f.RetryAfter || f.LastStatus >= 400 && f.LastStatus < 500 ||
+// degrades reports whether a failing f degrades the service: every failure of its own at once, the
+// server's or the network's from the third in a row.
+func degrades(f *feed) bool {
+	return f.State == stateInvalid || f.RetryAfter || f.LastStatus >= 400 && f.LastStatus < 500 ||
 		failureKind(f.LastError) == unstorableReason || f.Failures >= degradedAfter
-	return []string{reason, next}, degraded
 }
 
 // repoName is how health names a repository: the index's name, else its URL's host and path,
 // cut to 100 runes.
 func repoName(f *feed) string { return ShownRepo(Repo{Name: f.RepoName, URL: f.URL}) }
-
-// fieldValue keeps a health value within Discord's 1024 runes.
-func fieldValue(s string) string { return discordfmt.Truncate(s, maxFieldValue) }
-
-func plural(n int, one, other string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return strconv.Itoa(n) + " " + other
-}

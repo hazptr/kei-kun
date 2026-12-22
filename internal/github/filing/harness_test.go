@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 	"github.com/hazptr/kei-kun/internal/people"
@@ -384,6 +385,25 @@ func newEnv(t *testing.T) *env {
 	}
 	e.s = e.service("discord secret")
 	return e
+}
+
+// health is what filing adds to the github module's health.
+func (e *env) health() core.Health {
+	e.t.Helper()
+	var h core.Health
+	e.s.Health(e.t.Context(), &h)
+	return h
+}
+
+// problems is filing's health problems, "subject: text" each.
+func (e *env) problems() []string {
+	e.t.Helper()
+	h := e.health()
+	out := make([]string, 0, len(h.Problems))
+	for i := range h.Problems {
+		out = append(out, healthtest.Problems(&core.Health{Problems: h.Problems[i : i+1]}))
+	}
+	return out
 }
 
 func (e *env) service(discordToken string) *Service {

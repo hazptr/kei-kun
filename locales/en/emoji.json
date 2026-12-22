@@ -571,5 +571,29 @@
   "settings.bttv.help": "Add from BetterTTV links.",
   "@settings.bttv.help": {
     "description": "Settings form: help under the BetterTTV switch."
+  },
+  "health.down": "7TV can't be reached",
+  "@health.down": {
+    "description": "Health problem: the emoji site 7TV failed; the next try follows it."
+  },
+  "health.search_paused": "7TV search paused: too many requests",
+  "@health.search_paused": {
+    "description": "Health problem: 7TV asked the bot to wait; the end of the pause follows it."
+  },
+  "health.static": "Static",
+  "@health.static": {
+    "description": "Health figure: static emoji of the server, used of the slots there are."
+  },
+  "health.animated": "Animated",
+  "@health.animated": {
+    "description": "Health figure: animated emoji of the server, used of the slots there are."
+  },
+  "health.listed": "Last listed",
+  "@health.listed": {
+    "description": "Health figure: when the bot last read the server's emoji."
+  },
+  "health.writes_paused": "Changes paused until",
+  "@health.writes_paused": {
+    "description": "Health figure: Discord asked the bot to wait before the next emoji change."
   }
 }

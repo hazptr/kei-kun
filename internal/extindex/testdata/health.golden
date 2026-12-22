@@ -1,0 +1,147 @@
+== polled: ok
+* Repositories: 1
+* Extensions: 2
+
+== no repositories: ok
+* Repositories: 0
+* Extensions: 0
+
+== settings invalid: down
+! down Status not available
+  fix: extensions/interval
+
+== all well, bad entries: ok
+* Repositories: 3
+* Extensions: 15
+* Bad entries: 2
+
+== unreachable once: ok
+* Repositories: 3
+* Extensions: 15
+[a.example/index.json] degraded
+  Error: Can't be reached
+  Failures in a row: 1
+  Next try: 2026-12-01T12:01:30Z
+
+== 503 for the third time: degraded
+! degraded A: Server error (HTTP 503), retry 2026-12-01T12:20:00Z
+  fix: extensions/repositories
+* Repositories: 3
+* Extensions: 5
+[A] degraded
+  Error: Server error (HTTP 503)
+  Failures in a row: 3
+  Next try: 2026-12-01T12:20:00Z
+
+== 404 at once: degraded
+! degraded b.example/x/index.min.json: Not found (HTTP 404), retry 2026-12-01T12:05:00Z
+  fix: extensions/repositories
+* Repositories: 3
+* Extensions: 10
+[b.example/x/index.min.json] degraded
+  Error: Not found (HTTP 404)
+  Failures in a row: 1
+  Next try: 2026-12-01T12:05:00Z
+
+== retry-after at once: degraded
+! degraded A: Server error (HTTP 503), retry 2026-12-01T13:00:00Z
+  fix: extensions/repositories
+* Repositories: 3
+* Extensions: 5
+[A] degraded
+  Error: Server error (HTTP 503)
+  Failures in a row: 1
+  Next try: 2026-12-01T13:00:00Z
+
+== invalid, and bad entries over 10 %: degraded
+! degraded A_*: Not a valid extension index, retry 2026-12-01T12:01:00Z
+  fix: extensions/repositories
+! degraded b.example/x/index.min.json: Broken: 3 of 20 entries can't be used
+  fix: extensions/repositories
+* Repositories: 3
+* Extensions: 15
+* Bad entries: 3
+[A_*] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: 2026-12-01T12:01:00Z
+[b.example/x/index.min.json] degraded
+  Bad entries: 3/20
+
+== not storable at once: degraded
+! degraded A: Answer can't be read, retry 2026-12-01T12:05:00Z
+  fix: extensions/repositories
+* Repositories: 3
+* Extensions: 5
+[A] degraded
+  Error: Answer can't be read
+  Failures in a row: 1
+  Next try: 2026-12-01T12:05:00Z
+
+== every repository of a full list: degraded
+! degraded r00.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r01.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r02.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r03.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r04.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r05.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r06.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r07.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r08.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded r09.example/index.json: Not a valid extension index
+  fix: extensions/repositories
+! degraded and 1 more
+  fix: extensions/repositories
+* Repositories: 11
+* Extensions: 0
+[r00.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r01.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r02.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r03.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r04.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r05.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r06.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r07.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r08.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[r09.example/index.json] degraded
+  Error: Not a valid extension index
+  Failures in a row: 1
+  Next try: never
+[and 1 more] degraded
+

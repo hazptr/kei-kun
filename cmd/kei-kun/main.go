@@ -248,9 +248,9 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 
 // newIndex is the extension index (extindex), a shared service: always built, its group valid or not,
 // whatever its consumers' modes (ADR 0017 §3, ADR 0020 §2).
-func newIndex(cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool, log *slog.Logger) *extindex.Service {
+func newIndex(cfg Config, guild snowflake.ID, set botSettings, text fieldText, pool *pgxpool.Pool, log *slog.Logger) *extindex.Service {
 	f := extindex.NewFetcher(extindex.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
-	return extindex.New(set.extensions.src, set.extensions.problems, pool, guild, f, time.Now, log)
+	return extindex.New(set.extensions.src, text.problems(core.StateDown, set.extensions.problems), pool, guild, f, time.Now, log)
 }
 
 // repoModules builds the modules that follow repositories, in this order: the extension index
@@ -291,7 +291,7 @@ func filingService(fb *featureBuild, d featureDeps, out discordOut) *filing.Serv
 		fb.err = errors.Join(fb.err, err)
 	}
 	return filing.New(filing.Deps{
-		Pool: d.pool, GuildID: d.guild, Settings: d.set.filing.src, Problems: d.set.filing.problems,
+		Pool: d.pool, GuildID: d.guild, Settings: d.set.filing.src, Problems: fb.text.problems(core.StateDegraded, d.set.filing.problems),
 		Shared: orEmpty(d.set.shared.src), Secrets: store, Client: filing.NewClient(version, time.Now),
 		Avatars: filing.NewAvatarClient(), IndexToken: d.cfg.GitHubToken, Posts: out.posts, Locales: d.pick, People: d.ppl,
 		Now: time.Now, Log: d.log.With(slog.String("module", "github")),
@@ -419,7 +419,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if err != nil {
 		return builtHost{}, err
 	}
-	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, posts: posts}, started, log)
+	fb := newFeatureBuild(ctx, set, ops.runs, discordOut{rest: client.Rest, posts: posts}, started, text, log)
 	images := imagetext.New(imagetext.Deps{Socket: cfg.OCRSocket, Version: version, Now: time.Now, Log: log})
 	mods := []core.Module{guard, posts, acc, images}
 	// With shared invalid the modules that open or show cases are down, so cs posts nothing.
@@ -445,7 +445,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	features, chain, pages := featureModules(fb, featureDeps{ //nolint:contextcheck // see above
 		cfg: cfg, guild: guild, set: set, pool: pool, client: client, posts: posts, acc: acc, cs: cs, ppl: ppl,
 		read: read, pick: pick, global: global, emojiREST: emojiREST, log: log,
-		images: images, idx: newIndex(cfg, guild, set, pool, log), issues: extissues.New(),
+		images: images, idx: newIndex(cfg, guild, set, text, pool, log), issues: extissues.New(),
 	})
 	mods = append(mods, features...)
 	if fb.err != nil {
@@ -453,12 +453,13 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	}
 
 	h := host.New(host.Config{
-		GuildID: guild, Intents: intents, Locales: pick, Access: acc, Members: client.Caches, Modes: fb.running,
+		GuildID: guild, Intents: intents, Locales: pick, Access: acc, Members: client.Caches,
+		Modules: moduleInfo(text, fb.running),
 	}, log)
 	st := status.New(version, started, h, gw, pick, text.silentLabel)
 	hc := healthcheck.New(cfg.HealthFile, h, gw, time.Now, log)
 	pc := permissions.NewCheck(client.ApplicationID, guild, h, client.Caches, client)
-	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, acc, log)
+	sync := cmdsync.New(client.Rest, client.ApplicationID, guild, h, acc, pc, log)
 	mods = append(mods, st, hc, pc, sync)
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
@@ -722,7 +723,7 @@ type commandsView struct{ m *cmdsync.Module }
 // once a registration has a result (the zero state before the first one is neither).
 func (v commandsView) CommandsState() (pending, refused bool) {
 	st := v.m.State()
-	return !st.Registered && (st.NotInServer || st.Cause != ""), st.NotInServer
+	return !st.Registered && (st.NotInServer || st.Failed), st.NotInServer
 }
 
 // settingsSection is the dashboard's settings section over the registered groups (every

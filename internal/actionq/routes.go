@@ -538,42 +538,12 @@ func (q *Queue) waitingOnLocked(on func(Route) bool) int {
 	return n
 }
 
-// sortedRoutesLocked is the routes in name order. q.mu must be held.
-func (q *Queue) sortedRoutesLocked() []*routeState {
-	out := slices.Collect(maps.Values(q.routes))
-	slices.SortFunc(out, func(a, b *routeState) int { return strings.Compare(string(a.name), string(b.name)) })
-	return out
-}
-
-// pausedRoutesLocked is the Paused routes field: "none", or each route not closed as "<route>
-// until <time>" or "<route> probing", in name order. q.mu must be held.
-func (q *Queue) pausedRoutesLocked(now time.Time) string {
-	var parts []string
-	for _, rs := range q.sortedRoutesLocked() {
-		q.phaseLocked(rs, now)
-		switch rs.phase {
-		case routeOpen:
-			parts = append(parts, string(rs.name)+" until "+rs.until.UTC().Format(time.RFC3339))
-		case routeProbing:
-			parts = append(parts, string(rs.name)+" probing")
-		case routeClosed:
-		}
-	}
-	if len(parts) == 0 {
-		return "none"
-	}
-	return strings.Join(parts, ", ")
-}
-
-// routesDetailLocked is the Degraded text of the paused routes, "" if none makes the queue
-// Degraded: those open, and those probing with an item waiting for them or a probe running.
-// q.mu must be held.
-func (q *Queue) routesDetailLocked(now time.Time) string {
+// routesHeldLocked reports whether paused routes are a problem of the queue: those open, and those
+// probing with an item waiting for them or a probe running; how many items wait for them, and the
+// first next try (zero: probing). q.mu must be held.
+func (q *Queue) routesHeldLocked(now time.Time) (held int, next time.Time, paused bool) {
 	failing := map[Route]bool{}
-	routes := q.sortedRoutesLocked()
-	names := make([]string, 0, len(routes))
-	var next time.Time
-	for _, rs := range routes {
+	for _, rs := range q.routes {
 		q.phaseLocked(rs, now)
 		switch {
 		case rs.phase == routeOpen:
@@ -585,18 +555,12 @@ func (q *Queue) routesDetailLocked(now time.Time) string {
 			continue
 		}
 		failing[rs.name] = true
-		names = append(names, string(rs.name))
 	}
-	if len(names) == 0 {
-		return ""
-	}
-	try := "probing"
-	if !next.IsZero() {
-		try = "next try " + next.UTC().Format(time.RFC3339)
+	if len(failing) == 0 {
+		return 0, time.Time{}, false
 	}
 	// Counted by a scan, not summed from waitingOn: an item listing two failing routes is one held.
-	return fmt.Sprintf("paused: %s failing, %d held, %s", strings.Join(names, ", "),
-		q.waitingOnLocked(func(r Route) bool { return failing[r] }), try)
+	return q.waitingOnLocked(func(r Route) bool { return failing[r] }), next, true
 }
 
 // routeStatsLocked is Stats' Routes. q.mu must be held.

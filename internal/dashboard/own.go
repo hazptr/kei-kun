@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -146,7 +145,6 @@ func (d *Dashboard) me(w http.ResponseWriter, r *http.Request) error {
 // them; for a viewer without dashboard.setup the dashboard's own row leaves out the listen
 // address, the web directory and the listen error.
 func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
-	setup := webapi.ViewerOf(r).Can(CapSetup)
 	p := d.locales.ForRequest(r)
 	rows := d.health.Health(r.Context())
 	out := Status{
@@ -158,9 +156,6 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 	}
 	for i := range rows {
 		row := &rows[i]
-		if row.Module == d.Name() && !setup {
-			d.redact(r.Context(), &row.Health)
-		}
 		m := ModuleStatus{
 			Module: row.Module, Mode: string(row.Mode), State: row.Health.State.String(), Detail: row.Health.Detail,
 			Silent: d.silentSwitches(p, row.Health.Silent),
@@ -172,10 +167,7 @@ func (d *Dashboard) status(w http.ResponseWriter, r *http.Request) error {
 			},
 		}
 		for _, f := range row.Health.Fields {
-			// The invite link goes as permissions.inviteUrl only, never as a row's text.
-			if f.Name != permissions.FieldInvite {
-				m.Fields = append(m.Fields, HealthField{Name: f.Name, Value: f.Value})
-			}
+			m.Fields = append(m.Fields, HealthField{Name: f.Name, Value: f.Value})
 		}
 		out.Modules = append(out.Modules, m)
 	}
@@ -210,17 +202,4 @@ func writeJSON(w http.ResponseWriter, v any) error {
 		return fmt.Errorf("answer: %w", err)
 	}
 	return nil
-}
-
-// redact replaces the dashboard's own report in its host row h with the one for non-Admin
-// staff, keeping the fields the host added and a state the host raised.
-func (d *Dashboard) redact(ctx context.Context, h *core.Health) {
-	short := d.healthReport(ctx, false)
-	fields := short.Fields
-	for _, f := range h.Fields {
-		if f.Name != healthFieldListen && f.Name != healthFieldWebDir && f.Name != healthFieldSessions {
-			fields = append(fields, f)
-		}
-	}
-	h.Fields, h.Detail, h.State = fields, short.Detail, max(h.State, short.State)
 }

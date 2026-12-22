@@ -12,8 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,8 +46,6 @@ const (
 	tickEvery = time.Second
 	// reloadEvery is how often it retries a failed load.
 	reloadEvery = 30 * time.Second
-	// maxNamed bounds the channels health names.
-	maxNamed = 5
 )
 
 // discordREST is what the module does on Discord (the client's REST API).
@@ -412,49 +408,37 @@ func (m *Module) write(ctx context.Context, fn func(q db.DBTX) (stored, error)) 
 	return nil
 }
 
-// Health implements core.Reporter: how many stickies there are, run and were posted, Degraded
-// before the first load (tried here when the job hasn't yet), after a failed one and while a
-// channel fails (named), and the queue's fields.
+// Health implements core.Reporter: how many of the stickies run and how often they were posted, and
+// the queue; problems before the first load (tried here when the job hasn't yet), after a failed
+// one and per channel that fails.
 func (m *Module) Health(ctx context.Context) core.Health {
 	var h core.Health
-	degrade := func(detail string) {
-		h.State = max(h.State, core.StateDegraded)
-		if h.Detail != "" {
-			h.Detail += ", "
-		}
-		h.Detail += detail
-	}
-	total, active, posts, failing, loaded := m.summary()
+	sum, loaded := m.summary()
 	if !loaded && m.load(ctx) == nil { // a failure is logged by the job, which tries it again
-		total, active, posts, failing, loaded = m.summary()
+		sum, loaded = m.summary()
 	}
 	if !loaded {
-		degrade("Stickies not loaded")
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthNotLoaded()})
 	} else {
 		if m.stale.Load() {
-			degrade("Stickies outdated: reload failed")
+			h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthOutdated()})
 		}
-		h.Fields = append(h.Fields, core.Field{Name: "Stickies", Value: strconv.Itoa(total)},
-			core.Field{Name: "Active stickies", Value: strconv.Itoa(active)},
-			core.Field{Name: "Posts", Value: strconv.FormatInt(posts, 10)})
+		h.Headline(msgHealthActive(), core.Ratio{N: sum.active, Of: sum.total})
+		h.Figure(msgHealthPosts(), core.Count(sum.posts))
+		h.AddAll(sum.failing)
 	}
-	if n := len(failing); n > maxNamed {
-		failing = append(failing[:maxNamed:maxNamed], "and "+strconv.Itoa(n-maxNamed)+" more")
-	}
-	if len(failing) > 0 {
-		degrade(strings.Join(failing, ", "))
-	}
-	state, detail, fields := m.queue.Health(ctx)
-	h.Fields = append(h.Fields, fields...)
-	if state > core.StateOK {
-		degrade(detail)
-		h.State = max(h.State, state)
-	}
+	m.queue.Report(ctx, &h, msgHealthQueue())
 	return h
 }
 
-// summary is what Health shows; failing names each channel that fails and why, by channel.
-func (m *Module) summary() (total, active int, posts int64, failing []string, loaded bool) {
+// summary is what Health shows of the stickies.
+type summary struct {
+	total, active, posts int64
+	failing              []core.Problem // each channel that fails, by ID
+}
+
+// summary reads the stickies in memory; false before the first load.
+func (m *Module) summary() (summary, bool) {
 	_, guildCached := m.caches.Guild(m.guild)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -463,27 +447,28 @@ func (m *Module) summary() (total, active int, posts int64, failing []string, lo
 		channels = append(channels, ch)
 	}
 	slices.Sort(channels)
+	s := summary{posts: m.posts}
 	for _, ch := range channels {
 		e := m.stickies[ch]
 		if !e.deleted {
-			total++
+			s.total++
 		}
 		if e.wanted() {
-			active++
+			s.active++
 		}
-		name := ch.String()
-		c, ok := m.caches.Channel(ch)
-		if ok {
-			name = "#" + c.Name()
-		}
+		p := core.Problem{State: core.StateDegraded, Subject: core.ChannelID(ch)}
+		_, ok := m.caches.Channel(ch)
 		switch {
 		case e.problem != nil && e.problem.definite:
-			failing = append(failing, name+": "+e.problem.String())
+			p.Text = e.problem.msg
 		case e.wanted() && !ok && guildCached:
-			failing = append(failing, name+": channel deleted")
+			p.Text = msgHealthNoChannel()
+		default:
+			continue
 		}
+		s.failing = append(s.failing, p)
 	}
-	return total, active, m.posts, failing, m.loaded
+	return s, m.loaded
 }
 
 // problem is why a sticky's last item failed.
@@ -492,9 +477,6 @@ type problem struct {
 	definite bool // Discord refuses it: the same call fails again
 	msg      core.Msg
 }
-
-// String is the problem as health shows it.
-func (p *problem) String() string { return strings.TrimSuffix(p.msg.English(), ".") }
 
 func (p *problem) Error() string { return p.err.Error() }
 func (p *problem) Unwrap() error { return p.err }

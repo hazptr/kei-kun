@@ -8,7 +8,6 @@ import (
 	"iter"
 	"log/slog"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -128,15 +127,18 @@ func (s *Module) Jobs() []core.Job {
 // Health implements core.Reporter: the estimated number of cached messages. A failed read is
 // Down: without the cache, delete and edit logs have no content.
 func (s *Module) Health(ctx context.Context) core.Health {
+	var h core.Health
 	n, ok, err := estimateMessages(ctx, s.db)
-	if err != nil {
-		return core.Health{State: core.StateDown, Detail: "message cache: " + err.Error()}
+	switch {
+	case err != nil:
+		s.log.WarnContext(ctx, "estimate cached messages for health", slog.Any("err", err))
+		h.Add(core.Problem{State: core.StateDown, Text: msgHealthUnreadable()})
+	case ok:
+		h.Headline(msgHealthCached(), msgHealthEstimate(int(n)))
+	default:
+		h.Headline(msgHealthCached(), msgHealthNotCounted())
 	}
-	v := "not counted yet"
-	if ok {
-		v = "~" + strconv.FormatInt(n, 10)
-	}
-	return core.Health{Fields: []core.Field{{Name: "Cached messages", Value: v}}}
+	return h
 }
 
 func (s *Module) post(ctx context.Context, channelID snowflake.ID, embeds ...discord.Embed) {

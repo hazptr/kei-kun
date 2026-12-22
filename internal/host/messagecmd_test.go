@@ -266,7 +266,7 @@ func TestMessageCommandSetupAndShadow(t *testing.T) {
 		t.Errorf("Register on the setup host = %v", err)
 	}
 
-	h, _, _ := newHost(t, host.Config{Modes: map[string]core.Mode{"a": core.ModeShadow}})
+	h, _, _ := newHost(t, host.Config{Modules: modules(map[string]core.Mode{"a": core.ModeShadow, "b": ""})})
 	mustRegister(t, h, msgs("a", msgCmd("Pin it", core.Public)), msgs("b", msgCmd("Pin it", core.Public)))
 	if got, g := h.Commands(), h.Gates(); len(got) != 1 || len(g) != 1 || g[0].Module != "b" {
 		t.Errorf("Commands %v, Gates %v: want b's only", got, h.Gates())

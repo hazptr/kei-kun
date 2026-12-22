@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // signInFrom runs the whole flow for user from the client address addr with the headers hdr:
@@ -277,8 +279,8 @@ func TestBackoffOffWithoutProxies(t *testing.T) {
 		rs[0].attrs["trusted_proxies"] != "none" || rs[0].attrs["header"] != "X-Forwarded-For" {
 		t.Errorf("start info %+v", rs)
 	}
-	if h := e.d.Health(t.Context()); !strings.Contains(h.Detail, "Trusted proxies: not set") {
-		t.Errorf("health %q", h.Detail)
+	if h := e.d.Health(t.Context()); !strings.Contains(healthtest.Problems(&h), "Trusted proxies not set") {
+		t.Errorf("health %q", healthtest.Problems(&h))
 	}
 
 	on := newOAuthEnv(t, oauthOpts{baseURL: "https://" + testHost, shared: staffAccess(), proxies: "loopback", header: "CF-Connecting-IP"})
@@ -289,8 +291,8 @@ func TestBackoffOffWithoutProxies(t *testing.T) {
 		rs[0].attrs["trusted_proxies"] != "127.0.0.0/8,::1/128" || rs[0].attrs["header"] != "Cf-Connecting-Ip" {
 		t.Errorf("start info %+v", rs)
 	}
-	if h := on.d.Health(t.Context()); strings.Contains(h.Detail, "Trusted proxies") {
-		t.Errorf("health %q", h.Detail)
+	if h := on.d.Health(t.Context()); strings.Contains(healthtest.Problems(&h), "Trusted proxies") {
+		t.Errorf("health %q", healthtest.Problems(&h))
 	}
 }
 

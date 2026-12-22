@@ -25,6 +25,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -222,7 +223,7 @@ func TestDismissInThread(t *testing.T) {
 	if got := h.hints(9051); len(got) != 1 {
 		t.Errorf("hints in another thread = %v", got)
 	}
-	if v := healthField(h.m.Health(h.ctx), "Hints dismissed"); v != "0" { // restarted: counted since the start
+	if v := healthFigure(h.m, "Dismissed"); v != "0" { // restarted: counted since the start
 		t.Errorf("Hints dismissed after a restart = %q", v)
 	}
 }
@@ -244,7 +245,7 @@ func TestDismissOutsideThread(t *testing.T) {
 	if d := h.dismissals(); len(d) != 0 {
 		t.Errorf("dismissals = %v, want none", d)
 	}
-	if v := healthField(h.m.Health(h.ctx), "Hints dismissed"); v != "1" {
+	if v := healthFigure(h.m, "Dismissed"); v != "1" {
 		t.Errorf("Hints dismissed = %q", v)
 	}
 	h.clk.add(channelHintEvery)
@@ -327,7 +328,7 @@ func TestDismissDeleted(t *testing.T) {
 	if d := h.dismissals(); len(d) != 1 {
 		t.Errorf("dismissals = %v", d)
 	}
-	if v := healthField(h.m.Health(h.ctx), "Hints dismissed"); v != "0" {
+	if v := healthFigure(h.m, "Dismissed"); v != "0" {
 		t.Errorf("Hints dismissed = %q, want 0: nothing deleted", v)
 	}
 
@@ -454,12 +455,8 @@ func TestDismissMaxSnowflakes(t *testing.T) {
 	}
 }
 
-// healthField is the value of h's field name, "" without one.
-func healthField(h core.Health, name string) string {
-	for _, f := range h.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
+// healthFigure is the value of m's health figure labelled label, "" without one.
+func healthFigure(m *Module, label string) string {
+	h := m.Health(context.Background())
+	return healthtest.Figure(&h, label)
 }

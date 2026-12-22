@@ -193,6 +193,54 @@ func msgFieldSlot() core.Msg {
 	}
 }
 
+// msgHealthAnimated: "Animated"
+func msgHealthAnimated() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.animated",
+		Pattern: "Animated",
+	}
+}
+
+// msgHealthDown: "7TV can't be reached"
+func msgHealthDown() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.down",
+		Pattern: "7TV can't be reached",
+	}
+}
+
+// msgHealthListed: "Last listed"
+func msgHealthListed() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.listed",
+		Pattern: "Last listed",
+	}
+}
+
+// msgHealthSearchPaused: "7TV search paused: too many requests"
+func msgHealthSearchPaused() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.search_paused",
+		Pattern: "7TV search paused: too many requests",
+	}
+}
+
+// msgHealthStatic: "Static"
+func msgHealthStatic() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.static",
+		Pattern: "Static",
+	}
+}
+
+// msgHealthWritesPaused: "Changes paused until"
+func msgHealthWritesPaused() core.Msg {
+	return core.Msg{
+		ID:      "emoji.health.writes_paused",
+		Pattern: "Changes paused until",
+	}
+}
+
 // msgImageRefused: "Image refused."
 func msgImageRefused() core.Msg {
 	return core.Msg{

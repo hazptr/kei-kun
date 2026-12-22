@@ -104,7 +104,7 @@ type noticeOutcome struct {
 	status  noticeStatus
 	would   string       // noticeWould: wouldPost, wouldEdit, wouldDelete or "" (up to date)
 	link    string       // noticePosted: the message's link
-	reason  string       // noticeFailed and noticeRetrying: Discord's message, or the missing permissions
+	reason  core.Msg     // noticeFailed and noticeRetrying: Discord's message, or the missing permissions
 	retryAt time.Time    // noticeRetrying: the next try
 	channel snowflake.ID // the channel the would-do is about
 }
@@ -382,7 +382,7 @@ func (s *Module) EventsDropped(_ context.Context, d core.EventDrops) {
 type noticeErr struct {
 	err      error
 	definite bool
-	reason   string
+	reason   core.Msg // for health
 }
 
 func (e *noticeErr) Error() string { return e.err.Error() }
@@ -430,10 +430,11 @@ func (s *Module) settleNotice(ctx context.Context, want noticeWant, gen uint64, 
 	}
 	if err != nil { // the store: transient
 		n.settled, n.retryAt = false, now.Add(noticeRetryTransient)
-		n.out = noticeOutcome{status: noticeRetrying, retryAt: n.retryAt}
+		n.out = noticeOutcome{status: noticeRetrying, reason: msgHealthDatabase(), retryAt: n.retryAt}
 		return
 	}
-	if s.shadow && out.status == noticeWould && out != n.out {
+	if s.shadow && out.status == noticeWould &&
+		(n.out.status != noticeWould || out.would != n.out.would || out.channel != n.out.channel) {
 		attrs := []slog.Attr{slog.Uint64("channel", uint64(out.channel))}
 		switch out.would {
 		case wouldPost:
@@ -556,21 +557,25 @@ func call(ctx context.Context) (context.Context, context.CancelFunc) {
 // permissions named from the caches for a 50001 or 50013 when they can be, else Discord's
 // message; otherwise transient.
 func (r *noticeRun) failure(what string, err error) error {
-	f := discorderr.Classify(err)
-	reason := err.Error()
-	var re *rest.Error
-	if errors.As(err, &re) && re != nil && re.Message != "" {
-		reason = re.Message
+	ne := &noticeErr{err: fmt.Errorf("%s: %w", what, err), reason: msgHealthNoAnswer()}
+	if discorderr.Classify(err).Kind != discorderr.Refused {
+		return ne
 	}
-	if f.Kind != discorderr.Refused {
-		return &noticeErr{err: fmt.Errorf("%s: %w", what, err), reason: reason}
-	}
+	ne.definite, ne.reason = true, msgHealthRefused(refusal(err))
 	if discorderr.MissingPermissions(err) {
 		if missing := r.missing(); missing != "" {
-			reason = "missing " + missing
+			ne.reason = msgHealthMissing(missing)
 		}
 	}
-	return &noticeErr{err: fmt.Errorf("%s: %w", what, err), definite: true, reason: reason}
+	return ne
+}
+
+// refusal is what Discord said of a call it refused.
+func refusal(err error) string {
+	if re, ok := errors.AsType[*rest.Error](err); ok && re != nil && re.Message != "" {
+		return re.Message
+	}
+	return "HTTP " + strconv.Itoa(discorderr.Classify(err).Status)
 }
 
 // deleteOld deletes the row's message, the notice of another channel or one no longer wanted:
@@ -928,64 +933,45 @@ func (r *noticeRun) verify() {
 	n.mu.Unlock()
 }
 
-// noticeHealth adds the notice's field (and an old notice's) to the health so far, Degraded for
-// failed, channel_not_found and log_channel unless already Degraded.
-func (s *Module) noticeHealth(state core.State, detail string, fields []core.Field) (core.State, string, []core.Field) {
+// noticeHealth adds the notice's figures (and an old notice's) to h, and its problem while it
+// failed or its channel can't have one.
+func (s *Module) noticeHealth(h *core.Health) {
 	n := s.notice
 	n.mu.Lock()
 	out, old := n.out, n.old
 	n.mu.Unlock()
-	fields = append(fields, core.Field{Name: "Honeypot notice", Value: noticeValue(out)})
-	if old != "" {
-		fields = append(fields, core.Field{Name: "Old notice", Value: old})
+	h.Headline(msgHealthNotice(), noticeValue(out))
+	if out.status == noticeRetrying {
+		h.Figure(msgHealthNoticeError(), out.reason)
+		h.Figure(msgHealthNoticeRetry(), core.At(out.retryAt))
 	}
-	if state != core.StateOK {
-		return state, detail, fields
+	if old != "" {
+		h.Figure(msgHealthOldNotice(), core.Link{Text: msgHealthNotDeleted(), URL: old})
+	}
+	p := core.Problem{
+		State: core.StateDegraded, Subject: msgHealthNotice(), Fix: core.FixSetting("antispam", "honeypot_channel"),
 	}
 	switch out.status {
 	case noticeFailed:
-		return core.StateDegraded, "honeypot notice: " + out.reason, fields
+		p.Text = out.reason
 	case noticeChannelNotFound:
-		return core.StateDegraded, "honeypot notice: channel not found", fields
+		p.Text = msgHealthNoticeNoChannel()
 	case noticeLogChannel:
-		return core.StateDegraded, "honeypot notice: channel is a log channel", fields
+		p.Text = msgHealthNoticeLogChannel()
 	case noticeOff, noticePending, noticePosted, noticeRetrying, noticeUnsupported, noticeWould:
+		return
 	}
-	return state, detail, fields
+	h.Add(p)
 }
 
-// noticeValue is the notice's health field.
-func noticeValue(out noticeOutcome) string {
+// noticeValue is the notice's figure: a link to it while it is posted, else its state.
+func noticeValue(out noticeOutcome) core.Value {
 	switch out.status {
-	case noticeOff:
-		return "Off"
 	case noticePosted:
-		return "Posted: " + out.link
-	case noticeRetrying:
-		v := "Retrying at " + out.retryAt.UTC().Format(time.RFC3339)
-		if out.reason != "" {
-			v += ": " + out.reason
-		}
-		return v
-	case noticeFailed:
-		return "Failed: " + out.reason
-	case noticeChannelNotFound:
-		return "Not posted: channel not found"
-	case noticeLogChannel:
-		return "Not posted: log channel"
-	case noticeUnsupported:
-		return "Not posted: forum channel"
+		return core.Link{Text: msgHealthNoticeState(string(out.status)), URL: out.link}
 	case noticeWould:
-		switch out.would {
-		case wouldPost:
-			return "Would post"
-		case wouldEdit:
-			return "Would edit"
-		case wouldDelete:
-			return "Would delete"
-		}
-		return "Up to date"
-	case noticePending:
+		return msgHealthNoticeWould(out.would)
+	case noticeOff, noticePending, noticeRetrying, noticeFailed, noticeChannelNotFound, noticeLogChannel, noticeUnsupported:
 	}
-	return "Pending"
+	return msgHealthNoticeState(string(out.status))
 }

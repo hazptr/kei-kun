@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // antispamCase is the case anti-spam opens for a ban of memberID.
@@ -556,7 +557,7 @@ func TestBackoff(t *testing.T) {
 		if i+1 >= failingAfter {
 			wantHealth, wantLines = core.StateDegraded, []string{line}
 		}
-		if h := e.mod.unbanHealth(t.Context()); h.State != wantHealth || (h.Detail == "Unban failing: 1") != (wantHealth == core.StateDegraded) {
+		if h := e.mod.Health(t.Context()); h.Worst() != wantHealth || (healthtest.Problems(&h) == "1 temporary ban couldn't be ended. The mod log says why") != (wantHealth == core.StateDegraded) {
 			t.Errorf("failure %d: health %+v", i+1, h)
 		}
 		if got := e.logLines(t); !slices.Equal(got, wantLines) {
@@ -573,7 +574,7 @@ func TestBackoff(t *testing.T) {
 	down = false
 	e.looks(t)
 	e.wantState(t, "free done tempban:over/2 unban(expiry)")
-	if h := e.mod.unbanHealth(t.Context()); h.State != core.StateOK || !reflect.DeepEqual(h.Fields, []core.Field{{Name: "Temporary bans", Value: "0"}}) {
+	if h := e.mod.Health(t.Context()); h.Worst() != core.StateOK || healthtest.Figure(&h, "Temporary bans") != "0" {
 		t.Errorf("health %+v", h)
 	}
 }
@@ -848,13 +849,22 @@ func TestManyEndTogether(t *testing.T) {
 	}
 }
 
-// TestHealthDatabase: a failed count says so.
-func TestHealthDatabase(t *testing.T) {
+// TestHealth: the temporary bans, those whose end keeps failing, and a count that can't be read.
+func TestHealth(t *testing.T) {
 	t.Parallel()
 	e := newBanEnv(t)
+	e.tempban(t, time.Hour)
+	one := e.mod.Health(t.Context())
+	e.rest.FailWhere(discordtest.MethodDeleteBan, refusal(rest.JSONErrorCodeLackPermissionsToPerformAction),
+		func(discordtest.Call) bool { return true })
+	for range failingAfter {
+		e.clock.add(time.Hour)
+		e.looks(t)
+	}
+	failing := e.mod.Health(t.Context())
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if h := e.mod.unbanHealth(ctx); h.State != core.StateDegraded || !strings.HasPrefix(h.Detail, "temporary bans: ") {
-		t.Errorf("health %+v", h)
-	}
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "one ban", Health: one}, {Name: "its end fails", Health: failing}, {Name: "database down", Health: e.mod.Health(ctx)},
+	})
 }

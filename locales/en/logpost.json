@@ -1,0 +1,20 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/logpost",
+  "health.posts": "Posts",
+  "@health.posts": {
+    "description": "Health: the queue of posts waiting to be sent to the log channels."
+  },
+  "health.sent": "Sent",
+  "@health.sent": {
+    "description": "Health figure: messages sent to the log channels since the bot started."
+  },
+  "health.dropping": "Too many log posts: some were dropped",
+  "@health.dropping": {
+    "description": "Health problem."
+  },
+  "health.last_failed": "The last log post couldn't be sent",
+  "@health.last_failed": {
+    "description": "Health problem: Discord refused it or didn't answer; the bot's log says why."
+  }
+}

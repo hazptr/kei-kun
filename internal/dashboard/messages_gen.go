@@ -124,6 +124,79 @@ func msgCapUseHelp() core.Msg {
 	}
 }
 
+// msgHealthAuditFailed: "A change couldn't be recorded in the audit log"
+func msgHealthAuditFailed() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.audit_failed",
+		Pattern: "A change couldn't be recorded in the audit log",
+	}
+}
+
+// msgHealthDiscordFailed: "Discord didn't answer when checking a member's access"
+func msgHealthDiscordFailed() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.discord_failed",
+		Pattern: "Discord didn't answer when checking a member's access",
+	}
+}
+
+// msgHealthHeader: "The proxy doesn't send visitors' addresses. Check the client address header"
+func msgHealthHeader() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.header",
+		Pattern: "The proxy doesn't send visitors' addresses. Check the client address header",
+	}
+}
+
+// msgHealthNotServing: "Not reachable: the web server isn't running"
+func msgHealthNotServing() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.not_serving",
+		Pattern: "Not reachable: the web server isn't running",
+	}
+}
+
+// msgHealthProxies: "Trusted proxies not set: sign-in attempts aren't limited per visitor"
+func msgHealthProxies() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.proxies",
+		Pattern: "Trusted proxies not set: sign-in attempts aren't limited per visitor",
+	}
+}
+
+// msgHealthSessions: "Sessions"
+func msgHealthSessions() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.sessions",
+		Pattern: "Sessions",
+	}
+}
+
+// msgHealthSessionsMany: "{n, number}+"
+func msgHealthSessionsMany(n int) core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.sessions_many",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, number}+",
+	}
+}
+
+// msgHealthSessionsUnknown: "Unknown"
+func msgHealthSessionsUnknown() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.sessions_unknown",
+		Pattern: "Unknown",
+	}
+}
+
+// msgHealthWebMissing: "Web files missing. Install the bot again"
+func msgHealthWebMissing() core.Msg {
+	return core.Msg{
+		ID:      "dashboard.health.web_missing",
+		Pattern: "Web files missing. Install the bot again",
+	}
+}
+
 // msgPageInternal: "Internal error. Request ID: {id}."
 func msgPageInternal(id string) core.Msg {
 	return core.Msg{

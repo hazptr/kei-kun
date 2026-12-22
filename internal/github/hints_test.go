@@ -28,6 +28,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -427,7 +428,7 @@ func TestHintsWho(t *testing.T) {
 			t.Errorf("%s: hint = %v, want %v", tt.name, got, tt.want)
 		}
 	}
-	if v := healthField(h.m.Health(t.Context()), "Scope cache misses"); v == "0" || v == "" {
+	if v := healthFigure(h.m, "Scope cache misses"); v == "0" || v == "" {
 		t.Errorf("Scope cache misses = %q, want the uncached role's", v)
 	}
 }
@@ -744,7 +745,7 @@ func TestHintsTrial(t *testing.T) {
 	s := h.set.Current()
 	s.Hints = HintsTrial
 	h.set.set(s)
-	if f := fieldValue(h.m.Health(h.ctx), "Would hint"); f != "None yet" {
+	if f := healthFigure(h.m, "Would hint"); f != "None yet" {
 		t.Errorf("Would hint = %q", f)
 	}
 	h.post(hintMsg(1, hintThread, 1215000000000000801, "Example Scans is broken"))
@@ -764,29 +765,20 @@ func TestHintsTrial(t *testing.T) {
 		strings.Count(logs, `msg="would hint"`) != 2 {
 		t.Errorf("logs = %s", logs)
 	}
-	health := h.m.Health(h.ctx)
-	want := `<#9001>: example-org/app#3; <#9011>: example-org/app#5 example-org/app#2 example-org/app#1`
-	if got := fieldValue(health, "Would hint"); got != want {
+	want := fmt.Sprintf("example-org/app#3 <https://discord.com/channels/%d/9001>; "+
+		"example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/%d/9011>", testGuild, testGuild)
+	if got := healthFigure(h.m, "Would hint"); got != want {
 		t.Errorf("Would hint = %q, want %q", got, want)
 	}
 	for i := range 6 {
 		h.post(hintMsg(snowflake.ID(10+i), hintThread, snowflake.ID(1215000000000000810+i), "Fourth Source"))
 	}
-	if got := strings.Count(fieldValue(h.m.Health(h.ctx), "Would hint"), "<#"); got != maxTrialShown {
+	if got := strings.Count(healthFigure(h.m, "Would hint"), "https://"); got != maxTrialShown {
 		t.Errorf("%d would-be hints shown, want %d", got, maxTrialShown)
 	}
-	if got := fieldValue(h.m.Health(h.ctx), "Hints sent"); got != "0" {
+	if got := healthFigure(h.m, "Sent"); got != "0" {
 		t.Errorf("Hints sent = %q", got)
 	}
-}
-
-func fieldValue(h core.Health, name string) string {
-	for _, f := range h.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
 }
 
 // TestHintsUnknownReferencedMessage: a hint refused because the member's message is gone is
@@ -811,7 +803,7 @@ func TestHintsUnknownReferencedMessage(t *testing.T) {
 	if rows := h.threadRows(hintThread); len(rows) != 1 || rows[0] != scansPkg+"@1" { // the hint, not message 500
 		t.Errorf("rows = %v", rows)
 	}
-	if got := fieldValue(h.m.Health(h.ctx), "Hints sent"); got != "1" {
+	if got := healthFigure(h.m, "Sent"); got != "1" {
 		t.Errorf("Hints sent = %q", got)
 	}
 
@@ -838,7 +830,7 @@ func TestHintsMissingPermissions(t *testing.T) {
 	h.rest.FailWhere(discordtest.MethodCreateMessage,
 		restErr(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction, ""), func(discordtest.Call) bool { return true })
 	h.post(hintMsg(1, hintChan, member, "Example Scans is broken"))
-	if got := h.m.Health(h.ctx); got.State != core.StateDegraded || !strings.Contains(got.Detail, "<#9001>: missing permissions") {
+	if got := h.m.Health(h.ctx); got.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&got), "channel 9001: Missing permissions") {
 		t.Errorf("health = %+v", got)
 	}
 	h.clk.add(channelHintEvery)
@@ -849,7 +841,7 @@ func TestHintsMissingPermissions(t *testing.T) {
 	s := h.set.Current()
 	s.Hints = HintsOff
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); strings.Contains(got.Detail, "missing permissions") {
+	if got := h.m.Health(h.ctx); strings.Contains(healthtest.Problems(&got), "Missing permissions") {
 		t.Errorf("hints off: health = %+v", got)
 	}
 }
@@ -1089,7 +1081,7 @@ func TestShadowNoDiscordWrite(t *testing.T) {
 		t.Errorf("logs = %s", logs)
 	}
 	health := h.m.Health(h.ctx)
-	if fieldValue(health, "Would reply") != "1" || fieldValue(health, "Would hint") == "None yet" || len(health.Silent) != 0 {
+	if healthFigure(h.m, "Would reply") != "1" || healthFigure(h.m, "Would hint") == "None yet" || len(health.Silent) != 0 {
 		t.Errorf("health = %+v", health)
 	}
 
@@ -1101,7 +1093,7 @@ func TestShadowNoDiscordWrite(t *testing.T) {
 	}
 	s.Repositories = nil
 	h.set.set(s)
-	if got := h.m.Health(h.ctx); got.Detail != "Off" || len(got.Silent) != 0 {
+	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Repositories") != "None" || healthtest.Problems(&got) != "" || len(got.Silent) != 0 {
 		t.Errorf("On, hints trial, no repositories: %+v", got)
 	}
 	s.Hints = HintsOn

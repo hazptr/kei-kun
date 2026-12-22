@@ -145,7 +145,7 @@ func TestFirstPastBounds(t *testing.T) {
 			tt.fill(p)
 			filled := logpost.QueuedBytes(p, 5)
 			p.Enqueue(t.Context(), 5, logpost.Post{Content: "over", Embeds: embeds(5)})
-			if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" || h.Detail != "dropping posts: "+tt.full {
+			if h := p.Health(t.Context()); h.Queues[0].Dropped != 1 || logpost.LastDrop(p) != tt.full {
 				t.Fatalf("filled: %+v, want the next post dropped (%s)", h, tt.full)
 			}
 			var lane int
@@ -155,19 +155,19 @@ func TestFirstPastBounds(t *testing.T) {
 				lane += logpost.Size(post)
 				p.Enqueue(t.Context(), 5, post)
 			}
-			if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" {
+			if h := p.Health(t.Context()); h.Queues[0].Dropped != 1 {
 				t.Fatalf("after 4 First posts: %+v, want them admitted", h)
 			}
 			if got := logpost.QueuedBytes(p, 5); got != filled+lane {
 				t.Errorf("queued %d bytes, want %d plus the lane's %d", got, filled, lane)
 			}
 			p.Enqueue(t.Context(), 5, first("f5"))
-			if h := p.Health(t.Context()); field(h, "Dropped posts") != "2" || h.Detail != "dropping posts: first lane full" {
+			if h := p.Health(t.Context()); h.Queues[0].Dropped != 2 || logpost.LastDrop(p) != "first lane full" {
 				t.Errorf("the fifth First post: %+v, want it dropped (first lane full)", h)
 			}
 			// The lane takes nothing from the other posts' bounds: still full, not fuller.
 			p.Enqueue(t.Context(), 5, logpost.Post{Content: "over again", Embeds: embeds(5)})
-			if h := p.Health(t.Context()); field(h, "Dropped posts") != "3" || h.Detail != "dropping posts: "+tt.full {
+			if h := p.Health(t.Context()); h.Queues[0].Dropped != 3 || logpost.LastDrop(p) != tt.full {
 				t.Errorf("an ordinary post with the lane full: %+v, want %s", h, tt.full)
 			}
 			p.Flush(t.Context())
@@ -179,7 +179,7 @@ func TestFirstPastBounds(t *testing.T) {
 			}
 			// Sent, the lane has room again.
 			p.Enqueue(t.Context(), 5, first("again"))
-			if h := p.Health(t.Context()); field(h, "Dropped posts") != "3" || field(h, "Queued posts") != "1" {
+			if h := p.Health(t.Context()); h.Queues[0].Dropped != 3 || h.Queues[0].Waiting != 1 {
 				t.Errorf("a First post after sending: %+v", h)
 			}
 		})
@@ -207,11 +207,11 @@ func TestFirstOnTopOfBounds(t *testing.T) {
 			p.Enqueue(t.Context(), 5, first(string(rune('a'+i))))
 		}
 		p.Enqueue(t.Context(), 5, logpost.Post{Content: "1000th"})
-		if h := p.Health(t.Context()); field(h, "Dropped posts") != "0" || field(h, "Queued posts") != "1004" {
+		if h := p.Health(t.Context()); h.Queues[0].Dropped != 0 || h.Queues[0].Waiting != 1004 {
 			t.Errorf("the 1000th ordinary post with the lane full: %+v, want it admitted", h)
 		}
 		p.Enqueue(t.Context(), 5, logpost.Post{Content: "1001st"})
-		if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" || h.Detail != "dropping posts: queue full" {
+		if h := p.Health(t.Context()); h.Queues[0].Dropped != 1 || logpost.LastDrop(p) != "queue full" {
 			t.Errorf("the 1001st: %+v, want it dropped", h)
 		}
 	})
@@ -224,11 +224,11 @@ func TestFirstOnTopOfBounds(t *testing.T) {
 			p.Enqueue(t.Context(), 5, firstSized(string(rune('a'+i)), 20<<10))
 		}
 		p.Enqueue(t.Context(), 5, filePost(big, 4<<10))
-		if h := p.Health(t.Context()); field(h, "Dropped posts") != "0" || field(h, "Queued posts") != "6" {
+		if h := p.Health(t.Context()); h.Queues[0].Dropped != 0 || h.Queues[0].Waiting != 6 {
 			t.Errorf("an ordinary post within the bytes left, the lane full: %+v, want it admitted", h)
 		}
 		p.Enqueue(t.Context(), 5, filePost(big, 8<<10))
-		if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" || h.Detail != "dropping posts: queue size limit" {
+		if h := p.Health(t.Context()); h.Queues[0].Dropped != 1 || logpost.LastDrop(p) != "queue size limit" {
 			t.Errorf("one past the bytes left: %+v, want it dropped", h)
 		}
 	})
@@ -247,14 +247,14 @@ func TestFirstAccountingReturned(t *testing.T) {
 	big := strings.Repeat("x", logpost.MaxQueueBytes)
 	p.Enqueue(t.Context(), 5, filePost(big, logpost.MaxQueueBytes-(8<<10)))
 	p.Enqueue(t.Context(), 5, filePost(big, 16<<10))
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" || h.Detail != "dropping posts: queue size limit" {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 1 || logpost.LastDrop(p) != "queue size limit" {
 		t.Errorf("a post past 16 MiB after the lane was sent: %+v, want it dropped", h)
 	}
 	p.Flush(t.Context())
 	for range 1001 {
 		p.Enqueue(t.Context(), 5, logpost.Post{Content: "x"})
 	}
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "2" || field(h, "Queued posts") != "1000" {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 2 || h.Queues[0].Waiting != 1000 {
 		t.Errorf("1001 posts after the lane was sent: %+v, want 1000 queued and one dropped", h)
 	}
 }
@@ -269,19 +269,19 @@ func TestFirstSizeCap(t *testing.T) {
 		t.Fatalf("size %d, want %d", n, logpost.MaxFirstBytes)
 	}
 	p.Enqueue(t.Context(), 5, at)
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "0" || field(h, "Queued posts") != "1" {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 0 || h.Queues[0].Waiting != 1 {
 		t.Errorf("a First post of exactly 32 KiB: %+v, want it admitted", h)
 	}
 	over := at
 	over.Content += "c"
 	p.Enqueue(t.Context(), 5, over)
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" || h.Detail != "dropping posts: first post too large" {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 1 || logpost.LastDrop(p) != "first post too large" {
 		t.Errorf("one byte over: %+v", h)
 	}
 	withFile := first("f")
 	withFile.Files = []*discord.File{discord.NewFile("a.txt", "", strings.NewReader("x"))}
 	p.Enqueue(t.Context(), 5, withFile)
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "2" || h.Detail != "dropping posts: first post with files" {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 2 || logpost.LastDrop(p) != "first post with files" {
 		t.Errorf("with a file: %+v", h)
 	}
 }
@@ -294,15 +294,15 @@ func TestFirstStillRefused(t *testing.T) {
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	p.Enqueue(cancelled, 5, first("cancelled"))
-	if h := p.Health(t.Context()); h.Detail != "dropping posts: context cancelled" {
+	if h := p.Health(t.Context()); logpost.LastDrop(p) != "context cancelled" {
 		t.Errorf("cancelled: %+v", h)
 	}
 	if err := p.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	p.Enqueue(t.Context(), 5, first("closed"))
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "2" || h.Detail != "dropping posts: closed" ||
-		h.State != core.StateDegraded || len(r.Created()) != 0 {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 2 || logpost.LastDrop(p) != "closed" ||
+		h.Worst() != core.StateDegraded || len(r.Created()) != 0 {
 		t.Errorf("closed: %+v, sent %d", h, len(r.Created()))
 	}
 }

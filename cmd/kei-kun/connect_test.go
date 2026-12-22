@@ -15,6 +15,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
+	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
 // records captures log records with their attributes.
@@ -63,6 +64,11 @@ func (o *opener) OpenGateway(context.Context) error {
 	return nil
 }
 
+// noReport is a permissions check that knows nothing yet.
+type noReport struct{}
+
+func (noReport) Report() permissions.Report { return permissions.Report{} }
+
 // TestConnectNotInGuild: Discord refusing the commands with Missing Access (50001) is no fatal
 // error: one warning with the guild and the invite link, the gateway opens, and the server's
 // GUILD_CREATE (a join) wakes cmdsync's job, which registers the commands.
@@ -75,7 +81,7 @@ func TestConnectNotInGuild(t *testing.T) {
 	logs := &records{}
 	log := slog.New(logs)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents, Inline: true}, log)
-	cs := cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, log)
+	cs := cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, noReport{}, log)
 	if err := h.Register(cs); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +136,7 @@ func TestShutdownDuringRetry(t *testing.T) {
 	logs := &records{}
 	log := slog.New(logs)
 	h := host.New(host.Config{Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: intents}, log)
-	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, log)); err != nil {
+	if err := h.Register(cmdsync.New(r, discordtest.SelfID, discordtest.GuildID, h, noCaps{}, noReport{}, log)); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
@@ -186,7 +192,7 @@ func cmdsyncState(t *testing.T, h *host.Host) core.State {
 	rows := h.Health(t.Context())
 	for i := range rows {
 		if rows[i].Module == "cmdsync" {
-			return rows[i].Health.State
+			return rows[i].State
 		}
 	}
 	t.Fatal("no cmdsync row")

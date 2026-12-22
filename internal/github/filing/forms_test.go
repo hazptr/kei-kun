@@ -85,10 +85,10 @@ func TestForms(t *testing.T) {
 		t.Errorf("url %s", u)
 	}
 	e.set.Forms = []FormRef{{"example/app/bug.yml"}, {"example/app/odd.yml"}, {"example/app/gone.yml"}}
-	if h := e.s.Health(t.Context()); !slices.Equal(h.Problems, []string{
-		"example/app/odd.yml: unknown element type slider", "example/app/gone.yml: form not found",
+	if got := e.problems(); !slices.Equal(got, []string{
+		"example/app/odd.yml: Unknown field type: slider", "example/app/gone.yml: Form deleted. Switch it off",
 	}) {
-		t.Errorf("health problems %q", h.Problems)
+		t.Errorf("health problems %q", got)
 	}
 
 	// A failed read keeps the last copy and stops no other target.
@@ -124,15 +124,15 @@ func TestFormsUnread(t *testing.T) {
 	if f.ReadAt != nil || !slices.Equal(f.Failed, []FormsFailure{{Target: "Example/App", Problem: "Access refused"}}) {
 		t.Errorf("forms %+v", f)
 	}
-	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
-		t.Errorf("problems after one read %q", h.Problems)
+	if got := e.problems(); len(got) != 0 {
+		t.Errorf("problems after one read %q", got)
 	}
 	for range failingAfter - 1 {
 		e.clk.add(formsEvery)
 		e.step()
 	}
-	if h := e.s.Health(t.Context()); !slices.Equal(h.Problems, []string{"Example/App: reading forms failing: HTTP 403"}) {
-		t.Errorf("problems %q", h.Problems)
+	if got := e.problems(); !slices.Equal(got, []string{"Example/App: Issue forms: Access refused"}) {
+		t.Errorf("problems %q", got)
 	}
 	// A file in the folder's place is answered as an object.
 	e.gh.edit(func() { e.gh.status[listing] = http.StatusOK })
@@ -146,8 +146,8 @@ func TestFormsUnread(t *testing.T) {
 	if f, _ = call[Forms](e, "POST "+PathRefresh, map[string]any{}); len(f.Failed) != 0 || f.ReadAt == nil {
 		t.Errorf("read again: %+v", f)
 	}
-	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
-		t.Errorf("problems once read %q", h.Problems)
+	if got := e.problems(); len(got) != 0 {
+		t.Errorf("problems once read %q", got)
 	}
 }
 
@@ -180,14 +180,14 @@ func TestCanary(t *testing.T) {
 	_, _ = e.serve("GET "+PathAccount, nil)
 	_, _ = e.serve("GET "+PathForms, nil)
 	_, _ = e.serve("POST "+PathTest, map[string]any{})
-	health := fmt.Sprintf("%+v", e.s.Health(t.Context()))
+	health := fmt.Sprintf("%+v", e.health())
 	e.gh.srv.CloseClientConnections()
 	e.gh.srv.Close()
 	_, _ = e.serve("POST "+PathTest, map[string]any{})
 	_, _ = e.serve("POST "+PathCheck, tokenBody(tokenC, 0, "example/app"))
 	_, _ = e.serve("POST "+PathDisconnect, Disconnect{Revoke: true})
 	e.step()
-	health += fmt.Sprintf("%+v %+v %#v", e.s.Health(t.Context()), e.posts.texts(), e.s.indexToken)
+	health += fmt.Sprintf("%+v %+v %#v", e.health(), e.posts.texts(), e.s.indexToken)
 
 	var tables strings.Builder
 	for _, table := range []string{"secrets", "github_filing_account", "github_filing_targets", "github_forms", "github_filing_revocation"} {

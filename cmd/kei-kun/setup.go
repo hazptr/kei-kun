@@ -230,7 +230,7 @@ type setupHostDeps struct {
 // its setup variant; no feature module. Without the dashboard it logs the setup link, the one
 // way to the invite screen then.
 func newSetupHost(cfg Config, d setupHostDeps, log *slog.Logger) (*host.Host, error) {
-	h := host.New(host.Config{Intents: intents}, log)
+	h := host.New(host.Config{Intents: intents, Modules: host.Services()}, log)
 	mods := []core.Module{d.guard, healthcheck.New(cfg.HealthFile, h, d.gateway, time.Now, log)}
 	invite := permissions.SetupInviteURL(d.appID, requiredPermissions())
 	if cfg.Dashboard.On() {

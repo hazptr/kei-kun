@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/gwext"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/permissions"
 )
 
@@ -64,9 +65,9 @@ func TestCheck(t *testing.T) {
 		},
 		{name: "Administrator", roles: []snowflake.ID{roleA, adminR}, state: core.StateOK, checked: true},
 		{name: "not in the server", noGuild: true, state: core.StateDegraded, detail: "Not in the server"},
-		{name: "member not cached", noMember: true, state: core.StateDegraded, detail: "Bot member not cached"},
-		{name: "role not cached", roles: []snowflake.ID{uncached}, state: core.StateDegraded, detail: "Bot member not cached"},
-		{name: "before READY", unready: true, state: core.StateDegraded, detail: "Bot member not cached"},
+		{name: "member not cached", noMember: true, state: core.StateDegraded, detail: "Waiting for Discord to send the server"},
+		{name: "role not cached", roles: []snowflake.ID{uncached}, state: core.StateDegraded, detail: "Waiting for Discord to send the server"},
+		{name: "before READY", unready: true, state: core.StateDegraded, detail: "Waiting for Discord to send the server"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,18 +95,47 @@ func TestCheck(t *testing.T) {
 				t.Errorf("Report = %+v, want checked %v, missing %q, invite %s", r, tt.checked, tt.missing, invite)
 			}
 			h := chk.Health(t.Context())
-			var want []core.Field
-			switch {
-			case !tt.checked:
-				want = []core.Field{{Name: "Invite", Value: invite}}
-			case len(tt.missing) > 0:
-				want = []core.Field{{Name: "Missing", Value: strings.Join(tt.missing, ", ")}, {Name: "Invite", Value: invite}}
+			detail, fix := tt.detail, core.Fix{Invite: invite, Join: tt.noGuild}
+			if len(tt.missing) > 0 {
+				detail = "Missing: " + strings.Join(tt.missing, ", ")
 			}
-			if h.State != tt.state || h.Detail != tt.detail || !slices.Equal(h.Fields, want) {
-				t.Errorf("Health = %+v, want %v %q %+v", h, tt.state, tt.detail, want)
+			if h.Worst() != tt.state || healthtest.Problems(&h) != detail {
+				t.Errorf("Health = %s, want %v %q", healthtest.Text(&h), tt.state, detail)
+			}
+			if f := firstFix(&h); (len(tt.missing) > 0 || tt.noGuild) && (f == nil || *f != fix) {
+				t.Errorf("fix %+v, want %+v", f, fix)
 			}
 		})
 	}
+}
+
+func firstFix(h *core.Health) *core.Fix {
+	if len(h.Problems) == 0 {
+		return nil
+	}
+	return h.Problems[0].Fix
+}
+
+// TestHealth: the bot in the server with every permission, without some, not in it, and unknown.
+func TestHealth(t *testing.T) {
+	t.Parallel()
+	required := need(discord.PermissionKickMembers | discord.PermissionModerateMembers)
+	c := guildCaches(t)
+	health := func(id snowflake.ID, roles ...snowflake.ID) core.Health {
+		c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID}, GuildID: discordtest.GuildID, RoleIDs: roles})
+		return permissions.NewCheck(testApp, discordtest.GuildID, required, c, self(id)).Health(t.Context())
+	}
+	every := health(discordtest.SelfID, adminR)
+	missing := health(discordtest.SelfID, roleA, roleB)
+	notCached := health(discordtest.SelfID, uncached)
+	c.RemoveGuild(discordtest.GuildID)
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "every permission", Health: every},
+		{Name: "a permission missing", Health: missing},
+		{Name: "role not cached", Health: notCached},
+		{Name: "not in the server", Health: health(discordtest.SelfID)},
+		{Name: "before READY", Health: health(0)},
+	})
 }
 
 // TestCheckFollowsCache: the report is computed per call, so a role granted later shows at once.
@@ -114,11 +144,11 @@ func TestCheckFollowsCache(t *testing.T) {
 	c := guildCaches(t)
 	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID}, GuildID: discordtest.GuildID})
 	chk := permissions.NewCheck(testApp, discordtest.GuildID, need(discord.PermissionKickMembers), c, self(discordtest.SelfID))
-	if h := chk.Health(t.Context()); h.State != core.StateDegraded {
+	if h := chk.Health(t.Context()); h.Worst() != core.StateDegraded {
 		t.Fatalf("before: %+v", h)
 	}
 	c.AddMember(discord.Member{User: discord.User{ID: discordtest.SelfID}, GuildID: discordtest.GuildID, RoleIDs: []snowflake.ID{roleA}})
-	if h := chk.Health(t.Context()); h.State != core.StateOK || len(h.Fields) != 0 {
+	if h := chk.Health(t.Context()); len(h.Problems) != 0 {
 		t.Errorf("after: %+v", h)
 	}
 }

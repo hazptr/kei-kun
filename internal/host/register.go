@@ -51,7 +51,7 @@ type group struct {
 // either order, across modules) or that an earlier route takes, invalid limits or jobs, shards
 // whose part of the queue bytes can't admit the largest estimate of an event the module
 // subscribes to, and a Listener, Commander, MessageCommander, Interactive or Trigger on a host
-// whose Config.GuildID is 0 (it drops every guild event and interaction). A module Config.Modes
+// whose Config.GuildID is 0 (it drops every guild event and interaction). A module Config.Modules
 // names Shadow has its commands and components left out, unchecked. Call it before Chain and
 // Start.
 func (h *Host) Register(mods ...core.Module) error {
@@ -123,9 +123,16 @@ func (h *Host) stage(mod core.Module, names map[string]bool, roots map[string]di
 	if err := h.checkGuild(mod); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
+	info, ok := h.cfg.Modules[name]
+	switch {
+	case !ok && h.cfg.Modules != nil:
+		return staged{}, fmt.Errorf("register %q: no label (host.Config.Modules)", name)
+	case !ok:
+		info.Label = core.Literal(name)
+	}
 	m := &module{
 		name: name, mod: mod, log: h.log.With(slog.String("module", name)), timeout: defaultTimeout,
-		mode: h.cfg.Modes[name],
+		info: info,
 	}
 	s := staged{m: m, shards: h.cfg.Shards, queueBytes: h.cfg.MaxQueueBytes}
 	if err := s.limits(); err != nil {
@@ -137,7 +144,7 @@ func (h *Host) stage(mod core.Module, names map[string]bool, roots map[string]di
 	if err := h.checkDeclared(mod); err != nil {
 		return staged{}, fmt.Errorf("register %q: %w", name, err)
 	}
-	if m.mode != core.ModeShadow { // Shadow registers no command or component (ADR 0020 §1)
+	if m.info.Mode != core.ModeShadow { // Shadow registers no command or component (ADR 0020 §1)
 		if err := h.stageCommands(&s, roots, routes); err != nil {
 			return staged{}, fmt.Errorf("register %q: %w", name, err)
 		}

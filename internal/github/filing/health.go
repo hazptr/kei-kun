@@ -2,135 +2,129 @@ package filing
 
 import (
 	"context"
-	"strconv"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
-const (
-	// failingAfter is the checks, or reads of a repository's forms, GitHub didn't answer in a row
-	// from which health degrades.
-	failingAfter = 3
-	dateFormat   = "2006-01-02"
-)
+// failingAfter is the checks, or reads of a repository's forms, GitHub didn't answer in a row
+// from which health degrades.
+const failingAfter = 3
 
-// Health is filing's part of the github module's health.
-type Health struct {
-	// Connected: an account is connected, so the module isn't off whatever it indexes.
-	Connected bool
-	Fields    []core.Field
-	// Problems are one short text each; any degrades the module.
-	Problems []string
+// Health adds filing to the github module's health: the account and its expiry, a previous token that
+// wasn't revoked, the targets that are unavailable or whose forms can't be read, and the forms that
+// are switched on but can't be offered (ADR 0026 §13).
+func (s *Service) Health(ctx context.Context, h *core.Health) {
+	h.AddAll(s.Problems)
+	if err := s.report(ctx, h); err != nil {
+		s.Log.WarnContext(ctx, "read github account for health", slog.Any("err", err))
+		h.Add(core.NoStatus())
+	}
 }
 
-// Health reports the account and its expiry, a previous token that wasn't revoked, the targets that
-// are unavailable or whose forms can't be read, and the forms that are switched on but can't be
-// offered (ADR 0026 §13).
-func (s *Service) Health(ctx context.Context) Health {
-	var h Health
-	if len(s.Problems) > 0 {
-		h.Problems = append(h.Problems, "Issue filing settings invalid")
-	}
+// pageProblem is one of filing's problems, fixed on the page that connects the account.
+func pageProblem(subject core.Value, text core.Msg) core.Problem {
+	return core.Problem{State: core.StateDegraded, Subject: subject, Text: text, Fix: core.FixSetting(Group, "")}
+}
+
+func (s *Service) report(ctx context.Context, h *core.Health) error {
 	a, ok, err := readAccount(ctx, s.Pool, s.GuildID)
 	if err != nil {
-		h.Problems = append(h.Problems, err.Error())
-		return h
+		return err
 	}
 	rev, revOK, err := readRevocation(ctx, s.Pool, s.GuildID)
 	if err != nil {
-		h.Problems = append(h.Problems, err.Error())
-		return h
+		return err
 	}
 	if revOK {
-		if what := revocationProblem(&rev, s.Now()); what != "" {
-			h.Problems = append(h.Problems, "Previous token of @"+discordfmt.Escape(rev.login)+" "+what)
+		if what, bad := revocationProblem(&rev, s.Now()); bad {
+			h.Add(pageProblem(core.Literal("@"+rev.login), what))
 		}
 	}
 	if !ok {
-		return h
+		return nil
 	}
-	h.Connected = true
-	s.accountHealth(&a, &h)
 	ts, err := listTargets(ctx, s.Pool, s.GuildID)
 	if err != nil {
-		h.Problems = append(h.Problems, err.Error())
-		return h
+		return err
 	}
+	s.accountHealth(&a, h)
 	available := 0
+	var bad []core.Problem
 	for i := range ts {
 		if ts[i].problem == "" {
 			available++
 			continue
 		}
-		h.Problems = append(h.Problems, discordfmt.Escape(ts[i].name)+": "+strings.ReplaceAll(string(ts[i].problem), "_", " "))
+		bad = append(bad, pageProblem(core.Literal(ts[i].name), ts[i].problem.msg()))
 	}
-	h.Fields = append(h.Fields, core.Field{Name: "Filing targets", Value: strconv.Itoa(available) + "/" + strconv.Itoa(len(ts)) + " available"})
+	h.Figure(msgHealthTargets(), core.Ratio{N: int64(available), Of: int64(len(ts))})
 	for i := range ts {
 		if f, ok := s.readFailed(&ts[i]); ok && f.times >= failingAfter {
-			h.Problems = append(h.Problems, discordfmt.Escape(ts[i].name)+": reading forms failing: "+f.err.Error())
+			bad = append(bad, pageProblem(core.Literal(ts[i].name), msgHealthForms(readMsg(f.err))))
 		}
 	}
-	h.Problems = append(h.Problems, s.formsHealth(ts)...)
-	return h
+	h.AddAll(bad)
+	h.AddAll(s.formsHealth(ts))
+	return nil
 }
 
-// revocationProblem is what is wrong with a replaced token's revocation; "" for nothing.
-func revocationProblem(r *revocation, now time.Time) string {
+// revocationProblem is what is wrong with a replaced token's revocation; false for nothing.
+func revocationProblem(r *revocation, now time.Time) (core.Msg, bool) {
 	switch {
 	case r.late(now):
-		return "not revoked yet"
+		return msgHealthRevokeLate(), true
 	case r.state == RevocationStateFailed:
-		return "not revoked"
+		return msgHealthRevokeFailed(), true
 	case r.state == RevocationStateUnreadable:
-		return "unreadable"
+		return msgHealthRevokeUnreadable(), true
 	}
-	return ""
+	return core.Msg{}, false
 }
 
-func (s *Service) accountHealth(a *account, h *Health) {
-	v := "@" + a.login
+func (s *Service) accountHealth(a *account, h *core.Health) {
+	login := core.Literal("@" + a.login)
+	h.Figure(msgHealthAccount(), login)
 	if !a.expires.IsZero() {
-		v += ", expires " + a.expires.UTC().Format(dateFormat)
+		h.Figure(msgHealthExpires(), core.At(a.expires))
 	}
-	h.Fields = append(h.Fields, core.Field{Name: "Filing account", Value: v})
 	switch a.state {
 	case StateRejected:
-		h.Problems = append(h.Problems, "GitHub account token rejected")
+		h.Add(pageProblem(login, msgHealthRejected()))
 	case StateUnreadable:
-		h.Problems = append(h.Problems, "Reconnect the GitHub account")
+		h.Add(pageProblem(login, msgHealthUnreadable()))
 	case StateOK, StateNone:
 		if noticeAt(a.expires, s.Now()) > 0 {
-			h.Problems = append(h.Problems, "GitHub account token expires "+a.expires.UTC().Format(dateFormat))
+			h.Add(pageProblem(login, msgHealthExpiring()))
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failures >= failingAfter {
-		h.Problems = append(h.Problems, "GitHub account check failing: "+s.failing.Error())
+		h.Add(pageProblem(login, readMsg(s.failing)))
 	}
 }
 
-// formsHealth names the forms switched on that aren't offered.
-func (s *Service) formsHealth(ts []target) []string {
+// formsHealth is a problem per form switched on that isn't offered.
+func (s *Service) formsHealth(ts []target) []core.Problem {
 	if s.Settings == nil {
 		return nil
 	}
-	var out []string
+	var out []core.Problem
 	forms := s.parsedForms()
 	for _, ref := range s.Settings.Current().Forms {
-		if why := formProblem(ref.Form, ts, forms); why != "" {
-			out = append(out, discordfmt.Escape(ref.Form)+": "+why)
+		if why, bad := formProblem(ref.Form, ts, forms); bad {
+			out = append(out, pageProblem(core.Literal(ref.Form), why))
 		}
 	}
 	return out
 }
 
-// formProblem is why the form of key isn't offered; "" when it is, or when its target's own problem
-// says it already.
-func formProblem(key string, ts []target, forms []parsed) string {
+// formProblem is why the form of key isn't offered; false when it is, or when its target's own
+// problem says it already.
+func formProblem(key string, ts []target, forms []parsed) (core.Msg, bool) {
 	repo, name, _ := splitForm(key)
 	for i := range ts {
 		t := &ts[i]
@@ -138,18 +132,18 @@ func formProblem(key string, ts []target, forms []parsed) string {
 			continue
 		}
 		if t.problem != "" || t.formsRead.IsZero() {
-			return ""
+			return core.Msg{}, false
 		}
 		for _, p := range forms {
 			if p.repo != t.id || p.file != name {
 				continue
 			}
 			if p.err != nil {
-				return p.err.Error()
+				return formMsg(p.err), true
 			}
-			return ""
+			return core.Msg{}, false
 		}
-		return "form not found"
+		return msgHealthFormGone(), true
 	}
-	return "not a connected repository"
+	return msgHealthNotConnected(), true
 }

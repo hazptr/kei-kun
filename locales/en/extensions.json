@@ -96,5 +96,41 @@
   "settings.interval.help": "How often each repository is checked.",
   "@settings.interval.help": {
     "description": "Settings form: help under the interval."
+  },
+  "health.repositories": "Repositories",
+  "@health.repositories": {
+    "description": "Health figure: how many extension repositories are set."
+  },
+  "health.extensions": "Extensions",
+  "@health.extensions": {
+    "description": "Health figure: how many extensions the repositories list together."
+  },
+  "health.bad": "Bad entries",
+  "@health.bad": {
+    "description": "Health figure: entries of the repositories' lists the bot could not use."
+  },
+  "health.error": "Error",
+  "@health.error": {
+    "description": "Health figure of an extension repository: why the last read failed."
+  },
+  "health.failures": "Failures in a row",
+  "@health.failures": {
+    "description": "Health figure of an extension repository: how often in a row it could not be read."
+  },
+  "health.next": "Next try",
+  "@health.next": {
+    "description": "Health figure of an extension repository: when the bot reads it again after a failure."
+  },
+  "health.many_bad": "Broken: {bad, number} of {entries, number} entries can't be used",
+  "@health.many_bad": {
+    "description": "Health problem of an extension repository, named before it.",
+    "placeholders": {
+      "bad": {
+        "type": "int"
+      },
+      "entries": {
+        "type": "int"
+      }
+    }
   }
 }

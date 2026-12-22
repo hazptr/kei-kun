@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 func restErr(status int, code rest.JSONErrorCode, msg string) *rest.Error {
@@ -66,7 +67,7 @@ func TestRepost(t *testing.T) {
 	if e.wantOne("every messages", chanA, "Rules") == second {
 		t.Fatal("not moved after every messages")
 	}
-	if h := e.m.Health(t.Context()); h.State != core.StateOK {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("health %+v", h)
 	}
 }
@@ -210,9 +211,9 @@ func TestFailures(t *testing.T) {
 		detail       string // health's; "" for not Degraded by the channel
 	}{
 		{"post, server error", discordtest.MethodCreateMessage, errServer, 1, retryFirst, ""},
-		{"post, refused", discordtest.MethodCreateMessage, errForm, 1, retryMax, "#c50: Discord: Invalid Form Body"},
+		{"post, refused", discordtest.MethodCreateMessage, errForm, 1, retryMax, "channel 1215000000000000050: Discord: Invalid Form Body"},
 		{"delete, server error", discordtest.MethodDeleteMessage, errServer, 2, retryFirst, ""},
-		{"delete, refused", discordtest.MethodDeleteMessage, errForbidden, 2, retryMax, "#c50: Discord: Missing Permissions"},
+		{"delete, refused", discordtest.MethodDeleteMessage, errForbidden, 2, retryMax, "channel 1215000000000000050: Discord: Missing Permissions"},
 		{"delete, gone", discordtest.MethodDeleteMessage, discordtest.ErrUnknownMessage, 2, 0, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -229,7 +230,8 @@ func TestFailures(t *testing.T) {
 			if tt.retry == 0 {
 				return // the fake still holds it; the module doesn't
 			}
-			if d := e.m.Health(t.Context()).Detail; d != tt.detail {
+			h := e.m.Health(t.Context())
+			if d := healthtest.Problems(&h); d != tt.detail {
 				t.Errorf("health %q, want %q", d, tt.detail)
 			}
 			if got := e.calls(func() { e.after(tt.retry - time.Second) }); len(got) != 0 {
@@ -237,7 +239,7 @@ func TestFailures(t *testing.T) {
 			}
 			e.after(time.Second)
 			e.wantOne("tried again", chanA, "Rules")
-			if h := e.m.Health(t.Context()); h.State != core.StateOK {
+			if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 				t.Errorf("health after: %+v", h)
 			}
 		})
@@ -482,7 +484,7 @@ func TestPermissions(t *testing.T) {
 		t.Fatalf("calls without permission: %q", got)
 	}
 	h := e.m.Health(t.Context())
-	if h.State != core.StateDegraded || h.Detail != "#c54: Missing: Send Messages" {
+	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "channel 1215000000000000054: Missing: Send Messages." {
 		t.Fatalf("health %+v", h)
 	}
 	addChannel[discord.GuildTextChannel](t, e.client, forbidden, discord.ChannelTypeGuildText, `"position":4`)
@@ -502,7 +504,7 @@ func TestChannelDeleted(t *testing.T) {
 	if got := e.calls(func() { e.after(time.Hour) }); len(got) != 0 {
 		t.Fatalf("calls: %q", got)
 	}
-	if h := e.m.Health(t.Context()); h.State != core.StateDegraded || h.Detail != chanA.String()+": channel deleted" {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "channel "+chanA.String()+": Channel deleted. Delete the sticky" {
 		t.Errorf("health %+v", h)
 	}
 	e.rest.failNext(discordtest.MethodDeleteMessage, discordtest.ErrUnknownChannel)

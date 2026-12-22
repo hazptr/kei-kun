@@ -37,8 +37,8 @@ func TestDuplicatesTimeoutTypedNil(t *testing.T) {
 	if runHeld(h.svc.m, userID) {
 		t.Error("run claim kept, want it given back")
 	}
-	if got := failedActions(t, h.svc.m); got != "1" {
-		t.Errorf("failed actions = %s, want 1", got)
+	if got := failedActions(t, h.svc.m); got != 1 {
+		t.Errorf("failed actions = %d, want 1", got)
 	}
 	if n := h.logs.find("action panicked"); n != 0 {
 		t.Errorf("action panicked logged %d times, want none", n)

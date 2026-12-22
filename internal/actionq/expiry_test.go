@@ -15,6 +15,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // Config.MaxAge (ADR 0014 G3a): items waiting longer are expired rather than run. Each test runs
@@ -98,9 +99,9 @@ func TestExpireAtTake(t *testing.T) {
 		if st := q.Stats(); st.Expired != 1 || st.Bytes != 0 || st.Dropped != 0 {
 			t.Errorf("stats = %+v, want 1 expired, 0 bytes, nothing dropped", st)
 		}
-		state, detail, fields := q.Health(t.Context())
-		if state != core.StateOK || field(fields, "Expired actions") != "1" || field(fields, "Dropped actions") != "0" {
-			t.Errorf("health = %v %q %v, want OK with 1 expired", state, detail, fields)
+		state, text, qh := healthtest.Queue(t, q)
+		if state != core.StateOK || qh.Expired != 1 || qh.Dropped != 0 {
+			t.Errorf("health = %v %q %+v, want OK with 1 expired", state, text, qh)
 		}
 	})
 }
@@ -188,9 +189,9 @@ func TestExpireWhilePaused(t *testing.T) {
 		if dropped.Load() != 3 || st.Expired != 3 || st.Bytes != 0 {
 			t.Errorf("at c's max age: %d dropped, stats %+v; want 3 expired, 0 bytes", dropped.Load(), st)
 		}
-		state, detail, fields := q.Health(t.Context())
-		if state != core.StateDegraded || field(fields, "Queued actions") != "0" || field(fields, "Expired actions") != "3" {
-			t.Errorf("health = %v %q %v, want paused, nothing queued, 3 expired", state, detail, fields)
+		state, text, qh := healthtest.Queue(t, q)
+		if state != core.StateDegraded || qh.Waiting != 0 || qh.Expired != 3 {
+			t.Errorf("health = %v %q %+v, want paused, nothing queued, 3 expired", state, text, qh)
 		}
 		if g.Until().IsZero() {
 			t.Error("the reset passed already: the test proves nothing")
@@ -227,7 +228,7 @@ func TestExpireHeldAtCap(t *testing.T) {
 }
 
 // TestExpireLogged: `actions expired` is logged at info at most once a minute, with the count
-// since the last line and the last item's name; Health logs what the minute held back.
+// since the last line and the last item's name; Report logs what the minute held back.
 func TestExpireLogged(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -249,12 +250,12 @@ func TestExpireLogged(t *testing.T) {
 			t.Fatalf("lines at 80 s = %v, want a's alone, at info", lines)
 		}
 		time.Sleep(39 * time.Second) // 119 s: a minute since the first line not yet passed
-		q.Health(t.Context())
+		healthtest.Queue(t, q)
 		if n := len(logs.expiredLines()); n != 1 {
 			t.Fatalf("%d lines within the minute, want 1", n)
 		}
 		time.Sleep(time.Second)
-		q.Health(t.Context())
+		healthtest.Queue(t, q)
 		lines = logs.expiredLines()
 		if len(lines) != 2 || lines[1]["expired"] != "2" || lines[1]["action"] != "c" {
 			t.Errorf("lines = %v, want b and c counted in a second line naming c", lines)
@@ -265,8 +266,7 @@ func TestExpireLogged(t *testing.T) {
 	})
 }
 
-// TestExpireNever: with MaxAge 0 nothing expires, through an hour's pause, and health has no
-// Expired actions field.
+// TestExpireNever: with MaxAge 0 nothing expires, through an hour's pause.
 func TestExpireNever(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -282,9 +282,6 @@ func TestExpireNever(t *testing.T) {
 		synctest.Wait()
 		if st := q.Stats(); st.Expired != 0 || st.Bytes != 100 {
 			t.Errorf("stats after an hour = %+v, want nothing expired", st)
-		}
-		if _, _, fields := q.Health(t.Context()); slices.ContainsFunc(fields, func(f core.Field) bool { return f.Name == "Expired actions" }) {
-			t.Errorf("fields = %v, want no Expired actions", fields)
 		}
 		time.Sleep(time.Second)
 		waitFor(t, q.Settled(), "idle queue")

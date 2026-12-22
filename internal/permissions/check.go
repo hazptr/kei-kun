@@ -10,18 +10,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 )
 
-// Health detail lines and field names.
-const (
-	detailNoServer    = "Server not cached"
-	detailNotInServer = "Not in the server"
-	detailNoMember    = "Bot member not cached"
-	fieldMissing      = "Missing"
-)
-
-// FieldInvite names the health field that carries the invite link, here and in cmdsync's row;
-// the dashboard drops it from the rows it sends, which carry the link elsewhere.
-const FieldInvite = "Invite"
-
 // Membership is whether the bot is in the server, as the gateway last said.
 type Membership int
 
@@ -70,8 +58,8 @@ type Report struct {
 	Missing []string
 	// InviteURL grants the whole required set, Off modules' too (InviteURL).
 	InviteURL string
-	// detail is the health row's detail when Checked is false.
-	detail string
+	// problem is what health says while Checked is false.
+	problem core.Problem
 }
 
 // Check is the permissions module: its health row compares the bot's server-wide permissions
@@ -99,28 +87,31 @@ func (c *Check) Name() string { return "permissions" }
 func (c *Check) Report() Report {
 	need := c.need.ActivePermissions()
 	r := Report{InviteURL: InviteURL(c.appID, c.guildID, c.need.Permissions()), Server: MembershipIn}
+	notRead := core.Problem{State: core.StateDegraded, Text: msgHealthNotRead()}
 	self := c.self.ID()
 	if _, ok := c.caches.Guild(c.guildID); !ok {
 		switch {
 		case self == 0:
 			r.Server = MembershipUnknown
-			r.detail = detailNoServer
+			r.problem = notRead
 		case c.caches.IsGuildUnready(c.guildID) || c.caches.IsGuildUnavailable(c.guildID):
-			r.detail = detailNoServer
+			r.problem = notRead
 		default:
 			r.Server = MembershipOut
-			r.detail = detailNotInServer
+			r.problem = core.Problem{
+				State: core.StateDegraded, Text: msgHealthNotInServer(), Fix: &core.Fix{Invite: r.InviteURL, Join: true},
+			}
 		}
 		return r
 	}
 	if self == 0 { // cached before READY: only in tests
 		r.Server = MembershipUnknown
-		r.detail = detailNoMember
+		r.problem = notRead
 		return r
 	}
 	have, err := core.EffectivePermissions(c.caches, c.guildID, self)
 	if err != nil {
-		r.detail = detailNoMember
+		r.problem = notRead
 		return r
 	}
 	r.Checked = true
@@ -128,21 +119,19 @@ func (c *Check) Report() Report {
 	return r
 }
 
-// Health implements core.Reporter: OK with every required permission; Degraded with the
-// missing ones and the invite link, or while the caches can't tell.
+// Health implements core.Reporter: OK with every required permission; Degraded with the missing
+// ones and the invite link that grants them, while the bot isn't in the server, with the link that
+// adds it, or while the caches can't tell.
 func (c *Check) Health(context.Context) core.Health {
+	var h core.Health
 	r := c.Report()
 	switch {
 	case !r.Checked:
-		return core.Health{State: core.StateDegraded, Detail: r.detail, Fields: []core.Field{
-			{Name: FieldInvite, Value: r.InviteURL},
-		}}
+		h.Add(r.problem)
 	case len(r.Missing) > 0:
-		return core.Health{State: core.StateDegraded, Fields: []core.Field{
-			{Name: fieldMissing, Value: strings.Join(r.Missing, ", ")},
-			{Name: FieldInvite, Value: r.InviteURL},
-		}}
-	default:
-		return core.Health{State: core.StateOK}
+		h.Add(core.Problem{
+			State: core.StateDegraded, Text: msgHealthMissing(strings.Join(r.Missing, ", ")), Fix: &core.Fix{Invite: r.InviteURL},
+		})
 	}
+	return h
 }

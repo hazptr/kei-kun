@@ -1,0 +1,24 @@
+== never ran: ok
+* Reader: Not running
+* Images read: 0
+Too late: 0
+Several images: 0
+queue Images: 0 of 20, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== some read: ok
+* Reader: Running
+* Images read: 45
+Median time: 220ms
+Too late: 5
+Several images: 2
+queue Images: 0 of 20, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+
+== slow: degraded
+! degraded Slow: too many images take too long to read
+* Reader: Running
+* Images read: 45
+Median time: 220ms
+Too late: 6
+Several images: 2
+queue Images: 0 of 20, 0 B, oldest never, dropped 3 (0 protected), failed 1, expired 0
+

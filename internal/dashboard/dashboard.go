@@ -21,7 +21,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -407,60 +406,40 @@ func (d *Dashboard) Jobs() []core.Job {
 // keeps the row Degraded.
 const problemWindow = 5 * time.Minute
 
-// Health implements core.Reporter: Degraded while not serving (with the listen error), while
-// the web directory isn't built, or within 5 minutes of a failed audit write or an access
-// check Discord failed; never Down. Its fields are the listen address, the web directory and
-// the live sessions (counted up to sessionCountCap; not in setup mode).
+// Health implements core.Reporter: Degraded while not serving, while the web directory isn't
+// built, or within 5 minutes of a failed audit write or an access check Discord failed; never
+// Down. The address, the directory and the causes are in the log. It counts the live sessions, up
+// to sessionCountCap; not in setup mode.
 func (d *Dashboard) Health(ctx context.Context) core.Health {
-	return d.healthReport(ctx, true)
-}
-
-// healthReport is Health; without full it leaves out what only Administrators see on the
-// dashboard (the listen address, the web directory and the listen error), for /api/status.
-func (d *Dashboard) healthReport(ctx context.Context, full bool) core.Health {
 	d.mu.Lock()
-	addr, lastErr, auditAt, discordAt, headerAt := d.addr, d.lastErr, d.auditFailedAt, d.discordFailedAt, d.headerFailedAt
+	addr, auditAt, discordAt, headerAt := d.addr, d.auditFailedAt, d.discordFailedAt, d.headerFailedAt
 	d.mu.Unlock()
 	now := d.now()
-	var problems []string
-	listen := d.cfg.Listen
-	switch {
-	case addr != nil:
-		listen = addr.String()
-	case lastErr != nil && full:
-		problems = append(problems, fmt.Sprintf(healthNotServingErr, lastErr))
-	default:
-		problems = append(problems, healthNotServing)
+	var h core.Health
+	problem := func(text core.Msg) { h.Add(core.Problem{State: core.StateDegraded, Text: text}) }
+	if addr == nil {
+		problem(msgHealthNotServing())
 	}
 	if root, ok := d.openWeb(); ok {
 		_ = root.Close() // read-only
-	} else if full {
-		problems = append(problems, fmt.Sprintf(healthNotBuilt, d.cfg.WebDir, indexFile))
 	} else {
-		problems = append(problems, healthNotBuiltShort)
+		problem(msgHealthWebMissing())
 	}
-	for _, p := range []struct {
-		at     time.Time
-		detail string
-	}{{auditAt, healthAuditFailed}, {discordAt, healthDiscordFailed}, {headerAt, healthHeaderUnusable}} {
-		if !p.at.IsZero() && now.Sub(p.at) < problemWindow {
-			problems = append(problems, p.detail)
-		}
+	recent := func(at time.Time) bool { return !at.IsZero() && now.Sub(at) < problemWindow }
+	if recent(auditAt) {
+		problem(msgHealthAuditFailed())
+	}
+	if recent(discordAt) {
+		problem(msgHealthDiscordFailed())
+	}
+	if recent(headerAt) {
+		problem(msgHealthHeader())
 	}
 	if !d.cfg.backoffOn() {
-		problems = append(problems, healthProxiesNotSet)
-	}
-	var h core.Health
-	if full {
-		h.Fields = append(h.Fields, core.Field{Name: healthFieldListen, Value: listen},
-			core.Field{Name: healthFieldWebDir, Value: d.cfg.WebDir})
+		problem(msgHealthProxies())
 	}
 	if !d.setupMode() {
-		h.Fields = append(h.Fields, core.Field{Name: healthFieldSessions, Value: d.sessionCount(ctx, now)})
-	}
-	if len(problems) > 0 {
-		h.State = core.StateDegraded
-		h.Detail = strings.Join(problems, "; ")
+		h.Headline(msgHealthSessions(), d.sessionCount(ctx, now))
 	}
 	return h
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // publish serves testURL listing Alpha at code, then polls once it is due: one change set
@@ -143,14 +144,14 @@ func TestHandoffOffQueued(t *testing.T) {
 	}
 	h.dc.fail = nil
 	h.set.set(Settings{Channel: 7})
-	if hl := h.m.Health(h.ctx); hl.State != core.StateOK || hl.Detail != "Off, 2 unsent posts deleted at the next run" {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Unsent posts being deleted") != "2" {
 		t.Errorf("health off with a queue = %+v", hl)
 	}
 	h.poll(time.Hour)
 	if h.outbox() != 0 || len(h.dc.sent()) != 0 {
 		t.Fatalf("off: %d rows, %d sent", h.outbox(), len(h.dc.sent()))
 	}
-	if hl := h.m.Health(h.ctx); hl.Detail != "Off" {
+	if hl := h.m.Health(h.ctx); healthtest.Text(&hl) != "* Posts: Off\n" {
 		t.Errorf("health off = %+v", hl)
 	}
 	h.set.set(Settings{Enabled: true, Channel: 7})
@@ -260,7 +261,7 @@ func TestHandoffExpired(t *testing.T) {
 	if w := h.logs.warnings(); !slices.Equal(w, []string{"changes expired before they were announced"}) {
 		t.Errorf("warnings %q", w)
 	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded || hl.Detail != "Changes expired before they were announced" {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDegraded || healthtest.Problems(&hl) != "Some changes were too old to announce" {
 		t.Errorf("health = %+v", hl)
 	}
 	h.poll(runEvery)
@@ -268,7 +269,7 @@ func TestHandoffExpired(t *testing.T) {
 		t.Errorf("warned %d times", n)
 	}
 	h.clock.t = h.clock.t.Add(droppedFor)
-	if hl := h.m.Health(h.ctx); hl.State != core.StateOK {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK {
 		t.Errorf("health an hour later = %+v", hl)
 	}
 }
@@ -301,7 +302,7 @@ func TestHandoffExpiredEmpty(t *testing.T) {
 	if w := h.logs.warnings(); !slices.Equal(w, []string{"changes expired before they were announced"}) {
 		t.Errorf("warnings %q", w)
 	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateOK {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK {
 		t.Errorf("health after the restart = %+v", hl)
 	}
 }

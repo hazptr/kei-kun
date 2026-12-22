@@ -467,5 +467,37 @@
         "type": "Size"
       }
     }
+  },
+  "health.not_loaded": "Tags not loaded: none answered yet",
+  "@health.not_loaded": {
+    "description": "Health problem: the tags could not be read from the database; the bot keeps trying."
+  },
+  "health.tags": "Tags",
+  "@health.tags": {
+    "description": "Health figure: how many tags there are."
+  },
+  "health.not_deleted": "Calls not deleted",
+  "@health.not_deleted": {
+    "description": "Health figure: messages calling a tag that the bot should have deleted and could not, since it started."
+  },
+  "health.prefix": "Prefix",
+  "@health.prefix": {
+    "description": "Health figure: the prefix that calls a tag in a message; shown only when it is off."
+  },
+  "health.prefix_off": "Off",
+  "@health.prefix_off": {
+    "description": "Health figure's value: calling tags by a prefix is off."
+  },
+  "health.paused": "Paused channels",
+  "@health.paused": {
+    "description": "Health figure: channels where the bot has stopped answering for a few minutes, because it lacks permissions there."
+  },
+  "health.access_misses": "Access cache misses",
+  "@health.access_misses": {
+    "description": "Health figure: times the bot couldn't tell which roles a member has, since it started."
+  },
+  "health.replies": "Replies",
+  "@health.replies": {
+    "description": "Name of a queue in the module's health: answers waiting to be sent."
   }
 }

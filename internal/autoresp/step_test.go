@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
@@ -110,11 +111,11 @@ func TestStepNotLoaded(t *testing.T) {
 	}
 	read := e.m.reader
 	e.m.reader = func(context.Context, func(db.DBTX) error) error { return errors.New("database down") }
-	if h := e.m.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "Rules not loaded" {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Rules not loaded: none answered yet" {
 		t.Errorf("health %+v", h)
 	}
 	e.m.reader = read
-	if h := e.m.Health(t.Context()); h.State != core.StateOK || !hasField(h, "Active rules", "1") {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK || healthtest.Figure(&h, "Active rules") != "1/1" {
 		t.Errorf("health %+v after the database is back", h)
 	}
 }
@@ -359,7 +360,7 @@ func TestStepDeleteRefused(t *testing.T) {
 			e.rest.Fail(discordtest.MethodDeleteMessage, tt.err)
 			e.wantStep(core.Claim, chanA, "bad")
 			h := e.m.Health(t.Context())
-			if has := hasField(h, "Messages not deleted", "1"); has != (tt.failed != "") {
+			if has := healthtest.Figure(&h, "Messages not deleted") == "1"; has != (tt.failed != "") {
 				t.Errorf("health %+v", h)
 			}
 			if strings.Contains(e.logs.String(), "level=WARN") != (tt.failed != "") {
@@ -402,7 +403,7 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	e.start()
 	e.rest.FailWhere(discordtest.MethodCreateMessage, forbidden(), func(c discordtest.Call) bool { return c.ChannelID == chanA })
 	e.wantStep(core.Claim, chanA, "help")
-	if h := e.m.Health(t.Context()); !hasField(h, "Paused channels", "1") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Paused channels") != "1" {
 		t.Errorf("health %+v", h)
 	}
 	if !strings.Contains(e.logs.String(), `level=WARN msg="auto responses paused: missing permissions"`) {
@@ -507,7 +508,7 @@ func TestStepAccessMiss(t *testing.T) {
 	if v := e.step(chanA, "help"); v != core.Claim {
 		t.Errorf("verdict %v", v)
 	}
-	if h := e.m.Health(t.Context()); !hasField(h, "Access cache misses", "1") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Access cache misses") != "1" {
 		t.Errorf("health %+v", h)
 	}
 }

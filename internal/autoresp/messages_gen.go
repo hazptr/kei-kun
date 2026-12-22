@@ -163,6 +163,94 @@ func msgGroupReserved(name string) core.Msg {
 	}
 }
 
+// msgHealthAccessMisses: "Access cache misses"
+func msgHealthAccessMisses() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.access_misses",
+		Pattern: "Access cache misses",
+	}
+}
+
+// msgHealthActive: "Active rules"
+func msgHealthActive() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.active",
+		Pattern: "Active rules",
+	}
+}
+
+// msgHealthImages: "Rules reading images"
+func msgHealthImages() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.images",
+		Pattern: "Rules reading images",
+	}
+}
+
+// msgHealthImagesNoAvx2: "Images not read: the image reader can't run on this machine"
+func msgHealthImagesNoAvx2() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.images_no_avx2",
+		Pattern: "Images not read: the image reader can't run on this machine",
+	}
+}
+
+// msgHealthImagesNotRead: "Images not read: the image reader isn't running"
+func msgHealthImagesNotRead() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.images_not_read",
+		Pattern: "Images not read: the image reader isn't running",
+	}
+}
+
+// msgHealthNotDeleted: "Messages not deleted"
+func msgHealthNotDeleted() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.not_deleted",
+		Pattern: "Messages not deleted",
+	}
+}
+
+// msgHealthNotLoaded: "Rules not loaded: none answered yet"
+func msgHealthNotLoaded() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.not_loaded",
+		Pattern: "Rules not loaded: none answered yet",
+	}
+}
+
+// msgHealthOutdated: "Latest changes not in use yet"
+func msgHealthOutdated() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.outdated",
+		Pattern: "Latest changes not in use yet",
+	}
+}
+
+// msgHealthPaused: "Paused channels"
+func msgHealthPaused() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.paused",
+		Pattern: "Paused channels",
+	}
+}
+
+// msgHealthReplies: "Replies"
+func msgHealthReplies() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.replies",
+		Pattern: "Replies",
+	}
+}
+
+// msgHealthRuleInvalid: "Pattern not valid: skipped. Edit or switch it off"
+func msgHealthRuleInvalid() core.Msg {
+	return core.Msg{
+		ID:      "autoresp.health.rule_invalid",
+		Pattern: "Pattern not valid: skipped. Edit or switch it off",
+	}
+}
+
 // msgImageBusy: "Image reader busy."
 func msgImageBusy() core.Msg {
 	return core.Msg{

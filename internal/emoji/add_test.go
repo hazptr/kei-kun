@@ -18,6 +18,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/restlimit"
 )
 
@@ -273,8 +274,8 @@ func TestAddBackoff(t *testing.T) {
 					t.Fatal("lock held")
 				}
 				e.m.lock.Release(1)
-				if h := e.m.Health(t.Context()); !slices.ContainsFunc(h.Fields, func(f core.Field) bool { return f.Name == "Writes paused until" }) {
-					t.Errorf("health %+v", h)
+				if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Changes paused until") == "" {
+					t.Errorf("health %s", healthtest.Text(&h))
 				}
 				downloads := len(e.http.urls())
 				_, refusal = e.add(t.Context(), discordInput(emojiB, false, "second"), "")
@@ -615,16 +616,16 @@ func TestAddDownloadFailures(t *testing.T) {
 	}
 }
 
-// TestHealth: the slots from the last list with its age.
-func TestHealth(t *testing.T) {
+// TestHealthSlots: the slots from the last list with its age.
+func TestHealthSlots(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	if h := e.m.Health(t.Context()); len(h.Fields) != 0 || h.State != core.StateOK {
+	if h := e.m.Health(t.Context()); len(h.Groups) != 0 || len(h.Problems) != 0 {
 		t.Errorf("before a list %+v", h)
 	}
 	e.m.setList(append(emojis("s", 37, false, 5000), emojis("a", 12, true, 6000)...), e.m.writeGen())
 	h := e.m.Health(t.Context())
-	if len(h.Fields) != 1 || !strings.HasPrefix(h.Fields[0].Value, "static 37/50, animated 12/50 (") {
+	if healthtest.Figure(&h, "Static") != "37/50" || healthtest.Figure(&h, "Animated") != "12/50" {
 		t.Errorf("health %+v", h)
 	}
 }

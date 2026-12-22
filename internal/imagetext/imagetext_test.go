@@ -14,6 +14,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/cdnfetch"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // fakeReader answers every image with its own bytes as text, after a while.
@@ -323,20 +324,20 @@ func TestCheck(t *testing.T) {
 		version string
 		detail  string
 	}{
-		{StateNotRunning, "", "Image reader: not running"},
-		{StateRunning, "1.2.3", "Image reader: running"},
-		{StateNoAVX2, "", "Image reader: CPU without AVX2"},
+		{StateNotRunning, "", "Not running"},
+		{StateRunning, "1.2.3", "Running"},
+		{StateNoAVX2, "", "CPU without AVX2"},
 	} {
 		r.state, r.version = tt.state, tt.version
 		if err := s.check(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		h := s.Health(t.Context())
-		if s.State() != tt.state || h.State != core.StateOK || h.Detail != tt.detail {
-			t.Errorf("state %v, health %v %q; want %v, ok, %q", s.State(), h.State, h.Detail, tt.state, tt.detail)
+		if s.State() != tt.state || h.Worst() != core.StateOK || healthtest.Figure(&h, "Reader") != tt.detail {
+			t.Errorf("state %v, health %s; want %v, ok, %q", s.State(), healthtest.Text(&h), tt.state, tt.detail)
 		}
-		if last := h.Fields[len(h.Fields)-1]; (last == core.Field{Name: "Reader version", Value: "1.2.3"}) != (tt.version != "") {
-			t.Errorf("%v: last field %+v", tt.state, last)
+		if v := healthtest.Figure(&h, "Reader version"); v != tt.version {
+			t.Errorf("%v: version %q", tt.state, v)
 		}
 	}
 }
@@ -364,26 +365,24 @@ func TestHealth(t *testing.T) {
 		s.stats.add(0, ErrLate)
 	}
 	s.stats.full, s.stats.several = 3, 2
-	want := core.Health{Detail: "Image reader: running", Fields: []core.Field{
-		{Name: "Images read", Value: "45"},
-		{Name: "Median time", Value: "220ms"},
-		{Name: "Waiting", Value: "0"},
-		{Name: "Skipped: full", Value: "3"},
-		{Name: "Skipped: late", Value: "5"},
-		{Name: "Failed", Value: "1"},
-		{Name: "Several images", Value: "2"},
-	}}
-	if h := s.Health(t.Context()); !reflect.DeepEqual(h, want) {
-		t.Errorf("health %+v, want %+v", h, want)
+	some := s.Health(t.Context())
+	if len(some.Problems) != 0 {
+		t.Errorf("health %s, want OK", healthtest.Text(&some))
 	}
 	s.stats.add(0, ErrLate) // the sixth of the last 50
-	if h := s.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "Image reader: slow" {
-		t.Errorf("health %v %q, want degraded, slow", h.State, h.Detail)
+	slow := s.Health(t.Context())
+	if slow.Worst() != core.StateDegraded {
+		t.Errorf("health %s, want slow", healthtest.Text(&slow))
 	}
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "never ran", Health: New(Deps{Now: time.Now, Log: slog.New(slog.DiscardHandler)}).Health(t.Context())},
+		{Name: "some read", Health: some},
+		{Name: "slow", Health: slow},
+	})
 	for range recent {
 		s.stats.add(time.Second, nil)
 	}
-	if h := s.Health(t.Context()); h.State != core.StateOK || len(s.stats.times) != recent || len(s.stats.lates) != recent {
-		t.Errorf("health %v with %d times and %d lates kept, want ok and the last %d", h.State, len(s.stats.times), len(s.stats.lates), recent)
+	if h := s.Health(t.Context()); h.Worst() != core.StateOK || len(s.stats.times) != recent || len(s.stats.lates) != recent {
+		t.Errorf("health %v with %d times and %d lates kept, want ok and the last %d", h.Worst(), len(s.stats.times), len(s.stats.lates), recent)
 	}
 }

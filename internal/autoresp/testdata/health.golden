@@ -1,0 +1,45 @@
+== one of two rules on: ok
+* Active rules: 1/2
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== an image rule, reader running: ok
+* Active rules: 2/3
+Rules reading images: 1
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== an image rule, no reader: degraded
+! degraded Images not read: the image reader isn't running
+* Active rules: 2/3
+Rules reading images: 1
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== an image rule, old processor: degraded
+! degraded Images not read: the image reader can't run on this machine
+* Active rules: 2/3
+Rules reading images: 1
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== broken rules: degraded
+! degraded Latest changes not in use yet
+! degraded broken 00: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 01: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 02: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 03: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 04: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 05: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 06: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 07: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 08: Pattern not valid: skipped. Edit or switch it off
+! degraded broken 09: Pattern not valid: skipped. Edit or switch it off
+! degraded and 2 more
+* Active rules: 1/15
+* Messages not deleted: 1
+Access cache misses: 3
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== not loaded: degraded
+! degraded Rules not loaded: none answered yet
+* Messages not deleted: 1
+Access cache misses: 3
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+

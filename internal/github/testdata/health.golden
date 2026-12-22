@@ -1,0 +1,116 @@
+== well: ok
+* Items: 7
+* Last sync: 2026-12-12T12:01:00Z
+Scope cache misses: 0
+[example-org/app] ok
+  Items: 7
+  Last sync: 2026-12-12T12:01:00Z
+[Hints] ok
+  Sent: 0
+  Dismissed: 0
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== token rejected, a channel paused: degraded
+! degraded GitHub token rejected. Set a new GITHUB_TOKEN
+! degraded channel 9001: Missing permissions
+* Items: 7
+* Last sync: 2026-12-12T12:01:00Z
+Scope cache misses: 0
+[example-org/app] ok
+  Items: 7
+  Last sync: 2026-12-12T12:01:00Z
+[Hints] ok
+  Sent: 0
+  Dismissed: 0
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== hints on trial: degraded
+! degraded channel 9001: Missing permissions
+silent github.hints
+* Items: 7
+* Last sync: 2026-12-12T12:01:00Z
+Scope cache misses: 0
+[example-org/app] ok
+  Items: 7
+  Last sync: 2026-12-12T12:01:00Z
+[Hints] ok
+  Sent: 0
+  Dismissed: 0
+[Shadow] ok
+  Would hint: example-org/app#5 example-org/app#2 example-org/app#1 <https://discord.com/channels/42/9003>
+queue Replies: 0 of 100, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== database down: degraded
+! degraded Status not available
+silent github.hints
+
+== no repositories: ok
+* Repositories: None
+
+== repositories: degraded
+! degraded example-org/new: Renamed to Example-Org/Newer. Update the setting
+  fix: github/repositories
+! degraded example-org/moved: Moved. Enter the new name
+  fix: github/repositories
+! degraded example-org/private: Private. Not read
+  fix: github/repositories
+! degraded example-org/gone: Not found. Check the name
+  fix: github/repositories
+! degraded example-org/quiet: Issues are off on GitHub
+  fix: github/repositories
+! degraded example-org/busy: Server error (HTTP 503), retry 2026-12-12T13:02:00Z
+  fix: github/repositories
+! degraded example-org/check: Full check failing: Server error (HTTP 503), retry 2026-12-12T13:02:00Z
+  fix: github/repositories
+* Items: 0
+* Last sync: never
+* Rate limit: 4210/5000
+Limit resets: 2026-12-12T13:02:00Z
+[example-org/new] degraded
+  Items: 0
+  Last sync: never
+[example-org/moved] degraded
+  Items: 0
+  Last sync: never
+[example-org/private] degraded
+  Items: 0
+  Last sync: never
+[example-org/gone] degraded
+  Items: 0
+  Last sync: never
+[example-org/quiet] degraded
+  Items: 0
+  Last sync: never
+[example-org/busy] degraded
+  Items: 0
+  Last sync: never
+  Error: Server error (HTTP 503)
+  Failures in a row: 3
+  Next try: 2026-12-12T13:02:00Z
+[example-org/capped] ok
+  Items: 0
+  Last sync: never
+  Backfill: Capped
+[example-org/first] ok
+  Items: 0
+  Last sync: never
+  Backfill page: 5
+[example-org/check] degraded
+  Items: 0
+  Last sync: never
+  Full check error: Server error (HTTP 503)
+  Full check failures in a row: 3
+  Full check next try: 2026-12-12T13:02:00Z
+
+== extension settings not valid: degraded
+! degraded Hints: Extension settings not valid
+  fix: extensions/
+
+== no extension repositories: degraded
+! degraded Hints: No extension repositories. Add one
+  fix: extensions/repositories
+
+== no extensions: degraded
+! degraded Hints: No extensions read yet
+  fix: extensions/repositories
+

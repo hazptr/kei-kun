@@ -19,7 +19,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,7 +27,6 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
-	"github.com/hazptr/kei-kun/internal/duration"
 )
 
 const (
@@ -985,70 +983,54 @@ func (q *Queue) Stats() Stats {
 	}
 }
 
-// Health is the queue's part of its module's health: Degraded while a global reset pauses it,
-// for a minute after a drop (the protected drop's reason while one is that recent), and while
-// the backlog is deep, old or large. Expired items count in their own field and never make it
-// Degraded. A paused route makes it Degraded while open, or while probing with items held or a
-// probe running.
-func (q *Queue) Health(ctx context.Context) (core.State, string, []core.Field) {
+// Report adds the queue to its module's health under label ("Replies"): what waits, the counts
+// since start, and a problem while a global reset pauses it, while a paused route is open, or
+// probing with items held or a probe running, for a minute after a drop (the protected drop's
+// while one is that recent), and while the backlog is deep, old or large; the first of them. Expired
+// items are counted and are never a problem. The routes and a drop's reason are in the log.
+func (q *Queue) Report(ctx context.Context, h *core.Health, label core.Msg) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	now := q.now()
 	q.logDueLocked(ctx, now)
-	var oldest time.Duration
-	for _, kq := range q.keys {
-		if len(kq.items) > 0 {
-			oldest = max(oldest, now.Sub(kq.items[0].queuedAt))
-		}
+	qh := core.QueueHealth{
+		Label: label, Waiting: q.queued, Max: q.cfg.MaxItems, Bytes: core.Size(q.bytes),
+		Dropped: q.dropped, DroppedProtected: q.droppedProt, Failed: q.failed, Expired: q.expired,
+		OldestAt: q.oldestLocked(),
 	}
-	oldest = oldest.Truncate(time.Second)
-	fields := []core.Field{
-		{Name: "Queued actions", Value: strconv.Itoa(q.queued)},
-		{Name: "Queued size", Value: sizeText(q.bytes)},
-		{Name: "Oldest queued action", Value: duration.Format(oldest)},
-		{Name: "Dropped actions", Value: strconv.FormatInt(q.dropped, 10)},
-	}
-	if q.droppedProt > 0 {
-		fields = append(fields, core.Field{Name: "Dropped protected actions", Value: strconv.FormatInt(q.droppedProt, 10)})
-	}
-	fields = append(fields, core.Field{Name: "Failed actions", Value: strconv.FormatInt(q.failed, 10)})
-	if q.cfg.MaxAge > 0 {
-		fields = append(fields, core.Field{Name: "Expired actions", Value: strconv.FormatInt(q.expired, 10)})
-	}
-	until := q.pausedLocked()
-	fields = append(fields, q.pausedFieldsLocked(until, now)...)
-	routes := q.routesDetailLocked(now)
-	switch {
+	h.Queues = append(h.Queues, qh)
+	p := core.Problem{State: core.StateDegraded, Subject: label}
+	held, next, routes := q.routesHeldLocked(now)
+	switch until := q.pausedLocked(); {
 	case !until.IsZero():
-		return core.StateDegraded, "paused: global rate limit until " + until.UTC().Format(time.RFC3339), fields
-	case routes != "":
-		return core.StateDegraded, routes, fields
+		p.Text, p.Retry = msgHealthPaused(), until
+	case routes:
+		p.Text, p.Retry = msgHealthRoutePaused(held), next
 	case !q.lastProtDrop.IsZero() && now.Sub(q.lastProtDrop) < dropWarnEvery:
-		return core.StateDegraded, "dropping protected actions: " + q.protWhy, fields
+		p.Text = msgHealthDroppedProtected()
 	case !q.lastDrop.IsZero() && now.Sub(q.lastDrop) < dropWarnEvery:
-		return core.StateDegraded, "dropping actions: " + q.dropWhy, fields
-	case q.queued >= q.cfg.BacklogDepth || oldest >= q.cfg.BacklogAge || q.bytes >= q.cfg.MaxBytes/lowShareDiv:
-		return core.StateDegraded, fmt.Sprintf("action backlog: %d queued, %s, oldest %s",
-			q.queued, sizeText(q.bytes), duration.Format(oldest)), fields
+		p.Text = msgHealthDropped()
+	case q.queued >= q.cfg.BacklogDepth || q.bytes >= q.cfg.MaxBytes/lowShareDiv ||
+		!qh.OldestAt.IsZero() && now.Sub(qh.OldestAt) >= q.cfg.BacklogAge:
+		p.Text = msgHealthBacklog(q.queued)
+	default:
+		return
 	}
-	return core.StateOK, "", fields
+	h.Add(p)
 }
 
-// pausedFieldsLocked is health's Paused field (with Config.Global; until is the pending reset)
-// and Paused routes field (with Config.Pause). q.mu must be held.
-func (q *Queue) pausedFieldsLocked(until, now time.Time) []core.Field {
-	var fields []core.Field
-	if q.cfg.Global != nil {
-		paused := "no"
-		if !until.IsZero() {
-			paused = "until " + until.UTC().Format(time.RFC3339)
+// oldestLocked is when the oldest waiting item was queued; zero: none waits. q.mu must be held.
+func (q *Queue) oldestLocked() time.Time {
+	var oldest time.Time
+	for _, kq := range q.keys {
+		if len(kq.items) == 0 {
+			continue
 		}
-		fields = append(fields, core.Field{Name: "Paused", Value: paused})
+		if at := kq.items[0].queuedAt; oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
 	}
-	if q.cfg.Pause.After > 0 {
-		fields = append(fields, core.Field{Name: "Paused routes", Value: q.pausedRoutesLocked(now)})
-	}
-	return fields
+	return oldest
 }
 
 // logDueLocked logs the drops and expiries held back once their minute has passed. q.mu must
@@ -1060,13 +1042,4 @@ func (q *Queue) logDueLocked(ctx context.Context, now time.Time) {
 	if now.Sub(q.loggedAt) >= dropWarnEvery {
 		q.logExpiredLocked(ctx, now)
 	}
-}
-
-// sizeText is an estimate in KiB under 1 MiB, else in MiB, as the host's queued size (its twin
-// is /status's size in internal/status/status.go).
-func sizeText(n int64) string {
-	if kib := float64(n) / (1 << 10); kib < 1023.95 {
-		return strconv.FormatFloat(kib, 'f', 1, 64) + " KiB"
-	}
-	return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MiB"
 }

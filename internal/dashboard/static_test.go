@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 func TestStatic(t *testing.T) {
@@ -150,7 +151,7 @@ func TestStaticNotBuilt(t *testing.T) {
 				t.Errorf("api: %d", rec.Code)
 			}
 			h := d.Health(t.Context())
-			if h.State != core.StateDegraded || !strings.Contains(h.Detail, "not built: "+dir+" has no index.html") {
+			if h.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&h), "Web files missing. Install the bot again") {
 				t.Errorf("health %+v", h)
 			}
 
@@ -163,7 +164,7 @@ func TestStaticNotBuilt(t *testing.T) {
 			if rec := do(t, d, "GET", "/m/settings", nil); rec.Code != http.StatusOK || rec.Body.String() != "built" {
 				t.Errorf("after build: %d %q", rec.Code, rec.Body)
 			}
-			if h := d.Health(t.Context()); strings.Contains(h.Detail, "not built") {
+			if h := d.Health(t.Context()); strings.Contains(healthtest.Problems(&h), "Web files missing") {
 				t.Errorf("health after build %+v", h)
 			}
 		})

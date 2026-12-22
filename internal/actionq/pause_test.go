@@ -14,6 +14,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // fakeGlobal is restlimit.Limiter's pending reset on the bubble's clock.
@@ -79,8 +80,8 @@ func TestQueuePause(t *testing.T) {
 		g := &fakeGlobal{}
 		q := newPausedQueue(1, g, slog.New(&logRecorder{}))
 		startQueue(t, q)
-		if state, _, fields := q.Health(t.Context()); state != core.StateOK || field(fields, "Paused") != "no" {
-			t.Errorf("health before = %v %v, want OK, not paused", state, fields)
+		if state, text, _ := healthtest.Queue(t, q); state != core.StateOK {
+			t.Errorf("health before = %v %q, want OK, not paused", state, text)
 		}
 		r := &recorder{}
 		hold := make(chan struct{})
@@ -110,30 +111,20 @@ func TestQueuePause(t *testing.T) {
 		if got := r.got(); len(got) != 0 {
 			t.Fatalf("ran %v at the first reset's end, want nothing until the extended one", got)
 		}
-		state, detail, fields := q.Health(t.Context())
-		want := "paused: global rate limit until " + until.UTC().Format(time.RFC3339)
-		if state != core.StateDegraded || detail != want || field(fields, "Paused") != "until "+until.UTC().Format(time.RFC3339) ||
-			field(fields, "Queued actions") != "4" {
-			t.Errorf("health paused = %v %q %v, want Degraded %q with 4 queued", state, detail, fields, want)
+		state, text, qh := healthtest.Queue(t, q)
+		want := "Paused: Discord's rate limit, retry " + until.UTC().Format(time.RFC3339)
+		if state != core.StateDegraded || text != want || qh.Waiting != 4 {
+			t.Errorf("health paused = %v %q %+v, want Degraded %q with 4 waiting", state, text, qh, want)
 		}
 		time.Sleep(time.Until(until))
 		synctest.Wait()
 		if got, want := r.got(), []string{"1a", "2", "3", "1b"}; !slices.Equal(got, want) {
 			t.Errorf("ran %v, want %v: the queue's order", got, want)
 		}
-		if state, detail, fields := q.Health(t.Context()); state != core.StateOK || field(fields, "Paused") != "no" {
-			t.Errorf("health after = %v %q %v, want OK, not paused", state, detail, fields)
+		if state, text, _ := healthtest.Queue(t, q); state != core.StateOK {
+			t.Errorf("health after = %v %q, want OK, not paused", state, text)
 		}
 	})
-}
-
-// TestQueueNoGlobal: without Config.Global health has no Paused field.
-func TestQueueNoGlobal(t *testing.T) {
-	t.Parallel()
-	q := newActionQueue(clock, actionQueueBytes, slog.New(&logRecorder{}))
-	if _, _, fields := q.Health(t.Context()); slices.ContainsFunc(fields, func(f core.Field) bool { return f.Name == "Paused" }) {
-		t.Errorf("fields = %v, want no Paused", fields)
-	}
 }
 
 // pausedItem is an item on key that releases its claim into released when dropped and fails
@@ -246,14 +237,14 @@ func TestQueueHealthOrder(t *testing.T) {
 			MaxBytes: actionQueueBytes, Global: g,
 		}, time.Now, slog.New(&logRecorder{}))
 		q.Enqueue(t.Context(), Item{Key: 1}) // dropped: queue full, protected
-		if _, detail, _ := q.Health(t.Context()); detail != "dropping protected actions: queue full" {
+		if _, detail, _ := healthtest.Queue(t, q); detail != "Full: important items dropped" {
 			t.Fatalf("detail = %q, want the protected drop", detail)
 		}
 		until := g.set(time.Minute)
-		state, detail, fields := q.Health(t.Context())
-		if want := "paused: global rate limit until " + until.UTC().Format(time.RFC3339); state != core.StateDegraded ||
-			detail != want || field(fields, "Dropped protected actions") != "1" {
-			t.Errorf("health = %v %q %v, want %q with the drop counted", state, detail, fields, want)
+		state, text, qh := healthtest.Queue(t, q)
+		if want := "Paused: Discord's rate limit, retry " + until.UTC().Format(time.RFC3339); state != core.StateDegraded ||
+			text != want || qh.DroppedProtected != 1 {
+			t.Errorf("health = %v %q %+v, want %q with the drop counted", state, text, qh, want)
 		}
 	})
 }

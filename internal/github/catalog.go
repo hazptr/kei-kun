@@ -13,6 +13,7 @@ import (
 	"golang.org/x/text/cases"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 )
@@ -26,13 +27,6 @@ type Catalog interface {
 	Extensions(ctx context.Context) (exts []extmatch.Extension, cut bool, err error)
 	Configured() (n int, valid bool)
 }
-
-// Hint health lines (ADR 0017 §7): each names the settings page that fixes it.
-const (
-	hintsInvalid = "Hints: the extension settings are invalid. Fix them in Settings → Extensions."
-	hintsNoRepos = "Hints: no extension repositories. Add one in Settings → Extensions."
-	hintsNoExts  = "Hints: no extensions yet (repositories not loaded). See Settings → Extensions."
-)
 
 // The catalog job's schedule and page (ADR 0011 §8; docs/architecture.md, Memory
 // budget).
@@ -221,24 +215,28 @@ func (m *Module) mapRepo(ctx context.Context, s *extissues.Snapshot, r matchRepo
 	}
 }
 
-// catalogHealth is the catalog's part of health: while hints run (on or trial), a Degraded line
-// for extension settings that are invalid or hold no repository, or, once a map is built, for an
-// empty catalog; and a Catalog field while the catalog is cut at a bound. n and valid are the
-// catalog's Configured.
-func catalogHealth(c *catalogBuild, n int, valid bool, hints HintMode, h *core.Health) (problem string) {
+// catalogHealth is the catalog's part of health: while hints run (on or trial), a problem for
+// extension settings that are invalid or hold no repository, or, once a map is built, for an
+// empty catalog; and a figure while the catalog is cut at a bound. n and valid are the catalog's
+// Configured.
+func catalogHealth(c *catalogBuild, n int, valid bool, hints HintMode, h *core.Health) {
 	if c != nil && c.cut {
-		h.Fields = append(h.Fields, core.Field{Name: "Catalog", Value: "cut at " + strconv.Itoa(c.exts.Len()) + " extensions"})
+		h.Figure(msgHealthCatalogCut(), core.Count(c.exts.Len()))
+	}
+	p := core.Problem{
+		State: core.StateDegraded, Subject: msgHealthHints(), Fix: core.FixSetting(extindex.Name, "repositories"),
 	}
 	switch {
 	case hints == HintsOff:
-		return ""
+		return
 	case !valid:
-		return hintsInvalid
+		p.Text, p.Fix = msgHealthExtensionsInvalid(), core.FixSetting(extindex.Name, "")
 	case n == 0:
-		return hintsNoRepos
+		p.Text = msgHealthExtensionsNone()
 	case c != nil && c.exts.Len() == 0:
-		return hintsNoExts
+		p.Text = msgHealthExtensionsEmpty()
 	default:
-		return ""
+		return
 	}
+	h.Add(p)
 }

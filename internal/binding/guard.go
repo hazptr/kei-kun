@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,14 +25,6 @@ const (
 	reasonBeforeCheck = "joined_before_check"
 	reasonCheckFailed = "check_failed"
 	reasonOtherServer = "other_server"
-)
-
-// Health text.
-const (
-	detailNotBound  = "Not bound"
-	detailPublicBot = "Public Bot on"
-	fieldServer     = "Server"
-	fieldLeft       = "Left"
 )
 
 // checker answers the application check (AppCheck).
@@ -325,37 +316,29 @@ func (g *Guard) Chunk(guild snowflake.ID) bool {
 	return bound != 0 && uint64(guild) == bound
 }
 
-// Health implements core.Reporter, never Down: OK with the bound server; Degraded while not
-// bound, while checks fail or Public Bot is on (unbound), or while leaves are pending (bound).
+// Health implements core.Reporter, never Down: OK while bound; Degraded while not bound, while
+// checks fail or Public Bot is on (unbound), or while leaves are pending (bound).
 func (g *Guard) Health(context.Context) core.Health {
 	g.mu.Lock()
-	bound, public, left, failing := g.bound, g.answered && g.public, g.left, g.failing
+	defer g.mu.Unlock()
 	leaving := 0
 	for _, e := range g.pending {
 		if e.leave {
 			leaving++
 		}
 	}
-	g.mu.Unlock()
-	var fields []core.Field
-	if bound != 0 {
-		fields = append(fields, core.Field{Name: fieldServer, Value: strconv.FormatUint(uint64(bound), 10)})
-	}
-	fields = append(fields, core.Field{Name: fieldLeft, Value: strconv.Itoa(left)})
-	h := core.Health{State: core.StateDegraded, Fields: fields}
+	var h core.Health
+	h.Headline(msgHealthLeft(), core.Count(g.left))
+	problem := func(text core.Msg) { h.Add(core.Problem{State: core.StateDegraded, Text: text}) }
 	switch {
-	case bound == 0 && failing != "":
-		h.Detail = "Check failing: " + failing
-	case bound == 0 && public:
-		h.Detail = detailPublicBot
-	case bound == 0:
-		h.Detail = detailNotBound
-	case leaving == 1:
-		h.Detail = "Leaving: 1 server"
-	case leaving > 1:
-		h.Detail = "Leaving: " + strconv.Itoa(leaving) + " servers"
-	default:
-		h.State = core.StateOK
+	case g.bound == 0 && g.failing != "":
+		problem(msgHealthCheckFailing())
+	case g.bound == 0 && g.answered && g.public:
+		problem(msgHealthPublicBot())
+	case g.bound == 0:
+		problem(msgHealthNotBound())
+	case leaving > 0:
+		problem(msgHealthLeaving(leaving))
 	}
 	return h
 }

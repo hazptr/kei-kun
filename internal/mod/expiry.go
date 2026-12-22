@@ -263,13 +263,16 @@ func (m *Module) onAudit(ctx context.Context, e *events.GuildAuditLogEntryCreate
 // unbanHealth is how many temporary bans there are, Degraded while ending or checking some of them
 // keeps failing.
 func (m *Module) unbanHealth(ctx context.Context) core.Health {
+	var h core.Health
 	pending, failing, err := countUnbans(ctx, m.db, m.guild)
 	if err != nil {
-		return core.Health{State: core.StateDegraded, Detail: "temporary bans: " + err.Error()}
+		m.log.WarnContext(ctx, "temporary bans not counted", slog.Any("err", err))
+		h.Add(core.NoStatus())
+		return h
 	}
-	h := core.Health{Fields: []core.Field{{Name: "Temporary bans", Value: strconv.FormatInt(pending, 10)}}}
+	h.Headline(msgHealthTempbans(), core.Count(pending))
 	if failing > 0 {
-		h.State, h.Detail = core.StateDegraded, "Unban failing: "+strconv.FormatInt(failing, 10)
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthUnbanFailing(int(failing))})
 	}
 	return h
 }

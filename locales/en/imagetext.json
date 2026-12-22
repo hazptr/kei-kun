@@ -1,0 +1,48 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/imagetext",
+  "health.slow": "Slow: too many images take too long to read",
+  "@health.slow": {
+    "description": "Health problem of the image reader."
+  },
+  "health.reader": "Reader",
+  "@health.reader": {
+    "description": "Health figure: whether the program that reads text in images runs."
+  },
+  "health.running": "Running",
+  "@health.running": {
+    "description": "Health figure's value: the image reader runs."
+  },
+  "health.not_running": "Not running",
+  "@health.not_running": {
+    "description": "Health figure's value: the image reader isn't there; it is optional."
+  },
+  "health.no_avx2": "CPU without AVX2",
+  "@health.no_avx2": {
+    "description": "Health figure's value: the image reader can't run on this processor. AVX2 is a processor feature's name."
+  },
+  "health.read": "Images read",
+  "@health.read": {
+    "description": "Health figure: images whose text was read since the bot started."
+  },
+  "health.median": "Median time",
+  "@health.median": {
+    "description": "Health figure: how long an image usually takes to read."
+  },
+  "health.late": "Too late",
+  "@health.late": {
+    "description": "Health figure: images given up because reading them took too long."
+  },
+  "health.several": "Several images",
+  "@health.several": {
+    "description": "Health figure: messages with more than one image, of which one is read."
+  },
+  "health.version": "Reader version",
+  "@health.version": {
+    "description": "Health figure: the version of the image reader."
+  },
+  "health.images": "Images",
+  "@health.images": {
+    "description": "Health: the queue of images waiting to be read."
+  }
+}

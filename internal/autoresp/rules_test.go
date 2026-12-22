@@ -16,6 +16,8 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
+	"github.com/hazptr/kei-kun/internal/imagetext"
 )
 
 // wantRefusal fails the test unless err refuses exactly field with msg.
@@ -139,7 +141,7 @@ func TestStore(t *testing.T) {
 	if off, _ := e.rule(id); off.Enabled || off.Pattern != "setup" {
 		t.Errorf("switched off %+v", off)
 	}
-	if h := e.m.Health(ctx); h.State != core.StateOK || !hasField(h, "Rules", "1") || !hasField(h, "Active rules", "0") {
+	if h := e.m.Health(ctx); h.Worst() != core.StateOK || healthtest.Figure(&h, "Active rules") != "0/1" {
 		t.Errorf("health %+v", h)
 	}
 
@@ -289,7 +291,7 @@ func TestReloadRetry(t *testing.T) {
 	e.m.reader = func(context.Context, func(db.DBTX) error) error { return errors.New("database down") }
 	id := e.add(input("b", "beta", "x"))
 	e.wantActive("after a failed reload", "a")
-	if h := e.m.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "Rules outdated: reload failed" {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Latest changes not in use yet" {
 		t.Errorf("health %+v", h)
 	}
 	if err := e.m.refresh(t.Context()); err != nil {
@@ -304,7 +306,7 @@ func TestReloadRetry(t *testing.T) {
 		t.Error(err)
 	}
 	e.wantActive("the job loaded them", "a", "b")
-	if h := e.m.Health(t.Context()); h.State != core.StateOK {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("health %+v", h)
 	}
 	// Current rules aren't read again.
@@ -326,10 +328,50 @@ func TestInvalidRuleSkipped(t *testing.T) {
 	}
 	e.add(input("fine", "a", "x"))
 	e.wantActive("with a broken one", "fine")
-	if h := e.m.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "Invalid rules skipped: broken" {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "broken: Pattern not valid: skipped. Edit or switch it off" {
 		t.Errorf("health %+v", h)
 	}
-	if got := nameList([]string{"a", "b", "c", "d", "e", "f", "g"}); got != "a, b, c, d, e and 2 more" {
-		t.Errorf("nameList = %q", got)
+}
+
+// TestHealth: how many rules answer, those that don't, and the replies.
+func TestHealth(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.add(input("a", "alpha", "x"))
+	off := input("off", "beta", "x")
+	off.Enabled = false
+	e.add(off)
+	cases := []healthtest.Case{{Name: "one of two rules on", Health: e.m.Health(t.Context())}}
+	reads := e.add(image("reads", "HTTP error 403", "x"))
+	for _, r := range []struct {
+		name  string
+		state imagetext.State
+	}{
+		{"an image rule, reader running", imagetext.StateRunning},
+		{"an image rule, no reader", imagetext.StateNotRunning},
+		{"an image rule, old processor", imagetext.StateNoAVX2},
+	} {
+		e.images.state = r.state
+		if err := e.m.load(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		cases = append(cases, healthtest.Case{Name: r.name, Health: e.m.Health(t.Context())})
 	}
+	e.resave(reads, image("reads", "HTTP error 403", "x"), "0s", false)
+	for i := range core.MaxListed + 2 {
+		bad := fields{Name: fmt.Sprintf("broken %02d", i), MatchType: MatchRegex, Pattern: "(", Response: "x", Enabled: true}
+		if _, err := insertRule(t.Context(), e.pool, discordtest.GuildID, &bad, staffID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.m.load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.m.stale.Store(true)
+	e.m.deleteFails.Add(1)
+	e.m.accessMisses.Add(3)
+	cases = append(cases, healthtest.Case{Name: "broken rules", Health: e.m.Health(t.Context())})
+	e.m.rules.Store(nil)
+	e.m.reader = func(context.Context, func(db.DBTX) error) error { return errors.New("database down") }
+	healthtest.Golden(t, append(cases, healthtest.Case{Name: "not loaded", Health: e.m.Health(t.Context())}))
 }

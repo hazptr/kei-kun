@@ -1,0 +1,22 @@
+== valid: ok
+
+== records ignored and stale: degraded
+! degraded Manage access: Can't be changed: default used
+  fix: access/
+! degraded v: Can't include members with a Discord permission: default used
+  fix: access/
+! degraded b: Includes everyone: default used
+  fix: access/
+! degraded r: Includes everyone: default used
+  fix: access/
+! degraded w: Includes everyone: default used
+  fix: access/
+! degraded n: Includes everyone: default used
+  fix: access/
+! degraded 2 overrides for things the bot no longer has
+  fix: access/
+
+== not valid: down
+! down Access settings not valid: only the owner and Administrators have access
+  fix: access/
+

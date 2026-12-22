@@ -1,0 +1,15 @@
+== fresh: ok
+
+== 7TV down: degraded
+! degraded 7TV can't be reached, retry 2026-12-21T12:00:30Z
+
+== search paused: degraded
+! degraded 7TV search paused: too many requests, retry 2026-12-21T12:10:30Z
+
+== changes paused: degraded
+! degraded 7TV search paused: too many requests, retry 2026-12-21T12:10:30Z
+* Static: 1/50
+* Animated: 1/50
+Last listed: 2026-12-21T12:01:31Z
+Changes paused until: 2026-12-21T13:01:31Z
+

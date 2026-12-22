@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/dropnote"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // Anti-spam's routes on the action queue (ADR 0014 G3c): its calls observed per route, its
@@ -217,10 +218,10 @@ func TestOutageHour(t *testing.T) {
 				t.Errorf("raider %d's repeat: a new action or no batch, want it batched behind the held ban", u)
 			}
 		}
-		state, detail, fields := m.queue.Health(t.Context())
-		if wantHeld := fmt.Sprintf("paused: ban failing, %d held, next try ", len(held)); state != core.StateDegraded ||
-			!strings.HasPrefix(detail, wantHeld) || !strings.HasPrefix(field(fields, "Paused routes"), "ban until ") {
-			t.Errorf("health = %v %q, %v; want Degraded %q", state, detail, fields, wantHeld)
+		state, detail, _ := healthtest.Queue(t, m.queue)
+		if wantHeld := fmt.Sprintf("Paused: Discord isn't answering, %d waiting, retry ", len(held)); state != core.StateDegraded ||
+			!strings.HasPrefix(detail, wantHeld) {
+			t.Errorf("health = %v %q; want Degraded %q", state, detail, wantHeld)
 		}
 		time.Sleep(4900 * time.Millisecond)
 		synctest.Wait()
@@ -696,8 +697,8 @@ func TestDeleteBatchesHeld(t *testing.T) {
 				if calls := r.callLog(); slices.Contains(calls, discordtest.MethodGetMember+" "+owner.String()) {
 					t.Error("the unresolved owner's batch fetched while messages was open")
 				}
-				state, detail, _ := m.queue.Health(t.Context())
-				if state != core.StateDegraded || !strings.HasPrefix(detail, "paused: messages failing, 2 held, ") {
+				state, detail, _ := healthtest.Queue(t, m.queue)
+				if state != core.StateDegraded || !strings.HasPrefix(detail, "Paused: Discord isn't answering, 2 waiting, ") {
 					t.Errorf("health %v %q, want both batches held on messages", state, detail)
 				}
 				endJob(t, m)
@@ -741,7 +742,7 @@ func TestDuplicatesFetchHeld(t *testing.T) {
 		if !runHeld(m, owner) {
 			t.Error("the held duplicate run released its claim")
 		}
-		if _, detail, _ := m.queue.Health(t.Context()); !strings.HasPrefix(detail, "paused: member failing, 1 held, ") {
+		if _, detail, _ := healthtest.Queue(t, m.queue); !strings.HasPrefix(detail, "Paused: Discord isn't answering, 1 waiting, ") {
 			t.Errorf("health %q, want the run held on member", detail)
 		}
 		endJob(t, m)

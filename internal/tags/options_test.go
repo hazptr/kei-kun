@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -161,7 +162,7 @@ func TestStepAllowedRoles(t *testing.T) {
 	if v := e.step(chanB, "!mods", msgOpts{author: uncached, roles: []snowflake.ID{1215000000000000099}}); v != core.Pass {
 		t.Errorf("unresolvable member: verdict %v", v)
 	}
-	if h := e.m.Health(t.Context()); !hasField(h, "Access cache misses", "1") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Access cache misses") != "1" {
 		t.Errorf("health %+v", h)
 	}
 }
@@ -219,7 +220,7 @@ func TestStepDeleteCall(t *testing.T) {
 	if got := e.rest.Calls(); len(got) != 3 || got[2].Method != discordtest.MethodCreateMessage {
 		t.Errorf("tag without the option: calls %q", methods(e))
 	}
-	if h := e.m.Health(t.Context()); hasField(h, "Calls not deleted", "1") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Calls not deleted") == "1" {
 		t.Errorf("health %+v", h)
 	}
 }
@@ -316,23 +317,23 @@ func TestStepDeleteCallFails(t *testing.T) {
 		t.Errorf("no warning:\n%s", e.logs)
 	}
 	h := e.m.Health(t.Context())
-	if !hasField(h, "Calls not deleted", "1") || h.State != core.StateOK {
+	if healthtest.Figure(&h, "Calls not deleted") != "1" || h.Worst() != core.StateOK {
 		t.Errorf("health %+v", h)
 	}
 	if tag, _ := e.tag(id); tag.Uses != 1 {
 		t.Errorf("uses %d, want the sent reply counted", tag.Uses)
 	}
-	if h := e.m.Health(t.Context()); hasField(h, "Paused channels", "1") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Paused channels") == "1" {
 		t.Error("a refused delete paused the channel")
 	}
 	e.step(chanA, "!cf", msgOpts{id: 12})
 	e.settle()
-	if h := e.m.Health(t.Context()); !hasField(h, "Calls not deleted", "1") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Calls not deleted") != "1" {
 		t.Errorf("a call gone counted: %+v", h)
 	}
 	e.step(chanB, "!cf", msgOpts{id: 13})
 	e.settle()
-	if h := e.m.Health(t.Context()); !hasField(h, "Calls not deleted", "2") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Calls not deleted") != "2" {
 		t.Errorf("a failed delete not counted: %+v", h)
 	}
 	if n := len(e.rest.Created()); n != 3 {
@@ -371,8 +372,8 @@ func TestStepDeleteCallPaused(t *testing.T) {
 	if n := deletes(); n != replyConfig(nil).Pause.After {
 		t.Errorf("deletes tried %d, want %d (then skipped)", n, replyConfig(nil).Pause.After)
 	}
-	if h := e.m.Health(t.Context()); !hasField(h, "Calls not deleted", "8") {
-		t.Errorf("health %+v", h.Fields)
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Calls not deleted") != "8" {
+		t.Errorf("health %+v", h.Groups)
 	}
 	if n := strings.Count(e.logs.String(), "level=WARN msg=\"tag call not deleted"); n != 1 {
 		t.Errorf("%d warnings, want 1 a minute:\n%s", n, e.logs)

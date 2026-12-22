@@ -19,3 +19,123 @@ func msgExpired() core.Msg {
 		Pattern: "Expired.",
 	}
 }
+
+// msgHealthDropped: "Too many events: some were missed"
+func msgHealthDropped() core.Msg {
+	return core.Msg{
+		ID:      "host.health.dropped",
+		Pattern: "Too many events: some were missed",
+	}
+}
+
+// msgHealthDroppedContent: "Too many events: deletes and member events were missed"
+func msgHealthDroppedContent() core.Msg {
+	return core.Msg{
+		ID:      "host.health.dropped_content",
+		Pattern: "Too many events: deletes and member events were missed",
+	}
+}
+
+// msgHealthDroppedGuild: "Too many events: server events were missed"
+func msgHealthDroppedGuild() core.Msg {
+	return core.Msg{
+		ID:      "host.health.dropped_guild",
+		Pattern: "Too many events: server events were missed",
+	}
+}
+
+// msgHealthNotFound: "Not found"
+func msgHealthNotFound() core.Msg {
+	return core.Msg{
+		ID:      "host.health.not_found",
+		Pattern: "Not found",
+	}
+}
+
+// msgHealthRunning: "Running"
+func msgHealthRunning() core.Msg {
+	return core.Msg{
+		ID:      "host.health.running",
+		Pattern: "Running",
+	}
+}
+
+// msgServiceBinding: "Server"
+func msgServiceBinding() core.Msg {
+	return core.Msg{
+		ID:      "host.service.binding",
+		Pattern: "Server",
+	}
+}
+
+// msgServiceChain: "Messages"
+func msgServiceChain() core.Msg {
+	return core.Msg{
+		ID:      "host.service.chain",
+		Pattern: "Messages",
+	}
+}
+
+// msgServiceCmdsync: "Commands"
+func msgServiceCmdsync() core.Msg {
+	return core.Msg{
+		ID:      "host.service.cmdsync",
+		Pattern: "Commands",
+	}
+}
+
+// msgServiceDashboard: "Dashboard"
+func msgServiceDashboard() core.Msg {
+	return core.Msg{
+		ID:      "host.service.dashboard",
+		Pattern: "Dashboard",
+	}
+}
+
+// msgServiceHealthcheck: "Health check"
+func msgServiceHealthcheck() core.Msg {
+	return core.Msg{
+		ID:      "host.service.healthcheck",
+		Pattern: "Health check",
+	}
+}
+
+// msgServiceImagetext: "Image reader"
+func msgServiceImagetext() core.Msg {
+	return core.Msg{
+		ID:      "host.service.imagetext",
+		Pattern: "Image reader",
+	}
+}
+
+// msgServiceLogpost: "Log posts"
+func msgServiceLogpost() core.Msg {
+	return core.Msg{
+		ID:      "host.service.logpost",
+		Pattern: "Log posts",
+	}
+}
+
+// msgServicePermissions: "Permissions"
+func msgServicePermissions() core.Msg {
+	return core.Msg{
+		ID:      "host.service.permissions",
+		Pattern: "Permissions",
+	}
+}
+
+// msgServiceRouter: "Interactions"
+func msgServiceRouter() core.Msg {
+	return core.Msg{
+		ID:      "host.service.router",
+		Pattern: "Interactions",
+	}
+}
+
+// msgServiceStatus: "Status"
+func msgServiceStatus() core.Msg {
+	return core.Msg{
+		ID:      "host.service.status",
+		Pattern: "Status",
+	}
+}

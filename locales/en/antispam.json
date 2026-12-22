@@ -274,5 +274,107 @@
   "scope_exempt_help": "Every anti-spam rule skips them.",
   "@scope_exempt_help": {
     "description": "Scope help (antispam.exempt)."
+  },
+  "health.actions": "Actions",
+  "@health.actions": {
+    "description": "Name of a queue in anti-spam's health: bans, softbans and deletes waiting to be done."
+  },
+  "health.tracked": "Tracked posts",
+  "@health.tracked": {
+    "description": "Health figure: recent messages the duplicate check compares new ones with."
+  },
+  "health.evicted": "Posts forgotten",
+  "@health.evicted": {
+    "description": "Health figure: recent messages the duplicate check had to forget too early since the bot started, because too many came at once."
+  },
+  "health.forgotten": "Bursts forgotten",
+  "@health.forgotten": {
+    "description": "Health figure: members caught in a spam burst that the bot had to forget too early since it started."
+  },
+  "health.detector_full": "Too many messages: duplicates checked over {window} only",
+  "@health.detector_full": {
+    "description": "Health problem: so many messages came that the duplicate check looks back over less time than set.",
+    "placeholders": {
+      "window": {
+        "type": "Duration",
+        "format": "narrow"
+      }
+    }
+  },
+  "health.claims_full": "Too many spammers at once: some may be counted twice",
+  "@health.claims_full": {
+    "description": "Health problem: the bot had to forget members it had just caught, so another copy of their spam starts a new count."
+  },
+  "health.notice": "Honeypot notice",
+  "@health.notice": {
+    "description": "Health figure and the subject of its problems: the message in the honeypot channel warning people not to post there."
+  },
+  "health.notice_state": "{state, select, off {Off} posted {Posted} retrying {Trying again} failed {Not posted} channel_not_found {Not posted} log_channel {Not posted} unsupported {Not in a forum} other {Not posted yet}}",
+  "@health.notice_state": {
+    "description": "Health figure's value: whether the honeypot notice is up. Not in a forum: a forum channel can't have one.",
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "health.notice_would": "{would, select, post {Would post} edit {Would edit} delete {Would delete} other {Up to date}}",
+  "@health.notice_would": {
+    "description": "Health figure's value in shadow mode: what the bot would do with the honeypot notice.",
+    "placeholders": {
+      "would": {
+        "type": "String"
+      }
+    }
+  },
+  "health.notice_error": "Notice error",
+  "@health.notice_error": {
+    "description": "Health figure: why the honeypot notice could not be posted last time."
+  },
+  "health.notice_retry": "Notice next try",
+  "@health.notice_retry": {
+    "description": "Health figure: when the bot tries to post the honeypot notice again."
+  },
+  "health.notice_no_channel": "Channel deleted",
+  "@health.notice_no_channel": {
+    "description": "Health problem of the honeypot notice: the honeypot channel doesn't exist."
+  },
+  "health.notice_log_channel": "Honeypot is a log channel. Choose another",
+  "@health.notice_log_channel": {
+    "description": "Health problem of the honeypot notice: the honeypot channel is also a log channel, so it gets no notice."
+  },
+  "health.old_notice": "Old notice",
+  "@health.old_notice": {
+    "description": "Health figure: a honeypot notice left in an earlier honeypot channel."
+  },
+  "health.not_deleted": "Not deleted",
+  "@health.not_deleted": {
+    "description": "Health figure's value, a link to it: the bot could not delete the old honeypot notice."
+  },
+  "health.no_answer": "No answer from Discord",
+  "@health.no_answer": {
+    "description": "Why the honeypot notice could not be posted."
+  },
+  "health.refused": "Refused by Discord: {reason}",
+  "@health.refused": {
+    "description": "Why the honeypot notice could not be posted; reason is Discord's own message.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "health.missing": "Missing: {permissions}",
+  "@health.missing": {
+    "description": "Why the honeypot notice could not be posted: the permissions the bot lacks in the channel.",
+    "placeholders": {
+      "permissions": {
+        "type": "String"
+      }
+    }
+  },
+  "health.database": "Database error",
+  "@health.database": {
+    "description": "Why the honeypot notice could not be brought up to date."
   }
 }

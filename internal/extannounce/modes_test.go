@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // pollIndex serves testURL listing Alpha at code and polls the index once it is due, without
@@ -34,7 +34,7 @@ func TestShadowWouldAnnounce(t *testing.T) {
 		t.Errorf("outbox %d, cursor %d, logged %v; want empty, moved, would announce", h.outbox(), h.cursor(),
 			h.logs.has("INFO would announce"))
 	}
-	if got := h.m.Health(h.ctx); fieldOf(got, "Would announce") != "1" {
+	if got := h.m.Health(h.ctx); healthtest.Figure(&got, "Would announce") != "1" {
 		t.Errorf("health %+v, want Would announce 1", got)
 	}
 	// A post that would need its button or file says so.
@@ -106,14 +106,4 @@ func TestResumeEmpty(t *testing.T) {
 	if h.cursor() != 0 || h.outbox() != 0 {
 		t.Errorf("cursor %d, outbox %d", h.cursor(), h.outbox())
 	}
-}
-
-// fieldOf is h's field called name; "" none.
-func fieldOf(h core.Health, name string) string {
-	for _, f := range h.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
 }

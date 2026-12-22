@@ -4,5 +4,9 @@
   "settings.section.mode": "Silent",
   "@settings.section.mode": {
     "description": "Settings form: heading of the section holding a module's shadow toggle, an inner switch that keeps part of the running module silent; first in its group."
+  },
+  "health.not_started": "Couldn't start. The bot's log says why",
+  "@health.not_started": {
+    "description": "Health problem of a module."
   }
 }

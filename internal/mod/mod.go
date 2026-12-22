@@ -191,14 +191,10 @@ func (m *Module) Jobs() []core.Job {
 	return []core.Job{{Name: "unban", Run: m.unbanLoop}, m.queue.Job(), {Name: "interrupted", Run: m.interrupt}}
 }
 
-// Health implements core.Reporter: the temporary bans' and the purge queue's, Degraded when either is.
+// Health implements core.Reporter: the temporary bans and the queue of purges.
 func (m *Module) Health(ctx context.Context) core.Health {
 	h := m.unbanHealth(ctx)
-	state, detail, fields := m.queue.Health(ctx)
-	h.Fields = append(h.Fields, fields...)
-	if h.State == core.StateOK {
-		h.State, h.Detail = state, detail
-	}
+	m.queue.Report(ctx, &h, msgHealthPurges())
 	return h
 }
 

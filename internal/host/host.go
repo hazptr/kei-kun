@@ -73,12 +73,13 @@ type Config struct {
 	// fails for a module with commands, components or capabilities without them.
 	Access  accessChecker
 	Members core.MemberCache
-	// Modes are the feature modules' modes (ADR 0020 §1), by name. Register applies Shadow's
-	// rules to a module named Shadow: none of its commands or components are registered, and the
-	// chain turns its verdict into Pass. A module named Off is a stand-in: the permissions check
-	// leaves it out (ActivePermissions). Health reports each named module's mode; a module not
-	// named is On, a core service.
-	Modes map[string]core.Mode
+	// Modules are what the bot says of each module, by name: its label, its settings group and,
+	// for a feature module, its mode (ADR 0020 §1). Register fails for a module without an entry.
+	// It applies Shadow's rules to a module in Shadow: none of its commands or components are
+	// registered, and the chain turns its verdict into Pass. A module that is Off is a stand-in:
+	// the permissions check leaves it out (ActivePermissions). With no map (tests) every module is
+	// a core service labelled by its name. Services has the core services' entries.
+	Modules map[string]core.ModuleInfo
 }
 
 // locales picks the printer of an interaction reply (i18n.Locales): ForInteraction for one
@@ -162,8 +163,8 @@ type module struct {
 	shards  *shards // nil without subscriptions
 	jobs    []core.Job
 	c       counters
-	// mode is the module's Config.Modes entry; "" for a module not named there.
-	mode core.Mode
+	// info is the module's Config.Modules entry.
+	info core.ModuleInfo
 	// notes collects the protected drops of a core.DropObserver (ADR 0014 G17); nil for other
 	// owners, which record nothing.
 	notes *dropnote.Period
@@ -415,7 +416,7 @@ func (h *Host) ActivePermissions() discord.Permissions {
 func (h *Host) permissions(skipOff bool) discord.Permissions {
 	var p discord.Permissions
 	for _, m := range h.mods {
-		if skipOff && m.mode == core.ModeOff {
+		if skipOff && m.info.Mode == core.ModeOff {
 			continue
 		}
 		if d, ok := m.mod.(core.Permissioned); ok {

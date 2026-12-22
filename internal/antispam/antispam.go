@@ -177,44 +177,41 @@ func (s *Module) Drain(ctx context.Context) error {
 	return s.queue.Drain(ctx) //nolint:wrapcheck // the host names the module
 }
 
-// Health implements core.Reporter: the action queue, the detector's posts and the honeypot
-// notice, Degraded for a minute after an action was dropped, a post was evicted inside the window
-// or a settled claim was forgotten early, and while the notice failed or can't be posted. The
-// host adds the mode it runs in.
+// Health implements core.Reporter: the honeypot notice, the detector's posts and the action queue,
+// with a problem for a minute after a post was evicted inside the window or a settled claim was
+// forgotten early, and while the notice failed or can't be posted.
 func (s *Module) Health(ctx context.Context) core.Health {
-	state, detail, fields := s.queue.Health(ctx)
-	state, detail, fields = s.boundsHealth(ctx, state, detail, fields)
-	state, detail, fields = s.noticeHealth(state, detail, fields)
-	return core.Health{State: state, Detail: detail, Fields: fields}
+	var h core.Health
+	s.noticeHealth(&h)
+	s.boundsHealth(ctx, &h)
+	s.queue.Report(ctx, &h, msgHealthActions())
+	return h
 }
 
-// boundsHealth adds the detector's and recent's part to the health so far: the posts tracked,
-// what the bounds forgot, and Degraded for a minute after they did, unless already Degraded.
-func (s *Module) boundsHealth(ctx context.Context, state core.State, detail string, fields []core.Field,
-) (core.State, string, []core.Field) {
+// boundsHealth adds the detector's and recent's part to h: the posts tracked, what the bounds
+// forgot, and a problem for a minute after they did.
+func (s *Module) boundsHealth(ctx context.Context, h *core.Health) {
 	s.mu.Lock()
 	d := s.dup
 	s.mu.Unlock()
-	fields = append(fields, core.Field{Name: "Tracked posts", Value: strconv.Itoa(d.tracked())})
+	h.Figure(msgHealthTracked(), core.Count(d.tracked()))
 	now := s.now()
 	s.warnEvictions(ctx, s.evictions.takeWarn(now))
 	s.warnForgotten(ctx, s.forgotten.takeWarn(now))
 	evicted, evicting, kept := s.evictions.state(now)
 	forgotten, forgetting, _ := s.forgotten.state(now)
 	if evicted > 0 {
-		fields = append(fields, core.Field{Name: "Detector evictions", Value: strconv.FormatInt(evicted, 10)})
+		h.Headline(msgHealthEvicted(), core.Count(evicted))
 	}
 	if forgotten > 0 {
-		fields = append(fields, core.Field{Name: "Claims forgotten", Value: strconv.FormatInt(forgotten, 10)})
+		h.Headline(msgHealthForgotten(), core.Count(forgotten))
 	}
-	switch {
-	case state != core.StateOK:
-	case evicting:
-		state, detail = core.StateDegraded, "detector full: window cut to "+duration.Format(kept.Truncate(time.Second))
-	case forgetting:
-		state, detail = core.StateDegraded, "burst claims forgotten early"
+	if evicting {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthDetectorFull(kept.Truncate(time.Second))})
 	}
-	return state, detail, fields
+	if forgetting {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthClaimsFull()})
+	}
 }
 
 // noteEvictions counts the posts d forgot inside the window, warning at most once a minute.

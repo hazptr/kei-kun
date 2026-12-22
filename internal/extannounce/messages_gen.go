@@ -54,6 +54,103 @@ func msgFirst() core.Msg {
 	}
 }
 
+// msgHealthAttempts: "Attempts"
+func msgHealthAttempts() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.attempts",
+		Pattern: "Attempts",
+	}
+}
+
+// msgHealthDeleting: "Unsent posts being deleted"
+func msgHealthDeleting() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.deleting",
+		Pattern: "Unsent posts being deleted",
+	}
+}
+
+// msgHealthDropped: "{n, plural, one {# unsent post dropped: too old} other {# unsent posts dropped: too old}}"
+func msgHealthDropped(n int) core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.dropped",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# unsent post dropped: too old} other {# unsent posts dropped: too old}}",
+	}
+}
+
+// msgHealthError: "Error"
+func msgHealthError() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.error",
+		Pattern: "Error",
+	}
+}
+
+// msgHealthExpired: "Some changes were too old to announce"
+func msgHealthExpired() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.expired",
+		Pattern: "Some changes were too old to announce",
+	}
+}
+
+// msgHealthNext: "Next try"
+func msgHealthNext() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.next",
+		Pattern: "Next try",
+	}
+}
+
+// msgHealthNoChannel: "No channel. Choose one"
+func msgHealthNoChannel() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.no_channel",
+		Pattern: "No channel. Choose one",
+	}
+}
+
+// msgHealthOff: "Off"
+func msgHealthOff() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.off",
+		Pattern: "Off",
+	}
+}
+
+// msgHealthPosts: "Posts"
+func msgHealthPosts() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.posts",
+		Pattern: "Posts",
+	}
+}
+
+// msgHealthUnsent: "Unsent posts"
+func msgHealthUnsent() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.unsent",
+		Pattern: "Unsent posts",
+	}
+}
+
+// msgHealthUnusedRoutes: "Unused routes"
+func msgHealthUnusedRoutes() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.unused_routes",
+		Pattern: "Unused routes",
+	}
+}
+
+// msgHealthWould: "Would announce"
+func msgHealthWould() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.health.would",
+		Pattern: "Would announce",
+	}
+}
+
 // msgLangAll: "All languages"
 func msgLangAll() core.Msg {
 	return core.Msg{

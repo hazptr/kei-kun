@@ -17,6 +17,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
@@ -260,7 +261,7 @@ func TestQueueLimit(t *testing.T) {
 	for range 1005 {
 		p.Enqueue(t.Context(), 5, logpost.Post{Embeds: embeds(1)})
 	}
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "5" || h.Detail != "dropping posts: queue full" {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 5 || logpost.LastDrop(p) != "queue full" {
 		t.Errorf("health = %+v, want 5 dropped, queue full", h)
 	}
 	// One warning for the first drop; the other four wait for the minute to pass.
@@ -294,7 +295,7 @@ func TestEnqueueAfterCtxEnded(t *testing.T) {
 		t.Errorf("sent %+v, want only the post whose deadline expired", c)
 	}
 	h := p.Health(t.Context())
-	if got := field(h, "Dropped posts"); got != "1" || h.Detail != "dropping posts: context cancelled" {
+	if h.Queues[0].Dropped != 1 || logpost.LastDrop(p) != "context cancelled" {
 		t.Errorf("health = %+v, want one drop for the cancelled context", h)
 	}
 }
@@ -313,7 +314,7 @@ func TestOnPostedPanics(t *testing.T) {
 		t.Errorf("sent %d messages, want both", n)
 	}
 	h := p.Health(t.Context())
-	if field(h, "Failed messages") != "1" || field(h, "Sent messages") != "1" {
+	if h.Queues[0].Failed != 1 || healthtest.Figure(&h, "Sent") != "1" {
 		t.Errorf("health = %+v, want one failed and one sent", h)
 	}
 	if !strings.Contains(logs.String(), "post log panicked") || !strings.Contains(logs.String(), "stack=") {
@@ -356,8 +357,8 @@ func TestJobAndClose(t *testing.T) {
 	if !reflect.DeepEqual(got, []string{"before", "after"}) {
 		t.Errorf("sent %q, want before and after", got)
 	}
-	if d := field(p.Health(t.Context()), "Dropped posts"); d != "1" {
-		t.Errorf("dropped = %s, want the post after Close", d)
+	if d := p.Health(t.Context()).Queues[0].Dropped; d != 1 {
+		t.Errorf("dropped = %d, want the post after Close", d)
 	}
 }
 
@@ -415,7 +416,8 @@ func TestHealth(t *testing.T) {
 	now := fixedClock()
 	p := logpost.New(r, func() time.Time { return now }, slog.New(slog.DiscardHandler))
 
-	if h := p.Health(t.Context()); h.State != core.StateOK || h.Detail != "" {
+	fresh := p.Health(t.Context())
+	if h := fresh; h.Worst() != core.StateOK || healthtest.Problems(&h) != "" {
 		t.Errorf("fresh: %+v", h)
 	}
 	r.FailWhere(discordtest.MethodCreateMessage, errors.New("boom"), func(c discordtest.Call) bool {
@@ -423,37 +425,37 @@ func TestHealth(t *testing.T) {
 	})
 	p.Enqueue(t.Context(), 5, logpost.Post{Content: "fail"})
 	p.Flush(t.Context())
-	if h := p.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "last message failed: boom" ||
-		field(h, "Failed messages") != "1" {
+	failed := p.Health(t.Context())
+	if h := failed; healthtest.Problems(&h) != "The last log post couldn't be sent" ||
+		h.Queues[0].Failed != 1 {
 		t.Errorf("after a failure: %+v", h)
 	}
 	p.Enqueue(t.Context(), 5, logpost.Post{Content: "ok"})
-	if h := p.Health(t.Context()); field(h, "Queued posts") != "1" {
+	if h := p.Health(t.Context()); h.Queues[0].Waiting != 1 {
 		t.Errorf("queued: %+v", h)
 	}
 	p.Flush(t.Context())
-	if h := p.Health(t.Context()); h.State != core.StateOK || field(h, "Sent messages") != "1" {
+	if h := p.Health(t.Context()); h.Worst() != core.StateOK || healthtest.Figure(&h, "Sent") != "1" {
 		t.Errorf("after a success: %+v", h)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	p.Enqueue(ctx, 5, logpost.Post{Content: "dropped"})
-	if h := p.Health(t.Context()); h.State != core.StateDegraded || h.Detail != "dropping posts: context cancelled" {
+	dropping := p.Health(t.Context())
+	if h := dropping; h.Worst() != core.StateDegraded || logpost.LastDrop(p) != "context cancelled" {
 		t.Errorf("after a drop: %+v", h)
 	}
 	now = now.Add(time.Minute)
-	if h := p.Health(t.Context()); h.State != core.StateOK {
+	if h := p.Health(t.Context()); h.Worst() != core.StateOK {
 		t.Errorf("a minute after the drop: %+v", h)
 	}
-}
-
-func field(h core.Health, name string) string {
-	for _, f := range h.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
+	p.Enqueue(t.Context(), 5, logpost.Post{Content: "waiting"})
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "fresh", Health: fresh},
+		{Name: "a post failed", Health: failed},
+		{Name: "a post dropped", Health: dropping},
+		{Name: "a post waiting", Health: p.Health(t.Context())},
+	})
 }
 
 // TestEnqueueEdit: an edit waits behind the posts queued before it, is never coalesced with
@@ -507,7 +509,7 @@ func TestEnqueueEditDropped(t *testing.T) {
 			if calls := r.Methods(); len(calls) != 0 {
 				t.Errorf("calls = %v, want none", calls)
 			}
-			if h := p.Health(t.Context()); h.State != core.StateOK || field(h, "Dropped posts") != "0" {
+			if h := p.Health(t.Context()); h.Worst() != core.StateOK || h.Queues[0].Dropped != 0 {
 				t.Errorf("health = %+v, want OK with nothing dropped", h)
 			}
 		})
@@ -545,8 +547,8 @@ func TestEditFailures(t *testing.T) {
 		}
 	}
 	h := p.Health(t.Context())
-	if field(h, "Sent messages") != "1" || field(h, "Failed messages") != "3" {
-		t.Errorf("health fields = %+v, want 1 sent and 3 failed", h.Fields)
+	if healthtest.Figure(&h, "Sent") != "1" || h.Queues[0].Failed != 3 {
+		t.Errorf("health = %s, want 1 sent and 3 failed", healthtest.Text(&h))
 	}
 }
 
@@ -570,7 +572,7 @@ func TestEditGone(t *testing.T) {
 	if !strings.Contains(logs.String(), `level=WARN msg="edit log: message gone"`) {
 		t.Errorf("no warning in:\n%s", logs.String())
 	}
-	if h := p.Health(t.Context()); h.State != core.StateOK || field(h, "Failed messages") != "0" {
+	if h := p.Health(t.Context()); h.Worst() != core.StateOK || h.Queues[0].Failed != 0 {
 		t.Errorf("health = %+v, want OK with no failed message", h)
 	}
 }
@@ -686,8 +688,8 @@ func TestByteBudget(t *testing.T) {
 		t.Fatalf("queued %d bytes, want %d", got, want)
 	}
 	p.Enqueue(t.Context(), 5, large())
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "1" || h.Detail != "dropping posts: queue size limit" ||
-		field(h, "Queued posts") != "10" || field(h, "Queued size") != logpost.HumanBytes(want) {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 1 || logpost.LastDrop(p) != "queue size limit" ||
+		h.Queues[0].Waiting != 10 || h.Queues[0].Bytes != core.Size(want) {
 		t.Errorf("after the sixth large post: %+v", h)
 	}
 	// What is left under the budget still takes smaller posts, up to it.
@@ -700,7 +702,7 @@ func TestByteBudget(t *testing.T) {
 	if got := logpost.QueuedBytes(p, 5); got != want+fits*sm || got > logpost.MaxQueueBytes {
 		t.Errorf("queued %d bytes, want %d, within %d", got, want+fits*sm, logpost.MaxQueueBytes)
 	}
-	if h := p.Health(t.Context()); field(h, "Dropped posts") != "2" {
+	if h := p.Health(t.Context()); h.Queues[0].Dropped != 2 {
 		t.Errorf("the post past the budget: %+v", h)
 	}
 	// Another channel has its own budget.
@@ -721,7 +723,7 @@ func TestByteBudget(t *testing.T) {
 		t.Errorf("sent %d files, want the %d file posts accepted", files, 6+fits)
 	}
 	now = now.Add(time.Minute)
-	if h := p.Health(t.Context()); h.State != core.StateOK || field(h, "Queued size") != "0 B" {
+	if h := p.Health(t.Context()); h.Worst() != core.StateOK || h.Queues[0].Bytes != 0 {
 		t.Errorf("drained, a minute on: %+v", h)
 	}
 }
@@ -735,12 +737,12 @@ func TestByteBudgetOversizePost(t *testing.T) {
 	huge := filePost(strings.Repeat("x", logpost.MaxQueueBytes+1), logpost.MaxQueueBytes+1)
 	p.Enqueue(t.Context(), 5, huge)
 	p.Enqueue(t.Context(), 5, logpost.Post{Embeds: embeds(1)})
-	if h := p.Health(t.Context()); field(h, "Queued posts") != "1" || field(h, "Dropped posts") != "1" {
+	if h := p.Health(t.Context()); h.Queues[0].Waiting != 1 || h.Queues[0].Dropped != 1 {
 		t.Errorf("health = %+v, want the oversize post queued and the next dropped", h)
 	}
 	p.Flush(t.Context())
 	p.Enqueue(t.Context(), 5, logpost.Post{Embeds: embeds(1)})
-	if h := p.Health(t.Context()); field(h, "Queued posts") != "1" {
+	if h := p.Health(t.Context()); h.Queues[0].Waiting != 1 {
 		t.Errorf("health = %+v, want room again once sent", h)
 	}
 }
@@ -780,25 +782,7 @@ func TestByteBudgetConcurrent(t *testing.T) {
 	if a, b := logpost.QueuedBytes(p, 5), logpost.QueuedBytes(p, 6); a != 0 || b != 0 {
 		t.Errorf("after Close: %d and %d bytes queued, want none", a, b)
 	}
-	if h := p.Health(t.Context()); field(h, "Queued size") != "0 B" || field(h, "Dropped posts") != "0" {
+	if h := p.Health(t.Context()); h.Queues[0].Bytes != 0 || h.Queues[0].Dropped != 0 {
 		t.Errorf("health = %+v", h)
-	}
-}
-
-func TestHumanBytes(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		n    int
-		want string
-	}{
-		{0, "0 B"}, {1023, "1023 B"}, {1024, "1.0 KiB"}, {1536, "1.5 KiB"}, {1 << 20, "1.0 MiB"}, {16<<20 + 1<<19, "16.5 MiB"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
-			t.Parallel()
-			if got := logpost.HumanBytes(tt.n); got != tt.want {
-				t.Errorf("HumanBytes(%d) = %q, want %q", tt.n, got, tt.want)
-			}
-		})
 	}
 }

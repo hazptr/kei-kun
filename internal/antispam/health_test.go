@@ -2,37 +2,57 @@ package antispam
 
 import (
 	"log/slog"
-	"reflect"
 	"testing"
+	"time"
 
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
-// TestHealth: the health row is the action queue's counters and its paused routes, then the
-// detector's posts; the mode is the host's to report, in Shadow too.
+// TestHealth: the honeypot notice, the detector's posts and the action queue; the mode is the
+// host's to report, in Shadow too.
 func TestHealth(t *testing.T) {
 	t.Parallel()
-	for _, shadow := range []bool{true, false} {
+	tc := &testClock{t: clock()}
+	report := func(change func(m *Module)) core.Health {
 		m := &Module{
-			settings: core.Fixed(Settings{}), queue: newActionQueue(clock, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
-			now: clock, dup: NewDetector(DupConfig{}), notice: newNoticeState(),
+			settings: core.Fixed(Settings{}), queue: newActionQueue(tc.now, actionQueueBytes, nil, nil, slog.New(&logRecorder{})),
+			now: tc.now, log: slog.New(&logRecorder{}), recent: newRecent(), dup: NewDetector(DupConfig{Channels: 3, Window: time.Hour}),
+			notice: newNoticeState(),
 		}
-		if shadow {
-			m.EnterShadow()
-		}
-		h := m.Health(t.Context())
-		wantFields := []core.Field{
-			{Name: "Queued actions", Value: "0"},
-			{Name: "Queued size", Value: "0.0 KiB"},
-			{Name: "Oldest queued action", Value: "0"},
-			{Name: "Dropped actions", Value: "0"},
-			{Name: "Failed actions", Value: "0"},
-			{Name: "Paused routes", Value: "none"}, // G3c: the queue pauses per route
-			{Name: "Tracked posts", Value: "0"},
-			{Name: "Honeypot notice", Value: "Pending"}, // ADR 0021: no item has run yet
-		}
-		if h.State != core.StateOK || h.Silent != nil || !reflect.DeepEqual(h.Fields, wantFields) {
-			t.Errorf("shadow %v: %+v", shadow, h)
-		}
+		change(m)
+		return m.Health(t.Context())
 	}
+	notice := func(out noticeOutcome) core.Health {
+		return report(func(m *Module) { m.notice.out = out })
+	}
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "just started", Health: report(func(*Module) {})},
+		{Name: "shadow", Health: report(func(m *Module) {
+			m.EnterShadow()
+			m.notice.out = noticeOutcome{status: noticeWould, would: wouldPost}
+		})},
+		{Name: "notice posted", Health: notice(noticeOutcome{status: noticePosted, link: noticeLink(honeypotCh, 1)})},
+		{Name: "notice refused", Health: notice(noticeOutcome{status: noticeFailed, reason: msgHealthRefused(refusal(missingPerms()))})},
+		{Name: "notice retrying", Health: notice(noticeOutcome{
+			status: noticeRetrying, retryAt: tc.now().Add(time.Minute),
+			reason: msgHealthNoAnswer(),
+		})},
+		{Name: "honeypot gone", Health: notice(noticeOutcome{status: noticeChannelNotFound})},
+		{Name: "honeypot is a log channel", Health: notice(noticeOutcome{status: noticeLogChannel})},
+		{Name: "everything full", Health: report(func(m *Module) {
+			m.dup.order = newRing[postSlot](2)
+			for i := range 5 {
+				observe(m.dup, snowflake.ID(i+1), 10, snowflake.ID(i+1), time.Duration(i)*time.Second, "text:x")
+				m.noteEvictions(t.Context(), m.dup)
+			}
+			m.noteForgotten(t.Context(), 4)
+			for i := range actionQueueSize + 1 {
+				m.queue.Enqueue(t.Context(), actionq.Item{Key: snowflake.ID(i + 1), Size: 1 << 10})
+			}
+		})},
+	})
 }

@@ -188,6 +188,70 @@ func msgGone() core.Msg {
 	}
 }
 
+// msgHealthAccessMisses: "Access cache misses"
+func msgHealthAccessMisses() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.access_misses",
+		Pattern: "Access cache misses",
+	}
+}
+
+// msgHealthNotDeleted: "Calls not deleted"
+func msgHealthNotDeleted() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.not_deleted",
+		Pattern: "Calls not deleted",
+	}
+}
+
+// msgHealthNotLoaded: "Tags not loaded: none answered yet"
+func msgHealthNotLoaded() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.not_loaded",
+		Pattern: "Tags not loaded: none answered yet",
+	}
+}
+
+// msgHealthPaused: "Paused channels"
+func msgHealthPaused() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.paused",
+		Pattern: "Paused channels",
+	}
+}
+
+// msgHealthPrefix: "Prefix"
+func msgHealthPrefix() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.prefix",
+		Pattern: "Prefix",
+	}
+}
+
+// msgHealthPrefixOff: "Off"
+func msgHealthPrefixOff() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.prefix_off",
+		Pattern: "Off",
+	}
+}
+
+// msgHealthReplies: "Replies"
+func msgHealthReplies() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.replies",
+		Pattern: "Replies",
+	}
+}
+
+// msgHealthTags: "Tags"
+func msgHealthTags() core.Msg {
+	return core.Msg{
+		ID:      "tags.health.tags",
+		Pattern: "Tags",
+	}
+}
+
 // msgImportFormat: "Unknown format."
 func msgImportFormat() core.Msg {
 	return core.Msg{

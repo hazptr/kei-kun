@@ -572,6 +572,31 @@ func msgFailed(action, cause, sent string) core.Msg {
 	}
 }
 
+// msgHealthPurges: "Purges"
+func msgHealthPurges() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.purges",
+		Pattern: "Purges",
+	}
+}
+
+// msgHealthTempbans: "Temporary bans"
+func msgHealthTempbans() core.Msg {
+	return core.Msg{
+		ID:      "mod.health.tempbans",
+		Pattern: "Temporary bans",
+	}
+}
+
+// msgHealthUnbanFailing: "{n, plural, one {# temporary ban couldn't be ended} other {# temporary bans couldn't be ended}}. The mod log says why"
+func msgHealthUnbanFailing(n int) core.Msg {
+	return core.Msg{
+		ID:      "mod.health.unban_failing",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "{n, plural, one {# temporary ban couldn't be ended} other {# temporary bans couldn't be ended}}. The mod log says why",
+	}
+}
+
 // msgHistoryMember: "Member: {member}"
 func msgHistoryMember(member string) core.Msg {
 	return core.Msg{

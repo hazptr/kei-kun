@@ -16,7 +16,6 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
 // hintJob is a hint to send: the issues to show for message by author in channel (a thread
@@ -241,14 +240,17 @@ func (t *trialLog) add(j *hintJob) {
 	t.last = append(t.last, j)
 }
 
-// lines are the recorded would-be hints, newest first: `<#channel>: owner/name#1 …`.
-func (t *trialLog) lines() []string {
+// values are the recorded would-be hints, newest first: the issues each would have named, linked to
+// its channel.
+func (t *trialLog) values(guild snowflake.ID) core.List {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	out := make([]string, 0, len(t.last))
+	out := make(core.List, 0, len(t.last))
 	for i := len(t.last) - 1; i >= 0; i-- {
 		j := t.last[i]
-		out = append(out, "<#"+j.channel.String()+">: "+discordfmt.EscapeInline(issueNames(j.issues)))
+		out = append(out, core.Link{
+			Text: core.Literal(issueNames(j.issues)), URL: fmt.Sprintf("https://discord.com/channels/%s/%s", guild, j.channel),
+		})
 	}
 	return out
 }

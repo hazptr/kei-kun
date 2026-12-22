@@ -16,6 +16,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -299,11 +300,11 @@ func TestSyncSkipsRoles(t *testing.T) {
 		}
 		hl := h.m.Health(t.Context())
 		for _, want := range []string{
-			"Reward role above the bot: <@&" + rHigh.String() + ">", "Reward role managed: <@&" + rManaged.String() + ">",
-			"Reward role missing: " + rGone.String(), "Reward role above the bot: <@&" + discordtest.GuildID.String() + ">",
+			"role " + rHigh.String() + ": Above the bot's role. ", "role " + rManaged.String() + ": Managed by an integration. ",
+			"role " + rGone.String() + ": Role deleted. ", "role " + discordtest.GuildID.String() + ": Above the bot's role. ",
 		} {
-			if hl.State != core.StateDegraded || !strings.Contains(hl.Detail, want) {
-				t.Errorf("health = %v %q, want Degraded with %q", hl.State, hl.Detail, want)
+			if hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), want) {
+				t.Errorf("health = %v %q, want Degraded with %q", hl.Worst(), healthtest.Problems(&hl), want)
 			}
 		}
 	})
@@ -390,8 +391,8 @@ func TestSyncBeforeGuildCached(t *testing.T) {
 		if dues, _, _ := h.roles.stats(); dues != 0 || len(h.rest.Calls()) != 0 {
 			t.Errorf("%d reads, calls %v; want none", dues, h.rest.Calls())
 		}
-		if hl := h.m.Health(t.Context()); strings.Contains(hl.Detail, "Reward role") {
-			t.Errorf("health %q, want no reward role named", hl.Detail)
+		if hl := h.m.Health(t.Context()); strings.Contains(healthtest.Problems(&hl), "role ") {
+			t.Errorf("health %q, want no reward role named", healthtest.Problems(&hl))
 		}
 		s, _ := h.db.sync(member1)
 		h.m.enqueueSync(t.Context(), syncRow{user: member1, full: true, gen: s.gen})
@@ -411,8 +412,8 @@ func TestSyncBeforeGuildCached(t *testing.T) {
 		default:
 			t.Error("rolesync not woken by GuildReady")
 		}
-		if hl := h.m.Health(t.Context()); !strings.Contains(hl.Detail, "Reward role missing: "+rGone.String()) {
-			t.Errorf("health %q, want the deleted reward named once cached", hl.Detail)
+		if hl := h.m.Health(t.Context()); !strings.Contains(healthtest.Problems(&hl), "role "+rGone.String()+": Role deleted") {
+			t.Errorf("health %q, want the deleted reward named once cached", healthtest.Problems(&hl))
 		}
 		time.Sleep(time.Minute)
 		h.syncNow(t)
@@ -534,8 +535,8 @@ func TestSyncShadow(t *testing.T) {
 			t.Errorf("row left %v, would sync logs %d; want deleted, 1", ok, h.logs.count(slog.LevelInfo, "would sync roles"))
 		}
 		hl := h.m.Health(t.Context())
-		if !hasField(hl, "Would sync roles", "1 (last: <@"+member1.String()+">)") {
-			t.Errorf("health fields = %+v, want Would sync roles 1 with the member", hl.Fields)
+		if healthtest.Figure(&hl, "Would sync roles") != "1" || healthtest.Figure(&hl, "Last members") != "member "+member1.String() {
+			t.Errorf("health = %+v, want Would sync roles 1 with the member", hl.Groups)
 		}
 	})
 }

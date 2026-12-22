@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // nonceWindow is how long the fake Discord remembers a nonce, as Discord does for a few minutes.
@@ -332,8 +333,7 @@ func TestSendAmbiguous(t *testing.T) {
 		if h.dc.callCount() != 2 || r.attempts != 1 || r.lastError != "HTTP 502" || !r.nextAt.Equal(h.clock.t.Add(resendAfter)) {
 			t.Fatalf("after the first run: %d calls, row %+v", h.dc.callCount(), r)
 		}
-		if hl := h.m.Health(h.ctx); hl.State != core.StateOK ||
-			!reflect.DeepEqual(hl.Fields[0], core.Field{Name: "<#7>", Value: "1 pending, HTTP 502, next 30s"}) {
+		if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || waitingText(&hl, 7) != "1, attempt 1" {
 			t.Errorf("health = %+v", hl)
 		}
 		h.poll(resendAfter)
@@ -342,8 +342,7 @@ func TestSendAmbiguous(t *testing.T) {
 			t.Fatalf("after the second run: %d calls, row %+v", h.dc.callCount(), r)
 		}
 		h.poll(2 * time.Minute)
-		if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded ||
-			!reflect.DeepEqual(hl.Fields[0], core.Field{Name: "<#7>", Value: "1 pending, HTTP 502 (3×), next 4m"}) {
+		if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDegraded || waitingText(&hl, 7) != "1, attempt 3" {
 			t.Errorf("health = %+v", hl)
 		}
 		h.dc.fail = nil
@@ -351,7 +350,7 @@ func TestSendAmbiguous(t *testing.T) {
 		if r, _ := h.row(id); r.sentAt == nil || len(h.dc.sent()) != 1 {
 			t.Errorf("row %+v after recovery", r)
 		}
-		if hl := h.m.Health(h.ctx); hl.State != core.StateOK {
+		if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK {
 			t.Errorf("health after recovery = %+v", hl)
 		}
 	})
@@ -379,9 +378,8 @@ func TestSendMissingChannel(t *testing.T) {
 	if h.dc.callCount() != 3 {
 		t.Errorf("%d calls, want one to the missing channel and two to the other", h.dc.callCount())
 	}
-	want := core.Field{Name: "<#100>", Value: "2 pending, unknown channel, next 1m"}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded || hl.Detail != "1 channel waiting" ||
-		!reflect.DeepEqual(hl.Fields[0], want) {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDegraded || healthtest.Problems(&hl) != "channel 100: Channel deleted" ||
+		waitingText(&hl, 100) != "2, attempt 1" {
 		t.Errorf("health = %+v", hl)
 	}
 	h.dc.fail = nil
@@ -469,8 +467,7 @@ func TestSendCachedThread(t *testing.T) {
 	if h.dc.callCount() != 0 || r.attempts != 1 || r.lastError != reasonNotText || r.sentAt != nil {
 		t.Errorf("%d calls, row %+v", h.dc.callCount(), r)
 	}
-	want := core.Field{Name: "<#300>", Value: "1 pending, not a text or announcement channel, next 1m"}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded || !reflect.DeepEqual(hl.Fields[0], want) {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDegraded || waitingText(&hl, 300) != "1, attempt 1" {
 		t.Errorf("health = %+v", hl)
 	}
 	// A text channel in the cache is sent to.
@@ -609,12 +606,11 @@ func TestSendDropsAfterSevenDays(t *testing.T) {
 	if !h.logs.has("WARN unsent post dropped") {
 		t.Errorf("drop not logged: %q", h.logs.warnings())
 	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDegraded ||
-		!reflect.DeepEqual(hl.Fields[0], core.Field{Name: "Outbox", Value: "1 unsent post dropped"}) {
+	if hl := h.m.Health(h.ctx); healthtest.Problems(&hl) != "1 unsent post dropped: too old" {
 		t.Errorf("health = %+v", hl)
 	}
 	h.clock.t = h.clock.t.Add(droppedFor)
-	if hl := h.m.Health(h.ctx); hl.State != core.StateOK {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK {
 		t.Errorf("health an hour later = %+v", hl)
 	}
 }
@@ -757,8 +753,7 @@ func TestSendChannelChanged(t *testing.T) {
 	s := h.set.Current()
 	s.Routes[0].Channel = 200
 	h.set.set(s)
-	want := core.Field{Name: "<#100>", Value: "1 pending, missing access, next 1m"}
-	if hl := h.m.Health(h.ctx); len(hl.Fields) == 0 || !reflect.DeepEqual(hl.Fields[0], want) {
+	if hl := h.m.Health(h.ctx); waitingText(&hl, 100) != "1, attempt 1" {
 		t.Errorf("health = %+v", hl)
 	}
 	h.poll(time.Second)
@@ -868,4 +863,15 @@ func TestSendCallTimeout(t *testing.T) {
 	if h.dc.callCount() != 1 || r.attempts != 1 || r.lastError != reasonTimeout || !r.nextAt.Equal(h.clock.t.Add(resendAfter)) {
 		t.Errorf("%d calls, row %+v", h.dc.callCount(), r)
 	}
+}
+
+// waitingText is the group of the channel id's waiting posts: how many, and the attempts of the next.
+func waitingText(h *core.Health, id snowflake.ID) string {
+	for i := range h.Groups {
+		if g := &h.Groups[i]; g.Title != nil && healthtest.Value(g.Title) == "channel "+id.String() {
+			one := core.Health{Groups: []core.Group{*g}}
+			return healthtest.Figure(&one, "Unsent posts") + ", attempt " + healthtest.Figure(&one, "Attempts")
+		}
+	}
+	return ""
 }

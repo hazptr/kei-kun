@@ -29,6 +29,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
@@ -706,7 +707,7 @@ func TestRecheckDiscordDown(t *testing.T) {
 	if n := h.sessions(12); n != 1 {
 		t.Errorf("%d sessions", n)
 	}
-	if hl := health(h); hl.State != core.StateDegraded || !strings.Contains(hl.Detail, "Discord check failed") {
+	if hl := health(h); hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), "Discord didn't answer when checking a member's access") {
 		t.Errorf("health %+v", hl)
 	}
 	h.clock.advance(5 * time.Minute)
@@ -714,7 +715,7 @@ func TestRecheckDiscordDown(t *testing.T) {
 		http.StatusServiceUnavailable, "discord_unavailable")
 	h.access.set(func(f *fakeAccess) { f.err = nil })
 	h.clock.advance(5 * time.Minute)
-	if hl := health(h); strings.Contains(hl.Detail, "Discord") {
+	if hl := health(h); strings.Contains(healthtest.Problems(&hl), "Discord") {
 		t.Errorf("health after 5 minutes: %+v", hl)
 	}
 	expect(t, "change once Discord works", h.do(req{method: "POST", path: "/api/m/things/things", ck: ck}), http.StatusOK, "")
@@ -874,7 +875,7 @@ func TestAuditRows(t *testing.T) {
 	if err := h.pool.QueryRow(t.Context(), `SELECT count(*) FROM dashboard_audit WHERE at <> $1`, h.clock.Now()).Scan(&other); err != nil || other != 0 {
 		t.Errorf("%d rows not at the clock's time (%v)", other, err)
 	}
-	if hl := health(h); strings.Contains(hl.Detail, "audit") {
+	if hl := health(h); strings.Contains(healthtest.Problems(&hl), "audit") {
 		t.Errorf("health %+v", hl)
 	}
 }
@@ -894,11 +895,11 @@ func TestAuditFailure(t *testing.T) {
 		r[0].attrs["status"] != "200" || r[0].attrs["user_id"] != "40" {
 		t.Errorf("log %+v", r)
 	}
-	if hl := health(h); hl.State != core.StateDegraded || !strings.Contains(hl.Detail, "audit write failed") {
+	if hl := health(h); hl.Worst() != core.StateDegraded || !strings.Contains(healthtest.Problems(&hl), "audit log") {
 		t.Errorf("health %+v", hl)
 	}
 	h.clock.advance(5 * time.Minute)
-	if hl := health(h); strings.Contains(hl.Detail, "audit") {
+	if hl := health(h); strings.Contains(healthtest.Problems(&hl), "audit") {
 		t.Errorf("health after 5 minutes %+v", hl)
 	}
 }

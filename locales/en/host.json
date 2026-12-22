@@ -8,5 +8,65 @@
   "expired": "Expired.",
   "@expired": {
     "description": "Reply to a command, button or form the bot no longer has: a button on an old message, or a command removed since."
+  },
+  "health.dropped": "Too many events: some were missed",
+  "@health.dropped": {
+    "description": "Health problem of a module: its queue of Discord events was full in the last minute and events were dropped."
+  },
+  "health.dropped_content": "Too many events: deletes and member events were missed",
+  "@health.dropped_content": {
+    "description": "Health problem of a module: its queue of Discord events was full in the last minute and deletes or member events were dropped."
+  },
+  "health.dropped_guild": "Too many events: server events were missed",
+  "@health.dropped_guild": {
+    "description": "Health problem of a module: its queue of Discord events was full in the last minute and events about the server itself were dropped."
+  },
+  "health.running": "Running",
+  "@health.running": {
+    "description": "Heading of a health group: calls of the module that have been running for 10 seconds or more; each is named, with when it started."
+  },
+  "health.not_found": "Not found",
+  "@health.not_found": {
+    "description": "Health figure: commands, buttons and forms used that the bot no longer has."
+  },
+  "service.binding": "Server",
+  "@service.binding": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the part that binds the bot to its one Discord server."
+  },
+  "service.logpost": "Log posts",
+  "@service.logpost": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the part that sends posts to the log channels."
+  },
+  "service.imagetext": "Image reader",
+  "@service.imagetext": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the part that reads text in images."
+  },
+  "service.status": "Status",
+  "@service.status": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the /status command."
+  },
+  "service.healthcheck": "Health check",
+  "@service.healthcheck": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the report the container runtime reads."
+  },
+  "service.permissions": "Permissions",
+  "@service.permissions": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the check of the bot's own server permissions."
+  },
+  "service.cmdsync": "Commands",
+  "@service.cmdsync": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the registration of slash commands with Discord."
+  },
+  "service.dashboard": "Dashboard",
+  "@service.dashboard": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the web dashboard."
+  },
+  "service.chain": "Messages",
+  "@service.chain": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the steps each new message goes through."
+  },
+  "service.router": "Interactions",
+  "@service.router": {
+    "description": "Name of a core service of the bot on /status and the dashboard: the answers to commands, buttons and forms."
   }
 }

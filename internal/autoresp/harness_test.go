@@ -312,7 +312,3 @@ func (e *env) wantActive(when string, names ...string) {
 		e.t.Errorf("%s: active rules %q, want %q", when, got, names)
 	}
 }
-
-func hasField(h core.Health, name, value string) bool {
-	return slices.Contains(h.Fields, core.Field{Name: name, Value: value})
-}

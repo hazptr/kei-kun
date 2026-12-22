@@ -20,6 +20,39 @@ func msgCapMessagesHelp() core.Msg {
 	}
 }
 
+// msgHealthCached: "Cached messages"
+func msgHealthCached() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.cached",
+		Pattern: "Cached messages",
+	}
+}
+
+// msgHealthEstimate: "~{n, number}"
+func msgHealthEstimate(n int) core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.estimate",
+		Args:    []core.Arg{{Name: "n", Value: n}},
+		Pattern: "~{n, number}",
+	}
+}
+
+// msgHealthNotCounted: "Not counted yet"
+func msgHealthNotCounted() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.not_counted",
+		Pattern: "Not counted yet",
+	}
+}
+
+// msgHealthUnreadable: "Message cache can't be read"
+func msgHealthUnreadable() core.Msg {
+	return core.Msg{
+		ID:      "modlog.health.unreadable",
+		Pattern: "Message cache can't be read",
+	}
+}
+
 // msgMissedDiscarded: "{count, plural, one {at least # event of any kind not handled at shutdown} other {at least # events of any kind not handled at shutdown}}"
 func msgMissedDiscarded(count int) core.Msg {
 	return core.Msg{

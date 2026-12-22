@@ -169,10 +169,10 @@ func TestQueueFullDropsForThatModuleOnly(t *testing.T) {
 	}
 
 	slow := healthOf(t, h, "slow")
-	if slow.Host.Dropped != 3 || slow.Host.Queued != 2 || slow.Health.State != core.StateDegraded || slow.Health.Detail == "" {
+	if slow.Host.Dropped != 3 || slow.Host.Queued != 2 || slow.State != core.StateDegraded || len(slow.Health.Problems) != 1 {
 		t.Errorf("slow = %+v, want 3 dropped, 2 queued, Degraded with a detail", slow)
 	}
-	if fast := healthOf(t, h, "fast"); fast.Host.Dropped != 0 || fast.Health.State != core.StateOK {
+	if fast := healthOf(t, h, "fast"); fast.Host.Dropped != 0 || fast.State != core.StateOK {
 		t.Errorf("fast = %+v, want no drops, OK", fast)
 	}
 	warns := logs.find(slogWarn, "queue full, events dropped")
@@ -188,7 +188,7 @@ func TestQueueFullDropsForThatModuleOnly(t *testing.T) {
 	}
 
 	clk.Advance(time.Minute)
-	if got := healthOf(t, h, "slow").Health.State; got != core.StateOK {
+	if got := healthOf(t, h, "slow").State; got != core.StateOK {
 		t.Errorf("state a minute after the last drop = %v, want ok", got)
 	}
 	close(release)

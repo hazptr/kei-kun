@@ -1,0 +1,82 @@
+package github
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/healthtest"
+)
+
+// TestHealth: the index, the hints and the replies in each state.
+func TestHealth(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	s := h.set.Current()
+	s.References, s.ReferenceChannels = true, []snowflake.ID{hintChan}
+	h.set.set(s)
+	well := h.m.Health(h.ctx)
+	h.m.limits.pause(hintChan, h.clk.now())
+	h.m.rejected = true
+	rejected := h.m.Health(h.ctx)
+	h.m.rejected = false
+	s.Hints = HintsTrial
+	h.set.set(s)
+	h.post(hintMsg(1, hintChan2, member, "Example Scans is broken"))
+	trial := h.m.Health(h.ctx)
+	ctx, cancel := context.WithCancel(h.ctx)
+	cancel()
+	down := h.m.Health(ctx)
+	s.Repositories = nil
+	h.set.set(s)
+	none := h.m.Health(h.ctx)
+
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "well", Health: well},
+		{Name: "token rejected, a channel paused", Health: rejected},
+		{Name: "hints on trial", Health: trial},
+		{Name: "database down", Health: down},
+		{Name: "no repositories", Health: none},
+		{Name: "repositories", Health: repositoriesHealth(h.clk.now())},
+		{Name: "extension settings not valid", Health: hintsHealth(nil, 0, false)},
+		{Name: "no extension repositories", Health: hintsHealth(nil, 0, true)},
+		{Name: "no extensions", Health: hintsHealth(&catalogBuild{exts: extissues.NewCatalog(nil, nil)}, 1, true)},
+	})
+}
+
+// repositoriesHealth is the health of a repository in each state.
+func repositoriesHealth(now time.Time) core.Health {
+	next := now.Add(time.Hour)
+	in := &indexState{rate: &Rate{Limit: 5000, Remaining: 4210, Reset: next}, resyncs: map[string]resyncFail{
+		"example-org/check": {n: 3, reason: "HTTP 503", next: next, since: now.Add(-25 * time.Hour)},
+	}}
+	var confs []Repository
+	add := func(r repoRow) {
+		if r.State == "" {
+			r.State = stateOK
+		}
+		confs, in.rows = append(confs, Repository{Repo: r.Repo}), append(in.rows, r)
+	}
+	add(repoRow{Repo: "example-org/new", State: stateRenamed, FullName: "Example-Org/Newer"})
+	add(repoRow{Repo: "example-org/moved", State: stateMoved})
+	add(repoRow{Repo: "example-org/private", State: statePrivate})
+	add(repoRow{Repo: "example-org/gone", State: stateNotFound})
+	add(repoRow{Repo: "example-org/quiet", State: stateIssuesDisabled})
+	add(repoRow{Repo: "example-org/busy", Failures: 3, LastError: "HTTP 503", NextAt: &next})
+	add(repoRow{Repo: "example-org/capped", Capped: true})
+	add(repoRow{Repo: "example-org/first", Since: &now, Cursor: "x", Pages: 4})
+	add(repoRow{Repo: "example-org/check"})
+	var h core.Health
+	reposHealth(&h, confs, in, now)
+	return h
+}
+
+func hintsHealth(c *catalogBuild, n int, valid bool) core.Health {
+	var h core.Health
+	catalogHealth(c, n, valid, HintsOn, &h)
+	return h
+}

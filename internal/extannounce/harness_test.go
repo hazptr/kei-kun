@@ -162,7 +162,7 @@ func (h *harness) restart() {
 // invalidIndex builds the index as main does while the extensions group is invalid.
 func (h *harness) invalidIndex() {
 	log := slog.New(h.logs)
-	h.idx = extindex.New(nil, []core.FieldError{core.ErrText("interval", "bad")}, h.pool, testGuild, h.srv, h.clock.now, log)
+	h.idx = extindex.New(nil, []core.Problem{core.NoStatus()}, h.pool, testGuild, h.srv, h.clock.now, log)
 	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, h.clock.now, log)
 }
 

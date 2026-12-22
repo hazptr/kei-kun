@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"math/rand/v2"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // The byte bound (ADR 0014 G9c), on synthetic sizes and a shrunk bound.
@@ -117,17 +119,12 @@ func TestQueueBytesBound(t *testing.T) {
 		t.Errorf("at the bound: dropped %d, %+v", dropped, d)
 	}
 	q.Enqueue(t.Context(), Item{Key: 21, Run: noop, Drop: kept}) // size 0: a slot only
-	state, detail, fields := q.Health(t.Context())
-	want := []core.Field{
-		{Name: "Queued actions", Value: "9"},
-		{Name: "Queued size", Value: "1.0 KiB"},
-		{Name: "Oldest queued action", Value: "0"},
-		{Name: "Dropped actions", Value: "4"},
-		{Name: "Dropped protected actions", Value: "2"},
-		{Name: "Failed actions", Value: "0"},
+	state, text, qh := healthtest.Queue(t, q)
+	want := core.QueueHealth{
+		Label: qh.Label, Waiting: 9, Max: actionQueueSize, Bytes: 1000, OldestAt: tc.now(), Dropped: 4, DroppedProtected: 2,
 	}
-	if state != core.StateDegraded || detail != "dropping protected actions: queue bytes full" || fmt.Sprint(fields) != fmt.Sprint(want) {
-		t.Errorf("health = %v %q %v, want Degraded, %v", state, detail, fields, want)
+	if state != core.StateDegraded || text != "Full: important items dropped" || !reflect.DeepEqual(qh, want) {
+		t.Errorf("health = %v %q %+v, want Degraded, %+v", state, text, qh, want)
 	}
 	w := logs.warnings()
 	if len(w) != 1 || w[0]["dropped"] != "1" || w[0]["protected"] != "0" || w[0]["reason"] != "low-priority share full" ||
@@ -135,7 +132,7 @@ func TestQueueBytesBound(t *testing.T) {
 		t.Errorf("warnings = %v, want the first drop's, low", w)
 	}
 	tc.advance(dropWarnEvery)
-	q.Health(t.Context())
+	healthtest.Queue(t, q)
 	if w = logs.warnings(); len(w) != 2 || w[1]["dropped"] != "3" || w[1]["protected"] != "2" ||
 		w[1]["reason"] != "queue bytes full" || w[1]["protected_reason"] != "queue bytes full" {
 		t.Errorf("warnings = %v, want the held-back drops with 2 protected", w)
@@ -186,11 +183,11 @@ func TestQueueProtectedThenLow(t *testing.T) {
 	q.Enqueue(t.Context(), Item{Key: 3, Size: 200, Run: noop}) // protected: queue bytes full, held back
 	tc.advance(10 * time.Second)
 	q.Enqueue(t.Context(), Item{Key: 4, Size: 1, Low: true, Run: noop}) // low again, held back
-	if _, detail, _ := q.Health(t.Context()); detail != "dropping protected actions: queue bytes full" {
+	if _, detail, _ := healthtest.Queue(t, q); detail != "Full: important items dropped" {
 		t.Errorf("detail after the later low drop = %q, want the protected drop's", detail)
 	}
 	tc.advance(40 * time.Second) // a minute after the first warning
-	if _, detail, _ := q.Health(t.Context()); detail != "dropping protected actions: queue bytes full" {
+	if _, detail, _ := healthtest.Queue(t, q); detail != "Full: important items dropped" {
 		t.Errorf("detail = %q, want the protected drop's", detail)
 	}
 	w := logs.warnings()
@@ -200,11 +197,11 @@ func TestQueueProtectedThenLow(t *testing.T) {
 		t.Errorf("warnings = %v, want the low drop's, then the held-back pair with the protected drop's reason", w)
 	}
 	tc.advance(11 * time.Second) // the protected drop a minute ago, the last low drop not yet
-	if _, detail, _ := q.Health(t.Context()); detail != "dropping actions: low-priority share full" {
+	if _, detail, _ := healthtest.Queue(t, q); detail != "Full: items dropped" {
 		t.Errorf("detail = %q, want the low drop's", detail)
 	}
 	tc.advance(10 * time.Second)
-	if state, detail, _ := q.Health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1 queued, 0.9 KiB, oldest 1m21s" {
+	if state, detail, _ := healthtest.Queue(t, q); state != core.StateDegraded || detail != "Busy: 1 waiting" {
 		t.Errorf("health after the drops = %v %q, want the backlog by age", state, detail)
 	}
 }
@@ -214,11 +211,11 @@ func TestQueueBytesBacklog(t *testing.T) {
 	t.Parallel()
 	q := newActionQueue(clock, 4<<20, slog.New(&logRecorder{}))
 	q.Enqueue(t.Context(), Item{Key: 1, Size: 2<<20 - 1, Run: noop})
-	if state, _, fields := q.Health(t.Context()); state != core.StateOK || field(fields, "Queued size") != "2.0 MiB" {
-		t.Errorf("health under half the bound = %v %v, want OK", state, fields)
+	if state, _, qh := healthtest.Queue(t, q); state != core.StateOK || qh.Bytes != 2<<20-1 {
+		t.Errorf("health under half the bound = %v %v, want OK", state, qh)
 	}
 	q.Charge(t.Context(), 1, false)
-	if state, detail, _ := q.Health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1 queued, 2.0 MiB, oldest 0" {
+	if state, detail, _ := healthtest.Queue(t, q); state != core.StateDegraded || detail != "Busy: 1 waiting" {
 		t.Errorf("health at half the bound = %v %q, want Degraded by size", state, detail)
 	}
 }
@@ -242,8 +239,8 @@ func TestQueueZeroValues(t *testing.T) {
 	panics("negative charge", func() { q.Charge(t.Context(), -1, false) })
 	panics("negative release", func() { q.Release(-1) })
 	q.Enqueue(t.Context(), Item{Key: 1, Run: noop})
-	if _, _, fields := q.Health(t.Context()); field(fields, "Queued actions") != "1" || field(fields, "Queued size") != "0.0 KiB" {
-		t.Errorf("fields = %v, want a slot and no bytes", fields)
+	if _, _, qh := healthtest.Queue(t, q); qh.Waiting != 1 || qh.Bytes != 0 {
+		t.Errorf("queue = %+v, want a slot and no bytes", qh)
 	}
 }
 

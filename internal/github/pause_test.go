@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extissues"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // clockGlobal is restlimit.Limiter's pending reset on the harness's clock.
@@ -44,10 +45,9 @@ func TestReferencesGlobalPause(t *testing.T) {
 	h.m.queue = actionq.New(replyConfig(g), h.clk.now, slog.New(slog.DiscardHandler))
 	h.start()
 	h.step(1, refsA, member, "#1")
-	state, detail, fields := h.m.queue.Health(h.ctx)
-	if state != core.StateDegraded || !strings.HasPrefix(detail, "paused: global rate limit until ") ||
-		pauseField(fields, "Queued actions") != "1" {
-		t.Fatalf("health = %v %q %v, want paused with the reply queued", state, detail, fields)
+	state, text, q := healthtest.Queue(t, h.m.queue)
+	if state != core.StateDegraded || !strings.HasPrefix(text, "Paused: Discord's rate limit, retry ") || q.Waiting != 1 {
+		t.Fatalf("health = %v %q %+v, want paused with the reply queued", state, text, q)
 	}
 	// The workers' timer runs on the real clock: the next reply's enqueue wakes them instead.
 	h.clk.add(2*time.Minute + time.Second)
@@ -108,9 +108,8 @@ func TestReferencesExpireWhilePaused(t *testing.T) {
 		if st := m.queue.Stats(); st.Expired != 1 || st.Bytes != 0 || refHeld(m) {
 			t.Errorf("stats %+v, reference held %v; want the reply expired, its limits given back", st, refHeld(m))
 		}
-		if _, _, fields := m.queue.Health(t.Context()); pauseField(fields, "Expired actions") != "1" ||
-			pauseField(fields, "Queued actions") != "0" {
-			t.Errorf("fields = %v, want 1 expired, nothing queued", fields)
+		if _, _, q := healthtest.Queue(t, m.queue); q.Expired != 1 || q.Waiting != 0 {
+			t.Errorf("queue = %+v, want 1 expired, nothing queued", q)
 		}
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
@@ -147,16 +146,6 @@ func btoi(b bool) int {
 	return 0
 }
 
-// pauseField is the value of the health field named name, "" if absent.
-func pauseField(fields []core.Field, name string) string {
-	for _, f := range fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
-}
-
 // TestReferencesSendPause: 5 sends failing with a 5xx pause the send route; a reply queued then
 // waits (health Degraded, Paused routes), makes no GitHub lookup and expires at its minute, its
 // limits given back; the next reply probes, its send succeeds and the route resumes.
@@ -176,10 +165,9 @@ func TestReferencesSendPause(t *testing.T) {
 	}
 	lookups := len(h.gh.requests())
 	h.step(10, refsB, member, "#9") // past the index: a live lookup if it ran
-	state, detail, fields := h.m.queue.Health(h.ctx)
-	if state != core.StateDegraded || !strings.HasPrefix(detail, "paused: send failing, 1 held, next try ") ||
-		!strings.HasPrefix(pauseField(fields, "Paused routes"), "send until ") || pauseField(fields, "Queued actions") != "1" {
-		t.Errorf("health = %v %q %v, want the reply held by send", state, detail, fields)
+	state, text, q := healthtest.Queue(t, h.m.queue)
+	if state != core.StateDegraded || !strings.HasPrefix(text, "Paused: Discord isn't answering, 1 waiting, retry ") || q.Waiting != 1 {
+		t.Errorf("health = %v %q %+v, want the reply held by send", state, text, q)
 	}
 	h.clk.add(replyMaxAge)
 	failing.Store(false)
@@ -222,9 +210,8 @@ func TestReferencesLookupFailuresDontPause(t *testing.T) {
 	if st := h.m.queue.Stats().Routes; len(st) != 0 {
 		t.Errorf("routes = %+v, want nothing observed", st)
 	}
-	if state, detail, fields := h.m.queue.Health(h.ctx); pauseField(fields, "Paused routes") != "none" ||
-		strings.HasPrefix(detail, "paused") {
-		t.Errorf("health = %v %q %v, want no route paused", state, detail, fields)
+	if state, text, q := healthtest.Queue(t, h.m.queue); strings.HasPrefix(text, "Paused") {
+		t.Errorf("health = %v %q %+v, want no route paused", state, text, q)
 	}
 }
 
@@ -282,8 +269,8 @@ func TestHintsHeldWhileSendPaused(t *testing.T) {
 		t.Fatalf("send route %s, want open", got)
 	}
 	h.step(hintMsg(1, hintChan, member, "Example Scans is broken"))
-	if _, _, fields := h.m.queue.Health(h.ctx); pauseField(fields, "Queued actions") != "1" {
-		t.Errorf("fields = %v, want the hint queued", fields)
+	if _, _, q := healthtest.Queue(t, h.m.queue); q.Waiting != 1 {
+		t.Errorf("queue = %+v, want the hint queued", q)
 	}
 	err := h.m.queue.Drain(context.WithoutCancel(h.ctx))
 	if err == nil || err.Error() != "routes paused (send); 1 actions dropped" {

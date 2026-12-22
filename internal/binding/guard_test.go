@@ -24,6 +24,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/binding"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // t0 is Discord's clock at the first check: far from the bubble's clock, so a test that passes
@@ -369,19 +370,10 @@ func sessionEv() bot.Event { return &events.Ready{} }
 func wantHealth(tb testing.TB, g *binding.Guard, state core.State, detail string) core.Health {
 	tb.Helper()
 	h := g.Health(context.Background())
-	if h.State != state || h.Detail != detail {
-		tb.Errorf("health = %v %q, want %v %q", h.State, h.Detail, state, detail)
+	if h.Worst() != state || healthtest.Problems(&h) != detail {
+		tb.Errorf("health = %v %q, want %v %q", h.Worst(), healthtest.Problems(&h), state, detail)
 	}
 	return h
-}
-
-func field(h core.Health, name string) string {
-	for _, f := range h.Fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
 }
 
 // TestBindLiveJoin: a live join after privateSince binds once; Bound returns, the job returns,
@@ -400,7 +392,7 @@ func TestBindLiveJoin(t *testing.T) {
 			t.Error("Chunk before binding")
 		}
 		j := e.start(t)
-		wantHealth(t, e.g, core.StateDegraded, "Not bound")
+		wantHealth(t, e.g, core.StateDegraded, "Not in a server yet. Add the bot to yours")
 		e.g.OnEvent(joinEv(target, t0.Add(30*time.Second)))
 		ended, err := j.ended(t)
 		if !ended || err != nil {
@@ -440,7 +432,7 @@ func TestBindLiveJoin(t *testing.T) {
 			t.Errorf("logs = %q", e.logs.all)
 		}
 		h := wantHealth(t, e.g, core.StateOK, "")
-		if field(h, "Server") != "10" || field(h, "Left") != "3" {
+		if healthtest.Figure(&h, "Servers left") != "3" {
 			t.Errorf("fields = %+v", h.Fields)
 		}
 		if err := j.stop(); err != nil {
@@ -504,7 +496,7 @@ func TestJoinWhilePublic(t *testing.T) {
 		if e.check.count() != 1 || len(e.store.calls()) != 0 || e.logs.count("WARN binding: public bot on") != 1 {
 			t.Errorf("checks %d, binds %v, logs %q", e.check.count(), e.store.calls(), e.logs.all)
 		}
-		wantHealth(t, e.g, core.StateDegraded, "Public Bot on")
+		wantHealth(t, e.g, core.StateDegraded, "Public Bot is on. Turn it off in the Discord developer portal")
 		_ = j.stop()
 	})
 }
@@ -718,8 +710,8 @@ func TestLeaveRetry(t *testing.T) {
 		e.g.OnEvent(joinEv(flaky, t0))
 		e.g.OnEvent(joinEv(gone, t0))
 		synctest.Wait()
-		h := wantHealth(t, e.g, core.StateDegraded, "Leaving: 1 server")
-		if field(h, "Left") != "1" {
+		h := wantHealth(t, e.g, core.StateDegraded, "Leaving 1 other server")
+		if healthtest.Figure(&h, "Servers left") != "1" {
 			t.Errorf("fields = %+v", h.Fields)
 		}
 		e.g.OnEvent(sessionEv()) // a wake
@@ -733,7 +725,7 @@ func TestLeaveRetry(t *testing.T) {
 			t.Errorf("left = %v, want one retry", got)
 		}
 		h = wantHealth(t, e.g, core.StateOK, "")
-		if field(h, "Left") != "2" {
+		if healthtest.Figure(&h, "Servers left") != "2" {
 			t.Errorf("fields = %+v", h.Fields)
 		}
 		_ = j.stop()
@@ -1163,7 +1155,7 @@ func TestCacheGoneNotCounted(t *testing.T) {
 		}
 		j = e.start(t)
 		h := wantHealth(t, e.g, core.StateOK, "")
-		if field(h, "Left") != "0" || e.logs.count("binding: left server") != 0 || len(e.rest.left()) != 1 {
+		if healthtest.Figure(&h, "Servers left") != "0" || e.logs.count("binding: left server") != 0 || len(e.rest.left()) != 1 {
 			t.Errorf("fields %+v, left %v, logs %q", h.Fields, e.rest.left(), e.logs.all)
 		}
 		_ = j.stop()
@@ -1199,10 +1191,10 @@ func TestCheckFailing(t *testing.T) {
 		if e.logs.count("WARN binding: application check failed") != 1 || e.logs.count("DEBUG binding: application check failed") != 1 {
 			t.Errorf("logs = %q", e.logs.all)
 		}
-		wantHealth(t, e.g, core.StateDegraded, "Check failing: "+errCheck.Error())
+		wantHealth(t, e.g, core.StateDegraded, "Discord doesn't answer the check of the application")
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		wantHealth(t, e.g, core.StateDegraded, "Not bound")
+		wantHealth(t, e.g, core.StateDegraded, "Not in a server yet. Add the bot to yours")
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		if e.logs.count("WARN binding: application check failed") != 2 {

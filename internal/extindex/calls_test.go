@@ -17,6 +17,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 func (h *harness) repository(url string) (Repo, time.Time, RepoState) {
@@ -246,7 +247,7 @@ func TestInvalidServesStored(t *testing.T) {
 	if err != nil || len(exts) != 2 {
 		t.Errorf("Extensions = %+v, %v", exts, err)
 	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateDown || !strings.HasPrefix(hl.Detail, "invalid settings: ") {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateDown || len(hl.Problems) != 1 {
 		t.Errorf("health = %+v", hl)
 	}
 }
@@ -301,7 +302,7 @@ func TestConfigured(t *testing.T) {
 	if n, valid := h.m.Configured(); n != 0 || !valid {
 		t.Errorf("Configured = %d, %v", n, valid)
 	}
-	if hl := h.m.Health(h.ctx); hl.State != core.StateOK || hl.Detail != "No repositories" {
+	if hl := h.m.Health(h.ctx); hl.Worst() != core.StateOK || healthtest.Figure(&hl, "Repositories") != "0" {
 		t.Errorf("health = %+v", hl)
 	}
 }

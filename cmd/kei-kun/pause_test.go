@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -53,21 +53,16 @@ func TestBuildHostGlobal(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := built.host
-	want := "until " + until.Format(time.RFC3339)
 	seen := map[string]bool{}
 	for _, row := range h.Health(t.Context()) {
 		if row.Module != "antispam" && row.Module != "github" {
 			continue
 		}
 		seen[row.Module] = true
-		var paused string
-		for _, f := range row.Health.Fields {
-			if f.Name == "Paused" {
-				paused = f.Value
-			}
-		}
-		if paused != want || !strings.Contains(row.Health.Detail, "paused: global rate limit until ") {
-			t.Errorf("%s: Paused %q, detail %q; want %q and paused", row.Module, paused, row.Health.Detail, want)
+		if !slices.ContainsFunc(row.Health.Problems, func(p core.Problem) bool {
+			return p.Text.English() == "Paused: Discord's rate limit" && p.Retry.Equal(until)
+		}) {
+			t.Errorf("%s: %s; want paused until %s", row.Module, healthtest.Text(&row.Health), until)
 		}
 	}
 	if !seen["antispam"] || !seen["github"] {
@@ -81,7 +76,7 @@ func repoDeps(t *testing.T, cfg Config, set botSettings, pool *pgxpool.Pool, cli
 	log := slog.New(slog.DiscardHandler)
 	return featureDeps{
 		cfg: cfg, guild: discordtest.GuildID, set: set, pool: pool, client: client, acc: testAccess(t, discordtest.GuildID),
-		idx: newIndex(cfg, discordtest.GuildID, set, pool, log), issues: issues, global: pendingReset{}, log: log,
+		idx: newIndex(cfg, discordtest.GuildID, set, testText(t), pool, log), issues: issues, global: pendingReset{}, log: log,
 	}
 }
 
@@ -178,7 +173,7 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	if _, ok := mods[1].(*extannounce.Module); ok {
 		t.Errorf("extannounce built with its group invalid")
 	}
-	if h := idx.Health(t.Context()); h.State != core.StateDown {
+	if h := idx.Health(t.Context()); h.Worst() != core.StateDown {
 		t.Errorf("index health %+v, want Down", h)
 	}
 }

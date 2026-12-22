@@ -1,0 +1,34 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/actionq",
+  "health.paused": "Paused: Discord's rate limit",
+  "@health.paused": {
+    "description": "Health problem of a queue, named before it: Discord told the bot to wait before any further call. When it goes on is shown beside it."
+  },
+  "health.route_paused": "Paused: Discord isn't answering, {held, number} waiting",
+  "@health.route_paused": {
+    "description": "Health problem of a queue, named before it: calls to Discord keep failing, so it waits and tries again; held counts what waits for that. The next try is shown beside it.",
+    "placeholders": {
+      "held": {
+        "type": "int"
+      }
+    }
+  },
+  "health.dropped_protected": "Full: important items dropped",
+  "@health.dropped_protected": {
+    "description": "Health problem of a queue, named before it: it was full in the last minute and lost items it keeps room for (bans, deletes)."
+  },
+  "health.dropped": "Full: items dropped",
+  "@health.dropped": {
+    "description": "Health problem of a queue, named before it: it was full in the last minute and lost items."
+  },
+  "health.backlog": "Busy: {waiting, number} waiting",
+  "@health.backlog": {
+    "description": "Health problem of a queue, named before it: many or old items wait.",
+    "placeholders": {
+      "waiting": {
+        "type": "int"
+      }
+    }
+  }
+}

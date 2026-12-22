@@ -10,6 +10,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // checkDetector fails unless d's counters, ring and map agree: every held post has a slot,
@@ -360,12 +361,11 @@ func TestBoundHealth(t *testing.T) {
 		m.noteEvictions(t.Context(), d)
 	}
 	h := m.Health(t.Context())
-	if h.State != core.StateDegraded || h.Detail != "detector full: window cut to 1s" {
-		t.Errorf("health %s %q, want Degraded, window cut to 1s", h.State, h.Detail)
+	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Too many messages: duplicates checked over 1s only" {
+		t.Errorf("health %s %q, want Degraded, window cut to 1s", h.Worst(), healthtest.Problems(&h))
 	}
-	if !slices.Contains(h.Fields, core.Field{Name: "Detector evictions", Value: "3"}) ||
-		!slices.Contains(h.Fields, core.Field{Name: "Tracked posts", Value: "2"}) {
-		t.Errorf("fields = %+v", h.Fields)
+	if healthtest.Figure(&h, "Posts forgotten") != "3" || healthtest.Figure(&h, "Tracked posts") != "2" {
+		t.Errorf("figures = %+v", h.Groups)
 	}
 	if n := logs.count(slog.LevelWarn); n != 1 {
 		t.Errorf("warnings = %d, want 1", n)
@@ -374,15 +374,15 @@ func TestBoundHealth(t *testing.T) {
 	tc.advance(time.Minute)
 	m.noteForgotten(t.Context(), 4)
 	h = m.Health(t.Context())
-	if h.State != core.StateDegraded || h.Detail != "burst claims forgotten early" ||
-		!slices.Contains(h.Fields, core.Field{Name: "Claims forgotten", Value: "4"}) {
-		t.Errorf("health %s %q %+v, want Degraded, claims forgotten", h.State, h.Detail, h.Fields)
+	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Too many spammers at once: some may be counted twice" ||
+		healthtest.Figure(&h, "Bursts forgotten") != "4" {
+		t.Errorf("health %s %q %+v, want Degraded, claims forgotten", h.Worst(), healthtest.Problems(&h), h.Groups)
 	}
 	if n := logs.count(slog.LevelWarn); n != 3 { // the evictions held back, then the claims
 		t.Errorf("warnings = %d, want 3", n)
 	}
 	tc.advance(time.Minute)
-	if h = m.Health(t.Context()); h.State != core.StateOK {
-		t.Errorf("health %s %q a minute later, want OK", h.State, h.Detail)
+	if h = m.Health(t.Context()); h.Worst() != core.StateOK {
+		t.Errorf("health %s %q a minute later, want OK", h.Worst(), healthtest.Problems(&h))
 	}
 }

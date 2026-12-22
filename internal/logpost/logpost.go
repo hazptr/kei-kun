@@ -28,7 +28,6 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -179,10 +178,12 @@ type sender interface {
 	UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error)
 }
 
-// queued is a post waiting in a channel's queue, with its size as counted when it was queued.
+// queued is a post waiting in a channel's queue, with its size as counted when it was queued
+// and when that was.
 type queued struct {
 	post Post
 	size int
+	at   time.Time
 }
 
 // channel is one log channel's queue. Its First posts wait at the front, posts[:first].
@@ -204,10 +205,10 @@ type Poster struct {
 	chans    map[snowflake.ID]*channel
 	order    []snowflake.ID // channels in the order first used, for Flush
 	closed   bool
-	sent     int64  // messages
-	failed   int64  // messages
-	lastFail string // error of the most recent message, "" once one succeeds
-	dropped  int64  // posts
+	sent     int64 // messages
+	failed   int64 // messages
+	failing  bool  // the most recent message failed
+	dropped  int64 // posts
 	lastDrop time.Time
 	dropWhy  string // reason of the latest drop
 	// abandoned counts posts taken for sending whose message failed because Close's deadline
@@ -367,7 +368,7 @@ func (p *Poster) enqueue(ctx context.Context, channelID snowflake.ID, post Post)
 			p.dropLocked(ctx, "first lane full")
 			return
 		}
-		c.posts = slices.Insert(c.posts, c.first, queued{post: post, size: size})
+		c.posts = slices.Insert(c.posts, c.first, queued{post: post, size: size, at: p.now()})
 		c.first++
 		c.bytes += size
 		c.firstBytes += size
@@ -384,7 +385,7 @@ func (p *Poster) enqueue(ctx context.Context, channelID snowflake.ID, post Post)
 		p.dropLocked(ctx, "queue size limit")
 		return
 	}
-	c.posts = append(c.posts, queued{post: post, size: size})
+	c.posts = append(c.posts, queued{post: post, size: size, at: p.now()})
 	c.bytes += size
 	p.signal()
 }
@@ -421,7 +422,8 @@ func (p *Poster) drain(ctx context.Context, id snowflake.ID) {
 			return
 		}
 		next, n := coalesce(c.posts)
-		for _, q := range c.posts[:n] {
+		for i := range c.posts[:n] {
+			q := &c.posts[i]
 			c.bytes -= q.size
 			if q.post.First {
 				c.first--
@@ -516,7 +518,7 @@ func (p *Poster) sendMessage(ctx context.Context, channelID snowflake.ID, mc dis
 	defer cancel()
 	defer func() {
 		if r := recover(); r != nil {
-			p.record(fmt.Sprintf("panic: %v", r))
+			p.record(false)
 			p.log.ErrorContext(ctx, "post log panicked", slog.Uint64("channel", uint64(channelID)),
 				slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
 			ok = false
@@ -524,14 +526,14 @@ func (p *Poster) sendMessage(ctx context.Context, channelID snowflake.ID, mc dis
 	}()
 	msg, err := p.rest.CreateMessage(channelID, mc, rest.WithCtx(ctx))
 	if err != nil {
-		p.record(err.Error())
+		p.record(false)
 		p.log.ErrorContext(ctx, "post log", slog.Uint64("channel", uint64(channelID)), slog.Any("err", err))
 		return false
 	}
 	if onPosted != nil {
 		onPosted(ctx, msg.ID)
 	}
-	p.record("")
+	p.record(true)
 	return true
 }
 
@@ -542,7 +544,7 @@ func (p *Poster) sendEdit(ctx context.Context, channelID snowflake.ID, e Edit) (
 	defer cancel()
 	defer func() {
 		if r := recover(); r != nil {
-			p.record(fmt.Sprintf("panic: %v", r))
+			p.record(false)
 			p.log.ErrorContext(ctx, "edit log panicked", slog.Uint64("channel", uint64(channelID)),
 				slog.Uint64("message", uint64(e.MessageID)), slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
 			ok = false
@@ -550,7 +552,7 @@ func (p *Poster) sendEdit(ctx context.Context, channelID snowflake.ID, e Edit) (
 	}()
 	mu, err := e.Update(ctx)
 	if err != nil {
-		p.record(err.Error())
+		p.record(false)
 		p.log.ErrorContext(ctx, "build log edit", slog.Uint64("channel", uint64(channelID)),
 			slog.Uint64("message", uint64(e.MessageID)), slog.Any("err", err))
 		return false
@@ -569,35 +571,24 @@ func (p *Poster) sendEdit(ctx context.Context, channelID snowflake.ID, e Edit) (
 		return true
 	}
 	if err != nil {
-		p.record(err.Error())
+		p.record(false)
 		p.log.ErrorContext(ctx, "edit log", slog.Uint64("channel", uint64(channelID)),
 			slog.Uint64("message", uint64(e.MessageID)), slog.Any("err", err))
 		return false
 	}
-	p.record("")
+	p.record(true)
 	return true
 }
 
-// humanBytes renders n bytes as B, KiB or MiB.
-func humanBytes(n int) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
-	}
-	return strconv.Itoa(n) + " B"
-}
-
-// record counts a sent message, or a failed one with its error text.
-func (p *Poster) record(failure string) {
+// record counts a message, sent or failed.
+func (p *Poster) record(sent bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.lastFail = failure
-	if failure != "" {
-		p.failed++
-	} else {
+	p.failing = !sent
+	if sent {
 		p.sent++
+	} else {
+		p.failed++
 	}
 }
 
@@ -673,11 +664,10 @@ func (p *Poster) discard() int {
 	return n
 }
 
-// Health implements core.Reporter: posts queued (and their approximate size) and dropped,
-// messages sent and failed (a post
-// can take several messages, several coalesced posts one; an edit counts as one, and queued
-// and dropped edits count as posts). Degraded while posts were dropped in
-// the last minute, with the latest reason, or the latest message failed.
+// Health implements core.Reporter: messages sent, and the queues of all channels as one, each of
+// which has bounds of its own (a post can take several messages, several coalesced posts one; an
+// edit counts as one, and waiting and dropped edits count as posts). Degraded while posts were
+// dropped in the last minute, or the latest message failed; the log says why.
 func (p *Poster) Health(ctx context.Context) core.Health {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -685,23 +675,23 @@ func (p *Poster) Health(ctx context.Context) core.Health {
 	if now.Sub(p.warnedAt) >= warnEvery {
 		p.warnDropsLocked(ctx, now)
 	}
-	posts, bytes := 0, 0
+	q := core.QueueHealth{Label: msgHealthPosts(), Dropped: p.dropped, Failed: p.failed}
 	for _, c := range p.chans {
-		posts += len(c.posts)
-		bytes += c.bytes
+		q.Waiting += len(c.posts)
+		q.Bytes += core.Size(c.bytes)
+		for i := range c.posts {
+			if at := c.posts[i].at; q.OldestAt.IsZero() || at.Before(q.OldestAt) {
+				q.OldestAt = at
+			}
+		}
 	}
-	h := core.Health{Fields: []core.Field{
-		{Name: "Queued posts", Value: strconv.Itoa(posts)},
-		{Name: "Queued size", Value: humanBytes(bytes)},
-		{Name: "Dropped posts", Value: strconv.FormatInt(p.dropped, 10)},
-		{Name: "Sent messages", Value: strconv.FormatInt(p.sent, 10)},
-		{Name: "Failed messages", Value: strconv.FormatInt(p.failed, 10)},
-	}}
+	h := core.Health{Queues: []core.QueueHealth{q}}
+	h.Headline(msgHealthSent(), core.Count(p.sent))
 	switch {
 	case !p.lastDrop.IsZero() && now.Sub(p.lastDrop) < warnEvery:
-		h.State, h.Detail = core.StateDegraded, "dropping posts: "+p.dropWhy
-	case p.lastFail != "":
-		h.State, h.Detail = core.StateDegraded, "last message failed: "+p.lastFail
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthDropping()})
+	case p.failing:
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthLastFailed()})
 	}
 	return h
 }

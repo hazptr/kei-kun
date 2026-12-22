@@ -1,0 +1,43 @@
+== saved: ok
+* Last save: 2000-01-01T00:00:00Z
+Unsaved members: 0
+[Since start] ok
+  Roles changed: 0
+  Announced: 0
+queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== everything wrong: degraded
+! degraded XP not saved for 3m. Check the database
+! degraded Too much unsaved XP: some was lost
+! degraded Members who left not checked: 94 of 100 members known
+! degraded role 1215000000000000305: Above the bot's role. Move the bot's role up
+! degraded role 1215000000000000306: Managed by an integration. Choose another role
+! degraded role 1215000000000000307: Role deleted. Remove the reward
+! degraded role 1215000000000000001: Above the bot's role. Move the bot's role up
+! degraded Announcement channel deleted. Choose another
+  fix: levels/announce_channel
+* Last save: never
+Unsaved members: 1
+* Not recorded: 5
+Parent unknown: 1
+* Role changes refused: 2
+[Since start] ok
+  Roles changed: 0
+  Announced: 0
+queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+
+== shadow: ok
+silent levels.shadow
+* Last save: never
+Unsaved members: 0
+[Since start] ok
+  Roles changed: 0
+  Announced: 0
+[Shadow] ok
+  Would sync roles: 0
+  Would announce: 3
+queue Role changes: 0 of 1000, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+queue Announcements: 0 of 200, 0 B, oldest never, dropped 0 (0 protected), failed 0, expired 0
+

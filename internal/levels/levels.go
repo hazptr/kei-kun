@@ -13,12 +13,9 @@ package levels
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"log/slog"
 	"math/rand/v2"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,7 +28,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dropnote"
-	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -370,15 +366,14 @@ func (*Module) Limits() core.Limits { return core.Limits{QueueBytes: queueBytes}
 // flushes fail before it degrades.
 const degradedFor = time.Minute
 
-// Health implements core.Reporter: the members with unsaved XP and the last flush, the messages
-// in channels the cache lacked and those the bound refused; Degraded once flushes have failed for
-// a minute (XP not saved for <age>), for a minute after a refusal (Buffer full), and while the
-// last reconcile was skipped for a partial member cache (Reconcile skipped: <cached>/<count>
-// members cached). The role rewards' counts and queue, Degraded by a reward role the bot can't
-// give or the queue (rolesHealth); with announcements on, their counts and queue, Degraded by a
-// missing announcement channel, a channel paused for permissions or the queue (announceHealth).
-// levels.shadow is silent while it keeps roles and announcements silent in a module On (ADR 0020
-// §1; in Shadow the host shows the mode). Never Down.
+// Health implements core.Reporter: the last save of XP and the members with unsaved XP, the messages
+// in channels the cache lacked and those the bound refused; a problem once saves have failed for a
+// minute, for a minute after a refusal, and while the last reconcile was skipped for a partial
+// member cache. The role rewards' counts and queue, with a problem per reward role the bot can't
+// give (rolesHealth); with announcements on, their counts and queue, with a problem for a missing
+// announcement channel and per channel paused for permissions (announceHealth). levels.shadow is
+// silent while it keeps roles and announcements silent in a module On (ADR 0020 §1; in Shadow the
+// host shows the mode). Never Down.
 //
 // Unsaved members is approximate while a batch is kept: the larger of the kept batch's members and
 // the buffer's members with unsaved counts, so a member in both counts once, and the count is a
@@ -389,49 +384,45 @@ func (m *Module) Health(ctx context.Context) core.Health {
 	m.mu.Lock()
 	last, failing, skipped := m.lastFlush, m.failingSince, m.skipped
 	m.mu.Unlock()
-	lastText := "Never"
-	if !last.IsZero() {
-		lastText = ago(now.Sub(last))
-	}
-	h := core.Health{Fields: []core.Field{
-		{Name: "Unsaved members", Value: strconv.Itoa(unsaved)},
-		{Name: "Last flush", Value: lastText},
-	}}
-	if n := m.parentUnknown.Load(); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Parent unknown", Value: strconv.FormatInt(n, 10)})
-	}
+	var h core.Health
+	h.Headline(msgHealthSaved(), core.At(last))
+	h.Figure(msgHealthUnsaved(), core.Count(unsaved))
 	if n := m.refused.Load(); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Not recorded", Value: strconv.FormatInt(n, 10)})
+		h.Headline(msgHealthNotRecorded(), core.Count(n))
+	}
+	if n := m.parentUnknown.Load(); n > 0 {
+		h.Figure(msgHealthParentUnknown(), core.Count(n))
 	}
 	if n := m.scopeMisses.Load(); n > 0 {
-		h.Fields = append(h.Fields, core.Field{Name: "Scope cache misses", Value: strconv.FormatInt(n, 10)})
+		h.Figure(msgHealthScopeMisses(), core.Count(n))
 	}
-	var problems []string
+	problem := func(text core.Msg) { h.Add(core.Problem{State: core.StateDegraded, Text: text}) }
 	if !failing.IsZero() && now.Sub(failing) >= degradedFor {
-		problems = append(problems, "XP not saved for "+duration.Format(now.Sub(failing).Round(time.Minute)))
+		problem(msgHealthNotSaved(now.Sub(failing).Round(time.Minute)))
 	}
 	if at := m.refusedAt.Load(); at != 0 && now.Sub(time.UnixMilli(at)) < degradedFor {
-		problems = append(problems, "Buffer full")
+		problem(msgHealthFull())
 	}
 	if skipped.count != 0 {
-		problems = append(problems, fmt.Sprintf("Reconcile skipped: %d/%d members cached", skipped.cached, skipped.count))
+		problem(msgHealthSkipped(skipped.cached, skipped.count))
 	}
 	s := m.settings.Current()
 	if s.Shadow && !m.inShadow {
 		h.Silent = []string{"levels.shadow"}
 	}
-	problems = m.rolesHealth(ctx, &s, &h, problems)
-	problems = m.announceHealth(ctx, &s, now, &h, problems)
-	if len(problems) > 0 {
-		h.State, h.Detail = core.StateDegraded, truncateDetail(strings.Join(problems, ", "))
+	since, shadow := core.Group{Title: msgHealthSince()}, core.Group{Title: msgHealthShadow()}
+	m.rolesHealth(&s, &h, &since, &shadow)
+	announcing := s.Announce == AnnounceHere || s.Announce == AnnounceChannel
+	if announcing {
+		m.announceHealth(&s, now, &h, &since, &shadow)
+	}
+	h.Groups = append(h.Groups, since)
+	if len(shadow.Figures) > 0 {
+		h.Groups = append(h.Groups, shadow)
+	}
+	m.roleQueue.Report(ctx, &h, msgHealthRoleQueue())
+	if announcing {
+		m.queue.Report(ctx, &h, msgHealthAnnounceQueue())
 	}
 	return h
-}
-
-// ago is d as health shows a past time: under a minute "just now", else rounded to minutes.
-func ago(d time.Duration) string {
-	if d < time.Minute {
-		return "just now"
-	}
-	return duration.Format(d.Round(time.Minute)) + " ago"
 }

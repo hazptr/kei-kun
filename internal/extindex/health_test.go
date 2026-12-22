@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 func healthNow() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) }
@@ -26,151 +26,62 @@ func repoList(urls ...string) []repo {
 	return out
 }
 
+// TestHealth: repositories and extensions are counted; a failing repository is a group at once, and
+// a problem at once when waiting won't fix it (404, an invalid or unstorable index, too many bad
+// entries) or the server named a time, else from its third failure in a row.
 func TestHealth(t *testing.T) {
 	t.Parallel()
 	const a, b, c = "https://a.example/index.json", "https://b.example/x/index.min.json", "https://c.example/i.json"
-	cases := []struct {
-		name  string
-		feeds []feed
-		want  core.Health
-	}{
-		{"all ok", []feed{
-			{URL: a, RepoName: "A", Bad: storedBad{Entries: 100, Code: 2}},
-			{URL: b},
-		}, core.Health{Fields: []core.Field{{Name: "OK", Value: "3 repositories, 15 extensions, 2 bad entries"}}}},
-		{"counts of repositories with a row only", []feed{
-			{URL: a, Failures: 1, LastError: "connection failed", NextAt: at(90 * time.Second)},
-			{URL: b},
-		}, core.Health{Fields: []core.Field{
-			{Name: "a.example/index.json", Value: "connection failed, next 2m"},
-			{Name: "OK", Value: "2 repositories, 10 extensions"},
-		}}},
-		{"one 503", []feed{
-			{URL: a, RepoName: "A", Failures: 1, LastError: "HTTP 503", LastStatus: 503, NextAt: at(5 * time.Minute)},
-		}, core.Health{Fields: []core.Field{
-			{Name: "A", Value: "HTTP 503, next 5m"},
-			{Name: "OK", Value: "2 repositories, 0 extensions"},
-		}}},
-		{"three 503s", []feed{
-			{URL: a, RepoName: "A", Failures: 3, LastError: "HTTP 503", LastStatus: 503, NextAt: at(20 * time.Minute)},
-		}, core.Health{State: core.StateDegraded, Detail: "1 of 3 repositories failing", Fields: []core.Field{
-			{Name: "A", Value: "HTTP 503 (3×), next 20m"},
-			{Name: "OK", Value: "2 repositories, 0 extensions"},
-		}}},
-		{"404 at once", []feed{
-			{URL: b, Failures: 1, LastError: "HTTP 404", LastStatus: 404, NextAt: at(5 * time.Minute)},
-		}, core.Health{State: core.StateDegraded, Detail: "1 of 3 repositories failing", Fields: []core.Field{
-			{Name: "b.example/x/index.min.json", Value: "HTTP 404, next 5m"},
-			{Name: "OK", Value: "2 repositories, 0 extensions"},
-		}}},
-		{"retry-after at once", []feed{
-			{URL: a, RepoName: "A", Failures: 1, LastError: "HTTP 503", LastStatus: 503, RetryAfter: true, NextAt: at(time.Hour)},
-		}, core.Health{State: core.StateDegraded, Detail: "1 of 3 repositories failing", Fields: []core.Field{
-			{Name: "A", Value: "HTTP 503, next 1h"},
-			{Name: "OK", Value: "2 repositories, 0 extensions"},
-		}}},
-		{"invalid, bad entries over 10 %", []feed{
-			{URL: a, RepoName: "A_*", State: stateInvalid, Failures: 1, LastError: "Invalid index: unsupported format", NextAt: at(-time.Minute)},
-			{URL: b, Bad: storedBad{Entries: 20, Pkg: 3}},
-		}, core.Health{State: core.StateDegraded, Detail: "2 of 3 repositories failing", Fields: []core.Field{
-			{Name: `A\_\*`, Value: "Invalid index: unsupported format, due"},
-			{Name: "b.example/x/index.min.json", Value: "3 bad entries of 20"},
-			{Name: "OK", Value: "1 repository, 0 extensions"},
-		}}},
-		{"under 30 s left is due", []feed{
-			{URL: a, RepoName: "A", Failures: 1, LastError: "HTTP 503", LastStatus: 503, NextAt: at(20 * time.Second)},
-		}, core.Health{Fields: []core.Field{
-			{Name: "A", Value: "HTTP 503, due"},
-			{Name: "OK", Value: "2 repositories, 0 extensions"},
-		}}},
-		{"not storable at once", []feed{
-			{URL: a, RepoName: "A", Failures: 1, LastError: "Not storable: SQLSTATE 22021", NextAt: at(5 * time.Minute)},
-		}, core.Health{State: core.StateDegraded, Detail: "1 of 3 repositories failing", Fields: []core.Field{
-			{Name: "A", Value: "Not storable: SQLSTATE 22021, next 5m"},
-			{Name: "OK", Value: "2 repositories, 0 extensions"},
-		}}},
-	}
+	repos := repoList(a, b, c)
 	counts := map[string]int{a: 5, b: 10, c: 0}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := health(repoList(a, b, c), tc.feeds, counts, healthNow()); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("health =\n %+v\nwant\n %+v", got, tc.want)
-			}
-		})
+	report := func(feeds ...feed) core.Health {
+		var h core.Health
+		reposHealth(&h, repos, feeds, counts)
+		return h
 	}
-}
-
-// TestHealthLimits: ten failing repositories with the longest names and errors, every character
-// one escaping doubles, stay within Discord's field limits, and the row /status joins them into
-// leaves room for the host counters, ending with "and N more".
-func TestHealthLimits(t *testing.T) {
-	t.Parallel()
-	repos := make([]repo, 0, maxRepositories+1)
-	feeds := make([]feed, 0, maxRepositories)
-	for i := range maxRepositories {
-		u := fmt.Sprintf("https://r%d.example/index.json", i)
-		repos = append(repos, repo{url: u})
-		feeds = append(feeds, feed{
-			URL: u, RepoName: strings.Repeat("*", maxRepoName), State: stateInvalid, Failures: 1 << 30,
-			LastError: strings.Repeat("_", maxLastError), NextAt: at(6 * time.Hour),
-			Bad: storedBad{Entries: 20000, Pkg: 20000, Code: 20000, Duplicate: 20000, Content: 20000, Source: 1 << 30},
-		})
+	many := make([]repo, maxRepositories+1)
+	manyFeeds := make([]feed, len(many))
+	for i := range many {
+		u := fmt.Sprintf("https://r%02d.example/index.json", i)
+		many[i], manyFeeds[i] = repo{url: u}, feed{URL: u, State: stateInvalid, Failures: 1, LastError: "Invalid index: no extensions"}
 	}
-	repos = append(repos, repo{url: "https://ok.example/index.json"})
-	h := health(repos, feeds, map[string]int{}, healthNow())
-	if h.State != core.StateDegraded || len(h.Fields) < 2 {
-		t.Fatalf("health = %+v", h)
-	}
-	row := "Degraded: " + h.Detail + "\n"
-	for i, f := range h.Fields {
-		if n := utf8.RuneCountInString(f.Value); n > 1024 {
-			t.Errorf("%s: value of %d runes", f.Name, n)
-		}
-		if n := utf8.RuneCountInString(f.Name); n > 256 {
-			t.Errorf("name of %d runes", n)
-		}
-		if i > 0 {
-			row += fieldSep
-		}
-		row += f.Name + ": " + f.Value
-	}
-	if n := utf8.RuneCountInString(row); n > maxFieldValue-hostStatsRoom {
-		t.Errorf("row of %d runes, over %d", n, maxFieldValue-hostStatsRoom)
-	}
-	shown := len(h.Fields) - 1 // OK follows the failing ones
-	if last := h.Fields[shown-1].Value; !strings.HasSuffix(last, fmt.Sprintf(" · and %d more", maxRepositories-shown)) {
-		t.Errorf("last failing field = %q", last)
-	}
-	if h.Fields[shown].Name != "OK" {
-		t.Errorf("fields = %+v", h.Fields)
-	}
-	if n := utf8.RuneCountInString(h.Detail); n > 100 {
-		t.Errorf("detail of %d runes", n)
-	}
-}
-
-// TestBoundFields: fields kept while they fit, the room for "and N more" reserved; a first field too
-// long alone is cut.
-func TestBoundFields(t *testing.T) {
-	t.Parallel()
-	if utf8.RuneCountInString(fieldSep) != fieldSepLen {
-		t.Fatalf("fieldSepLen = %d, want %d", fieldSepLen, utf8.RuneCountInString(fieldSep))
-	}
-	f := func(name string, n int) core.Field { return core.Field{Name: name, Value: strings.Repeat("x", n)} }
-	fields := []core.Field{f("a", 10), f("b", 10), f("c", 10)}
-	if got := BoundFields(fields, nil, 100); !reflect.DeepEqual(got, fields) {
-		t.Errorf("all fit: %+v", got)
-	}
-	// Each costs 16 with its separator; b also needs the 13 of " · and 3 more" in case c is cut.
-	got := BoundFields(fields, nil, 45)
-	if len(got) != 2 || got[1].Value != strings.Repeat("x", 10)+" · and 1 more" {
-		t.Errorf("cut = %+v", got)
-	}
-	got = BoundFields([]core.Field{f("a", 500), f("b", 1)}, nil, 100)
-	if len(got) != 1 || !strings.HasSuffix(got[0].Value, " · and 1 more") || fieldLen(got[0])+fieldSepLen > 100 {
-		t.Errorf("first cut = %+v (%d)", got, fieldLen(got[0]))
-	}
+	var all core.Health
+	reposHealth(&all, many, manyFeeds, nil)
+	h := newHarness(t)
+	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3()))
+	h.poll(0)
+	polled := h.m.Health(h.ctx)
+	h.set.set(DefaultSettings())
+	none := h.m.Health(h.ctx)
+	h.invalid()
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "polled", Health: polled},
+		{Name: "no repositories", Health: none},
+		{Name: "settings invalid", Health: h.m.Health(h.ctx)},
+		{Name: "all well, bad entries", Health: report(
+			feed{URL: a, RepoName: "A", Bad: storedBad{Entries: 100, Code: 2}}, feed{URL: b},
+		)},
+		{Name: "unreachable once", Health: report(
+			feed{URL: a, Failures: 1, LastError: "connection failed", NextAt: at(90 * time.Second)}, feed{URL: b},
+		)},
+		{Name: "503 for the third time", Health: report(
+			feed{URL: a, RepoName: "A", Failures: 3, LastError: "HTTP 503", LastStatus: 503, NextAt: at(20 * time.Minute)},
+		)},
+		{Name: "404 at once", Health: report(
+			feed{URL: b, Failures: 1, LastError: "HTTP 404", LastStatus: 404, NextAt: at(5 * time.Minute)},
+		)},
+		{Name: "retry-after at once", Health: report(
+			feed{URL: a, RepoName: "A", Failures: 1, LastError: "HTTP 503", LastStatus: 503, RetryAfter: true, NextAt: at(time.Hour)},
+		)},
+		{Name: "invalid, and bad entries over 10 %", Health: report(
+			feed{URL: a, RepoName: "A_*", State: stateInvalid, Failures: 1, LastError: "Invalid index: unsupported format", NextAt: at(time.Minute)},
+			feed{URL: b, Bad: storedBad{Entries: 20, Pkg: 3}},
+		)},
+		{Name: "not storable at once", Health: report(
+			feed{URL: a, RepoName: "A", Failures: 1, LastError: "Not storable: SQLSTATE 22021", NextAt: at(5 * time.Minute)},
+		)},
+		{Name: "every repository of a full list", Health: all},
+	})
 }
 
 func TestBackoff(t *testing.T) {

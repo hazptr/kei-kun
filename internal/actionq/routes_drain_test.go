@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/disgoorg/snowflake/v2"
+
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // Per-route pauses at Drain, in the full period's hold (G5b), under concurrency and in outages
@@ -369,7 +371,7 @@ func TestRouteHoldNoDeadlock(t *testing.T) {
 		}
 		wg.Go(func() {
 			for time.Now().Before(end) {
-				q.Health(t.Context())
+				healthtest.Queue(t, q)
 				time.Sleep(time.Second)
 			}
 		})
@@ -427,7 +429,7 @@ func TestRouteObserveRace(t *testing.T) {
 			}})
 			if i%50 == 0 {
 				g.set(time.Second)
-				q.Health(t.Context())
+				healthtest.Queue(t, q)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}

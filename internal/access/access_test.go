@@ -13,6 +13,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 const (
@@ -257,7 +258,7 @@ func TestInvalidDocument(t *testing.T) {
 		if s.In(member(roles(staffRole), 0), scopeExem) || !s.In(member(nil, discord.PermissionAdministrator), scopeExem) {
 			t.Errorf("%s: scopes don't resolve through the fallback Staff", name)
 		}
-		if h := s.Health(t.Context()); h.State != core.StateDown || !strings.Contains(h.Detail, "owner and Administrators only") {
+		if h := s.Health(t.Context()); h.Worst() != core.StateDown || !strings.Contains(healthtest.Problems(&h), "only the owner and Administrators have access") {
 			t.Errorf("%s: health %+v", name, h)
 		}
 	}
@@ -364,9 +365,15 @@ func TestDeclarationRules(t *testing.T) {
 		t.Error("an ignored record's capability isn't on its default")
 	}
 	h := s.Health(t.Context())
-	if h.State != core.StateDegraded || !strings.HasPrefix(h.Detail, "2 stale records; grant access.manage ignored: locked") {
-		t.Errorf("health = %+v", h)
+	if h.Worst() != core.StateDegraded {
+		t.Errorf("health = %s", healthtest.Text(&h))
 	}
+	invalid := New(testCatalog(t), nil, []core.FieldError{core.ErrText("staff_roles", "broken")}, slog.New(slog.DiscardHandler))
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "valid", Health: newService(t, baseDoc()).Health(t.Context())},
+		{Name: "records ignored and stale", Health: h},
+		{Name: "not valid", Health: invalid.Health(t.Context())},
+	})
 }
 
 // liveSource is a source whose value tests replace, as settings.Live installs.

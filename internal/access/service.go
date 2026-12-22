@@ -11,11 +11,8 @@ package access
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -64,11 +61,8 @@ var (
 func New(cat *Catalog, src core.Source[Settings], problems []core.FieldError, log *slog.Logger) *Service {
 	s := &Service{cat: cat, src: src, log: log.With(slog.String("module", Name)), problems: problems}
 	if src == nil {
-		first := "no valid document"
-		if len(problems) > 0 {
-			first = problems[0].Error()
-		}
-		s.snap.Store(fallback(cat, first))
+		s.snap.Store(fallback(cat))
+		s.log.Error("access settings invalid: owner and Administrators only", slog.Any("problems", problems))
 	} else {
 		s.snap.Store(build(cat, src.Current()))
 	}
@@ -286,38 +280,52 @@ func (s *Service) Explain(m core.Member) Explanation {
 // Skipped are the override records the document holds but the service doesn't apply.
 func (s *Service) Skipped() []Record { return slices.Clone(s.current().skipped) }
 
-// Health implements core.Reporter: Down with the first problem while the document is invalid
-// (the owner and Administrators only), Degraded while records are stale or ignored, counted
-// and named.
+// Health implements core.Reporter: Down while the document is invalid (the owner and
+// Administrators only), Degraded with a problem per ignored record, and one for the stale ones.
 func (s *Service) Health(context.Context) core.Health {
+	var h core.Health
 	snap := s.current()
 	if snap.invalid {
-		return core.Health{State: core.StateDown, Detail: "invalid document, owner and Administrators only: " + snap.problem}
-	}
-	if len(snap.skipped) == 0 {
-		return core.Health{}
+		h.Add(core.Problem{State: core.StateDown, Text: msgHealthInvalid(), Fix: core.FixSetting(Name, "")})
+		return h
 	}
 	stale := 0
-	parts := make([]string, 0, len(snap.skipped))
+	var ignored []core.Problem
 	for _, r := range snap.skipped {
 		if r.Stale {
 			stale++
 			continue
 		}
-		parts = append(parts, r.String())
+		ignored = append(ignored, core.Problem{
+			State: core.StateDegraded, Subject: s.cat.recordLabel(r), Text: ignoredText(r), Fix: core.FixSetting(Name, ""),
+		})
 	}
+	h.AddAll(ignored)
 	if stale > 0 {
-		parts = append([]string{plural(stale, "stale record")}, parts...)
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthStale(stale), Fix: core.FixSetting(Name, "")})
 	}
-	return core.Health{
-		State: core.StateDegraded, Detail: strings.Join(parts, "; "),
-		Fields: []core.Field{{Name: "Skipped records", Value: strconv.Itoa(len(snap.skipped))}},
-	}
+	return h
 }
 
-func plural(n int, what string) string {
-	if n == 1 {
-		return fmt.Sprintf("1 %s", what)
+// recordLabel is the label of r's capability or scope, its ID when nothing declares it.
+func (c *Catalog) recordLabel(r Record) core.Msg {
+	if cp, ok := c.Capability(core.CapID(r.ID)); ok && r.Kind == kindGrant {
+		return cp.Label
 	}
-	return fmt.Sprintf("%d %ss", n, what)
+	if i, ok := c.scopeIdx[core.ScopeID(r.ID)]; ok && r.Kind == kindScope {
+		return c.scopes[i].Label
+	}
+	return core.Literal(r.ID)
+}
+
+// ignoredText is why an ignored record isn't applied.
+func ignoredText(r Record) core.Msg {
+	switch r.Reason {
+	case ReasonLocked:
+		return msgHealthLocked()
+	case ReasonHand:
+		return msgHealthHand()
+	default: // ReasonEveryone
+		return msgHealthEveryone()
+	}
 }

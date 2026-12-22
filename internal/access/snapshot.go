@@ -42,6 +42,12 @@ type Record struct {
 	Via string
 }
 
+// Record.Kind.
+const (
+	kindGrant = "grant"
+	kindScope = "scope"
+)
+
 // Ignored reasons, as Record.Reason holds them.
 const (
 	ReasonLocked   = "locked"
@@ -66,8 +72,6 @@ type snapshot struct {
 	// invalid: the document failed its document rules, or none is stored validly; the defaults
 	// apply with every group role empty and hand grants ignored.
 	invalid bool
-	// problem is the first document problem, when invalid.
-	problem string
 	roles   map[snowflake.ID]roleEntry
 	// everyone is @everyone's entry (the role whose ID is the guild's), which every member
 	// holds: Discord leaves it out of a member's roles. Only capabilities marked EveryoneOK and
@@ -93,9 +97,9 @@ type snapshot struct {
 
 // fallback is the snapshot of an invalid document: the owner and Administrators only (ADR
 // 0018 §7). Scopes resolve through Staff, which is then the owner and Administrators alone.
-func fallback(c *Catalog, problem string) *snapshot {
+func fallback(c *Catalog) *snapshot {
 	s := &snapshot{
-		invalid: true, problem: problem, roles: map[snowflake.ID]roleEntry{}, groups: builtinBits(),
+		invalid: true, roles: map[snowflake.ID]roleEntry{}, groups: builtinBits(),
 		grants: make([]core.Grant, len(c.caps)), capChanged: make([]bool, len(c.caps)),
 	}
 	for i := range c.caps {
@@ -119,7 +123,7 @@ func builtinBits() map[core.GroupID]int {
 // each scope's groups. A document failing Validate gives the fallback.
 func build(c *Catalog, doc Settings) *snapshot {
 	if err := doc.Validate(); err != nil {
-		s := fallback(c, err.Error())
+		s := fallback(c)
 		s.from = doc
 		return s
 	}
@@ -188,10 +192,10 @@ func (s *snapshot) applyScopes(c *Catalog, doc Settings, members map[core.GroupI
 		groups := groupIDs(r.Groups)
 		switch _, ok := c.scopeIdx[core.ScopeID(r.Scope)]; {
 		case !ok:
-			s.skipped = append(s.skipped, Record{Kind: "scope", ID: r.Scope, Stale: true})
+			s.skipped = append(s.skipped, Record{Kind: kindScope, ID: r.Scope, Stale: true})
 		case namesEveryone(core.Grant{Groups: groups}, members, doc.guild):
 			s.skipped = append(s.skipped, Record{
-				Kind: "scope", ID: r.Scope, Reason: ReasonEveryone, Via: everyoneVia(core.Grant{Groups: groups}, members, doc.guild),
+				Kind: kindScope, ID: r.Scope, Reason: ReasonEveryone, Via: everyoneVia(core.Grant{Groups: groups}, members, doc.guild),
 			})
 		default:
 			scopes[core.ScopeID(r.Scope)] = groups
@@ -216,7 +220,7 @@ func (s *snapshot) overrides(c *Catalog, doc Settings, members map[core.GroupID]
 		var reason, via string
 		switch {
 		case !ok:
-			s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Stale: true})
+			s.skipped = append(s.skipped, Record{Kind: kindGrant, ID: r.Capability, Stale: true})
 			continue
 		case cp.Locked:
 			reason = ReasonLocked
@@ -228,7 +232,7 @@ func (s *snapshot) overrides(c *Catalog, doc Settings, members map[core.GroupID]
 			out[cp.ID] = g
 			continue
 		}
-		s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Reason: reason, Via: via})
+		s.skipped = append(s.skipped, Record{Kind: kindGrant, ID: r.Capability, Reason: reason, Via: via})
 	}
 	return out
 }

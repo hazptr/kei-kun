@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -257,9 +258,10 @@ func (e *noticeEnv) methods(from int) []string {
 	return m[from:]
 }
 
-// status is the health field.
+// status is the notice's health figure.
 func (e *noticeEnv) status() string {
-	return field(e.m.Health(e.t.Context()).Fields, "Honeypot notice")
+	h := e.m.Health(e.t.Context())
+	return healthtest.Figure(&h, "Honeypot notice")
 }
 
 // writes are the calls that changed Discord.
@@ -385,6 +387,11 @@ func noticeLink(channelID, messageID snowflake.ID) string {
 	return messageLink(guildID, channelID, messageID)
 }
 
+// postedFigure is the notice's health figure while it is up as messageID in channelID.
+func postedFigure(channelID, messageID snowflake.ID) string {
+	return "Posted <" + noticeLink(channelID, messageID) + ">"
+}
+
 // checkCards fails unless every post and edit of the notice is a card alone, pinging nobody, its
 // picture uploaded when it is the bot's own.
 func checkCards(t *testing.T, r *discordtest.Rest) {
@@ -497,9 +504,9 @@ func rowOf(channelID, id snowflake.ID) *noticeRow {
 func noticeSteps(t *testing.T) []noticeStep {
 	t.Helper()
 	posted := rowOf(honeypotCh, 1)
-	postedAt := "Posted: " + noticeLink(honeypotCh, 1)
+	postedAt := postedFigure(honeypotCh, 1)
 	old := rowOf(honeypotCh, messageID(1))
-	oldAt := "Posted: " + noticeLink(honeypotCh, messageID(1))
+	oldAt := postedFigure(honeypotCh, messageID(1))
 	plain := botMessage(1, "Old text.")
 	same := cardMessage(1, defaultCard())
 	// The row says what the message shows: this card, another, or (Card "") that it isn't known.
@@ -534,14 +541,14 @@ func noticeSteps(t *testing.T) []noticeStep {
 		{
 			name: "plain notice kept when the edit is refused", row: old, msgs: []discord.Message{plain, botMessage(2, "Another.")},
 			fail:  map[string]error{mEdit: discordtest.ErrInvalidForm},
-			calls: []string{mGet, mEdit}, wantRow: old, status: "Failed: Invalid Form Body", degr: "honeypot notice: Invalid Form Body",
+			calls: []string{mGet, mEdit}, wantRow: old, status: "Not posted", degr: "Honeypot notice: Refused by Discord: Invalid Form Body",
 			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
 		},
 		{
 			name: "plain notice kept when the picture can't be uploaded", row: old, msgs: []discord.Message{plain},
 			over:  fmt.Sprintf(`[{"id":"%d","type":0,"allow":"0","deny":"%d"}]`, guildID, discord.PermissionAttachFiles),
 			fail:  map[string]error{mEdit: missingPerms()},
-			calls: []string{mGet, mEdit}, wantRow: old, status: "Failed: missing Attach Files", degr: "honeypot notice: missing Attach Files",
+			calls: []string{mGet, mEdit}, wantRow: old, status: "Not posted", degr: "Honeypot notice: Missing: Attach Files",
 			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
 		},
 		{
@@ -592,33 +599,33 @@ func noticeSteps(t *testing.T) []noticeStep {
 			name: "50013 names the missing permission",
 			over: fmt.Sprintf(`[{"id":"%d","type":0,"allow":"0","deny":"%d"}]`, guildID, discord.PermissionSendMessages),
 			fail: map[string]error{mPost: missingPerms()}, calls: []string{mScan, mPost},
-			status: "Failed: missing Send Messages", degr: "honeypot notice: missing Send Messages",
+			status: "Not posted", degr: "Honeypot notice: Missing: Send Messages",
 			shadowCalls: []string{mScan}, shadowStatus: "Would post",
 		},
 		{
 			name: "50013, nothing missing in the cache", fail: map[string]error{mScan: missingPerms()},
-			calls: []string{mScan}, status: "Failed: Missing Permissions", degr: "honeypot notice: Missing Permissions",
-			shadowCalls: []string{mScan}, shadowStatus: "Failed: Missing Permissions",
+			calls: []string{mScan}, status: "Not posted", degr: "Honeypot notice: Refused by Discord: Missing Permissions",
+			shadowCalls: []string{mScan}, shadowStatus: "Not posted",
 		},
 		{
 			name: "log channel", shared: core.Shared{Logs: core.LogChannels{Mod: honeypotCh}},
-			status: "Not posted: log channel", degr: "honeypot notice: channel is a log channel",
-			shadowStatus: "Not posted: log channel",
+			status: "Not posted", degr: "Honeypot notice: Honeypot is a log channel. Choose another",
+			shadowStatus: "Not posted",
 		},
 		{
 			name: "forum", cfg: func(s *Settings) { s.HoneypotChannel = forumCh },
-			status: "Not posted: forum channel", shadowStatus: "Not posted: forum channel",
+			status: "Not in a forum", shadowStatus: "Not in a forum",
 		},
 		{
 			name: "channel not found", row: rowOf(chanB, messageID(1)), cfg: func(s *Settings) { s.HoneypotChannel = chanB },
 			fail:  map[string]error{mGet: discordtest.ErrUnknownChannel},
-			calls: []string{mGet}, wantRow: rowOf(chanB, 0), status: "Not posted: channel not found", degr: "honeypot notice: channel not found",
-			shadowCalls: []string{mGet}, shadowStatus: "Not posted: channel not found",
+			calls: []string{mGet}, wantRow: rowOf(chanB, 0), status: "Not posted", degr: "Honeypot notice: Channel deleted",
+			shadowCalls: []string{mGet}, shadowStatus: "Not posted",
 		},
 		{
 			name: "channel not found, no row", cfg: func(s *Settings) { s.HoneypotChannel = chanB },
-			status: "Not posted: channel not found", degr: "honeypot notice: channel not found",
-			shadowStatus: "Not posted: channel not found",
+			status: "Not posted", degr: "Honeypot notice: Channel deleted",
+			shadowStatus: "Not posted",
 		},
 	}
 }
@@ -676,11 +683,11 @@ func runStep(t *testing.T, tt noticeStep, shadow bool) {
 		t.Errorf("row = %+v %v, want %+v", row, ok, wantRow)
 	}
 	h := e.m.Health(t.Context())
-	if got := field(h.Fields, "Honeypot notice"); got != status {
+	if got := healthtest.Figure(&h, "Honeypot notice"); got != status {
 		t.Errorf("status = %q, want %q", got, status)
 	}
-	if (h.State == core.StateDegraded) != (degr != "") || h.Detail != degr {
-		t.Errorf("health %s %q, want detail %q", h.State, h.Detail, degr)
+	if (h.Worst() == core.StateDegraded) != (degr != "") || healthtest.Problems(&h) != degr {
+		t.Errorf("health %s %q, want detail %q", h.Worst(), healthtest.Problems(&h), degr)
 	}
 	checkCards(t, r)
 	check := func(what string, cs []discord.LayoutComponent) {
@@ -700,13 +707,14 @@ func runStep(t *testing.T, tt noticeStep, shadow bool) {
 		}
 	}
 	kept := tt.oldKept && !shadow
-	if got := field(h.Fields, "Old notice"); (got == noticeLink(chanA, messageID(1))) != kept || !kept && got != "" {
+	if got := healthtest.Figure(&h, "Old notice"); (got == "Not deleted <"+noticeLink(chanA, messageID(1))+">") != kept || !kept && got != "" {
 		t.Errorf("Old notice = %q", got)
 	}
 	if n := e.logs.find("honeypot notice: old message not deleted"); (n == 1) != kept {
 		t.Errorf("old message not deleted logged %d times", n)
 	}
-	if !strings.HasPrefix(status, "Failed") && !e.settled() {
+	failed := strings.Contains(degr, "Refused") || strings.Contains(degr, "Missing")
+	if !failed && !e.settled() {
 		t.Error("not settled")
 	}
 }
@@ -724,11 +732,11 @@ func TestNoticeSettles(t *testing.T) {
 		status               string
 		unverified, afterSet []string // the calls of the item an unverify and a change make
 	}{
-		{name: "posted", status: "Posted: " + noticeLink(honeypotCh, 1), unverified: []string{mGet}, afterSet: []string{mEdit}},
+		{name: "posted", status: postedFigure(honeypotCh, 1), unverified: []string{mGet}, afterSet: []string{mEdit}},
 		{name: "shadow", shadow: true, status: "Would post", unverified: []string{mScan}, afterSet: []string{mScan}},
-		{name: "unsupported", cfg: func(s *Settings) { s.HoneypotChannel = forumCh }, status: "Not posted: forum channel"},
-		{name: "log channel", shared: core.Shared{Logs: core.LogChannels{Messages: honeypotCh}}, status: "Not posted: log channel"},
-		{name: "channel not found", cfg: func(s *Settings) { s.HoneypotChannel = chanB }, status: "Not posted: channel not found"},
+		{name: "unsupported", cfg: func(s *Settings) { s.HoneypotChannel = forumCh }, status: "Not in a forum"},
+		{name: "log channel", shared: core.Shared{Logs: core.LogChannels{Messages: honeypotCh}}, status: "Not posted"},
+		{name: "channel not found", cfg: func(s *Settings) { s.HoneypotChannel = chanB }, status: "Not posted"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -784,8 +792,8 @@ func TestNoticeRetry(t *testing.T) {
 		floor  time.Duration
 		status string
 	}{
-		{"failed", missingPerms(), noticeRetryFailed, "Failed: Missing Permissions"},
-		{"retrying", apiErr(http.StatusInternalServerError, 0, "Internal Server Error"), noticeRetryTransient, "Retrying at "},
+		{"failed", missingPerms(), noticeRetryFailed, "Not posted"},
+		{"retrying", apiErr(http.StatusInternalServerError, 0, "Internal Server Error"), noticeRetryTransient, "Trying again"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -814,8 +822,8 @@ func TestNoticeRetry(t *testing.T) {
 					t.Errorf("messages route %+v, want untouched", st)
 				}
 				// The notice's failures are its own: not the queue's Failed actions, no error log.
-				if got := failedActions(t, e.m); got != "0" {
-					t.Errorf("Failed actions = %s, want 0", got)
+				if got := failedActions(t, e.m); got != 0 {
+					t.Errorf("Failed actions = %d, want 0", got)
 				}
 				if e.logs.errors() != 0 || e.logs.find("honeypot notice failed") != 3 {
 					t.Errorf("%d error logs, %d warnings; want none, one per try", e.logs.errors(), e.logs.find("honeypot notice failed"))
@@ -1012,13 +1020,14 @@ func TestNoticeShortCalls(t *testing.T) {
 		r.Block(mScan)
 		start := time.Now()
 		e := newNoticeEnv(t, noticeOpts{rest: r})
-		if got := e.status(); got != "Pending" {
+		if got := e.status(); got != "Not posted yet" {
 			t.Errorf("status %q while the read hangs, want Pending", got)
 		}
 		e.advance(noticeCallTimeout)
-		want := "Retrying at " + start.Add(noticeCallTimeout+noticeRetryTransient).UTC().Format(time.RFC3339)
-		if got := e.status(); !strings.HasPrefix(got, want) {
-			t.Errorf("status %q, want %q…", got, want)
+		want := start.Add(noticeCallTimeout + noticeRetryTransient).UTC().Format(time.RFC3339)
+		h := e.m.Health(t.Context())
+		if got := healthtest.Figure(&h, "Notice next try"); got != want || e.status() != "Trying again" {
+			t.Errorf("status %q, next try %q, want a retry at %q", e.status(), got, want)
 		}
 		if b := e.m.queue.Stats().Bytes; b != 0 {
 			t.Errorf("queue holds %d bytes, want the item done", b)
@@ -1134,8 +1143,8 @@ func TestNoticeLowShare(t *testing.T) {
 		if st := e.m.queue.Stats(); st.Dropped != 0 || st.Reason != "" || queued {
 			t.Errorf("dropped %d (%q), notice queued %v; want it refused uncounted", st.Dropped, st.Reason, queued)
 		}
-		if h := e.m.Health(t.Context()); strings.HasPrefix(h.Detail, "dropping") {
-			t.Errorf("health %s %q after a refused notice, want no drop", h.State, h.Detail)
+		if h := e.m.Health(t.Context()); strings.HasPrefix(healthtest.Problems(&h), "Actions: Full") {
+			t.Errorf("health %s %q after a refused notice, want no drop", h.Worst(), healthtest.Problems(&h))
 		}
 		ban := make(chan struct{})
 		e.m.queue.Enqueue(t.Context(), actionq.Item{
@@ -1181,7 +1190,7 @@ func TestNoticeShutdown(t *testing.T) {
 		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, messageID(4)) {
 			t.Errorf("row %+v %v, want the adopted message", row, ok)
 		}
-		if got := second.status(); got != "Posted: "+noticeLink(honeypotCh, messageID(4)) {
+		if got := second.status(); got != postedFigure(honeypotCh, messageID(4)) {
 			t.Errorf("status %q", got)
 		}
 	})
@@ -1350,8 +1359,8 @@ func TestNoticeChanges(t *testing.T) {
 			if row, ok := e.store.row(); !ok || row != *rowOf(honeypotCh, 0) {
 				t.Errorf("row %+v %v, want one without a message", row, ok)
 			}
-			if h := e.m.Health(t.Context()); h.State != core.StateDegraded || e.status() != "Not posted: channel not found" {
-				t.Errorf("health %s %q", h.State, e.status())
+			if h := e.m.Health(t.Context()); h.Worst() != core.StateDegraded || e.status() != "Not posted" {
+				t.Errorf("health %s %q", h.Worst(), e.status())
 			}
 		})
 	})
@@ -1365,7 +1374,7 @@ func TestNoticeRowWriteFails(t *testing.T) {
 		store := newMemNotices()
 		store.setFail(errors.New("database down"))
 		e := newNoticeEnv(t, noticeOpts{store: store})
-		if !strings.HasPrefix(e.status(), "Retrying at ") {
+		if !strings.HasPrefix(e.status(), "Trying again") {
 			t.Errorf("status %q, want retrying", e.status())
 		}
 		store.setFail(nil)
@@ -1373,7 +1382,7 @@ func TestNoticeRowWriteFails(t *testing.T) {
 		if row, ok := store.row(); !ok || row.MessageID != 1 || len(e.rest.Created()) != 1 {
 			t.Errorf("row %+v %v, %d posts; want the first post's row, one post", row, ok, len(e.rest.Created()))
 		}
-		if got := e.status(); got != "Posted: "+noticeLink(honeypotCh, 1) {
+		if got := e.status(); got != postedFigure(honeypotCh, 1) {
 			t.Errorf("status %q", got)
 		}
 	})

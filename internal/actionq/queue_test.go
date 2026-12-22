@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 )
 
 // The tests run the queue with anti-spam's sizes and budgets (internal/antispam/queue.go).
@@ -135,16 +137,6 @@ func waitFor(tb testing.TB, ch <-chan struct{}, what string) {
 	}
 }
 
-// field is the value of the health field named name, "" if absent.
-func field(fields []core.Field, name string) string {
-	for _, f := range fields {
-		if f.Name == name {
-			return f.Value
-		}
-	}
-	return ""
-}
-
 // TestJob: the queue's job is named "actions".
 func TestJob(t *testing.T) {
 	t.Parallel()
@@ -258,24 +250,19 @@ func TestQueueOverflow(t *testing.T) {
 	if released != 3 {
 		t.Errorf("released = %d, want the 3 dropped actions' claims", released)
 	}
-	state, detail, fields := q.Health(t.Context())
-	wantFields := []core.Field{
-		{Name: "Queued actions", Value: fmt.Sprint(actionQueueSize)},
-		{Name: "Queued size", Value: "0.0 KiB"},
-		{Name: "Oldest queued action", Value: "0"},
-		{Name: "Dropped actions", Value: "8"},
-		{Name: "Dropped protected actions", Value: "8"},
-		{Name: "Failed actions", Value: "0"},
+	state, text, qh := healthtest.Queue(t, q)
+	want := core.QueueHealth{
+		Label: qh.Label, Waiting: actionQueueSize, Max: actionQueueSize, OldestAt: tc.now(), Dropped: 8, DroppedProtected: 8,
 	}
-	if state != core.StateDegraded || detail != "dropping protected actions: queue full" || !slices.Equal(fields, wantFields) {
-		t.Errorf("health = %v %q %v; want Degraded, queue full, %v", state, detail, fields, wantFields)
+	if state != core.StateDegraded || text != "Full: important items dropped" || !reflect.DeepEqual(qh, want) {
+		t.Errorf("health = %v %q %+v; want Degraded, full, %+v", state, text, qh, want)
 	}
 	if n := logs.count(slog.LevelWarn); n != 1 {
 		t.Errorf("warnings = %d, want 1 for the drops", n)
 	}
 
 	tc.advance(3 * time.Minute)
-	if state, detail, _ := q.Health(t.Context()); state != core.StateDegraded || detail != "action backlog: 1000 queued, 0.0 KiB, oldest 3m" {
+	if state, detail, _ := healthtest.Queue(t, q); state != core.StateDegraded || detail != "Busy: 1,000 waiting" {
 		t.Errorf("health 3m on = %v %q, want Degraded by the backlog", state, detail)
 	}
 }
@@ -286,13 +273,14 @@ func TestQueueBacklogAge(t *testing.T) {
 	tc := &testClock{t: clock()}
 	q := newActionQueue(tc.now, actionQueueBytes, slog.New(&logRecorder{}))
 	q.Enqueue(t.Context(), Item{Key: 1, Run: func(context.Context) error { return nil }})
-	if state, _, _ := q.Health(t.Context()); state != core.StateOK {
+	if state, _, _ := healthtest.Queue(t, q); state != core.StateOK {
 		t.Errorf("state = %v, want ok", state)
 	}
+	queued := tc.now()
 	tc.advance(backlogAge)
-	state, detail, fields := q.Health(t.Context())
-	if state != core.StateDegraded || detail != "action backlog: 1 queued, 0.0 KiB, oldest 2m" || field(fields, "Oldest queued action") != "2m" {
-		t.Errorf("health = %v %q %v, want Degraded by age", state, detail, fields)
+	state, text, qh := healthtest.Queue(t, q)
+	if state != core.StateDegraded || text != "Busy: 1 waiting" || !qh.OldestAt.Equal(queued) {
+		t.Errorf("health = %v %q %+v, want Degraded by age", state, text, qh)
 	}
 }
 
@@ -321,8 +309,8 @@ func TestQueueFailures(t *testing.T) {
 		errs[0]["user"] != "" || errs[1]["user"] != "" {
 		t.Errorf("errors logged = %v, want 2 naming key 1", errs)
 	}
-	if _, _, fields := q.Health(t.Context()); field(fields, "Failed actions") != "2" {
-		t.Errorf("failed = %s, want 2", field(fields, "Failed actions"))
+	if _, _, qh := healthtest.Queue(t, q); qh.Failed != 2 {
+		t.Errorf("failed = %d, want 2", qh.Failed)
 	}
 }
 
@@ -419,9 +407,8 @@ func TestQueueShutdownAbandons(t *testing.T) {
 	if released != 3 {
 		t.Errorf("released = %d, want the 3 abandoned actions' claims", released)
 	}
-	if _, detail, fields := q.Health(t.Context()); field(fields, "Dropped protected actions") != "3" ||
-		detail != "dropping protected actions: shutdown" {
-		t.Errorf("health = %q %v, want 3 dropped at shutdown", detail, fields)
+	if _, text, qh := healthtest.Queue(t, q); qh.DroppedProtected != 3 || text != "Full: important items dropped" {
+		t.Errorf("health = %q %+v, want 3 dropped at shutdown", text, qh)
 	}
 	waitFor(t, q.Settled(), "idle queue")
 }
@@ -560,7 +547,7 @@ func TestDropOfNothing(t *testing.T) {
 	nothing := Item{Key: 1, Low: true, Run: noop, Drop: func() int { return 0 }}
 	q.Enqueue(t.Context(), nothing)
 	// The backlog alone may make it Degraded; never a drop.
-	if _, detail, _ := q.Health(t.Context()); strings.HasPrefix(detail, "dropping") || q.Stats().Reason != "" {
+	if _, detail, _ := healthtest.Queue(t, q); strings.HasPrefix(detail, "Full") || q.Stats().Reason != "" {
 		t.Errorf("after a refusal of nothing: %q, reason %q; want no drop", detail, q.Stats().Reason)
 	}
 	q.Enqueue(t.Context(), Item{Key: 2, Low: true, Run: noop, Drop: func() int { return 1 }})

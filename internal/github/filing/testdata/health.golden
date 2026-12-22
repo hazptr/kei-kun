@@ -1,0 +1,80 @@
+== no account: ok
+
+== connected: ok
+Filing account: @project-bot
+Account token expires: 2027-12-01T10:00:00Z
+Filing repositories: 2/2
+
+== forms not offered: degraded
+! degraded other/app/bug.yml: Repository not connected. Switch the form off
+  fix: filing/
+! degraded example/app/gone.yml: Form deleted. Switch it off
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2027-12-01T10:00:00Z
+Filing repositories: 2/2
+
+== forms unread: degraded
+! degraded Example/App: Issue forms: Access refused
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2027-12-01T10:00:00Z
+Filing repositories: 2/2
+
+== database down: degraded
+! degraded Status not available
+
+== token rejected: degraded
+! degraded @project-bot: Token rejected. Replace it
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2026-12-22T12:30:00Z
+
+== token unreadable: degraded
+! degraded @project-bot: Token can't be read. Connect the account again
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2026-12-22T12:30:00Z
+
+== token expiring: degraded
+! degraded @project-bot: Token expires soon. Replace it
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2026-12-23T12:30:00Z
+
+== account check failing: degraded
+! degraded @project-bot: GitHub isn't answering
+  fix: filing/
+Filing account: @project-bot
+Account token expires: 2027-03-22T12:30:00Z
+
+== previous token late: degraded
+! degraded @project-bot: Previous token not revoked yet
+  fix: filing/
+
+== previous token kept: degraded
+! degraded @project-bot: Previous token not revoked. Delete it on GitHub
+  fix: filing/
+
+== previous token unreadable: degraded
+! degraded @project-bot: Previous token can't be read. Delete it on GitHub
+  fix: filing/
+
+== targets unavailable: degraded
+! degraded example/app: Not found. Correct the name, or make it public.
+  fix: filing/
+! degraded example/app: Access refused. Allow fine-grained tokens in the organisation's settings.
+  fix: filing/
+! degraded example/app: Renamed or moved. Enter the new name.
+  fix: filing/
+! degraded example/app: Another repository has this name now. Save the repositories again.
+  fix: filing/
+! degraded example/app: Private. Make it public.
+  fix: filing/
+! degraded example/app: Archived. Unarchive it.
+  fix: filing/
+! degraded example/app: Issues off. Turn them on in its settings.
+  fix: filing/
+! degraded example/app: Can't open issues. Approve the token, add this repository to it, or give it Issues: Read and write.
+  fix: filing/
+

@@ -198,7 +198,7 @@ func TestChainQueueFull(t *testing.T) {
 		h.OnEvent(msg(snowflakeID(id+2), 1, 1)) // one queues, two drop
 	}
 	row := healthOf(t, h, "chain")
-	if row.Host.Dropped != 2 || row.Host.Queued != 1 || row.Health.State != core.StateDegraded {
+	if row.Host.Dropped != 2 || row.Host.Queued != 1 || row.State != core.StateDegraded {
 		t.Errorf("chain row = %+v, want 2 dropped, 1 queued, Degraded", row)
 	}
 	if got := healthOf(t, h, "slow").Host.Dropped; got != 0 {

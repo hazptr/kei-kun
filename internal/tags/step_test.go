@@ -15,10 +15,12 @@ import (
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/reply"
 )
 
@@ -154,11 +156,11 @@ func TestStepNotLoaded(t *testing.T) {
 	read := e.m.index.read
 	e.m.index.read = func(context.Context, func(db.DBTX) error) error { return errors.New("database down") }
 	h := e.m.Health(t.Context())
-	if h.State != core.StateDegraded || h.Detail != "Tags not loaded" {
+	if h.Worst() != core.StateDegraded || healthtest.Problems(&h) != "Tags not loaded: none answered yet" {
 		t.Errorf("health %+v", h)
 	}
 	e.m.index.read = read
-	if h := e.m.Health(t.Context()); h.State != core.StateOK || e.m.index.get() == nil {
+	if h := e.m.Health(t.Context()); h.Worst() != core.StateOK || e.m.index.get() == nil {
 		t.Errorf("health %+v after the database is back", h)
 	}
 }
@@ -430,7 +432,7 @@ func TestStepMissingPermissionsPauses(t *testing.T) {
 	if !strings.Contains(e.logs.String(), "tag replies paused: missing permissions") {
 		t.Errorf("no pause warning:\n%s", e.logs)
 	}
-	if h := e.m.Health(t.Context()); !hasField(h, "Paused channels", "1") {
+	if h := e.m.Health(t.Context()); healthtest.Figure(&h, "Paused channels") != "1" {
 		t.Errorf("health %+v", h)
 	}
 	calls := len(e.rest.Calls())
@@ -526,19 +528,14 @@ func TestHealth(t *testing.T) {
 	e := newEnv(t)
 	e.create("cf", "x")
 	e.set.change(func(s *Settings) { s.Prefix = "" })
-	h := e.m.Health(t.Context())
-	if h.State != core.StateOK || !hasField(h, "Tags", "1") || !hasField(h, "Prefix", "off") || h.Silent != nil {
-		t.Errorf("health %+v", h)
-	}
-}
-
-func hasField(h core.Health, name, value string) bool {
-	for _, f := range h.Fields {
-		if f.Name == name && f.Value == value {
-			return true
-		}
-	}
-	return false
+	cases := []healthtest.Case{{Name: "prefix off", Health: e.m.Health(t.Context())}}
+	e.set.change(func(s *Settings) { s.Prefix, s.Shadow = "!", true })
+	e.m.queue.Enqueue(t.Context(), actionq.Item{Key: 1, Size: 1 << 10})
+	e.m.deleteFails.Add(2)
+	e.m.accessMisses.Add(1)
+	cases = append(cases, healthtest.Case{Name: "prefix silent, a reply waiting", Health: e.m.Health(t.Context())})
+	e.m.index = newIndex(discordtest.GuildID, func(context.Context, func(db.DBTX) error) error { return errors.New("database down") })
+	healthtest.Golden(t, append(cases, healthtest.Case{Name: "not loaded", Health: e.m.Health(t.Context())}))
 }
 
 func TestStepSuppressesEmbedsOfLinksInArgs(t *testing.T) {

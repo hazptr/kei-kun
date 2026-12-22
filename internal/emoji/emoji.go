@@ -13,7 +13,6 @@ import (
 	"iter"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -23,7 +22,6 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/hazptr/kei-kun/internal/core"
-	"github.com/hazptr/kei-kun/internal/duration"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
@@ -156,50 +154,27 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 // Limits implements core.Limited: the modals' and components' timeout, the commands' own.
 func (*Module) Limits() core.Limits { return core.Limits{Timeout: timeout} }
 
-// Health implements core.Reporter: OK, with the slots from the last list and its age, and the
-// writes' backoff while it runs; Degraded while 7TV's backoff runs (7TV: unreachable, since when
-// and the last failure's class) or its search pause has held for more than a minute. A full
-// server is a field value, not Degraded: it is the server's state, not the bot's fault (§11). A
-// missing Create or Manage Expressions is the host's permissions row.
+// Health implements core.Reporter: OK with the slots from the last list and when it was read, and
+// the writes' backoff while it runs; Degraded while 7TV's backoff runs or its search pause has held
+// for more than a minute. A full server is a figure, not Degraded: it is the server's state, not
+// the bot's fault (§11). A missing Create or Manage Expressions is the permissions module's.
 func (m *Module) Health(context.Context) core.Health {
 	var h core.Health
-	now := m.now()
 	st := m.seven.status()
-	var details []string
 	if !st.DownUntil.IsZero() {
-		details = append(details, "7TV: unreachable since "+st.DownSince.UTC().Format(time.RFC3339)+" ("+st.DownClass+")")
-		h.Fields = append(h.Fields, core.Field{Name: "7TV backoff until", Value: st.DownUntil.UTC().Format(time.RFC3339)})
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthDown(), Retry: st.DownUntil})
 	}
-	if !st.PausedUntil.IsZero() {
-		if now.Sub(st.PausedSince) > pausedHealthAfter {
-			details = append(details, "7TV: search paused")
-		}
-		h.Fields = append(h.Fields, core.Field{Name: "7TV search paused until", Value: st.PausedUntil.UTC().Format(time.RFC3339)})
-	}
-	if len(details) > 0 {
-		h.State, h.Detail = core.StateDegraded, strings.Join(details, "; ")
+	if !st.PausedUntil.IsZero() && m.now().Sub(st.PausedSince) > pausedHealthAfter {
+		h.Add(core.Problem{State: core.StateDegraded, Text: msgHealthSearchPaused(), Retry: st.PausedUntil})
 	}
 	if list, at, ok := m.cachedList(); ok {
 		s, a := m.slotCounts(list)
-		h.Fields = append(h.Fields, core.Field{Name: "Slots", Value: slotText(s, a) + " (" +
-			duration.Format(now.Sub(at).Truncate(time.Second)) + " ago)"})
+		h.Headline(msgHealthStatic(), core.Ratio{N: int64(s.Used), Of: int64(s.Max)})
+		h.Headline(msgHealthAnimated(), core.Ratio{N: int64(a.Used), Of: int64(a.Max)})
+		h.Figure(msgHealthListed(), core.At(at))
 	}
 	if until := m.pausedUntil(); !until.IsZero() {
-		h.Fields = append(h.Fields, core.Field{Name: "Writes paused until", Value: until.UTC().Format(time.RFC3339)})
+		h.Figure(msgHealthWritesPaused(), core.At(until))
 	}
 	return h
-}
-
-// slotText is "static 37/50, animated 12/50".
-func slotText(s, a Slots) string {
-	var b strings.Builder
-	b.WriteString("static ")
-	b.WriteString(ratio(s))
-	b.WriteString(", animated ")
-	b.WriteString(ratio(a))
-	return b.String()
-}
-
-func ratio(s Slots) string {
-	return itoa(s.Used) + "/" + itoa(s.Max)
 }

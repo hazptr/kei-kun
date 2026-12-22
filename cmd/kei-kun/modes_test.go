@@ -19,6 +19,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/i18n"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -97,7 +98,7 @@ func TestFeatureModes(t *testing.T) {
 		last       *modes.Run
 		resumeErr  error
 		wantBuilt  bool
-		wantHealth string // a stand-in's state and detail; "" for the module itself
+		wantHealth string // a stand-in's state and problems; "" for the module itself
 		wantResume int
 		wantErr    bool
 	}{
@@ -108,18 +109,18 @@ func TestFeatureModes(t *testing.T) {
 		},
 		{
 			name: "on with problems", mode: core.ModeOn, kind: "plain",
-			problems: []core.FieldError{core.ErrText("antispam.x", "bad")}, wantHealth: "down invalid settings: antispam.x: bad",
+			problems: []core.FieldError{core.ErrText("antispam.x", "bad")}, wantHealth: "down antispam.x bad",
 		},
 		{name: "on", mode: core.ModeOn, kind: "plain", wantBuilt: true},
 		{name: "shadow", mode: core.ModeShadow, kind: "shadow", wantBuilt: true},
-		{name: "shadow without one", mode: core.ModeShadow, kind: "plain", wantHealth: "down ", wantErr: true},
+		{name: "shadow without one", mode: core.ModeShadow, kind: "plain", wantHealth: "ok ", wantErr: true},
 		{name: "resume, never ran", mode: core.ModeOn, kind: "resume", wantBuilt: true, wantResume: 1},
 		{name: "resume after off", mode: core.ModeOn, kind: "resume", last: &off, wantBuilt: true, wantResume: 1},
 		{name: "resume after down", mode: core.ModeOn, kind: "resume", last: &notBuilt, wantBuilt: true, wantResume: 1},
 		{name: "no resume after running", mode: core.ModeOn, kind: "resume", last: &built, wantBuilt: true},
 		{
 			name: "resume fails", mode: core.ModeOn, kind: "resume", resumeErr: errors.New("boom"),
-			wantHealth: "down resume: boom", wantResume: 1,
+			wantHealth: "down Couldn't start. The bot's log says why", wantResume: 1,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,7 +134,7 @@ func TestFeatureModes(t *testing.T) {
 			client := discordtest.Client(&discordtest.Rest{})
 			posts := &postLog{}
 			b := newFeatureBuild(t.Context(), set, runs, discordOut{rest: client.Rest, posts: posts}, time.Now(),
-				slog.New(slog.DiscardHandler))
+				testText(t), slog.New(slog.DiscardHandler))
 			var made core.Module
 			var resume *resumeFeature
 			calls := 0
@@ -162,7 +163,7 @@ func TestFeatureModes(t *testing.T) {
 				if !isReporter || m == made {
 					t.Fatalf("module %T, want the stand-in", m)
 				}
-				if h := r.Health(t.Context()); h.State.String()+" "+h.Detail != tt.wantHealth {
+				if h := r.Health(t.Context()); h.Worst().String()+" "+healthtest.Problems(&h) != tt.wantHealth {
 					t.Errorf("stand-in health %+v, want %q", h, tt.wantHealth)
 				}
 			} else if m != made {
@@ -231,7 +232,7 @@ func TestShadowDeclared(t *testing.T) {
 }
 
 // TestAllOff: with every feature module Off the bot starts on core services; each feature
-// module's row is OK with no detail, the permissions row's required set is the core services'
+// module's row is OK, the permissions row's required set is the core services'
 // alone (logpost's), and the invite still asks for every module's.
 func TestAllOff(t *testing.T) {
 	t.Parallel()
@@ -240,11 +241,11 @@ func TestAllOff(t *testing.T) {
 	pool := testdb.Pool(t)
 	rows, _ := health(t, set, pool)
 	for _, f := range features() {
-		if h := rows[f.Name]; h.State != core.StateOK || h.Detail != "" {
+		if h := rows[f.Name]; len(h.Problems) != 0 {
 			t.Errorf("%s health = %+v", f.Name, h)
 		}
 	}
-	if h := rows["permissions"]; len(h.Fields) != 1 || !strings.Contains(h.Fields[0].Value, "&permissions=10189004729494&") {
+	if h := rows["permissions"]; len(h.Problems) != 1 || !strings.Contains(h.Problems[0].Fix.Invite, "&permissions=10189004729494&") {
 		t.Errorf("permissions health = %+v", h)
 	}
 
@@ -306,7 +307,7 @@ func TestAfterStart(t *testing.T) {
 	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
 	pick := i18n.NewLocales(i18ntest.Catalog(t), core.Fixed(core.Shared{}))
 	start := func(runs map[string]modes.Run, failTags bool) *postLog {
-		b := newFeatureBuild(t.Context(), set, runs, discordOut{}, now, slog.New(slog.DiscardHandler))
+		b := newFeatureBuild(t.Context(), set, runs, discordOut{}, now, testText(t), slog.New(slog.DiscardHandler))
 		b.built["antispam"], b.built["modlog"] = true, true
 		if failTags {
 			b.resumed["tags"] = true
@@ -480,11 +481,8 @@ func TestModesView(t *testing.T) {
 	set, _ := load(t, pool, base())
 	set.modes = allModes(core.ModeOff) // as the bot started, before the change
 	set.shared = group[core.Shared]{src: core.Fixed(core.Shared{Logs: core.LogChannels{Messages: 1, Mod: 2}})}
-	b := newFeatureBuild(t.Context(), set, nil, discordOut{}, time.Now(), slog.New(slog.DiscardHandler))
-	text, err := newFieldText(i18ntest.Catalog(t), testGuild)
-	if err != nil {
-		t.Fatal(err)
-	}
+	text := testText(t)
+	b := newFeatureBuild(t.Context(), set, nil, discordOut{}, time.Now(), text, slog.New(slog.DiscardHandler))
 	mods, problems := newModesView(b, set, text).Modules()
 	byName := map[string]dashboard.ModuleMode{}
 	for _, m := range mods {

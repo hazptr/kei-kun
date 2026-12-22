@@ -18,6 +18,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/gwext"
+	"github.com/hazptr/kei-kun/internal/healthtest"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/logpost"
@@ -133,21 +134,17 @@ func TestHealth(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, baseConfig())
 	m := h.svc.m
-	if got := m.Health(t.Context()); got.State != core.StateOK ||
-		!reflect.DeepEqual(got.Fields, []core.Field{{Name: "Cached messages", Value: "not counted yet"}}) {
-		t.Errorf("before ANALYZE: %+v", got)
-	}
+	fresh := m.Health(t.Context())
 	h.create(message(1, chanA, "a"))
 	h.create(message(2, chanA, "b"))
 	if _, err := h.db.Exec(t.Context(), `ANALYZE message_cache`); err != nil {
 		t.Fatal(err)
 	}
-	if got := m.Health(t.Context()); got.State != core.StateOK ||
-		!reflect.DeepEqual(got.Fields, []core.Field{{Name: "Cached messages", Value: "~2"}}) {
-		t.Errorf("after ANALYZE: %+v", got)
-	}
+	counted := m.Health(t.Context())
 	h.breakCache(t)
-	if got := m.Health(t.Context()); got.State != core.StateDown || got.Fields != nil {
-		t.Errorf("without the cache table: %+v", got)
-	}
+	healthtest.Golden(t, []healthtest.Case{
+		{Name: "before ANALYZE", Health: fresh},
+		{Name: "counted", Health: counted},
+		{Name: "no cache table", Health: m.Health(t.Context())},
+	})
 }
