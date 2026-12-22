@@ -2,6 +2,7 @@ package autoresp
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -53,7 +54,10 @@ func (m *Module) runImport(r *http.Request) (ImportReport, error) {
 	if err != nil {
 		return ImportReport{}, err
 	}
-	rules, warnings, err := readCarl(form.file)
+	rules, warnings, err := readCarl(r.Context(), form.file, m.guild)
+	if ctxErr := r.Context().Err(); ctxErr != nil {
+		return ImportReport{}, fmt.Errorf("read import file: %w", ctxErr)
+	}
 	if err != nil {
 		return ImportReport{}, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msgImportUnreadable(err.Error())}
 	}

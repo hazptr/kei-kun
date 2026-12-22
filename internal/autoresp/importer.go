@@ -3,6 +3,7 @@ package autoresp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -35,10 +36,8 @@ func (m *Module) importRules(ctx context.Context, by snowflake.ID, rules []impor
 			return err
 		}
 		im := newImporter(q, m.guild, by, o, rows)
-		for i := range rules {
-			if err := im.rule(ctx, &rules[i]); err != nil {
-				return err
-			}
+		if err := im.all(ctx, rules); err != nil {
+			return err
 		}
 		rep = im.rep
 		if o.dryRun {
@@ -99,13 +98,26 @@ func activeInsts(f *fields) int {
 	return m.insts
 }
 
+// all imports rules in order until ctx ends.
+func (im *importer) all(ctx context.Context, rules []imported) error {
+	for i := range rules {
+		if err := ctx.Err(); err != nil { // a rule left alone asks the database nothing
+			return fmt.Errorf("import auto responses: %w", err)
+		}
+		if err := im.rule(ctx, &rules[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // rule imports r and adds its line to the report.
 func (im *importer) rule(ctx context.Context, r *imported) error {
 	line := ImportLine{Name: r.rule.Name, Translated: nonNil(r.translated), Off: nonNil(r.off)}
 	f, bad := clean(&r.rule, im.guild)
 	switch {
 	case len(r.skip) > 0:
-		line.Action, line.Detail = ActionSkipped, strings.Join(unique(r.skip), "; ")
+		line.Action, line.Detail = ActionSkipped, strings.Join(r.skip, "; ")
 	case len(bad) > 0:
 		line.Action, line.Detail = ActionSkipped, bad.english()
 	default:

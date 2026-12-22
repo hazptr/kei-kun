@@ -145,6 +145,7 @@ View Channels, Send Messages, Send Messages in Threads, Read Message History, Ma
     second import finds every rule and changes nothing.
   - **One write**: the module's own (`write`), so an import can't race a save past the limits, and the
     step gets the rules in one reload.
-  - The triggers are read in `autoresp/carl.go` on `internal/carl`, which gains `Server.Channel` and
-    `Server.ChannelID` and matches a role name also without invisible characters (U+200E and the
-    like), for the tags import too.
+  - The triggers are read in `autoresp/carl.go` on `internal/carl`, which gains `Server.Matches`
+    (every role and channel an entry may name, since a deny list that misses one is wider),
+    `Server.ChannelID` and `Server.Expand` (a category's channels). `Server.Roles`, which the tags
+    import uses, matches a role name also without invisible characters (U+200E and the like).

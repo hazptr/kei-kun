@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -81,11 +82,17 @@ func (b Body) Decode(v any) error {
 	return nil
 }
 
-// Named is a role or channel as a body lists it (guild_roles, channels): its ID and name.
+// Named is a role or channel as a body lists it (guild_roles, channels): its ID and name, and a
+// channel's type and category.
 type Named struct {
-	ID   json.RawMessage `json:"id"`
-	Name string          `json:"name"`
+	ID       json.RawMessage `json:"id"`
+	Name     string          `json:"name"`
+	Type     json.RawMessage `json:"type"`
+	ParentID json.RawMessage `json:"parent_id"`
 }
+
+// category reports whether n is a channel category: Discord's channel type 4.
+func (n *Named) category() bool { return strings.Trim(string(n.Type), `"`) == "4" }
 
 // MaxExact is the largest integer a float64 holds exactly: a number above it that went through
 // one (a browser's JSON.parse) is rounded.
@@ -93,11 +100,15 @@ const MaxExact = 1 << 53
 
 // Server is a body's server: its roles and channels, and whether the body's numbers are exact.
 type Server struct {
-	exact    bool
-	roles    map[snowflake.ID]string // ID: name
-	channels map[snowflake.ID]string
-	// In the body's order, for name lookups.
-	roleNames, channelNames []named
+	exact     bool
+	roles     map[snowflake.ID]string // ID: name
+	channels  map[snowflake.ID]string
+	roleNames []named // in the body's order, for Roles
+	// Each ID by the float64 it rounds to; 0 where several do.
+	roundedRoles, roundedChannels map[float64]snowflake.ID
+	// What Matches finds by looseName; categories aren't in it.
+	rolesByName, channelsByName map[string][]snowflake.ID
+	categories                  map[snowflake.ID][]snowflake.ID // a category's channels
 }
 
 type named struct {
@@ -107,21 +118,63 @@ type named struct {
 
 // NewServer is the server of a body listing roles and channels; exact as the Body's.
 func NewServer(roles, channels []Named, exact bool) *Server {
-	s := &Server{exact: exact, roles: map[snowflake.ID]string{}, channels: map[snowflake.ID]string{}}
+	s := &Server{
+		exact: exact, roles: map[snowflake.ID]string{}, channels: map[snowflake.ID]string{},
+		roundedRoles: map[float64]snowflake.ID{}, roundedChannels: map[float64]snowflake.ID{},
+		rolesByName: map[string][]snowflake.ID{}, channelsByName: map[string][]snowflake.ID{},
+		categories: map[snowflake.ID][]snowflake.ID{},
+	}
 	for _, r := range roles {
 		if id, ok := PlainID(r.ID); ok {
+			addRounded(s.roundedRoles, s.roles, id)
 			s.roles[id] = r.Name
 			s.roleNames = append(s.roleNames, named{id: id, name: r.Name})
+			addName(s.rolesByName, r.Name, id)
 		}
 	}
-	for _, c := range channels {
-		if id, ok := PlainID(c.ID); ok {
-			s.channels[id] = c.Name
-			s.channelNames = append(s.channelNames, named{id: id, name: c.Name})
+	for i := range channels {
+		c := &channels[i]
+		id, ok := PlainID(c.ID)
+		if !ok {
+			continue
+		}
+		addRounded(s.roundedChannels, s.channels, id)
+		s.channels[id] = c.Name
+		if c.category() {
+			if s.categories[id] == nil {
+				s.categories[id] = []snowflake.ID{} // known, also without channels
+			}
+			continue
+		}
+		addName(s.channelsByName, c.Name, id)
+		if parent, ok := PlainID(c.ParentID); ok {
+			s.categories[parent] = append(s.categories[parent], id)
 		}
 	}
 	return s
 }
+
+// addRounded adds id, unless known has it, to the IDs by the float64 they round to.
+func addRounded(by map[float64]snowflake.ID, known map[snowflake.ID]string, id snowflake.ID) {
+	if _, ok := known[id]; ok {
+		return
+	}
+	key := float64(id)
+	if _, taken := by[key]; taken {
+		id = 0
+	}
+	by[key] = id
+}
+
+func addName(by map[string][]snowflake.ID, name string, id snowflake.ID) {
+	if key := looseName(name); key != "" {
+		by[key] = append(by[key], id)
+	}
+}
+
+// looseName is equal for names that differ only in case, invisible characters and the white space
+// around; "" for one that shows nothing.
+func looseName(name string) string { return strings.ToLower(strings.ToUpper(visible(name))) }
 
 // UserID reads a user ID given as a string or a number. lossy: a number in an inexact body
 // above 2^53, which went through a float.
@@ -138,15 +191,17 @@ func (s *Server) UserID(raw json.RawMessage) (id snowflake.ID, lossy, ok bool) {
 
 // RoleID reads a role ID given as a string or a number: exact, or in an inexact body a rounded
 // number matched to the one server role it rounds from (none or several: false).
-func (s *Server) RoleID(raw json.RawMessage) (snowflake.ID, bool) { return s.listID(raw, s.roles) }
+func (s *Server) RoleID(raw json.RawMessage) (snowflake.ID, bool) {
+	return s.listID(raw, s.roundedRoles)
+}
 
 // ChannelID reads a channel ID as RoleID does a role's.
 func (s *Server) ChannelID(raw json.RawMessage) (snowflake.ID, bool) {
-	return s.listID(raw, s.channels)
+	return s.listID(raw, s.roundedChannels)
 }
 
-// listID is RoleID against known, the server's roles or channels.
-func (s *Server) listID(raw json.RawMessage, known map[snowflake.ID]string) (snowflake.ID, bool) {
+// listID is RoleID against the server's roles or channels by the float64 each rounds to.
+func (s *Server) listID(raw json.RawMessage, rounded map[float64]snowflake.ID) (snowflake.ID, bool) {
 	n, err := strconv.ParseUint(strings.Trim(string(raw), `"`), 10, 64)
 	if err != nil || n == 0 {
 		return 0, false
@@ -154,16 +209,8 @@ func (s *Server) listID(raw json.RawMessage, known map[snowflake.ID]string) (sno
 	if s.exact || raw[0] == '"' || n <= MaxExact {
 		return snowflake.ID(n), true
 	}
-	var found snowflake.ID
-	for id := range known {
-		if float64(id) == float64(n) {
-			if found != 0 {
-				return 0, false // two round to it
-			}
-			found = id
-		}
-	}
-	return found, found != 0
+	id := rounded[float64(n)]
+	return id, id != 0
 }
 
 // Roles resolves the entries of a TagScript role list ({require}, {blacklist}): role mentions,
@@ -188,22 +235,61 @@ var (
 	digits         = regexp.MustCompile(`^\d+$`)
 )
 
-// Channel is the channel an entry of a TagScript role list names, which may name channels too: by
-// mention, ID or name, as Roles reads a role.
-func (s *Server) Channel(item string) (snowflake.ID, bool) {
-	return s.entry(item, channelPattern, s.channels, s.channelNames)
+// Matches is every role and channel an entry of a TagScript role list may name, for a reader that
+// must miss none: by mention, by ID, and by name whatever its case and invisible characters, where
+// Roles settles on one role. A category is named by its ID only, and stands for its channels. An
+// ID the body doesn't list is nothing, but for a role mention when the body lists no roles or
+// channels at all.
+func (s *Server) Matches(item string) (roles, channels []snowflake.ID) {
+	if m := channelPattern.FindStringSubmatch(item); m != nil {
+		return nil, s.channelByID(m[1])
+	}
+	if rolePattern.MatchString(item) {
+		if id, ok := s.role(item); ok {
+			roles = append(roles, id)
+		}
+		return roles, nil
+	}
+	name := looseName(item)
+	roles, channels = slices.Clone(s.rolesByName[name]), slices.Clone(s.channelsByName[name])
+	if digits.MatchString(item) {
+		if id, ok := s.role(item); ok && !s.Empty() {
+			roles = append(roles, id)
+		}
+		channels = append(channels, s.channelByID(item)...)
+	}
+	return roles, channels
 }
 
-// role is the role an entry names.
+// Empty reports whether the body lists no roles and no channels: nothing says what an ID is.
+func (s *Server) Empty() bool { return len(s.roles) == 0 && len(s.channels) == 0 }
+
+// channelByID is what the channel ID an entry gives stands for; nil for one the body doesn't list.
+func (s *Server) channelByID(digits string) []snowflake.ID {
+	n, err := strconv.ParseUint(digits, 10, 64)
+	if err != nil {
+		return nil
+	}
+	ids, _ := s.Expand(snowflake.ID(n))
+	return ids
+}
+
+// Expand is the channels a channel ID stands for: itself, or a category's channels as the body has
+// them (none for an empty one); false for an ID the body doesn't list.
+func (s *Server) Expand(id snowflake.ID) ([]snowflake.ID, bool) {
+	if _, ok := s.channels[id]; !ok {
+		return nil, false
+	}
+	if in, ok := s.categories[id]; ok {
+		return slices.Clone(in), true
+	}
+	return []snowflake.ID{id}, true
+}
+
+// role is the role an entry names: a mention, an ID or a name. An ID the server's roles lack is
+// taken only when the body lists no roles or channels at all (nothing to check it against).
 func (s *Server) role(item string) (snowflake.ID, bool) {
-	return s.entry(item, rolePattern, s.roles, s.roleNames)
-}
-
-// entry is what an entry names among known (names, in order): a mention, an ID or a name. An ID
-// known lacks is taken only when the body lists no roles or channels at all (nothing to check it
-// against).
-func (s *Server) entry(item string, mention *regexp.Regexp, known map[snowflake.ID]string, names []named) (snowflake.ID, bool) {
-	if m := mention.FindStringSubmatch(item); m != nil {
+	if m := rolePattern.FindStringSubmatch(item); m != nil {
 		item = m[1]
 	}
 	if digits.MatchString(item) {
@@ -212,12 +298,12 @@ func (s *Server) entry(item string, mention *regexp.Regexp, known map[snowflake.
 			return 0, false
 		}
 		id := snowflake.ID(n)
-		if _, ok := known[id]; ok || len(s.roles) == 0 && len(s.channels) == 0 {
+		if _, ok := s.roles[id]; ok || s.Empty() {
 			return id, true
 		}
 		return 0, false
 	}
-	return byName(item, names)
+	return byName(item, s.roleNames)
 }
 
 // byName is the one of names called item: exactly, then without case (the first), then without

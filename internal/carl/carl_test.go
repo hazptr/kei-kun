@@ -118,7 +118,7 @@ func TestInvisibleNames(t *testing.T) {
 		{ID: id("3"), Name: "\u200eTwin"},
 		{ID: id("4"), Name: "Twin\u200b"},
 		{ID: id("5"), Name: "\u200e"},
-	}, []Named{{ID: id("9"), Name: "general"}}, true)
+	}, nil, true)
 	for item, want := range map[string]snowflake.ID{
 		"Helper": 1, "\u200eHelper": 1, "helper": 1, "\u200eStaff": 2, "\u200e staff": 2,
 		"\u200eTwin": 3, "Twin": 0, "\u200b": 0,
@@ -128,10 +128,54 @@ func TestInvisibleNames(t *testing.T) {
 			t.Errorf("Roles(%q) = %v, %q", item, ids, why)
 		}
 	}
-	for item, want := range map[string]snowflake.ID{"<#9>": 9, "9": 9, "General": 9, "<@&9>": 0, "8": 0, "Staff": 0} {
-		if got, ok := s.Channel(item); got != want || ok != (want != 0) {
-			t.Errorf("Channel(%q) = %v, %v", item, got, ok)
+}
+
+// Matches misses no role or channel an entry may name.
+func TestMatches(t *testing.T) {
+	t.Parallel()
+	ch := func(id, name, typ, parent string) Named {
+		return Named{ID: json.RawMessage(id), Name: name, Type: json.RawMessage(typ), ParentID: json.RawMessage(parent)}
+	}
+	s := NewServer(
+		[]Named{ch(`"1"`, "helper", "", ""), ch(`"2"`, "Helper", "", ""), ch(`"3"`, "Twin", "", ""), ch(`"4"`, "\u200eTwin", "", ""), ch(`"5"`, "general", "", "")},
+		[]Named{
+			ch(`"10"`, "general", "0", `"20"`), ch(`"11"`, "General", "0", "null"), ch(`"20"`, "Lounge", "4", "null"),
+			ch(`"12"`, "news", "5", `"20"`), ch(`"21"`, "Attic", "4", "null"),
+		}, true)
+	for item, want := range map[string][2][]snowflake.ID{
+		"HELPER":  {{1, 2}, nil},
+		"helper":  {{1, 2}, nil},
+		"Twin":    {{3, 4}, nil},
+		"General": {{5}, {10, 11}},
+		"<@&1>":   {{1}, nil},
+		"<#11>":   {nil, {11}},
+		"2":       {{2}, nil},
+		"12":      {nil, {12}},
+		"20":      {nil, {10, 12}},
+		"<#20>":   {nil, {10, 12}},
+		"Lounge":  {nil, nil}, // a category's name
+		"21":      {nil, nil},
+		"<#1>":    {nil, nil},
+		"99":      {nil, nil},
+		"\u200b":  {nil, nil},
+	} {
+		if roles, channels := s.Matches(item); !slices.Equal(roles, want[0]) || !slices.Equal(channels, want[1]) {
+			t.Errorf("Matches(%q) = %v, %v", item, roles, channels)
 		}
+	}
+	if in, ok := s.Expand(21); !ok || len(in) != 0 {
+		t.Errorf("empty category = %v, %v", in, ok)
+	}
+	if in, ok := s.Expand(99); ok {
+		t.Errorf("unlisted channel = %v", in)
+	}
+	// Nothing listed: a bare ID may be either, a role mention is a role.
+	none := NewServer(nil, nil, true)
+	if roles, channels := none.Matches("99"); !none.Empty() || roles != nil || channels != nil {
+		t.Errorf("unchecked ID = %v, %v", roles, channels)
+	}
+	if roles, _ := none.Matches("<@&99>"); !slices.Equal(roles, []snowflake.ID{99}) {
+		t.Errorf("unchecked mention = %v", roles)
 	}
 }
 

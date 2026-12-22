@@ -1,7 +1,10 @@
 package autoresp
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -62,7 +65,7 @@ func carlTrig(matchType int, text, response string, extra carlObj) carlObj {
 // readOne reads a file of one trigger.
 func readOne(tb testing.TB, file []byte) imported {
 	tb.Helper()
-	got, warnings, err := readCarl(file)
+	got, warnings, err := readCarl(tb.Context(), file, discordtest.GuildID)
 	if err != nil || len(got) != 1 || len(warnings) != 0 {
 		tb.Fatalf("readCarl = %+v, %q, %v", got, warnings, err)
 	}
@@ -94,6 +97,7 @@ func TestCarlMatchTypes(t *testing.T) {
 		{"role", 8, "", nil, "", nil, nil, "role trigger"},
 		{"unknown", 9, "guide", nil, "", nil, nil, "match type 9 unknown"},
 		{"none", 1, "guide", carlObj{"match_type": nil}, "", nil, nil, "match type missing"},
+		{"a string", 1, "guide", carlObj{"match_type": "1"}, "", nil, nil, "match type unreadable: 1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -167,7 +171,7 @@ func TestCarlPlacesAndRoles(t *testing.T) {
 		{"blacklist", 1, "{blacklist:Staff,Helper} x", nil, nil, none, none, []snowflake.ID{staffRole, modRole}, ""},
 		{"blacklist, invisible character", 1, "{blacklist:\u200eStaff,\u200eHelper}x", nil, nil, none, none, []snowflake.ID{staffRole, modRole}, ""},
 		{"blacklist, IDs and a channel", 1, "{blacklist(no):<@&" + staffRole.String() + ">,support}x", nil, nil, none, []snowflake.ID{chanB}, []snowflake.ID{staffRole}, ""},
-		{"blacklist, unknown role", 1, "{blacklist:Staff,Nobody}x", nil, nil, none, none, []snowflake.ID{staffRole}, `{blacklist}: unknown role "Nobody"`},
+		{"blacklist, unknown role", 1, "{blacklist:Staff,Nobody}x", nil, nil, none, none, []snowflake.ID{staffRole}, `{blacklist}: unknown role or channel "Nobody"`},
 		{"require", 1, "{require:Staff}x", nil, nil, none, none, none, "{require}: no equivalent: Staff"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,6 +189,174 @@ func TestCarlPlacesAndRoles(t *testing.T) {
 				t.Errorf("enabled %v, off for %q, want %q", f.Enabled, off, c.off)
 			}
 		})
+	}
+}
+
+// ids are n IDs from first up, as numbers and as the export's strings.
+func ids(first snowflake.ID, n int) (list []snowflake.ID, text []string) {
+	for i := range n {
+		id := first + snowflake.ID(i)
+		list, text = append(list, id), append(text, id.String())
+	}
+	return list, text
+}
+
+// listed are roles or channels named "n<i>", with extra's members.
+func listed(text []string, extra carlObj) []carlObj {
+	out := make([]carlObj, len(text))
+	for i, id := range text {
+		out[i] = carlObj{"id": id, "name": fmt.Sprintf("n%d", i)}
+		for k, v := range extra {
+			out[i][k] = v
+		}
+	}
+	return out
+}
+
+// An imported rule never answers where or whom its trigger didn't, without being switched off.
+func TestCarlNeverWider(t *testing.T) {
+	t.Parallel()
+	const cat, empty = snowflake.ID(1215000000000000900), snowflake.ID(1215000000000000901)
+	named := func(id snowflake.ID, name string, extra carlObj) carlObj {
+		o := carlObj{"id": id.String(), "name": name}
+		for k, v := range extra {
+			o[k] = v
+		}
+		return o
+	}
+	twins := carlObj{
+		"guild_roles": []carlObj{named(discordtest.GuildID, "@everyone", nil), named(staffRole, "helper", nil), named(modRole, "Helper", nil), named(exemptRole, "news", nil)},
+		"channels": []carlObj{
+			named(cat, "Lounge", carlObj{"type": 4, "parent_id": nil}), named(empty, "Attic", carlObj{"type": 4}),
+			named(chanA, "news", carlObj{"type": 0, "parent_id": cat.String()}), named(chanB, "News", carlObj{"type": 5, "parent_id": cat.String()}),
+			named(hidden, "other", carlObj{"type": 0}),
+		},
+	}
+	with := func(k string, v any) carlObj {
+		out := carlObj{k: v}
+		for a, b := range twins {
+			out[a] = b
+		}
+		return out
+	}
+	many, manyText := ids(1215000000000001000, MaxChannels+1)
+	big := carlObj{
+		"guild_roles": listed(manyText, nil),
+		"channels":    append(listed(manyText, carlObj{"type": 0, "parent_id": cat.String()}), named(cat, "Lounge", carlObj{"type": 4})),
+	}
+	bigIgnored := carlObj{"guild_roles": big["guild_roles"], "channels": big["channels"], "ignored_channels": manyText}
+	none := []snowflake.ID{}
+	both := []snowflake.ID{chanA, chanB}
+	nothing := carlObj{"guild_roles": nil, "channels": nil}
+	for _, c := range []struct {
+		name                 string
+		typ                  int
+		response             string
+		extra, body          carlObj
+		onlyIn, notIn, roles []snowflake.ID
+		off, note            string // a part of the reasons and of the notes
+	}{
+		{"two roles", 1, "{blacklist:HELPER}x", nil, twins, none, none, []snowflake.ID{staffRole, modRole}, "", ""},
+		{"two roles, one exactly", 1, "{blacklist:helper}x", nil, twins, none, none, []snowflake.ID{staffRole, modRole}, "", ""},
+		{"a role and two channels", 1, "{blacklist:News}x", nil, twins, none, both, []snowflake.ID{exemptRole}, "", `"News" is a role and a channel`},
+		{"a category's name", 1, "{blacklist:Lounge}x", nil, twins, none, none, none, `unknown role or channel "Lounge"`, ""},
+		{"deny list category", 1, "x", carlObj{"channel_bl": []string{cat.String()}}, twins, none, both, none, "", ""},
+		{"allow-list category", 1, "x", carlObj{"channel_wl": []string{cat.String()}}, twins, both, none, none, "", ""},
+		{"ignored category", 1, "x", nil, with("ignored_channels", []string{cat.String()}), none, both, none, "", ""},
+		{"empty category, deny list", 1, "x", carlObj{"channel_bl": []string{empty.String()}}, twins, none, none, none, "has no channels", ""},
+		{"empty category, allow-list", 1, "x", carlObj{"channel_wl": []string{empty.String()}}, twins, none, none, none, "has no channels", ""},
+		{"bare ID, nothing listed", 1, "{blacklist:" + staffRole.String() + "}x", nil, nothing, none, none, none, "the file lists no roles and channels", ""},
+		{"role mention, nothing listed", 1, "{blacklist:<@&" + staffRole.String() + ">}x", nil, nothing, none, none, []snowflake.ID{staffRole}, "", ""},
+		{"channel, nothing listed", 1, "x", carlObj{"channel_bl": []string{chanA.String()}}, nothing, none, none, none, "unknown channel", ""},
+		{"everyone", 1, "{blacklist:@everyone,helper}x", nil, twins, none, none, []snowflake.ID{staffRole, modRole}, "@everyone", ""},
+		{"everyone in the deny list", 1, "x", carlObj{"roles_bl": []string{discordtest.GuildID.String()}}, twins, none, none, none, "@everyone", ""},
+		{"allow-list over the limit", 1, "x", carlObj{"channel_wl": manyText}, big, many[:MaxChannels], none, none, "", "only in: over 25 channels"},
+		{"deny list over the limit", 1, "x", carlObj{"channel_bl": manyText}, big, none, many[:MaxChannels], none, "not in: over 25 channels", ""},
+		{"category over the limit", 1, "x", carlObj{"channel_bl": []string{cat.String()}}, big, none, many[:MaxChannels], none, "not in: over 25 channels", ""},
+		{"ignored over the limit", 1, "x", nil, bigIgnored, none, many[:MaxChannels], none, "not in: over 25 channels", ""},
+		{"roles over the limit", 1, "x", carlObj{"roles_bl": manyText}, big, none, none, many[:MaxRoles], "not for roles: over 25 roles", ""},
+		{"channel trigger, ignored channel", 3, "x", carlObj{"specific_channel": chanA.String()}, with("ignored_channels", []string{chanA.String()}), []snowflake.ID{chanA}, none, none, "", "ignored on the whole server"},
+		{"channel trigger, ignored member", 3, "x", carlObj{"specific_channel": chanA.String()}, with("ignored_channels", []string{memberID.String()}), []snowflake.ID{chanA}, none, none, "ignored on the whole server", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			im := readOne(t, carlFileWith(t, c.body, carlTrig(c.typ, "guide", c.response, c.extra)))
+			f, bad := clean(&im.rule, discordtest.GuildID)
+			if len(im.skip) != 0 || len(bad) != 0 {
+				t.Fatalf("skipped for %q, refused %v", im.skip, bad)
+			}
+			if !slices.Equal(f.OnlyIn, c.onlyIn) || !slices.Equal(f.NotIn, c.notIn) || !slices.Equal(f.NotForRoles, c.roles) {
+				t.Errorf("only in %v, not in %v, not for %v", f.OnlyIn, f.NotIn, f.NotForRoles)
+			}
+			off, notes := strings.Join(im.off, "; "), strings.Join(im.translated, "; ")
+			if f.Enabled != (c.off == "") || f.Enabled != (off == "") || !strings.Contains(off, c.off) || !strings.Contains(notes, c.note) {
+				t.Errorf("enabled %v, off for %q, notes %q", f.Enabled, off, notes)
+			}
+		})
+	}
+}
+
+func TestCarlEmptyRequire(t *testing.T) {
+	t.Parallel()
+	im := readOne(t, carlFile(t, carlTrig(1, "guide", "{require:}x", nil)))
+	if !slices.Equal(im.off, []string{"{require}: no equivalent"}) {
+		t.Errorf("off for %q", im.off)
+	}
+}
+
+// What a hostile file can make the reader do is bounded.
+func TestCarlLimits(t *testing.T) {
+	t.Parallel()
+	triggers := make([]carlObj, maxTriggers+5)
+	for i := range triggers {
+		triggers[i] = carlTrig(1, "guide", "x", nil)
+	}
+	file := carlFile(t, triggers...)
+	got, warnings, err := readCarl(t.Context(), file, discordtest.GuildID)
+	if err != nil || len(got) != maxTriggers || !slices.Equal(warnings, []string{"5 entries past the first 1000: not read"}) {
+		t.Fatalf("%d rules, %q, %v", len(got), warnings, err)
+	}
+	if last := got[maxTriggers-1].rule.Name; last != fmt.Sprintf("guide %d", maxTriggers) {
+		t.Errorf("last name %q", last)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := readCarl(ctx, file, discordtest.GuildID); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled read: %v", err)
+	}
+
+	im := readOne(t, carlFile(t, carlTrig(1, "guide", strings.Repeat("{a}", maxTagScript/3+1), nil)))
+	if !slices.Equal(im.skip, []string{"response over 25000 characters"}) {
+		t.Errorf("long response skipped for %q", im.skip)
+	}
+	var many strings.Builder
+	for i := range maxReasons * 2 {
+		fmt.Fprintf(&many, "{x%d}", i)
+	}
+	if im = readOne(t, carlFile(t, carlTrig(1, "guide", many.String(), nil))); len(im.skip) != maxReasons+1 || im.skip[maxReasons] != "…" {
+		t.Errorf("reasons %q", im.skip)
+	}
+}
+
+// Numbering equal names doesn't try the taken numbers again: names that share a start too.
+func TestRuleNamesNumbers(t *testing.T) {
+	t.Parallel()
+	n := ruleNames{taken: map[string]bool{}, next: map[string]int{}}
+	long := strings.Repeat("a", MaxName-1)
+	for i := range 500 {
+		n.name("guide")
+		n.name(long + string(rune('b'+i%20)))
+	}
+	if len(n.taken) != 1000 {
+		t.Errorf("%d names of 1000", len(n.taken))
+	}
+	if len(n.next) != 2 {
+		t.Errorf("numbers kept for %d starts, want 2", len(n.next))
+	}
+	for stem, next := range n.next {
+		if next < 480 || next > 501 {
+			t.Errorf("next number of %q is %d", stem, next)
+		}
 	}
 }
 
@@ -268,7 +440,7 @@ func TestCarlNames(t *testing.T) {
 		carlTrig(1, " the\n\tguide ", "x", nil), carlTrig(2, "The Guide", "x", nil), carlTrig(1, "the guide 2", "x", nil),
 		carlTrig(1, long, "x", nil), carlTrig(2, long, "x", nil), carlTrig(1, "\x00 \u0007", "x", nil), carlTrig(1, "\u0130x", "x", nil), carlTrig(1, "ix", "x", nil))
 	names := func() []string {
-		got, warnings, err := readCarl(file)
+		got, warnings, err := readCarl(t.Context(), file, discordtest.GuildID)
 		if err != nil || !slices.Equal(warnings, []string{"entry 6: no trigger text, skipped"}) {
 			t.Fatalf("warnings %q, %v", warnings, err)
 		}
@@ -301,7 +473,7 @@ func TestReadCarlFiles(t *testing.T) {
 		"not JSON":     {`x`, false},
 		"other status": {`{"endpoints":{"triggers":{"status":403,"body":{"triggers":[]}}}}`, false},
 	} {
-		if got, _, err := readCarl([]byte(c.file)); (err == nil) != c.ok || c.ok && len(got) != 1 {
+		if got, _, err := readCarl(t.Context(), []byte(c.file), discordtest.GuildID); (err == nil) != c.ok || c.ok && len(got) != 1 {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}

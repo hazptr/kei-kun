@@ -1,6 +1,7 @@
 package autoresp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/disgoorg/snowflake/v2"
 	"golang.org/x/text/unicode/norm"
@@ -46,6 +48,17 @@ const (
 	carlRole
 )
 
+const (
+	// maxTriggers is how many entries of a file are read. Carl-bot allows a server 75.
+	maxTriggers = 1000
+	// maxTagScript is the longest response read as TagScript, in characters: Carl-bot's own limit.
+	maxTagScript = 25_000
+	// maxReasons and maxReason bound a report line's lists: the reasons in each, and a reason's
+	// characters.
+	maxReasons = 10
+	maxReason  = 200
+)
+
 // carlBody is the triggers endpoint's body.
 type carlBody struct {
 	Triggers   []carlTrigger   `json:"triggers"`
@@ -72,9 +85,10 @@ type carlTrigger struct {
 	RolesBL   json.RawMessage `json:"roles_bl"`
 }
 
-// readCarl reads data, a dashboard snapshot or the triggers endpoint's body, into rules under
-// names unique in the file. The warnings name the entries without a trigger text, left out.
-func readCarl(data []byte) ([]imported, []string, error) {
+// readCarl reads data, a dashboard snapshot or the triggers endpoint's body, into rules of the
+// server guild, under names unique in the file. The warnings name the entries left out: without a
+// trigger text, or past maxTriggers.
+func readCarl(ctx context.Context, data []byte, guild snowflake.ID) ([]imported, []string, error) {
 	raw, err := carl.Endpoint(data, "triggers", "triggers")
 	if err != nil {
 		return nil, nil, err //nolint:wrapcheck // carl names the file's problem
@@ -86,15 +100,22 @@ func readCarl(data []byte) ([]imported, []string, error) {
 	if b.Triggers == nil {
 		return nil, nil, errors.New("carl triggers: no triggers list")
 	}
-	v := &carlServer{Server: carl.NewServer(b.GuildRoles, b.Channels, raw.Exact), ignored: idList(b.Ignored)}
+	v := newCarlServer(&b, raw.Exact, guild)
 	var (
 		out      []imported
 		warnings []string
-		names    = ruleNames{}
+		names    = ruleNames{taken: map[string]bool{}, next: map[string]int{}}
 	)
 	for i := range b.Triggers {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, fmt.Errorf("read carl triggers: %w", err)
+		}
+		if i == maxTriggers {
+			warnings = append(warnings, fmt.Sprintf("%d entries past the first %d: not read", len(b.Triggers)-i, i))
+			break
+		}
 		t := &b.Triggers[i]
-		name := names.next(t.Trigger)
+		name := names.name(t.Trigger)
 		if name == "" {
 			warnings = append(warnings, fmt.Sprintf("entry %d: no trigger text, skipped", i+1))
 			continue
@@ -106,22 +127,37 @@ func readCarl(data []byte) ([]imported, []string, error) {
 	return out, warnings, nil
 }
 
-// carlServer is what every trigger is read against: the server's roles and channels, and the
-// entries ignored for all of its triggers.
+// carlServer is what every trigger is read against: the server's roles and channels, and what is
+// ignored for all of its triggers.
 type carlServer struct {
 	*carl.Server
-	ignored []json.RawMessage
+	guild snowflake.ID
+	// ignored are the ignored channels, ascending: at most one more than a rule may have, which
+	// says there are too many. notChannels are why a rule can't leave out the entries that are no
+	// listed channel: members can be ignored too.
+	ignored     []snowflake.ID
+	notChannels []string
+}
+
+func newCarlServer(b *carlBody, exact bool, guild snowflake.ID) *carlServer {
+	v := &carlServer{Server: carl.NewServer(b.GuildRoles, b.Channels, exact), guild: guild}
+	for _, raw := range idList(b.Ignored) {
+		ids, why := v.channel(raw)
+		v.ignored = append(v.ignored, ids...)
+		if why != "" {
+			addReason(&v.notChannels, "ignored on the whole server: "+why)
+		}
+	}
+	v.ignored, _ = cutIDs(v.ignored, MaxChannels+1)
+	return v
 }
 
 // rule is t as a rule, but for its name.
 func (v *carlServer) rule(t *carlTrigger) imported {
-	im := imported{rule: RuleInput{
-		IgnoreCase: true, OnlyIn: []snowflake.ID{}, NotIn: []snowflake.ID{}, NotForRoles: []snowflake.ID{},
-		Cooldown: defaultCooldown, Enabled: true,
-	}}
+	im := imported{rule: RuleInput{IgnoreCase: true, Cooldown: defaultCooldown}}
 	channelOnly := im.match(t)
 	if hasEmbed(t.Embed) {
-		im.skip = append(im.skip, "embed: a rule sends text only")
+		addReason(&im.skip, "embed: a rule sends text only")
 	}
 	im.response(t.Response, v)
 	if len(im.skip) > 0 {
@@ -133,22 +169,57 @@ func (v *carlServer) rule(t *carlTrigger) imported {
 	} else {
 		im.channels(t, v)
 	}
+	for _, why := range v.notChannels {
+		addReason(&im.off, why)
+	}
 	im.roles(t, v)
 	if carl.Present(t.Channel) != nil {
-		im.off = append(im.off, "answered in another channel")
+		addReason(&im.off, "answered in another channel")
 	}
-	im.off, im.translated = unique(im.off), unique(im.translated)
+	im.limit()
 	im.rule.Enabled = len(im.off) == 0
 	return im
+}
+
+// limit cuts im's lists to a rule's limits. A shorter allow-list answers in fewer channels; a
+// shorter deny list in more, so it switches the rule off.
+func (im *imported) limit() {
+	r := &im.rule
+	var over bool
+	if r.OnlyIn, over = cutIDs(r.OnlyIn, MaxChannels); over {
+		addReason(&im.translated, fmt.Sprintf("only in: over %d channels, the rest dropped", MaxChannels))
+	}
+	if r.NotIn, over = cutIDs(r.NotIn, MaxChannels); over {
+		addReason(&im.off, fmt.Sprintf("not in: over %d channels, the rest dropped", MaxChannels))
+	}
+	if r.NotForRoles, over = cutIDs(r.NotForRoles, MaxRoles); over {
+		addReason(&im.off, fmt.Sprintf("not for roles: over %d roles, the rest dropped", MaxRoles))
+	}
+}
+
+// cutIDs is ids ascending, each once, and only the first limit of them; over says there were more.
+func cutIDs(ids []snowflake.ID, limit int) (cut []snowflake.ID, over bool) {
+	ids = append([]snowflake.ID{}, ids...)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) > limit {
+		return ids[:limit], true
+	}
+	return ids, false
 }
 
 // match sets im's match type and pattern from t's; channelOnly is Carl's channel trigger.
 func (im *imported) match(t *carlTrigger) (channelOnly bool) {
 	r := &im.rule
 	r.Pattern = t.Trigger
-	n, err := strconv.Atoi(string(t.MatchType))
+	raw := carl.Present(t.MatchType)
+	if raw == nil {
+		addReason(&im.skip, "match type missing")
+		return false
+	}
+	n, err := strconv.Atoi(string(raw))
 	if err != nil {
-		im.skip = append(im.skip, "match type missing")
+		addReason(&im.skip, "match type unreadable: "+label(raw))
 		return false
 	}
 	switch n {
@@ -166,34 +237,38 @@ func (im *imported) match(t *carlTrigger) (channelOnly bool) {
 	case carlEndsWith:
 		// A regex is taken as written, and messages are compared in NFC.
 		r.MatchType, r.Pattern = MatchRegex, regexp.QuoteMeta(norm.NFC.String(plain(t.Trigger)))+`\s*$`
-		im.translated = append(im.translated, "ends with: a regex")
+		addReason(&im.translated, "ends with: a regex")
 	case carlRegex:
 		r.MatchType = MatchRegex
-		im.translated = append(im.translated, "regex: case ignored (Carl-bot doesn't document it)")
+		addReason(&im.translated, "regex: case ignored (Carl-bot doesn't document it)")
 	case carlRole:
-		im.skip = append(im.skip, "role trigger: answers a role change, not a message")
+		addReason(&im.skip, "role trigger: answers a role change, not a message")
 	default:
-		im.skip = append(im.skip, fmt.Sprintf("match type %d unknown", n))
+		addReason(&im.skip, fmt.Sprintf("match type %d unknown", n))
 	}
 	return false
 }
 
-// specific limits im to a channel trigger's channel. Carl ignores the trigger's other channel
-// lists there, and the server's ignored channels.
+// specific limits im to a channel trigger's channel. No other channel list applies to one: "This
+// will bypass any channel ignores (member ignores still work)", docs.carl.gg/tagstriggers.md on
+// "triggers channel".
 func (im *imported) specific(t *carlTrigger, v *carlServer) {
 	raw := carl.Present(t.Specific)
 	if raw == nil {
-		im.off = append(im.off, "its channel is missing")
+		addReason(&im.off, "its channel is missing")
 		return
 	}
-	id, ok := v.channel(raw)
-	if !ok {
-		im.off = append(im.off, "only in: unknown channel "+label(raw))
+	ids, why := v.channel(raw)
+	if why != "" {
+		addReason(&im.off, "only in: "+why)
 		return
 	}
-	im.rule.OnlyIn = append(im.rule.OnlyIn, id)
+	im.rule.OnlyIn = ids
+	if slices.ContainsFunc(ids, func(id snowflake.ID) bool { return slices.Contains(v.ignored, id) }) {
+		addReason(&im.translated, "its channel is ignored on the whole server: a channel trigger answers there anyway")
+	}
 	if len(idList(t.ChannelWL))+len(idList(t.ChannelBL)) > 0 {
-		im.translated = append(im.translated, "channel lists: unused by a channel trigger, dropped")
+		addReason(&im.translated, "channel lists: unused by a channel trigger, dropped")
 	}
 }
 
@@ -202,32 +277,29 @@ func (im *imported) channels(t *carlTrigger, v *carlServer) {
 	r := &im.rule
 	var unknown []string
 	for _, raw := range idList(t.ChannelWL) {
-		if id, ok := v.channel(raw); ok {
-			r.OnlyIn = append(r.OnlyIn, id)
-		} else {
-			unknown = append(unknown, "only in: unknown channel "+label(raw))
+		ids, why := v.channel(raw)
+		r.OnlyIn = append(r.OnlyIn, ids...)
+		if why != "" {
+			addReason(&unknown, "only in: "+why)
 		}
 	}
+	to := &im.off
 	if len(r.OnlyIn) > 0 { // without the unknown ones it answers in fewer channels, never more
-		im.translated = append(im.translated, unknown...)
-	} else {
-		im.off = append(im.off, unknown...)
+		to = &im.translated
 	}
-	im.notIn(idList(t.ChannelBL), "not in: unknown channel ", v)
-	im.notIn(v.ignored, "ignored on the whole server: unknown channel ", v)
-	if carl.Present(t.Specific) != nil {
-		im.off = append(im.off, "limited to one channel, but is no channel trigger")
+	for _, why := range unknown {
+		addReason(to, why)
 	}
-}
-
-// notIn keeps im out of the channels in list; one that is unknown switches it off, for why.
-func (im *imported) notIn(list []json.RawMessage, why string, v *carlServer) {
-	for _, raw := range list {
-		if id, ok := v.channel(raw); ok {
-			im.rule.NotIn = append(im.rule.NotIn, id)
-		} else {
-			im.off = append(im.off, why+label(raw))
+	for _, raw := range idList(t.ChannelBL) {
+		ids, why := v.channel(raw)
+		r.NotIn = append(r.NotIn, ids...)
+		if why != "" {
+			addReason(&im.off, "not in: "+why)
 		}
+	}
+	r.NotIn = append(r.NotIn, v.ignored...)
+	if carl.Present(t.Specific) != nil {
+		addReason(&im.off, "limited to one channel, but is no channel trigger")
 	}
 }
 
@@ -241,44 +313,69 @@ func (im *imported) roles(t *carlTrigger, v *carlServer) {
 			ok = len(ids) > 0
 		}
 		if ok {
-			im.rule.NotForRoles = append(im.rule.NotForRoles, id)
+			im.notFor(v, id)
 		} else {
-			im.off = append(im.off, "not for roles: unknown role "+label(raw))
+			addReason(&im.off, "not for roles: unknown role "+label(raw))
 		}
 	}
 	if len(idList(t.RoleWL))+len(idList(t.RolesWL)) > 0 {
-		im.off = append(im.off, "only some roles could trigger it: no equivalent")
+		addReason(&im.off, "only some roles could trigger it: no equivalent")
 	}
 }
 
-// channel is the server's channel raw names by ID.
-func (v *carlServer) channel(raw json.RawMessage) (snowflake.ID, bool) {
-	id, ok := v.ChannelID(raw)
-	if !ok {
-		return 0, false
+// notFor keeps im from the holders of roles. A rule can't name @everyone: one for nobody is one
+// switched off.
+func (im *imported) notFor(v *carlServer, roles ...snowflake.ID) {
+	for _, id := range roles {
+		if id == v.guild {
+			addReason(&im.off, "not for roles: @everyone, so it answered nobody")
+			continue
+		}
+		im.rule.NotForRoles = append(im.rule.NotForRoles, id)
 	}
-	return v.Channel(id.String())
+}
+
+// channel is the listed channels raw, an ID, stands for (a category's are its channels now), or
+// why there are none.
+func (v *carlServer) channel(raw json.RawMessage) (ids []snowflake.ID, why string) {
+	id, ok := v.ChannelID(raw)
+	if ok {
+		ids, ok = v.Expand(id)
+	}
+	switch {
+	case !ok:
+		return nil, "unknown channel " + label(raw)
+	case len(ids) == 0:
+		return nil, "category " + label(raw) + " has no channels"
+	}
+	return ids, ""
 }
 
 // response sets im's response from TagScript.
 func (im *imported) response(text string, v *carlServer) {
+	if utf8.RuneCountInString(text) > maxTagScript {
+		addReason(&im.skip, fmt.Sprintf("response over %d characters", maxTagScript))
+		return
+	}
 	pieces := carl.Split(strings.ReplaceAll(plain(text), "\r\n", "\n"))
 	var b strings.Builder
+	leading := true // no text yet
 	for i := 0; i < len(pieces); i++ {
 		p := pieces[i]
 		if !p.Block {
 			if _, inner, ok := strings.Cut(p.Text, "{"); ok && strings.Contains(inner, "}") {
-				im.skip = append(im.skip, "a { is never closed")
+				addReason(&im.skip, "a { is never closed")
 			}
 			b.WriteString(p.Text)
+			leading = leading && strings.TrimSpace(p.Text) == ""
 			continue
 		}
 		bl := carl.Parse(p.Text)
 		if to, ok := placeholder(bl); ok {
 			b.WriteString(to)
+			leading = false
 			continue
 		}
-		leading := strings.TrimSpace(strings.ReplaceAll(b.String(), carl.Removed, "")) == ""
 		switch {
 		case leading && carl.IsLeadingTargetMention(bl):
 			im.replies()
@@ -286,7 +383,7 @@ func (im *imported) response(text string, v *carlServer) {
 				pieces[i+1].Text = strings.TrimPrefix(strings.TrimLeft(pieces[i+1].Text, " "), ",")
 			}
 		case !im.option(bl, v):
-			im.skip = append(im.skip, carl.Reason(bl))
+			addReason(&im.skip, carl.Reason(bl))
 		}
 		b.WriteString(carl.Removed)
 	}
@@ -303,13 +400,13 @@ func (im *imported) option(b carl.Block, v *carlServer) bool {
 	switch {
 	case carl.IsDelete(b):
 		im.rule.DeleteMessage = true
-		im.translated = append(im.translated, "{delete}: Delete message")
+		addReason(&im.translated, "{delete}: Delete message")
 	case carl.IsReplyPing(b):
 		im.replies()
 	case carl.IsEmptyAssignment(b):
-		im.translated = append(im.translated, "{=():}: no-op, dropped")
+		addReason(&im.translated, "{=():}: no-op, dropped")
 	case b.LName == "override" && b.Bare(): // it acts on {command}, which keeps the trigger out
-		im.translated = append(im.translated, "{override}: no-op, dropped")
+		addReason(&im.translated, "{override}: no-op, dropped")
 	default:
 		return false
 	}
@@ -319,30 +416,40 @@ func (im *imported) option(b carl.Block, v *carlServer) bool {
 // replies makes im answer as a reply, for Carl's reply-target mention.
 func (im *imported) replies() {
 	im.rule.Reply = true
-	im.translated = append(im.translated, "reply-target mention: Send as reply")
+	addReason(&im.translated, "reply-target mention: Send as reply")
 }
 
 // roleList takes a {blacklist}, whose roles im is not for and whose channels it isn't in, or a
-// {require}, which a rule lacks.
+// {require}, which a rule lacks. An entry that fits several roles or channels denies them all.
 func (im *imported) roleList(l carl.RoleList, v *carlServer) {
 	if l.Kind == carl.KindRequire {
-		im.off = append(im.off, "{require}: no equivalent: "+strings.Join(l.Items, ", "))
+		why := "{require}: no equivalent"
+		if len(l.Items) > 0 {
+			why += ": " + strings.Join(l.Items, ", ")
+		}
+		addReason(&im.off, why)
 		return
 	}
 	for _, item := range l.Items {
-		roles, unresolved := v.Roles([]string{item})
-		if len(roles) > 0 {
-			im.rule.NotForRoles = append(im.rule.NotForRoles, roles...)
-			im.translated = append(im.translated, "{blacklist}: Not for roles")
-		} else if id, ok := v.Channel(item); ok {
-			im.rule.NotIn = append(im.rule.NotIn, id)
-			im.translated = append(im.translated, "{blacklist}: Not in")
-		} else {
-			im.off = append(im.off, "{blacklist}: "+strings.Join(unresolved, ", "))
+		roles, channels := v.Matches(item)
+		im.notFor(v, roles...)
+		im.rule.NotIn = append(im.rule.NotIn, channels...)
+		quoted := strconv.Quote(discordfmt.Truncate(item, maxLabel))
+		switch {
+		case len(roles) > 0 && len(channels) > 0:
+			addReason(&im.translated, "{blacklist}: "+quoted+" is a role and a channel: Not for roles and Not in")
+		case len(roles) > 0:
+			addReason(&im.translated, "{blacklist}: Not for roles")
+		case len(channels) > 0:
+			addReason(&im.translated, "{blacklist}: Not in")
+		case v.Empty():
+			addReason(&im.off, "{blacklist}: the file lists no roles and channels to find "+quoted)
+		default:
+			addReason(&im.off, "{blacklist}: unknown role or channel "+quoted)
 		}
 	}
 	if l.Message != "" {
-		im.translated = append(im.translated, "{blacklist} message dropped")
+		addReason(&im.translated, "{blacklist} message dropped")
 	}
 }
 
@@ -442,20 +549,32 @@ func label(raw json.RawMessage) string {
 	return discordfmt.Truncate(strings.Trim(string(raw), `"`), maxLabel)
 }
 
-// ruleNames are the names a file's rules took so far, by nameKey.
-type ruleNames map[string]bool
+// ruleNames names a file's rules, each name once.
+type ruleNames struct {
+	taken map[string]bool // by nameKey
+	next  map[string]int  // the next number to try, by the start of the name (stemLength)
+}
 
-// next is the rule name of a trigger's text: on one line, cut to MaxName, and with a number when an
-// earlier trigger of the file has it, so the same file gives the same names. "" for a text with
+// stemLength leaves room for " " and any number up to maxTriggers+1.
+const stemLength = MaxName - 5
+
+// name is the rule name of a trigger's text: on one line, cut to MaxName, and with a number when
+// an earlier trigger of the file has it, so the same file gives the same names. "" for a text with
 // nothing in it.
-func (n ruleNames) next(trigger string) string {
+func (n *ruleNames) name(trigger string) string {
 	base := cutName(oneLine(trigger), MaxName)
 	name := base
-	for i := 2; name != "" && n[nameKey(name)]; i++ {
-		suffix := " " + strconv.Itoa(i)
-		name = cutName(base, MaxName-len(suffix)) + suffix
+	if name != "" && n.taken[nameKey(name)] {
+		// Names cut to the same start share their numbers, so no number is tried twice.
+		stem := nameKey(cutName(base, stemLength))
+		i := max(n.next[stem], 2)
+		for ; n.taken[nameKey(name)]; i++ {
+			suffix := " " + strconv.Itoa(i)
+			name = cutName(base, MaxName-len(suffix)) + suffix
+		}
+		n.next[stem] = i
 	}
-	n[nameKey(name)] = true
+	n.taken[nameKey(name)] = true
 	return name
 }
 
@@ -476,13 +595,15 @@ func cutName(s string, n int) string { return strings.TrimSpace(firstChars(s, n)
 // nameKey is equal for names the unique index takes as one: it compares lower(name).
 func nameKey(name string) string { return fold(strings.ToLower(name)) }
 
-// unique is s without repeats, in first-seen order.
-func unique(s []string) []string {
-	var out []string
-	for _, x := range s {
-		if !slices.Contains(out, x) {
-			out = append(out, x)
-		}
+// addReason adds s to a report line's list unless it is there, cut to maxReason; past maxReasons
+// one "…" stands for the rest.
+func addReason(list *[]string, s string) {
+	s = discordfmt.Truncate(s, maxReason)
+	if len(*list) > maxReasons || slices.Contains(*list, s) {
+		return
 	}
-	return out
+	if len(*list) == maxReasons {
+		s = "…"
+	}
+	*list = append(*list, s)
 }

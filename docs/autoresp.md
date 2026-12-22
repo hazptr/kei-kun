@@ -148,7 +148,7 @@ The Import page reads Carl-bot's triggers, through `internal/carl`: a dashboard 
 |---|---|
 | Contains (1) | Contains |
 | Strict (2) | Word |
-| Channel (3) | Contains, only in its channel; the trigger's channel lists and the server's ignored channels don't apply to it, as in Carl-bot |
+| Channel (3) | Contains, only in its channel; the trigger's channel lists and the server's ignored channels don't apply to it, as [Carl-bot documents](https://docs.carl.gg/#/tagstriggers); the report says when its channel is an ignored one |
 | Exact (4) | Exact |
 | Starts with (5) | Starts with |
 | Ends with (6) | Regex: the text, quoted, at the message's end; white space may follow |
@@ -165,7 +165,7 @@ Its regexes are Python's: one RE2 refuses is skipped with the reason, and in RE2
 |---|---|
 | Channel allow-list, deny list | Only in, Not in |
 | The server's ignored channels | Not in |
-| Role deny list, `{blacklist:role, …}` | Not for roles (`{blacklist}` by mention, ID or name; a name matched exactly, then without case, then without invisible characters). Its message is dropped. |
+| Role deny list, `{blacklist:role, …}` | Not for roles (`{blacklist}` by mention, ID or name, whatever its case and invisible characters; every role and channel that fits, so a name that is both is denied as both and the report says so). Its message is dropped. |
 | `{blacklist:channel, …}` | Not in |
 | `{delete}`, `{del}` | Delete message |
 | The reply-target ping (`{if({user(id)}!={target(id)}):<@{target(id)}>}`, or a leading `{target(mention)}`) | Send as reply; off without it, as Carl-bot posts plain messages |
@@ -174,19 +174,29 @@ Its regexes are Python's: one RE2 refuses is skipped with the reason, and in RE2
 | `{channel}`, `{channel(mention)}` | `{channel}` |
 | `{=():}`, `{override}` | dropped |
 
+A category in a channel list becomes the channels it had in the export.
+
 White space around a removed block is tidied. The cooldown is the default, `10s`. The name is the
 trigger's text on one line, cut to 64 characters, with a number when an earlier trigger of the file
 has it.
 
 **Switched off**: a rule that would answer more members or channels than its trigger did is imported
-switched off, with the reason: a role allow-list or `{require}` (a rule has no equivalent), a role or
-channel of a deny list the export doesn't know, a channel allow-list with no known channel, a channel
-trigger without its channel, or an answer in another channel. An unknown channel in an allow-list with
-known ones is only left out, and the report names it.
+switched off, with the reason:
+
+- a role allow-list or `{require}`: a rule has no equivalent;
+- a role or channel of a deny list, or an ignored member or channel, the export doesn't list, or a
+  bare ID in `{blacklist}` when it lists none at all;
+- a deny list with `@everyone`, or over a rule's 25 roles or channels: cut to 25;
+- a channel allow-list with no known channel, a channel trigger without its channel, a category
+  without channels, or an answer in another channel.
+
+An allow-list only loses channels: unknown ones beside known ones, and those past 25, are left out, the
+rule stays on and the report says so.
 
 **Skipped**: a trigger that can't work as a rule, with the reason: an embed, an empty response or one
 over 2000 units, any other TagScript (conditions, `{random}`, arguments, `{silent}`, `{react}`, …), a
-pattern a rule can't have.
+pattern a rule can't have. A response over 25,000 characters isn't read, nor are entries past the
+first 1,000 of a file.
 
 One transaction and one reload, under the checks and limits of a save:
 
@@ -198,7 +208,8 @@ One transaction and one reload, under the checks and limits of a save:
 | Refused by a check, past 200 rules, or past the enabled regexes' instructions | **skipped** |
 
 Importing the same file twice changes nothing the second time. A rule edited or switched on since is a
-conflict; *Replace differing rules* would undo that.
+conflict; *Replace differing rules* would undo that. One renamed or deleted
+since is created again.
 
 Rules are tried by match type and only one answers a message ([Matching](#matching)), which may differ
 from the order Carl-bot answered in.

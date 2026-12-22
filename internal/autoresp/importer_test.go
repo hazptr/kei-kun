@@ -2,6 +2,8 @@ package autoresp
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -59,7 +61,7 @@ func (e *env) upload(parts ...[2]string) (*httptest.ResponseRecorder, string) {
 // importFile imports file as staff and returns the report.
 func (e *env) importFile(file []byte, o importOptions) ImportReport {
 	e.t.Helper()
-	rules, _, err := readCarl(file)
+	rules, _, err := readCarl(e.t.Context(), file, discordtest.GuildID)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -196,6 +198,17 @@ func TestImportReplace(t *testing.T) {
 	e.wantActive("after the replace", "guide", "other")
 	if rep := e.importFile(file, importOptions{replace: true}); rep.Unchanged != 2 {
 		t.Errorf("again %q", reportLines(rep))
+	}
+}
+
+// A request past its timeout stops the import, also when nothing is left to write.
+func TestImportCanceled(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	im := newImporter(nil, discordtest.GuildID, staffID, importOptions{}, nil)
+	cancel()
+	if err := im.all(ctx, []imported{{skip: []string{"x"}}}); !errors.Is(err, context.Canceled) {
+		t.Errorf("import went on: %v", err)
 	}
 }
 
