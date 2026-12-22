@@ -491,6 +491,79 @@ cache still serves, emote reads go on, and nothing backs off. On an emote read (
 budget doesn't count) it fails that read as 7TV unavailable and pauses nothing. A real HTTP `429`
 still starts the §8 backoff with its `Retry-After`.
 
+## Amendment (2026-12-22): hot emotes
+
+Operator (2026-12-22): with no query, the Search tab and `/emoji 7tv`'s autocomplete show what is
+hot on 7TV instead of nothing. One slice, **`emoji-hot`**, one commit.
+
+**What 7TV gives (probed 2026-12-22 through a VPN exit, no account).** v4's `SortBy` enum
+(introspection answers) is `TRENDING_DAILY`, `TRENDING_WEEKLY`, `TRENDING_MONTHLY`, `TOP_DAILY`,
+`TOP_WEEKLY`, `TOP_MONTHLY`, `TOP_ALL_TIME`, `NAME_ALPHABETICAL`, `UPLOAD_DATE`; there is no
+`TRENDING_ALL_TIME`. `search(query: "")` answers under every sort with the whole directory in that
+order: `TRENDING_DAILY` 373 emotes (75 pages of 5), `TRENDING_WEEKLY` 1218, `TRENDING_MONTHLY`
+9691, `TOP_ALL_TIME` 1.4 M (`pageCount` stops at 100 for the last three). The trending sorts rank
+by recent growth (weekly: catKISS, happie, huh, Clap, Sadge; monthly's first page is recent
+uploads, by their IDs); the `TOP_<window>` sorts rank by adds within the window and lean to long-standing emotes
+(Prayge, Listening), so they say less about what is new. Every empty-query search costs one of the
+100 searches a minute (`x-ratelimit-search-remaining` fell by one per request, whatever the sort).
+A trending sort with a query ranks loosely ("cat" weekly returns happie and huh second and third),
+so typed searches keep `TOP_ALL_TIME`. `sortBy` takes a GraphQL variable of type `SortBy!`.
+
+**Periods.** Four, with the sort each sends: `day` `TRENDING_DAILY` (*Today*), `week`
+`TRENDING_WEEKLY` (*This week*), `month` `TRENDING_MONTHLY` (*This month*), `all` `TOP_ALL_TIME`
+(*All time*). **Default `week`**: daily is a short list (373) that swings within the day, monthly
+is mostly new uploads, weekly is the established favourites plus what is rising. A query never
+takes a period.
+
+**The search, extended (§8).** `sevenTV.search` gains the sort; `searchDoc` takes `$sort: SortBy!`
+instead of the inline `TOP_ALL_TIME`, `filters: {nsfw: false}` and the `available()` filter
+unchanged. The cache key becomes `<sort>/<page>/<perPage>/<folded query>` and an entry carries its
+own lifetime: **1 hour for an empty query** (`hotCacheTTL`; the lists move over hours, and an hour
+bounds the cost to 4 periods × the pages viewed), 10 minutes for a typed one as before. Same LRU
+(256 entries, ~2 MiB), same singleflight, **lazily filled**: nothing is fetched at start or on a
+timer, the first look in an hour pays one ~230 ms search. Hot searches are searches: they count
+against the budget, stop at its reserve and serve the cache while it pauses or 7TV backs off. The
+shown set is unchanged: `getSearch` marks every item it serves, cached or not, for 10 minutes, so
+previews of a hot page work exactly as for a typed one.
+
+**Route.** The existing route gains a parameter, no new route:
+`GET /api/m/emoji/search?q=&page=&period=`. `q` empty (or absent): the hot list for `period` (`day`, `week`, `month`, `all`; absent: `week`).
+`q` given: a `period` is `400` `bad_request`, as is an unknown one. Pages and their limits as
+before (1–100; `Pages` from 7TV's `pageCount`, so *Today* shows about 16 pages of 24). Exported for
+the web: `type Period`, `Periods`, `DefaultPeriod` (`tygo`).
+
+**Autocomplete.** An empty `emote` value searches the `week` list (page 1, 25), within the same
+1.5 s budget, from the cache when it holds it; a cold cache runs on and fills it for the next
+keystroke, as a typed search does. No period choice in Discord. *Add*, the preview and the button
+are unchanged: every add still runs the whole of Prepare with its `emote(id)` read.
+
+**The Search tab.** On open, and whenever the submitted query is empty, the panel shows **Hot on
+7TV** with a single-choice `ToggleGroup` (*Today*, *This week*, *This month*, *All time*;
+`variant="outline"`, `size="sm"`, `flex-wrap justify-start` as the mod-case filters, so on a phone
+the four wrap to two rows) above the same `ResultGrid` and pager. Changing the period goes to page
+1 and keeps a picked emote's row. A non-empty submitted query hides the heading and the selector;
+submitting an empty one shows them again with the period last chosen. `searchKey` and `searchPath`
+gain the period; `staleTime` stays 10 minutes (the shown set's, so a page the browser keeps never
+outlives its previews).
+
+**Strings.** Web: `emoji.hot` (*Hot on 7TV*), `emoji.period` (the group's label, *Period*),
+`emoji.periodDay` (*Today*), `emoji.periodWeek` (*This week*), `emoji.periodMonth` (*This month*),
+`emoji.periodAll` (*All time*). Go: none; the refusals (`7TV search busy.`, `7TV unavailable.`,
+`No results.`) are the search's.
+
+**Health.** Nothing new: a hot search is a search, so the existing `7TV: search paused` and
+`7TV: unreachable` rows cover it.
+
+*Done*: a recorded hot answer (`testdata/7tv/search-hot-week`, headers and body, through a VPN exit)
+with an NSFW and a private item spliced in and left out; cache tests on a test clock (an empty-query
+page fresh at 59 minutes and gone at 60, a typed page gone at 10; each period its own key; a paused
+budget and a running backoff serving a cached hot page and refusing an uncached one); the route
+(`period` defaulting to `week`, each period's sort sent, `period` with `q` and an unknown period
+`400`, a hot item previewable through the shown set); autocomplete with an empty value offering the
+`week` list; Vitest in `en-XA` (hot on open, the selector changing the request, a query hiding it,
+an empty query bringing it back); phone (360 px) and desktop screenshots; `docs/emoji.md`
+(`/emoji 7tv`, the 7TV section's sort and cache, the Search tab, the route row).
+
 ## Open questions for the maintainer
 
 1. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 Q3), so staff without
