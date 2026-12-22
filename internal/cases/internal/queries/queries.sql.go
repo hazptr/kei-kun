@@ -823,6 +823,8 @@ UPDATE cases
 SET reason = $1::text, reason_edited_by = $2::bigint,
     reason_edited_at = $3::timestamptz
 WHERE guild_id = $4 AND number = $5
+  AND ($6::text IS NULL
+    OR coalesce(reason, '') IN ($6::text, coalesce($1::text, '')))
 RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra
 `
 
@@ -832,8 +834,10 @@ type UpdateCaseReasonParams struct {
 	EditedAt time.Time
 	GuildID  int64
 	Number   int32
+	Base     *string
 }
 
+// With a base, no row unless the reason is still base, or is the new one already.
 func (q *Queries) UpdateCaseReason(ctx context.Context, db DBTX, arg UpdateCaseReasonParams) (Case, error) {
 	row := db.QueryRow(ctx, updateCaseReason,
 		arg.Reason,
@@ -841,6 +845,7 @@ func (q *Queries) UpdateCaseReason(ctx context.Context, db DBTX, arg UpdateCaseR
 		arg.EditedAt,
 		arg.GuildID,
 		arg.Number,
+		arg.Base,
 	)
 	var i Case
 	err := row.Scan(

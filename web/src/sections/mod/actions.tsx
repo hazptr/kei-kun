@@ -26,10 +26,11 @@ import {
 } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
 import { useApi } from "@/app/api";
+import { useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { PersonName, useNames } from "@/app/people";
 import type { MemberPanelProps } from "@/app/sections";
 import { type MessageId, t } from "@/app/strings";
-import { Check, Counter, Labelled, Problem } from "@/components/form";
+import { ChangedBy, Check, ConflictNotice, Counter, Labelled, Problem } from "@/components/form";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -52,6 +53,7 @@ import {
   dmLabels,
   labelOf,
   memberActionPath,
+  onceId,
   reasonPath,
 } from "./model";
 
@@ -191,7 +193,7 @@ function WarnDialog(props: ActionDialogProps) {
       path={memberActionPath(PathWarn, props.userId)}
       title={t("mod.action.warn")}
       label={t("mod.reason")}
-      body={(reason): Warn => ({ reason, dm })}
+      body={(reason, once): Warn => ({ reason, dm, once })}
     >
       <Check id={`${id}-dm`} label={t("mod.dm")} value={dm} onChange={setDM} />
     </ActionForm>
@@ -205,7 +207,7 @@ function NoteDialog(props: ActionDialogProps) {
       path={memberActionPath(PathNote, props.userId)}
       title={t("mod.action.note")}
       label={t("mod.text")}
-      body={(text): Note => ({ text })}
+      body={(text, once): Note => ({ text, once })}
     />
   );
 }
@@ -226,14 +228,17 @@ function ActionForm({
   readonly path: string;
   readonly title: string;
   readonly label: string;
-  readonly body: (text: string) => unknown;
+  /** The request; `once` is the dialog's ID, the same for each press. */
+  readonly body: (text: string, once: string) => unknown;
   readonly children?: ReactNode;
 }) {
   const api = useApi();
   const reload = useReloadCases();
+  const [once] = useState(onceId);
+  const [value, setValue] = useState("");
   const named = useNames([userId], person === undefined ? {} : { [userId]: person }, true);
   const act = useMutation({
-    mutationFn: (text: string) => api.send<ActionResult>("POST", path, body(text)),
+    mutationFn: (text: string) => api.send<ActionResult>("POST", path, body(text, once)),
     onSuccess: onDone,
     // After a failure too: one without a clear answer may have been done.
     onSettled: reload,
@@ -242,7 +247,9 @@ function ActionForm({
     <TextDialog
       title={title}
       label={label}
-      initial=""
+      value={value}
+      onChange={setValue}
+      ready
       submit={title}
       pending={act.isPending}
       error={act.error}
@@ -271,6 +278,9 @@ export function EditReasonButton({ c }: { readonly c: Case }) {
   );
 }
 
+const reasonOf = (c: Case) => ({ reason: c.reason });
+const sameReason = (a: Case, b: Case) => a.reason === b.reason;
+
 function ReasonDialog({
   c,
   trigger,
@@ -282,28 +292,55 @@ function ReasonDialog({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const install = useInstall();
   const reload = useReloadCases();
-  const edit = useMutation({
-    mutationFn: (reason: string) =>
-      api.send<Case>("PATCH", reasonPath(c.number), { reason } satisfies EditReason),
-    onSuccess: (next) => {
-      queryClient.setQueryData(caseKey(c.number), next);
+  const key = caseKey(c.number);
+  const form = useRecordForm({
+    current: c,
+    same: sameReason,
+    reread: useReread<Case>(key),
+    fields: reasonOf,
+    save: async ({ reason }, base) => {
+      try {
+        const body: EditReason = { reason: reason.trim(), baseReason: base.reason };
+        return await api.send<Case>("PATCH", reasonPath(c.number), body);
+      } catch (err) {
+        // One without a clear answer may have been saved.
+        void queryClient.invalidateQueries({ queryKey: key });
+        throw err;
+      } finally {
+        reload();
+      }
+    },
+    onSaved: async (next) => {
+      await install<Case>(key, () => next);
       onClose();
     },
-    onSettled: reload,
   });
   return (
     <TextDialog
       title={t("mod.editReason")}
       label={t("mod.reason")}
-      initial={c.reason}
+      value={form.value.reason}
+      onChange={(reason) => form.change({ reason })}
+      ready={form.ready && form.value.reason.trim() !== form.base.reason}
       submit={t("mod.save")}
-      pending={edit.isPending}
-      error={edit.error}
+      pending={form.saving}
+      error={form.problem}
       trigger={trigger}
-      onSubmit={edit.mutate}
+      onSubmit={form.submit}
       onClose={onClose}
-    />
+    >
+      <ConflictNotice
+        conflict={form.conflict}
+        onReload={form.reload}
+        detail={(now) =>
+          now.reasonEditedAt !== null && (
+            <ChangedBy by={now.reasonEditedBy} people={now.people} at={now.reasonEditedAt} />
+          )
+        }
+      />
+    </TextDialog>
   );
 }
 
@@ -321,7 +358,9 @@ function TextDialog({
   title,
   about,
   label,
-  initial,
+  value,
+  onChange,
+  ready: allowed,
   submit,
   pending,
   error,
@@ -333,7 +372,10 @@ function TextDialog({
   readonly title: string;
   readonly about?: ReactNode;
   readonly label: string;
-  readonly initial: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  /** Whether it may be sent, the text's length aside. */
+  readonly ready: boolean;
   readonly submit: string;
   readonly pending: boolean;
   readonly error: unknown;
@@ -344,10 +386,9 @@ function TextDialog({
 }) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const [value, setValue] = useState(initial);
   const text = value.trim();
   const count = [...text].length;
-  const ready = count > 0 && count <= MaxReason && text !== initial && !pending;
+  const ready = allowed && count > 0 && count <= MaxReason && !pending;
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
@@ -385,7 +426,7 @@ function TextDialog({
               aria-describedby={`${id}-aside`}
               aria-invalid={count > MaxReason}
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onChange={(e) => onChange(e.target.value)}
               className="max-h-[40vh] min-h-24"
             />
           </Labelled>

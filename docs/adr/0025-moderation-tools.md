@@ -440,6 +440,8 @@ A ban, unban, kick or timeout made outside the bot, by a person or another bot, 
 untimeout, kick, ban, softban, tempban and unban. The *Actions* menu is on the member page and on a
 case; an action the viewer may not take isn't listed. *Edit reason* is on the case. A call without a
 clear answer is `502` `discord_no_answer`, and the page reads its lists again.
+A warning and a note, which a second press would repeat, carry their dialog's random ID and are done once
+per ID (kept in memory).
 
 **The target** is always read from Discord (`GetMember`), never the cache, which a gateway gap can
 leave stale. *Unknown Member* means not in the server; any other failure refuses (`503`

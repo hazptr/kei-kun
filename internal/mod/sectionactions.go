@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -39,12 +41,19 @@ func (m *Module) editReason(r *http.Request, req EditReason) (Case, error) {
 	if err != nil {
 		return Case{}, err
 	}
+	if req.BaseReason == nil {
+		return Case{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+	}
 	a, err := viewerActor(r)
 	if err != nil {
 		return Case{}, err
 	}
-	prep, refusal, err := m.PrepareReason(r.Context(), a, c.Number, req.Reason)
-	if _, err = m.carryOut(r, "", prep, refusal, err); err != nil {
+	prep, refusal, err := m.PrepareReason(r.Context(), a, c.Number, req.Reason, req.BaseReason)
+	_, err = m.carryOut(r, "", prep, refusal, err)
+	if errors.Is(err, cases.ErrReasonChanged) {
+		return Case{}, &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict}
+	}
+	if err != nil {
 		return Case{}, err
 	}
 	return m.caseView(r, c.Number)
@@ -52,31 +61,59 @@ func (m *Module) editReason(r *http.Request, req EditReason) (Case, error) {
 
 // warnMember answers POST /members/{user}/warn.
 func (m *Module) warnMember(r *http.Request, req Warn) (ActionResult, error) {
-	return m.actOn(r, m.PrepareWarn, Options{Reason: req.Reason, NoDM: req.DM != nil && !*req.DM})
+	return m.actOnce(r, req.Once, ActionWarn, m.PrepareWarn, Options{Reason: req.Reason, NoDM: req.DM != nil && !*req.DM})
 }
 
 // noteMember answers POST /members/{user}/note.
 func (m *Module) noteMember(r *http.Request, req Note) (ActionResult, error) {
-	return m.actOn(r, m.PrepareNote, Options{Reason: req.Text})
+	return m.actOnce(r, req.Once, ActionNote, m.PrepareNote, Options{Reason: req.Text})
 }
 
 // actOn runs an action about the person {user}: a member action's route is this with its Prepare
 // and the options it read from the body.
 func (m *Module) actOn(r *http.Request, prepare prepareFunc, o Options) (ActionResult, error) {
-	a, err := viewerActor(r)
-	if err != nil {
-		return ActionResult{}, err
-	}
-	t, err := m.lookupTarget(r)
-	if err != nil {
-		return ActionResult{}, err
-	}
-	prep, refusal, err := prepare(r.Context(), a, t, o)
-	out, err := m.carryOut(r, t.ID.String(), prep, refusal, err)
+	out, err := m.outcomeOf(r, prepare, o)
 	if err != nil {
 		return ActionResult{}, err
 	}
 	return actionResult(out), nil
+}
+
+// actOnce is actOn for an action a second request would do again, unlike one that finds the member
+// kicked already: of the requests with the viewer's same id only one does it, and the others get
+// its result (MaxOnce).
+func (m *Module) actOnce(r *http.Request, id, action string, prepare prepareFunc, o Options) (ActionResult, error) {
+	switch {
+	case id == "":
+		return m.actOn(r, prepare, o)
+	case len(id) > MaxOnce:
+		return ActionResult{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+	}
+	user := r.PathValue("user")
+	out, same, err := m.once.do(r.Context(), onceKey{viewer: webapi.ViewerOf(r).UserID, id: id},
+		onceAsk{action: action, user: user, options: o}, func() (Outcome, error) { return m.outcomeOf(r, prepare, o) })
+	switch {
+	case err != nil:
+		return ActionResult{}, err
+	case !same:
+		return ActionResult{}, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: msgAlreadyDone(strconv.Itoa(out.Case))}
+	}
+	m.audit(r, out, user) // the first request wrote its own row
+	return actionResult(out), nil
+}
+
+// outcomeOf is actOn's action, as it came out.
+func (m *Module) outcomeOf(r *http.Request, prepare prepareFunc, o Options) (Outcome, error) {
+	a, err := viewerActor(r)
+	if err != nil {
+		return Outcome{}, err
+	}
+	t, err := m.lookupTarget(r)
+	if err != nil {
+		return Outcome{}, err
+	}
+	prep, refusal, err := prepare(r.Context(), a, t, o)
+	return m.carryOut(r, t.ID.String(), prep, refusal, err)
 }
 
 // actionResult is an action that was done, on the wire.
@@ -95,7 +132,8 @@ func actionResult(out Outcome) ActionResult {
 
 // carryOut runs a prepared action for a request and puts it in the audit trail; user is the
 // target's ID. A refusal, from Prepare or Run, is 409 refused with the command's text; an action
-// Discord refused 502 discord_failed, and one it gave no clear answer to 502 discord_no_answer.
+// Discord refused 502 discord_failed, and one it gave no clear answer to 502 discord_no_answer, both
+// in the audit trail too; one not tried because Discord couldn't be read 503 discord_unavailable.
 func (m *Module) carryOut(r *http.Request, user string, prep Prepared, refusal core.Msg, err error) (Outcome, error) {
 	var out Outcome
 	if err == nil && !refused(refusal) {
@@ -104,17 +142,27 @@ func (m *Module) carryOut(r *http.Request, user string, prep Prepared, refusal c
 		out, refusal, err = prep.Run(ctx)
 	}
 	switch {
+	case errors.Is(err, errDiscordUnavailable):
+		m.log.WarnContext(r.Context(), "action not tried", slog.String("user", user), slog.Any("err", err))
+		return Outcome{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable}
 	case err != nil:
 		return Outcome{}, err
 	case refused(refusal):
 		return Outcome{}, &webapi.Error{Status: http.StatusConflict, Code: CodeRefused, Msg: refusal}
-	case !out.Done && discorderr.Classify(out.Err).Definite():
-		return Outcome{}, &webapi.Error{Status: http.StatusBadGateway, Code: CodeDiscordFailed, Msg: out.Answer()}
-	case !out.Done:
-		return Outcome{}, &webapi.Error{Status: http.StatusBadGateway, Code: CodeDiscordNoAnswer, Msg: msgNoAnswer()}
 	}
-	webapi.SetAuditSummary(r, m.locales.ForServer().Text(out.auditSummary(user)))
+	m.audit(r, out, user)
+	switch {
+	case out.Unanswered():
+		return Outcome{}, &webapi.Error{Status: http.StatusBadGateway, Code: CodeDiscordNoAnswer, Msg: out.Answer()}
+	case !out.Done:
+		return Outcome{}, &webapi.Error{Status: http.StatusBadGateway, Code: CodeDiscordFailed, Msg: out.Answer()}
+	}
 	return out, nil
+}
+
+// audit puts what an action about user came to in the request's row of the audit trail.
+func (m *Module) audit(r *http.Request, out Outcome, user string) {
+	webapi.SetAuditSummary(r, m.locales.ForServer().Text(out.auditSummary(user)))
 }
 
 // attached is a request's context without its cancellation: a page closed halfway doesn't cut an
@@ -141,12 +189,13 @@ func viewerActor(r *http.Request) (Actor, error) {
 	return Actor{Username: v.Username, Member: v.Member, Via: cases.SourceDashboard}, nil
 }
 
-// lookupTimeout bounds the read of a target, which leaves the request time to act.
+// lookupTimeout bounds the reads of a target, which leaves the request time to act.
 const lookupTimeout = 5 * time.Second
 
 // lookupTarget reads the person {user} from Discord. Unknown Member is someone not in the server,
-// for the action's own rules to take or refuse; an ID no account has is 404 not_found; any other
-// failure is 503 discord_unavailable, since the checks can't be made.
+// for the action's own rules to take or refuse, so their account is read for whether it is a bot;
+// an ID no account has is 404 not_found; any other failure is 503 discord_unavailable, since the
+// checks can't be made.
 func (m *Module) lookupTarget(r *http.Request) (Target, error) {
 	notFound := &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound}
 	id, err := snowflake.Parse(r.PathValue("user"))
@@ -160,7 +209,12 @@ func (m *Module) lookupTarget(r *http.Request) (Target, error) {
 	case err == nil:
 		return Target{ID: id, Bot: mem.User.Bot || mem.User.System, Member: mem}, nil
 	case discorderr.UnknownMember(err):
-		return Target{ID: id}, nil
+		var u *discord.User
+		if u, err = m.rest.GetUser(id, rest.WithCtx(ctx)); err == nil {
+			return Target{ID: id, Bot: u.Bot || u.System}, nil
+		}
+	}
+	switch {
 	case discorderr.Classify(err).Code == rest.JSONErrorCodeUnknownUser:
 		return Target{}, notFound
 	case r.Context().Err() != nil:

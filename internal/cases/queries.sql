@@ -30,10 +30,13 @@ LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset);
 SELECT count(*)::bigint FROM cases WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id);
 
 -- name: UpdateCaseReason :one
+-- With a base, no row unless the reason is still base, or is the new one already.
 UPDATE cases
 SET reason = sqlc.narg(reason)::text, reason_edited_by = sqlc.arg(edited_by)::bigint,
     reason_edited_at = sqlc.arg(edited_at)::timestamptz
 WHERE guild_id = sqlc.arg(guild_id) AND number = sqlc.arg(number)
+  AND (sqlc.narg(base)::text IS NULL
+    OR coalesce(reason, '') IN (sqlc.narg(base)::text, coalesce(sqlc.narg(reason)::text, '')))
 RETURNING *;
 
 -- name: SetLogMessage :one

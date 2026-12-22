@@ -28,7 +28,7 @@ import {
 /** /m/mod/cases/<n>. */
 export function CasePage() {
   const n = caseNumber(useParams().n);
-  return n === undefined ? <NotFound /> : <CaseView n={n} />;
+  return n === undefined ? <NotFound /> : <CaseView key={n} n={n} />;
 }
 
 function NotFound() {

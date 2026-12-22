@@ -7,6 +7,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
@@ -49,17 +50,22 @@ const (
 	causeUnknownUser failCause = "unknown_user"
 )
 
-// Answer is what a command answers about o, and the dashboard about one that failed: the case
-// and the DM's fate; for an action Discord didn't carry out what failed and why; for one whose
-// case or DM couldn't be recorded, that.
+// Answer is what a command answers about o, and the dashboard about one that failed: o.Msg if the
+// action has its own; else the case and the DM's fate; for an action Discord didn't carry out what
+// failed and why, or that it gave no clear answer; for one whose case or DM couldn't be recorded,
+// that.
 func (o Outcome) Answer() core.Msg {
 	number := strconv.Itoa(o.Case)
+	sent := "no"
+	if o.DM == cases.DMSent {
+		sent = "yes"
+	}
 	switch {
+	case refused(o.Msg):
+		return o.Msg
+	case o.Unanswered():
+		return msgNoAnswer(o.Asked, sent)
 	case !o.Done:
-		sent := "no"
-		if o.DM == cases.DMSent {
-			sent = "yes"
-		}
 		return msgFailed(o.Asked, string(causeOf(o.Err)), sent)
 	case o.Asked == ActionReason:
 		return msgReasonUpdated(number)
@@ -67,16 +73,25 @@ func (o Outcome) Answer() core.Msg {
 		return msgNoCase(o.Action)
 	case o.DMUnrecorded:
 		return msgActedUnrecorded(number, o.Action, string(o.DM))
-	case o.Asked == cmdSoftban && o.Action == cmdBan:
-		return msgSoftbanStuck(number, string(o.DM))
+	case o.LiftErr != nil:
+		lift := "unknown"
+		if discorderr.Classify(o.LiftErr).Definite() {
+			lift = "failed"
+		}
+		return msgSoftbanStuck(number, lift, string(o.DM))
 	default:
 		return msgActed(number, o.Action, string(o.DM))
 	}
 }
 
-// auditSummary is o in the dashboard's audit trail: an action about user done from a page.
+// auditSummary is o in the dashboard's audit trail: an action about user done from a page, or tried
+// and refused or not clearly answered by Discord.
 func (o Outcome) auditSummary(user string) core.Msg {
 	switch {
+	case o.Unanswered():
+		return msgAuditNoAnswer(o.Asked, user)
+	case !o.Done:
+		return msgAuditFailed(o.Asked, user)
 	case o.Asked == ActionReason:
 		return msgAuditReason(strconv.Itoa(o.Case))
 	case o.Case == 0:

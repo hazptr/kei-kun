@@ -18,7 +18,8 @@ export const PathCases = "/cases";
 export const PathCase = "/cases/{n}";
 /**
  * PathCaseReason edits a case's reason (PATCH EditReason, mod.cases.edit): the Case as it is
- * then; 404 not_found without one.
+ * then; 404 not_found without one, 409
+ * conflict when it changed since.
  */
 export const PathCaseReason = "/cases/{n}/reason";
 /**
@@ -65,6 +66,11 @@ export const MaxReason = 512;
  */
 export interface EditReason {
   reason: string;
+  /**
+   * BaseReason is the reason the edit started from (400 without it): 409 conflict when the case has
+   * another now, unless it is Reason already.
+   */
+  baseReason: string;
 }
 /**
  * Warn is POST /members/{user}/warn.
@@ -72,13 +78,21 @@ export interface EditReason {
 export interface Warn {
   reason: string;
   dm?: boolean; // DM the member; absent: yes
+  once?: string;
 }
 /**
  * Note is POST /members/{user}/note.
  */
 export interface Note {
   text: string;
+  once?: string;
 }
+/**
+ * MaxOnce is the longest Once of a Warn or a Note: a random ID its dialog gives every press, so that
+ * one sent again after its answer was lost gets the first one's result, and with another text or DM
+ * 409 refused. Absent, each request is an action of its own.
+ */
+export const MaxOnce = 64;
 /**
  * ProblemCaseNotRecorded: the action happened, but its case couldn't be opened.
  */

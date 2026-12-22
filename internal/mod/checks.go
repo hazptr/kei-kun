@@ -2,6 +2,7 @@ package mod
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 
@@ -11,14 +12,18 @@ import (
 
 // The checks the cores share. Each returns the refusal, the zero Msg for none.
 
-// textRefusal is why a reason or note's text is refused: empty (after trimming) or over
-// cases.MaxReason characters.
+// textRefusal is why a reason or note's text is refused: empty (after trimming), over
+// cases.MaxReason characters, or with a NUL, which the database can't store. The zero empty takes
+// an empty one.
 func textRefusal(text string, empty, long core.Msg) core.Msg {
 	if text == "" {
 		return empty
 	}
 	if cases.CheckReason(text) != nil {
 		return long
+	}
+	if strings.ContainsRune(text, 0) {
+		return msgTextInvalid()
 	}
 	return core.Msg{}
 }

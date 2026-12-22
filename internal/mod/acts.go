@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/rest"
@@ -18,7 +17,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
-	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
 // The cores of the member actions, those that act on Discord and then open their case.
@@ -54,10 +52,9 @@ type memberAct struct {
 	// check runs before the DM and the action, for a Discord read the action needs (ban: is the
 	// user banned already).
 	check func(ctx context.Context) (core.Msg, error)
-	// do makes the Discord calls with the audit log reason. It returns the action the case
-	// records (a softban whose ban couldn't be lifted is a ban), and an error only if the action
-	// itself failed.
-	do func(ctx context.Context, audit string) (string, error)
+	// do makes the Discord calls with the audit log reason; an error only if the action itself
+	// failed. Of out it may change what was done instead of action (softban).
+	do func(ctx context.Context, audit string, out *Outcome) error
 }
 
 // PrepareTimeout checks timing t out for o.Duration (1s to duration.MaxTimeout). Run opens a
@@ -74,8 +71,8 @@ func (m *Module) PrepareTimeout(_ context.Context, a Actor, t Target, o Options)
 		until := m.now().Add(d)
 		act.dm, act.expires = dmAfter, &until
 		act.fields = []discord.EmbedField{{Name: m.locales.ForServer().Text(msgDmEnds()), Value: endsText(until)}}
-		act.do = func(ctx context.Context, audit string) (string, error) {
-			return cmdTimeout, m.timeout(ctx, t.ID, &until, audit)
+		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
+			return m.timeout(ctx, t.ID, &until, audit)
 		}
 		return core.Msg{}
 	})
@@ -88,8 +85,8 @@ func (m *Module) PrepareUntimeout(_ context.Context, a Actor, t Target, o Option
 		if until := t.Member.CommunicationDisabledUntil; until == nil || !until.After(m.now()) {
 			return msgNotTimedOut()
 		}
-		act.do = func(ctx context.Context, audit string) (string, error) {
-			return cmdUntimeout, m.timeout(ctx, t.ID, nil, audit)
+		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
+			return m.timeout(ctx, t.ID, nil, audit)
 		}
 		return core.Msg{}
 	})
@@ -99,11 +96,11 @@ func (m *Module) PrepareUntimeout(_ context.Context, a Actor, t Target, o Option
 func (m *Module) PrepareKick(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
 	return m.prepareAct(a, t, o, cmdKick, targetRules{member: true, hierarchy: true}, func(act *memberAct) core.Msg {
 		act.dm = dmBefore
-		act.do = func(ctx context.Context, audit string) (string, error) {
+		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
 			if err := m.rest.RemoveMember(m.guild, t.ID, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
-				return "", fmt.Errorf("kick %d: %w", t.ID, err)
+				return fmt.Errorf("kick %d: %w", t.ID, err)
 			}
-			return cmdKick, nil
+			return nil
 		}
 		return core.Msg{}
 	})
@@ -120,11 +117,11 @@ func (m *Module) PrepareBan(_ context.Context, a Actor, t Target, o Options) (Pr
 		}
 		act.dm, act.dmOn = dmBefore, act.dmOn && t.Member != nil
 		act.check = func(ctx context.Context) (core.Msg, error) { return m.banRefusal(ctx, t.ID) }
-		act.do = func(ctx context.Context, audit string) (string, error) {
+		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
 			if err := m.rest.AddBan(m.guild, t.ID, span, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
-				return "", fmt.Errorf("ban %d: %w", t.ID, err)
+				return fmt.Errorf("ban %d: %w", t.ID, err)
 			}
-			return cmdBan, nil
+			return nil
 		}
 		return core.Msg{}
 	})
@@ -132,7 +129,7 @@ func (m *Module) PrepareBan(_ context.Context, a Actor, t Target, o Options) (Pr
 
 // PrepareSoftban checks banning t, deleting o.DeleteMessages (1s to 7d, default 1d) of their
 // messages, and lifting the ban. Run DMs the member first; a ban whose lift fails stands and its
-// case is a ban.
+// case is a ban (Outcome.LiftErr).
 func (m *Module) PrepareSoftban(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
 	return m.prepareAct(a, t, o, cmdSoftban, targetRules{member: true, hierarchy: true}, func(act *memberAct) core.Msg {
 		span, refusal := deleteSpan(o.DeleteMessages, time.Second, softbanDeleteSpan)
@@ -140,7 +137,9 @@ func (m *Module) PrepareSoftban(_ context.Context, a Actor, t Target, o Options)
 			return refusal
 		}
 		act.dm = dmBefore
-		act.do = func(ctx context.Context, audit string) (string, error) { return m.softban(ctx, t.ID, span, audit) }
+		act.do = func(ctx context.Context, audit string, out *Outcome) error {
+			return m.softban(ctx, t.ID, span, audit, out)
+		}
 		return core.Msg{}
 	})
 }
@@ -149,11 +148,11 @@ func (m *Module) PrepareSoftban(_ context.Context, a Actor, t Target, o Options)
 // Discord's refusal.
 func (m *Module) PrepareUnban(_ context.Context, a Actor, t Target, o Options) (Prepared, core.Msg, error) {
 	return m.prepareAct(a, t, o, cmdUnban, targetRules{unchecked: true}, func(act *memberAct) core.Msg {
-		act.do = func(ctx context.Context, audit string) (string, error) {
+		act.do = func(ctx context.Context, audit string, _ *Outcome) error {
 			if err := m.rest.DeleteBan(m.guild, t.ID, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
-				return "", fmt.Errorf("unban %d: %w", t.ID, err)
+				return fmt.Errorf("unban %d: %w", t.ID, err)
 			}
-			return cmdUnban, nil
+			return nil
 		}
 		return core.Msg{}
 	})
@@ -167,8 +166,8 @@ func (m *Module) prepareAct(a Actor, t Target, o Options, action string, rules t
 		return Prepared{}, r, err
 	}
 	reason := strings.TrimSpace(o.Reason)
-	if utf8.RuneCountInString(reason) > cases.MaxReason {
-		return Prepared{}, msgReasonLong(cases.MaxReason), nil
+	if r := textRefusal(reason, core.Msg{}, msgReasonLong(cases.MaxReason)); refused(r) { // empty is none
+		return Prepared{}, r, nil
 	}
 	act := memberAct{action: action, actor: a, target: t, reason: reason, dmOn: !o.NoDM}
 	if r := own(&act); refused(r) {
@@ -193,39 +192,35 @@ func (m *Module) act(ctx context.Context, a memberAct) (Outcome, core.Msg, error
 			return Outcome{}, r, err
 		}
 	}
-	out := Outcome{Asked: a.action, DM: a.initialDM()}
+	out := Outcome{Asked: a.action, Action: a.action, DM: a.initialDM()}
 	dm := cases.DMContent{Action: a.action, Server: a.server, Body: discordfmt.Escape(a.reason), Fields: a.fields}
 	if a.dm == dmBefore && out.DM == cases.DMPending {
 		out.DM = m.cases.SendDM(ctx, a.target.ID, cases.DMModerator, cases.DMEmbed(dm))
 	}
 	audit := discordfmt.Truncate(m.locales.ForServer().Text(logReason(a.actor.Username, a.reason)), maxAuditReason)
-	out.Action, out.Err = a.do(ctx, audit)
-	// What follows outlives ctx: once the action stands its case, the timeout's DM and the post.
-	ctx, cancel := bookkeeping(ctx)
-	defer cancel()
-	if out.Err != nil {
-		m.log.WarnContext(ctx, "member action failed", slog.String("action", a.action),
+	if out.Err = a.do(ctx, audit, &out); out.Err != nil {
+		m.log.WarnContext(ctx, "member action failed", slog.String("action", a.action), slog.Bool("unanswered", out.Unanswered()),
 			slog.Uint64("user", uint64(a.target.ID)), slog.String("dm", string(out.DM)), slog.Any("err", out.Err))
 		return out, core.Msg{}, nil
 	}
 	out.Done = true
 
-	c, err := m.open(ctx, a.actor, a.target, cases.New{Action: out.Action, Reason: a.reason, ExpiresAt: a.expires, DM: out.DM})
+	// What follows outlives ctx, which the action may have spent, each step on its own deadline.
+	opening, cancel := bookkeeping(ctx)
+	defer cancel()
+	c, err := m.open(opening, a.actor, a.target, cases.New{Action: out.Action, Reason: a.reason, ExpiresAt: a.expires, DM: out.DM})
 	if err != nil {
 		m.log.ErrorContext(ctx, "open case", slog.String("action", out.Action), slog.Uint64("user", uint64(a.target.ID)),
 			slog.Any("err", err))
 		return out, core.Msg{}, nil
 	}
 	out.Case = c.Number
-	if a.dm == dmAfter && out.DM == cases.DMPending {
-		dm.Case = c.Number
-		out.DM = m.cases.SendDM(ctx, a.target.ID, cases.DMModerator, cases.DMEmbed(dm))
-		if err := m.cases.SetDM(ctx, m.db, c.ID, out.DM); err != nil {
-			out.DMUnrecorded = true
-			m.log.ErrorContext(ctx, "record DM", slog.Int("case", c.Number), slog.Any("err", err))
-		}
+	if a.dm == dmAfter {
+		sending, cancel := bookkeeping(ctx)
+		defer cancel()
+		m.sendPending(sending, &out, c, a.target, dm)
 	}
-	m.cases.Post(ctx, c.ID, logpost.Post{})
+	m.post(ctx, c)
 	return out, core.Msg{}, nil
 }
 
@@ -252,22 +247,24 @@ func (m *Module) timeout(ctx context.Context, target snowflake.ID, until *time.T
 }
 
 // softban bans the member, deleting span of their messages, and lifts the ban on its own
-// deadline. If the lift fails the ban stands: the case is a ban, and the failure is logged.
-func (m *Module) softban(ctx context.Context, target snowflake.ID, span time.Duration, audit string) (string, error) {
+// deadline. If the lift fails, or Discord gives it no clear answer, what is certain is the ban: the
+// action done is a ban, out.LiftErr why, and the failure is logged.
+func (m *Module) softban(ctx context.Context, target snowflake.ID, span time.Duration, audit string, out *Outcome) error {
 	if err := m.rest.AddBan(m.guild, target, span, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
-		return "", fmt.Errorf("softban %d: ban: %w", target, err)
+		return fmt.Errorf("softban %d: ban: %w", target, err)
 	}
 	// The ban stands, so lifting it outlives ctx, which the ban may have spent.
 	ctx, cancel := bookkeeping(ctx)
 	defer cancel()
 	if err := m.rest.DeleteBan(m.guild, target, rest.WithReason(audit), rest.WithCtx(ctx)); err != nil {
 		m.log.ErrorContext(ctx, "softban: lift ban", slog.Uint64("user", uint64(target)), slog.Any("err", err))
-		return cmdBan, nil
+		out.Action, out.LiftErr = cmdBan, err
 	}
-	return cmdSoftban, nil
+	return nil
 }
 
-// banRefusal is "Already banned." for a user with a ban in the server.
+// banRefusal is "Already banned." for a user with a ban in the server; errDiscordUnavailable when
+// Discord doesn't say.
 func (m *Module) banRefusal(ctx context.Context, target snowflake.ID) (core.Msg, error) {
 	_, err := m.rest.GetBan(m.guild, target, rest.WithCtx(ctx))
 	var re *rest.Error
@@ -277,7 +274,7 @@ func (m *Module) banRefusal(ctx context.Context, target snowflake.ID) (core.Msg,
 	case errors.As(err, &re) && re.Code == rest.JSONErrorCodeUnknownBan:
 		return core.Msg{}, nil
 	default:
-		return core.Msg{}, fmt.Errorf("ban of %d: %w", target, err)
+		return core.Msg{}, fmt.Errorf("ban of %d: %w: %w", target, errDiscordUnavailable, err)
 	}
 }
 

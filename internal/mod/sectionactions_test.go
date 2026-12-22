@@ -186,7 +186,7 @@ func TestSameOnBothSurfaces(t *testing.T) {
 		}
 		ev, _ := reasoned(1, " new ")(byCommand)
 		byCommand.host.OnEvent(ev)
-		got := byRoute.send(t, change{path: PathCaseReason, value: "1", body: `{"reason":" new "}`})
+		got := byRoute.send(t, change{path: PathCaseReason, value: "1", body: `{"reason":" new ","baseReason":"old"}`})
 		var c Case
 		if err := json.Unmarshal([]byte(got.body), &c); err != nil {
 			t.Fatal(err)
@@ -221,12 +221,18 @@ func TestRoutesRefuse(t *testing.T) {
 		{"warn protected", func(e testEnv) { e.discordMember(memberID, staffRole) }, change{path: PathWarn, value: user, body: `{"reason":"x"}`}, "409 refused: Protected member."},
 		{"warn empty", nil, change{path: PathWarn, value: user, body: `{"reason":" "}`}, "409 refused: Reason: empty."},
 		{"warn too long", nil, change{path: PathWarn, value: user, body: `{"reason":"` + long + `"}`}, "409 refused: Reason: over 512 characters."},
+		{"warn NUL", nil, change{path: PathWarn, value: user, body: `{"reason":"a\u0000b"}`}, "409 refused: Invalid character."},
+		{"note NUL", nil, change{path: PathNote, value: user, body: `{"text":"a\u0000b"}`}, "409 refused: Invalid character."},
+		{"reason NUL", nil, change{path: PathCaseReason, value: "1", body: `{"reason":"a\u0000b","baseReason":"reason 1"}`}, "409 refused: Invalid character."},
+		{"once too long", nil, change{path: PathNote, value: user, body: `{"text":"x","once":"` + strings.Repeat("x", MaxOnce+1) + `"}`}, "400 bad_request: Bad request."},
 		{"note empty", nil, change{path: PathNote, value: user, body: `{"text":" "}`}, "409 refused: Note: empty."},
 		{"note too long", nil, change{path: PathNote, value: user, body: `{"text":"` + long + `"}`}, "409 refused: Note: over 512 characters."},
-		{"reason empty", nil, change{path: PathCaseReason, value: "1", body: `{"reason":" "}`}, "409 refused: Reason: empty."},
-		{"reason too long", nil, change{path: PathCaseReason, value: "1", body: `{"reason":"` + long + `"}`}, "409 refused: Reason: over 512 characters."},
-		{"no such case", nil, change{path: PathCaseReason, value: "7", body: `{"reason":"x"}`}, "404 not_found: Not found."},
-		{"not a case number", nil, change{path: PathCaseReason, value: "x", body: `{"reason":"x"}`}, "404 not_found: Not found."},
+		{"reason empty", nil, change{path: PathCaseReason, value: "1", body: `{"reason":" ","baseReason":"reason 1"}`}, "409 refused: Reason: empty."},
+		{"reason too long", nil, change{path: PathCaseReason, value: "1", body: `{"reason":"` + long + `","baseReason":"reason 1"}`}, "409 refused: Reason: over 512 characters."},
+		{"reason changed since", nil, change{path: PathCaseReason, value: "1", body: `{"reason":"x","baseReason":"other"}`}, "409 conflict: Conflict."},
+		{"reason without its base", nil, change{path: PathCaseReason, value: "1", body: `{"reason":"x"}`}, "400 bad_request: Bad request."},
+		{"no such case", nil, change{path: PathCaseReason, value: "7", body: `{"reason":"x","baseReason":"reason 1"}`}, "404 not_found: Not found."},
+		{"not a case number", nil, change{path: PathCaseReason, value: "x", body: `{"reason":"x","baseReason":"reason 1"}`}, "404 not_found: Not found."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -274,6 +280,7 @@ func TestLookupTarget(t *testing.T) {
 			// The cache still lists them: nothing may read that.
 			e.client.Caches.AddMember(discord.Member{User: discord.User{ID: memberID}, GuildID: discordtest.GuildID})
 			e.discordMember(memberID)
+			e.rest.SetUser(discord.User{ID: memberID})
 			if tt.err != nil {
 				e.rest.Fail(discordtest.MethodGetMember, tt.err)
 			}
@@ -368,38 +375,114 @@ func TestRouteAfterwards(t *testing.T) {
 	})
 }
 
+// actOn sends memberID an action no route takes yet, from staffViewer.
+func actOn(t *testing.T, e testEnv, prepare prepareFunc, o Options) (res ActionResult, audit string, err error) {
+	t.Helper()
+	ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(t.Context(), staffViewer()))
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/x", nil)
+	r.SetPathValue("user", memberID.String())
+	res, err = e.mod.actOn(r, prepare, o)
+	return res, summary(), err
+}
+
+// TestTargetNotInServer: someone not in the server is known by their account: a bot is refused as
+// the command does, and without the account's answer nothing is done.
+func TestTargetNotInServer(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		user discord.User
+		err  error
+		want string // "" banned
+	}{
+		{"person", discord.User{ID: memberID}, nil, ""},
+		{"bot", discord.User{ID: memberID, Bot: true}, nil, "409 refused: Not for bots."},
+		{"system user", discord.User{ID: memberID, System: true}, nil, "409 refused: Not for bots."},
+		{"no account", discord.User{}, refusal(rest.JSONErrorCodeUnknownUser), "404 not_found: Not found."},
+		{"no answer", discord.User{}, errors.New("connection reset"), "503 discord_unavailable: Discord unavailable."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.rest.Fail(discordtest.MethodGetMember, refusal(rest.JSONErrorCodeUnknownMember))
+			e.rest.SetUser(tt.user)
+			if tt.err != nil {
+				e.rest.Fail(discordtest.MethodGetUser, tt.err)
+			}
+			_, _, err := actOn(t, e, e.mod.PrepareBan, Options{})
+			checkRefused(t, err, tt.want)
+			if n, want := e.countCases(t), map[bool]int{true: 1}[tt.want == ""]; n != want {
+				t.Errorf("%d cases, want %d", n, want)
+			}
+			for _, c := range e.rest.Calls() {
+				if c.Method == discordtest.MethodGetUser && !c.HasDeadline {
+					t.Error("account read without a deadline")
+				}
+			}
+		})
+	}
+}
+
+// checkRefused fails unless err is the *webapi.Error want, "" for none.
+func checkRefused(t *testing.T, err error, want string) {
+	t.Helper()
+	if want == "" {
+		if err != nil {
+			t.Errorf("error %v", err)
+		}
+		return
+	}
+	var ae *webapi.Error
+	if !errors.As(err, &ae) || fmt.Sprintf("%d %v", ae.Status, ae) != want {
+		t.Errorf("%v, want %s", err, want)
+	}
+}
+
+// TestBanUnreadable: a ban that can't be looked up isn't tried: 503, no DM and nothing in the
+// audit trail.
+func TestBanUnreadable(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.discordMember(memberID)
+	e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusBadGateway, 0))
+	_, audit, err := actOn(t, e, e.mod.PrepareBan, Options{})
+	checkRefused(t, err, "503 discord_unavailable: Discord unavailable.")
+	if m := methods(actionCalls(e)); audit != "" || !reflect.DeepEqual(m, []string{discordtest.MethodGetMember, discordtest.MethodGetBan}) {
+		t.Errorf("audit %q, calls %v; want the two reads", audit, m)
+	}
+}
+
 // TestCarryOutDiscord: what a route answers when the action itself is a Discord call: a refusal by
 // Discord, no clear answer, and done without a case. No route takes such an action yet.
 func TestCarryOutDiscord(t *testing.T) {
 	t.Parallel()
-	kick := func(t *testing.T, e testEnv) (ActionResult, string, error) {
+	kick := func(t *testing.T, e testEnv, dm bool) (ActionResult, string, error) {
 		t.Helper()
 		e.discordMember(memberID)
-		ctx, summary := webapi.WithAuditSlot(webapi.WithViewer(t.Context(), staffViewer()))
-		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/x", nil)
-		r.SetPathValue("user", memberID.String())
-		res, err := e.mod.actOn(r, e.mod.PrepareKick, Options{Reason: "rude", NoDM: true})
-		return res, summary(), err
+		return actOn(t, e, e.mod.PrepareKick, Options{Reason: "rude", NoDM: !dm})
 	}
+	const failed, unknown = "kick: %d, failed", "kick: %d, no answer from Discord"
 	for _, tt := range []struct {
-		name string
-		err  error
-		want string
+		name  string
+		err   error
+		dm    bool
+		want  string
+		audit string
 	}{
-		{"refused", discordError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), "502 discord_failed: Kick failed: missing permissions."},
-		{"rate limited", discordError(http.StatusTooManyRequests, 0), "502 discord_failed: Kick failed."},
-		{"server error", discordError(http.StatusBadGateway, 0), "502 discord_no_answer: No answer from Discord."},
-		{"no connection", errors.New("connection reset"), "502 discord_no_answer: No answer from Discord."},
+		{"refused", discordError(http.StatusForbidden, rest.JSONErrorCodeLackPermissionsToPerformAction), false, "502 discord_failed: Kick failed: missing permissions.", failed},
+		{"rate limited", discordError(http.StatusTooManyRequests, 0), true, "502 discord_failed: Kick failed. DM already sent.", failed},
+		{"server error", discordError(http.StatusBadGateway, 0), false, "502 discord_no_answer: No answer from Discord. Check before trying again.", unknown},
+		{"no connection", errors.New("connection reset"), true, "502 discord_no_answer: No answer from Discord. Check before trying again. DM already sent.", unknown},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			e.rest.Fail(discordtest.MethodRemoveMember, tt.err)
-			_, _, err := kick(t, e)
-			var ae *webapi.Error
-			if !errors.As(err, &ae) || fmt.Sprintf("%d %v", ae.Status, ae) != tt.want {
-				t.Errorf("%v, want %s", err, tt.want)
+			_, audit, err := kick(t, e, tt.dm)
+			if want := fmt.Sprintf(tt.audit, memberID); audit != want {
+				t.Errorf("audit %q, want %q", audit, want)
 			}
+			checkRefused(t, err, tt.want)
 			if n := e.countCases(t); n != 0 {
 				t.Errorf("%d cases", n)
 			}
@@ -408,7 +491,7 @@ func TestCarryOutDiscord(t *testing.T) {
 	t.Run("done", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t)
-		res, audit, err := kick(t, e)
+		res, audit, err := kick(t, e, false)
 		if err != nil || res.Case == nil || *res.Case != 1 || res.Problem != "" || audit != "kick: "+memberID.String()+", case 1" {
 			t.Errorf("%+v %q %v", res, audit, err)
 		}
@@ -421,7 +504,7 @@ func TestCarryOutDiscord(t *testing.T) {
 	t.Run("no case", func(t *testing.T) {
 		t.Parallel()
 		e := newEnvWith(t, envOpts{wrap: noCreate})
-		res, audit, err := kick(t, e)
+		res, audit, err := kick(t, e, false)
 		if want := (ActionResult{DM: "off", Problem: ProblemCaseNotRecorded}); err != nil || !reflect.DeepEqual(res, want) ||
 			audit != "kick: "+memberID.String()+", case not recorded" {
 			t.Errorf("%+v %q %v", res, audit, err)

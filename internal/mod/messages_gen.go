@@ -50,6 +50,15 @@ func msgAlreadyBanned() core.Msg {
 	}
 }
 
+// msgAlreadyDone: "Already done: case {number}."
+func msgAlreadyDone(number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.already_done",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "Already done: case {number}.",
+	}
+}
+
 // msgAuditActed: "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case {number}"
 func msgAuditActed(action, member, number string) core.Msg {
 	return core.Msg{
@@ -65,6 +74,24 @@ func msgAuditActedNoCase(action, member string) core.Msg {
 		ID:      "mod.audit.acted_no_case",
 		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "member", Value: member}},
 		Pattern: "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case not recorded",
+	}
+}
+
+// msgAuditFailed: "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, failed"
+func msgAuditFailed(action, member string) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.failed",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "member", Value: member}},
+		Pattern: "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, failed",
+	}
+}
+
+// msgAuditNoAnswer: "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, no answer from Discord"
+func msgAuditNoAnswer(action, member string) core.Msg {
+	return core.Msg{
+		ID:      "mod.audit.no_answer",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "member", Value: member}},
+		Pattern: "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, no answer from Discord",
 	}
 }
 
@@ -407,11 +434,12 @@ func msgNext() core.Msg {
 	}
 }
 
-// msgNoAnswer: "No answer from Discord."
-func msgNoAnswer() core.Msg {
+// msgNoAnswer: "No answer from Discord. {action, select, softban {Check for a ban before trying again.} other {Check before trying again.}}{sent, select, yes { DM already sent.} other {}}"
+func msgNoAnswer(action, sent string) core.Msg {
 	return core.Msg{
 		ID:      "mod.no_answer",
-		Pattern: "No answer from Discord.",
+		Args:    []core.Arg{{Name: "action", Value: action}, {Name: "sent", Value: sent}},
+		Pattern: "No answer from Discord. {action, select, softban {Check for a ban before trying again.} other {Check before trying again.}}{sent, select, yes { DM already sent.} other {}}",
 	}
 }
 
@@ -614,11 +642,11 @@ func msgScopeProtected() core.Msg {
 	}
 }
 
-// msgScopeProtectedHelp: "The moderation commands can't warn, note, time out, kick or ban them."
+// msgScopeProtectedHelp: "The moderation commands can't warn, time out, kick or ban them."
 func msgScopeProtectedHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.scope_protected_help",
-		Pattern: "The moderation commands can't warn, note, time out, kick or ban them.",
+		Pattern: "The moderation commands can't warn, time out, kick or ban them.",
 	}
 }
 
@@ -630,11 +658,27 @@ func msgSectionTitle() core.Msg {
 	}
 }
 
-// msgSoftbanStuck: "Case {number}: ban, unban failed{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}."
-func msgSoftbanStuck(number, dm string) core.Msg {
+// msgSoftbanStuck: "Case {number}: ban, {lift, select, failed {unban failed} other {unban not confirmed}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}."
+func msgSoftbanStuck(number, lift, dm string) core.Msg {
 	return core.Msg{
 		ID:      "mod.softban_stuck",
-		Args:    []core.Arg{{Name: "number", Value: number}, {Name: "dm", Value: dm}},
-		Pattern: "Case {number}: ban, unban failed{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
+		Args:    []core.Arg{{Name: "number", Value: number}, {Name: "lift", Value: lift}, {Name: "dm", Value: dm}},
+		Pattern: "Case {number}: ban, {lift, select, failed {unban failed} other {unban not confirmed}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
+	}
+}
+
+// msgTextInvalid: "Invalid character."
+func msgTextInvalid() core.Msg {
+	return core.Msg{
+		ID:      "mod.text_invalid",
+		Pattern: "Invalid character.",
+	}
+}
+
+// msgUnavailable: "Discord unavailable. Nothing done."
+func msgUnavailable() core.Msg {
+	return core.Msg{
+		ID:      "mod.unavailable",
+		Pattern: "Discord unavailable. Nothing done.",
 	}
 }

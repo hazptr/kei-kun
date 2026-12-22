@@ -2,7 +2,9 @@ package mod
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
@@ -96,7 +98,7 @@ func (m *Module) slashReason(data discord.SlashCommandInteractionData, e *handle
 	if err != nil {
 		return fmt.Errorf("/reason: %w", err)
 	}
-	p, refusal, err := m.PrepareReason(e.Ctx, a, data.Int(optCase), data.String(optReason))
+	p, refusal, err := m.PrepareReason(e.Ctx, a, data.Int(optCase), data.String(optReason), nil)
 	return m.answerNow(e, cmdReason, p, refusal, err)
 }
 
@@ -198,7 +200,6 @@ func (m *Module) answerNow(e *handler.CommandEvent, cmd string, prep Prepared, m
 func (m *Module) runAction(data discord.SlashCommandInteractionData, e *handler.CommandEvent, cmd, opt string,
 	prepare prepareFunc,
 ) error {
-	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
 	a, err := m.commandActor(e)
 	if err != nil {
 		return fmt.Errorf("/%s: %w", cmd, err)
@@ -208,22 +209,35 @@ func (m *Module) runAction(data discord.SlashCommandInteractionData, e *handler.
 		return fmt.Errorf("/%s: %w", cmd, err)
 	}
 	if refused(refusal) {
-		return answer(e.CreateMessage, ephemeral(p.Text(refusal)), "refuse /"+cmd)
+		return answer(e.CreateMessage, ephemeral(m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(refusal)), "refuse /"+cmd)
 	}
 	if err = e.DeferCreateMessage(true); err != nil {
 		return fmt.Errorf("defer /%s: %w", cmd, err)
 	}
-	out, msg, err := prep.Run(e.Ctx)
-	if err != nil {
-		return fmt.Errorf("/%s: %w", cmd, err)
+	return m.runDeferred(e, cmd, prep, core.Msg{}, nil)
+}
+
+// runDeferred runs a prepared action of a command already deferred and edits the answer in; msg is
+// its refusal, the zero Msg for none, and err its Prepare's, which may itself come after the
+// deferral.
+func (m *Module) runDeferred(e *handler.CommandEvent, cmd string, prep Prepared, msg core.Msg, err error) error {
+	if err == nil && !refused(msg) {
+		var out Outcome
+		if out, msg, err = prep.Run(e.Ctx); err == nil && !refused(msg) {
+			msg = out.Answer()
+		}
 	}
-	if !refused(msg) {
-		msg = out.Answer()
+	switch {
+	case errors.Is(err, errDiscordUnavailable):
+		m.log.WarnContext(e.Ctx, "action not tried", slog.String("command", cmd), slog.Any("err", err))
+		msg = msgUnavailable()
+	case err != nil:
+		return fmt.Errorf("/%s: %w", cmd, err)
 	}
 	// The action may have spent the interaction's deadline; the answer has its own.
 	ctx, cancel := bookkeeping(e.Ctx)
 	defer cancel()
-	return editAnswer(ctx, e, p.Text(msg), "answer /"+cmd)
+	return editAnswer(ctx, e, m.locales.ForInteraction(e.ApplicationCommandInteraction).Text(msg), "answer /"+cmd)
 }
 
 // editAnswer edits the deferred answer to msg on ctx, mentioning nobody, wrapping a failure with

@@ -340,6 +340,33 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+// TestUpdateReasonBase: an edit made on a reason that is another now changes nothing; one repeated
+// after it landed is done, and a case without a reason has the base "".
+func TestUpdateReasonBase(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.create(t, cases.New{GuildID: 1, Action: "warn", TargetID: 2, ModeratorID: 3, Source: cases.SourceBot})
+	for _, tt := range []struct {
+		number       int
+		base, reason string
+		found        bool
+		err          error
+	}{
+		{1, "", "one", true, nil},
+		{1, "", "one", true, nil},
+		{1, "", "two", false, cases.ErrReasonChanged},
+		{1, "one", "two", true, nil},
+		{1, "one", "", false, cases.ErrReasonChanged},
+		{1, "two", "", true, nil},
+		{2, "x", "y", false, nil},
+	} {
+		c, ok, err := e.svc.UpdateReason(t.Context(), e.pool, 1, tt.number, cases.ReasonEdit{Reason: tt.reason, Base: &tt.base, By: 8, At: time.Now()})
+		if ok != tt.found || !errors.Is(err, tt.err) || ok && c.Reason != tt.reason {
+			t.Errorf("%+v: %+v %v %v", tt, c, ok, err)
+		}
+	}
+}
+
 func TestUpdateReason(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

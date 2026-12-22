@@ -53,6 +53,7 @@ type discordREST interface {
 	DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error
 	GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error)
 	GetMember(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Member, error)
+	GetUser(userID snowflake.ID, opts ...rest.RequestOpt) (*discord.User, error)
 }
 
 // locales picks each output's printer (i18n.Locales).
@@ -84,6 +85,7 @@ type Module struct {
 	self    identity
 	locales locales
 	section Section
+	once    *onceStore // the dashboard's warnings and notes, by their dialog's ID
 	now     func() time.Time
 	log     *slog.Logger
 }
@@ -114,14 +116,14 @@ var (
 )
 
 // Permissions is what the member actions need: /timeout and /untimeout, /kick, and /ban,
-// /softban and /unban (commandPermission).
+// /softban and /unban (botPermission).
 const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
 
 // New returns the module.
 func New(d Deps) *Module {
 	return &Module{
 		guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
-		locales: d.Locales, section: d.Section, now: d.Now, log: d.Log.With(slog.String("module", "mod")),
+		locales: d.Locales, section: d.Section, once: newOnceStore(), now: d.Now, log: d.Log.With(slog.String("module", "mod")),
 	}
 }
 

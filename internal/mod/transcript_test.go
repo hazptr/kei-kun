@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -61,10 +62,20 @@ func reasoned(number int, reason string) sent {
 	}
 }
 
+// refusal is Discord refusing a call with code, under the status it gives that code.
+func refusal(code rest.JSONErrorCode) error {
+	switch code {
+	case rest.JSONErrorCodeUnknownUser, rest.JSONErrorCodeUnknownMember, rest.JSONErrorCodeUnknownBan:
+		return discordError(http.StatusNotFound, code)
+	default:
+		return discordError(http.StatusForbidden, code)
+	}
+}
+
 // fails makes method fail with Discord's code on every call but the mod log's.
 func fails(method string, code rest.JSONErrorCode) func(*testing.T, testEnv) {
 	return func(_ *testing.T, e testEnv) {
-		e.rest.FailWhere(method, &rest.Error{Code: code, Message: "refused"},
+		e.rest.FailWhere(method, refusal(code),
 			func(c discordtest.Call) bool { return c.ChannelID != modLog })
 	}
 }
@@ -159,6 +170,9 @@ func scenarios() []scenario {
 		scenario{name: "timeout too long", cmd: act("timeout", func(a *actionArgs) { a.duration = "28d" })},
 		scenario{name: "untimeout not timed out", cmd: act("untimeout", func(a *actionArgs) { a.timedOut = nil })},
 		scenario{name: "ban banned", cmd: act("ban", nil), setup: func(_ *testing.T, e testEnv) { e.rest.SetBanned(memberID) }},
+		scenario{name: "ban lookup failed", cmd: act("ban", nil), setup: func(_ *testing.T, e testEnv) {
+			e.rest.Fail(discordtest.MethodGetBan, discordError(http.StatusBadGateway, 0))
+		}},
 		scenario{name: "ban span", cmd: act("ban", func(a *actionArgs) { a.span = ptr("7d") })},
 		scenario{name: "ban bad span", cmd: act("ban", func(a *actionArgs) { a.span = ptr("x") })},
 		scenario{name: "ban long span", cmd: act("ban", func(a *actionArgs) { a.span = ptr("8d") })},
@@ -168,6 +182,9 @@ func scenarios() []scenario {
 			name: "softban not lifted", cmd: act("softban", nil),
 			setup: fails(discordtest.MethodDeleteBan, rest.JSONErrorCodeLackPermissionsToPerformAction),
 		},
+		scenario{name: "softban lift no answer", cmd: act("softban", nil), setup: func(_ *testing.T, e testEnv) {
+			e.rest.Fail(discordtest.MethodDeleteBan, errors.New("connection reset"))
+		}},
 		scenario{name: "unban not banned", cmd: act("unban", nil), setup: fails(discordtest.MethodDeleteBan, rest.JSONErrorCodeUnknownBan)},
 	)
 }

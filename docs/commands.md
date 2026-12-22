@@ -76,7 +76,7 @@ fate already known.
 
 **Answer.** The case and the DM's fate: `Case 45: timeout, DM sent.` (`DM failed.`, `DM off.`, `DM skipped.`),
 `Case 46: unban.` for an action without a DM, `Case 47: ban, unban failed, DM sent.` for a softban
-whose ban couldn't be lifted, and `…, result not recorded.` when a timeout DM's fate couldn't be
+whose ban couldn't be lifted (`unban not confirmed` when Discord gave the lift no clear answer), and `…, result not recorded.` when a timeout DM's fate couldn't be
 stored.
 
 **Audit log.** The bot is the executor of the audit log entry each action makes. `modlog` skips
@@ -101,7 +101,8 @@ actions run too:
 
 A target the member cache can't resolve for the scope is an error (the bot's generic error
 reply), never acted on. `/ban` of a user who isn't a member checks only the first three. `/unban` checks none: its user isn't
-a member. Then the options: a reason over 512 characters (`Reason: over 512 characters.`), a
+a member. Then the options: a reason over 512 characters (`Reason: over 512 characters.`) or with a NUL
+(`Invalid character.`), a
 duration that isn't one (`Duration: invalid.`) or out of range (`Duration: 1s to 27d23h59m.`), a
 `delete_messages` that isn't a duration (`Delete messages: invalid.`), out of range (`Delete
 messages: 0 to 1w.`, `Delete messages: 1s to 1w.` for a softban) or not whole seconds (`Delete
@@ -110,7 +111,7 @@ Last, the bot's own permission for the command, from its cached roles (Administr
 `Bot lacks Moderate Members.`, `Bot lacks Kick Members.`, `Bot lacks Ban Members.`
 
 `/ban` then defers and looks the user's ban up; a user already banned gets `Already banned.` and
-nothing else is done.
+nothing else is done. If Discord can't say, the answer is `Discord unavailable. Nothing done.`
 
 The role hierarchy is read from the gateway cache (role positions, the bot's own member). Discord
 orders roles by position, and roles at the same position by ID, the older (lower) ID above; a member
@@ -125,13 +126,18 @@ generic error reply, and nothing is done.
   a member.`, `Unban failed: not banned.`, `Ban failed: unknown user.`, or `Ban failed.` otherwise.
   Logged at warn. A kick's, ban's or softban's DM was already sent then, and the answer adds `DM
   already sent.`
+- **Discord gives no clear answer** (a timeout, a lost connection, a server error): the action may have
+  happened. No case, no post; the answer is `No answer from Discord. Check before trying again.`, with
+  `DM already sent.` if it was. A `/softban` whose ban got none may leave the member banned, as nothing
+  is lifted: `No answer from Discord. Check for a ban before trying again.` Logged at warn.
 - **The softban's lift fails**: the member stays banned; the case is a `ban`, the lift's failure is
-  logged at error.
+  logged at error. A lift without a clear answer may have worked: the case is a `ban` too, and the
+  answer says `unban not confirmed`.
 - **The case can't be opened** after the action: the action stands, nothing is posted, a timeout's DM
   (which needs the case number) isn't sent; the answer is `Case not opened: kick done.`, and an error
   is logged.
-- Everything after the Discord action runs on its own 5 s deadline, apart from the interaction's,
-  which a rate-limited call may have spent: a softban's lift, opening the case, a timeout's DM and
+- Each step after the Discord action has a 5 s deadline of its own, apart from the interaction's,
+  which a rate-limited call may have spent, and from the steps before it: a softban's lift, opening the case, a timeout's DM and
   recording its fate, the post and the answer (a failure's answer too).
 - A DM that fails is recorded as `failed`; the action stands. A timeout DM whose fate can't be stored
   leaves the case `pending`, as for `/warn` ([cases.md](cases.md#failure-behaviour)).

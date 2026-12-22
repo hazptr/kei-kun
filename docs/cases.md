@@ -236,8 +236,8 @@ Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ba
   and no shared server are logged at info level, other failures at warn. A 40003 also starts the DM
   cool-off ([Member DMs](#member-dms)).
 - A DM the rate limit holds back is recorded as `skipped`; the action stands.
-- Recording the DM's fate, posting the case and the answer run on their own 5 s deadline, after the
-  interaction's own, which the DM may have spent. If the fate can't be recorded, an error is logged, the case stays
+- Recording the DM's fate, posting the case and the answer each have a 5 s deadline of their own that
+  starts after the DM, so a slow one costs the case neither. If the fate can't be recorded, an error is logged, the case stays
   `pending` (its post shows *DM: Pending*) and the answer says the result wasn't recorded.
 - A bot stopped or crashed while sending leaves the case `pending` in `/case` and, if it was posted,
   in its post: whether the member got the DM is unknown.

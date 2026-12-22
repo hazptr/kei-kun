@@ -71,7 +71,7 @@
   "@scope_protected": {
     "description": "Scope label (mod.protected): members the moderation commands can't act on."
   },
-  "scope_protected_help": "The moderation commands can't warn, note, time out, kick or ban them.",
+  "scope_protected_help": "The moderation commands can't warn, time out, kick or ban them.",
   "@scope_protected_help": {
     "description": "Scope help (mod.protected)."
   },
@@ -85,10 +85,10 @@
     "description": "Reply to a moderation command whose DM result couldn't be stored on the case. action is the case's action as stored (warn, ban, …). dm is what became of the direct message (sent, failed, skipped, off; empty for an action that sends none).",
     "placeholders": { "number": { "type": "String" }, "action": { "type": "String" }, "dm": { "type": "String" } }
   },
-  "softban_stuck": "Case {number}: ban, unban failed{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
+  "softban_stuck": "Case {number}: ban, {lift, select, failed {unban failed} other {unban not confirmed}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
   "@softban_stuck": {
-    "description": "Reply to /softban when lifting the ban failed: the member stays banned and the case is a ban. dm is what became of the direct message (sent, failed, skipped, off; empty for an action that sends none).",
-    "placeholders": { "number": { "type": "String" }, "dm": { "type": "String" } }
+    "description": "Reply to /softban when lifting the ban failed, so the member stays banned, or got no clear answer from Discord (lift is unknown), so they may be; the case is a ban. dm is what became of the direct message (sent, failed, skipped, off; empty for an action that sends none).",
+    "placeholders": { "number": { "type": "String" }, "lift": { "type": "String" }, "dm": { "type": "String" } }
   },
   "no_case": "Case not opened: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}} done.",
   "@no_case": {
@@ -100,9 +100,19 @@
     "description": "Reply to a moderation command Discord didn't carry out: what failed, why when Discord named it, and whether the member was already sent the DM. action is the case's action as stored (warn, ban, …).",
     "placeholders": { "action": { "type": "String" }, "cause": { "type": "String" }, "sent": { "type": "String" } }
   },
-  "no_answer": "No answer from Discord.",
+  "no_answer": "No answer from Discord. {action, select, softban {Check for a ban before trying again.} other {Check before trying again.}}{sent, select, yes { DM already sent.} other {}}",
   "@no_answer": {
-    "description": "Dashboard error: a moderation action was sent to Discord and no clear answer came back, so it may or may not have happened."
+    "description": "Reply to a moderation command, and dashboard error: the action was sent to Discord and no clear answer came back, so it may or may not have happened (a softban's ban may be left standing), and whether the member was already sent the DM. action is the case's action as stored (warn, ban, …).",
+    "placeholders": { "action": { "type": "String" }, "sent": { "type": "String" } }
+  },
+  "unavailable": "Discord unavailable. Nothing done.",
+  "@unavailable": {
+    "description": "Reply to a moderation command: Discord couldn't be read before the action, so it wasn't tried."
+  },
+  "already_done": "Already done: case {number}.",
+  "@already_done": {
+    "description": "Refusal on the dashboard: a dialog's text was changed and sent again, but the first press had already opened this case.",
+    "placeholders": { "number": { "type": "String" } }
   },
   "reason_updated": "Case {number}: reason updated.",
   "@reason_updated": {
@@ -122,6 +132,10 @@
   "@reason_long": {
     "description": "Refusal: a reason is too long.",
     "placeholders": { "max": { "type": "int" } }
+  },
+  "text_invalid": "Invalid character.",
+  "@text_invalid": {
+    "description": "Refusal: a reason or a note contains a NUL character."
   },
   "note_empty": "Note: empty.",
   "@note_empty": {
@@ -240,6 +254,16 @@
   "audit.acted_no_case": "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case not recorded",
   "@audit.acted_no_case": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a moderation action taken on the dashboard whose case couldn't be stored. action is the case's action as stored (warn, ban, …). member is a user ID; not translated.",
+    "placeholders": { "action": { "type": "String" }, "member": { "type": "String" } }
+  },
+  "audit.failed": "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, failed",
+  "@audit.failed": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a moderation action tried on the dashboard that Discord refused. action is the case action as stored (warn, ban, …). member is a user ID; not translated.",
+    "placeholders": { "action": { "type": "String" }, "member": { "type": "String" } }
+  },
+  "audit.no_answer": "{action, select, timeout {timeout} untimeout {timeout removal} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, no answer from Discord",
+  "@audit.no_answer": {
+    "description": "Dashboard audit trail summary, written once in the server's language and kept: a moderation action tried on the dashboard that Discord gave no clear answer to, so it may have happened. action is the case action as stored (warn, ban, …). member is a user ID; not translated.",
     "placeholders": { "action": { "type": "String" }, "member": { "type": "String" } }
   },
   "audit.reason": "case {number}: reason",

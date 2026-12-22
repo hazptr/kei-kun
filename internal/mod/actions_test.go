@@ -22,6 +22,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
 // botID is a bot account in the guild.
@@ -536,6 +537,23 @@ type hookStore struct {
 	caseStore
 	create func(ctx context.Context, q db.DBTX, n cases.New) (cases.Case, error)
 	setDM  func(ctx context.Context, q db.DBTX, caseID int64, dm cases.DM) error
+	sendDM func(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
+	post   func(ctx context.Context, caseID int64, with logpost.Post)
+}
+
+func (h hookStore) SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM {
+	if h.sendDM != nil {
+		return h.sendDM(ctx, userID, class, embed)
+	}
+	return h.caseStore.SendDM(ctx, userID, class, embed)
+}
+
+func (h hookStore) Post(ctx context.Context, caseID int64, with logpost.Post) {
+	if h.post != nil {
+		h.post(ctx, caseID, with)
+		return
+	}
+	h.caseStore.Post(ctx, caseID, with)
 }
 
 func (h hookStore) Create(ctx context.Context, q db.DBTX, n cases.New) (cases.Case, error) {
@@ -610,7 +628,7 @@ func TestWarnSetDMFails(t *testing.T) {
 	if deadline <= 0 || deadline > bookkeepingTimeout {
 		t.Errorf("SetDM deadline in %v, want within %v", deadline, bookkeepingTimeout)
 	}
-	if got := logs.levels("record warning DM"); !reflect.DeepEqual(got, []slog.Level{slog.LevelError}) {
+	if got := logs.levels("record DM"); !reflect.DeepEqual(got, []slog.Level{slog.LevelError}) {
 		t.Errorf("log levels = %v, want one error", got)
 	}
 	posts := e.modLogPosts(t)

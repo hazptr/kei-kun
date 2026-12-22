@@ -2,6 +2,7 @@ package mod
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/discorderr"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/logpost"
 )
@@ -62,14 +64,28 @@ type Outcome struct {
 	DM     cases.DM
 	// DMUnrecorded: the case says the DM is pending, since its fate couldn't be stored.
 	DMUnrecorded bool
-	// Done: the action happened. When it didn't, Err is why Discord's call failed. Only a definite
-	// failure (discorderr) did nothing for certain.
+	// Done: the action happened. When it didn't, Err is why Discord's call failed; unless that is
+	// Unanswered, nothing was done.
 	Done bool
 	Err  error
+	// LiftErr is why a softban's ban couldn't be lifted; nil when it was. The action is a ban then,
+	// though one without a clear answer (discorderr) may be lifted all the same.
+	LiftErr error
+	// Msg is what Answer says, for an action with an answer of its own; zero for the general one.
+	Msg core.Msg
 }
 
+// Unanswered reports whether Discord gave no clear answer to the action (a timeout, a lost
+// connection, a server error): it may have happened.
+func (o Outcome) Unanswered() bool { return !o.Done && !discorderr.Classify(o.Err).Definite() }
+
+// errDiscordUnavailable is a read of Discord an action needs before it does anything, failed: the
+// action wasn't tried.
+var errDiscordUnavailable = errors.New("discord unavailable")
+
 // Run carries the action out. A refusal is a check only Run can make (Discord says the user is
-// banned already, the case doesn't exist): nothing was done then, nor on an error. An action
+// banned already, the case doesn't exist): nothing was done then, nor on an error
+// (errDiscordUnavailable: Discord couldn't tell what Run had to know first). An action
 // Discord didn't carry out is no error but an Outcome not Done. Once an action happened, its
 // bookkeeping no longer depends on ctx.
 func (p Prepared) Run(ctx context.Context) (Outcome, core.Msg, error) { return p.run(ctx) }
@@ -84,15 +100,16 @@ func refused(m core.Msg) bool { return m.ID != "" }
 
 // PrepareReason checks a new reason for case number. Run sets it, recording who and when, and
 // queues the edit of the case's post; a case that doesn't exist is Run's refusal. A case whose
-// post is gone still gets the reason (cases.Service.RefreshPost).
-func (m *Module) PrepareReason(_ context.Context, a Actor, number int, reason string) (Prepared, core.Msg, error) {
+// post is gone still gets the reason (cases.Service.RefreshPost). base is the reason the edit was
+// made on, nil for none: Run answers cases.ErrReasonChanged when it is another now.
+func (m *Module) PrepareReason(_ context.Context, a Actor, number int, reason string, base *string) (Prepared, core.Msg, error) {
 	reason = strings.TrimSpace(reason)
 	if r := textRefusal(reason, msgReasonEmpty(), msgReasonLong(cases.MaxReason)); refused(r) {
 		return Prepared{}, r, nil
 	}
 	return Prepared{run: func(ctx context.Context) (Outcome, core.Msg, error) {
 		c, found, err := m.cases.UpdateReason(ctx, m.db, m.guild, number, cases.ReasonEdit{
-			Reason: reason, By: a.Member.UserID, At: m.now(),
+			Reason: reason, Base: base, By: a.Member.UserID, At: m.now(),
 		})
 		if err != nil {
 			return Outcome{}, core.Msg{}, fmt.Errorf("reason of case %d: %w", number, err)
@@ -148,22 +165,33 @@ func (m *Module) PrepareWarn(_ context.Context, a Actor, t Target, o Options) (P
 			return Outcome{}, core.Msg{}, err
 		}
 		out := Outcome{Asked: ActionWarn, Action: ActionWarn, Case: c.Number, DM: dm, Done: true}
-		// The case stands whatever follows, so recording and posting it outlive ctx, which the DM
-		// may have spent.
-		after, cancel := bookkeeping(ctx)
-		defer cancel()
-		if dm == cases.DMPending {
-			out.DM = m.cases.SendDM(ctx, t.ID, cases.DMModerator, cases.DMEmbed(cases.DMContent{
-				Action: ActionWarn, Server: server, Body: discordfmt.Escape(reason), Case: c.Number,
-			}))
-			if err := m.cases.SetDM(after, m.db, c.ID, out.DM); err != nil {
-				out.DMUnrecorded = true
-				m.log.ErrorContext(ctx, "record warning DM", slog.Int("case", c.Number), slog.Any("err", err))
-			}
-		}
-		m.cases.Post(after, c.ID, logpost.Post{})
+		m.sendPending(ctx, &out, c, t, cases.DMContent{Action: ActionWarn, Server: server, Body: discordfmt.Escape(reason)})
+		m.post(ctx, c)
 		return out, core.Msg{}, nil
 	}}, core.Msg{}, nil
+}
+
+// sendPending sends t the DM of c, opened with it pending (out.DM; any other sends none), on ctx,
+// and records what became of it on a deadline of its own, which a slow DM doesn't shorten.
+func (m *Module) sendPending(ctx context.Context, out *Outcome, c cases.Case, t Target, dm cases.DMContent) {
+	if out.DM != cases.DMPending {
+		return
+	}
+	dm.Case = c.Number
+	out.DM = m.cases.SendDM(ctx, t.ID, cases.DMModerator, cases.DMEmbed(dm))
+	ctx, cancel := bookkeeping(ctx)
+	defer cancel()
+	if err := m.cases.SetDM(ctx, m.db, c.ID, out.DM); err != nil {
+		out.DMUnrecorded = true
+		m.log.ErrorContext(ctx, "record DM", slog.Int("case", c.Number), slog.Any("err", err))
+	}
+}
+
+// post posts c on a deadline of its own: the case stands, whatever its action or DM spent.
+func (m *Module) post(ctx context.Context, c cases.Case) {
+	ctx, cancel := bookkeeping(ctx)
+	defer cancel()
+	m.cases.Post(ctx, c.ID, logpost.Post{})
 }
 
 // open opens c about t, opened by a.
@@ -185,8 +213,8 @@ func (m *Module) serverName() (string, error) {
 	return g.Name, nil
 }
 
-// bookkeepingTimeout bounds what is recorded, posted and answered once an action happened, apart
-// from the caller's own deadline.
+// bookkeepingTimeout bounds each step that follows an action that happened (its case, a timeout's
+// DM, the DM's fate, the post, the answer), apart from the caller's own deadline.
 const bookkeepingTimeout = 5 * time.Second
 
 // bookkeeping is ctx for what follows an action: without its cancellation and deadline, which a

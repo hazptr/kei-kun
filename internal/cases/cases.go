@@ -124,11 +124,16 @@ func CheckReason(reason string) error {
 	return nil
 }
 
+// ErrReasonChanged is returned for a reason edit whose Base isn't the case's reason anymore.
+var ErrReasonChanged = errors.New("reason changed since")
+
 // ReasonEdit is a new reason for a case, who set it and when.
 type ReasonEdit struct {
 	Reason string // "" removes the reason
-	By     snowflake.ID
-	At     time.Time
+	// Base is the reason the edit was made on; nil to replace whichever there is.
+	Base *string
+	By   snowflake.ID
+	At   time.Time
 }
 
 // Service opens, reads and updates cases, and keeps their mod-log posts. Its reads and writes
@@ -243,7 +248,8 @@ func (s *Service) History(ctx context.Context, q db.DBTX, guildID, targetID snow
 }
 
 // UpdateReason sets the reason of the guild's case number, recording who and when, and returns
-// the case; false if there is none. A reason over MaxReason is ErrReasonTooLong. Once q's
+// the case; false if there is none. A reason over MaxReason is ErrReasonTooLong,
+// one changed since e.Base ErrReasonChanged. Once q's
 // transaction commits, the caller brings the case's post up to date (RefreshPost).
 func (s *Service) UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake.ID, number int, e ReasonEdit,
 ) (Case, bool, error) {
@@ -255,8 +261,14 @@ func (s *Service) UpdateReason(ctx context.Context, q db.DBTX, guildID snowflake
 		return Case{}, false, nil
 	}
 	row, err := queries.New().UpdateCaseReason(ctx, q, queries.UpdateCaseReasonParams{
-		GuildID: db.ID64(guildID), Number: int32(number), Reason: optional(e.Reason), EditedBy: db.ID64(e.By), EditedAt: e.At,
+		GuildID: db.ID64(guildID), Number: int32(number), Reason: optional(e.Reason), EditedBy: db.ID64(e.By), EditedAt: e.At, Base: e.Base,
 	})
+	if e.Base != nil && errors.Is(err, pgx.ErrNoRows) {
+		if _, ok, getErr := s.Get(ctx, q, guildID, number); getErr != nil || !ok {
+			return Case{}, false, getErr
+		}
+		return Case{}, false, fmt.Errorf("case %d: %w", number, ErrReasonChanged)
+	}
 	return found(row, err, fmt.Sprintf("update reason of case %d", number))
 }
 

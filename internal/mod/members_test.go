@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/logpost"
 )
 
 // callerName is the username memberJSON gives the caller; the audit log reason names it.
@@ -613,13 +615,13 @@ func TestAuditReasonCap(t *testing.T) {
 	}
 }
 
-// TestMemberActionFails: an action Discord refuses opens no case and posts nothing; the answer
-// names the failure, and for a kick, ban or softban that the DM already went out.
+// TestMemberActionFails: an action Discord refuses, or gives no clear answer to, opens no case and
+// posts nothing; the answer names the failure, or says that the outcome is unknown, and for a kick,
+// ban or softban that the DM already went out.
 func TestMemberActionFails(t *testing.T) {
 	t.Parallel()
-	perms := &rest.Error{Code: rest.JSONErrorCodeLackPermissionsToPerformAction, Message: "Missing Permissions"}
-	unknownBan := &rest.Error{Code: rest.JSONErrorCodeUnknownBan, Message: "Unknown Ban"}
-	unknownMember := &rest.Error{Code: rest.JSONErrorCodeUnknownMember, Message: "Unknown Member"}
+	perms, reset := refusal(rest.JSONErrorCodeLackPermissionsToPerformAction), errors.New("connection reset")
+	unknownBan, unknownMember := refusal(rest.JSONErrorCodeUnknownBan), refusal(rest.JSONErrorCodeUnknownMember)
 	for _, tt := range []struct {
 		cmd    string
 		method string
@@ -630,7 +632,13 @@ func TestMemberActionFails(t *testing.T) {
 		{"timeout", discordtest.MethodUpdateMember, perms, nil, "Timeout failed: missing permissions."},
 		{"untimeout", discordtest.MethodUpdateMember, unknownMember, nil, "Timeout removal failed: not a member."},
 		{"kick", discordtest.MethodRemoveMember, perms, nil, "Kick failed: missing permissions. DM already sent."},
-		{"kick", discordtest.MethodRemoveMember, errors.New("connection reset"), ptr(false), "Kick failed."},
+		{"kick", discordtest.MethodRemoveMember, reset, ptr(false), "No answer from Discord. Check before trying again."},
+		{"kick", discordtest.MethodRemoveMember, reset, nil, "No answer from Discord. Check before trying again. DM already sent."},
+		{"kick", discordtest.MethodRemoveMember, discordError(http.StatusTooManyRequests, 0), ptr(false), "Kick failed."},
+		{"timeout", discordtest.MethodUpdateMember, context.DeadlineExceeded, nil, "No answer from Discord. Check before trying again."},
+		{"ban", discordtest.MethodAddBan, discordError(http.StatusBadGateway, 0), nil, "No answer from Discord. Check before trying again. DM already sent."},
+		{"softban", discordtest.MethodAddBan, reset, nil, "No answer from Discord. Check for a ban before trying again. DM already sent."},
+		{"unban", discordtest.MethodDeleteBan, reset, nil, "No answer from Discord. Check before trying again."},
 		{"ban", discordtest.MethodAddBan, perms, nil, "Ban failed: missing permissions. DM already sent."},
 		{"softban", discordtest.MethodAddBan, perms, ptr(false), "Softban failed: missing permissions."},
 		{"unban", discordtest.MethodDeleteBan, unknownBan, nil, "Unban failed: not banned."},
@@ -660,18 +668,98 @@ func TestMemberActionFails(t *testing.T) {
 }
 
 // TestSoftbanLiftFails: a softban whose ban can't be lifted leaves the member banned: the case is
-// a ban, and the answer says so.
+// a ban, and the answer says so. A lift without a clear answer isn't called failed.
 func TestSoftbanLiftFails(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	e.rest.Fail(discordtest.MethodDeleteBan, &rest.Error{Code: rest.JSONErrorCodeLackPermissionsToPerformAction})
-	ev, got := actionCmd(e.client, validArgs("softban"), staffID, staffRole)
-	e.host.OnEvent(ev)
-	if msg := answerOf(t, e, got); msg != "Case 1: ban, unban failed, DM sent." {
-		t.Errorf("answer = %q", msg)
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"refused", refusal(rest.JSONErrorCodeLackPermissionsToPerformAction), "Case 1: ban, unban failed, DM sent."},
+		{"no answer", errors.New("connection reset"), "Case 1: ban, unban not confirmed, DM sent."},
+		{"server error", discordError(http.StatusBadGateway, 0), "Case 1: ban, unban not confirmed, DM sent."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.rest.Fail(discordtest.MethodDeleteBan, tt.err)
+			ev, got := actionCmd(e.client, validArgs("softban"), staffID, staffRole)
+			e.host.OnEvent(ev)
+			if msg := answerOf(t, e, got); msg != tt.want {
+				t.Errorf("answer = %q, want %q", msg, tt.want)
+			}
+			if c := e.getCase(t, 1); c.Action != "ban" {
+				t.Errorf("case = %+v, want a ban", c)
+			}
+		})
 	}
-	if c := e.getCase(t, 1); c.Action != "ban" {
-		t.Errorf("case = %+v, want a ban", c)
+}
+
+// TestSlowDM: a DM that spends the time it has costs the case neither its fate nor its post: each
+// step after it has its whole deadline still, and a timeout's DM isn't cut short by its case.
+func TestSlowDM(t *testing.T) {
+	t.Parallel()
+	for _, cmd := range []string{"warn", "timeout"} {
+		t.Run(cmd, func(t *testing.T) {
+			t.Parallel()
+			var after time.Time // when the step before ended
+			steps := []string{}
+			full := func(ctx context.Context, what string) {
+				steps = append(steps, what)
+				if end, ok := ctx.Deadline(); !ok || end.Before(after.Add(bookkeepingTimeout)) {
+					t.Errorf("%s has until %v, want %v from %v", what, end, bookkeepingTimeout, after)
+				}
+			}
+			e := newEnvWith(t, envOpts{wrap: func(s caseStore) caseStore {
+				return hookStore{
+					caseStore: s,
+					create: func(ctx context.Context, q db.DBTX, n cases.New) (cases.Case, error) {
+						defer func() { after = time.Now() }()
+						return s.Create(ctx, q, n)
+					},
+					sendDM: func(ctx context.Context, _ snowflake.ID, _ cases.DMClass, _ discord.Embed) cases.DM {
+						if cmd == "timeout" { // a warning's runs on the interaction's
+							full(ctx, "DM")
+						}
+						after = time.Now()
+						return cases.DMSent
+					},
+					setDM: func(ctx context.Context, q db.DBTX, id int64, dm cases.DM) error {
+						full(ctx, "fate")
+						return s.SetDM(ctx, q, id, dm)
+					},
+					post: func(ctx context.Context, id int64, p logpost.Post) {
+						full(ctx, "post")
+						s.Post(ctx, id, p)
+					},
+				}
+			}})
+			want := []string{"DM", "fate", "post"}
+			ev, _ := actionCmd(e.client, validArgs("timeout"), staffID, staffRole)
+			if cmd == "warn" {
+				want = want[1:]
+				ev, _ = warnCmd(e.client, warnArgs{target: target{id: memberID, member: true}, reason: "rude"}, staffID, staffRole)
+			}
+			e.host.OnEvent(ev)
+			if !reflect.DeepEqual(steps, want) {
+				t.Errorf("steps %v, want %v", steps, want)
+			}
+			if c := e.getCase(t, 1); c.DM != cases.DMSent || len(e.modLogPosts(t)) != 1 {
+				t.Errorf("case %+v, want its DM sent and its post", c)
+			}
+		})
+	}
+}
+
+// TestOutcomeMsg: an action's own answer goes before the general ones.
+func TestOutcomeMsg(t *testing.T) {
+	t.Parallel()
+	for _, o := range []Outcome{{Done: true, Case: 1}, {Err: errors.New("x")}} {
+		o.Msg = msgNotTimedOut()
+		if got := o.Answer().English(); got != "Not timed out." {
+			t.Errorf("%+v: %q", o, got)
+		}
 	}
 }
 
@@ -759,10 +847,10 @@ func TestMsgFailed(t *testing.T) {
 	if got := causeOf(fmt.Errorf("ban: %w", &rest.Error{Code: rest.JSONErrorCodeUnknownUser})); got != causeUnknownUser {
 		t.Errorf("wrapped unknown user: %v", got)
 	}
-	if got := msgSoftbanStuck("2", string(cases.DMOff)).English(); got != "Case 2: ban, unban failed, DM off." {
+	if got := msgSoftbanStuck("2", "failed", string(cases.DMOff)).English(); got != "Case 2: ban, unban failed, DM off." {
 		t.Errorf("stuck: %q", got)
 	}
-	if got := msgSoftbanStuck("2", string(cases.DMSkipped)).English(); got != "Case 2: ban, unban failed, DM skipped." {
+	if got := msgSoftbanStuck("2", "failed", string(cases.DMSkipped)).English(); got != "Case 2: ban, unban failed, DM skipped." {
 		t.Errorf("stuck, skipped: %q", got)
 	}
 }

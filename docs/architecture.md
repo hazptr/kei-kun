@@ -726,8 +726,10 @@ command and its dashboard route:
   `core.Msg` the moderator reads.
 - **`Prepared.Run(ctx)`** carries it out: Discord's call, the DM, the case, its post. It answers an
   `Outcome` (the case, the DM's fate, whether it happened, the cause if not), or a refusal only
-  Discord or the database can give (a user already banned, no such case). What follows a done
-  action runs on its own 5 s deadline.
+  Discord or the database can give (a user already banned, no such case). A failure without a clear
+  answer (`Outcome.Unanswered`) is never told as one: the action may have happened. A read of Discord
+  the action needs first is wrapped in `errDiscordUnavailable`: nothing was tried. Each step that
+  follows a done action has its own 5 s deadline.
 - **`Actor`** is who acts: the member, their user name, and the source their cases get. **`Target`** is
   who is acted on, as read for this action, never from the member cache.
 
@@ -735,12 +737,15 @@ command and its dashboard route:
 |---|---|---|
 | Capability | the host's gate, from the command's `Caps` | the dashboard's gate, from the route's `Need` |
 | Actor | the interaction's member, source `bot` | the session's member, read at most 30 s before, source `dashboard` |
-| Target | the interaction's resolved user | `GetMember` (`lookupTarget`) |
+| Target | the interaction's resolved user | `GetMember`, and `GetUser` for someone not in the server (`lookupTarget`) |
 | Refusal | the ephemeral answer | `409` `refused` |
 | Outcome | `Outcome.Answer()`, deferred by `runAction` | `ActionResult`, or `502` (`carryOut`) |
+| Discord unreadable | `Discord unavailable. Nothing done.` | `503` `discord_unavailable` |
+| Sent twice | – | `actOnce` for a warning and a note (`once.go`); any other finds the state changed |
 
-**Adding one**: write its `Prepare…` with the signature `prepareFunc`; the command is `runAction` with
-it, the route is `actOn` with it and the options read from its body (its path and types in `api.go`, its
+**Adding one**: write its `Prepare…` with the signature `prepareFunc`, its answer in `Outcome.Msg` if the
+general ones don't fit; the command is `runAction` with it (or its own deferral and then `runDeferred`,
+when it has no target or its `Prepare…` reads Discord), the route is `actOn` with it and the options read from its body (its path and types in `api.go`, its
 capability in the route's `Need`, its name in `caseActions`); on the web it is an entry of `actions` in
 `web/src/sections/mod/actions.tsx`. `TestSameOnBothSurfaces` and `TestRoutesRefuse` take a row each. The
 timeout, kick, ban, softban and unban cores exist and have commands only. No permission, hierarchy or

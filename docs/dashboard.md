@@ -781,16 +781,23 @@ The API:
 |---|---|
 | `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId`, `source`, `createdAt`, `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) and `dm` (`""` for an action that sends none). `people` names the page's members and moderators, as the member search does. |
 | `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do from it: `reason`, `warn`, `note`) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
-| `PATCH /api/m/mod/cases/{n}/reason` | `{"reason"}` (`mod.cases.edit`): sets the reason and edits the case's post, like `/reason`; answers the case. `404` `not_found` without one. |
-| `POST /api/m/mod/members/{user}/warn` | `{"reason", "dm"?}` (`mod.warn`; `dm` true by default): `/warn`. Answers an action result. |
-| `POST /api/m/mod/members/{user}/note` | `{"text"}` (`mod.warn`): `/note`, about anyone, in the server or not. Answers an action result. |
+| `PATCH /api/m/mod/cases/{n}/reason` | `{"reason", "baseReason"}` (`mod.cases.edit`; the reason the edit started from): sets the reason and edits the case's post, like `/reason`; answers the case. `404` `not_found` without one, `409` `conflict` when the reason [changed elsewhere](#changed-elsewhere). |
+| `POST /api/m/mod/members/{user}/warn` | `{"reason", "dm"?, "once"?}` (`mod.warn`; `dm` true by default): `/warn`. Answers an action result. |
+| `POST /api/m/mod/members/{user}/note` | `{"text", "once"?}` (`mod.warn`): `/note`, about anyone, in the server or not. Answers an action result. |
 
 An action runs the same checks and the same steps as its command
 ([architecture.md](architecture.md#moderation-actions)); its case has the source `dashboard`, and the
 viewer as its moderator. The person is read from Discord for each request, never from the bot's cache:
 one who isn't in the server is refused or taken as the command does, an ID no account has is `404`
 `not_found`, and while Discord can't answer the request is `503` `discord_unavailable` and nothing is
-done. A page closed halfway doesn't stop an action.
+done; the same goes for a ban that can't be looked up. A page closed halfway doesn't stop an action.
+
+A warning or note whose answer got lost can be sent again: its dialog gives each press the same random
+ID (`once`, at most 64 characters), and the bot does one action per viewer and ID. The next request gets
+the first one's result, after waiting for it if it still runs; with another text or DM it is `409`
+`refused` (`Already done: case 44.`). A request that failed did nothing and doesn't count. The newest 256
+IDs are kept in memory: after a restart in between, a second press opens a second case and sends a
+second DM.
 
 An action result is `{"case", "dm", "problem"}`: the case's number (`null` if it couldn't be opened),
 the DM's fate (`sent`, `failed`, `off`, `skipped`, `""` for none) and what couldn't be recorded
@@ -800,10 +807,11 @@ the DM's fate (`sent`, `failed`, `off`, `skipped`, `""` for none) and what could
 |---|---|
 | `409` `refused` | A check refused it; the message is the command's answer. |
 | `502` `discord_failed` | Discord refused it; the message says why. |
-| `502` `discord_no_answer` | Discord gave no clear answer: it may have happened. |
+| `502` `discord_no_answer` | Discord gave no clear answer: it may have happened. The message says so, and whether the DM was sent. |
 
 Neither `502` can come from a warning, a note or a reason, whose only Discord call is the DM. Each
-action done is a row in the [audit trail](#audit-trail) (`warning: 123, case 44`).
+action done is a row in the [audit trail](#audit-trail) (`warning: 123, case 44`), and so is one with a
+`502` (`kick: 123, failed`, `kick: 123, no answer from Discord`).
 
 The list's filters: `member` and `moderator` (IDs), `action` and `source`, each repeatable for a
 set; `active` (`true`: timeouts still running, opened in the last 29 days; `false`); `from` (inclusive) and `to` (exclusive) as

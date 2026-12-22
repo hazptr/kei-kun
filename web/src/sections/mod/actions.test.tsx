@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   type ActionResult,
@@ -8,13 +8,14 @@ import {
   CodeRefused,
   MaxReason,
 } from "@/api/gen/mod";
-import { CodeTimedOut } from "@/api/gen/webapi";
+import { CodeConflict, CodeTimedOut } from "@/api/gen/webapi";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
-import { casesQuery, noFilters } from "./model";
+import { caseKey, casesQuery, noFilters } from "./model";
 import { section } from "./routes";
 
 const ana = "1188000000000000472";
 const mod = "1100000000000000001";
+const anId: unknown = expect.stringMatching(/^[0-9a-f]{32}$/);
 
 function fullCase(over: Partial<Case> = {}): Case {
   return {
@@ -50,7 +51,11 @@ const noCases: Cases = { items: [], next: "", people: {} };
 function setup(
   path: string,
   answers: readonly unknown[] = [],
-  { caps = ["mod.warn"], c = fullCase() }: { caps?: string[]; c?: Case } = {},
+  {
+    caps = ["mod.warn"],
+    c = fullCase(),
+    others = [],
+  }: { caps?: string[]; c?: Case; others?: readonly Case[] } = {},
 ) {
   const sent: unknown[] = [];
   const got: string[] = [];
@@ -69,6 +74,10 @@ function setup(
         return Promise.resolve({
           items: [{ id: ana, name: "ana", avatar: "", left: false }],
         } as T);
+      }
+      const other = others.find((o) => p === `/api/m/mod/cases/${o.number}`);
+      if (other !== undefined) {
+        return Promise.resolve(other as T);
       }
       return p === caseApi || p === panel
         ? Promise.resolve((p === caseApi ? c : noCases) as T)
@@ -118,7 +127,7 @@ describe("Actions", () => {
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Actions" })),
     );
     expect(sent).toEqual([
-      ["POST", `/api/m/mod/members/${ana}/warn`, { reason: "rude", dm: true }],
+      ["POST", `/api/m/mod/members/${ana}/warn`, { reason: "rude", dm: true, once: anId }],
     ]);
     await waitFor(() => expect(got.filter((p) => p === panel)).toHaveLength(2));
   });
@@ -132,7 +141,7 @@ describe("Actions", () => {
     await user.click(within(dialog).getByRole("button", { name: "Warn" }));
     expect((await screen.findByRole("status")).textContent).toBe("Case 43DM: Off");
     expect(sent).toEqual([
-      ["POST", `/api/m/mod/members/${ana}/warn`, { reason: "rude", dm: false }],
+      ["POST", `/api/m/mod/members/${ana}/warn`, { reason: "rude", dm: false, once: anId }],
     ]);
   });
 
@@ -143,7 +152,9 @@ describe("Actions", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Text" }), "watch");
     await user.click(within(dialog).getByRole("button", { name: "Note" }));
     expect((await screen.findByRole("status")).textContent).toBe("Case 43");
-    expect(sent).toEqual([["POST", `/api/m/mod/members/${ana}/note`, { text: "watch" }]]);
+    expect(sent).toEqual([
+      ["POST", `/api/m/mod/members/${ana}/note`, { text: "watch", once: anId }],
+    ]);
   });
 
   it.each([
@@ -178,8 +189,38 @@ describe("Actions", () => {
       await user.click(within(dialog).getByRole("button", { name: "Warn" }));
       await screen.findByRole("status");
       expect(sent).toHaveLength(2);
+      expect(sent[1]).toEqual(sent[0]); // the same ID: done once at most
     },
   );
+
+  it("gives each dialog an ID of its own", async () => {
+    const { user, sent } = setup(casePage, [result(), result()]);
+    for (const text of ["one", "two"]) {
+      const dialog = await choose(user, "Note");
+      await user.type(within(dialog).getByRole("textbox"), text);
+      await user.click(within(dialog).getByRole("button", { name: "Note" }));
+      await screen.findByRole("status");
+    }
+    const ids = sent.map((s) => ((s as unknown[])[2] as { once: string }).once);
+    expect(ids).toEqual([anId, anId]);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it("leaves the last result with its case", async () => {
+    const { user, router } = setup(casePage, [result()], {
+      others: [fullCase({ number: 41 })],
+    });
+    await screen.findByRole("heading", { name: "Case 42" });
+    await router.navigate("/m/mod/cases/41");
+    await screen.findByRole("heading", { name: "Case 41" });
+    const dialog = await choose(user, "Warn");
+    await user.type(within(dialog).getByRole("textbox"), "x");
+    await user.click(within(dialog).getByRole("button", { name: "Warn" }));
+    await screen.findByRole("status");
+    await router.navigate(casePage); // cached: no loading state in between
+    await screen.findByRole("heading", { name: "Case 42" });
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 
   it("refuses a text over the limit and closes on Cancel", async () => {
     const { user, sent } = setup(casePage);
@@ -229,7 +270,9 @@ describe("Edit reason", () => {
     await screen.findByText("Raid");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByText("Edited")).toBeDefined();
-    expect(sent).toEqual([["PATCH", `${caseApi}/reason`, { reason: "Raid" }]]);
+    expect(sent).toEqual([
+      ["PATCH", `${caseApi}/reason`, { reason: "Raid", baseReason: "Spam links" }],
+    ]);
     expect(got.filter((p) => p === caseApi)).toHaveLength(1);
   });
 
@@ -240,5 +283,48 @@ describe("Edit reason", () => {
     await user.type(within(dialog).getByRole("textbox"), "!");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByText("You're timed out.")).toBeDefined();
+  });
+
+  it("keeps what was typed when the reason changes elsewhere, and saves on the newer one", async () => {
+    const theirs = fullCase({
+      reason: "Ads",
+      reasonEditedBy: mod,
+      reasonEditedAt: "2026-12-12T09:00:00Z",
+    });
+    const { user, sent, queryClient, got } = setup(casePage, [
+      apiError(409, CodeConflict, "Conflict."),
+      fullCase({ reason: "Ads, twice" }),
+    ]);
+    await user.click(await screen.findByRole("button", { name: "Edit reason" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const box = within(dialog).getByRole("textbox");
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    await user.type(box, "!");
+    await user.click(save);
+    expect(await within(dialog).findByText("Changed elsewhere")).toBeDefined();
+    await waitFor(() => expect(got.filter((p) => p === caseApi).length).toBeGreaterThan(1));
+    act(() => queryClient.setQueryData(caseKey(42), theirs));
+    expect(await within(dialog).findByText("Rowan")).toBeDefined();
+    expect(box).toHaveProperty("value", "Spam links!");
+    expect(save).toHaveProperty("disabled", true);
+    await user.click(within(dialog).getByRole("button", { name: "Discard and reload" }));
+    await waitFor(() => expect(box).toHaveProperty("value", "Ads"));
+    await user.type(box, ", twice");
+    await user.click(save);
+    await screen.findByText("Ads, twice");
+    expect(sent.map((s) => (s as unknown[])[2])).toEqual([
+      { reason: "Spam links!", baseReason: "Spam links" },
+      { reason: "Ads, twice", baseReason: "Ads" },
+    ]);
+  });
+
+  it("loads the case again when the answer was lost", async () => {
+    const { user, got } = setup(casePage, [apiError(503, "timeout", "Timed out.")]);
+    await user.click(await screen.findByRole("button", { name: "Edit reason" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.type(within(dialog).getByRole("textbox"), "!");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByText("Timed out.");
+    await waitFor(() => expect(got.filter((p) => p === caseApi)).toHaveLength(2));
   });
 });

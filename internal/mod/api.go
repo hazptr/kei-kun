@@ -22,7 +22,8 @@ const (
 	// PathCase is one case ({n}: its number), Case; 404 not_found without one.
 	PathCase = "/cases/{n}"
 	// PathCaseReason edits a case's reason (PATCH EditReason, mod.cases.edit): the Case as it is
-	// then; 404 not_found without one.
+	// then; 404 not_found without one, 409
+	// conflict when it changed since.
 	PathCaseReason = "/cases/{n}/reason"
 	// PathWarn warns a member (POST Warn, mod.warn): ActionResult. {user} is their ID, as in every
 	// member action's path, /members/{user}/{action}; 404 not_found for one Discord doesn't know.
@@ -58,18 +59,28 @@ const MaxReason = 512
 // EditReason is PATCH /cases/{n}/reason.
 type EditReason struct {
 	Reason string `json:"reason"`
+	// BaseReason is the reason the edit started from (400 without it): 409 conflict when the case has
+	// another now, unless it is Reason already.
+	BaseReason *string `json:"baseReason" tstype:"string,required"`
 }
 
 // Warn is POST /members/{user}/warn.
 type Warn struct {
 	Reason string `json:"reason"`
 	DM     *bool  `json:"dm,omitempty"` // DM the member; absent: yes
+	Once   string `json:"once,omitempty"`
 }
 
 // Note is POST /members/{user}/note.
 type Note struct {
 	Text string `json:"text"`
+	Once string `json:"once,omitempty"`
 }
+
+// MaxOnce is the longest Once of a Warn or a Note: a random ID its dialog gives every press, so that
+// one sent again after its answer was lost gets the first one's result, and with another text or DM
+// 409 refused. Absent, each request is an action of its own.
+const MaxOnce = 64
 
 // The problems of an action that was done.
 const (
