@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
@@ -63,7 +64,7 @@ func TestParseID(t *testing.T) {
 
 func TestExtCommand(t *testing.T) {
 	t.Parallel()
-	m := New(nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
+	m := New(nil, nil, extissues.New(), time.Now)
 	cmds := m.Commands()
 	if len(cmds) != 1 || cmds[0].Create.Name != "ext" || !slices.Equal(cmds[0].Create.Contexts,
 		[]discord.InteractionContextType{discord.InteractionContextTypeGuild}) || !cmds[0].Create.DefaultMemberPermissions.IsZero() {
@@ -127,16 +128,16 @@ func extSettings() extindex.Settings {
 
 func newExtEnv(t *testing.T) *extEnv {
 	t.Helper()
-	return newExtEnvWith(t, nil, slog.New(slog.DiscardHandler))
+	return newExtEnvWith(t, extissues.New())
 }
 
-// newExtEnvWith is newExtEnv with issues as /ext's issue finder and log as the module's logger.
-func newExtEnvWith(t *testing.T, issues IssueFinder, log *slog.Logger) *extEnv {
+// newExtEnvWith is newExtEnv with issues as /ext's issue finder.
+func newExtEnvWith(t *testing.T, issues IssueFinder) *extEnv {
 	t.Helper()
 	e := &extEnv{t: t, pool: testdb.Pool(t), set: &liveSettings{}, clk: &clock{t: time.Unix(1_766_000_000, 0)}}
 	e.set.set(extSettings())
 	e.idx = extindex.New(e.set, nil, e.pool, testGuild, nil, e.clk.now, slog.New(slog.DiscardHandler))
-	e.m = New(e.idx, e.pool, issues, e.clk.now, log)
+	e.m = New(e.idx, e.pool, issues, e.clk.now)
 	e.client = discordtest.Client(&discordtest.Rest{})
 	e.host = host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds, Inline: true,

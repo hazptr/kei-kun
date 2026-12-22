@@ -16,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -72,7 +73,7 @@ func newScaleEnv(t *testing.T, f IssueFinder) *scaleEnv {
 	}
 	log := slog.New(slog.DiscardHandler)
 	idx := extindex.New(core.Fixed(s), nil, pool, testGuild, nil, time.Now, log)
-	return &scaleEnv{pool: pool, idx: idx, m: New(idx, pool, f, time.Now, log)}
+	return &scaleEnv{pool: pool, idx: idx, m: New(idx, pool, f, time.Now)}
 }
 
 // search is autocomplete's read of q under filter, as the interaction runs it.
@@ -91,7 +92,7 @@ func (e *scaleEnv) search(ctx context.Context, filter extindex.Filter, q string)
 // logged.
 func TestScaleExtLookup(t *testing.T) { //nolint:paralleltest // timings: a parallel test's load would count
 	testdb.Scale(t)
-	e := newScaleEnv(t, nil)
+	e := newScaleEnv(t, extissues.New())
 	queries := []string{
 		"", "a", "k", "ka", "kab", extindextest.ScaleWord(1234), extindextest.ScaleWord(42) + " " + extindextest.ScaleWord(43)[:2], "example common", "exa",
 		"eu.kanade.tachiyomi.extension.en", "qqqqqq", strings.Repeat("ba ", 20), "kabin mo", "tachiyomi", "e", "e k",
@@ -162,7 +163,7 @@ const (
 // with 256-rune titles the escapes double, scaleIssuesOne of them under the first extension and
 // the rest spread over every extension, each keeping the count and its newest 3.
 func scaleIssueFinder(exts []extmatch.Extension) *fakeFinder {
-	f := &fakeFinder{issues: make(map[string]extmatch.Issues, len(exts))}
+	f := &fakeFinder{issues: make(map[string]extissues.Issues, len(exts))}
 	title := strings.Repeat("*", 128) + strings.Repeat("<@1>", 32)
 	for i := range scaleIssues {
 		p := exts[0].Pkg
@@ -178,7 +179,7 @@ func scaleIssueFinder(exts []extmatch.Extension) *fakeFinder {
 	}
 	for _, x := range exts {
 		if _, ok := f.issues[x.Pkg]; !ok {
-			f.issues[x.Pkg] = extmatch.Issues{}
+			f.issues[x.Pkg] = extissues.Issues{}
 		}
 	}
 	return f
@@ -231,7 +232,7 @@ func TestScaleExtIssues(t *testing.T) { //nolint:paralleltest // timings: a para
 		}); err != nil {
 			return "", false, err
 		}
-		e.m.addIssues(ctx, &a)
+		e.m.addIssues(&a)
 		mc := answerMessage(core.Msg.English, &a)
 		if len(mc.Embeds) != 1 {
 			return "", false, fmt.Errorf("answer %q: %+v", q, mc)

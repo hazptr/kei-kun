@@ -1,10 +1,7 @@
 package extlookup
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -14,64 +11,35 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
 
-// fakeFinder answers OpenIssues from a map by package, recording the extensions asked for.
+// fakeFinder answers OpenIssues from a map by package, recording the packages asked for.
 type fakeFinder struct {
 	mu     sync.Mutex
-	issues map[string]extmatch.Issues // a package missing: ok false
-	err    error
-	asked  []extmatch.Extension
+	issues map[string]extissues.Issues // a package missing: ok false
+	asked  []string
 }
 
-func (f *fakeFinder) OpenIssues(_ context.Context, e extmatch.Extension) (extmatch.Issues, bool, error) {
+func (f *fakeFinder) OpenIssues(pkg string) (extissues.Issues, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.asked = append(f.asked, e)
-	if f.err != nil { // with ok and issues: the error alone must keep the field out
-		return extmatch.Issues{Count: 1}, true, f.err
-	}
-	is, ok := f.issues[e.Pkg]
-	return is, ok, nil
+	f.asked = append(f.asked, pkg)
+	is, ok := f.issues[pkg]
+	return is, ok
 }
 
-func (f *fakeFinder) calls() []extmatch.Extension {
+func (f *fakeFinder) calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.asked)
 }
 
-// warnCounter counts the records logged at warn or above.
-type warnCounter struct {
-	mu    sync.Mutex
-	warns []string
-}
-
-func (*warnCounter) Enabled(context.Context, slog.Level) bool { return true }
-
-func (w *warnCounter) Handle(_ context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelWarn {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		w.warns = append(w.warns, r.Message)
-	}
-	return nil
-}
-
-func (w *warnCounter) WithAttrs([]slog.Attr) slog.Handler { return w }
-func (w *warnCounter) WithGroup(string) slog.Handler      { return w }
-
-func (w *warnCounter) logged() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return slices.Clone(w.warns)
-}
-
 // issue is issue n of example-org/app, updated n hours after a fixed time.
-func issue(n int, title string) extmatch.Issue {
-	return extmatch.Issue{
+func issue(n int, title string) extissues.Issue {
+	return extissues.Issue{
 		Repo: "example-org/app", Number: n, Title: title, URL: fmt.Sprintf("https://github.com/example-org/app/issues/%d", n),
 		Updated: time.Unix(1_765_000_000, 0).Add(time.Duration(n) * time.Hour),
 	}
@@ -83,36 +51,36 @@ func TestIssueLines(t *testing.T) {
 	long := strings.Repeat("é", 300)
 	cases := []struct {
 		name string
-		is   extmatch.Issues
+		is   extissues.Issues
 		want string
 	}{
-		{"none", extmatch.Issues{}, "0"},
+		{"none", extissues.Issues{}, "0"},
 		{
 			"one",
-			extmatch.Issues{Count: 1, Top: []extmatch.Issue{issue(12, "Pages blank")}},
+			extissues.Issues{Count: 1, Top: []extissues.Issue{issue(12, "Pages blank")}},
 			"1\n[example-org/app#12](https://github.com/example-org/app/issues/12) Pages blank",
 		},
-		{"more than the top, at most 3 shown", extmatch.Issues{Count: 5, Top: []extmatch.Issue{
+		{"more than the top, at most 3 shown", extissues.Issues{Count: 5, Top: []extissues.Issue{
 			issue(5, "e"), issue(4, "d"), issue(3, "c"), issue(2, "b"), issue(1, "a"),
 		}}, "5\n[example-org/app#5](https://github.com/example-org/app/issues/5) e\n" +
 			"[example-org/app#4](https://github.com/example-org/app/issues/4) d\n" +
 			"[example-org/app#3](https://github.com/example-org/app/issues/3) c"},
-		{"markdown, mentions, links and line breaks defused", extmatch.Issues{Count: 1, Top: []extmatch.Issue{
+		{"markdown, mentions, links and line breaks defused", extissues.Issues{Count: 1, Top: []extissues.Issue{
 			issue(1, "**x** <@1> <@&2> @everyone @here [y](https://evil.example)\n# z `c` ||s|| > q"),
 		}}, "1\n[example-org/app#1](https://github.com/example-org/app/issues/1) " +
 			"\\*\\*x\\*\\* <@1\\> <@&2\\> @\u200beveryone @\u200bhere \\[y\\](https:\u200b//evil.example) # z \\`c\\` \\|\\|s\\|\\| \\> q"},
 		{
 			"a title cut to 100 runes",
-			extmatch.Issues{Count: 1, Top: []extmatch.Issue{issue(1, long)}},
+			extissues.Issues{Count: 1, Top: []extissues.Issue{issue(1, long)}},
 			"1\n[example-org/app#1](https://github.com/example-org/app/issues/1) " + strings.Repeat("é", 99) + "…",
 		},
-		{"a link elsewhere isn't made", extmatch.Issues{Count: 1, Top: []extmatch.Issue{
+		{"a link elsewhere isn't made", extissues.Issues{Count: 1, Top: []extissues.Issue{
 			{Repo: "example-org/app", Number: 1, Title: "t", URL: "https://evil.example/x"},
 		}}, "1\nexample-org/app#1 t"},
-		{"a link that would break out isn't made", extmatch.Issues{Count: 1, Top: []extmatch.Issue{
+		{"a link that would break out isn't made", extissues.Issues{Count: 1, Top: []extissues.Issue{
 			{Repo: "example-org/app", Number: 1, Title: "t", URL: "https://github.com/x)[y](https://evil.example"},
 		}}, "1\nexample-org/app#1 t"},
-		{"a repository with markdown escaped", extmatch.Issues{Count: 1, Top: []extmatch.Issue{
+		{"a repository with markdown escaped", extissues.Issues{Count: 1, Top: []extissues.Issue{
 			{Repo: "example_org/app_x", Number: 1, Title: "", URL: "https://github.com/example_org/app_x/issues/1"},
 		}}, "1\n[example\\_org/app\\_x#1](https://github.com/example_org/app_x/issues/1)"},
 	}
@@ -126,10 +94,10 @@ func TestIssueLines(t *testing.T) {
 // worstIssues are the field's worst case: the largest count, 3 issues of the longest repository
 // name of characters the escapes double, the largest number, 256-rune titles of characters the
 // escapes double and of characters outside the BMP, and links of maxIssueURL bytes.
-func worstIssues() extmatch.Issues {
+func worstIssues() extissues.Issues {
 	repo := strings.Repeat("_", 39) + "/" + strings.Repeat("_", 100)
 	u := githubLink + strings.Repeat("_", maxIssueURL-len(githubLink))
-	return extmatch.Issues{Count: math.MaxInt, Top: []extmatch.Issue{
+	return extissues.Issues{Count: math.MaxInt, Top: []extissues.Issue{
 		{Repo: repo, Number: math.MaxInt, Title: strings.Repeat("*", 256), URL: u},
 		{Repo: repo, Number: math.MaxInt, Title: strings.Repeat("😀", 256), URL: u},
 		{Repo: repo, Number: math.MaxInt, Title: strings.Repeat("<@1>", 64), URL: u},
@@ -138,8 +106,8 @@ func worstIssues() extmatch.Issues {
 
 // hostileIssues are 3 issues of a real-sized repository with 256-rune titles of characters
 // the escapes double, of characters outside the BMP and of mentions.
-func hostileIssues() extmatch.Issues {
-	return extmatch.Issues{Count: 600, Top: []extmatch.Issue{
+func hostileIssues() extissues.Issues {
+	return extissues.Issues{Count: 600, Top: []extissues.Issue{
 		issue(99_999, strings.Repeat("*", 256)), issue(99_998, strings.Repeat("😀", 256)), issue(99_997, strings.Repeat("<@1>", 64)),
 	}}
 }
@@ -153,7 +121,7 @@ func TestIssueLinesLimits(t *testing.T) {
 	for _, text := range []func(core.Msg) string{core.Msg.English, i18ntest.Pseudo(t).Text} {
 		for _, c := range []struct {
 			name   string
-			is     extmatch.Issues
+			is     extissues.Issues
 			linked int
 		}{{"worst", worstIssues(), 0}, {"hostile titles", hostileIssues(), maxIssues}} {
 			w := worstPackage()
@@ -196,14 +164,14 @@ func TestIssueLinesLimits(t *testing.T) {
 func TestIssueLinesPseudo(t *testing.T) {
 	t.Parallel()
 	p := i18ntest.Pseudo(t)
-	is := extmatch.Issues{Count: 2, Top: []extmatch.Issue{issue(1, "Pages blank"), issue(2, "Crash")}}
+	is := extissues.Issues{Count: 2, Top: []extissues.Issue{issue(1, "Pages blank"), issue(2, "Crash")}}
 	i18ntest.NoEnglish(t, p.Text(msgField(fieldIssues)), issueLines(p.Text, &is))
 }
 
 // TestExtOpenIssues: /ext's answer gains the open issues field last with 0, 1 and 5 matching
-// issues; it is absent with a nil finder, when the finder has nothing to search (ok false, as
-// with GitHub unconfigured, its token rejected before any index, or no sync yet) and when it
-// fails (logged at warn, the answer still sent). Only an answer showing a listed package asks.
+// issues; it is absent with nothing published and when the finder has nothing to search (ok false,
+// as with GitHub unconfigured, its token rejected before any index, or no sync yet). Only an answer
+// showing a listed package asks.
 func TestExtOpenIssues(t *testing.T) {
 	t.Parallel()
 	const (
@@ -212,14 +180,13 @@ func TestExtOpenIssues(t *testing.T) {
 		cafe  = "org.test.fr.cafemanga"
 		other = "org.test.de.otherthing"
 	)
-	five := extmatch.Issues{Count: 5, Top: []extmatch.Issue{issue(5, "e"), issue(4, "d"), issue(3, "c")}}
-	f := &fakeFinder{issues: map[string]extmatch.Issues{
-		scans: {Count: 1, Top: []extmatch.Issue{issue(7, "Example Scans: pages blank")}},
+	five := extissues.Issues{Count: 5, Top: []extissues.Issue{issue(5, "e"), issue(4, "d"), issue(3, "c")}}
+	f := &fakeFinder{issues: map[string]extissues.Issues{
+		scans: {Count: 1, Top: []extissues.Issue{issue(7, "Example Scans: pages blank")}},
 		night: {},
 		cafe:  five,
 	}}
-	logs := &warnCounter{}
-	e := newExtEnvWith(t, f, slog.New(logs))
+	e := newExtEnvWith(t, f)
 	e.seedExt()
 	fieldName := msgField(fieldIssues).English()
 	for _, tc := range []struct {
@@ -253,39 +220,24 @@ func TestExtOpenIssues(t *testing.T) {
 	if n := len(f.calls()); n != 4 {
 		t.Errorf("finder asked %d times after a list, a removal and nothing found, want 4", n)
 	}
-	if w := logs.logged(); len(w) != 0 {
-		t.Errorf("warnings %q", w)
-	}
-	// A failing finder: the answer goes out without the field, logged at warn once.
-	f.mu.Lock()
-	f.err = errors.New("map unavailable")
-	f.mu.Unlock()
-	mc := e.ext(extOpts{name: e.id(repoA, scans)})
-	if len(mc.Embeds) != 1 || fieldMap(mc.Embeds[0])[fieldName] != "" || mc.Embeds[0].Title != "Example Scans" {
-		t.Errorf("failing finder: %+v", mc)
-	}
-	if w := logs.logged(); len(w) != 1 {
-		t.Errorf("warnings %q, want one", w)
-	}
-
-	// A nil finder: no field.
+	// Nothing published: no field.
 	n := newExtEnv(t)
 	n.seedExt()
 	if mc := n.ext(extOpts{name: n.id(repoA, scans)}); fieldMap(mc.Embeds[0])[fieldName] != "" {
-		t.Errorf("nil finder: %+v", mc.Embeds[0].Fields)
+		t.Errorf("nothing published: %+v", mc.Embeds[0].Fields)
 	}
 }
 
 // index makes f the GitHub module's map in small (ADR 0011 §8) over one fixture: each issue
 // (newest first) listed under every package the catalog's matcher finds in its title, as hints
 // find them; ok for every package the catalog holds.
-func (f *fakeFinder) index(exts []extmatch.Extension, issues []extmatch.Issue) {
+func (f *fakeFinder) index(exts []extmatch.Extension, issues []extissues.Issue) {
 	m := extmatch.New(exts, nil)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.issues = map[string]extmatch.Issues{}
+	f.issues = map[string]extissues.Issues{}
 	for _, e := range exts {
-		f.issues[e.Pkg] = extmatch.Issues{}
+		f.issues[e.Pkg] = extissues.Issues{}
 	}
 	for _, is := range issues {
 		for _, p := range m.Find(is.Title) {
@@ -306,13 +258,13 @@ func (f *fakeFinder) index(exts []extmatch.Extension, issues []extmatch.Issue) {
 func TestExtIssuesAsHints(t *testing.T) {
 	t.Parallel()
 	f := &fakeFinder{}
-	e := newExtEnvWith(t, f, slog.New(slog.DiscardHandler))
+	e := newExtEnvWith(t, f)
 	e.seedExt()
 	exts, cut, err := e.idx.Extensions(t.Context())
 	if err != nil || cut {
 		t.Fatalf("catalog: %v, cut %v", err, cut)
 	}
-	fixture := []extmatch.Issue{
+	fixture := []extissues.Issue{
 		issue(6, "examplescans and Night Reader both blank"),
 		issue(5, "Unrelated crash"),
 		issue(4, "Alpha Comics login loop"),
@@ -343,8 +295,8 @@ func TestExtIssuesAsHints(t *testing.T) {
 		}
 	}
 	for _, x := range f.calls() {
-		if !slices.ContainsFunc(exts, func(c extmatch.Extension) bool { return c.Pkg == x.Pkg }) {
-			t.Errorf("asked for %q, which the catalog doesn't hold", x.Pkg)
+		if !slices.ContainsFunc(exts, func(c extmatch.Extension) bool { return c.Pkg == x }) {
+			t.Errorf("asked for %q, which the catalog doesn't hold", x)
 		}
 	}
 }

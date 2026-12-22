@@ -94,6 +94,70 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// The two spellings a name is found by though no one typed it so: its last word's final s, and a
+// version glued to it.
+func TestFindSpellings(t *testing.T) {
+	t.Parallel()
+	exts := []Extension{
+		{Pkg: "scans", Names: []string{"Example Scans"}},
+		{Pkg: "scan", Names: []string{"Sample Scan"}},
+		{Pkg: "both1", Names: []string{"Twin Toon"}},
+		{Pkg: "both2", Names: []string{"Twin Toons"}},
+		{Pkg: "one", Names: []string{"Nightmanga"}},
+		{Pkg: "manhwa", Names: []string{"Blue Manhwas"}},
+		{Pkg: "manhua", Names: []string{"Red Manhua"}},
+		{Pkg: "comic", Names: []string{"Green Comics"}},
+		{Pkg: "longer", Names: []string{"Example Scans Reader"}},
+		{Pkg: "middle", Names: []string{"Scans of Night"}},
+		{Pkg: "other", Names: []string{"Quiet Reader"}},
+		{Pkg: "many1", Names: []string{"Many Scans"}},
+		{Pkg: "many2", Names: []string{"Many Scans"}},
+		{Pkg: "many3", Names: []string{"Many Scans"}},
+		{Pkg: "many4", Names: []string{"Many Scans"}},
+		{Pkg: "many5", Names: []string{"Many"}},
+		{Pkg: "ign1", Names: []string{"Hidden Scans"}},
+		{Pkg: "ign2", Names: []string{"Hidden"}},
+		{Pkg: "ign3", Names: []string{"Secret Toon"}},
+		{Pkg: "digits", Names: []string{"Reader2.0"}},
+		{Pkg: "number", Names: []string{"Night 24"}},
+	}
+	m := New(exts, []string{"hidden scan", "Secret Toons"})
+	for _, tt := range []struct {
+		text string
+		want []string
+	}{
+		{"example scan is down", []string{"scans"}},
+		{"ExampleScan is down", []string{"scans"}},
+		{"sample scans, samplescans", []string{"scan"}},
+		{"twin toon", []string{"both1"}},
+		{"twintoons", []string{"both2"}},
+		{"nightmangas", []string{"one"}},
+		{"blue manhwa", []string{"manhwa"}},
+		{"red manhuas", []string{"manhua"}},
+		{"green comic", []string{"comic"}},
+		{"example scans reader", []string{"longer"}},
+		{"example scan reader", []string{"scans"}}, // the last word only
+		{"scan of night", nil},
+		{"quiet readers", nil},
+		{"example scanss", nil},
+		{"many scan", nil}, // four extensions: ambiguous in both spellings, and "Many" isn't meant
+		{"many", []string{"many5"}},
+		{"hidden scan, hidden scans, hiddenscan, hiddenscans", nil},
+		{"secret toon, secret toons", nil},
+		{"Examplescans1.4.24", []string{"scans"}},
+		{"example scan1.6", []string{"scans"}},
+		{"quiet reader1.6.3 fails", []string{"other"}},
+		{"quiet reader16", nil}, // no dot: not a version
+		{"reader2.0", []string{"digits"}},
+		{"Reader 2.0", []string{"digits"}},
+		{"night24", []string{"number"}},
+	} {
+		if got := m.Find(tt.text); !slices.Equal(got, tt.want) {
+			t.Errorf("Find(%q) = %q, want %q", tt.text, got, tt.want)
+		}
+	}
+}
+
 func TestFindZero(t *testing.T) {
 	t.Parallel()
 	var nilMatcher *Matcher

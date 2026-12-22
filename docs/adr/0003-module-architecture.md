@@ -934,9 +934,8 @@ Not decided here; each needs its own ADR when it is wanted:
   module (`status`, `healthcheck`, the dashboard's overview) reads module health through the host,
   and that is not a dependency on a feature. Review enforces the wiring part; `development.md`'s
   architecture check asks "does this module read anything another feature owns?".
-  **Known exceptions, tracked** (ADR 0017's audit, rows 2–4), each removed by its follow-up:
-  `extlookup`'s `/ext` takes `github`'s in-memory issue map as its `IssueFinder` (follow-up: a
-  `ghindex` shared service, its own ADR); the dashboard's member search reads the names `modlog`
+  **Known exceptions, tracked** (ADR 0017's audit, rows 3 and 4), each removed by its follow-up:
+  the dashboard's member search reads the names `modlog`
   records (follow-up: the names move into `people`); the dashboard's overview reads
   `cmdsync.Module.State()` (follow-up: `cmdsync` reclassified as infrastructure). No new exception
   is added without a row there.

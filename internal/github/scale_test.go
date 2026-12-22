@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
@@ -146,7 +147,7 @@ func TestScaleIssueSearch(t *testing.T) {
 	for i := range scaleRepos {
 		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Alias: fmt.Sprintf("r%d", i), Match: MatchOn})
 	}
-	m := New(core.Fixed(s), pool, testGuild, nil, "tok", nil, Discord{}, newClock().now, slog.New(slog.DiscardHandler))
+	m := New(core.Fixed(s), pool, testGuild, nil, "tok", nil, extissues.New(), Discord{}, newClock().now, slog.New(slog.DiscardHandler))
 	queries := []struct{ name, query, repo, state string }{
 		{"one letter", "a", "", ""},
 		{"one letter, all", "e", "r9", "all"},
@@ -258,7 +259,7 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 		s.Repositories = append(s.Repositories, Repository{Repo: scaleRepo(i), Match: MatchOn})
 	}
 	exts, cut := boundExts(scaleCatalog())
-	m := New(core.Fixed(s), pool, testGuild, nil, "tok", &fakeCatalog{exts: exts, cut: cut}, Discord{}, time.Now,
+	m := New(core.Fixed(s), pool, testGuild, nil, "tok", &fakeCatalog{exts: exts, cut: cut}, extissues.New(), Discord{}, time.Now,
 		slog.New(slog.DiscardHandler))
 	before := heapAfterGC()
 	start := time.Now()
@@ -266,13 +267,14 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 		t.Fatal(err)
 	}
 	took := time.Since(start)
-	c := m.catalog.Load()
+	c := m.issues.Current()
 	held := int64(heapAfterGC()) - int64(before)
 	issues := 0
-	for _, p := range c.byPkg {
-		issues += p.count
+	for i := range exts {
+		e, _ := c.Extension(exts[i].Pkg)
+		issues += e.Issues.Count
 	}
-	t.Logf("map: %d extensions, %d listings: built in %v, %.1f MiB", len(c.pkgs), issues,
+	t.Logf("map: %d extensions, %d listings: built in %v, %.1f MiB", c.Len(), issues,
 		took, mib(held))
 	if held > scaleCatalogHeap {
 		t.Errorf("map holds %.1f MiB, more than %.0f MiB", mib(held), mib(scaleCatalogHeap))
@@ -282,21 +284,23 @@ func TestScaleCatalog(t *testing.T) { //nolint:paralleltest // measures the heap
 	}
 	// OpenIssues, /ext's read of the map, for every extension it holds.
 	var slowest, all time.Duration
-	for _, p := range c.pkgs {
+	for i := range exts {
+		p := exts[i].Pkg
 		start := time.Now()
-		is, ok, err := m.OpenIssues(t.Context(), extmatch.Extension{Pkg: p})
+		is, ok := m.issues.OpenIssues(p)
 		took := time.Since(start)
-		if !ok || err != nil || len(is.Top) > maxTop {
-			t.Fatalf("OpenIssues(%s) = %d issues, %v, %v", p, len(is.Top), ok, err)
+		if !ok || len(is.Top) > extissues.MaxTop {
+			t.Fatalf("OpenIssues(%s) = %d issues, %v", p, len(is.Top), ok)
 		}
 		slowest, all = max(slowest, took), all+took
 	}
-	t.Logf("OpenIssues: %d extensions, slowest %v, %v in all", len(c.pkgs), slowest, all)
+	t.Logf("OpenIssues: %d extensions, slowest %v, %v in all", c.Len(), slowest, all)
 	if slowest > scaleOpenIssuesBudget {
 		t.Errorf("OpenIssues took %v, budget %v", slowest, scaleOpenIssuesBudget)
 	}
 	runtime.KeepAlive(c)
 	m.catalog.Store(nil)
+	m.issues.Publish(&extissues.Snapshot{})
 
 	shapes := map[string]func(i int) string{
 		// A name of 9 one-letter words after a distinct one: a chain of nodes each with a map.

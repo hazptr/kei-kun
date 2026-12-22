@@ -42,6 +42,9 @@ type span struct {
 // Dropped forms, and the forms of ignore entries, stay as blockers: they win their span over
 // shorter names and name nothing. Text naming an ambiguous "Example Scans" doesn't name the
 // extension called "Example".
+//
+// A form whose last word has another spelling (otherSpelling) is found by that one too, unless
+// another form or blocker is spelled that way; ignoring a name ignores both spellings.
 func New(exts []Extension, ignore []string) *Matcher {
 	owners, blockers := owners(exts, ignore)
 	root := &node{}
@@ -78,7 +81,7 @@ func owners(exts []Extension, ignore []string) (owners map[string][]string, bloc
 		for _, name := range e.Names {
 			fs := forms(name)
 			target := func(f string) { owners[f] = appendNew(owners[f], e.Pkg) }
-			if len(fs) > 0 && ignored[fs[len(fs)-1]] {
+			if len(fs) > 0 && isIgnored(ignored, fs[len(fs)-1]) {
 				target = func(f string) { blockers[f] = true }
 			}
 			for _, f := range fs {
@@ -87,6 +90,12 @@ func owners(exts []Extension, ignore []string) (owners map[string][]string, bloc
 		}
 	}
 	return owners, blockers
+}
+
+// isIgnored reports whether ignored holds a joined form in either spelling.
+func isIgnored(ignored map[string]bool, joined string) bool {
+	o, ok := otherSpelling(joined)
+	return ignored[joined] || ok && ignored[o]
 }
 
 func appendNew(pkgs []string, pkg string) []string {
@@ -117,8 +126,8 @@ func (n *node) insert(f string, pkgs []string) {
 // forms is how a name can appear in a text: its words, space-separated, and for two or more
 // words also the words joined as one, last. None when the name is too short.
 func forms(name string) []string {
-	key := Normalize(name)
-	joined := strings.ReplaceAll(key, " ", "")
+	ws := matchWords(name)
+	key, joined := strings.Join(ws, " "), strings.Join(ws, "")
 	if letters(joined) < MinLetters {
 		return nil
 	}
@@ -136,7 +145,7 @@ func (m *Matcher) Find(text string) []string {
 		return nil
 	}
 	var out []string
-	for _, s := range m.find(words(fold(text))) {
+	for _, s := range m.find(matchWords(text)) {
 		for _, p := range s.n.pkgs {
 			if !slices.Contains(out, p) {
 				out = append(out, p)
@@ -144,6 +153,36 @@ func (m *Matcher) Find(text string) []string {
 		}
 	}
 	return out
+}
+
+// formEnding is the form that ends with w after n's words: as spelled, else with w's other
+// spelling; nil for none.
+func (n *node) formEnding(w string) *node {
+	if f := n.next[w]; f != nil && f.end {
+		return f
+	}
+	if o, ok := otherSpelling(w); ok {
+		if f := n.next[o]; f != nil && f.end {
+			return f
+		}
+	}
+	return nil
+}
+
+// otherSpelling is a name's last word with its final s removed or added, for the words members
+// spell either way: those ending in scan, toon, manga, manhwa, manhua or comic, less the s.
+func otherSpelling(w string) (string, bool) {
+	base, plural := strings.CutSuffix(w, "s")
+	for _, end := range [...]string{"scan", "toon", "manga", "manhwa", "manhua", "comic"} {
+		if !strings.HasSuffix(base, end) {
+			continue
+		}
+		if plural {
+			return base, true
+		}
+		return w + "s", true
+	}
+	return "", false
 }
 
 // find returns the spans that win over overlapping ones, in text order.
@@ -154,14 +193,11 @@ func (m *Matcher) find(ws []string) []span {
 	var all []span
 	for i := range ws {
 		n := m.root
-		for j := i; j < len(ws) && n.next != nil; j++ {
+		for j := i; j < len(ws) && n != nil; j++ {
+			if f := n.formEnding(ws[j]); f != nil {
+				all = append(all, span{start: i, end: j + 1, n: f})
+			}
 			n = n.next[ws[j]]
-			if n == nil {
-				break
-			}
-			if n.end {
-				all = append(all, span{start: i, end: j + 1, n: n})
-			}
 		}
 	}
 	slices.SortStableFunc(all, func(a, b span) int {

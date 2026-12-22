@@ -90,9 +90,38 @@
       }
     }
   },
-  "hint": "There may already be an issue for this.",
+  "hint": "Open issues with {names}",
   "@hint": {
-    "description": "Support hint: title above up to 3 open issues about an extension a member named."
+    "description": "Support hint: title above up to 3 open issues about the extensions a member named: one name, or two (hint_both).",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "hint_both": "{first} and {second}",
+  "@hint_both": {
+    "description": "Support hint: the names of two extensions, in the title and before an issue about both.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "hint_about": "{names}: {issue}",
+  "@hint_about": {
+    "description": "Support hint about two extensions: one issue's line, the extension it is about (or both, hint_both), then the issue's link and title.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      },
+      "issue": {
+        "type": "String"
+      }
+    }
   },
   "dismiss": "Dismiss",
   "@dismiss": {

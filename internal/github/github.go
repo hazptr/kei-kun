@@ -18,13 +18,14 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/duration"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/github/internal/queries"
 	"github.com/hazptr/kei-kun/internal/memsize"
 )
 
 // Module is the GitHub module (ADR 0011): so far its settings, its health, the index of issues
 // and pull requests kept by the sync job, the live lookup past it, /issue search over it, the
-// catalog map of open issues by extension with OpenIssues over it, references, and support hints
+// open issues by extension it publishes to extissues, references, and support hints
 // with their Dismiss button.
 type Module struct {
 	settings core.Source[Settings]
@@ -71,9 +72,11 @@ type Module struct {
 
 	replies replyLimit // each channel's reply limit (§6)
 
-	// catalog is the catalog job's last map, nil before its first build; openChanged is set by
-	// an item write that changed an open issue, and cleared by the job when it rebuilds.
-	catalog     atomic.Pointer[catalogMap]
+	// catalog is the catalog job's last build, nil before the first; issues is where its
+	// snapshot is published and hints read it. openChanged is set by an item write that changed
+	// an open issue, and cleared by the job when it rebuilds.
+	catalog     atomic.Pointer[catalogBuild]
+	issues      *extissues.Service
 	openChanged atomic.Bool
 
 	limits *refLimits // the references' own limits and the paused channels (§6)
@@ -125,14 +128,15 @@ const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessag
 
 // New returns the module for guild. client is GitHub's API (NewClient with token); token is
 // the GitHub token, "" when none is configured: the module then requests nothing (§3). catalog
-// lists the extensions hints and OpenIssues match (§8; extindex.Service). dc is Discord, for
+// lists the extensions hints match (§8; extindex.Service), and issues is where their open
+// issues are published, for the hints and for other features. dc is Discord, for
 // the references' replies. now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, client *Client, token string,
-	catalog Catalog, dc Discord, now func() time.Time, log *slog.Logger,
+	catalog Catalog, issues *extissues.Service, dc Discord, now func() time.Time, log *slog.Logger,
 ) *Module {
 	log = log.With(slog.String("module", "github"))
 	m := &Module{
-		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, now: now,
+		settings: settings, pool: pool, guild: guild, client: client, token: token, catalogSrc: catalog, issues: issues, now: now,
 		log: log, discord: dc, queue: actionq.New(replyConfig(dc.Global), now, log), size: memsize.New().Of,
 		limits: newRefLimits(), hintLimits: newHintLimits(), stepDB: pool,
 		budget: func(ctx context.Context) (context.Context, context.CancelFunc) {

@@ -17,7 +17,6 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
 // hintJob is a hint to send: the issues to show for message by author in channel (a thread
@@ -55,21 +54,21 @@ func (m *Module) hintChannel(s *Settings, ch snowflake.ID) (ok, thread bool, nam
 
 // onHints is the hints' part of the chain step (§9). It never waits on Discord or GitHub (ADR
 // 0014 §1): it reads the message, the settings, the caches (a thread's parent and name, the
-// staff rule) and the published catalog map, applies the in-memory limits, and only in a thread
+// staff rule) and the published snapshot (extissues), applies the in-memory limits, and only in a thread
 // whose message they would admit reads the thread's stored limits (one statement, on ctx, which
 // OnMessage bounds with db.Bound). Admitted, it takes the limits and queues the hint on the reply
 // queue, keyed by channel; in trial and in Shadow (which read the stored limits but never write
 // them) it logs the would-be hint instead and queues nothing.
 func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) error {
-	c := m.catalog.Load()
-	if c == nil || len(c.pkgs) == 0 {
+	open := m.issues.Current()
+	if open.Len() == 0 {
 		return nil
 	}
 	text, thread, ok := m.hintable(s, msg)
 	if !ok {
 		return nil
 	}
-	named := c.matcher.Find(text)
+	named := open.Find(text)
 	if len(named) == 0 || len(named) > maxHintExtensions {
 		return nil
 	}
@@ -80,7 +79,7 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 		return nil
 	}
 	pkgs := m.hintLimits.mayAdmit(e.ChannelID, author, named, thread, now)
-	if len(pickIssues(c, pkgs)) == 0 {
+	if len(pickIssues(open, pkgs)) == 0 {
 		return nil
 	}
 	if thread {
@@ -93,7 +92,7 @@ func (m *Module) onHints(ctx context.Context, s *Settings, msg *core.Message) er
 		}
 		pkgs = withoutPkgs(pkgs, th.pkgs)
 	}
-	issues := pickIssues(c, pkgs)
+	issues := pickIssues(open, pkgs)
 	hinted, _ := hintedPkgs(issues)
 	if len(issues) == 0 || !m.hintLimits.admit(e.ChannelID, author, hinted, thread, now) {
 		return nil
@@ -204,9 +203,9 @@ func (m *Module) hint(ctx context.Context, j *hintJob) error {
 		m.hintUnsent(j)
 		return nil
 	}
-	shown := make([]extmatch.Issue, len(issues))
+	shown := make([]HintIssue, len(issues))
 	for i := range issues {
-		shown[i] = issues[i].issue
+		shown[i] = HintIssue{Issue: issues[i].issue, Extensions: issues[i].names}
 	}
 	sent, err := m.send(ctx, j.channel, HintReply(j.message, j.author, threadOf(j), shown))
 	if err != nil {

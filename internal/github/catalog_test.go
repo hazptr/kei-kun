@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
@@ -119,14 +120,11 @@ func (h *syncHarness) catalog(d time.Duration) {
 // open is OpenIssues for pkg, as "count: #n #n …" or "not ok".
 func (h *syncHarness) open(pkg string) string {
 	h.t.Helper()
-	is, ok, err := h.m.OpenIssues(h.ctx, ext(pkg))
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	is, ok := h.m.issues.OpenIssues(pkg)
 	return issuesText(is, ok)
 }
 
-func issuesText(is extmatch.Issues, ok bool) string {
+func issuesText(is extissues.Issues, ok bool) string {
 	if !ok {
 		return "not ok"
 	}
@@ -164,52 +162,11 @@ func TestCatalogTitleAndFormField(t *testing.T) {
 	if got, want := h.open("example.unknown"), "not ok"; got != want {
 		t.Errorf("a package the map doesn't hold = %q, want %q", got, want)
 	}
-	is, _, _ := h.m.OpenIssues(h.ctx, ext(scansPkg))
+	is, _ := h.m.issues.OpenIssues(scansPkg)
 	if top := is.Top[0]; top.URL != "https://github.com/Example-Org/App/issues/2" || top.Title != "Crash on open" ||
 		!top.Updated.Equal(at(2)) {
 		t.Errorf("top = %+v", top)
 	}
-}
-
-// The top keeps the newest 3 of an extension's issues, a tie keeping the one met first; the
-// count is every issue; an issue naming two extensions is listed under both; titles are kept
-// to one rune past the 100 a hint shows.
-func TestCatalogMapTop(t *testing.T) {
-	t.Parallel()
-	c := &catalogMap{matcher: extmatch.New(catalogFixture(), nil), byPkg: map[string]*pkgIssues{scansPkg: {}, readerPkg: {}}}
-	long := "Example Scans " + strings.Repeat("é", 200)
-	for _, it := range []openIssue{
-		{Number: 1, Title: "Example Scans one", Updated: at(1)},
-		{Number: 2, Title: "Example Scans two", Updated: at(5)},
-		{Number: 3, Title: "Example Scans and Other Reader", Updated: at(3)},
-		{Number: 4, Title: long, Updated: at(5)},
-		{Number: 5, Title: "Nothing named", FormValue: "Other Reader", Updated: at(9)},
-		{Number: 6, Title: "Example Scans old", Updated: at(0)},
-	} {
-		c.add(&matchRepo{key: "example-org/app", name: "example-org/app"}, &it)
-	}
-	got := issuesText(extmatch.Issues{Count: c.byPkg[scansPkg].count, Top: deref(c.byPkg[scansPkg].top)}, true)
-	if want := "5: example-org/app#2 example-org/app#4 example-org/app#3"; got != want {
-		t.Errorf("Example Scans = %q, want %q", got, want)
-	}
-	got = issuesText(extmatch.Issues{Count: c.byPkg[readerPkg].count, Top: deref(c.byPkg[readerPkg].top)}, true)
-	if want := "2: example-org/app#5 example-org/app#3"; got != want {
-		t.Errorf("Other Reader = %q, want %q", got, want)
-	}
-	if c.byPkg[scansPkg].top[2] != c.byPkg[readerPkg].top[1] {
-		t.Error("an issue naming two extensions isn't shared")
-	}
-	if title := c.byPkg[scansPkg].top[1].title; title != string([]rune(long)[:maxMapTitle]) {
-		t.Errorf("title kept = %d runes, want %d", len([]rune(title)), maxMapTitle)
-	}
-}
-
-func deref(top []*mapIssue) []extmatch.Issue {
-	out := make([]extmatch.Issue, len(top))
-	for i, t := range top {
-		out[i] = t.issue()
-	}
-	return out
 }
 
 // Repositories with match off, and those whose rows aren't in use, are left out; with none left
@@ -285,10 +242,9 @@ func TestOpenIssuesNotOK(t *testing.T) {
 		t.Errorf("match off = %q", got)
 	}
 
-	noToken := New(h.set, h.pool, testGuild, h.c, "", h.cat, Discord{}, h.clk.now, h.m.log)
-	noToken.catalog.Store(h.m.catalog.Load())
-	if is, ok, err := noToken.OpenIssues(h.ctx, ext(scansPkg)); ok || err != nil {
-		t.Errorf("no token = %v, %v, %v", is, ok, err)
+	noToken := New(h.set, h.pool, testGuild, h.c, "", h.cat, extissues.New(), Discord{}, h.clk.now, h.m.log)
+	if jobs := noToken.Jobs(); len(jobs) != 0 { // nothing builds or publishes
+		t.Errorf("jobs without a token = %v", jobs)
 	}
 }
 
@@ -314,8 +270,8 @@ func TestOpenIssuesTokenRejected(t *testing.T) {
 		t.Fatal("token not rejected")
 	}
 	h.catalog(0)
-	if is, ok, err := h.m.OpenIssues(h.ctx, ext(scansPkg)); ok || err != nil {
-		t.Errorf("rejected before any index = %v, %v, %v", is, ok, err)
+	if is, ok := h.m.issues.OpenIssues(scansPkg); ok {
+		t.Errorf("rejected before any index = %v, %v", is, ok)
 	}
 	rejecting.Store(false)
 	h.run(probeEvery)
@@ -358,9 +314,9 @@ func TestOpenIssuesDuringRebuild(t *testing.T) {
 				default:
 				}
 				for _, p := range []string{scansPkg, readerPkg} {
-					is, ok, err := h.m.OpenIssues(h.ctx, ext(p))
-					if !ok || err != nil || is.Count != 1 || len(is.Top) != 1 {
-						errs <- fmt.Sprintf("%s: %+v, %v, %v", p, is, ok, err)
+					is, ok := h.m.issues.OpenIssues(p)
+					if !ok || is.Count != 1 || len(is.Top) != 1 {
+						errs <- fmt.Sprintf("%s: %+v, %v", p, is, ok)
 						return
 					}
 				}
@@ -393,9 +349,9 @@ func TestOpenIssuesAsHints(t *testing.T) {
 	)
 	h.run(0)
 	h.catalog(0)
-	c := h.m.catalog.Load()
+	c := h.m.issues.Current()
 	for _, msg := range []string{"Example Scans is down", "other reader won't load"} {
-		named := c.matcher.Find(hintText(msg, ""))
+		named := c.Find(hintText(msg, ""))
 		if len(named) != 1 {
 			t.Fatalf("%q names %v", msg, named)
 		}
@@ -404,9 +360,9 @@ func TestOpenIssuesAsHints(t *testing.T) {
 		for _, hi := range picked {
 			hinted = append(hinted, fmt.Sprintf("%s#%d", hi.issue.Repo, hi.issue.Number))
 		}
-		is, ok, err := h.m.OpenIssues(h.ctx, ext(named[0]))
-		if !ok || err != nil {
-			t.Fatalf("%s: %v, %v", named[0], ok, err)
+		is, ok := h.m.issues.OpenIssues(named[0])
+		if !ok {
+			t.Fatalf("%s: not ok", named[0])
 		}
 		shown := make([]string, 0, len(is.Top))
 		for _, it := range is.Top {
@@ -628,25 +584,25 @@ func TestCatalogMatcherReuse(t *testing.T) {
 	h.run(pollEvery)
 	h.catalog(catalogTick)
 	c := h.m.catalog.Load()
-	if c == first || c.matcher != first.matcher || h.cat.count() != 1 {
-		t.Errorf("issue rebuild: new map %v, same matcher %v, catalog reads %d", c != first, c.matcher == first.matcher, h.cat.count())
+	if c == first || c.exts != first.exts || h.cat.count() != 1 {
+		t.Errorf("issue rebuild: new map %v, same matcher %v, catalog reads %d", c != first, c.exts == first.exts, h.cat.count())
 	}
 	h.catalog(catalogEvery)
-	if c := h.m.catalog.Load(); c.matcher != first.matcher || h.cat.count() != 2 {
-		t.Errorf("unchanged catalog: same matcher %v, catalog reads %d", c.matcher == first.matcher, h.cat.count())
+	if c := h.m.catalog.Load(); c.exts != first.exts || h.cat.count() != 2 {
+		t.Errorf("unchanged catalog: same matcher %v, catalog reads %d", c.exts == first.exts, h.cat.count())
 	}
 	h.cat.set(ext(scansPkg, "Example Scans", "Example Mirror"), ext(readerPkg, "Other Reader"))
 	h.catalog(catalogEvery)
-	if c := h.m.catalog.Load(); c.matcher == first.matcher {
+	if c := h.m.catalog.Load(); c.exts == first.exts {
 		t.Error("changed catalog: matcher reused")
 	}
-	second := h.m.catalog.Load().matcher
+	second := h.m.catalog.Load().exts
 	s := h.set.Current()
 	s.HintIgnore = "nothing listed"
 	h.set.set(s)
 	h.catalog(catalogTick)
-	if c := h.m.catalog.Load(); c.matcher == second || h.cat.count() != 4 {
-		t.Errorf("changed hint_ignore: matcher reused %v, catalog reads %d", c.matcher == second, h.cat.count())
+	if c := h.m.catalog.Load(); c.exts == second || h.cat.count() != 4 {
+		t.Errorf("changed hint_ignore: matcher reused %v, catalog reads %d", c.exts == second, h.cat.count())
 	}
 }
 

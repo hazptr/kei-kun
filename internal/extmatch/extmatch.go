@@ -13,8 +13,8 @@
 package extmatch
 
 import (
+	"regexp"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -27,21 +27,6 @@ import (
 type Extension struct {
 	Pkg   string
 	Names []string // Names(name, sourceNames)
-}
-
-// Issue is one open issue that names an extension.
-type Issue struct {
-	Repo    string // owner/name
-	Number  int
-	Title   string
-	URL     string
-	Updated time.Time
-}
-
-// Issues is a count of matching open issues and the newest few.
-type Issues struct {
-	Count int
-	Top   []Issue // at most 3, newest updated first
 }
 
 // Names lists the names members use for a package: its name, or for a v1 name "App: Name" the
@@ -138,11 +123,15 @@ func (n *Normalizer) fold(s string) {
 	n.stripAccents()
 }
 
-// fold is Normalizer.fold on a Normalizer of its own, as a string.
-func fold(s string) string {
+// gluedVersion is a version, numbers joined by dots, right after a letter.
+var gluedVersion = regexp.MustCompile(`(\p{L}\p{M}*)(\d+(?:\.\d+)+)`)
+
+// matchWords is the words of s as names are matched: Normalize's, a version glued to a word
+// split off it first ("Examplescans1.4.24").
+func matchWords(s string) []string {
 	n := NewNormalizer()
 	n.fold(s)
-	return string(n.nfc)
+	return words(gluedVersion.ReplaceAllString(string(n.nfc), "${1} ${2}"))
 }
 
 // stripAccents drops the nonspacing marks on Latin, Greek and Cyrillic letters of n.folded into

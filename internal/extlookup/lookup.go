@@ -1,6 +1,6 @@
 // Package extlookup answers /ext (ADR 0010's lookup amendment, ADR 0017 §1): autocomplete and
 // answers over the extension index, read through extindex's calls, with the open issues field
-// from the GitHub module's map.
+// from the shared snapshot (extissues).
 package extlookup
 
 import (
@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/extindex"
-	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/extissues"
 )
 
 // /ext (ADR 0010, the lookup amendment). Command and option names are also the interaction
@@ -61,21 +60,18 @@ type index interface {
 	Filter() extindex.Filter
 }
 
-// IssueFinder finds the open issues that name an extension (ADR 0011 §8, §10): the GitHub
-// module, which main passes when it is built (a known exception to the dependency rule, ADR
-// 0017 §1, audit row 2). /ext passes the extension's pkg alone: the module's map is keyed by
-// pkg. ok is false when it has nothing to search.
+// IssueFinder finds the open issues that name the extension pkg, in memory (ADR 0011 §8, §10):
+// extissues.Service. ok is false when there is nothing to count.
 type IssueFinder interface {
-	OpenIssues(ctx context.Context, e extmatch.Extension) (extmatch.Issues, bool, error)
+	OpenIssues(pkg string) (is extissues.Issues, ok bool)
 }
 
 // Module answers /ext from the extension index.
 type Module struct {
 	idx    index
 	pool   *pgxpool.Pool
-	issues IssueFinder // nil without the GitHub module
+	issues IssueFinder
 	now    func() time.Time
-	log    *slog.Logger
 	// shows is /ext's channel limit on public answers.
 	shows showLimit
 }
@@ -83,16 +79,15 @@ type Module struct {
 var _ core.Commander = (*Module)(nil)
 
 // New returns the module. idx is the extension index; pool runs its reads in a read-only
-// transaction; issues finds /ext's open issues, nil without the GitHub module (an untyped nil:
-// a nil pointer in the interface would be called); now is the clock.
-func New(idx index, pool *pgxpool.Pool, issues IssueFinder, now func() time.Time, log *slog.Logger) *Module {
-	return &Module{idx: idx, pool: pool, issues: issues, now: now, log: log.With(slog.String("module", Name))}
+// transaction; issues finds /ext's open issues; now is the clock.
+func New(idx index, pool *pgxpool.Pool, issues IssueFinder, now func() time.Time) *Module {
+	return &Module{idx: idx, pool: pool, issues: issues, now: now}
 }
 
 // Name implements core.Module.
 func (*Module) Name() string { return Name }
 
-// IssueFinder is the finder /ext asks for open issues, as New was given it: nil without one.
+// IssueFinder is the finder /ext asks for open issues, as New was given it.
 // main's wiring is checked through it.
 func (m *Module) IssueFinder() IssueFinder { return m.issues }
 
@@ -290,7 +285,7 @@ func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.C
 	if err != nil {
 		return fmt.Errorf("/ext: %w", err)
 	}
-	m.addIssues(ctx, &a)
+	m.addIssues(&a)
 	mc := answerMessage(core.Msg.English, &a) // English until the module's i18n slice
 	now, public := m.now(), false
 	switch show := data.Bool(optShow); {
@@ -311,21 +306,13 @@ func (m *Module) slashExt(data discord.SlashCommandInteractionData, e *handler.C
 	return nil
 }
 
-// addIssues gives a found package its open issues from the finder (ADR 0011 §10), read from
-// the GitHub module's map in memory: none without a finder, when it has nothing to search, or
-// when it fails (logged at warn; the answer goes out without them).
-func (m *Module) addIssues(ctx context.Context, a *answer) {
-	if m.issues == nil || a.found == nil {
+// addIssues gives a found package its open issues (ADR 0011 §10): none when there is nothing to
+// count.
+func (m *Module) addIssues(a *answer) {
+	if a.found == nil {
 		return
 	}
-	// The map is keyed by pkg (the catalog's names already built it), so the extension goes by
-	// its pkg alone.
-	is, ok, err := m.issues.OpenIssues(ctx, extmatch.Extension{Pkg: a.found.pkg.Pkg})
-	if err != nil {
-		m.log.WarnContext(ctx, "find open issues", slog.String("pkg", a.found.pkg.Pkg), slog.Any("err", err))
-		return
-	}
-	if ok {
+	if is, ok := m.issues.OpenIssues(a.found.pkg.Pkg); ok {
 		a.found.issues = &is
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -49,7 +50,7 @@ const (
 	uncachedRole  snowflake.ID = 9104
 	thirdPkg                   = "example.third"
 	fourthPkg                  = "example.fourth"
-	hintTitleText              = "There may already be an issue for this."
+	hintTitleText              = "Open issues with "
 )
 
 // hintsHarness is the module with hints on over the sync harness's index of example-org/app
@@ -111,7 +112,7 @@ func (h *hintsHarness) build() {
 	// exemptRole is a group's assigned to github.hint_exempt besides Staff.
 	acc := accesstest.New(h.t, accesstest.InScope([]snowflake.ID{staffRole}, ScopeHintExempt, exemptRole), declarations())
 	dc := Discord{Access: acc, REST: h.rest, Caches: h.client.Caches}
-	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, dc, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
+	h.m = New(h.set, h.pool, testGuild, h.c, "tok", h.cat, extissues.New(), dc, h.clk.now, slog.New(slog.NewTextHandler(h.logs, nil)))
 	h.m.perPage, h.m.minPerPage = 2, 1
 }
 
@@ -178,12 +179,13 @@ func (h *hintsHarness) hints(ch snowflake.ID) [][]string {
 
 // hintLines are a hint's issues as "owner/name#n", or nil for a message that isn't a hint.
 func hintLines(mc *discord.MessageCreate) []string {
-	if len(mc.Embeds) != 1 || mc.Embeds[0].Title != hintTitleText {
+	if len(mc.Embeds) != 1 || !strings.HasPrefix(mc.Embeds[0].Title, hintTitleText) {
 		return nil
 	}
 	var out []string
 	for l := range strings.SplitSeq(mc.Embeds[0].Description, "\n") {
-		ref, _, _ := strings.Cut(strings.TrimPrefix(l, "["), "]")
+		_, ref, _ := strings.Cut(l, "[") // after the extension's name, with two
+		ref, _, _ = strings.Cut(ref, "]")
 		out = append(out, strings.ReplaceAll(ref, `\`, ""))
 	}
 	return out
@@ -605,6 +607,43 @@ func TestHintsThreadLimits(t *testing.T) {
 	}
 }
 
+// TestHintsNameExtensions: the hint names the extensions whose issues it shows, not every one the
+// message names, and each issue's when they are two; both spellings find them.
+func TestHintsNameExtensions(t *testing.T) {
+	t.Parallel()
+	h := newHintsHarness(t)
+	h.cat.set(ext(scansPkg, "Example Scans", "Example Mirror"), ext(readerPkg, "Other Reader"), ext(thirdPkg, "Third Source"),
+		ext("example.quiet", "Quiet Comics"))
+	h.catalog(catalogEvery)
+	h.addThread(9051, hintChan, discord.ChannelTypeGuildPublicThread, "t")
+	const ref = "[example-org/app#%d](https://github.com/example-org/app/issues/%[1]d) "
+	third := fmt.Sprintf(ref, 4) + "Third Source login"
+	other := fmt.Sprintf(ref, 3) + "Other Reader timeout"
+	for i, tt := range []struct {
+		ch                snowflake.ID
+		text, title, body string
+	}{
+		{hintChan, "other reader1.4.2 and third sources", "Open issues with Other Reader", other}, // Source has one spelling
+		{hintChan, "Third Source and Other Reader", "Open issues with Third Source and Other Reader", "Third Source: " + third + "\nOther Reader: " + other},
+		{hintChan, "Third Source and Quiet Comic", "Open issues with Third Source", third}, // no issue names the second
+		{hintChan, "is example mirror down", "Open issues with Example Scans", ""},
+		{hintChan, "examplescan1.4.2", "Open issues with Example Scans", ""},
+		{9051, "Other Reader", "Open issues with Other Reader", other},
+		{9051, "Third Source and Other Reader", "Open issues with Third Source", third}, // the second hinted there before
+	} {
+		h.m.hintLimits = newHintLimits()
+		before := len(h.rest.Created())
+		h.post(hintMsg(snowflake.ID(100+i), tt.ch, member, tt.text))
+		c := h.rest.Created()[before:]
+		if len(c) != 1 || len(c[0].Message.Embeds) != 1 {
+			t.Fatalf("%q: %d messages", tt.text, len(c))
+		}
+		if e := c[0].Message.Embeds[0]; e.Title != tt.title || (tt.body != "" && e.Description != tt.body) {
+			t.Errorf("%q: title %q, body %q; want %q, %q", tt.text, e.Title, e.Description, tt.title, tt.body)
+		}
+	}
+}
+
 // TestHintsThreadQueuedTwice: two messages in a thread naming the same extension before the
 // first hint is sent: the second is refused by the worker's own read of the stored limits.
 func TestHintsThreadQueuedTwice(t *testing.T) {
@@ -776,15 +815,17 @@ func TestHintsOffBeforeRun(t *testing.T) {
 // the extensions shown and the repository of each one's first issue.
 func TestPickIssues(t *testing.T) {
 	t.Parallel()
-	a := &mapIssue{key: appRepo, repo: "Example-Org/App", number: 1, updated: at(1)}
-	b := &mapIssue{key: appRepo, repo: "Example-Org/App", number: 2, updated: at(5)}
-	c := &mapIssue{key: "example-org/other", repo: "example-org/other", number: 3, updated: at(3)}
-	d := &mapIssue{key: appRepo, repo: "Example-Org/App", number: 4, updated: at(4)}
-	m := &catalogMap{byPkg: map[string]*pkgIssues{
-		scansPkg:  {count: 3, top: []*mapIssue{b, d, a}},
-		readerPkg: {count: 2, top: []*mapIssue{b, c}},
-		thirdPkg:  {},
-	}}
+	m := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{
+		ext(scansPkg, "Example Scans"), ext(readerPkg, "Other Reader"), ext(thirdPkg, "Third Source"),
+	}, nil), true)
+	for _, it := range []extissues.Issue{
+		{Key: appRepo, Repo: "Example-Org/App", Number: 1, Title: "Example Scans", Updated: at(1)},
+		{Key: appRepo, Repo: "Example-Org/App", Number: 2, Title: "Example Scans, Other Reader", Updated: at(5)},
+		{Key: "example-org/other", Repo: "example-org/other", Number: 3, Title: "Other Reader", Updated: at(3)},
+		{Key: appRepo, Repo: "Example-Org/App", Number: 4, Title: "Example Scans", Updated: at(4)},
+	} {
+		m.Add(&it, "")
+	}
 	got := pickIssues(m, []string{readerPkg, scansPkg})
 	nums := make([]int, 0, len(got))
 	for _, h := range got {
@@ -793,7 +834,8 @@ func TestPickIssues(t *testing.T) {
 	if !slices.Equal(nums, []int{2, 4, 3}) {
 		t.Fatalf("issues = %v", nums)
 	}
-	if got[0].issue.URL != "https://github.com/Example-Org/App/issues/2" || !slices.Equal(got[0].pkgs, []string{readerPkg, scansPkg}) {
+	if got[0].issue.URL != "https://github.com/Example-Org/App/issues/2" || !slices.Equal(got[0].pkgs, []string{readerPkg, scansPkg}) ||
+		!slices.Equal(got[0].names, []string{"Other Reader", "Example Scans"}) {
 		t.Errorf("first = %+v", got[0])
 	}
 	pkgs, repos := hintedPkgs(got)
@@ -824,14 +866,12 @@ func TestHintsHungDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.Caches.AddChannel(th)
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Access: testAccess(t), Caches: c.Caches},
+		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), Caches: c.Caches},
 			time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
-		issue := &mapIssue{key: appRepo, repo: appRepo, number: 1, title: "Example Scans", updated: at(1)}
-		m.catalog.Store(&catalogMap{
-			matcher: extmatch.New([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), pkgs: []string{scansPkg},
-			byPkg: map[string]*pkgIssues{scansPkg: {count: 1, top: []*mapIssue{issue}}},
-		})
+		snap := extissues.NewSnapshot(extissues.NewCatalog([]extmatch.Extension{ext(scansPkg, "Example Scans")}, nil), true)
+		snap.Add(&extissues.Issue{Key: appRepo, Repo: appRepo, Number: 1, Title: "Example Scans", Updated: at(1)}, "")
+		m.issues.Publish(snap)
 		msg := hintMsg(1, hintThread, member, "Example Scans is broken")
 		start := time.Now()
 		v, err := m.OnMessage(t.Context(), &core.Message{Event: discordtest.GuildMessage(c, msg)})

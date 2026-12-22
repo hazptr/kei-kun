@@ -226,6 +226,15 @@ linters:
             - github.com/hazptr/kei-kun/internal/httpbody
             - github.com/hazptr/kei-kun/internal/outbound
             - github.com/hazptr/kei-kun/internal/settings
+        # Open issues by extension are a shared service (ADR 0017): github publishes them, other
+        # features read them; it imports no feature.
+        extissues-no-features:
+          list-mode: strict
+          files: ["**/internal/extissues/**"]
+          allow:
+            - $gostd
+            - github.com/hazptr/kei-kun/internal/extissues
+            - github.com/hazptr/kei-kun/internal/extmatch
         # The access service is consumed through interfaces (ADR 0018): only cmd/kei-kun builds
         # it; features declare capabilities and scopes in core terms. Tests use accesstest.
         access-consumers:

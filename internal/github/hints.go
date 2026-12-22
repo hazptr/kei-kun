@@ -8,6 +8,7 @@ import (
 
 	"github.com/disgoorg/snowflake/v2"
 
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
@@ -52,38 +53,35 @@ func pointsAtIssue(content string, repos refRepos) bool {
 // skipped text, after threadName, the name of the forum post the message starts ("" for any
 // other message). Pure.
 func hintText(content, threadName string) string {
-	text := skipText(content)
+	text := extmatch.SkipText(content)
 	if threadName != "" {
 		text = threadName + "\n" + text
 	}
 	return text
 }
 
-// hintIssue is an open issue a hint shows: as extmatch shares it, its repository's configured
-// key (what a thread's hint row stores) and the named extensions it is listed under.
+// hintIssue is an open issue a hint shows, with the named extensions it is listed under: their
+// packages and, in the same order, their display names.
 type hintIssue struct {
-	issue extmatch.Issue
-	key   string
+	issue extissues.Issue
 	pkgs  []string
+	names []string
 }
 
-// pickIssues are the open issues c lists under pkgs (§9 step 3), each once, newest updated
+// pickIssues are the open issues s lists under pkgs (§9 step 3), each once, newest updated
 // first (a tie keeps the order of pkgs, then of each extension's top), at most maxHintIssues.
 // Pure.
-func pickIssues(c *catalogMap, pkgs []string) []hintIssue {
+func pickIssues(s *extissues.Snapshot, pkgs []string) []hintIssue {
 	var out []hintIssue
 	for _, p := range pkgs {
-		e := c.byPkg[p]
-		if e == nil {
-			continue
-		}
-		for _, it := range e.top {
-			i := slices.IndexFunc(out, func(h hintIssue) bool { return h.key == it.key && h.issue.Number == it.number })
-			if i >= 0 {
-				out[i].pkgs = append(out[i].pkgs, p)
-				continue
+		e, _ := s.Extension(p) // one it doesn't hold has no issues
+		for _, it := range e.Issues.Top {
+			i := slices.IndexFunc(out, func(h hintIssue) bool { return h.issue.Key == it.Key && h.issue.Number == it.Number })
+			if i < 0 {
+				i = len(out)
+				out = append(out, hintIssue{issue: it})
 			}
-			out = append(out, hintIssue{issue: it.issue(), key: it.key, pkgs: []string{p}})
+			out[i].pkgs, out[i].names = append(out[i].pkgs, p), append(out[i].names, e.Name)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b hintIssue) int { return b.issue.Updated.Compare(a.issue.Updated) })
@@ -97,7 +95,7 @@ func hintedPkgs(issues []hintIssue) (pkgs, repos []string) {
 	for i := range issues {
 		for _, p := range issues[i].pkgs {
 			if !slices.Contains(pkgs, p) {
-				pkgs, repos = append(pkgs, p), append(repos, issues[i].key)
+				pkgs, repos = append(pkgs, p), append(repos, issues[i].issue.Key)
 			}
 		}
 	}

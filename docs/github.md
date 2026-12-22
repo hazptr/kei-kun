@@ -5,10 +5,10 @@ an index of the issues and pull requests of the server's public GitHub repositor
 references, `/issue search`, support hints and `/ext`'s open issues from it. So far its settings,
 its health, its API client (`fetch.go`), its replies (`render.go`), the index (`sync.go`,
 `resync.go`), `/issue search` (`search.go`), the live lookup past the index (`lookup.go`), the
-token state (`token.go`), the catalog map of open issues by extension with `OpenIssues`
+token state (`token.go`), the open issues by extension it publishes to `internal/extissues`
 (`catalog.go`), references (`refs.go`, `references.go`) and support hints (`hints.go`,
-`hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; `OpenIssues` feeds `/ext`'s open
-issues field ([extensions.md](extensions.md#ext)).
+`hintreply.go`) with their `Dismiss` button (`dismiss.go`) exist; `/ext`'s open
+issues field reads what it publishes ([extensions.md](extensions.md#ext)).
 
 ## Modes
 
@@ -17,7 +17,7 @@ The module's mode (`modules` `github`: Off, Shadow or On, applied at the next st
 
 - **Off**: nothing runs: no sync, no replies, no `/issue`; `/ext` gets no open issues.
 - **Shadow**: the `sync` job keeps the index (GitHub reads and the `github_*` rows), and
-  `/ext`'s open issues and the catalog map are served from it. References and hints run as
+  `/ext`'s open issues and the catalog's snapshot are served from it. References and hints run as
   would-do: a reference reply is logged at info as `would reply` (`channel`, `message`, `refs`) and
   counted in health (`Would reply`), never queued; hints `on` behave as `trial`. `/issue` and the
   *Dismiss* button aren't registered (an old *Dismiss* gets "This no longer works").
@@ -326,9 +326,10 @@ waits it out. The state is in memory: after a restart the first request finds ou
 
 ## Catalog
 
-The `catalog` job (`catalog.go`, ADR 0011 §8) keeps the map support hints and `/ext` read: the
-extensions of the server's extension repositories, and for each the open issues that name it. Like
-`sync`, it runs only with a token.
+The `catalog` job (`catalog.go`, ADR 0011 §8) builds the snapshot support hints and `/ext` read: the
+extensions of the server's extension repositories, and for each its display name and the open issues
+that name it. It publishes it to `internal/extissues`, a shared service in memory that imports no
+feature ([ADR 0017](adr/0017-extension-index-service.md)). Like `sync`, it runs only with a token.
 
 **The catalog** is the extension index, `extindex.Service` ([extensions.md](extensions.md#catalog)),
 a shared service `main` passes to `github.New` through the module's own `Catalog` interface
@@ -337,6 +338,12 @@ bounded while it is read. The repositories are the `extensions` group's (Setting
 the module reads no announcement setting and no other feature's table. The matcher is `extmatch.New` over it
 with `hint_ignore`'s names (word boundaries, the joined form, the 4-character minimum, ignored and
 ambiguous names; ADR 0011 §8).
+
+**Spelling**: in messages, issue titles and form values alike, a name whose last word ends in `scan`,
+`toon`, `manga`, `manhwa`, `manhua` or `comic`, with or without a final `s`, is found by the other
+spelling too (`Example Scan` finds `Example Scans`), unless some extension's name is spelled that way.
+An ignored name is ignored in both. A version glued to a name (`Examplescans1.4.24`: numbers joined by
+dots, right after a letter) is split off first. No other typo is corrected.
 
 **Bounds** (`extmatch.MaxCatalog`, `MaxCatalogWords`, `MaxCatalogBytes`): at most 20 000
 extensions, and names whose forms come to at most 100 000 words (a multi-word name's joined form
@@ -352,7 +359,8 @@ in use (`ok` or `renamed`, checked), read 1000 at a time by number. An issue is 
 extension its title or its `form_value` names, once each. Per extension the map keeps the count and
 the newest 3 (newest updated first; a tie keeps the repository first in settings order, then the
 lower number), titles cut to 101 runes (one past the 100 a hint shows, so its cut still shows); an
-issue under several extensions is kept once. Links are built when read, from the stored
+issue under several extensions is kept once. The display name is the first the catalog kept, cut to 61
+characters. Links are built when read, from the stored
 `full_name` ([Item links](#index)).
 
 **When it is rebuilt**: the job looks every 10 s, each run under a 1-minute deadline (a hung read
@@ -369,21 +377,21 @@ fails the run, and the host restarts the job with its backoff).
   than 30 s, or 3× the last build's time when longer, after the last build. The change waits
   meanwhile; nothing is lost.
 
-The new map is built off the event path and published atomically; readers keep the old one until then
+The new snapshot is built off the event path and published atomically; readers keep the old one until then
 and never take a lock, read the database or call GitHub. A failing build (the database, the catalog,
 the deadline) keeps the published map and the reason to rebuild.
 
-**`OpenIssues(ctx, extension)`** implements `extlookup.IssueFinder` (`/ext`'s open issues, ADR 0011
-§10): the count and up to 3 issues of the extension's package from the published map. `ok` is false
-when there is nothing to search: no token, no map built since the start, no repository with `match`
-`on` whose rows are in use and whose backfill listed a page, or a package the map doesn't hold (past
-the cut, without a name the matcher can use, or listed since the last read). The map follows a
-settings change within the job's next look (10 s). It never fails: a held package with no issue is a count of 0, and
-a rejected token keeps the published map serving (Token). `/ext` calls it with the answered row's
-`pkg` alone (the lookup is by package; `Names` isn't read), so the issues shown are those a hint
-picks for a message naming that extension (`TestOpenIssuesAsHints`). Readers run while the job
-publishes new maps without a lock (`TestOpenIssuesDuringRebuild`, under `-race`). Measured (`TestScaleCatalog`): on a map of 17 714 extensions
-over 10 × 50 000 open issues, one call takes at most 16 µs.
+**Readers** (`extissues.Service`) take `Current`, one snapshot for all their calls: `Find` (the packages
+a text names), `Extension` (a package's name, count and up to 3 issues) and `Indexed`. `/ext` uses
+`OpenIssues(pkg)`, the count and up to 3 issues, `ok` false when there is nothing to count: nothing
+published (no token, the module Off, no build since the start), no repository with `match` `on` whose
+rows are in use and whose backfill listed a page, or a package the snapshot doesn't hold (past the cut,
+without a name the matcher can use, or listed since the last read). A held package with no issue is a
+count of 0, and a rejected token keeps the published snapshot serving (Token). The issues `/ext` shows
+are those a hint picks for a message naming that extension (`TestOpenIssuesAsHints`). Readers run
+while the job publishes without a lock (`TestOpenIssuesDuringRebuild`, under `-race`). Measured
+(`TestScaleCatalog`): on a snapshot of 17 714 extensions over 10 × 50 000 open issues, one call takes at
+most 30 µs.
 
 ## Replies
 
@@ -399,7 +407,7 @@ when false (`omitempty`), so Discord's default applies and a reply to a message 
 refused; the sender then sends it once more without the reference (ADR 0011 §6). `TestWire` pins the
 JSON that goes out.
 
-**Text from GitHub** (titles, labels, logins, repository names) goes through, in order:
+**Text from GitHub** (titles, labels, logins, repository names), and an extension's name in a hint, goes through, in order:
 
 1. the text rule (`discordfmt.Plain`, the extension index's rule moved there): whitespace runs, line breaks
    included, to one space; control, format and line or paragraph separator characters stripped, the
@@ -442,8 +450,11 @@ A locked item shows its state like any other: the index doesn't keep `locked`.
 **The search list**: title the total count (`42 matches`, `No matches`; a total below the items given
 counts the items), the repository as author line, then up to 10 lines `[#123](url) · <state> · <title>`.
 
-**The hint**: title `There may already be an issue for this.`, then up to 3 lines `[owner/name#123](url)
-<title>`, and one secondary button, `Dismiss`, custom ID `/github/dismiss/<author ID>/<thread ID>` (the
+**The hint**: title `Open issues with Example Scans`, then up to 3 lines `[owner/name#123](url)
+<title>`. When the issues are about two extensions the title holds both names (`Open issues with Example
+Scans and Other Reader`) and each line starts with the name of its own, or both: `Other Reader:
+[owner/name#123](url) <title>`. Two extensions of one name show it once, in the title only. An extension
+none of the issues is about isn't named. Then one secondary button, `Dismiss`, custom ID `/github/dismiss/<author ID>/<thread ID>` (the
 member the hint answers; the thread's ID, `0` outside a thread): at most 55 characters, 16 for the
 prefix and two snowflakes of at most 19 digits ([Dismiss](#dismiss)).
 
@@ -463,6 +474,7 @@ at most, as does a character outside the BMP):
 | Repository, hint line | 140 runes (the settings' limit), then escaped |
 | Search line's title | 80 runes, then escaped, then to its line's share of the description: the 4096 units left, less a line break each, shared equally among the lines still to come. A line whose number and state alone take its share ends the list, so any state word in any catalog fits |
 | Hint line's title | 100 runes, then escaped |
+| Extension name, hint | 60 runes, then escaped; in the title also to its share of the 256 units |
 
 The worst cases, checked in `TestWorstCase` with every text (repository included) at its cut and at
 four times it, made of characters that grow (`*`, `\`, `😀`, `@here`, `<@&1>`, `a://`, `e` with a
@@ -473,7 +485,7 @@ largest of each column:
 |---|---|---|---|---|
 | 3 references | 256 | 641 | 256 | 3453 |
 | Search list, 10 lines | 21 | 4019 | 256 | 4296 |
-| Hint, 3 lines | 39 | 2087 | none | 2126 |
+| Hint, 3 lines | 254 | 2816 | none | 3070 |
 
 `TestListBudget` renders the search list with a 40-unit state word: 10 lines in 4095 units.
 
@@ -580,9 +592,9 @@ Degraded.
 ## Support hints
 
 In `hint_channels` (text and forum channels) and the threads under them, a member who names one or
-two extensions that have open issues gets a reply pointing at them ([The hint](#replies)): `There may
-already be an issue for this.` and up to 3 links. `hints` `on` (or `trial`, below), a token, at least
-one repository and a built catalog map ([Catalog](#catalog)) are needed. Only members' text is read,
+two extensions that have open issues gets a reply pointing at them ([The hint](#replies)): `Open issues
+with Example Scans` and up to 3 links. `hints` `on` (or `trial`, below), a token, at least
+one repository and a published snapshot ([Catalog](#catalog)) are needed. Only members' text is read,
 as for references: default messages and replies, not from bots, webhooks or the system.
 
 **Who**: never a member in `github.hint_exempt` (from the caches; a member the cache can't resolve,
@@ -592,8 +604,8 @@ a guild or role the cache lacks, is in no scope, so is hinted and counted in `Sc
 text; for the first message of a forum post (its ID is the thread's), the post's name before it. A
 thread started from a text-channel message has no such starter, so its messages are read alone.
 
-**Which extensions**: the catalog map's matcher finds the extensions the text names. None, or three
-or more (a list, not a report), gets no hint. Their open issues come from the map: each issue once,
+**Which extensions**: the snapshot's matcher finds the extensions the text names. None, or three
+or more (a list, not a report), gets no hint. Their open issues come from the snapshot: each issue once,
 newest updated first across the extensions, at most 3 in all. None gets no hint.
 
 **Skipped** when an earlier chain step claimed the message, when a limit applies, and when the
@@ -626,7 +638,7 @@ past a bound a message gets no hint. Rows older than 90 days are purged ([Index]
 
 **The chain step** is the references' step (`OnMessage` gives the message to both; their database
 reads share one `db.Bound`). The hints' part (`hintreply.go`) reads the message, the settings, the
-caches (a thread's parent and name, the author's scope) and the published catalog map (no lock, no
+caches (a thread's parent and name, the author's scope) and the published snapshot (no lock, no
 database), applies the in-memory limits and a pause, and only in a thread whose message they would
 admit, and whose maps have room, reads the thread's stored limits (one statement). Then it takes the limits and queues the hint
 on the reply queue, keyed by channel (a thread is its own key, so a thread's hints run one at a

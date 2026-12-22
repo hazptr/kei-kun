@@ -1,6 +1,7 @@
 package github
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
@@ -16,16 +18,17 @@ import (
 const (
 	maxEmbedTitle  = 256
 	maxDescription = 4096
-	maxRefs        = 3   // references in one reply (§6)
-	maxLabels      = 5   // labels on a reference (§6)
-	maxListItems   = 10  // matches in a search answer (§7)
-	maxHintIssues  = 3   // issues in a hint (§9)
-	maxHintTitle   = 100 // runes of a hint line's title (§9)
-	maxListTitle   = 80  // runes of a search line's title: 10 lines at their longest fit a description
-	maxLabel       = 50  // runes of a label: GitHub's limit on a label name
-	maxLogin       = 39  // runes of a login: GitHub's limit on a username
-	maxURL         = 200 // bytes of a link; longer ones aren't linked
-	maxAuthor      = 256 // units of an embed's author line: Discord's limit
+	maxRefs        = 3                  // references in one reply (§6)
+	maxLabels      = 5                  // labels on a reference (§6)
+	maxListItems   = 10                 // matches in a search answer (§7)
+	maxHintIssues  = 3                  // issues in a hint (§9)
+	maxHintTitle   = extissues.MaxTitle // runes of a hint line's title (§9)
+	maxHintName    = extissues.MaxName  // runes of an extension's name in a hint (§9)
+	maxListTitle   = 80                 // runes of a search line's title: 10 lines at their longest fit a description
+	maxLabel       = 50                 // runes of a label: GitHub's limit on a label name
+	maxLogin       = 39                 // runes of a login: GitHub's limit on a username
+	maxURL         = 200                // bytes of a link; longer ones aren't linked
+	maxAuthor      = 256                // units of an embed's author line: Discord's limit
 )
 
 // githubURL is the prefix of every link a reply makes; cardURL that of an embed's card image.
@@ -81,9 +84,16 @@ func SearchReply(repo string, items []Item, total int) discord.MessageCreate {
 	return message(newRenderer(core.Msg.English).list(repo, items, total))
 }
 
+// HintIssue is an open issue a hint shows and the names of the extensions it is about: one, or
+// two when the message named both.
+type HintIssue struct {
+	Issue      extissues.Issue
+	Extensions []string
+}
+
 // HintReply is a support hint (§9): up to 3 open issues, as a reply to replyTo by author that
 // pings nobody, with the Dismiss button for author in thread (0 outside a thread).
-func HintReply(replyTo, author, thread snowflake.ID, issues []extmatch.Issue) discord.MessageCreate {
+func HintReply(replyTo, author, thread snowflake.ID, issues []HintIssue) discord.MessageCreate {
 	m := reply(replyTo, []discord.Embed{newRenderer(core.Msg.English).hint(issues)})
 	m.Components = []discord.LayoutComponent{discord.NewActionRow(
 		discord.NewSecondaryButton(msgDismiss().English(), dismissID(author, thread)),
@@ -196,18 +206,56 @@ func (r *renderer) listLines(items []Item) []string {
 	return lines
 }
 
-// hint is the hint's embed: its title, then a line per issue, at most 3:
-// `[owner/name#123](url) <title>`, titles cut to 100 runes.
-func (r *renderer) hint(issues []extmatch.Issue) discord.Embed {
+// hint is the hint's embed: the extensions the issues are about as title, then a line per issue,
+// at most 3: `[owner/name#123](url) <title>`, titles cut to 100 runes. With two extensions that
+// don't share a name, each line starts with the name of its own.
+func (r *renderer) hint(issues []HintIssue) discord.Embed {
 	issues = issues[:min(len(issues), maxHintIssues)]
+	var all []string
+	for i := range issues {
+		all = append(all, issues[i].Extensions...)
+	}
+	all = distinctNames(all)
+	room := maxEmbedTitle - discordfmt.Units(r.text(msgHint(r.names(all, func(string) string { return "" }))))
+	title := r.text(msgHint(r.names(all, func(n string) string {
+		return discordfmt.Cut(discordfmt.Defuse(shownName(n)), room/len(all), discordfmt.EscapeInline)
+	})))
 	lines := make([]string, len(issues))
 	for i := range issues {
-		is := &issues[i]
+		is := &issues[i].Issue
 		ref := r.text(msgRepoNumber(short(is.Repo, maxRepo), is.Number))
 		lines[i] = r.text(msgTitle(r.linked(ref, is.URL), short(is.Title, maxHintTitle)))
+		if len(all) > 1 {
+			// Escape, not EscapeInline: the name starts its line.
+			lines[i] = r.text(msgHintAbout(r.names(distinctNames(issues[i].Extensions), func(n string) string {
+				return discordfmt.Escape(discordfmt.Defuse(shownName(n)))
+			}), lines[i]))
+		}
 	}
-	return discord.Embed{Title: r.text(msgHint()), Description: strings.Join(lines, "\n"), Color: discordfmt.ColorBlue}
+	return discord.Embed{Title: title, Description: strings.Join(lines, "\n"), Color: discordfmt.ColorBlue}
 }
+
+// names are one or two extensions' names, each through esc, as one text.
+func (r *renderer) names(names []string, esc func(string) string) string {
+	if len(names) == 1 {
+		return esc(names[0])
+	}
+	return r.text(msgHintBoth(esc(names[0]), esc(names[1])))
+}
+
+// distinctNames is names without those that are the same name as one before (extmatch.Normalize).
+func distinctNames(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if !slices.ContainsFunc(out, func(o string) bool { return extmatch.Normalize(o) == extmatch.Normalize(n) }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// shownName is an extension's name as a hint cuts it, before escaping.
+func shownName(n string) string { return discordfmt.Truncate(discordfmt.Plain(n), maxHintName) }
 
 // linked is text as a markdown link to u, or text alone when u isn't a link a reply makes.
 func (r *renderer) linked(text, u string) string {

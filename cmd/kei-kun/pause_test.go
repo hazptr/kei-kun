@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/extlookup"
 	"github.com/hazptr/kei-kun/internal/github"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -70,9 +73,10 @@ func TestBuildHostGlobal(t *testing.T) {
 	}
 }
 
-// TestRepoModulesIssueFinder: repoModules hands the github module to extlookup as /ext's issue
-// finder, and an untyped nil when github's group is invalid (settings.Unavailable stands in).
-func TestRepoModulesIssueFinder(t *testing.T) {
+// TestRepoModulesIssues: /ext reads the open issues from the service github's catalog job
+// publishes them to, and from the same one, empty, when github's group is invalid
+// (settings.Unavailable stands in).
+func TestRepoModulesIssues(t *testing.T) {
 	t.Parallel()
 	cfg, err := LoadConfig(env(base()))
 	if err != nil {
@@ -80,6 +84,7 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 	}
 	cfg.GitHubToken = "tok"
 	pool, client := testdb.Pool(t), discordtest.Client(&discordtest.Rest{})
+	issues := extissues.New()
 	find := func(mods []core.Module) (*extlookup.Module, *github.Module) {
 		var e *extlookup.Module
 		var g *github.Module
@@ -94,21 +99,42 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 		return e, g
 	}
 	set := defaultSettings()
-	mods, step := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, step := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, issues, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	e, g := find(mods)
 	if e == nil || g == nil || step == nil {
 		t.Fatalf("modules %v, step %v", mods, step)
 	}
-	if f, ok := e.IssueFinder().(*github.Module); !ok || f != g {
-		t.Errorf("issue finder %#v, want the github module", e.IssueFinder())
+	if e.IssueFinder() != extlookup.IssueFinder(issues) {
+		t.Errorf("issue finder %#v, want the shared service", e.IssueFinder())
+	}
+	before := issues.Current()
+	jobs := g.Jobs()
+	at := slices.IndexFunc(jobs, func(j core.Job) bool { return j.Name == "catalog" })
+	if at < 0 {
+		t.Fatalf("jobs %v, want catalog", jobs)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- jobs[at].Run(ctx) }()
+	for issues.Current() == before {
+		select {
+		case err := <-done:
+			t.Fatalf("catalog job ended with nothing published: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("catalog job: %v", err)
 	}
 	set.github = group[github.Settings]{problems: []core.FieldError{core.ErrText("github.repositories", "invalid")}}
-	mods, step = repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, step = repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, issues, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	if e, g = find(mods); e == nil || g != nil || step != nil {
 		t.Fatalf("with github invalid: modules %v, step %v", mods, step)
 	}
-	if f := e.IssueFinder(); f != nil {
-		t.Errorf("with github invalid: issue finder %#v, want nil", f)
+	if e.IssueFinder() != extlookup.IssueFinder(issues) {
+		t.Errorf("with github invalid: issue finder %#v, want the shared service", e.IssueFinder())
 	}
 }
 
@@ -125,7 +151,7 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	set := defaultSettings()
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
-	mods, _ := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, _ := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, extissues.New(), nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	names := make([]string, len(mods))
 	for i, m := range mods {
 		names[i] = m.Name()

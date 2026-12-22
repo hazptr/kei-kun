@@ -63,11 +63,30 @@ func msgDone() core.Msg {
 	}
 }
 
-// msgHint: "There may already be an issue for this."
-func msgHint() core.Msg {
+// msgHint: "Open issues with {names}"
+func msgHint(names string) core.Msg {
 	return core.Msg{
 		ID:      "github.hint",
-		Pattern: "There may already be an issue for this.",
+		Args:    []core.Arg{{Name: "names", Value: names}},
+		Pattern: "Open issues with {names}",
+	}
+}
+
+// msgHintAbout: "{names}: {issue}"
+func msgHintAbout(names, issue string) core.Msg {
+	return core.Msg{
+		ID:      "github.hint_about",
+		Args:    []core.Arg{{Name: "names", Value: names}, {Name: "issue", Value: issue}},
+		Pattern: "{names}: {issue}",
+	}
+}
+
+// msgHintBoth: "{first} and {second}"
+func msgHintBoth(first, second string) core.Msg {
+	return core.Msg{
+		ID:      "github.hint_both",
+		Args:    []core.Arg{{Name: "first", Value: first}, {Name: "second", Value: second}},
+		Pattern: "{first} and {second}",
 	}
 }
 

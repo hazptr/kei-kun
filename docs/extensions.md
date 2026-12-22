@@ -199,11 +199,9 @@ brackets in the URL percent-encoded, then `and N more`, within one field), then 
 (below). Within Discord's limits by construction: the fields before Open issues stay within 6000 −
 1074 units, the room its name (50) and value (1024) take.
 
-**Open issues** (ADR 0011 §10): when the GitHub module is built, `main` passes it to `New` as the
-module's `IssueFinder` (a literal `nil` when it isn't); a known exception to the dependency rule
-(ADR 0017 §1, audit row 2). An answer showing a listed package asks it,
-after the read, by the package's `pkg` (the map was built from the [catalog](#catalog)'s names and is
-keyed by `pkg`, so no names are sent); the module answers from its map in memory, with the issues support hints use for the same package ([github.md](github.md#catalog)), so a
+**Open issues** (ADR 0011 §10): an answer showing a listed package asks the module's `IssueFinder`,
+after the read, by the package's `pkg`. That is `extissues.Service`, a shared service in memory which
+the GitHub module fills, empty while that is Off or has no token; it answers with the issues support hints use for the same package ([github.md](github.md#catalog)), so a
 package two repositories list shows the same issues from either. The field is the count on its first
 line, then up to 3 lines `[owner/name#123](url) <title>`, newest updated first: the title from GitHub
 cut to 100 runes, on one line, `@everyone`, `@here` and every `://` broken and Discord's markdown
@@ -233,7 +231,7 @@ it is common. Answers stay under 0.2 s (20 000 exact matches listed in 0.13 s). 
 issues, 50 000 of them under one extension, titles of 256 runes), an answer takes at most about 1.4 ms
 alone and 10 ms with 8 at once, against the host's 2 s; every field within 1024 units. The finder
 there is an in-memory fake, so these numbers are the read and the rendering; the real `OpenIssues`
-adds at most 16 µs ([github.md](github.md#catalog)), and its readers take no lock
+adds at most 30 µs ([github.md](github.md#catalog)), and its readers take no lock
 (`TestOpenIssuesDuringRebuild`).
 
 ## Settings

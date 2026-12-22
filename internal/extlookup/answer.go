@@ -11,7 +11,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
-	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/extissues"
 )
 
 // Bounds of /ext's answers (ADR 0010's lookup amendment), in UTF-16 code units unless named
@@ -69,7 +69,7 @@ type foundRow struct {
 	repo      extindex.Repo
 	versionAt *time.Time // when the bot saw its code published; nil from the seed
 	// issues are the open issues that name the package (ADR 0011 §10); nil leaves the field out.
-	issues *extmatch.Issues
+	issues *extissues.Issues
 }
 
 // removedRow is a tombstone: its name, last version and code, repository and removal.
@@ -143,7 +143,7 @@ func packageEmbed(text func(core.Msg) string, f *foundRow) discord.Embed {
 // top, at most maxIssues, `[owner/name#123](url) <title>`, while they fit in maxField. Each line
 // gets an even share of what is left; a title is cut to its line's room, a link that doesn't
 // fit is left out (the reference stays), and a reference that doesn't fit ends the list.
-func issueLines(text func(core.Msg) string, is *extmatch.Issues) string {
+func issueLines(text func(core.Msg) string, is *extissues.Issues) string {
 	top := is.Top[:min(len(is.Top), maxIssues)]
 	lines := make([]string, 1, 1+len(top))
 	lines[0] = text(msgIssueCount(is.Count))
@@ -164,7 +164,7 @@ func issueLines(text func(core.Msg) string, is *extmatch.Issues) string {
 // GitHub when the link fits and is one a message may make (discordfmt.SafeLink), and its title
 // from GitHub cut to maxIssueTitle runes and to what is left, both through discordfmt.Inline;
 // "" when not even the reference fits.
-func issueLine(text func(core.Msg) string, is *extmatch.Issue, room int) string {
+func issueLine(text func(core.Msg) string, is *extissues.Issue, room int) string {
 	// Escape, not EscapeInline: an unlinked reference starts its line.
 	repo := discordfmt.Escape(discordfmt.Defuse(discordfmt.Plain(discordfmt.Truncate(discordfmt.Plain(is.Repo), maxIssueRepo))))
 	ref := text(msgIssueRef(repo, is.Number))

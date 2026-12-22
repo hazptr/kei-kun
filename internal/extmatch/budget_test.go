@@ -14,6 +14,7 @@ func TestBudgetCost(t *testing.T) {
 		{"Example Scans", "example scans", 3, 13 + 13 + 12},
 		{"A B C D", "a b c d", 5, 7 + 7 + 4},
 		{"Café!", "cafe", 1, 6 + 4},
+		{"Reader2.0", "reader2 0", 4, 9 + 10 + 8},
 	} {
 		key, w, s := NewBudget().Cost(tt.name)
 		if key != tt.key || w != tt.words || s != tt.size {

@@ -49,7 +49,10 @@ func (b *Budget) Cost(name string) (key string, words, bytes int) {
 	if spaces == 0 {
 		return key, 1, len(name) + len(key)
 	}
-	return key, spaces + 2, len(name) + 2*len(key) - spaces
+	// The forms split a glued version off its word: a space more than key.
+	split := len(gluedVersion.FindAllIndex(b.n.nfc, -1))
+	spaces += split
+	return key, spaces + 2, len(name) + 2*(len(key)+split) - spaces
 }
 
 // Charge adds a Cost; false, adding nothing, when it would pass MaxCatalogWords or

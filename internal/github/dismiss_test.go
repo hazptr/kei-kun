@@ -24,6 +24,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extissues"
 	"github.com/hazptr/kei-kun/internal/host"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 )
@@ -404,7 +405,7 @@ func TestDismissWriteHangs(t *testing.T) {
 		s.Hints, s.HintChannels = HintsOn, []snowflake.ID{hintChan}
 		r := &discordtest.Rest{}
 		c := discordtest.Client(r)
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
+		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(), Discord{Access: testAccess(t), REST: r, Caches: c.Caches},
 			time.Now, slog.New(slog.DiscardHandler))
 		m.stepDB = hungDB{}
 		id := dismissID(member, hintThread)

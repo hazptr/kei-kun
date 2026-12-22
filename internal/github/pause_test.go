@@ -17,6 +17,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
+	"github.com/hazptr/kei-kun/internal/extissues"
 )
 
 // clockGlobal is restlimit.Limiter's pending reset on the harness's clock.
@@ -78,7 +79,7 @@ func TestReferencesExpireWhilePaused(t *testing.T) {
 		rest := &discordtest.Rest{}
 		c := discordtest.Client(rest)
 		g := &bubbleGlobal{until: time.Now().Add(10 * time.Minute)} // set before the workers read it
-		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil,
+		m := New(core.Fixed(s), nil, testGuild, nil, "tok", nil, extissues.New(),
 			Discord{Access: testAccess(t), REST: rest, Caches: c.Caches, Global: g}, time.Now,
 			slog.New(slog.DiscardHandler))
 		ctx, cancel := context.WithCancel(t.Context())

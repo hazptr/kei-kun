@@ -2,11 +2,12 @@ package github
 
 import (
 	"math"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/hazptr/kei-kun/internal/extmatch"
 )
 
 // refKey is one reference: a configured repository's key (owner/name) and an item number.
@@ -41,7 +42,7 @@ func newRefRepos(confs []Repository, inUse func(repo string) bool) refRepos {
 
 // findRefs returns the references in content (§6), distinct, in order of appearance, at most
 // maxRefs: `owner/name#123`, `alias#123` and `#123` for the default repository, of configured
-// repositories whose rows are in use; anything else is ignored. Skipped text (skipText) is
+// repositories whose rows are in use; anything else is ignored. Skipped text (extmatch.SkipText) is
 // removed first. The number is 1 to 2³¹−1 with no leading zero, not preceded by a letter,
 // digit, mark, `_`, `/`, `\`, `&` or `#`, and not followed by a letter, digit, mark or `_`.
 // Repository names and aliases match ignoring ASCII case only. Pure.
@@ -49,7 +50,7 @@ func findRefs(content string, repos refRepos) []refKey {
 	if !strings.Contains(content, "#") {
 		return nil
 	}
-	text := skipText(content)
+	text := extmatch.SkipText(content)
 	var out []refKey
 	for i := 0; i < len(text) && len(out) < maxRefs; i++ {
 		if text[i] != '#' {
@@ -144,47 +145,4 @@ func asciiLower(s string) string {
 		}
 	}
 	return string(b)
-}
-
-// Skipped text (§6): Discord renders these as something other than plain words, or they hold
-// links Discord unfurls already.
-var (
-	fencePattern   = regexp.MustCompile("(?s)```.*?```")
-	inlinePattern  = regexp.MustCompile("(?s)``[^`].*?``|`[^`]+`")
-	spoilerPattern = regexp.MustCompile(`(?s)\|\|.*?\|\|`)
-	maskedPattern  = regexp.MustCompile(`\[[^\[\]]*\]\(\s*<?[a-zA-Z][a-zA-Z0-9+.-]*://[^)\s]*>?(?:\s+"[^"]*"|\s+'[^']*')?\s*\)`)
-	urlPattern     = regexp.MustCompile(`<?(?i:[a-z][a-z0-9+.-]*)://[^\s<>]*>?`)
-	// anglePattern is a user, role or channel mention, a slash-command mention, a custom emoji
-	// or a timestamp.
-	anglePattern = regexp.MustCompile(`<(?:@[!&]?\d+|#\d+|/[^<>:]+:\d+|a?:\w+:\d+|t:-?\d+(?::[tTdDfFR])?)>`)
-)
-
-// skipText is content without the text references and hints don't read (§6): code blocks and
-// inline code, block quotes (`> ` lines, `>>> ` to the end), spoilers, masked links and URLs,
-// mentions, custom emoji and timestamps. Each removed span becomes a space, so text on either
-// side of it doesn't join. Code comes out first: what is inside it is literal. Pure.
-func skipText(content string) string {
-	s := fencePattern.ReplaceAllString(content, " ")
-	s = inlinePattern.ReplaceAllString(s, " ")
-	s = spoilerPattern.ReplaceAllString(s, " ")
-	s = skipQuotes(s)
-	s = maskedPattern.ReplaceAllString(s, " ")
-	s = urlPattern.ReplaceAllString(s, " ")
-	return anglePattern.ReplaceAllString(s, " ")
-}
-
-// skipQuotes drops block quotes: a line starting `> ` (leading spaces allowed), and everything
-// from a line starting `>>> `.
-func skipQuotes(s string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		t := strings.TrimLeft(l, " ")
-		switch {
-		case strings.HasPrefix(t, ">>> "):
-			return strings.Join(lines[:i], "\n")
-		case strings.HasPrefix(t, "> "):
-			lines[i] = ""
-		}
-	}
-	return strings.Join(lines, "\n")
 }

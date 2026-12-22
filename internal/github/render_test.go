@@ -16,7 +16,7 @@ import (
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
-	"github.com/hazptr/kei-kun/internal/extmatch"
+	"github.com/hazptr/kei-kun/internal/extissues"
 )
 
 // Discord's limits on a message's embeds, in UTF-16 code units.
@@ -138,8 +138,8 @@ func TestEscaping(t *testing.T) {
 	})
 	r := ItemReply(Ref{Repo: "example-org/app", Item: it}, true)
 	l := SearchReply("example-org/app", []Item{it}, 1)
-	h := HintReply(1, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}})
-	for _, s := range []string{r.Embeds[0].Title, r.Embeds[0].Description, l.Embeds[0].Description, h.Embeds[0].Description} {
+	h := HintReply(1, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: hostile, URL: it.URL}, Extensions: []string{hostile, "x " + hostile}}})
+	for _, s := range []string{r.Embeds[0].Title, r.Embeds[0].Description, l.Embeds[0].Description, h.Embeds[0].Title, h.Embeds[0].Description} {
 		if m := mention.FindString(s); m != "" {
 			t.Errorf("%q renders the mention %q", s, m)
 		}
@@ -225,7 +225,7 @@ func TestNoPing(t *testing.T) {
 		"reference": ReferenceReply(replyTo, refs, true),
 		"item":      ItemReply(refs[0], true),
 		"search":    SearchReply("example-org/app", []Item{refs[0].Item}, 1),
-		"hint":      HintReply(replyTo, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: "@here"}}),
+		"hint":      HintReply(replyTo, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: "@here"}, Extensions: []string{"@here"}}}),
 	}
 	for name, m := range msgs {
 		am := m.AllowedMentions
@@ -303,11 +303,11 @@ func TestSearchReply(t *testing.T) {
 
 func TestHintReply(t *testing.T) {
 	t.Parallel()
-	issues := []extmatch.Issue{
-		{Repo: "example-org/extensions", Number: 5, Title: "Example Scans: 403", URL: "https://github.com/example-org/extensions/issues/5"},
-		{Repo: "example_org/ext", Number: 6, Title: strings.Repeat("x", 150), URL: "https://github.com/example_org/ext/issues/6"},
-		{Repo: "example-org/extensions", Number: 7, Title: "No link", URL: "http://github.com/example-org/extensions/issues/7"},
-		{Repo: "example-org/extensions", Number: 8, Title: "Fourth"},
+	issues := []HintIssue{
+		{Issue: extissues.Issue{Repo: "example-org/extensions", Number: 5, Title: "Example Scans: 403", URL: "https://github.com/example-org/extensions/issues/5"}, Extensions: []string{"Example Scans"}},
+		{Issue: extissues.Issue{Repo: "example_org/ext", Number: 6, Title: strings.Repeat("x", 150), URL: "https://github.com/example_org/ext/issues/6"}, Extensions: []string{"Example Scans"}},
+		{Issue: extissues.Issue{Repo: "example-org/extensions", Number: 7, Title: "No link", URL: "http://github.com/example-org/extensions/issues/7"}, Extensions: []string{"Example Scans"}},
+		{Issue: extissues.Issue{Repo: "example-org/extensions", Number: 8, Title: "Fourth"}, Extensions: []string{"Example Scans"}},
 	}
 	m := HintReply(99, 1215000000000000001, 1215000000000000002, issues)
 	if len(m.Embeds) != 1 {
@@ -321,7 +321,7 @@ func TestHintReply(t *testing.T) {
 		t.Errorf("outside a thread: custom ID %q", b.CustomID)
 	}
 	e := m.Embeds[0]
-	if e.Title != "There may already be an issue for this." {
+	if e.Title != "Open issues with Example Scans" {
 		t.Errorf("title %q", e.Title)
 	}
 	want := "[example-org/extensions#5](https://github.com/example-org/extensions/issues/5) Example Scans: 403\n" +
@@ -329,6 +329,39 @@ func TestHintReply(t *testing.T) {
 		"example-org/extensions#7 No link"
 	if e.Description != want {
 		t.Errorf("description\n%s\nwant\n%s", e.Description, want)
+	}
+}
+
+// The hint's title names the extensions whose issues it shows. With two, each line starts with
+// its own; two of one name show it once, in the title alone.
+func TestHintNames(t *testing.T) {
+	t.Parallel()
+	about := func(n int, names ...string) HintIssue {
+		return HintIssue{Issue: extissues.Issue{Repo: "r/r", Number: n, Title: "T"}, Extensions: names}
+	}
+	long := strings.Repeat("y", 70)
+	for _, tt := range []struct {
+		name        string
+		issues      []HintIssue
+		title, body string
+	}{
+		{"one", []HintIssue{about(1, "Example Scans"), about(2, "Example Scans")}, "Open issues with Example Scans", "r/r#1 T\nr/r#2 T"},
+		{
+			"two",
+			[]HintIssue{about(1, "Example Scans"), about(2, "Other Reader"), about(3, "Other Reader", "Example Scans")},
+			"Open issues with Example Scans and Other Reader",
+			"Example Scans: r/r#1 T\nOther Reader: r/r#2 T\nOther Reader and Example Scans: r/r#3 T",
+		},
+		{"one name shared", []HintIssue{about(1, "Example Scans", "example scans"), about(2, "example scans")}, "Open issues with Example Scans", "r/r#1 T\nr/r#2 T"},
+		{
+			"markdown, a line start and a long name",
+			[]HintIssue{about(1, "# *Star*"), about(2, long)},
+			`Open issues with # \*Star\* and ` + long[:59] + "…", `\# \*Star\*: r/r#1 T` + "\n" + long[:59] + "…: r/r#2 T",
+		},
+	} {
+		if e := HintReply(1, 2, 0, tt.issues).Embeds[0]; e.Title != tt.title || e.Description != tt.body {
+			t.Errorf("%s: title %q, body %q; want %q, %q", tt.name, e.Title, e.Description, tt.title, tt.body)
+		}
 	}
 }
 
@@ -473,9 +506,12 @@ func TestWorstCase(t *testing.T) {
 			items[i] = item
 		}
 		list := SearchReply(repo, items, math.MaxInt32)
-		issues := make([]extmatch.Issue, maxHintIssues)
+		issues := make([]HintIssue, maxHintIssues)
 		for i := range issues {
-			issues[i] = extmatch.Issue{Repo: repo, Number: math.MaxInt32, Title: long(256), URL: url}
+			issues[i] = HintIssue{
+				Issue:      extissues.Issue{Repo: repo, Number: math.MaxInt32, Title: long(256), URL: url},
+				Extensions: []string{"a" + long(maxHintName), "b" + long(maxHintName)},
+			}
 		}
 		hint := HintReply(1, maxSnowflake, maxSnowflake, issues)
 		for what, m := range map[string]*discord.MessageCreate{"3 references": &ref, "search list": &list, "hint": &hint} {
@@ -545,16 +581,16 @@ func TestTextRule(t *testing.T) {
 	})
 	ref := ItemReply(Ref{Repo: "example-org/app\n#x", Item: it}, true).Embeds[0]
 	list := SearchReply("example-org/app", []Item{it, it}, 2).Embeds[0]
-	hint := HintReply(1, 2, 0, []extmatch.Issue{{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}}).Embeds[0]
+	hint := HintReply(1, 2, 0, []HintIssue{{Issue: extissues.Issue{Repo: "example-org/app", Number: 1, Title: title, URL: it.URL}, Extensions: []string{title, "x " + title}}}).Embeds[0]
 	if n := strings.Count(list.Description, "\n"); n != 1 {
 		t.Errorf("two search lines hold %d line breaks: %q", n, list.Description)
 	}
-	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, hint.Description} {
+	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, hint.Title, hint.Description} {
 		if strings.Contains(s, "\n") {
 			t.Errorf("%q holds a line break", s)
 		}
 	}
-	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, list.Description, hint.Description} {
+	for _, s := range []string{ref.Title, ref.Description, ref.Author.Name, list.Description, hint.Title, hint.Description} {
 		for _, c := range []string{"\u202E", "\r", "\t"} {
 			if strings.Contains(s, c) {
 				t.Errorf("%q holds %q", s, c)
@@ -608,7 +644,7 @@ func TestWire(t *testing.T) {
 			t.Errorf("%s sent: %s", key, got[key])
 		}
 	}
-	hint, err := json.Marshal(HintReply(1, 2, 0, nil))
+	hint, err := json.Marshal(HintReply(1, 2, 0, []HintIssue{{Extensions: []string{"Example"}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
