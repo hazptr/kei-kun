@@ -493,6 +493,8 @@ still starts the §8 backoff with its `Retry-After`.
 
 ## Amendment (2026-12-22): hot emotes
 
+Status: Accepted (2026-12-22).
+
 Operator (2026-12-22): with no query, the Search tab and `/emoji 7tv`'s autocomplete show what is
 hot on 7TV instead of nothing. One slice, **`emoji-hot`**, one commit.
 
@@ -518,32 +520,42 @@ takes a period.
 **The search, extended (§8).** `sevenTV.search` gains the sort; `searchDoc` takes `$sort: SortBy!`
 instead of the inline `TOP_ALL_TIME`, `filters: {nsfw: false}` and the `available()` filter
 unchanged. The cache key becomes `<sort>/<page>/<perPage>/<folded query>` and an entry carries its
-own lifetime: **1 hour for an empty query** (`hotCacheTTL`; the lists move over hours, and an hour
-bounds the cost to 4 periods × the pages viewed), 10 minutes for a typed one as before. Same LRU
-(256 entries, ~2 MiB), same singleflight, **lazily filled**: nothing is fetched at start or on a
-timer, the first look in an hour pays one ~230 ms search. Hot searches are searches: they count
+own lifetime: **at most 1 hour for an empty query** (`hotCacheTTL`; the lists move over hours),
+10 minutes for a typed one as before (`searchCacheTTL`). "Empty" is the folded query
+(`foldQuery`): whitespace is empty. Same LRU (256 entries, ~2 MiB), same singleflight, **lazily
+filled**: nothing is fetched at start or on a timer, the first look in an hour pays one ~230 ms
+search. The hour is an upper bound, not a promise: the hot keys alone can reach 401 (4 periods ×
+100 pages at 24, plus autocomplete's `week` page at 25) against 256 entries shared with typed
+searches, so a page paged deep or pushed out by typing is dropped early and fetched again; in use
+(page 1–3 of a period or two) that costs a few searches an hour. Hot searches are searches: they count
 against the budget, stop at its reserve and serve the cache while it pauses or 7TV backs off. The
-shown set is unchanged: `getSearch` marks every item it serves, cached or not, for 10 minutes, so
-previews of a hot page work exactly as for a typed one.
+shown set keeps 10 minutes: `shownTTL` is pinned to `searchCacheTTL` (the typed lifetime) by
+name, its comment saying "10 minutes from the last time the dashboard was handed the emote", not
+"as long as a search page is cached", which a 1 h hot entry would make false. `getSearch` marks
+every item it serves, cached or not, so previews of a hot page work exactly as for a typed one.
 
 **Route.** The existing route gains a parameter, no new route:
-`GET /api/m/emoji/search?q=&page=&period=`. `q` empty (or absent): the hot list for `period` (`day`, `week`, `month`, `all`; absent: `week`).
-`q` given: a `period` is `400` `bad_request`, as is an unknown one. Pages and their limits as
+`GET /api/m/emoji/search?q=&page=&period=`. `q` empty once folded (or absent): the hot list for
+`period` (`day`, `week`, `month`, `all`; absent: `week`). `q` non-empty once folded: a `period` is
+`400` `bad_request`, as is an unknown one. Pages and their limits as
 before (1–100; `Pages` from 7TV's `pageCount`, so *Today* shows about 16 pages of 24). Exported for
 the web: `type Period`, `Periods`, `DefaultPeriod` (`tygo`).
 
 **Autocomplete.** An empty `emote` value searches the `week` list (page 1, 25), within the same
 1.5 s budget, from the cache when it holds it; a cold cache runs on and fills it for the next
 keystroke, as a typed search does. No period choice in Discord. *Add*, the preview and the button
-are unchanged: every add still runs the whole of Prepare with its `emote(id)` read.
+are unchanged: every add still runs the whole of Prepare with its `emote(id)` read. A submitted
+`emote` value that folds to empty (whitespace only; Discord requires the option, not a visible
+character) is not searched: `No results.`, where today it would take `TOP_ALL_TIME`'s first emote.
 
 **The Search tab.** On open, and whenever the submitted query is empty, the panel shows **Hot on
 7TV** with a single-choice `ToggleGroup` (*Today*, *This week*, *This month*, *All time*;
 `variant="outline"`, `size="sm"`, `flex-wrap justify-start` as the mod-case filters, so on a phone
 the four wrap to two rows) above the same `ResultGrid` and pager. Changing the period goes to page
 1 and keeps a picked emote's row. A non-empty submitted query hides the heading and the selector;
-submitting an empty one shows them again with the period last chosen. `searchKey` and `searchPath`
-gain the period; `staleTime` stays 10 minutes (the shown set's, so a page the browser keeps never
+submitting an empty one shows them again with the period last chosen. `searchKey` gains the period;
+`searchPath` sends `period` only when the trimmed query is empty (the server refuses it with a
+query); `staleTime` stays 10 minutes (the shown set's, so a page the browser keeps never
 outlives its previews).
 
 **Strings.** Web: `emoji.hot` (*Hot on 7TV*), `emoji.period` (the group's label, *Period*),
@@ -559,9 +571,11 @@ with an NSFW and a private item spliced in and left out; cache tests on a test c
 page fresh at 59 minutes and gone at 60, a typed page gone at 10; each period its own key; a paused
 budget and a running backoff serving a cached hot page and refusing an uncached one); the route
 (`period` defaulting to `week`, each period's sort sent, `period` with `q` and an unknown period
-`400`, a hot item previewable through the shown set); autocomplete with an empty value offering the
-`week` list; Vitest in `en-XA` (hot on open, the selector changing the request, a query hiding it,
-an empty query bringing it back); phone (360 px) and desktop screenshots; `docs/emoji.md`
+`400`, a whitespace-only `q` served as the hot list and with a `period` accepted, a hot item
+previewable through the shown set and refused after 10 minutes though its page is still cached);
+autocomplete with an empty value offering the `week` list; a whitespace-only `/emoji 7tv` value
+answered `No results.` with no request; Vitest in `en-XA` (hot on open, the selector changing the request, a query hiding it,
+an empty query bringing it back, `period` absent from a query's request); phone (360 px) and desktop screenshots; `docs/emoji.md`
 (`/emoji 7tv`, the 7TV section's sort and cache, the Search tab, the route row).
 
 ## Amendment (2026-12-22): managing the server's emoji
