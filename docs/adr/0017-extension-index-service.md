@@ -699,3 +699,13 @@ package table can't tell later: a post may be sent after further polls.
   handoff; publishes between two polls are one change set, as before.
 - *Done* in ADR 0010's slice: `Listed` after a poll with additions, removals, re-adds, a rename and
   an unparsed entry; an old row without it.
+
+## Amendment (2026-12-22): open issues as a shared snapshot
+
+- Status: Accepted (2026-12-22), with [ADR 0028](0028-text-in-images.md), whose slice 2 builds it.
+
+**Audit row 2 is settled** without `ghindex`: `github` publishes its map of open issues and the matcher
+to a shared service in memory, `internal/extissues`, and `/ext` and auto responses read it there. The
+service imports no feature (depguard, as for `extindex`). GitHub's tables, sync, references, hints and
+`/issue search` stay in `github`: no other feature needs them. With that slice, `/ext`'s known exception
+in §1 is gone; rows 3 and 4 stay.

@@ -1,6 +1,6 @@
 # 0028. Text in images
 
-- Status: Accepted (2026-12-22)
+- Status: Accepted (2026-12-22; the extension line added the same day)
 - Date: 2026-12-22
 - Deciders: the maintainer
 
@@ -8,7 +8,10 @@
 
 In support channels members post a phone screenshot of an app's error ("HTTP error 403", "No pages
 found") instead of typing it. Auto responses ([ADR 0023](0023-auto-responses.md)) read a message's
-text only. They should be able to answer the text in its image too.
+text only. They should be able to answer the text in its image too. And an answer, to typed text or an
+image, should say which extension it is about, with its current version and open issues: today a
+message a rule answers gets no support hint
+([ADR 0011](0011-github-issues-and-references.md) §9), so its author never hears of them.
 
 Constraints: the bot is one static binary (CGO off, distroless, amd64 and arm64), designed to hold
 in 512 MiB. Images stay on the host: no cloud service. A wrong answer on a meme is worse than a
@@ -25,6 +28,8 @@ engine ran in a container without network, under CPU and memory limits.
 - **Set B**, 63 images: 21 of those errors again, small, heavily compressed, and as a tilted photo.
 - **Set C**, 600 real images, half app screenshots, half other pictures. Two turned out to be real
   error screenshots.
+- **Set D**, for extension names: 461 real screenshots from public bug reports, each report naming
+  its extension. 106 show an error one of 13 draft rules matches.
 
 17 rules, one per error text and language. *Right*: the right rule matched. *Wrong*: another did.
 The first row is the final set-up, matched as in Decision 5. The others are an earlier cut of the
@@ -55,9 +60,34 @@ same steps, whose changes moved results by one image either way.
 - **Rules made for typed text misfire on images**: rules naming a site matched 2 of the 600. A name
   on a screen isn't a question about it.
 
-Only three real error screenshots were matched, so how many are found rests on rendered images. Not
-measured: the digit boundary and regexes of Decision 5, arm64 (it builds), the production CPU, real
-members' uploads.
+**Extension names**, against a public index of 1,733 extensions with 1,834 names, by Decision 6:
+
+| | Images | One extension named | Wrong |
+|---|---|---|---|
+| Set D, with an error | 106 | 60 | **0** |
+| Set D, all | 461 | 207 | 4 |
+| Set C, all | 600 | 52 | 14 |
+
+- **How far this goes**: the matcher's rules were chosen on set D, so it isn't an independent test. 0 of
+  60 is compatible with up to about 5% wrong. All reports are from one project and one app family, and
+  people reporting bugs show more of the screen than members may.
+- **Where names stand**: after the status on a series page, or alone on a line, as in a source's title
+  bar; about half each.
+- **The other 46**: 41 show no name (mostly the reader and cropped toasts), or one that is cut off,
+  misread, under 4 letters or not in the index; in 3 two extensions share the name; 2 show two names.
+- **The 18 wrong ones** show no error, so no rule answers them: credits, watermarks and lettering on
+  comic pages and covers (11); groups in lists, labels on web pages and series titles that wrap after
+  their first word (7).
+- **Finding a name anywhere in the text**, as the support hints do, also takes titles and web addresses
+  on covers, so it isn't used on images. On what members typed in 173 reports with an error text it
+  named one extension in 73, 3 of them wrong: another one mentioned in passing. Accepted.
+- **Spelling**: of 1,493 public bug reports, the source field of 1,237 (83%) holds a name exactly. The
+  spelling rules of Decision 6 leave the counts above as they are.
+- No error screenshot showed the installed version; one of the 461 did.
+
+How many error screenshots a rule finds rests on the rendered images: nobody has gone through set D for
+errors that were missed. Not measured: the digit boundary and regexes of Decision 5, arm64 (it
+builds), the production CPU, real members' uploads.
 
 ## Options
 
@@ -86,6 +116,10 @@ without AVX2.
 **Which scripts**: **Latin only**. Cyrillic and Arabic models found 3 of the 4 other errors in set A,
 but took 3.4 s at the median and 20.8 s at most on images of set C, and need an unreleased GoMLX.
 
+**Typo correction in names**: rejected. Allowing one wrong letter adds 41 of the 1,493 reports, about
+half of them the wrong extension (sorted by eye), because removed or different sites have
+near-identical names.
+
 ## Decision
 
 ### 1. Parts
@@ -95,6 +129,8 @@ but took 3.4 s at the median and 20.8 s at most on images of set C, and need an 
 | `ocr/` | A Go module of its own (`ocr/go.mod`, tagged GoMLX releases only), so the bot's dependencies don't change: `kei-kun-ocr`, the **reader**. Built with a pinned toolchain, `GOEXPERIMENT=simd`, CGO off; image `ghcr.io/hazptr/kei-kun-ocr`, distroless static, released with the bot under the same version. The model is in the image, fetched at build by URL and SHA-256. |
 | `internal/imagetext` | The shared service, a core service as `extindex` is: takes images from features, downloads them, asks the reader. Imports no feature, has no settings. Registered as the module `imagetext` for its job and health. |
 | `internal/cdnfetch` | `modlog`'s attachment download (`attachfetch.go`: the two CDN hosts, no redirect, public addresses, size cap), moved without a change in behaviour and with its timeout and retry as options; `modlog` and `imagetext` use it. |
+| `internal/extmatch` | Its matcher gains `Screen` (Decision 6), beside `Find` for free text. `github`'s `skipText`, the text hints read, moves here. |
+| `internal/extissues` | A shared service in memory: one immutable snapshot, swapped whole, with the matcher (`hint_ignore` applied), each extension's display name, count of open issues and newest 3, and whether an issue index exists. The issue types live here. `github` publishes each build and its hints read the same snapshot; `/ext` and `autoresp` read it. Empty until the first build, and with `github` Off or without a token: then no extension line. No table, no settings. |
 | `internal/autoresp` | The first user. Another feature takes the same service and never sees `autoresp`. |
 
 On amd64 the reader **requires AVX2**. The image is amd64 only until CI runs the reader's test set on
@@ -163,12 +199,15 @@ where the rule answers text. A thread or forum post counts as its parent.
 - *Not for roles*, the scope `autoresp.exempt`, the cooldown and *enabled* apply as for text. *Only
   in* and *Not in* are for text.
 - *Delete message* never applies to an image match: a misread must not delete a member's message.
+- **Show extension** (`show_extension`), off by default, for existing and imported rules too: an answer
+  ends with the line of Decision 6. It needs no image channel. A switch, not a placeholder: a response
+  written around `{extension}` would read broken in the answers that have none.
 
 **The step.** Text first, as today. If no text rule matched, the author isn't exempt, the channel
 isn't paused, and an enabled rule reads images in this channel for this member, the step submits the
 eligible image and **passes**: it can't know yet whether it will answer, so later steps go on. A
-message whose text a later step answers (`#123`) can therefore get two answers when its image
-matches too. A message with no text now gets this far; it did not before.
+message whose text a later step answers (`#123`, a support hint) can therefore get two answers when
+its image matches too. A message with no text now gets this far; it did not before.
 
 On the result, the current rules are tried in their usual order, those that read images there only.
 The first match takes its cooldown and queues its response on the module's queue.
@@ -188,25 +227,62 @@ The read lines are joined by a newline. The text rules' matcher doesn't change.
   stops at the end of a line. `HTTP error (\d+)` answers every code with one rule. There is no
   minimum length, so `40\d` matches "Chapter 403"; the docs say so.
 
-### 6. The answer
+### 6. The extension
+
+**Which one.** The names are the index's: each extension's and its sources' (`extmatch.Names`), less
+those in `hint_ignore`. **Exactly one extension**, or no line: several, or a name two extensions share,
+give none, and none is picked as the likelier one. The matcher forgives two spellings, for hints and
+issue titles as well (ADR 0011 §8): a final `s` too many or missing (`Example Scan`), and a version
+glued to the name (`Examplescans1.4.24`).
+
+- **Images** (`Screen`): each read line is split at `•` and `·`. A part names an extension when the
+  **whole part** is one of its names, compared as `extmatch` does (case, accents, spaces and
+  punctuation aside), a bracket at its end left out: `Ongoing • Example Scans (EN)`. Names under 4
+  letters or digits don't count.
+- **Typed messages** (`Find`): on the text hints read, with code, quotes, spoilers, links and mentions
+  removed. When a text rule answers, the image isn't read, also not for the name. Hint limits, *Dismiss*
+  and `github.hint_exempt` don't apply; the rule's cooldown does. The answered message is claimed, so it
+  gets no hint: one reply, not two.
+
+**The line**, under the response:
+
+> **Example Scans** 1.6.12 · [#123](https://github.com/example/extensions/issues/123) No pages found · 2 more
+
+- **Name and version** from `extindex` (`Exact`, by package), read in the queued send, never in the
+  chain step, with its display filters: an extension the server hides, or one removed since, gets no
+  line. No version when repositories list different ones.
+- **Issues** from the snapshot: the one updated last, and how many more. With none, or without an issue
+  index, name and version only. It never says there are none: the index may be half filled or stale,
+  and an issue that misspells the name isn't counted.
+- **Outside text**: name, version and title go through `discordfmt.Inline`, cut to 60, 30 and 60
+  characters; the link through `SafeLink`, written `[#123](<url>)`, so it shows no preview and the
+  response's own previews stay. `Defuse` learns to break bare invites (`discord.gg/x`), which it leaves
+  whole today: this line is message content, where hints and `/ext` use embeds.
+- A failed read of the index leaves the line out and is logged; the response goes out.
+
+### 7. The answer
 
 The response as for text, always as a reply to the image without a ping, whatever *Send as reply*
-says; if the message is gone, nothing is sent. Under it a fixed small line, a catalog message, for
-which the response is cut to make room:
+says; if the message is gone, nothing is sent. Under it the extension line, if any, then a fixed small
+line, a catalog message:
 
 > `-# From the image`
 
+An answer to typed text gets the extension line too, but not the small one, and is otherwise as today.
+The response is cut to make room for the lines.
+
 Text in an image has passed no AutoMod and no anti-spam, so the bot repeats only what the rule's
-response asks for: `{0}`, `{1}` and named groups, each cut to its first line and 100 characters.
+response asks for: `{0}`, `{1}` and named groups, each cut to its first line and 100 characters. The
+extension's name is the index's, never the text read.
 Embeds and mentions follow ADR 0023, with captures treated as the member's text.
 
-### 7. Stored and logged
+### 8. Stored and logged
 
 No image and no read text is stored, anywhere, or logged at any level. Logged: rule, channel, user,
-milliseconds, number of lines, error. In memory: the queue's URLs, one image a read, and the counts
-health shows.
+milliseconds, number of lines, the extension's package, error. In memory: the queue's URLs, one image a
+read, and the counts health shows.
 
-### 8. Off, Shadow, health
+### 9. Off, Shadow, health
 
 - **The reader's state is always shown**, on the Modules page (`imagetext`) and beside the field and
   the image test: `Image reader: running`, `not running` or `CPU without AVX2`. `healthz` is asked
@@ -219,18 +295,19 @@ health shows.
   Degraded `Image reader: slow` while late skips are over a tenth of the last 50. Never Down: text
   answers don't depend on it.
 - **`autoresp` Off** submits nothing. **Shadow** reads images and logs `would answer` with
-  `source=image`, and answers nothing.
+  `source=image`, and answers nothing. The log names the extension, for typed text too.
 
-### 9. Dashboard
+### 10. Dashboard
 
-- **Rule page**: the channel picker *Read images in*. The list shows an image mark on such rules.
+- **Rule page**: the channel picker *Read images in* and the switch *Show extension*, always shown. The
+  list shows an image mark on rules that read images.
 - **Test** takes an image beside the sample message: `POST /api/m/autoresp/test-image`, multipart
   (`rule`, `file`), `autoresp.manage`, at most 8 MiB, 4 at a time. Answers `matches`, `captures`,
-  `response` and `lines` (text and confidence), so staff see what the bot reads and can pick a
-  pattern. Nothing is kept. `409` `refused` when busy, not running or not an image it reads.
-- An import leaves the field empty.
+  `response`, `extension` (the line) and `lines` (text and confidence), so staff see what the bot reads
+  and can pick a pattern. The text test returns `extension` too. Nothing is kept. `409` `refused` when busy, not running or not an image it reads.
+- An import leaves both off.
 
-### 10. Deployment
+### 11. Deployment
 
 ```yaml
   ocr:
@@ -259,14 +336,21 @@ health shows.
 
 ## Consequences
 
-- **Two slices**, each with its dashboard half:
+- **Three slices**, 1 and 3 with their dashboard half. **1 and 2 can be built in parallel**; 3
+  needs both:
   1. *Reader and service*: `ocr/`, its image and release job, the compose profile,
      `internal/cdnfetch`, `internal/imagetext`, its state and health on the Modules page, and
      `docs/imagetext.md`. The reader's tests hold right and wrong counts on a small set of images
      rendered for the repo, the many-scans JPEG against the deadline, the refused kinds and the
      worst-case memory run.
-  2. *Auto responses*: migration (`image_channel_ids BIGINT[] NOT NULL DEFAULT '{}'`), the step, the
-     image matcher, the small line, Shadow, the picker and the image test.
+  2. *Open issues*, small: `internal/extissues`, `github` publishing to it, hints and `/ext` reading it,
+     `skipText` moved, the matcher's two spelling rules, and the hint title that names the extension (ADR 0011's amendment). It ends the
+     `/ext` exception of [ADR 0017](0017-extension-index-service.md) §1, struck from ADR 0003 too. It
+     doesn't grow into a service owning GitHub's tables.
+  3. *Auto responses*: migration (`image_channel_ids BIGINT[] NOT NULL DEFAULT '{}'`, `show_extension
+     BOOLEAN NOT NULL DEFAULT false`), the step, the image matcher, `Screen`, the extension line for images
+     and typed text, bare invites in `Defuse`, the small line, Shadow, the picker, the switch and both
+     tests.
 - `make lint`, `make test`, CI and Dependabot gain the second Go module, with `GOEXPERIMENT=simd`
   there only. A Go upgrade can break it; the bot isn't affected.
 - No new Discord permission, intent or capability. Rows in `architecture.md`, `configuration.md`.
@@ -274,5 +358,12 @@ health shows.
   or given channels, one by one.
 - Known gaps: other scripts than Latin aren't supported; a second image in a message isn't read; a
   meme that quotes an error's exact text is answered.
+- The extension line can still be wrong. On images: an error over a page whose own source isn't shown or
+  isn't in the index, with another extension's name alone on a line, such as a group in a chapter list.
+  None of the 106 was. In typed text: an extension mentioned in passing, 3 in 73. Error screenshots of
+  the reader rarely show a name.
+- Anyone can open or bump a public issue, and its title, slurs included, then stands in the line, as it
+  does in hints; AutoMod doesn't check the bot's own posts. The remedy is to close or retitle the issue.
 - Before switching on for members: a week in Shadow on the real host, checking *Median time*,
-  *Several images* and the `would answer` lines. It is the real test of how many are found.
+  *Several images* and the `would answer` lines with their extensions. It is the real test of how many
+  are found.

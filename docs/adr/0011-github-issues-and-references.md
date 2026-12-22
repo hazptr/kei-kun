@@ -1037,3 +1037,25 @@ and `extrepos-lookup`; 10 after 5, 6, 8b and `i18n-bot`.
   own client, queue and rate limit, and neither stands in for the other. Filing's jobs run without
   `GITHUB_TOKEN`. §7 gains `/issue new` and `/issue mine`; §11's "No section of its own" ends with the
   section `github`.
+- 2026-12-22, [ADR 0028](0028-text-in-images.md) (its slice 2): **hints name the extension, and the
+  catalog map is shared.**
+  - §9's title is `Open issues with Example Scans` instead of `There may already be an issue for
+    this.` With two extensions it holds both names, and each issue line starts with the name of the
+    extension it is about, or both. Equal names show once, and then only in the title. Only
+    extensions whose issues are shown are named. Names go through `Inline` and are cut to 60
+    characters.
+  - §8's map moves to the shared service `internal/extissues`: the matcher, each extension's display
+    name (new; the first name the catalog kept), its open issues, and whether an index exists. The
+    `catalog` job stays in `github`, builds as before and publishes there; hints read it there, and
+    so does `/ext` (§10), whose field doesn't change. `Module.OpenIssues` goes; `Issue` and `Issues`
+    move there from `extmatch`, and §6's skipped-text rule moves to `extmatch`.
+  - §8's matcher forgives two spellings, in messages, issue titles and form values alike:
+    - A name whose last word ends in `scan`, `toon`, `manga`, `manhwa`, `manhua` or `comic`, with or
+      without a final `s`, matches the other way too: `Example Scan` finds `Example Scans`. Only when
+      no extension has the exact form typed. An ignored name is ignored in both forms, and the limit of
+      3 extensions a form holds for the added one.
+    - A version glued to a name is split off the text first: `Examplescans1.4.24`. A version is numbers
+      joined by dots, right after a letter.
+    - No other typo is corrected (ADR 0028, Options).
+  - An auto response with *Show extension* on reads the same snapshot, so `hint_ignore` holds for it
+    too. The message it answers is claimed and gets no hint, as before.
