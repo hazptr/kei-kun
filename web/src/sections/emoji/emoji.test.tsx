@@ -2,8 +2,17 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { type Added, type List, MaxImage } from "@/api/gen/emoji";
 import { apiError, fakeApi, me, renderApp } from "@/test/app";
-import { candidates, emoji, emojiIds, emojiSection, list } from "./fixtures";
-import { emojiPath, resolvePath, uploadPath } from "./model";
+import {
+  candidate,
+  candidates,
+  emoji,
+  emojiIds,
+  emojiSection,
+  list,
+  searchResults,
+  sevenTvIds,
+} from "./fixtures";
+import { emojiPath, resolvePath, searchPath, uploadPath } from "./model";
 import { section } from "./routes";
 
 interface Sent {
@@ -16,17 +25,25 @@ interface Sent {
  * A fake API for the page: GET /emoji answers each of `gets` in turn (the last one again), every
  * other call `answer`; both recorded.
  */
-function emojiApi(gets: List[], answer: (s: Sent) => unknown = () => new Error("unexpected")) {
+function emojiApi(
+  gets: List[],
+  answer: (s: Sent) => unknown = () => new Error("unexpected"),
+  search: (path: string) => unknown = (path) => new Error(`unexpected ${path}`),
+) {
   const calls: string[] = [];
+  const searches: string[] = [];
   const sent: Sent[] = [];
   const api = fakeApi({
     me: () => Promise.resolve(me({ sections: [emojiSection] })),
     get: <T,>(path: string) => {
+      if (path !== emojiPath) {
+        searches.push(path);
+        const v = search(path);
+        return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
+      }
       calls.push(path);
       const v = gets[Math.min(calls.length - 1, gets.length - 1)];
-      return path === emojiPath
-        ? Promise.resolve(v as T)
-        : Promise.reject(new Error(`unexpected ${path}`));
+      return Promise.resolve(v as T);
     },
     send: <T,>(method: string, path: string, body?: unknown) => {
       const s = { method, path, body };
@@ -35,7 +52,7 @@ function emojiApi(gets: List[], answer: (s: Sent) => unknown = () => new Error("
       return v instanceof Error ? Promise.reject(v) : Promise.resolve(v as T);
     },
   });
-  return { api, calls, sent };
+  return { api, calls, searches, sent };
 }
 
 function render(api: ReturnType<typeof emojiApi>["api"]) {
@@ -124,6 +141,7 @@ describe("emoji page", () => {
     );
     const { user } = render(api);
     await screen.findByText("Static: 37/50 · Animated: 12/50");
+    await user.click(screen.getByRole("radio", { name: "Paste" }));
     const read = screen.getByRole("button", { name: "Read" });
     expect(read.hasAttribute("disabled")).toBe(true);
     await user.type(screen.getByLabelText("Emoji or links"), "<:cat:1> <a:party:2> link");
@@ -169,6 +187,7 @@ describe("emoji page", () => {
     );
     const { user } = render(api);
     await screen.findByText("Static: 37/50 · Animated: 12/50");
+    await user.click(screen.getByRole("radio", { name: "Paste" }));
     await user.type(screen.getByLabelText("Emoji or links"), "hi");
     await user.click(screen.getByRole("button", { name: "Read" }));
     expect(await screen.findByText('Not an emoji or emoji link: "hi"')).toBeDefined();
@@ -181,6 +200,7 @@ describe("emoji page", () => {
     );
     const { user } = render(api);
     await screen.findByText("Static: 37/50 · Animated: 12/50");
+    await user.click(screen.getByRole("radio", { name: "Paste" }));
     await user.type(screen.getByLabelText("Emoji or links"), "<:cat:1>");
     await user.click(screen.getByRole("button", { name: "Read" }));
     await user.click(await screen.findByRole("button", { name: "Add party" }));
@@ -237,5 +257,117 @@ describe("emoji page", () => {
     await user.upload(screen.getByLabelText("File"), png("wave.png"));
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(await screen.findByText("Name in use: :wave:.")).toBeDefined();
+  });
+
+  it("searches 7TV, previews through the bot and adds the pick under its name", async () => {
+    const { api, searches, sent } = emojiApi(
+      [list(), list({ animated: { used: 13, max: 50 } })],
+      () => added("kitty"),
+      () => searchResults(),
+    );
+    const { user } = render(api);
+    await screen.findByText("Static: 37/50 · Animated: 12/50");
+    expect(screen.getByRole("radio", { name: "Search" }).getAttribute("aria-checked")).toBe("true");
+    await user.type(screen.getByRole("searchbox", { name: "Search 7TV" }), " cat ");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    const results = await screen.findByRole("list", { name: "7TV results" });
+    expect(searches).toEqual([searchPath("cat", 1)]);
+    const tiles = within(results).getAllByRole("button");
+    expect(tiles.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Pick Cat",
+      "Pick catJAM",
+      "Pick huge",
+    ]);
+    expect(tiles[0]?.textContent).toBe("Cat96 px · 191 KiBAnimated");
+    // Every preview is the bot's route, never 7TV's CDN (the CSP is unchanged).
+    const imgs = Array.from(results.querySelectorAll("img"));
+    expect(imgs).toHaveLength(3);
+    for (const img of imgs) {
+      expect(img.getAttribute("src")).toMatch(/^\/api\/m\/emoji\/emoji\/preview\/7tv\//);
+    }
+    // One over 256 KiB can't be picked.
+    expect(tiles[2]?.hasAttribute("disabled")).toBe(true);
+    expect(tiles[2]?.textContent).toContain("Over 256 KiB");
+
+    await user.click(tiles[0] as HTMLElement);
+    expect(tiles[0]?.getAttribute("aria-pressed")).toBe("true");
+    const name = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    expect(name.value).toBe("Cat");
+    await user.clear(name);
+    await user.type(name, "kitty");
+    await user.click(screen.getByRole("button", { name: "Add Cat" }));
+    expect(sent[0]).toEqual({
+      method: "POST",
+      path: emojiPath,
+      body: { source: "7tv", ref: sevenTvIds.cat, name: "kitty" },
+    });
+    expect(await screen.findByRole("status")).toHaveProperty("textContent", "Added: kitty");
+    expect(await screen.findByText("Static: 37/50 · Animated: 13/50")).toBeDefined();
+  });
+
+  it("pages through results", async () => {
+    const { api, searches } = emojiApi([list()], undefined, (path) =>
+      path === searchPath("", 1) ? searchResults() : searchResults({ page: 2, items: [] }),
+    );
+    const { user } = render(api);
+    await screen.findByText("Static: 37/50 · Animated: 12/50");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Page 1 of 3")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Previous page" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("No results")).toBeDefined();
+    expect(searches).toEqual([searchPath("", 1), searchPath("", 2)]);
+  });
+
+  it("shows a search's refusal and 7TV's outage", async () => {
+    const until = "2026-12-21T14:05:09Z";
+    const { api } = emojiApi([list({ sevenTvDownUntil: until })], undefined, () =>
+      apiError(503, "source_busy", "7TV search busy."),
+    );
+    const { user } = render(api);
+    const time = new Date(until).toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    expect(await screen.findByText(`7TV unavailable until ${time}`)).toBeDefined();
+    await user.type(screen.getByRole("searchbox", { name: "Search 7TV" }), "cat");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("7TV search busy.")).toBeDefined();
+  });
+
+  it("hides Search while 7TV is off", async () => {
+    const { api } = emojiApi([list({ sources: { sevenTv: false, bttv: true } })]);
+    render(api);
+    await screen.findByText("Static: 37/50 · Animated: 12/50");
+    expect(screen.queryByRole("radio", { name: "Search" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Paste" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByLabelText("Emoji or links")).toBeDefined();
+  });
+
+  it("adds a pasted 7TV link by its source", async () => {
+    const seven = candidate({
+      source: "7tv",
+      ref: sevenTvIds.cat,
+      id: sevenTvIds.cat,
+      animated: true,
+      name: "Cat",
+      preview: `/api/m/emoji/emoji/preview/7tv/${sevenTvIds.cat}`,
+    });
+    const { api, sent } = emojiApi([list()], (s) =>
+      s.path === resolvePath ? { candidates: [seven] } : added("Cat"),
+    );
+    const { user } = render(api);
+    await screen.findByText("Static: 37/50 · Animated: 12/50");
+    await user.click(screen.getByRole("radio", { name: "Paste" }));
+    await user.type(
+      screen.getByLabelText("Emoji or links"),
+      `https://7tv.app/emotes/${sevenTvIds.cat}`,
+    );
+    await user.click(screen.getByRole("button", { name: "Read" }));
+    await user.click(await screen.findByRole("button", { name: "Add Cat" }));
+    expect(sent[1]?.body).toEqual({ source: "7tv", ref: sevenTvIds.cat, name: "Cat" });
   });
 });

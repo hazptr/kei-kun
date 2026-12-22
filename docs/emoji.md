@@ -2,7 +2,7 @@
 
 Package `internal/emoji` ([ADR 0022](adr/0022-emoji.md)). Staff add emoji to the server without
 going through Discord's settings: a custom emoji seen in a message or pasted, its link on Discord's
-CDN, or an image file. Every way runs the same checks, writes the same mod-log line and leaves the
+CDN, an emote from 7TV (searched or linked) or BetterTTV (linked), or an image file. Every way runs the same checks, writes the same mod-log line and leaves the
 same reason in Discord's audit log. The module is Off by default and has no Shadow mode
 ([configuration.md](configuration.md#modules)).
 
@@ -11,11 +11,19 @@ same reason in Discord's audit log. The module is Off by default and has no Shad
 All answers are ephemeral and ping nobody; everything needs `emoji.add` ([access](#access)).
 
 - **`/emoji add emoji:<text> [name]`**: up to 10 custom emoji (`<:name:id>`, `<a:name:id>`, the way
-  Discord writes them in a message; copy a message's text to get them) or one link to a custom
+  Discord writes them in a message; copy a message's text to get them) or one link: to a custom
   emoji on Discord's CDN (`https://cdn.discordapp.com/emojis/<id>.webp`, `.png`, `.gif`; also
-  `media.discordapp.net`). Each emoji keeps its own name; `name` renames it and is allowed only
-  with one emoji. A link has no name: `name` is required for it. The answer comes after the adds,
-  one line per emoji when there are several.
+  `media.discordapp.net`), to a 7TV emote (`https://7tv.app/emotes/<id>`,
+  `https://cdn.7tv.app/emote/<id>/<file>`) or to a BTTV emote (`https://betterttv.com/emotes/<id>`,
+  `https://cdn.betterttv.net/emote/<id>/<1x|2x|3x>[.webp|.png|.gif]`). Each emoji keeps its own
+  name; `name` renames it and is allowed only with one emoji. A Discord or BTTV link has no name:
+  `name` is required for it; a 7TV emote's default is its 7TV name. The answer comes after the
+  adds, one line per emoji when there are several.
+- **`/emoji 7tv emote:<text> [name]`**: searches 7TV as you type (25 choices, `name · animated`).
+  A choice, or text that isn't one (searched, its first result taken), answers with a preview: the
+  image an add would take, its size and slot kind, and an **Add** button that adds it under the
+  name (the emote's own by default). The button works after a restart: the emote's ID and the name
+  ride in it.
 - **`/emoji upload file:<attachment> name:<text>`**: a PNG, JPEG, GIF, WebP or AVIF file of at most
   256 KiB. A larger file is refused at once, before anything is downloaded.
 - **Add emoji** (right-click a message → Apps): the custom emoji in the message and in a forwarded
@@ -31,7 +39,12 @@ makes a duplicate.
 ### Formats, sizes and slots
 
 No image is converted. A custom emoji is downloaded from Discord's CDN as WebP at 128 px, then 96
-and 64 when a size is over 256 KiB (Discord resizes on request); a file is taken as sent. The bytes
+and 64 when a size is over 256 KiB (Discord resizes on request); a 7TV emote's largest file listed
+at most 256 KiB (by size, 128 px at most, then WebP, AVIF, GIF for an animated emote and WebP, PNG,
+AVIF for a still one; a file listed larger is never downloaded, and an animated emote's still
+`_static` files are never used); a BTTV emote's `3x`, `2x`, `1x` WebP, then its `3x` as uploaded
+(BTTV lists no sizes, so each is tried in turn); at most 4 downloads per add. A file is taken as
+sent. The bytes
 decide the format (PNG, JPEG, GIF, WebP or AVIF; anything else `Not a PNG, JPEG, GIF, WebP or AVIF
 image.`, whatever its name or type said) and the slot: animated for a GIF, a WebP with an animation
 chunk and an AVIF image sequence, static otherwise. An emoji's `a` prefix only picks which image is
@@ -44,10 +57,14 @@ subscriber emoji) take no slot.
 
 ### What happens on an add
 
-1. The name, and the rate-limit pause below, are checked; with the server's emoji read in the last
-   minute, a name in use or a full kind is refused here, before any download.
-2. The image is downloaded, within 15 s in all, from Discord's CDN only. At most 3 adds run at once,
-   each holding its image; a fourth is refused `Busy.` before it downloads anything.
+1. The source (7TV, BTTV: [settings](#settings-and-modes)), the name and the rate-limit pause below
+   are checked. A 7TV emote is read from 7TV every time, whichever way the add came (a typed
+   link, an autocomplete choice, the Add button, the dashboard): one deleted, private or NSFW is
+   refused `Not available.`, and its files and kind come from the read, never from the request.
+   With the server's emoji read in the last minute, a name in use or a full kind is refused here,
+   before any download.
+2. The image is downloaded, within 15 s in all, from the source's CDN only. At most 3 adds run at
+   once, each holding its image; a fourth is refused `Busy.` before it downloads anything.
 3. One add at a time: the server's emoji are read again, the name and the free slot checked, and the
    emoji created, with the reason `<user> (<id>) via <command|dashboard>: <source> <ref>` in
    Discord's audit log. This step takes at most 20 s.
@@ -68,8 +85,13 @@ starts only while the command has that much of its 5 minutes left; the rest answ
 | `Over 256 KiB.` | Every size of the emoji, or the file, is over Discord's limit. |
 | `Not a PNG, JPEG, GIF, WebP or AVIF image.` | The bytes aren't an image Discord takes. |
 | `Image refused.` | Discord refused the image. |
-| `Image not found.` | The emoji or file is gone from Discord's CDN. |
+| `Image not found.` | The emoji or file is gone from Discord's CDN, or the emote from its CDN. |
 | `Download failed.` | Discord's CDN didn't answer. |
+| `Not available.` | 7TV doesn't serve the emote: deleted, private, NSFW or unknown. |
+| `7TV unavailable.`, `BTTV unavailable.` | The source didn't answer, or 7TV is [backing off](#7tv). |
+| `7TV search busy.` | 7TV searches are paused to stay within 7TV's limit ([below](#7tv)). |
+| `No results.` | The 7TV search found nothing. |
+| `Off.` | The source is switched off. |
 | `Missing permission: Create Expressions.` | The bot lacks Create Expressions. |
 | `Rate limited until <time>.` | Discord rate-limited emoji creation (below). |
 | `Busy.` | Three adds are running; try again in a moment. |
@@ -90,6 +112,30 @@ when its add would run, or ending while the server's emoji are read, is answered
 time.`. The pause is in health
 (`Adds paused until`) and on the Emoji page.
 
+### 7TV
+
+The bot uses 7TV's public GraphQL API (`https://7tv.io/v4/gql`), with no account: a search sorted by
+all-time popularity with 7TV's NSFW filter (NSFW, private and deleted results are left out again
+by the bot), and one emote read by ID per add. Answers are JSON, gzip allowed, at most 1 MiB
+decompressed; 5 s per request (autocomplete waits at most 1.5 s, the search running on to fill
+the cache).
+
+- **Cache**: each search page is kept 10 minutes, 256 pages at most (least recently used out);
+  identical searches running at once share one request.
+- **Budget**: 7TV allows 100 searches a minute per address and reports what is left in each
+  answer (`x-ratelimit-search-remaining`, `-reset`). At 10 left or fewer the bot stops searching
+  until the reset: autocomplete offers nothing new, the dashboard answers `503` `source_busy`, the
+  cache still answers. 7TV's own refusal (`RATE_LIMIT_EXCEEDED`, an HTTP 200 GraphQL error
+  carrying the same counters) pauses searching the same way. Emote reads and downloads don't
+  count against it.
+- **Backoff**: a `429` (its `Retry-After` when longer), a `5xx`, a timeout or a failed connection
+  stops every 7TV request for 30 s, doubling to 10 minutes while failures go on; the next answer
+  clears it. During it 7TV searches, links and adds answer `7TV unavailable.` at once; Discord
+  emoji, BTTV links and uploads still work.
+
+BTTV's API needs a signed-in BTTV account, so the bot takes BTTV links only. BTTV's CDN failing
+answers `BTTV unavailable.` for that add, with no backoff.
+
 ### A create that may have landed
 
 When the create fails without a clear answer (a server error, a timeout, the network), the bot
@@ -106,20 +152,29 @@ Section "Emoji" (`emoji`), viewed under `dashboard.use`:
 - the header `Static: 37/50 · Animated: 12/50`, and a notice while adds are rate-limited, with when
   the pause ends;
 - the server's emoji as a grid (from Discord's CDN), with who added each when Discord says;
-- for holders of `emoji.add`, **Add** with two tabs: **Paste** (emoji or links, read into rows with
-  an editable name each and **Add** per row) and **Upload** (a file, a name, a preview). Without
-  `emoji.add` the page is read-only. Search (7TV) comes with a later slice.
+- a notice while 7TV is backing off, with when it ends;
+- for holders of `emoji.add`, **Add** with three tabs: **Search** (7TV, while it is on: a query,
+  24 results a page with previews, size and kind, one picked to name and add; an emote over
+  256 KiB can't be picked), **Paste** (emoji or links, read into rows with an editable name each
+  and **Add** per row) and **Upload** (a file, a name, a preview). Without `emoji.add` the page is
+  read-only.
+
+Previews of 7TV and BTTV emotes come through the bot (`/preview`), so the page's
+Content-Security-Policy keeps Discord's CDN as its only outside image host.
 
 | Route | Capability | What |
 |---|---|---|
 | `GET /api/m/emoji/emoji` | `dashboard.use` | The server's emoji (ID, name, animated, available, managed, creator), the slots used and their maximum per kind, the pause's end, whether the viewer may add. Read from Discord at most once a minute, and not at all while adds are paused; a failed read, or the pause, with an older list answers the older list; the pause without one is `503` `paused` with `data` `{"pausedUntil"}` (apart from the viewer's own `429` `rate_limited`). |
-| `POST /api/m/emoji/emoji/resolve` | `emoji.add` | `{text}` → the emoji `/emoji add` would see (`ref`, ID, animated, default name, preview URL). Nothing is downloaded. |
-| `POST /api/m/emoji/emoji` | `emoji.add` | `{source: "discord", ref, name}` (`ref` from resolve; `name` empty for the default) → `201` `{emoji}`. Timeout 90 s. |
+| `POST /api/m/emoji/emoji/resolve` | `emoji.add` | `{text}` → the emoji `/emoji add` would see (`source`, `ref`, ID, animated, default name, preview URL). A 7TV link costs its emote read (its name and kind; one 7TV doesn't serve is refused); nothing is downloaded. |
+| `POST /api/m/emoji/emoji` | `emoji.add` | `{source, ref, name}`: `source` `discord` (`ref` from resolve), `7tv` (`ref` the emote's ID) or `bttv` (`ref` the emote's ID; `name` required); `name` empty for the default → `201` `{emoji}`. Timeout 90 s. |
+| `GET /api/m/emoji/emoji/search?q=&page=` | `emoji.add` | 7TV results, 24 a page (pages 1–100): ID, name, animated, the pixel size and bytes of the file an add would take, whether it fits, the preview path. `409` `source_off` while 7TV is off, `503` `source_busy` while searches are paused, `503` `source_unavailable` while 7TV fails. |
+| `GET /api/m/emoji/emoji/preview/{source}/{id}` | `emoji.add` | A 7TV (`7tv`) or BTTV (`bttv`) emote's `1x` image through the bot (7TV: AVIF, else WebP; BTTV: WebP, else as uploaded), at most 64 KiB, served with the type its bytes say, `nosniff` and `Cache-Control: private, max-age=86400`. Counted as a file, not a read. `404` for an ID of the wrong form, a source switched off or no image within the cap. |
 | `POST /api/m/emoji/emoji/upload` | `emoji.add` | Multipart `name` and `file` → `201` `{emoji}`. Body limit 300 KiB, timeout 90 s. The one route whose CSRF check takes `multipart/form-data` (`RawOpts.Multipart`); the origin and token checks apply as everywhere. |
 
-Every value the page sends is checked again as if typed: `ref` is parsed like a form's value, and
-the add runs every check above. Refusals are `409` `refused` with the message (rate limited:
-`data` `{"pausedUntil": "<RFC 3339>"}`), `503` `busy`, `503` `discord_unavailable`; a malformed body
+Every value the page sends is checked again as if typed: `ref` is parsed like a form's value (a
+7TV emote is read again), and the add runs every check above. Refusals are `409` `refused` with the message (rate limited:
+`data` `{"pausedUntil": "<RFC 3339>"}`), `409` `source_off`, `503` `busy`, `503`
+`discord_unavailable`, `503` `source_unavailable`; a malformed body
 `400` `bad_request`, an upload past 300 KiB `413` `too_large`.
 
 ## Access
@@ -140,19 +195,30 @@ deletes an emoji.
 
 `modules` `emoji`: `off` (default) or `on`; no Shadow, since every add is a staff request. Off: no
 command, no page. The module reads `shared` for the mod-log channel and the server's language (the
-log line and the audit reason); with `shared` invalid it is Down. It has no settings group of its
-own yet: the 7TV and BTTV switches come with those sources.
+log line and the audit reason) and its own group `emoji`; with either invalid it is Down.
+
+| Setting | Default | What |
+|---|---|---|
+| `emoji` `seventv` | `true` | 7TV: `/emoji 7tv` and its autocomplete, 7TV links, the dashboard's Search. Off: `Off.` to the command, its autocomplete and its links; Search hidden. |
+| `emoji` `bttv` | `true` | BTTV links. Off: `Off.` to them. |
+
+Both are read per use; no restart.
 
 ## Health
 
-OK. Fields: `Slots` (`static 37/50, animated 12/50`, from the last read with its age; absent
-before the first) and `Adds paused until` while the pause runs. A full server is a field value,
-not a fault. A missing Create Expressions shows in the host's permissions row.
+OK, unless 7TV fails. Fields: `Slots` (`static 37/50, animated 12/50`, from the last read with its
+age; absent before the first), `Adds paused until` while the pause runs, `7TV backoff until` while
+7TV's backoff runs and `7TV search paused until` while searches are paused. Degraded: `7TV:
+unreachable since <time> (<class>)` while the backoff runs (`HTTP 503`, `rate limited`,
+`timeout`, `connection`), and `7TV: search paused` once a search pause has held over a minute. A
+full server is a field value, not a fault. A missing Create Expressions shows in the host's permissions row.
 
 ## Outbound requests
 
-The module downloads only from `cdn.discordapp.com` and `media.discordapp.net`, on port 443, the
-emoji and attachment paths, through `internal/outbound`: https only, no redirects, private and
-reserved addresses refused at resolve and at the socket, at most 4 downloads at once, 10 s and
-256 KiB per image, no encoded body. The client's host list also names `7tv.io`, `cdn.7tv.app` and
-`cdn.betterttv.net` for the later 7TV and BTTV sources.
+The module requests only `7tv.io` (`POST /v4/gql`), `cdn.7tv.app` (`/emote/<id>/<file>`),
+`cdn.betterttv.net` (`/emote/<id>/<1x|2x|3x>[.ext]`), `cdn.discordapp.com` and
+`media.discordapp.net` (the emoji and attachment paths), on port 443, through
+`internal/outbound`: https only, no redirects, private and reserved addresses refused at resolve
+and at the socket, at most 4 requests at once (adds, searches and previews share them). Images:
+10 s and 256 KiB each (previews 64 KiB), no encoded body. API answers: 5 s, gzip allowed, 1 MiB
+decompressed.

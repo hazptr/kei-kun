@@ -34,8 +34,9 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/tags info\|list` | Shows a tag, lists tags. | public | [tags.md](tags.md#managing-tags) |
 | `/rank [member] [public]` | Shows a member's level, rank and XP. | public | [levels.md](levels.md#rank) |
 | `/leaderboard [public]` | Lists the members by XP, ten per page with page buttons. | public | [levels.md](levels.md#leaderboard) |
-| `/emoji add <emoji> [name]` | Adds up to 10 custom emoji, or one emoji link, to the server. | `emoji.add` | [emoji.md](emoji.md#adding) |
+| `/emoji add <emoji> [name]` | Adds up to 10 custom emoji, or one emoji link (Discord, 7TV, BTTV), to the server. | `emoji.add` | [emoji.md](emoji.md#adding) |
 | `/emoji upload <file> <name>` | Adds an image file (≤ 256 KiB) as an emoji. | `emoji.add` | [emoji.md](emoji.md#adding) |
+| `/emoji 7tv <emote> [name]` | Searches 7TV (autocomplete) and previews an emote with an Add button. | `emoji.add` | [emoji.md](emoji.md#adding) |
 | *Add emoji* (message) | Adds custom emoji of the message: one, or up to 10 picked. | `emoji.add` | [emoji.md](emoji.md#adding) |
 
 ## Member actions

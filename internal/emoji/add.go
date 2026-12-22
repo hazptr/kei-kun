@@ -98,6 +98,10 @@ const (
 	Unavailable
 	// Paused is the adds' backoff (409 refused, with its end).
 	Paused
+	// SourceUnavailable is 7TV or BTTV failing, or 7TV's backoff (503 source_unavailable).
+	SourceUnavailable
+	// SourceOff is a source switched off in the settings (409 source_off).
+	SourceOff
 )
 
 // Refusal is why an add didn't happen: zero when it did.
@@ -141,21 +145,31 @@ func (m *Module) Prepare(ctx context.Context, a Actor, in Input, name string) (*
 }
 
 func (m *Module) prepare(ctx context.Context, a Actor, in Input, name string) (*Prepared, Refusal, error) {
-	if name == "" {
+	if set := m.set.Current(); !set.sourceOn(in.Kind) {
+		return nil, Refusal{Kind: SourceOff, Msg: msgOff()}, nil
+	}
+	if name == "" && in.Kind != Kind7TV {
 		name = CleanName(in.Name)
 	}
-	if !ValidName(name) {
+	if name != "" && !ValidName(name) || name == "" && in.Kind != Kind7TV {
 		return nil, refused(msgNameInvalid()), nil
 	}
 	if until := m.pausedUntil(); !until.IsZero() {
 		return nil, Refusal{Kind: Paused, Msg: msgPaused(discordTime(until)), Until: until}, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, prepareBudget)
+	defer cancel()
+	var urls []string
+	if in.Kind == Kind7TV {
+		var ref Refusal
+		if name, urls, ref = m.prepare7TV(ctx, &in, name); ref.Kind != 0 {
+			return nil, ref, nil
+		}
+	}
 	if ref := m.preCheck(in, name); ref.Kind != 0 {
 		return nil, ref, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, prepareBudget)
-	defer cancel()
-	img, ref, err := m.download(ctx, in)
+	img, ref, err := m.download(ctx, in, urls)
 	if err != nil || ref.Kind != 0 {
 		return nil, ref, err
 	}
@@ -164,6 +178,46 @@ func (m *Module) prepare(ctx context.Context, a Actor, in Input, name string) (*
 		return nil, refused(msgNotImage()), nil
 	}
 	return &Prepared{m: m, actor: a, in: in, name: name, image: img, sniff: s}, Refusal{}, nil
+}
+
+// prepare7TV reads a 7TV add's emote (§3 step 3): the read replaces whatever the client sent
+// (the ID, the kind, the default name), the name defaults to the emote's, and the files to
+// download are those listed at most 256 KiB.
+func (m *Module) prepare7TV(ctx context.Context, in *Input, name string) (string, []string, Refusal) {
+	e, ref := m.sevenTVEmote(ctx, in.Ref)
+	if ref.Kind != 0 {
+		return "", nil, ref
+	}
+	in.Ref, in.Animated, in.Name = e.ID, e.Flags.Animated, e.DefaultName
+	if name == "" {
+		name = CleanName(e.DefaultName)
+	}
+	if !ValidName(name) {
+		return "", nil, refused(msgNameInvalid())
+	}
+	urls := fitting(sevenTVRenditions(&e))
+	if len(urls) == 0 {
+		return "", nil, refused(msgTooLarge())
+	}
+	return name, urls, Refusal{}
+}
+
+// sevenTVEmote reads a 7TV emote for an add (§3 step 3): refused Not available. when 7TV
+// doesn't serve it (deleted, private, NSFW, unknown), 7TV unavailable. while the backoff runs or
+// the read fails.
+func (m *Module) sevenTVEmote(ctx context.Context, id string) (gqlEmote, Refusal) {
+	if _, ok := ParseSevenTV(id); !ok {
+		return gqlEmote{}, refused(msgNotAvailable())
+	}
+	e, err := m.seven.emote(ctx, id)
+	switch {
+	case err == nil:
+		return e, Refusal{}
+	case errors.Is(err, errNotAvailable):
+		return gqlEmote{}, refused(msgNotAvailable())
+	}
+	m.log.WarnContext(ctx, "7tv emote read", slog.Any("err", err))
+	return gqlEmote{}, Refusal{Kind: SourceUnavailable, Msg: msgSeventvUnavailable()}
 }
 
 // preCheck refuses, from a slot cache under a minute old, a name in use or no free slot of the
@@ -176,26 +230,40 @@ func (m *Module) preCheck(in Input, name string) Refusal {
 	if e, taken := nameInUse(list, name); taken {
 		return refused(msgNameInUse(mention(e)))
 	}
-	if in.Kind == KindDiscord && m.free(list, in.Animated) == 0 {
+	if (in.Kind == KindDiscord || in.Kind == Kind7TV) && m.free(list, in.Animated) == 0 {
 		return refused(noSlots(in.Animated))
 	}
 	return Refusal{}
 }
 
-// download fetches the input's image within ctx (the add's download budget): a Discord emoji's
-// renditions in order until one fits, an attachment as sent (refused by Size first), an upload
+// download fetches the input's image within ctx (the add's download budget): the renditions in
+// order until one fits (a Discord emoji's from the CDN, sevenTV's urls from the emote's read, a
+// BTTV emote's), at most maxRenditions; an attachment as sent (refused by Size first), an upload
 // as given (§4).
-func (m *Module) download(ctx context.Context, in Input) ([]byte, Refusal, error) {
-	if in.Kind == KindAttachment {
+func (m *Module) download(ctx context.Context, in Input, sevenTVURLs []string) ([]byte, Refusal, error) {
+	var urls []string
+	unavailable := msgDownloadFailed()
+	switch in.Kind {
+	case KindAttachment:
 		return m.downloadUpload(ctx, in.Upload)
+	case Kind7TV:
+		urls, unavailable = sevenTVURLs, msgSeventvUnavailable()
+	case KindBTTV:
+		urls, unavailable = bttvRenditions(in.Ref), msgBttvUnavailable()
+	default:
+		urls = discordRenditions(in.ID, in.Animated)
 	}
-	urls := discordRenditions(in.ID, in.Animated)
-	for i, u := range urls[:min(len(urls), maxRenditions)] {
+	urls = urls[:min(len(urls), maxRenditions)]
+	for i, u := range urls {
+		if in.Kind == Kind7TV && m.seven.down() {
+			return nil, Refusal{Kind: SourceUnavailable, Msg: unavailable}, nil
+		}
 		b, err := m.fetch.image(ctx, u)
-		if errors.Is(err, errFetchTooLarge) && i < len(urls)-1 {
+		// A rendition over the cap, or one a 7TV or BTTV emote lacks, steps to the next.
+		if i < len(urls)-1 && (errors.Is(err, errFetchTooLarge) || in.Kind != KindDiscord && errors.Is(err, errFetchGone)) {
 			continue
 		}
-		return m.downloaded(ctx, b, err)
+		return m.downloaded(ctx, in.Kind, b, err, unavailable)
 	}
 	return nil, refused(msgTooLarge()), nil
 }
@@ -210,11 +278,12 @@ func (m *Module) downloadUpload(ctx context.Context, u Upload) ([]byte, Refusal,
 		return u.Data, Refusal{}, nil
 	}
 	b, err := m.fetch.image(ctx, u.URL)
-	return m.downloaded(ctx, b, err)
+	return m.downloaded(ctx, KindAttachment, b, err, msgDownloadFailed())
 }
 
-// downloaded maps a download's outcome to the add's.
-func (m *Module) downloaded(ctx context.Context, b []byte, err error) ([]byte, Refusal, error) {
+// downloaded maps a download's outcome to the add's; a source's failure answers unavailable
+// (Discord's CDN: Download failed., 7TV's and BTTV's: their own), with no backoff.
+func (m *Module) downloaded(ctx context.Context, k Kind, b []byte, err error, unavailable core.Msg) ([]byte, Refusal, error) {
 	var se *fetchStatusError
 	switch {
 	case err == nil:
@@ -228,8 +297,12 @@ func (m *Module) downloaded(ctx context.Context, b []byte, err error) ([]byte, R
 	case errors.As(err, &se) && se.code < http.StatusInternalServerError && se.code != http.StatusTooManyRequests:
 		return nil, refused(msgNotFound()), nil
 	}
-	m.log.WarnContext(ctx, "emoji download", slog.Any("err", err))
-	return nil, Refusal{Kind: Unavailable, Msg: msgDownloadFailed()}, nil
+	m.log.WarnContext(ctx, "emoji download", slog.String("source", string(k)), slog.Any("err", err))
+	kind := Unavailable
+	if k == Kind7TV || k == KindBTTV {
+		kind = SourceUnavailable
+	}
+	return nil, Refusal{Kind: kind, Msg: unavailable}, nil
 }
 
 // Run adds the prepared emoji: the lock, the list, the create, and on an ambiguous create the
@@ -383,8 +456,12 @@ func (m *Module) added(ctx context.Context, p *Prepared, e discord.Emoji) {
 // reason is the create's audit log reason, in the server's language, cut to Discord's 512.
 func (p *Prepared) reason() string {
 	ref := p.in.ID.String()
-	if p.in.Kind == KindAttachment {
+	switch p.in.Kind {
+	case KindAttachment:
 		ref = p.in.Upload.Filename
+	case Kind7TV, KindBTTV:
+		ref = p.in.Ref
+	case KindDiscord:
 	}
 	if r := []rune(ref); len(r) > maxRef {
 		ref = string(r[:maxRef])
@@ -399,8 +476,14 @@ func (p *Prepared) reason() string {
 
 // sourceLabel names a source in the log line and the reason.
 func sourceLabel(k Kind) core.Msg {
-	if k == KindAttachment {
+	switch k {
+	case KindAttachment:
 		return msgSourceUpload()
+	case Kind7TV:
+		return msgSource7tv()
+	case KindBTTV:
+		return msgSourceBttv()
+	case KindDiscord:
 	}
 	return msgSourceDiscord()
 }

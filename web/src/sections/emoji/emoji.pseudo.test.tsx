@@ -3,8 +3,8 @@ import { describe, it, vi } from "vitest";
 import { MaxImage } from "@/api/gen/emoji";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
-import { candidates, emojiSection, list } from "./fixtures";
-import { resolvePath } from "./model";
+import { candidates, emojiSection, list, searchResults } from "./fixtures";
+import { emojiPath, resolvePath } from "./model";
 import { section } from "./routes";
 
 vi.mock("@/app/strings", async (importOriginal) =>
@@ -22,8 +22,13 @@ const values = [
   "wave",
   "rowan",
   "sam",
+  // A 7TV name before the server emoji it contains.
+  "catJAM",
   "cat",
   "party",
+  "Cat",
+  "huge",
+  ...[96, 191, 128, 86, 1, 3].map((n) => n.toLocaleString()),
   ...[37, 50, 12, 256].map((n) => n.toLocaleString()),
   // Avatars' initials (the viewer's, the bot's while its avatar loads), last: they are in names too.
   "R",
@@ -34,7 +39,15 @@ function render() {
   return renderApp(
     fakeApi({
       me: () => Promise.resolve(me({ sections: [emojiSection] })),
-      get: <T,>() => Promise.resolve(list({ pausedUntil: "2026-12-21T14:05:09Z" }) as T),
+      get: <T,>(path: string) =>
+        Promise.resolve(
+          (path === emojiPath
+            ? list({
+                pausedUntil: "2026-12-21T14:05:09Z",
+                sevenTvDownUntil: "2026-12-21T14:05:09Z",
+              })
+            : searchResults()) as T,
+        ),
       send: <T,>(_: string, path: string) =>
         Promise.resolve((path === resolvePath ? { candidates } : {}) as T),
     }),
@@ -53,6 +66,7 @@ describe("emoji page in en-XA", () => {
       second: "2-digit",
     });
     expectNoEnglish(renderedTexts(), [...values, time]);
+    await user.click(screen.getByRole("radio", { name: pseudo("Paste") }));
     await user.type(screen.getByLabelText(pseudo("Emoji or links")), "x");
     await user.click(screen.getByRole("button", { name: pseudo("Read") }));
     await screen.findByRole("textbox", { name: pseudo("Name: {emoji}", { emoji: "cat" }) });
@@ -68,5 +82,21 @@ describe("emoji page in en-XA", () => {
     await user.upload(screen.getByLabelText(pseudo("File")), big);
     await screen.findByText(pseudo("Over {kib} KiB.", { kib: 256 }));
     expectNoEnglish(renderedTexts(), [...values, "big"]);
+  });
+
+  it("leaves no English on Search, its results and the pick", async () => {
+    const { user } = render();
+    await screen.findByText("wave");
+    await user.click(screen.getByRole("button", { name: pseudo("Search") }));
+    await screen.findByRole("list", { name: pseudo("7TV results") });
+    await user.click(
+      screen.getByRole("button", { name: pseudo("Pick {emoji}", { emoji: "Cat" }) }),
+    );
+    const time = new Date("2026-12-21T14:05:09Z").toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    expectNoEnglish(renderedTexts(), [...values, time]);
   });
 });

@@ -501,14 +501,15 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 }
 
 // emojiModule is the emoji module in its mode and its dashboard section, or its stand-in while
-// Off or shared (its mod-log channel and language) is invalid. It has no Shadow: its Discord
+// Off or shared (its mod-log channel and language) or its own group (the sources) is invalid. It has no Shadow: its Discord
 // calls go through the no-retry client (d.emojiREST), its mod-log line through the poster.
 func emojiModule(fb *featureBuild, d featureDeps) (core.Module, []webapi.Provider) {
 	var e *emoji.Module
-	m, built := fb.feature(emoji.Name, d.set.shared.problems, func(out discordOut) core.Module {
+	m, built := fb.feature(emoji.Name, slices.Concat(d.set.shared.problems, d.set.emoji.problems), func(out discordOut) core.Module {
 		e = emoji.New(emoji.Deps{
 			GuildID: d.guild, REST: d.emojiREST, Caches: d.client.Caches, Self: botSelf{d.client}, Posts: out.posts,
-			Shared: d.set.shared.src, Locales: d.pick, HTTP: emoji.NewHTTPClient(), Version: version, Now: time.Now, Log: d.log,
+			Shared: d.set.shared.src, Settings: d.set.emoji.src, Locales: d.pick, HTTP: emoji.NewHTTPClient(),
+			Version: version, Now: time.Now, Log: d.log,
 		})
 		return e
 	})

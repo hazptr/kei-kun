@@ -19,6 +19,15 @@ export const PathResolve = "/emoji/resolve";
  */
 export const PathUpload = "/emoji/upload";
 /**
+ * PathSearch is GET ?q=&page=: a page of 7TV results (SearchResults).
+ */
+export const PathSearch = "/emoji/search";
+/**
+ * PathPreview is GET /emoji/preview/{source}/{id}: a 7TV or BTTV emote's smallest image,
+ * through the bot (the dashboard's CSP takes no other image host).
+ */
+export const PathPreview = "/emoji/preview";
+/**
  * CodeRefused is an add the rules refuse (a name in use, no free slot, an image Discord
  * refused, the adds rate-limited: RefusedData), 409, its message the refusal.
  */
@@ -34,9 +43,29 @@ export const CodeBusy = "busy";
  */
 export const CodePaused = "paused";
 /**
- * SourceDiscord is AddEmoji's source for a custom emoji (a ResolvedEmoji's Ref).
+ * CodeSourceUnavailable is 7TV or BTTV failing (7TV: backing off), 503.
+ */
+export const CodeSourceUnavailable = "source_unavailable";
+/**
+ * CodeSourceBusy is 7TV's search budget at its reserve, 503: search paused until its reset.
+ */
+export const CodeSourceBusy = "source_busy";
+/**
+ * CodeSourceOff is a source switched off in the emoji settings, 409.
+ */
+export const CodeSourceOff = "source_off";
+/**
+ * SourceDiscord is a custom emoji: Ref is "<a|s>:<id>:<name>".
  */
 export const SourceDiscord = "discord";
+/**
+ * Source7TV is a 7TV emote: Ref is its ID.
+ */
+export const Source7TV = "7tv";
+/**
+ * SourceBTTV is a BetterTTV emote: Ref is its ID; a name is required.
+ */
+export const SourceBTTV = "bttv";
 /**
  * MinName and MaxName bound an emoji name, of letters, digits and _.
  */
@@ -58,6 +87,18 @@ export const MaxUploadBody = 300 << 10;
  * tags of a 32-character name and a 20-digit ID with spaces, with room to spare.
  */
 export const MaxText = 1000;
+/**
+ * MaxQuery is the longest 7TV search text, in characters.
+ */
+export const MaxQuery = 100;
+/**
+ * SearchPageSize is how many 7TV results one search page holds.
+ */
+export const SearchPageSize = 24;
+/**
+ * MaxSearchPage is the last page a search may ask for.
+ */
+export const MaxSearchPage = 100;
 /**
  * Emoji is one of the server's emoji.
  */
@@ -104,6 +145,21 @@ export interface List {
    * CanAdd is whether the viewer holds emoji.add.
    */
   canAdd: boolean;
+  /**
+   * Sources are the sources switched on.
+   */
+  sources: Sources;
+  /**
+   * SevenTVDownUntil is the end of 7TV's failure backoff, RFC 3339; absent when none runs.
+   */
+  sevenTvDownUntil?: string;
+}
+/**
+ * Sources are the emoji settings' sources.
+ */
+export interface Sources {
+  sevenTv: boolean;
+  bttv: boolean;
 }
 /**
  * ResolveText is POST /emoji/resolve's body: emoji or emoji links, as /emoji add takes them.
@@ -116,17 +172,22 @@ export interface ResolveText {
  */
 export interface ResolvedEmoji {
   /**
-   * Ref is what AddEmoji sends back for it.
+   * Source and Ref are what AddEmoji sends back for it.
    */
+  source: string;
   ref: string;
+  /**
+   * ID is the custom emoji's or the emote's.
+   */
   id: string;
   animated: boolean;
   /**
-   * Name is the default name; "" for a link, which needs one.
+   * Name is the default name; "" for a link that has none (a Discord or BTTV link), which needs
+   * one.
    */
   name: string;
   /**
-   * Preview is the emoji's image on Discord's CDN.
+   * Preview is the emoji's image: on Discord's CDN, or the section's preview route.
    */
   preview: string;
 }
@@ -135,6 +196,36 @@ export interface ResolvedEmoji {
  */
 export interface Resolved {
   candidates: ResolvedEmoji[];
+}
+/**
+ * SearchItem is one 7TV result.
+ */
+export interface SearchItem {
+  id: string;
+  name: string;
+  animated: boolean;
+  /**
+   * Px and Bytes are the rendition an add would take: the largest of at most 256 KiB, else the
+   * smallest; Fits is false when none fits.
+   */
+  px: number /* int */;
+  bytes: number /* int */;
+  fits: boolean;
+  /**
+   * Preview is the section's preview route for it.
+   */
+  preview: string;
+}
+/**
+ * SearchResults is GET /emoji/search's answer.
+ */
+export interface SearchResults {
+  items: SearchItem[];
+  page: number /* int */;
+  /**
+   * Pages is how many pages 7TV has for the query (at most MaxSearchPage are asked for).
+   */
+  pages: number /* int */;
 }
 /**
  * AddEmoji is POST /emoji's body: a candidate's source and ref, and the name ("" for its

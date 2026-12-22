@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +47,9 @@ func (m *Module) API(r *webapi.Router) {
 		webapi.RawOpts{Timeout: addRouteTimeout})
 	webapi.Raw(w, http.MethodPost, PathUpload, http.HandlerFunc(m.postUpload),
 		webapi.RawOpts{BodyLimit: MaxUploadBody, Timeout: addRouteTimeout, Multipart: true})
+	webapi.Get(w, PathSearch, m.getSearch)
+	webapi.Raw(w, http.MethodGet, PathPreview+"/{source}/{id}", http.HandlerFunc(m.getPreview),
+		webapi.RawOpts{Files: true})
 }
 
 // getEmoji answers GET /emoji: the slot cache when under a minute old, else a fresh list. While
@@ -69,11 +73,16 @@ func (m *Module) getEmoji(r *http.Request) (List, error) {
 		}
 	}
 	s, a := m.slotCounts(list)
+	set := m.set.Current()
 	out := List{
 		Emoji:    make([]Emoji, 0, len(list)),
 		Static:   SlotCount(s),
 		Animated: SlotCount(a),
 		CanAdd:   webapi.ViewerOf(r).Can(CapAdd),
+		Sources:  Sources(set),
+	}
+	if st := m.seven.status(); !st.DownUntil.IsZero() {
+		out.SevenTVDownUntil = st.DownUntil.UTC().Format(time.RFC3339)
 	}
 	for _, e := range list {
 		out.Emoji = append(out.Emoji, wireEmoji(e))
@@ -97,8 +106,9 @@ func wireEmoji(e discord.Emoji) Emoji {
 }
 
 // resolve answers POST /emoji/resolve: the candidates of the text, or the parser's refusal (409
-// refused). Nothing is fetched.
-func (m *Module) resolve(_ *http.Request, req ResolveText) (Resolved, error) {
+// refused). A 7TV link costs its emote(id) read (its name and kind; one 7TV doesn't serve is
+// refused); nothing is downloaded. A source switched off refuses its links.
+func (m *Module) resolve(r *http.Request, req ResolveText) (Resolved, error) {
 	if len([]rune(req.Text)) > MaxText {
 		return Resolved{}, refusedError(msgTooMany(maxAdd))
 	}
@@ -106,28 +116,154 @@ func (m *Module) resolve(_ *http.Request, req ResolveText) (Resolved, error) {
 	if refusal.ID != "" {
 		return Resolved{}, refusedError(refusal)
 	}
+	set := m.set.Current()
 	out := Resolved{Candidates: make([]ResolvedEmoji, 0, len(cands))}
 	for _, c := range cands {
-		out.Candidates = append(out.Candidates, ResolvedEmoji{
-			Ref: PickValue(c), ID: c.ID, Animated: c.Animated, Name: c.Name, Preview: PreviewURL(c.ID, c.Animated),
-		})
+		if !set.sourceOn(c.Kind) {
+			return Resolved{}, refusalError(Refusal{Kind: SourceOff, Msg: msgOff()})
+		}
+		switch c.Kind {
+		case Kind7TV:
+			e, ref := m.sevenTVEmote(r.Context(), c.Ref)
+			if ref.Kind != 0 {
+				return Resolved{}, refusalError(ref)
+			}
+			out.Candidates = append(out.Candidates, ResolvedEmoji{
+				Source: Source7TV, Ref: e.ID, ID: e.ID, Animated: e.Flags.Animated, Name: CleanName(e.DefaultName),
+				Preview: previewPath(Source7TV, e.ID),
+			})
+		case KindBTTV:
+			out.Candidates = append(out.Candidates, ResolvedEmoji{
+				Source: SourceBTTV, Ref: c.Ref, ID: c.Ref, Animated: c.Animated, Preview: previewPath(SourceBTTV, c.Ref),
+			})
+		default:
+			out.Candidates = append(out.Candidates, ResolvedEmoji{
+				Source: SourceDiscord, Ref: PickValue(c), ID: c.ID.String(), Animated: c.Animated, Name: c.Name,
+				Preview: PreviewURL(c.ID, c.Animated),
+			})
+		}
 	}
 	return out, nil
 }
 
-// postEmoji answers POST /emoji: one candidate added by its ref, re-read as untrusted input.
+// previewPath is the section's preview route of an emote, as the page requests it.
+func previewPath(source, id string) string {
+	return "/api/m/emoji" + PathPreview + "/" + source + "/" + id
+}
+
+// postEmoji answers POST /emoji: one candidate added by its source and ref, re-read as untrusted
+// input: a Discord pick value, a 7TV ID (read again by Prepare) or a BTTV ID.
 func (m *Module) postEmoji(w http.ResponseWriter, r *http.Request) {
 	var req AddEmoji
 	if err := webapi.Decode(r.Body, &req); err != nil {
 		m.writeError(w, r, err)
 		return
 	}
-	c, ok := ParsePick(req.Ref)
-	if req.Source != SourceDiscord || !ok {
+	var c Candidate
+	ok := false
+	switch req.Source {
+	case SourceDiscord:
+		c, ok = ParsePick(req.Ref)
+	case Source7TV:
+		var id string
+		id, ok = ParseSevenTV(req.Ref)
+		c = Candidate{Kind: Kind7TV, Ref: id}
+	case SourceBTTV:
+		ok = bttvID().MatchString(req.Ref)
+		c = Candidate{Kind: KindBTTV, Ref: req.Ref}
+	}
+	if !ok {
 		m.writeError(w, r, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest})
 		return
 	}
 	m.add(w, r, Input{Candidate: c}, strings.TrimSpace(req.Name))
+}
+
+// getSearch answers GET /emoji/search?q=&page=: a page of SearchPageSize 7TV results, from the
+// cache when it holds it. 409 source_off while 7TV is off, 503 source_busy while the search
+// budget's reserve holds, 503 source_unavailable while 7TV fails.
+func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
+	q := r.URL.Query()
+	page := 1
+	if v := q.Get("page"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > MaxSearchPage {
+			return SearchResults{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+		}
+		page = n
+	}
+	text := q.Get("q")
+	if len([]rune(text)) > MaxQuery {
+		return SearchResults{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+	}
+	if set := m.set.Current(); !set.SevenTV {
+		return SearchResults{}, refusalError(Refusal{Kind: SourceOff, Msg: msgOff()})
+	}
+	res, err := m.seven.search(r.Context(), text, page, SearchPageSize)
+	switch {
+	case errors.Is(err, errSearchPaused):
+		return SearchResults{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeSourceBusy, Msg: msgSearchBusy()}
+	case err != nil:
+		m.log.WarnContext(r.Context(), "7tv search", slog.Any("err", err))
+		return SearchResults{}, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgSeventvUnavailable()})
+	}
+	out := SearchResults{Items: make([]SearchItem, 0, len(res.Items)), Page: page, Pages: min(res.PageCount, MaxSearchPage)}
+	for _, it := range res.Items {
+		out.Items = append(out.Items, SearchItem{
+			ID: it.ID, Name: CleanName(it.Name), Animated: it.Animated, Px: it.Px, Bytes: it.Size, Fits: it.Fits,
+			Preview: previewPath(Source7TV, it.ID),
+		})
+	}
+	return out, nil
+}
+
+// getPreview answers GET /emoji/preview/{source}/{id}: the emote's smallest image (7TV's or
+// BTTV's 1x) through the fetcher, at most 64 KiB, served with the type its bytes say and cached
+// privately for a day (IDs are immutable). 404 for an ID of the wrong form, a source switched
+// off, or no image within the cap; 503 while 7TV backs off or the CDN fails.
+func (m *Module) getPreview(w http.ResponseWriter, r *http.Request) {
+	source, id := r.PathValue("source"), r.PathValue("id")
+	set := m.set.Current()
+	var urls []string
+	switch {
+	case source == Source7TV && sevenTVID().MatchString(id) && set.SevenTV:
+		if m.seven.down() {
+			m.writeError(w, r, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgSeventvUnavailable()}))
+			return
+		}
+		urls = sevenTVPreview(id)
+	case source == SourceBTTV && bttvID().MatchString(id) && set.BTTV:
+		urls = bttvPreview(id)
+	default:
+		m.writeError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
+		return
+	}
+	for _, u := range urls {
+		b, err := m.fetch.file(r.Context(), u, maxPreview)
+		if errors.Is(err, errFetchTooLarge) || errors.Is(err, errFetchGone) {
+			continue
+		}
+		if err != nil {
+			m.log.WarnContext(r.Context(), "emoji preview", slog.String("source", source), slog.Any("err", err))
+			m.writeError(w, r, refusalError(Refusal{Kind: SourceUnavailable, Msg: msgDownloadFailed()}))
+			return
+		}
+		sn, ok := Sniff(b)
+		if !ok {
+			break
+		}
+		h := w.Header()
+		h.Set("Content-Type", "image/"+string(sn.Format))
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "private, max-age=86400")
+		h.Set("Content-Length", strconv.Itoa(len(b)))
+		w.WriteHeader(http.StatusOK)
+		if _, err := w.Write(b); err != nil {
+			m.log.DebugContext(r.Context(), "write emoji preview", slog.Any("err", err))
+		}
+		return
+	}
+	m.writeError(w, r, &webapi.Error{Status: http.StatusNotFound, Code: webapi.CodeNotFound})
 }
 
 // postUpload answers POST /emoji/upload: the multipart form's "file" (over 256 KiB refused
@@ -239,6 +375,10 @@ func refusalError(r Refusal) error {
 		return &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeBusy, Msg: r.Msg}
 	case Unavailable:
 		return &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeDiscordUnavailable, Msg: r.Msg}
+	case SourceUnavailable:
+		return &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeSourceUnavailable, Msg: r.Msg}
+	case SourceOff:
+		return &webapi.Error{Status: http.StatusConflict, Code: CodeSourceOff, Msg: r.Msg}
 	case Paused:
 		return &webapi.Error{
 			Status: http.StatusConflict, Code: CodeRefused, Msg: msgRateLimited(),

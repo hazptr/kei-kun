@@ -13,11 +13,27 @@ func msgAdded(emoji string) core.Msg {
 	}
 }
 
+// msgBttvUnavailable: "BTTV unavailable."
+func msgBttvUnavailable() core.Msg {
+	return core.Msg{
+		ID:      "emoji.bttv_unavailable",
+		Pattern: "BTTV unavailable.",
+	}
+}
+
 // msgBusy: "Busy."
 func msgBusy() core.Msg {
 	return core.Msg{
 		ID:      "emoji.busy",
 		Pattern: "Busy.",
+	}
+}
+
+// msgButtonAdd: "Add"
+func msgButtonAdd() core.Msg {
+	return core.Msg{
+		ID:      "emoji.button_add",
+		Pattern: "Add",
 	}
 }
 
@@ -34,6 +50,15 @@ func msgCapAddHelp() core.Msg {
 	return core.Msg{
 		ID:      "emoji.cap_add_help",
 		Pattern: "Add emoji from messages, emoji links and image files, by command or on the dashboard.",
+	}
+}
+
+// msgChoiceAnimated: "{name} · animated"
+func msgChoiceAnimated(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.choice_animated",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "{name} · animated",
 	}
 }
 
@@ -82,6 +107,22 @@ func msgFieldPick() core.Msg {
 	return core.Msg{
 		ID:      "emoji.field_pick",
 		Pattern: "Emoji to add",
+	}
+}
+
+// msgFieldSize: "Size"
+func msgFieldSize() core.Msg {
+	return core.Msg{
+		ID:      "emoji.field_size",
+		Pattern: "Size",
+	}
+}
+
+// msgFieldSlot: "Slot"
+func msgFieldSlot() core.Msg {
+	return core.Msg{
+		ID:      "emoji.field_slot",
+		Pattern: "Slot",
 	}
 }
 
@@ -176,6 +217,14 @@ func msgNoInput() core.Msg {
 	}
 }
 
+// msgNoResults: "No results."
+func msgNoResults() core.Msg {
+	return core.Msg{
+		ID:      "emoji.no_results",
+		Pattern: "No results.",
+	}
+}
+
 // msgNoStaticSlots: "No free static slots."
 func msgNoStaticSlots() core.Msg {
 	return core.Msg{
@@ -189,6 +238,14 @@ func msgNotAdded() core.Msg {
 	return core.Msg{
 		ID:      "emoji.not_added",
 		Pattern: "Not added.",
+	}
+}
+
+// msgNotAvailable: "Not available."
+func msgNotAvailable() core.Msg {
+	return core.Msg{
+		ID:      "emoji.not_available",
+		Pattern: "Not available.",
 	}
 }
 
@@ -208,6 +265,14 @@ func msgNotImage() core.Msg {
 	}
 }
 
+// msgOff: "Off."
+func msgOff() core.Msg {
+	return core.Msg{
+		ID:      "emoji.off",
+		Pattern: "Off.",
+	}
+}
+
 // msgOneLink: "One link at a time."
 func msgOneLink() core.Msg {
 	return core.Msg{
@@ -216,11 +281,27 @@ func msgOneLink() core.Msg {
 	}
 }
 
+// msgOpt7tvName: "Name: 2–32 letters, digits or _; default: the emote's"
+func msgOpt7tvName() core.Msg {
+	return core.Msg{
+		ID:      "emoji.opt_7tv_name",
+		Pattern: "Name: 2–32 letters, digits or _; default: the emote's",
+	}
+}
+
 // msgOptEmoji: "Up to 10 custom emoji, or one emoji link"
 func msgOptEmoji() core.Msg {
 	return core.Msg{
 		ID:      "emoji.opt_emoji",
 		Pattern: "Up to 10 custom emoji, or one emoji link",
+	}
+}
+
+// msgOptEmote: "The emote: search text or a choice"
+func msgOptEmote() core.Msg {
+	return core.Msg{
+		ID:      "emoji.opt_emote",
+		Pattern: "The emote: search text or a choice",
 	}
 }
 
@@ -290,11 +371,68 @@ func msgReason(user, id, via string, source core.Msg, ref string) core.Msg {
 	}
 }
 
+// msgSearchBusy: "7TV search busy."
+func msgSearchBusy() core.Msg {
+	return core.Msg{
+		ID:      "emoji.search_busy",
+		Pattern: "7TV search busy.",
+	}
+}
+
 // msgSectionTitle: "Emoji"
 func msgSectionTitle() core.Msg {
 	return core.Msg{
 		ID:      "emoji.section_title",
 		Pattern: "Emoji",
+	}
+}
+
+// msgSeventvUnavailable: "7TV unavailable."
+func msgSeventvUnavailable() core.Msg {
+	return core.Msg{
+		ID:      "emoji.seventv_unavailable",
+		Pattern: "7TV unavailable.",
+	}
+}
+
+// msgSizeValue: "{px, number} px · {kib, number} KiB"
+func msgSizeValue(px, kib int) core.Msg {
+	return core.Msg{
+		ID:      "emoji.size_value",
+		Args:    []core.Arg{{Name: "px", Value: px}, {Name: "kib", Value: kib}},
+		Pattern: "{px, number} px · {kib, number} KiB",
+	}
+}
+
+// msgSlotAnimated: "Animated"
+func msgSlotAnimated() core.Msg {
+	return core.Msg{
+		ID:      "emoji.slot_animated",
+		Pattern: "Animated",
+	}
+}
+
+// msgSlotStatic: "Static"
+func msgSlotStatic() core.Msg {
+	return core.Msg{
+		ID:      "emoji.slot_static",
+		Pattern: "Static",
+	}
+}
+
+// msgSource7tv: "7TV"
+func msgSource7tv() core.Msg {
+	return core.Msg{
+		ID:      "emoji.source_7tv",
+		Pattern: "7TV",
+	}
+}
+
+// msgSourceBttv: "BTTV"
+func msgSourceBttv() core.Msg {
+	return core.Msg{
+		ID:      "emoji.source_bttv",
+		Pattern: "BTTV",
 	}
 }
 
@@ -311,6 +449,14 @@ func msgSourceUpload() core.Msg {
 	return core.Msg{
 		ID:      "emoji.source_upload",
 		Pattern: "upload",
+	}
+}
+
+// msgSub7tv: "Search 7TV and add an emote"
+func msgSub7tv() core.Msg {
+	return core.Msg{
+		ID:      "emoji.sub_7tv",
+		Pattern: "Search 7TV and add an emote",
 	}
 }
 

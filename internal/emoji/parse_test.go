@@ -132,3 +132,61 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+// TestParseSourceLinks: 7TV and BTTV links by their fixed hosts and paths, the ID checked by the
+// source's pattern; anything else, hostile or near, unrecognised.
+func TestParseSourceLinks(t *testing.T) {
+	t.Parallel()
+	const ulid, hex = "01F72M0M2800025C1Q6GVC52P0", "566ca04265dbbdab32ec054a"
+	seven := Candidate{Kind: Kind7TV, Ref: ulid}
+	bttv := Candidate{Kind: KindBTTV, Ref: hex}
+	for text, want := range map[string]Candidate{
+		"https://7tv.app/emotes/" + ulid:                       seven,
+		"https://7tv.app/emotes/" + ulid + "/":                 seven,
+		"https://cdn.7tv.app/emote/" + ulid + "/4x.webp":       seven,
+		"https://cdn.7tv.app/emote/" + ulid + "/1x_static.png": seven,
+		"https://7tv.app/emotes/60ae958e229664e8667aea38":      {Kind: Kind7TV, Ref: "60ae958e229664e8667aea38"},
+		"https://betterttv.com/emotes/" + hex:                  bttv,
+		"https://cdn.betterttv.net/emote/" + hex + "/3x":       bttv,
+		"https://cdn.betterttv.net/emote/" + hex + "/2x.webp":  bttv,
+		"https://cdn.betterttv.net/emote/" + hex + "/1x.gif":   {Kind: KindBTTV, Ref: hex, Animated: true},
+		"https://7tv.app/emotes/" + ulid + "?tab=versions":     seven,
+		"https://betterttv.com/emotes/" + hex + "#top":         bttv,
+	} {
+		got, msg := Parse(text)
+		if msg.ID != "" || len(got) != 1 || got[0] != want {
+			t.Errorf("Parse(%q) = %+v %q, want %+v", text, got, msg.English(), want)
+		}
+	}
+	for _, text := range []string{
+		"http://7tv.app/emotes/" + ulid,
+		"https://7tv.app:444/emotes/" + ulid,
+		"https://x@7tv.app/emotes/" + ulid,
+		"https://7tv.app.evil.test/emotes/" + ulid,
+		"https://evil.test/emotes/" + ulid,
+		"https://7tv.app/emotes/" + strings.ToLower(ulid),
+		"https://7tv.app/emotes/01F72M0M2800025C1Q6GVC52PU", // U is no Crockford digit
+		"https://7tv.app/emotes/" + ulid + "/../x",
+		"https://cdn.7tv.app/emote/" + ulid + "/8x.webp",
+		"https://cdn.7tv.app/emote/" + ulid + "/4x.svg",
+		"https://cdn.7tv.app/emotes/" + ulid,
+		"https://7tv.app/emote/" + ulid + "/4x.webp",
+		"https://betterttv.com/emotes/" + strings.ToUpper(hex),
+		"https://betterttv.com/emotes/" + hex[:23],
+		"https://cdn.betterttv.net/emote/" + hex + "/4x",
+		"https://cdn.betterttv.net/emote/" + hex + "/3x.avif",
+		"https://api.betterttv.net/3/emotes/" + hex,
+	} {
+		if got, msg := Parse(text); msg.ID != msgUnrecognised(core.Quoted("")).ID {
+			t.Errorf("Parse(%q) = %+v %q, want unrecognised", text, got, msg.English())
+		}
+	}
+	if _, msg := Parse("https://7tv.app/emotes/" + ulid + " https://betterttv.com/emotes/" + hex); msg.ID != msgOneLink().ID {
+		t.Errorf("two links: %q", msg.English())
+	}
+	for v, want := range map[string]bool{"7tv:" + ulid: true, ulid: true, "7tv:x": false, "7tv:" + ulid + "/": false, "bttv:" + hex: false} {
+		if _, ok := ParseSevenTV(v); ok != want {
+			t.Errorf("ParseSevenTV(%q) = %v", v, ok)
+		}
+	}
+}

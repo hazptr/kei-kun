@@ -13,6 +13,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/access"
 	"github.com/hazptr/kei-kun/internal/antispam"
 	"github.com/hazptr/kei-kun/internal/core"
+	"github.com/hazptr/kei-kun/internal/emoji"
 	"github.com/hazptr/kei-kun/internal/extannounce"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/github"
@@ -35,6 +36,7 @@ type botSettings struct {
 	github      group[github.Settings]
 	tags        group[tags.Settings]
 	levels      group[levels.Settings]
+	emoji       group[emoji.Settings]
 	// groups are the registered groups, in order, for the dashboard's settings section.
 	groups []*settings.Group
 	// modes are the feature modules' modes, the modules group read key by key at start
@@ -93,6 +95,7 @@ func settingsList(s *botSettings, locales []settings.LiteralChoice, guild snowfl
 		&entry[github.Settings]{spec: github.SettingsSpec(), dst: &s.github},
 		&entry[tags.Settings]{spec: tags.SettingsSpec(), dst: &s.tags},
 		&entry[levels.Settings]{spec: levels.SettingsSpec(), dst: &s.levels},
+		&entry[emoji.Settings]{spec: emoji.SettingsSpec(), dst: &s.emoji},
 	}
 }
 

@@ -18,6 +18,11 @@ const (
 	// PathUpload is POST, multipart: an image file ("file") under a name ("name"), answered 201
 	// with Added.
 	PathUpload = "/emoji/upload"
+	// PathSearch is GET ?q=&page=: a page of 7TV results (SearchResults).
+	PathSearch = "/emoji/search"
+	// PathPreview is GET /emoji/preview/{source}/{id}: a 7TV or BTTV emote's smallest image,
+	// through the bot (the dashboard's CSP takes no other image host).
+	PathPreview = "/emoji/preview"
 )
 
 // The error codes the section adds to webapi's.
@@ -31,10 +36,23 @@ const (
 	// emoji pauses the module, 503, its data RefusedData; apart from the viewer's own
 	// rate_limited.
 	CodePaused = "paused"
+	// CodeSourceUnavailable is 7TV or BTTV failing (7TV: backing off), 503.
+	CodeSourceUnavailable = "source_unavailable"
+	// CodeSourceBusy is 7TV's search budget at its reserve, 503: search paused until its reset.
+	CodeSourceBusy = "source_busy"
+	// CodeSourceOff is a source switched off in the emoji settings, 409.
+	CodeSourceOff = "source_off"
 )
 
-// SourceDiscord is AddEmoji's source for a custom emoji (a ResolvedEmoji's Ref).
-const SourceDiscord = "discord"
+// AddEmoji's sources, a ResolvedEmoji's Source.
+const (
+	// SourceDiscord is a custom emoji: Ref is "<a|s>:<id>:<name>".
+	SourceDiscord = "discord"
+	// Source7TV is a 7TV emote: Ref is its ID.
+	Source7TV = "7tv"
+	// SourceBTTV is a BetterTTV emote: Ref is its ID; a name is required.
+	SourceBTTV = "bttv"
+)
 
 // Limits shared with the app's forms.
 const (
@@ -48,6 +66,12 @@ const (
 	// MaxText is the longest text /emoji add and ResolveText take, in characters: ten emoji
 	// tags of a 32-character name and a 20-digit ID with spaces, with room to spare.
 	MaxText = 1000
+	// MaxQuery is the longest 7TV search text, in characters.
+	MaxQuery = 100
+	// SearchPageSize is how many 7TV results one search page holds.
+	SearchPageSize = 24
+	// MaxSearchPage is the last page a search may ask for.
+	MaxSearchPage = 100
 )
 
 // Emoji is one of the server's emoji.
@@ -80,6 +104,16 @@ type List struct {
 	PausedUntil string `json:"pausedUntil,omitzero" tstype:",optional"`
 	// CanAdd is whether the viewer holds emoji.add.
 	CanAdd bool `json:"canAdd"`
+	// Sources are the sources switched on.
+	Sources Sources `json:"sources"`
+	// SevenTVDownUntil is the end of 7TV's failure backoff, RFC 3339; absent when none runs.
+	SevenTVDownUntil string `json:"sevenTvDownUntil,omitzero" tstype:",optional"`
+}
+
+// Sources are the emoji settings' sources.
+type Sources struct {
+	SevenTV bool `json:"sevenTv"`
+	BTTV    bool `json:"bttv"`
 }
 
 // ResolveText is POST /emoji/resolve's body: emoji or emoji links, as /emoji add takes them.
@@ -89,19 +123,44 @@ type ResolveText struct {
 
 // ResolvedEmoji is one emoji the text names.
 type ResolvedEmoji struct {
-	// Ref is what AddEmoji sends back for it.
-	Ref      string       `json:"ref"`
-	ID       snowflake.ID `json:"id"`
-	Animated bool         `json:"animated"`
-	// Name is the default name; "" for a link, which needs one.
+	// Source and Ref are what AddEmoji sends back for it.
+	Source string `json:"source"`
+	Ref    string `json:"ref"`
+	// ID is the custom emoji's or the emote's.
+	ID       string `json:"id"`
+	Animated bool   `json:"animated"`
+	// Name is the default name; "" for a link that has none (a Discord or BTTV link), which needs
+	// one.
 	Name string `json:"name"`
-	// Preview is the emoji's image on Discord's CDN.
+	// Preview is the emoji's image: on Discord's CDN, or the section's preview route.
 	Preview string `json:"preview"`
 }
 
 // Resolved is POST /emoji/resolve's answer.
 type Resolved struct {
 	Candidates []ResolvedEmoji `json:"candidates"`
+}
+
+// SearchItem is one 7TV result.
+type SearchItem struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Animated bool   `json:"animated"`
+	// Px and Bytes are the rendition an add would take: the largest of at most 256 KiB, else the
+	// smallest; Fits is false when none fits.
+	Px    int  `json:"px"`
+	Bytes int  `json:"bytes"`
+	Fits  bool `json:"fits"`
+	// Preview is the section's preview route for it.
+	Preview string `json:"preview"`
+}
+
+// SearchResults is GET /emoji/search's answer.
+type SearchResults struct {
+	Items []SearchItem `json:"items"`
+	Page  int          `json:"page"`
+	// Pages is how many pages 7TV has for the query (at most MaxSearchPage are asked for).
+	Pages int `json:"pages"`
 }
 
 // AddEmoji is POST /emoji's body: a candidate's source and ref, and the name ("" for its

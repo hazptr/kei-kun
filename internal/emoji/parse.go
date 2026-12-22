@@ -34,6 +34,10 @@ const (
 	KindDiscord Kind = "discord"
 	// KindAttachment is a file: a Discord attachment (/emoji upload) or the dashboard's upload.
 	KindAttachment Kind = "attachment"
+	// Kind7TV is a 7TV emote: 7tv:<id> (autocomplete, the Add button), its page or CDN link.
+	Kind7TV Kind = Source7TV
+	// KindBTTV is a BetterTTV emote: its page or CDN link.
+	KindBTTV Kind = SourceBTTV
 )
 
 // Candidate is one emoji named by input.
@@ -41,11 +45,43 @@ type Candidate struct {
 	Kind Kind
 	// ID is the custom emoji's.
 	ID snowflake.ID
+	// Ref is a 7TV or BTTV emote's ID (sevenTVID, bttvID).
+	Ref string
 	// Animated is the input's say (the a prefix, a .gif link, ?animated=true): it chooses which
-	// renditions are tried, never the slot, which the bytes decide (§3 step 5).
+	// renditions are tried, never the slot, which the bytes decide (§3 step 5). A 7TV emote's
+	// comes from its emote(id) read.
 	Animated bool
-	// Name is the default name: the emoji's own; "" for a link, which has none.
+	// Name is the default name: the emoji's own; "" for a link, which has none (a 7TV emote's
+	// comes from its read).
 	Name string
+}
+
+// key tells candidates apart: the kind and the ID.
+func (c Candidate) key() string {
+	if c.Ref != "" {
+		return string(c.Kind) + ":" + c.Ref
+	}
+	return string(c.Kind) + ":" + c.ID.String()
+}
+
+// sevenTVID matches a 7TV emote ID: a ULID (Crockford base32) or the older 24-hex form.
+func sevenTVID() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{24})$`)
+}
+
+// bttvID matches a BTTV emote ID: 24 hex digits.
+func bttvID() *regexp.Regexp {
+	return regexp.MustCompile(`^[0-9a-f]{24}$`)
+}
+
+// SevenTVValue is a 7TV emote as an autocomplete choice's value: "7tv:<id>".
+func SevenTVValue(id string) string { return Source7TV + ":" + id }
+
+// ParseSevenTV reads a 7TV emote ID from an autocomplete value ("7tv:<id>"), a custom ID's part
+// or the dashboard's ref (the bare ID), as untrusted input.
+func ParseSevenTV(v string) (string, bool) {
+	v = strings.TrimPrefix(v, Source7TV+":")
+	return v, sevenTVID().MatchString(v)
 }
 
 // emojiTag matches a custom emoji as Discord writes it in a message.
@@ -63,10 +99,10 @@ func cdnPath() *regexp.Regexp {
 func Parse(text string) ([]Candidate, core.Msg) {
 	tags := emojiTag()
 	var out []Candidate
-	seen := map[snowflake.ID]bool{}
+	seen := map[string]bool{}
 	rest := tags.ReplaceAllStringFunc(text, func(tag string) string {
-		if c, ok := tagCandidate(tags.FindStringSubmatch(tag)); ok && !seen[c.ID] {
-			seen[c.ID] = true
+		if c, ok := tagCandidate(tags.FindStringSubmatch(tag)); ok && !seen[c.key()] {
+			seen[c.key()] = true
 			out = append(out, c)
 		}
 		return " "
@@ -76,8 +112,8 @@ func Parse(text string) ([]Candidate, core.Msg) {
 		if !ok {
 			return nil, msgUnrecognised(core.Quoted(cut(f)))
 		}
-		if !seen[c.ID] {
-			seen[c.ID] = true
+		if !seen[c.key()] {
+			seen[c.key()] = true
 			out = append(out, c)
 		}
 	}
@@ -127,13 +163,21 @@ func tagCandidate(m []string) (Candidate, bool) {
 	return Candidate{Kind: KindDiscord, ID: id, Animated: m[1] == "a", Name: m[2]}, true
 }
 
-// linkCandidate reads a link to a custom emoji on Discord's CDN: https, the host exactly
-// cdn.discordapp.com or media.discordapp.net, no port or user info, the path /emojis/<id>.<ext>.
-// A .gif link or ?animated=true says animated.
+// linkCandidate reads an emoji link: https, no port or user info, and one of the fixed hosts and
+// paths (§3): a custom emoji on Discord's CDN (/emojis/<id>.<ext>; a .gif link or
+// ?animated=true says animated), a 7TV emote's page or CDN file, a BTTV emote's page or CDN file.
 func linkCandidate(raw string) (Candidate, bool) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" ||
-		(u.Host != "cdn.discordapp.com" && u.Host != "media.discordapp.net") {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return Candidate{}, false
+	}
+	switch u.Host {
+	case "cdn.discordapp.com", "media.discordapp.net":
+	case "7tv.app", "cdn.7tv.app":
+		return sourceLink(Kind7TV, u, sevenTVPage(), sevenTVFile())
+	case "betterttv.com", "cdn.betterttv.net":
+		return sourceLink(KindBTTV, u, bttvPage(), bttvFile())
+	default:
 		return Candidate{}, false
 	}
 	m := cdnPath().FindStringSubmatch(u.Path)
@@ -145,6 +189,41 @@ func linkCandidate(raw string) (Candidate, bool) {
 		return Candidate{}, false
 	}
 	return Candidate{Kind: KindDiscord, ID: id, Animated: m[2] == "gif" || u.Query().Get("animated") == "true"}, true
+}
+
+// The 7TV and BTTV link paths: an emote's page and its CDN files; the first group is the ID.
+func sevenTVPage() *regexp.Regexp { return regexp.MustCompile(`^/emotes/([0-9A-Za-z]{24,26})/?$`) }
+
+func sevenTVFile() *regexp.Regexp {
+	return regexp.MustCompile(`^/emote/([0-9A-Za-z]{24,26})/[1-4]x(?:_static)?\.(?:webp|avif|gif|png)$`)
+}
+
+func bttvPage() *regexp.Regexp { return regexp.MustCompile(`^/emotes/([0-9a-f]{24})/?$`) }
+
+func bttvFile() *regexp.Regexp {
+	return regexp.MustCompile(`^/emote/([0-9a-f]{24})/[123]x(?:\.(?:webp|png|gif))?$`)
+}
+
+// sourceLink is a 7TV or BTTV link's candidate: the page path on the site's host, the file
+// path on its CDN, the ID checked by the source's own pattern. The name comes from the 7TV read;
+// a BTTV link has none.
+func sourceLink(k Kind, u *url.URL, page, file *regexp.Regexp) (Candidate, bool) {
+	re := page
+	if strings.HasPrefix(u.Host, "cdn.") {
+		re = file
+	}
+	m := re.FindStringSubmatch(u.Path)
+	if m == nil {
+		return Candidate{}, false
+	}
+	valid := bttvID()
+	if k == Kind7TV {
+		valid = sevenTVID()
+	}
+	if !valid.MatchString(m[1]) {
+		return Candidate{}, false
+	}
+	return Candidate{Kind: k, Ref: m[1], Animated: k == KindBTTV && strings.HasSuffix(u.Path, ".gif")}, true
 }
 
 // PickValue is a candidate as a select option's value or a modal's custom ID part:

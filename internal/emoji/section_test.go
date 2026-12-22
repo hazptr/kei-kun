@@ -68,6 +68,38 @@ func (e *env) serve(method, path string, body any, contentType string, caps ...c
 	return rec
 }
 
+// get serves a GET of target (a section path with its query) through a mux of the section's
+// GET routes, so path values resolve, as a viewer holding caps.
+func (e *env) get(target string, caps ...core.CapID) *httptest.ResponseRecorder {
+	e.t.Helper()
+	s, err := webapi.Collect(e.m)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	for _, ep := range s.Endpoints {
+		if ep.Method != http.MethodGet {
+			continue
+		}
+		mux.HandleFunc("GET "+ep.Path, func(w http.ResponseWriter, r *http.Request) {
+			if err := ep.Serve(w, r); err != nil {
+				var we *webapi.Error
+				if !errors.As(err, &we) {
+					e.t.Errorf("GET %s: %v", target, err)
+					return
+				}
+				webapi.WriteError(w, i18ntest.Catalog(e.t).Printer(), we, "")
+			}
+		})
+	}
+	r := httptest.NewRequestWithContext(e.t.Context(), http.MethodGet, target, http.NoBody)
+	slices.Sort(caps)
+	r = r.WithContext(webapi.WithViewer(r.Context(), webapi.Viewer{UserID: actorID, Name: "someone", Caps: caps}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, r)
+	return rec
+}
+
 func decode[T any](t *testing.T, rec *httptest.ResponseRecorder, status int) T {
 	t.Helper()
 	if rec.Code != status {
@@ -102,11 +134,12 @@ func TestSectionRoutes(t *testing.T) {
 	for _, ep := range s.Endpoints {
 		got[ep.Method+" "+ep.Path] = ep
 	}
-	if s.Cap != webapi.CapUse || len(got) != 4 {
+	if s.Cap != webapi.CapUse || len(got) != 6 {
 		t.Fatalf("section %+v", s)
 	}
 	for route, want := range map[string]core.CapID{
 		"GET /emoji": webapi.CapUse, "POST /emoji/resolve": CapAdd, "POST /emoji": CapAdd, "POST /emoji/upload": CapAdd,
+		"GET /emoji/search": CapAdd, "GET /emoji/preview/{source}/{id}": CapAdd,
 	} {
 		if got[route].Cap != want {
 			t.Errorf("%s: %s, want %s", route, got[route].Cap, want)
@@ -120,6 +153,9 @@ func TestSectionRoutes(t *testing.T) {
 	}
 	if got["POST /emoji/resolve"].Kind != webapi.KindQuery {
 		t.Error("resolve is audited")
+	}
+	if ep := got["GET /emoji/preview/{source}/{id}"]; !ep.Files || ep.Kind != webapi.KindRead {
+		t.Errorf("preview route %+v", ep)
 	}
 }
 
@@ -174,7 +210,7 @@ func TestResolve(t *testing.T) {
 	e := newEnv(t)
 	res := decode[Resolved](t, e.serve(http.MethodPost, PathResolve, ResolveText{Text: fmt.Sprintf("<a:party:%d>", emojiA)}, "application/json", CapAdd), http.StatusOK)
 	want := ResolvedEmoji{
-		Ref: fmt.Sprintf("a:%d:party", emojiA), ID: emojiA, Animated: true, Name: "party",
+		Source: SourceDiscord, Ref: fmt.Sprintf("a:%d:party", emojiA), ID: emojiA.String(), Animated: true, Name: "party",
 		Preview: fmt.Sprintf("https://cdn.discordapp.com/emojis/%d.webp?size=64&animated=true", emojiA),
 	}
 	if len(res.Candidates) != 1 || res.Candidates[0] != want {
@@ -363,4 +399,123 @@ func (e *env) serveRaw(method, path string, body io.Reader, contentType string) 
 		e.t.Fatal(err)
 	}
 	return rec
+}
+
+// TestSearchRoute: a page of 7TV results with their previews and the rendition an add would
+// take; the cache answers the same page again; 409 source_off while 7TV is off; 503
+// source_busy while the budget's reserve holds; 503 source_unavailable while 7TV fails; bad
+// pages and queries refused.
+func TestSearchRoute(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	f := e.with7TV()
+	res := decode[SearchResults](t, e.get(PathSearch+"?q=cat&page=2", CapAdd), http.StatusOK)
+	if res.Page != 2 || res.Pages != 100 || len(res.Items) != 3 {
+		t.Fatalf("results %+v", res)
+	}
+	want := SearchItem{ID: catID, Name: "Cat", Animated: true, Px: 96, Bytes: 195257, Fits: true, Preview: "/api/m/emoji/emoji/preview/7tv/" + catID}
+	if res.Items[0] != want {
+		t.Errorf("item %+v, want %+v", res.Items[0], want)
+	}
+	if q := f.requests[0]; q.Variables["page"] != float64(2) || q.Variables["perPage"] != float64(SearchPageSize) {
+		t.Errorf("request %+v", q.Variables)
+	}
+	decode[SearchResults](t, e.get(PathSearch+"?q=CAT&page=2", CapAdd), http.StatusOK)
+	if f.count("Search") != 1 {
+		t.Errorf("%d searches", f.count("Search"))
+	}
+	for _, q := range []string{"?page=0", "?page=101", "?page=x", "?q=" + strings.Repeat("a", MaxQuery+1)} {
+		errorOf(t, e.get(PathSearch+q, CapAdd), http.StatusBadRequest, webapi.CodeBadRequest)
+	}
+	limited := served{body: fixture(t, "search-ratelimited.json.gz"), header: headerFixture(t, "search-ratelimited.headers")}
+	f.set(func(f *fake7TV) { f.search = func(map[string]any) served { return limited } })
+	errorOf(t, e.get(PathSearch+"?q=dog", CapAdd), http.StatusServiceUnavailable, CodeSourceBusy)
+	errorOf(t, e.get(PathSearch+"?q=dog2", CapAdd), http.StatusServiceUnavailable, CodeSourceBusy)
+	down := newEnv(t)
+	df := down.with7TV()
+	df.set(func(f *fake7TV) {
+		f.search = func(map[string]any) served { return served{status: http.StatusBadGateway} }
+	})
+	errorOf(t, down.get(PathSearch+"?q=dog", CapAdd), http.StatusServiceUnavailable, CodeSourceUnavailable)
+	list := decode[List](t, down.get(PathEmoji, webapi.CapUse), http.StatusOK)
+	if list.SevenTVDownUntil == "" || !list.Sources.SevenTV || !list.Sources.BTTV {
+		t.Errorf("list %+v", list)
+	}
+	e.set.set(func(s *Settings) { s.SevenTV = false })
+	errorOf(t, e.get(PathSearch+"?q=cat&page=2", CapAdd), http.StatusConflict, CodeSourceOff)
+}
+
+// TestPreviewRoute: an emote's smallest image through the fetcher, served with the type its
+// bytes say, nosniff and a private day's cache; one over 64 KiB steps to the next; an ID of the
+// wrong form, an unknown source or one switched off is 404 without a request.
+func TestPreviewRoute(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.with7TV()
+	e.http.serve(catFile("1x.avif"), served{body: pad(avifImage("avis", "avif"), maxPreview+1), ctype: "image/avif"})
+	e.http.serve(catFile("1x.webp"), served{body: webpImage(true, 2000), ctype: "text/html"})
+	rec := e.get(PathPreview+"/7tv/"+catID, CapAdd)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/webp" ||
+		rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Cache-Control") != "private, max-age=86400" ||
+		rec.Body.Len() != 2000 {
+		t.Errorf("preview %d %v %d bytes", rec.Code, rec.Header(), rec.Body.Len())
+	}
+	e.http.serve(bttvFileURL("1x.webp"), served{status: http.StatusNotFound})
+	e.http.serve(bttvFileURL("1x"), served{body: gifImage(300)})
+	if rec := e.get(PathPreview+"/bttv/"+bttvA, CapAdd); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/gif" {
+		t.Errorf("bttv preview %d %v", rec.Code, rec.Header())
+	}
+	e.http.serve(bttvFileURL("1x.webp"), served{body: []byte("<svg onload=alert(1)>")})
+	if rec := e.get(PathPreview+"/bttv/"+bttvA, CapAdd); rec.Code != http.StatusNotFound {
+		t.Errorf("not an image: %d", rec.Code)
+	}
+	before := len(e.http.urls())
+	for _, p := range []string{"/7tv/" + strings.ToLower(catID), "/bttv/" + catID, "/discord/123", "/7tv/" + bttvA + "x"} {
+		if rec := e.get(PathPreview+p, CapAdd); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", p, rec.Code)
+		}
+	}
+	e.set.set(func(s *Settings) { s.BTTV = false })
+	if rec := e.get(PathPreview+"/bttv/"+bttvA, CapAdd); rec.Code != http.StatusNotFound {
+		t.Errorf("off: %d", rec.Code)
+	}
+	if got := e.http.urls()[before:]; len(got) != 0 {
+		t.Errorf("fetched %v", got)
+	}
+}
+
+// TestResolveSources: a 7TV link resolves by its emote read (name, kind, preview route); a BTTV
+// link without a name; a 7TV link to an NSFW emote is refused; a source switched off refuses its
+// links. Nothing is downloaded.
+func TestResolveSources(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	f := e.with7TV()
+	res := decode[Resolved](t, e.serve(http.MethodPost, PathResolve, ResolveText{Text: "https://7tv.app/emotes/" + catID}, "application/json", CapAdd), http.StatusOK)
+	want := ResolvedEmoji{Source: Source7TV, Ref: catID, ID: catID, Animated: true, Name: "Cat", Preview: "/api/m/emoji/emoji/preview/7tv/" + catID}
+	if len(res.Candidates) != 1 || res.Candidates[0] != want {
+		t.Errorf("7tv %+v", res)
+	}
+	res = decode[Resolved](t, e.serve(http.MethodPost, PathResolve, ResolveText{Text: "https://cdn.betterttv.net/emote/" + bttvA + "/3x"}, "application/json", CapAdd), http.StatusOK)
+	want = ResolvedEmoji{Source: SourceBTTV, Ref: bttvA, ID: bttvA, Preview: "/api/m/emoji/emoji/preview/bttv/" + bttvA}
+	if len(res.Candidates) != 1 || res.Candidates[0] != want {
+		t.Errorf("bttv %+v", res)
+	}
+	body := errorOf(t, e.serve(http.MethodPost, PathResolve, ResolveText{Text: "https://cdn.7tv.app/emote/" + nsfwID + "/1x.webp"}, "application/json", CapAdd), http.StatusConflict, CodeRefused)
+	if body.Message != "Not available." {
+		t.Errorf("nsfw %q", body.Message)
+	}
+	e.set.set(func(s *Settings) { s.SevenTV = false })
+	errorOf(t, e.serve(http.MethodPost, PathResolve, ResolveText{Text: "https://7tv.app/emotes/" + catID}, "application/json", CapAdd), http.StatusConflict, CodeSourceOff)
+	if len(e.http.urls()) != 0 || f.count("Emote") != 2 {
+		t.Errorf("downloads %v, %d reads", e.http.urls(), f.count("Emote"))
+	}
+	// The adds by source: a BTTV ref of the wrong form is a bad request.
+	errorOf(t, e.serve(http.MethodPost, PathEmoji, AddEmoji{Source: SourceBTTV, Ref: "x", Name: "ab"}, "application/json", CapAdd), http.StatusBadRequest, webapi.CodeBadRequest)
+	errorOf(t, e.serve(http.MethodPost, PathEmoji, AddEmoji{Source: "other", Ref: bttvA, Name: "ab"}, "application/json", CapAdd), http.StatusBadRequest, webapi.CodeBadRequest)
+	e.http.serve(bttvFileURL("3x.webp"), served{body: webpImage(true, 500)})
+	added := decode[Added](t, e.serve(http.MethodPost, PathEmoji, AddEmoji{Source: SourceBTTV, Ref: bttvA, Name: "feels"}, "application/json", CapAdd), http.StatusCreated)
+	if added.Emoji.Name != "feels" {
+		t.Errorf("added %+v", added)
+	}
 }

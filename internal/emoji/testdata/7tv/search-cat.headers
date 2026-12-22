@@ -1,0 +1,17 @@
+HTTP/2 200 
+server: nginx
+date: Mon, 21 Dec 2026 23:44:59 GMT
+content-type: application/json
+x-ratelimit-search-limit: 100
+x-ratelimit-search-remaining: 96
+x-ratelimit-search-reset: 17
+x-ratelimit-search-used: 1
+x-ratelimit-global-limit: 5000
+x-ratelimit-global-remaining: 4992
+x-ratelimit-global-reset: 17
+x-ratelimit-global-used: 1
+vary: origin, access-control-request-method, access-control-request-headers
+vary: accept-encoding
+access-control-expose-headers: x-access-token,x-request-id,x-auth-failure
+content-encoding: gzip
+

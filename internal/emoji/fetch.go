@@ -1,6 +1,7 @@
 package emoji
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,8 +22,11 @@ import (
 const (
 	// imageTimeout bounds one image download, also cut by what is left of the add's budget.
 	imageTimeout = 10 * time.Second
-	// maxRequests is how many fetches run at once (a weighted semaphore).
+	// maxRequests is how many fetches run at once (a weighted semaphore): adds, searches and
+	// previews share them.
 	maxRequests = 4
+	// maxPreview caps a preview image.
+	maxPreview = 64 << 10
 )
 
 // The fetch errors the add core tells apart.
@@ -33,10 +37,17 @@ var (
 	errFetchTooLarge = errors.New("over the size cap")
 	// errFetchGone is a 404.
 	errFetchGone = errors.New("not found")
+	// errFetchSlot is no request slot free within the caller's time: nothing was sent.
+	errFetchSlot = errors.New("no request slot")
+	// errFetchBody is a body that didn't read: an encoding refused, a broken gzip stream.
+	errFetchBody = errors.New("body unreadable")
 )
 
-// fetchStatusError is an answer other than 200 or 404.
-type fetchStatusError struct{ code int }
+// fetchStatusError is an answer other than 200 or 404; a 429's Retry-After with it.
+type fetchStatusError struct {
+	code       int
+	retryAfter time.Duration
+}
 
 func (e *fetchStatusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
 
@@ -75,60 +86,124 @@ func attachmentPath() *regexp.Regexp {
 	return regexp.MustCompile(`^/(ephemeral-)?attachments/\d+/\d+/[^/]+$`)
 }
 
-// imageURL checks a URL against the module's image sources: https on Discord's CDN hosts, no
-// port or user info, a custom emoji's or an attachment's path.
+// imageURL checks a URL against the module's image sources: https, no port or user info, and per
+// host its paths: a custom emoji's or an attachment's on Discord's CDN, an emote's file on 7TV's
+// and BTTV's CDNs.
 func imageURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.RawQuery != "" && !discordHost(u.Host) {
 		return nil, errFetchURL
 	}
-	switch u.Host {
-	case "cdn.discordapp.com", "media.discordapp.net":
-	default:
-		return nil, errFetchURL
+	var ok bool
+	switch {
+	case discordHost(u.Host):
+		ok = cdnPath().MatchString(u.Path) || attachmentPath().MatchString(u.Path)
+	case u.Host == "cdn.7tv.app":
+		m := sevenTVFile().FindStringSubmatch(u.Path)
+		ok = len(m) == 2 && sevenTVID().MatchString(m[1])
+	case u.Host == "cdn.betterttv.net":
+		m := bttvFile().FindStringSubmatch(u.Path)
+		ok = len(m) == 2 && bttvID().MatchString(m[1])
 	}
-	if !cdnPath().MatchString(u.Path) && !attachmentPath().MatchString(u.Path) {
+	if !ok {
 		return nil, errFetchURL
 	}
 	return u, nil
 }
 
-// image downloads rawURL, at most maxImage bytes, within imageTimeout and ctx. It waits for one
-// of the fetcher's request slots within ctx.
+// discordHost reports one of Discord's two CDN hosts.
+func discordHost(h string) bool { return h == "cdn.discordapp.com" || h == "media.discordapp.net" }
+
+// image downloads rawURL, at most maxImage bytes, within imageTimeout and ctx.
 func (f *fetcher) image(ctx context.Context, rawURL string) ([]byte, error) {
+	return f.file(ctx, rawURL, maxImage)
+}
+
+// file downloads rawURL, at most limit bytes and no encoding, within imageTimeout and ctx. It
+// waits for one of the fetcher's request slots within ctx.
+func (f *fetcher) file(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
 	u, err := imageURL(rawURL)
 	if err != nil {
 		return nil, err
 	}
-	if err = f.slots.Acquire(ctx, 1); err != nil {
-		return nil, fmt.Errorf("fetch slot: %w", err)
-	}
-	defer f.slots.Release(1)
 	ctx, cancel := context.WithTimeout(ctx, imageTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	// imageURL checked the URL against the fixed hosts and their paths; the client checks the
+	// host again and every address it dials.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody) //nolint:gosec // G704: hosts and paths fixed by imageURL
 	if err != nil {
 		return nil, errFetchURL
 	}
-	req.Header.Set("User-Agent", f.userAgent)
-	resp, err := f.client.Do(req)
+	_, b, err := f.send(req, limit, false)
 	if err != nil {
 		return nil, fmt.Errorf("fetch image: %w", err)
 	}
+	return b, nil
+}
+
+// apiAnswer is a 200 answer of the 7TV API: its headers and its body, decompressed.
+type apiAnswer struct {
+	header http.Header
+	body   []byte
+}
+
+// api posts a GraphQL body to the 7TV API, the one URL it may, and reads the answer: JSON, one
+// gzip allowed, at most maxJSON bytes decompressed, within ctx.
+func (f *fetcher) api(ctx context.Context, body []byte) (apiAnswer, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sevenTVAPI, bytes.NewReader(body))
+	if err != nil {
+		return apiAnswer{}, errFetchURL
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Encoding", "gzip")
+	h, b, err := f.send(req, maxJSON, true)
+	if err != nil {
+		return apiAnswer{}, fmt.Errorf("7tv api: %w", err)
+	}
+	return apiAnswer{header: h, body: b}, nil
+}
+
+// send sends req through one of the request slots, waited for within req's context, and reads
+// the answer (readAnswer): its headers and body.
+func (f *fetcher) send(req *http.Request, limit int64, gzipOK bool) (http.Header, []byte, error) {
+	if err := f.slots.Acquire(req.Context(), 1); err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", errFetchSlot, err)
+	}
+	defer f.slots.Release(1)
+	req.Header.Set("User-Agent", f.userAgent)
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil, nil, err //nolint:wrapcheck // the callers name the fetch
+	}
 	defer func() { _ = resp.Body.Close() }() // read-only
+	b, err := readAnswer(resp, limit, gzipOK)
+	return resp.Header, b, err
+}
+
+// readAnswer reads a 200 answer's body under limit: errFetchGone for a 404, a
+// *fetchStatusError for any other status, errFetchTooLarge over the limit, errFetchBody for an
+// encoding refused or a body that doesn't read.
+func readAnswer(resp *http.Response, limit int64, gzipOK bool) ([]byte, error) {
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
 		return nil, errFetchGone
 	default:
-		return nil, &fetchStatusError{code: resp.StatusCode}
+		se := &fetchStatusError{code: resp.StatusCode}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			if s, ok := seconds(resp.Header.Get("Retry-After")); ok {
+				se.retryAfter = time.Duration(min(s, maxSourceBackoff.Seconds()) * float64(time.Second))
+			}
+		}
+		return nil, se
 	}
-	b, err := outbound.Read(resp, maxImage, false)
-	if errors.Is(err, outbound.ErrTooLarge) {
+	b, err := outbound.Read(resp, limit, gzipOK)
+	switch {
+	case errors.Is(err, outbound.ErrTooLarge):
 		return nil, errFetchTooLarge
-	}
-	if err != nil {
-		return nil, fmt.Errorf("fetch image: %w", err)
+	case err != nil:
+		return nil, fmt.Errorf("%w: %w", errFetchBody, err)
 	}
 	return b, nil
 }

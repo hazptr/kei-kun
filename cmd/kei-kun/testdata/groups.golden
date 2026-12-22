@@ -1911,6 +1911,69 @@
           ]
         }
       ]
+    },
+    {
+      "name": "emoji",
+      "module": "emoji",
+      "title": "Emoji",
+      "version": 0,
+      "updatedAt": null,
+      "updatedBy": "",
+      "via": "",
+      "restart": false,
+      "problems": [],
+      "sections": [
+        {
+          "title": "Sources",
+          "fields": [
+            {
+              "key": "seventv",
+              "kind": "bool",
+              "label": "7TV",
+              "help": "Search 7TV and add from 7TV links.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            },
+            {
+              "key": "bttv",
+              "kind": "bool",
+              "label": "BTTV",
+              "help": "Add from BetterTTV links.",
+              "value": true,
+              "default": true,
+              "stored": false,
+              "isDefault": true,
+              "optional": false,
+              "maxLen": 0,
+              "multiline": false,
+              "placeholder": "",
+              "choices": [],
+              "channelTypes": [],
+              "shadow": false,
+              "unsetOff": false,
+              "protected": false,
+              "readOnly": false,
+              "items": [],
+              "maxItems": 0
+            }
+          ],
+          "scopes": []
+        }
+      ]
     }
   ]
 }

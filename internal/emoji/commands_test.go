@@ -70,19 +70,25 @@ func newCmdEnv(t *testing.T, opts ...envOpts) *cmdEnv {
 // adderRole), and returns what it answered.
 func (e *cmdEnv) run(typ int, data string, perms discord.Permissions) []discordtest.Response {
 	e.t.Helper()
+	return e.runWith(typ, data, "", perms)
+}
+
+// runWith is run with extra top-level members (`,"message":{…}` for a component).
+func (e *cmdEnv) runWith(typ int, data, extra string, perms discord.Permissions) []discordtest.Response {
+	e.t.Helper()
 	roles := ""
 	if perms.Has(discord.PermissionCreateGuildExpressions) {
 		roles = fmt.Sprintf("%q", adderRole.String())
 	}
 	payload := fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel_id":"%d",
 		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
-		"member":{"user":{"id":"%d","username":"someone"},"roles":[%s],"permissions":"%d"},"locale":"en-US","data":%s}`,
-		typ, discordtest.GuildID, chanA, chanA, discordtest.GuildID, actorID, roles, perms, data)
+		"member":{"user":{"id":"%d","username":"someone"},"roles":[%s],"permissions":"%d"},"locale":"en-US","data":%s%s}`,
+		typ, discordtest.GuildID, chanA, chanA, discordtest.GuildID, actorID, roles, perms, data, extra)
 	var (
 		ev  *events.InteractionCreate
 		got *discordtest.Responses
 	)
-	if strings.Contains(data, `"type":1,"id":"4","name":"emoji"`) {
+	if typ == 2 && strings.Contains(data, `"type":1,"id":"4","name":"emoji"`) {
 		ev, got = discordtest.Slash(e.client, payload)
 	} else {
 		ev, got = discordtest.Interaction(e.client, payload)
@@ -202,7 +208,7 @@ func TestCommandsShape(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	cmds := e.m.Commands()
-	if len(cmds) != 1 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 2 {
+	if len(cmds) != 1 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 3 {
 		t.Fatalf("commands %+v", cmds)
 	}
 	for path, c := range cmds[0].Caps {

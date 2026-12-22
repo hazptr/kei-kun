@@ -2,8 +2,13 @@ package emoji
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
+	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
@@ -137,4 +142,118 @@ func PreviewURL(id snowflake.ID, animated bool) string {
 		u += "&animated=true"
 	}
 	return u
+}
+
+// emoteFile is one of a 7TV emote's files that an add may take: its URL, format, pixel size
+// and listed byte size.
+type emoteFile struct {
+	URL    string
+	Format Format
+	Px     int
+	Size   int
+}
+
+// maxPx is the largest emoji image an add takes, in pixels (Discord shows emoji at most 128).
+const maxPx = 128
+
+// formatOfMime is a 7TV image's format by its listed MIME type; false for one an add doesn't
+// take.
+func formatOfMime(mime string) (Format, bool) {
+	switch mime {
+	case "image/webp":
+		return FormatWebP, true
+	case "image/avif":
+		return FormatAVIF, true
+	case "image/gif":
+		return FormatGIF, true
+	case "image/png":
+		return FormatPNG, true
+	}
+	return "", false
+}
+
+// formatRank orders formats within a size (§4): animated WebP → AVIF → GIF; static WebP → PNG →
+// AVIF. -1 is a format the kind doesn't take (a static PNG of an animated emote, a GIF of a
+// static one).
+func formatRank(f Format, animated bool) int {
+	order := []Format{FormatWebP, FormatPNG, FormatAVIF}
+	if animated {
+		order = []Format{FormatWebP, FormatAVIF, FormatGIF}
+	}
+	return slices.Index(order, f)
+}
+
+// sevenTVRenditions are e's files an add may take, largest first and by format within a size
+// (§4): at most 128 px, on 7TV's CDN under e's own ID, never an animated emote's _static
+// first-frame files.
+func sevenTVRenditions(e *gqlEmote) []emoteFile {
+	out := make([]emoteFile, 0, len(e.Images))
+	file := sevenTVFile()
+	for _, img := range e.Images {
+		if f, ok := fileOf(e, img, file); ok {
+			out = append(out, f)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b emoteFile) int {
+		return cmp.Or(cmp.Compare(b.Px, a.Px),
+			cmp.Compare(formatRank(a.Format, e.Flags.Animated), formatRank(b.Format, e.Flags.Animated)))
+	})
+	return out
+}
+
+// fileOf is img as a file an add may take: on 7TV's CDN under e's own ID (file, sevenTVFile),
+// not a _static file of an animated emote, a format e's kind takes, at most 128 px.
+func fileOf(e *gqlEmote, img gqlImage, file *regexp.Regexp) (emoteFile, bool) {
+	u, ok := sevenTVFileURL(img.URL, e.ID, file)
+	if !ok || e.Flags.Animated && strings.Contains(u.Path, "_static") {
+		return emoteFile{}, false
+	}
+	f, ok := formatOfMime(img.Mime)
+	px := max(img.Width, img.Height)
+	if !ok || formatRank(f, e.Flags.Animated) < 0 || px <= 0 || px > maxPx || img.Size < 0 {
+		return emoteFile{}, false
+	}
+	return emoteFile{URL: u.String(), Format: f, Px: px, Size: img.Size}, true
+}
+
+// sevenTVFileURL is raw when it is a file of emote id on 7TV's CDN: https, no user info, port or
+// query, the path one of file's (sevenTVFile).
+func sevenTVFileURL(raw, id string, file *regexp.Regexp) (*url.URL, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host != "cdn.7tv.app" || u.User != nil || u.Port() != "" || u.RawQuery != "" {
+		return nil, false
+	}
+	m := file.FindStringSubmatch(u.Path)
+	return u, len(m) == 2 && m[1] == id
+}
+
+// fitting are rs's renditions listed at most 256 KiB, in order: the ones an add downloads,
+// at most maxRenditions (§3 step 5; one over the cap anyway is skipped for the next).
+func fitting(rs []emoteFile) []string {
+	var out []string
+	for _, r := range rs {
+		if r.Size <= maxImage {
+			out = append(out, r.URL)
+		}
+	}
+	return out[:min(len(out), maxRenditions)]
+}
+
+// bttvRenditions are a BTTV emote's downloads (§4): 3x, 2x and 1x as WebP, then the original
+// at 3x (no extension: the file as uploaded, GIF for an animated emote). The CDN lists no sizes.
+func bttvRenditions(id string) []string {
+	base := "https://cdn.betterttv.net/emote/" + id + "/"
+	return []string{base + "3x.webp", base + "2x.webp", base + "1x.webp", base + "3x"}
+}
+
+// sevenTVPreview and bttvPreview are an emote's preview downloads, smallest first: 7TV's 1x as
+// AVIF then WebP (an animated emote's AVIF is the smaller), BTTV's 1x as WebP then as uploaded.
+func sevenTVPreview(id string) []string {
+	base := "https://cdn.7tv.app/emote/" + id + "/1x."
+	return []string{base + "avif", base + "webp"}
+}
+
+func bttvPreview(id string) []string {
+	base := "https://cdn.betterttv.net/emote/" + id + "/1x"
+	return []string{base + ".webp", base}
 }

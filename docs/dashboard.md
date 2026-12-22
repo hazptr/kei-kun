@@ -755,7 +755,8 @@ with **Resync roles** for that member. Pages, API and errors:
 ## Emoji
 
 The `emoji` module's section, "Emoji", under `dashboard.use`: the server's emoji and slots, and for
-holders of `emoji.add` adding by **Paste** and **Upload**. Pages, API and errors:
+holders of `emoji.add` adding by **Search** (7TV, previews through the bot), **Paste** and
+**Upload**. Pages, API and errors:
 [emoji.md](emoji.md#dashboard).
 
 ## Audit trail

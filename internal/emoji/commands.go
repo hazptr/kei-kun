@@ -2,6 +2,7 @@ package emoji
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -22,6 +23,8 @@ const (
 	cmdEmoji  = "emoji"
 	subAdd    = "add"
 	subUpload = "upload"
+	sub7TV    = "7tv"
+	optEmote  = "emote"
 	optEmoji  = "emoji"
 	optName   = "name"
 	optFile   = "file"
@@ -30,6 +33,12 @@ const (
 
 	inputName = "name"
 	inputPick = "pick"
+
+	// maxChoices is how many choices an autocomplete offers (Discord's limit), and the 7TV
+	// search page the command reads.
+	maxChoices = 25
+	// maxChoiceName is the longest choice name Discord takes.
+	maxChoiceName = 100
 )
 
 // Commands implements core.Commander: /emoji add and /emoji upload, both under emoji.add.
@@ -49,6 +58,8 @@ func (m *Module) Commands() []core.Command {
 	}
 	cd, cdl := desc(msgCmdEmoji())
 	fd, fdl := desc(msgOptFile())
+	emote := str(optEmote, msgOptEmote(), true, MaxQuery)
+	emote.Autocomplete = true
 	return []core.Command{{
 		Create: discord.SlashCommandCreate{
 			Name: cmdEmoji, Description: cd, DescriptionLocalizations: cdl,
@@ -58,13 +69,18 @@ func (m *Module) Commands() []core.Command {
 				sub(subUpload, msgSubUpload(),
 					discord.ApplicationCommandOptionAttachment{Name: optFile, Description: fd, DescriptionLocalizations: fdl, Required: true},
 					str(optName, msgOptUploadName(), true, maxName)),
+				sub(sub7TV, msgSub7tv(), emote, str(optName, msgOpt7tvName(), false, maxName)),
 			},
 		},
 		Timeout: timeout,
-		Caps:    map[string]core.CapID{"/emoji/" + subAdd: CapAdd, "/emoji/" + subUpload: CapAdd},
+		Caps: map[string]core.CapID{
+			"/emoji/" + subAdd: CapAdd, "/emoji/" + subUpload: CapAdd, "/emoji/" + sub7TV: CapAdd,
+		},
 		Mount: func(r handler.Router) {
 			r.SlashCommand("/emoji/"+subAdd, m.slashAdd)
 			r.SlashCommand("/emoji/"+subUpload, m.slashUpload)
+			r.SlashCommand("/emoji/"+sub7TV, m.slash7TV)
+			r.Autocomplete("/emoji/"+sub7TV, m.autocomplete7TV)
 		},
 	}}
 }
@@ -83,16 +99,22 @@ func (m *Module) MessageCommands() []core.MessageCommand {
 }
 
 // Components implements core.Interactive: Add emoji's modals, one emoji
-// ("/emoji/steal/<a|s>/<id>", its name editable) and several ("/emoji/pick", a multi-select).
-// Everything rides in the custom IDs and values, so a modal survives a restart.
+// ("/emoji/steal/<a|s>/<id>", its name editable) and several ("/emoji/pick", a multi-select),
+// and /emoji 7tv's Add button ("/emoji/add/7tv/<id>/<name>"). Everything rides in the custom
+// IDs and values, so a modal or button survives a restart.
 func (m *Module) Components(r handler.Router) {
 	r.Modal("/steal/{kind}/{id}", m.modalOne)
 	r.Modal("/pick", m.modalPick)
+	r.ButtonComponent(addButtonPattern, m.button7TV)
 }
 
-// ComponentCaps implements core.Interactive: both modals are emoji.add, checked again on submit.
+// addButtonPattern is the Add button's custom ID pattern under the module.
+const addButtonPattern = "/add/7tv/{id}/{name}"
+
+// ComponentCaps implements core.Interactive: the modals and the button are emoji.add, checked
+// again on submit and press.
 func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{"/steal/{kind}/{id}": CapAdd, "/pick": CapAdd}
+	return map[string]core.CapID{"/steal/{kind}/{id}": CapAdd, "/pick": CapAdd, addButtonPattern: CapAdd}
 }
 
 // item is one add of a batch: its input and the name given ("" for the default).
@@ -310,6 +332,9 @@ func lineName(it item) string {
 	if n := CleanName(it.in.Name); n != "" {
 		return n
 	}
+	if it.in.Ref != "" {
+		return it.in.Ref
+	}
 	return it.in.ID.String()
 }
 
@@ -328,6 +353,190 @@ func ephemeral(content string) discord.MessageCreate {
 func answer(send func(discord.MessageCreate, ...rest.RequestOpt) error, mc discord.MessageCreate, what string) error {
 	if err := send(mc); err != nil {
 		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
+}
+
+// slash7TV answers /emoji 7tv: Off. while 7TV is switched off and a bad name at once, else
+// deferred, the emote read (a value that isn't a choice searched first, its first result
+// taken) and answered with a preview and the Add button.
+func (m *Module) slash7TV(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	if err := m.guildOf(e.GuildID()); err != nil {
+		return err
+	}
+	p := m.locales.ForInteraction(e.ApplicationCommandInteraction)
+	name := strings.TrimSpace(data.String(optName))
+	switch set := m.set.Current(); {
+	case !set.SevenTV:
+		return answer(e.CreateMessage, ephemeral(p.Text(msgOff())), "answer /emoji 7tv")
+	case name != "" && !ValidName(name):
+		return answer(e.CreateMessage, ephemeral(p.Text(msgNameInvalid())), "answer /emoji 7tv")
+	}
+	if err := e.DeferCreateMessage(true); err != nil {
+		return fmt.Errorf("defer /emoji 7tv: %w", err)
+	}
+	mu := m.preview7TV(e.Ctx, data.String(optEmote), name, p)
+	if _, err := e.UpdateInteractionResponse(mu); err != nil {
+		return fmt.Errorf("answer /emoji 7tv: %w", err)
+	}
+	return nil
+}
+
+// preview7TV is /emoji 7tv's answer for value (a choice's 7tv:<id>, an ID, a 7TV link, else
+// search text): the emote read as an add reads it, its name and the rendition an add would take
+// (by the listed sizes; nothing is downloaded) with the Add button, or the refusal.
+func (m *Module) preview7TV(ctx context.Context, value, name string, p *i18n.Printer) discord.MessageUpdate {
+	text := func(msg core.Msg) discord.MessageUpdate {
+		s := p.Text(msg)
+		return discord.MessageUpdate{Content: &s, AllowedMentions: &discord.AllowedMentions{}}
+	}
+	id, ok := ParseSevenTV(strings.TrimSpace(value))
+	if c, link := linkCandidate(strings.TrimSpace(value)); !ok && link && c.Kind == Kind7TV {
+		id, ok = c.Ref, true
+	}
+	if !ok {
+		sctx, cancel := context.WithTimeout(ctx, apiTimeout)
+		res, err := m.seven.search(sctx, value, 1, maxChoices)
+		cancel()
+		switch {
+		case err != nil:
+			return text(searchRefusal(err))
+		case len(res.Items) == 0:
+			return text(msgNoResults())
+		}
+		id = res.Items[0].ID
+	}
+	em, ref := m.sevenTVEmote(ctx, id)
+	if ref.Kind != 0 {
+		return text(ref.Msg)
+	}
+	if name == "" {
+		name = CleanName(em.DefaultName)
+	}
+	if !ValidName(name) {
+		return text(msgNameInvalid())
+	}
+	r, ok := chosen(sevenTVRenditions(&em))
+	if !ok {
+		return text(msgTooLarge())
+	}
+	slot := msgSlotStatic()
+	if em.Flags.Animated {
+		slot = msgSlotAnimated()
+	}
+	embed := discord.Embed{
+		Title: discordfmt.EscapeInline(name),
+		URL:   "https://7tv.app/emotes/" + em.ID,
+		Image: &discord.EmbedResource{URL: r.URL},
+		Fields: []discord.EmbedField{
+			{Name: p.Text(msgFieldSize()), Value: p.Text(msgSizeValue(r.Px, kib(r.Size)))},
+			{Name: p.Text(msgFieldSlot()), Value: p.Text(slot)},
+		},
+	}
+	empty := ""
+	return discord.MessageUpdate{
+		Content: &empty, Embeds: &[]discord.Embed{embed}, AllowedMentions: &discord.AllowedMentions{},
+		Components: &[]discord.LayoutComponent{discord.NewActionRow(
+			discord.NewPrimaryButton(p.Text(msgButtonAdd()), addButtonID(em.ID, name)),
+		)},
+	}
+}
+
+// addButtonID is the Add button's custom ID: "/emoji/add/7tv/<id>/<name>", at most 74
+// characters (a 26-character ID, a 32-character name), within Discord's 100.
+func addButtonID(id, name string) string { return "/emoji/add/7tv/" + id + "/" + name }
+
+// chosen is the rendition an add takes first: the largest listed at most 256 KiB.
+func chosen(rs []emoteFile) (emoteFile, bool) {
+	for _, r := range rs {
+		if r.Size <= maxImage {
+			return r, true
+		}
+	}
+	return emoteFile{}, false
+}
+
+// kib is n bytes in KiB, rounded up.
+func kib(n int) int { return (n + 1023) / 1024 }
+
+// searchRefusal is a failed search's answer: busy while the budget's reserve holds it, else
+// 7TV unavailable.
+func searchRefusal(err error) core.Msg {
+	if errors.Is(err, errSearchPaused) {
+		return msgSearchBusy()
+	}
+	return msgSeventvUnavailable()
+}
+
+// autocomplete7TV offers 7TV's results for the typed text within autocompleteBudget, from the
+// search cache when it holds them: up to 25 choices "name · animated" valued "7tv:<id>". None
+// when the search fails, pauses or runs out of time; one choice Off. while 7TV is switched off.
+func (m *Module) autocomplete7TV(e *handler.AutocompleteEvent) error {
+	choices := []discord.AutocompleteChoice{}
+	p := m.locales.ForInteraction(e.AutocompleteInteraction)
+	switch set := m.set.Current(); {
+	case m.guildOf(e.GuildID()) != nil, e.Data.Focused().Name != optEmote:
+	case !set.SevenTV:
+		choices = append(choices, discord.AutocompleteChoiceString{Name: p.Text(msgOff()), Value: "off"})
+	default:
+		ctx, cancel := context.WithTimeout(e.Ctx, autocompleteBudget)
+		res, err := m.seven.search(ctx, e.Data.String(optEmote), 1, maxChoices)
+		cancel()
+		if err != nil {
+			m.log.DebugContext(e.Ctx, "7tv autocomplete", slog.Any("err", err))
+		}
+		for _, it := range res.Items[:min(len(res.Items), maxChoices)] {
+			choices = append(choices, choiceOf(it, p))
+		}
+	}
+	if err := e.AutocompleteResult(choices); err != nil {
+		return fmt.Errorf("/emoji 7tv autocomplete: answer: %w", err)
+	}
+	return nil
+}
+
+// choiceOf is a result as a choice: its name, "· animated" for an animated one, at most 100
+// characters; valued "7tv:<id>".
+func choiceOf(it searchItem, p *i18n.Printer) discord.AutocompleteChoice {
+	name := discordfmt.Plain(it.Name)
+	if it.Animated {
+		name = p.Text(msgChoiceAnimated(name))
+	}
+	if r := []rune(name); len(r) > maxChoiceName {
+		name = string(r[:maxChoiceName-1]) + "…"
+	}
+	if strings.TrimSpace(name) == "" {
+		name = it.ID
+	}
+	return discord.AutocompleteChoiceString{Name: name, Value: SevenTVValue(it.ID)}
+}
+
+// button7TV answers /emoji 7tv's Add: a deferred update before anything else, then the add
+// through the core with the custom ID's ID and name parsed as untrusted input (the emote read
+// again, the slot from the bytes), and the message edited to the result.
+func (m *Module) button7TV(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+	if err := m.guildOf(e.GuildID()); err != nil {
+		return err
+	}
+	if err := e.DeferUpdateMessage(); err != nil {
+		return fmt.Errorf("defer Add: %w", err)
+	}
+	p := m.locales.ForInteraction(e.ComponentInteraction)
+	id, ok := ParseSevenTV(e.Vars["id"])
+	name := e.Vars["name"]
+	var content string
+	if !ok || !ValidName(name) {
+		content = p.Text(msgNoInput())
+	} else {
+		it := item{in: Input{Candidate: Candidate{Kind: Kind7TV, Ref: id}}, name: name}
+		content = m.addAll(e.Ctx, actorOf(e.User()), []item{it}, p)
+	}
+	mu := discord.MessageUpdate{
+		Content: &content, Embeds: &[]discord.Embed{}, Components: &[]discord.LayoutComponent{},
+		AllowedMentions: &discord.AllowedMentions{},
+	}
+	if _, err := e.UpdateInteractionResponse(mu); err != nil {
+		return fmt.Errorf("answer Add: %w", err)
 	}
 	return nil
 }

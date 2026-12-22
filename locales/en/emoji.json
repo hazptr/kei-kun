@@ -251,5 +251,117 @@
   "source_upload": "upload",
   "@source_upload": {
     "description": "Source label: an uploaded image file."
+  },
+  "sub_7tv": "Search 7TV and add an emote",
+  "@sub_7tv": {
+    "description": "Discord command description of /emoji 7tv.",
+    "x-discord": "description"
+  },
+  "opt_emote": "The emote: search text or a choice",
+  "@opt_emote": {
+    "description": "Discord option description: /emoji 7tv's emote, searched on 7TV as typed.",
+    "x-discord": "description"
+  },
+  "opt_7tv_name": "Name: 2–32 letters, digits or _; default: the emote's",
+  "@opt_7tv_name": {
+    "description": "Discord option description: /emoji 7tv's optional name.",
+    "x-discord": "description"
+  },
+  "off": "Off.",
+  "@off": {
+    "description": "Refusal: the source (7TV or BTTV) is switched off in the emoji settings."
+  },
+  "not_available": "Not available.",
+  "@not_available": {
+    "description": "Refusal: 7TV doesn't serve this emote (deleted, private, NSFW or unknown)."
+  },
+  "seventv_unavailable": "7TV unavailable.",
+  "@seventv_unavailable": {
+    "description": "Refusal: 7TV didn't answer or is backing off after failures; try again later."
+  },
+  "bttv_unavailable": "BTTV unavailable.",
+  "@bttv_unavailable": {
+    "description": "Refusal: BetterTTV's image server didn't answer."
+  },
+  "search_busy": "7TV search busy.",
+  "@search_busy": {
+    "description": "Refusal: the bot paused 7TV searches to stay within 7TV's limit; try again in a minute."
+  },
+  "no_results": "No results.",
+  "@no_results": {
+    "description": "Answer: the 7TV search found nothing."
+  },
+  "choice_animated": "{name} · animated",
+  "@choice_animated": {
+    "description": "Autocomplete choice of an animated 7TV emote: its name and that it is animated.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "field_size": "Size",
+  "@field_size": {
+    "description": "Embed field name: the image an add would take, its pixel size and bytes."
+  },
+  "size_value": "{px, number} px · {kib, number} KiB",
+  "@size_value": {
+    "description": "Embed field value: the image's pixel size and its size in KiB.",
+    "placeholders": {
+      "px": {
+        "type": "int"
+      },
+      "kib": {
+        "type": "int"
+      }
+    }
+  },
+  "field_slot": "Slot",
+  "@field_slot": {
+    "description": "Embed field name: the kind of emoji slot the emote takes."
+  },
+  "slot_static": "Static",
+  "@slot_static": {
+    "description": "Embed field value: a still emoji slot."
+  },
+  "slot_animated": "Animated",
+  "@slot_animated": {
+    "description": "Embed field value: an animated emoji slot."
+  },
+  "button_add": "Add",
+  "@button_add": {
+    "description": "Button: add the previewed emote to the server."
+  },
+  "source_7tv": "7TV",
+  "@source_7tv": {
+    "description": "Source label: an emote from 7TV."
+  },
+  "source_bttv": "BTTV",
+  "@source_bttv": {
+    "description": "Source label: an emote from BetterTTV."
+  },
+  "settings.title": "Emoji",
+  "@settings.title": {
+    "description": "Settings form: heading of the emoji settings group."
+  },
+  "settings.section.sources": "Sources",
+  "@settings.section.sources": {
+    "description": "Settings form: heading of the section switching the outside emote sources on and off."
+  },
+  "settings.seventv.label": "7TV",
+  "@settings.seventv.label": {
+    "description": "Settings form: label of the switch for 7TV search and links."
+  },
+  "settings.seventv.help": "Search 7TV and add from 7TV links.",
+  "@settings.seventv.help": {
+    "description": "Settings form: help under the 7TV switch."
+  },
+  "settings.bttv.label": "BTTV",
+  "@settings.bttv.label": {
+    "description": "Settings form: label of the switch for BetterTTV links."
+  },
+  "settings.bttv.help": "Add from BetterTTV links.",
+  "@settings.bttv.help": {
+    "description": "Settings form: help under the BetterTTV switch."
   }
 }

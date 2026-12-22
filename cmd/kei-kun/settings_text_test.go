@@ -175,6 +175,7 @@ func pseudoSection(t *testing.T, p *i18n.Printer) *settingsapi.API {
 		"github":      {core.ErrRequiredWhen("hint_channels", "hints", "trial")},
 		"tags":        {core.ErrForbiddenChar("prefix", " ")},
 		"levels":      {core.ErrAtLeast("xp_max", 15)},
+		"emoji":       {core.ErrNotBool("seventv")},
 	}
 	groups := reg.Groups()
 	if names := slices.Sorted(maps.Keys(problems)); len(names) != len(groups) {
@@ -268,6 +269,7 @@ func TestGroupsPseudo(t *testing.T) {
 		"Hint channels must be set when Hints is Trial.",
 		`Prefix must not contain " ".`,
 		"Most XP must be at least 15.",
+		"7TV must be true or false.",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("English field errors =\n%q\nwant\n%q", got, want)

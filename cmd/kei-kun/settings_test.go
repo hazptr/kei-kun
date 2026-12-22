@@ -245,6 +245,7 @@ func TestDatabaseWins(t *testing.T) {
 		"github":      {"group": "github", "version": "1", "seeded": "false", "valid": "true"},
 		"tags":        {"group": "tags", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
 		"levels":      {"group": "levels", "version": "1", "seeded": "false", "valid": "true", "shadow": "true"},
+		"emoji":       {"group": "emoji", "version": "1", "seeded": "false", "valid": "true"},
 	}
 	if !reflect.DeepEqual(loaded, wantLoaded) {
 		t.Errorf("settings loaded records = %v, want %v", loaded, wantLoaded)
@@ -253,7 +254,7 @@ func TestDatabaseWins(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM guild_settings_audit WHERE via = 'seed'`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 10 {
+	if versions != 11 {
 		t.Errorf("seed versions = %d, want one per group", versions)
 	}
 }

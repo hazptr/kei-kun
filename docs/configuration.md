@@ -457,6 +457,16 @@ with the [settings CLI](#settings-cli) or the dashboard.
 | `tags` `cooldown` | `5s` | `0s` to `10m` | A channel's quiet time after a tag is posted there; `/tag` answers ephemerally during it. |
 | `tags` `reply_ping` | `true` | | *Ping replied member*. A prefix call sent as a reply pings the author of the message it replies to; never a bot, a webhook, a system message or the caller. |
 
+## Emoji
+
+The `emoji` group ([emoji.md](emoji.md#settings-and-modes)) has no seed variables. It starts at
+its defaults and is set with the [settings CLI](#settings-cli) or the dashboard.
+
+| Setting | Default | Valid | Description |
+|---|---|---|---|
+| `emoji` `seventv` | `true` | | 7TV: `/emoji 7tv`, its autocomplete, 7TV links and the dashboard's Search. Off: `Off.`. |
+| `emoji` `bttv` | `true` | | BTTV links. Off: `Off.`. |
+
 ## Levels
 
 The `levels` group ([levels.md](levels.md), [ADR 0015](adr/0015-levels.md)) has no seed variables:

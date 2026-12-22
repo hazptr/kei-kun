@@ -28,8 +28,9 @@ in Go with Postgres, as one container.
   Managers edit them with `/tags` or in the dashboard; `kei-kun tags import` reads the old bot's
   export. Starts in shadow mode.
 - **Emoji** ([docs](docs/emoji.md)): staff add emoji from a message (*Add emoji*), pasted emoji or
-  their links (`/emoji add`), or an image file (`/emoji upload`), in Discord or on the dashboard's
-  Emoji page, checked for name, size, format and free slots.
+  their links, 7TV and BTTV links (`/emoji add`), a 7TV search (`/emoji 7tv`), or an image file
+  (`/emoji upload`), in Discord or on the dashboard's Emoji page, checked for name, size, format
+  and free slots.
 - **Dashboard** ([docs](docs/dashboard.md)): a web dashboard with Discord sign-in for staff, showing
   the bot's status and each module's health, and editing every setting.
 - **`/status`** ([docs](docs/operations.md#status)): uptime, gateway latency and the

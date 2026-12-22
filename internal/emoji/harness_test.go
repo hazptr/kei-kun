@@ -87,6 +87,10 @@ type served struct {
 	delay time.Duration
 	// hold holds the answer until it is closed or the request's context ends.
 	hold chan struct{}
+	// header are the answer's headers besides Content-Type.
+	header http.Header
+	// err fails the request instead of answering (a connection failure).
+	err error
 }
 
 // fakeHTTP is the fetcher's client: the answers by URL, 404 for any other, and the URLs asked.
@@ -95,6 +99,10 @@ type fakeHTTP struct {
 	answers map[string]served
 	gets    []string
 	started chan string
+	// gql answers POSTs to the 7TV API by their GraphQL body; nil: 404.
+	gql func(body []byte) served
+	// posts counts the API's POSTs.
+	posts int
 }
 
 func newFakeHTTP() *fakeHTTP {
@@ -118,6 +126,9 @@ func (f *fakeHTTP) urls() []string {
 
 func (f *fakeHTTP) Do(req *http.Request) (*http.Response, error) {
 	u := req.URL.String()
+	if req.Method == http.MethodPost {
+		return f.post(req)
+	}
 	f.mu.Lock()
 	f.gets = append(f.gets, u)
 	s, ok := f.answers[u]
@@ -126,6 +137,42 @@ func (f *fakeHTTP) Do(req *http.Request) (*http.Response, error) {
 	if !ok {
 		s = served{status: http.StatusNotFound}
 	}
+	return answerWith(req, s)
+}
+
+// post answers a POST to the 7TV API through gql.
+func (f *fakeHTTP) post(req *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	f.posts++
+	gql := f.gql
+	f.mu.Unlock()
+	select {
+	case f.started <- req.URL.String():
+	default: // a test that doesn't wait on starts
+	}
+	s := served{status: http.StatusNotFound}
+	if gql != nil && req.URL.String() == sevenTVAPI {
+		s = gql(body)
+	}
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	return answerWith(req, s)
+}
+
+// apiPosts is how many POSTs the 7TV API got.
+func (f *fakeHTTP) apiPosts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.posts
+}
+
+// answerWith answers req with s, after its delay or hold.
+func answerWith(req *http.Request, s served) (*http.Response, error) {
 	ctx := req.Context()
 	if s.delay > 0 {
 		t := time.NewTimer(s.delay)
@@ -143,7 +190,13 @@ func (f *fakeHTTP) Do(req *http.Request) (*http.Response, error) {
 			return nil, ctx.Err()
 		}
 	}
+	if s.err != nil {
+		return nil, s.err
+	}
 	h := http.Header{}
+	for k, v := range s.header {
+		h[k] = v
+	}
 	if s.ctype != "" {
 		h.Set("Content-Type", s.ctype)
 	}
@@ -193,6 +246,7 @@ type env struct {
 	caches cache.Caches
 	http   *fakeHTTP
 	posts  *fakePoster
+	set    *liveSettings
 	m      *Module
 }
 
@@ -202,6 +256,46 @@ type envOpts struct {
 	rest func(*discordtest.Rest) emojiREST
 	// printer renders the module's text; English by default.
 	printer *i18n.Printer
+	// now is the module's clock; time.Now by default.
+	now func() time.Time
+}
+
+// liveSettings is a settings source the test changes.
+type liveSettings struct {
+	mu sync.Mutex
+	s  Settings
+}
+
+func (l *liveSettings) Current() Settings {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.s
+}
+
+func (l *liveSettings) set(f func(*Settings)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f(&l.s)
+}
+
+// clock is a test clock: it moves only when told.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newClock() *clock { return &clock{t: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)} }
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
 }
 
 // newEnv is the module with no emoji on the server, the bot the creator of what it creates and
@@ -222,11 +316,19 @@ func newEnv(t *testing.T, opts ...envOpts) *env {
 	if p == nil {
 		p = i18ntest.Catalog(t).Printer()
 	}
-	e := &env{t: t, rest: r, caches: discordtest.Caches(), http: newFakeHTTP(), posts: &fakePoster{}}
+	now := o.now
+	if now == nil {
+		now = time.Now
+	}
+	e := &env{
+		t: t, rest: r, caches: discordtest.Caches(), http: newFakeHTTP(), posts: &fakePoster{},
+		set: &liveSettings{s: DefaultSettings()},
+	}
 	e.m = New(Deps{
 		GuildID: discordtest.GuildID, REST: api, Caches: e.caches, Self: self{}, Posts: e.posts,
-		Shared:  core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
-		Locales: testLocales{i18ntest.Fixed{Printer: p}}, HTTP: e.http, Version: "test", Now: time.Now,
+		Shared:   core.Fixed(core.Shared{Logs: core.LogChannels{Mod: modLog}}),
+		Settings: e.set,
+		Locales:  testLocales{i18ntest.Fixed{Printer: p}}, HTTP: e.http, Version: "test", Now: now,
 		Log: slog.New(slog.DiscardHandler),
 	})
 	return e

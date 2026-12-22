@@ -1,14 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CircleAlert, Clock, Plus } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Plus, Search } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import {
   type Added,
   type Emoji,
   type List,
   MaxName,
+  MaxQuery,
   MaxText,
   type Resolved,
   type ResolvedEmoji,
+  type SearchItem,
+  type SearchResults,
+  Source7TV,
 } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
 import { ErrorState, errorText, Loading } from "@/app/states";
@@ -26,10 +30,13 @@ import {
   emojiPath,
   fileName,
   imageTypes,
+  kib,
   listKey,
   maxImageKiB,
   pauseTime,
   resolvePath,
+  searchKey,
+  searchPath,
   tooLarge,
   uploadBody,
   uploadPath,
@@ -37,8 +44,9 @@ import {
 } from "./model";
 
 // The Emoji page: the slots, the rate-limit pause, the server's emoji, and for emoji.add the Add
-// panel (Paste: emoji or links read into rows to name and add one by one; Upload: a file, a name
-// and its preview). Every add, done or refused, reloads the list: the slots and the pause move
+// panel (Search: 7TV results with previews through the bot, one picked, named and added; Paste:
+// emoji or links read into rows to name and add one by one; Upload: a file, a name and its
+// preview). Every add, done or refused, reloads the list: the slots and the pause move
 // with it.
 
 /** /m/emoji. */
@@ -85,7 +93,15 @@ function ListView({ list }: { readonly list: List }) {
           <AlertTitle>{t("emoji.paused", { time: pauseTime(list.pausedUntil) })}</AlertTitle>
         </Alert>
       )}
-      {list.canAdd && <AddPanel />}
+      {list.sevenTvDownUntil !== undefined && (
+        <Alert>
+          <Clock aria-hidden />
+          <AlertTitle>
+            {t("emoji.sevenTvDown", { time: pauseTime(list.sevenTvDownUntil) })}
+          </AlertTitle>
+        </Alert>
+      )}
+      {list.canAdd && <AddPanel search={list.sources.sevenTv} />}
       <section aria-label={t("emoji.list")}>
         {list.emoji.length === 0 ? (
           <p className="rounded-lg border p-6 text-center text-muted-foreground text-sm">
@@ -136,12 +152,13 @@ function EmojiTile({ emoji }: { readonly emoji: Emoji }) {
   );
 }
 
-type Tab = "paste" | "upload";
+type Tab = "search" | "paste" | "upload";
 
-/** Add: the Paste and Upload tabs. */
-function AddPanel() {
+/** Add: the Search (while 7TV is on), Paste and Upload tabs. */
+function AddPanel({ search }: { readonly search: boolean }) {
   const id = useId();
-  const [tab, setTab] = useState<Tab>("paste");
+  const [chosen, setTab] = useState<Tab>(search ? "search" : "paste");
+  const tab = chosen === "search" && !search ? "paste" : chosen;
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-4 rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -156,17 +173,233 @@ function AddPanel() {
           aria-label={t("emoji.addTitle")}
           value={tab}
           onValueChange={(v) => {
-            if (v === "paste" || v === "upload") {
+            if (v === "search" || v === "paste" || v === "upload") {
               setTab(v);
             }
           }}
         >
+          {search && <ToggleGroupItem value="search">{t("emoji.search")}</ToggleGroupItem>}
           <ToggleGroupItem value="paste">{t("emoji.paste")}</ToggleGroupItem>
           <ToggleGroupItem value="upload">{t("emoji.upload")}</ToggleGroupItem>
         </ToggleGroup>
       </div>
-      {tab === "paste" ? <PastePanel /> : <UploadPanel />}
+      {tab === "search" ? <SearchPanel /> : tab === "paste" ? <PastePanel /> : <UploadPanel />}
     </section>
+  );
+}
+
+/** Search: a 7TV query, its results a page at a time, one picked to name and add. */
+function SearchPanel() {
+  const api = useApi();
+  const id = useId();
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState<{ q: string; page: number } | undefined>();
+  const [picked, setPicked] = useState<SearchItem | undefined>();
+  const results = useQuery({
+    queryKey: searchKey(query?.q ?? "", query?.page ?? 1),
+    queryFn: ({ signal }) =>
+      api.get<SearchResults>(searchPath(query?.q ?? "", query?.page ?? 1), signal),
+    enabled: query !== undefined,
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setQuery({ q: text.trim(), page: 1 });
+    setPicked(undefined);
+  };
+  const go = (page: number) => {
+    if (query !== undefined) {
+      setQuery({ q: query.q, page });
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <form onSubmit={submit} className="flex flex-col gap-2">
+        <label htmlFor={`${id}-q`} className="text-muted-foreground text-xs">
+          {t("emoji.searchLabel")}
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id={`${id}-q`}
+            type="search"
+            className="flex-1"
+            maxLength={MaxQuery}
+            autoComplete="off"
+            spellCheck={false}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" disabled={results.isFetching}>
+            <Search aria-hidden />
+            {t("emoji.search")}
+          </Button>
+        </div>
+      </form>
+      {picked !== undefined && (
+        <PickedRow key={picked.id} item={picked} onDone={() => setPicked(undefined)} />
+      )}
+      {results.isError && <Problem error={results.error} />}
+      {query !== undefined && results.isPending && !results.isError && <Loading />}
+      {results.isSuccess && (
+        <ResultGrid results={results.data} picked={picked?.id} onPick={setPicked} onPage={go} />
+      )}
+    </div>
+  );
+}
+
+/** A page of results as a grid of previews, with the pager. */
+function ResultGrid({
+  results,
+  picked,
+  onPick,
+  onPage,
+}: {
+  readonly results: SearchResults;
+  readonly picked: string | undefined;
+  readonly onPick: (item: SearchItem) => void;
+  readonly onPage: (page: number) => void;
+}) {
+  if (results.items.length === 0) {
+    return (
+      <p className="rounded-lg border p-6 text-center text-muted-foreground text-sm">
+        {t("emoji.noResults")}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <ul
+        aria-label={t("emoji.results")}
+        className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2"
+      >
+        {results.items.map((item) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              aria-label={t("emoji.pick", { emoji: item.name })}
+              aria-pressed={picked === item.id}
+              disabled={!item.fits}
+              onClick={() => onPick(item)}
+              className={cn(
+                "flex w-full min-w-0 flex-col items-center gap-1 rounded-lg border p-2 text-xs",
+                "hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "disabled:cursor-not-allowed disabled:opacity-50",
+                picked === item.id && "border-primary bg-accent",
+              )}
+            >
+              <img
+                src={item.preview}
+                alt=""
+                loading="lazy"
+                width={40}
+                height={40}
+                className="size-10 object-contain"
+              />
+              <span className="w-full truncate text-center font-medium">{item.name}</span>
+              <span className="text-muted-foreground tabular-nums">
+                {item.fits
+                  ? t("emoji.size", { px: item.px, kib: kib(item.bytes) })
+                  : t("emoji.overLimit", { kib: maxImageKiB })}
+              </span>
+              {item.animated && <Badge variant="secondary">{t("emoji.animated")}</Badge>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {results.pages > 1 && (
+        <nav className="flex items-center justify-center gap-2" aria-label={t("emoji.results")}>
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            aria-label={t("emoji.previous")}
+            disabled={results.page <= 1}
+            onClick={() => onPage(results.page - 1)}
+          >
+            <ChevronLeft aria-hidden />
+          </Button>
+          <span className="text-muted-foreground text-sm tabular-nums">
+            {t("emoji.page", { page: results.page, pages: results.pages })}
+          </span>
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            aria-label={t("emoji.next")}
+            disabled={results.page >= results.pages}
+            onClick={() => onPage(results.page + 1)}
+          >
+            <ChevronRight aria-hidden />
+          </Button>
+        </nav>
+      )}
+    </div>
+  );
+}
+
+/** The picked result: its preview, its name to edit, Add; then Added or the refusal. */
+function PickedRow({ item, onDone }: { readonly item: SearchItem; readonly onDone: () => void }) {
+  const api = useApi();
+  const reload = useReload();
+  const id = useId();
+  const [name, setName] = useState(item.name.slice(0, MaxName));
+  const add = useMutation({
+    mutationFn: (n: string) => api.send<Added>("POST", emojiPath, addBody(Source7TV, item.id, n)),
+    onSettled: reload,
+  });
+  const ok = validName(name);
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3">
+      <div className="flex flex-wrap items-end gap-3">
+        <img
+          src={item.preview}
+          alt={item.name}
+          width={40}
+          height={40}
+          className="size-10 shrink-0 object-contain"
+        />
+        <div className="flex w-56 flex-1 flex-col gap-1.5 sm:flex-none">
+          <label htmlFor={`${id}-name`} className="text-muted-foreground text-xs">
+            {t("emoji.name")}
+          </label>
+          <Input
+            id={`${id}-name`}
+            className="font-mono"
+            aria-invalid={!ok}
+            placeholder={t("emoji.nameHint")}
+            maxLength={MaxName}
+            autoComplete="off"
+            spellCheck={false}
+            value={name}
+            disabled={add.isSuccess}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        {add.isSuccess ? (
+          <p role="status" className="flex items-center gap-1.5 text-sm">
+            <Check aria-hidden className="size-4" />
+            {t("emoji.addedName", { name: add.data.emoji.name })}
+          </p>
+        ) : (
+          <Button
+            type="button"
+            aria-label={t("emoji.addOf", { emoji: item.name })}
+            disabled={!ok || add.isPending}
+            onClick={() => add.mutate(name)}
+          >
+            <Plus aria-hidden />
+            {t("emoji.add")}
+          </Button>
+        )}
+        {add.isSuccess && (
+          <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+            {t("shell.close")}
+          </Button>
+        )}
+      </div>
+      {add.isError && <Problem error={add.error} />}
+    </div>
   );
 }
 
@@ -225,7 +458,8 @@ function CandidateRow({ candidate }: { readonly candidate: ResolvedEmoji }) {
   const reload = useReload();
   const [name, setName] = useState(candidate.name);
   const add = useMutation({
-    mutationFn: (n: string) => api.send<Added>("POST", emojiPath, addBody(candidate.ref, n)),
+    mutationFn: (n: string) =>
+      api.send<Added>("POST", emojiPath, addBody(candidate.source, candidate.ref, n)),
     onSettled: reload,
   });
   const label = candidate.name === "" ? t("emoji.link") : candidate.name;

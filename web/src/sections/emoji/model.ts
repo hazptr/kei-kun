@@ -5,8 +5,8 @@ import {
   MinName,
   PathEmoji,
   PathResolve,
+  PathSearch,
   PathUpload,
-  SourceDiscord,
 } from "@/api/gen/emoji";
 
 // The emoji section's requests and the client-side checks its forms hint at; the server is
@@ -29,6 +29,22 @@ export const resolvePath = `${apiBase}${PathResolve}`;
 
 /** POST /emoji/upload's path. */
 export const uploadPath = `${apiBase}${PathUpload}`;
+
+/** GET /emoji/search's path for a query and a page. */
+export function searchPath(query: string, page: number): string {
+  const params = new URLSearchParams({ q: query, page: String(page) });
+  return `${apiBase}${PathSearch}?${params.toString()}`;
+}
+
+/** The query key of a 7TV search page. */
+export function searchKey(query: string, page: number) {
+  return ["emoji", "search", query, page] as const;
+}
+
+/** Bytes in KiB, rounded up, as the bot counts them. */
+export function kib(bytes: number): number {
+  return Math.ceil(bytes / 1024);
+}
 
 /** The image types the file picker offers; the server decides by the bytes. */
 export const imageTypes = "image/png,image/jpeg,image/gif,image/webp,image/avif";
@@ -61,9 +77,9 @@ export function emojiImage(id: string, animated: boolean): string {
   return animated ? `${base}&animated=true` : base;
 }
 
-/** POST /emoji's body for a resolved candidate under a name. */
-export function addBody(ref: string, name: string): AddEmoji {
-  return { source: SourceDiscord, ref, name };
+/** POST /emoji's body for a candidate (a source and its ref) under a name. */
+export function addBody(source: string, ref: string, name: string): AddEmoji {
+  return { source, ref, name };
 }
 
 /** POST /emoji/upload's multipart body. */

@@ -1,5 +1,5 @@
 import type { Section } from "@/api/gen/dashboard";
-import type { Emoji, List, ResolvedEmoji } from "@/api/gen/emoji";
+import type { Emoji, List, ResolvedEmoji, SearchItem, SearchResults } from "@/api/gen/emoji";
 
 // The emoji tests' data: a server with emoji of every kind, and what a paste resolves to.
 
@@ -40,12 +40,14 @@ export function list(over: Partial<List> = {}): List {
     static: { used: 37, max: 50 },
     animated: { used: 12, max: 50 },
     canAdd: true,
+    sources: { sevenTv: true, bttv: true },
     ...over,
   };
 }
 
 export function candidate(over: Partial<ResolvedEmoji> = {}): ResolvedEmoji {
   return {
+    source: "discord",
     ref: `s:${emojiIds.cat}:cat`,
     id: emojiIds.cat,
     animated: false,
@@ -71,5 +73,46 @@ export const candidates: ResolvedEmoji[] = [
     preview: `https://cdn.discordapp.com/emojis/${emojiIds.linked}.webp?size=64`,
   }),
 ];
+
+/** 7TV emote IDs of the search results. */
+export const sevenTvIds = {
+  cat: "01F72M0M2800025C1Q6GVC52P0",
+  catJam: "01FYAADND000097X2PH7FSEZWJ",
+  huge: "01GZE915N00003Y4J4V5GZZ3SG",
+} as const;
+
+export function searchItem(over: Partial<SearchItem> = {}): SearchItem {
+  const id = over.id ?? sevenTvIds.cat;
+  return {
+    id,
+    name: "Cat",
+    animated: true,
+    px: 96,
+    bytes: 195257,
+    fits: true,
+    preview: `/api/m/emoji/emoji/preview/7tv/${id}`,
+    ...over,
+  };
+}
+
+export function searchResults(over: Partial<SearchResults> = {}): SearchResults {
+  return {
+    items: [
+      searchItem(),
+      searchItem({ id: sevenTvIds.catJam, name: "catJAM", px: 128, bytes: 88000 }),
+      searchItem({
+        id: sevenTvIds.huge,
+        name: "huge",
+        animated: false,
+        px: 32,
+        bytes: 300000,
+        fits: false,
+      }),
+    ],
+    page: 1,
+    pages: 3,
+    ...over,
+  };
+}
 
 export const emojiSection: Section = { name: "emoji", title: "Emoji", cap: "dashboard.use" };
