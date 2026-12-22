@@ -56,6 +56,7 @@ const values = [
     fullTime(at),
     formatStarted(at),
   ]),
+  "H", // the bot's initial while its picture loads; last, as it is in GitHub
 ];
 
 afterEach(() => {
