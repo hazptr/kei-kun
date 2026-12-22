@@ -28,7 +28,8 @@ A member is in a scope when they are in one of the scope's groups.
 | `moderators` | `moderator_roles` |
 | custom | its roles; an ID `[a-z0-9-]`, 1 to 32, fixed |
 
-Moderators are staff. The owner and Administrators are in Staff and in no other group. At most 20
+Moderators are staff. The owner and Administrators are in Staff, and otherwise only in a group
+holding `@everyone` (every member is); a role-only group doesn't take them in. At most 20
 custom groups and 25 roles per group. `@everyone` (the role whose ID is the server's) may not be
 in `staff_roles` or `moderator_roles`. A custom group may hold it, and then every member is in
 the group; but no grant or scope reaches it, directly or through a group, except a grant of a
@@ -50,10 +51,10 @@ and Administrators, and the member actions only those Discord lets act by hand.
 | `grants` | overrides of a capability's default, whole: `capability`, `groups`, `roles`, `hand`; no subjects is the owner and Administrators only |
 | `scopes` | overrides of a scope's default: `scope`, `groups` |
 
-It is edited on the dashboard's Access page, which is coming next
-([ADR 0018](adr/0018-access-control.md) slice 3); the Settings pages don't show it. Until the page
-lands, the interim path is the CLI ([configuration](configuration.md#settings-cli)), then a restart
-of the bot:
+It is edited on the dashboard's [Access page](#the-access-page); the Settings pages don't show it.
+The CLI ([configuration](configuration.md#settings-cli)) is the fallback without the dashboard. The
+running bot doesn't see a CLI write until a restart, or until a later save on the Access page gets
+as far as writing (it then answers `409` and the bot runs on the CLI's revision from then on):
 
 ```sh
 kei-kun settings set access staff_roles 1215000000000000001 moderator_roles 1215000000000000002
@@ -62,13 +63,44 @@ kei-kun settings set access grants 'mod.warn groups=staff'
 
 - **An invalid document** (one that fails its rules) is ignored whole: only the owner and
   Administrators hold anything, hand grants included, and the `access` health row is Down with the
-  first problem. Fix it with the CLI and restart.
+  first problem. The Access page lists the problems and resets a key (`access.manage`), or fix it
+  with the CLI; the bot keeps the owner and Administrators only until a restart.
 - **A record the running code can't apply** (its capability or scope is gone, the capability is
   locked, `hand` on one without a permission, a grant reaching `@everyone` for a capability not
   marked everyone OK, a scope record naming a group that holds `@everyone`) is skipped on its own: its capability or scope runs on its default, and the health row is Degraded,
-  naming it. Nothing removes it automatically.
+  naming it. Nothing removes it automatically; the Access page lists it with *Remove*.
+
+## The Access page
+
+`/access` on the dashboard, for every staff member (`dashboard.use`), built from the catalog: a new
+module's capabilities and scopes appear there without a page of their own.
+
+- **Check a member**: pick a member (or *Check access* on a member page): their groups, every
+  capability with yes or no and why (Owner, Administrator, the groups and roles, `@everyone`, the
+  hand permission, or the permission missing), and every scope.
+- **Groups**: Staff's and Moderators' roles, custom groups (create, rename, roles, delete; a group
+  a grant or scope names can't be deleted). An empty Moderators group shows a notice here and on
+  the Overview.
+- **Capabilities**, by module: the grant in force (groups, roles, *Members with Ban Members* for
+  hand), *Default* or *Changed* with *Reset*, marks for dangerous, locked, sensitive and everyone
+  OK, *Also needs Ban Members* for a required permission, and *Picker: Ban Members* under a
+  capability gating a command Discord's picker hides ([below](#discords-command-permissions)).
+  Widening a dangerous grant asks to confirm. `@everyone` is offered only to an everyone-OK grant.
+- **Scopes**: the groups assigned, *Default* or *Changed*, editable by the scope's editor (the
+  module's settings capability).
+- **Not applied**: stale and ignored records, each with *Remove*.
+- **History**: the group's revisions, who saved each and what changed.
+
+Each row saves on its own. Groups, grants, *Remove* and any change to a record not applied need
+`access.manage` (the owner and Administrators); a scope needs its editor, judged on what the member
+holds now; the server checks every change against the revision on
+screen (a revision saved since reloads the page) and refuses one that would leave a record the bot
+can't apply, naming it. A saved change applies at once, without a restart, and is posted to the mod
+log (`shared.log_mod`) with who made it; the audit log and the history keep it too.
 
 ## Checking a member
+
+The Access page's *Check a member* shows it on the dashboard. Without one:
 
 ```sh
 docker compose exec kei-kun /kei-kun access check <user ID>

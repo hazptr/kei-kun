@@ -19,10 +19,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { ModeratorsNotice } from "./access";
+import { CapUse, useAccess } from "./access-model";
 import { useApi } from "./api";
 import { formatStarted, formatUptime, gatewayLabel, gatewayTone, moduleTone } from "./format";
 import { Dot, ModeBadge, StateBadge, silentLabels, toneText } from "./health";
 import { statusKey, statusRefetchMs } from "./query";
+import { useSession } from "./session";
 import { ErrorState } from "./states";
 import { list, type MessageId, t } from "./strings";
 
@@ -34,6 +37,9 @@ export function OverviewPage() {
     queryFn: ({ signal }) => api.status(signal),
     refetchInterval: statusRefetchMs,
   });
+  const { me } = useSession();
+  // The access document, for the empty Moderators notice; a failure shows nothing here.
+  const access = useAccess(me.caps.includes(CapUse));
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -48,6 +54,7 @@ export function OverviewPage() {
           {t("overview.refresh")}
         </Button>
       </div>
+      {access.data !== undefined && <ModeratorsNotice access={access.data} link />}
       {status.data !== undefined ? (
         <StatusView status={status.data} />
       ) : status.isPending ? (

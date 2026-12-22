@@ -6,6 +6,7 @@ import {
   Moon,
   Puzzle,
   Search,
+  ShieldCheck,
   Sun,
   XIcon,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { CapUse } from "./access-model";
 import { avatarUrl } from "./avatar";
 import { BotAvatar, useBrand } from "./brand";
 import { MemberSearch, memberPath } from "./people";
@@ -73,6 +75,8 @@ function PageTitle() {
     title = t("audit.title");
   } else if (pathname.startsWith("/members/")) {
     title = t("member.title");
+  } else if (pathname === "/access") {
+    title = t("access.title");
   } else {
     const name = /^\/m\/([^/]+)/.exec(pathname)?.[1];
     title = me.sections.find((s) => s.name === name)?.title ?? "";
@@ -195,6 +199,11 @@ function AppSidebar() {
                     </NavItem>
                   );
                 })}
+                {me.caps.includes(CapUse) && (
+                  <NavItem to="/access" label={t("access.title")} onNavigate={close}>
+                    <ShieldCheck aria-hidden />
+                  </NavItem>
+                )}
                 <NavItem to="/audit" label={t("audit.title")} onNavigate={close}>
                   <ClipboardList aria-hidden />
                 </NavItem>

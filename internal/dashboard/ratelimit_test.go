@@ -136,7 +136,7 @@ func accessCalls(f *fakeAccess) int {
 }
 
 // TestRateLimitCountsLaterRefusals: a request the limit let through counts though a later
-// check refuses it (403 admin_only here).
+// check refuses it (403 missing_capability here).
 func TestRateLimitCountsLaterRefusals(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, "", limited())

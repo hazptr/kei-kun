@@ -107,6 +107,9 @@ type Deps struct {
 	Commands commandsState
 	// Modules gives /api/modules the feature modules' modes; nil: none listed.
 	Modules modulesView
+	// AccessPage serves the Access page's routes (/api/access...), each with its Cap, mounted as
+	// own routes; nil: none.
+	AccessPage routeSource
 	// Restart restarts the process for /api/restart; nil: refused (409).
 	Restart restarter
 	// Silent names an inner switch a health row reports silent, by its setting key, as the
@@ -204,6 +207,7 @@ type Dashboard struct {
 	perms   permissionsReport
 	cmds    commandsState
 	modes   modulesView
+	page    routeSource
 	restart restarter
 	silent  func(key string) core.Msg
 	// people and departed serve the member search; unset on the setup variant.
@@ -296,6 +300,7 @@ func New(cfg Config, deps Deps, providers ...webapi.Provider) (*Dashboard, error
 	d.version, d.started = deps.Version, deps.Started
 	d.perms, d.cmds = deps.Permissions, deps.Commands
 	d.modes, d.restart, d.silent = deps.Modules, deps.Restart, deps.Silent
+	d.page = deps.AccessPage
 	d.clientID = deps.ClientID
 	d.people, d.departed = deps.People, deps.Departed
 	d.gate = d.signedIn

@@ -326,8 +326,9 @@ func TestBuildHostDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, defaultSettings(), testdb.Pool(t), i18ntest.Catalog(t), discordtest.Client(&discordtest.Rest{}),
-		readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}), hostOps{})
+	pool := testdb.Pool(t)
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, core.ModeOn), pool, i18ntest.Catalog(t),
+		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(&errorCounter{}), hostOps{})
 	if err != nil {
 		t.Fatal(err)
 	}

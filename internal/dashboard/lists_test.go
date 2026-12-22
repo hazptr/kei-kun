@@ -298,7 +298,7 @@ func (m memBindingLog) BindingLog(_ context.Context, guild snowflake.ID, before 
 }
 
 // TestBindingList: Admins page through the bound server's binding log, newest first; another
-// server's rows aren't read. Other staff are refused 403 admin_only before anything is read.
+// server's rows aren't read. Other staff are refused 403 missing_capability before anything is read.
 func TestBindingList(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)

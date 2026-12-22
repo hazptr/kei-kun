@@ -154,7 +154,7 @@ func (s *Service) Can(m core.Member, c core.CapID) bool {
 }
 
 // In is whether m is in any group assigned to scope; an undeclared scope is false (logged once).
-// The owner and Administrators are in Staff, and in no other group.
+// The owner and Administrators are in Staff, and otherwise only in a group holding @everyone.
 func (s *Service) In(m core.Member, scope core.ScopeID) bool {
 	i, declared := s.cat.scopeIdx[scope]
 	if !declared {
@@ -238,16 +238,20 @@ func (s *Service) undeclared(kind, id string) {
 // Explanation is what the service finds about a member: their groups, every capability with
 // whether they hold it, and every scope with whether they are in it.
 type Explanation struct {
-	Groups []core.GroupID
-	Caps   []CapAnswer
-	Scopes []ScopeAnswer
+	// Invalid: the document in force is the fallback, the owner and Administrators only.
+	Invalid bool
+	Groups  []core.GroupID
+	Caps    []CapAnswer
+	Scopes  []ScopeAnswer
 }
 
-// CapAnswer is one capability's answer for a member.
+// CapAnswer is one capability's answer for a member: whether they hold it, the required
+// permission they lack, and why they are granted it (also when only Missing keeps it from them).
 type CapAnswer struct {
 	ID      core.CapID
 	OK      bool
 	Missing discord.Permissions
+	Why     Why
 }
 
 // ScopeAnswer is one scope's answer for a member.
@@ -259,7 +263,7 @@ type ScopeAnswer struct {
 // Explain answers every capability and scope for m, in declaration order.
 func (s *Service) Explain(m core.Member) Explanation {
 	snap := s.current()
-	var e Explanation
+	e := Explanation{Invalid: snap.invalid}
 	g := snap.memberGroups(&m)
 	for id, bit := range snap.groups {
 		if g&(1<<bit) != 0 {
@@ -269,7 +273,9 @@ func (s *Service) Explain(m core.Member) Explanation {
 	slices.Sort(e.Groups)
 	for i := range s.cat.caps {
 		ok, missing := snap.check(&s.cat.caps[i], i, &m)
-		e.Caps = append(e.Caps, CapAnswer{ID: s.cat.caps[i].ID, OK: ok, Missing: missing})
+		e.Caps = append(e.Caps, CapAnswer{
+			ID: s.cat.caps[i].ID, OK: ok, Missing: missing, Why: snap.why(&s.cat.caps[i], i, &m, ok || missing != 0),
+		})
 	}
 	for i := range s.cat.scopes {
 		e.Scopes = append(e.Scopes, ScopeAnswer{ID: s.cat.scopes[i].ID, In: g&snap.scopes[i] != 0})

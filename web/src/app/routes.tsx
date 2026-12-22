@@ -3,6 +3,8 @@ import { Component, type ReactNode } from "react";
 import { Navigate, Outlet, type RouteObject, useRouteError } from "react-router";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { AccessPage } from "./access";
+import { CapUse } from "./access-model";
 import { ApiError } from "./api";
 import { AuditPage, BindingAudit, DashboardAudit } from "./audit";
 import { MemberPage } from "./member";
@@ -13,7 +15,7 @@ import { t } from "./strings";
 
 /**
  * Every route: the overview at /, the audit page at /audit, the member page at /members/<id>,
- * /modules (the Modules page, in the settings section), each
+ * the Access page at /access, /modules (the Modules page, in the settings section), each
  * bundled section under /m/<name>/ behind SectionGate (paths it doesn't define are Not found),
  * and an unavailable page for /m/<anything else>. AuthGate is the root, so no page renders signed
  * out.
@@ -39,6 +41,7 @@ export function appRoutes(sections: readonly Section[]): RouteObject[] {
               ],
             },
             { path: "members/:id", element: <MemberPage /> },
+            { path: "access", element: <CapGate cap={CapUse} page={<AccessPage />} /> },
             // The Modules page (ADR 0020 §5) is the settings section's page of the modules group.
             { path: "modules", element: <Navigate to="/m/settings/modules" replace /> },
             ...sections.map(
@@ -64,6 +67,12 @@ function sectionChildren(routes: RouteObject[]): RouteObject[] {
     ? []
     : [{ index: true, ...notFound }];
   return [...routes, ...index, { path: "*", ...notFound }];
+}
+
+/** A page of the dashboard's own that needs a capability: Section unavailable without it. */
+function CapGate({ cap, page }: { readonly cap: string; readonly page: ReactNode }) {
+  const { me } = useSession();
+  return me.caps.includes(cap) ? page : <SectionUnavailable />;
 }
 
 /** A bundled section opens only when /api/me lists it for this viewer. */

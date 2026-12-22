@@ -270,3 +270,18 @@ func differs[T core.Settings](s Spec[T], stored map[string]json.RawMessage, seed
 	}
 	return out, nil
 }
+
+// Decode reads doc (a group's values, as Doc.Values holds them) as s's type: an absent key keeps
+// its default, a stale value reads as its default. problems are the document's decode and
+// Validate problems; with any, v isn't usable. An editor that owns a group's meaning (the Access
+// page for access) reads the snapshot with it.
+func Decode[T core.Settings](s Spec[T], doc map[string]json.RawMessage) (v T, problems []core.FieldError) {
+	v, _, _, _, problems = loadAs(s, doc, true)
+	return v, problems
+}
+
+// Encode writes every field of v as s's document, each in its canonical form: the values a Patch
+// sets.
+func Encode[T core.Settings](s Spec[T], v T) (map[string]json.RawMessage, error) {
+	return encode(s, v)
+}

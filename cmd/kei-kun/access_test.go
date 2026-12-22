@@ -16,6 +16,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/access"
+	"github.com/hazptr/kei-kun/internal/access/accessapi"
 	"github.com/hazptr/kei-kun/internal/cmdsync"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/dashboard"
@@ -192,9 +193,8 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 		t.Fatal(err)
 	}
 	cfg.HealthFile = filepath.Join(t.TempDir(), "health.json")
-	set := defaultSettings()
-	set.modes = allModes(mode)
-	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, set, testdb.Pool(t), i18ntest.Catalog(t),
+	pool := testdb.Pool(t)
+	built, err := buildHost(t.Context(), cfg, discordtest.GuildID, registeredSettings(t, pool, mode), pool, i18ntest.Catalog(t),
 		discordtest.Client(&discordtest.Rest{}), readyGateway{}, boundGuard(t, discordtest.GuildID), nil, slog.New(slog.DiscardHandler), hostOps{})
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +267,7 @@ func everyRouteGated(t *testing.T, mode core.Mode, wantOpen, silent []string) {
 	for _, p := range []string{
 		"/auth/login", "/auth/callback", dashboard.PathMe, dashboard.PathStatus, dashboard.PathAudit,
 		dashboard.PathBinding, dashboard.PathMembers, dashboard.PathLogout, dashboard.PathSetup, dashboard.PathBrand,
-		dashboard.PathModules, dashboard.PathRestart,
+		dashboard.PathModules, dashboard.PathRestart, accessapi.PathAccess, accessapi.PathCheck, accessapi.PathHistory,
 	} {
 		if !paths[p] {
 			t.Errorf("own route %s not walked", p)

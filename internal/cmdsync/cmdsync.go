@@ -132,6 +132,32 @@ func (m *Module) Commands() []discord.ApplicationCommandCreate {
 	return cmds
 }
 
+// PickerCaps are the capabilities gating a command Commands registers with
+// default_member_permissions: Discord's picker hides it from members without the capability's
+// Permission whoever the capability is granted to (ADR 0018 §6), which the Access page notes.
+func (m *Module) PickerCaps() map[core.CapID]bool {
+	out := map[core.CapID]bool{}
+	mark := func(paths []string) {
+		if _, ok := m.required(paths); !ok {
+			return
+		}
+		for _, p := range paths {
+			if c, ok := m.host.CommandCap(p); ok {
+				out[c] = true
+			}
+		}
+	}
+	for _, c := range m.host.Commands() {
+		switch c := c.(type) {
+		case discord.SlashCommandCreate:
+			mark(slashPaths(c))
+		case discord.MessageCommandCreate:
+			mark([]string{"/" + c.Name})
+		}
+	}
+	return out
+}
+
 // slashPaths are a slash command's paths as the host gates them: "/<name>/<sub>" and
 // "/<name>/<group>/<sub>" for its subcommands, "/<name>" when it has none.
 func slashPaths(c discord.SlashCommandCreate) []string {

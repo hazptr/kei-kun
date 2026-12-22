@@ -421,7 +421,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 	if cfg.Dashboard.On() {
 		// The dashboard's sections, in navigation order: modules and editors that implement
 		// webapi.Provider. A module that isn't built (a stand-in) isn't listed.
-		sapi, err := settingsSection(guild, set, pick, client.Caches, acc, fb.running)
+		sapi, page, err := ownPages(guild, set, pick, acc, fb, client, ppl, posts, sync, log)
 		if err != nil {
 			return builtHost{}, err
 		}
@@ -437,7 +437,7 @@ func buildHost(ctx context.Context, cfg Config, guild snowflake.ID, set botSetti
 			SelfREST:  client.Rest,
 			Health:    h, Gateway: gw, Version: version, Started: started,
 			Permissions: pc, Commands: commandsView{sync}, Modules: newModesView(fb, set, text), Silent: text.silentLabel,
-			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick,
+			People: ppl, Departed: modlog.NewDeparted(guild, read), Locales: pick, AccessPage: page,
 		}
 		if ops.restart != nil { // never a nil pointer in the interface
 			deps.Restart = ops.restart

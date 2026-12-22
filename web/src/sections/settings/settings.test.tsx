@@ -115,7 +115,7 @@ describe("settings nav", () => {
     const links = within(nav)
       .getAllByRole("link")
       .map((a) => a.textContent);
-    expect(links).toEqual(["Overview", "Settings", "Anti-spam", "Extensions", "Audit"]);
+    expect(links).toEqual(["Overview", "Settings", "Anti-spam", "Extensions", "Access", "Audit"]);
     expect(within(nav).getByRole("link", { name: "Anti-spam" }).dataset.active).toBe("true");
   });
 
@@ -554,7 +554,9 @@ describe("scope lines", () => {
     expect(within(box).getByText("Staff")).toBeDefined();
     expect(within(box).getByText("Trusted")).toBeDefined();
     expect(box.getAttribute("aria-describedby")).toBe("scope-antispam-exempt-note");
-    expect(screen.getByText("Read-only: set in Access")).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Read-only: set in Access" }).getAttribute("href"),
+    ).toBe("/access");
     expect(screen.getByText("Scope")).toBeDefined();
     // Not the default: no Default marker.
     expect(screen.queryByText("Default")).toBeNull();

@@ -1,7 +1,10 @@
+import { ShieldCheck } from "lucide-react";
 import { Component, type ReactNode, useContext, useId, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
+import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
+import { CapUse } from "./access-model";
 import { isId } from "./list";
 import { PersonName } from "./people";
 import {
@@ -58,6 +61,7 @@ export function MemberPage() {
   const { id = "" } = useParams();
   const [panels, hasSection] = usePanels();
   const isMobile = useIsMobile();
+  const { me } = useSession();
   if (!isId(id)) {
     return <h1 className="font-semibold text-2xl">{t("state.notFound")}</h1>;
   }
@@ -65,15 +69,27 @@ export function MemberPage() {
   return (
     // Keyed by the person, so opening another resets each panel (its tab, its loaded pages).
     <div key={id} className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      {panels.header.length === 0 ? (
-        <h1 className="font-semibold text-2xl">
-          <PersonName id={id} person={undefined} />
-        </h1>
-      ) : (
-        panels.header.map((p) => (
-          <Frame key={p.panel.id} placed={p} userId={id} hasSection={hasSection} bare />
-        ))
-      )}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          {panels.header.length === 0 ? (
+            <h1 className="font-semibold text-2xl">
+              <PersonName id={id} person={undefined} />
+            </h1>
+          ) : (
+            panels.header.map((p) => (
+              <Frame key={p.panel.id} placed={p} userId={id} hasSection={hasSection} bare />
+            ))
+          )}
+        </div>
+        {me.caps.includes(CapUse) && (
+          <Button asChild variant="outline" size="sm" className="self-start">
+            <Link to={`/access?check=${id}`}>
+              <ShieldCheck aria-hidden />
+              {t("access.check")}
+            </Link>
+          </Button>
+        )}
+      </div>
       {isMobile ? (
         <PanelTabs panels={rest} userId={id} hasSection={hasSection} />
       ) : (

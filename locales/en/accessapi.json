@@ -1,0 +1,283 @@
+{
+  "@@locale": "en",
+  "@@x-owner": "internal/access/accessapi",
+  "title_dashboard": "Dashboard",
+  "@title_dashboard": {
+    "description": "Access page: heading of the dashboard's own capabilities."
+  },
+  "title_settings": "Settings",
+  "@title_settings": {
+    "description": "Access page: heading of the settings capabilities."
+  },
+  "title_access": "Access",
+  "@title_access": {
+    "description": "Access page: heading of the access capability."
+  },
+  "title_status": "Status",
+  "@title_status": {
+    "description": "Access page: heading of the /status capability."
+  },
+  "reason_stale": "Not declared.",
+  "@reason_stale": {
+    "description": "Access page: a stored record whose capability or scope no running module declares; it is not applied."
+  },
+  "reason_locked": "Locked.",
+  "@reason_locked": {
+    "description": "Access page: a stored grant of a locked capability (owner and Administrators only); it is not applied."
+  },
+  "reason_hand": "Hand without a permission.",
+  "@reason_hand": {
+    "description": "Access page: a stored grant with hand on for a capability without a Discord permission; it is not applied."
+  },
+  "reason_everyone": "Reaches @everyone.",
+  "@reason_everyone": {
+    "description": "Access page: a stored record reaching the @everyone role; it is not applied."
+  },
+  "reason_everyone_via": "Reaches @everyone through {group}.",
+  "@reason_everyone_via": {
+    "description": "Access page: a stored record reaching the @everyone role through a custom group; group is the group's name.",
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "refused": "Not allowed.",
+  "@refused": {
+    "description": "Dashboard error: an access change leaves records the bot wouldn't apply; each is listed below it."
+  },
+  "refused_unknown": "{id}: not declared.",
+  "@refused_unknown": {
+    "description": "Dashboard error on a record: the capability or scope ID is declared by no running module. id is the ID as sent, not translated.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "refused_locked": "{label}: locked.",
+  "@refused_locked": {
+    "description": "Dashboard error on a record: a grant of a locked capability. label is the capability's label.",
+    "placeholders": {
+      "label": {
+        "type": "Msg"
+      }
+    }
+  },
+  "refused_hand": "{label}: no permission for hand.",
+  "@refused_hand": {
+    "description": "Dashboard error on a record: hand is on for a capability without a Discord permission. label is the capability's label.",
+    "placeholders": {
+      "label": {
+        "type": "Msg"
+      }
+    }
+  },
+  "refused_everyone": "{label}: reaches @everyone.",
+  "@refused_everyone": {
+    "description": "Dashboard error on a record: the grant or scope reaches the @everyone role, which only some capabilities allow. label is the capability's or scope's label.",
+    "placeholders": {
+      "label": {
+        "type": "Msg"
+      }
+    }
+  },
+  "refused_everyone_via": "{label}: reaches @everyone through {group}.",
+  "@refused_everyone_via": {
+    "description": "Dashboard error on a record: the grant or scope reaches the @everyone role through a custom group. label is the capability's or scope's label, group the group's name.",
+    "placeholders": {
+      "label": {
+        "type": "Msg"
+      },
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "invalid": "Invalid access settings.",
+  "@invalid": {
+    "description": "Dashboard error: an access change was refused; the problems are listed below it."
+  },
+  "invalid_base": "Invalid document: reset only.",
+  "@invalid_base": {
+    "description": "Dashboard error: the stored access document is invalid, so a change may only reset keys to their defaults."
+  },
+  "unknown_key": "Unknown key: {key}.",
+  "@unknown_key": {
+    "description": "Dashboard error: a reset names a key the access group doesn't have. key is the key as sent, not translated.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "twice": "{id}: named twice.",
+  "@twice": {
+    "description": "Dashboard error: an access change names one record or key twice. id is the ID as sent, not translated.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "set_and_reset": "{key}: changed and reset.",
+  "@set_and_reset": {
+    "description": "Dashboard error: an access change both changes a key and resets it. key is the key, not translated.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "no_record": "{id}: no such record.",
+  "@no_record": {
+    "description": "Dashboard error: an access change removes a record the document doesn't hold. id is the ID as sent, not translated.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "unknown_role": "Unknown role: {role}.",
+  "@unknown_role": {
+    "description": "Dashboard error on a record: a role ID the server doesn't have. role is the ID.",
+    "placeholders": {
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "not_member": "Not a member.",
+  "@not_member": {
+    "description": "Dashboard error: the user checked isn't a member of the server."
+  },
+  "audit_bad_request": "access: bad request",
+  "@audit_bad_request": {
+    "description": "Audit summary: an access change that couldn't be read."
+  },
+  "audit_tried": "access change: {changes}",
+  "@audit_tried": {
+    "description": "Audit summary: an access change, before it is checked or saved. changes are the change lines joined.",
+    "placeholders": {
+      "changes": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_saved": "access saved: revision {revision, number}: {changes}",
+  "@audit_saved": {
+    "description": "Audit summary: an access change saved as a new revision. changes are the change lines joined.",
+    "placeholders": {
+      "revision": {
+        "type": "int"
+      },
+      "changes": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_no_change": "access: no change",
+  "@audit_no_change": {
+    "description": "Audit summary: an access change that changed nothing."
+  },
+  "log_changed": "Access changed: {changes} · by <@{user}> (Dashboard)",
+  "@log_changed": {
+    "description": "Mod-log line: the access settings were changed on the dashboard; changes are the change lines joined, user the member's ID.",
+    "placeholders": {
+      "changes": {
+        "type": "String"
+      },
+      "user": {
+        "type": "String"
+      }
+    }
+  },
+  "change": "{subject}: {parts}",
+  "@change": {
+    "description": "One change line: subject is a group, capability or scope; parts what changed, joined.",
+    "placeholders": {
+      "subject": {
+        "type": "String"
+      },
+      "parts": {
+        "type": "String"
+      }
+    }
+  },
+  "subject_group": "Group {name}",
+  "@subject_group": {
+    "description": "Change line subject: a custom group, by its name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "part_added": "added",
+  "@part_added": {
+    "description": "Change line part: a custom group was created."
+  },
+  "part_removed": "removed",
+  "@part_removed": {
+    "description": "Change line part: a custom group was deleted."
+  },
+  "part_override": "override",
+  "@part_override": {
+    "description": "Change line part: a capability's or scope's default was replaced by a stored override."
+  },
+  "part_reset": "reset to default",
+  "@part_reset": {
+    "description": "Change line part: an override was removed, so the default applies again."
+  },
+  "part_renamed": "renamed {name}",
+  "@part_renamed": {
+    "description": "Change line part: a custom group got a new name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "part_add": "+ {name}",
+  "@part_add": {
+    "description": "Change line part: a group or role was added. name is the group's name or the role (@name or a mention).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "part_drop": "− {name}",
+  "@part_drop": {
+    "description": "Change line part: a group or role was taken away. name is the group's name or the role (@name or a mention).",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "part_hand_on": "hand on",
+  "@part_hand_on": {
+    "description": "Change line part: members holding the capability's Discord permission now hold it."
+  },
+  "part_hand_off": "hand off",
+  "@part_hand_off": {
+    "description": "Change line part: holding the capability's Discord permission no longer grants it."
+  },
+  "part_nobody": "owner and Administrators only",
+  "@part_nobody": {
+    "description": "Change line part: an override naming no group, role or hand: only the owner and Administrators hold the capability."
+  },
+  "part_changed": "changed",
+  "@part_changed": {
+    "description": "Change line part: a key changed, in a revision whose documents don't read."
+  },
+  "sep_parts": ", ",
+  "@sep_parts": {
+    "description": "Separator between the parts of one change line."
+  },
+  "sep_changes": "; ",
+  "@sep_changes": {
+    "description": "Separator between change lines in an audit summary or a mod-log post."
+  }
+}

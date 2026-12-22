@@ -28,9 +28,10 @@ const (
 	// MaxGroupRoles is the most roles one group (or a grant record) names: the role pickers'
 	// limit.
 	MaxGroupRoles = 25
-	maxGroupID    = 32
-	maxGroupName  = 50
-	maxIDLen      = 64
+	// MaxGroupID and MaxGroupName bound a custom group's ID and name, in characters.
+	MaxGroupID   = 32
+	MaxGroupName = 50
+	maxIDLen     = 64
 )
 
 // Settings are the access settings group (ADR 0018 §7): the built-in groups' roles, the custom
@@ -81,8 +82,8 @@ func SettingsSpec(guild snowflake.ID) settings.Spec[Settings] {
 			settings.Roles(keyStaffRoles, func(s *Settings) *[]snowflake.ID { return &s.StaffRoles }, settings.Opts{Section: groups}),
 			settings.Roles(keyModeratorRoles, func(s *Settings) *[]snowflake.ID { return &s.ModeratorRoles }, settings.Opts{Section: groups}),
 			settings.Records(keyGroups, func(s *Settings) *[]Group { return &s.Groups }, []settings.Field[Group]{
-				settings.String("id", func(g *Group) *string { return &g.ID }, settings.Opts{NaturalKey: true, MaxLen: maxGroupID}),
-				settings.String("name", func(g *Group) *string { return &g.Name }, settings.Opts{MaxLen: maxGroupName}),
+				settings.String("id", func(g *Group) *string { return &g.ID }, settings.Opts{NaturalKey: true, MaxLen: MaxGroupID}),
+				settings.String("name", func(g *Group) *string { return &g.Name }, settings.Opts{MaxLen: MaxGroupName}),
 				settings.Roles("roles", func(g *Group) *[]snowflake.ID { return &g.Roles }, settings.Opts{}),
 			}, settings.Opts{Section: groups, MaxItems: MaxCustomGroups}),
 			settings.Records(keyGrants, func(s *Settings) *[]GrantRecord { return &s.Grants }, []settings.Field[GrantRecord]{
@@ -195,7 +196,7 @@ func checkGroupRefs(key string, groups []string, defined map[string]bool) []erro
 
 // validGroupID reports whether id is a custom group's ID: [a-z0-9-], 1 to 32.
 func validGroupID(id string) bool {
-	return id != "" && len(id) <= maxGroupID && !strings.ContainsFunc(id, func(c rune) bool {
+	return id != "" && len(id) <= MaxGroupID && !strings.ContainsFunc(id, func(c rune) bool {
 		return (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-'
 	})
 }

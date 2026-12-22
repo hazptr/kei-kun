@@ -189,8 +189,9 @@ docker compose restart kei-kun
 ## Access
 
 On a fresh install only the server owner and Administrators are staff, and the Moderators group is
-empty. Fill both on the first run. This is done on the dashboard's Access page, which is coming
-next ([ADR 0018](adr/0018-access-control.md) slice 3); until it lands, use the CLI and restart
+empty. Fill both on the first run, on the dashboard's Access page (*Groups*: Staff's roles, then
+Moderators'; [access.md](access.md#the-access-page)), signed in as the owner or an Administrator.
+Changes there apply at once. Without the dashboard, use the CLI and restart
 ([access.md](access.md#the-access-settings-group)):
 
 ```sh

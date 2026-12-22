@@ -1,4 +1,5 @@
 import { Check, Lock, Users } from "lucide-react";
+import { Link } from "react-router";
 import type { ScopeLine } from "@/api/gen/settingsapi";
 import { t } from "@/app/strings";
 import { Badge } from "@/components/ui/badge";
@@ -8,8 +9,8 @@ const scopeIds = {
   note: (scope: string) => `scope-${scope.replaceAll(".", "-")}-note`,
 };
 
-/** One of the module's scopes: its label and the groups assigned to it, read-only (they change
- * on the Access page, ADR 0018 §8). */
+/** One of the module's scopes: its label and the groups assigned to it, read-only, linking to the
+ * Access page where they change (ADR 0018 §8). */
 export function ScopeRow({
   line,
   showKeys,
@@ -53,7 +54,9 @@ export function ScopeRow({
           <Lock aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </fieldset>
         <p id={noteId} className="flex flex-wrap gap-x-3 text-muted-foreground text-xs">
-          <span>{t("settings.scopeAccess")}</span>
+          <Link to="/access" className="underline underline-offset-2 hover:text-foreground">
+            {t("settings.scopeAccess")}
+          </Link>
           {line.isDefault && (
             <span className="inline-flex items-center gap-1">
               <Check aria-hidden className="size-3" />

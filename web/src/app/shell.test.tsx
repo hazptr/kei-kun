@@ -42,13 +42,13 @@ async function navLabels(): Promise<string[]> {
 describe("shell", () => {
   it("lists Overview, then the sections /api/me names that this build has, admin-only ones hidden, Audit last", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(false)) }), { sections: bundled });
-    expect(await navLabels()).toEqual(["Overview", "Settings", "Audit"]);
+    expect(await navLabels()).toEqual(["Overview", "Settings", "Access", "Audit"]);
     expect(screen.queryByText("Admin")).toBeNull();
   });
 
   it("shows admin-only sections and the Admin badge to an Admin", async () => {
     renderApp(fakeApi({ me: () => Promise.resolve(sectionsMe(true)) }), { sections: bundled });
-    expect(await navLabels()).toEqual(["Overview", "Settings", "Audit log", "Audit"]);
+    expect(await navLabels()).toEqual(["Overview", "Settings", "Audit log", "Access", "Audit"]);
     expect(screen.getByText("Admin")).toBeDefined();
   });
 

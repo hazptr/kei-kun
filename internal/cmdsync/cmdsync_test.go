@@ -144,6 +144,16 @@ func TestCommandsPickerVisibility(t *testing.T) {
 	}
 }
 
+// TestPickerCaps: the capabilities gating a command registered with default_member_permissions
+// (m.ban: /ban, /emoji, Ban author), none of a command left visible.
+func TestPickerCaps(t *testing.T) {
+	t.Parallel()
+	m := New(&discordtest.Rest{}, discordtest.SelfID, discordtest.GuildID, gatedHost{}, gatedCaps{}, slog.New(slog.DiscardHandler))
+	if got, want := m.PickerCaps(), map[core.CapID]bool{"m.ban": true}; !maps.Equal(got, want) {
+		t.Errorf("PickerCaps = %v, want %v", got, want)
+	}
+}
+
 // TestSyncPayload: the commands go to Discord with their type and, for a command a Required
 // capability gates, default_member_permissions as Discord reads it; the others without the
 // field.

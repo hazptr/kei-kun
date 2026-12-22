@@ -48,6 +48,21 @@ func defaultSettings() botSettings {
 	}
 }
 
+// registeredSettings are the settings groups registered on pool from base()'s variables, every
+// feature module in mode: what buildHost needs for the dashboard (the Access page edits the
+// registered access group).
+func registeredSettings(tb testing.TB, pool *pgxpool.Pool, mode core.Mode) botSettings {
+	tb.Helper()
+	log := slog.New(slog.DiscardHandler)
+	set, err := loadSettings(tb.Context(), settings.NewRegistry(pool, discordtest.GuildID, i18ntest.English(tb), log),
+		i18ntest.ShippedLocales[settings.LiteralChoice](tb), env(base()), log)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	set.modes = allModes(mode)
+	return set
+}
+
 // allModes puts every feature module in mode (a module without Shadow On instead, when mode is
 // Shadow).
 func allModes(mode core.Mode) map[string]core.Mode {

@@ -1086,3 +1086,35 @@ refused when a record that passed in the base fails in the result, a stale base 
   - The catalog on `main` at this slice (with `autoresp.manage`, `emoji.add`, `emoji.manage` and
     the `settings.*` of every group) marks only `status.view` and `github.dismiss` everyone OK.
     The benchmark with a grant to `@everyone`: `Can` 70 ns, `In` 63 ns, 0 allocations.
+- 2026-12-22, slice 3 (`access-web`), where the code differs from the text above:
+  - **The API is `internal/access/accessapi`**, mounted by the dashboard as own routes
+    (`Deps.AccessPage`), all four under `dashboard.use`; the `PATCH` authorises each difference
+    itself. The pure half (`Diff`, `Need`, `Refused`, `Resolve`, `Explain`'s why) is
+    `internal/access/edit.go`.
+  - **The `PATCH` body names records, not the whole document**: `staffRoles`, `moderatorRoles`,
+    `groups`/`removeGroups`, `grants`/`resetGrants`, `scopes`/`resetScopes` (set by ID or removed)
+    and `resetKeys`, applied to the base revision, then diffed as §8 says. `resetKeys` (the way out
+    of an invalid document, which takes nothing else) needs `access.manage`; so does any change
+    to a record the base doesn't apply, a scope record included. A refusal by the declaration rules is
+    `422 access_refused` (the settings API's validation status), not 400, one field per record.
+  - **Roles**: a role a change adds must be in the bot's cache (`503 discord_unavailable` while the
+    server's roles aren't cached); a deleted role a record already names stays, shown as deleted.
+  - **Live reload**: a save goes through `settings.Group.Set`, which installs the value the access
+    service reads, and the service rebuilds its snapshot on the next check: a dashboard change
+    applies at once, no restart. A CLI write (another process) reaches the running bot at a
+    restart, or when a later dashboard save gets as far as writing: `Set` answers the conflict by
+    installing the stored row, so the bot runs on the CLI's revision from then on (the page
+    answers `409` and reloads). A document invalid at start keeps the fallback until a restart
+    (the page shows the banner).
+  - **The owner and Administrators** are in Staff and, since slice 2b, in any group holding
+    `@everyone` (every member is); §3's "in no other group" holds for groups of roles only.
+    `Explain` and the Access page's member check report them so.
+  - **Authorising a `PATCH`** judges the session's member (roles, permissions, owner) against the
+    document at the base revision, not the capabilities the session was checked with: a revocation
+    saved since counts. Any change to a record the base doesn't apply (stale or ignored), not only
+    its removal, needs `access.manage`; the page shows such a scope record read-only to its
+    editor.
+  - **The picker note** comes from `cmdsync.PickerCaps`: the capabilities gating a command
+    registered with `default_member_permissions`.
+  - The catalog on `main` at this slice also holds `autoresp.import`. The page is per-row: each
+    group, grant and scope saves on its own, and widening a dangerous grant asks to confirm.

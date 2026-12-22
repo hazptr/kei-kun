@@ -37,7 +37,17 @@ type Record struct {
 	ID     string // the capability or scope
 	Stale  bool
 	Reason string // for an ignored record: "names @everyone", "locked", "hand without a permission"
+	// Via is the custom group through which a record names @everyone; "" when it names the role
+	// itself, or for another reason.
+	Via string
 }
+
+// Ignored reasons, as Record.Reason holds them.
+const (
+	ReasonLocked   = "locked"
+	ReasonHand     = "hand without a permission"
+	ReasonEveryone = "names @everyone"
+)
 
 // String is the record as the health row and the CLI name it.
 func (r Record) String() string {
@@ -70,6 +80,11 @@ type snapshot struct {
 	scopes       []uint64
 	scopeGroups  [][]core.GroupID
 	scopeChanged []bool
+	// grants are each capability's grant in force, by catalog index (zero for a locked one, and
+	// in the fallback the defaults, whose groups then hold no role), capChanged whether an
+	// override applies.
+	grants     []core.Grant
+	capChanged []bool
 	// groups maps the defined group IDs to their bits.
 	groups map[core.GroupID]int
 	// skipped are the records not applied.
@@ -79,7 +94,15 @@ type snapshot struct {
 // fallback is the snapshot of an invalid document: the owner and Administrators only (ADR
 // 0018 §7). Scopes resolve through Staff, which is then the owner and Administrators alone.
 func fallback(c *Catalog, problem string) *snapshot {
-	s := &snapshot{invalid: true, problem: problem, roles: map[snowflake.ID]roleEntry{}, groups: builtinBits()}
+	s := &snapshot{
+		invalid: true, problem: problem, roles: map[snowflake.ID]roleEntry{}, groups: builtinBits(),
+		grants: make([]core.Grant, len(c.caps)), capChanged: make([]bool, len(c.caps)),
+	}
+	for i := range c.caps {
+		if !c.caps[i].Locked {
+			s.grants[i] = c.caps[i].Default
+		}
+	}
 	s.scopes, s.scopeGroups, s.scopeChanged = make([]uint64, len(c.scopes)), make([][]core.GroupID, len(c.scopes)), make([]bool, len(c.scopes))
 	for i := range c.scopes {
 		s.scopes[i], s.scopeGroups[i] = s.groupSet(c.scopes[i].Default), s.defined(c.scopes[i].Default)
@@ -131,6 +154,7 @@ func build(c *Catalog, doc Settings) *snapshot {
 
 // applyGrants grants each unlocked capability by its override in grants, else its default.
 func (s *snapshot) applyGrants(c *Catalog, grants map[core.CapID]core.Grant, members map[core.GroupID][]snowflake.ID) {
+	s.grants, s.capChanged = make([]core.Grant, len(c.caps)), make([]bool, len(c.caps))
 	for i := range c.caps {
 		cp := &c.caps[i]
 		if cp.Locked {
@@ -140,6 +164,7 @@ func (s *snapshot) applyGrants(c *Catalog, grants map[core.CapID]core.Grant, mem
 		if !ok {
 			g = cp.Default
 		}
+		s.grants[i], s.capChanged[i] = g, ok
 		for _, grp := range g.Groups {
 			for _, r := range members[grp] {
 				s.grant(r, i)
@@ -165,7 +190,9 @@ func (s *snapshot) applyScopes(c *Catalog, doc Settings, members map[core.GroupI
 		case !ok:
 			s.skipped = append(s.skipped, Record{Kind: "scope", ID: r.Scope, Stale: true})
 		case namesEveryone(core.Grant{Groups: groups}, members, doc.guild):
-			s.skipped = append(s.skipped, Record{Kind: "scope", ID: r.Scope, Reason: reasonEveryone})
+			s.skipped = append(s.skipped, Record{
+				Kind: "scope", ID: r.Scope, Reason: ReasonEveryone, Via: everyoneVia(core.Grant{Groups: groups}, members, doc.guild),
+			})
 		default:
 			scopes[core.ScopeID(r.Scope)] = groups
 		}
@@ -180,35 +207,28 @@ func (s *snapshot) applyScopes(c *Catalog, doc Settings, members map[core.GroupI
 	}
 }
 
-// The reasons an override record is ignored.
-const (
-	reasonLocked   = "locked"
-	reasonHand     = "hand without a permission"
-	reasonEveryone = "names @everyone"
-)
-
 // overrides judges each grant record by the declaration rules and returns those that apply.
 func (s *snapshot) overrides(c *Catalog, doc Settings, members map[core.GroupID][]snowflake.ID) map[core.CapID]core.Grant {
 	out := map[core.CapID]core.Grant{}
 	for _, r := range doc.Grants {
 		cp, ok := c.Capability(core.CapID(r.Capability))
 		g := core.Grant{Groups: groupIDs(r.Groups), Roles: r.Roles, Hand: r.Hand}
-		var reason string
+		var reason, via string
 		switch {
 		case !ok:
 			s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Stale: true})
 			continue
 		case cp.Locked:
-			reason = reasonLocked
+			reason = ReasonLocked
 		case r.Hand && cp.Permission == 0:
-			reason = reasonHand
+			reason = ReasonHand
 		case !cp.EveryoneOK && namesEveryone(g, members, doc.guild):
-			reason = reasonEveryone
+			reason, via = ReasonEveryone, everyoneVia(g, members, doc.guild)
 		default:
 			out[cp.ID] = g
 			continue
 		}
-		s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Reason: reason})
+		s.skipped = append(s.skipped, Record{Kind: "grant", ID: r.Capability, Reason: reason, Via: via})
 	}
 	return out
 }
@@ -228,6 +248,19 @@ func namesEveryone(g core.Grant, members map[core.GroupID][]snowflake.ID, guild 
 		}
 	}
 	return false
+}
+
+// everyoneVia is the first group of g holding @everyone, when g doesn't name the role itself.
+func everyoneVia(g core.Grant, members map[core.GroupID][]snowflake.ID, guild snowflake.ID) string {
+	if slices.Contains(g.Roles, guild) {
+		return ""
+	}
+	for _, grp := range g.Groups {
+		if slices.Contains(members[grp], guild) {
+			return string(grp)
+		}
+	}
+	return ""
 }
 
 func groupIDs(ss []string) []core.GroupID {

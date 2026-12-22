@@ -126,6 +126,7 @@ screen reads "Bot connecting". A check in between fails, and the app keeps its l
 | `/api/setup`, `/api/brand` | The only routes without a session (below). |
 | `/api/modules` | `GET`, `settings.view`: the [Modules page](#modules-page)'s data: `features` (each `name`, `label`, `modes`, `running`, `stored`, `since`, `state`, `detail`, `silent` as in `/api/status`, `posting`: the labels of the log categories that post, for `modlog`, `[]` none, `null` for every other module, `group`, and `offNote`: what Off leaves behind, in the request's locale, `""` none), `problems`, `services` and `restart`. |
 | `/api/restart` | `POST`, `dashboard.setup`: restarts the bot ([below](#modules-page)). |
+| `/api/access`, `/api/access/check/{user}`, `/api/access/history` | The [Access page](#access-page)'s, under `dashboard.use`. |
 | `/api/m/<section>/…` | Each section's endpoints; `/api/m/settings/…` is the [settings API](#settings-api), `/api/m/modlog/…` the [Messages API](#messages-api), `/api/m/mod/…` the [Moderation](#moderation) section's. |
 | `/api/…` | The JSON API: every route but `/api/setup` and `/api/brand` needs a session holding `dashboard.use`, and the capabilities of its section and route ([Sessions and access](#sessions-and-access)). Failures use one envelope, `{"error": {"code", "message", "fields": [{"field", "code", "message"}], "data"}}` (`data` only where a route says, such as a settings conflict): `code` is stable, `message` is text rendered by the server in the request's `Accept-Language` (its first shipped locale, else the server language `shared.locale`, else English; English is the only shipped locale for now), shown by the app as it is, and may be reworded. Internal errors add a request ID. |
 | `/auth/login`, `/auth/callback` | Discord sign-in (below). |
@@ -650,12 +651,30 @@ descriptions: the app has no validation rules of its own.
 
 Off modules' other pages aren't listed: their sections aren't registered while they're Off.
 
+## Access page
+
+`/access`, in the navigation for `dashboard.use` ([access.md](access.md#the-access-page), [ADR
+0018](adr/0018-access-control.md) §8): the `access` group, which the settings API never serves. Its
+routes are the dashboard's own, behind the session, CSRF, rate limit and audit like every other;
+the PATCH decides what each change needs itself.
+
+| Route | What |
+|---|---|
+| `GET /api/access` | `revision`, `updatedAt`, `updatedBy`, `via`, `restart` (the bot runs on the owner and Administrators only since start), `problems` (the stored document's, `[]` none), `everyone` (`@everyone`'s role ID), `manage` (the viewer holds `access.manage`), `roles` (the bot's cache, highest first) and `rolesKnown`, `groups` (Staff, Moderators, then custom: `id`, `name`, `builtin`, `roles`, `usedBy`), `declarers` (by module: `title`, `caps`, `scopes`, each with its default, what is in force, `changed`, the stored record, why it's `ignored`, the flags, `picker`, and a scope's `editor` and `editable`), `skipped` and `limits`. |
+| `PATCH /api/access` | `{"baseRevision", "staffRoles"?, "moderatorRoles"?, "groups"?, "removeGroups"?, "grants"?, "resetGrants"?, "scopes"?, "resetScopes"?, "resetKeys"?}`: records set by ID, removed or reset, applied to the document at `baseRevision` and diffed by record (order is no difference; no difference saves nothing). A scope record needs its scope's editor; everything else, any change to a stale or ignored record and `resetKeys` need `access.manage`, judged on the session's member against the document at `baseRevision` (`403` `missing_capability` naming the first). Then the result must pass the document rules (`422` `validation`), add only roles the server has (`503` `discord_unavailable` while its roles aren't cached), and keep every record the bot would apply (`422` `access_refused`, one field per record: `staffRoles`, `moderatorRoles`, `groups.<id>`, `grants.<capability>`, `scopes.<scope>`). Another revision saved since is `409` `conflict` with the page as `data`. An invalid stored document takes only `resetKeys`. Answers the page; a save posts to the mod log. |
+| `GET /api/access/check/{user}` | One member as Discord has them now: `person`, `owner`, `admin`, `roles`, `groups`, `fallback`, `caps` (`ok`, `missing`, and why: `owner`, `admin`, `groups`, `roles`, `everyone`, `hand`) and `scopes` (`in`). `404` for a user who isn't a member, `503` while Discord can't be asked. |
+| `GET /api/access/history` | The group's revisions newest first: `items` (`revision`, `at`, `by`, `via`, `changes`: one line per record changed), `next` and `people`; `?before=` and `?limit=`. |
+
+The audit row's summary lists the changes (`access saved: revision 4: Staff: + @Mods`); a refused
+or unchanged request says so.
+
 ## Member page
 
 `/members/<id>` ([ADR 0013](adr/0013-dashboard-history-and-actions.md) §8), with `dashboard.use`: one
 person's history, members and people who left alike, built from the panels of the sections the
 viewer has. A section missing from `/api/me` adds nothing; each panel loads, fails and retries on
 its own ("Panel failed" with Retry when one throws). An ID the API wouldn't take says "Not found".
+**Check access** in the header opens the Access page's member check for the person.
 
 | Panel | Section | What |
 |---|---|---|
