@@ -6,11 +6,12 @@ import (
 	"github.com/disgoorg/disgo/discord"
 )
 
-// TestPermissions pins what the module declares: everything its own calls need (the member actions), even
+// TestPermissions pins what the module declares: everything its own calls and events need, even
 // what another module declares too (ADR 0009).
 func TestPermissions(t *testing.T) {
 	t.Parallel()
-	const want = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
+	const want = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers |
+		discord.PermissionViewAuditLog
 	if Permissions != want {
 		t.Errorf("Permissions = %d, want %d", Permissions, want)
 	}

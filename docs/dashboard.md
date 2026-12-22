@@ -779,7 +779,7 @@ it in the navigation (`/m/mod` opens it).
   each, "Max: 25" once full), Action and Source (toggles, any number), Active (running timeouts)
   and From and To (local days, To through its end, applied once a day has stayed for 400 ms). Each filter value is a chip (`Member: ana`, `Timeout: Active`); **Clear**
   removes the chips and keeps the search. A row is the case number (opening the case), the action
-  (with "Ends in …" or "Expired" for one that expires), the member and the moderator (avatar and
+  (with "Ends in …" or "Expired" for one that expires; a temporary ban says "Ending" until the bot has lifted it, then how it ended), the member and the moderator (avatar and
   name, the ID when nobody knows it; each opens that person's [member page](#member-page)), the reason's first
   line (or "No reason") and when; on phones a card holds number, action, member and when on its
   first line and the reason on its second, and a tap anywhere else on it opens the case. A chip's
@@ -793,12 +793,12 @@ it in the navigation (`/m/mod` opens it).
   **Actions** about the member (below); **Jump** (the case's post in
   the mod log, in a new tab; absent without one) and **All cases** (the list filtered by the
   member); then Member and Moderator (each opening their [member page](#member-page)), the whole Reason, Opened, Ends
-  (or Expired), Source (Command, Anti-spam, Audit log, Dashboard), DM (Pending, Sent, Failed,
+  (or Expired), Ended (how a temporary ban did, with the case that ended it), Source (Command, Anti-spam, Audit log, Dashboard, Expiry), DM (Pending, Sent, Failed,
   Off, Skipped; "–" for an action that sends none) and, after a reason edit, Edited (who and
   when). The back link returns to the list with the filters it was opened from. A missing case
   or a path that isn't a number says "Not found".
 - **Actions**, on a member page and a case, lists what the viewer may do about the person: **Warn**
-  (Reason, DM) and **Note** (Text), both `mod.warn`; it isn't there when there is nothing. Each opens a
+  (Reason, DM) and **Note** (Text), both `mod.warn`, and **Tempban** (Duration, Reason, Delete messages, DM), `mod.ban`; it isn't there when there is nothing. Each opens a
   dialog that stays open while the request runs and shows a refusal in the command's words (`Protected
   member.`); done, the menu shows the case (a link) and the DM's fate beside it.
 
@@ -806,11 +806,12 @@ The API:
 
 | Route | What |
 |---|---|
-| `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId`, `source`, `createdAt`, `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) and `dm` (`""` for an action that sends none). `people` names the page's members and moderators, as the member search does. |
-| `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do from it: `reason`, `warn`, `note`) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
+| `GET /api/m/mod/cases` | The case list: `{"items": [row…], "next", "people": {id: Person}}`, newest first by number, keyset on the number (`next` is the following page's `before`, `""` on the last). A row is `number`, `action`, `targetId`, `moderatorId`, `source`, `createdAt`, `expiresAt` (`null` without one), `reason` (its first 200 characters on one line, `…` after a cut; `""` none) and `dm` (`""` for an action that sends none) and `ended` (`{"how", "case"}`: how a temporary ban ended, `over`, `lifted`, `changed` or `permanent`, and the case that ended it, `null` without one; `null` while it lasts and for any other action). `people` names the page's members and moderators, as the member search does. |
+| `GET /api/m/mod/cases/{n}` | Case `n` in full: the row's fields with the whole `reason`, `jumpUrl` (its post in the mod log, `""` without one), `reasonEditedBy` and `reasonEditedAt` (`null` until edited), `auditEntryId` (`null` but for an audit case), `extra` (what the acting feature recorded), `actions` (what the viewer may do from it: `reason`, `warn`, `note`, `tempban`) and `people`. No `active` yet: nothing keeps the column up to date. `404` `not_found` without one. |
 | `PATCH /api/m/mod/cases/{n}/reason` | `{"reason", "baseReason"}` (`mod.cases.edit`; the reason the edit started from): sets the reason and edits the case's post, like `/reason`; answers the case. `404` `not_found` without one, `409` `conflict` when the reason [changed elsewhere](#changed-elsewhere). |
 | `POST /api/m/mod/members/{user}/warn` | `{"reason", "dm"?, "once"?}` (`mod.warn`; `dm` true by default): `/warn`. Answers an action result. |
 | `POST /api/m/mod/members/{user}/note` | `{"text", "once"?}` (`mod.warn`): `/note`, about anyone, in the server or not. Answers an action result. |
+| `POST /api/m/mod/members/{user}/tempban` | `{"duration", "reason"?, "deleteMessages"?, "dm"?, "once"?}` (`mod.ban`; `dm` true by default): `/tempban`, about anyone. Answers an action result, or `502` when Discord refused or didn't answer. |
 
 An action runs the same checks and the same steps as its command
 ([architecture.md](architecture.md#moderation-actions)); its case has the source `dashboard`, and the
@@ -819,16 +820,17 @@ one who isn't in the server is refused or taken as the command does, an ID no ac
 `not_found`, and while Discord can't answer the request is `503` `discord_unavailable` and nothing is
 done; the same goes for a ban that can't be looked up. A page closed halfway doesn't stop an action.
 
-A warning or note whose answer got lost can be sent again: its dialog gives each press the same random
+A warning, note or temporary ban whose answer got lost can be sent again: its dialog gives each press the same random
 ID (`once`, at most 64 characters), and the bot does one action per viewer and ID. The next request gets
 the first one's result, after waiting for it if it still runs; with another text or DM it is `409`
 `refused` (`Already done: case 44.`). A request that failed did nothing and doesn't count. The newest 256
 IDs are kept in memory: after a restart in between, a second press opens a second case and sends a
 second DM.
 
-An action result is `{"case", "dm", "problem"}`: the case's number (`null` if it couldn't be opened),
+An action result is `{"case", "dm", "problem", "change"}`: the case's number (`null` if it couldn't be opened),
 the DM's fate (`sent`, `failed`, `off`, `skipped`, `""` for none) and what couldn't be recorded
-(`case_not_recorded`, `dm_not_recorded`, else `""`). An action that wasn't done is an error:
+(`case_not_recorded`, `dm_not_recorded`, else `""`), and what it did instead of what it says
+(`end_changed`: a temporary ban whose end was moved, else `""`). An action that wasn't done is an error:
 
 | Error | Meaning |
 |---|---|

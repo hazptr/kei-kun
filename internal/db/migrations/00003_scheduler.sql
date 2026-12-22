@@ -1,16 +1,11 @@
--- owner: scheduler
+-- owner: mod
 
 -- +goose Up
 
--- Persistent scheduler (tempban expiry, timed channel lock). Rescanned on start. Timeouts are
--- not scheduled: Discord ends them itself.
---
--- A row is pending until it runs (done), gives up (failed) or is cancelled; finished_at is set
--- with the end state. A target has at most one pending row per action: a new tempban cancels the
--- pending unban and inserts its own in one transaction, and a permanent ban or a manual unban
--- cancels it. The runner claims due rows with FOR UPDATE SKIP LOCKED inside a transaction and
--- marks them done or failed in the same one, so a cancel either lands before the claim or finds
--- the row finished.
+-- What the bot has to do later: the end of a temporary ban. Timeouts aren't here: Discord ends them
+-- itself. A row is pending until it ends as done or cancelled, with finished_at; a target has at
+-- most one pending row per action. How a row is written, looked at and ended: ADR 0025 §2 and §3
+-- (00045 adds what they need).
 CREATE TABLE scheduled_actions (
     id          BIGSERIAL PRIMARY KEY,
     guild_id    BIGINT      NOT NULL,

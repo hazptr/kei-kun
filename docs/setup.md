@@ -79,9 +79,9 @@ The required set, for reference:
 | Send Messages in Threads | `github`, `tags`, `autoresp`, `levels` | replies to issue references, tags, auto responses and level-up announcements in threads |
 | Manage Messages | `antispam`, `tags`, `autoresp` | deleting duplicate-spam copies and repeated honeypot messages; deleting the prefix calls of tags and the matched messages of auto responses set to |
 | Kick Members | `mod` | `/kick` |
-| Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/softban`, `/unban` |
+| Ban Members | `antispam`, `mod` | honeypot ban and softban; `/ban`, `/tempban`, `/softban`, `/unban`, ending temporary bans |
 | Moderate Members | `antispam`, `mod` | duplicate-spam timeouts; `/timeout`, `/untimeout` |
-| View Audit Log | `modlog` | moderator and reason of bans, kicks and timeouts |
+| View Audit Log | `modlog`, `mod` | moderator and reason of bans, kicks and timeouts; noticing a temporary ban changed by hand |
 | Create Expressions | `emoji` | adding emoji (`/emoji`, *Add emoji*, the Emoji page) |
 | Manage Expressions | `emoji` | renaming, restricting to roles and deleting emoji (`/emoji-manage`, the Emoji page), the bot's own included |
 | Manage Roles | `levels` | giving and removing level reward roles |

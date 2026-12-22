@@ -25,6 +25,7 @@ who ran the command sees them, except an `/issue search` or `/ext` answer posted
 | `/untimeout <member> [reason]` | Removes a member's timeout. | `mod.timeout` | [below](#member-actions) |
 | `/kick <member> [reason] [dm]` | Kicks a member. | `mod.kick` | [below](#member-actions) |
 | `/ban <user> [reason] [delete_messages] [dm]` | Bans a user, member or not. | `mod.ban` | [below](#member-actions) |
+| `/tempban <user> <duration> [reason] [delete_messages] [dm]` | Bans a user for a time, or moves the end. | `mod.ban` | [below](#temporary-bans) |
 | `/softban <member> [reason] [delete_messages] [dm]` | Bans and unbans a member, deleting their messages. | `mod.ban` | [below](#member-actions) |
 | `/unban <user> [reason]` | Lifts a user's ban. | `mod.ban` | [below](#member-actions) |
 | `/status` | Uptime, gateway latency and each module's health, in the member's Discord language. | `status.view` | [operations.md](operations.md#status) |
@@ -54,6 +55,7 @@ log.
 | `/untimeout <member>` | timeout cleared | `untimeout` | none |
 | `/kick <member>` | kick | `kick` | before the action |
 | `/ban <user>` | ban, deleting `delete_messages` of their messages: 0 to 1w, default 0 | `ban` | before the action; none (`off`) for a user who isn't a member |
+| `/tempban <user> <duration>` | ban, as `/ban`; lifted `duration` later: 1m to 365d ([below](#temporary-bans)) | `tempban`, expiring then | before the action, with an *Ends* field; none for a user who isn't a member |
 | `/softban <member>` | ban deleting `delete_messages` of their messages (1s to 1w, default 1d), then the ban lifted | `softban`; `ban` if the lift fails | before the action |
 | `/unban <user>` | ban lifted | `unban` | none |
 
@@ -94,29 +96,70 @@ actions run too:
 | The moderator themselves | `Not for yourself.` |
 | A bot or system user | `Not for bots.` |
 | The server owner | `Not for the server owner.` |
-| A user who isn't a member (all but `/ban` and `/unban`) | `Not a member.` |
+| A user who isn't a member (all but `/ban`, `/tempban` and `/unban`) | `Not a member.` |
 | A member in the `mod.protected` scope (Staff by default) | `Protected member.` |
 | A member whose highest role is at or above the bot's | `Role not below the bot's.` |
 | A member whose highest role is at or above the moderator's (not checked for the server owner) | `Role not below yours.` |
 
 A target the member cache can't resolve for the scope is an error (the bot's generic error
-reply), never acted on. `/ban` of a user who isn't a member checks only the first three. `/unban` checks none: its user isn't
+reply), never acted on. `/ban` or `/tempban` of a user who isn't a member checks only the first three. `/unban` checks none: its user isn't
 a member. Then the options: a reason over 512 characters (`Reason: over 512 characters.`) or with a NUL
 (`Invalid character.`), a
-duration that isn't one (`Duration: invalid.`) or out of range (`Duration: 1s to 27d23h59m.`), a
+duration that isn't one (`Duration: invalid.`) or out of range (`Duration: 1s to 27d23h59m.`, `Duration: 1m to 365d.` for a temporary ban), a
 `delete_messages` that isn't a duration (`Delete messages: invalid.`), out of range (`Delete
 messages: 0 to 1w.`, `Delete messages: 1s to 1w.` for a softban) or not whole seconds (`Delete
 messages: whole seconds.`), and for `/untimeout` a member who isn't timed out (`Not timed out.`).
 Last, the bot's own permission for the command, from its cached roles (Administrator grants all):
 `Bot lacks Moderate Members.`, `Bot lacks Kick Members.`, `Bot lacks Ban Members.`
 
-`/ban` then defers and looks the user's ban up; a user already banned gets `Already banned.` and
-nothing else is done. If Discord can't say, the answer is `Discord unavailable. Nothing done.`
+`/ban`, `/tempban`, `/softban` and `/unban` then defer and look the user's ban up. If Discord can't say, the
+answer is `Discord unavailable. Nothing done.` Two of them on one user run one after the other.
+
+| Command | Not banned | Temporarily banned | Banned otherwise |
+|---|---|---|---|
+| `/ban` | bans | makes it permanent | `Already banned.` |
+| `/tempban` | bans | moves the end | `Already banned.` |
+| `/softban` | bans and unbans | `Already banned.` | `Already banned.` |
+| `/unban` | `Not banned.` | lifts it | lifts it |
+
+"Temporarily banned" is a ban `/tempban` placed, whose end is still to come.
 
 The role hierarchy is read from the gateway cache (role positions, the bot's own member). Discord
 orders roles by position, and roles at the same position by ID, the older (lower) ID above; a member
 without roles is below every role. A role or the bot's member missing from the cache gives the bot's
 generic error reply, and nothing is done.
+
+### Temporary bans
+
+`/tempban` bans like `/ban` and lifts the ban after the duration, counted from the command: `Case 45: temporary ban,
+DM sent.`
+
+- **Changing it**: `/tempban` again moves the end (`Case 46: temporary ban, end changed.`), counted
+  from now; `/ban` makes it permanent (`Case 47: ban, was temporary.`), whatever its `delete_messages`
+  says. Both only change what the bot does at the end: no DM, nothing deleted, and the reason
+  Discord shows for the ban stays the first one.
+- **At the end** the bot unbans, opens an `unban` case (source Expiry, reason `Temporary ban ended: case
+  45`) and shows on the first case how it ended. No DM.
+- **Unbanned by hand**, with `/unban` or in Discord: the case says *Lifted*, and nothing happens at the end.
+- **Banned again since** (unbanned and banned in Discord, or banned by anti-spam): the ban is
+  permanent, and the mod log says so (`Temporary ban now permanent.`).
+- **The reason in Discord** starts with `Tempban <number>`. That is how the bot knows the ban as its
+  own; the number isn't the case's.
+- **Banning someone in Discord who is temporarily banned does nothing**: Discord keeps the first ban
+  and tells nobody. The ban still ends. To make it permanent, use `/ban`.
+- **The bot was down, or `mod` was Off**, when a ban was due: it ends at the next start with `mod` On.
+
+When something stops a `/tempban` halfway:
+
+- Discord doesn't answer: `No answer from Discord. Checking.` The bot looks at the ban within a minute and opens
+  the case if it is there.
+- The case can't be opened: `Case not opened: temporary ban done.` The same look opens it. The ban ends
+  on time either way.
+- Someone else's ban came first: `Already banned.`, with `DM sent.` if it was. That ban stays.
+
+An unban that fails is tried again after 1, 2, 4 … 60 minutes, without end. From the third failure
+in a row `/status` shows `mod` as Degraded (`Unban failing: 1`), and the mod log gets one post with the
+reason.
 
 ### Failure behaviour
 
@@ -144,7 +187,8 @@ generic error reply, and nothing is done.
 
 ### Required permissions
 
-Moderate Members (`/timeout`, `/untimeout`), Kick Members (`/kick`), Ban Members (`/ban`, `/softban`,
-`/unban`), and the bot's highest role above every role it acts on ([setup.md](setup.md#role-order)).
+Moderate Members (`/timeout`, `/untimeout`), Kick Members (`/kick`), Ban Members (`/ban`, `/tempban`,
+`/softban`, `/unban`, and the end of a temporary ban), View Audit Log (noticing a temporary ban changed in Discord;
+without it that shows only at the ban's end), and the bot's highest role above every role it acts on ([setup.md](setup.md#role-order)).
 They are part of the bot's required set, which the `kei-kun invite` link grants on first invite and the `permissions` row of
 `/status` checks ([setup.md](setup.md#permissions)).

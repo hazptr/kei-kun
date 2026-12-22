@@ -19,6 +19,9 @@ export function onceId(): string {
 /** The capability of Warn and Note (mod.CapWarn). */
 export const capWarn = "mod.warn";
 
+/** The capability of Tempban (mod.CapBan). */
+export const capBan = "mod.ban";
+
 /** The actions a case may record (cases.Actions()), in the filter's order, with their labels. */
 export const actionLabels: Readonly<Record<string, MessageId>> = {
   warn: "mod.action.warn",
@@ -38,6 +41,7 @@ export const sourceLabels: Readonly<Record<string, MessageId>> = {
   antispam: "mod.source.antispam",
   audit: "mod.source.audit",
   dashboard: "mod.source.dashboard",
+  expiry: "mod.source.expiry",
 };
 
 /** What became of a case's DM. */
@@ -47,6 +51,14 @@ export const dmLabels: Readonly<Record<string, MessageId>> = {
   failed: "mod.dm.failed",
   off: "mod.dm.off",
   skipped: "mod.dm.skipped",
+};
+
+/** How a temporary ban ended (Ended.how). */
+export const endLabels: Readonly<Record<string, MessageId>> = {
+  over: "mod.end.over",
+  lifted: "mod.end.lifted",
+  changed: "mod.end.changed",
+  permanent: "mod.end.permanent",
 };
 
 /** The label of `value` in `labels`, else the value as it is (a value newer than this build). */

@@ -119,7 +119,7 @@ type Rest struct {
 	nonces  map[string]snowflake.ID // the message each enforced nonce made
 	members map[snowflake.ID]discord.Member
 	users   map[snowflake.ID]discord.User
-	bans    map[snowflake.ID]bool
+	bans    map[snowflake.ID]string // the reasons, by user
 	guilds  map[snowflake.ID]discord.RestGuild
 	cmds    map[snowflake.ID][]discord.ApplicationCommandCreate
 	msgs    map[snowflake.ID]discord.Message
@@ -170,15 +170,41 @@ func (r *Rest) Message(id snowflake.ID) (discord.Message, bool) {
 	return m, ok
 }
 
-// SetBanned makes GetBan find a ban of userID.
-func (r *Rest) SetBanned(userID snowflake.ID) {
+// SetBanned makes GetBan find a ban of userID, one without a reason.
+func (r *Rest) SetBanned(userID snowflake.ID) { r.SetBan(userID, "") }
+
+// SetBan bans userID with reason, whatever ban there is.
+func (r *Rest) SetBan(userID snowflake.ID, reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.bans == nil {
-		r.bans = make(map[snowflake.ID]bool)
-	}
-	r.bans[userID] = true
+	r.setBan(userID, reason)
 }
+
+func (r *Rest) setBan(userID snowflake.ID, reason string) {
+	if r.bans == nil {
+		r.bans = make(map[snowflake.ID]string)
+	}
+	r.bans[userID] = reason
+}
+
+// Unban lifts userID's ban, if any.
+func (r *Rest) Unban(userID snowflake.ID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.bans, userID)
+}
+
+// Banned is the reason of userID's ban; false without one.
+func (r *Rest) Banned(userID snowflake.ID) (reason string, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	reason, ok = r.bans[userID]
+	return reason, ok
+}
+
+// ErrUnknownBan is what GetBan and DeleteBan return for a user who isn't banned: the 404 Discord
+// answers, as disgo returns it.
+var ErrUnknownBan = notFound(rest.JSONErrorCodeUnknownBan, "Unknown Ban")
 
 // ErrUnknownMember is what GetMember returns for a user SetMember didn't set: the 404 Discord
 // answers, as disgo returns it.
@@ -570,14 +596,33 @@ func (r *Rest) BulkDeletes() []BulkDeleteCall {
 	return slices.Clone(r.bulks)
 }
 
-// AddBan records the ban.
+// AddBan records the ban and sets it with its reason; a user banned already keeps the ban they
+// have, reason included, as on Discord.
 func (r *Rest) AddBan(guildID, userID snowflake.ID, deleteSpan time.Duration, opts ...rest.RequestOpt) error {
-	return r.record(Call{Method: MethodAddBan, GuildID: guildID, UserID: userID, DeleteSpan: deleteSpan}, opts)
+	if err := r.record(Call{Method: MethodAddBan, GuildID: guildID, UserID: userID, DeleteSpan: deleteSpan}, opts); err != nil {
+		return err
+	}
+	reason, _ := inspect(opts)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, banned := r.bans[userID]; !banned {
+		r.setBan(userID, reason)
+	}
+	return nil
 }
 
-// DeleteBan records the unban.
+// DeleteBan records the unban and lifts the ban, or returns Discord's Unknown Ban error.
 func (r *Rest) DeleteBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) error {
-	return r.record(Call{Method: MethodDeleteBan, GuildID: guildID, UserID: userID}, opts)
+	if err := r.record(Call{Method: MethodDeleteBan, GuildID: guildID, UserID: userID}, opts); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, banned := r.bans[userID]; !banned {
+		return ErrUnknownBan
+	}
+	delete(r.bans, userID)
+	return nil
 }
 
 // UpdateMember records the update and returns a member with the user ID.
@@ -625,17 +670,22 @@ func (r *Rest) RoleChanges() []RoleChange {
 	return slices.Clone(r.roles)
 }
 
-// GetBan records the fetch and returns the ban SetBanned set, or Discord's Unknown Ban error.
+// GetBan records the fetch and returns the user's ban, or ErrUnknownBan.
 func (r *Rest) GetBan(guildID, userID snowflake.ID, opts ...rest.RequestOpt) (*discord.Ban, error) {
 	if err := r.record(Call{Method: MethodGetBan, GuildID: guildID, UserID: userID}, opts); err != nil {
 		return nil, err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.bans[userID] {
-		return nil, &rest.Error{Code: rest.JSONErrorCodeUnknownBan, Message: "Unknown Ban"}
+	reason, banned := r.bans[userID]
+	if !banned {
+		return nil, ErrUnknownBan
 	}
-	return &discord.Ban{User: discord.User{ID: userID}}, nil
+	b := &discord.Ban{User: discord.User{ID: userID}}
+	if reason != "" {
+		b.Reason = &reason
+	}
+	return b, nil
 }
 
 // GetMember records the fetch and returns the member SetMember set, or ErrUnknownMember. Once

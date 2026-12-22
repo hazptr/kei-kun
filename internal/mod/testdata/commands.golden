@@ -379,8 +379,117 @@ UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"DM","value":"Skipped","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 answer {"content":"Case 1: ban, DM skipped.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 case 1 ban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="skipped" reason="spam"
+== tempban
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 1: temporary ban, DM sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="sent" reason="spam"
+== tempban no reason
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"None","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 1: temporary ban, DM sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="sent" reason=""
+== tempban reason too long
+response 4 {"content":"Reason: over 512 characters.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban refused
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+UpdateInteractionResponse
+answer {"content":"Temporary ban failed: missing permissions. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban unknown user
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+UpdateInteractionResponse
+answer {"content":"Temporary ban failed: unknown user. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban no answer
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+UpdateInteractionResponse
+answer {"content":"No answer from Discord. Checking. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban no case
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Case not opened: temporary ban done.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban self
+response 4 {"content":"Not for yourself.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban bot
+response 4 {"content":"Not for bots.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban owner
+response 4 {"content":"Not for the server owner.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban not a member
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Off","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 1: temporary ban, DM off.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="off" reason="spam"
+== tempban a higher role
+response 4 {"content":"Role not below yours.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban above the bot
+response 4 {"content":"Role not below the bot's.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban bot permission
+response 4 {"content":"Bot lacks Ban Members.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban dm off
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Off","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 1: temporary ban, DM off.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="off" reason="spam"
+== tempban dm failed
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Failed","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 1: temporary ban, DM failed.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="failed" reason="spam"
+== tempban dm skipped
+response 5 {"flags":64}
+CreateDMChannel
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Skipped","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 1: temporary ban, DM skipped.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="skipped" reason="spam"
 == softban
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -391,6 +500,7 @@ answer {"content":"Case 1: softban, DM sent.","allowed_mentions":{"parse":null,"
 case 1 softban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="sent" reason="spam"
 == softban no reason
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone" span=24h0m0s
@@ -403,6 +513,7 @@ case 1 softban target=1215000000000000021 moderator=1215000000000000020 source=b
 response 4 {"content":"Reason: over 512 characters.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
 == softban refused
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -410,6 +521,7 @@ UpdateInteractionResponse
 answer {"content":"Softban failed: missing permissions. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == softban unknown user
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -417,6 +529,7 @@ UpdateInteractionResponse
 answer {"content":"Softban failed: unknown user. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == softban no answer
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -424,6 +537,7 @@ UpdateInteractionResponse
 answer {"content":"No answer from Discord. Check for a ban before trying again. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == softban no case
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -446,6 +560,7 @@ response 4 {"content":"Role not below the bot's.","allowed_mentions":{"parse":nu
 response 4 {"content":"Bot lacks Ban Members.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
 == softban dm off
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
@@ -454,6 +569,7 @@ answer {"content":"Case 1: softban, DM off.","allowed_mentions":{"parse":null,"r
 case 1 softban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="off" reason="spam"
 == softban dm failed
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -465,6 +581,7 @@ case 1 softban target=1215000000000000021 moderator=1215000000000000020 source=b
 == softban dm skipped
 response 5 {"flags":64}
 CreateDMChannel
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
@@ -473,6 +590,7 @@ answer {"content":"Case 1: softban, DM skipped.","allowed_mentions":{"parse":nul
 case 1 softban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="skipped" reason="spam"
 == unban
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
@@ -480,6 +598,7 @@ answer {"content":"Case 1: unban.","allowed_mentions":{"parse":null,"roles":null
 case 1 unban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
 == unban no reason
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone"
 UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"None","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
@@ -489,33 +608,36 @@ case 1 unban target=1215000000000000021 moderator=1215000000000000020 source=bot
 response 4 {"content":"Reason: over 512 characters.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
 == unban refused
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 answer {"content":"Unban failed: missing permissions.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == unban unknown user
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 answer {"content":"Unban failed: unknown user.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == unban no answer
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 answer {"content":"No answer from Discord. Check before trying again.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == unban no case
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 answer {"content":"Case not opened: unban done.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == unban self
 response 5 {"flags":64}
-DeleteBan guild=1215000000000000001 user=1215000000000000020 reason="By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000020 reason=""
 UpdateInteractionResponse
-CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
-answer {"content":"Case 1: unban.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
-case 1 unban target=1215000000000000020 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
+answer {"content":"Not banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == unban bot
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
@@ -523,13 +645,12 @@ answer {"content":"Case 1: unban.","allowed_mentions":{"parse":null,"roles":null
 case 1 unban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
 == unban owner
 response 5 {"flags":64}
-DeleteBan guild=1215000000000000001 user=1215000000000000010 reason="By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000010 reason=""
 UpdateInteractionResponse
-CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000010\u003e (`1215000000000000010`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
-answer {"content":"Case 1: unban.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
-case 1 unban target=1215000000000000010 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
+answer {"content":"Not banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 == unban not a member
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
@@ -537,6 +658,7 @@ answer {"content":"Case 1: unban.","allowed_mentions":{"parse":null,"roles":null
 case 1 unban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
 == unban a higher role
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
@@ -544,6 +666,7 @@ answer {"content":"Case 1: unban.","allowed_mentions":{"parse":null,"roles":null
 case 1 unban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
 == unban above the bot
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
@@ -596,6 +719,7 @@ response 4 {"content":"Delete messages: whole seconds.","allowed_mentions":{"par
 response 4 {"content":"Delete messages: 1s to 1w.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
 == softban not lifted
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -606,6 +730,7 @@ answer {"content":"Case 1: ban, unban failed, DM sent.","allowed_mentions":{"par
 case 1 ban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="sent" reason="spam"
 == softban lift no answer
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 CreateDMChannel
 CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Softban · Some \\*server\\*","description":"spam","color":15158332}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
 AddBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam" span=24h0m0s
@@ -616,6 +741,126 @@ answer {"content":"Case 1: ban, unban not confirmed, DM sent.","allowed_mentions
 case 1 ban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="sent" reason="spam"
 == unban not banned
 response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Not banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== unban gone meanwhile
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
 DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
 UpdateInteractionResponse
 answer {"content":"Unban failed: not banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== unban temporary
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+DeleteBan guild=1215000000000000001 user=1215000000000000021 reason="By someone: spam"
+UpdateInteractionResponse
+UpdateMessage channel=1215000000000000050
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 2: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 2: unban","timestamp":"T","color":3066993,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+post edit {"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Ended","value":"Lifted, case 2","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 2: unban.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="sent" reason="spam" ended=lifted/2
+case 2 unban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
+== ban temporary
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+UpdateMessage channel=1215000000000000050
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 2: ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+post edit {"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Ended","value":"Permanent, case 2","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 2: ban, was temporary.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="sent" reason="spam" ended=permanent/2
+case 2 ban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=never dm="" reason="spam"
+== softban temporary
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Already banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="sent" reason="spam"
+== softban banned
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Already banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban temporary
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+UpdateMessage channel=1215000000000000050
+CreateMessage channel=1215000000000000050 message={"embeds":[{"title":"Case 2: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Expires","value":"\u003ct:1797076800:f\u003e (\u003ct:1797076800:R\u003e)","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+post edit {"embeds":[{"title":"Case 1: temporary ban","timestamp":"T","color":15158332,"fields":[{"name":"Member","value":"\u003c@1215000000000000021\u003e (`1215000000000000021`)","inline":true},{"name":"Moderator","value":"\u003c@1215000000000000020\u003e (`1215000000000000020`)","inline":true},{"name":"Ended","value":"Changed, case 2","inline":true},{"name":"DM","value":"Sent","inline":true},{"name":"Reason","value":"spam","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+answer {"content":"Case 2: temporary ban, end changed.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+case 1 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T11:00:00Z dm="sent" reason="spam" ended=changed/2
+case 2 tempban target=1215000000000000021 moderator=1215000000000000020 source=bot expires=2026-12-12T12:00:00Z dm="" reason="spam"
+== tempban banned
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Already banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban bad duration
+response 4 {"content":"Duration: invalid.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban too short
+response 4 {"content":"Duration: 1m to 365d.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban too long
+response 4 {"content":"Duration: 1m to 365d.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban bad span
+response 4 {"content":"Delete messages: 0 to 1w.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false},"flags":64}
+== tempban not read back
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"No answer from Discord. Checking. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban another first
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Already banned. DM sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban another first dm off
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Already banned.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+== tempban gone at once
+response 5 {"flags":64}
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+CreateDMChannel
+CreateMessage channel=1215000000000000021 message={"embeds":[{"title":"Temporary ban · Some \\*server\\*","description":"spam","color":15158332,"fields":[{"name":"Ends","value":"\u003ct:1797073200:f\u003e (\u003ct:1797073200:R\u003e)","inline":false}]}],"allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}
+AddBan guild=1215000000000000001 user=1215000000000000021 reason="Tempban 1 · By someone: spam"
+GetBan guild=1215000000000000001 user=1215000000000000021 reason=""
+UpdateInteractionResponse
+answer {"content":"Temporary ban failed: not banned. DM already sent.","allowed_mentions":{"parse":null,"roles":null,"users":null,"replied_user":false}}

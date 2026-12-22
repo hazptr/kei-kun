@@ -18,6 +18,7 @@ const (
 	fieldSource       = "Source"
 	fieldExpires      = "Expires"
 	fieldActive       = "Active"
+	fieldEnded        = "Ended"
 	fieldDM           = "DM"
 	fieldReason       = "Reason"
 	fieldReasonEdited = "Reason edited"
@@ -30,6 +31,7 @@ const (
 	valueDMSkipped    = "Skipped"
 	sourceAntispam    = "Anti-spam"
 	sourceAuditLog    = "Audit log"
+	sourceExpiry      = "Expiry"
 	footerDashboard   = "via dashboard"
 )
 
@@ -49,6 +51,19 @@ func msgTitle(number int, actionLabel string) string {
 // msgExpires is the Expires field: the date and the relative time.
 func msgExpires(at time.Time) string {
 	return fmt.Sprintf("%s (%s)", discordfmt.Full(at), discordfmt.Relative(at))
+}
+
+// msgEnded is the Ended field: how a temporary ban ended and the case that ended it, if any:
+// "Permanent, case 47".
+func msgEnded(e End) string {
+	how := map[string]string{EndOver: "Over", EndLifted: "Lifted", EndChanged: "Changed", EndPermanent: "Permanent"}[e.How]
+	if how == "" {
+		how = e.How
+	}
+	if e.Case == 0 {
+		return how
+	}
+	return fmt.Sprintf("%s, case %d", how, e.Case)
 }
 
 // msgDMTitle is a DM's title: the action and the server, "Warning · Some server". An action

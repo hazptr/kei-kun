@@ -61,9 +61,9 @@
   },
   "cap_ban": "Ban members",
   "@cap_ban": {
-    "description": "Capability label (mod.ban): the /ban, /softban and /unban commands."
+    "description": "Capability label (mod.ban): the /ban, /tempban, /softban and /unban commands."
   },
-  "cap_ban_help": "Ban, softban and unban with /ban, /softban and /unban.",
+  "cap_ban_help": "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban.",
   "@cap_ban_help": {
     "description": "Capability help (mod.ban)."
   },
@@ -74,6 +74,10 @@
   "scope_protected_help": "The moderation commands can't warn, time out, kick or ban them.",
   "@scope_protected_help": {
     "description": "Scope help (mod.protected)."
+  },
+  "off_note": "Temporary bans don't end while off.",
+  "@off_note": {
+    "description": "Note under the module's mode control on the dashboard when Off is chosen: a temporary ban whose end comes while the module is off stays until it is on again."
   },
   "acted": "Case {number}: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}{dm, select, sent {, DM sent} failed {, DM failed} skipped {, DM skipped} off {, DM off} other {}}.",
   "@acted": {
@@ -104,6 +108,21 @@
   "@no_answer": {
     "description": "Reply to a moderation command, and dashboard error: the action was sent to Discord and no clear answer came back, so it may or may not have happened (a softban's ban may be left standing), and whether the member was already sent the DM. action is the case's action as stored (warn, ban, …).",
     "placeholders": { "action": { "type": "String" }, "sent": { "type": "String" } }
+  },
+  "checking": "No answer from Discord. Checking.{sent, select, yes { DM already sent.} other {}}",
+  "@checking": {
+    "description": "Reply to /tempban, and dashboard error: the ban was sent to Discord and no clear answer came back; the bot finds out by itself within minutes and records the ban if it is there. sent is yes when the member was already sent the direct message.",
+    "placeholders": { "sent": { "type": "String" } }
+  },
+  "end_changed": "Case {number}: temporary ban, end changed.",
+  "@end_changed": {
+    "description": "Reply to /tempban of a user the bot has temporarily banned already: the ban now ends at the new time, and a new case says so.",
+    "placeholders": { "number": { "type": "String" } }
+  },
+  "was_temporary": "Case {number}: ban, was temporary.",
+  "@was_temporary": {
+    "description": "Reply to /ban of a user the bot has temporarily banned: the ban is permanent now, and a new case says so.",
+    "placeholders": { "number": { "type": "String" } }
   },
   "unavailable": "Discord unavailable. Nothing done.",
   "@unavailable": {
@@ -180,7 +199,15 @@
   },
   "already_banned": "Already banned.",
   "@already_banned": {
-    "description": "Refusal: /ban of a user who is banned."
+    "description": "Refusal: /ban, /tempban or /softban of a user who is banned."
+  },
+  "already_banned_dm": "Already banned. DM sent.",
+  "@already_banned_dm": {
+    "description": "Refusal: someone else banned the user while /tempban was on its way, after the bot had sent them the direct message about a temporary ban."
+  },
+  "not_banned": "Not banned.",
+  "@not_banned": {
+    "description": "Refusal: /unban of a user who isn't banned."
   },
   "bot_lacks": "Bot lacks {permission}.",
   "@bot_lacks": {
@@ -189,11 +216,11 @@
   },
   "duration_invalid": "Duration: invalid.",
   "@duration_invalid": {
-    "description": "Refusal: /timeout's duration isn't one."
+    "description": "Refusal: the duration given to /timeout or /tempban isn't one."
   },
   "duration_range": "Duration: {low} to {high}.",
   "@duration_range": {
-    "description": "Refusal: /timeout's duration is outside its range, durations as they are typed (27d23h59m).",
+    "description": "Refusal: the duration given to /timeout or /tempban is outside its range, durations as they are typed (27d23h59m).",
     "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } }
   },
   "delete_invalid": "Delete messages: invalid.",
@@ -234,7 +261,7 @@
   },
   "dm_ends": "Ends",
   "@dm_ends": {
-    "description": "Field name in the direct message about a timeout: when it ends."
+    "description": "Field name in the direct message about a timeout or a temporary ban: when it ends."
   },
   "log_reason": "By {moderator}: {reason}",
   "@log_reason": {
@@ -245,6 +272,21 @@
   "@log_reason_none": {
     "description": "Reason in Discord's audit log of a moderation action taken without a reason, in the server's language. moderator is a user name.",
     "placeholders": { "moderator": { "type": "String" } }
+  },
+  "tempban_ended": "Temporary ban ended: case {number}",
+  "@tempban_ended": {
+    "description": "Reason of the bot's own unban at the end of a temporary ban, in its case and in Discord's audit log, in the server's language. number is the temporary ban's case.",
+    "placeholders": { "number": { "type": "String" } }
+  },
+  "log.permanent": "Temporary ban now permanent: {member}{known, select, yes {, case {number}} other {}}.",
+  "@log.permanent": {
+    "description": "Line in the mod log, in the server's language: another ban replaced a temporary one, so the bot won't lift it. member is a mention and ID. known is yes when the temporary ban has a case, number then.",
+    "placeholders": { "member": { "type": "String" }, "known": { "type": "String" }, "number": { "type": "String" } }
+  },
+  "log.unban_failing": "Unban failing: {member}{known, select, yes {, case {number}} other {}}{cause, select, permissions {, missing permissions} other {}}.",
+  "@log.unban_failing": {
+    "description": "Line in the mod log, in the server's language: the bot has failed three times in a row to check or lift a temporary ban and keeps trying. member is a mention and ID. known is yes when the temporary ban has a case, number then. cause is why, when Discord named it.",
+    "placeholders": { "member": { "type": "String" }, "known": { "type": "String" }, "number": { "type": "String" }, "cause": { "type": "String" } }
   },
   "audit.acted": "{action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}}: {member}, case {number}",
   "@audit.acted": {
@@ -316,6 +358,11 @@
     "description": "Discord command description of /ban.",
     "x-discord": "description"
   },
+  "cmd_tempban": "Ban a user for a time",
+  "@cmd_tempban": {
+    "description": "Discord command description of /tempban.",
+    "x-discord": "description"
+  },
   "cmd_softban": "Ban and unban a member, deleting their messages",
   "@cmd_softban": {
     "description": "Discord command description of /softban.",
@@ -363,7 +410,7 @@
   },
   "opt_duration": "Length, {low} to {high}: 10m, 1h, 1d",
   "@opt_duration": {
-    "description": "Discord option description: /timeout's duration, its range and examples of what to type; keep the examples as they are.",
+    "description": "Discord option description: the duration of /timeout or /tempban, its range and examples of what to type; keep the examples as they are.",
     "placeholders": { "low": { "type": "Duration", "format": "value" }, "high": { "type": "Duration", "format": "value" } },
     "example": { "low": "1s", "high": "27d23h59m" },
     "x-discord": "description"

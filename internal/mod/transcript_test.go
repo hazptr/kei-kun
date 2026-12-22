@@ -123,30 +123,35 @@ func scenarios() []scenario {
 	}
 	call := map[string]string{
 		"timeout": discordtest.MethodUpdateMember, "untimeout": discordtest.MethodUpdateMember, "kick": discordtest.MethodRemoveMember,
-		"ban": discordtest.MethodAddBan, "softban": discordtest.MethodAddBan, "unban": discordtest.MethodDeleteBan,
+		"ban": discordtest.MethodAddBan, "tempban": discordtest.MethodAddBan, "softban": discordtest.MethodAddBan, "unban": discordtest.MethodDeleteBan,
 	}
-	for _, cmd := range []string{"timeout", "untimeout", "kick", "ban", "softban", "unban"} {
-		out = append(
-			out,
-			scenario{name: cmd, cmd: act(cmd, nil)},
-			scenario{name: cmd + " no reason", cmd: act(cmd, func(a *actionArgs) { a.reason = nil })},
-			scenario{name: cmd + " reason too long", cmd: act(cmd, func(a *actionArgs) { a.reason = ptr(strings.Repeat("é", 513)) })},
-			scenario{name: cmd + " refused", cmd: act(cmd, nil), setup: fails(call[cmd], rest.JSONErrorCodeLackPermissionsToPerformAction)},
-			scenario{name: cmd + " unknown user", cmd: act(cmd, nil), setup: fails(call[cmd], rest.JSONErrorCodeUnknownUser)},
-			scenario{name: cmd + " no answer", cmd: act(cmd, nil), setup: func(_ *testing.T, e testEnv) {
+	for _, cmd := range []string{"timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban"} {
+		rows := []scenario{
+			{name: cmd, cmd: act(cmd, nil)},
+			{name: cmd + " no reason", cmd: act(cmd, func(a *actionArgs) { a.reason = nil })},
+			{name: cmd + " reason too long", cmd: act(cmd, func(a *actionArgs) { a.reason = ptr(strings.Repeat("é", 513)) })},
+			{name: cmd + " refused", cmd: act(cmd, nil), setup: fails(call[cmd], rest.JSONErrorCodeLackPermissionsToPerformAction)},
+			{name: cmd + " unknown user", cmd: act(cmd, nil), setup: fails(call[cmd], rest.JSONErrorCodeUnknownUser)},
+			{name: cmd + " no answer", cmd: act(cmd, nil), setup: func(_ *testing.T, e testEnv) {
 				e.rest.Fail(call[cmd], errors.New("connection reset"))
 			}},
-			scenario{name: cmd + " no case", cmd: act(cmd, nil), opts: envOpts{wrap: noCreate}},
-			scenario{name: cmd + " self", cmd: act(cmd, func(a *actionArgs) { a.target.id = staffID })},
-			scenario{name: cmd + " bot", cmd: act(cmd, func(a *actionArgs) { a.target.bot = true })},
-			scenario{name: cmd + " owner", cmd: act(cmd, func(a *actionArgs) { a.target.id = ownerID })},
-			scenario{name: cmd + " not a member", cmd: act(cmd, func(a *actionArgs) { a.target.member = false })},
-			scenario{name: cmd + " a higher role", cmd: act(cmd, func(a *actionArgs) { a.target.roles = []snowflake.ID{midRole} })},
-			scenario{name: cmd + " above the bot", cmd: act(cmd, func(a *actionArgs) { a.target.roles = []snowflake.ID{highRole} })},
-			scenario{name: cmd + " bot permission", cmd: act(cmd, nil), setup: func(_ *testing.T, e testEnv) {
+			{name: cmd + " no case", cmd: act(cmd, nil), opts: envOpts{wrap: noCreate}},
+			{name: cmd + " self", cmd: act(cmd, func(a *actionArgs) { a.target.id = staffID })},
+			{name: cmd + " bot", cmd: act(cmd, func(a *actionArgs) { a.target.bot = true })},
+			{name: cmd + " owner", cmd: act(cmd, func(a *actionArgs) { a.target.id = ownerID })},
+			{name: cmd + " not a member", cmd: act(cmd, func(a *actionArgs) { a.target.member = false })},
+			{name: cmd + " a higher role", cmd: act(cmd, func(a *actionArgs) { a.target.roles = []snowflake.ID{midRole} })},
+			{name: cmd + " above the bot", cmd: act(cmd, func(a *actionArgs) { a.target.roles = []snowflake.ID{highRole} })},
+			{name: cmd + " bot permission", cmd: act(cmd, nil), setup: func(_ *testing.T, e testEnv) {
 				e.client.Caches.AddRole(discord.Role{ID: botRole, GuildID: discordtest.GuildID, Position: 10})
 			}},
-		)
+		}
+		if cmd == "unban" {
+			for i := range rows {
+				rows[i].setup = banned(rows[i].setup)
+			}
+		}
+		out = append(out, rows...)
 		if cmd == "untimeout" || cmd == "unban" {
 			continue
 		}
@@ -185,8 +190,50 @@ func scenarios() []scenario {
 		scenario{name: "softban lift no answer", cmd: act("softban", nil), setup: func(_ *testing.T, e testEnv) {
 			e.rest.Fail(discordtest.MethodDeleteBan, errors.New("connection reset"))
 		}},
-		scenario{name: "unban not banned", cmd: act("unban", nil), setup: fails(discordtest.MethodDeleteBan, rest.JSONErrorCodeUnknownBan)},
+		scenario{name: "unban not banned", cmd: act("unban", nil)},
+		scenario{
+			name: "unban gone meanwhile", cmd: act("unban", nil),
+			setup: banned(fails(discordtest.MethodDeleteBan, rest.JSONErrorCodeUnknownBan)),
+		},
+		scenario{name: "unban temporary", cmd: act("unban", nil), setup: tempbanned},
+		scenario{name: "ban temporary", cmd: act("ban", nil), setup: tempbanned},
+		scenario{name: "softban temporary", cmd: act("softban", nil), setup: tempbanned},
+		scenario{name: "softban banned", cmd: act("softban", nil), setup: banned(nil)},
+		scenario{name: "tempban temporary", cmd: act("tempban", func(a *actionArgs) { a.duration = "2h" }), setup: tempbanned},
+		scenario{name: "tempban banned", cmd: act("tempban", nil), setup: banned(nil)},
+		scenario{name: "tempban bad duration", cmd: act("tempban", func(a *actionArgs) { a.duration = "soon" })},
+		scenario{name: "tempban too short", cmd: act("tempban", func(a *actionArgs) { a.duration = "59s" })},
+		scenario{name: "tempban too long", cmd: act("tempban", func(a *actionArgs) { a.duration = "366d" })},
+		scenario{name: "tempban bad span", cmd: act("tempban", func(a *actionArgs) { a.span = ptr("8d") })},
+		scenario{name: "tempban not read back", cmd: act("tempban", nil), opts: envOpts{rest: onCall(discordtest.MethodAddBan, after,
+			func(e *discordtest.Rest) { e.Fail(discordtest.MethodGetBan, errors.New("connection reset")) })}},
+		scenario{name: "tempban another first", cmd: act("tempban", nil), opts: envOpts{rest: onCall(discordtest.MethodAddBan, before,
+			func(e *discordtest.Rest) { e.SetBan(memberID, "by hand") })}},
+		scenario{
+			name: "tempban another first dm off", cmd: act("tempban", func(a *actionArgs) { a.dm = ptr(false) }),
+			opts: envOpts{rest: onCall(discordtest.MethodAddBan, before, func(e *discordtest.Rest) { e.SetBan(memberID, "by hand") })},
+		},
+		scenario{name: "tempban gone at once", cmd: act("tempban", nil), opts: envOpts{rest: onCall(discordtest.MethodAddBan, after,
+			func(e *discordtest.Rest) { e.Unban(memberID) })}},
 	)
+}
+
+// banned is setup, nil for none, on a member banned by hand.
+func banned(setup func(*testing.T, testEnv)) func(*testing.T, testEnv) {
+	return func(t *testing.T, e testEnv) {
+		t.Helper()
+		e.rest.SetBan(memberID, "by hand")
+		if setup != nil {
+			setup(t, e)
+		}
+	}
+}
+
+// tempbanned is a member the bot has banned for an hour, as case 1.
+func tempbanned(t *testing.T, e testEnv) {
+	t.Helper()
+	e.tempban(t, time.Hour)
+	e.posts.Flush(t.Context())
 }
 
 // embedTime is an embed's timestamp: a case's opening time, the database's clock.
@@ -252,8 +299,12 @@ func transcript(t *testing.T, s scenario) string {
 		if c.ExpiresAt != nil {
 			expires = c.ExpiresAt.UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(&b, "case %d %s target=%d moderator=%d source=%s expires=%s dm=%q reason=%q\n", c.Number, c.Action, c.TargetID,
+		fmt.Fprintf(&b, "case %d %s target=%d moderator=%d source=%s expires=%s dm=%q reason=%q", c.Number, c.Action, c.TargetID,
 			c.ModeratorID, c.Source, expires, c.DM, c.Reason)
+		if c.End.How != "" {
+			fmt.Fprintf(&b, " ended=%s/%d", c.End.How, c.End.Case)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

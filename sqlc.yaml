@@ -134,3 +134,10 @@ sql:
       go:
         <<: *go
         out: internal/github/filing/internal/queries
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/mod/queries.sql
+    gen:
+      go:
+        <<: *go
+        out: internal/mod/internal/queries

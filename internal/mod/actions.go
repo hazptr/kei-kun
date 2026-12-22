@@ -19,8 +19,8 @@ import (
 // The commands that change something: each reads its options, runs its core (cores.go, acts.go)
 // and answers with the refusal or the Outcome. No check of who may do what to whom lives here.
 
-// actionCommands are /reason, /note, /warn, /timeout, /untimeout, /kick, /ban, /softban and
-// /unban.
+// actionCommands are /reason, /note, /warn, /timeout, /untimeout, /kick, /ban, /tempban,
+// /softban and /unban.
 func (m *Module) actionCommands() []core.Command {
 	minNumber, maxText := 1, cases.MaxReason
 	member, user := m.userOption(optMember, msgOptMember()), m.userOption(optUser, msgOptUser())
@@ -31,8 +31,11 @@ func (m *Module) actionCommands() []core.Command {
 	deletes := func(lo, def time.Duration) discord.ApplicationCommandOptionString {
 		return m.stringOption(optDeleteMessages, msgOptDelete(lo, duration.MaxBanDelete, def), maxDurationText)
 	}
-	length := m.stringOption(optDuration, msgOptDuration(time.Second, duration.MaxTimeout), maxDurationText)
-	length.Required = true
+	length := func(lo, hi time.Duration) discord.ApplicationCommandOptionString {
+		o := m.stringOption(optDuration, msgOptDuration(lo, hi), maxDurationText)
+		o.Required = true
+		return o
+	}
 	return []core.Command{
 		m.command(cmdReason, msgCmdReason(), CapCasesEdit, m.slashReason, discord.ApplicationCommandOptionInt{
 			Name: optCase, Description: msgOptNumber().English(), DescriptionLocalizations: m.describe(msgOptNumber()),
@@ -40,10 +43,12 @@ func (m *Module) actionCommands() []core.Command {
 		}, m.textOption(optReason, msgOptReason())),
 		m.command(cmdNote, msgCmdNote(), CapWarn, m.slashNote, member, m.textOption(optText, msgOptText())),
 		m.command(cmdWarn, msgCmdWarn(), CapWarn, m.slashWarn, member, m.textOption(optReason, msgOptReason()), dm),
-		m.command(cmdTimeout, msgCmdTimeout(), CapTimeout, m.slashTimeout, member, length, reason, dm),
+		m.command(cmdTimeout, msgCmdTimeout(), CapTimeout, m.slashTimeout, member, length(time.Second, duration.MaxTimeout), reason, dm),
 		m.command(cmdUntimeout, msgCmdUntimeout(), CapTimeout, m.slashUntimeout, member, reason),
 		m.command(cmdKick, msgCmdKick(), CapKick, m.slashKick, member, reason, dm),
 		m.command(cmdBan, msgCmdBan(), CapBan, m.slashBan, user, reason, deletes(0, 0), dm),
+		m.command(cmdTempban, msgCmdTempban(), CapBan, m.slashTempban, user, length(duration.MinTempban, duration.MaxTempban), reason,
+			deletes(0, 0), dm),
 		m.command(cmdSoftban, msgCmdSoftban(), CapBan, m.slashSoftban, member, reason, deletes(time.Second, softbanDeleteSpan), dm),
 		m.command(cmdUnban, msgCmdUnban(), CapBan, m.slashUnban, user, reason),
 	}
@@ -135,6 +140,11 @@ func (m *Module) slashKick(data discord.SlashCommandInteractionData, e *handler.
 // slashBan answers /ban <user> [reason] [delete_messages] [dm] (PrepareBan).
 func (m *Module) slashBan(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
 	return m.runAction(data, e, cmdBan, optUser, m.PrepareBan)
+}
+
+// slashTempban answers /tempban <user> <duration> [reason] [delete_messages] [dm] (PrepareTempban).
+func (m *Module) slashTempban(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	return m.runAction(data, e, cmdTempban, optUser, m.PrepareTempban)
 }
 
 // slashSoftban answers /softban <member> [reason] [delete_messages] [dm] (PrepareSoftban).

@@ -35,14 +35,14 @@ type actionArgs struct {
 	target   target
 	timedOut *time.Time // the target member's timeout end, as resolved
 	reason   *string
-	duration string // /timeout's duration
+	duration string // /timeout's or /tempban's
 	span     *string
 	dm       *bool
 }
 
 // targetOpt is the name of cmd's target option.
 func targetOpt(cmd string) string {
-	if cmd == "ban" || cmd == "unban" {
+	if cmd == "ban" || cmd == "tempban" || cmd == "unban" {
 		return "user"
 	}
 	return "member"
@@ -51,7 +51,7 @@ func targetOpt(cmd string) string {
 func actionCmd(c *bot.Client, a actionArgs, user snowflake.ID, roles ...snowflake.ID,
 ) (*events.InteractionCreate, *discordtest.Responses) {
 	opts := []string{fmt.Sprintf(`{"type":6,"name":%q,"value":"%d"}`, targetOpt(a.cmd), a.target.id)}
-	if a.cmd == "timeout" {
+	if a.cmd == "timeout" || a.cmd == "tempban" {
 		opts = append(opts, fmt.Sprintf(`{"type":3,"name":"duration","value":%s}`, jsonString(a.duration)))
 	}
 	if a.reason != nil {
@@ -136,11 +136,10 @@ func methods(calls []discordtest.Call) []string {
 }
 
 // TestMemberActions: each command's happy path. It defers, makes its Discord calls with the
-// audit log reason (the DM first for kick, ban and softban, after the case for a timeout), opens
+// audit log reason (the DM first for kick and the bans, after the case for a timeout), opens
 // a case with source bot and the DM's fate, posts it and answers with the case.
 func TestMemberActions(t *testing.T) {
 	t.Parallel()
-	const audit = "By " + callerName + ": spam"
 	dmCalls := []string{discordtest.MethodCreateDMChannel, discordtest.MethodCreateMessage}
 	for _, tt := range []struct {
 		cmd     string
@@ -187,23 +186,30 @@ func TestMemberActions(t *testing.T) {
 			},
 		},
 		{
-			cmd: "softban", calls: append(dmCalls, discordtest.MethodAddBan, discordtest.MethodDeleteBan),
+			cmd: "tempban", calls: append(append([]string{discordtest.MethodGetBan}, dmCalls...), discordtest.MethodAddBan, discordtest.MethodGetBan),
+			answer: "Case 1: temporary ban, DM sent.", action: "tempban", dm: cases.DMSent, expires: true,
+		},
+		{
+			cmd: "softban", calls: append(append([]string{discordtest.MethodGetBan}, dmCalls...), discordtest.MethodAddBan, discordtest.MethodDeleteBan),
 			answer: "Case 1: softban, DM sent.", action: "softban", dm: cases.DMSent,
 			check: func(t *testing.T, calls []discordtest.Call) {
 				t.Helper()
-				if calls[2].DeleteSpan != 24*time.Hour {
-					t.Errorf("delete span %v, want a day", calls[2].DeleteSpan)
+				if calls[3].DeleteSpan != 24*time.Hour {
+					t.Errorf("delete span %v, want a day", calls[3].DeleteSpan)
 				}
 			},
 		},
 		{
-			cmd: "unban", calls: []string{discordtest.MethodDeleteBan}, answer: "Case 1: unban.", action: "unban",
+			cmd: "unban", calls: []string{discordtest.MethodGetBan, discordtest.MethodDeleteBan}, answer: "Case 1: unban.", action: "unban",
 			dm: cases.DMNone,
 		},
 	} {
 		t.Run(tt.cmd, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
+			if tt.cmd == "unban" {
+				e.rest.SetBanned(memberID)
+			}
 			ev, got := actionCmd(e.client, validArgs(tt.cmd), staffID, staffRole)
 			e.host.OnEvent(ev)
 			if a := answerOf(t, e, got); a != tt.answer {
@@ -212,6 +218,10 @@ func TestMemberActions(t *testing.T) {
 			calls := actionCalls(e)
 			if m := methods(calls); !reflect.DeepEqual(m, tt.calls) {
 				t.Fatalf("calls = %v, want %v", m, tt.calls)
+			}
+			audit := "By " + callerName + ": spam"
+			if tt.cmd == "tempban" {
+				audit = "Tempban 1 · " + audit
 			}
 			for _, c := range calls {
 				isRead := c.Method == discordtest.MethodCreateDMChannel || c.Method == discordtest.MethodCreateMessage ||
@@ -418,9 +428,9 @@ func TestMemberActionRefusals(t *testing.T) {
 			caller: ownerID,
 		},
 	}
-	for _, cmd := range []string{"timeout", "untimeout", "kick", "ban", "softban"} {
+	for _, cmd := range []string{"timeout", "untimeout", "kick", "ban", "tempban", "softban"} {
 		rows := append([]refusal(nil), common...)
-		if cmd == "ban" {
+		if cmd == "ban" || cmd == "tempban" {
 			rows = append(rows, plain("not a member", target{id: memberID}, ""))
 		} else {
 			rows = append(rows, plain("not a member", target{id: memberID}, "Not a member."))
@@ -642,11 +652,17 @@ func TestMemberActionFails(t *testing.T) {
 		{"ban", discordtest.MethodAddBan, perms, nil, "Ban failed: missing permissions. DM already sent."},
 		{"softban", discordtest.MethodAddBan, perms, ptr(false), "Softban failed: missing permissions."},
 		{"unban", discordtest.MethodDeleteBan, unknownBan, nil, "Unban failed: not banned."},
+		{"tempban", discordtest.MethodAddBan, perms, nil, "Temporary ban failed: missing permissions. DM already sent."},
+		{"tempban", discordtest.MethodAddBan, reset, nil, "No answer from Discord. Checking. DM already sent."},
+		{"tempban", discordtest.MethodAddBan, reset, ptr(false), "No answer from Discord. Checking."},
 	} {
 		t.Run(tt.cmd+"/"+tt.want, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			e.rest.Fail(tt.method, tt.err)
+			if tt.cmd == "unban" {
+				e.rest.SetBanned(memberID)
+			}
 			a := validArgs(tt.cmd)
 			a.dm = tt.dm
 			ev, got := actionCmd(e.client, a, staffID, staffRole)
@@ -862,11 +878,11 @@ func TestBotPermissions(t *testing.T) {
 	needs := map[string]discord.Permissions{
 		"timeout": discord.PermissionModerateMembers, "untimeout": discord.PermissionModerateMembers,
 		"kick": discord.PermissionKickMembers, "ban": discord.PermissionBanMembers, "softban": discord.PermissionBanMembers,
-		"unban": discord.PermissionBanMembers,
+		"tempban": discord.PermissionBanMembers, "unban": discord.PermissionBanMembers,
 	}
 	names := map[string]string{
 		"timeout": "Moderate Members", "untimeout": "Moderate Members", "kick": "Kick Members", "ban": "Ban Members",
-		"softban": "Ban Members", "unban": "Ban Members",
+		"softban": "Ban Members", "tempban": "Ban Members", "unban": "Ban Members",
 	}
 	for cmd, perm := range needs {
 		for _, tt := range []struct {
@@ -881,6 +897,9 @@ func TestBotPermissions(t *testing.T) {
 				t.Parallel()
 				e := newEnv(t)
 				e.client.Caches.AddRole(discord.Role{ID: botRole, GuildID: discordtest.GuildID, Position: 10, Permissions: tt.perms})
+				if cmd == "unban" {
+					e.rest.SetBanned(memberID)
+				}
 				ev, got := actionCmd(e.client, validArgs(cmd), staffID, staffRole)
 				e.host.OnEvent(ev)
 				if tt.want == "" {
@@ -949,6 +968,7 @@ func TestMemberActionOutlivesInteraction(t *testing.T) {
 	}{
 		{"kick", discordtest.MethodRemoveMember, nil},
 		{"softban", discordtest.MethodAddBan, []string{discordtest.MethodDeleteBan}},
+		{"tempban", discordtest.MethodAddBan, nil},
 		{"timeout", discordtest.MethodUpdateMember, []string{discordtest.MethodCreateDMChannel, discordtest.MethodCreateMessage}},
 	} {
 		t.Run(tt.cmd, func(t *testing.T) {
@@ -977,7 +997,7 @@ func TestMemberActionOutlivesInteraction(t *testing.T) {
 				Ctx: ctx,
 			}
 			handlers := map[string]handler.SlashCommandHandler{
-				"kick": e.mod.slashKick, "softban": e.mod.slashSoftban, "timeout": e.mod.slashTimeout,
+				"kick": e.mod.slashKick, "softban": e.mod.slashSoftban, "tempban": e.mod.slashTempban, "timeout": e.mod.slashTimeout,
 			}
 			data, ok := ac.Data.(discord.SlashCommandInteractionData)
 			if !ok {

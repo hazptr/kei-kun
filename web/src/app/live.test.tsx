@@ -35,6 +35,7 @@ const caseRow = {
   source: "bot",
   createdAt: "2026-12-11T21:15:00Z",
   expiresAt: null,
+  ended: null,
   reason: "Spam",
   dm: "sent",
 };

@@ -7,7 +7,6 @@ import { MemberActions } from "./actions";
 import { CasePage } from "./case";
 import { CasesPage } from "./cases";
 import { MemberCases } from "./member";
-import { capWarn } from "./model";
 
 /** The Moderation section's entries under its own: Cases (Active comes with its page). */
 function ModNav({ onNavigate }: SectionNavProps) {
@@ -37,7 +36,6 @@ export const section: Section = {
       id: "actions",
       title: "mod.actions",
       place: "actions",
-      cap: capWarn,
       component: MemberActions,
     },
     { id: "cases", title: "member.cases", place: "main", order: 10, component: MemberCases },

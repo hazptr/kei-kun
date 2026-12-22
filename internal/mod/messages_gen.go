@@ -50,6 +50,14 @@ func msgAlreadyBanned() core.Msg {
 	}
 }
 
+// msgAlreadyBannedDm: "Already banned. DM sent."
+func msgAlreadyBannedDm() core.Msg {
+	return core.Msg{
+		ID:      "mod.already_banned_dm",
+		Pattern: "Already banned. DM sent.",
+	}
+}
+
 // msgAlreadyDone: "Already done: case {number}."
 func msgAlreadyDone(number string) core.Msg {
 	return core.Msg{
@@ -121,11 +129,11 @@ func msgCapBan() core.Msg {
 	}
 }
 
-// msgCapBanHelp: "Ban, softban and unban with /ban, /softban and /unban."
+// msgCapBanHelp: "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban."
 func msgCapBanHelp() core.Msg {
 	return core.Msg{
 		ID:      "mod.cap_ban_help",
-		Pattern: "Ban, softban and unban with /ban, /softban and /unban.",
+		Pattern: "Ban, ban for a time, softban and unban with /ban, /tempban, /softban and /unban.",
 	}
 }
 
@@ -234,6 +242,15 @@ func msgCaseNotFound(number string) core.Msg {
 	}
 }
 
+// msgChecking: "No answer from Discord. Checking.{sent, select, yes { DM already sent.} other {}}"
+func msgChecking(sent string) core.Msg {
+	return core.Msg{
+		ID:      "mod.checking",
+		Args:    []core.Arg{{Name: "sent", Value: sent}},
+		Pattern: "No answer from Discord. Checking.{sent, select, yes { DM already sent.} other {}}",
+	}
+}
+
 // msgCmdBan: "Ban a user"
 func msgCmdBan() core.Msg {
 	return core.Msg{
@@ -287,6 +304,14 @@ func msgCmdSoftban() core.Msg {
 	return core.Msg{
 		ID:      "mod.cmd_softban",
 		Pattern: "Ban and unban a member, deleting their messages",
+	}
+}
+
+// msgCmdTempban: "Ban a user for a time"
+func msgCmdTempban() core.Msg {
+	return core.Msg{
+		ID:      "mod.cmd_tempban",
+		Pattern: "Ban a user for a time",
 	}
 }
 
@@ -372,6 +397,15 @@ func msgDurationRange(low, high time.Duration) core.Msg {
 	}
 }
 
+// msgEndChanged: "Case {number}: temporary ban, end changed."
+func msgEndChanged(number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.end_changed",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "Case {number}: temporary ban, end changed.",
+	}
+}
+
 // msgFailed: "{action, select, timeout {Timeout} untimeout {Timeout removal} kick {Kick} ban {Ban} tempban {Temporary ban} unban {Unban} softban {Softban} other {{action}}} failed{cause, select, permissions {: missing permissions} not_member {: not a member} not_banned {: not banned} unknown_user {: unknown user} other {}}.{sent, select, yes { DM already sent.} other {}}"
 func msgFailed(action, cause, sent string) core.Msg {
 	return core.Msg{
@@ -405,6 +439,24 @@ func msgHistoryTitle(count int) core.Msg {
 		ID:      "mod.history_title",
 		Args:    []core.Arg{{Name: "count", Value: count}},
 		Pattern: "History: {count, plural, one {# case} other {# cases}}",
+	}
+}
+
+// msgLogPermanent: "Temporary ban now permanent: {member}{known, select, yes {, case {number}} other {}}."
+func msgLogPermanent(member, known, number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.permanent",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "known", Value: known}, {Name: "number", Value: number}},
+		Pattern: "Temporary ban now permanent: {member}{known, select, yes {, case {number}} other {}}.",
+	}
+}
+
+// msgLogUnbanFailing: "Unban failing: {member}{known, select, yes {, case {number}} other {}}{cause, select, permissions {, missing permissions} other {}}."
+func msgLogUnbanFailing(member, known, number, cause string) core.Msg {
+	return core.Msg{
+		ID:      "mod.log.unban_failing",
+		Args:    []core.Arg{{Name: "member", Value: member}, {Name: "known", Value: known}, {Name: "number", Value: number}, {Name: "cause", Value: cause}},
+		Pattern: "Unban failing: {member}{known, select, yes {, case {number}} other {}}{cause, select, permissions {, missing permissions} other {}}.",
 	}
 }
 
@@ -449,6 +501,14 @@ func msgNoCase(action string) core.Msg {
 		ID:      "mod.no_case",
 		Args:    []core.Arg{{Name: "action", Value: action}},
 		Pattern: "Case not opened: {action, select, warn {warning} note {note} timeout {timeout} untimeout {timeout removed} kick {kick} ban {ban} tempban {temporary ban} unban {unban} softban {softban} other {{action}}} done.",
+	}
+}
+
+// msgNotBanned: "Not banned."
+func msgNotBanned() core.Msg {
+	return core.Msg{
+		ID:      "mod.not_banned",
+		Pattern: "Not banned.",
 	}
 }
 
@@ -506,6 +566,14 @@ func msgNoteLong(max int) core.Msg {
 		ID:      "mod.note_long",
 		Args:    []core.Arg{{Name: "max", Value: max}},
 		Pattern: "Note: over {max} characters.",
+	}
+}
+
+// msgOffNote: "Temporary bans don't end while off."
+func msgOffNote() core.Msg {
+	return core.Msg{
+		ID:      "mod.off_note",
+		Pattern: "Temporary bans don't end while off.",
 	}
 }
 
@@ -667,6 +735,15 @@ func msgSoftbanStuck(number, lift, dm string) core.Msg {
 	}
 }
 
+// msgTempbanEnded: "Temporary ban ended: case {number}"
+func msgTempbanEnded(number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.tempban_ended",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "Temporary ban ended: case {number}",
+	}
+}
+
 // msgTextInvalid: "Invalid character."
 func msgTextInvalid() core.Msg {
 	return core.Msg{
@@ -680,5 +757,14 @@ func msgUnavailable() core.Msg {
 	return core.Msg{
 		ID:      "mod.unavailable",
 		Pattern: "Discord unavailable. Nothing done.",
+	}
+}
+
+// msgWasTemporary: "Case {number}: ban, was temporary."
+func msgWasTemporary(number string) core.Msg {
+	return core.Msg{
+		ID:      "mod.was_temporary",
+		Args:    []core.Arg{{Name: "number", Value: number}},
+		Pattern: "Case {number}: ban, was temporary.",
 	}
 }

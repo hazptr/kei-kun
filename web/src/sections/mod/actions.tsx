@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, NotebookPen, Pencil, TriangleAlert } from "lucide-react";
+import { CalendarClock, ChevronDown, NotebookPen, Pencil, TriangleAlert } from "lucide-react";
 import {
   type ComponentType,
   type FormEvent,
@@ -13,15 +13,19 @@ import { Link } from "react-router";
 import {
   ActionNote,
   type ActionResult,
+  ActionTempban,
   ActionWarn,
   type Case,
+  ChangeEnd,
   type EditReason,
   MaxReason,
   type Note,
   PathNote,
+  PathTempban,
   PathWarn,
   ProblemCaseNotRecorded,
   ProblemDMNotRecorded,
+  type Tempban,
   type Warn,
 } from "@/api/gen/mod";
 import type { Person } from "@/api/gen/people";
@@ -30,6 +34,7 @@ import { useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { PersonName, useNames } from "@/app/people";
 import type { MemberPanelProps } from "@/app/sections";
 import { type MessageId, t } from "@/app/strings";
+import { DurationInput } from "@/components/duration-input";
 import { ChangedBy, Check, ConflictNotice, Counter, Labelled, Problem } from "@/components/form";
 import {
   AlertDialog,
@@ -47,6 +52,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  capBan,
   capWarn,
   caseKey,
   casePath,
@@ -81,11 +87,15 @@ interface Action {
 const actions: ReadonlyMap<string, Action> = new Map([
   [ActionWarn, { label: "mod.action.warn", icon: TriangleAlert, dialog: WarnDialog }],
   [ActionNote, { label: "mod.action.note", icon: NotebookPen, dialog: NoteDialog }],
+  [ActionTempban, { label: "mod.action.tempban", icon: CalendarClock, dialog: TempbanDialog }],
 ]);
 
 /** The member page's Actions. */
 export function MemberActions({ userId, can }: MemberPanelProps) {
-  const allowed = can(capWarn) ? [ActionWarn, ActionNote] : [];
+  const allowed = [
+    ...(can(capWarn) ? [ActionWarn, ActionNote] : []),
+    ...(can(capBan) ? [ActionTempban] : []),
+  ];
   return <ActionsMenu userId={userId} person={undefined} allowed={allowed} />;
 }
 
@@ -169,6 +179,9 @@ function Result({ result }: { readonly result: ActionResult }) {
           {t("mod.case", { number: result.case })}
         </Link>
       )}
+      {result.change === ChangeEnd && (
+        <span className="text-muted-foreground">{t("mod.endChanged")}</span>
+      )}
       {result.dm !== "" && (
         <span className={result.dm === "failed" ? "text-destructive" : "text-muted-foreground"}>
           {t("mod.dmState", { state: labelOf(dmLabels, result.dm) })}
@@ -212,7 +225,56 @@ function NoteDialog(props: ActionDialogProps) {
   );
 }
 
-/** The dialog of an action about a person: who, the text it needs, and the action's own fields. */
+/** Bans for a time; for someone banned so already it moves the end, which needs no DM. */
+function TempbanDialog(props: ActionDialogProps) {
+  const [duration, setDuration] = useState("");
+  const [deletes, setDeletes] = useState("");
+  const [dm, setDM] = useState(true);
+  const id = useId();
+  return (
+    <ActionForm
+      {...props}
+      path={memberActionPath(PathTempban, props.userId)}
+      title={t("mod.action.tempban")}
+      label={t("mod.reason")}
+      body={(reason, once): Tempban => ({
+        duration: duration.trim(),
+        reason,
+        deleteMessages: deletes.trim(),
+        dm,
+        once,
+      })}
+      optional
+      destructive
+      ready={duration.trim() !== ""}
+      focus={`${id}-duration`}
+      lead={
+        <Labelled id={`${id}-duration`} label={t("mod.duration")} errors={undefined}>
+          <DurationInput
+            id={`${id}-duration`}
+            value={duration}
+            onChange={setDuration}
+            invalid={false}
+            describedBy={undefined}
+          />
+        </Labelled>
+      }
+    >
+      <Labelled id={`${id}-delete`} label={t("mod.deleteMessages")} errors={undefined}>
+        <DurationInput
+          id={`${id}-delete`}
+          value={deletes}
+          onChange={setDeletes}
+          invalid={false}
+          describedBy={undefined}
+        />
+      </Labelled>
+      <Check id={`${id}-dm`} label={t("mod.dm")} value={dm} onChange={setDM} />
+    </ActionForm>
+  );
+}
+
+/** The dialog of an action about a person: who, its text, and the action's own fields. */
 function ActionForm({
   userId,
   person,
@@ -220,19 +282,23 @@ function ActionForm({
   title,
   label,
   body,
+  ready = true,
   children,
   trigger,
   onDone,
   onClose,
+  ...text
 }: ActionDialogProps & {
   readonly path: string;
   readonly title: string;
   readonly label: string;
   /** The request; `once` is the dialog's ID, the same for each press. */
   readonly body: (text: string, once: string) => unknown;
-  readonly children?: ReactNode;
-}) {
+  /** Whether the action's own fields are filled in. */
+  readonly ready?: boolean;
+} & TextOptions) {
   const api = useApi();
+  const queryClient = useQueryClient();
   const reload = useReloadCases();
   const [once] = useState(onceId);
   const [value, setValue] = useState("");
@@ -241,7 +307,11 @@ function ActionForm({
     mutationFn: (text: string) => api.send<ActionResult>("POST", path, body(text, once)),
     onSuccess: onDone,
     // After a failure too: one without a clear answer may have been done.
-    onSettled: reload,
+    onSettled: () => {
+      reload();
+      // The case the page shows may be the temporary ban this one changed.
+      void queryClient.invalidateQueries({ queryKey: ["mod", "case"] });
+    },
   });
   return (
     <TextDialog
@@ -249,7 +319,7 @@ function ActionForm({
       label={label}
       value={value}
       onChange={setValue}
-      ready
+      ready={ready}
       submit={title}
       pending={act.isPending}
       error={act.error}
@@ -257,6 +327,7 @@ function ActionForm({
       onSubmit={act.mutate}
       onClose={onClose}
       about={<PersonName id={userId} person={named[userId]} />}
+      {...text}
     >
       {children}
     </TextDialog>
@@ -352,7 +423,19 @@ function useReloadCases() {
   };
 }
 
-/** A dialog around one required text, at most MaxReason characters. It stays open while the request
+/** What a dialog's text may have around it. */
+interface TextOptions {
+  /** The text may be left empty. */
+  readonly optional?: boolean;
+  readonly destructive?: boolean;
+  /** The fields before the text, and those after it. */
+  readonly lead?: ReactNode;
+  readonly children?: ReactNode;
+  /** The ID of the field that gets the focus first; the text without it. */
+  readonly focus?: string;
+}
+
+/** A dialog around one text, at most MaxReason characters. It stays open while the request
  * runs and when it fails. */
 function TextDialog({
   title,
@@ -367,7 +450,11 @@ function TextDialog({
   trigger,
   onSubmit,
   onClose,
+  optional = false,
+  destructive = false,
+  lead,
   children,
+  focus,
 }: {
   readonly title: string;
   readonly about?: ReactNode;
@@ -382,13 +469,12 @@ function TextDialog({
   readonly trigger: RefObject<HTMLButtonElement | null>;
   readonly onSubmit: (text: string) => void;
   readonly onClose: () => void;
-  readonly children?: ReactNode;
-}) {
+} & TextOptions) {
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const text = value.trim();
   const count = [...text].length;
-  const ready = allowed && count > 0 && count <= MaxReason && !pending;
+  const ready = allowed && (optional || count > 0) && count <= MaxReason && !pending;
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
@@ -402,7 +488,8 @@ function TextDialog({
         className="sm:max-w-md"
         onOpenAutoFocus={(e) => {
           e.preventDefault();
-          field.current?.focus();
+          const first = focus === undefined ? null : document.getElementById(focus);
+          (first ?? field.current)?.focus();
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
@@ -414,6 +501,7 @@ function TextDialog({
             <AlertDialogTitle>{title}</AlertDialogTitle>
             {about}
           </div>
+          {lead}
           <Labelled
             id={id}
             label={label}
@@ -436,7 +524,11 @@ function TextDialog({
             <AlertDialogCancel type="button" disabled={pending}>
               {t("mod.cancel")}
             </AlertDialogCancel>
-            <Button type="submit" disabled={!ready}>
+            <Button
+              type="submit"
+              variant={destructive ? "destructive" : "default"}
+              disabled={!ready}
+            >
               {submit}
             </Button>
           </AlertDialogFooter>

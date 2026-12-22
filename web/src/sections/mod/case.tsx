@@ -16,9 +16,11 @@ import { ActionBadge, type CaseLinkState } from "./cases";
 import {
   caseKey,
   caseNumber,
+  casePath,
   caseQuery,
   casesPath,
   dmLabels,
+  endLabels,
   labelOf,
   sourceLabels,
 } from "./model";
@@ -84,7 +86,8 @@ function BackLink() {
 function CaseDetail({ c }: { readonly c: Case }) {
   const now = useNow();
   const people = c.people;
-  const ended = c.expiresAt !== null && Date.parse(c.expiresAt) <= now;
+  // A temporary ban ends when the bot lifts it, not by its time alone.
+  const expired = c.action !== "tempban" && c.expiresAt !== null && Date.parse(c.expiresAt) <= now;
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-3">
@@ -141,8 +144,20 @@ function CaseDetail({ c }: { readonly c: Case }) {
         <Row label={t("mod.opened")}>
           <When at={c.createdAt} />
         </Row>
-        {c.expiresAt !== null && (
-          <Row label={ended ? t("mod.expired") : t("mod.ends")}>
+        {c.ended !== null && (
+          <Row label={t("mod.ended")}>
+            <span className="inline-flex flex-wrap items-center gap-x-2">
+              {labelOf(endLabels, c.ended.how)}
+              {c.ended.case !== null && (
+                <Link to={casePath(c.ended.case)} className="underline underline-offset-4">
+                  {t("mod.case", { number: c.ended.case })}
+                </Link>
+              )}
+            </span>
+          </Row>
+        )}
+        {c.ended === null && c.expiresAt !== null && (
+          <Row label={expired ? t("mod.expired") : t("mod.ends")}>
             <When at={c.expiresAt} />
           </Row>
         )}

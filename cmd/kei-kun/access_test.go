@@ -341,7 +341,7 @@ func commandPickerVisibility(t *testing.T, mode core.Mode) {
 	want := map[string]discord.Permissions{
 		"timeout": discord.PermissionModerateMembers, "untimeout": discord.PermissionModerateMembers,
 		"kick": discord.PermissionKickMembers, "ban": discord.PermissionBanMembers, "softban": discord.PermissionBanMembers,
-		"unban": discord.PermissionBanMembers,
+		"tempban": discord.PermissionBanMembers, "unban": discord.PermissionBanMembers,
 		"emoji": discord.PermissionCreateGuildExpressions, emoji.CmdAddEmoji: discord.PermissionCreateGuildExpressions,
 		"emoji-manage": discord.PermissionManageGuildExpressions,
 	}

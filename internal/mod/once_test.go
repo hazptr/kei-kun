@@ -12,7 +12,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
-// TestSentAgain: a warning or a note sent again with its dialog's ID opens no second case and sends
+// TestSentAgain: an action sent again with its dialog's ID opens no second case and sends
 // no second DM; the answer and the audit trail are the first one's.
 func TestSentAgain(t *testing.T) {
 	t.Parallel()
@@ -28,13 +28,19 @@ func TestSentAgain(t *testing.T) {
 			"warn",
 			change{path: PathWarn, value: user, body: `{"reason":"rude","once":"a"}`},
 			`{"reason":"rude!","once":"a"}`,
-			`{"case":1,"dm":"sent","problem":""}`, "warning: " + user + ", case 1", 1,
+			`{"case":1,"dm":"sent","problem":"","change":""}`, "warning: " + user + ", case 1", 1,
 		},
 		{
 			"note",
 			change{path: PathNote, value: user, body: `{"text":"watch","once":"a"}`},
 			`{"text":"watched","once":"a"}`,
-			`{"case":1,"dm":"","problem":""}`, "note: " + user + ", case 1", 0,
+			`{"case":1,"dm":"","problem":"","change":""}`, "note: " + user + ", case 1", 0,
+		},
+		{
+			"tempban",
+			change{path: PathTempban, value: user, body: `{"duration":"1h","once":"a"}`},
+			`{"duration":"2h","once":"a"}`,
+			`{"case":1,"dm":"sent","problem":"","change":""}`, "temporary ban: " + user + ", case 1", 1,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -22,9 +21,10 @@ import (
 
 // SQLSTATE codes the constraints raise.
 const (
-	uniqueViolation = "23505"
-	checkViolation  = "23514"
-	fkViolation     = "23503"
+	uniqueViolation  = "23505"
+	checkViolation   = "23514"
+	fkViolation      = "23503"
+	notNullViolation = "23502"
 )
 
 // step is one statement of a constraint test and the SQLSTATE it must fail with ("" = succeeds).
@@ -53,17 +53,18 @@ func runSteps(t *testing.T, steps []step) {
 
 func TestScheduledActionsConstraints(t *testing.T) {
 	t.Parallel()
-	const unban = `INSERT INTO scheduled_actions (guild_id, action, target_id, run_at) VALUES `
+	const unban = `INSERT INTO scheduled_actions (guild_id, action, target_id, run_at, wake_at) VALUES `
 	runSteps(t, []step{
-		{"first pending unban", unban + `(1, 'unban', 10, now())`, ""},
-		{"second pending unban of the target", unban + `(1, 'unban', 10, now() + interval '1 day')`, uniqueViolation},
-		{"pending unban of another target", unban + `(1, 'unban', 11, now())`, ""},
-		{"pending unban in another guild", unban + `(2, 'unban', 10, now())`, ""},
-		{"pending unlock of the same ID", unban + `(1, 'unlock', 10, now())`, ""},
-		{"untimeout is not scheduled", unban + `(1, 'untimeout', 12, now())`, checkViolation},
+		{"first pending unban", unban + `(1, 'unban', 10, now(), now())`, ""},
+		{"second pending unban of the target", unban + `(1, 'unban', 10, now() + interval '1 day', now())`, uniqueViolation},
+		{"pending unban of another target", unban + `(1, 'unban', 11, now(), now())`, ""},
+		{"pending unban in another guild", unban + `(2, 'unban', 10, now(), now())`, ""},
+		{"no next look", unban + `(1, 'unban', 12, now(), NULL)`, notNullViolation},
+		{"unlock is not scheduled here", unban + `(1, 'unlock', 12, now(), now())`, checkViolation},
+		{"untimeout is not scheduled", unban + `(1, 'untimeout', 12, now(), now())`, checkViolation},
 		{"cancel the pending unban", `UPDATE scheduled_actions SET state = 'cancelled', finished_at = now()
 			WHERE guild_id = 1 AND target_id = 10 AND action = 'unban' AND state = 'pending'`, ""},
-		{"new pending unban after the cancel", unban + `(1, 'unban', 10, now())`, ""},
+		{"new pending unban after the cancel", unban + `(1, 'unban', 10, now(), now())`, ""},
 		{"finished without finished_at", `UPDATE scheduled_actions SET state = 'done' WHERE target_id = 11`, checkViolation},
 		{"pending with finished_at", `UPDATE scheduled_actions SET finished_at = now() WHERE target_id = 11`, checkViolation},
 		{"unknown state", `UPDATE scheduled_actions SET state = 'running' WHERE target_id = 11`, checkViolation},
@@ -87,132 +88,6 @@ func TestStickiesConstraints(t *testing.T) {
 		{"no message count", insert + `(1, 12, 'a', NULL, 30, 0)`, checkViolation},
 		{"message count too high", insert + `(1, 12, 'a', NULL, 30, 101)`, checkViolation},
 	})
-}
-
-// TestScheduledActionsClaim: runners claiming due rows with FOR UPDATE SKIP LOCKED get disjoint
-// rows without waiting, and a cancel after the run finds the row finished.
-func TestScheduledActionsClaim(t *testing.T) {
-	t.Parallel()
-	pool := testdb.Pool(t)
-	ctx := t.Context()
-	if _, err := pool.Exec(ctx, `INSERT INTO scheduled_actions (guild_id, action, target_id, run_at) VALUES
-		(1, 'unban', 10, now() - interval '2 minutes'), (1, 'unban', 11, now() - interval '1 minute'),
-		(1, 'unban', 12, now() + interval '1 hour')`); err != nil {
-		t.Fatal(err)
-	}
-	const claim = `SELECT target_id FROM scheduled_actions WHERE state = 'pending' AND run_at <= now()
-		ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED`
-
-	var claimed []int64
-	var txs []pgx.Tx
-	defer func() {
-		for _, tx := range txs {
-			_ = tx.Rollback(ctx) // no-op after commit
-		}
-	}()
-	for range 3 {
-		tx, err := pool.Begin(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		txs = append(txs, tx)
-		var target int64
-		err = tx.QueryRow(ctx, claim).Scan(&target)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		claimed = append(claimed, target)
-	}
-	if !slices.Equal(claimed, []int64{10, 11}) {
-		t.Errorf("claimed %v, want [10 11]: each due row once, the future one not at all", claimed)
-	}
-
-	if _, err := txs[0].Exec(ctx, `UPDATE scheduled_actions SET state = 'done', finished_at = now() WHERE target_id = 10`); err != nil {
-		t.Fatal(err)
-	}
-	if err := txs[0].Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	tag, err := pool.Exec(ctx, `UPDATE scheduled_actions SET state = 'cancelled', finished_at = now()
-		WHERE target_id = 10 AND state = 'pending'`)
-	if err != nil || tag.RowsAffected() != 0 {
-		t.Errorf("cancel after the run: %d rows (err %v), want 0", tag.RowsAffected(), err)
-	}
-}
-
-// upsertUnban is the statement docs/architecture.md prescribes for scheduling a tempban's end:
-// it replaces the target's pending unban, if any.
-const upsertUnban = `INSERT INTO scheduled_actions (guild_id, action, target_id, run_at, case_id, payload)
-	VALUES ($1, 'unban', $2, $3, NULL, $4)
-	ON CONFLICT (guild_id, target_id, action) WHERE state = 'pending'
-	DO UPDATE SET run_at = EXCLUDED.run_at, case_id = EXCLUDED.case_id, payload = EXCLUDED.payload,
-		attempts = 0, last_error = NULL`
-
-// TestScheduledActionsUpsert: two tempbans of one target in concurrent transactions leave one
-// pending unban, the later one's: the second upsert waits for the first and then updates it.
-func TestScheduledActionsUpsert(t *testing.T) {
-	t.Parallel()
-	pool := testdb.Pool(t)
-	ctx := t.Context()
-	first, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = first.Rollback(ctx) }() // no-op after commit
-	second, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = second.Rollback(ctx) }() // no-op after commit
-	var secondPID int
-	if err = second.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&secondPID); err != nil {
-		t.Fatal(err)
-	}
-
-	runAt := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
-	if _, err = first.Exec(ctx, upsertUnban, 1, 10, runAt, `{"n": 1}`); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		_, upsertErr := second.Exec(ctx, upsertUnban, 1, 10, runAt.Add(time.Hour), `{"n": 2}`)
-		done <- upsertErr
-	}()
-	// Wait (bounded by the test's context) until the second upsert waits on the first.
-	for {
-		var waiting bool
-		if err = pool.QueryRow(ctx, `SELECT coalesce(wait_event_type = 'Lock', false) FROM pg_stat_activity
-			WHERE pid = $1`, secondPID).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-	}
-	if err = first.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err = <-done; err != nil {
-		t.Fatalf("second upsert: %v", err)
-	}
-	if err = second.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	var n int
-	var got time.Time
-	var payload string
-	err = pool.QueryRow(ctx, `SELECT count(*), max(run_at), max(payload::text) FROM scheduled_actions
-		WHERE guild_id = 1 AND target_id = 10 AND state = 'pending'`).Scan(&n, &got, &payload)
-	if err != nil || n != 1 || !got.Equal(runAt.Add(time.Hour)) || payload != `{"n": 2}` {
-		t.Errorf("pending = %d, run_at %v, payload %s (err %v); want one, the second tempban's", n, got, payload, err)
-	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM scheduled_actions`).Scan(&n); err != nil || n != 1 {
-		t.Errorf("rows = %d (err %v), want 1", n, err)
-	}
 }
 
 func TestTagNamesConstraints(t *testing.T) {

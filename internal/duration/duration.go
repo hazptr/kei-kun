@@ -17,13 +17,16 @@ const (
 	Week = 7 * Day
 )
 
-// Discord's limits on moderation durations, shared by every feature that sets them.
+// The limits on moderation durations, shared by every feature that sets them.
 const (
 	// MaxTimeout is the longest timeout the bot sets: a minute under Discord's 28 days, so a
 	// clock running a little ahead of Discord's doesn't get it refused.
 	MaxTimeout = 28*Day - time.Minute
 	// MaxBanDelete is the longest message history Discord deletes with a ban.
 	MaxBanDelete = 7 * Day
+	// MinTempban and MaxTempban bound a temporary ban, which the bot ends itself.
+	MinTempban = time.Minute
+	MaxTempban = 365 * Day
 )
 
 // Parse reads a duration: Go's syntax (time.ParseDuration: "90s", "1h30m", "1.5h"), plus d

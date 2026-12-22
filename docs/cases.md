@@ -2,7 +2,7 @@
 
 Packages `internal/cases` (the store, the mod-log posts and the DMs to members, a shared service) and `internal/mod` (the
 `/case`, `/history`, `/reason`, `/note` and `/warn` commands, and the member actions `/timeout`,
-`/untimeout`, `/kick`, `/ban`, `/softban` and `/unban`). A case records one moderation action on a
+`/untimeout`, `/kick`, `/ban`, `/tempban`, `/softban` and `/unban`). A case records one moderation action on a
 member: what was done, by whom, why, and when it ends. Anti-spam opens one for each ban, softban and
 timeout it carries out; the commands open theirs the same way. Every command: [commands.md](commands.md).
 
@@ -14,9 +14,10 @@ timeout it carries out; the commands open theirs the same way. Every command: [c
 | Action | `warn`, `note`, `timeout`, `untimeout`, `kick`, `ban`, `tempban`, `unban`, `softban`. Shown as `warning`, `note`, `timeout`, `timeout removed`, `kick`, `ban`, `temporary ban`, `unban`, `softban`. |
 | Member, moderator | User IDs. For anti-spam's cases the moderator is the bot; for a command's or the dashboard's, the staff member who acted. |
 | Reason | Free text, up to 512 characters; none is allowed. |
-| Source | `bot` (a command), `antispam`, `audit` (an action taken outside the bot, read from the audit log; not opened yet), or `dashboard` (a staff action from the dashboard, [Moderation](dashboard.md#moderation)). |
+| Source | `bot` (a command), `antispam`, `audit` (an action taken outside the bot, read from the audit log; not opened yet), `dashboard` (a staff action from the dashboard, [Moderation](dashboard.md#moderation)), or `expiry` (the bot's own unban at the end of a temporary ban). |
 | Opened, expires | When it was opened; when a timeout or temporary ban ends. |
-| Active | False once the action was undone or ran out (set by later slices). |
+| Active | False once the action was undone or ran out. Set for temporary bans only, so far. |
+| Ended | How a temporary ban ended, with the number of the case that ended it if there is one: `over` (the bot lifted it at its end), `lifted` (someone did before), `changed` (its end was moved) or `permanent` (another ban replaced it). |
 | Mod-log post | The channel and message of its post, once sent. |
 | Reason edit | Who last changed the reason, and when. |
 | DM | What became of the DM the action sends the member: `pending` (not sent yet), `sent`, `failed` (any send error: closed DMs, no shared server, a block, Discord failing), `off` (the moderator chose none) or `skipped` (not sent: the DM rate limit, [Member DMs](#member-dms)). Actions that send none have none. It doesn't depend on the action: warnings, timeouts, kicks, bans and softbans given by command DM today; anti-spam's actions don't yet. |
@@ -31,7 +32,7 @@ one statement, so:
 - a case that is rejected, or whose transaction rolls back, gives its number back: the next case takes
   it, so the numbers have no gaps.
 
-A feature can open a case inside its own transaction (a temporary ban will commit its case and its
+A feature can open a case inside its own transaction (a temporary ban commits its case and its
 scheduled unban together); the service never begins one.
 
 ## Counting recent cases
@@ -89,7 +90,7 @@ Every new case is posted to the mod log channel (`shared.log_mod`) as an embed:
 - title `Case <number>: <action>`, coloured by action (red for bans, orange for kicks and timeouts,
   yellow for warnings, green for lifting one, grey for notes);
 - *Member* and *Moderator* (mention and ID); *Source* for anti-spam and audit-log cases; `via dashboard` in the footer of a dashboard case; *Expires* (date
-  and relative time) when set; *Active: No* once undone; *DM* (`Pending`, `Sent`, `Failed`,
+  and relative time) when set; *Ended* instead of it once a temporary ban ended (`Permanent, case 47`); *Active: No* once undone; *DM* (`Pending`, `Sent`, `Failed`,
   `Off` or `Skipped`) for an action that DMs;
 - *Reason* (Markdown escaped, `None` without one), and *Reason edited* with who and when after an
   edit;
@@ -135,7 +136,7 @@ so the refusals below, the case, the DM and the post are the same on both.
 | `/reason <case> <reason>` | Sets the case's reason, recording who and when, and edits its post: `Case 42: reason updated.`, or `Case 42: not found.` It doesn't resend or edit a warning's DM. |
 | `/note <member> <text>` | Opens a note with the text as its reason and posts it: `Case 43: note.` The member is told nothing. |
 | `/warn <member> <reason> [dm]` | Opens a warning, DMs the member unless `dm` is false, and posts the case with the DM's fate: `Case 44: warning, DM sent.` (or `DM failed.`, `DM off.`, `DM skipped.`; `DM sent, result not recorded.` when the DM's fate couldn't be stored). |
-| `/timeout`, `/untimeout`, `/kick`, `/ban`, `/softban`, `/unban` | Act on the member through Discord, then open the action's case and post it: `Case 45: kick, DM sent.` Details: [commands.md](commands.md#member-actions). |
+| `/timeout`, `/untimeout`, `/kick`, `/ban`, `/tempban`, `/softban`, `/unban` | Act on the member through Discord, then open the action's case and post it: `Case 45: kick, DM sent.` Details: [commands.md](commands.md#member-actions). |
 
 Reasons (and a note's text) are trimmed of leading and trailing spaces and capped at 512 characters,
 which Discord's client enforces too. One that is empty after trimming (`Reason: empty.`, `Note: empty.`)
@@ -157,7 +158,7 @@ layout: title `<action> · <server>` (the server's name escaped by `cases`), the
 by the caller), the caller's fields, and a footer of `Case <number>` and the caller's footer text,
 joined by ` · `. A warning's or timeout's DM goes out after the case is opened, so it carries
 the number: the case is opened with its DM `pending` (or `off`), and the DM's fate is recorded on it
-before the case is posted, so the post shows it from the start. A kick's, ban's or softban's DM goes
+before the case is posted, so the post shows it from the start. A kick's, ban's, temporary ban's or softban's DM goes
 out before the action, since afterwards the member shares no server with the bot; it carries no case
 number, and the case is opened with the DM's fate already known.
 
@@ -172,7 +173,7 @@ of a member who has since lost it, and its buttons would otherwise keep working 
 
 Every DM to a member about an action goes through `SendDM`, the bot's one DM sender, with a class
 (`DMClass`): `DMAutomatic` (the zero value) for a feature acting on its own, such as anti-spam, and
-`DMModerator` for a moderator's action (`/warn`, `/timeout`, `/kick`, `/ban`, `/softban`, and the dashboard's). It is
+`DMModerator` for a moderator's action (`/warn`, `/timeout`, `/kick`, `/ban`, `/tempban`, `/softban`, and the dashboard's). It is
 rate limited:
 
 - an automatic DM takes a token from the shared bucket: 10 tokens, one back every 5 s;
@@ -197,7 +198,8 @@ Discord writes an audit log entry for every ban, unban, kick and timeout, the bo
 The bot's own entries (executor: the bot) are skipped by the audit path in `modlog`, so an action
 taken by a command, the dashboard or by anti-spam has one case and one mod-log post: the one its module opens. Audit
 log entries by anyone else are logged as mod actions ([logging.md](logging.md#mod-actions)); they don't
-open cases yet.
+open cases yet. An unban the bot makes at the end of a
+temporary ban opens a case too, with the source `expiry` and the bot as its moderator.
 
 ## Configuration
 
@@ -209,8 +211,8 @@ invalid.
 
 In the mod log channel: View Channel, Send Messages and Embed Links, as for every log. Editing its own
 posts needs nothing more. A DM to a member needs no permission. The member actions need Moderate
-Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ban`, `/softban`,
-`/unban`), and the bot's highest role above the member's.
+Members (`/timeout`, `/untimeout`), Kick Members (`/kick`) and Ban Members (`/ban`, `/tempban`,
+`/softban`, `/unban`, and the end of a temporary ban), and the bot's highest role above the member's.
 
 ## Failure behaviour
 

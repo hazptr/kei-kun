@@ -77,6 +77,7 @@ function caseRow(over: Partial<CaseRow> = {}): CaseRow {
     source: "bot",
     createdAt: "2026-12-10T10:00:00Z",
     expiresAt: null,
+    ended: null,
     reason: "Spam links",
     dm: "sent",
     ...over,

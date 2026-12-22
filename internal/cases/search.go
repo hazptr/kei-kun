@@ -71,7 +71,7 @@ func Actions() []string {
 
 // Sources are where a case may come from: the cases.source column's values.
 func Sources() []string {
-	return []string{SourceBot, SourceAntispam, SourceAudit, SourceDashboard}
+	return []string{SourceBot, SourceAntispam, SourceAudit, SourceDashboard, SourceExpiry}
 }
 
 // actionTimeout is the action Filter.Active selects.

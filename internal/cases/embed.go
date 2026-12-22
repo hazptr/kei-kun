@@ -43,6 +43,8 @@ func sourceLabel(source string) string {
 		return sourceAntispam
 	case SourceAudit:
 		return sourceAuditLog
+	case SourceExpiry:
+		return sourceExpiry
 	default:
 		return ""
 	}
@@ -80,7 +82,7 @@ func ReasonText(c Case, n int) string {
 }
 
 // Embed is a case as its mod-log post and /case show it: title, member, moderator, where it came
-// from, when it expires, what became of its DM, the reason and its last edit, the time it was
+// from, when it expires (or how it ended, Close), what became of its DM, the reason and its last edit, the time it was
 // opened, and in the footer that staff opened it on the dashboard. It reads nothing but c, so the
 // same case always gives the same embed.
 func Embed(c Case) discord.Embed {
@@ -92,11 +94,15 @@ func Embed(c Case) discord.Embed {
 	if src := sourceLabel(c.Source); src != "" {
 		e = e.AddField(fieldSource, src, true)
 	}
-	if c.ExpiresAt != nil {
-		e = e.AddField(fieldExpires, msgExpires(*c.ExpiresAt), true)
-	}
-	if !c.Active {
-		e = e.AddField(fieldActive, valueInactive, true)
+	if c.End.How != "" {
+		e = e.AddField(fieldEnded, msgEnded(c.End), true)
+	} else {
+		if c.ExpiresAt != nil {
+			e = e.AddField(fieldExpires, msgExpires(*c.ExpiresAt), true)
+		}
+		if !c.Active {
+			e = e.AddField(fieldActive, valueInactive, true)
+		}
 	}
 	if dm := dmLabel(c.DM); dm != "" {
 		e = e.AddField(fieldDM, dm, true)

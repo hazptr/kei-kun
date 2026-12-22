@@ -27,6 +27,7 @@ function fullCase(over: Partial<Case> = {}): Case {
     source: "dashboard",
     createdAt: "2026-12-11T21:15:00Z",
     expiresAt: null,
+    ended: null,
     dm: "sent",
     jumpUrl: "",
     reasonEditedBy: null,
@@ -101,7 +102,7 @@ async function choose(user: User, action: string) {
 }
 
 function result(over: Partial<ActionResult> = {}): ActionResult {
-  return { case: 43, dm: "sent", problem: "", ...over };
+  return { case: 43, dm: "sent", problem: "", change: "", ...over };
 }
 
 describe("Actions", () => {
@@ -235,6 +236,67 @@ describe("Actions", () => {
     expect(sent).toEqual([]);
   });
 
+  it("bans for a time: the duration first, the reason optional", async () => {
+    const { user, sent } = setup(`/members/${ana}`, [result()], { caps: ["mod.ban"] });
+    const dialog = await choose(user, "Tempban");
+    const submit = within(dialog).getByRole("button", { name: "Tempban" });
+    const duration = within(dialog).getByRole("textbox", { name: "Duration" });
+    expect(document.activeElement?.id).toBe(duration.id);
+    expect(submit).toHaveProperty("disabled", true);
+    await user.type(duration, " 7d ");
+    expect(submit).toHaveProperty("disabled", false);
+    await user.click(submit);
+    expect((await screen.findByRole("status")).textContent).toBe("Case 43DM: Sent");
+    expect(sent).toEqual([
+      [
+        "POST",
+        `/api/m/mod/members/${ana}/tempban`,
+        { duration: "7d", reason: "", deleteMessages: "", dm: true, once: anId },
+      ],
+    ]);
+  });
+
+  it("moves a temporary ban's end from its case, and loads the case again", async () => {
+    const { user, sent, got } = setup(
+      casePage,
+      [apiError(409, CodeRefused, "Duration: invalid."), result({ dm: "", change: "end_changed" })],
+      {
+        c: fullCase({ action: "tempban", expiresAt: "2099-01-01T00:00:00Z", actions: ["tempban"] }),
+      },
+    );
+    const dialog = await choose(user, "Tempban");
+    const duration = within(dialog).getByRole("textbox", { name: "Duration" });
+    await user.type(duration, "soon");
+    await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "again");
+    await user.type(within(dialog).getByRole("textbox", { name: "Delete messages" }), "1d");
+    await user.click(within(dialog).getByRole("checkbox", { name: "DM" }));
+    await user.click(within(dialog).getByRole("button", { name: "Tempban" }));
+    expect(await within(dialog).findByText("Duration: invalid.")).toBeDefined();
+    await user.clear(duration);
+    await user.type(duration, "2w");
+    await user.click(within(dialog).getByRole("button", { name: "Tempban" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Case 43End changed");
+    expect((sent[1] as unknown[])[2]).toEqual({
+      duration: "2w",
+      reason: "again",
+      deleteMessages: "1d",
+      dm: false,
+      once: anId,
+    });
+    await waitFor(() => expect(got.filter((p) => p === caseApi).length).toBeGreaterThan(2));
+  });
+
+  it("keeps an open dialog when the page loads its case again", async () => {
+    const { user, queryClient } = setup(casePage, [], { c: fullCase({ actions: ["tempban"] }) });
+    const dialog = await choose(user, "Tempban");
+    await user.type(within(dialog).getByRole("textbox", { name: "Duration" }), "7d");
+    act(() =>
+      queryClient.setQueryData(caseKey(42), fullCase({ reason: "Raid", actions: ["tempban"] })),
+    );
+    await screen.findByText("Raid");
+    expect(within(dialog).getByRole("textbox", { name: "Duration" })).toHaveProperty("value", "7d");
+  });
+
   it("offers nothing the viewer may not do", async () => {
     const page = setup(`/members/${ana}`, [], { caps: [] });
     await screen.findByRole("heading", { name: "Cases" });
@@ -249,6 +311,33 @@ describe("Actions", () => {
     setup(casePage, [], { c: fullCase({ actions: ["reason", "void"] }) });
     await screen.findByRole("button", { name: "Edit reason" });
     expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
+  });
+});
+
+describe("A temporary ban's case", () => {
+  const ban = (over: Partial<Case>) =>
+    setup(casePage, [], {
+      c: fullCase({ action: "tempban", expiresAt: "2026-12-12T21:15:00Z", ...over }),
+    });
+
+  it("says how it ended and links the case that ended it", async () => {
+    ban({ ended: { how: "permanent", case: 47 } });
+    expect((await screen.findByText("Ended")).nextSibling?.textContent).toBe("PermanentCase 47");
+    expect(screen.getByRole("link", { name: "Case 47" }).getAttribute("href")).toBe(
+      "/m/mod/cases/47",
+    );
+    expect(screen.queryByText("Ends")).toBeNull();
+  });
+
+  it("names no case when none ended it", async () => {
+    ban({ ended: { how: "lifted", case: null } });
+    expect((await screen.findByText("Ended")).nextSibling?.textContent).toBe("Lifted");
+  });
+
+  it("isn't expired until the bot lifted it", async () => {
+    ban({});
+    expect(await screen.findByText("Ends")).toBeDefined();
+    expect(screen.queryByText("Expired")).toBeNull();
   });
 });
 

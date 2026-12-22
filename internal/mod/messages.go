@@ -23,6 +23,7 @@ const (
 	cmdUntimeout = "untimeout"
 	cmdKick      = "kick"
 	cmdBan       = "ban"
+	cmdTempban   = "tempban"
 	cmdSoftban   = "softban"
 	cmdUnban     = "unban"
 
@@ -69,6 +70,10 @@ func (o Outcome) Answer() core.Msg {
 		return msgFailed(o.Asked, string(causeOf(o.Err)), sent)
 	case o.Asked == ActionReason:
 		return msgReasonUpdated(number)
+	case o.Change == ChangeEnd:
+		return msgEndChanged(number)
+	case o.Change == ChangePermanent:
+		return msgWasTemporary(number)
 	case o.Case == 0:
 		return msgNoCase(o.Action)
 	case o.DMUnrecorded:
@@ -112,7 +117,7 @@ func logReason(moderator, reason string) core.Msg {
 	return msgLogReason(moderator, reason)
 }
 
-// endsText is the timeout DM's Ends field: the date and the relative time, both Discord's markup.
+// endsText is a DM's Ends field: the date and the relative time, both Discord's markup.
 func endsText(at time.Time) string {
 	return fmt.Sprintf("%s (%s)", discordfmt.Full(at), discordfmt.Relative(at))
 }

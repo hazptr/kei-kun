@@ -31,6 +31,9 @@ func caseActions(v webapi.Viewer) []string {
 	if v.Can(CapWarn) {
 		out = append(out, ActionWarn, ActionNote)
 	}
+	if v.Can(CapBan) {
+		out = append(out, ActionTempban)
+	}
 	return out
 }
 
@@ -67,6 +70,14 @@ func (m *Module) warnMember(r *http.Request, req Warn) (ActionResult, error) {
 // noteMember answers POST /members/{user}/note.
 func (m *Module) noteMember(r *http.Request, req Note) (ActionResult, error) {
 	return m.actOnce(r, req.Once, ActionNote, m.PrepareNote, Options{Reason: req.Text})
+}
+
+// tempbanMember answers POST /members/{user}/tempban. A second request would open another case
+// about the ban's new end, so it goes through actOnce.
+func (m *Module) tempbanMember(r *http.Request, req Tempban) (ActionResult, error) {
+	return m.actOnce(r, req.Once, ActionTempban, m.PrepareTempban, Options{
+		Reason: req.Reason, NoDM: req.DM != nil && !*req.DM, Duration: req.Duration, DeleteMessages: req.DeleteMessages,
+	})
 }
 
 // actOn runs an action about the person {user}: a member action's route is this with its Prepare
@@ -118,7 +129,7 @@ func (m *Module) outcomeOf(r *http.Request, prepare prepareFunc, o Options) (Out
 
 // actionResult is an action that was done, on the wire.
 func actionResult(out Outcome) ActionResult {
-	res := ActionResult{DM: string(out.DM)}
+	res := ActionResult{DM: string(out.DM), Change: out.Change}
 	switch {
 	case out.Case == 0:
 		res.Problem = ProblemCaseNotRecorded

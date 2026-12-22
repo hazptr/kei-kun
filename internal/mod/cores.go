@@ -44,7 +44,7 @@ type Target struct {
 type Options struct {
 	Reason string // the reason, or a note's text
 	NoDM   bool   // don't DM the member
-	// Duration is a timeout's length, as written ("1h30m").
+	// Duration is a timeout's or temporary ban's length, as written ("1h30m").
 	Duration string
 	// DeleteMessages is how far back a ban deletes messages, as written; "" for the action's
 	// default.
@@ -71,13 +71,25 @@ type Outcome struct {
 	// LiftErr is why a softban's ban couldn't be lifted; nil when it was. The action is a ban then,
 	// though one without a clear answer (discorderr) may be lifted all the same.
 	LiftErr error
+	// Change is what a ban command did to a temporary ban already there, one of the Change
+	// constants; "" for an action of its own.
+	Change string
 	// Msg is what Answer says, for an action with an answer of its own; zero for the general one.
 	Msg core.Msg
 }
 
 // Unanswered reports whether Discord gave no clear answer to the action (a timeout, a lost
 // connection, a server error): it may have happened.
-func (o Outcome) Unanswered() bool { return !o.Done && !discorderr.Classify(o.Err).Definite() }
+func (o Outcome) Unanswered() bool {
+	switch {
+	case o.Done, errors.Is(o.Err, errBanGone):
+		return false
+	case errors.Is(o.Err, errBanUnread): // whatever the read's error says, the ban was placed
+		return true
+	default:
+		return !discorderr.Classify(o.Err).Definite()
+	}
+}
 
 // errDiscordUnavailable is a read of Discord an action needs before it does anything, failed: the
 // action wasn't tried.

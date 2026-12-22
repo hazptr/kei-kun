@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hazptr/kei-kun/internal/access/accesstest"
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -63,7 +64,20 @@ type testEnv struct {
 	pool   *pgxpool.Pool
 	svc    *cases.Service
 	posts  *logpost.Poster
+	deps   Deps
 }
+
+// restarted is e with a new module on the same database and Discord, as after a restart. Its loop
+// and commands are called directly: the host keeps the first.
+func (e testEnv) restarted() testEnv {
+	e.mod = New(e.deps)
+	return e
+}
+
+// jobless is the module without its unban loop, whose steps the tests take one by one.
+type jobless struct{ *Module }
+
+func (jobless) Jobs() []core.Job { return nil }
 
 // newEnv builds the module on an inline host over a fresh database, with the guild and its roles
 // cached for the staff rule and the mod log on.
@@ -73,13 +87,17 @@ func newEnv(t *testing.T) testEnv {
 }
 
 // envOpts change the module newEnvWith builds: a store wrapped around the cases service, the
-// module's log handler, the section's resolver (a fakePeople when nil) and the module's locales
-// (testLocales when nil).
+// module's log handler, the section's resolver (a fakePeople when nil), the module's locales
+// (testLocales when nil), its clock (testNow when nil), what it calls of Discord wrapped, and the
+// global rate limit.
 type envOpts struct {
 	wrap    func(caseStore) caseStore
 	log     slog.Handler
 	people  peopleResolver
 	locales locales
+	now     func() time.Time
+	rest    func(discordREST) discordREST
+	global  actionq.GlobalLimit
 }
 
 // twoLocales answer the member with one printer and write what the server reads with another.
@@ -125,7 +143,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	acc := testAccess(t)
 	h := host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()}, GuildID: discordtest.GuildID,
-		Intents: gateway.IntentGuilds, Inline: true, Access: acc, Members: c.Caches,
+		Intents: gateway.IntentGuilds | gateway.IntentGuildModeration, Inline: true, Access: acc, Members: c.Caches,
 	}, log)
 	var store caseStore = svc
 	if o.wrap != nil {
@@ -144,11 +162,19 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 	if o.locales == nil {
 		o.locales = testLocales(t)
 	}
-	m := New(Deps{
-		GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: r, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
-		Section: sec, Now: testNow, Log: modLogger,
-	})
-	if err := h.Register(m); err != nil {
+	if o.now == nil {
+		o.now = testNow
+	}
+	var modREST discordREST = r
+	if o.rest != nil {
+		modREST = o.rest(r)
+	}
+	deps := Deps{
+		GuildID: discordtest.GuildID, DB: pool, Cases: store, REST: modREST, Access: acc, Caches: c.Caches, Self: c, Locales: o.locales,
+		Posts: posts, Shared: shared, Global: o.global, Section: sec, Now: o.now, Log: modLogger,
+	}
+	m := New(deps)
+	if err := h.Register(jobless{m}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Start(t.Context()); err != nil {
@@ -159,7 +185,7 @@ func newEnvWith(t *testing.T, o envOpts) testEnv {
 			t.Error(err)
 		}
 	})
-	return testEnv{host: h, mod: m, client: c, rest: r, pool: pool, svc: svc, posts: posts}
+	return testEnv{host: h, mod: m, client: c, rest: r, pool: pool, svc: svc, posts: posts, deps: deps}
 }
 
 // startDMCoolOff starts the cases service's DM cool-off: a DM to another user refused with
@@ -251,11 +277,11 @@ func TestCommands(t *testing.T) {
 				c.Create.DefaultMemberPermissions, c.Create.Contexts)
 		}
 	}
-	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "softban", "unban"}
+	want := []string{"case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("commands = %v, want %v", names, want)
 	}
-	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 4, 2} {
+	for i, n := range []int{1, 1, 2, 2, 3, 4, 2, 3, 4, 5, 4, 2} {
 		if len(cmds[i].Create.Options) != n {
 			t.Errorf("/%s options = %+v, want %d", cmds[i].Create.Name, cmds[i].Create.Options, n)
 		}
@@ -296,7 +322,8 @@ func checkMemberCommands(t *testing.T, cmds []core.Command) {
 	want := map[string][]string{
 		"timeout": {"member", "duration", "reason", "dm"}, "untimeout": {"member", "reason"}, "kick": {"member", "reason", "dm"},
 		"ban": {"user", "reason", "delete_messages", "dm"}, "softban": {"member", "reason", "delete_messages", "dm"},
-		"unban": {"user", "reason"},
+		"tempban": {"user", "duration", "reason", "delete_messages", "dm"},
+		"unban":   {"user", "reason"},
 	}
 	for j := range cmds {
 		c := &cmds[j]
@@ -387,6 +414,7 @@ func TestGates(t *testing.T) {
 		{"untimeout", memberAction("untimeout"), action("Moderate Members", true)},
 		{"kick", memberAction("kick"), action("Kick Members", false)},
 		{"ban", memberAction("ban"), action("Ban Members", true)},
+		{"tempban", memberAction("tempban"), action("Ban Members", true)},
 		{"softban", memberAction("softban"), action("Ban Members", true)},
 		{"unban", memberAction("unban"), action("Ban Members", true)},
 	}
@@ -672,7 +700,7 @@ func TestDeclarations(t *testing.T) {
 		maps.Copy(caps, c.Caps)
 	}
 	if got := fmt.Sprint(caps); got != "map[/ban:mod.ban /case:mod.cases.view /history:mod.cases.view /kick:mod.kick "+
-		"/note:mod.warn /reason:mod.cases.edit /softban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
+		"/note:mod.warn /reason:mod.cases.edit /softban:mod.ban /tempban:mod.ban /timeout:mod.timeout /unban:mod.ban "+
 		"/untimeout:mod.timeout /warn:mod.warn]" {
 		t.Errorf("Caps %s", got)
 	}

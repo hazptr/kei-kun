@@ -15,7 +15,7 @@ in Go with Postgres, as one container.
   member, recording whether the DM got through; `/note` records a note; `/reason` edits a case's
   reason. For staff only.
 - **Member actions** ([docs](docs/commands.md)): `/timeout`, `/untimeout`, `/kick`, `/ban` (members
-  and users not in the server), `/softban` and `/unban`, each recorded as a case with the reason in
+  and users not in the server), `/tempban` (the bot lifts it at its end), `/softban` and `/unban`, each recorded as a case with the reason in
   Discord's audit log; timeouts, kicks and bans DM the member. Staff, the owner and members at or
   above the bot's or the moderator's highest role are refused. For staff only.
 - **Shadow mode** ([docs](docs/antispam.md#shadow-mode)): anti-spam detects and alerts without

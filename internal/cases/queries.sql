@@ -55,6 +55,20 @@ WHERE id = sqlc.arg(id) AND log_message_id = sqlc.arg(log_message_id)::bigint;
 -- name: SetCaseDM :execrows
 UPDATE cases SET dm = sqlc.narg(dm)::text WHERE id = sqlc.arg(id);
 
+-- name: CloseCase :one
+-- Only an open temporary ban: a case ends once.
+UPDATE cases SET active = false, extra = extra || sqlc.arg(ended)::jsonb
+WHERE id = sqlc.arg(id) AND action = 'tempban' AND active
+RETURNING *;
+
+-- name: FirstBanSince :one
+-- The first ban of a user the bot itself recorded after a time.
+SELECT * FROM cases
+WHERE guild_id = sqlc.arg(guild_id) AND target_id = sqlc.arg(target_id) AND action IN ('ban', 'softban')
+  AND source <> 'audit' AND created_at > sqlc.arg(since)
+ORDER BY number
+LIMIT 1;
+
 -- name: CountRecentCases :one
 -- A member's cases of one source whose end (expires_at, else created_at) is within the window
 -- before now(): the database's clock, the one created_at was written with.

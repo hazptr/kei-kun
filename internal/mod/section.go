@@ -62,6 +62,7 @@ func (m *Module) API(r *webapi.Router) {
 	warn := r.Need(CapWarn)
 	webapi.Post(warn, PathWarn, m.warnMember)
 	webapi.Post(warn, PathNote, m.noteMember)
+	webapi.Post(r.Need(CapBan), PathTempban, m.tempbanMember)
 }
 
 // caseCursor is the case list's position: the last case's number.
@@ -109,7 +110,7 @@ func (m *Module) listCases(r *http.Request) (Cases, error) {
 		c := &found[i]
 		page.Items = append(page.Items, CaseRow{
 			Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: c.ModeratorID, Source: c.Source,
-			CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, Reason: rowReason(c.Reason), DM: string(c.DM),
+			CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, Ended: ended(c.End), Reason: rowReason(c.Reason), DM: string(c.DM),
 		})
 		ids = append(ids, c.TargetID, c.ModeratorID)
 	}
@@ -149,7 +150,7 @@ func (m *Module) caseView(r *http.Request, number int) (Case, error) {
 	}
 	out := Case{
 		Number: c.Number, Action: c.Action, TargetID: c.TargetID, ModeratorID: c.ModeratorID, Reason: c.Reason,
-		Source: c.Source, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, DM: string(c.DM),
+		Source: c.Source, CreatedAt: c.CreatedAt, ExpiresAt: c.ExpiresAt, Ended: ended(c.End), DM: string(c.DM),
 		ReasonEditedAt: c.ReasonEditedAt, ReasonEditedBy: optionalID(c.ReasonEditedBy),
 		AuditEntryID: optionalID(c.AuditEntryID), Extra: c.Extra, Actions: caseActions(webapi.ViewerOf(r)),
 	}
@@ -181,6 +182,18 @@ func caseNumber(s string) bool {
 
 // maxCaseNumber is the largest number a case may have (the INTEGER column).
 const maxCaseNumber = 1<<31 - 1
+
+// ended is e on the wire; nil for a case nothing ended.
+func ended(e cases.End) *Ended {
+	switch {
+	case e.How == "":
+		return nil
+	case e.Case == 0:
+		return &Ended{How: e.How}
+	default:
+		return &Ended{How: e.How, Case: &e.Case}
+	}
+}
 
 // optionalID is id as a nullable wire value: nil for zero.
 func optionalID(id snowflake.ID) *snowflake.ID {

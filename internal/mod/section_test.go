@@ -118,8 +118,8 @@ func list(t *testing.T, m *Module, query string) Cases {
 
 func numbers(rows []CaseRow) []int {
 	out := make([]int, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, r.Number)
+	for i := range rows {
+		out = append(out, rows[i].Number)
 	}
 	return out
 }
@@ -188,7 +188,7 @@ func TestSectionProvider(t *testing.T) {
 	want := []string{
 		"GET /cases read mod.cases.view", "GET /cases/{n} read mod.cases.view",
 		"PATCH /cases/{n}/reason change mod.cases.edit", "POST /members/{user}/warn change mod.warn",
-		"POST /members/{user}/note change mod.warn",
+		"POST /members/{user}/note change mod.warn", "POST /members/{user}/tempban change mod.ban",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("endpoints %q, want %q", got, want)

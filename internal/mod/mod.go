@@ -1,7 +1,7 @@
 // Package mod holds the moderation commands: /case shows one case, /history a member's cases a
 // page at a time, /reason edits a case's reason, /note and /warn open a case about a member (a
-// warning DMs them), and /timeout, /untimeout, /kick, /ban, /softban and /unban act on a member
-// through Discord and open the action's case. Each is gated on a capability (ADR 0018: the
+// warning DMs them), and /timeout, /untimeout, /kick, /ban, /tempban, /softban and /unban act on
+// a member through Discord and open the action's case; a loop ends the temporary bans (expiry.go). Each is gated on a capability (ADR 0018: the
 // host's gate checks it before the handler runs) and answers ephemerally. The dashboard's
 // Moderation section (section.go) shows the cases and takes the same actions through the same
 // cores (cores.go, acts.go).
@@ -20,7 +20,9 @@ import (
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hazptr/kei-kun/internal/actionq"
 	"github.com/hazptr/kei-kun/internal/cases"
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/db"
@@ -41,6 +43,9 @@ type caseStore interface {
 	SetDM(ctx context.Context, q db.DBTX, caseID int64, dm cases.DM) error
 	Post(ctx context.Context, caseID int64, with logpost.Post)
 	RefreshPost(ctx context.Context, c cases.Case)
+	ByID(ctx context.Context, q db.DBTX, id int64) (cases.Case, bool, error)
+	Close(ctx context.Context, q db.DBTX, caseID int64, end cases.End) (cases.Case, bool, error)
+	BanSince(ctx context.Context, q db.DBTX, guildID, targetID snowflake.ID, since time.Time) (cases.Case, bool, error)
 	SendDM(ctx context.Context, userID snowflake.ID, class cases.DMClass, embed discord.Embed) cases.DM
 }
 
@@ -74,16 +79,27 @@ type identity interface {
 	ID() snowflake.ID
 }
 
-// Module is the moderation commands and the dashboard's Moderation section.
+// poster posts to the mod log (logpost.Poster); a call queues and never waits for Discord.
+type poster interface {
+	Enqueue(ctx context.Context, channelID snowflake.ID, p logpost.Post)
+}
+
+// Module is the moderation commands, the dashboard's Moderation section and the end of temporary
+// bans.
 type Module struct {
 	guild   snowflake.ID
-	db      db.DBTX
+	db      *pgxpool.Pool
 	cases   caseStore
 	rest    discordREST
 	access  scopeChecker
 	caches  memberCache
 	self    identity
 	locales locales
+	posts   poster
+	shared  core.Source[core.Shared]
+	global  actionq.GlobalLimit // nil: never waits for it
+	locks   *banLocks
+	woken   chan struct{} // holds one token: the unban loop should look again
 	section Section
 	once    *onceStore // the dashboard's warnings and notes, by their dialog's ID
 	now     func() time.Time
@@ -93,15 +109,20 @@ type Module struct {
 // Deps are the module's dependencies.
 type Deps struct {
 	GuildID snowflake.ID // the bound server
-	DB      db.DBTX      // the pool
+	DB      *pgxpool.Pool
 	Cases   caseStore    // keeps the cases, their posts and the members' DMs
 	REST    discordREST  // the client's Rest
 	Access  scopeChecker // answers mod.protected for a target Caches resolve
 	Caches  memberCache  // the client's Caches; answers the role hierarchy too
 	Self    identity     // the bot (the client)
 	Locales locales
+	Posts   poster                   // the mod log's lines about temporary bans
+	Shared  core.Source[core.Shared] // its channel
+	// Global has the end of temporary bans wait while a global rate-limit reset is pending (main's
+	// restlimit.Limiter); nil never waits.
+	Global  actionq.GlobalLimit
 	Section Section // the zero Section while the module isn't listed as a dashboard section
-	// Now dates reason edits and timeouts; a case's opening time is the database's clock
+	// Now dates reason edits, timeouts and every time of a temporary ban; a case's opening time is the database's clock
 	// (cases.Service.Create).
 	Now func() time.Time
 	Log *slog.Logger
@@ -113,17 +134,23 @@ var (
 	_ core.Permissioned = (*Module)(nil)
 	_ core.Capable      = (*Module)(nil)
 	_ core.Scoped       = (*Module)(nil)
+	_ core.Worker       = (*Module)(nil)
+	_ core.Listener     = (*Module)(nil)
+	_ core.Reporter     = (*Module)(nil)
 )
 
-// Permissions is what the member actions need: /timeout and /untimeout, /kick, and /ban,
-// /softban and /unban (botPermission).
-const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers
+// Permissions is what the member actions need: /timeout and /untimeout, /kick, and /ban, /tempban,
+// /softban and /unban (botPermission); and View Audit Log, for the bans and unbans done outside the
+// bot (onAudit).
+const Permissions = discord.PermissionModerateMembers | discord.PermissionKickMembers | discord.PermissionBanMembers |
+	discord.PermissionViewAuditLog
 
 // New returns the module.
 func New(d Deps) *Module {
 	return &Module{
 		guild: d.GuildID, db: d.DB, cases: d.Cases, rest: d.REST, access: d.Access, caches: d.Caches, self: d.Self,
-		locales: d.Locales, section: d.Section, once: newOnceStore(), now: d.Now, log: d.Log.With(slog.String("module", "mod")),
+		locales: d.Locales, posts: d.Posts, shared: d.Shared, global: d.Global, locks: newBanLocks(), woken: make(chan struct{}, 1),
+		section: d.Section, once: newOnceStore(), now: d.Now, log: d.Log.With(slog.String("module", "mod")),
 	}
 }
 
@@ -134,7 +161,7 @@ func (m *Module) Name() string { return "mod" }
 func (*Module) Permissions() discord.Permissions { return Permissions }
 
 // Commands implements core.Commander: /case, /history, /reason, /note, /warn, /timeout,
-// /untimeout, /kick, /ban, /softban and /unban, each under its capability.
+// /untimeout, /kick, /ban, /tempban, /softban and /unban, each under its capability.
 func (m *Module) Commands() []core.Command {
 	minNumber := 1
 	return append([]core.Command{

@@ -91,6 +91,45 @@ func (q *Queries) ClearLogMessage(ctx context.Context, db DBTX, arg ClearLogMess
 	return result.RowsAffected(), nil
 }
 
+const closeCase = `-- name: CloseCase :one
+UPDATE cases SET active = false, extra = extra || $1::jsonb
+WHERE id = $2 AND action = 'tempban' AND active
+RETURNING id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra
+`
+
+type CloseCaseParams struct {
+	Ended []byte
+	ID    int64
+}
+
+// Only an open temporary ban: a case ends once.
+func (q *Queries) CloseCase(ctx context.Context, db DBTX, arg CloseCaseParams) (Case, error) {
+	row := db.QueryRow(ctx, closeCase, arg.Ended, arg.ID)
+	var i Case
+	err := row.Scan(
+		&i.ID,
+		&i.GuildID,
+		&i.Number,
+		&i.Action,
+		&i.TargetID,
+		&i.ModeratorID,
+		&i.Reason,
+		&i.Source,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LogChannelID,
+		&i.LogMessageID,
+		&i.LogExtra,
+		&i.ReasonEditedBy,
+		&i.ReasonEditedAt,
+		&i.Dm,
+		&i.Active,
+		&i.AuditEntryID,
+		&i.Extra,
+	)
+	return i, err
+}
+
 const countRecentCases = `-- name: CountRecentCases :one
 SELECT count(*)::bigint FROM cases
 WHERE guild_id = $1 AND target_id = $2 AND source = $3
@@ -174,6 +213,48 @@ func (q *Queries) CreateCase(ctx context.Context, db DBTX, arg CreateCaseParams)
 		arg.Dm,
 		arg.Extra,
 	)
+	var i Case
+	err := row.Scan(
+		&i.ID,
+		&i.GuildID,
+		&i.Number,
+		&i.Action,
+		&i.TargetID,
+		&i.ModeratorID,
+		&i.Reason,
+		&i.Source,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LogChannelID,
+		&i.LogMessageID,
+		&i.LogExtra,
+		&i.ReasonEditedBy,
+		&i.ReasonEditedAt,
+		&i.Dm,
+		&i.Active,
+		&i.AuditEntryID,
+		&i.Extra,
+	)
+	return i, err
+}
+
+const firstBanSince = `-- name: FirstBanSince :one
+SELECT id, guild_id, number, action, target_id, moderator_id, reason, source, created_at, expires_at, log_channel_id, log_message_id, log_extra, reason_edited_by, reason_edited_at, dm, active, audit_entry_id, extra FROM cases
+WHERE guild_id = $1 AND target_id = $2 AND action IN ('ban', 'softban')
+  AND source <> 'audit' AND created_at > $3
+ORDER BY number
+LIMIT 1
+`
+
+type FirstBanSinceParams struct {
+	GuildID  int64
+	TargetID int64
+	Since    time.Time
+}
+
+// The first ban of a user the bot itself recorded after a time.
+func (q *Queries) FirstBanSince(ctx context.Context, db DBTX, arg FirstBanSinceParams) (Case, error) {
+	row := db.QueryRow(ctx, firstBanSince, arg.GuildID, arg.TargetID, arg.Since)
 	var i Case
 	err := row.Scan(
 		&i.ID,

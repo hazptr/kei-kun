@@ -21,7 +21,7 @@ const (
 	CapTimeout core.CapID = "mod.timeout"
 	// CapKick is /kick.
 	CapKick core.CapID = "mod.kick"
-	// CapBan is /ban, /softban and /unban.
+	// CapBan is /ban, /tempban, /softban and /unban, and the dashboard's temporary ban.
 	CapBan core.CapID = "mod.ban"
 	// ScopeProtected can't be the target of the mod commands.
 	ScopeProtected core.ScopeID = "mod.protected"
@@ -73,3 +73,7 @@ func (*Module) Capabilities() []core.Capability { return Capabilities() }
 
 // Scopes implements core.Scoped.
 func (*Module) Scopes() []core.Scope { return Scopes() }
+
+// OffNote is the note the module's mode control shows under Off: the module Off runs nothing, so
+// temporary bans end at the next start with it On.
+func OffNote() core.Msg { return msgOffNote() }

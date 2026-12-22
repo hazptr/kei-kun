@@ -223,7 +223,7 @@ func TestBuildHost(t *testing.T) {
 	for _, c := range created {
 		cmds = append(cmds, c.CommandName())
 	}
-	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "softban", "unban", "emoji", "emoji-manage", "Add emoji", "status"}; !slices.Equal(cmds, want) {
+	if want := []string{"tag", "tags", "ext", "issue", "rank", "leaderboard", "case", "history", "reason", "note", "warn", "timeout", "untimeout", "kick", "ban", "tempban", "softban", "unban", "emoji", "emoji-manage", "Add emoji", "status"}; !slices.Equal(cmds, want) {
 		t.Errorf("commands = %v, want %v", cmds, want)
 	}
 	rows := h.Health(t.Context())

@@ -227,6 +227,46 @@
 }
 {
   "type": 1,
+  "name": "tempban",
+  "description": "Ban a user for a time",
+  "options": [
+    {
+      "type": 6,
+      "name": "user",
+      "description": "User",
+      "required": true
+    },
+    {
+      "type": 3,
+      "name": "duration",
+      "description": "Length, 1m to 365d: 10m, 1h, 1d",
+      "required": true,
+      "max_length": 32
+    },
+    {
+      "type": 3,
+      "name": "reason",
+      "description": "Reason, also in the audit log",
+      "max_length": 512
+    },
+    {
+      "type": 3,
+      "name": "delete_messages",
+      "description": "Delete their messages of the last 0 to 1w (default: 0)",
+      "max_length": 32
+    },
+    {
+      "type": 5,
+      "name": "dm",
+      "description": "DM the member (default: on)"
+    }
+  ],
+  "contexts": [
+    0
+  ]
+}
+{
+  "type": 1,
   "name": "softban",
   "description": "Ban and unban a member, deleting their messages",
   "options": [

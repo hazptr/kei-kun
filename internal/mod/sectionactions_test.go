@@ -35,7 +35,7 @@ func staffViewer() webapi.Viewer {
 	return webapi.Viewer{
 		UserID: staffID, Name: "Nick", Username: "someone",
 		Member: core.Member{UserID: staffID, RoleIDs: []snowflake.ID{staffRole}, Permissions: botPermissions},
-		Caps:   []core.CapID{CapCasesEdit, CapCasesView, CapWarn},
+		Caps:   []core.CapID{CapBan, CapCasesEdit, CapCasesView, CapWarn},
 	}
 }
 
@@ -108,8 +108,13 @@ func (e testEnv) traces(t *testing.T, source string) string {
 		t.Errorf("source %q, want %q", c.Source, source)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s target=%d moderator=%d dm=%s reason=%q edited=%d %v\n", c.Action, c.TargetID, c.ModeratorID, c.DM, c.Reason,
-		c.ReasonEditedBy, c.ReasonEditedAt)
+	fmt.Fprintf(&b, "%s target=%d moderator=%d dm=%s reason=%q edited=%d %v expires=%v\n", c.Action, c.TargetID, c.ModeratorID, c.DM,
+		c.Reason, c.ReasonEditedBy, c.ReasonEditedAt, c.ExpiresAt)
+	for _, call := range e.rest.Calls() {
+		if call.Method == discordtest.MethodAddBan {
+			fmt.Fprintf(&b, "ban %d span=%s reason=%q\n", call.UserID, call.DeleteSpan, call.Reason)
+		}
+	}
 	const footer = `,"footer":{"text":"via dashboard"}`
 	out := func(what string, v any) {
 		line := jsonLine(t, v)
@@ -146,18 +151,28 @@ func TestSameOnBothSurfaces(t *testing.T) {
 	}{
 		{
 			name: "warn", command: warned(warnArgs{target: member, reason: " rude **again** "}),
-			route: change{path: PathWarn, value: user, body: `{"reason":" rude **again** "}`}, answer: `{"case":1,"dm":"sent","problem":""}`,
+			route: change{path: PathWarn, value: user, body: `{"reason":" rude **again** "}`}, answer: `{"case":1,"dm":"sent","problem":"","change":""}`,
 			audit: "warning: " + user + ", case 1",
 		},
 		{
 			name: "warn without DM", command: warned(warnArgs{target: member, reason: "rude", dm: ptr(false)}),
-			route: change{path: PathWarn, value: user, body: `{"reason":"rude","dm":false}`}, answer: `{"case":1,"dm":"off","problem":""}`,
+			route: change{path: PathWarn, value: user, body: `{"reason":"rude","dm":false}`}, answer: `{"case":1,"dm":"off","problem":"","change":""}`,
 			audit: "warning: " + user + ", case 1",
 		},
 		{
 			name: "note", command: noted(" watch\nthis "),
-			route: change{path: PathNote, value: user, body: `{"text":" watch\nthis "}`}, answer: `{"case":1,"dm":"","problem":""}`,
+			route: change{path: PathNote, value: user, body: `{"text":" watch\nthis "}`}, answer: `{"case":1,"dm":"","problem":"","change":""}`,
 			audit: "note: " + user + ", case 1",
+		},
+		{
+			name: "tempban", command: act("tempban", func(a *actionArgs) { a.span = ptr("1d") }),
+			route:  change{path: PathTempban, value: user, body: `{"duration":"1h","reason":"spam","deleteMessages":"1d"}`},
+			answer: `{"case":1,"dm":"sent","problem":"","change":""}`, audit: "temporary ban: " + user + ", case 1",
+		},
+		{
+			name: "tempban without DM", command: act("tempban", func(a *actionArgs) { a.reason, a.dm = nil, ptr(false) }),
+			route:  change{path: PathTempban, value: user, body: `{"duration":"1h","dm":false}`},
+			answer: `{"case":1,"dm":"off","problem":"","change":""}`, audit: "temporary ban: " + user + ", case 1",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -227,6 +242,13 @@ func TestRoutesRefuse(t *testing.T) {
 		{"once too long", nil, change{path: PathNote, value: user, body: `{"text":"x","once":"` + strings.Repeat("x", MaxOnce+1) + `"}`}, "400 bad_request: Bad request."},
 		{"note empty", nil, change{path: PathNote, value: user, body: `{"text":" "}`}, "409 refused: Note: empty."},
 		{"note too long", nil, change{path: PathNote, value: user, body: `{"text":"` + long + `"}`}, "409 refused: Note: over 512 characters."},
+		{"tempban self", func(e testEnv) { e.discordMember(staffID) }, change{path: PathTempban, value: staffID.String(), body: `{"duration":"1h"}`}, "409 refused: Not for yourself."},
+		{"tempban protected", func(e testEnv) { e.discordMember(memberID, staffRole) }, change{path: PathTempban, value: user, body: `{"duration":"1h"}`}, "409 refused: Protected member."},
+		{"tempban a higher role", func(e testEnv) { e.discordMember(memberID, midRole) }, change{path: PathTempban, value: user, body: `{"duration":"1h"}`}, "409 refused: Role not below yours."},
+		{"tempban without a duration", nil, change{path: PathTempban, value: user, body: `{}`}, "409 refused: Duration: invalid."},
+		{"tempban too short", nil, change{path: PathTempban, value: user, body: `{"duration":"30s"}`}, "409 refused: Duration: 1m to 365d."},
+		{"tempban bad span", nil, change{path: PathTempban, value: user, body: `{"duration":"1h","deleteMessages":"8d"}`}, "409 refused: Delete messages: 0 to 1w."},
+		{"tempban of a banned user", func(e testEnv) { e.rest.SetBanned(memberID) }, change{path: PathTempban, value: user, body: `{"duration":"1h"}`}, "409 refused: Already banned."},
 		{"reason empty", nil, change{path: PathCaseReason, value: "1", body: `{"reason":" ","baseReason":"reason 1"}`}, "409 refused: Reason: empty."},
 		{"reason too long", nil, change{path: PathCaseReason, value: "1", body: `{"reason":"` + long + `","baseReason":"reason 1"}`}, "409 refused: Reason: over 512 characters."},
 		{"reason changed since", nil, change{path: PathCaseReason, value: "1", body: `{"reason":"x","baseReason":"other"}`}, "409 conflict: Conflict."},
@@ -333,7 +355,7 @@ func TestRouteAfterwards(t *testing.T) {
 		e := newEnv(t)
 		e.discordMember(memberID)
 		fails(discordtest.MethodCreateMessage, rest.JSONErrorCodeCannotSendMessagesToThisUser)(t, e)
-		if got := e.send(t, warn); got.body != `{"case":1,"dm":"failed","problem":""}` {
+		if got := e.send(t, warn); got.body != `{"case":1,"dm":"failed","problem":"","change":""}` {
 			t.Errorf("%+v", got)
 		}
 	})
@@ -341,7 +363,7 @@ func TestRouteAfterwards(t *testing.T) {
 		t.Parallel()
 		e := newEnvWith(t, envOpts{wrap: noSetDM})
 		e.discordMember(memberID)
-		if got := e.send(t, warn); got.body != `{"case":1,"dm":"sent","problem":"dm_not_recorded"}` {
+		if got := e.send(t, warn); got.body != `{"case":1,"dm":"sent","problem":"dm_not_recorded","change":""}` {
 			t.Errorf("%+v", got)
 		}
 	})
@@ -523,6 +545,7 @@ func TestCaseActions(t *testing.T) {
 		{[]core.CapID{CapCasesView}, []string{}},
 		{[]core.CapID{CapCasesEdit, CapCasesView}, []string{ActionReason}},
 		{[]core.CapID{CapCasesView, CapWarn}, []string{ActionWarn, ActionNote}},
+		{[]core.CapID{CapBan, CapCasesView}, []string{ActionTempban}},
 	} {
 		if got := caseActions(webapi.Viewer{Caps: tt.caps}); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%v: %v, want %v", tt.caps, got, tt.want)
@@ -592,7 +615,7 @@ func TestCommandsPseudo(t *testing.T) {
 				i18ntest.NoEnglish(t, rangeValue.ReplaceAllString(texts[0], ""))
 			}
 			for _, r := range reasons {
-				if !strings.HasPrefix(r, "By someone") {
+				if !strings.HasPrefix(r, "By someone") && !strings.HasPrefix(r, "Tempban 1 · By someone") {
 					t.Errorf("audit log reason %q not in the server's language", r)
 				}
 			}

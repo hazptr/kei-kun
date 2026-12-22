@@ -30,12 +30,16 @@ const (
 	PathWarn = "/members/{user}/warn"
 	// PathNote adds a note about anyone, in the server or not (POST Note, mod.warn): ActionResult.
 	PathNote = "/members/{user}/note"
+	// PathTempban bans anyone, in the server or not, for a time (POST Tempban, mod.ban):
+	// ActionResult.
+	PathTempban = "/members/{user}/tempban"
 )
 
 // The actions about a person by the names their cases, their routes and Case.Actions use.
 const (
-	ActionWarn = "warn"
-	ActionNote = "note"
+	ActionWarn    = "warn"
+	ActionNote    = "note"
+	ActionTempban = "tempban"
 )
 
 // ActionReason is the case action editing its reason (Case.Actions).
@@ -77,9 +81,22 @@ type Note struct {
 	Once string `json:"once,omitempty"`
 }
 
-// MaxOnce is the longest Once of a Warn or a Note: a random ID its dialog gives every press, so that
-// one sent again after its answer was lost gets the first one's result, and with another text or DM
-// 409 refused. Absent, each request is an action of its own.
+// Tempban is POST /members/{user}/tempban. The bot lifts the ban at its end; for someone it has
+// banned for a time already, the request moves the end.
+type Tempban struct {
+	// Duration is how long, as /tempban takes it ("7d", "1d12h"): one minute to 365 days.
+	Duration string `json:"duration"`
+	Reason   string `json:"reason,omitempty"`
+	// DeleteMessages is how far back to delete their messages, as /tempban takes it, up to 7 days;
+	// absent: none.
+	DeleteMessages string `json:"deleteMessages,omitempty"`
+	DM             *bool  `json:"dm,omitempty"` // DM a member first; absent: yes
+	Once           string `json:"once,omitempty"`
+}
+
+// MaxOnce is the longest Once of a Warn, a Note or a Tempban: a random ID its dialog gives every press, so that
+// one sent again after its answer was lost gets the first one's result, and asking for
+// anything else 409 refused. Absent, each request is an action of its own.
 const MaxOnce = 64
 
 // The problems of an action that was done.
@@ -90,12 +107,22 @@ const (
 	ProblemDMNotRecorded = "dm_not_recorded"
 )
 
+// What an action did to a temporary ban that was there already.
+const (
+	// ChangeEnd: a tempban moved its end.
+	ChangeEnd = "end_changed"
+	// ChangePermanent: a ban made it permanent.
+	ChangePermanent = "was_temporary"
+)
+
 // ActionResult is what an action about a person did.
 type ActionResult struct {
 	Case *int   `json:"case" tstype:"number | null,required"` // the case opened; null if it couldn't be
 	DM   string `json:"dm"`                                   // sent, failed, off or skipped; "" for an action that sends none
 	// Problem is one of the Problem constants; "" none.
 	Problem string `json:"problem"`
+	// Change is one of the Change constants; "" when the action did what it says.
+	Change string `json:"change"`
 }
 
 // MaxFilterIDs is how many members, and how many moderators, one case list may filter by.
@@ -119,12 +146,21 @@ type CaseRow struct {
 	Action      string       `json:"action"`
 	TargetID    snowflake.ID `json:"targetId"`
 	ModeratorID snowflake.ID `json:"moderatorId"`
-	Source      string       `json:"source"` // bot, antispam, audit or dashboard
+	Source      string       `json:"source"` // bot, antispam, audit, dashboard or expiry
 	CreatedAt   time.Time    `json:"createdAt"`
 	ExpiresAt   *time.Time   `json:"expiresAt" tstype:"string | null,required"` // null when it doesn't expire
+	Ended       *Ended       `json:"ended" tstype:"Ended | null,required"`      // how a temporary ban ended; null before, and for other actions
 	// Reason is the reason's first 200 characters on one line, ending in "…" when cut; "" none.
 	Reason string `json:"reason"`
 	DM     string `json:"dm"` // pending, sent, failed, off or skipped; "" for an action that sends none
+}
+
+// Ended is how a temporary ban ended.
+type Ended struct {
+	// How is over (its time came), lifted (before that), changed (it got another end) or permanent
+	// (another ban replaced it).
+	How  string `json:"how"`
+	Case *int   `json:"case" tstype:"number | null,required"` // the case that ended it; null for none
 }
 
 // Case is GET /cases/{n}: the case in full.
@@ -137,6 +173,7 @@ type Case struct {
 	Source      string       `json:"source"`
 	CreatedAt   time.Time    `json:"createdAt"`
 	ExpiresAt   *time.Time   `json:"expiresAt" tstype:"string | null,required"`
+	Ended       *Ended       `json:"ended" tstype:"Ended | null,required"` // as in CaseRow
 	DM          string       `json:"dm"`
 	// JumpURL links the case's post in the mod log; "" without one.
 	JumpURL string `json:"jumpUrl"`
@@ -148,7 +185,7 @@ type Case struct {
 	// Extra is what the acting feature recorded with the case (anti-spam: honeypot_message_id).
 	Extra map[string]any `json:"extra" tstype:"{ [key: string]: unknown }"`
 	// Actions are what the viewer may do from the case: ActionReason, and the actions about its
-	// target (ActionWarn, ActionNote).
+	// target (ActionWarn, ActionNote, ActionTempban).
 	Actions []string `json:"actions"`
 	// People names the target, the moderator and the last reason editor, keyed by ID.
 	People map[snowflake.ID]people.Person `json:"people"`

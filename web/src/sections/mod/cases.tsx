@@ -38,6 +38,7 @@ import {
   type CaseFilters,
   caseFilters,
   casesQuery,
+  endLabels,
   filterSearch,
   labelOf,
   maxQuery,
@@ -388,16 +389,21 @@ export function ActionBadge({ action }: { readonly action: string }) {
   );
 }
 
-/** When an expiring case ends: "Ends in 3 days", or "Expired". */
-function Expiry({ at }: { readonly at: string | null }) {
+/** When an expiring case ends: "Ends in 3 days", or "Expired"; how a temporary ban ended, or that
+ * the bot is still to lift it. */
+function Expiry({ c }: { readonly c: CaseRow }) {
   const now = useNow();
-  if (at === null) {
+  if (c.expiresAt === null) {
     return null;
   }
-  const ended = Date.parse(at) <= now;
+  const over = c.action === "tempban" ? t("mod.ending") : t("mod.expired");
+  const text =
+    Date.parse(c.expiresAt) <= now
+      ? over
+      : t("mod.endsAt", { when: relativeTime(c.expiresAt, now) });
   return (
     <span className="whitespace-nowrap text-muted-foreground text-xs">
-      {ended ? t("mod.expired") : t("mod.endsAt", { when: relativeTime(at, now) })}
+      {c.ended === null ? text : labelOf(endLabels, c.ended.how)}
     </span>
   );
 }
@@ -431,7 +437,7 @@ const TableRow = memo(function TableRow({ c, target, moderator, search }: RowPro
       <td className="px-4 py-3">
         <div className="flex flex-col items-start gap-1">
           <ActionBadge action={c.action} />
-          <Expiry at={c.expiresAt} />
+          <Expiry c={c} />
         </div>
       </td>
       <td className="px-4 py-2">
@@ -502,7 +508,7 @@ const CaseCard = memo(function CaseCard({ c, target, search }: RowProps) {
       </div>
       <div className="flex min-w-0 items-baseline gap-2 text-sm">
         <Reason text={c.reason} className="min-w-0 flex-1 truncate" />
-        <Expiry at={c.expiresAt} />
+        <Expiry c={c} />
       </div>
     </li>
   );

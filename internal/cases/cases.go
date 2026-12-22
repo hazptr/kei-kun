@@ -60,7 +60,9 @@ type Case struct {
 	DM           DM
 	Active       bool
 	AuditEntryID snowflake.ID // zero unless Source is audit
-	Extra        map[string]any
+	// End is how the action ended, once Close recorded it; the zero End before.
+	End   End
+	Extra map[string]any
 }
 
 // Page is one page of a member's cases, newest first: its number (from 1), how many pages and
@@ -80,6 +82,8 @@ const (
 	// SourceDashboard is a staff action taken from the dashboard (ADR 0013 §11); it counts as a
 	// staff action wherever SourceBot does.
 	SourceDashboard = "dashboard"
+	// SourceExpiry is the bot lifting a temporary ban at its end (ADR 0025 §3).
+	SourceExpiry = "expiry"
 )
 
 // ErrUnknownSource is returned for a source that isn't one of Sources.
@@ -88,7 +92,7 @@ var ErrUnknownSource = errors.New("unknown case source")
 // checkSource returns ErrUnknownSource for a source that isn't one of the Source constants.
 func checkSource(source string) error {
 	switch source {
-	case SourceBot, SourceAntispam, SourceAudit, SourceDashboard:
+	case SourceBot, SourceAntispam, SourceAudit, SourceDashboard, SourceExpiry:
 		return nil
 	default:
 		return fmt.Errorf("source %q: %w", source, ErrUnknownSource)
@@ -202,6 +206,11 @@ func (s *Service) Get(ctx context.Context, q db.DBTX, guildID snowflake.ID, numb
 	}
 	row, err := queries.New().GetCase(ctx, q, queries.GetCaseParams{GuildID: db.ID64(guildID), Number: int32(number)})
 	return found(row, err, fmt.Sprintf("get case %d", number))
+}
+
+// ByID returns the case with database ID id; false if there is none.
+func (s *Service) ByID(ctx context.Context, q db.DBTX, id int64) (Case, bool, error) {
+	return getByID(ctx, q, id)
 }
 
 // getByID returns the case with database ID id; false if there is none.
@@ -353,6 +362,7 @@ func fromRow(r queries.Case) (Case, error) {
 	if err := json.Unmarshal(r.Extra, &c.Extra); err != nil {
 		return Case{}, fmt.Errorf("decode extra of case %d: %w", r.Number, err)
 	}
+	c.End = takeEnd(c.Extra)
 	if err := json.Unmarshal(r.LogExtra, &c.LogDetail); err != nil {
 		return Case{}, fmt.Errorf("decode log detail of case %d: %w", r.Number, err)
 	}

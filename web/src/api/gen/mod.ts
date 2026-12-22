@@ -32,6 +32,11 @@ export const PathWarn = "/members/{user}/warn";
  */
 export const PathNote = "/members/{user}/note";
 /**
+ * PathTempban bans anyone, in the server or not, for a time (POST Tempban, mod.ban):
+ * ActionResult.
+ */
+export const PathTempban = "/members/{user}/tempban";
+/**
  * The actions about a person by the names their cases, their routes and Case.Actions use.
  */
 export const ActionWarn = "warn";
@@ -39,6 +44,10 @@ export const ActionWarn = "warn";
  * The actions about a person by the names their cases, their routes and Case.Actions use.
  */
 export const ActionNote = "note";
+/**
+ * The actions about a person by the names their cases, their routes and Case.Actions use.
+ */
+export const ActionTempban = "tempban";
 /**
  * ActionReason is the case action editing its reason (Case.Actions).
  */
@@ -88,9 +97,27 @@ export interface Note {
   once?: string;
 }
 /**
- * MaxOnce is the longest Once of a Warn or a Note: a random ID its dialog gives every press, so that
- * one sent again after its answer was lost gets the first one's result, and with another text or DM
- * 409 refused. Absent, each request is an action of its own.
+ * Tempban is POST /members/{user}/tempban. The bot lifts the ban at its end; for someone it has
+ * banned for a time already, the request moves the end.
+ */
+export interface Tempban {
+  /**
+   * Duration is how long, as /tempban takes it ("7d", "1d12h"): one minute to 365 days.
+   */
+  duration: string;
+  reason?: string;
+  /**
+   * DeleteMessages is how far back to delete their messages, as /tempban takes it, up to 7 days;
+   * absent: none.
+   */
+  deleteMessages?: string;
+  dm?: boolean; // DM a member first; absent: yes
+  once?: string;
+}
+/**
+ * MaxOnce is the longest Once of a Warn, a Note or a Tempban: a random ID its dialog gives every press, so that
+ * one sent again after its answer was lost gets the first one's result, and asking for
+ * anything else 409 refused. Absent, each request is an action of its own.
  */
 export const MaxOnce = 64;
 /**
@@ -102,6 +129,14 @@ export const ProblemCaseNotRecorded = "case_not_recorded";
  */
 export const ProblemDMNotRecorded = "dm_not_recorded";
 /**
+ * ChangeEnd: a tempban moved its end.
+ */
+export const ChangeEnd = "end_changed";
+/**
+ * ChangePermanent: a ban made it permanent.
+ */
+export const ChangePermanent = "was_temporary";
+/**
  * ActionResult is what an action about a person did.
  */
 export interface ActionResult {
@@ -111,6 +146,10 @@ export interface ActionResult {
    * Problem is one of the Problem constants; "" none.
    */
   problem: string;
+  /**
+   * Change is one of the Change constants; "" when the action did what it says.
+   */
+  change: string;
 }
 /**
  * MaxFilterIDs is how many members, and how many moderators, one case list may filter by.
@@ -140,14 +179,26 @@ export interface CaseRow {
   action: string;
   targetId: string;
   moderatorId: string;
-  source: string; // bot, antispam, audit or dashboard
+  source: string; // bot, antispam, audit, dashboard or expiry
   createdAt: string;
   expiresAt: string | null; // null when it doesn't expire
+  ended: Ended | null; // how a temporary ban ended; null before, and for other actions
   /**
    * Reason is the reason's first 200 characters on one line, ending in "…" when cut; "" none.
    */
   reason: string;
   dm: string; // pending, sent, failed, off or skipped; "" for an action that sends none
+}
+/**
+ * Ended is how a temporary ban ended.
+ */
+export interface Ended {
+  /**
+   * How is over (its time came), lifted (before that), changed (it got another end) or permanent
+   * (another ban replaced it).
+   */
+  how: string;
+  case: number | null; // the case that ended it; null for none
 }
 /**
  * Case is GET /cases/{n}: the case in full.
@@ -161,6 +212,7 @@ export interface Case {
   source: string;
   createdAt: string;
   expiresAt: string | null;
+  ended: Ended | null; // as in CaseRow
   dm: string;
   /**
    * JumpURL links the case's post in the mod log; "" without one.
@@ -181,7 +233,7 @@ export interface Case {
   extra: { [key: string]: unknown };
   /**
    * Actions are what the viewer may do from the case: ActionReason, and the actions about its
-   * target (ActionWarn, ActionNote).
+   * target (ActionWarn, ActionNote, ActionTempban).
    */
   actions: string[];
   /**
