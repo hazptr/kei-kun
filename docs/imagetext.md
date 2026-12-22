@@ -71,8 +71,10 @@ the Overview and in `/status`, count since the start:
 
 Strangers' files are decoded there and not next to the bot's token. The container has no network, no
 capabilities and a read-only filesystem; the bot reaches it through a Unix socket in a volume the two
-share. `/run/ocr` belongs to uid 65532, the user of both images, in the volume Docker creates; a bind
-mount must be made so (`chown 65532:65532`).
+share, 1 MiB in memory and read-only for the bot. `/run/ocr` belongs to uid 65532, the user of both
+images; a bind mount in its place must be made so (`chown 65532:65532`). The bot takes nothing the reader
+answers on trust: a version or error code that isn't one is dropped, control characters go from the
+text, and it stops after 200 lines.
 
 | Request | Answer |
 |---|---|
@@ -95,9 +97,9 @@ An error is `{"error":"<code>"}`:
 | | |
 |---|---|
 | 600 ordinary images | median 0.5 s, 95% under 1.4 s, longest 3.4 s |
-| 16 megapixels full of text | 3 to 5 s |
+| 16 megapixels full of text | 3 to 6 s |
 | Memory after ordinary images | about 220 to 260 MiB |
-| Memory, the most expensive images it accepts | 440 MiB |
+| Memory, the most expensive images it accepts | 460 MiB |
 
 `mem_limit` is set from the last row, which the reader's `TestWorstCaseMemory` holds below 512 MiB.
 

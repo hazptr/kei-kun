@@ -80,6 +80,20 @@ func TestClientReadText(t *testing.T) {
 	}
 }
 
+// TestClientReadHostile: a reader taken over by a file it decoded sends text no feature has to clean.
+func TestClientReadHostile(t *testing.T) {
+	t.Parallel()
+	body := `{"lines":[{"text":"HTTP\u0000 error\n403"},{"text":" \n "}` + strings.Repeat(`,{"text":"x"}`, 10_000) + `]}`
+	text, err := newClient(serve(t, answer(200, body))).Read(t.Context(), []byte("img"))
+	if err != nil || len(text.Lines) != maxLines || text.Lines[0].Text != "HTTP  error 403" || text.Lines[1].Text != "x" {
+		t.Errorf("Read = %d lines, %v", len(text.Lines), err)
+	}
+	_, err = newClient(serve(t, answer(500, `{"error":"`+strings.Repeat("a", 1000)+`"}`))).Read(t.Context(), []byte("img"))
+	if err == nil || len(err.Error()) > 100 {
+		t.Errorf("error %v, want the status alone", err)
+	}
+}
+
 func TestClientCheck(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -93,6 +107,14 @@ func TestClientCheck(t *testing.T) {
 			tb.Helper()
 			return serve(tb, answer(200, `{"version":"1.2.3"}`))
 		}, StateRunning, "1.2.3", false},
+		{"version too long", func(tb testing.TB) string {
+			tb.Helper()
+			return serve(tb, answer(200, `{"version":"`+strings.Repeat("1", 200_000)+`"}`))
+		}, StateRunning, "", false},
+		{"version that is a link", func(tb testing.TB) string {
+			tb.Helper()
+			return serve(tb, answer(200, `{"version":"[1](https://example.org)"}`))
+		}, StateRunning, "", false},
 		{"no AVX2", func(tb testing.TB) string {
 			tb.Helper()
 			return serve(tb, answer(503, `{"error":"no_avx2"}`))

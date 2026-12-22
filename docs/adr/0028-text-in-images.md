@@ -317,8 +317,9 @@ read, and the counts health shows.
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 640m # from the worst-case run: 440 MiB
+    mem_limit: 640m # from the worst-case run: 460 MiB
     cpus: 1
+    pids_limit: 100
     environment: { GOMEMLIMIT: 128MiB, GOGC: "50" }
     volumes: ["ocr:/run/ocr"]
     restart: unless-stopped
@@ -328,11 +329,10 @@ read, and the counts health shows.
   sets the bot's `OCR_SOCKET=/run/ocr/ocr.sock`, as it does `MODLOG_ATTACHMENT_DIR`; unset, the
   state is `not running`.
 - Off, the default: the image isn't pulled, nothing runs, the bot's image and memory are as before;
-  compose makes one empty volume.
+  compose makes one empty volume, a tmpfs of 1 MiB.
 - **`mem_limit`** comes from a run in the reader's tests: every shape compiled, then the most
   expensive images it accepts, over and over.
-- The bot mounts `ocr` too; both images hold `/run/ocr` owned by uid 65532, as `/data/attachments`
-  is. The reader removes a stale socket when it starts. The bot starts without waiting for it.
+- The bot mounts `ocr` too, read-only; the volume belongs to uid 65532, the user of both images. The reader removes a stale socket when it starts. The bot starts without waiting for it.
 
 ## Consequences
 

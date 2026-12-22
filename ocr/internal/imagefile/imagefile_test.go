@@ -80,7 +80,7 @@ func TestDecode(t *testing.T) {
 
 func TestDecodeRefuses(t *testing.T) {
 	t.Parallel()
-	deep, err := hostile.PNG(4, 3, 16)
+	deep, err := hostile.PNG(100, 90, 16)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +112,19 @@ func TestDecodeRefuses(t *testing.T) {
 				t.Errorf("Decode = %v, %v; want %v", m != nil, err, tt.want)
 			}
 		})
+	}
+}
+
+// TestAcceptModels: the models that take several times the memory are refused before decoding.
+func TestAcceptModels(t *testing.T) {
+	t.Parallel()
+	for _, m := range []color.Model{color.CMYKModel, color.RGBA64Model, color.NRGBA64Model, color.Gray16Model} {
+		if err := accept(image.Config{ColorModel: m, Width: 100, Height: 90}); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("accept(%v) = %v", m, err)
+		}
+	}
+	if err := accept(image.Config{ColorModel: color.RGBAModel, Width: 100, Height: 90}); err != nil {
+		t.Error(err)
 	}
 }
 

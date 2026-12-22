@@ -37,7 +37,7 @@ services:
     # image reader's socket.
     volumes:
       - attachments:/data/attachments
-      - ocr:/run/ocr
+      - ocr:/run/ocr:ro
     # A hard limit, and a soft one for Go's collector below it so a burst (member chunking, a raid's
     # log backlog) collects before the kernel kills the process.
     mem_limit: 1536m
@@ -84,9 +84,10 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
-    # The most expensive images it accepts take 430 MiB (ocr's TestWorstCaseMemory).
+    # The most expensive images it accepts take up to 460 MiB (ocr's TestWorstCaseMemory).
     mem_limit: 640m
     cpus: 1
+    pids_limit: 100
     environment:
       GOMEMLIMIT: 128MiB
       GOGC: "50"
@@ -126,8 +127,12 @@ volumes:
   pgdata:
   # Owned by the image's nonroot user (uid 65532) when Docker creates it.
   attachments:
-  # The image reader's socket, owned likewise.
+  # The image reader's socket, in memory: the reader can't fill the disk.
   ocr:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=65532,gid=65532,mode=0700
 
 secrets:
   # The tunnel's token, in ./tunnel-token (gitignored); only the tunnel profile needs it.

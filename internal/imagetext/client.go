@@ -9,15 +9,26 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
+	"unicode"
 )
 
-// maxAnswer caps the reader's answer: 200 lines are far less.
-const maxAnswer = 256 << 10
-
-// The reader's error codes the client tells apart (ocr/internal/server).
+// Limits of what the reader's answers may hold. It decodes strangers' files, so the bot trusts them no
+// more than the files: a version or code that isn't one never reaches the health, logs or /status.
 const (
-	codeBusy   = "busy"
-	codeNoAVX2 = "no_avx2"
+	maxAnswer  = 256 << 10 // 200 lines are far less
+	maxLines   = 200
+	maxVersion = 64
+)
+
+// The reader's error codes (ocr/internal/server).
+const (
+	codeBusy        = "busy"
+	codeNoAVX2      = "no_avx2"
+	codeTooLarge    = "too_large"
+	codeUnsupported = "unsupported"
+	codeTimeout     = "timeout"
+	codeInternal    = "internal"
 )
 
 // client is the reader's HTTP API over its Unix socket.
@@ -61,7 +72,50 @@ func (c *client) Read(ctx context.Context, img []byte) (Text, error) {
 	if err := c.do(ctx, http.MethodPost, "/v1/read", bytes.NewReader(img), &t); err != nil {
 		return Text{}, err
 	}
-	return t, nil
+	return Text{Lines: cleaned(t.Lines)}, nil
+}
+
+// cleaned is lines without control characters, the empty ones and those past maxLines.
+func cleaned(lines []Line) []Line {
+	var out []Line
+	for _, l := range lines {
+		l.Text = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return ' '
+			}
+			return r
+		}, l.Text))
+		if l.Text == "" {
+			continue
+		}
+		if out = append(out, l); len(out) == maxLines {
+			break
+		}
+	}
+	return out
+}
+
+// version is v when it reads as one, else "".
+func version(v string) string {
+	const others = ".+_-"
+	for _, r := range v {
+		if (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && !strings.ContainsRune(others, r) {
+			return ""
+		}
+	}
+	if len(v) > maxVersion {
+		return ""
+	}
+	return v
+}
+
+// errorCode is code when the reader has it, else "".
+func errorCode(code string) string {
+	switch code {
+	case codeBusy, codeNoAVX2, codeTooLarge, codeUnsupported, codeTimeout, codeInternal:
+		return code
+	}
+	return ""
 }
 
 // Check asks for the reader's state and version; err is why it isn't running.
@@ -76,7 +130,7 @@ func (c *client) Check(ctx context.Context) (State, string, error) {
 	if err != nil {
 		return StateNotRunning, "", err
 	}
-	return StateRunning, v.Version, nil
+	return StateRunning, version(v.Version), nil
 }
 
 func (c *client) do(ctx context.Context, method, path string, body io.Reader, out any) error {
@@ -100,7 +154,7 @@ func (c *client) do(ctx context.Context, method, path string, body io.Reader, ou
 			Error string `json:"error"`
 		}
 		_ = json.Unmarshal(answer, &e) // no code: the status says enough
-		return &answerError{status: resp.StatusCode, code: e.Error}
+		return &answerError{status: resp.StatusCode, code: errorCode(e.Error)}
 	}
 	if err := json.Unmarshal(answer, out); err != nil {
 		return fmt.Errorf("image reader's answer: %w", err)
