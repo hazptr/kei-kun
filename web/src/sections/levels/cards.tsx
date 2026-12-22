@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { RotateCw, Save, Trash2, Upload } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/api/gen/levels";
 import { CodeConflict } from "@/api/gen/webapi";
 import { ApiError, useApi } from "@/app/api";
+import { latest, useInstall } from "@/app/form-base";
 import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
 import { Problem } from "@/components/form";
@@ -93,7 +94,7 @@ function afterSave(d: Draft | null, sent: SaveCards, saved: Cards): Draft | null
 
 function Editor({ cards }: { readonly cards: Cards }) {
   const api = useApi();
-  const queryClient = useQueryClient();
+  const install = useInstall();
   const id = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
   const accent = draft?.accent ?? cards.accent;
@@ -106,11 +107,15 @@ function Editor({ cards }: { readonly cards: Cards }) {
   if (color !== undefined && color !== shown) {
     setShown(color);
   }
-  const store = (next: Cards) => queryClient.setQueryData(cardsKey, next);
+  const store = (next: Cards) =>
+    install<Cards>(
+      cardsKey,
+      latest(next, (c) => c.version),
+    );
   const save = useMutation({
     mutationFn: (body: SaveCards) => api.send<Cards>("POST", cardsPath, body),
-    onSuccess: (next, sent) => {
-      store(next);
+    onSuccess: async (next, sent) => {
+      await store(next);
       setDraft((d) => afterSave(d, sent, next));
     },
   });
@@ -120,7 +125,7 @@ function Editor({ cards }: { readonly cards: Cards }) {
       : undefined;
   // Their look under the edits made here, which the next Save puts over it.
   const reload = (now: Cards) => {
-    store(now);
+    void store(now);
     setDraft((d) => d && { ...d, base: now.version });
     save.reset();
   };
@@ -185,12 +190,12 @@ function Editor({ cards }: { readonly cards: Cards }) {
         </div>
         <CardImage
           cards={cards}
-          onUploaded={(next) => {
-            store(next);
+          onUploaded={async (next) => {
+            await store(next);
             edit({ background: CardCustom });
           }}
-          onRemoved={(next) => {
-            store(next);
+          onRemoved={async (next) => {
+            await store(next);
             setDraft((d) => (d?.background === CardCustom ? { ...d, background: undefined } : d));
           }}
         />
@@ -226,8 +231,8 @@ function CardImage({
   onRemoved,
 }: {
   readonly cards: Cards;
-  readonly onUploaded: (next: Cards) => void;
-  readonly onRemoved: (next: Cards) => void;
+  readonly onUploaded: (next: Cards) => Promise<void>;
+  readonly onRemoved: (next: Cards) => Promise<void>;
 }) {
   const api = useApi();
   const input = useRef<HTMLInputElement>(null);

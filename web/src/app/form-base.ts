@@ -137,12 +137,13 @@ export function useFormBase<T, E extends Edits<T>>(o: BaseOptions<T, E>): FormBa
   const [failed, setFailed] = useState(false);
 
   let base = current;
+  let kept = false;
   let conflict: Conflict<T> | null = null;
   if (edits !== null) {
     base = edits.base;
     const later =
       current !== base && (version === undefined || newer(version(current), version(base)));
-    const kept = later && same?.(edits, current) === true;
+    kept = later && same?.(edits, current) === true;
     if (kept) {
       base = current;
     }
@@ -174,7 +175,8 @@ export function useFormBase<T, E extends Edits<T>>(o: BaseOptions<T, E>): FormBa
     if (edits === null && save.error !== null) {
       save.reset();
     }
-    setEdits((e) => update(e, current));
+    // Edits whose base moved along go on from the record on screen.
+    setEdits((e) => update(e !== null && kept ? { ...e, base } : e, current));
   };
   return { edits, edit, base, conflict, reload, discard };
 }

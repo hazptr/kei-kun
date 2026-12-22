@@ -274,6 +274,28 @@ describe("access page", () => {
     expect(within(row("Status")).getByText("Helpers")).toBeDefined();
   });
 
+  it("keeps what was edited while the row's save was running", async () => {
+    const answers = [deferred<unknown>(), deferred<unknown>()];
+    const bodies: unknown[] = [];
+    const { user } = renderAccess(accessDoc(), {
+      send: <T,>(_m: string, _p: string, body?: unknown) => {
+        bodies.push(body);
+        return answers[bodies.length - 1]?.promise as Promise<T>;
+      },
+    });
+    await addHelpers(user, "Status");
+    await user.click(within(row("Status")).getByRole("button", { name: "Save" }));
+    await user.click(within(row("Status")).getByRole("button", { name: "Add role" }));
+    await user.click(await screen.findByRole("option", { name: "Mods" }));
+    answers[0]?.resolve(later({}, "status.view", { groups: ["staff", "helpers"] }));
+    const save = await within(row("Status")).findByRole("button", { name: "Save" });
+    await waitFor(() => expect(save).toHaveProperty("disabled", false));
+    expect(within(row("Status")).getByText("Mods")).toBeDefined();
+    expect(within(row("Status")).queryByRole("alert")).toBeNull();
+    await user.click(save);
+    expect(bodies[1]).toMatchObject({ baseRevision: 4 });
+  });
+
   it("shows what was saved, not a document read before the save and answered after it", async () => {
     const late = deferred<unknown>();
     let slow = false;

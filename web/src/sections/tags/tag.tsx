@@ -271,19 +271,24 @@ function EditTagForm({
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <BodyField
-        id={`${id}-body`}
-        label={t("tags.body")}
-        value={content}
-        onChange={(v) => form.change({ content: v })}
-      />
-      <EmbedPart id={`${id}-embed`} value={embed} onChange={(v) => form.change({ embed: v })} />
-      <RolesField id={`${id}-roles`} value={roles} onChange={(v) => form.change({ roles: v })} />
-      <DeleteCallField
-        id={`${id}-delete`}
-        value={deleteCall}
-        onChange={(v) => form.change({ deleteCall: v })}
-      />
+      <fieldset
+        disabled={form.saving}
+        className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
+      >
+        <BodyField
+          id={`${id}-body`}
+          label={t("tags.body")}
+          value={content}
+          onChange={(v) => form.change({ content: v })}
+        />
+        <EmbedPart id={`${id}-embed`} value={embed} onChange={(v) => form.change({ embed: v })} />
+        <RolesField id={`${id}-roles`} value={roles} onChange={(v) => form.change({ roles: v })} />
+        <DeleteCallField
+          id={`${id}-delete`}
+          value={deleteCall}
+          onChange={(v) => form.change({ deleteCall: v })}
+        />
+      </fieldset>
       <ConflictNotice
         conflict={form.conflict}
         detail={(now) => <ChangedBy by={now.updatedBy} people={now.people} at={now.updatedAt} />}

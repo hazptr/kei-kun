@@ -159,6 +159,26 @@ describe("emoji management", () => {
     expect(screen.getByRole("button", { name: "Actions: hello" })).toBeDefined();
   });
 
+  it("renames again before the list is read again", async () => {
+    let got: unknown = managedList();
+    const m = manageApi(
+      () => got,
+      () => {
+        got = new Promise(() => undefined);
+        return edited({ name: "hello" });
+      },
+    );
+    const { user } = render(m.api);
+    await user.click(await screen.findByRole("button", { name: "Actions: wave" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    await user.type(screen.getByRole("textbox", { name: "New name: wave" }), "2{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Actions: hello" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    await user.type(screen.getByRole("textbox", { name: "New name: hello" }), "3{Enter}");
+    await waitFor(() => expect(m.sent).toHaveLength(2));
+    expect(m.sent[1]).toMatchObject({ body: { baseName: "hello" } });
+  });
+
   it("keeps a roles edit when someone else's shows in a refetch", async () => {
     let got: unknown = managedList();
     const m = manageApi(() => got);

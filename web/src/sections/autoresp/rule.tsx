@@ -194,7 +194,7 @@ function RuleForm<T>({
     <>
       <form onSubmit={submit} className="rounded-lg border p-4 md:p-6">
         <fieldset
-          disabled={!canManage}
+          disabled={!canManage || form.saving}
           className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0 disabled:opacity-70"
         >
           <RuleFields

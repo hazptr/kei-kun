@@ -22,7 +22,7 @@ import type {
 } from "@/api/gen/emoji";
 import { MaxName } from "@/api/gen/emoji";
 import { useApi } from "@/app/api";
-import { useRecordForm, useReread } from "@/app/form-base";
+import { useInstall, useRecordForm, useReread } from "@/app/form-base";
 import { errorText } from "@/app/states";
 import { t } from "@/app/strings";
 import { ConflictNotice, Problem } from "@/components/form";
@@ -362,9 +362,15 @@ function SelectTile({
 function useEditEmoji(id: string) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const install = useInstall();
   return async (body: EditEmoji): Promise<Emoji> => {
     try {
-      return (await api.send<Edited>("PATCH", editPath(id), body)).emoji;
+      const { emoji } = await api.send<Edited>("PATCH", editPath(id), body);
+      await install<List>(
+        listKey,
+        (l) => l && { ...l, emoji: l.emoji.map((e) => (e.id === id ? emoji : e)) },
+      );
+      return emoji;
     } finally {
       void queryClient.invalidateQueries({ queryKey: listKey });
     }

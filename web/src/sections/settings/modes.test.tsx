@@ -217,6 +217,36 @@ describe("Modules page", () => {
     expect(api.sent).toEqual([]);
   });
 
+  it("goes on from another admin's change on screen", async () => {
+    const api = modesApi();
+    const { user, queryClient } = renderApp(api, { path: "/modules", sections: [section] });
+    const pick = async (label: string, name: string) =>
+      user.click(
+        within(await screen.findByRole("radiogroup", { name: `Mode: ${label}` })).getByRole(
+          "radio",
+          { name },
+        ),
+      );
+    const before = await screen.findByRole("radiogroup", { name: "Mode: Tags" }).then(() => {
+      const stored = mode("Tags");
+      return stored === undefined ? "Off" : stored;
+    });
+    await pick("Anti-spam", "Shadow");
+    api.elsewhere({ tags: before === "On" ? "off" : "on" });
+    await refetched(queryClient, ["settings"]);
+    await waitFor(() => expect(mode("Tags")).toBe(before === "On" ? "Off" : "On"));
+    await pick("Tags", before);
+    expect(mode("Tags")).toBe(before);
+    expect(screen.queryByText("Changed elsewhere")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.sent).toHaveLength(1));
+    expect(api.sent[0]?.body).toEqual({
+      baseVersion: 4,
+      values: { antispam: "shadow", tags: before.toLowerCase() },
+      reset: [],
+    });
+  });
+
   it("saves against the new revision when another module's mode changed", async () => {
     const api = modesApi();
     const { user, queryClient } = renderApp(api, { path: "/modules", sections: [section] });

@@ -101,8 +101,8 @@ export interface AccessRecord<V> {
   readonly conflict: Conflict<Access> | null;
   readonly saving: boolean;
   readonly error: unknown;
-  /** Saves a change of the row, unless the record changed elsewhere; the edit is dropped once it is
-   * in. */
+  /** Saves a change of the row, unless the record changed elsewhere; what it saved is no edit
+   * any more. */
   readonly save: (change: AccessChange) => void;
   readonly reload: () => Promise<void>;
   readonly discard: () => void;
@@ -144,7 +144,19 @@ export function useAccessRecord<V>(
     error: form.conflict === null ? save.error : null,
     save: (change) => {
       if (form.conflict === null) {
-        save.mutate({ base: form.base, change }, { onSuccess: () => form.edit(() => null) });
+        const sent = form.edits?.value;
+        save.mutate(
+          { base: form.base, change },
+          {
+            // Changes made while the save was in flight move onto what it saved.
+            onSuccess: (saved) =>
+              form.edit((e) =>
+                e === null || e.value === sent || same(e.value, of(saved) ?? stored)
+                  ? null
+                  : { base: saved, value: e.value },
+              ),
+          },
+        );
       }
     },
     reload: form.reload,

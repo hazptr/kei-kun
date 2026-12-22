@@ -191,7 +191,7 @@ viewer: [dashboard.md](dashboard.md#changed-elsewhere).
 **The route takes the base and refuses a stale one.** The body carries the record's version as the
 editor read it (`baseVersion`, `baseRevision`, `baseUpdatedAt`), compared in the write's transaction:
 another or a missing one is `409` `webapi.CodeConflict`. A record without a version carries the values
-the edit replaces (`baseName`). A conflict may answer the current record as `data`.
+the edit replaces (`baseName`; a missing one is `400`). A conflict may answer the current record as `data`.
 
 **A form of one record's fields** uses `useRecordForm`:
 

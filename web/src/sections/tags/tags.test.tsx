@@ -364,6 +364,36 @@ describe("tag page", () => {
     expect(document.querySelector("pre")?.textContent).toBe("Theirs.");
   });
 
+  it("takes no typing while the save runs", async () => {
+    const answer = deferred<unknown>();
+    const { api } = tagsApi({ [path]: tag() }, () => answer.promise);
+    const { user } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const box = screen.getByRole("textbox", { name: "Body" });
+    await user.type(box, "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.type(box, "lost");
+    expect(box).toHaveProperty("value", `${tag().content}!`);
+    answer.resolve(theirs());
+    await waitFor(() => expect(document.querySelector("pre")?.textContent).toBe("Theirs."));
+  });
+
+  it("keeps a half-typed color when someone else's save shows in a refetch", async () => {
+    const gets: Record<string, unknown> = {
+      [path]: tag({ embed: { title: "T", color: 0x112233 } }),
+    };
+    const { api } = tagsApi(gets);
+    const { user, queryClient } = render(api, "/m/tags/5");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByRole("textbox", { name: "Color" }), "{Backspace}");
+    gets[path] = tag({
+      embed: { title: "T", color: 0xff0000 },
+      updatedAt: "2026-12-12T00:00:00Z",
+    });
+    await refetched(queryClient);
+    expect(screen.getByRole("textbox", { name: "Color" })).toHaveProperty("value", "#11223");
+  });
+
   it("shows a refusal of the edit, and Cancel drops the edit", async () => {
     const { api } = tagsApi({ [path]: tag() }, () =>
       apiError(503, "member_unknown", "Your roles aren't known yet. Try again shortly."),

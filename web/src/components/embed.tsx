@@ -75,10 +75,12 @@ function ColorField({
 }) {
   const [typed, setTyped] = useState(colorHex(value));
   const [shown, setShown] = useState(value);
-  // A color that didn't come from here (a form without edits follows its record) replaces the text.
+  // A color that didn't come from here (a form without edits follows its record) replaces the text,
+  // unless it is half typed.
   if (value !== shown) {
     setShown(value);
-    if (parseColor(typed) !== (value ?? 0)) {
+    const c = parseColor(typed);
+    if (c !== undefined && c !== (value ?? 0)) {
       setTyped(colorHex(value));
     }
   }
