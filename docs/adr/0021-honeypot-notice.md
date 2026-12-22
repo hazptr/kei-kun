@@ -366,8 +366,9 @@ a channel overwrite denying one shows as `failed` until `perms-channels` checks 
 
 The maintainer, 2026-12-22: the plain text should look good: a heading, a short text, a picture of
 a honeypot and a live count of the bans, all editable on the dashboard with a live preview. This
-supersedes §1's default texts, §2's "plain content" and "no content is stored", §3 steps 5 and 6
-where they compare or adopt a message, and §5's "no route, panel". Detection, the punishment, the
+supersedes §1's default texts, §2's "plain content" and "no content is stored", §3 where it deletes
+the row (it now only forgets the message), steps 5 and 6 where they compare or adopt a message, and
+§5's "no route, panel". Detection, the punishment, the
 queue's priorities, §3's job and retries, the modes and the statuses stay.
 
 ### Options
@@ -375,10 +376,10 @@ queue's priorities, §3's job and retries, the modes and the statuses stay.
 1. **Layout**: (a) an embed: thumbnail and text, but the counter can only be a field or footer; (b)
    **Discord's component layout**: a container with an accent color, a section with the picture
    beside heading and text, and a button that can't be pressed as the counter.
-2. **A plain notice** (posted before this amendment, or by hand): (a) edit it into a card: Discord
-   wants its `content` set to `null` in the same edit, which disgo's `MessageUpdate` can't send;
-   (b) post the card, then delete the plain one: a stop in between leaves two; (c) **delete, then
-   post**: a stop in between leaves none, which the next start posts.
+2. **A plain notice** (posted before this amendment, or by hand): (a) **edit it into a card**, in one
+   request that also empties its `content`: Discord refuses the edit without that and takes it with
+   `""`; (b) post the card, then delete the plain one: a stop in between leaves two; (c) delete, then
+   post: a stop in between, or a refused post, leaves none.
 3. **Knowing what the message shows**: (a) compare what Discord returns: it rewrites component IDs
    and media links, so every version of Discord's rendering would have to be undone; (b) **a hash
    of what was sent, in the row**.
@@ -389,7 +390,7 @@ queue's priorities, §3's job and retries, the modes and the statuses stay.
 6. **The preview's texts**: (a) copies in the dashboard's strings, in the viewer's language; (b) **a
    section route** with the server's texts and count.
 
-### Decision: 1b, 2c, 3b, 4b, 5c, 6b
+### Decision: 1b, 2a, 3b, 4b, 5c, 6b
 
 **Settings**, after `honeypot_notice`, none with an environment variable:
 
@@ -397,7 +398,7 @@ queue's priorities, §3's job and retries, the modes and the statuses stay.
 |---|---|---|---|
 | `honeypot_notice_heading` | string, optional, placeholder | `""` | up to 200 characters; empty: the catalog's, in the server language |
 | `honeypot_notice_text` | unchanged | `""` | a text already set is kept as written; empty: the default for the action, now shorter |
-| `honeypot_notice_image` | string, optional | `""` | an https link; empty: the bot's own picture |
+| `honeypot_notice_image` | string, optional | `""` | an https link whose host has a dot inside (Discord refuses others); empty: the bot's own picture |
 | `honeypot_notice_color` | string, optional | `""` | `#rrggbb`; empty: no accent |
 | `honeypot_notice_counter` | bool | `true` | show the counter |
 | `honeypot_notice_count_start` | int | `0` | 0 to 1,000,000,000, added to the count |
@@ -411,12 +412,21 @@ There is one layout; a refused card is a failed notice, never a plain text inste
 **The row** gains `card` (migration `00040_honeypot_card.sql`): a hash of the components and the
 picture sent, `''` for unknown. A message with the component flag and the wanted hash is left alone;
 another hash is an edit. The hash is cleared before an edit and written after it, so an edit that
-was cut, and may have landed, is made again.
+was cut, and may have landed, is made again. The row outlives its message: when the message is
+deleted, by hand or because the notice is off or moved, the row stays with `message_id` 0, so it says
+whether the server has ever had a notice.
 
-**Adoption** takes the newest card, else the newest plain message as before. A plain message, from
-the row or adopted, is replaced: deleted, then the card posted. Before the delete the caches are
-asked for the permissions the card needs; one missing is `failed` and the plain notice stays. A
-delete that fails keeps it too.
+**A plain message**, from the row or adopted, is edited into the card in place, so nothing is deleted
+to be posted again. An edit Discord refuses leaves the plain notice standing, `failed`, and is tried
+again as any other.
+
+**Adoption** takes the newest card. Only on a server that never had a notice, so without a row, it
+takes the newest plain message instead when there is no card: the hand-posted notice. After that a
+plain message is something else the bot said (a tag, an auto response) and is never touched.
+
+**Deletes in the channel** unverify the notice (§3) only when they name its message, or when no
+message is known while an item is queued or running. So a raid's deletes cause no reads while the
+counter's item runs.
 
 **The counter** is `honeypot_notice_count_start` plus the server's hits that were banned: not
 shadow, and no error or a case (a softban whose unban failed has both, and the member is banned). A
@@ -443,23 +453,29 @@ declares it). In the honeypot channel it is needed only for the bot's own pictur
   edited once per 5 minutes while it lasts, and once within 5 minutes of its end with the whole
   count. Bans go first; past 500 waiting actions the low share refuses the notice item, whose count
   stays due, and the job queues it again every 5 s until it is let in.
-- **Discord down**: the edit is retried a minute after each failure (ten after a refusal), always
-  with the count then; no post, no delete. The message shows the old number meanwhile.
+- **Discord down**: the edit is retried a minute after each failure (ten after a refusal), with the
+  count last read, read again once a newer one is due: at most about 5 minutes old when it gets
+  through, and followed by the rest. No post, no delete. The message shows the old number meanwhile.
 - **Database down**: no count, so nothing is sent; status `retrying`, tried again a minute later.
   Hits whose rows fail to write in the outage are never counted.
 - **Restart**: a count due is forgotten with the process, but the start counts and reads the message
   anyway, and edits only if the hash differs: the number is right after any restart, at the cost of
   one read.
 - **A notice of the version before**: its row's hash is `''` and its message is plain, so the first
-  run On replaces it. In Shadow it is `would edit` and stays.
-- **Stopped between the delete and the post**: the next start scans and, finding no card, adopts the
-  newest plain message of the bot's or posts. If the bot had written another plain message there by
-  hand, that one is replaced too.
-- **The post is refused after the delete** (a bad picture link, say): the channel has no notice and
-  the status says why; retried every ten minutes, or at once when a setting changes.
+  run On edits it into the card, the same message. In Shadow it is `would edit` and stays.
+- **Stopped during that edit**: it landed or not; the next start reads the message and edits it again.
+- **Discord refuses the card** (a picture link it doesn't like, a missing permission): a notice that
+  is up, plain or card, stays as it was; with none up, none is posted. The status says why; retried
+  every ten minutes, or at once when a setting changes. Each try leaves the bot's other messages
+  alone. A dead link, or one that is no picture, isn't refused: the card shows no picture.
+- **The notice deleted by hand, or turned off and on**: only a card is looked for, then one is
+  posted. A plain notice posted by hand after the server's first notice isn't adopted.
+- **The honeypot channel changes**: the old channel's notice is deleted first, since it is no longer
+  true there, then the new one posted, as in §3.
 - **Shadow**: hits don't count, nothing is written, and the counter makes no work.
 - **Going back to the version before**: it reads a card as an edited notice (its text differs) and
-  its edit is refused by Discord; delete the card by hand and it posts its own.
+  its edit is refused by Discord; delete the card by hand and it posts its own. The migration's Down
+  drops rows without a message, which that version doesn't know.
 
 ### Consequences
 

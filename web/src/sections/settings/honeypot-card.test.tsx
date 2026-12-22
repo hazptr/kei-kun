@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render as mount, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Notice } from "@/api/gen/antispam";
 import type { Field } from "@/api/gen/settingsapi";
@@ -6,7 +6,7 @@ import type { Api } from "@/app/api";
 import { fakeApi, me, renderApp } from "@/test/app";
 import { expectNoEnglish, pseudo, renderedTexts } from "@/test/pseudo";
 import { channels, field, group, roles } from "@/test/settings";
-import { noticePath, picturePath } from "./honeypot-card";
+import { inline, noticePath, picturePath } from "./honeypot-card";
 import { channelsPath, groupsPath, rolesPath } from "./model";
 import { section } from "./routes";
 
@@ -86,6 +86,30 @@ function render(
   });
   return { get, ...renderApp(api, { path: "/m/settings/antispam", sections: [section] }) };
 }
+
+describe("the preview's markdown", () => {
+  it.each([
+    [
+      "**bold** __under__ ~~strike~~ *star* _line_ `code`",
+      "<strong>bold</strong> <u>under</u> <s>strike</s> <em>star</em> <em>line</em> <code>code</code>",
+    ],
+    ["some_file_name", "some_file_name"],
+    [
+      "https://x.example/a_b_c and https://x.example/_b_/*c*",
+      "https://x.example/a_b_c and https://x.example/_b_/*c*",
+    ],
+    ["* one\n* two", "* one\n* two"],
+    ["2 * 3 * 4", "2 * 3 * 4"],
+    ["*two\nlines*", "<em>two\nlines</em>"],
+    ["\\*escaped\\* and \\_this\\_", "*escaped* and _this_"],
+    ["**a \\* b**", "<strong>a * b</strong>"],
+    ["`a\\*b`", "<code>a\\*b</code>"],
+    ["C:\\dir", "C:\\dir"],
+  ])("%j", (text, html) => {
+    const { container } = mount(inline(text));
+    expect(container.innerHTML.replaceAll(/ class="[^"]*"/g, "")).toBe(html);
+  });
+});
 
 const preview = () => screen.findByRole("figure", { name: pseudo("Preview") });
 

@@ -81,8 +81,7 @@ func TestQueryRecordHoneypotHit(t *testing.T) {
 	}
 }
 
-// TestQueryHoneypotNotice: one row per server, replaced by a save; a delete naming another
-// message keeps it.
+// TestQueryHoneypotNotice: one row per server, replaced by a save, one without a message included.
 func TestQueryHoneypotNotice(t *testing.T) {
 	t.Parallel()
 	d := dbNotices{q: testdb.Pool(t)}
@@ -101,20 +100,14 @@ func TestQueryHoneypotNotice(t *testing.T) {
 	if r, ok, err := d.notice(ctx, 1); err != nil || !ok || r != (noticeRow{ChannelID: 4, MessageID: 5, Card: "abc"}) {
 		t.Errorf("after two saves: %+v %v %v, want the second", r, ok, err)
 	}
-	if err := d.deleteNotice(ctx, 1, 3); err != nil {
+	if err := d.saveNotice(ctx, 1, noticeRow{ChannelID: 4}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := d.notice(ctx, 1); !ok {
-		t.Error("a delete naming the old message deleted the new row")
+	if r, ok, err := d.notice(ctx, 1); err != nil || !ok || r != (noticeRow{ChannelID: 4}) {
+		t.Errorf("without a message: %+v %v %v", r, ok, err)
 	}
-	if err := d.deleteNotice(ctx, 1, 5); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, _ := d.notice(ctx, 1); ok {
-		t.Error("row kept after its delete")
-	}
-	if _, ok, _ := d.notice(ctx, 9); !ok {
-		t.Error("another server's row deleted")
+	if r, ok, err := d.notice(ctx, 9); err != nil || !ok || r != (noticeRow{ChannelID: 2, MessageID: 3}) {
+		t.Errorf("another server's row: %+v %v %v, want it unchanged", r, ok, err)
 	}
 }
 
@@ -139,7 +132,7 @@ func TestNoticeHarness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if ok && r.MessageID != not {
+			if ok && r.MessageID != not && r.MessageID != 0 {
 				return r
 			}
 			time.Sleep(10 * time.Millisecond)

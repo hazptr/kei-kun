@@ -159,6 +159,26 @@ describe("audit page", () => {
     expect((screen.getByLabelText("Section") as HTMLSelectElement).value).toBe("gone");
   });
 
+  it("offers only the sections with pages", async () => {
+    const api = fakeApi({
+      me: () =>
+        Promise.resolve(
+          me({
+            sections: [
+              { name: "mod", title: "Moderation", cap: "dashboard.use" },
+              { name: "antispam", title: "Anti-spam", cap: "dashboard.use" },
+            ],
+          }),
+        ),
+      get: <T,>() => Promise.resolve(page([entry()]) as T),
+    });
+    const { user } = renderApp(api, { path: "/audit", sections: [{ name: "mod" }] });
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const options = within(screen.getByLabelText("Section")).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["All", "Moderation"]);
+  });
+
   it("puts a filter changed in the form into the URL, and Clear removes them all", async () => {
     const { api, calls } = listApi({
       "/api/audit": page([entry()]),
@@ -166,7 +186,7 @@ describe("audit page", () => {
       "/api/audit?section=mod&failed=true": page([entry({ status: 500 })]),
       "/api/audit?user=7&section=mod&failed=true": page([entry({ status: 500 })]),
     });
-    const { user, router } = renderApp(api, { path: "/audit" });
+    const { user, router } = renderApp(api, { path: "/audit", sections: [{ name: "mod" }] });
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("switch", { name: "Failed" }));

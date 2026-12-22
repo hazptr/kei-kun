@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,7 +47,6 @@ const (
 type noticeStore interface {
 	notice(ctx context.Context, guildID snowflake.ID) (noticeRow, bool, error)
 	saveNotice(ctx context.Context, guildID snowflake.ID, r noticeRow) error
-	deleteNotice(ctx context.Context, guildID, messageID snowflake.ID) error
 	// bans is the counter's count: the server's honeypot hits that were banned.
 	bans(ctx context.Context, guildID snowflake.ID) (int64, error)
 }
@@ -116,11 +116,10 @@ type noticeState struct {
 
 	mu  sync.Mutex
 	row noticeRow // the row in memory, once loaded
-	has bool      // a row exists
+	has bool      // a row exists: the server has had a notice, up now or not
 	// loaded: row and has were read from the store (or set since); unsynced: the store differs
-	// from them (a failed write), stale the message ID of a row deleted in memory only.
+	// from them (a failed write).
 	loaded, unsynced bool
-	stale            snowflake.ID
 	// verified: the row's message was read or written since the last unverify, and shows the
 	// row's card.
 	verified bool
@@ -323,16 +322,6 @@ func (s *Module) unverifyNotice() {
 	}
 }
 
-// noticeMessage is the applied message's ID; 0 for none.
-func (s *Module) noticeMessage() snowflake.ID {
-	s.notice.mu.Lock()
-	defer s.notice.mu.Unlock()
-	if !s.notice.has {
-		return 0
-	}
-	return s.notice.row.MessageID
-}
-
 // Listen implements core.Listener: deletes naming the notice, and a new session, unverify it.
 func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildMessageDelete) snowflake.ID { return e.ChannelID }, s.onNoticeDelete)
@@ -340,42 +329,34 @@ func (s *Module) Listen(subs *core.Subscriptions) {
 	core.On(subs, func(e *events.GuildReady) snowflake.ID { return e.GuildID }, s.onNoticeReady)
 }
 
-// onNoticeDelete unverifies the notice when its message was deleted: one ID compare. While an
-// item is queued or running, any delete in the honeypot channel unverifies it too: the message
-// it just posted or found may not be recorded yet.
+// onNoticeDelete unverifies the notice when its message was deleted (noticeDeleted).
 func (s *Module) onNoticeDelete(_ context.Context, e *events.GuildMessageDelete) error {
-	if id := s.noticeMessage(); id != 0 && e.MessageID == id || s.noticeBusyIn(e.ChannelID) {
+	if s.noticeDeleted(e.ChannelID, e.MessageID) {
 		s.unverifyNotice()
 	}
 	return nil
 }
 
-// noticeBusyIn reports whether a notice item is queued or running and channelID is the honeypot
-// channel.
-func (s *Module) noticeBusyIn(channelID snowflake.ID) bool {
-	s.notice.mu.Lock()
-	queued := s.notice.queued
-	s.notice.mu.Unlock()
-	return queued && channelID == s.settings.Current().HoneypotChannel
-}
-
-// onNoticeBulkDelete unverifies the notice when a bulk delete names its message.
+// onNoticeBulkDelete unverifies the notice when a bulk delete names its message (noticeDeleted).
 func (s *Module) onNoticeBulkDelete(_ context.Context, e *gwext.GuildMessageDeleteBulk) error {
-	if s.noticeBusyIn(e.ChannelID) {
+	if s.noticeDeleted(e.ChannelID, e.MessageIDs...) {
 		s.unverifyNotice()
-		return nil
-	}
-	id := s.noticeMessage()
-	if id == 0 {
-		return nil
-	}
-	for _, m := range e.MessageIDs {
-		if m == id {
-			s.unverifyNotice()
-			return nil
-		}
 	}
 	return nil
+}
+
+// noticeDeleted reports whether a delete of ids in channelID may have been the notice's: it names
+// the message, or no message is known while an item is queued or running, which may just have
+// posted or found one in the honeypot channel. With the message known no other delete counts, so a
+// raid's cause no reads.
+func (s *Module) noticeDeleted(channelID snowflake.ID, ids ...snowflake.ID) bool {
+	s.notice.mu.Lock()
+	message, queued := s.notice.row.MessageID, s.notice.queued
+	s.notice.mu.Unlock()
+	if message != 0 {
+		return slices.Contains(ids, message)
+	}
+	return queued && channelID == s.settings.Current().HoneypotChannel
 }
 
 // onNoticeReady unverifies the notice: a new session may have missed its delete.
@@ -480,10 +461,11 @@ type noticeRun struct {
 
 // run does the item's steps and returns what it settled on.
 func (r *noticeRun) run(ctx context.Context) (noticeOutcome, error) {
-	row, has, err := r.s.loadNotice(ctx)
+	row, had, err := r.s.loadNotice(ctx)
 	if err != nil {
 		return noticeOutcome{}, err
 	}
+	has := row.MessageID != 0
 	has, keptOther, err := r.oldRow(ctx, row, has)
 	if err != nil {
 		return noticeOutcome{}, err
@@ -509,11 +491,11 @@ func (r *noticeRun) run(ctx context.Context) (noticeOutcome, error) {
 			return r.would(wouldPost, r.want.channel), nil // the row stays: Shadow writes one only by adopting
 		}
 	}
-	return r.adoptOrPost(ctx)
+	return r.adoptOrPost(ctx, had)
 }
 
 // oldRow deals with a row of another channel, or one no longer wanted: outside Shadow its
-// message is deleted (deleteOld) and the row goes; Shadow keeps it (kept) for going On.
+// message is deleted (deleteOld); Shadow keeps it (kept) for going On.
 func (r *noticeRun) oldRow(ctx context.Context, row noticeRow, has bool) (stillHas, kept bool, err error) {
 	if !has || r.want.enabled && row.ChannelID == r.want.channel {
 		return has, false, nil
@@ -594,13 +576,20 @@ func (r *noticeRun) failure(what string, err error) error {
 // deleteOld deletes the row's message, the notice of another channel or one no longer wanted:
 // Unknown Message or Unknown Channel counts as deleted; another refusal is warned about, shown
 // as the old notice until a restart and given up; a transient failure fails the item. The row
-// goes in every case but the last.
+// forgets the message in every case but the last.
 func (r *noticeRun) deleteOld(ctx context.Context, row noticeRow) error {
 	s := r.s
-	err := r.deleteMessage(ctx, row)
+	cctx, cancel := call(ctx)
+	err := s.rest.DeleteMessage(row.ChannelID, row.MessageID, rest.WithCtx(cctx))
+	cancel()
+	actionq.Observe(cctx, routeNotice, err)
+	f := discorderr.Classify(err)
 	switch {
 	case err == nil:
-	case discorderr.Classify(err).Kind == discorderr.Refused:
+		s.log.InfoContext(ctx, "honeypot notice: old message deleted", slog.Uint64("channel", uint64(row.ChannelID)),
+			slog.Uint64("message", uint64(row.MessageID)))
+	case f.Code == rest.JSONErrorCodeUnknownMessage || f.Code == rest.JSONErrorCodeUnknownChannel:
+	case f.Kind == discorderr.Refused:
 		s.log.WarnContext(ctx, "honeypot notice: old message not deleted", slog.Uint64("channel", uint64(row.ChannelID)),
 			slog.Uint64("message", uint64(row.MessageID)), slog.Any("err", err))
 		s.notice.mu.Lock()
@@ -612,25 +601,8 @@ func (r *noticeRun) deleteOld(ctx context.Context, row noticeRow) error {
 	return s.clearNoticeRow(ctx)
 }
 
-// deleteMessage deletes the row's message; Unknown Message or Unknown Channel counts as deleted.
-func (r *noticeRun) deleteMessage(ctx context.Context, row noticeRow) error {
-	cctx, cancel := call(ctx)
-	defer cancel()
-	err := r.s.rest.DeleteMessage(row.ChannelID, row.MessageID, rest.WithCtx(cctx))
-	actionq.Observe(cctx, routeNotice, err)
-	code := discorderr.Classify(err).Code
-	if code == rest.JSONErrorCodeUnknownMessage || code == rest.JSONErrorCodeUnknownChannel {
-		return nil
-	}
-	if err == nil {
-		r.s.log.InfoContext(ctx, "honeypot notice: old message deleted", slog.Uint64("channel", uint64(row.ChannelID)),
-			slog.Uint64("message", uint64(row.MessageID)))
-	}
-	return err //nolint:wrapcheck // the callers classify it and say what failed
-}
-
 // notFound is the wanted channel missing from the cache while the guild is in it: the row's
-// message is read (Unknown Channel or Unknown Message deletes the row, outside Shadow) and the
+// message is read (Unknown Channel or Unknown Message: the row forgets it, outside Shadow) and the
 // notice settles channel_not_found.
 func (r *noticeRun) notFound(ctx context.Context, row noticeRow, has bool) (noticeOutcome, error) {
 	s := r.s
@@ -656,7 +628,7 @@ func (r *noticeRun) notFound(ctx context.Context, row noticeRow, has bool) (noti
 
 // current brings the row's message in the wanted channel up to date: read unless verified
 // since the last unverify, edited when it shows another card. found is false when it is gone
-// (Unknown Message on the read or the edit): outside Shadow its row is deleted.
+// (Unknown Message on the read or the edit): outside Shadow the row forgets it.
 func (r *noticeRun) current(ctx context.Context, row noticeRow) (out noticeOutcome, found bool, err error) {
 	s := r.s
 	s.notice.mu.Lock()
@@ -666,7 +638,7 @@ func (r *noticeRun) current(ctx context.Context, row noticeRow) (out noticeOutco
 		if row.Card == r.sum {
 			return r.posted(row.MessageID), true, nil
 		}
-		return r.edit(ctx, row)
+		return r.edit(ctx, row, false)
 	}
 	cctx, cancel := call(ctx)
 	m, err := s.rest.GetMessage(row.ChannelID, row.MessageID, rest.WithCtx(cctx))
@@ -681,7 +653,7 @@ func (r *noticeRun) current(ctx context.Context, row noticeRow) (out noticeOutco
 	return r.compare(ctx, row, m)
 }
 
-// gone is the row's message found deleted: outside Shadow its row is deleted.
+// gone is the row's message found deleted: outside Shadow the row forgets it.
 func (r *noticeRun) gone(ctx context.Context) (noticeOutcome, bool, error) {
 	if r.s.shadow {
 		return noticeOutcome{}, false, nil
@@ -689,47 +661,22 @@ func (r *noticeRun) gone(ctx context.Context) (noticeOutcome, bool, error) {
 	return noticeOutcome{}, false, r.s.clearNoticeRow(ctx)
 }
 
-// compare brings m, the row's message as read, to the card: edited when the row says it shows
-// another one, replaced when it is a plain message.
+// compare brings m, the row's message as read, to the card: edited when it is a plain message (a
+// notice of before the card, or one posted by hand) or the row says it shows another card.
 func (r *noticeRun) compare(ctx context.Context, row noticeRow, m *discord.Message) (noticeOutcome, bool, error) {
-	switch {
-	case !m.Flags.Has(discord.MessageFlagIsComponentsV2):
-		out, err := r.replace(ctx, row)
-		return out, true, err
-	case row.Card != r.sum:
-		return r.edit(ctx, row)
+	plain := !m.Flags.Has(discord.MessageFlagIsComponentsV2)
+	if plain || row.Card != r.sum {
+		return r.edit(ctx, row, plain)
 	}
 	r.verify()
 	return r.posted(row.MessageID), true, nil
 }
 
-// replace deletes the row's message, a plain one (a notice of before the card, or one posted by
-// hand), and posts the card (in Shadow: would edit): Discord wants a plain message's content sent
-// as null to turn it into a card, which disgo's MessageUpdate can't. Deleted first, so a stop in
-// between leaves no notice for the next start to post, never two; but not before the caches say
-// the card can be posted, as far as they can tell. A delete that fails, refused or not, fails the
-// item: the plain notice stays, alone.
-func (r *noticeRun) replace(ctx context.Context, row noticeRow) (noticeOutcome, error) {
-	if r.s.shadow {
-		return r.would(wouldEdit, row.ChannelID), nil
-	}
-	if missing := r.missing(); missing != "" {
-		reason := "missing " + missing
-		return noticeOutcome{}, &noticeErr{err: errors.New("replace notice: " + reason), definite: true, reason: reason}
-	}
-	if err := r.deleteMessage(ctx, row); err != nil {
-		return noticeOutcome{}, r.failure("replace notice", err)
-	}
-	if err := r.s.clearNoticeRow(ctx); err != nil {
-		return noticeOutcome{}, err
-	}
-	return r.post(ctx)
-}
-
-// edit sets the row's message to the card (in Shadow: would edit). Unknown Message is the message
-// gone. The row's card is cleared before the edit and set after it, so one that was cut, and may
-// have gone through, leaves it unknown and the next item edits again.
-func (r *noticeRun) edit(ctx context.Context, row noticeRow) (noticeOutcome, bool, error) {
+// edit sets the row's message, a plain one or a card, to the card (in Shadow: would edit). Unknown
+// Message is the message gone; any other refusal leaves the message as it was. The row's card is
+// cleared before the edit and set after it, so one that was cut, and may have gone through, leaves
+// it unknown and the next item edits again.
+func (r *noticeRun) edit(ctx context.Context, row noticeRow, plain bool) (noticeOutcome, bool, error) {
 	s := r.s
 	if s.shadow {
 		return r.would(wouldEdit, row.ChannelID), true, nil
@@ -741,7 +688,7 @@ func (r *noticeRun) edit(ctx context.Context, row noticeRow) (noticeOutcome, boo
 		}
 	}
 	cctx, cancel := call(ctx)
-	_, err := s.rest.UpdateMessage(row.ChannelID, row.MessageID, r.card.update(), rest.WithCtx(cctx))
+	_, err := s.rest.UpdateMessage(row.ChannelID, row.MessageID, r.card.update(plain), rest.WithCtx(cctx))
 	cancel()
 	actionq.Observe(cctx, routeNotice, err)
 	switch {
@@ -761,9 +708,10 @@ func (r *noticeRun) edit(ctx context.Context, row noticeRow) (noticeOutcome, boo
 	return r.posted(row.MessageID), true, nil
 }
 
-// adoptOrPost finds the notice among the channel's newest messages (adoptable) and adopts it: its
-// row saved, then brought to the card; with none it posts one (in Shadow: would post).
-func (r *noticeRun) adoptOrPost(ctx context.Context) (noticeOutcome, error) {
+// adoptOrPost finds the notice among the channel's newest messages (adoptable; had: the server has
+// had a notice) and adopts it: its row saved, then brought to the card; with none it posts one (in
+// Shadow: would post).
+func (r *noticeRun) adoptOrPost(ctx context.Context, had bool) (noticeOutcome, error) {
 	s := r.s
 	cctx, cancel := call(ctx)
 	msgs, err := s.rest.GetMessages(r.want.channel, 0, 0, 0, noticeScan, rest.WithCtx(cctx))
@@ -772,7 +720,7 @@ func (r *noticeRun) adoptOrPost(ctx context.Context) (noticeOutcome, error) {
 	if err != nil {
 		return noticeOutcome{}, r.failure("scan for notice", err)
 	}
-	adopt, others := adoptable(msgs, s.self.ID())
+	adopt, others := adoptable(msgs, s.self.ID(), had)
 	if others > 0 {
 		s.log.InfoContext(ctx, "honeypot notice: other bot messages left", slog.Uint64("channel", uint64(r.want.channel)),
 			slog.Int("count", others))
@@ -799,13 +747,15 @@ func (r *noticeRun) adoptOrPost(ctx context.Context) (noticeOutcome, error) {
 	return r.post(ctx)
 }
 
-// adoptable is the message of msgs, newest first, to take as the notice: the newest card, else the
-// newest plain message of the bot's (nil: none); others is how many more there are.
-func adoptable(msgs []discord.Message, self snowflake.ID) (adopt *discord.Message, others int) {
+// adoptable is the message of msgs, newest first, to take as the notice: the newest card, else,
+// unless cardsOnly, the newest plain message of the bot's (nil: none); others is how many more
+// there are. Once the server has had a notice only a card can be it: a plain message is something
+// else the bot said.
+func adoptable(msgs []discord.Message, self snowflake.ID, cardsOnly bool) (adopt *discord.Message, others int) {
 	found := 0
 	for i := range msgs {
 		m := &msgs[i]
-		if m.Author.ID != self || !isCard(m) && !plainBotMessage(m, self) {
+		if m.Author.ID != self || !isCard(m) && (cardsOnly || !plainBotMessage(m, self)) {
 			continue
 		}
 		found++
@@ -935,16 +885,13 @@ func (s *Module) setNoticeRow(ctx context.Context, row noticeRow) error {
 	return s.syncNotice(ctx)
 }
 
-// clearNoticeRow deletes the notice's row, in memory and in the store.
+// clearNoticeRow makes the row forget its message, gone or no longer the notice, in memory and in
+// the store. The row stays: it says the server has had a notice (adoptable).
 func (s *Module) clearNoticeRow(ctx context.Context) error {
-	n := s.notice
-	n.mu.Lock()
-	if n.has {
-		n.stale = n.row.MessageID
-	}
-	n.row, n.has, n.loaded, n.unsynced, n.verified = noticeRow{}, false, true, true, false
-	n.mu.Unlock()
-	return s.syncNotice(ctx)
+	s.notice.mu.Lock()
+	row := noticeRow{ChannelID: s.notice.row.ChannelID}
+	s.notice.mu.Unlock()
+	return s.setNoticeRow(ctx, row)
 }
 
 // syncNotice writes the row in memory to the store when they differ, on the bookkeeping
@@ -952,26 +899,19 @@ func (s *Module) clearNoticeRow(ctx context.Context) error {
 func (s *Module) syncNotice(ctx context.Context) error {
 	n := s.notice
 	n.mu.Lock()
-	unsynced, row, has, stale := n.unsynced, n.row, n.has, n.stale
+	unsynced, row := n.unsynced, n.row
 	n.mu.Unlock()
 	if !unsynced {
 		return nil
 	}
 	bctx, cancel := s.queue.Bookkeeping(ctx)
 	defer cancel()
-	var err error
-	switch {
-	case has:
-		err = s.notices.saveNotice(bctx, s.guildID, row)
-	case stale != 0:
-		err = s.notices.deleteNotice(bctx, s.guildID, stale)
-	}
-	if err != nil {
+	if err := s.notices.saveNotice(bctx, s.guildID, row); err != nil {
 		return err
 	}
 	n.mu.Lock()
-	if n.row == row && n.has == has {
-		n.unsynced, n.stale = false, 0
+	if n.row == row {
+		n.unsynced = false
 	}
 	n.mu.Unlock()
 	return nil

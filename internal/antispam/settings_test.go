@@ -53,6 +53,8 @@ func TestSettingsValidate(t *testing.T) {
 		{"picture link", func(s *Settings) { s.HoneypotNoticeImage = "https://example.com/a.png?x=1" }, ""},
 		{"picture over http", func(s *Settings) { s.HoneypotNoticeImage = "http://example.com/a.png" }, "honeypot_notice_image"},
 		{"picture attachment", func(s *Settings) { s.HoneypotNoticeImage = "attachment://a.png" }, "honeypot_notice_image"},
+		{"picture on a host without a dot", func(s *Settings) { s.HoneypotNoticeImage = "https://nohost/a.png" }, "honeypot_notice_image"},
+		{"picture on a host ending in a dot", func(s *Settings) { s.HoneypotNoticeImage = "https://nohost./a.png" }, "honeypot_notice_image"},
 		{"picture without a host", func(s *Settings) { s.HoneypotNoticeImage = "https:///a.png" }, "honeypot_notice_image"},
 		{"color", func(s *Settings) { s.HoneypotNoticeColor = "#FFaa00" }, ""},
 		{"color name", func(s *Settings) { s.HoneypotNoticeColor = "orange" }, "honeypot_notice_color"},

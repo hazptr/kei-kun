@@ -104,7 +104,8 @@ text, a picture beside them and the number of bans. Each part has a setting:
     ban**."
   - `softban`: "This channel is a trap for spam bots. Anyone who posts here is **removed from the
     server** and their recent messages are deleted."
-- **Picture** (`honeypot_notice_image`), an https link, empty: the bot's own honeypot.
+- **Picture** (`honeypot_notice_image`), an https link, empty: the bot's own honeypot. A dead link
+  shows no picture.
 - **Color** (`honeypot_notice_color`), the bar on the left edge, empty: none.
 - **Counter** (`honeypot_notice_counter`, on): "Bans: 123", [below](#the-ban-counter).
 
@@ -112,7 +113,7 @@ The defaults are in the server language. Discord's markdown works in heading and
 pings nobody. It follows the settings: a change to any of them, the action or the server language
 edits it; a new channel deletes the old one and posts in the new; turning the notice off, or
 unsetting the channel, deletes it. The `honeypot_notice` table keeps its ID and a hash of the card it
-shows, one row per server. The bot's own message is never a honeypot hit. The dashboard's anti-spam
+shows, one row per server; the row stays, with message ID 0, when the message is gone. The bot's own message is never a honeypot hit. The dashboard's anti-spam
 settings show the card as you edit it.
 
 **How it is kept.** A job compares the wanted state with the one last applied every 5 s and on a
@@ -125,29 +126,30 @@ queues it again. The item reads the settings when it runs and, with 5 s per Disc
    Channel counts as deleted);
 2. reads the stored message and edits it when the row says it shows another card; settled and only
    the settings or the count changed, it edits without reading. A **plain message** (a notice of
-   before the card, or one posted by hand) is **replaced**: deleted, then the card posted, so there
-   are never two. If the bot lacks a permission the card needs, or the delete fails, the plain one
-   stays and the status says why;
-3. with no message, **adopts** before posting: among the channel's last 100 messages, the newest
-   card, else the newest plain message of the bot's (default type, no rich embed, components,
-   attachments or reply, not through a webhook or for an interaction), is taken and brought up to
-   date, and other such messages are left alone and counted in an info line. None found (`honeypot
-   notice: scan found no notice`), it posts one.
+   before the card, or one posted by hand) is edited into the card in place. An edit Discord refuses
+   leaves the message as it was and the status says why;
+3. with no message, **adopts** before posting: among the channel's last 100 messages the newest card
+   is taken and brought up to date. On a server that never had a notice (no row), with no card there,
+   the newest plain message of the bot's is taken (default type, no rich embed, components,
+   attachments or reply, not through a webhook or for an interaction). Other such messages are left
+   alone and counted in an info line. None found (`honeypot notice: scan found no notice`), it posts
+   one.
 
-So a notice of the version before, or one posted by hand through the bot's token, needs nothing: it
-is replaced on the first run On. One without a row and with more than 100 newer messages after it
-isn't found and a second notice is posted; delete the old one by hand.
+So a notice of the version before, or one posted by hand through the bot's token before the first
+run, needs nothing: it becomes the card on the first run On. Once the server has had a notice, the
+bot's plain messages in the channel are never touched. A notice without a row and with more than 100
+newer messages after it isn't found and a second one is posted; delete the old one by hand.
 
 Once applied, nothing is read again until something may have changed it: a delete or bulk delete
-naming the message, any delete in the honeypot channel while a notice item is queued or running (the
-message it just posted or found may not be recorded yet), a new gateway session (`GuildReady`), or
+naming the message, any delete in the honeypot channel while a notice item is queued or running and
+no message is recorded (it may be the one just posted or found), a new gateway session (`GuildReady`), or
 the host dropping such an event. Each makes the next item read the message again, and repost it if
 it is gone.
 
 **Modes.** In Shadow the item reads but writes nothing to Discord: each delete, edit or post is a
 would-do, logged once per state (`honeypot notice: would post`, `would edit`, `would delete`) and
 shown in health. It stores a row only by adopting, so a hand-posted notice is adopted in Shadow and
-going On replaces it rather than posting a second; a row left for another channel is kept for On to
+going On edits it rather than posting a second; a row left for another channel is kept for On to
 delete. Off, anti-spam isn't built and a posted notice stays up, promising a ban nothing enforces:
 the mode control says so at Off. To remove the notice, turn `honeypot_notice` off while anti-spam
 runs, then switch the module Off.
@@ -166,7 +168,7 @@ naming what the bot lacks in the channel when the caches can tell. A settings ch
 event goes at once. An old notice whose delete is refused is warned about (`honeypot notice: old
 message not deleted`), shown as *Old notice* and given up. A failed row write keeps the message's ID
 in memory for the next item, which writes it without posting again. A picture link Discord refuses
-fails the notice; it never falls back to another layout.
+fails the notice, and one that is up stays as it was; it never falls back to another layout.
 
 ### The ban counter
 
@@ -179,8 +181,8 @@ be written don't count; a softban whose unban failed does.
   edits at once, with the count then.
 - **In a raid** of hundreds the bans go first and the card follows every 5 minutes, the last time
   with the whole count. While the queue has no room for low-priority work the edit waits.
-- **In an outage** of Discord it is retried as any notice failure and shows the count of when it
-  gets through; with the database down nothing is sent.
+- **In an outage** of Discord it is retried as any notice failure, with a count read at most about 5
+  minutes before it gets through; with the database down nothing is sent.
 - **After a restart** the bans are counted and the message read once, and edited only if the number
   or anything else differs.
 

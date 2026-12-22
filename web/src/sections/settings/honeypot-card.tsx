@@ -15,32 +15,58 @@ const base = "/api/m/antispam";
 export const noticePath = `${base}${PathNotice}`;
 export const picturePath = `${base}${PathNoticePicture}`;
 
-/** The markdown the preview shows: bold, underline, strikethrough, italic and code, not nested. */
-const markup = /\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*(.+?)\*|_(.+?)_|`(.+?)`/gs;
+/**
+ * The markdown the preview shows, as Discord reads it: bold, underline, strikethrough, italic and
+ * code, not nested. A link and a character after a backslash are text; `_` is italic around whole
+ * words only, `*` not next to a space, so names and lists stay as written.
+ */
+const markup = new RegExp(
+  [
+    /(https?:\/\/[^\s<]+)/,
+    /\\([^0-9A-Za-z\s])/,
+    /`(.+?)`/,
+    /\*\*((?:\\.|[^\\])+?)\*\*(?!\*)/,
+    /__((?:\\.|[^\\])+?)__(?!_)/,
+    /~~((?:\\.|[^\\])+?)~~/,
+    /\*(?!\s)((?:\\.|\s+(?=[^\s*])|[^\s*\\])+?)\*(?!\*)/,
+    /\b_((?:\\.|[^\\_])+?)_\b/,
+  ]
+    .map((r) => r.source)
+    .join("|"),
+  "gs",
+);
+
+/** `text` without the backslashes that escape a character. */
+const unescaped = (text: string) => text.replace(/\\([^0-9A-Za-z\s])/g, "$1");
 
 /** `text` with Discord's inline markdown applied. */
 export function inline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
   let from = 0;
   for (const m of text.matchAll(markup)) {
-    const [all, bold, under, strike, star, line, code] = m;
+    const [all, link, char, code, bold, under, strike, star, line] = m;
     out.push(text.slice(from, m.index));
+    from = m.index + all.length;
+    const plain = link ?? char;
+    if (plain !== undefined) {
+      out.push(plain);
+      continue;
+    }
     out.push(
       <Fragment key={m.index}>
         {bold !== undefined ? (
-          <strong className="font-semibold text-foreground">{bold}</strong>
+          <strong className="font-semibold text-foreground">{unescaped(bold)}</strong>
         ) : under !== undefined ? (
-          <u>{under}</u>
+          <u>{unescaped(under)}</u>
         ) : strike !== undefined ? (
-          <s>{strike}</s>
+          <s>{unescaped(strike)}</s>
         ) : code !== undefined ? (
           <code>{code}</code>
         ) : (
-          <em>{star ?? line}</em>
+          <em>{unescaped(star ?? line ?? "")}</em>
         )}
       </Fragment>,
     );
-    from = m.index + all.length;
   }
   out.push(text.slice(from));
   return out;

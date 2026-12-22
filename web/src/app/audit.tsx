@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useContext, useId, useMemo, useState } from "react";
 import { Navigate, NavLink, Outlet, useSearchParams } from "react-router";
 import {
   type Audit,
@@ -30,6 +30,7 @@ import {
   When,
 } from "./list";
 import { memberPath, nameOf, type People, PersonName, usePeopleCache } from "./people";
+import { SectionsContext } from "./sections";
 import { useSession } from "./session";
 import { type MessageId, t } from "./strings";
 
@@ -221,6 +222,9 @@ interface FilterFormProps {
 /** The filter fields: each change goes to the URL at once (the member ID on Enter or blur). */
 function FilterForm({ filters, onChange }: FilterFormProps) {
   const { me } = useSession();
+  const bundled = useContext(SectionsContext);
+  // As in the navigation: a section without pages here makes no changes to filter by.
+  const listed = me.sections.filter((s) => bundled.some((b) => b.name === s.name));
   const id = useId();
   const [member, setMember] = useState(filters.member);
   const commitMember = () => {
@@ -255,10 +259,10 @@ function FilterForm({ filters, onChange }: FilterFormProps) {
           onChange={(e) => onChange({ ...filters, section: e.target.value })}
         >
           <NativeSelectOption value="">{t("audit.allSections")}</NativeSelectOption>
-          {filters.section !== "" && !me.sections.some((s) => s.name === filters.section) && (
+          {filters.section !== "" && !listed.some((s) => s.name === filters.section) && (
             <NativeSelectOption value={filters.section}>{filters.section}</NativeSelectOption>
           )}
-          {me.sections.map((s) => (
+          {listed.map((s) => (
             <NativeSelectOption key={s.name} value={s.name}>
               {s.title}
             </NativeSelectOption>

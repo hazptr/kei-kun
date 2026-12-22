@@ -71,19 +71,6 @@ func (s *memNotices) saveNotice(_ context.Context, guildID snowflake.ID, r notic
 	return nil
 }
 
-func (s *memNotices) deleteNotice(_ context.Context, guildID, messageID snowflake.ID) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.writes++
-	if s.fail != nil {
-		return s.fail
-	}
-	if s.rows[guildID].MessageID == messageID {
-		delete(s.rows, guildID)
-	}
-	return nil
-}
-
 func (s *memNotices) bans(context.Context, snowflake.ID) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -421,7 +408,7 @@ func checkCards(t *testing.T, r *discordtest.Rest) {
 		}
 		_, _, image, _ := cardParts(t, *u.Components)
 		if !quiet(u.AllowedMentions) || u.Flags == nil || *u.Flags != discord.MessageFlagIsComponentsV2 ||
-			u.Content != nil || u.Embeds != nil || u.Attachments == nil ||
+			u.Content != nil && *u.Content != "" || u.Embeds != nil || u.Attachments == nil ||
 			(len(u.Files) == 1) != (image == "attachment://"+cardPicture) {
 			t.Errorf("edit %+v: want a card alone, no mentions, the attachments replaced", u)
 		}
@@ -492,12 +479,13 @@ type noticeStep struct {
 	shared  core.Shared
 	over    string // the honeypot channel's permission overwrites
 	calls   []string
-	wantRow *noticeRow // nil: none
+	wantRow *noticeRow // nil: none, and the server never had a notice
 	status  string
 	degr    string // the Degraded detail; "" OK
-	// In Shadow: the calls and the status; the row stays as it was.
+	// In Shadow: the calls, the status and the row (nil: as it was).
 	shadowCalls  []string
 	shadowStatus string
+	shadowRow    *noticeRow
 	oldKept      bool // the old notice's delete refused: warned, shown
 }
 
@@ -521,6 +509,7 @@ func noticeSteps(t *testing.T) []noticeStep {
 	unadoptable := same
 	unadoptable.Components = []discord.LayoutComponent{discord.ContainerComponent{ID: 1}}
 	elsewhere := rowOf(chanA, messageID(1))
+	none := rowOf(honeypotCh, 0) // had a notice, none now
 	return []noticeStep{
 		{
 			name: "post and row", calls: []string{mScan, mPost}, wantRow: posted, status: postedAt,
@@ -539,31 +528,34 @@ func noticeSteps(t *testing.T) []noticeStep {
 			calls: []string{mGet, mEdit}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Would edit",
 		},
 		{
-			name: "plain notice replaced, others left", row: old, msgs: []discord.Message{plain, botMessage(2, "Another.")},
-			calls: []string{mGet, mDel, mPost}, wantRow: posted, status: postedAt,
+			name: "plain notice edited into the card, others left", row: old, msgs: []discord.Message{plain, botMessage(2, "Another.")},
+			calls: []string{mGet, mEdit}, wantRow: old, status: oldAt, shadowCalls: []string{mGet}, shadowStatus: "Would edit",
+		},
+		{
+			name: "plain notice kept when the edit is refused", row: old, msgs: []discord.Message{plain, botMessage(2, "Another.")},
+			fail:  map[string]error{mEdit: discordtest.ErrInvalidForm},
+			calls: []string{mGet, mEdit}, wantRow: old, status: "Failed: Invalid Form Body", degr: "honeypot notice: Invalid Form Body",
 			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
 		},
 		{
-			name: "plain notice kept when the card can't be posted", row: old, msgs: []discord.Message{plain},
+			name: "plain notice kept when the picture can't be uploaded", row: old, msgs: []discord.Message{plain},
 			over:  fmt.Sprintf(`[{"id":"%d","type":0,"allow":"0","deny":"%d"}]`, guildID, discord.PermissionAttachFiles),
-			calls: []string{mGet}, wantRow: old, status: "Failed: missing Attach Files", degr: "honeypot notice: missing Attach Files",
+			fail:  map[string]error{mEdit: missingPerms()},
+			calls: []string{mGet, mEdit}, wantRow: old, status: "Failed: missing Attach Files", degr: "honeypot notice: missing Attach Files",
 			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
 		},
 		{
-			name: "plain notice already gone at its delete", row: old, msgs: []discord.Message{plain},
-			fail:  map[string]error{mDel: discordtest.ErrUnknownMessage},
-			calls: []string{mGet, mDel, mPost}, wantRow: posted, status: postedAt,
-			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
-		},
-		{
-			name: "plain notice kept when its delete is refused", row: old, msgs: []discord.Message{plain},
-			fail:  map[string]error{mDel: apiErr(403, 50001, "Missing Access")},
-			calls: []string{mGet, mDel}, wantRow: old, status: "Failed: Missing Access", degr: "honeypot notice: Missing Access",
-			shadowCalls: []string{mGet}, shadowStatus: "Would edit",
-		},
-		{
-			name: "deleted, then reposted", row: old,
+			name: "deleted, then reposted, plain messages left", row: old, msgs: []discord.Message{botMessage(2, "Another.")},
 			calls: []string{mGet, mScan, mPost}, wantRow: posted, status: postedAt, shadowCalls: []string{mGet}, shadowStatus: "Would post",
+		},
+		{
+			name: "had a notice: a card is adopted, plain messages left", row: rowOf(honeypotCh, 0),
+			msgs:  []discord.Message{same, botMessage(2, "Another.")},
+			calls: []string{mScan, mEdit}, wantRow: old, status: oldAt, shadowCalls: []string{mScan}, shadowStatus: "Would edit", shadowRow: old,
+		},
+		{
+			name: "had a notice elsewhere: plain messages left", row: rowOf(chanA, 0), msgs: []discord.Message{plain},
+			calls: []string{mScan, mPost}, wantRow: posted, status: postedAt, shadowCalls: []string{mScan}, shadowStatus: "Would post",
 		},
 		{
 			name: "edit answering 10008", row: old, msgs: []discord.Message{unadoptable},
@@ -589,11 +581,11 @@ func noticeSteps(t *testing.T) []noticeStep {
 		},
 		{
 			name: "notice off", row: old, cfg: func(s *Settings) { s.HoneypotNotice = false },
-			calls: []string{mDel}, status: "Off", shadowStatus: "Would delete",
+			calls: []string{mDel}, wantRow: none, status: "Off", shadowStatus: "Would delete",
 		},
 		{
 			name: "channel unset", row: old, cfg: func(s *Settings) { s.HoneypotChannel = 0 },
-			calls: []string{mDel}, status: "Off", shadowStatus: "Would delete",
+			calls: []string{mDel}, wantRow: none, status: "Off", shadowStatus: "Would delete",
 		},
 		{name: "off, no row", cfg: func(s *Settings) { s.HoneypotNotice = false }, status: "Off", shadowStatus: "Off"},
 		{
@@ -620,7 +612,7 @@ func noticeSteps(t *testing.T) []noticeStep {
 		{
 			name: "channel not found", row: rowOf(chanB, messageID(1)), cfg: func(s *Settings) { s.HoneypotChannel = chanB },
 			fail:  map[string]error{mGet: discordtest.ErrUnknownChannel},
-			calls: []string{mGet}, status: "Not posted: channel not found", degr: "honeypot notice: channel not found",
+			calls: []string{mGet}, wantRow: rowOf(chanB, 0), status: "Not posted: channel not found", degr: "honeypot notice: channel not found",
 			shadowCalls: []string{mGet}, shadowStatus: "Not posted: channel not found",
 		},
 		{
@@ -663,6 +655,9 @@ func runStep(t *testing.T, tt noticeStep, shadow bool) {
 	want, status, wantRow, degr := tt.calls, tt.status, tt.wantRow, tt.degr
 	if shadow {
 		want, status, wantRow = tt.shadowCalls, tt.shadowStatus, tt.row
+		if tt.shadowRow != nil {
+			wantRow = tt.shadowRow
+		}
 		if status != tt.status {
 			degr = ""
 		}
@@ -892,7 +887,7 @@ func TestNoticeShadowAdopts(t *testing.T) {
 }
 
 // TestNoticeAdoption (must-fix 3): the newest plain bot message is adopted, a link preview
-// included, and replaced by the card; a card is taken before a newer plain message; a github reference reply resent without its reference (a rich embed) and bot
+// included, and edited into the card, on a server that never had a notice; a card is taken before a newer plain message; a github reference reply resent without its reference (a rich embed) and bot
 // messages with components, attachments, a reference, a webhook or interaction metadata are
 // skipped, others counted; with none, the scan is logged; an adopted message gone at its edit is
 // logged as such and a notice posted.
@@ -925,11 +920,14 @@ func TestNoticeAdoption(t *testing.T) {
 		}
 		store := newMemNotices()
 		e := newNoticeEnv(t, noticeOpts{rest: r, store: store})
-		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, 1) {
-			t.Errorf("row %+v %v, want the card", row, ok)
+		if row, ok := store.row(); !ok || row != *rowOf(honeypotCh, messageID(2)) {
+			t.Errorf("row %+v %v, want the link preview's message", row, ok)
 		}
-		if got := e.methods(0); !slices.Equal(got, []string{mScan, mDel, mPost}) || e.writes()[0].MessageID != messageID(2) {
-			t.Errorf("calls %v, want the scan, the link preview's message deleted and a post", got)
+		if got := e.methods(0); !slices.Equal(got, []string{mScan, mEdit}) {
+			t.Errorf("calls %v, want the scan and an edit", got)
+		}
+		if m, _ := r.Message(messageID(2)); !isCard(&m) || m.Content != "" {
+			t.Errorf("message %+v, want the card", m)
 		}
 		if e.logs.find("honeypot notice: other bot messages left") != 1 || e.logs.find("honeypot notice: scan found no notice") != 0 {
 			t.Error("want the older bot message counted and no scan-found-none line")
@@ -1223,8 +1221,14 @@ func (h *heldREST) GetMessage(channelID, messageID snowflake.ID, opts ...rest.Re
 	return m, err
 }
 
+func (h *heldREST) UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt) (*discord.Message, error) {
+	m, err := h.Rest.UpdateMessage(channelID, messageID, mu, opts...)
+	h.hold(mEdit)
+	return m, err
+}
+
 // TestNoticeChanges: two changes inside one tick make one edit; a change while an item runs
-// makes a second item; the channel leaving the cache makes one item, which deletes the row.
+// makes a second item; the channel leaving the cache makes one item, after which the row names no message.
 func TestNoticeChanges(t *testing.T) {
 	t.Parallel()
 	t.Run("two within a tick", func(t *testing.T) {
@@ -1343,8 +1347,8 @@ func TestNoticeChanges(t *testing.T) {
 			if got := e.methods(n); !slices.Equal(got, []string{mGet}) {
 				t.Errorf("calls %v, want one read", got)
 			}
-			if _, ok := e.store.row(); ok {
-				t.Error("row kept, want it deleted")
+			if row, ok := e.store.row(); !ok || row != *rowOf(honeypotCh, 0) {
+				t.Errorf("row %+v %v, want one without a message", row, ok)
 			}
 			if h := e.m.Health(t.Context()); h.State != core.StateDegraded || e.status() != "Not posted: channel not found" {
 				t.Errorf("health %s %q", h.State, e.status())

@@ -9,20 +9,6 @@ import (
 	"context"
 )
 
-const deleteHoneypotNotice = `-- name: DeleteHoneypotNotice :exec
-DELETE FROM honeypot_notice WHERE guild_id = $1 AND message_id = $2
-`
-
-type DeleteHoneypotNoticeParams struct {
-	GuildID   int64
-	MessageID int64
-}
-
-func (q *Queries) DeleteHoneypotNotice(ctx context.Context, db DBTX, arg DeleteHoneypotNoticeParams) error {
-	_, err := db.Exec(ctx, deleteHoneypotNotice, arg.GuildID, arg.MessageID)
-	return err
-}
-
 const honeypotBans = `-- name: HoneypotBans :one
 SELECT count(*) FROM honeypot_hits
 WHERE guild_id = $1 AND NOT shadow AND (error IS NULL OR case_id IS NOT NULL)

@@ -643,7 +643,7 @@ created up front:
 | `00036_tag_embed.sql` | `tags` | `tags` | `embed` must be a JSON object; adds `review_notes` (why an imported body needs review) ([ADR 0016](adr/0016-tags.md) `tags-carl`) |
 | `00038_sticky_state.sql` | `sticky` | `stickies` | an embed or a text, never both; bounds of quiet time and message count; what is posted (`shown`, `posted_at`, `old_message_id`), the open post (`posting_after`, `posting_match`), `deleted` (kept until its copies are gone) and `updated_by` ([ADR 0024](adr/0024-sticky-messages.md)) |
 | `00039_level_cards.sql` | `levels` | `level_cards` | how the rank and leaderboard cards look: accent, background, and the uploaded background image with a revision ([ADR 0015](adr/0015-levels.md), amendment of 2026-12-22) |
-| `00040_honeypot_card.sql` | `antispam` | `honeypot_notice`, `honeypot_hits` | `card`, a hash of the card the notice shows (`''` unknown), and a partial index for its ban count ([ADR 0021](adr/0021-honeypot-notice.md), amended) |
+| `00040_honeypot_card.sql` | `antispam` | `honeypot_notice`, `honeypot_hits` | `card`, a hash of the card the notice shows (`''` unknown), `message_id` 0 for a server that has had a notice and has none now, and a partial index for its ban count ([ADR 0021](adr/0021-honeypot-notice.md), amended) |
 
 The tables of packages still to come carry rules those packages build on (the migrations' tests in
 `internal/db` pin them):

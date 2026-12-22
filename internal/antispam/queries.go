@@ -64,8 +64,8 @@ func recordHoneypotHit(ctx context.Context, q db.DBTX, h honeypotHit) error {
 	return nil
 }
 
-// noticeRow is the honeypot notice the bot posted or adopted: its channel and message, and the
-// card the message shows (card.sum); "" when that isn't known.
+// noticeRow is the honeypot notice the bot posted or adopted: its channel and message (0: none is up
+// now, but one was), and the card the message shows (card.sum); "" when that isn't known.
 type noticeRow struct {
 	ChannelID snowflake.ID
 	MessageID snowflake.ID
@@ -94,18 +94,6 @@ func (d dbNotices) saveNotice(ctx context.Context, guildID snowflake.ID, r notic
 	})
 	if err != nil {
 		return fmt.Errorf("save honeypot notice: %w", err)
-	}
-	return nil
-}
-
-// deleteNotice deletes guildID's row if it still names messageID: a row saved since for another
-// message stays.
-func (d dbNotices) deleteNotice(ctx context.Context, guildID, messageID snowflake.ID) error {
-	err := queries.New().DeleteHoneypotNotice(ctx, d.q, queries.DeleteHoneypotNoticeParams{
-		GuildID: db.ID64(guildID), MessageID: db.ID64(messageID),
-	})
-	if err != nil {
-		return fmt.Errorf("delete honeypot notice: %w", err)
 	}
 	return nil
 }

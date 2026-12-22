@@ -579,7 +579,8 @@ descriptions: the app has no validation rules of its own.
   0021](adr/0021-honeypot-notice.md), amended). Its default texts (server language) and ban count
   come from `GET /api/m/antispam/notice`, its own picture from `GET
   /api/m/antispam/notice/picture`, both under `dashboard.use` and served whatever anti-spam's mode.
-  A picture linked from another site than Discord's CDN shows as its link.
+  A picture linked from another site than Discord's CDN shows as its link. Bold, italic, underline,
+  strikethrough, code and escapes show as in Discord; other markdown shows as typed.
 - **Records**: one row per item, in order, each item field its input; per row Move up, Move down
   and Remove; **Add item** below, disabled at `maxItems` ("Items: 3 / 10"). On wide screens the
   rows line up in columns under a header naming each item field once, with its help, "Unique"
@@ -826,7 +827,7 @@ with its id (two requests finishing together, or written after the clock stepped
 the wrong side of a bound. The app shows each row's member (avatar and
 name, the ID when nobody knows it, opening their [member page](#member-page)), its summary or else
 its method and route, its section ("–" for the dashboard's own), its status and when; Filters
-takes a member's ID. The app's
+takes a member's ID, and offers the sections the app has pages for. The app's
 **To** day includes that whole day.
 
 The **Binding** tab reads `GET /api/binding` (`dashboard.setup`, the owner and Administrators by default): every bind, adoption and

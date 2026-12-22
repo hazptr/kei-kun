@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/disgoorg/disgo/discord"
 )
@@ -96,13 +97,18 @@ func (c card) create() discord.MessageCreate {
 }
 
 // update is the edit that makes a posted card show c: every component, and the picture uploaded
-// again in place of the earlier one (or none, for a link). It pings nobody.
-func (c card) update() discord.MessageUpdate {
+// again in place of the earlier one (or none, for a link). A plain message turns into a card only
+// when its content is emptied in the same edit. It pings nobody.
+func (c card) update(plain bool) discord.MessageUpdate {
 	flags, components := discord.MessageFlagIsComponentsV2, c.components()
-	return discord.MessageUpdate{
+	u := discord.MessageUpdate{
 		Flags: &flags, Components: &components, Files: c.files(), Attachments: &[]discord.AttachmentUpdate{},
 		AllowedMentions: &discord.AllowedMentions{},
 	}
+	if plain {
+		u.Content = new(string)
+	}
+	return u
 }
 
 // sum identifies what c shows, the layout and the picture's bytes included: two cards with the
@@ -130,11 +136,13 @@ func isCard(m *discord.Message) bool {
 		})
 }
 
-// imageURL reports whether s is a link Discord can load a picture from: absolute https, with a
-// host and no user info or fragment.
+// imageURL reports whether s is a picture's link Discord accepts: absolute https, with a dot inside
+// its host and no user info or fragment. Whether a picture is there is not checked: Discord shows a
+// dead link as none.
 func imageURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == ""
+	return err == nil && u.Scheme == "https" && strings.Contains(strings.Trim(u.Hostname(), "."), ".") &&
+		u.User == nil && u.Fragment == ""
 }
 
 // parseColor reads "#rrggbb" as an accent color; "" is 0, none. Black, Discord's 0, would read as

@@ -17,7 +17,6 @@ import (
 
 	"github.com/disgoorg/disgo/discord"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordtest"
 )
 
@@ -73,7 +72,8 @@ func payload(t *testing.T, body any) (js string, files []string) {
 }
 
 // TestCardWire: what Discord gets: the component layout, no content or embeds, no mentions; the
-// own picture uploaded and the only attachment listed, a link's edit dropping the upload.
+// own picture uploaded and the only attachment listed, a link's edit dropping the upload; only the
+// edit of a plain message empties its content.
 func TestCardWire(t *testing.T) {
 	t.Parallel()
 	link := defaultCard()
@@ -99,17 +99,21 @@ func TestCardWire(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		update, err := tt.c.update().ToBody()
+		update, err := tt.c.update(false).ToBody()
 		if err != nil {
 			t.Fatal(err)
 		}
-		for what, body := range map[string]any{"create": create, "update": update} {
+		convert, err := tt.c.update(true).ToBody()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, body := range map[string]any{"create": create, "update": update, "convert": convert} {
 			js, files := payload(t, body)
 			if !slices.Equal(files, tt.files) {
 				t.Errorf("%s, %s: files %q, want %q", tt.name, what, files, tt.files)
 			}
 			has := append([]string{`"flags":32768`, `"allowed_mentions":{`}, tt.has...)
-			if what == "update" && tt.files == nil {
+			if what != "create" && tt.files == nil {
 				has = append(has, `"attachments":[]`)
 			}
 			for _, w := range has {
@@ -117,7 +121,10 @@ func TestCardWire(t *testing.T) {
 					t.Errorf("%s, %s: no %s in %s", tt.name, what, w, js)
 				}
 			}
-			for _, w := range append([]string{`"embeds"`, `"parse":[`, `"content":""`}, tt.not...) {
+			if emptied := strings.HasPrefix(js, `{"content":"",`); emptied != (what == "convert") || strings.Count(js, `"content":""`) > 1 {
+				t.Errorf("%s, %s: content emptied %v in %s", tt.name, what, emptied, js)
+			}
+			for _, w := range append([]string{`"embeds"`, `"parse":[`}, tt.not...) {
 				if strings.Contains(js, w) {
 					t.Errorf("%s, %s: %s in %s", tt.name, what, w, js)
 				}
@@ -378,30 +385,96 @@ func TestNoticeCounterRestart(t *testing.T) {
 	})
 }
 
-// TestNoticeReplacedOnce: a plain notice's own delete event, arriving while its card is posted,
-// costs one more read and no second card.
-func TestNoticeReplacedOnce(t *testing.T) {
+// TestNoticeRefusedKeepsMessages: while Discord refuses the card, the plain notice stands and the
+// bot's other messages in the channel are left alone, however often it is tried; the same when a
+// card deleted by hand can't be posted again, in this process or the next.
+func TestNoticeRefusedKeepsMessages(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		row  *noticeRow
+		tries,
+		first []string // the calls of a later try and of the first
+	}{
+		{"plain notice", rowOf(honeypotCh, messageID(1)), []string{mGet, mEdit}, []string{mGet, mEdit}},
+		{"notice deleted by hand", rowOf(honeypotCh, messageID(9)), []string{mScan, mPost}, []string{mGet, mScan, mPost}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				r, store := &discordtest.Rest{}, newMemNotices()
+				r.Fail(mEdit, discordtest.ErrInvalidForm)
+				r.Fail(mPost, discordtest.ErrInvalidForm)
+				for i := range 6 {
+					r.SetMessage(botMessage(i+1, "Text."))
+				}
+				store.set(*tt.row)
+				e := newNoticeEnv(t, noticeOpts{rest: r, store: store})
+				want := slices.Clone(tt.first)
+				for range 5 {
+					e.advance(noticeRetryFailed + noticeTick)
+					want = append(want, tt.tries...)
+				}
+				if got := e.methods(0); !slices.Equal(got, want) {
+					t.Errorf("calls %v, want %v", got, want)
+				}
+				newNoticeEnv(t, noticeOpts{rest: r, store: store})
+				for i := range 6 {
+					if m, ok := r.Message(messageID(i + 1)); !ok || m.Content != "Text." {
+						t.Errorf("message %d %+v %v, want it untouched", i+1, m, ok)
+					}
+				}
+				if got := e.status(); got != "Failed: Invalid Form Body" {
+					t.Errorf("status %q", got)
+				}
+			})
+		})
+	}
+}
+
+// TestNoticeOffAndOn: a notice turned off and on again is posted anew: the bot's other messages
+// aren't taken for it.
+func TestNoticeOffAndOn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		r, store := &discordtest.Rest{}, newMemNotices()
-		r.SetMessage(botMessage(3, "Old text."))
-		store.set(*rowOf(honeypotCh, messageID(3)))
-		e := newNoticeEnv(t, noticeOpts{rest: r, store: store, stopped: true})
-		h := newHeldREST(r, mPost)
+		e := newNoticeEnv(t, noticeOpts{})
+		e.rest.SetMessage(botMessage(3, "Text."))
+		n := len(e.rest.Calls())
+		e.live.set(func(s *Settings) { s.HoneypotNotice = false })
+		e.advance(noticeTick)
+		e.live.set(func(s *Settings) { s.HoneypotNotice = true })
+		e.advance(noticeTick)
+		if got := e.methods(n); !slices.Equal(got, []string{mDel, mScan, mPost}) {
+			t.Errorf("calls %v, want the delete, then a scan and a post", got)
+		}
+	})
+}
+
+// TestNoticeRaidReads: deletes of a raid's messages while the counter's item runs make no reads:
+// the notice's message is known, and it isn't theirs.
+func TestNoticeRaidReads(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := &discordtest.Rest{}
+		e := newNoticeEnv(t, noticeOpts{rest: r})
+		h := newHeldREST(r, mEdit)
 		e.m.rest = h
-		e.startQueue()
-		e.startJob()
+		n := len(r.Calls())
+		e.ban(1)
+		e.advance(noticeCountEvery + noticeTick)
 		<-h.held
-		if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, messageID(3))); err != nil {
-			t.Fatal(err)
+		for i := range 20 {
+			if err := e.m.onNoticeDelete(t.Context(), discordtest.GuildMessageDelete(nil, guildID, honeypotCh, messageID(100+i))); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.m.onNoticeBulkDelete(t.Context(), discordtest.BulkDelete(nil, guildID, honeypotCh, messageID(200+i), messageID(300+i))); err != nil {
+				t.Fatal(err)
+			}
 		}
 		close(h.release)
 		e.advance(time.Hour)
-		if got := e.methods(0); !slices.Equal(got, []string{mGet, mDel, mPost, mGet}) {
-			t.Errorf("calls %v, want the replacement and one read", got)
-		}
-		if h := e.m.Health(t.Context()); h.State != core.StateOK {
-			t.Errorf("health %s %q", h.State, h.Detail)
+		if got := e.methods(n); !slices.Equal(got, []string{mEdit}) {
+			t.Errorf("calls %v, want the edit alone", got)
 		}
 	})
 }

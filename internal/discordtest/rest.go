@@ -383,7 +383,14 @@ func (r *Rest) Updated() []MessageEdit {
 	return append([]MessageEdit(nil), r.updates...)
 }
 
-// UpdateMessage records the edit and returns the message with the new embeds.
+// ErrInvalidForm is the 400 Discord answers for a body it refuses, as disgo returns it.
+var ErrInvalidForm = &rest.Error{
+	Response: &http.Response{StatusCode: http.StatusBadRequest, Status: "400 Bad Request"},
+	Code:     rest.JSONErrorCodeInvalidFormBody, Message: "Invalid Form Body",
+}
+
+// UpdateMessage records the edit and returns the message with what it changes. Turning a message
+// with content into a component layout without emptying the content is refused, as Discord does.
 func (r *Rest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.MessageUpdate, opts ...rest.RequestOpt,
 ) (*discord.Message, error) {
 	c := Call{Method: MethodUpdateMessage, ChannelID: channelID, MessageID: messageID}
@@ -392,8 +399,11 @@ func (r *Rest) UpdateMessage(channelID, messageID snowflake.ID, mu discord.Messa
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.updates = append(r.updates, MessageEdit{Call: r.calls[len(r.calls)-1], Update: mu})
 	m, held := r.msgs[messageID]
+	if mu.Flags != nil && mu.Flags.Has(discord.MessageFlagIsComponentsV2) && m.Content != "" && mu.Content == nil {
+		return nil, ErrInvalidForm
+	}
+	r.updates = append(r.updates, MessageEdit{Call: r.calls[len(r.calls)-1], Update: mu})
 	if !held {
 		m = discord.Message{ID: messageID, ChannelID: channelID}
 	}

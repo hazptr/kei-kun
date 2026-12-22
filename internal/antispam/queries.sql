@@ -12,9 +12,6 @@ VALUES ($1, $2, $3, $4)
 ON CONFLICT (guild_id) DO UPDATE SET channel_id = excluded.channel_id, message_id = excluded.message_id,
                                      card = excluded.card, updated_at = now();
 
--- name: DeleteHoneypotNotice :exec
-DELETE FROM honeypot_notice WHERE guild_id = $1 AND message_id = $2;
-
 -- name: HoneypotBans :one
 -- The hits whose ban went through: a failed ban has an error and no case, a softban whose unban
 -- failed both.
