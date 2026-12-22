@@ -129,3 +129,6 @@ screenshots; `setup.md` requiring `restart: unless-stopped`.
   pending unbans and *Unban* on the Active page, with purge, slowmode, locks and lockdown on a
   Channels page. §3's items 5 and 9 (ADR 0013 slices 8, 9, 10 and 24a–24c) become ADR 0025 slices 1
   and 2.
+- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md) (proposed; in force when it is
+  accepted): **§2's "Secrets stay in env files" excepts credentials connected from the dashboard**,
+  stored encrypted by `internal/secrets`. The variables it lists stay in the environment.

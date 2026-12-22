@@ -1129,3 +1129,8 @@ refused when a record that passed in the base fails in the result, a stale base 
     has none.
   - **§8, timed out**: the access check also stores the member's timeout end in `dashboard_sessions`.
     While it lies ahead, every state-changing request is `403` `timed_out`; reading goes on.
+- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md) (proposed; in force when it is
+  accepted): **the catalog gains** `github.connect` (dangerous; owner and Administrators),
+  `github.filing` (sensitive; Staff) and the generated `settings.filing`, and the scopes
+  `github.filing_trusted` (Staff), `github.filing_only` and `github.filing_blocked` (none), all
+  three with the editor `settings.filing`.

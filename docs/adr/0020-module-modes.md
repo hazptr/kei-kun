@@ -392,3 +392,7 @@ extensions.repositories      # the repositories the three repo modules read
     against. For `github` and `extannounce` they check registration and the silent switches only:
     their passive paths need GitHub or a fetched index, so their no-write tests are the modules'
     own (`TestShadowNoDiscordWrite`, `TestShadowWouldAnnounce`, `TestResume`).
+- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md) (proposed; in force when it is
+  accepted): **`github` in Shadow files nothing** (§2): `/issue new`, `/issue mine` and the filing
+  components aren't registered and queued filings wait; connecting the account, its test and reading
+  the forms work.

@@ -688,3 +688,9 @@ anti-spam's health row keeps reporting its mode. Observers (`modlog`) have none.
   Record items may also be `bool`, `roles` and `names` (a new kind), a records field may hold up to
   128 items, `Opts.AdminOnly` becomes `Opts.Protected`, and `settings.Read` decodes a stored group
   without registering it (for `kei-kun access check`).
+- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md) (proposed; in force when it is
+  accepted): **credentials connected at run time.** "Env keeps … later secrets" (§7) holds for what
+  the process needs to start. A credential connected on the dashboard is stored encrypted by
+  `internal/secrets`, never in a settings document, its audit rows or the CLI. A module may own a
+  second settings group (`filing`, `Module: "github"`); while that one is invalid only its feature
+  is off, and the module runs.

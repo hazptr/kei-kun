@@ -947,3 +947,7 @@ Not decided here; each needs its own ADR when it is wanted:
   them at dispatch, closed by default (`Register` fails for an ungated path or pattern, an
   undeclared capability, overlapping keys with different capabilities, or `Mount`/`With` under a
   module's router). `Shared.IsStaff` and the staff roles leave `core`.
+- 2026-12-22, [ADR 0026](0026-filing-issues-from-discord.md) (proposed; in force when it is
+  accepted): **`internal/secrets` joins the shared packages** (§4): it owns the table `secrets` and
+  stores credentials an administrator connects at run time, encrypted. It imports `core` and `db`,
+  never a feature.
