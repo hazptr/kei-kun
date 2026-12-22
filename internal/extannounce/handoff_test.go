@@ -81,6 +81,29 @@ func TestHandoffPosts(t *testing.T) {
 	}
 }
 
+// How many packages the index lists after a change goes with it into the outbox: a publish that
+// updates every package says so.
+func TestHandoffListed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.set.set(Settings{Enabled: true, Channel: 7})
+	pkgs := make([]tpkg, 30, 31)
+	for i := range pkgs {
+		pkgs[i] = tpkg{id: fmt.Sprintf("sample%02d", i), name: fmt.Sprintf("Sample %02d", i), code: 5}
+	}
+	h.serve(testURL, v2Body("Repo", pkgs...))
+	h.poll(0)
+	for i := range pkgs {
+		pkgs[i].code = 6
+	}
+	h.serve(testURL, v2Body("Repo", append(pkgs, tpkg{id: "newcomer", name: "Newcomer", code: 1})...))
+	h.due()
+	sent := h.dc.sent()
+	if len(sent) != 1 || len(sent[0].mc.Embeds) != 2 || sent[0].mc.Embeds[1].Title != "All 30 extensions updated" {
+		t.Errorf("sent %+v", sent)
+	}
+}
+
 // While posts are off the handoff moves the cursor past every change set without a row; turned
 // on, only changes from then on are posted.
 func TestHandoffOff(t *testing.T) {
@@ -431,7 +454,7 @@ func TestDatabaseOutage(t *testing.T) {
 	down := h.closedPool()
 	log := h.m.log
 	idx := extindex.New(h.ix, nil, down, testGuild, h.srv, h.clock.now, log)
-	m := New(h.set, down, testGuild, idx, h.dc, h.caches, h.clock.now, log)
+	m := New(h.set, down, testGuild, idx, h.dc, h.caches, h.locales, h.clock.now, log)
 	h.clock.t = h.clock.t.Add(h.untilDue())
 	if err := idx.Poll(h.ctx); err == nil {
 		t.Error("poll succeeded without a database")

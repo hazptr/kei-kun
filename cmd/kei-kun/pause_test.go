@@ -94,7 +94,7 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 		return e, g
 	}
 	set := defaultSettings()
-	mods, step := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, step := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	e, g := find(mods)
 	if e == nil || g == nil || step == nil {
 		t.Fatalf("modules %v, step %v", mods, step)
@@ -103,7 +103,7 @@ func TestRepoModulesIssueFinder(t *testing.T) {
 		t.Errorf("issue finder %#v, want the github module", e.IssueFinder())
 	}
 	set.github = group[github.Settings]{problems: []core.FieldError{core.ErrText("github.repositories", "invalid")}}
-	mods, step = repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, step = repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	if e, g = find(mods); e == nil || g != nil || step != nil {
 		t.Fatalf("with github invalid: modules %v, step %v", mods, step)
 	}
@@ -125,7 +125,7 @@ func TestRepoModulesIndexAlwaysBuilt(t *testing.T) {
 	set := defaultSettings()
 	set.extensions = group[extindex.Settings]{problems: []core.FieldError{core.ErrText("extensions.interval", "x")}}
 	set.extannounce = group[extannounce.Settings]{problems: []core.FieldError{core.ErrText("extannounce.channel", "x")}}
-	mods, _ := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
+	mods, _ := repoModules(testFeatureBuild(t, set, client, nil), cfg, discordtest.GuildID, set, pool, client, nil, testAccess(t, discordtest.GuildID), pendingReset{}, slog.New(slog.DiscardHandler))
 	names := make([]string, len(mods))
 	for i, m := range mods {
 		names[i] = m.Name()

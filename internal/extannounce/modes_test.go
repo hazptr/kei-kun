@@ -1,6 +1,8 @@
 package extannounce
 
 import (
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/hazptr/kei-kun/internal/core"
@@ -35,9 +37,17 @@ func TestShadowWouldAnnounce(t *testing.T) {
 	if got := h.m.Health(h.ctx); fieldOf(got, "Would announce") != "1" {
 		t.Errorf("health %+v, want Would announce 1", got)
 	}
+	// A post that would need its button or file says so.
+	var logged strings.Builder
+	h.m.log = slog.New(slog.NewTextHandler(&logged, nil))
+	h.queue(testURL, updates(26, "en")...)
+	h.poll(runEvery)
+	if got := logged.String(); !strings.Contains(got, "embeds=1 partial=true") {
+		t.Errorf("logged %q", got)
+	}
 	h.set.set(Settings{Channel: 7})
 	h.publish(7)
-	if len(h.dc.calls) != 0 || h.outbox() != 0 || h.m.wouldAnnounce.Load() != 1 {
+	if len(h.dc.calls) != 0 || h.outbox() != 0 || h.m.wouldAnnounce.Load() != 2 {
 		t.Errorf("posts off: %d calls, %d rows, %d would", len(h.dc.calls), h.outbox(), h.m.wouldAnnounce.Load())
 	}
 }

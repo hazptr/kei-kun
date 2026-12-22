@@ -251,13 +251,13 @@ func connect(ctx context.Context, cs commandSyncer, gw gatewayOpener, opened boo
 // /ext's issue finder (ADR 0017 §1's known exception), a literal nil when it isn't built (never a
 // nil pointer in the interface). github asks acc for dismissals and its scopes.
 func repoModules(fb *featureBuild, cfg Config, guild snowflake.ID, set botSettings, pool *pgxpool.Pool,
-	client *bot.Client, acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
+	client *bot.Client, pick *i18n.Locales, acc *access.Service, global actionq.GlobalLimit, log *slog.Logger,
 ) (mods []core.Module, step core.Trigger) {
 	f := extindex.NewFetcher(extindex.NewHTTPClient(cfg.ExtreposAllowPrivate), version, time.Now)
 	idx := extindex.New(set.extensions.src, set.extensions.problems, pool, guild, f, time.Now, log)
 	mods = append(mods, idx)
 	ann, _ := fb.feature(extannounce.Name, set.extannounce.problems, func(out discordOut) core.Module {
-		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, time.Now, log)
+		return extannounce.New(set.extannounce.src, pool, guild, idx, out.rest, client.Caches, pick, time.Now, log)
 	})
 	mods = append(mods, ann)
 	var gh *github.Module
@@ -530,7 +530,7 @@ func featureModules(fb *featureBuild, d featureDeps) (mods []core.Module, chain 
 	// Stickies aren't in the chain: they see every message, claimed or dropped (ADR 0024 §1).
 	stMod, stPages := stickyModule(fb, d)
 	mods = append(mods, stMod)
-	repoMods, refs := repoModules(fb, d.cfg, d.guild, d.set, d.pool, d.client, d.acc, d.global, d.log)
+	repoMods, refs := repoModules(fb, d.cfg, d.guild, d.set, d.pool, d.client, d.pick, d.acc, d.global, d.log)
 	mods = append(mods, repoMods...)
 	if refs != nil { // references and hints: after every step that answers messages (ADR 0011 §6, §9)
 		chain = append(chain, refs)

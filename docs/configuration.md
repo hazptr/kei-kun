@@ -373,7 +373,7 @@ support hints and announcements all use it.
 | `extensions` `repositories` | none | at most 10 records; protected | The polled indexes, one record each: `url` (the index URL, `https` with a host and no user info or fragment, at most 500 characters; unique after lower-casing the scheme and host and dropping the host's trailing dot, port 443 and an empty `?`, an empty path counting as `/`; stored as typed), `link` (`apk`, `page` or `none`: each extension's link in posts and `/ext`), `page_url` (`https` URL with a host and no user info, `{pkg}` for the package name required and outside the host, a fragment allowed, no whitespace, invisible characters, `(`, `)`, `<` or `>`, no other `{name}` placeholder; required for `link=page`). Text form: `'https://example.org/repo/index.json' link=page page_url='https://example.org/ext/{pkg}'`. |
 | `extensions` `content` | `all` | `all`, `hide_nsfw`, `safe_only` | `all` lists every extension and marks NSFW ones 18+; `hide_nsfw` leaves NSFW ones out; `safe_only` leaves NSFW and mixed ones out. Posts and `/ext` alike; hints ignore it. |
 | `extensions` `languages` | empty: every language | codes of letters, digits and `-`, at most 20 characters each and 50 codes, separated by spaces or commas; at most 500 characters | Only extensions in one of these languages (or in all or none) are listed, in posts and by `/ext`. |
-| `extensions` `interval` | `5m` | `1m` to `1d` | How often each repository is checked. |
+| `extensions` `interval` | `5m` | `1m` to `1d` | How often each repository is checked. Publishes between two checks are announced as one. |
 
 Process configuration:
 

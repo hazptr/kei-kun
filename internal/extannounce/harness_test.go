@@ -21,6 +21,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/discordtest"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/extindex/extindextest"
+	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/testdb"
 )
 
@@ -122,22 +123,25 @@ type harness struct {
 	ix     *live[extindex.Settings]
 	set    *live[Settings]
 	logs   *logRecorder
-	ctx    context.Context //nolint:containedctx // the test's, for the helpers
-	change int64           // the last change ID queue made up
+	// locales picks the printer of an answer; English by default.
+	locales answerLocales
+	ctx     context.Context //nolint:containedctx // the test's, for the helpers
+	change  int64           // the last change ID queue made up
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{
-		t:      t,
-		pool:   testdb.Pool(t),
-		srv:    &fakeServer{bodies: map[string][]byte{}, err: map[string]error{}},
-		clock:  &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
-		ix:     &live[extindex.Settings]{},
-		set:    &live[Settings]{},
-		caches: discordtest.Caches(),
-		logs:   &logRecorder{},
-		ctx:    t.Context(),
+		t:       t,
+		pool:    testdb.Pool(t),
+		srv:     &fakeServer{bodies: map[string][]byte{}, err: map[string]error{}},
+		clock:   &clock{t: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
+		ix:      &live[extindex.Settings]{},
+		set:     &live[Settings]{},
+		caches:  discordtest.Caches(),
+		logs:    &logRecorder{},
+		locales: i18ntest.Fixed{Printer: i18ntest.Catalog(t).Printer()},
+		ctx:     t.Context(),
 	}
 	h.dc = &fakeDiscord{clock: h.clock}
 	s := extindex.DefaultSettings()
@@ -152,14 +156,14 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restart() {
 	log := slog.New(h.logs)
 	h.idx = extindex.New(h.ix, nil, h.pool, testGuild, h.srv, h.clock.now, log)
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.clock.now, log)
+	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, h.clock.now, log)
 }
 
 // invalidIndex builds the index as main does while the extensions group is invalid.
 func (h *harness) invalidIndex() {
 	log := slog.New(h.logs)
 	h.idx = extindex.New(nil, []core.FieldError{core.ErrText("interval", "bad")}, h.pool, testGuild, h.srv, h.clock.now, log)
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.clock.now, log)
+	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, h.clock.now, log)
 }
 
 // step moves the clock by d, then runs the index's poll and the module's run once each, as

@@ -3,7 +3,7 @@
   "@@x-owner": "internal/extannounce",
   "section": "{section, select, new {{count, plural, one {# new extension} other {# new extensions}}} updated {{count, plural, one {# extension updated} other {# extensions updated}}} renamed {{count, plural, one {# extension renamed} other {# extensions renamed}}} removed {{count, plural, one {# extension removed} other {# extensions removed}}} other {{count, plural, one {# extension changed} other {# extensions changed}}}}",
   "@section": {
-    "description": "Announcement embed title of a section, and its count line in the summary; other is a fallback that names no kind of change.",
+    "description": "Announcement embed title of a section, and its count line in the minimal post and the attachment; other is a fallback that names no kind of change.",
     "placeholders": {
       "section": {
         "type": "String"
@@ -15,7 +15,7 @@
   },
   "list_heading": "{section, select, new {**New**} updated {**Updated**} renamed {**Renamed**} removed {**Removed**} other {**Changed**}}",
   "@list_heading": {
-    "description": "Announcement summary: heading of a section's list of extension names; other is a fallback that names no kind of change.",
+    "description": "List of all changes: heading of a section's lines; other is a fallback that names no kind of change.",
     "placeholders": {
       "section": {
         "type": "String"
@@ -24,28 +24,127 @@
   },
   "list_sep": ", ",
   "@list_sep": {
-    "description": "Announcement summary: the separator between two extension names of a list."
+    "description": "Announcement: the separator between two extension names of a long Updated section."
   },
   "more": "and {count, number} more",
   "@more": {
-    "description": "Announcement summary: closes a section's list of names when the rest don't fit.",
+    "description": "Announcement: closes a section when the rest of its changes don't fit.",
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "more_section": "{count, number} more {section, select, new {new} updated {updated} renamed {renamed} removed {removed} other {changed}}",
-  "@more_section": {
-    "description": "Announcement summary: a section whose changes are all left out of the post, in place of its list; other is a fallback that names no kind of change.",
+  "updated_all": "{count, plural, one {All # extension updated} other {All # extensions updated}}",
+  "@updated_all": {
+    "description": "Announcement embed title of the Updated section when every extension of the repository was updated.",
     "placeholders": {
       "count": {
         "type": "int"
-      },
-      "section": {
-        "type": "String"
       }
     }
+  },
+  "updated_nearly": "{count, plural, one {Nearly all extensions updated: #} other {Nearly all extensions updated: #}}",
+  "@updated_nearly": {
+    "description": "Announcement embed title of the Updated section when at least 90 % of the repository's extensions were updated; the count is of the updated ones.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "lang_count": "{lang} {count, number}",
+  "@lang_count": {
+    "description": "Announcement: a language code and its number of updated extensions, in a row such as en 94 · es 29.",
+    "placeholders": {
+      "lang": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "lang_more": "{count, plural, one {# more language} other {# more languages}}",
+  "@lang_more": {
+    "description": "Announcement: closes the row of languages when more follow.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "button_all": "All changes",
+  "@button_all": {
+    "description": "Announcement: label of the button that opens the private list of every change.",
+    "x-max": 80
+  },
+  "page": "Page {page, number} of {pages, number}",
+  "@page": {
+    "description": "List of all changes: the embed's footer.",
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "first": "First",
+  "@first": {
+    "description": "List of all changes: label of the button to the first page.",
+    "x-max": 80
+  },
+  "prev": "Previous",
+  "@prev": {
+    "description": "List of all changes: label of the button to the page before.",
+    "x-max": 80
+  },
+  "next": "Next",
+  "@next": {
+    "description": "List of all changes: label of the button to the next page.",
+    "x-max": 80
+  },
+  "last": "Last",
+  "@last": {
+    "description": "List of all changes: label of the button to the last page.",
+    "x-max": 80
+  },
+  "lang_all": "All languages",
+  "@lang_all": {
+    "description": "List of all changes: the language menu's option that shows every change.",
+    "x-max": 100
+  },
+  "lang_other": "Other",
+  "@lang_other": {
+    "description": "List of all changes: the language menu's name for the languages it has no room for.",
+    "x-max": 50
+  },
+  "lang_option": "{lang} ({count, number})",
+  "@lang_option": {
+    "description": "List of all changes: an option of the language menu, a language code (or Other) and its number of changes.",
+    "placeholders": {
+      "lang": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    },
+    "x-max": 100,
+    "example": {
+      "lang": "pt-br",
+      "count": 1234
+    }
+  },
+  "expired": "Expired.",
+  "@expired": {
+    "description": "Answer to the All changes button, or in place of an open list, when the post's changes aren't kept any more."
+  },
+  "nothing": "No changes.",
+  "@nothing": {
+    "description": "Answer to the All changes button, or in place of an open list, when the content and language settings now hide every change."
   },
   "name": "**{name}**",
   "@name": {
@@ -74,7 +173,7 @@
   },
   "value": "{value}",
   "@value": {
-    "description": "Announcement line or summary: a value from the index as it is (a name, a language code, a version). Nothing to translate: keep it as {value}.",
+    "description": "Announcement line or names: a value from the index as it is (a name, a language code, a version). Nothing to translate: keep it as {value}.",
     "placeholders": {
       "value": {
         "type": "String"
@@ -142,7 +241,7 @@
   },
   "file_more": "… {count, plural, one {# more line not shown} other {# more lines not shown}}",
   "@file_more": {
-    "description": "Announcement attachment: last line when the file is cut at its size limit.",
+    "description": "Announcement attachment and list of all changes: last line when some changes were not stored or the file is cut at its size limit.",
     "placeholders": {
       "count": {
         "type": "int"

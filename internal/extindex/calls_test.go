@@ -1,6 +1,7 @@
 package extindex
 
 import (
+	"bytes"
 	"context"
 	"go/ast"
 	goparser "go/parser"
@@ -247,6 +248,43 @@ func TestInvalidServesStored(t *testing.T) {
 	}
 	if hl := h.m.Health(h.ctx); hl.State != core.StateDown || !strings.HasPrefix(hl.Detail, "invalid settings: ") {
 		t.Errorf("health = %+v", hl)
+	}
+}
+
+// A change set carries how many packages its repository lists once applied: through additions,
+// removals, a re-add, a rename and an entry kept because its code doesn't parse, whatever the
+// filters. A row logged before it was counted reads as 0.
+func TestChangesListed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	s := h.set.Current()
+	s.Content, s.Languages = ContentSafeOnly, "xx"
+	h.set.set(s)
+	night := tpkg{id: "night", name: "Night", code: 1, nsfw: true}
+	old := tpkg{id: "old", name: "Old", code: 1, source: 77}
+	h.serve(testURL, v2Body("Repo", pkgAlpha5(), pkgBeta3(), night, old))
+	h.poll(0)
+	h.serve(testURL, v2Body("Repo", pkgAlpha5(), night, old)) // Beta removed
+	h.due()
+	unparsed := tpkg{id: "alpha", name: "Alpha", code: 987654}
+	body := v2Body("Repo", unparsed, pkgBeta3(), night, tpkg{id: "new", name: "New", code: 2, source: 77},
+		tpkg{id: "gamma", name: "Gamma", code: 1}, tpkg{id: "delta", name: "Delta", code: 1})
+	h.serve(testURL, bytes.ReplaceAll(body, []byte("\"987654\""), []byte(`"x"`)))
+	h.due()
+	cs, _, err := h.m.Changes(h.ctx, h.m.pool, 0, 5)
+	if err != nil || len(cs) != 2 {
+		t.Fatalf("Changes = %+v, %v", cs, err)
+	}
+	if got := kinds(cs[1].Changes); got != "added delta, added gamma, readded beta, renamed new" {
+		t.Fatalf("changes = %s", got)
+	}
+	listed := h.count(`SELECT count(*) FROM extindex_packages WHERE removed_at IS NULL`)
+	if cs[0].Listed != 3 || cs[1].Listed != 6 || listed != 6 {
+		t.Errorf("listed %d then %d, %d stored; want 3, 6, 6", cs[0].Listed, cs[1].Listed, listed)
+	}
+	h.exec(`UPDATE extindex_changes SET diff = diff - 'listed'`)
+	if cs, _, err = h.m.Changes(h.ctx, h.m.pool, 0, 5); err != nil || cs[1].Listed != 0 || len(cs[1].Changes) != 4 {
+		t.Errorf("without listed: %+v, %v", cs, err)
 	}
 }
 

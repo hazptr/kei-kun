@@ -297,7 +297,7 @@ func (s *Service) changed(ctx context.Context, r repo, f *feed, got *Fetched, in
 			return err
 		}
 		if len(d.Changes) > 0 {
-			if err := insertChange(ctx, tx, s.guild, f.URL, d.Changes); err != nil {
+			if err := insertChange(ctx, tx, s.guild, f.URL, &d); err != nil {
 				return err
 			}
 		}

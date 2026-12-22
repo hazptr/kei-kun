@@ -206,12 +206,12 @@ func TestDiffRoundTrip(t *testing.T) {
 		{Kind: Updated, Old: Package{Pkg: "b", Code: 3, Content: ContentSafe}, New: Package{Pkg: "b", Code: 2, Content: ContentSafe}, Downgrade: true},
 		{Kind: Removed, Old: Package{Pkg: "c", Name: "C", Code: 1, Content: ContentMixed}},
 	}
-	raw, err := encodeDiff(changes)
+	raw, err := encodeDiff(changes, 12)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := decodeDiff(raw)
-	if err != nil || got.Omitted != nil || !reflect.DeepEqual(got.Changes, changes) {
+	if err != nil || got.Omitted != nil || got.Listed != 12 || !reflect.DeepEqual(got.Changes, changes) {
 		t.Errorf("decodeDiff = %+v, %v\nwant %+v", got, err, changes)
 	}
 }
@@ -233,7 +233,7 @@ func TestDiffCapped(t *testing.T) {
 		}
 		changes = append(changes, c)
 	}
-	raw, err := encodeDiff(changes)
+	raw, err := encodeDiff(changes, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

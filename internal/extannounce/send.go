@@ -39,8 +39,8 @@ const (
 // errBudget is the run's send budget, or the job's context, ending during a send.
 var errBudget = errors.New("send budget spent")
 
-// Permissions is what sending posts needs: seeing the channel, sending, the embeds and the
-// summary's file (ADR 0010 §11).
+// Permissions is what sending posts needs: seeing the channel, sending, the embeds and
+// the file of a partial post without a button (ADR 0010 §11).
 const Permissions = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionEmbedLinks |
 	discord.PermissionAttachFiles
 
@@ -198,15 +198,14 @@ func (m *Module) wouldSend(ctx, budget context.Context, repos map[string]extinde
 			return err
 		}
 		if found {
-			embeds := 0
-			if d, derr := decodeDiff(raw); derr == nil {
-				if post, rendered := Render(repos[h.URL], d.Changes, d.Omitted, filter); rendered {
-					embeds = len(post.Embeds)
-				}
+			var would post
+			if pub, derr := decodeDiff(raw); derr == nil {
+				would, _ = postRenderer(repos[h.URL], filter).render(pub)
 			}
 			m.wouldAnnounce.Add(1)
 			m.log.InfoContext(ctx, "would announce", slog.String("url", h.URL), slog.Int64("post", h.ID),
-				slog.Uint64("channel", uint64(next.channel)), slog.Int("embeds", embeds))
+				slog.Uint64("channel", uint64(next.channel)), slog.Int("embeds", len(would.embeds)),
+				slog.Bool("partial", would.partial))
 		}
 		if err := deletePost(budget, m.pool, m.guild, h.ID); err != nil {
 			return err
@@ -232,29 +231,32 @@ func (m *Module) sendRow(ctx, budget context.Context, c chanHead, rp extindex.Re
 	if err != nil || !found {
 		return false, m.budgetOr(budget, err)
 	}
-	d, err := decodeDiff(raw)
+	pub, err := decodeDiff(raw)
 	if err != nil {
 		m.log.WarnContext(ctx, "undecodable post dropped", slog.String("url", h.URL), slog.Int64("post", h.ID),
 			slog.Any("err", err))
 		return false, m.budgetOr(budget, deletePost(budget, m.pool, m.guild, h.ID))
 	}
-	post, ok := Render(rp, d.Changes, d.Omitted, filter)
+	r := postRenderer(rp, filter)
+	p, ok := r.render(pub)
 	if !ok {
 		m.log.InfoContext(ctx, "post filtered out", slog.String("url", h.URL), slog.Int64("post", h.ID))
 		return false, m.budgetOr(budget, deletePost(budget, m.pool, m.guild, h.ID))
 	}
-	if ch, ok := m.chans.Channel(c.channel); ok && !slices.Contains(textChannels(), ch.Type()) {
+	ch, cached := m.chans.Channel(c.channel)
+	if cached && !slices.Contains(textChannels(), ch.Type()) {
 		return false, m.budgetOr(budget, m.delay(budget, c, sendFailure{reason: reasonNotText}))
 	}
-	msg, full, err := m.deliver(budget, c.channel, h, post)
+	mc, file := r.message(h.ID, pub, p, ch, cached)
+	msg, full, err := m.deliver(budget, c.channel, h, mc, file)
 	if classifySend(err).invalid {
-		minimal, _ := RenderMinimal(rp, d.Changes, d.Omitted, filter) // posts whatever Render posted
+		minimal, _ := r.renderMinimal(pub) // posts whatever render posted
 		var more int
-		msg, more, err = m.deliver(budget, c.channel, h, minimal)
+		msg, more, err = m.deliver(budget, c.channel, h, discord.MessageCreate{Embeds: minimal.embeds}, nil)
 		full += more
 		if classifySend(err).invalid {
 			m.log.WarnContext(ctx, "post refused", slog.String("url", h.URL), slog.Int64("post", h.ID),
-				slog.Int("changes", len(d.Changes)+omittedTotal(d.Omitted)), slog.Any("err", err))
+				slog.Int("changes", pub.total()), slog.Any("err", err))
 			return true, m.budgetOr(budget, deletePost(budget, m.pool, m.guild, h.ID))
 		}
 	}
@@ -270,17 +272,46 @@ func (m *Module) sendRow(ctx, budget context.Context, c chanHead, rp extindex.Re
 	case err != nil:
 		return true, m.delay(ctx, c, classifySend(err))
 	}
-	return true, markSent(ctx, m.pool, m.guild, h.ID, m.now(), msg.ID)
+	return true, markSent(ctx, m.pool, m.guild, h.ID, m.now(), msg.ID, hasButton(msg, openID(h.ID)))
 }
 
-// deliver sends post as row h's message. An ambiguous outcome of the row's first call, but a
-// timeout (which a rate-limit wait can cause too), is retried at once with the same nonce, as
-// part of the same attempt. full is the number of calls that failed without the budget cutting
-// them.
-func (m *Module) deliver(budget context.Context, channel snowflake.ID, h head, post Post) (*discord.Message, int, error) {
+// message is post p of row id and its changes.md. A partial post has the button to the rest in a
+// text channel, else the file: an announcement channel's posts are copied to other servers, where
+// a press would reach the bot as another server's and be dropped, and an uncached channel may be
+// one.
+func (r *renderer) message(id int64, pub *publish, p post, ch discord.GuildChannel, cached bool) (discord.MessageCreate, []byte) {
+	mc := discord.MessageCreate{Embeds: p.embeds}
+	switch {
+	case !p.partial:
+		return mc, nil
+	case cached && ch.Type() == discord.ChannelTypeGuildText:
+		mc.Components = []discord.LayoutComponent{r.openButton(id)}
+		return mc, nil
+	default:
+		return mc, r.file(pub)
+	}
+}
+
+// hasButton reports whether msg holds the button customID. The message Discord returned decides:
+// it may be an earlier attempt's, returned for its nonce.
+func hasButton(msg *discord.Message, customID string) bool {
+	for c := range msg.AllComponents() {
+		if b, ok := c.(discord.ButtonComponent); ok && b.CustomID == customID {
+			return true
+		}
+	}
+	return false
+}
+
+// deliver sends mc, with changes.md holding file unless it is nil, as row h's message. An
+// ambiguous outcome of the row's first call, but a timeout (which a rate-limit wait can cause
+// too), is retried at once with the same nonce, as part of the same attempt. full is the number of
+// calls that failed without the budget cutting them.
+func (m *Module) deliver(budget context.Context, channel snowflake.ID, h head, mc discord.MessageCreate, file []byte,
+) (*discord.Message, int, error) {
 	full := 0
 	for {
-		msg, err := m.create(budget, channel, h.ID, post)
+		msg, err := m.create(budget, channel, h.ID, mc, file)
 		if err == nil {
 			return msg, full, nil
 		}
@@ -294,17 +325,18 @@ func (m *Module) deliver(budget context.Context, channel snowflake.ID, h head, p
 	}
 }
 
-// create sends one message: embeds only and the summary's file, pinging nobody, with the
-// row's nonce while it fits Discord's limit.
-func (m *Module) create(budget context.Context, channel snowflake.ID, id int64, post Post) (*discord.Message, error) {
+// create sends one message, mc with its file, pinging nobody, with the row's nonce while it
+// fits Discord's limit.
+func (m *Module) create(budget context.Context, channel snowflake.ID, id int64, mc discord.MessageCreate, file []byte,
+) (*discord.Message, error) {
 	ctx, cancel := m.callCtx(budget)
 	defer cancel()
-	mc := discord.MessageCreate{Embeds: post.Embeds, AllowedMentions: &discord.AllowedMentions{}}
+	mc.AllowedMentions = &discord.AllowedMentions{}
 	if nonce := noncePrefix + strconv.FormatInt(id, 10); len(nonce) <= maxNonce {
 		mc.Nonce, mc.EnforceNonce = nonce, true
 	}
-	if post.Attachment != nil {
-		mc.Files = []*discord.File{discord.NewFile(AttachmentName, "", bytes.NewReader(post.Attachment))}
+	if file != nil {
+		mc.Files = []*discord.File{discord.NewFile(attachmentName, "", bytes.NewReader(file))}
 	}
 	msg, err := m.rest.CreateMessage(channel, mc, rest.WithCtx(ctx))
 	if err != nil {
@@ -377,14 +409,6 @@ func chanWait(n int) time.Duration {
 		d *= 2
 	}
 	return min(d, maxWait)
-}
-
-func omittedTotal(o map[extindex.ChangeKind]int) int {
-	n := 0
-	for _, c := range o {
-		n += c
-	}
-	return n
 }
 
 // dropExpired deletes the rows unsent past 7 days, logged at warn with their change counts;

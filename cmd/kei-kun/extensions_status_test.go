@@ -47,7 +47,7 @@ func TestExtensionsStatusRows(t *testing.T) {
 	clock := func() time.Time { return now }
 	log := slog.New(slog.DiscardHandler)
 	idx := extindex.New(core.Fixed(s), nil, pool, guild, nil, clock, log)
-	ann := extannounce.New(core.Fixed(a), pool, guild, idx, nil, nil, clock, log)
+	ann := extannounce.New(core.Fixed(a), pool, guild, idx, nil, nil, nil, clock, log)
 	host := core.HostStats{
 		Handled: math.MaxInt64, Errors: math.MaxInt64, Panics: math.MaxInt64, Queued: math.MaxInt64,
 		Dropped: math.MaxInt64, Discarded: math.MaxInt64, JobRestarts: math.MaxInt64,

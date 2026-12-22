@@ -8,8 +8,10 @@ outbox to each repository's channel. It reads the index through its calls only (
 `Repository`, `Filter`, `Head`), never its tables, and is off until an admin turns it on.
 
 `extannounce.go` is the module, its `send` job, the handoff and its health; `send.go` sends the
-outbox; `render.go` builds the post (pure); `settings.go` its settings; `queries.sql` and
-`queries.go` own its tables.
+outbox; `publish.go` holds a change set's changes in posting order and `render.go` builds the post
+from them (both pure). `list.go` builds the [list](#the-list) (pure), `components.go` answers its
+buttons and menu and `kept.go` keeps the posts opened last. `settings.go` has the settings;
+`queries.sql` and `queries.go` own the tables.
 
 ## The send job
 
@@ -29,8 +31,8 @@ Every 30 s:
 2. **Send** ([Sending](#sending)). While posts are off nothing is sent: the unsent posts are
    deleted instead (logged at info), so turning posts on again posts only what changes from then
    on. Until that run, health reads `Off, N unsent posts deleted at the next run`.
-3. **Once a day**, sent posts older than 30 days are deleted. A sent row's `diff` is emptied when
-   its message is recorded.
+3. **Once a day**, sent posts older than 30 days are deleted, and of those whose list can still be
+   opened (their `diff` kept) all but the newest 500.
 
 While the module is Down (its settings invalid) the change log keeps filling; once it runs, the
 backlog within 7 days is handed off and posted in order. After a time it didn't run at all (Off,
@@ -43,7 +45,7 @@ The module's mode (`modules` `extannounce`: Off, Shadow or On, applied at the ne
 
 - **Off**: nothing runs; the change log fills and the index purges it after 7 days.
 - **Shadow**: the handoff runs as On (rows while `enabled` is on); the send step renders each due
-  post, logs it at info as `would announce` (`url`, `post`, `channel`, `embeds`), counts it in
+  post, logs it at info as `would announce` (`url`, `post`, `channel`, `embeds`, `partial`), counts it in
   health (`Would announce`) and deletes it unsent. A post of a repository without a channel waits,
   as On. Nothing is posted.
 - **On**: posts go out while `enabled` is on.
@@ -78,12 +80,8 @@ backlog drains over several runs.
   the settings are when it is sent; with neither it waits. Posts go out in the order they were
   written, per channel: a post waiting on its channel holds back that channel's later posts only.
 - **The message**: rendered when sent, from the stored changes, the repository's name and link
-  settings and the current `content` and `languages` filters (all from the index's calls), in the
-  full form, else the summary with `changes.md` attached
-  ([ADR 0010](adr/0010-extension-repository-announcements.md) §9). Changes not stored (`omitted`)
-  are added to the counts, the summary's `and N more` lines and the attachment's last line; a post
-  with omitted changes always uses the summary. Embeds only, pinging nobody. A post whose every
-  change the filters now drop is deleted unsent.
+  settings and the current `content` and `languages` filters (all from the index's calls)
+  ([The post](#the-post)). A post whose every change the filters now drop is deleted unsent.
 - **At least once.** Each message carries the nonce `extannounce-<id>` with `enforce_nonce` while it
   fits Discord's 25 characters (ids up to 13 digits), so a repeat inside Discord's nonce window (a
   few minutes) returns the message already created. A post is marked sent with its message ID; a crash after Discord's
@@ -106,11 +104,60 @@ at most an hour. The post keeps the channel that failed; when its repository now
 is due at once there, its attempts starting over. A wait is logged at warn on the post's first
 failure and when the kind of failure changes.
 
+## The post
+
+One embed per kind of change, in the order New, Renamed, Removed, Updated, each titled with its count
+([ADR 0010](adr/0010-extension-repository-announcements.md), the 2026-12-22 amendment). It pings
+nobody.
+
+- **Up to 25 updates** are listed like the other kinds, a line each.
+- **More** are their names, while all of them fit 1000 characters (about 60), else the number per
+  language (`en 94 · pt-br 34 · es 29`, at most 15 languages, then `N more languages`).
+- **The whole repository**: when every extension it had before was updated, the title is `All 1,300
+  extensions updated`; from 90 %, `Nearly all extensions updated: 1,300`. No languages then. The
+  share is taken before the filters, the number after them. It needs the change log's `listed`; a
+  change set without it reads as an ordinary count.
+- **Room**: the kinds with lines share what Discord's 6000 characters leave. One cut short ends with
+  `and N more`, changes the log didn't store (`omitted`) included. A line too long for its room loses
+  its link.
+
+A post that doesn't show every change (the updates not listed, a kind cut short, or changes omitted)
+is **partial** and gives a way to the rest, by its channel as cached when it is sent:
+
+| Channel | The rest |
+|---|---|
+| Text | the button `All changes`, which opens [the list](#the-list) |
+| Announcement, or not cached | `changes.md` attached, cut to 1 MiB. A button wouldn't work in the servers that follow the channel. |
+
+## The list
+
+`All changes` answers with every change of the post, privately, in the reader's language: 15 lines a
+page, `First`, `Previous`, `Next` and `Last`, and a menu of languages with their counts (past 24, the
+23 largest and `Other`). Anyone who sees the post may open it (`core.Public`): it shows what the index
+publishes. The current filters, links and repository name apply, so its counts can differ from the
+post's.
+
+| Custom ID | Sent by |
+|---|---|
+| `/extannounce/open/{post}` | the post's button |
+| `/extannounce/page/{post}/{lang}/{nav}/{page}` | the page buttons; `{lang}` is a language, `_` for all or `_other`; `{nav}` only keeps the four IDs of a message distinct |
+| `/extannounce/lang/{post}` | the menu |
+
+- They hold the list's whole state, so lists work across restarts, for as long as the post's row
+  exists: 30 days, or less past 500 posts. After that, or once the repository is removed, the answer
+  is `Expired.`
+- While the repository is Unknown the list shows no links, the URL as its name and safe extensions only.
+- `enabled` off leaves the buttons of sent posts working. In Shadow and Off the module's components
+  aren't registered, and the host answers `Expired.`; nothing is purged while the module is Off.
+- The posts opened last stay in memory, at most 4 and 4 MiB of stored JSON (at most about 14 MiB
+  decoded), so many readers of one post cost one read. One post is read at a time; a press
+  waits for its turn and the reads at most 2 s.
+
 ## Storage
 
 | Table | Holds |
 |---|---|
-| `extannounce_posts` | the outbox: one row per handed-off change set (its `change_id`, unique per server, URL, `created_at` and changes as JSON with `omitted`), its attempts, last failure, the channel that failed and next try, then its send time and message. No foreign key to the index: removal is handled at send. |
+| `extannounce_posts` | the outbox: one row per handed-off change set (its `change_id`, unique per server, URL, `created_at` and changes as JSON with `omitted` and `listed`), its attempts, last failure, the channel that failed and next try, then its send time and message. The changes are kept after sending only when the message has the `All changes` button. No foreign key to the index: removal is handled at send. |
 | `extannounce_cursor` | per server, the last change set handed off |
 
 ## Settings
@@ -144,5 +191,5 @@ Never Down.
 
 ## Permissions
 
-View Channels, Send Messages, Embed Links and Attach Files (the summary's file), in the channels
+View Channels, Send Messages, Embed Links and Attach Files (`changes.md`), in the channels
 posts go to (`extannounce.Permissions`).

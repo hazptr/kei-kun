@@ -37,6 +37,11 @@ type sentMessage struct {
 	file    string // the attachment's content, "" for none
 }
 
+// message is m as Discord returns it.
+func (m *sentMessage) message() *discord.Message {
+	return &discord.Message{ID: m.id, ChannelID: m.channel, Embeds: m.mc.Embeds, Components: m.mc.Components}
+}
+
 // fakeDiscord is a fake of CreateMessage that, like Discord, answers a repeated nonce sent with
 // enforce_nonce inside its window with the message already created, creating nothing.
 type fakeDiscord struct {
@@ -89,7 +94,7 @@ func (d *fakeDiscord) CreateMessage(channel snowflake.ID, mc discord.MessageCrea
 		}
 	}
 	if prev, ok := d.nonces[mc.Nonce]; ok && mc.EnforceNonce && d.clock.now().Sub(d.at[mc.Nonce]) < nonceWindow {
-		return &discord.Message{ID: prev.id, ChannelID: prev.channel}, nil
+		return prev.message(), nil
 	}
 	call.id = snowflake.ID(len(d.posted) + 1)
 	d.posted = append(d.posted, call)
@@ -105,7 +110,7 @@ func (d *fakeDiscord) CreateMessage(channel snowflake.ID, mc discord.MessageCrea
 	if d.after != nil {
 		d.after()
 	}
-	return &discord.Message{ID: call.id, ChannelID: channel}, nil
+	return call.message(), nil
 }
 
 func (d *fakeDiscord) callCount() int {
@@ -153,7 +158,7 @@ func (h *harness) row(id int64) (postRow, bool) {
 // made now (by the database's clock).
 func (h *harness) queue(url string, changes ...extindex.Change) int64 {
 	h.t.Helper()
-	raw, err := encodeDiff(changes, nil)
+	raw, err := encodeDiff(&extindex.ChangeSet{Changes: changes})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -239,11 +244,10 @@ func TestSendMessage(t *testing.T) {
 		t.Fatalf("%d messages", len(sent))
 	}
 	mc := sent[0].mc
-	want, _ := Render(extindex.Repo{Name: "Repo", URL: testURL, Link: extindex.LinkAPK}, []extindex.Change{update("Alpha")}, nil,
-		extindex.Filter{Content: extindex.ContentAll})
+	want, _ := postRenderer(testRepo(), extindex.Filter{}).render(newPublish([]extindex.Change{update("Alpha")}, nil, 0))
 	if sent[0].channel != 7 || mc.Nonce != fmt.Sprintf("extannounce-%d", id) || !mc.EnforceNonce ||
 		mc.AllowedMentions == nil || !reflect.DeepEqual(*mc.AllowedMentions, discord.AllowedMentions{}) ||
-		mc.Content != "" || len(mc.Files) != 0 || !reflect.DeepEqual(mc.Embeds, want.Embeds) {
+		mc.Content != "" || len(mc.Files) != 0 || !reflect.DeepEqual(mc.Embeds, want.embeds) {
 		t.Errorf("message = %+v", mc)
 	}
 	r, ok := h.row(id)
@@ -257,8 +261,9 @@ func TestSendMessage(t *testing.T) {
 	}
 }
 
-// The summary form carries changes.md; changes the row didn't store are counted in it.
-func TestSendSummaryWithOmitted(t *testing.T) {
+// A partial post to a channel the cache doesn't have carries changes.md; changes the row didn't
+// store are counted in it.
+func TestSendFileWithOmitted(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
 	raw, err := json.Marshal(storedDiff{Changes: []storedChange{}, Omitted: map[extindex.ChangeKind]int{extindex.Updated: 400}})
@@ -268,9 +273,9 @@ func TestSendSummaryWithOmitted(t *testing.T) {
 	h.queueRaw(testURL, raw)
 	h.poll(runEvery)
 	sent := h.dc.sent()
-	if len(sent) != 1 || len(sent[0].mc.Files) != 1 || sent[0].mc.Files[0].Name != AttachmentName ||
+	if len(sent) != 1 || len(sent[0].mc.Files) != 1 || sent[0].mc.Files[0].Name != attachmentName ||
 		sent[0].file != "… 400 more lines not shown\n" ||
-		!strings.HasPrefix(sent[0].mc.Embeds[0].Description, "400 extensions updated\n") {
+		sent[0].mc.Embeds[0].Title != "400 extensions updated" || sent[0].mc.Embeds[0].Description != "and 400 more" {
 		t.Errorf("sent = %+v", sent)
 	}
 }
@@ -402,7 +407,7 @@ func TestSendTypedNil(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
 	logs := &logRecorder{}
-	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.clock.now, slog.New(logs))
+	h.m = New(h.set, h.pool, testGuild, h.idx, h.dc, h.caches, h.locales, h.clock.now, slog.New(logs))
 	id := h.queue(testURL, update("Alpha"))
 	h.dc.fail = func(snowflake.ID, discord.MessageCreate) error {
 		return fmt.Errorf("create message: %w", typedNilErr())
@@ -618,7 +623,7 @@ func TestSendDropsAfterSevenDays(t *testing.T) {
 func TestSendNonceLength(t *testing.T) {
 	t.Parallel()
 	h := sendHarness(t, 7)
-	raw, err := encodeDiff([]extindex.Change{update("Alpha")}, nil)
+	raw, err := encodeDiff(&extindex.ChangeSet{Changes: []extindex.Change{update("Alpha")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -767,7 +772,7 @@ func TestSendBudget(t *testing.T) {
 	t.Parallel()
 	t.Run("defaults", func(t *testing.T) {
 		t.Parallel()
-		m := New(nil, nil, testGuild, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
+		m := New(nil, nil, testGuild, nil, nil, nil, nil, time.Now, slog.New(slog.DiscardHandler))
 		b, cancel := m.sendBudget(t.Context())
 		defer cancel()
 		c, cancelCall := m.callCtx(b)

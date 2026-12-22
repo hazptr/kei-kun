@@ -17,10 +17,12 @@ import (
 
 // storedDiff is extannounce_posts.diff: a change set's changes with every field a post shows, so
 // the post renders from the row alone, filters applied when it is sent; Omitted counts by kind
-// the changes the change log left out past its cap.
+// the changes the change log left out past its cap, Listed is the change set's. A sent row whose
+// message has no list is emptied to {}.
 type storedDiff struct {
 	Changes []storedChange              `json:"changes"`
 	Omitted map[extindex.ChangeKind]int `json:"omitted,omitempty"`
+	Listed  int                         `json:"listed,omitempty"`
 }
 
 type storedChange struct {
@@ -40,12 +42,6 @@ type storedPackage struct {
 	APK     string           `json:"apk,omitempty"`
 }
 
-// postDiff is an outbox row's diff as read back.
-type postDiff struct {
-	Changes []extindex.Change
-	Omitted map[extindex.ChangeKind]int
-}
-
 func toStoredPackage(p *extindex.Package) *storedPackage {
 	if p.Pkg == "" {
 		return nil
@@ -62,12 +58,11 @@ func (s *storedPackage) pkg() extindex.Package {
 	return extindex.Package{Pkg: s.Pkg, Name: s.Name, Code: s.Code, Version: s.Version, Langs: s.Langs, Content: s.Content, APK: s.APK}
 }
 
-// encodeDiff encodes a change set's changes, already capped by the change log, and its
-// omitted counts.
-func encodeDiff(changes []extindex.Change, omitted map[extindex.ChangeKind]int) ([]byte, error) {
-	d := storedDiff{Changes: make([]storedChange, len(changes)), Omitted: omitted}
-	for i := range changes {
-		c := &changes[i]
+// encodeDiff encodes a change set, already capped by the change log.
+func encodeDiff(cs *extindex.ChangeSet) ([]byte, error) {
+	d := storedDiff{Changes: make([]storedChange, len(cs.Changes)), Omitted: cs.Omitted, Listed: cs.Listed}
+	for i := range cs.Changes {
+		c := &cs.Changes[i]
 		d.Changes[i] = storedChange{Kind: c.Kind, Old: toStoredPackage(&c.Old), New: toStoredPackage(&c.New), Downgrade: c.Downgrade}
 	}
 	raw, err := json.Marshal(d)
@@ -78,17 +73,17 @@ func encodeDiff(changes []extindex.Change, omitted map[extindex.ChangeKind]int) 
 }
 
 // decodeDiff reads an outbox row's diff back.
-func decodeDiff(raw []byte) (postDiff, error) {
+func decodeDiff(raw []byte) (*publish, error) {
 	var d storedDiff
 	if err := json.Unmarshal(raw, &d); err != nil {
-		return postDiff{}, fmt.Errorf("decode diff: %w", err)
+		return nil, fmt.Errorf("decode diff: %w", err)
 	}
-	out := postDiff{Changes: make([]extindex.Change, len(d.Changes)), Omitted: d.Omitted}
+	changes := make([]extindex.Change, len(d.Changes))
 	for i := range d.Changes {
 		c := &d.Changes[i]
-		out.Changes[i] = extindex.Change{Kind: c.Kind, Old: c.Old.pkg(), New: c.New.pkg(), Downgrade: c.Downgrade}
+		changes[i] = extindex.Change{Kind: c.Kind, Old: c.Old.pkg(), New: c.New.pkg(), Downgrade: c.Downgrade}
 	}
-	return out, nil
+	return newPublish(changes, d.Omitted, d.Listed), nil
 }
 
 // readCursor is the last change handed off; 0 before any.
@@ -109,7 +104,7 @@ func setCursor(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) err
 
 // insertPost writes an outbox row for c, created at the change's time, due at next.
 func insertPost(ctx context.Context, q db.DBTX, guild snowflake.ID, c *extindex.ChangeSet, next time.Time) error {
-	raw, err := encodeDiff(c.Changes, c.Omitted)
+	raw, err := encodeDiff(c)
 	if err != nil {
 		return err
 	}
@@ -147,6 +142,15 @@ func deleteSentPosts(ctx context.Context, q db.DBTX, guild snowflake.ID, cutoff 
 		return 0, fmt.Errorf("delete sent posts: %w", err)
 	}
 	return n, nil
+}
+
+// capListedPosts deletes the sent rows that keep a diff past the newest n.
+func capListedPosts(ctx context.Context, q db.DBTX, guild snowflake.ID, n int32) (int64, error) {
+	deleted, err := queries.New().CapListedPosts(ctx, q, queries.CapListedPostsParams{GuildID: db.ID64(guild), Newest: n})
+	if err != nil {
+		return 0, fmt.Errorf("delete listed posts past the newest %d: %w", n, err)
+	}
+	return deleted, nil
 }
 
 // droppedPost is an unsent outbox row deleted for its age.
@@ -229,10 +233,23 @@ func readPost(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) ([]b
 	return raw, true, nil
 }
 
-// markSent records a row's message, unless it is already marked sent.
-func markSent(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, at time.Time, msg snowflake.ID) error {
+// readListed reads the URL and raw diff of the row a list shows; false when the row is gone.
+func readListed(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64) (url string, raw []byte, found bool, err error) {
+	row, err := queries.New().ListedPost(ctx, q, queries.ListedPostParams{GuildID: db.ID64(guild), ID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, false, nil
+	}
+	if err != nil {
+		return "", nil, false, fmt.Errorf("read post %d: %w", id, err)
+	}
+	return row.Url, row.Diff, true, nil
+}
+
+// markSent records a row's message, unless it is already marked sent; its diff stays when
+// keepDiff (the message has the button that lists it), else it is emptied.
+func markSent(ctx context.Context, q db.DBTX, guild snowflake.ID, id int64, at time.Time, msg snowflake.ID, keepDiff bool) error {
 	err := queries.New().MarkPostSent(ctx, q, queries.MarkPostSentParams{
-		GuildID: db.ID64(guild), ID: id, At: at, MessageID: db.ID64(msg),
+		GuildID: db.ID64(guild), ID: id, At: at, MessageID: db.ID64(msg), KeepDiff: keepDiff,
 	})
 	if err != nil {
 		return fmt.Errorf("mark post %d sent: %w", id, err)

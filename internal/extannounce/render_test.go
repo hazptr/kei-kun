@@ -3,14 +3,14 @@ package extannounce
 import (
 	"bytes"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/disgoorg/disgo/discord"
-	"golang.org/x/text/language"
 
-	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
@@ -52,24 +52,33 @@ func runes(s string) int                                                  { retu
 func with(p extindex.Package, f func(*extindex.Package)) extindex.Package { f(&p); return p }
 
 // render renders changes, failing when nothing is posted.
-func render(tb testing.TB, repo extindex.Repo, f extindex.Filter, changes ...extindex.Change) Post {
+func render(tb testing.TB, repo extindex.Repo, f extindex.Filter, changes ...extindex.Change) post {
 	tb.Helper()
-	p, ok := Render(repo, changes, nil, f)
-	if !ok {
-		tb.Fatal("Render posted nothing")
-	}
-	return p
+	return renderPublish(tb, repo, f, newPublish(changes, nil, 0))
 }
 
-// checkLimits fails tb for each of Discord's or the summary's limits p passes.
-func checkLimits(tb testing.TB, p Post) {
+func renderPublish(tb testing.TB, repo extindex.Repo, f extindex.Filter, p *publish) post {
 	tb.Helper()
-	if len(p.Embeds) == 0 || len(p.Embeds) > maxEmbeds {
-		tb.Fatalf("%d embeds", len(p.Embeds))
+	out, ok := postRenderer(repo, f).render(p)
+	if !ok {
+		tb.Fatal("render posted nothing")
+	}
+	checkLimits(tb, out)
+	return out
+}
+
+// checkLimits fails tb for each of Discord's limits p passes.
+func checkLimits(tb testing.TB, p post) {
+	tb.Helper()
+	if len(p.embeds) == 0 || len(p.embeds) > len(sectionKeys()) {
+		tb.Fatalf("%d embeds", len(p.embeds))
 	}
 	total := 0
-	for i := range p.Embeds {
-		e := &p.Embeds[i]
+	for i := range p.embeds {
+		e := &p.embeds[i]
+		if (e.Author != nil) != (i == 0) {
+			tb.Errorf("embed %d: author %+v", i, e.Author)
+		}
 		if e.Author != nil {
 			if n := runes(e.Author.Name); n > maxAuthor {
 				tb.Errorf("embed %d: author %d runes", i, n)
@@ -77,29 +86,38 @@ func checkLimits(tb testing.TB, p Post) {
 			total += discordfmt.Units(e.Author.Name)
 		}
 		if n := discordfmt.Units(e.Title); n > maxTitle {
-			tb.Errorf("embed %d: title %d runes", i, n)
+			tb.Errorf("embed %d: title %d units", i, n)
 		}
 		if n := discordfmt.Units(e.Description); n > maxDescription {
-			tb.Errorf("embed %d: description %d runes", i, n)
+			tb.Errorf("embed %d: description %d units", i, n)
 		}
 		total += discordfmt.Units(e.Title) + discordfmt.Units(e.Description)
 	}
 	if total > maxEmbedsTotal {
-		tb.Errorf("%d runes across embeds", total)
+		tb.Errorf("%d units across embeds", total)
 	}
-	switch p.Form {
-	case FormSummary:
-		if len(p.Embeds) != 1 || discordfmt.Units(p.Embeds[0].Description) > summaryBudget {
-			tb.Errorf("summary: %d embeds, description %d runes", len(p.Embeds), discordfmt.Units(p.Embeds[0].Description))
-		}
-		if len(p.Attachment) == 0 || len(p.Attachment) > maxAttachment {
-			tb.Errorf("summary: attachment of %d bytes", len(p.Attachment))
-		}
-	default:
-		if p.Attachment != nil {
-			tb.Errorf("%s: attachment of %d bytes", p.Form, len(p.Attachment))
-		}
+}
+
+// shown is a post's embeds as "title|description", for comparing.
+func shown(p post) []string {
+	out := make([]string, len(p.embeds))
+	for i := range p.embeds {
+		out[i] = p.embeds[i].Title + "|" + p.embeds[i].Description
 	}
+	return out
+}
+
+// updates are n updates in langs, taken in turn.
+func updates(n int, langs ...string) []extindex.Change {
+	out := make([]extindex.Change, n)
+	for i := range out {
+		old := ext(fmt.Sprintf("Sample Extension %04d", i), "1.4.10", 10)
+		old.Langs = []string{langs[i%len(langs)]}
+		nw := old
+		nw.Version, nw.Code = "1.4.11", 11
+		out[i] = updated(old, nw)
+	}
+	return out
 }
 
 func TestRenderLine(t *testing.T) {
@@ -140,71 +158,297 @@ func TestRenderLine(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			p := render(t, tt.repo, extindex.Filter{}, tt.change)
-			if p.Form != FormFull || len(p.Embeds) != 1 {
-				t.Fatalf("form %s, %d embeds", p.Form, len(p.Embeds))
+			if p.partial || len(p.embeds) != 1 {
+				t.Fatalf("partial %v, %d embeds", p.partial, len(p.embeds))
 			}
-			if got := p.Embeds[0].Description; got != tt.want {
+			if got := p.embeds[0].Description; got != tt.want {
 				t.Errorf("line = %q, want %q", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestRenderFull(t *testing.T) {
+// Few changes: every one a line, in the order New, Renamed, Removed, Updated; a removal and an
+// addition no source ID pairs stay a line each.
+func TestRenderLines(t *testing.T) {
 	t.Parallel()
-	changes := []extindex.Change{
-		removed(ext("Gone", "1.0", 10)),
+	p := render(t, extindex.Repo{URL: "https://repo.example.org/x/index.json", Link: extindex.LinkNone}, extindex.Filter{},
+		updated(ext("Up", "1.0", 10), ext("Up", "1.1", 11)),
+		removed(ext("Sigma", "1.0", 10)),
 		added(ext("b", "1.0", 10)),
 		added(ext("Ábc", "1.0", 10)),
-		added(ext("a", "1.0", 10)),
-		updated(ext("Up", "1.0", 10), ext("Up", "1.1", 11)),
+		added(ext("Sigma (Unofficial)", "1.0", 10)),
+		renamed(ext("Old", "1.0", 10), ext("Newer", "1.1", 11)),
 		readded(ext("c", "0.9", 9), ext("c", "1.0", 10)),
+	)
+	want := []string{
+		"4 new extensions|**Ábc** · en · 1.0\n**b** · en · 1.0\n**c** · en · 0.9 → 1.0\n**Sigma (Unofficial)** · en · 1.0",
+		"1 extension renamed|**Old** → **Newer** · en · 1.0 → 1.1",
+		"1 extension removed|**Sigma** · en · 1.0",
+		"1 extension updated|**Up** · en · 1.0 → 1.1",
 	}
-	p := render(t, extindex.Repo{URL: "https://repo.example.org/x/index.json", Link: extindex.LinkNone}, extindex.Filter{}, changes...)
-	checkLimits(t, p)
-	want := []discord.Embed{
-		{
-			Author: &discord.EmbedAuthor{Name: "repo.example.org/x/index.json"}, Title: "4 new extensions",
-			Description: "**a** · en · 1.0\n**Ábc** · en · 1.0\n**b** · en · 1.0\n**c** · en · 0.9 → 1.0",
-		},
-		{Title: "1 extension updated", Description: "**Up** · en · 1.0 → 1.1"},
-		{Title: "1 extension removed", Description: "**Gone** · en · 1.0"},
-	}
-	if p.Form != FormFull || len(p.Embeds) != len(want) {
-		t.Fatalf("form %s, %d embeds: %+v", p.Form, len(p.Embeds), p.Embeds)
-	}
-	for i := range want {
-		got := p.Embeds[i]
-		if got.Title != want[i].Title || got.Description != want[i].Description || (got.Author == nil) != (want[i].Author == nil) ||
-			got.Author != nil && got.Author.Name != want[i].Author.Name {
-			t.Errorf("embed %d = %q %q %+v, want %q %q", i, got.Title, got.Description, got.Author, want[i].Title, want[i].Description)
-		}
+	if got := shown(p); !slices.Equal(got, want) || p.partial || p.embeds[0].Author.Name != "repo.example.org/x/index.json" {
+		t.Errorf("post = %q, partial %v, author %+v\nwant %q", got, p.partial, p.embeds[0].Author, want)
 	}
 }
 
-func TestRenderSamePkgOrder(t *testing.T) {
+func TestPublishOrder(t *testing.T) {
 	t.Parallel()
 	b, a := ext("Same", "1.0", 1), ext("Same", "1.0", 1)
 	b.Pkg, a.Pkg = "org.b", "org.a"
-	r := newRenderer(nil, language.English, extindex.Repo{}, extindex.Filter{})
-	if got := r.sorted([]extindex.Change{added(b), added(a)}); got[0].New.Pkg != "org.a" {
-		t.Errorf("sorted first = %s, want org.a", got[0].New.Pkg)
+	if got := newPublish([]extindex.Change{added(b), added(a)}, nil, 0).changes; got[0].New.Pkg != "org.a" {
+		t.Errorf("first = %s, want org.a", got[0].New.Pkg)
 	}
-}
-
-func TestRenderRenamedOrder(t *testing.T) {
-	t.Parallel()
-	r := newRenderer(nil, language.English, extindex.Repo{}, extindex.Filter{})
-	got := r.sorted([]extindex.Change{renamed(ext("B", "1", 1), ext("A", "1", 1)), renamed(ext("A", "1", 1), ext("Z", "1", 1))})
+	got := newPublish([]extindex.Change{renamed(ext("B", "1", 1), ext("A", "1", 1)), renamed(ext("A", "1", 1), ext("Z", "1", 1))}, nil, 0).changes
 	if got[0].Old.Name != "A" {
-		t.Errorf("sorted first = %s → %s, want A → Z (by old name)", got[0].Old.Name, got[0].New.Name)
+		t.Errorf("first = %s → %s, want A → Z (by old name)", got[0].Old.Name, got[0].New.Name)
 	}
 }
 
 func TestRenderUnknownKind(t *testing.T) {
 	t.Parallel()
-	if _, ok := Render(testRepo(), []extindex.Change{{Kind: "moved", New: ext("A", "1", 1)}}, nil, extindex.Filter{}); ok {
-		t.Error("Render posted a change of an unknown kind")
+	if _, ok := postRenderer(testRepo(), extindex.Filter{}).render(newPublish([]extindex.Change{{Kind: "moved", New: ext("A", "1", 1)}}, nil, 0)); ok {
+		t.Error("render posted a change of an unknown kind")
+	}
+}
+
+// Updates are lines up to 25, then the names alone while every one fits, then counts by
+// language; the last two are partial.
+func TestRenderUpdatedForms(t *testing.T) {
+	t.Parallel()
+	langs := []string{"en", "es", "en", "all", "en", "fr"}
+	cases := []struct {
+		n    int
+		want string // the description's start, or all of it when it ends the row
+		part bool
+	}{
+		{5, "**Sample Extension 0000** · en · 1.4.10 → 1.4.11 · [APK](", false},
+		{25, "**Sample Extension 0000** · en · 1.4.10 → 1.4.11 · [APK](", false},
+		{26, "Sample Extension 0000, Sample Extension 0001, ", true},
+		{43, "Sample Extension 0000, Sample Extension 0001, ", true}, // 43 × 23 − 2 = 987 units
+		{44, "en 22 · es 8 · all 7 · fr 7", true},                    // 1,010
+		{256, "en 128 · all 43 · es 43 · fr 42", true},
+		{1700, "en 850 · es 284 · all 283 · fr 283", true},
+	}
+	for _, tt := range cases {
+		t.Run(strconv.Itoa(tt.n), func(t *testing.T) {
+			t.Parallel()
+			cs := updates(tt.n, langs...)
+			cs = append(cs, added(ext("Newcomer", "1.0", 1)), removed(ext("Leaver", "1.0", 1)))
+			p := render(t, testRepo(), extindex.Filter{}, cs...)
+			up := p.embeds[2]
+			if !strings.HasPrefix(up.Description, tt.want) || tt.n > 43 && up.Description != tt.want || p.partial != tt.part {
+				t.Errorf("updated = %q, partial %v, want %q, %v", up.Description, p.partial, tt.want, tt.part)
+			}
+			if want := msgSection(secUpdated, tt.n).English(); up.Title != want {
+				t.Errorf("title = %q, want %q", up.Title, want)
+			}
+			if tt.n <= 25 && strings.Count(up.Description, "\n") != tt.n-1 || tt.n == 43 && strings.Count(up.Description, ", ") != 42 {
+				t.Errorf("not every update shown: %q", up.Description)
+			}
+			// The rest is in full whatever the updates.
+			if !strings.HasPrefix(p.embeds[0].Description, "**Newcomer** · en · 1.0 · [APK](") || p.embeds[1].Description != "**Leaver** · en · 1.0" {
+				t.Errorf("new and removed = %q, %q", p.embeds[0].Description, p.embeds[1].Description)
+			}
+		})
+	}
+}
+
+// The number of updates that collapse is of those the filters pass.
+func TestRenderUpdatedFormsFiltered(t *testing.T) {
+	t.Parallel()
+	p := render(t, testRepo(), extindex.Filter{Languages: []string{"es"}}, updates(50, "en", "es")...)
+	if p.partial || p.embeds[0].Title != "25 extensions updated" {
+		t.Errorf("post = %q, partial %v; want 25 lines", p.embeds[0].Title, p.partial)
+	}
+}
+
+func TestRenderLanguages(t *testing.T) {
+	t.Parallel()
+	langs := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("l%02d", i)
+		}
+		return out
+	}
+	first15 := func(count int) string {
+		parts := make([]string, 15)
+		for i, l := range langs(15) {
+			parts[i] = fmt.Sprintf("%s %d", l, count)
+		}
+		return strings.Join(parts, " · ")
+	}
+	several := updates(60, "en")
+	for i := range several[:20] {
+		several[i].New.Langs = []string{"en", "fr"} // shown as all
+	}
+	for i := 20; i < 25; i++ {
+		several[i].New.Langs = nil // no language counts as all
+	}
+	for _, tt := range []struct {
+		name string
+		cs   []extindex.Change
+		want string
+	}{
+		{"15", updates(150, langs(15)...), first15(10)},
+		{"16", updates(160, langs(16)...), first15(10) + " · 1 more language"},
+		{"17", updates(1700, langs(17)...), first15(100) + " · 2 more languages"},
+		{"several and none", several, "en 35 · all 25"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := render(t, testRepo(), extindex.Filter{}, tt.cs...).embeds[0].Description; got != tt.want {
+				t.Errorf("languages = %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// All or nearly all of the repository updated: judged on the publish and the packages it could
+// have updated, filters aside; the title's count is the filtered one.
+func TestRenderWholeRepository(t *testing.T) {
+	t.Parallel()
+	const n = 270
+	more := []extindex.Change{
+		added(ext("Newcomer", "1.0", 1)), readded(ext("Back", "1.0", 1), ext("Back", "1.1", 2)),
+		renamed(ext("Old", "1.0", 1), ext("Newer", "1.1", 2)), removed(ext("Leaver", "1.0", 1)),
+	}
+	count, langs := "270 extensions updated", "en 135 · es 135"
+	for _, tt := range []struct {
+		name    string
+		listed  int
+		filter  extindex.Filter
+		omitted map[extindex.ChangeKind]int
+		title   string
+		desc    string
+	}{
+		{"unknown", 0, extindex.Filter{}, nil, count, langs},
+		{"all", n + 3, extindex.Filter{}, nil, "All 270 extensions updated", ""},
+		{"90 %", n + 30 + 3, extindex.Filter{}, nil, "Nearly all extensions updated: 270", ""},
+		{"under 90 %", n + 31 + 3, extindex.Filter{}, nil, count, langs},
+		{"all, filtered", n + 3, extindex.Filter{Languages: []string{"es"}}, nil, "All 135 extensions updated", ""},
+		{"under 90 %, filtered", n + 31 + 3, extindex.Filter{Languages: []string{"es"}}, nil, "135 extensions updated", "es 135"},
+		{"omitted count", n + 1000 + 3, extindex.Filter{}, map[extindex.ChangeKind]int{extindex.Updated: 1000}, "All 1,270 extensions updated", ""},
+		{"omitted additions", n + 5 + 3, extindex.Filter{}, map[extindex.ChangeKind]int{extindex.Added: 5}, "All 270 extensions updated", ""},
+		{"wrong count", 2, extindex.Filter{}, nil, count, langs},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := renderPublish(t, testRepo(), tt.filter, newPublish(append(updates(n, "en", "es"), more...), tt.omitted, tt.listed))
+			up := p.embeds[len(p.embeds)-1]
+			if up.Title != tt.title || up.Description != tt.desc || !p.partial {
+				t.Errorf("updated = %q, %q, partial %v; want %q, %q", up.Title, up.Description, p.partial, tt.title, tt.desc)
+			}
+		})
+	}
+	// Few enough to name: the names stay. Few enough for lines: no such title.
+	p := renderPublish(t, testRepo(), extindex.Filter{}, newPublish(updates(30, "en"), nil, 30))
+	if p.embeds[0].Title != "All 30 extensions updated" || !strings.HasPrefix(p.embeds[0].Description, "Sample Extension 0000, ") {
+		t.Errorf("30 of 30 = %q", shown(p))
+	}
+	if p := renderPublish(t, testRepo(), extindex.Filter{}, newPublish(updates(3, "en"), nil, 3)); p.embeds[0].Title != "3 extensions updated" {
+		t.Errorf("3 of 3 = %q", p.embeds[0].Title)
+	}
+}
+
+// 69 new with 32 removed, the most measured: both keep lines, what one leaves of the room goes
+// to the other, and the cut one says how many are left.
+func TestRenderSharedRoom(t *testing.T) {
+	t.Parallel()
+	cs := make([]extindex.Change, 0, 69+32)
+	for i := range 69 {
+		p := ext(fmt.Sprintf("Sample Extension %02d", i), "1.4.0", 1)
+		p.APK = "https://repo.example.org/releases/download/0123456/" + p.Pkg + "-v1.4.0-release.apk"
+		cs = append(cs, added(p))
+	}
+	for i := range 32 {
+		cs = append(cs, removed(ext(fmt.Sprintf("Gone Extension %02d", i), "1.4.0", 1)))
+	}
+	p := render(t, testRepo(), extindex.Filter{}, append(cs, updates(1000, "en")...)...)
+	gone, nw := strings.Split(p.embeds[1].Description, "\n"), strings.Split(p.embeds[0].Description, "\n")
+	if len(gone) != 32 || !p.partial {
+		t.Errorf("%d removed lines, want all 32", len(gone))
+	}
+	if want := fmt.Sprintf("and %d more", 69-(len(nw)-1)); nw[len(nw)-1] != want || len(nw) < 20 {
+		t.Errorf("%d new lines, the last %q, want %q", len(nw), nw[len(nw)-1], want)
+	}
+	if n := discordfmt.Units(p.embeds[0].Description); n < maxDescription-200 {
+		t.Errorf("the cut section takes %d units of %d", n, maxDescription)
+	}
+}
+
+// A page URL that repeats {pkg} makes lines of any length: over the section's room a line loses
+// its link, and all four sections overflowing stay within the limits.
+func TestRenderLongPageURL(t *testing.T) {
+	t.Parallel()
+	repo := testRepo()
+	repo.Link, repo.PageURL = extindex.LinkPage, ("https://example.org/" + strings.Repeat("{pkg}", 100))[:500]
+	long := func(i int) extindex.Package {
+		p := ext(fmt.Sprintf("Sample %04d", i), "1.0", 1)
+		p.Pkg = fmt.Sprintf("org.example.%s%04d", strings.Repeat("x", 180), i)
+		return p
+	}
+	if n := len(extindex.PackageLink(repo, new(long(0)))); n < 10_000 {
+		t.Fatalf("a link of %d bytes", n)
+	}
+	cs := make([]extindex.Change, 0, 200*3+25)
+	for i := range 200 {
+		cs = append(cs, added(long(i)), renamed(long(i), long(i+1000)), removed(long(i)))
+	}
+	for i := range 25 {
+		cs = append(cs, updated(long(i), with(long(i), func(p *extindex.Package) { p.Code, p.Version = 2, "1.1" })))
+	}
+	p := render(t, repo, extindex.Filter{}, cs...)
+	if len(p.embeds) != 4 || !p.partial {
+		t.Fatalf("%d embeds, partial %v", len(p.embeds), p.partial)
+	}
+	for i, more := range []bool{true, true, true, false} {
+		d := p.embeds[i].Description
+		if !strings.HasPrefix(d, "**Sample 0000**") || strings.Contains(d, "[Page]") || strings.Contains(d, "\nand ") != more {
+			t.Errorf("section %d = %q", i, d)
+		}
+	}
+	// One line alone: complete without its link.
+	if got := shown(render(t, repo, extindex.Filter{}, added(long(0)))); !slices.Equal(got, []string{"1 new extension|**Sample 0000** · en · 1.0"}) {
+		t.Errorf("one line = %q", got)
+	}
+}
+
+// fill with rooms around the lines' length: a line over the room by itself loses its link, one
+// that doesn't fit even so leaves the section its "and N more" line, and a section all of whose
+// lines fit once the smaller room took a link has no "and 0 more".
+func TestFill(t *testing.T) {
+	t.Parallel()
+	x := func(n int) string { return strings.Repeat("x", n) }
+	line := func(linked, bare int) blockLine { return blockLine{linked: x(linked), bare: x(bare)} }
+	for _, tt := range []struct {
+		name    string
+		lines   []blockLine
+		omitted int
+		room    int
+		want    string
+		cut     bool
+	}{
+		{"fits exactly", []blockLine{line(40, 5), line(59, 5)}, 0, 100, x(40) + "\n" + x(59), false},
+		{"one over", []blockLine{line(40, 5), line(60, 5)}, 0, 100, x(40) + "\nand 1 more", true},
+		{"alone over the room", []blockLine{line(101, 60)}, 0, 100, x(60), false},
+		{"too long without its link", []blockLine{line(101, 101), line(5, 5)}, 0, 100, "and 2 more", true},
+		{"the last link lost", []blockLine{line(95, 50), line(30, 20)}, 0, 100, x(50) + "\n" + x(30), false},
+		{"omitted", []blockLine{line(40, 5)}, 3, 100, x(40) + "\nand 3 more", true},
+		{"only omitted", nil, 3, 100, "and 3 more", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := &block{
+				sec:   &section{key: secNew, changes: make([]*extindex.Change, len(tt.lines)), omitted: tt.omitted},
+				embed: &discord.Embed{}, lines: tt.lines,
+			}
+			cut := postRenderer(testRepo(), extindex.Filter{}).fill(b, tt.room)
+			if got := b.embed.Description; got != tt.want || cut != tt.cut || discordfmt.Units(got) > tt.room {
+				t.Errorf("fill = %q, %v; want %q, %v", got, cut, tt.want, tt.cut)
+			}
+		})
 	}
 }
 
@@ -233,11 +477,10 @@ func TestRenderFilter(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			r := newRenderer(nil, language.English, testRepo(), tt.filter)
 			var got []string
-			for _, s := range r.sections(changes, nil) {
-				for i := range s.changes {
-					got = append(got, s.changes[i].Shown().Name)
+			for _, s := range postRenderer(testRepo(), tt.filter).sections(newPublish(changes, nil, 0)) {
+				for _, c := range s.changes {
+					got = append(got, c.Shown().Name)
 				}
 			}
 			if s := fmt.Sprintf("%d: %s", len(got), strings.Join(got, " ")); s != tt.want {
@@ -245,96 +488,16 @@ func TestRenderFilter(t *testing.T) {
 			}
 		})
 	}
-	if _, ok := Render(testRepo(), []extindex.Change{added(nsfw)}, nil, extindex.Filter{Content: extindex.ContentSafeOnly}); ok {
-		t.Error("Render posted a change the filter drops")
+	r := postRenderer(testRepo(), extindex.Filter{Content: extindex.ContentSafeOnly})
+	hidden := newPublish([]extindex.Change{added(nsfw)}, nil, 0)
+	if _, ok := r.render(hidden); ok {
+		t.Error("render posted a change the filter drops")
 	}
-	if _, ok := RenderMinimal(testRepo(), []extindex.Change{added(nsfw)}, nil, extindex.Filter{Content: extindex.ContentSafeOnly}); ok {
-		t.Error("RenderMinimal posted a change the filter drops")
+	if _, ok := r.renderMinimal(hidden); ok {
+		t.Error("renderMinimal posted a change the filter drops")
 	}
-	if p := render(t, testRepo(), extindex.Filter{Content: extindex.ContentHideNSFW}, added(mixed), added(nsfw)); p.Embeds[0].Title != "1 new extension" {
-		t.Errorf("title = %q: counts are of what is listed", p.Embeds[0].Title)
-	}
-}
-
-// fullSections is n sections of one change each, for full's limits.
-func fullSections(n int) []section {
-	secs := make([]section, n)
-	for i := range secs {
-		secs[i] = section{key: secNew, changes: []extindex.Change{added(ext("A", "1", 1))}}
-	}
-	return secs
-}
-
-func TestFullLimits(t *testing.T) {
-	t.Parallel()
-	x := func(n int) string { return strings.Repeat("x", n) }
-	title := runes("1 new extension")
-	cases := []struct {
-		name   string
-		secs   int
-		lines  [][]string
-		embeds int // 0: doesn't fit
-	}{
-		{"description at 4096", 1, [][]string{{x(2000), x(2095)}}, 1},
-		{"description past 4096", 1, [][]string{{x(2000), x(2096)}}, 2},
-		{"line past 4096", 1, [][]string{{x(4097)}}, 0},
-		{"10 embeds", 10, repeatLines(10, x(1)), 10},
-		{"11 embeds", 11, repeatLines(11, x(1)), 0},
-		{"6000 runes", 1, [][]string{{x(4000), x(6000 - 1 - title - 4000)}}, 2},
-		{"6001 runes", 1, [][]string{{x(4000), x(6001 - 1 - title - 4000)}}, 0},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			r := newRenderer(core.Msg.English, language.English, extindex.Repo{Name: "R"}, extindex.Filter{})
-			embeds, ok := r.full(fullSections(tt.secs), tt.lines)
-			if got := len(embeds); ok != (tt.embeds > 0) || got != tt.embeds {
-				t.Fatalf("full = %d embeds, %v; want %d", got, ok, tt.embeds)
-			}
-			if ok {
-				checkLimits(t, Post{Form: FormFull, Embeds: embeds})
-				if tt.embeds == 2 && tt.secs == 1 && embeds[1].Title != "" {
-					t.Errorf("continuation titled %q", embeds[1].Title)
-				}
-			}
-		})
-	}
-}
-
-func repeatLines(n int, l string) [][]string {
-	out := make([][]string, n)
-	for i := range out {
-		out[i] = []string{l}
-	}
-	return out
-}
-
-func TestRenderSummary(t *testing.T) {
-	t.Parallel()
-	changes := make([]extindex.Change, 0, 302)
-	for i := range 300 {
-		name := fmt.Sprintf("Extension %03d", i)
-		changes = append(changes, updated(ext(name, "1.4.10", 10), ext(name, "1.4.11", 11)))
-	}
-	changes = append(changes, added(ext("Newcomer", "1.0", 1)), removed(ext("Leaver", "1.0", 1)))
-	p := render(t, testRepo(), extindex.Filter{}, changes...)
-	checkLimits(t, p)
-	if p.Form != FormSummary {
-		t.Fatalf("form %s", p.Form)
-	}
-	desc := p.Embeds[0].Description
-	head := "1 new extension\n300 extensions updated\n1 extension removed\n\n**New**\nNewcomer\n\n**Removed**\nLeaver\n\n**Updated**\nExtension 000, Extension 001, "
-	if !strings.HasPrefix(desc, head) || !strings.Contains(desc, "\nand ") || !strings.HasSuffix(desc, " more") {
-		t.Errorf("description = %q", desc)
-	}
-	if p.Embeds[0].Author == nil || p.Embeds[0].Author.Name != "Repo" {
-		t.Errorf("author = %+v", p.Embeds[0].Author)
-	}
-	file := string(p.Attachment)
-	if !strings.HasPrefix(file, "## 1 new extension\n**Newcomer** · en · 1.0 · https://") ||
-		!strings.Contains(file, "\n## 300 extensions updated\n**Extension 000** · en · 1.4.10 → 1.4.11 · https://") ||
-		strings.Count(file, "\n") != 300+2+3 || strings.Contains(file, "[APK]") {
-		t.Errorf("attachment starts %q, %d lines", file[:200], strings.Count(file, "\n"))
+	if p := render(t, testRepo(), extindex.Filter{Content: extindex.ContentHideNSFW}, added(mixed), added(nsfw)); p.embeds[0].Title != "1 new extension" {
+		t.Errorf("title = %q: counts are of what is listed", p.embeds[0].Title)
 	}
 }
 
@@ -375,42 +538,33 @@ func TestRenderWorstCase(t *testing.T) {
 func worstCase(t *testing.T, chars string) {
 	t.Helper()
 	repo := extindex.Repo{Name: strings.Repeat(chars, maxText/len([]rune(chars))), Link: extindex.LinkAPK}
-	forms := map[Form]bool{}
-	for _, n := range []int{1, 2, 40, 400} {
+	omitted := map[extindex.ChangeKind]int{
+		extindex.Added: 9000, extindex.Readded: 900, extindex.Updated: 9999, extindex.Renamed: 9999, extindex.Removed: 9999,
+	}
+	for _, n := range []int{1, 2, 13, 26, 400} {
 		changes := make([]extindex.Change, 0, 5*n)
 		for i := range n {
 			changes = append(changes, worstOf(i, chars)...)
 		}
 		p := render(t, repo, extindex.Filter{}, changes...)
-		checkLimits(t, p)
-		forms[p.Form] = true
-		m, ok := RenderMinimal(repo, changes, nil, extindex.Filter{})
-		if !ok || m.Form != FormMinimal || len(m.Embeds) != 1 || m.Embeds[0].Description != countLines(n) {
+		if len(p.embeds) != 4 {
+			t.Fatalf("n=%d: %d embeds, want 4", n, len(p.embeds))
+		}
+		for i := range p.embeds {
+			e := &p.embeds[i]
+			if !strings.HasPrefix(e.Description, "**") && !strings.HasPrefix(e.Description, "xxxxxxxxxxxxxxxxxxxx ") {
+				t.Errorf("n=%d: %s has no line: %q", n, e.Title, e.Description)
+			}
+		}
+		pub := newPublish(changes, omitted, 0)
+		if p := renderPublish(t, repo, extindex.Filter{}, pub); !p.partial || len(p.embeds) != 4 {
+			t.Errorf("n=%d, omitted: partial %v, %d embeds", n, p.partial, len(p.embeds))
+		}
+		m, ok := postRenderer(repo, extindex.Filter{}).renderMinimal(newPublish(changes, nil, 0))
+		if !ok || len(m.embeds) != 1 || m.embeds[0].Description != countLines(n) {
 			t.Fatalf("minimal: %v %+v", ok, m)
 		}
 		checkLimits(t, m)
-		forms[m.Form] = true
-		if p.Form == FormFull {
-			titled := 0
-			for i := range p.Embeds {
-				if p.Embeds[i].Title != "" {
-					titled++
-				}
-			}
-			if titled != 4 {
-				t.Errorf("n=%d: %d titled embeds, want 4", n, titled)
-			}
-			continue
-		}
-		desc := p.Embeds[0].Description
-		for _, h := range []string{"**New**", "**Updated**", "**Renamed**", "**Removed**"} {
-			if !strings.Contains(desc, "\n\n"+h+"\n") {
-				t.Errorf("n=%d: summary has no %s list: %q", n, h, desc)
-			}
-		}
-	}
-	if len(forms) != 3 {
-		t.Errorf("forms seen: %v", forms)
 	}
 }
 
@@ -422,71 +576,71 @@ func countLines(n int) string {
 		return fmt.Sprintf(other, count)
 	}
 	return line(2*n, "%d new extension", "%d new extensions") + "\n" +
-		line(n, "%d extension updated", "%d extensions updated") + "\n" +
 		line(n, "%d extension renamed", "%d extensions renamed") + "\n" +
-		line(n, "%d extension removed", "%d extensions removed")
+		line(n, "%d extension removed", "%d extensions removed") + "\n" +
+		line(n, "%d extension updated", "%d extensions updated")
 }
 
-func TestRenderAttachmentCut(t *testing.T) {
+func TestFileCut(t *testing.T) {
 	t.Parallel()
-	changes := make([]extindex.Change, 0, 1000)
-	for i := range 1000 {
+	const n = 3000
+	changes := make([]extindex.Change, 0, n)
+	for i := range n {
 		changes = append(changes, worst(i)[2])
 	}
-	p := render(t, testRepo(), extindex.Filter{}, changes...)
-	checkLimits(t, p)
-	file := p.Attachment
+	file := postRenderer(testRepo(), extindex.Filter{}).file(newPublish(changes, nil, 0))
 	if len(file) > maxAttachment || len(file) < maxAttachment-2000 {
 		t.Fatalf("attachment of %d bytes", len(file))
 	}
 	lines := strings.Split(strings.TrimSuffix(string(file), "\n"), "\n")
-	last := lines[len(lines)-1]
+	last := strings.Replace(lines[len(lines)-1], ",", "", 1)
 	var more int
 	if _, err := fmt.Sscanf(last, "… %d more lines not shown", &more); err != nil {
 		t.Fatalf("last line %q: %v", last, err)
 	}
-	if kept := len(lines) - 1; kept+more != 1001 {
-		t.Errorf("%d lines kept and %d not shown, want 1001", kept, more)
+	if kept := len(lines) - 1; kept+more != n+1 {
+		t.Errorf("%d lines kept and %d not shown, want %d", kept, more, n+1)
 	}
-	if !strings.HasPrefix(lines[0], "## 1,000 extensions updated") || !strings.HasPrefix(lines[len(lines)-2], "**") {
+	if !strings.HasPrefix(lines[0], "## 3,000 extensions updated") || !strings.HasPrefix(lines[len(lines)-2], "**") {
 		t.Errorf("lines %q … %q", lines[0], lines[len(lines)-2])
 	}
 }
 
-// Changes an outbox row didn't store are counted, unfiltered, in the section counts, the
-// summary's "and N more" and the attachment's last line, and force the summary form.
+// Changes an outbox row didn't store are counted, unfiltered, in the titles, each section's "and
+// N more" and the attachment's last line, and make the post partial.
 func TestRenderOmitted(t *testing.T) {
 	t.Parallel()
 	nsfw := with(ext("Hidden", "1.0", 1), func(p *extindex.Package) { p.Content = extindex.ContentNSFW })
 	changes := []extindex.Change{added(ext("Newcomer", "1.0", 1)), added(nsfw), removed(ext("Leaver", "1.0", 1))}
 	omitted := map[extindex.ChangeKind]int{extindex.Added: 2, extindex.Readded: 1, extindex.Updated: 4, "moved": 7}
-	p, ok := Render(testRepo(), changes, omitted, extindex.Filter{Content: extindex.ContentSafeOnly})
-	if !ok {
-		t.Fatal("Render posted nothing")
+	safe := extindex.Filter{Content: extindex.ContentSafeOnly}
+	repo := testRepo()
+	repo.Link = extindex.LinkNone
+	pub := newPublish(changes, omitted, 0)
+	p := renderPublish(t, repo, safe, pub)
+	want := []string{
+		"4 new extensions|**Newcomer** · en · 1.0\nand 3 more", "1 extension removed|**Leaver** · en · 1.0", "4 extensions updated|and 4 more",
 	}
-	checkLimits(t, p)
-	if p.Form != FormSummary {
-		t.Fatalf("form %s, want the summary", p.Form)
+	if got := shown(p); !slices.Equal(got, want) || !p.partial {
+		t.Errorf("post = %q, partial %v\nwant %q", got, p.partial, want)
 	}
-	want := "4 new extensions\n4 extensions updated\n1 extension removed\n\n" +
-		"**New**\nNewcomer\nand 3 more\n\n**Removed**\nLeaver\n\n4 more updated"
-	if d := p.Embeds[0].Description; d != want {
-		t.Errorf("description = %q, want %q", d, want)
+	if got, want := string(postRenderer(repo, safe).file(pub)), "## 4 new extensions\n**Newcomer** · en · 1.0\n"+
+		"## 1 extension removed\n**Leaver** · en · 1.0\n… 7 more lines not shown\n"; got != want {
+		t.Errorf("attachment = %q, want %q", got, want)
 	}
-	file := string(p.Attachment)
-	if !strings.HasPrefix(file, "## 4 new extensions\n**Newcomer** · en · 1.0 · https://") ||
-		!strings.Contains(file, "\n## 1 extension removed\n**Leaver** · en · 1.0\n") ||
-		!strings.HasSuffix(file, "\n… 7 more lines not shown\n") || strings.Contains(file, "updated") {
-		t.Errorf("attachment = %q", file)
+	m, ok := postRenderer(repo, safe).renderMinimal(pub)
+	if !ok || m.embeds[0].Description != "4 new extensions\n1 extension removed\n4 extensions updated" {
+		t.Errorf("minimal = %+v, %v", m.embeds, ok)
 	}
-	m, ok := RenderMinimal(testRepo(), changes, omitted, extindex.Filter{Content: extindex.ContentSafeOnly})
-	if !ok || m.Embeds[0].Description != "4 new extensions\n4 extensions updated\n1 extension removed" {
-		t.Errorf("minimal = %+v, %v", m.Embeds, ok)
+	// Collapsed with omitted ones: no names, since not every one is known; the languages and the rest.
+	many := newPublish(updates(20, "en", "es"), map[extindex.ChangeKind]int{extindex.Updated: 1000}, 0)
+	if got := shown(renderPublish(t, repo, safe, many)); !slices.Equal(got, []string{"1,020 extensions updated|en 10 · es 10\nand 1,000 more"}) {
+		t.Errorf("collapsed = %q", got)
 	}
 	// Every listed change filtered out: the omitted ones still post.
-	if p, ok := Render(testRepo(), []extindex.Change{added(nsfw)}, map[extindex.ChangeKind]int{extindex.Removed: 1}, extindex.Filter{Content: extindex.ContentSafeOnly}); !ok ||
-		p.Embeds[0].Description != "1 extension removed\n\n1 more removed" || string(p.Attachment) != "… 1 more line not shown\n" {
-		t.Errorf("omitted only = %+v, %q, %v", p.Embeds, p.Attachment, ok)
+	p = renderPublish(t, repo, safe, newPublish([]extindex.Change{added(nsfw)}, map[extindex.ChangeKind]int{extindex.Removed: 1}, 0))
+	if got := shown(p); !slices.Equal(got, []string{"1 extension removed|and 1 more"}) {
+		t.Errorf("omitted only = %q", got)
 	}
 }
 
@@ -522,18 +676,23 @@ func TestCutLines(t *testing.T) {
 
 func TestRenderPseudo(t *testing.T) {
 	t.Parallel()
-	r := newRenderer(i18ntest.Pseudo(t).Text, language.English, testRepo(), extindex.Filter{})
-	for _, n := range []int{1, 40} {
-		changes := make([]extindex.Change, 0, 5*n)
-		for i := range n {
-			changes = append(changes, worst(i)...)
-		}
-		p, _ := r.render(changes, nil)
-		for _, e := range p.Embeds {
+	r := &renderer{text: i18ntest.Pseudo(t).Text, repo: testRepo()}
+	langs := make([]string, 20)
+	for i := range langs {
+		langs[i] = fmt.Sprintf("l-%d", i)
+	}
+	few := make([]extindex.Change, 0, 20*4)
+	for i := range 20 {
+		few = append(few, worst(i)...)
+	}
+	for _, p := range []*publish{
+		newPublish(few, nil, 0), newPublish(updates(30, langs...), nil, 0), newPublish(updates(300, langs...), map[extindex.ChangeKind]int{extindex.Updated: 9}, 0),
+		newPublish(updates(300, "en"), nil, 300), newPublish(updates(300, "en"), nil, 310),
+	} {
+		out, _ := r.render(p)
+		for _, e := range out.embeds {
 			i18ntest.NoEnglish(t, e.Title, e.Description)
 		}
-		if p.Form == FormSummary {
-			i18ntest.NoEnglish(t, strings.Split(string(bytes.TrimSpace(p.Attachment)), "\n")...)
-		}
+		i18ntest.NoEnglish(t, strings.Split(string(bytes.TrimSpace(r.file(p))), "\n")...)
 	}
 }

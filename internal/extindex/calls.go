@@ -35,6 +35,9 @@ type ChangeSet struct {
 	At      time.Time          // the database's clock (ADR 0017 §5)
 	Changes []Change           // Compare order, capped at 2 MiB of JSON
 	Omitted map[ChangeKind]int // past the cap, by kind
+	// Listed is how many packages the repository lists once the changes are applied, whatever the
+	// display filters; 0 when unknown (a row logged before it was counted).
+	Listed int
 }
 
 // SearchQuery is /ext's autocomplete read: Text as typed, Filter applied, at most Limit rows.
@@ -339,7 +342,7 @@ func (s *Service) Changes(ctx context.Context, q db.DBTX, after int64, limit int
 		if err != nil {
 			return nil, 0, fmt.Errorf("change %d: %w", rows[i].ID, err)
 		}
-		cs[i] = ChangeSet{ID: rows[i].ID, URL: rows[i].Url, At: rows[i].CreatedAt, Changes: d.Changes, Omitted: d.Omitted}
+		cs[i] = ChangeSet{ID: rows[i].ID, URL: rows[i].Url, At: rows[i].CreatedAt, Changes: d.Changes, Omitted: d.Omitted, Listed: d.Listed}
 	}
 	return cs, purged, nil
 }

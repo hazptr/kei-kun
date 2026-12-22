@@ -8,130 +8,60 @@ import (
 	"strings"
 
 	"github.com/disgoorg/disgo/discord"
-	"golang.org/x/text/collate"
-	"golang.org/x/text/language"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
 )
 
-// Limits of a post (ADR 0010 §9): Discord's, in UTF-16 code units, and the summary's own.
+// Limits of a post (ADR 0010, ext-bulk §1): Discord's, in UTF-16 code units, and the post's own.
 const (
-	maxEmbeds      = 10
 	maxEmbedsTotal = 6000
 	maxDescription = 4096
 	maxTitle       = 256
 	maxAuthor      = 100
-	summaryBudget  = 3500    // units of the summary's description
 	maxAttachment  = 1 << 20 // bytes of changes.md
+
+	maxUpdatedLines = 25   // updates listed line by line; more collapse to names or languages
+	maxNames        = 1000 // units of the names of a collapsed section
+	maxShownLangs   = 15   // languages of a collapsed section
 )
 
-// AttachmentName is the summary's attached file.
-const AttachmentName = "changes.md"
+// attachmentName is the attached file of a post that can't have a button.
+const attachmentName = "changes.md"
 
-// Form is how a post lays out its changes.
-type Form string
-
-// Forms of a post.
-const (
-	FormFull    Form = "full"    // every line, in up to ten embeds
-	FormSummary Form = "summary" // counts and names in one embed, every line attached
-	FormMinimal Form = "minimal" // counts only, for a message Discord refused
-)
-
-// Post is a rendered message.
-type Post struct {
-	Form       Form
-	Embeds     []discord.Embed
-	Attachment []byte // AttachmentName's content in the summary form, else nil
+// post is a rendered message.
+type post struct {
+	embeds []discord.Embed
+	// partial: some change isn't a line of the post, so it needs a way to the rest (the button
+	// or the file).
+	partial bool
 }
 
-// Render renders changes as one message, the full form when every line fits and the summary
-// otherwise (ADR 0010 §9). omitted counts changes by kind that weren't stored (an outbox row's
-// cap): they are added, unfiltered, to the section counts and the attachment's last line, and
-// force the summary form. False when the filter leaves no change and nothing was omitted.
-func Render(repo extindex.Repo, changes []extindex.Change, omitted map[extindex.ChangeKind]int, f extindex.Filter) (Post, bool) {
-	return newRenderer(core.Msg.English, language.English, repo, f).render(changes, omitted)
-}
-
-// RenderMinimal renders changes in the minimal form, the retry for a message Discord refused as
-// invalid; omitted as for Render. False when the filter leaves no change and nothing was omitted.
-func RenderMinimal(repo extindex.Repo, changes []extindex.Change, omitted map[extindex.ChangeKind]int, f extindex.Filter) (Post, bool) {
-	r := newRenderer(core.Msg.English, language.English, repo, f)
-	secs := r.sections(changes, omitted)
-	if secs == nil {
-		return Post{}, false
-	}
-	e := discord.Embed{Author: r.author(), Description: r.countLines(secs)}
-	return Post{Form: FormMinimal, Embeds: []discord.Embed{e}}, true
-}
-
-// renderer renders posts in one locale: text renders a message, coll sorts names.
+// renderer renders posts and their lists with one printer: text renders a message.
 type renderer struct {
 	text   func(core.Msg) string
-	coll   *collate.Collator
 	repo   extindex.Repo
 	filter extindex.Filter
 }
 
-func newRenderer(text func(core.Msg) string, tag language.Tag, repo extindex.Repo, f extindex.Filter) *renderer {
-	return &renderer{text: text, coll: collate.New(tag), repo: repo, filter: f}
+// postRenderer renders channel posts, which are English until the module's i18n slice.
+func postRenderer(repo extindex.Repo, f extindex.Filter) *renderer {
+	return &renderer{text: core.Msg.English, repo: repo, filter: f}
 }
 
-// Section select keys of the catalog, in the full form's order.
+// Section select keys of the catalog.
 const (
 	secNew     = "new"
-	secUpdated = "updated"
 	secRenamed = "renamed"
 	secRemoved = "removed"
+	secUpdated = "updated"
 )
 
-// section is the changes of one kind a post lists, sorted, and how many of that kind were
-// omitted (not stored, so not listed).
-type section struct {
-	key     string
-	changes []extindex.Change
-	omitted int
-}
+// sectionKeys are the sections in the post's order.
+func sectionKeys() []string { return []string{secNew, secRenamed, secRemoved, secUpdated} }
 
-// count is the section's count: its listed changes and the omitted ones.
-func (s *section) count() int { return len(s.changes) + s.omitted }
-
-// sections groups the changes the filter passes into the full form's order, with the omitted
-// counts, dropping empty sections and changes of an unknown kind; nil when none is left.
-func (r *renderer) sections(changes []extindex.Change, omitted map[extindex.ChangeKind]int) []section {
-	byKey := map[string][]extindex.Change{}
-	for i := range changes {
-		c := &changes[i]
-		if key := sectionKey(c.Kind); key != "" && r.filter.Pass(c.Shown()) {
-			byKey[key] = append(byKey[key], *c)
-		}
-	}
-	skipped := map[string]int{}
-	for kind, n := range omitted {
-		if key := sectionKey(kind); key != "" && n > 0 {
-			skipped[key] += n
-		}
-	}
-	var secs []section
-	for _, key := range []string{secNew, secUpdated, secRenamed, secRemoved} {
-		if cs := byKey[key]; len(cs) > 0 || skipped[key] > 0 {
-			secs = append(secs, section{key: key, changes: r.sorted(cs), omitted: skipped[key]})
-		}
-	}
-	return secs
-}
-
-// omittedCount is how many changes the sections count but don't list.
-func omittedCount(secs []section) int {
-	n := 0
-	for i := range secs {
-		n += secs[i].omitted
-	}
-	return n
-}
-
+// sectionKey is the section of a kind of change; "" for an unknown kind.
 func sectionKey(k extindex.ChangeKind) string {
 	switch k {
 	case extindex.Added, extindex.Readded:
@@ -147,182 +77,288 @@ func sectionKey(k extindex.ChangeKind) string {
 	}
 }
 
-// sorted sorts changes by name in the locale's collation, then pkg: the old name for a rename
-// or a removal, the new one otherwise.
-func (r *renderer) sorted(cs []extindex.Change) []extindex.Change {
-	type keyed struct {
-		key []byte
-		c   extindex.Change
-	}
-	var buf collate.Buffer
-	ks := make([]keyed, len(cs))
-	for i := range cs {
-		ks[i] = keyed{key: r.coll.KeyFromString(&buf, extindex.ShownName(sortedBy(&cs[i]))), c: cs[i]}
-	}
-	slices.SortStableFunc(ks, func(a, b keyed) int {
-		return cmp.Or(bytes.Compare(a.key, b.key), cmp.Compare(a.c.Pkg(), b.c.Pkg()))
-	})
-	for i := range ks {
-		cs[i] = ks[i].c
-	}
-	return cs
+// section is the changes of one kind a post lists, in order, and how many of that kind were
+// omitted (not stored, so not listed).
+type section struct {
+	key     string
+	changes []*extindex.Change
+	omitted int
 }
 
-// sortedBy is the package whose name orders a line: the old one for a rename or a removal.
-func sortedBy(c *extindex.Change) *extindex.Package {
-	if c.Kind == extindex.Renamed {
-		return &c.Old
+// count is the section's count: its listed changes and the omitted ones.
+func (s *section) count() int { return len(s.changes) + s.omitted }
+
+// collapsed reports whether the section is too long to list line by line: updates only.
+func (s *section) collapsed() bool { return s.key == secUpdated && s.count() > maxUpdatedLines }
+
+// sections are the changes of p the filter passes in the post's order, with the omitted counts
+// (unfiltered), empty sections left out; nil when none is left.
+func (r *renderer) sections(p *publish) []section {
+	byKey := map[string][]*extindex.Change{}
+	for i := range p.changes {
+		if c := &p.changes[i]; r.filter.Pass(c.Shown()) {
+			key := sectionKey(c.Kind)
+			byKey[key] = append(byKey[key], c)
+		}
 	}
-	return c.Shown()
+	var secs []section
+	for _, key := range sectionKeys() {
+		if s := (section{key: key, changes: byKey[key], omitted: p.omittedOf(key)}); s.count() > 0 {
+			secs = append(secs, s)
+		}
+	}
+	return secs
 }
 
-func (r *renderer) render(changes []extindex.Change, omitted map[extindex.ChangeKind]int) (Post, bool) {
-	secs := r.sections(changes, omitted)
-	if secs == nil {
-		return Post{}, false
-	}
-	lines := make([][]string, len(secs))
+// omittedCount is how many changes the sections count but don't list.
+func omittedCount(secs []section) int {
+	n := 0
 	for i := range secs {
-		for j := range secs[i].changes {
-			lines[i] = append(lines[i], r.line(&secs[i].changes[j], true))
-		}
+		n += secs[i].omitted
 	}
-	if omittedCount(secs) == 0 {
-		if embeds, ok := r.full(secs, lines); ok {
-			return Post{Form: FormFull, Embeds: embeds}, true
-		}
-	}
-	return Post{Form: FormSummary, Embeds: []discord.Embed{r.summary(secs)}, Attachment: r.attachment(secs)}, true
+	return n
 }
 
-// full lays the lines out as the full form: one embed per section titled with its count,
-// continued in untitled embeds past one description. False when they pass a message's limits.
-func (r *renderer) full(secs []section, lines [][]string) ([]discord.Embed, bool) {
+// render renders p as one message: an embed per section, each change a line while the lines
+// fit, a long Updated section collapsed. False when the filter leaves no change and nothing was
+// omitted.
+func (r *renderer) render(p *publish) (post, bool) {
+	secs := r.sections(p)
+	if len(secs) == 0 {
+		return post{}, false
+	}
 	author := r.author()
-	total := discordfmt.Units(author.Name)
-	var embeds []discord.Embed
+	left := maxEmbedsTotal - discordfmt.Units(author.Name)
+	out := post{embeds: make([]discord.Embed, len(secs))}
+	var listed []*block
 	for i := range secs {
-		title := r.title(&secs[i])
-		total += discordfmt.Units(title)
-		e, n := discord.Embed{Title: title}, 0
-		for _, l := range lines[i] {
-			ln := discordfmt.Units(l)
-			if n > 0 && n+1+ln > maxDescription {
-				embeds = append(embeds, e)
-				e, n = discord.Embed{}, 0
-			}
-			if n > 0 {
-				e.Description += "\n"
-				n++
-				total++
-			}
-			e.Description += l
-			n += ln
-			total += ln
-			if n > maxDescription || total > maxEmbedsTotal || len(embeds) >= maxEmbeds {
-				return nil, false
-			}
+		s, e := &secs[i], &out.embeds[i]
+		e.Title = r.title(s, p)
+		if s.collapsed() {
+			e.Description = r.collapse(s, p)
+			out.partial = true
+		} else {
+			listed = append(listed, r.block(s, e))
 		}
-		embeds = append(embeds, e)
+		left -= discordfmt.Units(e.Title) + discordfmt.Units(e.Description)
 	}
-	embeds[0].Author = author
-	return embeds, true
+	// Smallest need first: what a section leaves of its even share goes to the ones after it.
+	slices.SortStableFunc(listed, func(a, b *block) int { return cmp.Compare(a.need, b.need) })
+	for i, b := range listed {
+		if r.fill(b, min(left/(len(listed)-i), maxDescription)) {
+			out.partial = true
+		}
+		left -= discordfmt.Units(b.embed.Description)
+	}
+	out.embeds[0].Author = author
+	return out, true
 }
 
-// summary is the summary form's embed: the count lines, then the names of each section while
-// they fit in summaryBudget, a section that ran out of room closed by its "and N more" line.
-// Room for every later section's heading and "and N more" line is kept, so the description
-// stays within the budget whatever the names.
-func (r *renderer) summary(secs []section) discord.Embed {
-	desc := r.countLines(secs)
-	used := discordfmt.Units(desc)
-	order := make([]*section, 0, len(secs))
-	for _, key := range []string{secNew, secRenamed, secRemoved, secUpdated} {
-		if i := slices.IndexFunc(secs, func(s section) bool { return s.key == key }); i >= 0 {
-			order = append(order, &secs[i])
+// renderMinimal renders p's counts alone, the retry for a message Discord refused as invalid.
+// False as for render.
+func (r *renderer) renderMinimal(p *publish) (post, bool) {
+	secs := r.sections(p)
+	if len(secs) == 0 {
+		return post{}, false
+	}
+	lines := make([]string, len(secs))
+	for i := range secs {
+		lines[i] = r.countLine(&secs[i])
+	}
+	return post{embeds: []discord.Embed{{Author: r.author(), Description: strings.Join(lines, "\n")}}}, true
+}
+
+// countLine is a section's count in words.
+func (r *renderer) countLine(s *section) string {
+	return discordfmt.Truncate(r.text(msgSection(s.key, s.count())), maxTitle)
+}
+
+// title is a section's embed title: its count, or that all or nearly all (90 %) of the
+// repository was updated. That is judged on the whole publish, filters aside: the packages that
+// could have been updated are those listed now less the new and renamed ones.
+func (r *renderer) title(s *section, p *publish) string {
+	if could := p.listed - p.count(secNew) - p.count(secRenamed); s.collapsed() && p.listed > 0 && could > 0 {
+		switch n := p.count(secUpdated); {
+		case n >= could:
+			return discordfmt.Truncate(r.text(msgUpdatedAll(s.count())), maxTitle)
+		case 10*n >= 9*could:
+			return discordfmt.Truncate(r.text(msgUpdatedNearly(s.count())), maxTitle)
 		}
 	}
-	reserve := 0
-	for _, s := range order {
-		reserve += r.reserve(s)
-	}
-	for _, s := range order {
-		reserve -= r.reserve(s)
-		block := r.names(s, summaryBudget-used-2-reserve)
-		desc += "\n\n" + block
-		used += 2 + discordfmt.Units(block)
-	}
-	return discord.Embed{Author: r.author(), Description: desc}
+	return r.countLine(s)
 }
 
-// reserve is the least room a section's block takes: the blank line before it, its heading and
-// its "and N more" line at its longest count.
-func (r *renderer) reserve(s *section) int {
-	return 2 + discordfmt.Units(r.text(msgListHeading(s.key))) + 1 + r.moreLen(s)
-}
-
-// moreLen measures the "and N more" line at the section's count, its longest in English. Slice 4
-// (other locales) must measure the longest plural form instead.
-func (r *renderer) moreLen(s *section) int {
-	return discordfmt.Units(r.text(msgMore(s.count())))
-}
-
-// names is a section's block of the summary in at most room runes, given room for at least its
-// heading and "and N more" line: the heading, then every name, or as many as fit and the line.
-func (r *renderer) names(s *section, room int) string {
-	if len(s.changes) == 0 {
-		return r.text(msgMoreSection(s.omitted, s.key))
-	}
-	heading := r.text(msgListHeading(s.key))
-	sep := r.text(msgListSep())
-	names := make([]string, len(s.changes))
-	for i := range s.changes {
-		// Escape, not EscapeInline: the first name starts a line.
-		names[i] = r.text(msgValue(discordfmt.Escape(extindex.ShownName(s.changes[i].Shown()))))
-	}
+// collapse is a collapsed section's description: every name when they fit maxNames, else the
+// counts by language, or nothing when the title says it was the whole repository. Omitted
+// changes have neither a name nor a language: they are its last line.
+func (r *renderer) collapse(s *section, p *publish) string {
 	if s.omitted == 0 {
-		if all := heading + "\n" + strings.Join(names, sep); discordfmt.Units(all) <= room {
-			return all
+		if names, ok := r.names(s); ok {
+			return names
 		}
 	}
-	left := room - discordfmt.Units(heading) - 1 - 1 - r.moreLen(s)
-	n, sepLen := 0, discordfmt.Units(sep)
-	for _, name := range names {
-		cost := discordfmt.Units(name)
-		if n > 0 {
-			cost += sepLen
-		}
-		if cost > left {
-			break
-		}
-		left -= cost
-		n++
+	if r.title(s, p) != r.countLine(s) {
+		return ""
 	}
-	more := r.text(msgMore(s.count() - n))
-	if n == 0 {
-		return heading + "\n" + more
+	var lines []string
+	if len(s.changes) > 0 {
+		lines = append(lines, r.languages(s))
 	}
-	return heading + "\n" + strings.Join(names[:n], sep) + "\n" + more
+	if s.omitted > 0 {
+		lines = append(lines, r.text(msgMore(s.omitted)))
+	}
+	return strings.Join(lines, "\n")
 }
 
-// attachment is changes.md: each listed section's heading and lines, links as plain URLs, cut at
-// a line boundary to maxAttachment bytes with a last line counting what was left out, the
-// omitted changes included.
-func (r *renderer) attachment(secs []section) []byte {
+// names are the section's names in one line; false when they pass maxNames.
+func (r *renderer) names(s *section) (string, bool) {
+	sep := r.text(msgListSep())
+	var b strings.Builder
+	used := 0
+	for i, c := range s.changes {
+		// Escape, not EscapeInline: the first name starts a line.
+		name := r.text(msgValue(discordfmt.Escape(extindex.ShownName(c.Shown()))))
+		if i > 0 {
+			name = sep + name
+		}
+		if used += discordfmt.Units(name); used > maxNames {
+			return "", false
+		}
+		b.WriteString(name)
+	}
+	return b.String(), true
+}
+
+// languages is the section's counts by language, the most first, at most maxShownLangs.
+func (r *renderer) languages(s *section) string {
+	langs := countLangs(s.changes)
+	parts := make([]string, 0, maxShownLangs+1)
+	for _, l := range langs[:min(len(langs), maxShownLangs)] {
+		parts = append(parts, r.text(msgLangCount(l.lang, l.count)))
+	}
+	if more := len(langs) - maxShownLangs; more > 0 {
+		parts = append(parts, r.text(msgLangMore(more)))
+	}
+	return strings.Join(parts, r.text(msgSep()))
+}
+
+// langCount is a language and its number of changes.
+type langCount struct {
+	lang  string
+	count int
+}
+
+// langOf is the language a change counts under: the one its line shows, "all" for none.
+func langOf(c *extindex.Change) string { return cmp.Or(extindex.ShownLang(c.Shown().Langs), "all") }
+
+// countLangs counts changes by language, the most first, ties by code.
+func countLangs(cs []*extindex.Change) []langCount {
+	counts := map[string]int{}
+	for _, c := range cs {
+		counts[langOf(c)]++
+	}
+	out := make([]langCount, 0, len(counts))
+	for l, n := range counts {
+		out = append(out, langCount{l, n})
+	}
+	slices.SortFunc(out, func(a, b langCount) int {
+		return cmp.Or(cmp.Compare(b.count, a.count), cmp.Compare(a.lang, b.lang))
+	})
+	return out
+}
+
+// block is a section listed line by line into its embed.
+type block struct {
+	sec   *section
+	embed *discord.Embed
+	lines []blockLine // as many as one description could hold
+	need  int         // the units they take, links included
+}
+
+// blockLine is a line with its link and without.
+type blockLine struct{ linked, bare string }
+
+// block renders s's lines, up to the first that no description could hold after the ones before
+// it even without links, so its work is bounded whatever the section's length.
+func (r *renderer) block(s *section, e *discord.Embed) *block {
+	b := &block{sec: s, embed: e}
+	for bare, i := 0, 0; i < len(s.changes) && bare <= maxDescription; i++ {
+		l := blockLine{linked: r.line(s.changes[i], lineLinked), bare: r.line(s.changes[i], lineBare)}
+		b.lines = append(b.lines, l)
+		b.need += discordfmt.Units(l.linked) + 1
+		bare += discordfmt.Units(l.bare) + 1
+	}
+	return b
+}
+
+// fill sets the block's description to at most room units: every line, or as many as fit and
+// the "and N more" line, whose room is kept first. It reports whether changes were left out.
+func (r *renderer) fill(b *block, room int) (cut bool) {
+	if b.sec.omitted == 0 {
+		if text, n := takeLines(b.lines, room); n == len(b.sec.changes) {
+			b.embed.Description = text
+			return false
+		}
+	}
+	// The line at its longest in English, the only language of posts: with every change left.
+	text, n := takeLines(b.lines, room-1-discordfmt.Units(r.text(msgMore(b.sec.count()))))
+	if n == b.sec.count() { // a line lost its link to the smaller room, and now all fit
+		b.embed.Description = text
+		return false
+	}
+	if n > 0 {
+		text += "\n"
+	}
+	b.embed.Description = text + r.text(msgMore(b.sec.count()-n))
+	return true
+}
+
+// takeLines joins the first n lines, as many as fit in room units. A line over room by itself
+// loses its link (a page URL that repeats {pkg} has no useful bound).
+func takeLines(lines []blockLine, room int) (text string, n int) {
+	var b strings.Builder
+	left := room
+	for i, l := range lines {
+		s := l.linked
+		if discordfmt.Units(s) > room {
+			s = l.bare
+		}
+		if i > 0 {
+			s = "\n" + s
+		}
+		if left -= discordfmt.Units(s); left < 0 {
+			return b.String(), i
+		}
+		b.WriteString(s)
+	}
+	return b.String(), len(lines)
+}
+
+// file is changes.md: each listed section's heading and lines, links as plain URLs, cut at a line
+// boundary to maxAttachment bytes with a last line counting what was left out, the omitted
+// changes included.
+func (r *renderer) file(p *publish) []byte {
+	secs := r.sections(p)
 	var lines []string
 	var headings []bool
+	size, extra := 0, omittedCount(secs)
 	for i := range secs {
-		if len(secs[i].changes) == 0 {
+		s := &secs[i]
+		if len(s.changes) == 0 {
 			continue
 		}
-		lines = append(lines, r.text(msgFileHeading(r.title(&secs[i]))))
-		headings = append(headings, true)
-		for j := range secs[i].changes {
-			lines = append(lines, r.line(&secs[i].changes[j], false))
-			headings = append(headings, false)
+		lines, headings = append(lines, r.text(msgFileHeading(r.countLine(s)))), append(headings, true)
+		for _, c := range s.changes {
+			if size > maxAttachment { // cut already: the rest is only counted
+				extra++
+				continue
+			}
+			l := r.line(c, lineURL)
+			size += len(l) + 1
+			lines, headings = append(lines, l), append(headings, false)
 		}
 	}
-	return cutLines(lines, headings, omittedCount(secs), maxAttachment, func(n int) string { return r.text(msgFileMore(n)) })
+	return cutLines(lines, headings, extra, maxAttachment, func(n int) string { return r.text(msgFileMore(n)) })
 }
 
 // cutLines joins lines, each ended by a newline, into at most limit bytes: all of them when they
@@ -355,53 +391,66 @@ func cutLines(lines []string, headings []bool, extra, limit int, more func(n int
 	return b.Bytes()
 }
 
-// line is one change: name, language, version, downgrade and 18+ marks and link, the link as
-// markdown or, for the attachment, as a plain URL.
-func (r *renderer) line(c *extindex.Change, markdown bool) string {
+// lineStyle is how a line is written.
+type lineStyle int
+
+const (
+	lineLinked lineStyle = iota // the link as markdown
+	lineURL                     // the link as a plain URL, for the attachment
+	lineBare                    // no link
+	lineShort                   // no link, names and versions cut to maxShort units each
+)
+
+// maxShort is the units of a name or version in a lineShort line.
+const maxShort = 32
+
+// line is one change: name, language, version, downgrade and 18+ marks and link.
+func (r *renderer) line(c *extindex.Change, style lineStyle) string {
 	p := c.Shown()
 	var parts []string
 	if c.Kind == extindex.Renamed {
-		parts = append(parts, r.text(msgRename(discordfmt.EscapeInline(extindex.ShownName(&c.Old)), discordfmt.EscapeInline(extindex.ShownName(&c.New)))))
+		parts = append(parts, r.text(msgRename(inline(extindex.ShownName(&c.Old), style), inline(extindex.ShownName(&c.New), style))))
 	} else {
-		parts = append(parts, r.text(msgName(discordfmt.EscapeInline(extindex.ShownName(p)))))
+		parts = append(parts, r.text(msgName(inline(extindex.ShownName(p), style))))
 	}
 	if l := extindex.ShownLang(p.Langs); l != "" {
 		parts = append(parts, r.text(msgValue(l)))
 	}
-	parts = append(parts, r.version(c))
+	parts = append(parts, r.version(c, style))
 	if c.Downgrade {
 		parts = append(parts, r.text(msgDowngrade()))
 	}
 	if p.Content == extindex.ContentNSFW { // listed only with ContentAll
 		parts = append(parts, r.text(msgNsfw()))
 	}
-	if u := r.link(c); u != "" {
-		switch {
-		case !markdown:
-			parts = append(parts, u)
-		case r.repo.Link == extindex.LinkPage:
-			parts = append(parts, r.text(msgLinkPage(u)))
-		default:
-			parts = append(parts, r.text(msgLinkApk(u)))
-		}
+	if u := r.link(c, style); u != "" {
+		parts = append(parts, u)
 	}
 	return strings.Join(parts, r.text(msgSep()))
 }
 
+// inline escapes a name or version for the middle of a line, cut in a lineShort one.
+func inline(s string, style lineStyle) string {
+	if style == lineShort {
+		return discordfmt.Cut(s, maxShort, discordfmt.EscapeInline)
+	}
+	return discordfmt.EscapeInline(s)
+}
+
 // version is a line's version: one for an added or removed package or an unchanged one, old →
 // new otherwise, each with its code when the two versions are the same string.
-func (r *renderer) version(c *extindex.Change) string {
+func (r *renderer) version(c *extindex.Change, style lineStyle) string {
 	switch c.Kind {
 	case extindex.Added:
-		return r.text(msgValue(r.versionOf(&c.New, false)))
+		return r.text(msgValue(r.versionOf(&c.New, false, style)))
 	case extindex.Removed:
-		return r.text(msgValue(r.versionOf(&c.Old, false)))
+		return r.text(msgValue(r.versionOf(&c.Old, false, style)))
 	case extindex.Readded, extindex.Updated, extindex.Renamed:
 		if c.Old.Version == c.New.Version && c.Old.Code == c.New.Code {
-			return r.text(msgValue(r.versionOf(&c.New, false)))
+			return r.text(msgValue(r.versionOf(&c.New, false, style)))
 		}
 		withCode := c.Old.Version == c.New.Version
-		return r.text(msgVersionChange(r.versionOf(&c.Old, withCode), r.versionOf(&c.New, withCode)))
+		return r.text(msgVersionChange(r.versionOf(&c.Old, withCode, style), r.versionOf(&c.New, withCode, style)))
 	default:
 		return ""
 	}
@@ -409,37 +458,33 @@ func (r *renderer) version(c *extindex.Change) string {
 
 // versionOf is p's version, escaped, with its code when withCode; an empty version shows the
 // code alone.
-func (r *renderer) versionOf(p *extindex.Package, withCode bool) string {
+func (r *renderer) versionOf(p *extindex.Package, withCode bool, style lineStyle) string {
 	code := strconv.FormatInt(p.Code, 10)
 	switch {
 	case p.Version == "":
 		return code
 	case withCode:
-		return r.text(msgVersionCode(discordfmt.EscapeInline(p.Version), code))
+		return r.text(msgVersionCode(inline(p.Version, style), code))
 	default:
-		return discordfmt.EscapeInline(p.Version)
+		return inline(p.Version, style)
 	}
 }
 
-// link is a line's link: the new package's APK or page, none for a removal.
-func (r *renderer) link(c *extindex.Change) string {
-	if c.Kind == extindex.Removed {
+// link is a line's link in style: the new package's APK or page; "" for a removal, a package
+// without one and the styles without links.
+func (r *renderer) link(c *extindex.Change, style lineStyle) string {
+	if c.Kind == extindex.Removed || style == lineBare || style == lineShort {
 		return ""
 	}
-	return extindex.PackageLink(r.repo, &c.New)
-}
-
-// title is a section's embed title and count line.
-func (r *renderer) title(s *section) string {
-	return discordfmt.Truncate(r.text(msgSection(s.key, s.count())), maxTitle)
-}
-
-func (r *renderer) countLines(secs []section) string {
-	lines := make([]string, len(secs))
-	for i := range secs {
-		lines[i] = r.title(&secs[i])
+	u := extindex.PackageLink(r.repo, &c.New)
+	switch {
+	case u == "" || style == lineURL:
+		return u
+	case r.repo.Link == extindex.LinkPage:
+		return r.text(msgLinkPage(u))
+	default:
+		return r.text(msgLinkApk(u))
 	}
-	return strings.Join(lines, "\n")
 }
 
 // author is the first embed's author line: the repository's name, else its URL's host and path.

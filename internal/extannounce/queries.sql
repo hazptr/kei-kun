@@ -17,6 +17,17 @@ ON CONFLICT (guild_id, change_id) DO NOTHING;
 DELETE FROM extannounce_posts
 WHERE guild_id = $1 AND sent_at < sqlc.arg(cutoff)::timestamptz;
 
+-- name: CapListedPosts :execrows
+-- Sent rows that keep their diff, past the newest ones. An emptied diff ('{}') is told by its
+-- stored size, which is read without the diff itself (up to 2 MiB each).
+DELETE FROM extannounce_posts
+WHERE id IN (
+    SELECT p.id FROM extannounce_posts p
+    WHERE p.guild_id = $1 AND p.sent_at IS NOT NULL AND pg_column_size(p.diff) > pg_column_size('{}'::jsonb)
+    ORDER BY p.sent_at DESC, p.id DESC
+    OFFSET sqlc.arg(newest)::int
+);
+
 -- name: DropUnsentPosts :many
 -- Unsent rows created more than ttl_seconds ago by the database's clock (created_at is the
 -- change log's, written by it), with each one's number of changes, for the log.
@@ -55,11 +66,15 @@ WHERE guild_id = $1 AND url = $2 AND sent_at IS NULL;
 -- name: PostDiff :one
 SELECT diff FROM extannounce_posts WHERE guild_id = $1 AND id = $2;
 
+-- name: ListedPost :one
+-- What a post's list shows.
+SELECT url, diff FROM extannounce_posts WHERE guild_id = $1 AND id = $2;
+
 -- name: MarkPostSent :exec
--- The diff is never read again once sent: emptied, the row keeps only its IDs.
+-- The diff stays only for a message whose button lists it: emptied, the row keeps only its IDs.
 UPDATE extannounce_posts
 SET sent_at = sqlc.arg(at)::timestamptz, message_id = sqlc.arg(message_id)::bigint, last_error = '',
-    wait_channel = NULL, diff = '{}'::jsonb
+    wait_channel = NULL, diff = CASE WHEN sqlc.arg(keep_diff)::boolean THEN diff ELSE '{}'::jsonb END
 WHERE guild_id = $1 AND id = $2 AND sent_at IS NULL;
 
 -- name: DelayPost :exec

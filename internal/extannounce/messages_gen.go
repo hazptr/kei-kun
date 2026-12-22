@@ -4,11 +4,27 @@ package extannounce
 
 import "github.com/hazptr/kei-kun/internal/core"
 
+// msgButtonAll: "All changes"
+func msgButtonAll() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.button_all",
+		Pattern: "All changes",
+	}
+}
+
 // msgDowngrade: "downgrade"
 func msgDowngrade() core.Msg {
 	return core.Msg{
 		ID:      "extannounce.downgrade",
 		Pattern: "downgrade",
+	}
+}
+
+// msgExpired: "Expired."
+func msgExpired() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.expired",
+		Pattern: "Expired.",
 	}
 }
 
@@ -27,6 +43,65 @@ func msgFileMore(count int) core.Msg {
 		ID:      "extannounce.file_more",
 		Args:    []core.Arg{{Name: "count", Value: count}},
 		Pattern: "… {count, plural, one {# more line not shown} other {# more lines not shown}}",
+	}
+}
+
+// msgFirst: "First"
+func msgFirst() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.first",
+		Pattern: "First",
+	}
+}
+
+// msgLangAll: "All languages"
+func msgLangAll() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.lang_all",
+		Pattern: "All languages",
+	}
+}
+
+// msgLangCount: "{lang} {count, number}"
+func msgLangCount(lang string, count int) core.Msg {
+	return core.Msg{
+		ID:      "extannounce.lang_count",
+		Args:    []core.Arg{{Name: "lang", Value: lang}, {Name: "count", Value: count}},
+		Pattern: "{lang} {count, number}",
+	}
+}
+
+// msgLangMore: "{count, plural, one {# more language} other {# more languages}}"
+func msgLangMore(count int) core.Msg {
+	return core.Msg{
+		ID:      "extannounce.lang_more",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, plural, one {# more language} other {# more languages}}",
+	}
+}
+
+// msgLangOption: "{lang} ({count, number})"
+func msgLangOption(lang string, count int) core.Msg {
+	return core.Msg{
+		ID:      "extannounce.lang_option",
+		Args:    []core.Arg{{Name: "lang", Value: lang}, {Name: "count", Value: count}},
+		Pattern: "{lang} ({count, number})",
+	}
+}
+
+// msgLangOther: "Other"
+func msgLangOther() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.lang_other",
+		Pattern: "Other",
+	}
+}
+
+// msgLast: "Last"
+func msgLast() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.last",
+		Pattern: "Last",
 	}
 }
 
@@ -74,15 +149,6 @@ func msgMore(count int) core.Msg {
 	}
 }
 
-// msgMoreSection: "{count, number} more {section, select, new {new} updated {updated} renamed {renamed} removed {removed} other {changed}}"
-func msgMoreSection(count int, section string) core.Msg {
-	return core.Msg{
-		ID:      "extannounce.more_section",
-		Args:    []core.Arg{{Name: "count", Value: count}, {Name: "section", Value: section}},
-		Pattern: "{count, number} more {section, select, new {new} updated {updated} renamed {renamed} removed {removed} other {changed}}",
-	}
-}
-
 // msgName: "**{name}**"
 func msgName(name string) core.Msg {
 	return core.Msg{
@@ -92,11 +158,44 @@ func msgName(name string) core.Msg {
 	}
 }
 
+// msgNext: "Next"
+func msgNext() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.next",
+		Pattern: "Next",
+	}
+}
+
+// msgNothing: "No changes."
+func msgNothing() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.nothing",
+		Pattern: "No changes.",
+	}
+}
+
 // msgNsfw: "18+"
 func msgNsfw() core.Msg {
 	return core.Msg{
 		ID:      "extannounce.nsfw",
 		Pattern: "18+",
+	}
+}
+
+// msgPage: "Page {page, number} of {pages, number}"
+func msgPage(page, pages int) core.Msg {
+	return core.Msg{
+		ID:      "extannounce.page",
+		Args:    []core.Arg{{Name: "page", Value: page}, {Name: "pages", Value: pages}},
+		Pattern: "Page {page, number} of {pages, number}",
+	}
+}
+
+// msgPrev: "Previous"
+func msgPrev() core.Msg {
+	return core.Msg{
+		ID:      "extannounce.prev",
+		Pattern: "Previous",
 	}
 }
 
@@ -123,6 +222,24 @@ func msgSep() core.Msg {
 	return core.Msg{
 		ID:      "extannounce.sep",
 		Pattern: " · ",
+	}
+}
+
+// msgUpdatedAll: "{count, plural, one {All # extension updated} other {All # extensions updated}}"
+func msgUpdatedAll(count int) core.Msg {
+	return core.Msg{
+		ID:      "extannounce.updated_all",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, plural, one {All # extension updated} other {All # extensions updated}}",
+	}
+}
+
+// msgUpdatedNearly: "{count, plural, one {Nearly all extensions updated: #} other {Nearly all extensions updated: #}}"
+func msgUpdatedNearly(count int) core.Msg {
+	return core.Msg{
+		ID:      "extannounce.updated_nearly",
+		Args:    []core.Arg{{Name: "count", Value: count}},
+		Pattern: "{count, plural, one {Nearly all extensions updated: #} other {Nearly all extensions updated: #}}",
 	}
 }
 

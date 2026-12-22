@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +23,7 @@ import (
 	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 	"github.com/hazptr/kei-kun/internal/extindex"
+	"github.com/hazptr/kei-kun/internal/i18n"
 )
 
 // The job's schedule and the outbox's retention (ADR 0010 §7, §10; ADR 0017 §5).
@@ -30,6 +32,7 @@ const (
 	handoffRows   = 5                // change sets handed off per transaction
 	handoffBudget = 60 * time.Second // handing off per run
 	sentPostTTL   = 30 * 24 * time.Hour
+	maxListed     = 500                // sent rows kept with their changes for the list
 	unsentPostTTL = 7 * 24 * time.Hour // an unsent row is dropped past this
 	droppedFor    = time.Hour          // health is Degraded this long after a drop or an expiry
 	purgeEvery    = 24 * time.Hour
@@ -48,6 +51,11 @@ type index interface {
 	Head(ctx context.Context, q db.DBTX) (int64, error)
 }
 
+// answerLocales renders answers in the member's locale (i18n.Locales).
+type answerLocales interface {
+	ForInteraction(i discord.Interaction) *i18n.Printer
+}
+
 // Module announces the index's changes.
 type Module struct {
 	settings core.Source[Settings]
@@ -56,8 +64,11 @@ type Module struct {
 	idx      index
 	rest     poster
 	chans    channelCache
+	locales  answerLocales
 	now      func() time.Time
 	log      *slog.Logger
+	// kept is the posts whose lists were opened last.
+	kept *keptPosts
 	// handoffCtx is a run's handoff context: ctx bounded by handoffBudget.
 	handoffCtx func(ctx context.Context) (context.Context, context.CancelFunc)
 	// sendBudget is a run's sending context: ctx bounded by sendBudget.
@@ -88,17 +99,19 @@ var (
 	_ core.Shadowable   = (*Module)(nil)
 	_ core.Resumer      = (*Module)(nil)
 	_ core.Worker       = (*Module)(nil)
+	_ core.Interactive  = (*Module)(nil)
 	_ core.Reporter     = (*Module)(nil)
 	_ core.Permissioned = (*Module)(nil)
 )
 
 // New returns the module for guild. idx is the extension index; r sends posts and chans finds
-// channels (the client's REST API and caches); now is the clock.
+// channels (the client's REST API and caches); locales picks an answer's language; now is the clock.
 func New(settings core.Source[Settings], pool *pgxpool.Pool, guild snowflake.ID, idx index, r poster,
-	chans channelCache, now func() time.Time, log *slog.Logger,
+	chans channelCache, locales answerLocales, now func() time.Time, log *slog.Logger,
 ) *Module {
 	return &Module{
-		settings: settings, pool: pool, guild: guild, idx: idx, rest: r, chans: chans, now: now,
+		settings: settings, pool: pool, guild: guild, idx: idx, rest: r, chans: chans, locales: locales, now: now,
+		kept: newKeptPosts(),
 		handoffCtx: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(ctx, handoffBudget)
 		},
@@ -259,7 +272,8 @@ func (m *Module) noteExpired(ctx context.Context, cursor int64) {
 	m.log.WarnContext(ctx, "changes expired before they were announced", slog.Int64("cursor", cursor))
 }
 
-// purge runs once a day: sent posts older than 30 days deleted. Unsent posts past 7 days are
+// purge runs once a day: sent posts older than 30 days deleted, and those past the newest
+// maxListed that keep their changes; the lists in memory go with them. Unsent posts past 7 days are
 // dropped by every run's send.
 func (m *Module) purge(ctx context.Context) error {
 	now := m.now()
@@ -269,6 +283,10 @@ func (m *Module) purge(ctx context.Context) error {
 	if _, err := deleteSentPosts(ctx, m.pool, m.guild, now.Add(-sentPostTTL)); err != nil {
 		return err
 	}
+	if _, err := capListedPosts(ctx, m.pool, m.guild, maxListed); err != nil {
+		return err
+	}
+	m.kept.clear()
 	m.purged = now
 	return nil
 }

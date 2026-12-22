@@ -271,8 +271,8 @@ func purgeTombstones(ctx context.Context, q queries.DBTX, guild snowflake.ID, cu
 // insertChange writes a change log row in the index's transaction q; created_at is the
 // database's clock. The poll job is its only caller (TestChangeLogSingleWriter), so the log's
 // IDs commit in order (ADR 0017 §5).
-func insertChange(ctx context.Context, q queries.DBTX, guild snowflake.ID, url string, changes []Change) error {
-	raw, err := encodeDiff(changes)
+func insertChange(ctx context.Context, q queries.DBTX, guild snowflake.ID, url string, d *Diff) error {
+	raw, err := encodeDiff(d.Changes, d.Listed)
 	if err != nil {
 		return err
 	}
@@ -297,16 +297,18 @@ const maxDiff = 2 << 20
 
 // storedDiff is extindex_changes.diff: a publish's changes with every field a post shows, so a
 // post renders from the row alone, filters applied when it is sent. Changes past maxDiff are
-// counted by kind in Omitted, unfiltered.
+// counted by kind in Omitted, unfiltered; Listed is Diff.Listed.
 type storedDiff struct {
 	Changes []storedChange     `json:"changes"`
 	Omitted map[ChangeKind]int `json:"omitted,omitempty"`
+	Listed  int                `json:"listed,omitempty"`
 }
 
 // postDiff is a change log row's diff as read back.
 type postDiff struct {
 	Changes []Change
 	Omitted map[ChangeKind]int
+	Listed  int
 }
 
 type storedChange struct {
@@ -343,8 +345,8 @@ func (s *storedPackage) pkg() Package {
 }
 
 // encodeDiff encodes changes in order while they fit maxDiff; the rest are counted in Omitted.
-func encodeDiff(changes []Change) ([]byte, error) {
-	d := storedDiff{Changes: make([]storedChange, 0, len(changes))}
+func encodeDiff(changes []Change, listed int) ([]byte, error) {
+	d := storedDiff{Changes: make([]storedChange, 0, len(changes)), Listed: listed}
 	size := 0
 	for i := range changes {
 		c := &changes[i]
@@ -376,7 +378,7 @@ func decodeDiff(raw []byte) (postDiff, error) {
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return postDiff{}, fmt.Errorf("decode diff: %w", err)
 	}
-	out := postDiff{Changes: make([]Change, len(d.Changes)), Omitted: d.Omitted}
+	out := postDiff{Changes: make([]Change, len(d.Changes)), Omitted: d.Omitted, Listed: d.Listed}
 	for i := range d.Changes {
 		c := &d.Changes[i]
 		out.Changes[i] = Change{Kind: c.Kind, Old: c.Old.pkg(), New: c.New.pkg(), Downgrade: c.Downgrade}

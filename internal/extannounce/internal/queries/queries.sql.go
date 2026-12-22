@@ -10,6 +10,31 @@ import (
 	"time"
 )
 
+const capListedPosts = `-- name: CapListedPosts :execrows
+DELETE FROM extannounce_posts
+WHERE id IN (
+    SELECT p.id FROM extannounce_posts p
+    WHERE p.guild_id = $1 AND p.sent_at IS NOT NULL AND pg_column_size(p.diff) > pg_column_size('{}'::jsonb)
+    ORDER BY p.sent_at DESC, p.id DESC
+    OFFSET $2::int
+)
+`
+
+type CapListedPostsParams struct {
+	GuildID int64
+	Newest  int32
+}
+
+// Sent rows that keep their diff, past the newest ones. An emptied diff ('{}') is told by its
+// stored size, which is read without the diff itself (up to 2 MiB each).
+func (q *Queries) CapListedPosts(ctx context.Context, db DBTX, arg CapListedPostsParams) (int64, error) {
+	result, err := db.Exec(ctx, capListedPosts, arg.GuildID, arg.Newest)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countUnsent = `-- name: CountUnsent :one
 SELECT count(*)::int FROM extannounce_posts WHERE guild_id = $1 AND sent_at IS NULL
 `
@@ -213,10 +238,32 @@ func (q *Queries) InsertPost(ctx context.Context, db DBTX, arg InsertPostParams)
 	return err
 }
 
+const listedPost = `-- name: ListedPost :one
+SELECT url, diff FROM extannounce_posts WHERE guild_id = $1 AND id = $2
+`
+
+type ListedPostParams struct {
+	GuildID int64
+	ID      int64
+}
+
+type ListedPostRow struct {
+	Url  string
+	Diff []byte
+}
+
+// What a post's list shows.
+func (q *Queries) ListedPost(ctx context.Context, db DBTX, arg ListedPostParams) (ListedPostRow, error) {
+	row := db.QueryRow(ctx, listedPost, arg.GuildID, arg.ID)
+	var i ListedPostRow
+	err := row.Scan(&i.Url, &i.Diff)
+	return i, err
+}
+
 const markPostSent = `-- name: MarkPostSent :exec
 UPDATE extannounce_posts
 SET sent_at = $3::timestamptz, message_id = $4::bigint, last_error = '',
-    wait_channel = NULL, diff = '{}'::jsonb
+    wait_channel = NULL, diff = CASE WHEN $5::boolean THEN diff ELSE '{}'::jsonb END
 WHERE guild_id = $1 AND id = $2 AND sent_at IS NULL
 `
 
@@ -225,15 +272,17 @@ type MarkPostSentParams struct {
 	ID        int64
 	At        time.Time
 	MessageID int64
+	KeepDiff  bool
 }
 
-// The diff is never read again once sent: emptied, the row keeps only its IDs.
+// The diff stays only for a message whose button lists it: emptied, the row keeps only its IDs.
 func (q *Queries) MarkPostSent(ctx context.Context, db DBTX, arg MarkPostSentParams) error {
 	_, err := db.Exec(ctx, markPostSent,
 		arg.GuildID,
 		arg.ID,
 		arg.At,
 		arg.MessageID,
+		arg.KeepDiff,
 	)
 	return err
 }

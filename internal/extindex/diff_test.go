@@ -224,8 +224,32 @@ func TestCompare(t *testing.T) {
 			if d.Wait != tc.wait {
 				t.Errorf("wait = %v, want %v", d.Wait, tc.wait)
 			}
+			if want := applied(tc.stored, d); d.Listed != want {
+				t.Errorf("listed = %d, want %d", d.Listed, want)
+			}
 		})
 	}
+}
+
+// applied is how many packages are listed once d is stored over stored.
+func applied(stored []Stored, d Diff) int {
+	now := map[string]bool{}
+	for i := range stored {
+		now[stored[i].Pkg] = !stored[i].Removed
+	}
+	for i := range d.Store {
+		now[d.Store[i].Pkg] = true
+	}
+	for _, pkg := range d.Remove {
+		now[pkg] = false
+	}
+	n := 0
+	for _, is := range now {
+		if is {
+			n++
+		}
+	}
+	return n
 }
 
 // equalStrings treats nil and empty as equal.

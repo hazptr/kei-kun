@@ -62,6 +62,9 @@ type Diff struct {
 	Store []Package
 	// Remove is every listed pkg to mark removed, renamed ones included.
 	Remove []string
+	// Listed is how many packages are listed once the diff is applied, unparsed ones that keep
+	// their stored row included.
+	Listed int
 	// Wait is set when any change is a downgrade: the index is held for one poll (ADR 0010 §7).
 	Wait bool
 }
@@ -97,8 +100,15 @@ func Compare(stored []Stored, idx Index) Diff {
 		d.Store = append(d.Store, p)
 	}
 	var removed []Package
+	d.Listed = len(added)
 	for i := range stored {
-		if s := &stored[i]; !s.Removed && !listed[s.Pkg] {
+		s := &stored[i]
+		if s.Removed {
+			continue
+		}
+		if listed[s.Pkg] {
+			d.Listed++
+		} else {
 			removed = append(removed, s.Package)
 			d.Remove = append(d.Remove, s.Pkg)
 		}

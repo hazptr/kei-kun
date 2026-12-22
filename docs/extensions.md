@@ -97,9 +97,14 @@ allowed with `EXTREPOS_ALLOW_PRIVATE_ADDRESSES` ([configuration.md](configuratio
 Each applied index with changes writes one `extindex_changes` row, in the transaction that stores
 the packages and the feed, so a rolled-back poll leaves no row. Its `diff` holds every change with
 the fields a post shows; changes past 2 MiB of JSON (twice the attachment a post can carry) are not
-stored, only counted by kind (`omitted`). The poll is the only writer (`TestChangeLogSingleWriter`
-pins that `insertChange` is reached only from `Poll`), so IDs commit in order and a consumer's
-cursor by ID skips nothing.
+stored, only counted by kind (`omitted`). `listed` is how many packages the new index lists, which
+tells a consumer when a publish updated the whole repository. The poll is the only writer
+(`TestChangeLogSingleWriter` pins that `insertChange` is reached only from `Poll`), so IDs commit in
+order and a consumer's cursor by ID skips nothing.
+
+A poll compares the newest index with the stored one, so everything published between two checks is
+one change set, from the first old version to the last new one. A longer `interval` merges more
+publishes into one, and `/ext` is then as old too.
 
 Consumers pull: each keeps its own cursor and calls `Changes(after, limit)` (ADR 0017 §5). Rows go
 with their repository and after 7 days; `Changes` also returns the highest purged ID, which tells
