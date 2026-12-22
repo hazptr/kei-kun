@@ -1,0 +1,279 @@
+# 0028. Text in images
+
+- Status: Proposed. Accepted once the production CPU shows AVX2 (`grep -c avx2 /proc/cpuinfo` isn't
+  0); without it the choice of engine reopens.
+- Date: 2026-12-22
+- Deciders: the maintainer
+
+## Context
+
+In support channels members post a phone screenshot of an app's error ("HTTP error 403", "No pages
+found") instead of typing it. Auto responses ([ADR 0023](0023-auto-responses.md)) read a message's
+text only. They should be able to answer the text in its image too.
+
+Constraints: the bot is one static binary (CGO off, distroless, amd64 and arm64), designed to hold
+in 512 MiB. Images stay on the host: no cloud service. A wrong answer on a meme is worse than a
+missed screenshot. A self-hoster who doesn't want this pays nothing.
+
+### Measured
+
+A spike, 2026-12-22, on a Ryzen 7 5800XT busy with other work, so times are on the high side. Each
+engine ran in a container without network, under CPU and memory limits.
+
+- **Set A**, 43 images: 30 with an error to answer (28 rendered phone screenshots in varied themes,
+  layouts, font sizes and JPEG qualities, a cropped strip of one, and a real one; 22 English, 2 each
+  in Portuguese, Spanish, Russian and Arabic) and 13 to stay silent on.
+- **Set B**, 63 images: 21 of those errors again, small, heavily compressed, and as a tilted photo.
+- **Set C**, 600 real images, half app screenshots, half other pictures. Two turned out to be real
+  error screenshots.
+
+17 rules, one per error text and language. *Right*: the right rule matched. *Wrong*: another did.
+The first row is the final set-up, matched as in Decision 5. The others are an earlier cut of the
+same steps, whose changes moved results by one image either way.
+
+| Engine | A right (of 30) | B right (of 63) | Wrong, A + B | Median per image | Peak memory | Size added |
+|---|---|---|---|---|---|---|
+| **PP-OCRv6 tiny, GoMLX's Go backend with SIMD** | 26: all but Russian, Arabic | 50 | 0 | 0.34 s | 222 MiB | 29 MB binary, 6 MB models |
+| PP-OCRv6 tiny, ONNX Runtime from Python | 26 | – | 0 | 0.18 s (2 CPUs) | 369 MiB | 35 MB library, 6 MB models |
+| PP-OCRv6 tiny, RTen in WebAssembly (wazero) | 26 | – | 0 | 1.6 s | 266 MiB | 9 MB binary, 6 MB models |
+| Tesseract 5.5, five languages | 28 | 54 | 0 | 0.68 s | 97 MiB | 189 MB image |
+
+- **Set C** with the chosen engine: 2 of 600 images matched a rule, both the real error screenshots.
+  **No wrong answer on the other 598.** 0.48 s at the median, 3.2 s at most (200 lines), 251 MiB at
+  the peak. Tesseract missed one of the two, a toast; light toasts on a dark screen and photos are
+  its weak spots.
+- **ONNX Runtime side by side**, set A again at 1 CPU and 512 MiB: both 26 right and none wrong;
+  161 ms without decoding, against GoMLX's 240 ms with it.
+- **CPUs**: with 2 CPUs the Go engine is up to a third faster, but passed 512 MiB within 200 images
+  of set C. On 1 CPU its memory stays flat.
+- **Without AVX2** the median is 4.3 s and the slowest 19.5 s, on a fast desktop chip. Cheap mini
+  PCs without it have slower cores too.
+- **Hostile files** within the size limits of Decision 2: a 16-megapixel progressive JPEG with 400
+  scans takes 8.5 s to decode, and 8 MB holds about 200,000 scans. A 125 KB four-component JPEG
+  peaks at 415 MiB in a fresh process, and a warmed one was killed at 512 MiB on a run ending in two
+  of those and a 16-bit PNG.
+- **Matching**: comparing letters and digits only finds 50 in set B, the text rules' comparison 47.
+- **Rules made for typed text misfire on images**: rules naming a site matched 2 of the 600. A name
+  on a screen isn't a question about it.
+
+Only three real error screenshots were matched, so how many are found rests on rendered images. Not
+measured: the digit boundary and regexes of Decision 5, arm64 (it builds), the production CPU, real
+members' uploads.
+
+## Options
+
+**Where the engine runs**
+
+1. **In the bot**, natively or in WebAssembly. It adds the binary to everyone's image, over 200 MiB
+   to a 512 MiB process, and a decoder of strangers' files next to the bot's token.
+2. **An optional container beside the bot.** Chosen: nothing for who leaves it off, its own memory
+   and CPU limits, and no network.
+
+**Which engine**
+
+1. **PP-OCRv6 tiny on GoMLX's Go backend.** Chosen: Apache-2.0, best on toasts and photos, and a
+   static Go binary on the bot's own toolchain. Against: maintenance. One person wrote most of it,
+   its compute library dates from April 2026, and Go's SIMD package is an experiment outside Go's
+   compatibility promise.
+2. **ONNX Runtime**: the same models and accuracy, at least as fast, and mature. It needs CGO and
+   glibc, which matters little in a container of its own; its Linux builds have telemetry on, which
+   can't send without a network. The first alternative.
+3. **Tesseract**: Apache-2.0, 20 years of use, a third of the memory. Misses toasts.
+
+The protocol says nothing about the engine, so replacing it changes the container only. If GoMLX
+stops building or the CPU has no AVX2, 2 and 3 are measured on that machine; neither was timed
+without AVX2.
+
+**Which scripts**: **Latin only**. Cyrillic and Arabic models found 3 of the 4 other errors in set A,
+but took 3.4 s at the median and 20.8 s at most on images of set C, and need an unreleased GoMLX.
+
+## Decision
+
+### 1. Parts
+
+| Part | What it is |
+|---|---|
+| `ocr/` | A Go module of its own (`ocr/go.mod`, tagged GoMLX releases only), so the bot's dependencies don't change: `kei-kun-ocr`, the **reader**. Built with a pinned toolchain, `GOEXPERIMENT=simd`, CGO off; image `ghcr.io/hazptr/kei-kun-ocr`, distroless static, released with the bot under the same version. The model is in the image, fetched at build by URL and SHA-256. |
+| `internal/imagetext` | The shared service, a core service as `extindex` is: takes images from features, downloads them, asks the reader. Imports no feature, has no settings. Registered as the module `imagetext` for its job and health. |
+| `internal/cdnfetch` | `modlog`'s attachment download (`attachfetch.go`: the two CDN hosts, no redirect, public addresses, size cap), moved without a change in behaviour and with its timeout and retry as options; `modlog` and `imagetext` use it. |
+| `internal/autoresp` | The first user. Another feature takes the same service and never sees `autoresp`. |
+
+On amd64 the reader **requires AVX2**. The image is amd64 only until CI runs the reader's test set on
+an arm64 runner.
+
+### 2. The reader
+
+HTTP on a Unix socket, `/run/ocr/ocr.sock`, in a volume shared with the bot. No port, no address,
+`network_mode: none`: only who mounts the volume can reach it, so it has no login.
+
+- `POST /v1/read`: the image as the body. `200` `{"lines": [{"text", "confidence"}]}`, lines in
+  reading order, those under 0.6 left out. One read at a time, `503` when busy.
+- **Refused from the header, before decoding**: `413` over 8 MiB or 16 megapixels; `415` anything
+  but a PNG, JPEG or WebP, a JPEG with four components, a PNG with 16 bits a channel.
+- **Decode deadline**: the decoder reads through a reader that fails once the request's context has
+  ended or 5 s have passed, and hands over at most 512 bytes at a time, since a decoder works
+  through what it holds before it asks for more.
+- After decoding it stops between lines when the caller has gone, and after 200 lines.
+- `GET /healthz`: `200` with its version once the model is loaded. On amd64 without AVX2 it loads
+  nothing and answers `503` `no_avx2`, reads too.
+
+How it reads: the image scaled to at most 960 px and padded to 480, 736 or 960 by 960 (or the same
+on its side) to find the lines; each line cut from the original with a margin, at 48 px high, padded
+to 320, 640 or 1,600 px wide. The engine keeps a compiled graph per shape, so the shapes are few and
+fixed. It sets `GOMAXPROCS` to 1 itself. A panic is a `500` and the process goes on. It keeps no
+file and logs no text.
+
+### 3. The service
+
+```go
+type Image struct { URL string; Author snowflake.ID; Posted time.Time }
+type Text struct { Lines []Line } // Line: Text, Confidence
+// Submit queues img and never blocks; false when it wasn't taken. done runs on the service's
+// worker, once, with the text or the error; never after ctx's host stopped.
+func (s *Service) Submit(img Image, done func(context.Context, Text, error)) bool
+// Read reads img now, for a request a person waits on.
+func (s *Service) Read(ctx context.Context, img []byte) (Text, error)
+// Eligible is a message's image to read: nil for none.
+func Eligible(m *discord.Message) *discord.Attachment
+```
+
+- **Eligible**: the message's **first** PNG, JPEG or WebP attachment, at most 8 MiB and 16
+  megapixels and at least 200 px on its shorter side, by Discord's own fields. **Not spoilers** (the
+  attachment's flag or the `SPOILER_` file name): an answer would reveal them. Not embeds, links,
+  stickers, GIFs or forwards.
+- **Queue**: 20 waiting, one worker. Full: not taken, counted. An author gets one read per 15 s, so
+  one person can't fill it; the map of authors holds 1,000, and a new one isn't taken when it is
+  full. No retry.
+- **Age**: an image not started 30 s after it was posted is skipped, and a result later than 60 s
+  after is thrown away. Counted. By then the conversation has moved on.
+- **The reader's turn** is taken only with the whole image in memory (at most 8 MiB), so a slow
+  download or upload never holds the reader.
+- **Budgets**: 10 s for the download, 25 s for the read. A response over 256 KiB is an error.
+- **Shutdown**: waiting and running reads are dropped. No share of the shutdown budget.
+- **Read** shares the reader with the worker: it waits up to 10 s for its turn, then `busy`.
+
+### 4. A rule
+
+A new field, **Read images in** (`image_channel_ids`): up to 25 channels, **empty by default, which
+is off**, for existing rules too. It is separate from *Only in*, so turning it on doesn't narrow
+where the rule answers text. A thread or forum post counts as its parent.
+
+- Allowed for `word`, `contains` and `regex`. `exact` and `starts_with` are refused with it: a
+  screenshot always holds other text. A `word` or `contains` pattern needs 8 letters or digits then:
+  short names are on every screen.
+- *Not for roles*, the scope `autoresp.exempt`, the cooldown and *enabled* apply as for text. *Only
+  in* and *Not in* are for text.
+- *Delete message* never applies to an image match: a misread must not delete a member's message.
+
+**The step.** Text first, as today. If no text rule matched, the author isn't exempt, the channel
+isn't paused, and an enabled rule reads images in this channel for this member, the step submits the
+eligible image and **passes**: it can't know yet whether it will answer, so later steps go on. A
+message whose text a later step answers (`#123`) can therefore get two answers when its image
+matches too. A message with no text now gets this far; it did not before.
+
+On the result, the current rules are tried in their usual order, those that read images there only.
+The first match takes its cooldown and queues its response on the module's queue.
+
+### 5. Matching
+
+The read lines are joined by a newline. The text rules' matcher doesn't change.
+
+- **`word`, `contains`**: pattern and text are both reduced to letters and digits: NFKD, marks
+  dropped, upper case, everything else removed. So lost spaces, accents and punctuation, and a
+  phrase wrapped over two lines, still match. No wrong letter is tolerated: "not installed" would be
+  "now installed".
+- The reduced text keeps each character's place in the read text. A match that starts or ends with a
+  digit must not touch another digit there, so `HTTP error 40` isn't in "HTTP error 403", and a page
+  number on the next line doesn't break one. `word` asks the same of letters, digits and `_`.
+- **`regex`**: on the joined text as read, first 4,000 characters, in NFC, always ignoring case. `.`
+  stops at the end of a line. `HTTP error (\d+)` answers every code with one rule. There is no
+  minimum length, so `40\d` matches "Chapter 403"; the docs say so.
+
+### 6. The answer
+
+The response as for text, always as a reply to the image without a ping, whatever *Send as reply*
+says; if the message is gone, nothing is sent. Under it a fixed small line, a catalog message, for
+which the response is cut to make room:
+
+> `-# From the image`
+
+Text in an image has passed no AutoMod and no anti-spam, so the bot repeats only what the rule's
+response asks for: `{0}`, `{1}` and named groups, each cut to its first line and 100 characters.
+Embeds and mentions follow ADR 0023, with captures treated as the member's text.
+
+### 7. Stored and logged
+
+No image and no read text is stored, anywhere, or logged at any level. Logged: rule, channel, user,
+milliseconds, number of lines, error. In memory: the queue's URLs, one image a read, and the counts
+health shows.
+
+### 8. Off, Shadow, health
+
+- **The reader's state is always shown**, on the Modules page (`imagetext`) and beside the field and
+  the image test: `Image reader: running`, `not running` or `CPU without AVX2`. `healthz` is asked
+  once a minute. In the last two states the field and the test are disabled, rules keep their
+  stored channels, and nothing is submitted.
+- **Without a running reader, `imagetext` isn't Degraded**: it is optional. `autoresp` is, with the
+  same line, while an enabled rule reads images.
+- **`imagetext` health**: fields *Images read*, *Median time*, *Waiting*, *Skipped: full*, *Skipped:
+  late*, *Failed*, *Several images* (messages with more than the one read), *Reader version*.
+  Degraded `Image reader: slow` while late skips are over a tenth of the last 50. Never Down: text
+  answers don't depend on it.
+- **`autoresp` Off** submits nothing. **Shadow** reads images and logs `would answer` with
+  `source=image`, and answers nothing.
+
+### 9. Dashboard
+
+- **Rule page**: the channel picker *Read images in*. The list shows an image mark on such rules.
+- **Test** takes an image beside the sample message: `POST /api/m/autoresp/test-image`, multipart
+  (`rule`, `file`), `autoresp.manage`, at most 8 MiB, 4 at a time. Answers `matches`, `captures`,
+  `response` and `lines` (text and confidence), so staff see what the bot reads and can pick a
+  pattern. Nothing is kept. `409` `refused` when busy, not running or not an image it reads.
+- An import leaves the field empty.
+
+### 10. Deployment
+
+```yaml
+  ocr:
+    image: ghcr.io/hazptr/kei-kun-ocr:${KEIKUN_VERSION:-latest}
+    profiles: [ocr]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m # expected; set from the worst-case run
+    cpus: 1
+    environment: { GOMEMLIMIT: 128MiB, GOGC: "50" }
+    volumes: ["ocr:/run/ocr"]
+    restart: unless-stopped
+```
+
+- **One switch**: `COMPOSE_PROFILES=ocr` in `.env` (`tunnel,ocr` with the tunnel). Compose always
+  sets the bot's `OCR_SOCKET=/run/ocr/ocr.sock`, as it does `MODLOG_ATTACHMENT_DIR`; unset, the
+  state is `not running`.
+- Off, the default: the image isn't pulled, nothing runs, the bot's image and memory are as before;
+  compose makes one empty volume.
+- **`mem_limit`** comes from a run in the reader's tests: every shape compiled, then the most
+  expensive images it accepts, over and over.
+- The bot mounts `ocr` too; both images hold `/run/ocr` owned by uid 65532, as `/data/attachments`
+  is. The reader removes a stale socket when it starts. The bot starts without waiting for it.
+
+## Consequences
+
+- **Two slices**, each with its dashboard half:
+  1. *Reader and service*: `ocr/`, its image and release job, the compose profile,
+     `internal/cdnfetch`, `internal/imagetext`, its state and health on the Modules page, and
+     `docs/imagetext.md`. The reader's tests hold right and wrong counts on a small set of images
+     rendered for the repo, the many-scans JPEG against the deadline, the refused kinds and the
+     worst-case memory run.
+  2. *Auto responses*: migration (`image_channel_ids BIGINT[] NOT NULL DEFAULT '{}'`), the step, the
+     image matcher, the small line, Shadow, the picker and the image test.
+- `make lint`, `make test`, CI and Dependabot gain the second Go module, with `GOEXPERIMENT=simd`
+  there only. A Go upgrade can break it; the bot isn't affected.
+- No new Discord permission, intent or capability. Rows in `architecture.md`, `configuration.md`.
+- **Existing text rules don't start reading images.** Rules for the error texts have to be written,
+  or given channels, one by one.
+- Known gaps: other scripts than Latin aren't supported; a second image in a message isn't read; a
+  meme that quotes an error's exact text is answered.
+- Before switching on for members: a week in Shadow on the real host, checking *Median time*,
+  *Several images* and the `would answer` lines. It is the real test of how many are found.
