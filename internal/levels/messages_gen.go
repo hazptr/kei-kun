@@ -293,6 +293,14 @@ func msgCardsSampleRole() core.Msg {
 	}
 }
 
+// msgCardsStale: "Level cards changed since you opened them."
+func msgCardsStale() core.Msg {
+	return core.Msg{
+		ID:      "levels.cards.stale",
+		Pattern: "Level cards changed since you opened them.",
+	}
+}
+
 // msgCardsUploadRunning: "Another upload is running."
 func msgCardsUploadRunning() core.Msg {
 	return core.Msg{

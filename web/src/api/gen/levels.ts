@@ -188,7 +188,8 @@ export interface AddReward {
 }
 /**
  * PathCards is how the cards look (GET: Cards; POST: SaveCards, answered with Cards); a refused
- * field (accent, background) is 422 validation.
+ * field (accent, background) is 422 validation, a look saved by someone else since BaseVersion
+ * 409 conflict with Cards as they are now as its data.
  */
 export const PathCards = "/cards";
 /**
@@ -256,6 +257,10 @@ export interface Cards {
   accent: string; // #rrggbb
   background: CardBackground;
   /**
+   * Version counts the saves of Accent and Background, 0 for the defaults.
+   */
+  version: number /* int64 */;
+  /**
    * HasImage is whether a background was uploaded; ImageRev changes with it.
    */
   hasImage: boolean;
@@ -265,6 +270,10 @@ export interface Cards {
  * SaveCards is POST /cards. Background custom needs an uploaded image.
  */
 export interface SaveCards {
+  /**
+   * BaseVersion is the Cards.Version the look was edited on.
+   */
+  baseVersion: number /* int64 */;
   accent: string; // #rrggbb
   background: CardBackground;
 }

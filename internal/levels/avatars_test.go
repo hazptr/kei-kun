@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -148,6 +150,107 @@ func TestAvatarsWait(t *testing.T) {
 			t.Error("a card given up left a failure")
 		}
 	})
+}
+
+// TestAvatarsShared: cards opened together fetch each avatar once between them, however slow the
+// CDN, and all get it; when the card fetching one is given up, another takes over.
+func TestAvatarsShared(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cdn := &fakeCDN{serve: func(r *http.Request) (*http.Response, error) {
+			return slowly(r, 400*time.Millisecond)
+		}}
+		a := newTestAvatars(cdn, time.Now)
+		paths := make([]string, 10)
+		for i := range paths {
+			paths[i] = fmt.Sprintf("avatars/%d/aa", i)
+		}
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Go(func() {
+				for i, img := range a.get(t.Context(), paths, 64) {
+					if img == nil {
+						t.Errorf("avatar %d missing", i)
+					}
+				}
+			})
+		}
+		wg.Wait()
+		if n := len(cdn.asked()); n != len(paths) {
+			t.Errorf("%d requests for %d avatars", n, len(paths))
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		wg.Go(func() { a.get(ctx, []string{"avatars/20/aa"}, 64) })
+		synctest.Wait()
+		wg.Go(func() {
+			if a.get(t.Context(), []string{"avatars/20/aa"}, 64)[0] == nil {
+				t.Error("missing after the card fetching it was given up")
+			}
+		})
+		synctest.Wait()
+		cancel()
+		wg.Wait()
+		if n := len(cdn.asked()); n != 2 {
+			t.Errorf("%d requests, want the one given up and its own", n)
+		}
+		if len(a.coming) != 0 {
+			t.Errorf("%d fetches left", len(a.coming))
+		}
+	})
+}
+
+// TestAvatarsQueued: an avatar that ran out of time in the queue, or right after it, isn't kept as
+// failed; one that took all the time itself is.
+func TestAvatarsQueued(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cdn := &fakeCDN{}
+		cdn.serve = func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/slow.png") {
+				return slowly(r, time.Hour)
+			}
+			return slowly(r, avatarWait-100*time.Millisecond)
+		}
+		a := newTestAvatars(cdn, time.Now)
+		kept := func(path string) bool {
+			_, ok := a.load(avatarKey{path, 64})
+			return ok
+		}
+		slow := make([]string, maxAvatarFetches)
+		for i := range slow {
+			slow[i] = fmt.Sprintf("avatars/%d/slow", i)
+		}
+		var wg sync.WaitGroup
+		wg.Go(func() { a.get(t.Context(), slow, 64) })
+		synctest.Wait()
+		time.Sleep(200 * time.Millisecond) // the slots come free with 200 ms left
+		if a.get(t.Context(), []string{"avatars/20/aa"}, 64)[0] != nil {
+			t.Error("an avatar in no time")
+		}
+		wg.Wait()
+		if len(cdn.asked()) != maxAvatarFetches+1 || kept("avatars/20/aa") {
+			t.Error("the queued avatar wasn't asked for late, or is kept as failed")
+		}
+		if !kept(slow[0]) {
+			t.Error("a slow avatar isn't left alone")
+		}
+		wg.Go(func() { a.get(t.Context(), []string{"avatars/20/aa"}, 64) })
+		wg.Wait()
+		if img, _ := a.load(avatarKey{"avatars/20/aa", 64}); img == nil {
+			t.Error("not fetched by the next card")
+		}
+	})
+}
+
+// slowly answers r with a plain avatar after d.
+func slowly(r *http.Request, d time.Duration) (*http.Response, error) {
+	select {
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	case <-time.After(d):
+		return pngAnswer(plainPNG(16)), nil
+	}
 }
 
 // TestAvatarsBound: the kept avatars stay within maxAvatarCache, the ones unused longest dropped.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -120,28 +121,32 @@ func TestLeaderboardMember(t *testing.T) {
 	}
 }
 
-// TestCardFails: a public card that can't be drawn, or whose edit fails, gives the channel's slot
-// back.
+// TestCardFails: a public card that can't be drawn, or whose edit fails, keeps the channel's slot:
+// the error is in the channel. One whose deferral fails posted nothing and gives the slot back.
 func TestCardFails(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name string
 		fail func(h *harness)
+		free bool
 	}{
-		{"draw", func(h *harness) { h.draw.fail(errors.New("out of ink")) }},
-		{"send", func(h *harness) { h.rest.Fail(discordtest.MethodUpdateInteractionResponse, errors.New("lost")) }},
+		{"draw", func(h *harness) { h.draw.fail(errors.New("out of ink")) }, false},
+		{"send", func(h *harness) { h.rest.Fail(discordtest.MethodUpdateInteractionResponse, errors.New("lost")) }, false},
+		{"defer", nil, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t, enabled(), newClock().now, maxHeld)
 			h.db.setXP(member1, 300)
 			e := newRankEnv(t, h)
-			c.fail(h)
-			if a := e.run(rankCall{by: member1, perms: permSend, public: true}); a.rank != nil {
+			if c.fail != nil {
+				c.fail(h)
+			}
+			if a := e.run(rankCall{by: member1, perms: permSend, public: true, fail: c.fail == nil}); a.rank != nil {
 				t.Fatalf("answer %+v, want no card", a)
 			}
-			if _, ok := h.m.public.allow(chanA, h.m.mono()); !ok {
-				t.Error("the slot of a card not posted is still held")
+			if _, ok := h.m.public.allow(chanA, h.m.mono()); ok != c.free {
+				t.Errorf("the channel's slot is free: %v, want %v", ok, c.free)
 			}
 		})
 	}
@@ -165,18 +170,42 @@ func TestCardLook(t *testing.T) {
 	if th := draw(); th.Background != card.BackgroundGlow || th.Accent != rgbOf(defaultAccent) {
 		t.Errorf("default theme %+v", th)
 	}
-	img, err := card.NormalizeBackground(plainPNG(300))
+	img, err := card.NormalizeBackground(t.Context(), plainPNG(300))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = h.cards.saveImage(t.Context(), img)
-	_ = h.cards.saveLook(t.Context(), 0x0102ff, card.BackgroundCustom)
+	_ = h.cards.saveLook(t.Context(), 0, 0x0102ff, card.BackgroundCustom)
 	th := draw()
 	if th.Background != card.BackgroundCustom || th.CustomID != 1 || th.Accent.R != 1 || th.Accent.G != 2 || th.Accent.B != 0xff {
 		t.Errorf("custom theme %+v", th)
 	}
 	if a := e.run(rankCall{by: member1, perms: permSend}); a.rank == nil {
 		t.Errorf("answer %+v on a custom background", a)
+	}
+}
+
+// TestCardLookRemoved: a card whose background is removed after its look was read is drawn in the
+// look stored then; one that stays without its image fails.
+func TestCardLookRemoved(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, enabled(), newClock().now, maxHeld)
+	_ = h.cards.saveImage(t.Context(), plainPNG(300))
+	_ = h.cards.saveLook(t.Context(), 0, 1, card.BackgroundCustom)
+	h.cdn.serve = func(*http.Request) (*http.Response, error) { // between the look and the drawing
+		_, _ = h.cards.removeImage(t.Context())
+		return pngAnswer(plainPNG(64)), nil
+	}
+	v := RankView{Member: member1, Name: "n", Avatar: "avatars/1/aa"}
+	if _, err := h.m.cards.rank(t.Context(), i18ntest.Catalog(t).Printer(), &v); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, themes := h.draw.take(); len(themes) != 1 || themes[0].Background != defaultBackground {
+		t.Errorf("drawn in %+v", themes)
+	}
+	h.draw.fail(errNoCardImage)
+	if _, err := h.m.cards.rank(t.Context(), i18ntest.Catalog(t).Printer(), &v); !errors.Is(err, errNoCardImage) {
+		t.Errorf("without an image throughout: %v", err)
 	}
 }
 
@@ -206,7 +235,7 @@ func TestCardsReal(t *testing.T) {
 }
 
 // TestCardsPostgres: the look over Postgres: the defaults without a row, custom refused without an
-// image, saves and uploads kept apart, every image a new revision, and removing the image in use
+// image, a save on an outdated look refused, saves and uploads kept apart, every image a new revision, and removing the image in use
 // going back to the default background. Another server's row doesn't show.
 func TestCardsPostgres(t *testing.T) {
 	t.Parallel()
@@ -226,12 +255,17 @@ func TestCardsPostgres(t *testing.T) {
 		}
 	}
 	want("no row", defaultLook())
-	if err := c.saveLook(ctx, 1, card.BackgroundCustom); !errors.Is(err, errNoCardImage) {
+	if err := c.saveLook(ctx, 0, 1, card.BackgroundCustom); !errors.Is(err, errNoCardImage) {
 		t.Errorf("custom without a row: %v", err)
 	}
-	must(c.saveLook(ctx, 0xffffff, card.BackgroundWaves))
-	want("saved", cardLook{accent: 0xffffff, background: card.BackgroundWaves})
-	if err := c.saveLook(ctx, 1, card.BackgroundCustom); !errors.Is(err, errNoCardImage) {
+	must(c.saveLook(ctx, 0, 0xffffff, card.BackgroundWaves))
+	want("saved", cardLook{accent: 0xffffff, background: card.BackgroundWaves, version: 1})
+	for _, bg := range []card.Background{card.BackgroundRings, card.BackgroundCustom} {
+		if err := c.saveLook(ctx, 0, 1, bg); !errors.Is(err, errStaleLook) {
+			t.Errorf("%s on an outdated look: %v", bg, err)
+		}
+	}
+	if err := c.saveLook(ctx, 1, 1, card.BackgroundCustom); !errors.Is(err, errNoCardImage) {
 		t.Errorf("custom without an image: %v", err)
 	}
 	if _, err := c.image(ctx); !errors.Is(err, errNoCardImage) {
@@ -241,10 +275,13 @@ func TestCardsPostgres(t *testing.T) {
 		t.Errorf("removed %v, %v without an image", removed, err)
 	}
 	must(c.saveImage(ctx, []byte("one")))
-	want("uploaded", cardLook{accent: 0xffffff, background: card.BackgroundWaves, hasImage: true, imageRev: 1})
-	must(c.saveLook(ctx, 0, card.BackgroundCustom))
+	want("uploaded", cardLook{accent: 0xffffff, background: card.BackgroundWaves, hasImage: true, imageRev: 1, version: 1})
+	if err := c.saveLook(ctx, 0, 1, card.BackgroundCustom); !errors.Is(err, errStaleLook) {
+		t.Errorf("the image on an outdated look: %v", err)
+	}
+	must(c.saveLook(ctx, 1, 0, card.BackgroundCustom))
 	must(c.saveImage(ctx, []byte("two")))
-	want("custom", cardLook{background: card.BackgroundCustom, hasImage: true, imageRev: 2})
+	want("custom", cardLook{background: card.BackgroundCustom, hasImage: true, imageRev: 2, version: 2})
 	if b, err := c.image(ctx); err != nil || !bytes.Equal(b, []byte("two")) {
 		t.Errorf("image %q, %v", b, err)
 	}
@@ -254,7 +291,7 @@ func TestCardsPostgres(t *testing.T) {
 	if removed, err := c.removeImage(ctx); err != nil || !removed {
 		t.Errorf("removed %v, %v", removed, err)
 	}
-	want("removed", cardLook{background: defaultBackground, imageRev: 3})
+	want("removed", cardLook{background: defaultBackground, imageRev: 3, version: 2})
 	must(other.saveImage(ctx, []byte("first")))
 	if l, err := other.look(ctx); err != nil || l != (cardLook{accent: defaultAccent, background: defaultBackground, hasImage: true, imageRev: 1}) {
 		t.Errorf("an image first: %+v, %v", l, err)

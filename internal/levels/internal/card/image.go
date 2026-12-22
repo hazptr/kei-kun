@@ -2,12 +2,14 @@ package card
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"io"
 
 	xdraw "golang.org/x/image/draw"
 )
@@ -35,8 +37,8 @@ var (
 )
 
 // DecodeAvatar decodes a PNG avatar (an animated one's first frame) and scales it to a square of
-// px pixels.
-func DecodeAvatar(b []byte, px int) (*image.RGBA, error) {
+// px pixels, giving up when ctx ends.
+func DecodeAvatar(ctx context.Context, b []byte, px int) (*image.RGBA, error) {
 	cfg, err := png.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrImageFormat, err)
@@ -44,16 +46,17 @@ func DecodeAvatar(b []byte, px int) (*image.RGBA, error) {
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxAvatarSide || cfg.Height > maxAvatarSide {
 		return nil, ErrImageSize
 	}
-	img, err := png.Decode(bytes.NewReader(b))
+	img, err := decode(ctx, png.Decode, b)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrImageFormat, err)
+		return nil, err
 	}
 	return cover(img, px, px), nil
 }
 
 // NormalizeBackground reads an uploaded PNG or JPEG and returns the image kept: scaled to what the
-// cards use and written anew as a JPEG, so nothing else of the file is stored.
-func NormalizeBackground(b []byte) ([]byte, error) {
+// cards use and written anew as a JPEG, so nothing else of the file is stored. It gives up when ctx
+// ends.
+func NormalizeBackground(ctx context.Context, b []byte) ([]byte, error) {
 	cfg, format, err := decodeConfig(b)
 	if err != nil {
 		return nil, err
@@ -62,13 +65,13 @@ func NormalizeBackground(b []byte) ([]byte, error) {
 	if min(w, h) < MinBackgroundSide || max(w, h) > maxBackgroundSide || w*h > MaxBackgroundPixels {
 		return nil, ErrImageSize
 	}
-	decode := jpeg.Decode
+	read := jpeg.Decode
 	if format == formatPNG {
-		decode = png.Decode
+		read = png.Decode
 	}
-	img, err := decode(bytes.NewReader(b))
+	img, err := decode(ctx, read, b)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrImageFormat, err)
+		return nil, err
 	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, cover(img, pixels(cardWidth), pixels(boardMaxHeight)), &jpeg.Options{Quality: backgroundQuality}); err != nil {
@@ -77,13 +80,46 @@ func NormalizeBackground(b []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// DecodeBackground decodes a kept background (NormalizeBackground's).
-func DecodeBackground(b []byte) (image.Image, error) {
-	img, err := jpeg.Decode(bytes.NewReader(b))
+// DecodeBackground decodes a kept background (NormalizeBackground's), giving up when ctx ends.
+func DecodeBackground(ctx context.Context, b []byte) (image.Image, error) {
+	img, err := decode(ctx, jpeg.Decode, b)
 	if err != nil {
 		return nil, fmt.Errorf("decode background: %w", err)
 	}
 	return img, nil
+}
+
+// decode reads b with read until ctx ends, whose error it then returns; ErrImageFormat for a broken
+// image. The limits on size don't bound the time: a small progressive JPEG may go over the whole
+// picture thousands of times.
+func decode(ctx context.Context, read func(io.Reader) (image.Image, error), b []byte) (image.Image, error) {
+	img, err := read(&timedReader{ctx: ctx, r: bytes.NewReader(b)})
+	switch {
+	case err == nil:
+		return img, nil
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("decode image: %w", ctx.Err())
+	default:
+		return nil, fmt.Errorf("%w: %w", ErrImageFormat, err)
+	}
+}
+
+// decodeStep is how much of an image is read between two looks at the context: at most ~30 passes
+// of a progressive JPEG, about 0.1 s.
+const decodeStep = 512
+
+// timedReader reads r in steps of decodeStep until ctx ends.
+type timedReader struct {
+	ctx context.Context //nolint:containedctx // lives for one decode, which takes no context
+	r   io.Reader
+}
+
+// Read implements io.Reader.
+func (t *timedReader) Read(p []byte) (int, error) {
+	if err := t.ctx.Err(); err != nil {
+		return 0, err //nolint:wrapcheck // decode wraps it
+	}
+	return t.r.Read(p[:min(len(p), decodeStep)]) //nolint:wrapcheck // a reader's error as it is
 }
 
 const formatPNG, formatJPEG = "png", "jpeg"

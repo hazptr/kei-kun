@@ -13,6 +13,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"sync"
 )
 
@@ -175,7 +176,7 @@ func (r *Renderer) keep(k backgroundKey, img *image.RGBA) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.backgrounds) >= keptBackgrounds {
-		r.backgrounds = r.backgrounds[1:]
+		r.backgrounds = slices.Delete(r.backgrounds, 0, 1) // clears the place left, freeing the image
 	}
 	r.backgrounds = append(r.backgrounds, keptBackground{key: k, img: img})
 }

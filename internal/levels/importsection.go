@@ -1,6 +1,7 @@
 package levels
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/webapi"
 )
 
@@ -178,11 +180,25 @@ func uploadError(err, bad error) error {
 	return bad
 }
 
-// writeError writes err's envelope: a *webapi.Error as it is, anything else logged and 500.
+// writeError writes err's envelope for a raw route, as the dashboard does for the typed ones: a
+// *webapi.Error as it is, a query past db.ReadTimeout 422 too_broad, a timeout 503 timeout, nothing
+// to a client that went away, anything else logged and 500.
 func (m *Module) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	we, ok := errors.AsType[*webapi.Error](err)
-	if !ok {
-		m.log.ErrorContext(r.Context(), "upload route", slog.String("path", r.URL.Path), slog.Any("err", err))
+	attrs := []any{slog.String("path", r.URL.Path), slog.Any("err", err)}
+	switch {
+	case ok:
+	case errors.Is(err, context.Canceled) && r.Context().Err() != nil:
+		m.log.DebugContext(r.Context(), "raw route cancelled", attrs...)
+		return
+	case errors.Is(err, db.ErrReadTimeout):
+		m.log.InfoContext(r.Context(), "raw route too broad", attrs...)
+		we = webapi.ErrTooBroad
+	case errors.Is(err, context.DeadlineExceeded):
+		m.log.WarnContext(r.Context(), "raw route timed out", attrs...)
+		we = &webapi.Error{Status: http.StatusServiceUnavailable, Code: webapi.CodeTimeout}
+	default:
+		m.log.ErrorContext(r.Context(), "raw route", attrs...)
 		we = &webapi.Error{Status: http.StatusInternalServerError, Code: webapi.CodeInternal}
 	}
 	webapi.WriteError(w, m.locales.ForRequest(r), we, "")

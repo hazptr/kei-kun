@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hazptr/kei-kun/internal/db"
 	"github.com/hazptr/kei-kun/internal/i18n/i18ntest"
 	"github.com/hazptr/kei-kun/internal/levels/internal/card"
 	"github.com/hazptr/kei-kun/internal/people"
@@ -31,11 +33,14 @@ func TestCardsSave(t *testing.T) {
 	if got := get(); got != (Cards{Accent: "#6d7cff", Background: CardGlow}) {
 		t.Errorf("defaults %+v", got)
 	}
-	save := func(accent string, bg CardBackground) sectionCall {
-		return sectionCall{method: http.MethodPost, pattern: PathCards, viewer: staffViewer(), body: SaveCards{Accent: accent, Background: bg}}
+	save := func(base int64, accent string, bg CardBackground) sectionCall {
+		return sectionCall{
+			method: http.MethodPost, pattern: PathCards, viewer: staffViewer(),
+			body: SaveCards{BaseVersion: base, Accent: accent, Background: bg},
+		}
 	}
-	rec, summary := h.serve(t, save("#0A00ff", CardRings))
-	want := Cards{Accent: "#0a00ff", Background: CardRings}
+	rec, summary := h.serve(t, save(0, "#0A00ff", CardRings))
+	want := Cards{Accent: "#0a00ff", Background: CardRings, Version: 1}
 	if got := decodeAs[Cards](t, rec, http.StatusOK); got != want || get() != want || summary != "level cards: #0a00ff, rings" {
 		t.Errorf("saved %+v, audited %q", got, summary)
 	}
@@ -53,10 +58,19 @@ func TestCardsSave(t *testing.T) {
 		{"#0a00ff", "stripes", "background", "levels.cards.background"},
 		{"#0a00ff", CardCustom, "background", "levels.cards.no_image"},
 	} {
-		rec, summary := h.serve(t, save(c.accent, c.bg))
+		rec, summary = h.serve(t, save(1, c.accent, c.bg))
 		if f := refusedField(t, rec); f.Field != c.field || f.Code != c.code || summary != "" {
 			t.Errorf("%q %q: %+v, audited %q", c.accent, c.bg, f, summary)
 		}
+	}
+	rec, summary = h.serve(t, save(0, "#ffffff", CardPlain))
+	if got := decodeAs[struct {
+		Error struct {
+			Code string
+			Data Cards
+		}
+	}](t, rec, http.StatusConflict).Error; got.Code != webapi.CodeConflict || got.Data != want || summary != "" {
+		t.Errorf("saved on an outdated look: %+v, audited %q", got, summary)
 	}
 	if get() != want {
 		t.Error("a refused save changed the look")
@@ -83,7 +97,7 @@ func TestCardImage(t *testing.T) {
 	if cfg, err := jpeg.DecodeConfig(bytes.NewReader(kept)); err != nil || cfg.Width != 840 {
 		t.Errorf("kept %d×%d, %v; want a JPEG 840 wide", cfg.Width, cfg.Height, err)
 	}
-	if err := h.cards.saveLook(t.Context(), 1, card.BackgroundCustom); err != nil {
+	if err := h.cards.saveLook(t.Context(), 0, 1, card.BackgroundCustom); err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,12 +223,20 @@ func TestCardPreviewWaits(t *testing.T) {
 	late, cancelLate := context.WithDeadline(t.Context(), time.Unix(0, 0))
 	defer cancelLate()
 	c.ctx = late
-	if rec, _ := h.serve(t, c); rec.Code != http.StatusInternalServerError {
-		t.Errorf("out of time: %d, want 500", rec.Code)
+	if rec, _ := h.serve(t, c); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), webapi.CodeTimeout) {
+		t.Errorf("out of time: %d %s, want 503", rec.Code, rec.Body)
 	}
 	h.m.previews.Release(1)
-	h.draw.fail(errors.New("out of ink"))
+	h.draw.fail(fmt.Errorf("load: %w", db.ErrReadTimeout))
 	c.ctx = nil
+	if rec, _ := h.serve(t, c); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), webapi.CodeTooBroad) {
+		t.Errorf("a slow query: %d %s, want 422", rec.Code, rec.Body)
+	}
+	h.draw.fail(errNoCardImage)
+	if rec, _ := h.serve(t, c); refusedField(t, rec).Field != "background" {
+		t.Errorf("the image removed meanwhile: %d %s", rec.Code, rec.Body)
+	}
+	h.draw.fail(errors.New("out of ink"))
 	if rec, _ := h.serve(t, c); rec.Code != http.StatusInternalServerError {
 		t.Errorf("not drawn: %d, want 500", rec.Code)
 	}

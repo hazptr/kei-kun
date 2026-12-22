@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Save, Trash2, Upload } from "lucide-react";
+import { RotateCw, Save, Trash2, Upload } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   type CardBackground,
@@ -10,7 +10,8 @@ import {
   MaxCardImage,
   type SaveCards,
 } from "@/api/gen/levels";
-import { useApi } from "@/app/api";
+import { CodeConflict } from "@/api/gen/webapi";
+import { ApiError, useApi } from "@/app/api";
 import { ErrorState, Loading } from "@/app/states";
 import { type MessageId, t } from "@/app/strings";
 import { Problem } from "@/components/form";
@@ -70,12 +71,35 @@ const backgroundLabels: Readonly<Record<string, MessageId>> = {
   custom: "levels.cards.bg.custom",
 };
 
+/** The fields edited here, over the look at version base; the others show the stored look. */
+interface Draft {
+  readonly base: number;
+  readonly accent?: string | undefined;
+  readonly background?: CardBackground | undefined;
+}
+
+/** What of d was edited after `sent` went out, now over the saved look. */
+function afterSave(d: Draft | null, sent: SaveCards, saved: Cards): Draft | null {
+  if (d === null) {
+    return null;
+  }
+  const accent =
+    d.accent !== undefined && accentOf(d.accent) !== sent.accent ? d.accent : undefined;
+  const background = d.background !== sent.background ? d.background : undefined;
+  return accent === undefined && background === undefined
+    ? null
+    : { base: saved.version, accent, background };
+}
+
 function Editor({ cards }: { readonly cards: Cards }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const id = useId();
-  const [accent, setAccent] = useState(cards.accent);
-  const [background, setBackground] = useState<CardBackground>(cards.background);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const accent = draft?.accent ?? cards.accent;
+  const background = draft?.background ?? cards.background;
+  const edit = (change: Partial<Draft>) =>
+    setDraft((d) => ({ base: cards.version, ...d, ...change }));
   const color = accentOf(accent);
   // An invalid colour keeps the last valid one in the previews.
   const [shown, setShown] = useState(cards.accent);
@@ -85,17 +109,27 @@ function Editor({ cards }: { readonly cards: Cards }) {
   const store = (next: Cards) => queryClient.setQueryData(cardsKey, next);
   const save = useMutation({
     mutationFn: (body: SaveCards) => api.send<Cards>("POST", cardsPath, body),
-    onSuccess: (next) => {
+    onSuccess: (next, sent) => {
       store(next);
-      setAccent(next.accent);
+      setDraft((d) => afterSave(d, sent, next));
     },
   });
+  const theirs =
+    save.error instanceof ApiError && save.error.code === CodeConflict
+      ? (save.error.data as Cards)
+      : undefined;
+  // Their look under the edits made here, which the next Save puts over it.
+  const reload = (now: Cards) => {
+    store(now);
+    setDraft((d) => d && { ...d, base: now.version });
+    save.reset();
+  };
   const dirty = color !== cards.accent || background !== cards.background;
-  const ready = color !== undefined && dirty && !save.isPending;
+  const ready = color !== undefined && dirty && !save.isPending && theirs === undefined;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready) {
-      save.mutate({ accent: color, background });
+      save.mutate({ baseVersion: draft?.base ?? cards.version, accent: color, background });
     }
   };
   return (
@@ -115,7 +149,7 @@ function Editor({ cards }: { readonly cards: Cards }) {
               aria-label={t("levels.cards.picker")}
               className="w-12 cursor-pointer p-1"
               value={shown}
-              onChange={(e) => setAccent(e.target.value)}
+              onChange={(e) => edit({ accent: e.target.value })}
             />
             <Input
               id={`${id}-accent`}
@@ -125,7 +159,7 @@ function Editor({ cards }: { readonly cards: Cards }) {
               maxLength={7}
               aria-invalid={color === undefined}
               value={accent}
-              onChange={(e) => setAccent(e.target.value)}
+              onChange={(e) => edit({ accent: e.target.value })}
             />
           </div>
         </div>
@@ -139,7 +173,7 @@ function Editor({ cards }: { readonly cards: Cards }) {
             size="sm"
             aria-labelledby={`${id}-bg`}
             value={background}
-            onValueChange={(v) => v !== "" && setBackground(v as CardBackground)}
+            onValueChange={(v) => v !== "" && edit({ background: v as CardBackground })}
             className="flex-wrap justify-start"
           >
             {cardBackgrounds.map((b) => (
@@ -153,11 +187,11 @@ function Editor({ cards }: { readonly cards: Cards }) {
           cards={cards}
           onUploaded={(next) => {
             store(next);
-            setBackground(CardCustom);
+            edit({ background: CardCustom });
           }}
           onRemoved={(next) => {
             store(next);
-            setBackground((b) => (b === CardCustom ? next.background : b));
+            setDraft((d) => (d?.background === CardCustom ? { ...d, background: undefined } : d));
           }}
         />
         <div>
@@ -166,7 +200,19 @@ function Editor({ cards }: { readonly cards: Cards }) {
             {t("levels.cards.save")}
           </Button>
         </div>
-        {save.isError && <Problem error={save.error} />}
+        {save.isError && (
+          <Problem
+            error={save.error}
+            action={
+              theirs !== undefined && (
+                <Button type="button" variant="outline" size="sm" onClick={() => reload(theirs)}>
+                  <RotateCw aria-hidden />
+                  {t("state.reload")}
+                </Button>
+              )
+            }
+          />
+        )}
       </form>
       <Previews accent={shown} background={background} rev={cards.imageRev} />
     </div>

@@ -315,7 +315,7 @@ func (t *typesetter) line(s string, st style, maxWidth, scale float64) (line, er
 			}
 			run := part
 			run.RunStart, run.RunEnd, run.Face = start, end, d.faces[start]
-			outs = append(outs, t.shaper.Shape(run))
+			outs = append(outs, t.shape(run))
 			start = end
 		}
 	}
@@ -324,17 +324,37 @@ func (t *typesetter) line(s string, st style, maxWidth, scale float64) (line, er
 	dots.RunEnd = len(dots.Text)
 	cfg := shaping.WrapConfig{Direction: in.Direction, TruncateAfterLines: 1, BreakPolicy: shaping.Always}.
 		WithTruncator(&t.shaper, dots)
-	lines, _ := t.wrap.WrapParagraphF(cfg, fixed.Int26_6(maxWidth*scale*64), d.text, shaping.NewSliceIterator(outs))
-	if len(lines) == 0 {
-		return line{}, nil
+	// The wrapper doesn't count a blank at the cut, which the ellipsis then follows: a line that came
+	// out too wide is cut again in as much less room.
+	for room := maxWidth; ; {
+		lines, _ := t.wrap.WrapParagraphF(cfg, fixed.Int26_6(room*scale*64), d.text, shaping.NewSliceIterator(outs))
+		if len(lines) == 0 {
+			return line{}, nil
+		}
+		l := line{runs: slices.Clone(lines[0])} // the wrapper reuses its lines
+		for i := range l.runs {
+			l.width += float64(l.runs[i].Advance) / 64 / scale
+		}
+		if l.width <= maxWidth || room <= 0 { // at no room the ellipsis alone is left
+			slices.SortStableFunc(l.runs, func(a, b shaping.Output) int { return int(a.VisualIndex) - int(b.VisualIndex) })
+			return l, nil
+		}
+		room -= max(l.width-maxWidth, 1)
 	}
-	l := line{runs: slices.Clone(lines[0])} // the wrapper reuses its lines
-	slices.SortStableFunc(l.runs, func(a, b shaping.Output) int { return int(a.VisualIndex) - int(b.VisualIndex) })
-	for i := range l.runs {
-		l.width += float64(l.runs[i].Advance) / 64 / scale
-	}
-	return l, nil
 }
+
+// shape shapes a run. One of hidden characters alone may come out without a glyph, for which the
+// wrapper would read an earlier run's: it gets an empty one (unseen).
+func (t *typesetter) shape(run shaping.Input) shaping.Output {
+	out := t.shaper.Shape(run)
+	if len(out.Glyphs) == 0 {
+		out.Glyphs = []shaping.Glyph{{ClusterIndex: run.RunStart, RuneCount: run.RunEnd - run.RunStart, GlyphCount: 1}}
+	}
+	return out
+}
+
+// unseen reports shape's empty glyph: its ID 0 would draw the font's box for a missing character.
+func unseen(g *shaping.Glyph) bool { return g.GlyphID == 0 && g.Advance == 0 }
 
 // draw draws l with its left end at x and its baseline at y, in col but for its emoji.
 func (c *canvas) draw(l line, x, y float64, col color.RGBA) {
@@ -342,7 +362,11 @@ func (c *canvas) draw(l line, x, y float64, col color.RGBA) {
 	for i := range l.runs {
 		run := &l.runs[i]
 		unit := float64(run.Size) / 64 / float64(run.Face.Upem())
-		for _, g := range run.Glyphs {
+		for j := range run.Glyphs {
+			g := &run.Glyphs[j]
+			if unseen(g) {
+				continue
+			}
 			at := transform{sx: unit, sy: -unit, dx: px + float64(g.XOffset)/64, dy: py - float64(g.YOffset)/64}
 			c.glyph(run.Face, g.GlyphID, at, col)
 			px += float64(g.Advance) / 64

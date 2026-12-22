@@ -8,10 +8,15 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math/rand/v2"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/go-text/typesetting/font"
 )
@@ -273,6 +278,131 @@ func TestAnyName(t *testing.T) {
 	}
 }
 
+// TestHiddenAlone: a name with a hidden character that is a run of its own and has no glyph is
+// drawn, whatever was drawn before it.
+func TestHiddenAlone(t *testing.T) {
+	t.Parallel()
+	r := NewRenderer()
+	for _, name := range []string{
+		"\u0646\u0646\u200b\u17b5" + strings.Repeat("W", 28),
+		strings.Repeat("W", 20) + "\u17b5" + strings.Repeat("\u0646", 11),
+		"\u17b5", "a\ufe0f\u17b4b", "\ufe0f",
+	} {
+		for range 2 * Concurrent { // each drawer has drawn something else before
+			v := sample()
+			v.Name = name
+			if _, err := r.Rank(t.Context(), Theme{}, v); err != nil {
+				t.Errorf("%+q: %v", name, err)
+			}
+		}
+	}
+}
+
+// TestMixedNames: names mixed of all scripts, marks, joiners and hidden characters, set one after
+// another by one typesetter, are drawn, and cut to their width.
+func TestMixedNames(t *testing.T) {
+	t.Parallel()
+	alphabet := []rune("aW .7" + "\u0646\u0644\u0627\u05e9\u05dc" + "桜ひ한" + "น้ำ" + "नमस्ते" + "ក\u17b4\u17b5\u17d2" + "မြန်" + "ලං" + "🦊👩🇧🇷1⃣❤★𝓞㍿" +
+		"\u0301\u0302\u034f\u061c\u115f\u180b\u200b\u200c\u200d\u200e\u200f\u202e\u2060\u2066\u3164\ufe00\ufe0e\ufe0f\ufeff\uffa0\U000e0061\U000e007f\U000e0100")
+	rnd := rand.New(rand.NewPCG(1, 0))
+	ts := newTestTypesetter()
+	c := &canvas{img: image.NewRGBA(image.Rect(0, 0, 400, 60)), scale: 1, pen: &pen{}}
+	st := style{file: fontSemiBold, size: 16}
+	dots, err := ts.line(ellipsis, st, 1e4, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3000 {
+		name := make([]rune, 1+rnd.IntN(32))
+		for i := range name {
+			if i > 0 && rnd.IntN(3) == 0 {
+				name[i] = name[i-1] // runs of one script too
+				continue
+			}
+			name[i] = alphabet[rnd.IntN(len(alphabet))]
+		}
+		for _, width := range []float64{1e4, 120, 40, dots.width} {
+			l, err := ts.line(string(name), st, width, 1)
+			if err != nil {
+				t.Fatalf("%+q: %v", string(name), err)
+			}
+			if l.width > width {
+				t.Errorf("%+q: %.1f wide, cut to %.1f", string(name), l.width, width)
+			}
+			c.draw(l, 0, 40, white())
+		}
+	}
+}
+
+// manyScans is a small progressive JPEG of 2048×2048 whose scans each go over the whole picture.
+func manyScans(scans int) []byte {
+	b := []byte{0xff, 0xd8, 0xff, 0xdb, 0, 67, 0}
+	b = append(b, bytes.Repeat([]byte{1}, 64)...)
+	b = append(b, 0xff, 0xc2, 0, 11, 8, 8, 0, 8, 0, 1, 1, 0x11, 0) // 2048×2048, one component
+	for _, table := range []struct{ class, value byte }{{0, 0}, {0x10, 0xe0}} {
+		b = append(b, 0xff, 0xc4, 0, 20, table.class, 1) // one code, a bit long
+		b = append(b, make([]byte, 15)...)
+		b = append(b, table.value)
+	}
+	b = append(b, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, 0x01) // the blocks' averages, all 0
+	b = append(b, make([]byte, 256*256/8)...)
+	for range scans { // refining the rest: four runs of 16384 blocks without a change
+		b = append(b, 0xff, 0xda, 0, 8, 1, 1, 0, 1, 63, 0x10, 0, 0, 0, 0, 0, 0, 0, 0x0f)
+	}
+	return append(b, 0xff, 0xd9)
+}
+
+// TestDecodeEnds: every decoder stops when its context ends, however much work the file holds.
+func TestDecodeEnds(t *testing.T) {
+	t.Parallel()
+	if _, err := NormalizeBackground(t.Context(), manyScans(2)); err != nil {
+		t.Fatalf("a few scans: %v", err)
+	}
+	many := manyScans(20_000)
+	for name, f := range map[string]func(context.Context) error{
+		"upload": func(ctx context.Context) error { _, err := NormalizeBackground(ctx, many); return err },
+		"kept":   func(ctx context.Context) error { _, err := DecodeBackground(ctx, many); return err },
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		start := time.Now()
+		if err := f(ctx); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrImageFormat) {
+			t.Errorf("%s: %v, want the deadline", name, err)
+		}
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("%s: ended after %v", name, d)
+		}
+		cancel()
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := DecodeAvatar(ctx, encoded(t, 64, 64, false), 64); !errors.Is(err, context.Canceled) {
+		t.Errorf("avatar: %v, want canceled", err)
+	}
+}
+
+// TestBackgroundsDropped: a background no longer kept is freed.
+func TestBackgroundsDropped(t *testing.T) {
+	t.Parallel()
+	r := NewRenderer()
+	imgs := make([]weak.Pointer[image.RGBA], 4*keptBackgrounds)
+	for i := range imgs {
+		img := image.NewRGBA(image.Rect(0, 0, 100, 100))
+		imgs[i] = weak.Make(img)
+		r.keep(backgroundKey{custom: int64(i)}, img)
+	}
+	runtime.GC()
+	held := 0
+	for _, p := range imgs {
+		if p.Value() != nil {
+			held++
+		}
+	}
+	if held != keptBackgrounds {
+		t.Errorf("%d held, want %d", held, keptBackgrounds)
+	}
+	runtime.KeepAlive(r)
+}
+
 func encoded(t *testing.T, w, h int, asJPEG bool) []byte {
 	t.Helper()
 	img := image.NewGray(image.Rect(0, 0, w, h))
@@ -294,7 +424,7 @@ func encoded(t *testing.T, w, h int, asJPEG bool) []byte {
 func TestDecodeAvatar(t *testing.T) {
 	t.Parallel()
 	for _, side := range []int{1, 64, 256, 512} {
-		img, err := DecodeAvatar(encoded(t, side, side, false), 64)
+		img, err := DecodeAvatar(t.Context(), encoded(t, side, side, false), 64)
 		if err != nil || img.Rect != image.Rect(0, 0, 64, 64) {
 			t.Errorf("side %d: %v, %v", side, img, err)
 		}
@@ -302,7 +432,7 @@ func TestDecodeAvatar(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"wide": encoded(t, 513, 10, false), "jpeg": encoded(t, 64, 64, true), "broken": encoded(t, 64, 64, false)[:60], "empty": nil,
 	} {
-		if img, err := DecodeAvatar(b, 64); err == nil {
+		if img, err := DecodeAvatar(t.Context(), b, 64); err == nil {
 			t.Errorf("%s: decoded %v", name, img.Rect)
 		}
 	}
@@ -315,11 +445,11 @@ func TestNormalizeBackground(t *testing.T) {
 	for name, in := range map[string][]byte{
 		"png": encoded(t, 200, 900, false), "jpeg": encoded(t, 1920, 1080, true), "largest": encoded(t, 2048, 2048, true),
 	} {
-		out, err := NormalizeBackground(in)
+		out, err := NormalizeBackground(t.Context(), in)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		img, err := DecodeBackground(out)
+		img, err := DecodeBackground(t.Context(), out)
 		if err != nil || img.Bounds() != image.Rect(0, 0, 840, 820) {
 			t.Errorf("%s: %v, %v", name, img, err)
 		}
@@ -336,7 +466,7 @@ func TestNormalizeBackground(t *testing.T) {
 		"broken header":   {[]byte("\x89PNG\r\n\x1a\n"), ErrImageFormat},
 		"empty":           {nil, ErrImageFormat},
 	} {
-		if _, err := NormalizeBackground(c.in); !errors.Is(err, c.want) {
+		if _, err := NormalizeBackground(t.Context(), c.in); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
 	}

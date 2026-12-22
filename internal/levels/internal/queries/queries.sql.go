@@ -128,7 +128,7 @@ func (q *Queries) CardImage(ctx context.Context, db DBTX, guildID int64) ([]byte
 }
 
 const cardLook = `-- name: CardLook :one
-SELECT accent, background, (image IS NOT NULL)::boolean AS has_image, image_rev
+SELECT accent, background, (image IS NOT NULL)::boolean AS has_image, image_rev, version
 FROM level_cards WHERE guild_id = $1
 `
 
@@ -137,6 +137,7 @@ type CardLookRow struct {
 	Background string
 	HasImage   bool
 	ImageRev   int64
+	Version    int64
 }
 
 // The cards' look, without the image.
@@ -148,6 +149,7 @@ func (q *Queries) CardLook(ctx context.Context, db DBTX, guildID int64) (CardLoo
 		&i.Background,
 		&i.HasImage,
 		&i.ImageRev,
+		&i.Version,
 	)
 	return i, err
 }
@@ -1005,37 +1007,51 @@ func (q *Queries) SaveCardImage(ctx context.Context, db DBTX, arg SaveCardImageP
 	return err
 }
 
-const saveCardLook = `-- name: SaveCardLook :exec
-INSERT INTO level_cards AS c (guild_id, accent, background) VALUES ($1, $2, $3)
+const saveCardLook = `-- name: SaveCardLook :execrows
+INSERT INTO level_cards AS c (guild_id, accent, background, version)
+VALUES ($1, $2, $3, 1)
 ON CONFLICT (guild_id) DO UPDATE
-SET accent = EXCLUDED.accent, background = EXCLUDED.background, updated_at = now()
+SET accent = EXCLUDED.accent, background = EXCLUDED.background, version = c.version + 1, updated_at = now()
+WHERE c.version = $4::bigint
 `
 
 type SaveCardLookParams struct {
 	GuildID    int64
 	Accent     int32
 	Background string
+	Base       int64
 }
 
-// The cards' accent and a built-in background; an uploaded image stays.
-func (q *Queries) SaveCardLook(ctx context.Context, db DBTX, arg SaveCardLookParams) error {
-	_, err := db.Exec(ctx, saveCardLook, arg.GuildID, arg.Accent, arg.Background)
-	return err
+// The cards' accent and a built-in background; an uploaded image stays. 0 rows when the look isn't
+// at version base any more.
+func (q *Queries) SaveCardLook(ctx context.Context, db DBTX, arg SaveCardLookParams) (int64, error) {
+	result, err := db.Exec(ctx, saveCardLook,
+		arg.GuildID,
+		arg.Accent,
+		arg.Background,
+		arg.Base,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveCustomCardLook = `-- name: SaveCustomCardLook :execrows
-UPDATE level_cards SET accent = $2, background = 'custom', updated_at = now()
-WHERE guild_id = $1 AND image IS NOT NULL
+UPDATE level_cards SET accent = $1, background = 'custom', version = version + 1, updated_at = now()
+WHERE guild_id = $2 AND image IS NOT NULL AND version = $3::bigint
 `
 
 type SaveCustomCardLookParams struct {
-	GuildID int64
 	Accent  int32
+	GuildID int64
+	Base    int64
 }
 
-// The cards' accent on the uploaded image: 0 rows without one.
+// The cards' accent on the uploaded image: 0 rows without one, or when the look isn't at version
+// base any more.
 func (q *Queries) SaveCustomCardLook(ctx context.Context, db DBTX, arg SaveCustomCardLookParams) (int64, error) {
-	result, err := db.Exec(ctx, saveCustomCardLook, arg.GuildID, arg.Accent)
+	result, err := db.Exec(ctx, saveCustomCardLook, arg.Accent, arg.GuildID, arg.Base)
 	if err != nil {
 		return 0, err
 	}

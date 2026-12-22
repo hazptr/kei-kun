@@ -403,7 +403,8 @@ the reader's language.
   (Send Messages, or Send Messages in Threads in a thread) and the channel has had no public answer
   for 30 s (a thread is its own channel; in memory, 1,000 channels, the oldest forgotten first).
   Otherwise it comes ephemerally under `Public answers: cooldown <time>` or `Public answers: not
-  allowed here.` A public answer that fails to post frees the channel again.
+  allowed here.` A public answer that fails before anything is posted frees the channel again; one
+  whose card fails later shows an error in the channel, which counts.
 - It pings nobody (`allowed_mentions` empty). One database read (2 s at most) finds the member's XP;
   then it defers, and the card follows, usually well within a second and in 15 s at most.
 
@@ -411,11 +412,11 @@ the reader's language.
 
 `/leaderboard [public]`, for everyone (`core.Public`, its buttons and menu too): the members in the server with XP, most first, ten a page.
 
-The answer is the message's text: the heading *Leaderboard*, then a line per member, `#<rank>
-<mention> · Level <level> · <xp> XP`, and the buttons *Previous* and *Next*, each disabled when
-there is no page that way. The mentions are in the text rather than an embed, so Discord shows
-every member's name from the message itself, whatever the reader's app has loaded; they ping nobody
-(`allowed_mentions` empty). Numbers are in the reader's language.
+The answer is an image, a [card](#cards): the heading *Leaderboard*, then a row per member with their
+place, avatar, display name (server ones first), level, XP and progress through the level. Under it
+are the buttons *Previous* and *Next*, each disabled when there is no page that way, and the menu
+*Member*. The image's description (alt text) has a line per member, `#<rank> <name>: Level <level>,
+<xp> XP`. It pings nobody (`allowed_mentions` empty). Numbers are in the reader's language.
 
 - **Who is listed**: members in the server with stored XP, by stored XP (up to 10 s behind; unsaved
   XP isn't counted, as for `/rank`'s rank). Members who left and rows at 0 XP are not listed. Equal
@@ -463,7 +464,7 @@ of the member who ran the command.
   animated one: at most 512 KiB and 512 px each, 8 at once, kept decoded for an hour within 8 MiB.
   A card waits 1.5 s for all of its avatars; one that is missing, fails or is late is drawn as the
   name's first letter on a colour of the member's own, and one that failed isn't asked for again
-  for a minute. A member without an avatar gets the letter too.
+  for a minute. Cards needing the same avatar at once share one download. A member without an avatar gets the letter too.
 - **Limits**: two cards are drawn at once, the others wait; the whole answer has 15 s, after which
   it says it failed. Measured on a desktop processor (Ryzen 7 5800XT): 9 ms and 1.6 MB allocated for
   a rank card, 26 ms and 6 MB for a full page; files of 50 to 180 KiB (a photo behind a page may
@@ -502,7 +503,8 @@ opens it). Listed while the module runs (not while it is down for invalid settin
   draw them in the look being edited, redrawn as it changes: the viewer's own rank card with made-up
   numbers, and a page of made-up members around them. **Save** puts the look in use from the next
   card on; an uploaded image is kept at once and picked in the form, and replaces the one in use if
-  *Image* already was. Cards posted before keep their look.
+  *Image* already was. Cards posted before keep their look. A look someone else saved since the page
+  read it isn't overwritten: **Reload** shows it, the edits made here kept.
 
 - **Import** (`/m/levels/import`, `levels.import`): the cutover steps with their links; the export
   file (refused over 20 MiB before sending), *XP* (*Levels kept* or *Raw XP*), *Replace earlier
@@ -521,9 +523,9 @@ requires Manage Roles: the permission a person needs to give roles by hand. The 
 | `DELETE /api/m/levels/rewards/{role}` | Removes the role's reward and answers the rewards. Members keep the role. `404` `not_found` when the role has none, or `{role}` isn't an ID. |
 | `GET /api/m/levels/resync` | `{"members"}`: how many members a resync would queue now, counted page by page through the resync's own query; `?member=<id>`: `1`, the one member, as the CLI's `--member` counts. Another parameter, or a `member` that isn't an ID, is `400` `bad_request`. |
 | `POST /api/m/levels/resync` | Queues a full role sync for every member in the server whose XP reaches the lowest reward, as `levels resync` does ([Resync](#resync)), body `{}`; or, body `{"member": "<id>"}`, for that member alone whatever their XP, as `--member` does. Answers `{"queued", "outbox"}`. Allowed while syncs are silent: the rows are logged. |
-| `GET /api/m/levels/cards` | `{"accent", "background", "hasImage", "imageRev"}`: the accent as `#rrggbb`, the background's name (`plain`, `glow`, `aurora`, `waves`, `rings`, `custom`), whether an image is uploaded, and a number that changes with it. |
-| `POST /api/m/levels/cards` | Saves `{"accent", "background"}` and answers the look. `422` `validation` for `accent` (not `#RRGGBB`) or `background` (unknown, or `custom` with no image). Audited. |
-| `POST /api/m/levels/cards/image` | Uploads the custom background, body `multipart/form-data` with one `file`, and answers the look: a PNG or JPEG of at most 4 MiB, each side 200 to 8192 px and at most 4 megapixels (2²² pixels) in all. `422` `validation` for `file` when it isn't one, `409` `upload_running` while another is read, `413` `too_large`. Audited. |
+| `GET /api/m/levels/cards` | `{"accent", "background", "version", "hasImage", "imageRev"}`: the accent as `#rrggbb`, the background's name (`plain`, `glow`, `aurora`, `waves`, `rings`, `custom`), how often these two were saved, whether an image is uploaded, and a number that changes with it. |
+| `POST /api/m/levels/cards` | Saves `{"baseVersion", "accent", "background"}` and answers the look. `422` `validation` for `accent` (not `#RRGGBB`) or `background` (unknown, or `custom` with no image), `409` `conflict`, its `data` the look as it is now, when it isn't at `baseVersion` any more. Audited. |
+| `POST /api/m/levels/cards/image` | Uploads the custom background, body `multipart/form-data` with one `file`, and answers the look: a PNG or JPEG of at most 4 MiB, each side 200 to 8192 px and at most 4 megapixels (2²² pixels) in all. `422` `validation` for `file` when it isn't one, `409` `upload_running` while another is read, `413` `too_large`, `503` `timeout` past 30 s, decoding included. Audited. |
 | `DELETE /api/m/levels/cards/image` | Removes it and answers the look; cards using it go back to *Glow*. `404` `not_found` without one. Audited. |
 | `GET /api/m/levels/cards/preview` | A card as an `image/png`: `?card=` `rank` or `leaderboard`, `?accent=`, `?background=`. One is drawn at a time. |
 | `POST /api/m/levels/import/dry-run` | The report of [Importing from Amari](#importing-from-amari), nothing written. Body `multipart/form-data`: `file` (the export, at most 20 MiB), and optionally `map` (`levels`, `raw`), `replace` and `allowIncomplete` (`true`, `false`). Not audited. |
@@ -590,7 +592,7 @@ Migration `00037_levels_changes.sql` adds `xp_changes (id, guild_id, user_id, ac
 new_xp, reason, at)`, every XP change staff or an import make (`via` `command`, `cli`, `dashboard`
 or `import`; today only the import writes it), indexed by `(guild_id, user_id, id DESC)`.
 Migration `00039_level_cards.sql` adds `level_cards (guild_id, accent, background, image, image_rev,
-updated_at)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
+version, updated_at)`, the [cards'](#cards) look, the uploaded background in it; no row while the look is the default.
 
 ## Permissions
 
@@ -604,7 +606,7 @@ The [cards](#cards): at most 8 MiB of decoded avatars; four drawn backgrounds of
 the fonts used so far, 22 MiB with all of them read (Latin and Cyrillic alone ~2 MiB, the CJK font 7.5, the
 emoji 4.4; measured); two cards drawn at once, ~6 MiB of garbage each. Reading an uploaded
 background takes up to ~120 MiB for a moment (measured: the largest progressive JPEG accepted), one
-at a time.
+at a time and within its request's 30 s, whatever the file.
 
 The announcement queue holds at most 200 items and 256 KiB estimated (an item ~1 KiB: 10 lines and
 their IDs), its channel limit and paused channels 1,000 channels each: ≤ 0.5 MiB, ~0 normally.

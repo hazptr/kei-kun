@@ -81,7 +81,55 @@ describe("level cards page", () => {
     expect(sent).toEqual([]);
     await user.click(saveButton());
     expect(sent).toEqual([
-      { method: "POST", path: cardsPath, body: { accent: "#ff8800", background: "waves" } },
+      {
+        method: "POST",
+        path: cardsPath,
+        body: { baseVersion: 0, accent: "#ff8800", background: "waves" },
+      },
+    ]);
+    await waitFor(() => expect(saveButton().disabled).toBe(true));
+  });
+
+  it("keeps a colour typed while a save is under way", async () => {
+    let finish = (_: Cards) => {};
+    const saving = new Promise<Cards>((resolve) => {
+      finish = resolve;
+    });
+    const { user, sent } = render(() => saving);
+    const accent = await screen.findByLabelText<HTMLInputElement>("Accent colour");
+    fireEvent.change(accent, { target: { value: "#FF8800" } });
+    await user.click(screen.getByRole("radio", { name: "Waves" }));
+    await user.click(saveButton());
+    fireEvent.change(accent, { target: { value: "#00ff88" } });
+    await act(async () => finish(cards({ accent: "#ff8800", background: "waves", version: 1 })));
+    expect(accent.value).toBe("#00ff88");
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    await user.click(saveButton());
+    expect(sent[1]?.body).toEqual({ baseVersion: 1, accent: "#00ff88", background: "waves" });
+  });
+
+  it("offers the look somebody else saved meanwhile, the edits here kept over it", async () => {
+    const theirs = cards({ accent: "#112233", background: "rings", version: 4 });
+    const answers = [
+      new ApiError(409, {
+        code: "conflict",
+        message: "Level cards changed since you opened them.",
+        fields: [],
+        data: theirs,
+      }),
+      cards({ accent: "#112233", background: "waves", version: 5 }),
+    ];
+    const { user, sent } = render(() => answers.shift(), { start: cards({ version: 3 }) });
+    await user.click(await screen.findByRole("radio", { name: "Waves" }));
+    await user.click(saveButton());
+    expect(await screen.findByText("Level cards changed since you opened them.")).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Accent colour").value).toBe("#112233");
+    await user.click(saveButton());
+    expect(sent.map((s) => s.body)).toEqual([
+      { baseVersion: 3, accent: "#6d7cff", background: "waves" },
+      { baseVersion: 4, accent: "#112233", background: "waves" },
     ]);
     await waitFor(() => expect(saveButton().disabled).toBe(true));
   });

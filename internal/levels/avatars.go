@@ -96,6 +96,8 @@ type avatars struct {
 	kept  map[avatarKey]*list.Element // of *keptAvatar
 	used  *list.List                  // the last used first
 	bytes int64
+	// coming are the avatars being fetched, each closed when that ends.
+	coming map[avatarKey]chan struct{}
 }
 
 func newAvatars(client httpDoer, version string, now func() time.Time, log *slog.Logger) *avatars {
@@ -103,7 +105,7 @@ func newAvatars(client httpDoer, version string, now func() time.Time, log *slog
 		client: client, userAgent: "kei-kun/" + version, now: now, log: log,
 		path:  regexp.MustCompile(`^(avatars/\d+|guilds/\d+/users/\d+/avatars)/[A-Za-z0-9_]+$`),
 		slots: semaphore.NewWeighted(maxAvatarFetches), withTimeout: context.WithTimeout,
-		kept: map[avatarKey]*list.Element{}, used: list.New(),
+		kept: map[avatarKey]*list.Element{}, used: list.New(), coming: map[avatarKey]chan struct{}{},
 	}
 }
 
@@ -129,31 +131,76 @@ func (a *avatars) get(ctx context.Context, paths []string, px int) []*image.RGBA
 	return out
 }
 
-// fetch downloads and keeps k's avatar; nil when it can't, which is kept for avatarRetry too, so
-// a slow or missing one doesn't hold up the next card.
+// fetch downloads and keeps k's avatar, or waits for the card already doing so; nil when it can't,
+// which is kept for avatarRetry too, so a slow or missing one doesn't hold up the next card. One
+// that ran out of time waiting its turn says nothing about the avatar and isn't kept.
 func (a *avatars) fetch(ctx context.Context, k avatarKey) *image.RGBA {
-	img, err := a.download(ctx, k)
-	if err != nil {
-		if !errors.Is(err, context.Canceled) { // Canceled: the card itself was given up
-			a.log.WarnContext(ctx, "fetch avatar", slog.String("path", k.path), slog.Any("err", err))
-			a.keep(&keptAvatar{key: k, until: a.now().Add(avatarRetry)})
+	waited := false
+	for {
+		img, ok, coming := a.claim(k)
+		if ok {
+			return img
 		}
-		return nil
+		if coming == nil {
+			break
+		}
+		waited = true
+		select {
+		case <-coming:
+		case <-ctx.Done():
+			return nil
+		}
 	}
-	a.keep(&keptAvatar{key: k, img: img, until: a.now().Add(avatarKept)})
+	defer a.unclaim(k)
+	if !a.slots.TryAcquire(1) {
+		waited = true
+		if a.slots.Acquire(ctx, 1) != nil { // ctx's end
+			return nil
+		}
+	}
+	defer a.slots.Release(1)
+	img, err := a.download(ctx, k)
+	switch {
+	case err == nil:
+		a.keep(&keptAvatar{key: k, img: img, until: a.now().Add(avatarKept)})
+	case errors.Is(err, context.Canceled): // the card itself was given up
+	case waited && errors.Is(err, context.DeadlineExceeded):
+	default:
+		a.log.WarnContext(ctx, "fetch avatar", slog.String("path", k.path), slog.Any("err", err))
+		a.keep(&keptAvatar{key: k, until: a.now().Add(avatarRetry)})
+	}
 	return img
 }
 
-// download fetches and decodes one avatar, holding a slot. The CDN serves an animated one's first
-// frame as a PNG.
+// claim returns k's kept avatar as load does; without one, the end of the fetch under way, or nil
+// when there is none: the caller then fetches it, and calls unclaim after keeping it.
+func (a *avatars) claim(k avatarKey) (img *image.RGBA, ok bool, coming <-chan struct{}) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if img, ok := a.loadLocked(k); ok {
+		return img, true, nil
+	}
+	if c, ok := a.coming[k]; ok {
+		return nil, false, c
+	}
+	a.coming[k] = make(chan struct{})
+	return nil, false, nil
+}
+
+// unclaim ends the fetch of k, letting the cards waiting for it go on.
+func (a *avatars) unclaim(k avatarKey) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	close(a.coming[k])
+	delete(a.coming, k)
+}
+
+// download fetches and decodes one avatar; the caller holds a slot. The CDN serves an animated
+// one's first frame as a PNG.
 func (a *avatars) download(ctx context.Context, k avatarKey) (*image.RGBA, error) {
 	if !a.path.MatchString(k.path) {
 		return nil, errors.New("not an avatar's path")
 	}
-	if err := a.slots.Acquire(ctx, 1); err != nil {
-		return nil, fmt.Errorf("wait for a slot: %w", err)
-	}
-	defer a.slots.Release(1)
 	u := url.URL{Scheme: "https", Host: avatarHost, Path: "/" + k.path + ".png", RawQuery: "size=" + strconv.Itoa(servedSize(k.px))}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
@@ -172,7 +219,7 @@ func (a *avatars) download(ctx context.Context, k avatarKey) (*image.RGBA, error
 	if err != nil {
 		return nil, fmt.Errorf("read avatar: %w", err)
 	}
-	img, err := card.DecodeAvatar(b, k.px)
+	img, err := card.DecodeAvatar(ctx, b, k.px)
 	if err != nil {
 		return nil, fmt.Errorf("decode avatar: %w", err)
 	}
@@ -192,6 +239,11 @@ func servedSize(px int) int {
 func (a *avatars) load(k avatarKey) (*image.RGBA, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.loadLocked(k)
+}
+
+// loadLocked is load; a.mu is held.
+func (a *avatars) loadLocked(k avatarKey) (*image.RGBA, bool) {
 	e, ok := a.kept[k]
 	if !ok {
 		return nil, false

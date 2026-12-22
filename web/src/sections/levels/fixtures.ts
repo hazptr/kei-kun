@@ -69,7 +69,14 @@ export function rewards(over: Partial<Rewards> = {}): Rewards {
 
 /** The cards' look; the defaults unless changed. */
 export function cards(over: Partial<Cards> = {}): Cards {
-  return { accent: "#6d7cff", background: "glow", hasImage: false, imageRev: 0, ...over };
+  return {
+    accent: "#6d7cff",
+    background: "glow",
+    version: 0,
+    hasImage: false,
+    imageRev: 0,
+    ...over,
+  };
 }
 
 export const levelsSection: Section = { name: "levels", title: "Levels", cap: "dashboard.use" };

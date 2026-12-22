@@ -279,11 +279,7 @@
   "reward.level": "Level must be 1 to {max, number}.",
   "@reward.level": {
     "description": "Dashboard, adding a role reward: the level entered is outside the allowed range.",
-    "placeholders": {
-      "max": {
-        "type": "int"
-      }
-    }
+    "placeholders": { "max": { "type": "int" } }
   },
   "reward.unknown_role": "Unknown role.",
   "@reward.unknown_role": {
@@ -308,20 +304,12 @@
   "reward.duplicate": "Already the reward of level {level, number}.",
   "@reward.duplicate": {
     "description": "Dashboard, adding a role reward: the role is already given at another (or the same) level; a role can be the reward of one level only.",
-    "placeholders": {
-      "level": {
-        "type": "int"
-      }
-    }
+    "placeholders": { "level": { "type": "int" } }
   },
   "reward.full": "At most {max, number} rewards.",
   "@reward.full": {
     "description": "Dashboard, adding a role reward: the server already has the most role rewards allowed.",
-    "placeholders": {
-      "max": {
-        "type": "int"
-      }
-    }
+    "placeholders": { "max": { "type": "int" } }
   },
   "cap_import": "Import from Amari",
   "@cap_import": {
@@ -343,95 +331,43 @@
   "import_bad_file": "Not an Amari leaderboard export: {detail}",
   "@import_bad_file": {
     "description": "Dashboard, Amari import: the uploaded file can't be read as Amari's leaderboard export. detail is the technical reason, in English; not translated.",
-    "placeholders": {
-      "detail": {
-        "type": "String"
-      }
-    }
+    "placeholders": { "detail": { "type": "String" } }
   },
   "audit.import": "Amari import: {rows, plural, one {# member} other {# members}}, {inserted, number} added, {changed, number} changed",
   "@audit.import": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff imported members' XP from Amari's leaderboard export; rows is the file's members, inserted got XP for the first time, changed had their XP replaced.",
-    "placeholders": {
-      "rows": {
-        "type": "int"
-      },
-      "inserted": {
-        "type": "int"
-      },
-      "changed": {
-        "type": "int"
-      }
-    },
-    "example": {
-      "rows": 12000,
-      "inserted": 9000,
-      "changed": 2500
-    }
+    "placeholders": { "rows": { "type": "int" }, "inserted": { "type": "int" }, "changed": { "type": "int" } },
+    "example": { "rows": 12000, "inserted": 9000, "changed": 2500 }
   },
   "audit.import_refused": "Amari import refused: {reasons}",
   "@audit.import_refused": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: an Amari import wrote nothing because of these refusals (codes such as guild, incomplete, curve, imported); not translated.",
-    "placeholders": {
-      "reasons": {
-        "type": "String"
-      }
-    },
-    "example": {
-      "reasons": "curve, imported"
-    }
+    "placeholders": { "reasons": { "type": "String" } },
+    "example": { "reasons": "curve, imported" }
   },
   "audit.reward_added": "reward: level {level, number} {role}",
   "@audit.reward_added": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a role reward was added at a level. role is the role as @name (ID), or its ID alone; not translated.",
-    "placeholders": {
-      "level": {
-        "type": "int"
-      },
-      "role": {
-        "type": "String"
-      }
-    },
-    "example": {
-      "level": 10,
-      "role": "@Regular (1215000000000000303)"
-    }
+    "placeholders": { "level": { "type": "int" }, "role": { "type": "String" } },
+    "example": { "level": 10, "role": "@Regular (1215000000000000303)" }
   },
   "audit.reward_removed": "reward removed: {role}",
   "@audit.reward_removed": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: a role reward was removed (members keep the role). role is the role as @name (ID), or its ID alone for a deleted role; not translated.",
-    "placeholders": {
-      "role": {
-        "type": "String"
-      }
-    },
-    "example": {
-      "role": "@Regular (1215000000000000303)"
-    }
+    "placeholders": { "role": { "type": "String" } },
+    "example": { "role": "@Regular (1215000000000000303)" }
   },
   "audit.resync": "resync: {n, plural, one {# member} other {# members}}",
   "@audit.resync": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for this many members (every member whose XP reaches the lowest reward).",
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    },
-    "example": {
-      "n": 120
-    }
+    "placeholders": { "n": { "type": "int" } },
+    "example": { "n": 120 }
   },
   "audit.resync_member": "resync: member {member}",
   "@audit.resync_member": {
     "description": "Dashboard audit trail summary, written once in the server's language and kept: staff queued a full reward-role check for one member, from the member page. member is the member's user ID; not translated.",
-    "placeholders": {
-      "member": {
-        "type": "String"
-      }
-    },
-    "example": {
-      "member": "1215000000000000101"
-    }
+    "placeholders": { "member": { "type": "String" } },
+    "example": { "member": "1215000000000000101" }
   },
   "card.level": "Level {level, number}",
   "@card.level": {
@@ -586,6 +522,10 @@
   "cards.no_image": "No image uploaded.",
   "@cards.no_image": {
     "description": "Dashboard, Level cards page: error when the uploaded background is chosen but there is none."
+  },
+  "cards.stale": "Level cards changed since you opened them.",
+  "@cards.stale": {
+    "description": "Dashboard, Level cards page: error when saving a look somebody else saved meanwhile; a button beside it reloads."
   },
   "cards.image_format": "PNG or JPEG only.",
   "@cards.image_format": {

@@ -147,7 +147,8 @@ type AddReward struct {
 // The level cards' routes (ADR 0015's amendment of 2026-12-22), under levels.cards.
 const (
 	// PathCards is how the cards look (GET: Cards; POST: SaveCards, answered with Cards); a refused
-	// field (accent, background) is 422 validation.
+	// field (accent, background) is 422 validation, a look saved by someone else since BaseVersion
+	// 409 conflict with Cards as they are now as its data.
 	PathCards = "/cards"
 	// PathCardImage uploads the custom background (POST, multipart/form-data with one "file": a
 	// PNG or JPEG of at most MaxCardImage bytes), in place of an earlier one, and removes it
@@ -190,6 +191,8 @@ const (
 type Cards struct {
 	Accent     string         `json:"accent"` // #rrggbb
 	Background CardBackground `json:"background"`
+	// Version counts the saves of Accent and Background, 0 for the defaults.
+	Version int64 `json:"version"`
 	// HasImage is whether a background was uploaded; ImageRev changes with it.
 	HasImage bool  `json:"hasImage"`
 	ImageRev int64 `json:"imageRev"`
@@ -197,8 +200,10 @@ type Cards struct {
 
 // SaveCards is POST /cards. Background custom needs an uploaded image.
 type SaveCards struct {
-	Accent     string         `json:"accent"` // #rrggbb
-	Background CardBackground `json:"background"`
+	// BaseVersion is the Cards.Version the look was edited on.
+	BaseVersion int64          `json:"baseVersion"`
+	Accent      string         `json:"accent"` // #rrggbb
+	Background  CardBackground `json:"background"`
 }
 
 // The Amari import's routes (ADR 0015 §12 and its 2026-12-22 amendment), under levels.import.

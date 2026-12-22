@@ -1078,11 +1078,12 @@ L5 and L6 may run beside L3 and L4.
   - **Announcements stay text** (§16). They are one message per channel for up to ten members, each
     a mention that must be text to ping; a card a member would fill a busy channel, repeat the
     line above it, and put 50 to 100 KiB uploads on a queue of 256 KiB with one worker.
-  - **The look** is one row, `level_cards` (migration `00038`): the accent, one of five backgrounds
+  - **The look** is one row, `level_cards` (migration `00039`): the accent, one of five backgrounds
     drawn from it, or an uploaded image. Not a settings group: it holds a file, and its form is its
-    preview. New capability `levels.cards`, Staff by default like the levels settings. The accent is
+    preview. Its saves carry the version they were edited on, as a settings group's do, so two
+    editors don't overwrite each other (409). New capability `levels.cards`, Staff by default like the levels settings. The accent is
     adjusted for contrast wherever text or bars use it, so no choice makes a card unreadable.
-  - **Uploads**: PNG or JPEG told by signature, 4 MiB, 4 megapixels checked on the header, one at a
-    time, stored only as a JPEG written anew at the cards' size. Darkened and put behind panels when
+  - **Uploads**: PNG or JPEG told by signature, 4 MiB, 4 megapixels checked on the header, decoded
+    within the request's 30 s (a small progressive JPEG can hold minutes of work), one at a time, stored only as a JPEG written anew at the cards' size. Darkened and put behind panels when
     drawn. The preview is drawn by the commands' renderer, one at a time, so an editor never holds
     both drawers.

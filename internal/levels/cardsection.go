@@ -51,7 +51,8 @@ func (m *Module) cardsView(ctx context.Context) (Cards, error) {
 		return Cards{}, err
 	}
 	return Cards{
-		Accent: hexColor(look.accent), Background: CardBackground(look.background), HasImage: look.hasImage, ImageRev: look.imageRev,
+		Accent: hexColor(look.accent), Background: CardBackground(look.background), Version: look.version,
+		HasImage: look.hasImage, ImageRev: look.imageRev,
 	}, nil
 }
 
@@ -78,13 +79,20 @@ func (m *Module) parseLook(r *http.Request, accent string, bg CardBackground) (i
 	return int(v), card.Background(bg), nil
 }
 
-// saveCards answers POST /cards: the look as saved, used from the next card on.
+// saveCards answers POST /cards: the look as saved, used from the next card on. One saved since
+// the version it was edited on is 409 conflict with the look as it is now, nothing written.
 func (m *Module) saveCards(r *http.Request, req SaveCards) (Cards, error) {
 	accent, bg, err := m.parseLook(r, req.Accent, req.Background)
 	if err != nil {
 		return Cards{}, err
 	}
-	switch err := m.cards.db.saveLook(r.Context(), accent, bg); {
+	switch err = m.cards.db.saveLook(r.Context(), req.BaseVersion, accent, bg); {
+	case errors.Is(err, errStaleLook):
+		now, viewErr := m.cardsView(r.Context())
+		if viewErr != nil {
+			return Cards{}, viewErr
+		}
+		return Cards{}, &webapi.Error{Status: http.StatusConflict, Code: webapi.CodeConflict, Msg: msgCardsStale(), Data: now}
 	case errors.Is(err, errNoCardImage):
 		return Cards{}, m.fieldRefused(r, "background", msgCardsNoImage())
 	case err != nil:
@@ -117,7 +125,7 @@ func (m *Module) saveCardImage(r *http.Request) (Cards, error) {
 	if err != nil {
 		return Cards{}, err
 	}
-	switch b, err = card.NormalizeBackground(b); {
+	switch b, err = card.NormalizeBackground(r.Context(), b); {
 	case errors.Is(err, card.ErrImageFormat):
 		return Cards{}, m.fieldRefused(r, "file", msgCardsImageFormat())
 	case errors.Is(err, card.ErrImageSize):
@@ -178,9 +186,7 @@ func (m *Module) removeCardImage(r *http.Request) (Cards, error) {
 func (m *Module) getCardPreview(w http.ResponseWriter, r *http.Request) {
 	b, err := m.cardPreview(r)
 	if err != nil {
-		if !errors.Is(err, context.Canceled) { // Canceled: the page asked for another meanwhile
-			m.writeError(w, r, err)
-		}
+		m.writeError(w, r, err)
 		return
 	}
 	h := w.Header()
@@ -216,16 +222,22 @@ func (m *Module) cardPreview(r *http.Request) ([]byte, error) {
 		return nil, m.fieldRefused(r, "background", msgCardsNoImage())
 	}
 	look.accent, look.background = accent, bg
-	if err := m.previews.Acquire(ctx, 1); err != nil {
+	if err = m.previews.Acquire(ctx, 1); err != nil {
 		return nil, fmt.Errorf("wait to preview: %w", err)
 	}
 	defer m.previews.Release(1)
 	p := m.locales.ForRequest(r)
 	who := m.findMember(ctx, webapi.ViewerOf(r).UserID)
+	var b []byte
 	if kind == CardRank {
-		return m.cards.rankImage(ctx, p, &look, sampleRank(p, &who, accent))
+		b, err = m.cards.rankImage(ctx, p, &look, sampleRank(p, &who, accent))
+	} else {
+		b, err = m.cards.boardImage(ctx, p, &look, sampleBoard(p, &who))
 	}
-	return m.cards.boardImage(ctx, p, &look, sampleBoard(p, &who))
+	if errors.Is(err, errNoCardImage) { // removed meanwhile
+		return nil, m.fieldRefused(r, "background", msgCardsNoImage())
+	}
+	return b, err
 }
 
 // sampleRank is the viewer's made-up rank card.

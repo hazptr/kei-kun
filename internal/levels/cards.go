@@ -53,6 +53,8 @@ type cardLook struct {
 	// hasImage: an image was uploaded; imageRev counts its changes.
 	hasImage bool
 	imageRev int64
+	// version counts the saves of accent and background, 0 before the first.
+	version int64
 }
 
 func defaultLook() cardLook { return cardLook{accent: defaultAccent, background: defaultBackground} }
@@ -60,14 +62,18 @@ func defaultLook() cardLook { return cardLook{accent: defaultAccent, background:
 // errNoCardImage is the uploaded background asked for when there is none.
 var errNoCardImage = errors.New("no card image")
 
+// errStaleLook is a save on a look that isn't the stored one any more.
+var errStaleLook = errors.New("card look saved since")
+
 // cardsDB is where the cards' look is kept.
 type cardsDB interface {
 	// look is the server's look, defaultLook when it never chose.
 	look(ctx context.Context) (cardLook, error)
 	// image is the uploaded background's JPEG; errNoCardImage without one.
 	image(ctx context.Context) ([]byte, error)
-	// saveLook sets the accent and the background; errNoCardImage for custom without an image.
-	saveLook(ctx context.Context, accent int, bg card.Background) error
+	// saveLook sets the accent and the background, base being the look's version they were chosen
+	// on: errStaleLook when it was saved since, errNoCardImage for custom without an image.
+	saveLook(ctx context.Context, base int64, accent int, bg card.Background) error
 	// saveImage keeps b as the uploaded background.
 	saveImage(ctx context.Context, b []byte) error
 	// removeImage drops it, cards using it going to the default background; false without one.
@@ -93,7 +99,9 @@ func (p pgCards) look(ctx context.Context) (cardLook, error) {
 	if err != nil {
 		return cardLook{}, fmt.Errorf("read card look: %w", err)
 	}
-	return cardLook{accent: int(r.Accent), background: card.Background(r.Background), hasImage: r.HasImage, imageRev: r.ImageRev}, nil
+	return cardLook{
+		accent: int(r.Accent), background: card.Background(r.Background), hasImage: r.HasImage, imageRev: r.ImageRev, version: r.Version,
+	}, nil
 }
 
 func (p pgCards) image(ctx context.Context) ([]byte, error) {
@@ -112,25 +120,32 @@ func (p pgCards) image(ctx context.Context) ([]byte, error) {
 	return b, nil
 }
 
-func (p pgCards) saveLook(ctx context.Context, accent int, bg card.Background) error {
+func (p pgCards) saveLook(ctx context.Context, base int64, accent int, bg card.Background) error {
+	var n int64
+	var err error
 	if bg == card.BackgroundCustom {
-		n, err := queries.New().SaveCustomCardLook(ctx, p.pool, queries.SaveCustomCardLookParams{
-			GuildID: db.ID64(p.guild), Accent: int32(accent), //nolint:gosec // 0 to 0xffffff
+		n, err = queries.New().SaveCustomCardLook(ctx, p.pool, queries.SaveCustomCardLookParams{
+			GuildID: db.ID64(p.guild), Accent: int32(accent), Base: base, //nolint:gosec // 0 to 0xffffff
 		})
-		if err != nil {
-			return fmt.Errorf("save card look: %w", err)
-		}
-		if n == 0 {
-			return errNoCardImage
-		}
-		return nil
+	} else {
+		n, err = queries.New().SaveCardLook(ctx, p.pool, queries.SaveCardLookParams{
+			GuildID: db.ID64(p.guild), Accent: int32(accent), Background: string(bg), Base: base, //nolint:gosec // 0 to 0xffffff
+		})
 	}
-	if err := queries.New().SaveCardLook(ctx, p.pool, queries.SaveCardLookParams{
-		GuildID: db.ID64(p.guild), Accent: int32(accent), Background: string(bg), //nolint:gosec // 0 to 0xffffff
-	}); err != nil {
+	if err != nil {
 		return fmt.Errorf("save card look: %w", err)
 	}
-	return nil
+	if n > 0 {
+		return nil
+	}
+	now, err := p.look(ctx)
+	if err != nil {
+		return err
+	}
+	if now.version == base { // so it was the image that was missing
+		return errNoCardImage
+	}
+	return errStaleLook
 }
 
 func (p pgCards) saveImage(ctx context.Context, b []byte) error {
@@ -168,7 +183,7 @@ func (c *cards) theme(look *cardLook) card.Theme {
 			if err != nil {
 				return nil, err
 			}
-			return card.DecodeBackground(b)
+			return card.DecodeBackground(ctx, b)
 		},
 	}
 }
@@ -177,13 +192,26 @@ func rgbOf(v int) color.RGBA {
 	return color.RGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 0xff} //nolint:gosec // the colour's bytes
 }
 
-// rank draws v in the server's look.
-func (c *cards) rank(ctx context.Context, p *i18n.Printer, v *RankView) (*discord.File, error) {
+// inLook draws in the server's look: once more in the one stored then when the background was
+// removed between reading the look and drawing.
+func (c *cards) inLook(ctx context.Context, draw func(look *cardLook) ([]byte, error)) ([]byte, error) {
 	look, err := c.db.look(ctx)
 	if err != nil {
 		return nil, err
 	}
-	b, err := c.rankImage(ctx, p, &look, v)
+	b, err := draw(&look)
+	if !errors.Is(err, errNoCardImage) {
+		return b, err
+	}
+	if look, err = c.db.look(ctx); err != nil {
+		return nil, err
+	}
+	return draw(&look)
+}
+
+// rank draws v in the server's look.
+func (c *cards) rank(ctx context.Context, p *i18n.Printer, v *RankView) (*discord.File, error) {
+	b, err := c.inLook(ctx, func(look *cardLook) ([]byte, error) { return c.rankImage(ctx, p, look, v) })
 	if err != nil {
 		return nil, err
 	}
@@ -192,11 +220,7 @@ func (c *cards) rank(ctx context.Context, p *i18n.Printer, v *RankView) (*discor
 
 // board draws v in the server's look.
 func (c *cards) board(ctx context.Context, p *i18n.Printer, v *LeaderboardView) (*discord.File, error) {
-	look, err := c.db.look(ctx)
-	if err != nil {
-		return nil, err
-	}
-	b, err := c.boardImage(ctx, p, &look, v)
+	b, err := c.inLook(ctx, func(look *cardLook) ([]byte, error) { return c.boardImage(ctx, p, look, v) })
 	if err != nil {
 		return nil, err
 	}

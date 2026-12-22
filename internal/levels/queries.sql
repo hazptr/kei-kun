@@ -294,23 +294,27 @@ FROM unnest(sqlc.arg(user_ids)::bigint[]) WITH ORDINALITY AS u (user_id, n);
 
 -- name: CardLook :one
 -- The cards' look, without the image.
-SELECT accent, background, (image IS NOT NULL)::boolean AS has_image, image_rev
+SELECT accent, background, (image IS NOT NULL)::boolean AS has_image, image_rev, version
 FROM level_cards WHERE guild_id = $1;
 
 -- name: CardImage :one
 -- The cards' uploaded background; no row without one.
 SELECT image FROM level_cards WHERE guild_id = $1 AND image IS NOT NULL;
 
--- name: SaveCardLook :exec
--- The cards' accent and a built-in background; an uploaded image stays.
-INSERT INTO level_cards AS c (guild_id, accent, background) VALUES ($1, $2, $3)
+-- name: SaveCardLook :execrows
+-- The cards' accent and a built-in background; an uploaded image stays. 0 rows when the look isn't
+-- at version base any more.
+INSERT INTO level_cards AS c (guild_id, accent, background, version)
+VALUES (sqlc.arg(guild_id), sqlc.arg(accent), sqlc.arg(background), 1)
 ON CONFLICT (guild_id) DO UPDATE
-SET accent = EXCLUDED.accent, background = EXCLUDED.background, updated_at = now();
+SET accent = EXCLUDED.accent, background = EXCLUDED.background, version = c.version + 1, updated_at = now()
+WHERE c.version = sqlc.arg(base)::bigint;
 
 -- name: SaveCustomCardLook :execrows
--- The cards' accent on the uploaded image: 0 rows without one.
-UPDATE level_cards SET accent = $2, background = 'custom', updated_at = now()
-WHERE guild_id = $1 AND image IS NOT NULL;
+-- The cards' accent on the uploaded image: 0 rows without one, or when the look isn't at version
+-- base any more.
+UPDATE level_cards SET accent = sqlc.arg(accent), background = 'custom', version = version + 1, updated_at = now()
+WHERE guild_id = sqlc.arg(guild_id) AND image IS NOT NULL AND version = sqlc.arg(base)::bigint;
 
 -- name: SaveCardImage :exec
 -- The uploaded background, in place of an earlier one; accent and background are a new row's.

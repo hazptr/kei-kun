@@ -93,13 +93,17 @@ func (f *fakeCards) image(context.Context) ([]byte, error) {
 	return f.img, nil
 }
 
-func (f *fakeCards) saveLook(_ context.Context, accent int, bg card.Background) error {
+func (f *fakeCards) saveLook(_ context.Context, base int64, accent int, bg card.Background) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if base != f.l.version {
+		return errStaleLook
+	}
 	if bg == card.BackgroundCustom && f.img == nil {
 		return errNoCardImage
 	}
 	f.l.accent, f.l.background = accent, bg
+	f.l.version++
 	return nil
 }
 

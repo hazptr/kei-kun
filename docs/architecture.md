@@ -894,7 +894,7 @@ adds its row in the branch that adds it.
 | Levels: the cards' decoded avatars | 8 MiB of pixels, an hour | 8 MiB |
 | Levels: the cards' fonts, read when first drawn from, and drawn backgrounds | 27 fonts; 4 backgrounds of 840 × 820 px | 22 MiB measured (~2 MiB for Latin and Cyrillic) + ≤ 11 MiB |
 | Levels: cards being drawn, their avatars on the way | 2 at once, ~6 MiB allocated each; 8 downloads of 512 KiB | ≤ ~16 MiB, briefly |
-| Levels: an uploaded card background being decoded | one, ≤ 4 MiB and 4 megapixels | ≤ ~120 MiB measured (a progressive JPEG), for under a second |
+| Levels: an uploaded card background being decoded | one, ≤ 4 MiB and 4 megapixels | ≤ ~120 MiB measured (a progressive JPEG), usually for under a second, 30 s at most |
 | disgo caches (guilds, channels, roles, 50 000 members) | the server's size | ~50–100 MiB |
 | `people`: lookup LRU ([ADR 0013](adr/0013-dashboard-history-and-actions.md) `hist-people`) | 5000 people | ~1 MiB |
 | `people`: normalised member names | 8 MiB, key + value + 64 B per entry | 8 MiB |

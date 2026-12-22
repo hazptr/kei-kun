@@ -256,16 +256,16 @@ func (m *Module) answerCard(data discord.SlashCommandInteractionData, e *handler
 	if refusal.ID != "" {
 		content = p.Text(refusal)
 	}
-	err := e.DeferCreateMessage(!public)
-	if err == nil {
-		err = editCard(e.Ctx, e.UpdateInteractionResponse, content, func(ctx context.Context) (discord.MessageUpdate, error) {
-			return build(ctx, p)
-		})
-	}
-	if err != nil {
-		if public { // no card was posted: the channel's slot is given back
+	if err := e.DeferCreateMessage(!public); err != nil {
+		if public { // nothing was posted: the channel's slot is given back
 			m.public.release(e.Channel().ID(), at)
 		}
+		return fmt.Errorf("defer %s: %w", what, err)
+	}
+	// Past here a failure is in the channel too, as the host's error in place of the card.
+	if err := editCard(e.Ctx, e.UpdateInteractionResponse, content, func(ctx context.Context) (discord.MessageUpdate, error) {
+		return build(ctx, p)
+	}); err != nil {
 		return fmt.Errorf("answer %s: %w", what, err)
 	}
 	return nil
@@ -296,7 +296,7 @@ func editCard(ctx context.Context, update updater, content string,
 
 // mayPost reports whether /rank or /leaderboard may answer in the interaction's channel: the member may send
 // messages there and the channel is under its limit, which this answer then counts against
-// (from at) until its post fails. Otherwise it returns the line saying why.
+// (from at) unless its deferral fails. Otherwise it returns the line saying why.
 func (m *Module) mayPost(e *handler.CommandEvent) (ok bool, refusal core.Msg, at time.Time) {
 	ch := e.Channel()
 	if mem := e.Member(); mem == nil || !core.CanPostIn(ch, mem.Permissions) {
