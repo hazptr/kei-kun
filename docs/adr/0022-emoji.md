@@ -564,6 +564,153 @@ budget and a running backoff serving a cached hot page and refusing an uncached 
 an empty query bringing it back); phone (360 px) and desktop screenshots; `docs/emoji.md`
 (`/emoji 7tv`, the 7TV section's sort and cache, the Search tab, the route row).
 
+## Amendment (2026-12-22): managing the server's emoji
+
+Operator (2026-12-22): "allow full management of emoji from here too — deletion, etc." One slice,
+**`emoji-manage`**, after `emoji-hot` and independent of it. It reverses §9's "never edits or
+deletes an emoji" and moves "renaming and deleting emoji" and "restricting an emoji to roles" out of
+the Consequences' follow-ups.
+
+**Scope.** Rename, delete (one or several) and the roles allowed to use an emoji (`roles`), on the
+dashboard and, for rename and delete, in Discord. Plus an *Open image* link per emoji on the grid
+(Discord's CDN URL at `size=128`, `animated=true` for an animated one; the browser fetches it, the
+bot does nothing). Out: stickers (own endpoints, limits and slots: still a follow-up), a bulk ZIP
+export (a follow-up if asked for), managed emoji (an integration's: Discord refuses edits, the bot
+refuses them first, `Managed by an integration.`), and application emoji.
+
+**What Discord allows** (`discord-api-docs` `emoji.mdx`, 2026-12-22). `PATCH
+/guilds/{guild}/emojis/{id}` with `name` and `roles` (an array, `null` or empty: everyone) returns
+the emoji; `DELETE` returns `204`; both take `X-Audit-Log-Reason` and fire Guild Emojis Update.
+Both need **Manage Expressions, or Create Expressions for an emoji the caller created**. An emoji
+can't mix subscription roles (the guild subscription integration's) with others. Unknown emoji:
+`10014`.
+
+**Access (§9).** New capability **`emoji.manage`**: every manage command, component and route.
+Default **Staff + hand**, Permission **Manage Expressions, required** (ADR 0018 Q3), **dangerous**
+(a deleted emoji is gone with its image: the Access page confirms grants, never `@everyone`), not
+sensitive. **Not modelled: "own emoji"**. Create Expressions lets a member edit the emoji *they*
+created, but every emoji added through the bot is created by the bot (Discord's `user` is the bot),
+so the member's ownership would need a table the module doesn't have, for a narrow gain; a
+Create-Expressions-only member keeps doing that by hand. **The bot** declares **Manage Expressions**
+besides Create Expressions (`Permissions`, the invite union, the host's permissions row). Without it
+the bot can still manage the emoji it created itself, which Discord allows on Create Expressions:
+the check before any call is Manage Expressions, or Create Expressions and `user` the bot; else
+`Missing permission: Manage Expressions.` (also for `50013`).
+
+**The manage core** (`manage.go`, beside the add core; ADR 0013 §11, ADR 0019 §1: one core, both
+surfaces). `PrepareManage(ctx, Actor, Change) (*Managed, Refusal, error)` and `Managed.Run(ctx)`.
+`Change` is one of `rename{id, name}`, `roles{id, roleIDs}`, `delete{id}`; everything the client
+sends is untrusted, the emoji is always found again in a fresh list. Prepare, no lock: the name rule
+(§3 step 1), the writes backoff, the roles rule (at most 25 distinct roles the cache knows; not
+`@everyone`, not a managed role, so no subscription roles; an emoji already holding subscription
+roles is refused `Managed by a subscription.`). Run holds §3's one-slot lock for at most 20 s, all
+through the no-retry client with their own contexts:
+
+1. The list (5 s), as §3 step 6 (refreshes the slot cache; a `429` sets the backoff). The emoji by
+   ID, else `Emoji not found.`; managed: `Managed by an integration.`; the bot's permission as above.
+   Rename: the new name in use by another emoji (case-insensitive) refused `Name in use: <:n:id>.`;
+   the same name: `Unchanged.`, no call. Roles: the same set: `Unchanged.`.
+2. The `PATCH` or `DELETE` (10 s), reason `<user> (<id>) via <command|dashboard>: rename <old> →
+   <new>` / `roles` / `delete`, cut to 512.
+
+   | Answer | Result |
+   |---|---|
+   | `200`, `204` | done |
+   | `10014` | delete: `Already deleted.`, counted as done (no log line); else `Emoji not found.` |
+   | `429`, limiter `DeadlineExceeded` | §3's backoff and its message, lock released |
+   | `50013`, `50001` | `Missing permission: Manage Expressions.` |
+   | `50035` | `Name: 2–32 letters, digits or _.` (rename), `Roles refused.` (roles) |
+   | ambiguous (`ServerError`, `Network`, `Timeout`) | the detached re-list (5 s, `WithoutCancel`): delete done when the emoji is gone; rename and roles done when the emoji shows the new name or set; else `Not changed.` |
+
+3. Done: the slot cache updated in place (the emoji replaced by the answer, or dropped); one
+   `logpost` line to the mod log, pinging nobody: `Emoji renamed: <:new:id> old → new · by <@u>`,
+   `Emoji roles: <:name:id> · @a, @b` (`everyone` when cleared; role mentions don't ping),
+   `Emoji deleted: name (id) · by <@u>` (no image: the emoji is gone), each with ` (Dashboard)` as
+   the add's; dashboard audit summaries `emoji <name>: rename (<old>)`, `… roles`, `… delete`.
+
+**One pause for every emoji write.** The adds' backoff (§3) becomes the module's emoji-writes
+backoff: a `429` on any list, create, edit or delete stops every write until it passes (Discord's
+emoji buckets are per guild and undocumented; one pause is the safe reading). Health's
+`Adds paused until` becomes `Writes paused until`; the messages don't change. Management takes no
+admission slot (nothing is downloaded): it waits for the lock within §3's 40 s.
+
+**Several deletes.** Up to **25** per request, one after another, each its own Prepare and Run, as
+the multi-add: the first `429` stops the batch and the rest answer `Not deleted.`; the next starts
+only with at least 20 s of the request left, else `Not deleted: out of time.`.
+
+**Discord.** A separate root command, **`/emoji-manage`**, because `cmdsync` sets
+`default_member_permissions` only when every path of a root agrees on one required permission:
+subcommands under `/emoji` gated on Manage Expressions would make `/emoji` visible to everyone.
+- **`/emoji-manage rename emoji:<autocomplete> name:<text>`**: deferred, then the result.
+- **`/emoji-manage delete emoji:<autocomplete>`**: an ephemeral confirmation (the emoji, its name,
+  `Delete <:n:id>? This can't be undone.`) with a danger **Delete** button
+  (`/emoji-manage/delete/<id>`, under `emoji.manage`): deferred update, the core, the message
+  edited to the result. Only the ID rides in the button; nothing is kept, so it survives a restart.
+- The **autocomplete** offers the server's non-managed emoji from the slot cache (refreshed by one
+  list read when over a minute old and no pause runs, within 1.5 s; as `GET /emoji` does): prefix
+  matches first, then substring, case-insensitive, 25 choices `name · animated` valued by ID. A
+  typed value that isn't a choice is taken as a name (exact, case-insensitive) or refused
+  `Emoji not found.`.
+- Roles stay on the dashboard (a 25-role pick doesn't fit a slash option).
+
+**Dashboard (§7).** `GET /api/m/emoji` gains each emoji's `roles` and `List.canManage`. New routes,
+all `Raw` with §7's 90 s timeout (a lock wait plus a hold doesn't fit the typed 15 s) and the
+`webapi` JSON rules:
+
+| Route | Cap | What |
+|---|---|---|
+| `PATCH /api/m/emoji/{id}` | `emoji.manage` | `{name?, roles?}` (one or both; roles `[]` for everyone) → `200` the emoji; `404` `not_found`; `409` `refused` with the core's message; `503` `paused`, `unavailable` |
+| `POST /api/m/emoji/delete` | `emoji.manage` | `{ids}` (1–25) → `200` `{results: [{id, done, msg}]}` |
+| `GET /api/m/emoji/roles` | `emoji.manage` | the roles the picker offers: non-managed, not `@everyone`, highest first (as `tags`' `/roles`, since `settings.view` isn't implied) |
+
+The page, for holders of `emoji.manage`: each grid tile gets a menu (*Rename*, *Roles*, *Open
+image*, *Delete*); *Rename* edits the name in place (Enter saves, Escape cancels); *Roles* opens a
+sheet with the role picker; *Delete* asks in an `AlertDialog` (`Delete <name>? This can't be
+undone.`). *Select* switches the grid to checkboxes with a bar (`3 selected`, *Delete*, *Cancel*;
+at most 25), its dialog naming the count; results come back per emoji, failures listed. A tile shows
+a role badge (`2 roles`) when restricted; managed emoji show no menu. On a phone the menu is the
+tile's tap target and the bar sticks to the bottom. After every write the list query is invalidated.
+Without `emoji.manage` the grid is as today.
+
+**Modes (§10).** Off: the stand-in keeps `emoji.manage` and Manage Expressions; no command, page
+hidden. No `Shadow`, no `Resumer`.
+
+**Hard cases.**
+- **An emoji in use**: Discord deletes it anyway; messages show `:name:`. The confirmation says it
+  can't be undone; nothing else checks use (the bot can't see it).
+- **Changed meanwhile**: the run's list is fresh under the lock, so a rename sees names taken since
+  the page loaded; a rename or roles edit racing an admin in Discord is last-writer-wins, as in
+  Discord's own settings. Deleted meanwhile: `Already deleted.` (delete) or `Emoji not found.`.
+- **Rate limits**: one emoji write per lock hold, never retried; a `429` pauses all writes with its
+  end shown, a batch stops there. A bulk delete never holds the lock across emoji.
+- **Forged input**: an ID from a button, autocomplete or request is checked against the fresh list
+  (unknown, managed, another guild's: refused); roles against the cache; names as typed ones.
+- **Restart mid-write**: as the add: either Discord did it or not; an unconfirmed write has no log
+  line and no audit row; Discord's audit log has it with the reason.
+
+**Strings.** Go (`messages_gen.go`): the capability label and help, the three log lines, the
+reason, `Emoji not found.`, `Already deleted.`, `Unchanged.`, `Not changed.`, `Not deleted.`,
+`Not deleted: out of time.`, `Managed by an integration.`, `Managed by a subscription.`,
+`Roles refused.`, `Missing permission: Manage Expressions.`, the delete confirmation and button,
+`Renamed to <:n:id>.`, `Deleted <name>.`, the command and option descriptions. Web: the menu items,
+rename, roles sheet, select bar and dialogs (`emoji.rename`, `emoji.roles`, `emoji.openImage`,
+`emoji.delete`, `emoji.deleteOne`, `emoji.deleteMany`, `emoji.select`, `emoji.selected`,
+`emoji.rolesCount`, `emoji.everyone`, `emoji.cantUndo`).
+
+*Done*: the core against `discordtest.Rest`: rename (taken, unchanged, done), roles (managed role,
+`@everyone`, subscription-held emoji, cleared), delete, each `10014`, `50013`, a `429` on the list
+and on the write setting the shared backoff with no second request and refusing the next add and
+edit, the ambiguous write settled by the re-list (both ways, the caller's context cancelled); the
+bot's permission rule (an emoji the bot created on Create Expressions only: allowed; another:
+refused before any call); a 25-delete batch stopping at a `429` and on its deadline; a forged
+button and autocomplete ID refused; `TestEveryRouteGated`, `TestCommandPickerVisibility` (the new
+root on Manage Expressions, `/emoji` unchanged), the permissions union; Vitest in `en-XA` (menu,
+rename, roles, single and multi delete with their dialogs, per-emoji failures); phone and desktop
+screenshots; **one real rename, roles change and delete on the test server before merge**, recorded
+in the branch description; `docs/emoji.md` (a Managing section, the routes, the log lines),
+`access.md`'s catalog (`emoji.manage`), `configuration.md` (the invite's Manage Expressions),
+`architecture.md` if the package list changes.
+
 ## Open questions for the maintainer
 
 1. **Who adds.** As written, `emoji.add` requires Create Expressions (ADR 0018 Q3), so staff without
