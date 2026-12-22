@@ -56,6 +56,8 @@ const (
 
 	MethodGetEmojis   = "GetEmojis"
 	MethodCreateEmoji = "CreateEmoji"
+	MethodUpdateEmoji = "UpdateEmoji"
+	MethodDeleteEmoji = "DeleteEmoji"
 )
 
 // Call is one recorded REST call. Only the fields the method takes are set.
@@ -77,6 +79,14 @@ type Call struct {
 	Files   []File
 	// Member is set for UpdateMember.
 	Member *discord.MemberUpdate
+}
+
+// EmojiWrite is a recorded UpdateEmoji or DeleteEmoji call: its method, the emoji and an edit's
+// update.
+type EmojiWrite struct {
+	Method string
+	ID     snowflake.ID
+	Update *discord.EmojiUpdate
 }
 
 // MessageEdit is a recorded UpdateMessage call and the update it sent.
@@ -114,6 +124,7 @@ type Rest struct {
 	msgs    map[snowflake.ID]discord.Message
 	emojis  map[snowflake.ID][]discord.Emoji
 	creates []discord.EmojiCreate
+	writes  []EmojiWrite
 	creator snowflake.ID
 	forbid  *window
 }
@@ -681,6 +692,12 @@ func RequestReason(opts []rest.RequestOpt) string {
 	return reason
 }
 
+// RequestCtx is the context opts carry (rest.WithCtx), nil without one.
+func RequestCtx(opts []rest.RequestOpt) context.Context {
+	_, ctx := inspect(opts)
+	return ctx
+}
+
 // inspect applies request options to a scratch request config and reads back the audit log
 // reason and the context given (nil if none). disgo's config type is unexported, so this goes
 // through reflection; if disgo changes it, this panics in every test that records a call, which
@@ -795,4 +812,66 @@ func (r *Rest) CreateEmoji(guildID snowflake.ID, ec discord.EmojiCreate, opts ..
 	}
 	r.emojis[guildID] = append(r.emojis[guildID], e)
 	return &e, nil
+}
+
+// errUnknownEmoji is what UpdateEmoji and DeleteEmoji return for an emoji the fake doesn't
+// hold: Discord's 404 Unknown Emoji.
+var errUnknownEmoji = notFound(rest.JSONErrorCodeUnknownEmoji, "Unknown Emoji")
+
+// EmojiWrites are the UpdateEmoji and DeleteEmoji calls in order, failed ones included.
+func (r *Rest) EmojiWrites() []EmojiWrite {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.writes)
+}
+
+// UpdateEmoji records the edit and applies it to the emoji held: its name, its roles (an empty
+// list clears them); an emoji the fake doesn't hold answers 10014.
+func (r *Rest) UpdateEmoji(guildID, emojiID snowflake.ID, eu discord.EmojiUpdate, opts ...rest.RequestOpt,
+) (*discord.Emoji, error) {
+	err := r.record(Call{Method: MethodUpdateEmoji, GuildID: guildID}, opts)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.writes = append(r.writes, EmojiWrite{Method: MethodUpdateEmoji, ID: emojiID, Update: &eu})
+	if err != nil {
+		return nil, err
+	}
+	list := r.emojis[guildID]
+	i := slices.IndexFunc(list, func(e discord.Emoji) bool { return e.ID == emojiID })
+	if i < 0 {
+		return nil, errUnknownEmoji
+	}
+	e := list[i]
+	if eu.Name != nil {
+		e.Name = *eu.Name
+	}
+	if eu.Roles != nil {
+		e.Roles = slices.Clone(*eu.Roles)
+		if len(e.Roles) == 0 {
+			e.Roles = nil
+		}
+	}
+	list = slices.Clone(list)
+	list[i] = e
+	r.emojis[guildID] = list
+	return &e, nil
+}
+
+// DeleteEmoji records the delete and removes the emoji; one the fake doesn't hold answers
+// 10014.
+func (r *Rest) DeleteEmoji(guildID, emojiID snowflake.ID, opts ...rest.RequestOpt) error {
+	err := r.record(Call{Method: MethodDeleteEmoji, GuildID: guildID}, opts)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.writes = append(r.writes, EmojiWrite{Method: MethodDeleteEmoji, ID: emojiID})
+	if err != nil {
+		return err
+	}
+	list := r.emojis[guildID]
+	i := slices.IndexFunc(list, func(e discord.Emoji) bool { return e.ID == emojiID })
+	if i < 0 {
+		return errUnknownEmoji
+	}
+	r.emojis[guildID] = slices.Delete(slices.Clone(list), i, i+1)
+	return nil
 }

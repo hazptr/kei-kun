@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/snowflake/v2"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/webapi"
@@ -21,10 +22,12 @@ import (
 
 // The dashboard's Emoji section (ADR 0022 §7): the server's emoji and slots under dashboard.use;
 // resolving pasted text and both adds under emoji.add, through the commands' core with the viewer
-// as the actor (Via dashboard). The adds are Raw routes: an add's worst case (addWorst) is past
-// the typed routes' 15 s.
+// as the actor (Via dashboard); edits and deletes under emoji.manage through the manage core
+// (managesection.go). The writes are Raw routes: an add's worst case (addWorst), or a lock wait
+// and a hold, is past the typed routes' 15 s.
 
-// addRouteTimeout bounds an add route: an add at its worst and the answer's margin.
+// addRouteTimeout bounds a write route: an add at its worst, or a batch of deletes cut to fit,
+// and the answer's margin.
 const addRouteTimeout = 90 * time.Second
 
 // maxNamePart is the longest "name" part an upload form may carry, in bytes.
@@ -39,9 +42,9 @@ func (*Module) Title() core.Msg { return msgSectionTitle() }
 func (*Module) Cap() core.CapID { return webapi.CapUse }
 
 // API implements webapi.Provider: the list under dashboard.use, resolving and adding under
-// emoji.add.
+// emoji.add, editing, deleting and the roles an edit may add under emoji.manage.
 func (m *Module) API(r *webapi.Router) {
-	all, w := r.Need(webapi.CapUse), r.Need(CapAdd)
+	all, w, mg := r.Need(webapi.CapUse), r.Need(CapAdd), r.Need(CapManage)
 	webapi.Get(all, PathEmoji, m.getEmoji)
 	webapi.Query(w, PathResolve, m.resolve)
 	webapi.Raw(w, http.MethodPost, PathEmoji, http.HandlerFunc(m.postEmoji),
@@ -51,6 +54,9 @@ func (m *Module) API(r *webapi.Router) {
 	webapi.Get(w, PathSearch, m.getSearch)
 	webapi.Raw(w, http.MethodGet, PathPreview+"/{source}/{id}", http.HandlerFunc(m.getPreview),
 		webapi.RawOpts{Files: true})
+	webapi.Raw(mg, http.MethodPatch, PathEmojiID, http.HandlerFunc(m.patchEmoji), webapi.RawOpts{Timeout: addRouteTimeout})
+	webapi.Raw(mg, http.MethodPost, PathDelete, http.HandlerFunc(m.postDelete), webapi.RawOpts{Timeout: addRouteTimeout})
+	webapi.Get(mg, PathRoles, m.getRoles)
 }
 
 // getEmoji answers GET /emoji: the slot cache when under a minute old, else a fresh list. While
@@ -76,11 +82,12 @@ func (m *Module) getEmoji(r *http.Request) (List, error) {
 	s, a := m.slotCounts(list)
 	set := m.set.Current()
 	out := List{
-		Emoji:    make([]Emoji, 0, len(list)),
-		Static:   SlotCount(s),
-		Animated: SlotCount(a),
-		CanAdd:   webapi.ViewerOf(r).Can(CapAdd),
-		Sources:  Sources(set),
+		Emoji:     make([]Emoji, 0, len(list)),
+		Static:    SlotCount(s),
+		Animated:  SlotCount(a),
+		CanAdd:    webapi.ViewerOf(r).Can(CapAdd),
+		CanManage: webapi.ViewerOf(r).Can(CapManage),
+		Sources:   Sources(set),
 	}
 	if st := m.seven.status(); !st.DownUntil.IsZero() {
 		out.SevenTVDownUntil = st.DownUntil.UTC().Format(time.RFC3339)
@@ -99,7 +106,10 @@ func (m *Module) getEmoji(r *http.Request) (List, error) {
 
 // wireEmoji is e for the wire.
 func wireEmoji(e discord.Emoji) Emoji {
-	out := Emoji{ID: e.ID, Name: e.Name, Animated: e.Animated, Available: e.Available, Managed: e.Managed}
+	out := Emoji{
+		ID: e.ID, Name: e.Name, Animated: e.Animated, Available: e.Available, Managed: e.Managed,
+		Roles: append([]snowflake.ID{}, e.Roles...),
+	}
 	if e.Creator != nil {
 		out.CreatorID, out.CreatorName = e.Creator.ID, e.Creator.Username
 	}

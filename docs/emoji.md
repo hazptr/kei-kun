@@ -3,7 +3,8 @@
 Package `internal/emoji` ([ADR 0022](adr/0022-emoji.md)). Staff add emoji to the server without
 going through Discord's settings: a custom emoji seen in a message or pasted, its link on Discord's
 CDN, an emote from 7TV (searched or linked) or BetterTTV (linked), or an image file. Every way runs the same checks, writes the same mod-log line and leaves the
-same reason in Discord's audit log. The module is Off by default and has no Shadow mode
+same reason in Discord's audit log. Staff also rename and delete the server's emoji and restrict
+them to roles ([Managing](#managing)). The module is Off by default and has no Shadow mode
 ([configuration.md](configuration.md#modules)).
 
 ## Adding
@@ -74,7 +75,7 @@ subscriber emoji) take no slot.
 
 Several emoji in one command are added one after another. Each needs up to 75 s at worst, so one
 starts only while the command has that much of its 5 minutes left; the rest answer
-`Not added: out of time.`.
+`Out of time.`.
 
 ### Refusals
 
@@ -94,24 +95,27 @@ starts only while the command has that much of its 5 minutes left; the rest answ
 | `No results.` | The 7TV search found nothing. |
 | `Off.` | The source is switched off. |
 | `Missing permission: Create Expressions.` | The bot lacks Create Expressions. |
-| `Rate limited until <time>.` | Discord rate-limited emoji creation (below). |
-| `Busy.` | Three adds are running; try again in a moment. |
+| `Rate limited until <time>.` | Discord rate-limited an emoji write (below). |
+| `Busy.` | Three adds are running, or the add waited 40 s for the lock; try again in a moment. |
 | `Discord unavailable.` | Reading the server's emoji failed. |
 | `Not added.` | The create failed and Discord shows no new emoji, or an earlier emoji of the same command was rate-limited. |
-| `Not added: out of time.` | No time was left in the command for this emoji. |
+| `Out of time.` | No time was left in the command or request for this emoji. |
 | `Nothing to add.`, `Not an emoji or emoji link: "…"`, `One link at a time.`, `Over 10 emoji.`, `A name only with one emoji.` | The text or form didn't name emoji the bot takes. |
 
 ### Rate limits
 
-Discord limits emoji creation per server, beyond what its rate-limit headers announce. The bot never
-waits on or retries a `429` while it holds the add step: its emoji calls go through a REST client
+Discord limits emoji writes per server, beyond what its rate-limit headers announce. The bot never
+waits on or retries a `429` while it holds the write step: its emoji calls go through a REST client
 that hands the first `429` back. The `Retry-After` (at least 5 s, at most an hour) then pauses
-every add, which is refused at once with the time the pause ends, before any download; a command
-with several emoji stops at the first `429` and answers the rest `Not added.`. A call the bot's own
-rate limiter can't send within its time pauses adds for 30 s. A command or request already over
-when its add would run, or ending while the server's emoji are read, is answered `Not added: out of
-time.`. The pause is in health
-(`Adds paused until`) and on the Emoji page.
+every emoji write, add, rename, roles change and delete alike (Discord's emoji limits are per
+server and undocumented, so one pause is the safe reading), each refused at once with the time the
+pause ends, before any download; a command with several emoji stops at the first `429` and answers
+the rest `Not added.` (a batch of deletes: `Not deleted.`). A rename, roles change or delete waits up
+to 20 s for a rate limit Discord announced (10 per 20 s each, measured); a call the bot's own rate
+limiter can't send within its time pauses writes for 30 s, unless it was cut by the command's or
+request's own time (`Out of time.`). A command or request already over when its add would
+run, or ending while the server's emoji are read, is answered `Out of time.`. The pause is in
+health (`Writes paused until`) and on the Emoji page.
 
 ### 7TV
 
@@ -153,12 +157,83 @@ adds like any other). A restart in the middle loses the
 add's answer, mod-log line and audit row; Discord's audit log still has the create with its reason,
 and a retry finds the name in use.
 
+## Managing
+
+Holders of `emoji.manage` rename emoji, restrict them to roles and delete them, one at a time or
+up to 25 at once on the dashboard. Emoji of an integration (Twitch subscriber emoji) are refused
+`Managed by an integration.`. Stickers and application emoji aren't covered.
+
+- **`/emoji-manage rename emoji:<emoji> name:<text>`**: renames the emoji. `emoji` autocompletes
+  the server's emoji (names starting with the text first, then names holding it; 25 choices,
+  `name · animated`); a typed value that isn't a choice is taken as a name in any case. Two emoji
+  whose names differ only in case answer `Several emoji named <name>: pick one from the list.`. The
+  answer is `Renamed to <emoji>.`.
+- **`/emoji-manage delete emoji:<emoji>`**: answers `Delete <emoji> name? This can't be undone.`
+  with a **Delete** button; the press deletes it and answers `Deleted <name>.`. Only the emoji's ID
+  rides in the button, so it works after a restart. An emoji still used in messages is deleted
+  anyway; they show `:name:` from then on.
+- **The dashboard** ([below](#dashboard)): rename, roles, delete, several deletes.
+
+`/emoji-manage` is a command of its own so that Discord's picker can show it only to members with
+Manage Expressions while `/emoji` stays visible to those with Create Expressions.
+
+### What happens on a change
+
+1. The new name is checked (2–32 letters, digits or `_`), and the rate-limit pause. One management
+   operation runs at a time (a rename, a roles change, or one request's batch of deletes); a second
+   is refused `Busy.`. Adds have their own 3 slots and aren't held up by it.
+2. With the add's lock (waiting at most 40 s, else `Busy.`; never past what the command or request
+   has left, else `Out of time.`): the bot's own Manage Expressions from the cache (missing:
+   `Missing permission: Manage Expressions.`, no call), the server's emoji (the last read when under
+   a minute old, else read again), the emoji by its ID (`Emoji not found.`), not an integration's. A
+   rename to a name another emoji uses in any case is refused `Name in use: <emoji>.`; to the same
+   name exactly (a case-only rename is sent), `Unchanged.` with no call. A roles change to the same
+   set is `Unchanged.` with no call.
+3. One `PATCH` or `DELETE` on Discord, with the reason `<user> (<id>) via <command|dashboard>: rename
+   <old> → <new>` (or `roles`, or `delete`) in Discord's audit log. Discord's own answers: an emoji
+   already gone is a done delete (no mod-log line) and `Emoji not found.` for a rename or a roles
+   change; a missing permission `Missing permission: Manage Expressions.`; an invalid name `Name:
+   2–32 letters, digits or _.`; a role set Discord refuses `Roles refused.`. An answer that leaves it
+   unclear (a server error, a timeout, the network) is settled by reading the server's emoji once
+   more, even after the command or request is gone: done when the emoji shows the change (gone, for
+   a delete), else `Not changed.`. The step takes at most 20 s.
+4. The mod log gets one line per change, pinging nobody, with ` (Dashboard)` for a dashboard change:
+   `Emoji renamed: <emoji> old → new · by <@user>`, `Emoji roles: <emoji> · @a, @b · by <@user>`
+   (`everyone` when cleared), `Emoji deleted: name (id) · by <@user>`. The dashboard's audit trail
+   gets `emoji <name>: rename (<old>)`, `emoji <name>: roles`, and for a delete request `emoji
+   delete: <names deleted> (<n> of <m>)`, with no summary when nothing was deleted.
+
+A restart in the middle loses the change's answer, mod-log line and audit summary; Discord's audit
+log still has it with its reason.
+
+### Roles
+
+An emoji restricted to roles can be used only by members with one of them; none is everyone.
+
+- Roles the emoji already holds are kept whatever they are, a subscription role or a role the bot
+  can't see included.
+- A role added must be one the bot sees, and not `@everyone`, a role an integration manages
+  (Twitch, server subscriptions), or a bot's role. The **Server Booster** role is allowed.
+- At most 25 roles, or as many as the emoji already has when that is more. Discord refuses an emoji
+  mixing a subscription role with other roles (`Roles refused.`).
+
+### Several deletes
+
+The dashboard deletes up to 25 emoji per request, one after another, under one management
+operation; each is its own change. A batch from a server read in the last minute sends only the
+deletes. Discord lets the bot delete 10 emoji per 20 s, so a batch waits for that limit to reset
+(25 deletes take about 40 s); meanwhile an add waits for the delete in flight, then goes first.
+Each emoji's wait is cut so the request answers within its 90 s: once no room is left, that emoji
+and the rest answer `Out of time.` without waiting. The first `429` stops the batch: that emoji
+answers `Rate limited.`, the rest `Not deleted.`. The answer lists each emoji's result, and the
+page keeps the failed ones selected.
+
 ## Dashboard
 
 Section "Emoji" (`emoji`), viewed under `dashboard.use`:
 
-- the header `Static: 37/50 · Animated: 12/50`, and a notice while adds are rate-limited, with when
-  the pause ends;
+- the header `Static: 37/50 · Animated: 12/50`, and a notice while emoji writes are rate-limited,
+  with when the pause ends;
 - the server's emoji as a grid (from Discord's CDN), with who added each when Discord says;
 - a notice while 7TV is backing off, with when it ends;
 - for holders of `emoji.add`, **Add** with three tabs: **Search** (7TV, while it is on: a query,
@@ -166,20 +241,32 @@ Section "Emoji" (`emoji`), viewed under `dashboard.use`:
   256 KiB can't be picked; with no query, on open or an empty one submitted, **Hot on 7TV** with
   a period selector, *Today*, *This week* (the default), *This month*, *All time*, above the same
   grid), **Paste** (emoji or links, read into rows with an editable name each
-  and **Add** per row) and **Upload** (a file, a name, a preview). Without `emoji.add` the page is
-  read-only.
+  and **Add** per row) and **Upload** (a file, a name, a preview). Without `emoji.add` the page has
+  no Add;
+- for holders of `emoji.manage`, a menu on each emoji (on a phone, the emoji's own tap target):
+  **Rename** (edits the name in place; Enter saves, Escape cancels), **Roles** (a sheet with the
+  role picker; the roles the emoji holds stay checked, a role the bot can't see shown by its ID),
+  **Open image** (the emoji's image on Discord's CDN at 128 px, animated when it is, in a new tab)
+  and **Delete** (asks first: `Delete <name>? This can't be undone.`). An emoji restricted to roles
+  shows `Roles: <n>`; an integration's emoji has no menu. **Select** turns the grid into
+  checkboxes, with a bar (`<n> selected`, **Delete**, **Cancel**; at most 25) that sticks to the
+  bottom on a phone; the results come back per emoji, failures listed. Without `emoji.manage` the
+  grid is as above.
 
 Previews of 7TV and BTTV emotes come through the bot (`/preview`), so the page's
 Content-Security-Policy keeps Discord's CDN as its only outside image host.
 
 | Route | Capability | What |
 |---|---|---|
-| `GET /api/m/emoji/emoji` | `dashboard.use` | The server's emoji (ID, name, animated, available, managed, creator), the slots used and their maximum per kind, the pause's end, whether the viewer may add. Read from Discord at most once a minute, and not at all while adds are paused; a failed read, or the pause, with an older list answers the older list; the pause without one is `503` `paused` with `data` `{"pausedUntil"}` (apart from the viewer's own `429` `rate_limited`). |
+| `GET /api/m/emoji/emoji` | `dashboard.use` | The server's emoji (ID, name, animated, available, managed, creator, roles), the slots used and their maximum per kind, the pause's end, whether the viewer may add (`canAdd`) and manage (`canManage`). Read from Discord at most once a minute, and not at all while adds are paused; a failed read, or the pause, with an older list answers the older list; the pause without one is `503` `paused` with `data` `{"pausedUntil"}` (apart from the viewer's own `429` `rate_limited`). |
 | `POST /api/m/emoji/emoji/resolve` | `emoji.add` | `{text}` → the emoji `/emoji add` would see (`source`, `ref`, ID, animated, default name, preview URL). A 7TV link costs its emote read (its name and kind; one 7TV doesn't serve is refused); nothing is downloaded. |
 | `POST /api/m/emoji/emoji` | `emoji.add` | `{source, ref, name}`: `source` `discord` (`ref` from resolve), `7tv` (`ref` the emote's ID) or `bttv` (`ref` the emote's ID; `name` required); `name` empty for the default → `201` `{emoji}`. Timeout 90 s. |
 | `GET /api/m/emoji/emoji/search?q=&page=&period=` | `emoji.add` | 7TV results, 24 a page (pages 1–100): ID, name, animated, the pixel size and bytes of the file an add would take, whether it fits, the preview path. With `q` empty or blank, the [hot list](#7tv) of `period` (`day`, `week`, `month`, `all`; absent: `week`); a `period` with a non-blank `q`, or an unknown one, is `400` `bad_request`. `409` `source_off` while 7TV is off, `503` `source_busy` while searches are paused, `503` `source_unavailable` while 7TV fails. |
 | `GET /api/m/emoji/emoji/preview/{source}/{id}` | `emoji.add` | A 7TV (`7tv`) or BTTV (`bttv`) emote's `1x` image through the bot (7TV: AVIF, else WebP; BTTV: WebP, else as uploaded), at most 64 KiB, served with the type its bytes say, `nosniff` and `Cache-Control: private, max-age=86400`. Counted as a file, not a read. Only for an emote the section listed (a search or hot list result) or resolved (a pasted link) in the last 10 minutes, at most 2048 remembered; `404` for any other, an ID of the wrong form, a source switched off or no image within the cap (a rendition missing, refused or too large passes to the next). |
 | `POST /api/m/emoji/emoji/upload` | `emoji.add` | Multipart `name` and `file` → `201` `{emoji}`. Body limit 300 KiB, timeout 90 s. The one route whose CSRF check takes `multipart/form-data` (`RawOpts.Multipart`); the origin and token checks apply as everywhere. |
+| `PATCH /api/m/emoji/emoji/{id}` | `emoji.manage` | Exactly one of `{name}` or `{roles}` (`[]` for everyone; both or neither: `400` `bad_request`) → `200` `{emoji}`, also when `Unchanged.`; `404` `not_found` (`Emoji not found.`), `409` `refused` with the message, `503` `paused` (`data` `{"pausedUntil"}`), `busy` or `discord_unavailable`. Timeout 90 s. |
+| `POST /api/m/emoji/emoji/delete` | `emoji.manage` | `{ids}`: 1–25 distinct emoji IDs (else `400` `bad_request`) → `200` `{results: [{id, done, msg}]}` in the request's order; `503` `busy` while another management operation runs. Timeout 90 s. |
+| `GET /api/m/emoji/emoji/roles` | `emoji.manage` | `roles`: the roles an emoji's roles may add ([above](#roles)), highest first; `fixed`: the other roles the bot sees but `@everyone`, which an emoji may hold and keep but not add. Under `emoji.manage`, since `settings.view` isn't implied. |
 
 Every value the page sends is checked again as if typed: `ref` is parsed like a form's value (a
 7TV emote is read again), and the add runs every check above. Refusals are `409` `refused` with the message (rate limited:
@@ -189,21 +276,27 @@ Every value the page sends is checked again as if typed: `ref` is parsed like a 
 
 ## Access
 
-| Capability | Default | Discord permission |
-|---|---|---|
-| `emoji.add` | Staff, and by hand | Create Expressions, required |
+| Capability | Default | Discord permission | |
+|---|---|---|---|
+| `emoji.add` | Staff, and by hand | Create Expressions, required | |
+| `emoji.manage` | Staff, and by hand | Manage Expressions, required | dangerous: a deleted emoji is gone with its image |
 
-Every command, form and dashboard change of the module needs `emoji.add`, and with it the member's
-own Create Expressions: a grant never lets a member make the bot do what Discord wouldn't let them
-do by hand. Discord's picker shows `/emoji` and *Add emoji* only to members holding Create
-Expressions. See [access.md](access.md).
+Every add (command, form, dashboard route) needs `emoji.add`, and with it the member's own Create
+Expressions; every rename, roles change and delete (`/emoji-manage`, its **Delete** button, the
+dashboard's edit, delete and roles routes) needs `emoji.manage`, and with it the member's own
+Manage Expressions: a grant never lets a member make the bot do what Discord wouldn't let them do
+by hand. Discord's picker shows `/emoji` and *Add emoji* only to members holding Create
+Expressions, `/emoji-manage` only to those holding Manage Expressions. Discord lets a member with
+Create Expressions edit the emoji they created; through the bot every emoji is the bot's creation,
+so that isn't offered here. See [access.md](access.md).
 
-The bot needs **Create Expressions** (in the invite). Not Manage Expressions: it never edits or
-deletes an emoji.
+The bot needs **Create Expressions** and **Manage Expressions** (both in the invite); every rename,
+roles change and delete needs Manage Expressions, the bot's own emoji included.
 
 ## Settings and modes
 
-`modules` `emoji`: `off` (default) or `on`; no Shadow, since every add is a staff request. Off: no
+`modules` `emoji`: `off` (default) or `on`; no Shadow, since every add and change is a staff
+request. Off: no
 command, no page. The module reads `shared` for the mod-log channel and the server's language (the
 log line and the audit reason) and its own group `emoji`; with either invalid it is Down.
 
@@ -217,11 +310,11 @@ Both are read per use; no restart.
 ## Health
 
 OK, unless 7TV fails. Fields: `Slots` (`static 37/50, animated 12/50`, from the last read with its
-age; absent before the first), `Adds paused until` while the pause runs, `7TV backoff until` while
+age; absent before the first), `Writes paused until` while the pause runs, `7TV backoff until` while
 7TV's backoff runs and `7TV search paused until` while searches are paused. Degraded: `7TV:
 unreachable since <time> (<class>)` while the backoff runs (`HTTP 503`, `rate limited`,
 `timeout`, `connection`), and `7TV: search paused` once a search pause has held over a minute. A
-full server is a field value, not a fault. A missing Create Expressions shows in the host's permissions row.
+full server is a field value, not a fault. A missing Create or Manage Expressions shows in the host's permissions row.
 
 ## Outbound requests
 

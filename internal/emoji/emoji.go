@@ -1,13 +1,16 @@
-// Package emoji adds emoji to the server (ADR 0022): /emoji add takes custom emoji, their
-// Discord CDN links and 7TV and BTTV links, /emoji 7tv searches 7TV, /emoji upload takes an
-// image file, and the Add emoji message command the custom emoji in a message; the dashboard's
-// Emoji page shows the server's emoji and slots and adds by Search, Paste and Upload. Every add runs one core (add.go): an admission slot, the image downloaded
-// before any lock, then the list and the create under the module's lock through a client that
-// never waits on or retries a 429.
+// Package emoji adds and manages the server's emoji (ADR 0022): /emoji add takes custom emoji,
+// their Discord CDN links and 7TV and BTTV links, /emoji 7tv searches 7TV, /emoji upload takes
+// an image file, and the Add emoji message command the custom emoji in a message;
+// /emoji-manage renames and deletes; the dashboard's Emoji page shows the server's emoji and
+// slots, adds by Search, Paste and Upload, and renames, restricts to roles and deletes. Every
+// add runs one core (add.go): an admission slot, the image downloaded before any lock, then the
+// list and the create under the module's lock through a client that never waits on or retries
+// a 429. Every rename, roles change and delete runs another (manage.go) under the same lock.
 package emoji
 
 import (
 	"context"
+	"iter"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -28,9 +31,9 @@ import (
 // Name is the module's name.
 const Name = "emoji"
 
-// Permissions is what the module's own calls need: creating emoji (Create Expressions). Not
-// Manage Expressions: it never edits or deletes one.
-const Permissions = discord.PermissionCreateGuildExpressions
+// Permissions is what the module's own calls need: creating emoji (Create Expressions), and
+// renaming, restricting and deleting them (Manage Expressions), its own creations included.
+const Permissions = discord.PermissionCreateGuildExpressions | discord.PermissionManageGuildExpressions
 
 // timeout bounds every interaction of the module: the commands, the message command and the
 // modals (§6): 4 adds at their worst, far more at their usual few seconds.
@@ -41,12 +44,15 @@ const timeout = 5 * time.Minute
 type emojiREST interface {
 	GetEmojis(guildID snowflake.ID, opts ...rest.RequestOpt) ([]discord.Emoji, error)
 	CreateEmoji(guildID snowflake.ID, emojiCreate discord.EmojiCreate, opts ...rest.RequestOpt) (*discord.Emoji, error)
+	UpdateEmoji(guildID, emojiID snowflake.ID, emojiUpdate discord.EmojiUpdate, opts ...rest.RequestOpt) (*discord.Emoji, error)
+	DeleteEmoji(guildID, emojiID snowflake.ID, opts ...rest.RequestOpt) error
 }
 
 // guildCache is what the module reads from the gateway caches: the server's boost level and
-// features (its slots) and the bot's own permissions.
+// features (its slots), its roles (an emoji's roles) and the bot's own permissions.
 type guildCache interface {
 	core.RoleCache
+	Roles(guildID snowflake.ID) iter.Seq[discord.Role]
 }
 
 // identity is the bot's own user ID; 0 until READY, so read it per use.
@@ -90,6 +96,9 @@ type Deps struct {
 type slotCache struct {
 	list []discord.Emoji
 	at   time.Time
+	// writes counts the writes recorded in list (adds, changes, deletes); a list read that
+	// started before one is older than the cache and isn't stored.
+	writes uint64
 }
 
 // Module is the emoji module.
@@ -107,12 +116,13 @@ type Module struct {
 	shown   *shownSet // the emotes the preview route may fetch
 	now     func() time.Time
 	log     *slog.Logger
-	// admit holds the adds in flight, each with its image (§3); lock runs one list and create at
-	// a time.
-	admit, lock *semaphore.Weighted
+	// admit holds the adds in flight, each with its image (§3); manage the one management
+	// operation (a rename, a roles change, a batch of deletes); lock runs one list and write at a
+	// time.
+	admit, manage, lock *semaphore.Weighted
 
 	mu     sync.Mutex
-	paused time.Time // the adds' backoff end
+	paused time.Time // the emoji writes' backoff end
 	slots  slotCache
 }
 
@@ -133,7 +143,7 @@ func New(d Deps) *Module {
 	return &Module{
 		guild: d.GuildID, rest: d.REST, caches: d.Caches, self: d.Self, posts: d.Posts, shared: d.Shared,
 		set: d.Settings, locales: d.Locales, fetch: f, seven: newSevenTV(f, d.Now, log), shown: newShownSet(d.Now), now: d.Now, log: log,
-		admit: semaphore.NewWeighted(admissions), lock: semaphore.NewWeighted(1),
+		admit: semaphore.NewWeighted(admissions), manage: semaphore.NewWeighted(1), lock: semaphore.NewWeighted(1),
 	}
 }
 
@@ -147,10 +157,10 @@ func (*Module) Permissions() discord.Permissions { return Permissions }
 func (*Module) Limits() core.Limits { return core.Limits{Timeout: timeout} }
 
 // Health implements core.Reporter: OK, with the slots from the last list and its age, and the
-// adds' backoff while it runs; Degraded while 7TV's backoff runs (7TV: unreachable, since when
+// writes' backoff while it runs; Degraded while 7TV's backoff runs (7TV: unreachable, since when
 // and the last failure's class) or its search pause has held for more than a minute. A full
 // server is a field value, not Degraded: it is the server's state, not the bot's fault (§11). A
-// missing Create Expressions is the host's permissions row.
+// missing Create or Manage Expressions is the host's permissions row.
 func (m *Module) Health(context.Context) core.Health {
 	var h core.Health
 	now := m.now()
@@ -175,7 +185,7 @@ func (m *Module) Health(context.Context) core.Health {
 			duration.Format(now.Sub(at).Truncate(time.Second)) + " ago)"})
 	}
 	if until := m.pausedUntil(); !until.IsZero() {
-		h.Fields = append(h.Fields, core.Field{Name: "Adds paused until", Value: until.UTC().Format(time.RFC3339)})
+		h.Fields = append(h.Fields, core.Field{Name: "Writes paused until", Value: until.UTC().Format(time.RFC3339)})
 	}
 	return h
 }

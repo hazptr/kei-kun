@@ -753,6 +753,23 @@ option descriptions. Web: the menu items, rename, roles sheet, select bar and di
 `emoji.deleteMany`, `emoji.select`, `emoji.selected`, `emoji.rolesCount`, `emoji.everyone`,
 `emoji.cantUndo`).
 
+**As built (2026-12-22).**
+- The host prefixes a module's component IDs with its name: the button is
+  `/emoji/manage/delete/<id>`.
+- Discord's emoji buckets, measured with raw REST on a test server: create in a bucket of 1000 (no
+  per-guild limit seen over 6 creates in a row); `PATCH` (rename, roles, roles cleared) one bucket
+  of 10 per 20 s; `DELETE` a separate bucket of 10 per 20 s; a second `DELETE` of a gone emoji
+  `404` `10014`; a roles `PATCH` returns the roles, `[]` clears them.
+- So a write's call waits in the limiter for a known bucket's reset, up to 20 s, its time cut to
+  the deadline minus the re-list and the margin; a reset past that cut is `Out of time.` with no
+  pause, and a real `429` still pauses. A 25-delete batch runs through two resets in about 40 s.
+  The lock is held through the wait: an item's hold is at most 40 s (list 5, bucket 20, write 10,
+  re-list 5), and an add arriving mid-batch waits for the item in flight, then goes before the
+  next.
+- A batch item stopped by the pause answers `Rate limited.` (the page shows until when); failed
+  items stay selected. Mod-log lines are queued without the caller's cancel, and every recorded
+  write stops an older list read from replacing the slot cache.
+
 *Done*: the core against `discordtest.Rest`: rename (taken by another, a case-only rename sent,
 unchanged with no call, done), roles (a held subscription role and a held uncached role kept, an
 added `@everyone`, subscription, integration and bot role refused, the Booster role accepted,

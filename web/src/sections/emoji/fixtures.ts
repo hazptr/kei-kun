@@ -1,5 +1,5 @@
 import type { Section } from "@/api/gen/dashboard";
-import type { Emoji, List, ResolvedEmoji, SearchItem, SearchResults } from "@/api/gen/emoji";
+import type { Emoji, List, ResolvedEmoji, Roles, SearchItem, SearchResults } from "@/api/gen/emoji";
 
 // The emoji tests' data: a server with emoji of every kind, and what a paste resolves to.
 
@@ -20,6 +20,7 @@ export function emoji(over: Partial<Emoji> = {}): Emoji {
     animated: false,
     available: true,
     managed: false,
+    roles: [],
     ...over,
   };
 }
@@ -40,6 +41,7 @@ export function list(over: Partial<List> = {}): List {
     static: { used: 37, max: 50 },
     animated: { used: 12, max: 50 },
     canAdd: true,
+    canManage: false,
     sources: { sevenTv: true, bttv: true },
     ...over,
   };
@@ -136,3 +138,37 @@ export function hotResults(over: Partial<SearchResults> = {}): SearchResults {
 }
 
 export const emojiSection: Section = { name: "emoji", title: "Emoji", cap: "dashboard.use" };
+
+/** Role IDs of the roles picker. */
+export const roleIds = {
+  mods: "1215000000000000501",
+  booster: "1215000000000000502",
+  twitch: "1215000000000000503",
+  gone: "1215000000000000504",
+} as const;
+
+/** GET /emoji/roles: two the picker offers, a subscription role an emoji may only keep. */
+export function roles(over: Partial<Roles> = {}): Roles {
+  return {
+    roles: [
+      { id: roleIds.mods, name: "Mods", color: 0x3498db, position: 3 },
+      { id: roleIds.booster, name: "Server Booster", color: 0xf47fff, position: 2 },
+    ],
+    fixed: [{ id: roleIds.twitch, name: "Twitch Subscriber", color: 0, position: 1 }],
+    ...over,
+  };
+}
+
+/** A server whose emoji the viewer may manage: one restricted to a kept and a lost role. */
+export function managedList(over: Partial<List> = {}): List {
+  return list({
+    canManage: true,
+    emoji: [
+      emoji({ id: emojiIds.dance, name: "dance", animated: true }),
+      emoji({ id: emojiIds.lost, name: "lost", roles: [roleIds.twitch, roleIds.gone] }),
+      emoji({ id: emojiIds.sub, name: "sub_hype", managed: true }),
+      emoji(),
+    ],
+    ...over,
+  });
+}

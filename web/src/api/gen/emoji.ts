@@ -29,22 +29,37 @@ export const PathSearch = "/emoji/search";
  */
 export const PathPreview = "/emoji/preview";
 /**
+ * PathEmojiID is PATCH /emoji/{id}: a rename or a roles change (EditEmoji), answered 200
+ * with Edited.
+ */
+export const PathEmojiID = "/emoji/{id}";
+/**
+ * PathDelete is POST DeleteEmoji: up to MaxDelete emoji deleted one after another, answered
+ * 200 with DeleteResults.
+ */
+export const PathDelete = "/emoji/delete";
+/**
+ * PathRoles is GET: the roles an emoji's roles may add (Roles).
+ */
+export const PathRoles = "/emoji/roles";
+/**
  * The section's routes, under /api/m/emoji.
  */
-export type Path = typeof PathEmoji | typeof PathResolve | typeof PathUpload | typeof PathSearch | typeof PathPreview;
+export type Path = typeof PathEmoji | typeof PathResolve | typeof PathUpload | typeof PathSearch | typeof PathPreview | typeof PathEmojiID | typeof PathDelete | typeof PathRoles;
 /**
  * CodeRefused is an add the rules refuse (a name in use, no free slot, an image Discord
  * refused, the adds rate-limited: RefusedData), 409, its message the refusal.
  */
 export const CodeRefused = "refused";
 /**
- * CodeBusy is every add slot in use, 503: try again in a moment.
+ * CodeBusy is every add slot in use, or another rename, roles change or delete running, 503:
+ * try again in a moment.
  */
 export const CodeBusy = "busy";
 /**
- * CodePaused is GET /emoji with no list read yet while Discord's rate limit on the server's
- * emoji pauses the module, 503, its data RefusedData; apart from the viewer's own
- * rate_limited.
+ * CodePaused is GET /emoji with no list read yet, or an edit, while Discord's rate limit on
+ * the server's emoji pauses the module's writes, 503, its data RefusedData; apart from the
+ * viewer's own rate_limited.
  */
 export const CodePaused = "paused";
 /**
@@ -113,6 +128,15 @@ export const SearchPageSize = 24;
  */
 export const MaxSearchPage = 100;
 /**
+ * MaxDelete is how many emoji one delete request takes.
+ */
+export const MaxDelete = 25;
+/**
+ * MaxEmojiRoles is how many roles an emoji may be restricted to, unless it already holds
+ * more.
+ */
+export const MaxEmojiRoles = 25;
+/**
  * PeriodDay is trending today.
  */
 export const PeriodDay = "day";
@@ -156,6 +180,10 @@ export interface Emoji {
    */
   creatorId?: string;
   creatorName?: string;
+  /**
+   * Roles are the roles allowed to use it; empty: everyone.
+   */
+  roles: string[];
 }
 /**
  * SlotCount is one kind's emoji slots: used and the maximum.
@@ -182,6 +210,10 @@ export interface List {
    * CanAdd is whether the viewer holds emoji.add.
    */
   canAdd: boolean;
+  /**
+   * CanManage is whether the viewer holds emoji.manage: rename, roles, delete.
+   */
+  canManage: boolean;
   /**
    * Sources are the sources switched on.
    */
@@ -285,4 +317,56 @@ export interface Added {
  */
 export interface RefusedData {
   pausedUntil?: string;
+}
+/**
+ * EditEmoji is PATCH /emoji/{id}'s body: exactly one of a new name or the roles allowed to use
+ * the emoji ([] for everyone); both or neither is refused.
+ */
+export interface EditEmoji {
+  name?: string;
+  roles?: string[];
+}
+/**
+ * Edited is an edit's answer: the emoji as it is now, also when nothing changed.
+ */
+export interface Edited {
+  emoji: Emoji;
+}
+/**
+ * DeleteEmoji is POST /emoji/delete's body: 1 to MaxDelete distinct emoji IDs.
+ */
+export interface DeleteEmoji {
+  ids: string[];
+}
+/**
+ * DeleteResult is one emoji's delete: done, or the refusal's message.
+ */
+export interface DeleteResult {
+  id: string;
+  done: boolean;
+  msg: string;
+}
+/**
+ * DeleteResults is POST /emoji/delete's answer, one result per ID in the request's order.
+ */
+export interface DeleteResults {
+  results: DeleteResult[];
+}
+/**
+ * Role is one of the server's roles.
+ */
+export interface Role {
+  id: string;
+  name: string;
+  color: number /* int */;
+  position: number /* int */;
+}
+/**
+ * Roles is GET /emoji/roles: the roles an emoji's roles may add (not @everyone, an
+ * integration's, a bot's or a subscription role), and the other cached roles an emoji may
+ * already hold, which keep but can't be added; each highest first.
+ */
+export interface Roles {
+  roles: Role[];
+  fixed: Role[];
 }

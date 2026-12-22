@@ -24,6 +24,14 @@ const (
 	// PathPreview is GET /emoji/preview/{source}/{id}: a 7TV or BTTV emote's smallest image,
 	// through the bot (the dashboard's CSP takes no other image host).
 	PathPreview = "/emoji/preview"
+	// PathEmojiID is PATCH /emoji/{id}: a rename or a roles change (EditEmoji), answered 200
+	// with Edited.
+	PathEmojiID = "/emoji/{id}"
+	// PathDelete is POST DeleteEmoji: up to MaxDelete emoji deleted one after another, answered
+	// 200 with DeleteResults.
+	PathDelete = "/emoji/delete"
+	// PathRoles is GET: the roles an emoji's roles may add (Roles).
+	PathRoles = "/emoji/roles"
 )
 
 // The error codes the section adds to webapi's.
@@ -31,11 +39,12 @@ const (
 	// CodeRefused is an add the rules refuse (a name in use, no free slot, an image Discord
 	// refused, the adds rate-limited: RefusedData), 409, its message the refusal.
 	CodeRefused = "refused"
-	// CodeBusy is every add slot in use, 503: try again in a moment.
+	// CodeBusy is every add slot in use, or another rename, roles change or delete running, 503:
+	// try again in a moment.
 	CodeBusy = "busy"
-	// CodePaused is GET /emoji with no list read yet while Discord's rate limit on the server's
-	// emoji pauses the module, 503, its data RefusedData; apart from the viewer's own
-	// rate_limited.
+	// CodePaused is GET /emoji with no list read yet, or an edit, while Discord's rate limit on
+	// the server's emoji pauses the module's writes, 503, its data RefusedData; apart from the
+	// viewer's own rate_limited.
 	CodePaused = "paused"
 	// CodeSourceUnavailable is 7TV or BTTV failing (7TV: backing off), 503.
 	CodeSourceUnavailable = "source_unavailable"
@@ -73,6 +82,11 @@ const (
 	SearchPageSize = 24
 	// MaxSearchPage is the last page a search may ask for.
 	MaxSearchPage = 100
+	// MaxDelete is how many emoji one delete request takes.
+	MaxDelete = 25
+	// MaxEmojiRoles is how many roles an emoji may be restricted to, unless it already holds
+	// more.
+	MaxEmojiRoles = 25
 )
 
 type (
@@ -106,6 +120,8 @@ type Emoji struct {
 	// CreatorID and CreatorName are who added it, when Discord says.
 	CreatorID   snowflake.ID `json:"creatorId,omitzero" tstype:",optional"`
 	CreatorName string       `json:"creatorName,omitzero" tstype:",optional"`
+	// Roles are the roles allowed to use it; empty: everyone.
+	Roles []snowflake.ID `json:"roles"`
 }
 
 // SlotCount is one kind's emoji slots: used and the maximum.
@@ -124,6 +140,8 @@ type List struct {
 	PausedUntil string `json:"pausedUntil,omitzero" tstype:",optional"`
 	// CanAdd is whether the viewer holds emoji.add.
 	CanAdd bool `json:"canAdd"`
+	// CanManage is whether the viewer holds emoji.manage: rename, roles, delete.
+	CanManage bool `json:"canManage"`
 	// Sources are the sources switched on.
 	Sources Sources `json:"sources"`
 	// SevenTVDownUntil is the end of 7TV's failure backoff, RFC 3339; absent when none runs.
@@ -200,4 +218,49 @@ type Added struct {
 // is the refusal.
 type RefusedData struct {
 	PausedUntil string `json:"pausedUntil,omitzero" tstype:",optional"`
+}
+
+// EditEmoji is PATCH /emoji/{id}'s body: exactly one of a new name or the roles allowed to use
+// the emoji ([] for everyone); both or neither is refused.
+type EditEmoji struct {
+	Name  *string         `json:"name,omitzero" tstype:"string,optional"`
+	Roles *[]snowflake.ID `json:"roles,omitzero" tstype:"string[],optional"`
+}
+
+// Edited is an edit's answer: the emoji as it is now, also when nothing changed.
+type Edited struct {
+	Emoji Emoji `json:"emoji"`
+}
+
+// DeleteEmoji is POST /emoji/delete's body: 1 to MaxDelete distinct emoji IDs.
+type DeleteEmoji struct {
+	IDs []snowflake.ID `json:"ids"`
+}
+
+// DeleteResult is one emoji's delete: done, or the refusal's message.
+type DeleteResult struct {
+	ID   snowflake.ID `json:"id"`
+	Done bool         `json:"done"`
+	Msg  string       `json:"msg"`
+}
+
+// DeleteResults is POST /emoji/delete's answer, one result per ID in the request's order.
+type DeleteResults struct {
+	Results []DeleteResult `json:"results"`
+}
+
+// Role is one of the server's roles.
+type Role struct {
+	ID       snowflake.ID `json:"id"`
+	Name     string       `json:"name"`
+	Color    int          `json:"color"`
+	Position int          `json:"position"`
+}
+
+// Roles is GET /emoji/roles: the roles an emoji's roles may add (not @everyone, an
+// integration's, a bot's or a subscription role), and the other cached roles an emoji may
+// already hold, which keep but can't be added; each highest first.
+type Roles struct {
+	Roles []Role `json:"roles"`
+	Fixed []Role `json:"fixed"`
 }

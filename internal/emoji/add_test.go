@@ -160,7 +160,7 @@ func TestAddRefusals(t *testing.T) {
 func TestAddPreCheck(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.m.setList(append(emojis("s", 50, false, 5000), discord.Emoji{ID: emojiB, Name: "taken"}))
+	e.m.setList(append(emojis("s", 50, false, 5000), discord.Emoji{ID: emojiB, Name: "taken"}), e.m.writeGen())
 	for _, in := range []struct {
 		in   Input
 		want core.Msg
@@ -273,7 +273,7 @@ func TestAddBackoff(t *testing.T) {
 					t.Fatal("lock held")
 				}
 				e.m.lock.Release(1)
-				if h := e.m.Health(t.Context()); !slices.ContainsFunc(h.Fields, func(f core.Field) bool { return f.Name == "Adds paused until" }) {
+				if h := e.m.Health(t.Context()); !slices.ContainsFunc(h.Fields, func(f core.Field) bool { return f.Name == "Writes paused until" }) {
 					t.Errorf("health %+v", h)
 				}
 				downloads := len(e.http.urls())
@@ -622,7 +622,7 @@ func TestHealth(t *testing.T) {
 	if h := e.m.Health(t.Context()); len(h.Fields) != 0 || h.State != core.StateOK {
 		t.Errorf("before a list %+v", h)
 	}
-	e.m.setList(append(emojis("s", 37, false, 5000), emojis("a", 12, true, 6000)...))
+	e.m.setList(append(emojis("s", 37, false, 5000), emojis("a", 12, true, 6000)...), e.m.writeGen())
 	h := e.m.Health(t.Context())
 	if len(h.Fields) != 1 || !strings.HasPrefix(h.Fields[0].Value, "static 37/50, animated 12/50 (") {
 		t.Errorf("health %+v", h)

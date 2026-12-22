@@ -96,7 +96,7 @@
   },
   "busy": "Busy.",
   "@busy": {
-    "description": "Refusal: three adds already run; try again in a moment."
+    "description": "Refusal: three adds, or another rename, roles change or delete, already run; try again in a moment."
   },
   "name_invalid": "Name: 2–32 letters, digits or _.",
   "@name_invalid": {
@@ -108,7 +108,7 @@
   },
   "paused": "Rate limited until {until}.",
   "@paused": {
-    "description": "Refusal: Discord rate-limited adding emoji; until is a time Discord shows in the reader's time zone.",
+    "description": "Refusal: Discord rate-limited the emoji writes (adds, edits, deletes); until is a time Discord shows in the reader's time zone.",
     "placeholders": {
       "until": {
         "type": "String"
@@ -117,7 +117,7 @@
   },
   "rate_limited": "Rate limited.",
   "@rate_limited": {
-    "description": "Dashboard refusal: Discord rate-limited adding emoji; the page shows until when."
+    "description": "Dashboard refusal: Discord rate-limited the emoji writes; the page shows until when."
   },
   "name_in_use": "Name in use: {emoji}.",
   "@name_in_use": {
@@ -160,9 +160,9 @@
   "@not_added": {
     "description": "Result: the emoji wasn't added (Discord failed, or an earlier add of the same answer was rate-limited)."
   },
-  "out_of_time": "Not added: out of time.",
+  "out_of_time": "Out of time.",
   "@out_of_time": {
-    "description": "Result: no time was left in the command to add this emoji."
+    "description": "Result: no time was left in the command or request to add or delete this emoji."
   },
   "not_found": "Image not found.",
   "@not_found": {
@@ -339,6 +339,214 @@
   "source_bttv": "BTTV",
   "@source_bttv": {
     "description": "Source label: an emote from BetterTTV."
+  },
+  "cap_manage": "Manage emoji",
+  "@cap_manage": {
+    "description": "Access: the capability to rename and delete the server's emoji and restrict them to roles."
+  },
+  "cap_manage_help": "Rename and delete the server's emoji and restrict them to roles, by command or on the dashboard.",
+  "@cap_manage_help": {
+    "description": "Access: what the emoji.manage capability lets a member do."
+  },
+  "cmd_emoji_manage": "Rename or delete the server's emoji",
+  "@cmd_emoji_manage": {
+    "description": "Discord command description of /emoji-manage.",
+    "x-discord": "description"
+  },
+  "sub_rename": "Rename an emoji",
+  "@sub_rename": {
+    "description": "Discord command description of /emoji-manage rename.",
+    "x-discord": "description"
+  },
+  "sub_delete": "Delete an emoji",
+  "@sub_delete": {
+    "description": "Discord command description of /emoji-manage delete.",
+    "x-discord": "description"
+  },
+  "opt_manage_emoji": "The server's emoji: a choice or its name",
+  "@opt_manage_emoji": {
+    "description": "Discord option description: /emoji-manage's emoji, picked from the server's emoji or typed as a name.",
+    "x-discord": "description"
+  },
+  "opt_new_name": "New name: 2–32 letters, digits or _",
+  "@opt_new_name": {
+    "description": "Discord option description: /emoji-manage rename's new name.",
+    "x-discord": "description"
+  },
+  "emoji_not_found": "Emoji not found.",
+  "@emoji_not_found": {
+    "description": "Refusal: the server has no such emoji (deleted, or an ID of another server)."
+  },
+  "several_named": "Several emoji named {name}: pick one from the list.",
+  "@several_named": {
+    "description": "Refusal: a typed name matches several emoji whose names differ only in case.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "managed": "Managed by an integration.",
+  "@managed": {
+    "description": "Refusal: the emoji belongs to an integration (a Twitch subscriber emoji); only the integration changes it."
+  },
+  "unchanged": "Unchanged.",
+  "@unchanged": {
+    "description": "Result: the emoji already has that name or those roles; nothing was sent."
+  },
+  "not_changed": "Not changed.",
+  "@not_changed": {
+    "description": "Result: the edit or delete failed, or couldn't be confirmed."
+  },
+  "not_deleted": "Not deleted.",
+  "@not_deleted": {
+    "description": "Result: a delete of a batch not tried, because Discord rate-limited an earlier one."
+  },
+  "roles_refused": "Roles refused.",
+  "@roles_refused": {
+    "description": "Refusal: a role an emoji can't be restricted to (an integration's, a bot's or a subscription role, @everyone, one not found), more than 25 roles, or Discord refused the set."
+  },
+  "missing_manage": "Missing permission: Manage Expressions.",
+  "@missing_manage": {
+    "description": "Refusal: the bot lacks the Manage Expressions permission."
+  },
+  "renamed": "Renamed to {emoji}.",
+  "@renamed": {
+    "description": "Result: the emoji was renamed; emoji is the emoji under its new name.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      }
+    }
+  },
+  "deleted": "Deleted {name}.",
+  "@deleted": {
+    "description": "Result: the emoji was deleted; name is its name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "delete_confirm": "Delete {emoji} {name}? This can't be undone.",
+  "@delete_confirm": {
+    "description": "/emoji-manage delete's confirmation, above its Delete button; emoji shows the emoji, name is its name.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "button_delete": "Delete",
+  "@button_delete": {
+    "description": "Button: confirms deleting the emoji."
+  },
+  "roles_everyone": "everyone",
+  "@roles_everyone": {
+    "description": "Mod-log line: an emoji usable by every member (no roles)."
+  },
+  "list_sep": ", ",
+  "@list_sep": {
+    "description": "Mod-log line: the separator between two roles."
+  },
+  "log_renamed": "Emoji renamed: {emoji} {old} → {new} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+  "@log_renamed": {
+    "description": "Mod-log line: an emoji was renamed from old to new; user is the member's ID, via how they asked.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      },
+      "old": {
+        "type": "String"
+      },
+      "new": {
+        "type": "String"
+      },
+      "user": {
+        "type": "String"
+      },
+      "via": {
+        "type": "String"
+      }
+    }
+  },
+  "log_roles": "Emoji roles: {emoji} · {roles} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+  "@log_roles": {
+    "description": "Mod-log line: the roles allowed to use an emoji changed; roles are the role mentions, or everyone.",
+    "placeholders": {
+      "emoji": {
+        "type": "String"
+      },
+      "roles": {
+        "type": "String"
+      },
+      "user": {
+        "type": "String"
+      },
+      "via": {
+        "type": "String"
+      }
+    }
+  },
+  "log_deleted": "Emoji deleted: {name} ({id}) · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+  "@log_deleted": {
+    "description": "Mod-log line: an emoji was deleted; name and id are the emoji's.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "id": {
+        "type": "String"
+      },
+      "user": {
+        "type": "String"
+      },
+      "via": {
+        "type": "String"
+      }
+    }
+  },
+  "manage_reason": "{user} ({id}) via {via, select, dashboard {dashboard} other {command}}: {action, select, rename {rename {old} → {new}} roles {roles} other {delete}}",
+  "@manage_reason": {
+    "description": "Discord audit log reason of an emoji rename, roles change or delete: the member, how they asked, the change.",
+    "placeholders": {
+      "user": {
+        "type": "String"
+      },
+      "id": {
+        "type": "String"
+      },
+      "via": {
+        "type": "String"
+      },
+      "action": {
+        "type": "String"
+      },
+      "old": {
+        "type": "String"
+      },
+      "new": {
+        "type": "String"
+      }
+    }
+  },
+  "audit_delete": "emoji delete: {names} ({done, number} of {total, number})",
+  "@audit_delete": {
+    "description": "Dashboard audit summary of a delete of several emoji: the names deleted, how many of how many asked.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      },
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
   },
   "settings.title": "Emoji",
   "@settings.title": {

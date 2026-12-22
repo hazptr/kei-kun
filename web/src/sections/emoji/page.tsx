@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { ManagedGrid } from "./manage";
 import {
   addBody,
   emojiImage,
@@ -51,7 +52,7 @@ import {
 // panel (Search: 7TV results with previews through the bot, one picked, named and added; Paste:
 // emoji or links read into rows to name and add one by one; Upload: a file, a name and its
 // preview). Every add, done or refused, reloads the list: the slots and the pause move
-// with it.
+// with it. For emoji.manage the grid is ManagedGrid (manage.tsx): each emoji's menu and Select.
 
 /** /m/emoji. */
 export function EmojiPage() {
@@ -111,6 +112,8 @@ function ListView({ list }: { readonly list: List }) {
           <p className="rounded-lg border p-6 text-center text-muted-foreground text-sm">
             {t("emoji.none")}
           </p>
+        ) : list.canManage ? (
+          <ManagedGrid emoji={list.emoji} />
         ) : (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
             {list.emoji.map((e) => (

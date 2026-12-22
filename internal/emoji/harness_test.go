@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -206,7 +207,8 @@ func answerWith(req *http.Request, s served) (*http.Response, error) {
 	}, nil
 }
 
-// fakePoster records the mod-log posts.
+// fakePoster records the mod-log posts. Like logpost's queue it drops a post whose ctx is
+// cancelled.
 type fakePoster struct {
 	mu    sync.Mutex
 	posts []post
@@ -217,7 +219,10 @@ type post struct {
 	post    logpost.Post
 }
 
-func (p *fakePoster) Enqueue(_ context.Context, ch snowflake.ID, lp logpost.Post) {
+func (p *fakePoster) Enqueue(ctx context.Context, ch snowflake.ID, lp logpost.Post) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.posts = append(p.posts, post{ch, lp})

@@ -23,10 +23,14 @@ import (
 const (
 	chanA     = snowflake.ID(1215000000000000050)
 	adderRole = snowflake.ID(1215000000000000030) // Create Expressions
+	// managerRole holds Manage Expressions.
+	managerRole = snowflake.ID(1215000000000000031)
 	// permsAdd is a member who may add emoji by hand: Create Expressions.
 	permsAdd = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionCreateGuildExpressions
 	// permsPlain is a member without it.
 	permsPlain = discord.PermissionViewChannel | discord.PermissionSendMessages
+	// permsManage is a member who may manage emoji by hand: Manage Expressions.
+	permsManage = discord.PermissionViewChannel | discord.PermissionSendMessages | discord.PermissionManageGuildExpressions
 )
 
 // cmdEnv is env with the module on an inline host: interactions run to completion in OnEvent.
@@ -48,6 +52,7 @@ func newCmdEnv(t *testing.T, opts ...envOpts) *cmdEnv {
 	e.caches.AddGuild(discord.CacheGuild{Guild: discord.Guild{ID: discordtest.GuildID, OwnerID: otherBot}})
 	e.caches.AddRole(discord.Role{ID: discordtest.GuildID, GuildID: discordtest.GuildID, Permissions: permsPlain})
 	e.caches.AddRole(discord.Role{ID: adderRole, GuildID: discordtest.GuildID, Permissions: permsAdd, Position: 1})
+	e.caches.AddRole(discord.Role{ID: managerRole, GuildID: discordtest.GuildID, Permissions: permsManage, Position: 2})
 	h := host.New(host.Config{
 		Locales: i18ntest.Fixed{Printer: p}, GuildID: discordtest.GuildID, Intents: gateway.IntentGuilds,
 		Inline: true, Access: accesstest.Live(t, accesstest.NewDoc(accesstest.Roles(nil, nil)), e.m), Members: client.Caches,
@@ -76,10 +81,14 @@ func (e *cmdEnv) run(typ int, data string, perms discord.Permissions) []discordt
 // runWith is run with extra top-level members (`,"message":{…}` for a component).
 func (e *cmdEnv) runWith(typ int, data, extra string, perms discord.Permissions) []discordtest.Response {
 	e.t.Helper()
-	roles := ""
+	var held []string
 	if perms.Has(discord.PermissionCreateGuildExpressions) {
-		roles = fmt.Sprintf("%q", adderRole.String())
+		held = append(held, fmt.Sprintf("%q", adderRole.String()))
 	}
+	if perms.Has(discord.PermissionManageGuildExpressions) {
+		held = append(held, fmt.Sprintf("%q", managerRole.String()))
+	}
+	roles := strings.Join(held, ",")
 	payload := fmt.Sprintf(`{"type":%d,"id":"1","application_id":"2","token":"t","guild_id":"%d","channel_id":"%d",
 		"channel":{"id":"%d","type":0,"guild_id":"%d","name":"general"},
 		"member":{"user":{"id":"%d","username":"someone"},"roles":[%s],"permissions":"%d"},"locale":"en-US","data":%s%s}`,
@@ -88,7 +97,7 @@ func (e *cmdEnv) runWith(typ int, data, extra string, perms discord.Permissions)
 		ev  *events.InteractionCreate
 		got *discordtest.Responses
 	)
-	if typ == 2 && strings.Contains(data, `"type":1,"id":"4","name":"emoji"`) {
+	if typ == 2 && (strings.Contains(data, `"type":1,"id":"4","name":"emoji"`) || strings.Contains(data, `"type":1,"id":"4","name":"emoji-manage"`)) {
 		ev, got = discordtest.Slash(e.client, payload)
 	} else {
 		ev, got = discordtest.Interaction(e.client, payload)
@@ -208,11 +217,17 @@ func TestCommandsShape(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	cmds := e.m.Commands()
-	if len(cmds) != 1 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 3 {
+	if len(cmds) != 2 || cmds[0].Create.Name != cmdEmoji || cmds[0].Timeout != timeout || len(cmds[0].Caps) != 3 ||
+		cmds[1].Create.Name != cmdManage || cmds[1].Timeout != timeout || len(cmds[1].Caps) != 2 {
 		t.Fatalf("commands %+v", cmds)
 	}
 	for path, c := range cmds[0].Caps {
 		if c != CapAdd {
+			t.Errorf("%s: %s", path, c)
+		}
+	}
+	for path, c := range cmds[1].Caps {
+		if c != CapManage {
 			t.Errorf("%s: %s", path, c)
 		}
 	}

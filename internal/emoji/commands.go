@@ -41,7 +41,8 @@ const (
 	maxChoiceName = 100
 )
 
-// Commands implements core.Commander: /emoji add and /emoji upload, both under emoji.add.
+// Commands implements core.Commander: /emoji (add, upload, 7tv) under emoji.add and
+// /emoji-manage (rename, delete) under emoji.manage.
 func (m *Module) Commands() []core.Command {
 	desc := func(msg core.Msg) (string, map[discord.Locale]string) {
 		return msg.English(), m.locales.Descriptions(msg)
@@ -82,7 +83,7 @@ func (m *Module) Commands() []core.Command {
 			r.SlashCommand("/emoji/"+sub7TV, m.slash7TV)
 			r.Autocomplete("/emoji/"+sub7TV, m.autocomplete7TV)
 		},
-	}}
+	}, m.manageCommand()}
 }
 
 // MessageCommands implements core.MessageCommander: Add emoji, under emoji.add.
@@ -100,21 +101,25 @@ func (m *Module) MessageCommands() []core.MessageCommand {
 
 // Components implements core.Interactive: Add emoji's modals, one emoji
 // ("/emoji/steal/<a|s>/<id>", its name editable) and several ("/emoji/pick", a multi-select),
-// and /emoji 7tv's Add button ("/emoji/add/7tv/<id>/<name>"). Everything rides in the custom
-// IDs and values, so a modal or button survives a restart.
+// /emoji 7tv's Add button ("/emoji/add/7tv/<id>/<name>") and /emoji-manage delete's Delete
+// button ("/emoji/manage/delete/<id>"). Everything rides in the custom IDs and values, so a
+// modal or button survives a restart.
 func (m *Module) Components(r handler.Router) {
 	r.Modal("/steal/{kind}/{id}", m.modalOne)
 	r.Modal("/pick", m.modalPick)
 	r.ButtonComponent(addButtonPattern, m.button7TV)
+	r.ButtonComponent(deleteButtonPattern, m.buttonDelete)
 }
 
 // addButtonPattern is the Add button's custom ID pattern under the module.
 const addButtonPattern = "/add/7tv/{id}/{name}"
 
-// ComponentCaps implements core.Interactive: the modals and the button are emoji.add, checked
-// again on submit and press.
+// ComponentCaps implements core.Interactive: the modals and the Add button are emoji.add, the
+// Delete button emoji.manage, each checked again on submit and press.
 func (*Module) ComponentCaps() map[string]core.CapID {
-	return map[string]core.CapID{"/steal/{kind}/{id}": CapAdd, "/pick": CapAdd, addButtonPattern: CapAdd}
+	return map[string]core.CapID{
+		"/steal/{kind}/{id}": CapAdd, "/pick": CapAdd, addButtonPattern: CapAdd, deleteButtonPattern: CapManage,
+	}
 }
 
 // item is one add of a batch: its input and the name given ("" for the default).

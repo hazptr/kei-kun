@@ -135,12 +135,13 @@ func TestSectionRoutes(t *testing.T) {
 	for _, ep := range s.Endpoints {
 		got[ep.Method+" "+ep.Path] = ep
 	}
-	if s.Cap != webapi.CapUse || len(got) != 6 {
+	if s.Cap != webapi.CapUse || len(got) != 9 {
 		t.Fatalf("section %+v", s)
 	}
 	for route, want := range map[string]core.CapID{
 		"GET /emoji": webapi.CapUse, "POST /emoji/resolve": CapAdd, "POST /emoji": CapAdd, "POST /emoji/upload": CapAdd,
 		"GET /emoji/search": CapAdd, "GET /emoji/preview/{source}/{id}": CapAdd,
+		"PATCH /emoji/{id}": CapManage, "POST /emoji/delete": CapManage, "GET /emoji/roles": CapManage,
 	} {
 		if got[route].Cap != want {
 			t.Errorf("%s: %s, want %s", route, got[route].Cap, want)
@@ -151,6 +152,11 @@ func TestSectionRoutes(t *testing.T) {
 	}
 	if ep := got["POST /emoji/upload"]; ep.BodyLimit != MaxUploadBody || ep.Timeout < addWorst || !ep.Multipart {
 		t.Errorf("upload route %+v", ep)
+	}
+	for _, route := range []string{"PATCH /emoji/{id}", "POST /emoji/delete"} {
+		if ep := got[route]; ep.Kind != webapi.KindChange || ep.Timeout != addRouteTimeout || ep.Multipart {
+			t.Errorf("%s %+v", route, ep)
+		}
 	}
 	if got["POST /emoji/resolve"].Kind != webapi.KindQuery {
 		t.Error("resolve is audited")

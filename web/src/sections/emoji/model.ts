@@ -1,10 +1,14 @@
 import {
   type AddEmoji,
+  MaxDelete,
+  MaxEmojiRoles,
   MaxImage,
   MaxName,
   MinName,
+  PathDelete,
   PathEmoji,
   PathResolve,
+  PathRoles,
   PathSearch,
   PathUpload,
   type Period,
@@ -23,6 +27,10 @@ export const apiBase = "/api/m/emoji";
 
 /** The capability that adds emoji (emoji.add; Create Expressions required). */
 export const capAdd = "emoji.add";
+
+/** The capability that renames, restricts and deletes emoji (emoji.manage; Manage Expressions
+ * required). */
+export const capManage = "emoji.manage";
 
 /** The query key of the server's emoji. */
 export const listKey = ["emoji", "list"] as const;
@@ -129,4 +137,32 @@ export function pauseTime(iso: string): string {
     minute: "2-digit",
     second: "2-digit",
   });
+}
+
+/** PATCH /emoji/{id}'s path. */
+export function editPath(id: string): string {
+  return `${apiBase}${PathEmoji}/${encodeURIComponent(id)}`;
+}
+
+/** POST /emoji/delete's path. */
+export const deletePath = `${apiBase}${PathDelete}`;
+
+/** GET /emoji/roles's path. */
+export const rolesPath = `${apiBase}${PathRoles}`;
+
+/** The query key of the roles an emoji's roles may add. */
+export const rolesKey = ["emoji", "roles"] as const;
+
+/** How many emoji one delete takes. */
+export const maxDelete = MaxDelete;
+
+/** How many roles an emoji may hold: MaxEmojiRoles, or as many as it held when that is more. */
+export function rolesFit(roles: readonly string[], held: readonly string[]): boolean {
+  return roles.length <= Math.max(MaxEmojiRoles, held.length);
+}
+
+/** An emoji's image on Discord's CDN at 128 px, animated when it is: Open image. */
+export function openImageUrl(id: string, animated: boolean): string {
+  const base = `https://cdn.discordapp.com/emojis/${encodeURIComponent(id)}.webp?size=128`;
+  return animated ? `${base}&animated=true` : base;
 }

@@ -124,7 +124,7 @@ describe("emoji page", () => {
       minute: "2-digit",
       second: "2-digit",
     });
-    expect(await screen.findByText(`Adds rate limited until ${time}`)).toBeDefined();
+    expect(await screen.findByText(`Writes paused until ${time}`)).toBeDefined();
   });
 
   it("shows the list's failure", async () => {
@@ -206,7 +206,7 @@ describe("emoji page", () => {
     await user.click(screen.getByRole("button", { name: "Read" }));
     await user.click(await screen.findByRole("button", { name: "Add party" }));
     expect(await screen.findByText("Rate limited.")).toBeDefined();
-    expect(await screen.findByText(/^Adds rate limited until/)).toBeDefined();
+    expect(await screen.findByText(/^Writes paused until/)).toBeDefined();
     expect(calls).toHaveLength(2);
     // The row can try again.
     expect(screen.getByRole("button", { name: "Add party" }).hasAttribute("disabled")).toBe(false);

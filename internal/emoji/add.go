@@ -102,6 +102,8 @@ const (
 	SourceUnavailable
 	// SourceOff is a source switched off in the settings (409 source_off).
 	SourceOff
+	// NotFound is an emoji to change the server doesn't have (404 not_found).
+	NotFound
 )
 
 // Refusal is why an add didn't happen: zero when it did.
@@ -323,7 +325,7 @@ func (p *Prepared) Run(ctx context.Context) (Result, Refusal, error) {
 	if until := m.pausedUntil(); !until.IsZero() {
 		return Result{}, Refusal{Kind: Paused, Msg: msgPaused(discordTime(until)), Until: until}, nil
 	}
-	if !m.botMay() {
+	if !m.botMay(false) {
 		return Result{}, refused(msgMissingPermission()), nil
 	}
 	before, ref := m.list(ctx)
@@ -350,9 +352,10 @@ func (p *Prepared) Run(ctx context.Context) (Result, Refusal, error) {
 func (m *Module) list(ctx context.Context) ([]discord.Emoji, Refusal) {
 	lctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
+	gen := m.writeGen()
 	list, err := m.rest.GetEmojis(m.guild, rest.WithCtx(lctx))
 	if err == nil {
-		m.setList(list)
+		m.setList(list, gen)
 		return list, Refusal{}
 	}
 	if until, ok := m.backoffFrom(ctx, err); ok {
@@ -413,13 +416,14 @@ func (p *Prepared) relist(ctx context.Context, before []discord.Emoji) (discord.
 	m := p.m
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), relistTimeout)
 	defer cancel()
+	gen := m.writeGen()
 	list, err := m.rest.GetEmojis(m.guild, rest.WithCtx(rctx))
 	if err != nil {
 		m.backoffFrom(rctx, err)
 		m.log.WarnContext(rctx, "emoji create unconfirmed", slog.String("name", p.name), slog.Any("err", err))
 		return discord.Emoji{}, refused(msgNotAdded())
 	}
-	m.setList(list)
+	m.setList(list, gen)
 	known := map[snowflake.ID]bool{}
 	for _, e := range before {
 		known[e.ID] = true
@@ -440,6 +444,7 @@ func (m *Module) added(ctx context.Context, p *Prepared, e discord.Emoji) {
 	if !slices.ContainsFunc(m.slots.list, func(x discord.Emoji) bool { return x.ID == e.ID }) {
 		m.slots.list = append(slices.Clone(m.slots.list), e)
 	}
+	m.slots.writes++
 	m.mu.Unlock()
 	m.log.InfoContext(ctx, "emoji added", slog.String("name", e.Name), slog.Uint64("emoji", uint64(e.ID)),
 		slog.String("source", string(p.in.Kind)), slog.Uint64("by", uint64(p.actor.ID)), slog.String("via", string(p.actor.Via)))
@@ -450,7 +455,7 @@ func (m *Module) added(ctx context.Context, p *Prepared, e discord.Emoji) {
 	pr := m.locales.ForServer()
 	line := pr.Text(msgLogAdded(mention(e), discordfmt.EscapeInline(e.Name), sourceLabel(p.in.Kind),
 		p.actor.ID.String(), string(p.actor.Via)))
-	m.posts.Enqueue(ctx, ch, logpost.Post{Content: line})
+	m.posts.Enqueue(context.WithoutCancel(ctx), ch, logpost.Post{Content: line})
 }
 
 // reason is the create's audit log reason, in the server's language, cut to Discord's 512.
@@ -488,7 +493,7 @@ func sourceLabel(k Kind) core.Msg {
 	return msgSourceDiscord()
 }
 
-// backoffFrom sets the adds' backoff from err when it is a 429 (Retry-After, else the body's
+// backoffFrom sets the emoji writes' backoff (adds, edits, deletes) from err when it is a 429 (Retry-After, else the body's
 // retry_after; within [minBackoff, maxBackoff]) or the limiter's wait past the call's deadline
 // while ctx, the caller's, is live (limiterBackoff); false for any other error.
 func (m *Module) backoffFrom(ctx context.Context, err error) (time.Time, bool) {
@@ -509,7 +514,7 @@ func (m *Module) backoffFrom(ctx context.Context, err error) (time.Time, bool) {
 	}
 	until = m.paused
 	m.mu.Unlock()
-	m.log.WarnContext(ctx, "emoji adds paused", slog.Duration("wait", wait), slog.Time("until", until))
+	m.log.WarnContext(ctx, "emoji writes paused", slog.Duration("wait", wait), slog.Time("until", until))
 	return until, true
 }
 
@@ -547,7 +552,7 @@ func bodyRetryAfter(body []byte) (float64, bool) {
 	return seconds(strconv.FormatFloat(*v.RetryAfter, 'f', -1, 64))
 }
 
-// pausedUntil is the adds' backoff end, zero once passed.
+// pausedUntil is the emoji writes' backoff end, zero once passed.
 func (m *Module) pausedUntil() time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -557,20 +562,35 @@ func (m *Module) pausedUntil() time.Time {
 	return m.paused
 }
 
-// botMay reports whether the bot holds Create Expressions by the cache; a member the cache can't
-// resolve passes (Discord decides: 50013).
-func (m *Module) botMay() bool {
+// botMay reports whether the bot holds Create Expressions (an add), or Manage Expressions
+// (manage: a rename, a roles change, a delete), by the cache; a member the cache can't resolve
+// passes (Discord decides: 50013).
+func (m *Module) botMay(manage bool) bool {
 	perms, err := core.EffectivePermissions(m.caches, m.guild, m.self.ID())
 	if err != nil {
 		return true
 	}
-	return perms.Has(discord.PermissionCreateGuildExpressions) || perms.Has(discord.PermissionAdministrator)
+	perm := discord.PermissionCreateGuildExpressions
+	if manage {
+		perm = discord.PermissionManageGuildExpressions
+	}
+	return perms.Has(perm) || perms.Has(discord.PermissionAdministrator)
 }
 
-// setList replaces the slot cache with a fresh list.
-func (m *Module) setList(list []discord.Emoji) {
+// writeGen is the slot cache's write count, read before a list read for setList.
+func (m *Module) writeGen() uint64 {
 	m.mu.Lock()
-	m.slots = slotCache{list: list, at: m.now()}
+	defer m.mu.Unlock()
+	return m.slots.writes
+}
+
+// setList replaces the slot cache with a list read that started at write count gen; a write
+// recorded since makes the list older than the cache, and it is dropped.
+func (m *Module) setList(list []discord.Emoji, gen uint64) {
+	m.mu.Lock()
+	if m.slots.writes == gen {
+		m.slots = slotCache{list: list, at: m.now(), writes: gen}
+	}
 	m.mu.Unlock()
 }
 

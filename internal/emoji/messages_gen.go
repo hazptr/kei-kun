@@ -13,6 +13,15 @@ func msgAdded(emoji string) core.Msg {
 	}
 }
 
+// msgAuditDelete: "emoji delete: {names} ({done, number} of {total, number})"
+func msgAuditDelete(names string, done, total int) core.Msg {
+	return core.Msg{
+		ID:      "emoji.audit_delete",
+		Args:    []core.Arg{{Name: "names", Value: names}, {Name: "done", Value: done}, {Name: "total", Value: total}},
+		Pattern: "emoji delete: {names} ({done, number} of {total, number})",
+	}
+}
+
 // msgBttvUnavailable: "BTTV unavailable."
 func msgBttvUnavailable() core.Msg {
 	return core.Msg{
@@ -37,6 +46,14 @@ func msgButtonAdd() core.Msg {
 	}
 }
 
+// msgButtonDelete: "Delete"
+func msgButtonDelete() core.Msg {
+	return core.Msg{
+		ID:      "emoji.button_delete",
+		Pattern: "Delete",
+	}
+}
+
 // msgCapAdd: "Add emoji"
 func msgCapAdd() core.Msg {
 	return core.Msg{
@@ -50,6 +67,22 @@ func msgCapAddHelp() core.Msg {
 	return core.Msg{
 		ID:      "emoji.cap_add_help",
 		Pattern: "Add emoji from messages, emoji links and image files, by command or on the dashboard.",
+	}
+}
+
+// msgCapManage: "Manage emoji"
+func msgCapManage() core.Msg {
+	return core.Msg{
+		ID:      "emoji.cap_manage",
+		Pattern: "Manage emoji",
+	}
+}
+
+// msgCapManageHelp: "Rename and delete the server's emoji and restrict them to roles, by command or on the dashboard."
+func msgCapManageHelp() core.Msg {
+	return core.Msg{
+		ID:      "emoji.cap_manage_help",
+		Pattern: "Rename and delete the server's emoji and restrict them to roles, by command or on the dashboard.",
 	}
 }
 
@@ -78,6 +111,32 @@ func msgCmdEmoji() core.Msg {
 	}
 }
 
+// msgCmdEmojiManage: "Rename or delete the server's emoji"
+func msgCmdEmojiManage() core.Msg {
+	return core.Msg{
+		ID:      "emoji.cmd_emoji_manage",
+		Pattern: "Rename or delete the server's emoji",
+	}
+}
+
+// msgDeleteConfirm: "Delete {emoji} {name}? This can't be undone."
+func msgDeleteConfirm(emoji, name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.delete_confirm",
+		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "name", Value: name}},
+		Pattern: "Delete {emoji} {name}? This can't be undone.",
+	}
+}
+
+// msgDeleted: "Deleted {name}."
+func msgDeleted(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.deleted",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Deleted {name}.",
+	}
+}
+
 // msgDiscordUnavailable: "Discord unavailable."
 func msgDiscordUnavailable() core.Msg {
 	return core.Msg{
@@ -91,6 +150,14 @@ func msgDownloadFailed() core.Msg {
 	return core.Msg{
 		ID:      "emoji.download_failed",
 		Pattern: "Download failed.",
+	}
+}
+
+// msgEmojiNotFound: "Emoji not found."
+func msgEmojiNotFound() core.Msg {
+	return core.Msg{
+		ID:      "emoji.emoji_not_found",
+		Pattern: "Emoji not found.",
 	}
 }
 
@@ -143,12 +210,72 @@ func msgLine(name string, result core.Msg) core.Msg {
 	}
 }
 
+// msgListSep: ", "
+func msgListSep() core.Msg {
+	return core.Msg{
+		ID:      "emoji.list_sep",
+		Pattern: ", ",
+	}
+}
+
 // msgLogAdded: "Emoji added: {emoji} {name} · {source} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}"
 func msgLogAdded(emoji, name string, source core.Msg, user, via string) core.Msg {
 	return core.Msg{
 		ID:      "emoji.log_added",
 		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "name", Value: name}, {Name: "source", Value: source}, {Name: "user", Value: user}, {Name: "via", Value: via}},
 		Pattern: "Emoji added: {emoji} {name} · {source} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+	}
+}
+
+// msgLogDeleted: "Emoji deleted: {name} ({id}) · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}"
+func msgLogDeleted(name, id, user, via string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.log_deleted",
+		Args:    []core.Arg{{Name: "name", Value: name}, {Name: "id", Value: id}, {Name: "user", Value: user}, {Name: "via", Value: via}},
+		Pattern: "Emoji deleted: {name} ({id}) · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+	}
+}
+
+// msgLogRenamed: "Emoji renamed: {emoji} {old} → {new} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}"
+func msgLogRenamed(emoji, old, new, user, via string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.log_renamed",
+		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "old", Value: old}, {Name: "new", Value: new}, {Name: "user", Value: user}, {Name: "via", Value: via}},
+		Pattern: "Emoji renamed: {emoji} {old} → {new} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+	}
+}
+
+// msgLogRoles: "Emoji roles: {emoji} · {roles} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}"
+func msgLogRoles(emoji, roles, user, via string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.log_roles",
+		Args:    []core.Arg{{Name: "emoji", Value: emoji}, {Name: "roles", Value: roles}, {Name: "user", Value: user}, {Name: "via", Value: via}},
+		Pattern: "Emoji roles: {emoji} · {roles} · by <@{user}>{via, select, dashboard { (Dashboard)} other {}}",
+	}
+}
+
+// msgManageReason: "{user} ({id}) via {via, select, dashboard {dashboard} other {command}}: {action, select, rename {rename {old} → {new}} roles {roles} other {delete}}"
+func msgManageReason(user, id, via, action, old, new string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.manage_reason",
+		Args:    []core.Arg{{Name: "user", Value: user}, {Name: "id", Value: id}, {Name: "via", Value: via}, {Name: "action", Value: action}, {Name: "old", Value: old}, {Name: "new", Value: new}},
+		Pattern: "{user} ({id}) via {via, select, dashboard {dashboard} other {command}}: {action, select, rename {rename {old} → {new}} roles {roles} other {delete}}",
+	}
+}
+
+// msgManaged: "Managed by an integration."
+func msgManaged() core.Msg {
+	return core.Msg{
+		ID:      "emoji.managed",
+		Pattern: "Managed by an integration.",
+	}
+}
+
+// msgMissingManage: "Missing permission: Manage Expressions."
+func msgMissingManage() core.Msg {
+	return core.Msg{
+		ID:      "emoji.missing_manage",
+		Pattern: "Missing permission: Manage Expressions.",
 	}
 }
 
@@ -249,6 +376,22 @@ func msgNotAvailable() core.Msg {
 	}
 }
 
+// msgNotChanged: "Not changed."
+func msgNotChanged() core.Msg {
+	return core.Msg{
+		ID:      "emoji.not_changed",
+		Pattern: "Not changed.",
+	}
+}
+
+// msgNotDeleted: "Not deleted."
+func msgNotDeleted() core.Msg {
+	return core.Msg{
+		ID:      "emoji.not_deleted",
+		Pattern: "Not deleted.",
+	}
+}
+
 // msgNotFound: "Image not found."
 func msgNotFound() core.Msg {
 	return core.Msg{
@@ -313,11 +456,27 @@ func msgOptFile() core.Msg {
 	}
 }
 
+// msgOptManageEmoji: "The server's emoji: a choice or its name"
+func msgOptManageEmoji() core.Msg {
+	return core.Msg{
+		ID:      "emoji.opt_manage_emoji",
+		Pattern: "The server's emoji: a choice or its name",
+	}
+}
+
 // msgOptName: "Name, with one emoji only: 2–32 letters, digits or _"
 func msgOptName() core.Msg {
 	return core.Msg{
 		ID:      "emoji.opt_name",
 		Pattern: "Name, with one emoji only: 2–32 letters, digits or _",
+	}
+}
+
+// msgOptNewName: "New name: 2–32 letters, digits or _"
+func msgOptNewName() core.Msg {
+	return core.Msg{
+		ID:      "emoji.opt_new_name",
+		Pattern: "New name: 2–32 letters, digits or _",
 	}
 }
 
@@ -329,11 +488,11 @@ func msgOptUploadName() core.Msg {
 	}
 }
 
-// msgOutOfTime: "Not added: out of time."
+// msgOutOfTime: "Out of time."
 func msgOutOfTime() core.Msg {
 	return core.Msg{
 		ID:      "emoji.out_of_time",
-		Pattern: "Not added: out of time.",
+		Pattern: "Out of time.",
 	}
 }
 
@@ -371,6 +530,31 @@ func msgReason(user, id, via string, source core.Msg, ref string) core.Msg {
 	}
 }
 
+// msgRenamed: "Renamed to {emoji}."
+func msgRenamed(emoji string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.renamed",
+		Args:    []core.Arg{{Name: "emoji", Value: emoji}},
+		Pattern: "Renamed to {emoji}.",
+	}
+}
+
+// msgRolesEveryone: "everyone"
+func msgRolesEveryone() core.Msg {
+	return core.Msg{
+		ID:      "emoji.roles_everyone",
+		Pattern: "everyone",
+	}
+}
+
+// msgRolesRefused: "Roles refused."
+func msgRolesRefused() core.Msg {
+	return core.Msg{
+		ID:      "emoji.roles_refused",
+		Pattern: "Roles refused.",
+	}
+}
+
 // msgSearchBusy: "7TV search busy."
 func msgSearchBusy() core.Msg {
 	return core.Msg{
@@ -392,6 +576,15 @@ func msgSeventvUnavailable() core.Msg {
 	return core.Msg{
 		ID:      "emoji.seventv_unavailable",
 		Pattern: "7TV unavailable.",
+	}
+}
+
+// msgSeveralNamed: "Several emoji named {name}: pick one from the list."
+func msgSeveralNamed(name string) core.Msg {
+	return core.Msg{
+		ID:      "emoji.several_named",
+		Args:    []core.Arg{{Name: "name", Value: name}},
+		Pattern: "Several emoji named {name}: pick one from the list.",
 	}
 }
 
@@ -468,6 +661,22 @@ func msgSubAdd() core.Msg {
 	}
 }
 
+// msgSubDelete: "Delete an emoji"
+func msgSubDelete() core.Msg {
+	return core.Msg{
+		ID:      "emoji.sub_delete",
+		Pattern: "Delete an emoji",
+	}
+}
+
+// msgSubRename: "Rename an emoji"
+func msgSubRename() core.Msg {
+	return core.Msg{
+		ID:      "emoji.sub_rename",
+		Pattern: "Rename an emoji",
+	}
+}
+
 // msgSubUpload: "Add an image file as an emoji"
 func msgSubUpload() core.Msg {
 	return core.Msg{
@@ -490,6 +699,14 @@ func msgTooMany(max int) core.Msg {
 		ID:      "emoji.too_many",
 		Args:    []core.Arg{{Name: "max", Value: max}},
 		Pattern: "Over {max, number} emoji.",
+	}
+}
+
+// msgUnchanged: "Unchanged."
+func msgUnchanged() core.Msg {
+	return core.Msg{
+		ID:      "emoji.unchanged",
+		Pattern: "Unchanged.",
 	}
 }
 
