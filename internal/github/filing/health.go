@@ -4,13 +4,15 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hazptr/kei-kun/internal/core"
 	"github.com/hazptr/kei-kun/internal/discordfmt"
 )
 
 const (
-	// failingAfter is the checks GitHub didn't answer in a row from which health degrades.
+	// failingAfter is the checks, or reads of a repository's forms, GitHub didn't answer in a row
+	// from which health degrades.
 	failingAfter = 3
 	dateFormat   = "2006-01-02"
 )
@@ -24,8 +26,9 @@ type Health struct {
 	Problems []string
 }
 
-// Health reports the account and its expiry, the targets that are unavailable and the forms that
-// are switched on but can't be offered (ADR 0026 §13).
+// Health reports the account and its expiry, a previous token that wasn't revoked, the targets that
+// are unavailable or whose forms can't be read, and the forms that are switched on but can't be
+// offered (ADR 0026 §13).
 func (s *Service) Health(ctx context.Context) Health {
 	var h Health
 	if len(s.Problems) > 0 {
@@ -41,8 +44,10 @@ func (s *Service) Health(ctx context.Context) Health {
 		h.Problems = append(h.Problems, err.Error())
 		return h
 	}
-	if revOK && !rev.finished.IsZero() && !rev.revoked {
-		h.Fields = append(h.Fields, core.Field{Name: "Previous token", Value: "@" + rev.login + ": not revoked"})
+	if revOK {
+		if what := revocationProblem(&rev, s.Now()); what != "" {
+			h.Problems = append(h.Problems, "Previous token of @"+discordfmt.Escape(rev.login)+" "+what)
+		}
 	}
 	if !ok {
 		return h
@@ -63,8 +68,26 @@ func (s *Service) Health(ctx context.Context) Health {
 		h.Problems = append(h.Problems, discordfmt.Escape(ts[i].name)+": "+strings.ReplaceAll(string(ts[i].problem), "_", " "))
 	}
 	h.Fields = append(h.Fields, core.Field{Name: "Filing targets", Value: strconv.Itoa(available) + "/" + strconv.Itoa(len(ts)) + " available"})
+	for i := range ts {
+		if f, ok := s.readFailed(&ts[i]); ok && f.times >= failingAfter {
+			h.Problems = append(h.Problems, discordfmt.Escape(ts[i].name)+": reading forms failing: "+f.err.Error())
+		}
+	}
 	h.Problems = append(h.Problems, s.formsHealth(ts)...)
 	return h
+}
+
+// revocationProblem is what is wrong with a replaced token's revocation; "" for nothing.
+func revocationProblem(r *revocation, now time.Time) string {
+	switch {
+	case r.late(now):
+		return "not revoked yet"
+	case r.state == RevocationStateFailed:
+		return "not revoked"
+	case r.state == RevocationStateUnreadable:
+		return "unreadable"
+	}
+	return ""
 }
 
 func (s *Service) accountHealth(a *account, h *Health) {

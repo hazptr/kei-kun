@@ -240,13 +240,18 @@ func deleteOtherForms(ctx context.Context, q db.DBTX, guild snowflake.ID, id int
 	return nil
 }
 
-// revocation is the last replaced or disconnected token's; finished is zero while it runs.
+// revocation is the last replaced or disconnected token's. accepted is when GitHub took the request
+// to revoke it, zero until then; finished is zero while state is running.
 type revocation struct {
 	login    string
+	state    RevocationState
 	started  time.Time
+	accepted time.Time
 	finished time.Time
-	revoked  bool
 }
+
+// running reports whether the token is still to be revoked.
+func (r *revocation) running() bool { return r.state == RevocationStateRunning }
 
 // readRevocation is the last revocation; false for none.
 func readRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID) (revocation, bool, error) {
@@ -257,12 +262,16 @@ func readRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID) (revocat
 	if err != nil {
 		return revocation{}, false, fmt.Errorf("read revocation: %w", err)
 	}
-	return revocation{login: r.Login, started: r.StartedAt, finished: fromTime(r.FinishedAt), revoked: r.Revoked}, true, nil
+	return revocation{
+		login: r.Login, state: RevocationState(r.State), started: r.StartedAt, accepted: fromTime(r.AcceptedAt),
+		finished: fromTime(r.FinishedAt),
+	}, true, nil
 }
 
-func putRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID, r revocation) error {
+// putRevocation makes r, just started or over at once, the last revocation.
+func putRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID, r *revocation) error {
 	err := queries.New().PutRevocation(ctx, q, queries.PutRevocationParams{
-		GuildID: db.ID64(guild), Login: r.login, StartedAt: r.started, FinishedAt: toTime(r.finished),
+		GuildID: db.ID64(guild), Login: r.login, State: string(r.state), StartedAt: r.started, FinishedAt: toTime(r.finished),
 	})
 	if err != nil {
 		return fmt.Errorf("put revocation: %w", err)
@@ -270,19 +279,34 @@ func putRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID, r revocat
 	return nil
 }
 
-func finishRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID, revoked bool, now time.Time) error {
-	err := queries.New().FinishRevocation(ctx, q, queries.FinishRevocationParams{GuildID: db.ID64(guild), Revoked: revoked, FinishedAt: now})
+// acceptRevocation records that GitHub took the running revocation's request at now.
+func acceptRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID, now time.Time) error {
+	if err := queries.New().AcceptRevocation(ctx, q, queries.AcceptRevocationParams{GuildID: db.ID64(guild), AcceptedAt: now}); err != nil {
+		return fmt.Errorf("accept revocation: %w", err)
+	}
+	return nil
+}
+
+// finishRevocation ends the running revocation in state.
+func finishRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID, state RevocationState, now time.Time) error {
+	err := queries.New().FinishRevocation(ctx, q, queries.FinishRevocationParams{GuildID: db.ID64(guild), State: string(state), FinishedAt: now})
 	if err != nil {
 		return fmt.Errorf("finish revocation: %w", err)
 	}
 	return nil
 }
 
-func deleteRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID) error {
-	if err := queries.New().DeleteRevocation(ctx, q, db.ID64(guild)); err != nil {
-		return fmt.Errorf("delete revocation: %w", err)
+// deleteRevocation deletes the last revocation once it is over and returns its login; false when
+// there is none or it still runs.
+func deleteRevocation(ctx context.Context, q db.DBTX, guild snowflake.ID) (login string, ok bool, err error) {
+	login, err = queries.New().DeleteRevocation(ctx, q, db.ID64(guild))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
 	}
-	return nil
+	if err != nil {
+		return "", false, fmt.Errorf("delete revocation: %w", err)
+	}
+	return login, true, nil
 }
 
 // fromTime is t, zero for NULL.

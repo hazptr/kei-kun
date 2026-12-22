@@ -93,8 +93,8 @@ type Service struct {
 	Deps
 	indexToken secrets.Value
 
-	// changing holds one token while a request changes the connection; reading one while the
-	// forms are read.
+	// changing holds one token while a request changes the connection or a check of it runs;
+	// reading one while the forms are read.
 	changing chan struct{}
 	reading  chan struct{}
 	wake     chan struct{}
@@ -106,12 +106,21 @@ type Service struct {
 	// failing is why GitHub hasn't been read for failures checks in a row.
 	failing  error
 	failures int
+	// reads are the targets whose forms couldn't be read last time, by repository ID.
+	reads map[int64]readFailure
+}
+
+// readFailure is why a target's forms couldn't be read, times in a row.
+type readFailure struct {
+	err   error
+	times int
 }
 
 // New returns the service.
 func New(d Deps) *Service {
 	s := &Service{
 		Deps: d, changing: make(chan struct{}, 1), reading: make(chan struct{}, 1), wake: make(chan struct{}, 1),
+		reads: map[int64]readFailure{},
 	}
 	s.indexToken, s.IndexToken = secrets.NewValue(d.IndexToken), ""
 	return s
@@ -141,13 +150,12 @@ func hold(ctx context.Context, turn chan struct{}) (release func(), err error) {
 
 // schedule is when the job's work is due; the job's only.
 type schedule struct {
-	connection  time.Time // the connectedAt it is for
-	check       time.Time
-	forms       time.Time
-	revoke      time.Time
-	revoking    time.Time // the start of the revocation revoke is for
-	revokeWait  time.Duration
-	revokeTaken bool // GitHub took the revocation of the token in secretOld
+	connection time.Time // the connectedAt it is for
+	check      time.Time
+	forms      time.Time
+	revoke     time.Time
+	revoking   time.Time // the start of the revocation revoke is for
+	revokeWait time.Duration
 }
 
 func (s *Service) run(ctx context.Context) error {

@@ -29,6 +29,7 @@ import {
   byRow,
   checkPath,
   given,
+  invitationUrl,
   isRepository,
   newTokenUrl,
   ownerOf,
@@ -258,6 +259,12 @@ function Steps({
             <span className="mr-3">{t("github.step.member")}</span>
             {owner !== "" && (
               <GitHubLink href={peopleUrl(owner)}>{t("github.step.people")}</GitHubLink>
+            )}
+          </li>
+          <li>
+            <span className="mr-3">{t("github.step.accept")}</span>
+            {owner !== "" && (
+              <GitHubLink href={invitationUrl(owner)}>{t("github.step.invitation")}</GitHubLink>
             )}
           </li>
           <li>

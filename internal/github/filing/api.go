@@ -29,6 +29,9 @@ const (
 	PathTest = "/account/test"
 	// PathDisconnect is POST (Disconnect), answered with the Account.
 	PathDisconnect = "/account/disconnect"
+	// PathDismiss is POST: the outcome of the last token's revocation, read and forgotten; answered
+	// with the Account, 409 revoking while it still runs.
+	PathDismiss = "/account/revocation/dismiss"
 	// PathForms is GET: the targets' issue forms (Forms).
 	PathForms = "/forms"
 	// PathRefresh is POST: the forms read from GitHub now (Forms).
@@ -131,9 +134,15 @@ type RevocationState string
 // The revocation's states.
 const (
 	RevocationStateRunning RevocationState = "running"
-	RevocationStateDone    RevocationState = "revoked"
-	// RevocationStateFailed is a token that still works, or can't be read any more: delete it on GitHub.
+	// RevocationStateLate is one still running that GitHub hasn't answered in time: deleting the
+	// token on GitHub ends it too.
+	RevocationStateLate RevocationState = "late"
+	RevocationStateDone RevocationState = "revoked"
+	// RevocationStateFailed is a token that still works: delete it on GitHub.
 	RevocationStateFailed RevocationState = "not_revoked"
+	// RevocationStateUnreadable is a token that could no longer be read, so nothing was revoked; it
+	// may be the one connected now.
+	RevocationStateUnreadable RevocationState = "unreadable"
 )
 
 // Revocation is the last replaced or disconnected token's.
@@ -193,6 +202,14 @@ type Forms struct {
 	Items []Form `json:"items"`
 	// ReadAt is when the target read longest ago was; null while one never was.
 	ReadAt *time.Time `json:"readAt" tstype:"string | null,required"`
+	// Failed are the targets whose last read failed; their forms are the last copy.
+	Failed []FormsFailure `json:"failed"`
+}
+
+// FormsFailure is a target whose forms couldn't be read.
+type FormsFailure struct {
+	Target  string `json:"target"`
+	Problem string `json:"problem"` // why, rendered
 }
 
 // Form is an issue form of a target.

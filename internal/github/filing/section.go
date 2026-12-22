@@ -35,6 +35,7 @@ func (s *Service) API(r *webapi.Router) {
 	webapi.Raw(connect, http.MethodPost, PathTargets, http.HandlerFunc(s.postTargets), ask)
 	webapi.Raw(connect, http.MethodPost, PathTest, http.HandlerFunc(s.postTest), ask)
 	webapi.Raw(connect, http.MethodPost, PathDisconnect, http.HandlerFunc(s.postDisconnect), webapi.RawOpts{})
+	webapi.Raw(connect, http.MethodPost, PathDismiss, http.HandlerFunc(s.postDismiss), webapi.RawOpts{})
 	webapi.Raw(r.Need(capForms), http.MethodPost, PathRefresh, http.HandlerFunc(s.postRefresh), ask)
 }
 
@@ -103,6 +104,14 @@ func (s *Service) postDisconnect(w http.ResponseWriter, r *http.Request) {
 	s.answerAccount(w, r, err)
 }
 
+func (s *Service) postDismiss(w http.ResponseWriter, r *http.Request) {
+	login, err := s.dismiss(r.Context())
+	if err == nil && login != "" {
+		s.audit(r, msgAuditDismiss(login))
+	}
+	s.answerAccount(w, r, err)
+}
+
 func (s *Service) postRefresh(w http.ResponseWriter, r *http.Request) {
 	err := s.refresh(r.Context())
 	if err == nil {
@@ -118,14 +127,8 @@ func (s *Service) postRefresh(w http.ResponseWriter, r *http.Request) {
 
 // test runs the check on the stored connection and reads the forms again.
 func (s *Service) test(ctx context.Context) (checked, error) {
-	a, err := s.connected(ctx)
-	if err != nil {
-		return checked{}, err
-	}
+	var a account
 	c, err := s.look(ctx, &a, true)
-	if errors.Is(err, errRejected) {
-		return checked{}, refuse(fieldToken, msgTokenRejected())
-	}
 	if err != nil {
 		return checked{}, err
 	}
@@ -145,7 +148,6 @@ func (s *Service) refresh(ctx context.Context) error {
 		if serr := s.reject(ctx, &a); serr != nil {
 			return serr
 		}
-		return refuse(fieldToken, msgTokenRejected())
 	}
 	return err
 }
@@ -205,6 +207,9 @@ func (s *Service) writeError(w http.ResponseWriter, r *http.Request, err error) 
 func (s *Service) apiError(r *http.Request, err error) *webapi.Error {
 	if we, ok := errors.AsType[*webapi.Error](err); ok {
 		return we
+	}
+	if errors.Is(err, errRejected) { // wherever in a request GitHub said so
+		err = refuse(fieldToken, msgTokenRejected())
 	}
 	if bad, ok := errors.AsType[refusal](err); ok {
 		pr := s.Locales.ForRequest(r)
@@ -267,14 +272,12 @@ func (s *Service) account(r *http.Request) (Account, error) {
 
 func (s *Service) wireRevocation(r *revocation) *Revocation {
 	switch {
-	case r.finished.IsZero():
-		return &Revocation{Login: r.login, State: RevocationStateRunning}
-	case !r.revoked:
-		return &Revocation{Login: r.login, State: RevocationStateFailed}
-	case s.Now().Sub(r.finished) < revokedShown:
-		return &Revocation{Login: r.login, State: RevocationStateDone}
+	case r.late(s.Now()):
+		return &Revocation{Login: r.login, State: RevocationStateLate}
+	case r.state == RevocationStateDone && s.Now().Sub(r.finished) >= revokedShown:
+		return nil // old news
 	}
-	return nil // old news
+	return &Revocation{Login: r.login, State: r.state}
 }
 
 func identity(id int64, login, avatar string) *Identity {
@@ -321,8 +324,11 @@ func (s *Service) formList(r *http.Request) (Forms, error) {
 	}
 	pr := s.Locales.ForRequest(r)
 	forms := s.parsedForms()
-	out := Forms{Items: []Form{}, ReadAt: toTime(oldestRead(ts))}
+	out := Forms{Items: []Form{}, ReadAt: toTime(oldestRead(ts)), Failed: []FormsFailure{}}
 	for i := range ts {
+		if f, ok := s.readFailed(&ts[i]); ok {
+			out.Failed = append(out.Failed, FormsFailure{Target: ts[i].name, Problem: pr.Text(readMsg(f.err))})
+		}
 		for _, p := range forms {
 			if p.repo != ts[i].id {
 				continue

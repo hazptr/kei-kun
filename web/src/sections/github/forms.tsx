@@ -47,7 +47,7 @@ export function FormsCard({ account }: { readonly account: Account }) {
   const query = useQuery({
     queryKey: formsKey,
     queryFn: ({ signal }) => api.get<Forms>(formsPath, signal),
-    refetchInterval: (q) => pollForms(account, q.state.data?.readAt),
+    refetchInterval: (q) => pollForms(account, q.state.data),
   });
   const refresh = useMutation({
     mutationFn: () => api.send<Forms>("POST", refreshPath, {}),
@@ -97,10 +97,11 @@ export function FormsCard({ account }: { readonly account: Account }) {
       file: form.slice(form.lastIndexOf("/") + 1),
       name: "",
       url: "",
-      problem: t("github.missing"),
+      // Before its repository was read nothing says that it is gone.
+      problem: connected && forms.readAt === null ? "" : t("github.missing"),
     })),
   ];
-  const reading = pollForms(account, forms.readAt) !== false;
+  const reading = pollForms(account, forms) !== false;
   return (
     <FormsFrame
       action={
@@ -123,6 +124,13 @@ export function FormsCard({ account }: { readonly account: Account }) {
       ))}
       {refresh.isError && <Problem error={refresh.error} />}
       {toggle.isError && <Problem error={toggle.error} />}
+      {forms.failed.map((f) => (
+        <ProblemText
+          key={f.target}
+          id={`forms-${f.target}`}
+          messages={[t("github.formsUnread", { target: f.target, problem: f.problem })]}
+        />
+      ))}
       {items.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           {t(reading ? "github.readingForms" : "github.noForms")}

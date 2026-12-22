@@ -92,21 +92,29 @@ DELETE FROM github_forms
 WHERE guild_id = $1 AND repo_id = $2 AND NOT file = ANY (sqlc.arg(keep)::text[]);
 
 -- name: GetRevocation :one
-SELECT login, started_at, finished_at, revoked
+SELECT login, state, started_at, accepted_at, finished_at
 FROM github_filing_revocation
 WHERE guild_id = $1;
 
 -- name: PutRevocation :exec
-INSERT INTO github_filing_revocation (guild_id, login, started_at, finished_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO github_filing_revocation (guild_id, login, state, started_at, finished_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (guild_id) DO UPDATE
-SET login = EXCLUDED.login, started_at = EXCLUDED.started_at, finished_at = EXCLUDED.finished_at, revoked = false;
+SET login = EXCLUDED.login, state = EXCLUDED.state, started_at = EXCLUDED.started_at, accepted_at = NULL,
+    finished_at = EXCLUDED.finished_at;
+
+-- name: AcceptRevocation :exec
+UPDATE github_filing_revocation
+SET accepted_at = sqlc.arg(accepted_at)::timestamptz
+WHERE guild_id = $1 AND state = 'running';
 
 -- name: FinishRevocation :exec
 UPDATE github_filing_revocation
-SET finished_at = sqlc.arg(finished_at)::timestamptz, revoked = $2
-WHERE guild_id = $1 AND finished_at IS NULL;
+SET finished_at = sqlc.arg(finished_at)::timestamptz, state = $2
+WHERE guild_id = $1 AND state = 'running';
 
--- name: DeleteRevocation :exec
+-- name: DeleteRevocation :one
+-- One that is over; its login.
 DELETE FROM github_filing_revocation
-WHERE guild_id = $1;
+WHERE guild_id = $1 AND state <> 'running'
+RETURNING login;

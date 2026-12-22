@@ -37,9 +37,9 @@
   "@problem.issues_off": {
     "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: issues are disabled in the repository's settings."
   },
-  "problem.refused": "Can't open issues. Approve the token, or add this repository to it.",
+  "problem.refused": "Can't open issues. Approve the token, add this repository to it, or give it Issues: Read and write.",
   "@problem.refused": {
-    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: GitHub refuses the token's issues: the owner's approval is pending, or the token doesn't cover the repository."
+    "description": "Dashboard, GitHub setup: why a repository can't be used and what to change on GitHub: GitHub refuses the token's issues: the owner's approval is pending, or the token doesn't cover the repository or lacks the permission Issues: Read and write (GitHub's own names)."
   },
   "token.missing": "Paste a token.",
   "@token.missing": {
@@ -156,6 +156,27 @@
       }
     }
   },
+  "form.too_many_options": "Over {max, number} options: {label}",
+  "@form.too_many_options": {
+    "description": "Dashboard, issue forms: why a form can't be offered: a dropdown has more options than a Discord form holds.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      },
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "form.text_too_long": "Text too long: {label}",
+  "@form.text_too_long": {
+    "description": "Dashboard, issue forms: why a form can't be offered: a field's label or default text doesn't fit a Discord form.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
   "form.too_many_elements": "Over {max, number} fields",
   "@form.too_many_elements": {
     "description": "Dashboard, issue forms: why a form can't be offered: too many fields.",
@@ -173,6 +194,22 @@
         "type": "int"
       }
     }
+  },
+  "read.forbidden": "Access refused",
+  "@read.forbidden": {
+    "description": "Dashboard, issue forms: why a repository's forms couldn't be read: GitHub refused."
+  },
+  "read.limited": "GitHub asked to wait",
+  "@read.limited": {
+    "description": "Dashboard, issue forms: why a repository's forms couldn't be read: GitHub's rate limit."
+  },
+  "read.unreadable": "GitHub's answer can't be read. .github/ISSUE_TEMPLATE has to be a folder.",
+  "@read.unreadable": {
+    "description": "Dashboard, issue forms: why a repository's forms couldn't be read: an unexpected answer; the usual cause is a file in the folder's place. The path stays as written."
+  },
+  "read.unavailable": "GitHub isn't answering",
+  "@read.unavailable": {
+    "description": "Dashboard, issue forms: why a repository's forms couldn't be read: no usable answer."
   },
   "audit.connect": "connect GitHub account @{login}: {targets}",
   "@audit.connect": {
@@ -210,6 +247,15 @@
   "audit.disconnect_revoke": "disconnect GitHub account @{login}, revoke token",
   "@audit.disconnect_revoke": {
     "description": "Audit log summary: the account was disconnected and its token revoked.",
+    "placeholders": {
+      "login": {
+        "type": "String"
+      }
+    }
+  },
+  "audit.dismiss": "dismiss notice about the previous token of @{login}",
+  "@audit.dismiss": {
+    "description": "Audit log summary: the notice that a replaced token wasn't revoked was dismissed.",
     "placeholders": {
       "login": {
         "type": "String"

@@ -21,6 +21,9 @@ func (s *Service) recheck(ctx context.Context, a *account) (time.Time, error) {
 	_, err := s.look(ctx, a, false)
 	now := s.Now()
 	switch {
+	case errors.Is(err, errNotConnected): // disconnected meanwhile
+		a.state = StateNone
+		return now, nil
 	case err == nil, isUnreadable(err), errors.Is(err, errRejected):
 		s.note(nil)
 		return now.Add(checkEvery), nil
@@ -47,20 +50,20 @@ func (s *Service) note(err error) {
 	s.failures++
 }
 
-// look checks the stored connection and stores the result. ask also asks whether issues can be
-// opened; without it a target that refused them stays refused, as nothing says otherwise.
+// look checks the connection as it is now, which it reads into a, and stores the result. ask also
+// asks whether issues can be opened; without it a target that refused them stays refused, as nothing
+// says otherwise. The connection can't change meanwhile, so nothing found with one token is stored
+// for another.
 func (s *Service) look(ctx context.Context, a *account, ask bool) (checked, error) {
-	tok, err := s.token(ctx, a)
+	release, err := hold(ctx, s.changing)
 	if err != nil {
 		return checked{}, err
 	}
-	u, err := s.Client.user(ctx, tok)
-	if errors.Is(err, errRejected) {
-		if serr := s.reject(ctx, a); serr != nil {
-			return checked{}, serr
-		}
+	defer release()
+	if *a, err = s.connected(ctx); err != nil {
 		return checked{}, err
 	}
+	tok, err := s.token(ctx, a)
 	if err != nil {
 		return checked{}, err
 	}
@@ -68,11 +71,19 @@ func (s *Service) look(ctx context.Context, a *account, ask bool) (checked, erro
 	if err != nil {
 		return checked{}, err
 	}
-	c := checked{user: u, avatar: a.avatar}
-	if c.targets, err = s.inspect(ctx, tok, stored(ts), ask); err != nil {
+	c := checked{avatar: a.avatar}
+	if c.user, err = s.Client.user(ctx, tok); err == nil {
+		c.targets, err = s.inspect(ctx, tok, stored(ts), ask)
+	}
+	if errors.Is(err, errRejected) { // at once or halfway
+		if serr := s.reject(ctx, a); serr != nil {
+			return checked{}, serr
+		}
+	}
+	if err != nil {
 		return checked{}, err
 	}
-	a.login, a.expires, a.state, a.checkedAt = u.Login, u.Expires, StateOK, s.stamp()
+	a.login, a.expires, a.state, a.checkedAt = c.user.Login, c.user.Expires, StateOK, s.stamp()
 	return c, s.inTx(ctx, func(q db.DBTX) error { return s.storeLook(ctx, q, a, ts, c.targets, ask) })
 }
 

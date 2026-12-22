@@ -135,9 +135,13 @@ role is *Triage*. A target where the account can push shows `Write access`.
 If the pasted token equals the stored one, **nothing is revoked**. Otherwise the new one is stored, the
 running send finishes, and the old one is revoked. **Disconnect** deletes the credential and, by a
 checkbox that is on, revokes it. **Revoking** calls `/credentials/revoke`, then asks `GET /user` with
-the old token until a `401`: `Revoked`. After 10 minutes without one: `Not revoked`, with a link to the
-account's token page. Until then the old token stays encrypted under its own name (§3), so a restart
-carries on; then it is deleted.
+the old token until a `401`: `Revoked`. The stored copy is the only one, so revoking is asked for until
+GitHub answers `202`, however long that lasts, and the token stays encrypted under its own name (§3)
+through restarts. A token GitHub still accepts 10 minutes after the `202`: `Not revoked`, with a link to
+the account's token page, and the copy is deleted. After 10 minutes without an answer the card says
+`not revoked yet`: deleting the token on GitHub ends it too. A copy that no longer opens is
+`unreadable`: it may be the token connected again. All three are health problems; `Not revoked` and
+`unreadable` stay until *Dismiss*.
 
 **States**: `none`, `ok`, `rejected` (a `401`: revoked or expired), `unreadable` (§3). In any but `ok`,
 new filings are answered `Unavailable.`, those waiting stay queued, and the module is Degraded with the
@@ -164,7 +168,8 @@ works: `No token` in health then names the index alone and appears, as today, on
 | Labels and types | by role; too low: `Labels: not set by GitHub` |
 | Forms | the forms read, and each one that can't be offered, with the reason |
 
-A failure to open issues names the usual causes: approval pending, or the repository not chosen. The
+A failure to open issues names the usual causes: approval pending, the repository not chosen, or
+*Issues: Read and write* not given. The
 `POST` runs on *Check*, *Connect* and *Test* only, never on a schedule. No probe creates an issue.
 
 **To verify in slice 1**, by hand against a test organisation:
@@ -207,7 +212,9 @@ New shared package **`internal/secrets`**, table `secrets`:
   `go.yaml.in/yaml/v3` (already in `go.sum`, now direct), with a bound on nodes.
 - **Offered**: only forms switched on, of a target that is available. A new or renamed file starts off.
 - **Can't be offered**, with the reason on the dashboard: invalid YAML, an element of unknown type, a
-  required `upload`, option texts over 4000 characters in one group, more than 40 elements or 10 pages.
+  required `upload`, a dropdown of more than 100 options, option texts over 4000 characters in one group,
+  a label or default over 4000 characters, more than 40 elements or 10 pages. Nodes and text are
+  counted with aliases followed (5000, 256 KiB), before any of it is searched.
 
 **Mapping.**
 
@@ -216,8 +223,7 @@ New shared package **`internal/secrets`**, table `secrets`:
 | title | a text input, always first, holding the form's `title`; 1 to 256 characters, not the prefix alone | the title |
 | `input` | short text | the text, line ends removed |
 | `textarea` | paragraph, holding `value`; at most 4000 characters | the text, or a fence longer than any in it when `render` is set |
-| `dropdown`, up to 25 options of at most 100 characters | string select; `multiple` allows several; `default` preselected | the options, joined by `, ` |
-| `dropdown`, any other | text that must match an option or the start of exactly one, ignoring case; several separated by `;` | as above |
+| `dropdown`, up to 100 options | string selects of up to 25, all on one page, each labelled with its first and last option when there are several; `multiple` allows several; `default` preselected. An option over 100 characters is numbered, its full text in a text display above. **Never typed** | the options, joined by `, ` |
 | `checkboxes` | checkbox groups of up to 10. An option over 100 characters or with a link is numbered, its full text in a text display above | `- [x]` or `- [ ]` per option |
 | `markdown` | a text display, cut to 500 characters with a link to the form | nothing |
 | `upload`, optional | nothing | `_No response_` |
@@ -227,8 +233,10 @@ New shared package **`internal/secrets`**, table `secrets`:
   labels together 4000 characters. Option texts are never cut.
 - **An element whose label is only an HTML comment** (a footer, invisible on GitHub) isn't asked and
   keeps its default. **Boxes are never ticked for the member.**
-- Discord enforces `required` for text, selects and groups where every box is required; the server
-  checks everything on submit and marks an unmet page on the card.
+- Discord enforces `required` for text, a dropdown in one select and groups where every box is required;
+  the server checks everything on submit and marks an unmet page on the card. For a dropdown across
+  several selects that is also how many were picked: exactly one, or none when it isn't required,
+  unless it is `multiple`.
 
 ### 5. The flow
 
@@ -417,7 +425,9 @@ a list further behind would allow one duplicate. The repeat check doesn't apply 
   after the filing ended, as GitHub has it. Every filed issue is posted to `shared.log_mod` with member
   and link.
 - Migrations, owner `github`: `github_filing_account` (login, account ID, expiry, state, who and when),
-  `github_filing_targets` (repository ID, name, role, state), `github_forms`, `github_drafts`,
+  `github_filing_targets` (repository ID, name, role, state), `github_filing_revocation` (the last
+  replaced or disconnected token's: login, state, when it started, was accepted and ended; it outlives
+  the account's row, which *Disconnect* deletes), `github_forms`, `github_drafts`,
   `github_filings` (mark unique; repository ID and issue number unique), `github_filing_blocks`. Owner
   `secrets`: `secrets (guild_id, name, key_id, nonce, ciphertext, set_by, set_at)`, primary key
   `(guild_id, name)`.
@@ -457,13 +467,14 @@ Section `github` (*GitHub*), viewed with `dashboard.use`:
   *Reporter's name*; *Post button*; *Blocked members*. It replaces the generated page of `filing` and
   saves through the same `PATCH`.
 - **Member page**: a panel *GitHub issues* with the member's filings and *Block*.
-- **Health**, in the `github` row: account and expiry, targets unavailable, forms not offered, waiting
+- **Health**, in the `github` row: account and expiry, a previous token not revoked, targets
+  unavailable, forms not read or not offered, waiting
   and oldest, failed, labels dropped, a limit reached, a pause.
 
 | Route under `/api/m/github` | Cap |
 |---|---|
 | `GET /account`, `GET /forms` | `settings.view` |
-| `POST /account/check`, `POST /account`, `POST /account/targets`, `POST /account/test`, `POST /account/disconnect` | `github.connect` |
+| `POST /account/check`, `POST /account`, `POST /account/targets`, `POST /account/test`, `POST /account/disconnect`, `POST /account/revocation/dismiss` | `github.connect` |
 | `POST /forms/refresh`, `POST /button` | `settings.filing` |
 | `GET /filings`, `GET /filings/{id}`, `GET /blocks` | `github.filing` |
 | `POST /filings/{id}/approve`, `/reject`, `/retry`, `/close`, `/remove`; `POST /blocks`, `DELETE /blocks/{user}` | `github.filing` |

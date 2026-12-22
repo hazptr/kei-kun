@@ -6,6 +6,8 @@ import {
   type Checked,
   type Disconnect,
   RevocationStateFailed,
+  RevocationStateLate,
+  RevocationStateUnreadable,
   type State,
   StateNone,
   StateOK,
@@ -27,7 +29,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConnectForm, type ConnectMode } from "./connect";
-import { accountKey, capConnect, disconnectPath, formsKey, testPath, tokensUrl } from "./model";
+import {
+  accountKey,
+  capConnect,
+  disconnectPath,
+  dismissPath,
+  formsKey,
+  testPath,
+  tokensUrl,
+} from "./model";
 import { Expires, GitHubLink, Row, Rows, Targets, Who } from "./parts";
 
 const variants: Record<State, "default" | "destructive" | "secondary"> = {
@@ -58,7 +68,7 @@ export function AccountCard({ account }: { readonly account: Account }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <Revocation account={account} />
+        <Revocation account={account} canDismiss={canConnect} />
         {none ? (
           canConnect ? (
             <ConnectForm mode="connect" targets={[]} onDone={changed} />
@@ -81,19 +91,46 @@ export function AccountCard({ account }: { readonly account: Account }) {
   );
 }
 
-/** What became of the last replaced or disconnected token. */
-function Revocation({ account }: { readonly account: Account }) {
+/** What became of the last replaced or disconnected token. One that may still work stays until it is
+ * dismissed. */
+function Revocation({
+  account,
+  canDismiss,
+}: {
+  readonly account: Account;
+  readonly canDismiss: boolean;
+}) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const dismiss = useMutation({
+    mutationFn: () => api.send<Account>("POST", dismissPath, {}),
+    onSuccess: (a) => queryClient.setQueryData(accountKey, a),
+  });
   const r = account.revocation;
   if (r === null) {
     return null;
   }
-  const failed = r.state === RevocationStateFailed;
+  const over = r.state === RevocationStateFailed || r.state === RevocationStateUnreadable;
+  const works = over || r.state === RevocationStateLate;
   return (
-    <div role="status" className="flex flex-wrap items-center gap-x-3 text-sm">
-      <span className={failed ? "text-destructive" : "text-muted-foreground"}>
-        {t(`github.revocation.${r.state}`, { login: r.login })}
-      </span>
-      {failed && <GitHubLink href={tokensUrl}>{t("github.tokens")}</GitHubLink>}
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-x-3 text-sm">
+        <span role="status" className={works ? "text-destructive" : "text-muted-foreground"}>
+          {t(`github.revocation.${r.state}`, { login: r.login })}
+        </span>
+        {works && <GitHubLink href={tokensUrl}>{t("github.tokens")}</GitHubLink>}
+        {over && canDismiss && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={dismiss.isPending}
+            onClick={() => dismiss.mutate()}
+          >
+            {t("github.dismiss")}
+          </Button>
+        )}
+      </div>
+      {dismiss.isError && <Problem error={dismiss.error} />}
     </div>
   );
 }

@@ -11,8 +11,9 @@ On the dashboard, **GitHub → Setup** (`/m/github/setup`, also reached from Set
 It needs `github.connect`, which only the owner and Administrators hold until it is granted
 ([access.md](access.md#catalog)). The card *Account* lists the steps with their links:
 
-1. On GitHub, as an owner of the organisation, invite the bot's own GitHub account as a *Member* and
-   give it the role *Triage* on each repository.
+1. On GitHub, as an owner of the organisation, invite the bot's own GitHub account as a *Member*.
+   Signed in as the bot's account, accept the invitation: until then GitHub doesn't offer the
+   organisation as a token's owner. Then give the account the role *Triage* on each repository.
 2. Enter the repositories as `owner/name` (or paste their address): 1 to 10, public, all of one
    owner. They don't have to be in `github.repositories`.
 3. Signed in as the bot's account, open **Create token** (it can be copied to another browser). The
@@ -54,11 +55,20 @@ for labels, assignees and types shows `Labels: not set by GitHub`.
 | Replace token | connects again. The same token revokes nothing; another one replaces the old, which is revoked |
 | Disconnect | deletes the token here and, with *Revoke token* ticked (the default), on GitHub |
 
-**Revoking** asks GitHub to revoke the token once no request runs with it, then asks who it belongs to
-until GitHub refuses it: `Revoked`. After 10 minutes without that: `Not revoked`, with a link to the
-account's tokens, to delete it by hand. Until then the old token stays encrypted in the database, so
-a restart carries on. Another token can't be replaced or disconnected with revoking meanwhile (`409`
-`revoking`).
+**Revoking** asks GitHub to revoke the token once no request runs with it, and who it belongs to, until
+GitHub refuses it. Until that is over the old token stays encrypted in the database, so a restart
+carries on. Another token can't be replaced or disconnected with revoking meanwhile (`409` `revoking`).
+
+| Shown | |
+|---|---|
+| Revoking | GitHub is asked again, at most every 5 minutes, until it takes the request (`202`), however long that lasts |
+| Not revoked yet | 10 minutes passed without GitHub's answer; it goes on. Deleting the token on GitHub ends it |
+| Revoked | GitHub refuses the token; shown for a day |
+| Not revoked | the token still works 10 minutes after GitHub took the request: delete it on GitHub |
+| Unreadable | the stored token no longer opened ([Token](#token)), so it couldn't be revoked: delete it on GitHub, unless it is the one connected again |
+
+The link *Tokens* leads to the account's tokens. *Not revoked* and *Unreadable* stay, and keep health
+Degraded, until **Dismiss**.
 
 ## Checks
 
@@ -73,10 +83,10 @@ doesn't answer.
   and health is Degraded. With no mod log set the
   post waits. An `unreadable` token is posted once too.
 
-**Health** is in the `github` row: the account and its expiry, `Filing targets` (available of all), a
-previous token that wasn't revoked. Degraded by a rejected, unreadable or expiring token, an
-unavailable repository, a form that is switched on but can't be offered, and three checks in a row
-that GitHub didn't answer. `No token` there is about `GITHUB_TOKEN` and the index alone.
+**Health** is in the `github` row: the account and its expiry, `Filing targets` (available of all).
+Degraded by a rejected, unreadable or expiring token, a previous token that isn't revoked, an
+unavailable repository, a form that is switched on but can't be offered, and three checks, or three
+reads of a repository's forms, in a row that failed. Connecting starts those counts over. `No token` there is about `GITHUB_TOKEN` and the index alone.
 
 The job runs in Shadow as in On; with the module Off nothing runs and the page is gone.
 
@@ -102,15 +112,20 @@ minutes and on **Refresh**, with the connected account:
   the repository has none, as GitHub does;
 - `.yml` and `.yaml` but `config.yml`; Markdown templates aren't forms. At most 50 files of 64 KiB per
   repository;
-- only what changed: the folder by its `ETag`, a file by its hash. A failed read keeps the last copy.
+- only what changed: the folder by its `ETag`, a file by its hash. A failed read keeps the last copy,
+  and the card says for which repository and why.
 
 A new or renamed file starts off. A form that is on and no longer there stays in the list as `Missing`
 until it is switched off.
 
 A form can't be offered, with the reason shown, when it is not valid YAML or not an issue form, has a
-field of a type the bot doesn't know, requires an upload, has a group of options with over 4000
-characters in all, or takes more than 40 fields or 10 pages in Discord (package
-`internal/github/issueform`).
+field of a type the bot doesn't know, requires an upload, has a dropdown of more than 100 options, a
+group of options with over 4000 characters in all, a label or default text over 4000 characters, or takes
+more than 40 fields or 10 pages in Discord (package `internal/github/issueform`). A file whose YAML
+aliases repeat it to more than 5000 nodes or 256 KiB of text isn't read further: `Not a valid form`.
+
+A dropdown is always chosen from: up to four selects of 25 options on one page, each labelled with its
+first and last option. An option over 100 characters is numbered, with its full text above.
 
 ## API
 
@@ -125,7 +140,8 @@ Under `/api/m/github`, section `github`, viewed with `dashboard.use`. Types:
 | `POST /account/targets` | `github.connect` | other repositories for the stored token |
 | `POST /account/test` | `github.connect` | the check on what is stored |
 | `POST /account/disconnect` | `github.connect` | `revoke`: on GitHub too |
-| `GET /forms` | `settings.view` | the forms and why one can't be offered |
+| `POST /account/revocation/dismiss` | `github.connect` | forgets how the last revocation ended; `409` `revoking` while it runs |
+| `GET /forms` | `settings.view` | the forms and why one can't be offered, and the repositories whose last read failed |
 | `POST /forms/refresh` | `settings.filing` | reads them now |
 
 A refused token or repository is `422` `validation` with `fields` `token` and `targets.<n>`; GitHub not

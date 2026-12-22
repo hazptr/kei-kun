@@ -81,7 +81,7 @@ export function form(over: Partial<Form> = {}): Form {
 }
 
 export function forms(...items: Form[]): Forms {
-  return { items, readAt: checkedAt };
+  return { items, readAt: checkedAt, failed: [] };
 }
 
 export function filingGroup(on: readonly string[] = [], over: Partial<Group> = {}): Group {
@@ -143,7 +143,7 @@ export function githubApi(
   });
   const answers: Record<string, unknown> = {
     [`${base}/account`]: none,
-    [`${base}/forms`]: { items: [], readAt: null },
+    [`${base}/forms`]: { items: [], readAt: null, failed: [] },
     [settingsGroups]: { groups: [filingGroup()] },
     ...gets,
   };

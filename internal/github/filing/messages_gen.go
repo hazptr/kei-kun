@@ -44,6 +44,15 @@ func msgAuditDisconnectRevoke(login string) core.Msg {
 	}
 }
 
+// msgAuditDismiss: "dismiss notice about the previous token of @{login}"
+func msgAuditDismiss(login string) core.Msg {
+	return core.Msg{
+		ID:      "filing.audit.dismiss",
+		Args:    []core.Arg{{Name: "login", Value: login}},
+		Pattern: "dismiss notice about the previous token of @{login}",
+	}
+}
+
 // msgAuditRefresh: "refresh issue forms"
 func msgAuditRefresh() core.Msg {
 	return core.Msg{
@@ -112,6 +121,15 @@ func msgFormRequiredUpload(label string) core.Msg {
 	}
 }
 
+// msgFormTextTooLong: "Text too long: {label}"
+func msgFormTextTooLong(label string) core.Msg {
+	return core.Msg{
+		ID:      "filing.form.text_too_long",
+		Args:    []core.Arg{{Name: "label", Value: label}},
+		Pattern: "Text too long: {label}",
+	}
+}
+
 // msgFormTooLarge: "Over 64 KiB"
 func msgFormTooLarge() core.Msg {
 	return core.Msg{
@@ -126,6 +144,15 @@ func msgFormTooManyElements(max int) core.Msg {
 		ID:      "filing.form.too_many_elements",
 		Args:    []core.Arg{{Name: "max", Value: max}},
 		Pattern: "Over {max, number} fields",
+	}
+}
+
+// msgFormTooManyOptions: "Over {max, number} options: {label}"
+func msgFormTooManyOptions(max int, label string) core.Msg {
+	return core.Msg{
+		ID:      "filing.form.too_many_options",
+		Args:    []core.Arg{{Name: "max", Value: max}, {Name: "label", Value: label}},
+		Pattern: "Over {max, number} options: {label}",
 	}
 }
 
@@ -246,11 +273,11 @@ func msgProblemPrivate() core.Msg {
 	}
 }
 
-// msgProblemRefused: "Can't open issues. Approve the token, or add this repository to it."
+// msgProblemRefused: "Can't open issues. Approve the token, add this repository to it, or give it Issues: Read and write."
 func msgProblemRefused() core.Msg {
 	return core.Msg{
 		ID:      "filing.problem.refused",
-		Pattern: "Can't open issues. Approve the token, or add this repository to it.",
+		Pattern: "Can't open issues. Approve the token, add this repository to it, or give it Issues: Read and write.",
 	}
 }
 
@@ -259,6 +286,38 @@ func msgProblemReplaced() core.Msg {
 	return core.Msg{
 		ID:      "filing.problem.replaced",
 		Pattern: "Another repository has this name now. Save the repositories again.",
+	}
+}
+
+// msgReadForbidden: "Access refused"
+func msgReadForbidden() core.Msg {
+	return core.Msg{
+		ID:      "filing.read.forbidden",
+		Pattern: "Access refused",
+	}
+}
+
+// msgReadLimited: "GitHub asked to wait"
+func msgReadLimited() core.Msg {
+	return core.Msg{
+		ID:      "filing.read.limited",
+		Pattern: "GitHub asked to wait",
+	}
+}
+
+// msgReadUnavailable: "GitHub isn't answering"
+func msgReadUnavailable() core.Msg {
+	return core.Msg{
+		ID:      "filing.read.unavailable",
+		Pattern: "GitHub isn't answering",
+	}
+}
+
+// msgReadUnreadable: "GitHub's answer can't be read. .github/ISSUE_TEMPLATE has to be a folder."
+func msgReadUnreadable() core.Msg {
+	return core.Msg{
+		ID:      "filing.read.unreadable",
+		Pattern: "GitHub's answer can't be read. .github/ISSUE_TEMPLATE has to be a folder.",
 	}
 }
 

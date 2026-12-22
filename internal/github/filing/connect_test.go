@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,7 +89,7 @@ func TestRefusals(t *testing.T) {
 		{"private", tokenA, []string{"example/secret"}, "targets.0", "Private. Make it public."},
 		{"archived", tokenA, []string{"example/old"}, "targets.0", "Archived. Unarchive it."},
 		{"issues off", tokenA, []string{"example/quiet"}, "targets.0", "Issues off. Turn them on in its settings."},
-		{"pending", "github" + "_pat_pending", app, "targets.0", "Can't open issues. Approve the token, or add this repository to it."},
+		{"pending", "github" + "_pat_pending", app, "targets.0", "Can't open issues. Approve the token, add this repository to it, or give it Issues: Read and write."},
 	} {
 		id := botAccount
 		if c.name == "an app" {
@@ -264,7 +266,7 @@ func TestReplace(t *testing.T) {
 		t.Errorf("next %s, revoked %q", next, e.gh.revoked)
 	}
 	e.due, e.s = schedule{}, e.service("discord secret") // a restart
-	e.gh.edit(func() { e.gh.keep = false })
+	e.gh.edit(func() { delete(e.gh.tokens, tokenA) })    // the revocation takes effect
 	e.step()
 	a, _ = call[Account](e, "GET "+PathAccount, nil)
 	if a.Revocation == nil || a.Revocation.State != RevocationStateDone || e.stored(secretOld) != "" || e.stored(secretToken) != tokenB {
@@ -349,8 +351,213 @@ func TestDisconnect(t *testing.T) {
 	if a.Revocation == nil || a.Revocation.State != RevocationStateFailed || e.stored(secretOld) != "" || len(e.gh.revoked) != 1 {
 		t.Errorf("after %s: %+v, asked %d times", revokeFor, a.Revocation, len(e.gh.revoked))
 	}
-	if h := e.s.Health(t.Context()); h.Connected || len(h.Fields) != 1 || h.Fields[0].Value != "@project-bot: not revoked" {
+	if h := e.s.Health(t.Context()); h.Connected || !slices.Equal(h.Problems, []string{"Previous token of @project-bot not revoked"}) {
 		t.Errorf("health %+v", h)
+	}
+	a, summary = call[Account](e, "POST "+PathDismiss, map[string]any{})
+	if a.Revocation != nil || summary != "dismiss notice about the previous token of @project-bot" {
+		t.Errorf("dismissed: %+v %q", a.Revocation, summary)
+	}
+	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
+		t.Errorf("health once dismissed %+v", h)
+	}
+	if _, summary = call[Account](e, "POST "+PathDismiss, map[string]any{}); summary != "" {
+		t.Errorf("nothing to dismiss, yet summary %q", summary)
+	}
+}
+
+// TestRevokeKeepsTrying: the only copy of a replaced token isn't deleted before GitHub took its
+// revocation and answered whether it still works, however long that lasts and through restarts.
+func TestRevokeKeepsTrying(t *testing.T) {
+	t.Parallel()
+	const revokePath = "/credentials/revoke"
+	limited := func(e *env) { // for half an hour
+		e.s.Client.mu.Lock()
+		defer e.s.Client.mu.Unlock()
+		e.s.Client.blocked = e.clk.now().Add(30 * time.Minute)
+	}
+	down := func(paths ...string) func(*env) {
+		return func(e *env) {
+			for _, p := range paths {
+				e.gh.status[p] = http.StatusBadGateway
+			}
+		}
+	}
+	for name, breaks := range map[string]func(*env){
+		"rate limit": limited, "revoking down": down(revokePath), "all down": down(revokePath, "/user"),
+		"revoking refused": func(e *env) { e.gh.status[revokePath] = http.StatusUnauthorized },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.connect(tokenA, "example/app")
+			e.connect(tokenB, "example/app")
+			e.gh.keep = true
+			breaks(e)
+			for range 5 {
+				e.step()
+				e.clk.add(retryEvery)
+			}
+			e.due, e.s.reads = schedule{}, map[int64]readFailure{} // as after a restart
+			a, _ := call[Account](e, "GET "+PathAccount, nil)
+			if e.stored(secretOld) != tokenA || a.Revocation == nil || a.Revocation.State != RevocationStateLate {
+				t.Fatalf("25 minutes on: %+v, stored %q", a.Revocation, e.stored(secretOld))
+			}
+			if h := e.s.Health(t.Context()); !slices.Contains(h.Problems, "Previous token of @project-bot not revoked yet") {
+				t.Errorf("problems %q", h.Problems)
+			}
+			if status, code, _ := e.refused("POST "+PathDismiss, map[string]any{}); status != http.StatusConflict || code != CodeRevoking {
+				t.Errorf("dismiss while it runs: %d %s", status, code)
+			}
+			e.gh.edit(func() { clear(e.gh.status) })
+			e.clk.add(retryEvery)
+			e.step()
+			if a, _ = call[Account](e, "GET "+PathAccount, nil); a.Revocation.State != RevocationStateRunning || !slices.Equal(e.gh.revoked, []string{tokenA}) {
+				t.Errorf("taken: %+v, revoked %q", a.Revocation, e.gh.revoked)
+			}
+			// The ten minutes run from there, through a restart; no answer at their end isn't a no.
+			e.due, e.s = schedule{}, e.service("discord secret")
+			e.gh.edit(func() { e.gh.status["/user"] = http.StatusBadGateway })
+			e.clk.add(revokeFor)
+			e.step()
+			if e.stored(secretOld) != tokenA {
+				t.Error("deleted without an answer")
+			}
+			e.gh.edit(func() { clear(e.gh.status) })
+			e.clk.add(retryEvery)
+			e.step()
+			a, _ = call[Account](e, "GET "+PathAccount, nil)
+			if a.Revocation.State != RevocationStateFailed || e.stored(secretOld) != "" || len(e.gh.revoked) != 1 {
+				t.Errorf("over: %+v, asked %d times", a.Revocation, len(e.gh.revoked))
+			}
+		})
+	}
+}
+
+// TestRevokedByHand: a token deleted on GitHub while its revocation can't be sent is revoked.
+func TestRevokedByHand(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.connect(tokenA, "example/app")
+	e.connect(tokenB, "example/app")
+	e.gh.edit(func() { e.gh.status["/credentials/revoke"] = http.StatusBadGateway; delete(e.gh.tokens, tokenA) })
+	e.step()
+	if a, _ := call[Account](e, "GET "+PathAccount, nil); a.Revocation.State != RevocationStateDone || e.stored(secretOld) != "" {
+		t.Errorf("%+v", a.Revocation)
+	}
+}
+
+// TestLookAndConnect: what a check found with the old token isn't stored for the new one. The client
+// takes turns, so a connect that didn't wait would end between two of the check's many requests.
+func TestLookAndConnect(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	names := append(make([]string, 0, MaxTargets), "example/app")
+	for i := range MaxTargets - 1 {
+		names = append(names, "example/r"+strconv.Itoa(i))
+		e.gh.repos = append(e.gh.repos, &ghRepo{id: int64(100 + i), name: names[i+1]})
+	}
+	e.connect(tokenA, names...)
+	probed, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	e.gh.edit(func() {
+		e.gh.tokens[tokenA].refuses = true
+		e.gh.hold = func(r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/issues") {
+				once.Do(func() { close(probed); <-release })
+			}
+		}
+	})
+	tested, connected := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := e.s.test(t.Context()); tested <- err }()
+	<-probed
+	go func() {
+		pasted := secrets.NewValue(tokenB)
+		_, err := e.s.connect(t.Context(), adminID, &pasted, names[:1], botAccount)
+		connected <- err
+	}()
+	time.Sleep(20 * time.Millisecond) // long enough for a connect that doesn't wait to be next
+	close(release)
+	for _, done := range []chan error{tested, connected} {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a, _ := call[Account](e, "GET "+PathAccount, nil); a.State != StateOK || len(a.Targets) != 1 || a.Targets[0].Problem != "" || e.stored(secretToken) != tokenB {
+		t.Errorf("after both: %+v", a)
+	}
+}
+
+// TestConnectClears: connecting ends what health says of failed checks and reads before it.
+func TestConnectClears(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.connect(tokenA, "example/app")
+	e.gh.edit(func() { e.gh.status["/repositories/11/contents/.github/ISSUE_TEMPLATE"] = http.StatusBadGateway })
+	for range failingAfter {
+		e.step()
+		e.clk.add(formsEvery)
+	}
+	e.gh.edit(func() { e.gh.status["/user"] = http.StatusBadGateway })
+	for range failingAfter {
+		e.clk.add(checkEvery)
+		e.step()
+	}
+	if h := e.s.Health(t.Context()); len(h.Problems) != 2 {
+		t.Fatalf("problems %q", h.Problems)
+	}
+	e.gh.edit(func() { clear(e.gh.status) })
+	e.connect(tokenA, "example/app")
+	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
+		t.Errorf("problems after connecting %q", h.Problems)
+	}
+}
+
+// TestRejectedHalfway: a token revoked in the middle of a check is refused as one revoked before.
+func TestRejectedHalfway(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.connect(tokenA, "example/app")
+	e.step()
+	reject := func() { // as it was typed, and as it is stored
+		e.gh.status["/repos/example/app"], e.gh.status["/repos/Example/App"] = http.StatusUnauthorized, http.StatusUnauthorized
+	}
+	e.gh.edit(reject)
+	const want = "Refused by GitHub: revoked or expired. Create a new token."
+	if status, _, texts := e.refused("POST "+PathCheck, tokenBody(tokenB, 0, "example/app")); status != http.StatusUnprocessableEntity || texts["token"] != want {
+		t.Errorf("check: %d %q", status, texts)
+	}
+	if a, _ := call[Account](e, "GET "+PathAccount, nil); a.State != StateOK {
+		t.Errorf("a pasted token changed the stored one's state: %s", a.State)
+	}
+	for route, body := range map[string]map[string]any{
+		PathTest: {}, PathCheck: {"targets": []string{"example/app"}},
+		PathTargets: {"targets": []string{"example/app"}, "accountId": botAccount},
+	} {
+		e.gh.edit(func() { clear(e.gh.status) })
+		e.connect(tokenA, "example/app")
+		e.gh.edit(reject)
+		if status, _, texts := e.refused("POST "+route, body); status != http.StatusUnprocessableEntity || texts["token"] != want {
+			t.Errorf("%s: %d %q", route, status, texts)
+		}
+		if a, _ := call[Account](e, "GET "+PathAccount, nil); a.State != StateRejected {
+			t.Errorf("%s: state %s", route, a.State)
+		}
+	}
+}
+
+// TestLimitWithoutHeaders: a rate limit named only in the message refuses nothing for good.
+func TestLimitWithoutHeaders(t *testing.T) {
+	t.Parallel()
+	for status, says := range map[int]string{
+		http.StatusForbidden: "You have exceeded a secondary rate limit.", http.StatusTooManyRequests: "",
+	} {
+		e := newEnv(t)
+		e.gh.edit(func() { e.gh.status["/repos/example/app"], e.gh.says = status, says })
+		got, code, texts := e.refused("POST "+PathCheck, tokenBody(tokenA, 0, "example/app"))
+		if got != http.StatusServiceUnavailable || code != CodeGitHubUnavailable || texts[""] != "GitHub asked to wait. Try again in 1 minute." {
+			t.Errorf("%d: %d %s %q", status, got, code, texts)
+		}
 	}
 }
 
@@ -379,8 +586,11 @@ func TestUnreadable(t *testing.T) {
 		t.Errorf("test: %d %s %q", status, code, texts)
 	}
 	a := e.connect(tokenB, "example/app")
-	if a.State != StateOK || a.Revocation == nil || a.Revocation.State != RevocationStateFailed {
+	if a.State != StateOK || a.Revocation == nil || a.Revocation.State != RevocationStateUnreadable {
 		t.Errorf("connected again: %+v", a)
+	}
+	if h := e.s.Health(t.Context()); !slices.Equal(h.Problems, []string{"Previous token of @project-bot unreadable"}) {
+		t.Errorf("problems connected again %q", h.Problems)
 	}
 }
 

@@ -56,6 +56,9 @@ func (s *Service) syncForms(ctx context.Context, a *account) error {
 			continue
 		}
 		err := s.syncTarget(ctx, tok, &ts[i])
+		if err == nil || isGitHub(err) {
+			s.noteRead(ts[i].id, err)
+		}
 		_, limited := errors.AsType[*limitError](err)
 		switch {
 		case err == nil:
@@ -67,6 +70,48 @@ func (s *Service) syncForms(ctx context.Context, a *account) error {
 		}
 	}
 	return errors.Join(first, s.parseForms(ctx))
+}
+
+// noteRead keeps how the last read of target id's forms went.
+func (s *Service) noteRead(id int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil {
+		delete(s.reads, id)
+		return
+	}
+	s.reads[id] = readFailure{err: err, times: s.reads[id].times + 1}
+}
+
+// forgetReads drops every failed read: another connection may do better.
+func (s *Service) forgetReads() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.reads)
+}
+
+// readFailed is why t's forms couldn't be read last time; false when they were, or while t's own
+// problem says why they aren't.
+func (s *Service) readFailed(t *target) (readFailure, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.reads[t.id]
+	return f, ok && t.problem == ""
+}
+
+// readMsg says why a target's forms couldn't be read.
+func readMsg(err error) core.Msg {
+	_, limited := errors.AsType[*limitError](err)
+	switch {
+	case limited:
+		return msgReadLimited()
+	case isStatus(err, http.StatusForbidden):
+		return msgReadForbidden()
+	case errors.Is(err, errResponse):
+		return msgReadUnreadable()
+	default:
+		return msgReadUnavailable()
+	}
 }
 
 // listing is a template directory as listed.
@@ -279,6 +324,10 @@ func formMsg(err error) core.Msg {
 		return msgFormRequiredUpload(p.Name)
 	case issueform.OptionsTooLong:
 		return msgFormOptionsTooLong(p.Name)
+	case issueform.TooManyOptions:
+		return msgFormTooManyOptions(issueform.MaxOptions, p.Name)
+	case issueform.TextTooLong:
+		return msgFormTextTooLong(p.Name)
 	case issueform.TooManyElements:
 		return msgFormTooManyElements(issueform.MaxElements)
 	case issueform.TooManyPages:

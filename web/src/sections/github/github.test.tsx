@@ -41,6 +41,8 @@ describe("connecting an account", () => {
     // The links name the owner and the repository once they are known.
     const href = (name: RegExp) => screen.getByRole("link", { name }).getAttribute("href");
     expect(href(/^People/)).toBe("https://github.com/orgs/example/people");
+    expect(href(/^Invitation/)).toBe("https://github.com/orgs/example/invitation");
+    await screen.findByText("Signed in as the bot's account, accept the invitation");
     expect(href(/^Access to/)).toBe("https://github.com/example/app/settings/access");
     expect(href(/^Create token/)).toContain("target_name=example&issues=write&expires_in=366");
     expect(href(/^Pending requests/)).toBe(
@@ -194,6 +196,28 @@ describe("a connected account", () => {
     );
   });
 
+  it("keeps a token that may still work until it is dismissed", async () => {
+    const unreadable = account({ revocation: { login: "old-bot", state: "unreadable" } });
+    const { api, sent } = githubApi({ [`${base}/account`]: unreadable }, () => account());
+    const { user } = render(api);
+    const text =
+      "Previous token of @old-bot: unreadable. Delete it on GitHub if it is another one.";
+    await screen.findByText(text);
+    await user.click(await button("Dismiss"));
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+    expect(sent.map((s) => s.path)).toEqual([`${base}/account/revocation/dismiss`]);
+  });
+
+  it.each([
+    ["while it runs", "late", undefined],
+    ["without github.connect", "not_revoked", ["settings.view"]],
+  ] as const)("offers no dismissing %s", async (_, state, caps) => {
+    const a = account({ revocation: { login: "old-bot", state } });
+    render(githubApi({ [`${base}/account`]: a }, undefined, caps).api);
+    await screen.findByText(/^Previous token of @old-bot: not revoked/);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
   it("tests, and reads the account and the forms again", async () => {
     const { api, calls, sent } = githubApi({ [`${base}/account`]: account() }, () =>
       checked({}, { ...target({ problem: "Can't open issues." }), opens: "no" }),
@@ -269,6 +293,20 @@ describe("forms", () => {
     await screen.findByText("Changed elsewhere.");
     await waitFor(() => expect(calls.filter((c) => c === settingsGroups)).toHaveLength(2));
     expect(bug.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("says which repository's forms couldn't be read", async () => {
+    const unread = {
+      items: [],
+      readAt: null,
+      failed: [{ target: "example/app", problem: "Access refused" }],
+    };
+    render(githubApi({ ...gets, [`${base}/forms`]: unread }).api);
+    await screen.findByText("example/app: forms not read. Access refused");
+    expect(screen.queryByText("Reading forms")).toBeNull();
+    // Nor is one that is switched on called gone.
+    await screen.findByRole("switch", { name: "Offer example/app/gone.yml" });
+    expect(screen.queryByText("Missing")).toBeNull();
   });
 
   it("refreshes", async () => {

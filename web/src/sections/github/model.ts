@@ -2,15 +2,18 @@ import {
   type Account,
   type Checked,
   type Form,
+  type Forms,
   PathAccount,
   PathCheck,
   PathDisconnect,
+  PathDismiss,
   PathForms,
   PathRefresh,
   PathTargets,
   PathTest,
+  RevocationStateLate,
   RevocationStateRunning,
-  StateNone,
+  StateOK,
 } from "@/api/gen/filing";
 import type { Group } from "@/api/gen/settingsapi";
 import type { FieldErrors } from "@/components/field-errors";
@@ -28,6 +31,7 @@ export const checkPath = `${base}${PathCheck}`;
 export const targetsPath = `${base}${PathTargets}`;
 export const testPath = `${base}${PathTest}`;
 export const disconnectPath = `${base}${PathDisconnect}`;
+export const dismissPath = `${base}${PathDismiss}`;
 export const formsPath = `${base}${PathForms}`;
 export const refreshPath = `${base}${PathRefresh}`;
 
@@ -42,13 +46,15 @@ const pollMs = 5000;
 
 /** How often to read the account again: while a token is being revoked. */
 export function pollAccount(a: Account | undefined): number | false {
-  return a?.revocation?.state === RevocationStateRunning && pollMs;
+  const state = a?.revocation?.state;
+  return (state === RevocationStateRunning || state === RevocationStateLate) && pollMs;
 }
 
-/** How often to read the forms again: while the bot hasn't read a new repository's yet. */
-export function pollForms(a: Account | undefined, readAt: string | null | undefined) {
-  const available = a !== undefined && a.state !== StateNone && a.targets.some((x) => !x.problem);
-  return available && readAt === null && pollMs;
+/** How often to read the forms again: while the bot hasn't read a new repository's yet. Once a read
+ * failed there is nothing to wait for but the next one, minutes later. */
+export function pollForms(a: Account, f: Forms | undefined): number | false {
+  const available = a.state === StateOK && a.targets.some((x) => !x.problem);
+  return available && f?.readAt === null && f.failed.length === 0 && pollMs;
 }
 
 /** What was typed as a repository: a pasted link is its owner/name. */
@@ -87,9 +93,12 @@ export function newTokenUrl(owner: string): string {
   return `${tokensUrl}/new?${q}`;
 }
 
-/** The organisation's page of members, and of tokens waiting for approval. */
+/** The organisation's page of members, of the invitation to it, and of tokens waiting for approval. */
 export function peopleUrl(owner: string): string {
   return `${github}/orgs/${owner}/people`;
+}
+export function invitationUrl(owner: string): string {
+  return `${github}/orgs/${owner}/invitation`;
 }
 export function requestsUrl(owner: string): string {
   return `${github}/organizations/${owner}/settings/personal-access-token-requests`;

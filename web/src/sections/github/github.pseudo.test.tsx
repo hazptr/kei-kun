@@ -50,6 +50,7 @@ const values = [
   "Bug report",
   "Archived. Unarchive it.",
   "Unknown field type: slider",
+  "Access refused",
   ...[connectedAt, checkedAt, expiresAt].flatMap((at) => [
     relativeTime(at, now),
     fullTime(at),
@@ -79,7 +80,7 @@ describe("GitHub setup in en-XA", () => {
     expectNoEnglish(renderedTexts(), values);
   });
 
-  it.each(["running", "revoked", "not_revoked"] as const)(
+  it.each(["running", "late", "revoked", "not_revoked", "unreadable"] as const)(
     "leaves no English on a connected account (%s)",
     async (state) => {
       vi.useFakeTimers({ toFake: ["Date"], now });
@@ -98,7 +99,10 @@ describe("GitHub setup in en-XA", () => {
             }),
           ],
         }),
-        [`${base}/forms`]: forms(form({ problem: "Unknown field type: slider" })),
+        [`${base}/forms`]: {
+          ...forms(form({ problem: "Unknown field type: slider" })),
+          failed: [{ target: "example/docs", problem: "Access refused" }],
+        },
         [settingsGroups]: { groups: [filingGroup(["example/app/gone.yml"])] },
       });
       const { user } = renderApp(api, { path: "/m/github/setup", sections: [section] });

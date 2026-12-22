@@ -29,6 +29,8 @@ const (
 	maxETag = 1 << 10
 	// drainBody is how much of a body that isn't read is drained, so the connection is reused.
 	drainBody = 4 << 10
+	// limitWait is the wait after a rate limit that names none.
+	limitWait = time.Minute
 	// expiryHeader carries the token's end; absent on a token without one.
 	expiryHeader = "Github-Authentication-Token-Expiration"
 )
@@ -195,7 +197,11 @@ func (c *Client) read(resp *http.Response, req request, out any) (response, erro
 		}
 		return res, decode(resp, out)
 	case http.StatusForbidden, http.StatusTooManyRequests:
-		if until, ok := ghhttp.Limited(resp.Header, c.now()); ok {
+		until, ok := ghhttp.Limited(resp.Header, c.now())
+		if !ok && saysLimited(resp) {
+			until, ok = c.now().Add(limitWait), true
+		}
+		if ok {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			if until.After(c.blocked) { // a shorter wait never cuts a longer one short
@@ -213,6 +219,19 @@ func (c *Client) read(resp *http.Response, req request, out any) (response, erro
 		return response{}, errRejected
 	}
 	return response{}, &statusError{code: resp.StatusCode}
+}
+
+// saysLimited reports whether a 403 or 429 without a limit's headers is one all the same: GitHub's
+// secondary limits may name the wait only in the message. Read as a refusal it would mark a
+// repository as one the token can't use.
+func saysLimited(resp *http.Response) bool {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return true
+	}
+	var w struct {
+		Message string `json:"message"`
+	}
+	return decode(resp, &w) == nil && strings.Contains(strings.ToLower(w.Message), "rate limit")
 }
 
 // decode reads resp's JSON body into out, decompressed and capped.

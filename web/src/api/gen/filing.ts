@@ -29,6 +29,11 @@ export const PathTest = "/account/test";
  */
 export const PathDisconnect = "/account/disconnect";
 /**
+ * PathDismiss is POST: the outcome of the last token's revocation, read and forgotten; answered
+ * with the Account, 409 revoking while it still runs.
+ */
+export const PathDismiss = "/account/revocation/dismiss";
+/**
  * PathForms is GET: the targets' issue forms (Forms).
  */
 export const PathForms = "/forms";
@@ -39,7 +44,7 @@ export const PathRefresh = "/forms/refresh";
 /**
  * The section's routes, under /api/m/github.
  */
-export type Path = typeof PathAccount | typeof PathCheck | typeof PathTargets | typeof PathTest | typeof PathDisconnect | typeof PathForms | typeof PathRefresh;
+export type Path = typeof PathAccount | typeof PathCheck | typeof PathTargets | typeof PathTest | typeof PathDisconnect | typeof PathDismiss | typeof PathForms | typeof PathRefresh;
 /**
  * CodeAccountChanged is a token of another account than the one confirmed.
  */
@@ -168,15 +173,25 @@ export interface Target {
  * RevocationState is how a token's revocation stands.
  */
 export const RevocationStateRunning = "running";
+/**
+ * RevocationStateLate is one still running that GitHub hasn't answered in time: deleting the
+ * token on GitHub ends it too.
+ */
+export const RevocationStateLate = "late";
 export const RevocationStateDone = "revoked";
 /**
- * RevocationStateFailed is a token that still works, or can't be read any more: delete it on GitHub.
+ * RevocationStateFailed is a token that still works: delete it on GitHub.
  */
 export const RevocationStateFailed = "not_revoked";
 /**
+ * RevocationStateUnreadable is a token that could no longer be read, so nothing was revoked; it
+ * may be the one connected now.
+ */
+export const RevocationStateUnreadable = "unreadable";
+/**
  * The revocation's states.
  */
-export type RevocationState = typeof RevocationStateRunning | typeof RevocationStateDone | typeof RevocationStateFailed;
+export type RevocationState = typeof RevocationStateRunning | typeof RevocationStateLate | typeof RevocationStateDone | typeof RevocationStateFailed | typeof RevocationStateUnreadable;
 /**
  * Revocation is the last replaced or disconnected token's.
  */
@@ -255,6 +270,17 @@ export interface Forms {
    * ReadAt is when the target read longest ago was; null while one never was.
    */
   readAt: string | null;
+  /**
+   * Failed are the targets whose last read failed; their forms are the last copy.
+   */
+  failed: FormsFailure[];
+}
+/**
+ * FormsFailure is a target whose forms couldn't be read.
+ */
+export interface FormsFailure {
+  target: string;
+  problem: string; // why, rendered
 }
 /**
  * Form is an issue form of a target.

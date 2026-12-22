@@ -111,6 +111,46 @@ func TestForms(t *testing.T) {
 	}
 }
 
+// TestFormsUnread: a repository whose forms can't be read says why, at once on the page and in
+// health when it lasts.
+func TestFormsUnread(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.connect(tokenA, "example/app", "example/docs")
+	listing := "/repositories/11/contents/.github/ISSUE_TEMPLATE"
+	e.gh.edit(func() { e.gh.status[listing] = http.StatusForbidden })
+	e.step()
+	f, _ := call[Forms](e, "GET "+PathForms, nil)
+	if f.ReadAt != nil || !slices.Equal(f.Failed, []FormsFailure{{Target: "Example/App", Problem: "Access refused"}}) {
+		t.Errorf("forms %+v", f)
+	}
+	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
+		t.Errorf("problems after one read %q", h.Problems)
+	}
+	for range failingAfter - 1 {
+		e.clk.add(formsEvery)
+		e.step()
+	}
+	if h := e.s.Health(t.Context()); !slices.Equal(h.Problems, []string{"Example/App: reading forms failing: HTTP 403"}) {
+		t.Errorf("problems %q", h.Problems)
+	}
+	// A file in the folder's place is answered as an object.
+	e.gh.edit(func() { e.gh.status[listing] = http.StatusOK })
+	e.clk.add(formsEvery)
+	e.step()
+	f, _ = call[Forms](e, "GET "+PathForms, nil)
+	if len(f.Failed) != 1 || f.Failed[0].Problem != "GitHub's answer can't be read. .github/ISSUE_TEMPLATE has to be a folder." {
+		t.Errorf("a file for the folder: %+v", f.Failed)
+	}
+	e.gh.edit(func() { clear(e.gh.status) })
+	if f, _ = call[Forms](e, "POST "+PathRefresh, map[string]any{}); len(f.Failed) != 0 || f.ReadAt == nil {
+		t.Errorf("read again: %+v", f)
+	}
+	if h := e.s.Health(t.Context()); len(h.Problems) != 0 {
+		t.Errorf("problems once read %q", h.Problems)
+	}
+}
+
 func TestFormLimit(t *testing.T) {
 	t.Parallel()
 	files := make([]file, 0, 63)

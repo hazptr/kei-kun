@@ -100,6 +100,7 @@ type ghFake struct {
 	repos   []*ghRepo
 	moved   map[string]string
 	status  map[string]int // path → answered instead
+	says    string         // the message of a status answered instead
 	issues  int            // the status of a POST of an issue; 0: 422
 	reqs    []string
 	bodies  []string
@@ -162,6 +163,7 @@ func (g *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 	defer g.mu.Unlock()
 	if s, ok := g.status[r.URL.Path]; ok {
 		w.WriteHeader(s)
+		_, _ = io.WriteString(w, `{"message":"`+g.says+`"}`)
 		return
 	}
 	if r.URL.Path == "/credentials/revoke" {

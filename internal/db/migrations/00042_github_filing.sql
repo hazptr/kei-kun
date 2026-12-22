@@ -46,14 +46,17 @@ CREATE TABLE github_forms (
     FOREIGN KEY (guild_id, repo_id) REFERENCES github_filing_targets (guild_id, repo_id) ON DELETE CASCADE
 );
 
--- The last replaced or disconnected token's revocation. While finished_at is NULL the token is
--- still in secrets, so a restart carries on.
+-- The last replaced or disconnected token's revocation. While state is running the token is still
+-- in secrets, so a restart carries on. accepted_at is when GitHub took the request to revoke it;
+-- unreadable is a token that no longer opened, so GitHub couldn't be asked.
 CREATE TABLE github_filing_revocation (
     guild_id    BIGINT      PRIMARY KEY,
     login       TEXT        NOT NULL,
+    state       TEXT        NOT NULL CHECK (state IN ('running', 'revoked', 'not_revoked', 'unreadable')),
     started_at  TIMESTAMPTZ NOT NULL,
+    accepted_at TIMESTAMPTZ,
     finished_at TIMESTAMPTZ,
-    revoked     BOOLEAN     NOT NULL DEFAULT false
+    CHECK ((state = 'running') = (finished_at IS NULL))
 );
 
 -- +goose Down

@@ -42,6 +42,16 @@ func (s *Service) who(ctx context.Context, tok secrets.Value) (user, error) {
 	return u, nil
 }
 
+// inspectEntered is inspect of names, with whether issues can be opened. A token GitHub refuses
+// halfway, revoked just now, is refused as who does.
+func (s *Service) inspectEntered(ctx context.Context, tok secrets.Value, names []string) ([]found, error) {
+	ts, err := s.inspect(ctx, tok, entered(names), true)
+	if errors.Is(err, errRejected) {
+		return nil, refuse(fieldToken, msgTokenRejected())
+	}
+	return ts, err
+}
+
 // checked is a check's result.
 type checked struct {
 	user     user
@@ -69,8 +79,8 @@ func (s *Service) check(ctx context.Context, pasted *secrets.Value, names []stri
 		return checked{}, s.refusedStored(ctx, err, &a, pasted == nil)
 	}
 	c := checked{user: u}
-	if c.targets, err = s.inspect(ctx, tok, entered(want), true); err != nil {
-		return checked{}, err
+	if c.targets, err = s.inspectEntered(ctx, tok, want); err != nil {
+		return checked{}, s.refusedStored(ctx, err, &a, pasted == nil)
 	}
 	if connected && a.id == u.ID {
 		c.avatar = a.avatar
@@ -146,8 +156,8 @@ func (s *Service) connect(ctx context.Context, by snowflake.ID, pasted *secrets.
 		return checked{}, &changedError{login: u.Login}
 	}
 	c := checked{user: u}
-	if c.targets, err = s.inspect(ctx, tok, entered(want), true); err != nil {
-		return checked{}, err
+	if c.targets, err = s.inspectEntered(ctx, tok, want); err != nil {
+		return checked{}, s.refusedStored(ctx, err, &a, pasted == nil)
 	}
 	if err := failed(c.targets); err != nil {
 		return checked{}, err
@@ -164,6 +174,8 @@ func (s *Service) connect(ctx context.Context, by snowflake.ID, pasted *secrets.
 	if err := s.store(ctx, by, pasted, &next, a.login, c.targets); err != nil {
 		return checked{}, err
 	}
+	s.note(nil) // what failed before says nothing of this connection
+	s.forgetReads()
 	s.readForms.Store(true)
 	s.kick()
 	return c, nil
@@ -199,7 +211,7 @@ func (s *Service) retire(ctx context.Context, q db.DBTX, by snowflake.ID, login 
 	if err != nil {
 		return err
 	}
-	running := ok && last.finished.IsZero()
+	running := ok && last.running()
 	if running {
 		if refused := s.notDying(ctx, q, next); refused != nil {
 			return refused
@@ -207,22 +219,23 @@ func (s *Service) retire(ctx context.Context, q db.DBTX, by snowflake.ID, login 
 	}
 	old, err := s.Secrets.Get(ctx, q, secretToken)
 	switch {
-	case errors.Is(err, secrets.ErrNotFound), err == nil && old.Equal(next):
-		if ok && !running {
-			return deleteRevocation(ctx, q, s.GuildID) // told, and over
-		}
+	case err == nil && old.Equal(next):
 		return nil
+	case errors.Is(err, secrets.ErrNotFound):
+		_, _, derr := deleteRevocation(ctx, q, s.GuildID) // next may be the token it is about
+		return derr
 	case running:
 		return errRevoking // two dying tokens have no place
 	case isUnreadable(err):
-		return putRevocation(ctx, q, s.GuildID, revocation{login: login, started: s.stamp(), finished: s.stamp()})
+		now := s.stamp()
+		return putRevocation(ctx, q, s.GuildID, &revocation{login: login, state: RevocationStateUnreadable, started: now, finished: now})
 	case err != nil:
 		return err
 	}
 	if err := s.Secrets.Put(ctx, q, secretOld, old, by); err != nil {
 		return err
 	}
-	return putRevocation(ctx, q, s.GuildID, revocation{login: login, started: s.stamp()})
+	return putRevocation(ctx, q, s.GuildID, &revocation{login: login, state: RevocationStateRunning, started: s.stamp()})
 }
 
 // notDying refuses next when it is the token being revoked.
@@ -272,71 +285,129 @@ func (s *Service) remove(ctx context.Context, q db.DBTX, by snowflake.ID, login 
 	return err
 }
 
+// dismiss forgets how the last token's revocation ended and returns the token's login, "" when
+// there was nothing to forget.
+func (s *Service) dismiss(ctx context.Context) (string, error) {
+	login, ok, err := deleteRevocation(ctx, s.Pool, s.GuildID)
+	if err != nil || ok {
+		return login, err
+	}
+	if _, running, err := readRevocation(ctx, s.Pool, s.GuildID); err != nil || !running {
+		return "", err
+	}
+	return "", errRevoking
+}
+
 const (
-	// revokeFor is how long GitHub is asked whether a token is revoked before the answer is no.
+	// revokeFor is how long a token may work after GitHub took its revocation before it counts as
+	// not revoked, and how long GitHub may leave a question open before the setup says so.
 	revokeFor = 10 * time.Minute
-	// revokeFirst and revokeMax are the waits between two questions.
+	// revokeFirst is the wait after the first question; each next one is twice as long, up to
+	// retryEvery.
 	revokeFirst = 5 * time.Second
-	revokeMax   = time.Minute
 )
 
-// revokeStep carries on with a token's revocation: GitHub is asked to revoke it until it takes the
-// request, then asked who the token is until it refuses it (ADR 0026 §1). The client sends one
-// request at a time, so a request running with the old token ends first. running while it isn't
-// over: due.revoke is then when to come back.
+// late reports whether a running revocation is past its time without GitHub's answer.
+func (r *revocation) late(now time.Time) bool {
+	since := r.started
+	if !r.accepted.IsZero() {
+		since = r.accepted
+	}
+	return r.running() && !now.Before(since.Add(revokeFor))
+}
+
+// revokeStep carries on with a token's revocation (ADR 0026 §1): GitHub is asked to revoke it until
+// it takes the request, however long that lasts, since the stored copy is the only one; and who the
+// token is, until it refuses it. One that GitHub still accepts revokeFor after taking the request
+// isn't revoked. The client sends one request at a time, so a request running with the old token
+// ends first. running while it isn't over: due.revoke is then when to come back.
 func (s *Service) revokeStep(ctx context.Context, due *schedule) (running bool, err error) {
 	r, ok, err := readRevocation(ctx, s.Pool, s.GuildID)
-	if err != nil || !ok || !r.finished.IsZero() {
+	if err != nil || !ok || !r.running() {
 		return false, err
 	}
 	if !r.started.Equal(due.revoking) {
-		due.revoking, due.revoke, due.revokeTaken, due.revokeWait = r.started, time.Time{}, false, revokeFirst
+		due.revoking, due.revoke, due.revokeWait = r.started, time.Time{}, revokeFirst
 	}
 	if s.Now().Before(due.revoke) {
 		return true, nil
 	}
 	old, err := s.Secrets.Get(ctx, s.Pool, secretOld)
 	if isUnreadable(err) {
-		return false, s.revoked(ctx, &r, false)
+		return false, s.revoked(ctx, &r, RevocationStateUnreadable)
 	}
 	if err != nil {
 		return false, err
 	}
-	if !due.revokeTaken {
-		err = s.Client.revoke(ctx, old)
-		due.revokeTaken = err == nil
-	}
-	if due.revokeTaken {
-		if _, err = s.Client.user(ctx, old); errors.Is(err, errRejected) {
-			return false, s.revoked(ctx, &r, true)
-		}
-	}
-	if ctx.Err() != nil {
+	end, err := s.askRevoke(ctx, &r, old, due)
+	switch {
+	case ctx.Err() != nil:
 		return false, fmt.Errorf("revoke token: %w", ctx.Err())
+	case end != "":
+		return false, s.revoked(ctx, &r, end)
+	case err != nil && !isGitHub(err) && !errors.Is(err, errRejected): // a 401 to the request itself decides nothing
+		return false, err
 	}
-	end := r.started.Add(revokeFor)
-	if !s.Now().Before(end) {
-		s.Log.WarnContext(ctx, "github token not revoked", slog.String("login", r.login), slog.Any("err", err))
-		return false, s.revoked(ctx, &r, false)
+	if err != nil {
+		s.Log.WarnContext(ctx, "revoke github token", slog.String("login", r.login), slog.Any("err", err))
 	}
-	due.revoke = earlier(s.Now().Add(due.revokeWait), end)
-	due.revokeWait = min(2*due.revokeWait, revokeMax)
-	if le, ok := errors.AsType[*limitError](err); ok && le.until.After(due.revoke) {
-		due.revoke = earlier(le.until, end)
-	}
+	due.revokeAgain(&r, s.Now(), err)
 	return true, nil
 }
 
-// revoked ends r and deletes the old token.
-func (s *Service) revoked(ctx context.Context, r *revocation, ok bool) error {
+// revokeAgain sets when r is carried on with, after GitHub answered err: at the end of revokeFor at
+// the latest while that is to come, and not before a limit's end.
+func (d *schedule) revokeAgain(r *revocation, now time.Time, err error) {
+	d.revoke = now.Add(d.revokeWait)
+	d.revokeWait = min(2*d.revokeWait, retryEvery)
+	if last := r.accepted.Add(revokeFor); !r.accepted.IsZero() && now.Before(last) {
+		d.revoke = earlier(d.revoke, last)
+	}
+	if le, ok := errors.AsType[*limitError](err); ok && le.until.After(d.revoke) {
+		d.revoke = le.until
+	}
+}
+
+// askRevoke asks GitHub to revoke old, unless it took that already, and whether old still works.
+// end is how the revocation ended, "" while it hasn't. An error is GitHub's or the database's.
+func (s *Service) askRevoke(ctx context.Context, r *revocation, old secrets.Value, due *schedule) (end RevocationState, err error) {
+	var refused error
+	if r.accepted.IsZero() {
+		if refused = s.Client.revoke(ctx, old); refused == nil {
+			r.accepted, due.revokeWait = s.stamp(), revokeFirst
+			if aerr := acceptRevocation(ctx, s.Pool, s.GuildID, r.accepted); aerr != nil {
+				return "", aerr
+			}
+		}
+	}
+	// Asked before GitHub took the request too: the token may have expired or been deleted there.
+	_, err = s.Client.user(ctx, old)
+	switch {
+	case errors.Is(err, errRejected):
+		return RevocationStateDone, nil
+	case err == nil && !r.accepted.IsZero() && r.late(s.Now()):
+		return RevocationStateFailed, nil
+	case refused != nil:
+		return "", refused
+	}
+	return "", err
+}
+
+// revoked ends r in state and deletes the old token.
+func (s *Service) revoked(ctx context.Context, r *revocation, state RevocationState) error {
 	err := s.inTx(ctx, func(q db.DBTX) error {
 		if err := s.Secrets.Delete(ctx, q, secretOld); err != nil {
 			return err
 		}
-		return finishRevocation(ctx, q, s.GuildID, ok, s.stamp())
+		return finishRevocation(ctx, q, s.GuildID, state, s.stamp())
 	})
-	if err == nil {
-		s.Log.InfoContext(ctx, "github token revocation over", slog.String("login", r.login), slog.Bool("revoked", ok))
+	if err != nil {
+		return err
 	}
-	return err
+	level := slog.LevelInfo
+	if state != RevocationStateDone {
+		level = slog.LevelWarn
+	}
+	s.Log.Log(ctx, level, "github token revocation over", slog.String("login", r.login), slog.String("state", string(state)))
+	return nil
 }

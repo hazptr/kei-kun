@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { filingGroup } from "./fixtures";
+import { account, filingGroup, forms, none, target } from "./fixtures";
 import {
   byRow,
   given,
   isRepository,
   newTokenUrl,
   ownerOf,
+  pollAccount,
+  pollForms,
   repository,
   switchedOn,
   withForm,
@@ -46,6 +48,24 @@ describe("github model", () => {
       token: ["b"],
       targets: ["c"],
     });
+  });
+
+  it("reads again only while an answer is on its way", () => {
+    const unread = { ...forms(), readAt: null };
+    expect(pollForms(account(), unread)).toBe(5000);
+    expect(pollForms(account(), forms())).toBe(false);
+    expect(pollForms(none, unread)).toBe(false);
+    expect(pollForms(account({ state: "rejected" }), unread)).toBe(false);
+    expect(pollForms(account({ targets: [target({ problem: "Private." })] }), unread)).toBe(false);
+    const failed = [{ target: "example/app", problem: "Access refused" }];
+    expect(pollForms(account(), { ...unread, failed })).toBe(false);
+    const revoking = (state: "running" | "late" | "not_revoked") =>
+      pollAccount(account({ revocation: { login: "old-bot", state } }));
+    expect([revoking("running"), revoking("late"), revoking("not_revoked")]).toEqual([
+      5000,
+      5000,
+      false,
+    ]);
   });
 
   it("switches a form on and off among the stored ones", () => {

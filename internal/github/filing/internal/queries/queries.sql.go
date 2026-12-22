@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+const acceptRevocation = `-- name: AcceptRevocation :exec
+UPDATE github_filing_revocation
+SET accepted_at = $2::timestamptz
+WHERE guild_id = $1 AND state = 'running'
+`
+
+type AcceptRevocationParams struct {
+	GuildID    int64
+	AcceptedAt time.Time
+}
+
+func (q *Queries) AcceptRevocation(ctx context.Context, db DBTX, arg AcceptRevocationParams) error {
+	_, err := db.Exec(ctx, acceptRevocation, arg.GuildID, arg.AcceptedAt)
+	return err
+}
+
 const checkedAccount = `-- name: CheckedAccount :exec
 UPDATE github_filing_account
 SET login = $3, expires_at = $4, state = 'ok', checked_at = $5
@@ -104,30 +120,34 @@ func (q *Queries) DeleteOtherTargets(ctx context.Context, db DBTX, arg DeleteOth
 	return err
 }
 
-const deleteRevocation = `-- name: DeleteRevocation :exec
+const deleteRevocation = `-- name: DeleteRevocation :one
 DELETE FROM github_filing_revocation
-WHERE guild_id = $1
+WHERE guild_id = $1 AND state <> 'running'
+RETURNING login
 `
 
-func (q *Queries) DeleteRevocation(ctx context.Context, db DBTX, guildID int64) error {
-	_, err := db.Exec(ctx, deleteRevocation, guildID)
-	return err
+// One that is over; its login.
+func (q *Queries) DeleteRevocation(ctx context.Context, db DBTX, guildID int64) (string, error) {
+	row := db.QueryRow(ctx, deleteRevocation, guildID)
+	var login string
+	err := row.Scan(&login)
+	return login, err
 }
 
 const finishRevocation = `-- name: FinishRevocation :exec
 UPDATE github_filing_revocation
-SET finished_at = $3::timestamptz, revoked = $2
-WHERE guild_id = $1 AND finished_at IS NULL
+SET finished_at = $3::timestamptz, state = $2
+WHERE guild_id = $1 AND state = 'running'
 `
 
 type FinishRevocationParams struct {
 	GuildID    int64
-	Revoked    bool
+	State      string
 	FinishedAt time.Time
 }
 
 func (q *Queries) FinishRevocation(ctx context.Context, db DBTX, arg FinishRevocationParams) error {
-	_, err := db.Exec(ctx, finishRevocation, arg.GuildID, arg.Revoked, arg.FinishedAt)
+	_, err := db.Exec(ctx, finishRevocation, arg.GuildID, arg.State, arg.FinishedAt)
 	return err
 }
 
@@ -186,16 +206,17 @@ func (q *Queries) GetAccount(ctx context.Context, db DBTX, guildID int64) (GetAc
 }
 
 const getRevocation = `-- name: GetRevocation :one
-SELECT login, started_at, finished_at, revoked
+SELECT login, state, started_at, accepted_at, finished_at
 FROM github_filing_revocation
 WHERE guild_id = $1
 `
 
 type GetRevocationRow struct {
 	Login      string
+	State      string
 	StartedAt  time.Time
+	AcceptedAt *time.Time
 	FinishedAt *time.Time
-	Revoked    bool
 }
 
 func (q *Queries) GetRevocation(ctx context.Context, db DBTX, guildID int64) (GetRevocationRow, error) {
@@ -203,9 +224,10 @@ func (q *Queries) GetRevocation(ctx context.Context, db DBTX, guildID int64) (Ge
 	var i GetRevocationRow
 	err := row.Scan(
 		&i.Login,
+		&i.State,
 		&i.StartedAt,
+		&i.AcceptedAt,
 		&i.FinishedAt,
-		&i.Revoked,
 	)
 	return i, err
 }
@@ -378,15 +400,17 @@ func (q *Queries) PutForm(ctx context.Context, db DBTX, arg PutFormParams) error
 }
 
 const putRevocation = `-- name: PutRevocation :exec
-INSERT INTO github_filing_revocation (guild_id, login, started_at, finished_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO github_filing_revocation (guild_id, login, state, started_at, finished_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (guild_id) DO UPDATE
-SET login = EXCLUDED.login, started_at = EXCLUDED.started_at, finished_at = EXCLUDED.finished_at, revoked = false
+SET login = EXCLUDED.login, state = EXCLUDED.state, started_at = EXCLUDED.started_at, accepted_at = NULL,
+    finished_at = EXCLUDED.finished_at
 `
 
 type PutRevocationParams struct {
 	GuildID    int64
 	Login      string
+	State      string
 	StartedAt  time.Time
 	FinishedAt *time.Time
 }
@@ -395,6 +419,7 @@ func (q *Queries) PutRevocation(ctx context.Context, db DBTX, arg PutRevocationP
 	_, err := db.Exec(ctx, putRevocation,
 		arg.GuildID,
 		arg.Login,
+		arg.State,
 		arg.StartedAt,
 		arg.FinishedAt,
 	)
