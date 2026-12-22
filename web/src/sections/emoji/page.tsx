@@ -3,11 +3,13 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Plus, Search } fr
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   type Added,
+  DefaultPeriod,
   type Emoji,
   type List,
   MaxName,
   MaxQuery,
   MaxText,
+  type Period,
   type Resolved,
   type ResolvedEmoji,
   type SearchItem,
@@ -30,10 +32,12 @@ import {
   emojiPath,
   fileName,
   imageTypes,
+  isHot,
   kib,
   listKey,
   maxImageKiB,
   pauseTime,
+  periods,
   resolvePath,
   searchKey,
   searchPath,
@@ -188,18 +192,23 @@ function AddPanel({ search }: { readonly search: boolean }) {
   );
 }
 
-/** Search: a 7TV query, its results a page at a time, one picked to name and add. */
+/**
+ * Search: a 7TV query, its results a page at a time, one picked to name and add. With no query
+ * (on open, or an empty one submitted), 7TV's hot list for the period chosen.
+ */
 function SearchPanel() {
   const api = useApi();
   const id = useId();
   const [text, setText] = useState("");
-  const [query, setQuery] = useState<{ q: string; page: number } | undefined>();
+  const [query, setQuery] = useState({ q: "", page: 1 });
+  const [period, setPeriod] = useState<Period>(DefaultPeriod);
   const [picked, setPicked] = useState<SearchItem | undefined>();
+  const hot = isHot(query.q);
   const results = useQuery({
-    queryKey: searchKey(query?.q ?? "", query?.page ?? 1),
+    queryKey: searchKey(query.q, query.page, period),
     queryFn: ({ signal }) =>
-      api.get<SearchResults>(searchPath(query?.q ?? "", query?.page ?? 1), signal),
-    enabled: query !== undefined,
+      api.get<SearchResults>(searchPath(query.q, query.page, period), signal),
+    // The shown set's 10 minutes: a page kept longer would outlive its previews.
     staleTime: 10 * 60 * 1000,
     retry: false,
   });
@@ -208,9 +217,12 @@ function SearchPanel() {
     setQuery({ q: text.trim(), page: 1 });
     setPicked(undefined);
   };
-  const go = (page: number) => {
-    if (query !== undefined) {
-      setQuery({ q: query.q, page });
+  const go = (page: number) => setQuery({ q: query.q, page });
+  const choose = (v: string) => {
+    const p = periods.find(([value]) => value === v);
+    if (p !== undefined) {
+      setPeriod(p[0]);
+      setQuery({ q: "", page: 1 });
     }
   };
   return (
@@ -239,8 +251,28 @@ function SearchPanel() {
       {picked !== undefined && (
         <PickedRow key={picked.id} item={picked} onDone={() => setPicked(undefined)} />
       )}
+      {hot && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-medium text-sm">{t("emoji.hot")}</h3>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            aria-label={t("emoji.period")}
+            value={period}
+            onValueChange={choose}
+            className="flex-wrap justify-start"
+          >
+            {periods.map(([value, label]) => (
+              <ToggleGroupItem key={value} value={value}>
+                {t(label)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+      )}
       {results.isError && <Problem error={results.error} />}
-      {query !== undefined && results.isPending && !results.isError && <Loading />}
+      {results.isPending && !results.isError && <Loading />}
       {results.isSuccess && (
         <ResultGrid results={results.data} picked={picked?.id} onPick={setPicked} onPage={go} />
       )}

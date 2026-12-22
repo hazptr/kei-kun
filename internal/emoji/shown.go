@@ -7,7 +7,9 @@ import (
 )
 
 // shownSize and shownTTL bound the emotes the preview route serves: the last ones the dashboard
-// was handed (search results, resolved links), each for as long as a search page is cached.
+// was handed (search results, hot lists, resolved links), each for 10 minutes from the last time
+// the dashboard was handed the emote. Pinned to a typed search's lifetime, which the web's
+// staleTime matches, so a page the browser keeps never outlives its previews.
 const (
 	shownSize = 2048
 	shownTTL  = searchCacheTTL

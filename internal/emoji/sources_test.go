@@ -288,7 +288,7 @@ func TestHealth7TV(t *testing.T) {
 	low.header.Set("X-Ratelimit-Search-Remaining", "0")
 	low.header.Set("X-Ratelimit-Search-Reset", "600")
 	f.set(func(f *fake7TV) { f.search = func(map[string]any) served { return low } })
-	if _, err := e.m.seven.search(t.Context(), "cat", 1, 3); err != nil {
+	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, 3); err != nil {
 		t.Fatal(err)
 	}
 	if h := e.m.Health(t.Context()); h.State != core.StateOK || len(h.Fields) != 1 {

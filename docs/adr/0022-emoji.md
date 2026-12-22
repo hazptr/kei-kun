@@ -539,7 +539,8 @@ every item it serves, cached or not, so previews of a hot page work exactly as f
 `period` (`day`, `week`, `month`, `all`; absent: `week`). `q` non-empty once folded: a `period` is
 `400` `bad_request`, as is an unknown one. Pages and their limits as
 before (1–100; `Pages` from 7TV's `pageCount`, so *Today* shows about 16 pages of 24). Exported for
-the web: `type Period`, `Periods`, `DefaultPeriod` (`tygo`).
+the web: `type Period`, `Periods`, `DefaultPeriod` (`tygo`). `Periods`, with its labels, lives in
+`web/src/sections/emoji/model.ts`: tygo can't export a Go slice.
 
 **Autocomplete.** An empty `emote` value searches the `week` list (page 1, 25), within the same
 1.5 s budget, from the cache when it holds it; a cold cache runs on and fills it for the next

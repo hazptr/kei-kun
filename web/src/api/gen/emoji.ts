@@ -19,7 +19,8 @@ export const PathResolve = "/emoji/resolve";
  */
 export const PathUpload = "/emoji/upload";
 /**
- * PathSearch is GET ?q=&page=: a page of 7TV results (SearchResults).
+ * PathSearch is GET ?q=&page=&period=: a page of 7TV results (SearchResults); with q empty,
+ * the hot list for period (absent: DefaultPeriod). A period with a q is refused.
  */
 export const PathSearch = "/emoji/search";
 /**
@@ -27,6 +28,10 @@ export const PathSearch = "/emoji/search";
  * through the bot (the dashboard's CSP takes no other image host).
  */
 export const PathPreview = "/emoji/preview";
+/**
+ * The section's routes, under /api/m/emoji.
+ */
+export type Path = typeof PathEmoji | typeof PathResolve | typeof PathUpload | typeof PathSearch | typeof PathPreview;
 /**
  * CodeRefused is an add the rules refuse (a name in use, no free slot, an image Discord
  * refused, the adds rate-limited: RefusedData), 409, its message the refusal.
@@ -55,6 +60,10 @@ export const CodeSourceBusy = "source_busy";
  */
 export const CodeSourceOff = "source_off";
 /**
+ * The error codes the section adds to webapi's.
+ */
+export type Code = typeof CodeRefused | typeof CodeBusy | typeof CodePaused | typeof CodeSourceUnavailable | typeof CodeSourceBusy | typeof CodeSourceOff;
+/**
  * SourceDiscord is a custom emoji: Ref is "<a|s>:<id>:<name>".
  */
 export const SourceDiscord = "discord";
@@ -66,6 +75,10 @@ export const Source7TV = "7tv";
  * SourceBTTV is a BetterTTV emote: Ref is its ID; a name is required.
  */
 export const SourceBTTV = "bttv";
+/**
+ * AddEmoji's sources, a ResolvedEmoji's Source.
+ */
+export type Source = typeof SourceDiscord | typeof Source7TV | typeof SourceBTTV;
 /**
  * MinName and MaxName bound an emoji name, of letters, digits and _.
  */
@@ -99,6 +112,30 @@ export const SearchPageSize = 24;
  * MaxSearchPage is the last page a search may ask for.
  */
 export const MaxSearchPage = 100;
+/**
+ * PeriodDay is trending today.
+ */
+export const PeriodDay = "day";
+/**
+ * PeriodWeek is trending this week.
+ */
+export const PeriodWeek = "week";
+/**
+ * PeriodMonth is trending this month.
+ */
+export const PeriodMonth = "month";
+/**
+ * PeriodAll is the most added of all time.
+ */
+export const PeriodAll = "all";
+/**
+ * Period is a hot list's window: what 7TV ranks an empty search by.
+ */
+export type Period = typeof PeriodDay | typeof PeriodWeek | typeof PeriodMonth | typeof PeriodAll;
+/**
+ * DefaultPeriod is the hot list an empty search without a period shows.
+ */
+export const DefaultPeriod = PeriodWeek;
 /**
  * Emoji is one of the server's emoji.
  */

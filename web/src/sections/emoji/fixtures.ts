@@ -115,4 +115,24 @@ export function searchResults(over: Partial<SearchResults> = {}): SearchResults 
   };
 }
 
+/** A page of 7TV's hot list. */
+export function hotResults(over: Partial<SearchResults> = {}): SearchResults {
+  return {
+    items: [
+      searchItem({ id: "01F5VW2TKR0003RCV2Z6JBHCST", name: "catKISS", px: 128, bytes: 61000 }),
+      searchItem({ id: "01GY6AM3T000092DZSHC04S3AZ", name: "happie", px: 128, bytes: 42000 }),
+      searchItem({
+        id: "01EZPG1FN80001SNAW00ADK2DY",
+        name: "Sadge",
+        animated: false,
+        px: 128,
+        bytes: 9000,
+      }),
+    ],
+    page: 1,
+    pages: 50,
+    ...over,
+  };
+}
+
 export const emojiSection: Section = { name: "emoji", title: "Emoji", cap: "dashboard.use" };

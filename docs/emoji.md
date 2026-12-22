@@ -19,8 +19,9 @@ All answers are ephemeral and ping nobody; everything needs `emoji.add` ([access
   name; `name` renames it and is allowed only with one emoji. A Discord or BTTV link has no name:
   `name` is required for it; a 7TV emote's default is its 7TV name. The answer comes after the
   adds, one line per emoji when there are several.
-- **`/emoji 7tv emote:<text> [name]`**: searches 7TV as you type (25 choices, `name · animated`).
-  A choice, or text that isn't one (searched, its first result taken), answers with a preview: the
+- **`/emoji 7tv emote:<text> [name]`**: searches 7TV as you type (25 choices, `name · animated`);
+  with nothing typed, the choices are 7TV's hot list of the week ([below](#7tv)). A choice, or
+  text that isn't one (searched, its first result taken; blank text: `No results.`), answers with a preview: the
   image an add would take, its size and slot kind, and an **Add** button that adds it under the
   name (the emote's own by default). The button works after a restart: the emote's ID and the name
   ride in it.
@@ -116,12 +117,17 @@ time.`. The pause is in health
 
 The bot uses 7TV's public GraphQL API (`https://7tv.io/v4/gql`), with no account: a search sorted by
 all-time popularity with 7TV's NSFW filter (NSFW, private and deleted results are left out again
-by the bot), and one emote read by ID per add. Answers are JSON, gzip allowed, at most 1 MiB
+by the bot), and one emote read by ID per add. An empty search is the **hot list** of a period,
+sorted as 7TV ranks it: `day` (trending today, `TRENDING_DAILY`), `week` (trending this week,
+`TRENDING_WEEKLY`, the default), `month` (trending this month, `TRENDING_MONTHLY`) or `all` (most
+added of all time, `TOP_ALL_TIME`). A hot search is a search: same filter, budget, pause and
+backoff. Answers are JSON, gzip allowed, at most 1 MiB
 decompressed; 5 s per request (autocomplete waits at most 1.5 s, the search running on to fill
 the cache).
 
-- **Cache**: each search page is kept 10 minutes, 256 pages at most (least recently used out);
-  identical searches running at once share one request.
+- **Cache**: each search page is kept 10 minutes, a hot list page at most an hour; 256 pages at
+  most in all (least recently used out, so a hot page can go sooner); identical searches running
+  at once share one request. Nothing is fetched ahead: the first look at a page pays its search.
 - **Budget**: 7TV allows 100 searches a minute per address and reports what is left in each
   answer (`x-ratelimit-search-remaining`, `-reset`). At 10 left or fewer the bot stops searching
   until the reset: autocomplete offers nothing new, the dashboard answers `503` `source_busy`, the
@@ -157,7 +163,9 @@ Section "Emoji" (`emoji`), viewed under `dashboard.use`:
 - a notice while 7TV is backing off, with when it ends;
 - for holders of `emoji.add`, **Add** with three tabs: **Search** (7TV, while it is on: a query,
   24 results a page with previews, size and kind, one picked to name and add; an emote over
-  256 KiB can't be picked), **Paste** (emoji or links, read into rows with an editable name each
+  256 KiB can't be picked; with no query, on open or an empty one submitted, **Hot on 7TV** with
+  a period selector, *Today*, *This week* (the default), *This month*, *All time*, above the same
+  grid), **Paste** (emoji or links, read into rows with an editable name each
   and **Add** per row) and **Upload** (a file, a name, a preview). Without `emoji.add` the page is
   read-only.
 
@@ -169,8 +177,8 @@ Content-Security-Policy keeps Discord's CDN as its only outside image host.
 | `GET /api/m/emoji/emoji` | `dashboard.use` | The server's emoji (ID, name, animated, available, managed, creator), the slots used and their maximum per kind, the pause's end, whether the viewer may add. Read from Discord at most once a minute, and not at all while adds are paused; a failed read, or the pause, with an older list answers the older list; the pause without one is `503` `paused` with `data` `{"pausedUntil"}` (apart from the viewer's own `429` `rate_limited`). |
 | `POST /api/m/emoji/emoji/resolve` | `emoji.add` | `{text}` → the emoji `/emoji add` would see (`source`, `ref`, ID, animated, default name, preview URL). A 7TV link costs its emote read (its name and kind; one 7TV doesn't serve is refused); nothing is downloaded. |
 | `POST /api/m/emoji/emoji` | `emoji.add` | `{source, ref, name}`: `source` `discord` (`ref` from resolve), `7tv` (`ref` the emote's ID) or `bttv` (`ref` the emote's ID; `name` required); `name` empty for the default → `201` `{emoji}`. Timeout 90 s. |
-| `GET /api/m/emoji/emoji/search?q=&page=` | `emoji.add` | 7TV results, 24 a page (pages 1–100): ID, name, animated, the pixel size and bytes of the file an add would take, whether it fits, the preview path. `409` `source_off` while 7TV is off, `503` `source_busy` while searches are paused, `503` `source_unavailable` while 7TV fails. |
-| `GET /api/m/emoji/emoji/preview/{source}/{id}` | `emoji.add` | A 7TV (`7tv`) or BTTV (`bttv`) emote's `1x` image through the bot (7TV: AVIF, else WebP; BTTV: WebP, else as uploaded), at most 64 KiB, served with the type its bytes say, `nosniff` and `Cache-Control: private, max-age=86400`. Counted as a file, not a read. Only for an emote the section listed (a search result) or resolved (a pasted link) in the last 10 minutes, at most 2048 remembered; `404` for any other, an ID of the wrong form, a source switched off or no image within the cap (a rendition missing, refused or too large passes to the next). |
+| `GET /api/m/emoji/emoji/search?q=&page=&period=` | `emoji.add` | 7TV results, 24 a page (pages 1–100): ID, name, animated, the pixel size and bytes of the file an add would take, whether it fits, the preview path. With `q` empty or blank, the [hot list](#7tv) of `period` (`day`, `week`, `month`, `all`; absent: `week`); a `period` with a non-blank `q`, or an unknown one, is `400` `bad_request`. `409` `source_off` while 7TV is off, `503` `source_busy` while searches are paused, `503` `source_unavailable` while 7TV fails. |
+| `GET /api/m/emoji/emoji/preview/{source}/{id}` | `emoji.add` | A 7TV (`7tv`) or BTTV (`bttv`) emote's `1x` image through the bot (7TV: AVIF, else WebP; BTTV: WebP, else as uploaded), at most 64 KiB, served with the type its bytes say, `nosniff` and `Cache-Control: private, max-age=86400`. Counted as a file, not a read. Only for an emote the section listed (a search or hot list result) or resolved (a pasted link) in the last 10 minutes, at most 2048 remembered; `404` for any other, an ID of the wrong form, a source switched off or no image within the cap (a rendition missing, refused or too large passes to the next). |
 | `POST /api/m/emoji/emoji/upload` | `emoji.add` | Multipart `name` and `file` → `201` `{emoji}`. Body limit 300 KiB, timeout 90 s. The one route whose CSRF check takes `multipart/form-data` (`RawOpts.Multipart`); the origin and token checks apply as everywhere. |
 
 Every value the page sends is checked again as if typed: `ref` is parsed like a form's value (a

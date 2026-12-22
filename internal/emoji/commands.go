@@ -402,8 +402,13 @@ func (m *Module) preview7TV(ctx context.Context, value, name string, p *i18n.Pri
 		id, ok = c.Ref, true
 	}
 	if !ok {
+		if foldQuery(value) == "" {
+			// Whitespace only: nothing to search (an empty autocomplete offers the hot list, but a
+			// submitted blank isn't a pick from it).
+			return text(msgNoResults())
+		}
 		sctx, cancel := context.WithTimeout(ctx, apiTimeout)
-		res, err := m.seven.search(sctx, value, 1, maxChoices)
+		res, err := m.seven.search(sctx, value, sortTopAllTime, 1, maxChoices)
 		cancel()
 		switch {
 		case err != nil:
@@ -476,7 +481,8 @@ func searchRefusal(err error) core.Msg {
 }
 
 // autocomplete7TV offers 7TV's results for the typed text within autocompleteBudget, from the
-// search cache when it holds them: up to 25 choices "name · animated" valued "7tv:<id>". None
+// search cache when it holds them, and with nothing typed the hot list of DefaultPeriod: up to
+// 25 choices "name · animated" valued "7tv:<id>". None
 // when the search fails, pauses or runs out of time; one choice Off. while 7TV is switched off.
 func (m *Module) autocomplete7TV(e *handler.AutocompleteEvent) error {
 	choices := []discord.AutocompleteChoice{}
@@ -487,7 +493,8 @@ func (m *Module) autocomplete7TV(e *handler.AutocompleteEvent) error {
 		choices = append(choices, discord.AutocompleteChoiceString{Name: p.Text(msgOff()), Value: offChoice})
 	default:
 		ctx, cancel := context.WithTimeout(e.Ctx, autocompleteBudget)
-		res, err := m.seven.search(ctx, e.Data.String(optEmote), 1, maxChoices)
+		typed := e.Data.String(optEmote)
+		res, err := m.seven.search(ctx, typed, searchSort(typed, DefaultPeriod), 1, maxChoices)
 		cancel()
 		if err != nil {
 			m.log.DebugContext(e.Ctx, "7tv autocomplete", slog.Any("err", err))

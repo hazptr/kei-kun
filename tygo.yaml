@@ -65,4 +65,6 @@ packages:
   - path: github.com/hazptr/kei-kun/internal/emoji
     include_files: [api.go]
     output_path: web/src/api/gen/emoji.ts
+    # Typed constant groups (Period) become a TypeScript union.
+    enum_style: union
     type_mappings: *types

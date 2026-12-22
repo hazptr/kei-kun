@@ -18,7 +18,8 @@ const (
 	// PathUpload is POST, multipart: an image file ("file") under a name ("name"), answered 201
 	// with Added.
 	PathUpload = "/emoji/upload"
-	// PathSearch is GET ?q=&page=: a page of 7TV results (SearchResults).
+	// PathSearch is GET ?q=&page=&period=: a page of 7TV results (SearchResults); with q empty,
+	// the hot list for period (absent: DefaultPeriod). A period with a q is refused.
 	PathSearch = "/emoji/search"
 	// PathPreview is GET /emoji/preview/{source}/{id}: a 7TV or BTTV emote's smallest image,
 	// through the bot (the dashboard's CSP takes no other image host).
@@ -72,6 +73,25 @@ const (
 	SearchPageSize = 24
 	// MaxSearchPage is the last page a search may ask for.
 	MaxSearchPage = 100
+)
+
+type (
+	// Period is the type of the constants below, which carry its doc (tygo writes it as their union).
+	Period string
+)
+
+// Period is a hot list's window: what 7TV ranks an empty search by.
+const (
+	// PeriodDay is trending today.
+	PeriodDay Period = "day"
+	// PeriodWeek is trending this week.
+	PeriodWeek Period = "week"
+	// PeriodMonth is trending this month.
+	PeriodMonth Period = "month"
+	// PeriodAll is the most added of all time.
+	PeriodAll Period = "all"
+	// DefaultPeriod is the hot list an empty search without a period shows.
+	DefaultPeriod = PeriodWeek
 )
 
 // Emoji is one of the server's emoji.

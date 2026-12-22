@@ -182,9 +182,11 @@ func (m *Module) postEmoji(w http.ResponseWriter, r *http.Request) {
 	m.add(w, r, Input{Candidate: c}, strings.TrimSpace(req.Name))
 }
 
-// getSearch answers GET /emoji/search?q=&page=: a page of SearchPageSize 7TV results, from the
-// cache when it holds it. 409 source_off while 7TV is off, 503 source_busy while the search
-// budget's reserve holds, 503 source_unavailable while 7TV fails.
+// getSearch answers GET /emoji/search?q=&page=&period=: a page of SearchPageSize 7TV results,
+// from the cache when it holds it; with q empty once folded, the hot list for period (absent:
+// DefaultPeriod). 400 for a period with a q or an unknown one, 409 source_off while 7TV is off,
+// 503 source_busy while the search budget's reserve holds, 503 source_unavailable while 7TV
+// fails.
 func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
 	q := r.URL.Query()
 	page := 1
@@ -199,10 +201,17 @@ func (m *Module) getSearch(r *http.Request) (SearchResults, error) {
 	if len([]rune(text)) > MaxQuery {
 		return SearchResults{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
 	}
+	period := DefaultPeriod
+	if q.Has("period") {
+		period = Period(q.Get("period"))
+		if _, ok := periodSort(period); !ok || foldQuery(text) != "" {
+			return SearchResults{}, &webapi.Error{Status: http.StatusBadRequest, Code: webapi.CodeBadRequest}
+		}
+	}
 	if set := m.set.Current(); !set.SevenTV {
 		return SearchResults{}, refusalError(Refusal{Kind: SourceOff, Msg: msgOff()})
 	}
-	res, err := m.seven.search(r.Context(), text, page, SearchPageSize)
+	res, err := m.seven.search(r.Context(), text, searchSort(text, period), page, SearchPageSize)
 	switch {
 	case errors.Is(err, errSearchPaused):
 		return SearchResults{}, &webapi.Error{Status: http.StatusServiceUnavailable, Code: CodeSourceBusy, Msg: msgSearchBusy()}

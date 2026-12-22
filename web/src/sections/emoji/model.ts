@@ -7,7 +7,13 @@ import {
   PathResolve,
   PathSearch,
   PathUpload,
+  type Period,
+  PeriodAll,
+  PeriodDay,
+  PeriodMonth,
+  PeriodWeek,
 } from "@/api/gen/emoji";
+import type { MessageId } from "@/app/strings";
 
 // The emoji section's requests and the client-side checks its forms hint at; the server is
 // authoritative on both.
@@ -30,15 +36,37 @@ export const resolvePath = `${apiBase}${PathResolve}`;
 /** POST /emoji/upload's path. */
 export const uploadPath = `${apiBase}${PathUpload}`;
 
-/** GET /emoji/search's path for a query and a page. */
-export function searchPath(query: string, page: number): string {
+/** The hot list's periods, in the selector's order, with their labels. */
+export const periods: readonly (readonly [Period, MessageId])[] = [
+  [PeriodDay, "emoji.periodDay"],
+  [PeriodWeek, "emoji.periodWeek"],
+  [PeriodMonth, "emoji.periodMonth"],
+  [PeriodAll, "emoji.periodAll"],
+];
+
+/** White space as the bot's query folding counts it (Go's unicode.IsSpace). */
+const blank = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/u;
+
+/** Whether a search shows the hot list: its query is white space only, as the bot folds it. */
+export function isHot(query: string): boolean {
+  return blank.test(query);
+}
+
+/**
+ * GET /emoji/search's path for a query and a page; with an empty query, the hot list for the
+ * period (the server refuses a period with a query).
+ */
+export function searchPath(query: string, page: number, period: Period): string {
   const params = new URLSearchParams({ q: query, page: String(page) });
+  if (isHot(query)) {
+    params.set("period", period);
+  }
   return `${apiBase}${PathSearch}?${params.toString()}`;
 }
 
-/** The query key of a 7TV search page. */
-export function searchKey(query: string, page: number) {
-  return ["emoji", "search", query, page] as const;
+/** The query key of a 7TV search page; the period only for the hot list. */
+export function searchKey(query: string, page: number, period: Period) {
+  return ["emoji", "search", query, page, isHot(query) ? period : null] as const;
 }
 
 /** Bytes in KiB, rounded up, as the bot counts them. */

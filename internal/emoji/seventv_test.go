@@ -176,7 +176,7 @@ func TestSearchRecorded(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	f := e.with7TV()
-	res, err := e.m.seven.search(t.Context(), "  CAT ", 1, 3)
+	res, err := e.m.seven.search(t.Context(), "  CAT ", sortTopAllTime, 1, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestSearchRecorded(t *testing.T) {
 	}
 	q := f.requests[0]
 	if q.Variables["query"] != "cat" || q.Variables["page"] != float64(1) || q.Variables["perPage"] != float64(3) ||
-		!strings.Contains(q.Query, "sort: {sortBy: TOP_ALL_TIME, order: DESCENDING}") || !strings.Contains(q.Query, "nsfw: false") {
+		!strings.Contains(q.Query, "sort: {sortBy: $sort, order: DESCENDING}") || q.Variables["sort"] != sortTopAllTime || !strings.Contains(q.Query, "nsfw: false") {
 		t.Errorf("request %+v", q)
 	}
 	if e.m.seven.searchPaused() || e.m.seven.down() {
@@ -255,7 +255,7 @@ func TestSearchCacheAndFlight(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Go(func() {
-			if _, err := e.m.seven.search(t.Context(), "cat", 1, 3); err != nil {
+			if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, 3); err != nil {
 				t.Error(err)
 			}
 		})
@@ -266,20 +266,20 @@ func TestSearchCacheAndFlight(t *testing.T) {
 	if n := f.count("Search"); n != 1 {
 		t.Errorf("%d searches for 5 callers", n)
 	}
-	if _, err := e.m.seven.search(t.Context(), "Cat", 1, 3); err != nil || f.count("Search") != 1 {
+	if _, err := e.m.seven.search(t.Context(), "Cat", sortTopAllTime, 1, 3); err != nil || f.count("Search") != 1 {
 		t.Errorf("cached: %v, %d searches", err, f.count("Search"))
 	}
-	if _, err := e.m.seven.search(t.Context(), "cat", 2, 3); err != nil || f.count("Search") != 2 {
+	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 2, 3); err != nil || f.count("Search") != 2 {
 		t.Errorf("page 2: %v, %d searches", err, f.count("Search"))
 	}
 	c.advance(searchCacheTTL)
-	if _, err := e.m.seven.search(t.Context(), "cat", 1, 3); err != nil || f.count("Search") != 3 {
+	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, 3); err != nil || f.count("Search") != 3 {
 		t.Errorf("expired: %v, %d searches", err, f.count("Search"))
 	}
 	lru := newSearchCache(searchCacheSize)
 	now := c.now()
 	for i := range searchCacheSize + 1 {
-		lru.put(itoa(i), searchResult{}, now)
+		lru.put(itoa(i), searchResult{}, now, searchCacheTTL)
 		if i == 0 {
 			continue
 		}
@@ -305,13 +305,13 @@ func TestSearchBudget(t *testing.T) {
 	low.header.Set("X-Ratelimit-Search-Remaining", "10")
 	low.header.Set("X-Ratelimit-Search-Reset", "30")
 	f.set(func(f *fake7TV) { f.search = func(map[string]any) served { return low } })
-	if _, err := e.m.seven.search(t.Context(), "cat", 1, 3); err != nil {
+	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, 3); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.m.seven.search(t.Context(), "pepe", 1, 3); !errors.Is(err, errSearchPaused) {
+	if _, err := e.m.seven.search(t.Context(), "pepe", sortTopAllTime, 1, 3); !errors.Is(err, errSearchPaused) {
 		t.Errorf("at the reserve: %v", err)
 	}
-	if _, err := e.m.seven.search(t.Context(), "cat", 1, 3); err != nil {
+	if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, 3); err != nil {
 		t.Errorf("cache during the pause: %v", err)
 	}
 	if _, err := e.m.seven.emote(t.Context(), catID); err != nil {
@@ -321,18 +321,18 @@ func TestSearchBudget(t *testing.T) {
 		t.Errorf("%d searches", f.count("Search"))
 	}
 	c.advance(29 * time.Second)
-	if _, err := e.m.seven.search(t.Context(), "pepe", 1, 3); !errors.Is(err, errSearchPaused) {
+	if _, err := e.m.seven.search(t.Context(), "pepe", sortTopAllTime, 1, 3); !errors.Is(err, errSearchPaused) {
 		t.Errorf("before the reset: %v", err)
 	}
 	c.advance(time.Second)
-	if _, err := e.m.seven.search(t.Context(), "pepe", 1, 3); err != nil || f.count("Search") != 2 {
+	if _, err := e.m.seven.search(t.Context(), "pepe", sortTopAllTime, 1, 3); err != nil || f.count("Search") != 2 {
 		t.Errorf("after the reset: %v, %d searches", err, f.count("Search"))
 	}
 
 	limited := served{body: fixture(t, "search-ratelimited.json.gz"), header: headerFixture(t, "search-ratelimited.headers")}
 	f.set(func(f *fake7TV) { f.search = func(map[string]any) served { return limited } })
 	c.advance(time.Minute)
-	if _, err := e.m.seven.search(t.Context(), "zz", 1, 3); !errors.Is(err, errSearchPaused) {
+	if _, err := e.m.seven.search(t.Context(), "zz", sortTopAllTime, 1, 3); !errors.Is(err, errSearchPaused) {
 		t.Fatalf("rate limited: %v", err)
 	}
 	if st := e.m.seven.status(); !st.PausedUntil.Equal(c.now().Add(13*time.Second)) || !st.DownUntil.IsZero() {
@@ -374,7 +374,7 @@ func TestBackoff(t *testing.T) {
 		if _, err := e.m.seven.emote(t.Context(), catID); !errors.Is(err, errSourceDown) {
 			t.Errorf("during the backoff: %v", err)
 		}
-		if _, err := e.m.seven.search(t.Context(), "x"+itoa(i), 1, 3); !errors.Is(err, errSourceDown) {
+		if _, err := e.m.seven.search(t.Context(), "x"+itoa(i), sortTopAllTime, 1, 3); !errors.Is(err, errSourceDown) {
 			t.Errorf("search during the backoff: %v", err)
 		}
 		if n := e.http.apiPosts() - before; n != 1 {
@@ -484,7 +484,7 @@ func TestPreviewsLeaveSlots(t *testing.T) {
 		synctest.Wait()
 		ctx, cancel := context.WithTimeout(t.Context(), autocompleteBudget)
 		defer cancel()
-		if _, err := e.m.seven.search(ctx, "cat", 1, maxChoices); err != nil {
+		if _, err := e.m.seven.search(ctx, "cat", sortTopAllTime, 1, maxChoices); err != nil {
 			t.Errorf("search behind 24 previews: %v", err)
 		}
 		wg.Wait()
@@ -554,14 +554,14 @@ func TestAutocompleteBudget(t *testing.T) {
 		f.set(func(f *fake7TV) { f.search = func(map[string]any) served { return slow } })
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(t.Context(), autocompleteBudget)
-		_, err := e.m.seven.search(ctx, "cat", 1, maxChoices)
+		_, err := e.m.seven.search(ctx, "cat", sortTopAllTime, 1, maxChoices)
 		cancel()
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != autocompleteBudget {
 			t.Errorf("slow search: %v after %v", err, time.Since(start))
 		}
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
-		if _, err := e.m.seven.search(t.Context(), "cat", 1, maxChoices); err != nil || f.count("Search") != 1 {
+		if _, err := e.m.seven.search(t.Context(), "cat", sortTopAllTime, 1, maxChoices); err != nil || f.count("Search") != 1 {
 			t.Errorf("cached: %v, %d searches", err, f.count("Search"))
 		}
 		if e.m.seven.down() {

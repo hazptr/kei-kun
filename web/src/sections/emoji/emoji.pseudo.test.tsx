@@ -84,6 +84,20 @@ describe("emoji page in en-XA", () => {
     expectNoEnglish(renderedTexts(), [...values, "big"]);
   });
 
+  it("leaves no English on the hot list and its period selector", async () => {
+    const { user } = render();
+    await screen.findByRole("heading", { name: pseudo("Hot on 7TV"), level: 3 });
+    screen.getByRole("radiogroup", { name: pseudo("Period") });
+    await user.click(screen.getByRole("radio", { name: pseudo("All time") }));
+    await screen.findByRole("list", { name: pseudo("7TV results") });
+    const time = new Date("2026-12-21T14:05:09Z").toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    expectNoEnglish(renderedTexts(), [...values, time]);
+  });
+
   it("leaves no English on Search, its results and the pick", async () => {
     const { user } = render();
     await screen.findByText("wave");

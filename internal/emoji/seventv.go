@@ -17,9 +17,10 @@ import (
 )
 
 // The 7TV source (ADR 0022 §8): the anonymous v4 GraphQL API for search and emote(id) reads. One
-// request per identical search at a time (singleflight), searches cached 10 minutes (256
-// entries, least recently used out), searching paused while the search budget is at its reserve,
-// and every 7TV request held by a failure backoff of 30 s doubling to 10 minutes.
+// request per identical search at a time (singleflight), typed searches cached 10 minutes and
+// the hot lists (an empty query, by period) an hour (256 entries, least recently used out),
+// searching paused while the search budget is at its reserve, and every 7TV request held by a
+// failure backoff of 30 s doubling to 10 minutes.
 
 const (
 	// sevenTVAPI is the GraphQL endpoint, the one 7TV API URL the fetcher posts to.
@@ -34,9 +35,11 @@ const (
 	searchReserve = 10
 	// maxSearchPause bounds a pause the budget's reset asks for.
 	maxSearchPause = 10 * time.Minute
-	// searchCacheSize and searchCacheTTL bound the search cache.
+	// searchCacheSize bounds the search cache; searchCacheTTL is a typed search's lifetime in it,
+	// hotCacheTTL a hot list's (an empty query: the lists move over hours).
 	searchCacheSize = 256
 	searchCacheTTL  = 10 * time.Minute
+	hotCacheTTL     = time.Hour
 	// minSourceBackoff and maxSourceBackoff bound the failure backoff, doubling between them.
 	minSourceBackoff = 30 * time.Second
 	maxSourceBackoff = 10 * time.Minute
@@ -62,17 +65,51 @@ var (
 	errSourceFailed = errors.New("7tv: answer refused")
 )
 
-// The GraphQL documents: a search page and one emote. sort is required; NSFW emotes are filtered
-// by 7TV and again here.
+// The GraphQL documents: a search page under a sort and one emote. NSFW emotes are filtered by
+// 7TV and again here.
 const (
 	emoteFields = `id defaultName deleted flags { animated nsfw private } ` +
 		`images { url mime size width height scale }`
-	searchDoc = `query Search($query: String!, $page: Int!, $perPage: Int!) { emotes { ` +
+	searchDoc = `query Search($query: String!, $page: Int!, $perPage: Int!, $sort: SortBy!) { emotes { ` +
 		`search(query: $query, page: $page, perPage: $perPage, ` +
-		`sort: {sortBy: TOP_ALL_TIME, order: DESCENDING}, filters: {nsfw: false}) { ` +
+		`sort: {sortBy: $sort, order: DESCENDING}, filters: {nsfw: false}) { ` +
 		`pageCount items { ` + emoteFields + ` } } } }`
 	emoteDoc = `query Emote($id: Id!) { emotes { emote(id: $id) { ` + emoteFields + ` } } }`
 )
+
+// The 7TV sorts a search sends (v4's SortBy): a typed query by adds of all time, a hot list by
+// its period's.
+const (
+	sortTopAllTime      = "TOP_ALL_TIME"
+	sortTrendingDaily   = "TRENDING_DAILY"
+	sortTrendingWeekly  = "TRENDING_WEEKLY"
+	sortTrendingMonthly = "TRENDING_MONTHLY"
+)
+
+// periodSort is the sort a hot list of period p sends; false for an unknown period.
+func periodSort(p Period) (string, bool) {
+	switch p {
+	case PeriodDay:
+		return sortTrendingDaily, true
+	case PeriodWeek:
+		return sortTrendingWeekly, true
+	case PeriodMonth:
+		return sortTrendingMonthly, true
+	case PeriodAll:
+		return sortTopAllTime, true
+	}
+	return "", false
+}
+
+// searchSort is the sort for query: the hot list of period p when query folds to empty, else
+// TOP_ALL_TIME (a trending sort ranks a query loosely). p must be known.
+func searchSort(query string, p Period) string {
+	if foldQuery(query) != "" {
+		return sortTopAllTime
+	}
+	sort, _ := periodSort(p) // the callers pass a known period
+	return sort
+}
 
 // gqlImage is one of an emote's files with its byte size.
 type gqlImage struct {
@@ -292,13 +329,14 @@ func (s *sevenTV) emote(ctx context.Context, id string) (gqlEmote, error) {
 	return e, nil
 }
 
-// search answers one page of a search, from the cache when it holds it fresh. Identical searches
+// search answers one page of a search under sort (searchSort), from the cache when it holds it
+// fresh: an hour for an empty query (a hot list), 10 minutes for a typed one. Identical searches
 // share one request, which runs on its own apiTimeout whoever waits on it; ctx bounds only the
 // wait (autocomplete's budget). errSearchPaused while the budget's pause runs, errSourceDown
 // while the backoff does; both serve the cache.
-func (s *sevenTV) search(ctx context.Context, query string, page, perPage int) (searchResult, error) {
+func (s *sevenTV) search(ctx context.Context, query, sort string, page, perPage int) (searchResult, error) {
 	query = foldQuery(query)
-	key := strconv.Itoa(page) + "/" + strconv.Itoa(perPage) + "/" + query
+	key := sort + "/" + strconv.Itoa(page) + "/" + strconv.Itoa(perPage) + "/" + query
 	if r, ok := s.cached(key); ok {
 		return r, nil
 	}
@@ -311,7 +349,7 @@ func (s *sevenTV) search(ctx context.Context, query string, page, perPage int) (
 	ch := s.flight.DoChan(key, func() (any, error) {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), apiTimeout)
 		defer cancel()
-		return s.fetchSearch(rctx, key, query, page, perPage)
+		return s.fetchSearch(rctx, key, query, sort, page, perPage)
 	})
 	select {
 	case <-ctx.Done():
@@ -327,11 +365,11 @@ func (s *sevenTV) search(ctx context.Context, query string, page, perPage int) (
 
 // fetchSearch sends a search and caches its page: the items 7TV serves (deleted, private and
 // NSFW ones left out) with their chosen renditions.
-func (s *sevenTV) fetchSearch(ctx context.Context, key, query string, page, perPage int) (searchResult, error) {
+func (s *sevenTV) fetchSearch(ctx context.Context, key, query, sort string, page, perPage int) (searchResult, error) {
 	if s.searchPaused() {
 		return searchResult{}, errSearchPaused
 	}
-	vars := map[string]any{"query": query, "page": page, "perPage": perPage}
+	vars := map[string]any{"query": query, "page": page, "perPage": perPage, "sort": sort}
 	var data searchData
 	gerrs, err := s.query(ctx, searchDoc, vars, &data)
 	if err != nil {
@@ -350,8 +388,12 @@ func (s *sevenTV) fetchSearch(ctx context.Context, key, query string, page, perP
 		}
 		out.Items = append(out.Items, itemOf(e))
 	}
+	ttl := searchCacheTTL
+	if query == "" {
+		ttl = hotCacheTTL
+	}
 	s.mu.Lock()
-	s.cache.put(key, out, s.now())
+	s.cache.put(key, out, s.now(), ttl)
 	s.mu.Unlock()
 	return out, nil
 }
@@ -473,8 +515,8 @@ func foldQuery(q string) string {
 	return q
 }
 
-// searchCache is a least-recently-used cache of search pages, each kept searchCacheTTL. Not
-// safe for concurrent use: sevenTV's mutex guards it.
+// searchCache is a least-recently-used cache of search pages, each kept for the lifetime it was
+// put with. Not safe for concurrent use: sevenTV's mutex guards it.
 type searchCache struct {
 	size  int
 	order *list.List // front: most recently used; values *cacheEntry
@@ -482,23 +524,23 @@ type searchCache struct {
 }
 
 type cacheEntry struct {
-	key string
-	res searchResult
-	at  time.Time
+	key   string
+	res   searchResult
+	until time.Time
 }
 
 func newSearchCache(size int) *searchCache {
 	return &searchCache{size: size, order: list.New(), byKey: map[string]*list.Element{}}
 }
 
-// get is key's entry when it is under searchCacheTTL old, marking it used.
+// get is key's entry while its lifetime runs, marking it used.
 func (c *searchCache) get(key string, now time.Time) (searchResult, bool) {
 	el, ok := c.byKey[key]
 	if !ok {
 		return searchResult{}, false
 	}
 	e, _ := el.Value.(*cacheEntry) // only *cacheEntry goes in
-	if now.Sub(e.at) >= searchCacheTTL {
+	if !now.Before(e.until) {
 		c.order.Remove(el)
 		delete(c.byKey, key)
 		return searchResult{}, false
@@ -507,12 +549,12 @@ func (c *searchCache) get(key string, now time.Time) (searchResult, bool) {
 	return e.res, true
 }
 
-// put stores key's page, dropping the least recently used entry past size.
-func (c *searchCache) put(key string, res searchResult, now time.Time) {
+// put stores key's page for ttl, dropping the least recently used entry past size.
+func (c *searchCache) put(key string, res searchResult, now time.Time, ttl time.Duration) {
 	if el, ok := c.byKey[key]; ok {
 		c.order.Remove(el)
 	}
-	c.byKey[key] = c.order.PushFront(&cacheEntry{key: key, res: res, at: now})
+	c.byKey[key] = c.order.PushFront(&cacheEntry{key: key, res: res, until: now.Add(ttl)})
 	for c.order.Len() > c.size {
 		last := c.order.Back()
 		e, _ := last.Value.(*cacheEntry) // only *cacheEntry goes in
